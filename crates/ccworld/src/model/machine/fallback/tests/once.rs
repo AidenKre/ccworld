@@ -1,0 +1,257 @@
+//! Each API error is applied once, and counts as past once the session rested after it.
+
+use super::{activity, file, limit, run, status, step, transitions};
+use crate::model::machine::Tracker;
+
+/// `(polls, final activity, every transition, plan limit active)`.
+fn check(name: &str, polls: &[&str], want: &str, want_out: &str, limited: bool) {
+    let (t, out) = run("busy", polls);
+    assert_eq!(t.activity(), &activity(want), "{name}: activity");
+    assert_eq!(out, transitions(want_out), "{name}: transitions");
+    assert_eq!(
+        t.plan_limit(),
+        limited.then(limit).as_ref(),
+        "{name}: limit"
+    );
+}
+
+#[test]
+fn a_short_turn_after_an_error_ends_done_with_one_errored() {
+    // The fleet passes the last facts every poll, while the transcript refreshes at 1 Hz.
+    let polls = [
+        "1500 idle 1000 | | err=1200:server_error line=1200",
+        "2000 busy 1300 | | err=1200:server_error line=1200",
+        "2200 idle 2100 | | err=1200:server_error line=1200",
+        "2400 idle 2100 | | err=1200:server_error line=1200",
+        "2600 idle 2100 | | err=1200:server_error line=1200",
+        "90000 idle 2100 | | err=1200:server_error line=1200",
+    ];
+    check(
+        "repro",
+        &polls,
+        "done:2100",
+        "errored:server_error:1200",
+        false,
+    );
+}
+
+#[test]
+fn the_same_error_fed_again_changes_nothing() {
+    let polls = [
+        "2000 busy - | | err=1000:server_error line=1000",
+        "3000 busy 2500",
+        "4000 busy 2500 | | err=1000:server_error line=1000",
+        "5000 busy 2500 | | err=1000:server_error line=3000",
+    ];
+    check(
+        "server",
+        &polls,
+        "working",
+        "errored:server_error:1000",
+        false,
+    );
+}
+
+#[test]
+fn a_quota_fed_again_after_a_turn_is_not_limited_again() {
+    let polls = [
+        "2000 idle 1600 | | quota=1500",
+        "3000 busy 2500 | | quota=1500",
+        "4000 idle 3500 | | quota=1500",
+        "5000 idle 3500 | | quota=1500",
+    ];
+    check("quota", &polls, "done:3500", "limit:1500", true);
+}
+
+#[test]
+fn a_plain_rate_limit_fed_again_does_not_wait_again() {
+    let polls = [
+        "2000 busy - | | err=1000:rate_limit line=1000",
+        "61000 busy -",
+        "62000 busy 61500",
+        "63000 busy 61500 | | err=1000:rate_limit line=1000",
+        "64000 idle 63500 | | err=1000:rate_limit line=1000",
+        "200000 idle 63500 | | err=1000:rate_limit line=1000",
+    ];
+    check(
+        "rate",
+        &polls,
+        "done:63500",
+        "errored:rate_limit:1000",
+        false,
+    );
+}
+
+#[test]
+fn an_error_held_back_by_an_open_prompt_applies_once_it_closes() {
+    let polls = [
+        "1000 busy - | 1000 PermissionRequest t=Bash i=u1 | err=900:server_error line=900",
+        "2000 busy - | 2000 PostToolUse t=Bash i=u1 | err=900:server_error line=900",
+    ];
+    check(
+        "blocked",
+        &polls,
+        "error:server_error:900",
+        "blocked:Bash:1000 errored:server_error:900",
+        false,
+    );
+}
+
+#[test]
+fn an_older_error_after_a_newer_one_is_not_applied() {
+    let polls = [
+        "2000 busy - | | err=1500:server_error line=1500",
+        "3000 busy 2500",
+        "4000 busy 2500 | | err=1000:server_error line=1000",
+    ];
+    check(
+        "older",
+        &polls,
+        "working",
+        "errored:server_error:1500",
+        false,
+    );
+}
+
+#[test]
+fn a_newer_error_after_one_applied_is_applied() {
+    let polls = [
+        "2000 busy - | | err=1000:server_error line=1000",
+        "3000 busy 2500",
+        "4000 busy 2500 | | err=3000:overloaded line=3000",
+    ];
+    check(
+        "newer",
+        &polls,
+        "error:overloaded:3000",
+        "errored:server_error:1000 errored:overloaded:3000",
+        false,
+    );
+}
+
+#[test]
+fn a_hooked_done_newer_than_an_error_makes_it_past() {
+    let polls = [
+        "2000 busy - | 1000 UserPromptSubmit, 2000 Stop",
+        "3000 idle 2000 | | err=1500:server_error line=1500",
+    ];
+    check("done", &polls, "done:2000", "", false);
+}
+
+#[test]
+fn a_done_at_the_errors_own_time_leaves_it_current() {
+    let polls = [
+        "2000 busy - | 1000 UserPromptSubmit, 2000 Stop",
+        "3000 idle 2000 | | err=2000:server_error line=2000",
+    ];
+    check(
+        "same",
+        &polls,
+        "error:server_error:2000",
+        "errored:server_error:2000",
+        false,
+    );
+}
+
+#[test]
+fn an_anchored_state_newer_than_an_error_makes_it_past() {
+    let polls = [
+        "2000 busy - | 1000 UserPromptSubmit, 2000 Stop",
+        "visit 3000",
+        "4000 idle 2000 | | err=2500:server_error line=2500",
+    ];
+    check("anchored", &polls, "anchored:3000", "", false);
+}
+
+#[test]
+fn an_anchored_state_leaves_a_plan_limit_in_force() {
+    // A plan limit holds until its reset however long the session sat idle.
+    let polls = [
+        "2000 busy - | 1000 UserPromptSubmit, 2000 Stop",
+        "visit 3000",
+        "4000 idle 2000 | | quota=2500",
+    ];
+    check("quota", &polls, "limited:2500", "limit:2500", true);
+}
+
+#[test]
+fn an_old_plain_rate_limit_gives_no_errored_for_a_busy_session_at_startup() {
+    let polls = [
+        "100000 busy 8000 | | err=5000:rate_limit line=5000",
+        "200000 busy 8000 | | err=5000:rate_limit line=5000",
+    ];
+    check("busy", &polls, "working", "", false);
+}
+
+#[test]
+fn a_busy_session_at_startup_keeps_a_rate_limit_from_its_own_turn() {
+    let polls = [
+        "6000 busy 4000 | | err=5000:rate_limit line=5000",
+        "65000 busy 4000",
+    ];
+    check(
+        "own turn",
+        &polls,
+        "error:rate_limit:5000",
+        "errored:rate_limit:5000",
+        false,
+    );
+}
+
+#[test]
+fn an_old_plain_rate_limit_gives_no_errored_for_an_idle_session_at_startup() {
+    let mut t = Tracker::new(&file(status("idle"), Some(4000)), 70_000);
+    let mut out = step(&mut t, "70000 idle 4000 | | err=5000:rate_limit line=5000");
+    out.extend(step(
+        &mut t,
+        "200000 idle 4000 | | err=5000:rate_limit line=6000",
+    ));
+    assert_eq!(t.activity(), &activity("anchored:70000"));
+    assert_eq!(out, transitions(""));
+}
+
+#[test]
+fn a_rate_limit_without_its_prompt_line_does_not_turn_a_hooked_done_into_error() {
+    let polls = [
+        "2000 busy - | 1000 StopFailure e=rate_limit | err=1000:rate_limit line=1000",
+        "61000 busy -",
+        "70000 busy - | 70000 UserPromptSubmit",
+        "80000 idle 80000 | 80000 Stop | err=1000:rate_limit line=80000",
+        "200000 idle 80000 | | err=1000:rate_limit line=90000",
+    ];
+    check(
+        "seen",
+        &polls,
+        "done:80000",
+        "errored:rate_limit:1000",
+        false,
+    );
+}
+
+#[test]
+fn a_replayed_rate_limit_before_a_hooked_turn_is_past() {
+    let polls = [
+        "80000 idle 80000 | 1000 StopFailure e=rate_limit, 70000 UserPromptSubmit, 80000 Stop | err=1000:rate_limit line=80000",
+        "200000 idle 80000 | | err=1000:rate_limit line=90000",
+    ];
+    check("replay", &polls, "done:80000", "", false);
+}
+
+#[test]
+fn a_quota_found_past_stays_past_once_the_session_anchors() {
+    let polls = [
+        "1000 busy - | 1000 UserPromptSubmit | quota=500",
+        "2000 busy - | 2000 Stop | quota=500",
+        "visit 3000",
+        "4000 idle - | | quota=500",
+    ];
+    check("past quota", &polls, "anchored:3000", "", false);
+}
+
+#[test]
+fn an_anchored_state_at_the_errors_own_time_leaves_it_current() {
+    let mut t = Tracker::new(&file(status("idle"), Some(4000)), 5000);
+    let out = step(&mut t, "6000 idle 4000 | | err=5000:server_error line=5000");
+    assert_eq!(t.activity(), &activity("error:server_error:5000"));
+    assert_eq!(out, transitions("errored:server_error:5000"));
+}

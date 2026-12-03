@@ -1,3 +1,5 @@
+mod once;
+
 use std::path::PathBuf;
 
 use super::{IDLE_FALLBACK_MS, RATE_LIMIT_SILENCE_MS};
