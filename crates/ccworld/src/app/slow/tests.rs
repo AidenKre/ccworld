@@ -20,9 +20,7 @@ fn slow(dir: &TempDir) -> Slow {
 }
 
 fn touch(path: &Path, ms: u64) {
-    File::options()
-        .write(true)
-        .open(path)
+    File::open(path)
         .unwrap()
         .set_modified(UNIX_EPOCH + Duration::from_millis(ms))
         .unwrap();
@@ -208,4 +206,47 @@ fn prune_deletes_only_old_files_of_dead_sessions() {
 fn prune_without_directories_deletes_nothing() {
     let dir = TempDir::new("noprune");
     assert_eq!(slow(&dir).prune(&BTreeSet::new(), NOW), 0);
+}
+
+#[test]
+fn prune_age_is_exactly_24_hours_in_literal_milliseconds() {
+    assert_eq!(PRUNE_AGE_MS, 86_400_000);
+    let dir = TempDir::new("literal");
+    let mut s = slow(&dir);
+    let mut paths = Vec::new();
+    for (id, age) in [
+        ("old", 86_400_001),
+        ("edge", 86_400_000),
+        ("young", 86_399_999),
+    ] {
+        let p = dir.write(&format!("state/events/{id}.jsonl"), "x");
+        touch(&p, NOW - age);
+        paths.push(p);
+    }
+    assert_eq!(s.prune(&BTreeSet::new(), NOW), 1);
+    let exists: Vec<bool> = paths.iter().map(|p| p.exists()).collect();
+    assert_eq!(exists, [false, true, true]);
+}
+
+#[test]
+fn unchanged_snapshot_directory_is_not_scanned_again() {
+    let dir = TempDir::new("scans");
+    let mut s = slow(&dir);
+    assert_eq!(s.usage(NOW), None);
+    assert_eq!(s.scans(), 0);
+    let sdir = dir.path().join("state/statusline");
+    dir.write("state/statusline/a.json", &snap("a", 10, NOW / 1000 + 100));
+    touch(&sdir, 1_000);
+    assert_eq!(s.usage(NOW).unwrap().five_hour.unwrap().used_pct, 40);
+    assert_eq!(s.scans(), 1);
+    assert!(s.usage(NOW + 1).is_some());
+    assert_eq!(s.scans(), 1);
+    // The cached usage is still judged against the clock.
+    assert_eq!(s.usage(NOW + 100_000), None);
+    assert_eq!(s.scans(), 1);
+    dir.write("state/statusline/b.json", &snap("b", 20, NOW / 1000 + 900));
+    touch(&sdir, 2_000);
+    let got = s.usage(NOW).unwrap().five_hour.unwrap();
+    assert_eq!(got.resets_at_s, NOW / 1000 + 900);
+    assert_eq!(s.scans(), 2);
 }

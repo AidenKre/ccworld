@@ -69,6 +69,10 @@ pub struct Slow {
     points: BTreeMap<String, (PointKey, Option<u64>)>,
     /// Settings files parsed so far.
     parses: u64,
+    /// The newest usage with the stamp of the snapshot directory it was read at.
+    usage: Option<(Stamp, Option<Usage>)>,
+    /// Snapshot directory scans so far.
+    scans: u64,
 }
 
 /// The stamp of the file at `path`; `None` when it cannot be stat-ed.
@@ -96,13 +100,29 @@ impl Slow {
             catalog: BTreeMap::new(),
             points: BTreeMap::new(),
             parses: 0,
+            usage: None,
+            scans: 0,
         }
     }
 
     /// The newest plan usage from the statusline snapshots, without windows that reset at or
     /// before `now_ms`; `None` when no snapshot or no live window is left.
     pub fn usage(&mut self, now_ms: u64) -> Option<Usage> {
-        let (mut usage, _) = latest_usage(&self.paths.statusline_dir())?;
+        let dir = self.paths.statusline_dir();
+        // Snapshots are replaced by rename, which always changes the directory's mtime.
+        let Some(now) = stamp(&dir) else {
+            self.usage = None;
+            return None;
+        };
+        let cached = self.usage.as_ref().filter(|(seen, _)| *seen == now);
+        let mut usage = if let Some((_, usage)) = cached {
+            usage.clone()?
+        } else {
+            self.scans += 1;
+            let usage = latest_usage(&dir).map(|(u, _)| u);
+            self.usage = Some((now, usage.clone()));
+            usage?
+        };
         drop_stale(&mut usage.five_hour, now_ms);
         drop_stale(&mut usage.seven_day, now_ms);
         (usage.five_hour.is_some() || usage.seven_day.is_some()).then_some(usage)
@@ -211,6 +231,11 @@ impl Slow {
     /// Settings files parsed so far.
     pub fn parses(&self) -> u64 {
         self.parses
+    }
+
+    /// Times the snapshot directory was read and decoded so far (tests).
+    pub fn scans(&self) -> u64 {
+        self.scans
     }
 }
 
