@@ -146,8 +146,8 @@ pub trait Terminal {
     /// Asks which of `pids` sit in the focused window. Returns at once; the answer arrives
     /// from a later `poll_input` as `Input::Focused`. At most one question is in flight: a
     /// call made while one is pending is dropped, and the answer that arrives covers only the
-    /// pending call's pids. While `remote_status` is `Some` no answer ever arrives, so callers
-    /// wait with a deadline of their own.
+    /// pending call's pids. While `remote_status` is `Some` an answer may never come, so
+    /// callers wait with a deadline of their own.
     fn request_focused(&mut self, pids: &[u32]);
 
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
@@ -167,6 +167,28 @@ pub struct OpenArgs<'a> {
     pub stdin_tty: bool,
     /// Whether standard output is a terminal.
     pub stdout_tty: bool,
+}
+
+/// Opens the terminal: raw mode on the full screen, standard input read on a thread of its
+/// own, remote calls on a worker, and a panic hook that puts the terminal back before the
+/// panic message is written. Refuses with `ErrorKind::Unsupported` unless both standard input
+/// and standard output are terminals; fails when `stty` cannot be found or run.
+pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
+    if !(args.stdin_tty && args.stdout_tty) {
+        let words = "ccworld needs a terminal on standard input and standard output";
+        return Err(io::Error::new(io::ErrorKind::Unsupported, words));
+    }
+    let path = args.env.get("PATH").map(String::as_str);
+    let stty = || tty::SttyRunner::locate(path, &|p| p.is_file());
+    let (tx, incoming) = std::sync::mpsc::channel();
+    let bytes = tx.clone();
+    tty::spawn_reader(io::stdin(), move |b| {
+        bytes.send(kitty::Incoming::Bytes(b)).is_ok()
+    })?;
+    let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
+    let term = kitty::Kitty::start(kitty::Parts::stdout(incoming, Box::new(stty()?)))?;
+    term.install_panic_hook(stty()?);
+    Ok(Box::new(term.with_worker(worker)))
 }
 
 #[cfg(test)]

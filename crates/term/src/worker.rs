@@ -1,3 +1,330 @@
-//! Runs remote calls on a worker thread, with a per-pid environment cache.
+//! Runs kitty remote calls on a worker thread, so a frame never waits on a socket: window
+//! switches and the focused-window check, each under one overall deadline, with every pid's
+//! kitty environment read once and kept while the pid is asked about.
+//!
+//! Every session is reached through its own kitty instance (`locate::instance_socket`), and
+//! through the main socket only when its own cannot be used. A failed focus check silences
+//! focus checks for `BACKOFF_START`, doubling up to `BACKOFF_MAX`; a switch is always tried.
 //!
 //! Must not know: the app's types.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::Input;
+use crate::kitty::Incoming;
+use crate::locate::{
+    KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, window_for,
+};
+use crate::ls::OsWindow;
+use crate::rc::{Remote, find_socket};
+use crate::tty::run_with_deadline;
+
+#[cfg(test)]
+mod system_tests;
+#[cfg(test)]
+mod tests;
+
+/// The overall deadline of one focus check, `ls` calls included.
+pub const FOCUS_DEADLINE: Duration = Duration::from_millis(250);
+/// The overall deadline of one switch: the parent walk, `ls` and `focus-window` together.
+pub const SWITCH_DEADLINE: Duration = Duration::from_secs(1);
+/// How long focus checks are skipped after the first failure.
+pub const BACKOFF_START: Duration = Duration::from_secs(30);
+/// The longest focus checks are ever skipped for.
+pub const BACKOFF_MAX: Duration = Duration::from_secs(300);
+
+/// Said when ccworld runs in a kitty that does not listen: remote control switched on in
+/// `kitty.conf` takes effect only once kitty restarts.
+pub const RESTART: &str = "Enter cannot switch windows: restart kitty with remote control on";
+
+/// Said when a switch finds no window for the pid.
+const NO_WINDOW: &str = "cannot find the kitty window of this session";
+
+/// Said when the worker thread is not running.
+const STOPPED: &str = "Enter cannot switch windows: the remote control thread stopped";
+
+/// How long `ps -p` may take to say whether a kitty is alive.
+const ALIVE_DEADLINE: Duration = Duration::from_secs(1);
+
+/// What `Worker::spawn` needs; tests hand in fakes for every piece.
+pub struct WorkerParts {
+    /// The overall deadline of a focus check; `FOCUS_DEADLINE` outside tests.
+    pub focus_deadline: Duration,
+    /// The overall deadline of a switch; `SWITCH_DEADLINE` outside tests.
+    pub switch_deadline: Duration,
+    /// The main socket, used for a session whose own cannot be, or why there is none. The
+    /// error is the first `status`.
+    pub remote: Result<Remote, String>,
+    /// The `TMPDIR` that `<TMPDIR>/kitty-<KITTY_PID>` sockets are looked for in.
+    pub tmpdir: PathBuf,
+    /// Reads other processes' environments and parents.
+    pub procs: Box<dyn ProcessInfo>,
+    /// The user id a socket must belong to.
+    pub own_uid: u32,
+    /// Where answers go, as `Incoming::Reply`.
+    pub reply: Sender<Incoming>,
+    /// The clock the backoff is measured by.
+    pub now: Box<dyn Fn() -> Instant + Send>,
+}
+
+/// One queued remote call.
+enum Request {
+    /// Focus the window of this pid.
+    Switch(u32),
+    /// Which of these pids sit in the focused window.
+    Focused(Vec<u32>),
+}
+
+/// The handle to the worker thread. Dropping it stops the thread once its current call ends.
+pub struct Worker {
+    /// Queues calls for the thread.
+    requests: Sender<Request>,
+    /// Answers a switch itself when the thread is gone.
+    reply: Sender<Incoming>,
+    /// `None` while switching works, else why not.
+    status: Arc<Mutex<Option<String>>>,
+    /// Set while a focus check is queued or running.
+    in_flight: Arc<AtomicBool>,
+}
+
+impl Worker {
+    /// Starts the thread. If it cannot start, or once it has stopped, every switch is
+    /// answered with `STOPPED`.
+    pub fn spawn(parts: WorkerParts) -> Worker {
+        let status = Arc::new(Mutex::new(parts.remote.as_ref().err().cloned()));
+        let in_flight = Arc::new(AtomicBool::new(false));
+        let (requests, rx) = mpsc::channel();
+        let reply = parts.reply.clone();
+        let state = State {
+            parts,
+            status: Arc::clone(&status),
+            in_flight: Arc::clone(&in_flight),
+            envs: HashMap::new(),
+            backoff: BACKOFF_START,
+            quiet_until: None,
+        };
+        let started = thread::Builder::new()
+            .name("ccworld-remote".to_string())
+            .spawn(move || state.run(&rx));
+        if started.is_err() {
+            set(&status, Some(STOPPED.to_string()));
+        }
+        Worker {
+            requests,
+            reply,
+            status,
+            in_flight,
+        }
+    }
+
+    /// Queues a switch to the window of `pid`; exactly one `Input::Switched` for it follows.
+    pub fn switch(&self, pid: u32) {
+        if self.requests.send(Request::Switch(pid)).is_err() {
+            let result = Err(STOPPED.to_string());
+            self.reply
+                .send(Incoming::Reply(Input::Switched { pid, result }))
+                .ok();
+        }
+    }
+
+    /// Queues a focus check of `pids`, answered by one `Input::Focused`, empty when no pid can
+    /// be reached. Dropped while one is in flight or once the thread has stopped.
+    pub fn ask_focused(&self, pids: &[u32]) {
+        if self.in_flight.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if self.requests.send(Request::Focused(pids.to_vec())).is_err() {
+            self.in_flight.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// `None` while some route to kitty works, else plain words saying why not: `STOPPED` once
+    /// the thread has stopped; the main socket's error while there is no main socket and no
+    /// pid asked about last, or switched to since, has a socket of its own.
+    pub fn status(&self) -> Option<String> {
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// Replaces the status.
+fn set(status: &Mutex<Option<String>>, value: Option<String>) {
+    *status.lock().unwrap_or_else(PoisonError::into_inner) = value;
+}
+
+/// The time left before `end`; none when there is no `end`.
+fn left(end: Option<Instant>) -> Duration {
+    end.map_or(Duration::ZERO, |e| {
+        e.saturating_duration_since(Instant::now())
+    })
+}
+
+/// The worker thread's own state.
+struct State {
+    /// What it was started with.
+    parts: WorkerParts,
+    /// Shared with `Worker::status`.
+    status: Arc<Mutex<Option<String>>>,
+    /// Shared with `Worker::ask_focused`.
+    in_flight: Arc<AtomicBool>,
+    /// Each pid's kitty environment, kept while the pid is in every focus check.
+    envs: HashMap<u32, KittyEnv>,
+    /// How long the next failed focus check silences focus checks.
+    backoff: Duration,
+    /// Focus checks are answered empty without a call until then.
+    quiet_until: Option<Instant>,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        // Also reached when the thread panics: the app then sees the remote as off rather
+        // than waiting for an answer that never comes.
+        self.in_flight.store(false, Ordering::SeqCst);
+        set(&self.status, Some(STOPPED.to_string()));
+    }
+}
+
+impl State {
+    fn run(mut self, requests: &Receiver<Request>) {
+        for request in requests {
+            let input = match request {
+                Request::Switch(pid) => Input::Switched {
+                    pid,
+                    result: self.switch(pid),
+                },
+                Request::Focused(pids) => {
+                    let pids = self.focused(&pids);
+                    // Cleared before the answer goes, so the next ask is never dropped.
+                    self.in_flight.store(false, Ordering::SeqCst);
+                    Input::Focused { pids }
+                }
+            };
+            let p = &self.parts;
+            let own = |e: &KittyEnv| instance_socket(e, &p.tmpdir, p.own_uid).is_some();
+            let routed = self.envs.values().any(own);
+            set(&self.status, p.remote.clone().err().filter(|_| !routed));
+            if self.parts.reply.send(Incoming::Reply(input)).is_err() {
+                return;
+            }
+        }
+    }
+
+    /// `pid`'s kitty environment, read on first use only.
+    fn env(&mut self, pid: u32) -> KittyEnv {
+        let procs = self.parts.procs.as_ref();
+        self.envs
+            .entry(pid)
+            .or_insert_with(|| kitty_env(pid, procs))
+            .clone()
+    }
+
+    /// The socket of `env`'s own kitty with `env` as it is, else the main socket with
+    /// `window_id` dropped: window ids are counted per instance, and the main socket may
+    /// belong to another, so the window is found by pid instead.
+    fn route(&self, env: &KittyEnv) -> Result<(Remote, KittyEnv), String> {
+        let p = &self.parts;
+        if let Some(path) = instance_socket(env, &p.tmpdir, p.own_uid) {
+            return Ok((Remote::new(path), env.clone()));
+        }
+        let mut env = env.clone();
+        env.window_id = None;
+        Ok((p.remote.clone()?, env))
+    }
+
+    fn switch(&mut self, pid: u32) -> Result<(), String> {
+        let end = Instant::now().checked_add(self.parts.switch_deadline);
+        let env = self.env(pid);
+        let (remote, env) = self.route(&env)?;
+        let id = if let Some(id) = env.window_id {
+            id
+        } else {
+            let windows = remote.ls(left(end))?;
+            let procs = Some(self.parts.procs.as_ref());
+            window_for(pid, &env, &windows, procs)
+                .ok_or(NO_WINDOW)?
+                .window_id
+        };
+        remote.focus_window(id, left(end))
+    }
+
+    /// Those of `pids` whose window has focus, asking each kitty instance for its `ls` once.
+    /// Forgets the environments of pids not in `pids`. Empty without a call while quiet.
+    fn focused(&mut self, pids: &[u32]) -> Vec<u32> {
+        self.envs.retain(|pid, _| pids.contains(pid));
+        let now = (self.parts.now)();
+        if self.quiet_until.is_some_and(|until| now < until) {
+            return Vec::new();
+        }
+        let end = Instant::now().checked_add(self.parts.focus_deadline);
+        let mut lists: HashMap<PathBuf, Option<Vec<OsWindow>>> = HashMap::new();
+        let mut found = Vec::new();
+        for &pid in pids {
+            let env = self.env(pid);
+            let Ok((remote, env)) = self.route(&env) else {
+                continue;
+            };
+            let windows = lists
+                .entry(remote.path().to_path_buf())
+                .or_insert_with(|| remote.ls(left(end)).ok());
+            if (windows.as_deref())
+                .and_then(|w| window_for(pid, &env, w, None))
+                .is_some_and(|r| r.focused)
+            {
+                found.push(pid);
+            }
+        }
+        if lists.values().any(Option::is_none) {
+            self.quiet_until = now.checked_add(self.backoff);
+            self.backoff = self.backoff.saturating_mul(2).min(BACKOFF_MAX);
+        } else {
+            self.backoff = BACKOFF_START;
+        }
+        found
+    }
+}
+
+/// Whether the process `pid` runs: `<proc_root>/<pid>` exists, or without a `/proc`,
+/// `ps -p <pid>` succeeds.
+pub fn kitty_alive(pid: u32, proc_root: Option<&Path>) -> bool {
+    match proc_root {
+        Some(root) => root.join(pid.to_string()).exists(),
+        None => run_with_deadline("ps", &["-p", &pid.to_string()], false, ALIVE_DEADLINE).is_ok(),
+    }
+}
+
+/// The parts for the real machine: the main socket (`rc::find_socket`, its error in words fit
+/// for a notice) and `TMPDIR` from `env` (`/tmp` when absent), `/proc` when it exists, else
+/// `ps`, and the real clock.
+pub fn system_parts(
+    env: &BTreeMap<String, String>,
+    own_uid: u32,
+    reply: Sender<Incoming>,
+) -> WorkerParts {
+    let proc_root = Some(Path::new("/proc")).filter(|p| p.is_dir());
+    let has = |name: &str| env.contains_key(name);
+    let remote = find_socket(env, own_uid, &|pid| kitty_alive(pid, proc_root)).map_err(|e| {
+        if has("KITTY_WINDOW_ID") && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET") {
+            RESTART.to_string()
+        } else {
+            format!("Enter cannot switch windows: {e}")
+        }
+    });
+    WorkerParts {
+        focus_deadline: FOCUS_DEADLINE,
+        switch_deadline: SWITCH_DEADLINE,
+        remote: remote.map(Remote::new),
+        tmpdir: PathBuf::from(env.get("TMPDIR").map_or("/tmp", String::as_str)),
+        procs: Box::new(SystemProcesses::new(proc_root.is_some())),
+        own_uid,
+        reply,
+        now: Box::new(Instant::now),
+    }
+}

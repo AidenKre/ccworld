@@ -1,3 +1,267 @@
-//! The pixel canvas the art is drawn on, with a checksum to pin finished art.
+//! The pixel canvas the art is drawn on, with a checksum to pin finished art and a PNG
+//! writer so a person can look at it.
+//!
+//! Integers only (ADR 0003): alpha is a `u16` in 0..=256, fractions are `Fx`. Every write
+//! outside the canvas is ignored.
 //!
 //! Must not know: sessions, files, cells.
+
+mod png;
+#[cfg(test)]
+mod tests;
+
+use ccworld_term::Rgb;
+
+use super::fixed::{
+    Fx, HALF, ONE, ceil, clamp_u8, div, floor, fx, hypot, line_points, mul, polygon_spans, round,
+};
+
+/// Opacity from 0 (none) to 256 (full); larger values count as 256.
+pub type Alpha = u16;
+
+/// The full opacity.
+const FULL: i64 = 256;
+
+/// `a` toward `b` by `t`/256 per channel, rounded half up; `t` above 256 counts as 256.
+pub fn mix(a: Rgb, b: Rgb, t: Alpha) -> Rgb {
+    let t = i64::from(t).min(FULL);
+    let ch = |a: u8, b: u8| {
+        let v = (i64::from(a) * (FULL - t) + i64::from(b) * t + 128) >> 8;
+        clamp_u8(i32::try_from(v).unwrap_or(0))
+    };
+    Rgb::new(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b))
+}
+
+/// `c` scaled by `f` (`ONE` is unchanged) per channel, rounded and clamped to 0..=255.
+pub fn shade(c: Rgb, f: Fx) -> Rgb {
+    let ch = |v: u8| clamp_u8(round(mul(fx(i32::from(v)), f)));
+    Rgb::new(ch(c.r), ch(c.g), ch(c.b))
+}
+
+/// A grid of opaque pixels, black at first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Canvas {
+    /// Width in pixels.
+    w: i32,
+    /// Height in pixels.
+    h: i32,
+    /// Row-major pixels, `w * h` of them.
+    px: Vec<Rgb>,
+}
+
+impl Canvas {
+    /// A black canvas; a negative size counts as 0.
+    pub fn new(w: i32, h: i32) -> Canvas {
+        let (w, h) = (w.max(0), h.max(0));
+        let n = usize::try_from(i64::from(w) * i64::from(h)).unwrap_or(0);
+        Canvas {
+            w,
+            h,
+            px: vec![Rgb::default(); n],
+        }
+    }
+
+    /// Width in pixels.
+    pub fn width(&self) -> i32 {
+        self.w
+    }
+
+    /// Height in pixels.
+    pub fn height(&self) -> i32 {
+        self.h
+    }
+
+    /// The index of `(x, y)` in `px`, `None` outside the canvas.
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        if x < 0 || y < 0 || x >= self.w || y >= self.h {
+            return None;
+        }
+        usize::try_from(i64::from(y) * i64::from(self.w) + i64::from(x)).ok()
+    }
+
+    /// The pixel at `(x, y)` for writing, `None` outside the canvas.
+    fn at(&mut self, x: i32, y: i32) -> Option<&mut Rgb> {
+        let i = self.index(x, y)?;
+        self.px.get_mut(i)
+    }
+
+    /// The pixel at `(x, y)`, `None` outside.
+    pub fn get(&self, x: i32, y: i32) -> Option<Rgb> {
+        self.px.get(self.index(x, y)?).copied()
+    }
+
+    /// Replaces the pixel at `(x, y)`; outside is ignored.
+    pub fn set(&mut self, x: i32, y: i32, c: Rgb) {
+        if let Some(p) = self.at(x, y) {
+            *p = c;
+        }
+    }
+
+    /// Every pixel, row-major.
+    pub fn pixels(&self) -> &[Rgb] {
+        &self.px
+    }
+
+    /// FNV-1a 64 over the red, green and blue of each pixel, row-major: the one checksum
+    /// every art test pins.
+    pub fn checksum(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for p in &self.px {
+            for b in [p.r, p.g, p.b] {
+                h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        h
+    }
+
+    /// Copies every pixel of `other`; `false`, with no change, when the sizes differ.
+    pub fn copy_from(&mut self, other: &Canvas) -> bool {
+        if self.w != other.w || self.h != other.h {
+            return false;
+        }
+        self.px.clone_from(&other.px);
+        true
+    }
+
+    /// Mixes `c` into the pixel at `(x, y)` by `a`.
+    pub fn blend(&mut self, x: i32, y: i32, c: Rgb, a: Alpha) {
+        if let Some(p) = self.at(x, y) {
+            *p = mix(*p, c, a);
+        }
+    }
+
+    /// Adds `c` scaled by `a`/256 to the pixel at `(x, y)`, clamped at 255 (light).
+    pub fn add(&mut self, x: i32, y: i32, c: Rgb, a: Alpha) {
+        let a = i32::from(a.min(256));
+        let ch = |o: u8, v: u8| clamp_u8(i32::from(o) + ((i32::from(v) * a + 128) >> 8));
+        if let Some(p) = self.at(x, y) {
+            *p = Rgb::new(ch(p.r, c.r), ch(p.g, c.g), ch(p.b, c.b));
+        }
+    }
+
+    /// Blends the pixels `x0..=x1` of row `y`, clipped to the canvas.
+    pub fn hline(&mut self, x0: i32, x1: i32, y: i32, c: Rgb, a: Alpha) {
+        for x in x0.max(0)..=x1.min(self.w - 1) {
+            self.blend(x, y, c, a);
+        }
+    }
+
+    /// Blends the Bresenham line from `p0` to `p1`, both ends included.
+    pub fn line(&mut self, p0: (i32, i32), p1: (i32, i32), c: Rgb, a: Alpha) {
+        line_points(p0, p1, &mut |x, y| self.blend(x, y, c, a));
+    }
+
+    /// Blends every pixel of the rectangle with corners `p0` and `p1`, ends included.
+    pub fn rect(&mut self, p0: (i32, i32), p1: (i32, i32), c: Rgb, a: Alpha) {
+        for y in p0.1.max(0)..=p1.1.min(self.h - 1) {
+            self.hline(p0.0, p1.0, y, c, a);
+        }
+    }
+
+    /// Blends every pixel whose distance from `centre` is at most `r`. The centre is a pixel
+    /// index; `polygon` works on pixel centres, so add `HALF` to align a disc with one.
+    pub fn disc(&mut self, centre: (Fx, Fx), r: Fx, c: Rgb, a: Alpha) {
+        let x0 = floor(centre.0.saturating_sub(r)).max(0);
+        let x1 = ceil(centre.0.saturating_add(r)).min(self.w - 1);
+        let y0 = floor(centre.1.saturating_sub(r)).max(0);
+        let y1 = ceil(centre.1.saturating_add(r)).min(self.h - 1);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if hypot(fx(x) - centre.0, fx(y) - centre.1) <= r {
+                    self.blend(x, y, c, a);
+                }
+            }
+        }
+    }
+
+    /// Adds light that fades from `a` at `at` to nothing past `radius` pixels. Only the
+    /// pixels on the canvas are visited, so a huge radius costs no more than the canvas.
+    pub fn glow(&mut self, at: (i32, i32), c: Rgb, radius: i32, a: Alpha) {
+        let reach = fx(radius.max(0)).saturating_add(HALF);
+        let span = |at: i32, size: i32| {
+            let lo = (-i64::from(radius)).max(-i64::from(at));
+            let hi = i64::from(radius).min(i64::from(size) - 1 - i64::from(at));
+            lo..=hi
+        };
+        for dy in span(at.1, self.h) {
+            for dx in span(at.0, self.w) {
+                let (dx, dy) = (
+                    i32::try_from(dx).unwrap_or(0),
+                    i32::try_from(dy).unwrap_or(0),
+                );
+                let dist = hypot(fx(dx), fx(dy));
+                if dist > fx(radius) {
+                    continue;
+                }
+                let falloff = ONE - div(dist, reach);
+                let strength = round(mul(fx(i32::from(a)), mul(falloff, falloff)));
+                let strength = Alpha::try_from(strength).unwrap_or(0);
+                self.add(at.0 + dx, at.1 + dy, c, strength);
+            }
+        }
+    }
+
+    /// Fills rows `y0..y1` with a vertical gradient through `stops` (position 0..=256 down
+    /// the rows, colour): the first row is the first stop, the last row the last.
+    pub fn vgrad(&mut self, y0: i32, y1: i32, stops: &[(Alpha, Rgb)]) {
+        let span = (i64::from(y1) - i64::from(y0) - 1).max(1);
+        for y in y0.max(0)..y1.min(self.h) {
+            let t = ((i64::from(y) - i64::from(y0)) * FULL / span).clamp(0, FULL);
+            let Some(c) = gradient_colour(stops, t) else {
+                return;
+            };
+            for x in 0..self.w {
+                self.set(x, y, c);
+            }
+        }
+    }
+
+    /// Fills the polygon with corners `pts`, each pixel blended once.
+    pub fn polygon(&mut self, pts: &[(Fx, Fx)], c: Rgb, a: Alpha) {
+        polygon_spans(pts, &mut |y, x0, x1| self.hline(x0, x1, y, c, a));
+    }
+
+    /// Writes the `Some` pixels of a `width`-wide picture with its top left at `at`.
+    pub fn paste(&mut self, pixels: &[Option<Rgb>], width: i32, at: (i32, i32)) {
+        let w = usize::try_from(width).unwrap_or(0);
+        if w == 0 {
+            return;
+        }
+        for (i, p) in pixels.iter().enumerate() {
+            if let (Some(c), Ok(col), Ok(row)) = (p, i32::try_from(i % w), i32::try_from(i / w)) {
+                self.set(at.0.saturating_add(col), at.1.saturating_add(row), *c);
+            }
+        }
+    }
+
+    /// The canvas as the bytes of an 8-bit RGB PNG (stored deflate); writes no file.
+    pub fn to_png(&self) -> Vec<u8> {
+        let rgb: Vec<u8> = self.px.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+        let (w, h) = (
+            u32::try_from(self.w).unwrap_or(0),
+            u32::try_from(self.h).unwrap_or(0),
+        );
+        png::encode(w, h, &rgb)
+    }
+}
+
+/// The colour of `stops` at position `t` (0..=256): the first colour before the first stop,
+/// the last after the last, mixed between neighbours; `None` without stops.
+fn gradient_colour(stops: &[(Alpha, Rgb)], t: i64) -> Option<Rgb> {
+    let (first, last) = (stops.first()?, stops.last()?);
+    if t <= i64::from(first.0) {
+        return Some(first.1);
+    }
+    for pair in stops.windows(2) {
+        let (&(t0, c0), &(t1, c1)) = (pair.first()?, pair.get(1)?);
+        if t <= i64::from(t1) {
+            let local = (t - i64::from(t0)) * FULL / i64::from(t1.saturating_sub(t0)).max(1);
+            return Some(mix(
+                c0,
+                c1,
+                Alpha::try_from(local.clamp(0, FULL)).unwrap_or(0),
+            ));
+        }
+    }
+    Some(last.1)
+}
