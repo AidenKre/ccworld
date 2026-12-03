@@ -78,6 +78,12 @@ fn a_turns_end_forgets_its_calls() {
         held(Q, 300),
     );
     check_polls(
+        "line at the stop",
+        &first,
+        "200 PermissionRequest t=Bash",
+        held(perm("Bash"), 200),
+    );
+    check_polls(
         "older line",
         &first,
         "190 PreToolUse t=Ask i=q1",
