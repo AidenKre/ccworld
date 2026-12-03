@@ -61,8 +61,8 @@ fn ev(spec: &str, seq: usize) -> EventLine {
     e
 }
 
-/// `"unblock=<ms> end=<ms> line=<ms> err=<ts>:<kind> quota=<ts>"`, any subset. A quota is a
-/// `rate_limit` error at `ts` that resets at `RESET_S` and is also the last line.
+/// `"unblock=<ms> end=<ms> line=<ms> reply=<ms> err=<ts>:<kind> quota=<ts>"`, any subset. A
+/// quota is a `rate_limit` error at `ts` that resets at `RESET_S`.
 fn facts(spec: &str) -> TranscriptFacts {
     let mut f = TranscriptFacts::default();
     for kv in spec.split_whitespace() {
@@ -71,6 +71,7 @@ fn facts(spec: &str) -> TranscriptFacts {
             "unblock" => f.last_unblock_ms = Some(num(v)),
             "end" => f.last_turn_end_ms = Some(num(v)),
             "line" => f.last_line_ms = Some(num(v)),
+            "reply" => f.output = vec![(num(v), 10)],
             "err" => {
                 let (ts, kind) = v.split_once(':').unwrap();
                 let (ts_ms, kind) = (num(ts), kind.to_owned());
@@ -81,7 +82,6 @@ fn facts(spec: &str) -> TranscriptFacts {
                 });
             }
             "quota" => {
-                f.last_line_ms = Some(num(v));
                 f.api_error = Some(ApiError {
                     ts_ms: num(v),
                     kind: "rate_limit".to_owned(),
@@ -98,8 +98,13 @@ fn facts(spec: &str) -> TranscriptFacts {
 }
 
 /// One poll: `"<now> <status> <updated|-> [| event, event] [| facts]"`. An empty event part
-/// is no events; a missing facts part is an unchanged transcript.
+/// is no events; a missing facts part is an unchanged transcript. `"visit <now>"` is the
+/// person looking at the session instead.
 fn step(t: &mut Tracker, spec: &str) -> Vec<Transition> {
+    if let Some(now) = spec.strip_prefix("visit ") {
+        t.visit(num(now));
+        return Vec::new();
+    }
     let mut parts = spec.split('|').map(str::trim);
     let head: Vec<&str> = parts.next().unwrap().split_whitespace().collect();
     let updated = (head[2] != "-").then(|| num(head[2]));
@@ -195,236 +200,250 @@ fn transitions(spec: &str) -> Vec<Transition> {
     spec.split_whitespace().map(one).collect()
 }
 
-/// Cases separated by blank lines. Each is `<start status>: <name>`, then one poll per line
-/// (see `step`), then `=> <activity> | <transitions> | <limit|->` for the state after the last
+/// Each case is a line `<start status>: <name>`, then indented lines: one per poll (see
+/// `step`), then `=> <activity> | <transitions> | <limit|->` for the state after the last
 /// poll, every transition of all polls and whether a plan limit is still active.
 const CASES: &str = "
 busy: a denial clears a main-agent block
-1000 busy - | 1000 PermissionRequest t=Bash i=u1
-3000 busy - | | unblock=2000
-=> working | blocked:Bash:1000 | -
-
+  1000 busy - | 1000 PermissionRequest t=Bash i=u1
+  3000 busy - | | unblock=2000
+  => working | blocked:Bash:1000 | -
 busy: a denial leaves a subagent's block
-1000 busy - | 1000 PermissionRequest t=Bash i=u1 a=x
-3000 busy - | | unblock=2000
-=> blocked:Bash:1000 | blocked:Bash:1000 | -
-
+  1000 busy - | 1000 PermissionRequest t=Bash i=u1 a=x
+  3000 busy - | | unblock=2000
+  => blocked:Bash:1000 | blocked:Bash:1000 | -
 busy: an unblock at the block's own time does not clear it
-1000 busy - | 1000 PermissionRequest t=Bash i=u1
-3000 busy - | | unblock=1000
-=> blocked:Bash:1000 | blocked:Bash:1000 | -
-
+  1000 busy - | 1000 PermissionRequest t=Bash i=u1
+  3000 busy - | | unblock=1000
+  => blocked:Bash:1000 | blocked:Bash:1000 | -
 busy: an unblock between two prompts clears only the older
-3000 busy - | 1000 PermissionRequest t=Bash i=u1, 3000 PreToolUse t=AskUserQuestion i=u2
-4000 busy - | | unblock=2000
-=> blocked:question:3000 | blocked:Bash:1000 | -
-
+  3000 busy - | 1000 PermissionRequest t=Bash i=u1, 3000 PreToolUse t=AskUserQuestion i=u2
+  4000 busy - | | unblock=2000
+  => blocked:question:3000 | blocked:Bash:1000 | -
 busy: a prompt line older than an unblock lands late and is refused
-3000 busy - | | unblock=2000
-4000 busy - | 1500 PermissionRequest t=Bash i=u9
-=> working | | -
-
+  3000 busy - | | unblock=2000
+  4000 busy - | 1500 PermissionRequest t=Bash i=u9
+  => working | | -
 busy: a prompt line newer than an unblock opens
-3000 busy - | | unblock=2000
-4000 busy - | 2500 PermissionRequest t=Bash i=u9
-=> blocked:Bash:2500 | blocked:Bash:2500 | -
-
+  3000 busy - | | unblock=2000
+  4000 busy - | 2500 PermissionRequest t=Bash i=u9
+  => blocked:Bash:2500 | blocked:Bash:2500 | -
 busy: an unblock at 0 is no unblock
-1000 busy - | | unblock=0
-=> working | | -
-
+  1000 busy - | | unblock=0
+  => working | | -
 busy: an unblock with no open prompt leaves Done alone
-1000 busy - | 1000 Stop
-2000 busy - | | unblock=1500
-=> done:1000 | | -
-
+  1000 busy - | 1000 Stop
+  2000 busy - | | unblock=1500
+  => done:1000 | | -
 busy: a quota hit is Limited with one PlanLimitHit and no Errored
-2000 idle 1600 | | quota=1500
-=> limited:1500 | limit:1500 | limit
-
+  2000 idle 1600 | | quota=1500
+  => limited:1500 | limit:1500 | limit
 busy: the same reset time again reports nothing new
-2000 idle 1600 | | quota=1500
-3000 idle 1600 | | quota=2500
-=> limited:2500 | limit:1500 | limit
-
+  2000 idle 1600 | | quota=1500
+  3000 idle 1600 | | quota=2500
+  => limited:2500 | limit:1500 | limit
 busy: Limited holds a millisecond before the reset
-2000 idle 1600 | | quota=1500
-99999 idle 1600
-=> limited:1500 | limit:1500 | limit
-
+  2000 idle 1600 | | quota=1500
+  99999 idle 1600
+  => limited:1500 | limit:1500 | limit
 busy: Limited anchors at the reset
-2000 idle 1600 | | quota=1500
-100000 idle 1600
-=> anchored:100000 | limit:1500 | -
-
+  2000 idle 1600 | | quota=1500
+  100000 idle 1600
+  => anchored:100000 | limit:1500 | -
 busy: a quota that has already lifted is ignored
-100000 busy - | | quota=1500
-=> working | | -
-
+  100000 busy - | | quota=1500
+  => working | | -
 busy: a pending rate limit gives way to a quota hit
-1000 busy - | 1000 StopFailure e=rate_limit
-2000 busy - | | quota=1000
-61000 busy -
-=> limited:1000 | limit:1000 | limit
-
+  1000 busy - | 1000 StopFailure e=rate_limit
+  2000 busy - | | quota=1000
+  61000 busy -
+  => limited:1000 | limit:1000 | limit
 busy: a quota hit seen first is not undone by a late StopFailure
-2000 busy - | | quota=1000
-3000 busy - | 1000 StopFailure e=rate_limit
-61000 busy -
-=> limited:1000 | limit:1000 | limit
-
+  2000 busy - | | quota=1000
+  3000 busy - | 1000 StopFailure e=rate_limit
+  61000 busy -
+  => limited:1000 | limit:1000 | limit
 busy: a plain rate limit errs after a silent minute
-2000 busy - | | err=1000:rate_limit line=1000
-61000 busy -
-=> error:rate_limit:1000 | errored:rate_limit:1000 | -
-
+  2000 busy - | | err=1000:rate_limit line=1000
+  61000 busy -
+  => error:rate_limit:1000 | errored:rate_limit:1000 | -
 busy: a plain rate limit waits a millisecond short of the minute
-2000 busy - | | err=1000:rate_limit line=1000
-60999 busy -
-=> working | | -
-
-busy: a newer line cancels a plain rate limit
-2000 busy - | | err=1000:rate_limit line=1000
-30000 busy - | | err=1000:rate_limit line=20000
-100000 busy -
-=> working | | -
-
-busy: a changed transcript with no newer line keeps a rate limit pending
-2000 busy - | | err=1000:rate_limit line=1000
-3000 busy - | | line=1000
-61000 busy -
-=> error:rate_limit:1000 | errored:rate_limit:1000 | -
-
+  2000 busy - | | err=1000:rate_limit line=1000
+  60999 busy -
+  => working | | -
+busy: a newer reply cancels a plain rate limit
+  2000 busy - | | err=1000:rate_limit line=1000
+  30000 busy - | | err=1000:rate_limit line=20000 reply=20000
+  100000 busy -
+  => working | | -
+busy: a newer real prompt cancels a plain rate limit
+  2000 busy - | | err=1000:rate_limit line=1000
+  30000 busy - | | line=20000 unblock=20000
+  100000 busy -
+  => working | | -
+busy: system lines, a reply and a prompt at the error keep a rate limit pending
+  2000 busy - | | err=1000:rate_limit line=1000
+  3000 busy - | | end=1008 line=20000 reply=1000 unblock=1000
+  61000 busy -
+  => error:rate_limit:1000 | errored:rate_limit:1000 | -
 busy: a rate limit from StopFailure errs after a silent minute
-1000 busy - | 1000 StopFailure e=rate_limit
-61000 busy -
-=> error:rate_limit:1000 | errored:rate_limit:1000 | -
-
+  1000 busy - | 1000 StopFailure e=rate_limit
+  61000 busy -
+  => error:rate_limit:1000 | errored:rate_limit:1000 | -
 busy: server_error errs at once
-2000 busy - | | err=1000:server_error line=1000
-=> error:server_error:1000 | errored:server_error:1000 | -
-
+  2000 busy - | | err=1000:server_error line=1000
+  => error:server_error:1000 | errored:server_error:1000 | -
 busy: an error without a last line errs
-2000 busy - | | err=1000:server_error
-=> error:server_error:1000 | errored:server_error:1000 | -
-
-busy: an error with a newer line after it is old
-3000 busy - | | err=1000:server_error line=2000
-=> working | | -
-
+  2000 busy - | | err=1000:server_error
+  => error:server_error:1000 | errored:server_error:1000 | -
+busy: an error before a real prompt is old
+  3000 busy - | | err=1000:server_error unblock=2000
+  => working | | -
+busy: an error at a real prompt's own time counts
+  3000 busy - | | err=1000:server_error unblock=1000
+  => error:server_error:1000 | errored:server_error:1000 | -
+busy: as written, a quota hit without hooks is Limited
+  5100 idle 5008 | | quota=5000 end=5008 line=5008
+  => limited:5000 | limit:5000 | limit
+busy: as written, a quota hit with hooks is Limited
+  5000 busy - | 5000 StopFailure e=rate_limit
+  5100 idle 5008 | | quota=5000 end=5008 line=5008
+  20000 idle 5008
+  => limited:5000 | limit:5000 | limit
+busy: as written, a server error errs
+  5100 idle 5008 | | err=5000:server_error end=5008 line=5008
+  => error:server_error:5000 | errored:server_error:5000 | -
+busy: as written, a plain rate limit with hooks waits out its minute
+  5000 busy - | 5000 StopFailure e=rate_limit
+  5100 idle 5008 | | err=5000:rate_limit end=5008 line=5008
+  64999 idle 5008
+  => working | | -
+busy: as written, a plain rate limit with hooks errs after its minute
+  5000 busy - | 5000 StopFailure e=rate_limit
+  5100 idle 5008 | | err=5000:rate_limit end=5008 line=5008
+  65000 idle 5008
+  => error:rate_limit:5000 | errored:rate_limit:5000 | -
+busy: as written, a plain rate limit without hooks holds the turn for its minute
+  5100 idle 5008 | | err=5000:rate_limit end=5008 line=5008
+  64999 idle 5008
+  => working | | -
+busy: as written, a plain rate limit without hooks errs after its minute
+  5100 idle 5008 | | err=5000:rate_limit end=5008 line=5008
+  65000 idle 5008
+  => error:rate_limit:5000 | errored:rate_limit:5000 | -
 busy: an error older than the running turn is old
-5000 busy - | 5000 UserPromptSubmit | err=1000:server_error line=1000
-=> working | | -
-
+  5000 busy - | 5000 UserPromptSubmit | err=1000:server_error line=1000
+  => working | | -
 busy: an error at the running turn's start counts
-5000 busy - | 1000 UserPromptSubmit | err=1000:server_error line=1000
-=> error:server_error:1000 | errored:server_error:1000 | -
-
+  5000 busy - | 1000 UserPromptSubmit | err=1000:server_error line=1000
+  => error:server_error:1000 | errored:server_error:1000 | -
 busy: no hooks, busy to idle is Done at the change
-5000 idle 4000
-=> done:4000 | | -
-
+  5000 idle 4000
+  => done:4000 | | -
 busy: no hooks, busy to idle without a time is Done now
-5000 idle -
-=> done:5000 | | -
-
+  5000 idle -
+  => done:5000 | | -
 busy: no hooks, a turn end after the turn began is Done
-2000 busy 1000 | | end=1500
-=> done:1500 | | -
-
+  2000 busy 1000 | | end=1500
+  => done:1500 | | -
 busy: no hooks, a turn end at the turn's start is the last turn
-2000 busy 1000 | | end=1000
-=> working | | -
-
+  2000 busy 1000 | | end=1000
+  => working | | -
 idle: no hooks, idle at start is Anchored
-1000 idle 500
-=> anchored:0 | | -
-
+  1000 idle 500
+  => anchored:0 | | -
 idle: no hooks, a new busy status is Working and its idle Done
-2000 busy 1500
-4000 idle 3000
-=> done:3000 | | -
-
+  2000 busy 1500
+  4000 idle 3000
+  => done:3000 | | -
 idle: no hooks, the old turn's end does not end the new turn
-2000 busy 1500 | | end=1400
-=> working | | -
-
+  2000 busy 1500 | | end=1400
+  => working | | -
 busy: no hooks, a busy status older than the turn end stays Done
-2000 busy 1000 | | end=1500
-3000 busy 1000
-=> done:1500 | | -
-
+  2000 busy 1000 | | end=1500
+  3000 busy 1000
+  => done:1500 | | -
 busy: no hooks, a busy status at the state's own time stays Done
-2000 idle 1000
-3000 busy 1000
-=> done:1000 | | -
-
+  2000 idle 1000
+  3000 busy 1000
+  => done:1000 | | -
+idle: no hooks, a visit before the busy status is read does not hide the turn
+  2000 busy 1500
+  3000 idle 2500
+  visit 3800
+  4000 busy 3500
+  16000 busy 3500 | | end=15000
+  => done:15000 | | -
+busy: no hooks, a busy status already read stays put after a visit
+  2000 busy 1000 | | end=1500
+  visit 3000
+  4000 busy 1000
+  => anchored:3000 | | -
+busy: no hooks, a resume read a poll after the limit lifted is Working
+  2000 idle 1600 | | quota=1500
+  100000 idle 1600
+  101000 busy 100000
+  => working | limit:1500 | -
 busy: no hooks, a busy status without a time stays Done
-2000 idle 1000
-3000 busy -
-=> done:1000 | | -
-
+  2000 idle 1000
+  3000 busy -
+  => done:1000 | | -
 busy: no hooks, a newer busy status leaves an error
-1500 idle 1000 | | err=1200:server_error line=1200
-3000 busy 2000
-=> working | errored:server_error:1200 | -
-
+  1500 idle 1000 | | err=1200:server_error line=1200
+  3000 busy 2000
+  => working | errored:server_error:1200 | -
 busy: idle fallback waits a millisecond short
-1000 busy - | 1000 UserPromptSubmit
-6999 idle 2000
-=> working | | -
-
+  1000 busy - | 1000 UserPromptSubmit
+  6999 idle 2000
+  => working | | -
 busy: idle fallback anchors after the wait
-1000 busy - | 1000 UserPromptSubmit
-7000 idle 2000
-=> anchored:7000 | | -
-
+  1000 busy - | 1000 UserPromptSubmit
+  7000 idle 2000
+  => anchored:7000 | | -
 busy: an event at the status change still lets it anchor
-2000 busy - | 2000 UserPromptSubmit
-10000 idle 2000
-=> anchored:10000 | | -
-
+  2000 busy - | 2000 UserPromptSubmit
+  10000 idle 2000
+  => anchored:10000 | | -
 busy: an event newer than the status change keeps it Working
-2500 busy - | 1000 UserPromptSubmit, 2500 PostToolUse t=Read
-10000 idle 2000
-=> working | | -
-
+  2500 busy - | 1000 UserPromptSubmit, 2500 PostToolUse t=Read
+  10000 idle 2000
+  => working | | -
 busy: idle fallback needs the change time
-1000 busy - | 1000 UserPromptSubmit
-10000 idle -
-=> working | | -
-
+  1000 busy - | 1000 UserPromptSubmit
+  10000 idle -
+  => working | | -
 busy: idle fallback needs an idle status
-1000 busy - | 1000 UserPromptSubmit
-10000 busy 2000
-=> working | | -
-
+  1000 busy - | 1000 UserPromptSubmit
+  10000 busy 2000
+  => working | | -
 busy: idle fallback leaves Done alone
-1000 busy - | 1000 Stop
-10000 idle 1000
-=> done:1000 | | -
-
+  1000 busy - | 1000 Stop
+  10000 idle 1000
+  => done:1000 | | -
 busy: idle fallback waits out a pending rate limit
-1000 busy - | 1000 StopFailure e=rate_limit
-8000 idle 1000
-=> working | | -
-
+  1000 busy - | 1000 StopFailure e=rate_limit
+  8000 idle 1000
+  => working | | -
 busy: with hooks, busy to idle is not Done
-1000 busy - | 1000 UserPromptSubmit
-3000 idle 2000
-=> working | | -
-
+  1000 busy - | 1000 UserPromptSubmit
+  3000 idle 2000
+  => working | | -
 busy: with hooks, a turn end is not Done
-3000 busy 1000 | 1000 UserPromptSubmit | end=2000
-=> working | | -
+  3000 busy 1000 | 1000 UserPromptSubmit | end=2000
+  => working | | -
 ";
 
 #[test]
 fn table() {
-    let cases: Vec<&str> = CASES.trim().split("\n\n").collect();
+    let mut cases: Vec<Vec<&str>> = Vec::new();
+    for line in CASES.trim().lines() {
+        match line.strip_prefix("  ") {
+            Some(body) => cases.last_mut().unwrap().push(body),
+            None => cases.push(vec![line]),
+        }
+    }
     assert!(cases.len() >= 20);
-    for case in cases {
-        let lines: Vec<&str> = case.lines().collect();
+    for lines in cases {
         let (start, name) = lines[0].split_once(": ").unwrap();
         let want = lines.last().unwrap().strip_prefix("=> ").unwrap();
         let want: Vec<&str> = want.split('|').map(str::trim).collect();

@@ -139,6 +139,9 @@ pub struct Tracker {
     last_event_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
     pending_rate_limit: Option<u64>,
+    /// Newest status change time of the session file the no-hook rules have read; a busy
+    /// status no newer than this is a turn already accounted for.
+    status_seen_ms: Option<u64>,
 }
 
 impl Tracker {
@@ -163,6 +166,7 @@ impl Tracker {
             last_event_ms: None,
             plan_limit: None,
             pending_rate_limit: None,
+            status_seen_ms: None,
         }
     }
 

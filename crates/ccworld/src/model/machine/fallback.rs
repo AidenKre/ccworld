@@ -2,8 +2,10 @@
 //! and the plan limit, the rules for a session with no hook events (R13) and the idle fallback
 //! for one with them (R15). They run after the hook rules of each poll.
 //!
-//! A turn's start is the reference for staleness: an API error older than the running turn
-//! belongs to an earlier one. Without hooks the turn starts when the session file turned busy.
+//! An API error is stale once the person or the model moved past it: a real prompt after it,
+//! or a running turn that began after it. Without hooks a turn starts when the session file
+//! turned busy. Claude Code writes bookkeeping lines after every error, so a newer line alone
+//! says nothing.
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
@@ -15,7 +17,7 @@ use crate::claude::sessions::SessionStatus;
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
 use crate::model::types::{Activity, PlanLimit, Transition};
 
-/// How long a rate limit without a plan quota waits for a newer transcript line before it
+/// How long a rate limit without a plan quota waits for a newer reply or prompt before it
 /// counts as an error: Claude Code retries a plain rate limit by itself.
 pub const RATE_LIMIT_SILENCE_MS: u64 = 60_000;
 /// How long a session with hooks may sit idle while still `Working` before it is anchored: an
@@ -75,10 +77,11 @@ fn apply_transcript(
     }
 }
 
-/// The error is still the transcript's newest line and is not older than the running turn,
-/// so it speaks for the session now rather than for a turn the person has moved past.
+/// No real prompt came after the error and the running turn is not newer, so it speaks for
+/// the session now rather than for a turn the person has moved past.
 fn is_current(t: &Tracker, facts: &TranscriptFacts, err: &ApiError) -> bool {
-    facts.last_line_ms.is_none_or(|l| l <= err.ts_ms) && t.turn_start.is_none_or(|s| s <= err.ts_ms)
+    facts.last_unblock_ms.is_none_or(|u| u <= err.ts_ms)
+        && t.turn_start.is_none_or(|s| s <= err.ts_ms)
 }
 
 /// Decision 11: a plan limit is `Limited`, not an error, and is reported once per reset time.
@@ -112,17 +115,17 @@ fn hit_limit(
     t.settle(next, out);
 }
 
-/// Spec R14: a rate limit without a quota is an error only once the transcript has stayed
-/// silent for a minute; any newer line means the retry went on.
+/// Spec R14: a rate limit without a quota is an error only once a minute passes with no newer
+/// reply (the retry went on) or prompt (the person moved on). System lines do not count.
 fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     let Some(ts_ms) = t.pending_rate_limit else {
         return;
     };
-    let newer_line = s
-        .transcript
-        .and_then(|f| f.last_line_ms)
-        .is_some_and(|l| l > ts_ms);
-    if newer_line || matches!(t.activity, Activity::Limited { .. }) {
+    let moved_on = s.transcript.is_some_and(|f| {
+        let reply = f.output.last().is_some_and(|(ts, _)| *ts > ts_ms);
+        reply || f.last_unblock_ms.is_some_and(|u| u > ts_ms)
+    });
+    if moved_on || matches!(t.activity, Activity::Limited { .. }) {
         t.pending_rate_limit = None;
     } else if s.now_ms >= ts_ms.saturating_add(RATE_LIMIT_SILENCE_MS) {
         t.pending_rate_limit = None;
@@ -138,19 +141,22 @@ fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>
 /// transcript's turn ends drive it. It is never `Blocked`, since nothing says so.
 fn apply_no_hooks(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     let updated = s.file.status_updated_at_ms;
-    // A busy status no newer than the current state is the turn that state already ended, and
-    // one without a time cannot be told from it. `Working` has no time, so it never matches.
-    let new_busy = updated
-        .zip(t.activity.since_ms())
-        .is_some_and(|(u, since)| u > since);
-    if s.file.status == Some(SessionStatus::Busy) && new_busy {
+    if s.file.status == Some(SessionStatus::Busy)
+        && t.activity != Activity::Working
+        && updated.is_some_and(|u| is_new_busy(t, u))
+    {
         t.settle(Activity::Working, out);
-        t.turn_start = Some(updated.unwrap_or(s.now_ms));
+        t.turn_start = updated;
     }
+    t.status_seen_ms = t.status_seen_ms.max(updated);
     if t.activity != Activity::Working {
         return;
     }
     let start = *t.turn_start.get_or_insert(updated.unwrap_or(s.now_ms));
+    // As with `idle_prompt` under hooks, a rate limit holds the turn open for its minute.
+    if t.pending_rate_limit.is_some() {
+        return;
+    }
     let turn_end = s
         .transcript
         .and_then(|f| f.last_turn_end_ms)
@@ -161,6 +167,18 @@ fn apply_no_hooks(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
         let since_ms = updated.unwrap_or(s.now_ms);
         t.settle(Activity::Done { since_ms }, out);
     }
+}
+
+/// A busy status changed at `updated_ms` starts a new turn when it changed after the status
+/// last read, and after the state's own time when that time is evidence (a turn end, an idle
+/// change, an error). An `Anchored` time is a poll or a visit: the person can look between
+/// typing a prompt and the status read that shows it, so it is never compared.
+fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
+    let after_state = match &t.activity {
+        Activity::Anchored { .. } => true,
+        a => a.since_ms().is_some_and(|since| updated_ms > since),
+    };
+    after_state && t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
 }
 
 /// Spec R15: with hooks, an interrupt fires no `Stop`, so a session the file has shown idle
@@ -197,6 +215,7 @@ fn apply_limit_expiry(t: &mut Tracker, now_ms: u64, out: &mut Vec<Transition>) {
     }
 }
 
+/// A reset time in seconds as milliseconds, saturating.
 fn reset_ms(resets_at_s: u64) -> u64 {
     resets_at_s.saturating_mul(1000)
 }
