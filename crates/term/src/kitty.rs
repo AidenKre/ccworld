@@ -1,6 +1,6 @@
 //! `Kitty`, the `Terminal` for kitty: raw mode, the text-size probe, diffed frames, decoded
-//! input, notifications, and the terminal put back on drop. Remote control and `open()` come
-//! with the worker.
+//! input, notifications, and the terminal put back on drop or after a panic. Remote calls
+//! go to a `Worker`.
 //!
 //! Must not know: the app's types.
 
@@ -9,6 +9,7 @@ use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
 use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size};
+use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, Terminal};
 use std::collections::VecDeque;
 use std::io::{self, Write};
@@ -26,6 +27,10 @@ const IDLE: Duration = Duration::from_millis(50);
 
 /// The size assumed when `stty size` gives no answer, until the terminal reports one.
 const FALLBACK_SIZE: (u16, u16) = (80, 24);
+
+/// How long `open` waits for the answers to the text-size probe. Kitty answers within
+/// milliseconds; only a terminal that ignores cursor reports costs this much at start-up.
+pub const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Why window switching does not work, while remote control is not set up.
 pub const REMOTE_OFF: &str = "window switching is not set up";
@@ -52,6 +57,18 @@ pub struct Parts {
     pub probe_timeout: Duration,
 }
 
+impl Parts {
+    /// Parts writing to standard output, with `PROBE_TIMEOUT`.
+    pub fn stdout(incoming: mpsc::Receiver<Incoming>, runner: Box<dyn Runner>) -> Parts {
+        Parts {
+            out: Box::new(io::stdout()),
+            incoming,
+            runner,
+            probe_timeout: PROBE_TIMEOUT,
+        }
+    }
+}
+
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
 pub struct Kitty {
     /// Where escape bytes go.
@@ -76,6 +93,8 @@ pub struct Kitty {
     pending: VecDeque<Input>,
     /// When bytes last arrived on standard input.
     last_bytes: Instant,
+    /// Makes the remote calls, or `None` when remote control is not set up.
+    worker: Option<Worker>,
 }
 
 impl Kitty {
@@ -96,6 +115,7 @@ impl Kitty {
             buf: Vec::new(),
             pending: VecDeque::new(),
             last_bytes: Instant::now(),
+            worker: None,
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -108,6 +128,14 @@ impl Kitty {
         let cols = kitty.probe(parts.probe_timeout);
         kitty.caps.text_scale = scale_supported(&cols);
         Ok(kitty)
+    }
+
+    /// This terminal with its remote calls (`focus_session`, `request_focused`,
+    /// `remote_status`) handed to `worker`, whose answers must arrive on `Parts::incoming`.
+    #[must_use]
+    pub fn with_worker(mut self, worker: Worker) -> Kitty {
+        self.worker = Some(worker);
+        self
     }
 
     /// The settings saved at start, for restoring the terminal from a panic hook.
@@ -230,27 +258,50 @@ impl Terminal for Kitty {
     }
 
     fn focus_session(&mut self, pid: u32) {
+        if let Some(worker) = &self.worker {
+            return worker.switch(pid);
+        }
         let result = Err(REMOTE_OFF.to_string());
         self.pending.push_back(Input::Switched { pid, result });
     }
 
-    fn request_focused(&mut self, _pids: &[u32]) {}
+    fn request_focused(&mut self, pids: &[u32]) {
+        self.worker.iter().for_each(|w| w.ask_focused(pids));
+    }
 
     fn remote_status(&self) -> Option<String> {
-        Some(REMOTE_OFF.to_string())
+        match &self.worker {
+            Some(worker) => worker.status(),
+            None => Some(REMOTE_OFF.to_string()),
+        }
     }
 }
 
 impl Drop for Kitty {
     fn drop(&mut self) {
-        // Nothing can be done about a failure here, and the restore must still be tried.
-        match self.out.write_all(LEAVE).and_then(|()| self.out.flush()) {
+        put_back(&mut self.out, self.runner.as_ref(), self.saved.as_deref());
+    }
+}
+
+/// Writes `LEAVE` to `out`, then restores `saved` with `runner` when there is one. Failures
+/// are passed over: nothing can be done about them, and the restore must still be tried.
+pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
+    match out.write_all(LEAVE).and_then(|()| out.flush()) {
+        Ok(()) | Err(_) => {}
+    }
+    if let Some(saved) = saved {
+        match restore(runner, saved) {
             Ok(()) | Err(_) => {}
         }
-        if let Some(saved) = &self.saved {
-            match restore(self.runner.as_ref(), saved) {
-                Ok(()) | Err(_) => {}
-            }
-        }
     }
+}
+
+/// Installs a panic hook that runs `put_back` on standard output with `runner` and `saved`
+/// before the hook that was there, so the panic message lands on the normal screen.
+pub fn install_panic_hook<R: Runner + Sync + 'static>(saved: Option<String>, runner: R) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        put_back(&mut io::stdout(), &runner, saved.as_deref());
+        previous(info);
+    }));
 }
