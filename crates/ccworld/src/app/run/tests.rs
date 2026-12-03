@@ -2,6 +2,7 @@
 //! by its timeout, with sessions written by hand inside a `TempDir`.
 
 mod keep;
+mod late;
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -31,11 +32,14 @@ const START: u64 = 1_700_000_000_000;
 const BORN: u64 = START - 60_000;
 
 /// A `FakeTerminal` whose polls move a shared clock: by the whole timeout when nothing comes,
-/// by half of it when input arrives early, plus any `lag` queued for that poll.
+/// by half of it when input arrives early, plus any `lag` queued for that poll. With `answer`
+/// set, every focus check is answered "nothing focused" by the next poll.
 struct Term {
     fake: FakeTerminal,
     now: Rc<Cell<u64>>,
-    lag: Vec<u64>,
+    lag: Vec<i64>,
+    waits: Vec<u64>,
+    answer: bool,
     presented_at: Vec<u64>,
     fail_present: bool,
     fail_notify: bool,
@@ -51,13 +55,15 @@ impl Terminal for Term {
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input> {
         let batch = self.fake.poll_input(timeout);
         let ms = u64::try_from(timeout.as_millis()).unwrap();
+        self.waits.push(ms);
         let step = if batch.is_empty() { ms } else { ms / 2 };
         let lag = if self.lag.is_empty() {
             0
         } else {
             self.lag.remove(0)
         };
-        self.now.set(self.now.get() + step + lag);
+        self.now
+            .set((self.now.get() + step).saturating_add_signed(lag));
         batch
     }
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
@@ -78,6 +84,11 @@ impl Terminal for Term {
     }
     fn request_focused(&mut self, pids: &[u32]) {
         self.fake.request_focused(pids);
+        if self.answer {
+            self.fake
+                .inputs
+                .push_back(vec![Input::Focused { pids: vec![] }]);
+        }
     }
     fn remote_status(&self) -> Option<String> {
         self.fake.remote_status()
@@ -175,6 +186,8 @@ impl Rig {
             },
             now: Rc::clone(&self.now),
             lag: Vec::new(),
+            waits: Vec::new(),
+            answer: false,
             presented_at: Vec::new(),
             fail_present: false,
             fail_notify: false,
@@ -343,8 +356,10 @@ fn a_done_ship_is_checked_once_a_second_and_a_focus_answer_anchors_it() {
     r.session(61, "d");
     r.ev("d", START + 100, "Stop");
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    term.answer = true;
     r.run(&mut app, &mut src, &mut term, 300).unwrap();
     assert_eq!(term.fake.focus_asks, vec![vec![61]; 60]);
+    assert_eq!(app.asked, None);
     let now = r.now.get();
     assert!(matches!(activity(&app, "d", now), Activity::Done { .. }));
     app.handle(&Input::Focused { pids: vec![61] }, &mut term, now + 1);
@@ -403,7 +418,7 @@ fn a_tick_that_fell_behind_restarts_the_count_from_now() {
 fn a_tick_exactly_one_late_keeps_the_count_and_catches_up_at_once() {
     let r = rig("run-late");
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
-    term.lag = vec![0, TICK_MS];
+    term.lag = vec![0, 200];
     r.run(&mut app, &mut src, &mut term, 4).unwrap();
     let want = [START, START + 400, START + 400, START + 600];
     assert_eq!(term.presented_at, want);

@@ -59,13 +59,15 @@ fn renames_are_saved_once_an_hour() {
     r.session(11, "a");
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
     app.tick(&mut src, &mut term, START).unwrap();
+    assert!(path.exists(), "the first tick marks live renames seen");
+    fs::remove_file(&path).unwrap();
     app.tick(&mut src, &mut term, START + NAMES_SAVE_MS - 1)
         .unwrap();
     assert!(!path.exists());
     app.tick(&mut src, &mut term, START + NAMES_SAVE_MS)
         .unwrap();
     assert!(path.exists());
-    assert_eq!(app.names_saved_ms, START + NAMES_SAVE_MS);
+    assert_eq!(app.names_saved_ms, Some(START + NAMES_SAVE_MS));
     assert_eq!(app.flash(START + NAMES_SAVE_MS), None);
 }
 

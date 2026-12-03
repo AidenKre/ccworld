@@ -99,16 +99,18 @@ impl App {
         term.present(&frame)
     }
 
-    /// Persists renames `/clear` carried to a new id, saves the renames once an hour and
-    /// prunes the notifier once a minute, so neither grows over a day.
+    /// Persists renames `/clear` carried to a new id, marks the live sessions' renames seen on
+    /// the first tick and then once an hour, and prunes the notifier once a minute, so neither
+    /// grows over a day.
     fn keep_names(&mut self, now_ms: u64) {
         for (from, to) in self.fleet.take_carried() {
             if let Err(e) = self.names.carry(&from, &to, now_ms) {
                 self.flash = Some((format!("could not save the name: {e}"), now_ms));
             }
         }
-        if now_ms.saturating_sub(self.names_saved_ms) >= NAMES_SAVE_MS {
-            self.names_saved_ms = now_ms;
+        let since = self.names_saved_ms.map(|t| now_ms.saturating_sub(t));
+        if since.is_none_or(|s| s >= NAMES_SAVE_MS) {
+            self.names_saved_ms = Some(now_ms);
             if let Err(e) = self.names.touch_and_save(&self.fleet.live_ids(), now_ms) {
                 self.flash = Some((format!("could not save the names: {e}"), now_ms));
             }
@@ -127,7 +129,10 @@ impl App {
         let mut send = Vec::new();
         let mut kept = Vec::new();
         for (n, at) in self.held.drain(..) {
-            let pid = n.pid.unwrap_or_default();
+            let Some(pid) = n.pid else {
+                send.push(n);
+                continue;
+            };
             if !answered.contains(&pid) && now_ms.saturating_sub(at) < HOLD_MS {
                 kept.push((n, at));
             } else if !focused.contains(&pid) {
@@ -148,14 +153,16 @@ impl App {
     }
 
     /// Asks which windows have focus when a held notice needs the answer, or at most once per
-    /// [`FOCUS_POLL_MS`] while a Done ship is visible; one check at a time, and one that went
-    /// unanswered for [`FOCUS_POLL_MS`] is given up.
+    /// [`FOCUS_POLL_MS`] while a Done ship is visible, and never while a check is unanswered.
     fn ask_focus(&mut self, view: &FleetView, term: &mut dyn Terminal, now_ms: u64) {
-        let since = self.last_focus_ask_ms.map(|t| now_ms.saturating_sub(t));
-        let quiet = since.is_none_or(|s| s >= FOCUS_POLL_MS);
-        if self.asked.is_some() && !quiet {
+        // The terminal answers every check it takes and drops one asked while another is in
+        // flight, which can last over a second behind a queued switch. Waiting for the answer
+        // means a late one is always for the check in `asked`, never credited to a newer one.
+        if self.asked.is_some() {
             return;
         }
+        let since = self.last_focus_ask_ms.map(|t| now_ms.saturating_sub(t));
+        let quiet = since.is_none_or(|s| s >= FOCUS_POLL_MS);
         let done: BTreeSet<u32> = view
             .ships
             .iter()
@@ -174,8 +181,9 @@ impl App {
 }
 
 /// Runs `app` until it quits, `max_ticks` ticks have run, or a frame cannot be presented.
-/// Input is read until the next tick is due; ticks fall [`TICK_MS`] apart on `clock`, and one
-/// that fell behind by more than a tick starts the count again from now.
+/// Input is read until the next tick is due; ticks fall [`TICK_MS`] apart on `clock`. A tick
+/// that fell behind by more than a tick starts the count again from now, and so does a clock
+/// that stepped back, so no wait is ever longer than a tick.
 pub fn run(
     app: &mut App,
     sources: &mut Sources,
@@ -186,7 +194,12 @@ pub fn run(
     let mut next = clock();
     let mut ticks = 0;
     loop {
-        let wait = next.saturating_sub(clock());
+        let now = clock();
+        // The wall clock can step back (an NTP step after wake, a corrected clock).
+        if next > now + TICK_MS {
+            next = now;
+        }
+        let wait = next.saturating_sub(now);
         for input in term.poll_input(Duration::from_millis(wait)) {
             app.handle(&input, term, clock());
         }

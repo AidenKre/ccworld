@@ -73,8 +73,8 @@ pub struct App {
     pub(crate) asked: Option<Vec<u32>>,
     /// Pids of focus checks answered since the last tick took them.
     pub(crate) answered: BTreeSet<u32>,
-    /// When the renames were last marked seen and saved.
-    pub(crate) names_saved_ms: u64,
+    /// When the renames were last marked seen and saved; `None` until the first tick does it.
+    pub(crate) names_saved_ms: Option<u64>,
     /// When the notifier last forgot the keys of ended sessions.
     pub(crate) pruned_ms: u64,
     /// Set once a notification failed to send; later failures are not shown.
@@ -113,7 +113,7 @@ impl App {
             last_focus_ask_ms: None,
             asked: None,
             answered: BTreeSet::new(),
-            names_saved_ms: parts.started_ms,
+            names_saved_ms: None,
             pruned_ms: parts.started_ms,
             notify_failed: false,
         }
