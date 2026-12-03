@@ -32,6 +32,14 @@ fn read_capped_is_none_for_missing_paths_and_text_that_is_not_utf8() {
 }
 
 #[test]
+fn read_capped_is_an_error_for_a_symlink_loop() {
+    let dir = TempDir::new("loop");
+    symlink("b", dir.path().join("a")).unwrap();
+    symlink("a", dir.path().join("b")).unwrap();
+    assert!(read_capped(&dir.path().join("a"), 10).is_err());
+}
+
+#[test]
 fn read_capped_opens_only_regular_files_but_follows_links_to_them() {
     let dir = TempDir::new("special");
     let fifo = dir.path().join("fifo");
@@ -42,7 +50,10 @@ fn read_capped_opens_only_regular_files_but_follows_links_to_them() {
     let link = dir.path().join("link");
     symlink(dir.write("f", "hello"), &link).unwrap();
     assert_eq!(read_capped(dir.path(), 10).unwrap(), None);
-    assert_eq!(read_capped(&fifo, 10).unwrap(), None);
+    // On a thread, so that a read which blocks on the FIFO fails the test instead of hanging.
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(read_capped(&fifo, 10).unwrap()).unwrap());
+    assert_eq!(rx.recv_timeout(LONG).unwrap(), None);
     assert_eq!(read_capped(&zero, 10).unwrap(), None);
     assert_eq!(read_capped(&link, 10).unwrap().as_deref(), Some("hello"));
 }
@@ -55,6 +66,22 @@ fn run_with_deadline_returns_stdout_and_exit_code() {
     assert_eq!(failed.status, Some(3));
     let missing = run_with_deadline("ccworld-no-such-program", &[], None, LONG);
     assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn run_with_deadline_takes_max_stdout_bytes_and_refuses_one_more() {
+    let max = MAX_STDOUT.to_string();
+    let full = run_with_deadline("head", &["-c", &max, "/dev/zero"], None, LONG).unwrap();
+    assert_eq!(full.stdout.len() as u64, MAX_STDOUT);
+    let over = (MAX_STDOUT + 1).to_string();
+    let err = run_with_deadline("head", &["-c", &over, "/dev/zero"], None, LONG).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn run_with_deadline_refuses_a_deadline_past_the_end_of_time() {
+    let err = run_with_deadline("true", &[], None, Duration::MAX).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 }
 
 #[test]
@@ -72,6 +99,25 @@ fn run_with_deadline_times_out_on_a_slow_program_or_a_held_pipe() {
     // The shell exits at once, but the background `sleep` keeps standard output open.
     let held = run_with_deadline("sh", &["-c", "sleep 1 & echo x"], None, SHORT);
     assert_eq!(held.unwrap_err().kind(), io::ErrorKind::TimedOut);
+}
+
+#[test]
+fn run_with_deadline_leaves_no_zombie_after_a_timeout() {
+    let dir = TempDir::new("zombie");
+    let pid_file = dir.path().join("pid");
+    let script = format!("echo $$ > '{}'; exec sleep 5", pid_file.display());
+    let start = Instant::now();
+    let err = run_with_deadline("sh", &["-c", &script], None, SHORT).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    let pid = fs::read_to_string(&pid_file).unwrap();
+    let ps = run_with_deadline("ps", &["-o", "stat=", "-p", pid.trim()], None, LONG).unwrap();
+    assert_ne!(
+        ps.status,
+        Some(0),
+        "still listed: {:?}",
+        String::from_utf8_lossy(&ps.stdout)
+    );
 }
 
 #[test]
@@ -117,6 +163,34 @@ fn ensure_private_dir_creates_0700_and_accepts_dirs_nobody_else_can_write() {
 }
 
 #[test]
+fn ensure_private_dir_accepts_a_sticky_open_parent_and_refuses_an_open_one() {
+    let dir = TempDir::new("parents");
+    let uid = own_uid(&dir);
+    let sticky = dir_with_mode(&dir, "sticky", 0o1777);
+    ensure_private_dir(&sticky.join("state"), uid).unwrap();
+    let open = dir_with_mode(&dir, "open", 0o777);
+    let err = ensure_private_dir(&open.join("state"), uid).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    let err = ensure_private_dir(&open.join("a/b/state"), uid).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn check_ancestors_refuses_parents_owned_by_another_user_but_not_root() {
+    let dir = TempDir::new("owners");
+    let err = check_ancestors(&dir.path().join("state"), own_uid(&dir) + 1).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    // The directories above the temp dir belong to root, which is accepted, and to us.
+    check_ancestors(&dir.path().join("state"), own_uid(&dir)).unwrap();
+}
+
+#[test]
+fn check_ancestors_of_a_bare_name_checks_the_current_directory() {
+    let err = check_ancestors(Path::new("state"), u32::MAX).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[test]
 fn ensure_private_dir_refuses_open_dirs_links_and_other_owners() {
     let dir = TempDir::new("refused");
     let uid = own_uid(&dir);
@@ -143,9 +217,10 @@ fn temp_files(dir: &Path) -> usize {
         .count()
 }
 
+/// Plants links to `target` at the first `count` temp names a fresh counter gives for `f`.
 fn plant(dir: &Path, count: u64, target: &Path) {
-    let (next, pid) = (TEMP_SEQ.load(Ordering::Relaxed), std::process::id());
-    for n in next..next + count {
+    let pid = std::process::id();
+    for n in 0..count {
         symlink(target, dir.join(format!("f.{pid}.{n}.tmp"))).unwrap();
     }
 }
@@ -162,20 +237,33 @@ fn write_atomic_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
 }
 
 #[test]
-fn write_atomic_steps_over_planted_links_and_gives_up_when_all_are_taken() {
+fn create_temp_steps_over_planted_links_without_following_them() {
     let dir = TempDir::new("planted");
     let victim = dir.write("victim", "untouched");
-    let file = dir.path().join("f");
     plant(dir.path(), TEMP_TRIES - 1, &victim);
-    write_atomic(&file, b"mine", 0o600).unwrap();
-    assert_eq!(fs::read(&file).unwrap(), b"mine");
+    let seq = AtomicU64::new(0);
+    let (tmp, mut file) = create_temp(&dir.path().join("f"), OsStr::new("f"), 0o600, &seq).unwrap();
+    let last = TEMP_TRIES - 1;
+    assert_eq!(
+        tmp,
+        dir.path()
+            .join(format!("f.{}.{last}.tmp", std::process::id()))
+    );
+    file.write_all(b"mine").unwrap();
+    assert_eq!(fs::read(&tmp).unwrap(), b"mine");
     assert_eq!(fs::read(&victim).unwrap(), b"untouched");
-    // Tests running alongside take numbers too, so far more names are planted than one
-    // call tries.
-    plant(dir.path(), 4 * TEMP_TRIES, &victim);
-    let err = write_atomic(&file, b"again", 0o600).unwrap_err();
+}
+
+#[test]
+fn create_temp_gives_up_when_every_name_it_tries_is_taken() {
+    let dir = TempDir::new("taken");
+    let victim = dir.write("victim", "untouched");
+    plant(dir.path(), TEMP_TRIES, &victim);
+    let seq = AtomicU64::new(0);
+    let err = create_temp(&dir.path().join("f"), OsStr::new("f"), 0o600, &seq).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(fs::read(&file).unwrap(), b"mine");
+    assert_eq!(seq.load(Ordering::Relaxed), TEMP_TRIES);
+    assert_eq!(fs::read(&victim).unwrap(), b"untouched");
 }
 
 #[test]
