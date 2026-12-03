@@ -1,3 +1,218 @@
-//! Integer geometry: points, rectangles and lines.
+//! The world's fixed geography and the camera in fixed point: which world point is land, and
+//! the world to screen transform at both pixel sizes, so every art layer places things the
+//! same way. One-pixel differences from the float art are accepted (ADR 0003).
 //!
-//! Must not know: sessions, files, cells.
+//! Must not know: sessions, files, cells, painting.
+
+mod tables;
+#[cfg(test)]
+mod tests;
+
+use ccworld_term::Rgb;
+
+use super::fixed::{Fx, ONE, cos, div, fx, mul, round, sin};
+
+pub use tables::*;
+
+/// An ellipse in world units: centre and radii.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ellipse {
+    /// Centre x.
+    pub cx: Fx,
+    /// Centre y.
+    pub cy: Fx,
+    /// Radius along x.
+    pub rx: Fx,
+    /// Radius along y.
+    pub ry: Fx,
+}
+
+/// A house: its world position, width and wall colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct House {
+    /// World x.
+    pub x: Fx,
+    /// World y.
+    pub y: Fx,
+    /// Width in world units.
+    pub w: Fx,
+    /// Wall colour.
+    pub wall: Rgb,
+}
+
+/// The art's wobble weights (0.13, 0.1, 0.08) and the crag's wobble share (0.8), in 1/256.
+const W1: Fx = 33;
+/// See `W1`.
+const W2: Fx = 26;
+/// See `W1`.
+const W3: Fx = 20;
+/// See `W1`.
+const CRAG_WOBBLE: Fx = 205;
+/// 3.1 and 4.3 in 1/256, the divisors of the fine wobble term.
+const D31: Fx = 794;
+/// See `D31`.
+const D43: Fx = 1101;
+
+/// Whether the point is inside `e` grown by `grow`, with the coast pushed in by `w`.
+pub fn inside(x: Fx, y: Fx, e: &Ellipse, w: Fx, grow: Fx) -> bool {
+    let dx = div(x - e.cx, e.rx + grow);
+    let dy = div(y - e.cy, e.ry + grow);
+    mul(dx, dx) + mul(dy, dy) + w < ONE
+}
+
+/// A smooth pseudo-random offset that makes coasts irregular; the same point always gives
+/// the same value.
+pub fn wobble(x: Fx, y: Fx) -> Fx {
+    let broad = mul(W1, mul(sin(div(x, fx(7)) + ONE), cos(div(y, fx(5)))));
+    let diagonal = mul(W2, sin(div(x + y, fx(9))));
+    let fine = mul(W3, sin(div(x, D31) + div(y, D43)));
+    broad + diagonal + fine
+}
+
+/// Which landmass a world point is on: 0 for the home island, 1.. for islets, `None` for
+/// sea. The bay is sea.
+pub fn land(x: Fx, y: Fx) -> Option<u8> {
+    if inside(x, y, &BAY, 0, 0) {
+        return None;
+    }
+    let w = wobble(x, y);
+    if inside(x, y, &BODY, w, 0) || inside(x, y, &EAST_POINT, w, 0) {
+        return Some(0);
+    }
+    (1u8..)
+        .zip(ISLETS.iter())
+        .find(|(_, e)| inside(x, y, e, w, 0))
+        .map(|(i, _)| i)
+}
+
+/// Whether the point is on the crag the lighthouse stands on.
+pub fn crag(x: Fx, y: Fx) -> bool {
+    inside(x, y, &CRAG, mul(CRAG_WOBBLE, wobble(x, y)), 0)
+}
+
+/// The camera: a fixed zoom at pixel multiplier `k`, with the screen's key rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct View {
+    /// Pixel multiplier: 1 coarse, 2 fine.
+    pub k: i32,
+    /// World to screen scale in `Fx` (0.52 per pixel at k = 1).
+    pub s: Fx,
+    /// Picture width in pixels.
+    pub w: i32,
+    /// Picture height in pixels.
+    pub h: i32,
+    /// The horizon row.
+    pub hz: i32,
+    /// The last sea row.
+    pub bottom: i32,
+}
+
+impl View {
+    /// The view for pixel multiplier `k`, clamped to 1..=2.
+    pub fn new(k: i32) -> View {
+        let k = k.clamp(1, 2);
+        View {
+            k,
+            s: 133 * k,
+            w: 272 * k,
+            h: 160 * k,
+            hz: 26 * k,
+            bottom: 160 * k - 12 * k,
+        }
+    }
+
+    /// The screen pixel a world point lands on.
+    pub fn to_screen(&self, wx: Fx, wy: Fx) -> (i32, i32) {
+        let x = fx(self.w / 2) + mul(wx - CX, self.s);
+        let y = fx(86 * self.k) + mul(wy - CY, self.s);
+        (round(x), round(y))
+    }
+
+    /// A world length as a screen length of at least `lo`.
+    pub fn len(&self, v: Fx, lo: i32) -> i32 {
+        round(mul(v, self.s)).max(lo)
+    }
+
+    /// The world point at the centre of a screen pixel's top-left corner.
+    pub fn to_world(&self, x: i32, y: i32) -> (Fx, Fx) {
+        (
+            CX + div(fx(x - self.w / 2), self.s),
+            CY + div(fx(y - 86 * self.k), self.s),
+        )
+    }
+
+    /// Whether row `y` is open sea, clear of the horizon and the bottom edge.
+    pub fn on_sea_row(&self, y: i32) -> bool {
+        self.hz + 2 <= y && y < self.bottom - 2
+    }
+
+    /// The pixel size of one label cell.
+    pub fn label_cell(&self) -> (i32, i32) {
+        (2 * self.k, 4 * self.k)
+    }
+}
+
+/// Which landmass and crag every screen pixel stands on, for rows `hz + 1 ..= bottom`.
+#[derive(Clone, Debug)]
+pub struct LandMask {
+    /// Picture width.
+    w: i32,
+    /// First row held.
+    y0: i32,
+    /// Last row held.
+    y1: i32,
+    /// The landmass at each pixel, row by row.
+    land: Vec<Option<u8>>,
+    /// Whether each pixel is crag on the home island.
+    crag: Vec<bool>,
+}
+
+impl LandMask {
+    /// Samples the world once for every pixel of `view`.
+    pub fn new(view: &View) -> LandMask {
+        let (y0, y1) = (view.hz + 1, view.bottom);
+        let mut land_px = Vec::new();
+        let mut crag_px = Vec::new();
+        for y in y0..=y1 {
+            for x in 0..view.w {
+                let (wx, wy) = view.to_world(x, y);
+                let l = land(wx, wy);
+                land_px.push(l);
+                crag_px.push(l == Some(0) && crag(wx, wy));
+            }
+        }
+        LandMask {
+            w: view.w,
+            y0,
+            y1,
+            land: land_px,
+            crag: crag_px,
+        }
+    }
+
+    /// The pixel's index, or `None` outside the mask.
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        if !(0..self.w).contains(&x) || !(self.y0..=self.y1).contains(&y) {
+            return None;
+        }
+        usize::try_from((y - self.y0) * self.w + x).ok()
+    }
+
+    /// The landmass under a pixel: `None` for sea and for pixels outside the mask.
+    pub fn landmass(&self, x: i32, y: i32) -> Option<u8> {
+        self.index(x, y)
+            .and_then(|i| self.land.get(i).copied().flatten())
+    }
+
+    /// Whether the pixel is land; false outside the mask.
+    pub fn is_land(&self, x: i32, y: i32) -> bool {
+        self.landmass(x, y).is_some()
+    }
+
+    /// Whether the pixel is crag; false outside the mask.
+    pub fn is_crag(&self, x: i32, y: i32) -> bool {
+        self.index(x, y)
+            .and_then(|i| self.crag.get(i).copied())
+            .unwrap_or(false)
+    }
+}
