@@ -4,6 +4,7 @@ const AMBER_C: Rgb = Rgb::new(255, 196, 92);
 const RED_C: Rgb = Rgb::new(230, 60, 50);
 const OFF_C: Rgb = Rgb::new(26, 16, 12);
 const HULL_C: Rgb = Rgb::new(92, 56, 40);
+const SNOW: Rgb = Rgb::new(228, 236, 248);
 const RIGS: [Rig; 3] = [Rig::Ship, Rig::Brig, Rig::Sloop];
 
 fn look(rig: Rig) -> ShipLook {
@@ -25,14 +26,13 @@ fn count(s: &ShipSprite, c: Rgb) -> usize {
 /// Pixels that look like sailcloth: light and neutral (snow on the deck is the same for
 /// every sail state and cancels out of comparisons).
 fn cloth(s: &ShipSprite) -> usize {
+    let all = s.sprite.pixels().iter().flatten();
+    all.filter(|&&c| cloth_px(c)).count()
+}
+
+fn cloth_px(c: Rgb) -> bool {
     let near = |a: u8, b: u8| a.abs_diff(b) <= 12;
-    let pale = |c: &Rgb| c.r >= 110 && near(c.r, c.b) && near(c.r, c.g);
-    s.sprite
-        .pixels()
-        .iter()
-        .flatten()
-        .filter(|c| pale(c))
-        .count()
+    c.r >= 110 && near(c.r, c.b) && near(c.r, c.g)
 }
 
 #[test]
@@ -40,13 +40,13 @@ fn sprite_size_follows_the_art_for_every_rig() {
     // (rig, len, width, height) worked out from the art's formulas.
     let sizes = [
         (Rig::Ship, 9, 17, 16),
-        (Rig::Ship, 18, 28, 23),
-        (Rig::Ship, 30, 42, 33),
-        (Rig::Ship, 40, 54, 40),
+        (Rig::Ship, 18, 28, 24),
+        (Rig::Ship, 30, 42, 34),
+        (Rig::Ship, 40, 54, 41),
         (Rig::Brig, 9, 17, 15),
         (Rig::Brig, 18, 28, 22),
         (Rig::Brig, 30, 42, 31),
-        (Rig::Brig, 40, 54, 38),
+        (Rig::Brig, 40, 54, 37),
         (Rig::Sloop, 9, 17, 16),
         (Rig::Sloop, 18, 28, 23),
         (Rig::Sloop, 30, 42, 33),
@@ -226,10 +226,10 @@ fn pinned(rig: Rig) -> ShipSprite {
 #[test]
 fn the_ship_rig_at_length_30_is_pinned() {
     let s = pinned(Rig::Ship);
-    assert_eq!(s.sprite.checksum(), 17_316_635_122_000_400_135);
-    assert_eq!(s.sprite.get(18, 32), Some(Rgb::new(55, 34, 24)), "keel");
+    assert_eq!(s.sprite.checksum(), 14_669_300_150_590_086_184);
+    assert_eq!(s.sprite.get(18, 33), Some(Rgb::new(55, 34, 24)), "keel");
     assert_eq!(
-        s.sprite.get(25, 25),
+        s.sprite.get(25, 26),
         Some(Rgb::new(58, 40, 30)),
         "foot of the foremast"
     );
@@ -243,7 +243,7 @@ fn the_ship_rig_at_length_30_is_pinned() {
 #[test]
 fn the_brig_rig_at_length_30_is_pinned() {
     let s = pinned(Rig::Brig);
-    assert_eq!(s.sprite.checksum(), 4_201_353_815_660_217_165);
+    assert_eq!(s.sprite.checksum(), 6_554_264_560_849_078_465);
     assert_eq!(s.sprite.get(18, 30), Some(Rgb::new(55, 34, 24)), "keel");
     assert_eq!(
         s.sprite.get(23, 23),
@@ -260,7 +260,7 @@ fn the_brig_rig_at_length_30_is_pinned() {
 #[test]
 fn the_sloop_rig_at_length_30_is_pinned() {
     let s = pinned(Rig::Sloop);
-    assert_eq!(s.sprite.checksum(), 11_571_813_067_835_656_028);
+    assert_eq!(s.sprite.checksum(), 3_336_819_796_856_991_638);
     assert_eq!(s.sprite.get(18, 32), Some(Rgb::new(55, 34, 24)), "keel");
     assert_eq!(
         s.sprite.get(18, 25),
@@ -272,4 +272,93 @@ fn the_sloop_rig_at_length_30_is_pinned() {
         Some(LANTERN_DONE)
     );
     assert_eq!(s.sprite.get(41, 0), None, "empty corner");
+}
+
+/// How many separate stacks of rigging stand above the deck: runs of columns holding cloth,
+/// yards or a mast, split by columns of bare sea.
+fn stacks(s: &ShipSprite) -> usize {
+    let wood = Rgb::new(58, 40, 30);
+    let rows = 0..=s.sprite.height() - 14;
+    let busy = |x: i32| {
+        rows.clone().any(|y| {
+            s.sprite
+                .get(x, y)
+                .is_some_and(|c| c == wood || c == SNOW || cloth_px(c))
+        })
+    };
+    let cols: Vec<bool> = (0..s.sprite.width()).map(busy).collect();
+    cols.iter()
+        .enumerate()
+        .filter(|&(i, &on)| on && (i == 0 || !cols[i - 1]))
+        .count()
+}
+
+#[test]
+fn the_rigs_show_three_two_and_one_stacks_of_sail() {
+    for (rig, want) in [(Rig::Ship, 3), (Rig::Brig, 2), (Rig::Sloop, 1)] {
+        for len in [28, 40] {
+            let s = ship_sprite(len, &look(rig));
+            assert_eq!(stacks(&s), want, "{rig:?} at {len}");
+        }
+    }
+}
+
+#[test]
+fn the_ships_main_is_the_tallest_mast_and_the_brigs_are_alike() {
+    let top = |rig: Rig, nth: usize| {
+        let d = Dims::new(28, rig);
+        d.masts[nth].top
+    };
+    assert!(top(Rig::Ship, 1) < top(Rig::Ship, 0) - 3 && top(Rig::Ship, 1) < top(Rig::Ship, 2) - 1);
+    assert!(top(Rig::Brig, 0).abs_diff(top(Rig::Brig, 1)) <= 1);
+}
+
+#[test]
+fn the_sloop_flies_a_mainsail_aft_of_its_mast_and_no_yards() {
+    let s = ship_sprite(28, &look(Rig::Sloop));
+    let d = Dims::new(28, Rig::Sloop);
+    let m = &d.masts[0];
+    let row = m.top + 8;
+    assert!(
+        s.sprite.get(m.x - 3, row).is_some_and(cloth_px),
+        "mainsail aft"
+    );
+    let yard =
+        (m.x - 4..m.x + 5).filter(|&x| s.sprite.get(x, m.top + 2) == Some(Rgb::new(58, 40, 30)));
+    assert_eq!(yard.count(), 1, "only the mast is wood there");
+}
+
+#[test]
+fn a_masthead_light_is_two_by_two_on_long_hulls_and_one_pixel_on_short() {
+    let on = |len| {
+        let l = ShipLook {
+            masthead: Some(LANTERN_DONE),
+            ..look(Rig::Brig)
+        };
+        count(&ship_sprite(len, &l), LANTERN_DONE) - 1
+    };
+    assert_eq!((on(28), on(30)), (4, 4));
+    assert_eq!((on(27), on(18)), (1, 1));
+}
+
+#[test]
+fn every_length_18_ship_is_pinned() {
+    let sums: Vec<u64> = RIGS
+        .iter()
+        .map(|&r| ship_sprite(18, &look(r)).sprite.checksum())
+        .collect();
+    assert_eq!(
+        sums,
+        [
+            7_106_961_183_064_456_499,
+            16_116_163_627_062_194_011,
+            927_256_400_946_198_667
+        ]
+    );
+}
+
+#[test]
+fn the_gallery_entries_are_registered() {
+    let names: Vec<&str> = crate::gallery::registry().iter().map(|e| e.name).collect();
+    assert!(names.contains(&"ship-rigs") && names.contains(&"ship-gunports"));
 }

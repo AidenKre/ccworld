@@ -1,0 +1,190 @@
+//! The ship's rigging: masts, yards, sails, flags and the masthead lantern.
+//!
+//! Must not know: the hull or the deck, beyond where the masts stand.
+
+use super::{CANVAS, Dims, PENNANT, ROPE, Rig, SNOW, Sails, ShipLook, WOOD, pct, pt};
+use crate::world::canvas::shade;
+use crate::world::fixed::{Fx, ONE, div, mul, pow_unit, sin};
+use crate::world::sprite::Sprite;
+
+/// The masts, the bowsprit and the rigging between them.
+pub(super) fn masts(sp: &mut Sprite, d: &Dims) {
+    let (bx, by) = (d.sx + d.l - 1, d.cy - super::lift(d.l, ONE));
+    sp.line((bx, by), d.tip, WOOD);
+    let tall = d.tallest();
+    if d.l >= 18 {
+        sp.line((tall.x, tall.top), d.tip, ROPE);
+        sp.line((tall.x, tall.top), (d.sx, d.far_at(d.sx)), ROPE);
+    }
+    for m in &d.masts {
+        sp.line((m.x, m.base), (m.x, m.top), WOOD);
+    }
+}
+
+/// One square sail: a trapezoid `half` wide at the top, one wider at the foot, belly to the bow.
+fn sail(sp: &mut Sprite, d: &Dims, (mx, yt, yb): (i32, i32, i32), half: i32, tone: Fx) {
+    let bulge = if d.l >= 18 { pct(d.l, 3).max(1) } else { 0 };
+    let den = (yb - yt).max(1);
+    for y in yt..=yb {
+        let k = y - yt;
+        let reach = half + i32::from(2 * k >= den);
+        let belly = (bulge * 8 * k * (den - k) + den * den) / (2 * den * den);
+        let x0 = mx - reach + belly;
+        let span = (2 * reach).max(1);
+        for x in x0..=mx + reach + belly {
+            let mut shine = if d.l >= 30 {
+                let along = div(x - x0, span);
+                let arg = (mul(along, 159) + 31).min(ONE);
+                let wave = pow_unit(sin(mul(arg, 804)), 384);
+                let lit = 169 + mul(107, wave);
+                if (x - mx).rem_euclid(4) == 0 {
+                    mul(lit, 241)
+                } else {
+                    lit
+                }
+            } else if 4 * (x - x0) < span {
+                195
+            } else if 100 * (x - x0) > 85 * span {
+                269
+            } else {
+                ONE
+            };
+            if y == yb && yb > yt {
+                shine = mul(shine, 205);
+            }
+            sp.put(x, y, shade(CANVAS, mul(shine, tone)));
+        }
+    }
+}
+
+/// A fore-and-aft sail hanging aft of a mast: `(mx, y1, y2)` are the mast column, the top and
+/// the foot, `w` how far aft the foot reaches.
+fn fore_and_aft(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
+    let quad = [
+        pt(mx - 1, y1),
+        pt(mx - w, y1 + 2),
+        pt(mx - w - 1, y2),
+        pt(mx - 1, y2),
+    ];
+    sp.polygon(&quad, shade(CANVAS, 215));
+}
+
+/// The sloop's gaff mainsail, set in full, reefed to its lower part or furled on its boom.
+fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
+    let m = &d.masts[0];
+    let hgt = m.base - m.top;
+    let foot = d.far_at(m.x) - 2;
+    let w = pct(d.l, 34).max(3);
+    match state {
+        Sails::Set => fore_and_aft(sp, (m.x, m.top + pct(hgt, 14), foot), w),
+        Sails::Half => fore_and_aft(sp, (m.x, m.top + pct(hgt, 46), foot), w),
+        Sails::Furled => sp.line((m.x - w, foot), (m.x - 1, foot), shade(CANVAS, 225)),
+    }
+}
+
+/// The closest another mast stands to `m`, in columns; the room its yards must share.
+fn room(d: &Dims, mx: i32) -> i32 {
+    let gap = d.masts.iter().map(|o| (o.x - mx).abs()).filter(|&g| g > 0);
+    gap.min().unwrap_or(i32::MAX)
+}
+
+/// The yards and square sails of mast `i`, no wider than the room beside it allows, so that
+/// sea shows between the stacks of sail.
+fn square_sails(sp: &mut Sprite, d: &Dims, i: usize, state: Sails) {
+    let m = &d.masts[i];
+    let hgt = m.base - m.top;
+    let (props, widths): (&[i32], &[i32]) = if hgt >= 18 {
+        (&[25, 33, 42], &[20, 27, 34])
+    } else {
+        (&[42, 58], &[24, 34])
+    };
+    let tone = [220, 256, 238][i % 3];
+    let reach = (room(d, m.x) / 2 - 2).max(1);
+    let mizzen = d.rig == Rig::Ship && i == 0;
+    let mut y = m.top + if hgt >= 10 { 2 } else { 1 };
+    let zone = d.far_at(m.x) - 2 - y;
+    for (k, (&p, &w)) in props.iter().zip(widths).enumerate() {
+        let sh = pct(zone, p).max(2);
+        let half = pct(hgt, w).max(1).min(reach);
+        let skipped = mizzen && k + 1 == props.len();
+        let want = !skipped && (state == Sails::Set || (state == Sails::Half && k == 0));
+        sp.line((m.x - half - 1, y), (m.x + half + 1, y), WOOD);
+        for x in m.x - half - 1..m.x + half + 2 {
+            if x.rem_euclid(4) != 0 {
+                sp.put(x, y - 1, SNOW);
+            }
+        }
+        if want {
+            sail(sp, d, (m.x, y + 1, y + sh - 1), half, tone);
+        } else if !skipped {
+            sp.line((m.x - half, y + 1), (m.x + half, y + 1), shade(CANVAS, 225));
+        }
+        y += sh + 1;
+    }
+    if mizzen && state != Sails::Furled {
+        let y1 = m.base - pct(hgt, 55);
+        fore_and_aft(sp, (m.x, y1, d.far_at(m.x) - 2), pct(d.l, 15));
+    }
+}
+
+/// Square sails or the gaff mainsail, and the jib unless furled.
+pub(super) fn sails(sp: &mut Sprite, d: &Dims, state: Sails) {
+    if d.rig == Rig::Sloop {
+        mainsail(sp, d, state);
+    } else {
+        for i in 0..d.masts.len() {
+            square_sails(sp, d, i, state);
+        }
+    }
+    if state != Sails::Furled {
+        jib(sp, d);
+    }
+}
+
+/// The triangular sail between the foremast and the bowsprit.
+fn jib(sp: &mut Sprite, d: &Dims) {
+    let Some(m) = d.masts.last() else { return };
+    let fh = m.base - m.top;
+    let (tx, ty) = d.tip;
+    let tri = [
+        pt(m.x + 1, m.top + pct(fh, 15)),
+        pt(tx - 1, ty),
+        pt(m.x + 1, m.base - pct(fh, 40)),
+    ];
+    sp.polygon(&tri, shade(CANVAS, 230));
+    if d.l >= 18 {
+        let seam = (m.x + 1, m.top + pct(fh, 36));
+        sp.line(seam, (tx - 1, ty), shade(CANVAS, 159));
+    }
+}
+
+/// The pennant, the signal flag and the masthead lantern; returns the lantern's point. The
+/// lantern is 2 by 2 on long hulls so it reads as a light and not as the stern lantern.
+pub(super) fn flags(sp: &mut Sprite, d: &Dims, look: &ShipLook) -> Option<(i32, i32)> {
+    let tall = d.tallest();
+    for k in 1..(d.l / 7).max(3) {
+        sp.put(tall.x + k, tall.top + (k / 2) % 2, PENNANT);
+    }
+    if let (Some(c), Some(fore)) = (look.flag, d.masts.last()) {
+        let (fw, fh) = if d.l >= 26 {
+            (5, 4)
+        } else if d.l >= 18 {
+            (4, 3)
+        } else {
+            (3, 2)
+        };
+        for yy in 0..fh {
+            for xx in 1..=fw {
+                sp.put(fore.x + xx, fore.top + yy, c);
+            }
+        }
+    }
+    let c = look.masthead?;
+    let big = i32::from(d.l >= 28);
+    for dy in 0..=big {
+        for dx in 0..=big {
+            sp.put(tall.x + dx, tall.top - 1 - dy, c);
+        }
+    }
+    Some((tall.x, tall.top - 1))
+}

@@ -24,7 +24,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             what_it_shows: "The three-masted ship, the brig and the sloop side by side, \
                 first with every sail set, then half set, then furled.",
             check: &[
-                "the ship, brig and sloop differ at a glance: three masts, two, one",
+                "in the first frame, with every sail set, you can count three narrow stacks of sail on the ship, two broad ones on the brig and one big mainsail on the sloop",
                 "every ship is upright, the stern at the left and the bowsprit at the right",
                 "sails set shows the most canvas, half sails less, furled least",
                 "each ship has a wooden hull with a lit stern lantern and a red pennant",
@@ -138,5 +138,15 @@ mod tests {
         };
         assert_eq!((reds(0), reds(8)), (0, 0));
         assert!(reds(16) >= 4);
+        let flag = super::Rgb::new(255, 214, 60);
+        let gold = super::Rgb::new(255, 214, 110);
+        for f in &frames {
+            let n = |c| f.px.iter().filter(|&&p| p == c).count();
+            assert_eq!(
+                (n(flag), n(gold)),
+                (20, 5),
+                "flag, stern and masthead lights"
+            );
+        }
     }
 }

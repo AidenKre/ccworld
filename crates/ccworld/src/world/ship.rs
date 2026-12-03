@@ -3,6 +3,7 @@
 //!
 //! Must not know: sessions, files, cells, the sea it floats on.
 
+mod rig;
 #[cfg(test)]
 mod tests;
 
@@ -103,8 +104,8 @@ const WALE: Rgb = Rgb::new(176, 132, 72);
 /// Masts as (position along the hull, height) in percent of the hull length.
 const fn masts_of(rig: Rig) -> &'static [(i32, i32)] {
     match rig {
-        Rig::Ship => &[(20, 46), (47, 62), (74, 54)],
-        Rig::Brig => &[(30, 58), (68, 52)],
+        Rig::Ship => &[(20, 44), (47, 66), (74, 54)],
+        Rig::Brig => &[(30, 56), (68, 54)],
         Rig::Sloop => &[(50, 62)],
     }
 }
@@ -238,13 +239,8 @@ impl Dims {
 
     /// The tallest mast, first on a tie.
     fn tallest(&self) -> &Mast {
-        let mut best = &self.masts[0];
-        for m in &self.masts {
-            if m.base - m.top > best.base - best.top {
-                best = m;
-            }
-        }
-        best
+        let rev = self.masts.iter().rev();
+        rev.max_by_key(|m| m.base - m.top).unwrap_or(&self.masts[0])
     }
 }
 
@@ -283,8 +279,7 @@ fn hull(sp: &mut Sprite, d: &Dims, seed: u64) -> Vec<(i32, i32)> {
             sp.put(x, c.near + 2, WALE);
         }
         if c.u > 31 && c.u < 220 && i % 3 == 1 && c.near < c.bottom {
-            let y = (c.bottom - 1).min(c.near + 3).max(c.near + 1);
-            ports.push((x, y.min(c.bottom)));
+            ports.push((x, (c.bottom - 1).min(c.near + 3).max(c.near + 1)));
         }
         // The quarterdeck step: the column nearest 22% along the hull.
         if d.l >= 18 && (100 * i - 22 * (d.l - 1)).abs() * 2 * d.l < 100 * (d.l - 1) {
@@ -317,156 +312,6 @@ fn deck_and_ports(sp: &mut Sprite, d: &Dims, ports: &[(i32, i32)], look: &ShipLo
     }
 }
 
-/// The masts, the bowsprit and the rigging between them.
-fn masts(sp: &mut Sprite, d: &Dims) {
-    let (bx, by) = (d.sx + d.l - 1, d.cy - lift(d.l, ONE));
-    sp.line((bx, by), d.tip, WOOD);
-    let tall = d.tallest();
-    if d.l >= 18 {
-        sp.line((tall.x, tall.top), d.tip, ROPE);
-        sp.line((tall.x, tall.top), (d.sx, d.far_at(d.sx)), ROPE);
-    }
-    for m in &d.masts {
-        sp.line((m.x, m.base), (m.x, m.top), WOOD);
-    }
-}
-
-/// One square sail: a trapezoid `half` wide at the top, one wider at the foot, belly to the bow.
-fn sail(sp: &mut Sprite, d: &Dims, (mx, yt, yb): (i32, i32, i32), half: i32, tone: Fx) {
-    let bulge = if d.l >= 18 { pct(d.l, 3).max(1) } else { 0 };
-    let den = (yb - yt).max(1);
-    for y in yt..=yb {
-        let k = y - yt;
-        let reach = half + i32::from(2 * k >= den);
-        let belly = (bulge * 8 * k * (den - k) + den * den) / (2 * den * den);
-        let x0 = mx - reach + belly;
-        let span = (2 * reach).max(1);
-        for x in x0..=mx + reach + belly {
-            let mut shine = if d.l >= 30 {
-                let along = div(x - x0, span);
-                let arg = (mul(along, 159) + 31).min(ONE);
-                let wave = pow_unit(sin(mul(arg, 804)), 384);
-                let lit = 169 + mul(107, wave);
-                if (x - mx).rem_euclid(4) == 0 {
-                    mul(lit, 241)
-                } else {
-                    lit
-                }
-            } else if 4 * (x - x0) < span {
-                195
-            } else if 100 * (x - x0) > 85 * span {
-                269
-            } else {
-                ONE
-            };
-            if y == yb && yb > yt {
-                shine = mul(shine, 205);
-            }
-            sp.put(x, y, shade(CANVAS, mul(shine, tone)));
-        }
-    }
-}
-
-/// Yards, square sails, the spanker on the mizzen and the jib.
-fn sails(sp: &mut Sprite, d: &Dims, state: Sails) {
-    let ship = d.rig == Rig::Ship;
-    for (i, m) in d.masts.iter().enumerate() {
-        let hgt = m.base - m.top;
-        let three = hgt >= 18;
-        let (props, widths): (&[i32], &[i32]) = if three {
-            (&[25, 33, 42], &[20, 27, 34])
-        } else {
-            (&[42, 58], &[24, 34])
-        };
-        let tone = if d.masts.len() > 1 {
-            [220, 256, 238][i % 3]
-        } else {
-            ONE
-        };
-        let mut y = m.top + if hgt >= 10 { 2 } else { 1 };
-        let zone = d.far_at(m.x) - 2 - y;
-        let mizzen = ship && i == 0;
-        for (k, (&p, &w)) in props.iter().zip(widths).enumerate() {
-            let sh = pct(zone, p).max(2);
-            let half = pct(hgt, w).max(1);
-            let skipped = mizzen && k + 1 == props.len();
-            let want = !skipped && (state == Sails::Set || (state == Sails::Half && k == 0));
-            sp.line((m.x - half - 1, y), (m.x + half + 1, y), WOOD);
-            for x in m.x - half - 1..m.x + half + 2 {
-                if x.rem_euclid(4) != 0 {
-                    sp.put(x, y - 1, SNOW);
-                }
-            }
-            if want {
-                sail(sp, d, (m.x, y + 1, y + sh - 1), half, tone);
-            } else if !skipped {
-                sp.line((m.x - half, y + 1), (m.x + half, y + 1), shade(CANVAS, 225));
-            }
-            y += sh + 1;
-        }
-        if mizzen && state != Sails::Furled {
-            let y1 = m.base - pct(hgt, 55);
-            let y2 = d.far_at(m.x) - 2;
-            let w = pct(d.l, 15);
-            let quad = [
-                pt(m.x - 1, y1),
-                pt(m.x - w, y1 + 2),
-                pt(m.x - w - 1, y2),
-                pt(m.x - 1, y2),
-            ];
-            sp.polygon(&quad, shade(CANVAS, 215));
-        }
-    }
-    if state != Sails::Furled {
-        jib(sp, d);
-    }
-}
-
-/// The triangular sail between the foremast and the bowsprit.
-fn jib(sp: &mut Sprite, d: &Dims) {
-    let Some(m) = d.masts.last() else { return };
-    let fh = m.base - m.top;
-    let (tx, ty) = d.tip;
-    let tri = [
-        pt(m.x + 2, m.top + pct(fh, 15)),
-        pt(tx - 1, ty),
-        pt(m.x + 2, m.base - pct(fh, 40)),
-    ];
-    sp.polygon(&tri, shade(CANVAS, 230));
-    if d.l >= 18 {
-        sp.line(
-            (m.x + 2, m.top + pct(fh, 36)),
-            (tx - 1, ty),
-            shade(CANVAS, 159),
-        );
-    }
-}
-
-/// The pennant, the signal flag and the masthead lantern; returns the lantern's point.
-fn flags(sp: &mut Sprite, d: &Dims, look: &ShipLook) -> Option<(i32, i32)> {
-    let tall = d.tallest();
-    for k in 1..(d.l / 7).max(3) {
-        sp.put(tall.x + k, tall.top + (k / 2) % 2, PENNANT);
-    }
-    if let (Some(c), Some(fore)) = (look.flag, d.masts.last()) {
-        let (fw, fh) = if d.l >= 26 {
-            (5, 4)
-        } else if d.l >= 18 {
-            (4, 3)
-        } else {
-            (3, 2)
-        };
-        for yy in 0..fh {
-            for xx in 1..=fw {
-                sp.put(fore.x + xx, fore.top + yy, c);
-            }
-        }
-    }
-    let c = look.masthead?;
-    sp.put(tall.x, tall.top - 1, c);
-    Some((tall.x, tall.top - 1))
-}
-
 /// The ship of `look.rig` with a hull `len` pixels long (at least 9).
 pub fn ship_sprite(len: i32, look: &ShipLook) -> ShipSprite {
     let l = len.max(9);
@@ -474,13 +319,13 @@ pub fn ship_sprite(len: i32, look: &ShipLook) -> ShipSprite {
     let mut sp = Sprite::new(d.tw, d.th);
     let ports = hull(&mut sp, &d, look.seed);
     deck_and_ports(&mut sp, &d, &ports, look);
-    masts(&mut sp, &d);
-    sails(&mut sp, &d, look.sails);
+    rig::masts(&mut sp, &d);
+    rig::sails(&mut sp, &d, look.sails);
     let mut lanterns = vec![(d.sx, d.far_at(d.sx) - 2)];
     // Last, so no sail or rope hides the lantern.
     sp.put(d.sx, lanterns[0].1 + 1, WOOD);
     sp.put(d.sx, lanterns[0].1, GOLD);
-    lanterns.extend(flags(&mut sp, &d, look));
+    lanterns.extend(rig::flags(&mut sp, &d, look));
     ShipSprite {
         sprite: sp,
         lanterns,
