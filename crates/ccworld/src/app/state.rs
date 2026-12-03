@@ -123,7 +123,12 @@ impl App {
             }
             Input::NotificationClicked { id } => {
                 if let Some((session, pid)) = self.notifier.target(id) {
-                    self.switch(session, pid, term);
+                    // A pid outlives its session and may be reused by another program.
+                    if self.fleet.pid_of(&session) == Some(pid) {
+                        self.switch(session, pid, term);
+                    } else {
+                        self.raise("session ended".to_owned(), now_ms);
+                    }
                 }
             }
             Input::Focused { pids } => self.focused.extend(pids),
@@ -183,6 +188,16 @@ impl App {
     /// What a key did in the open rename editor. The name is saved to disk first and shown only
     /// once saved, so the screen never shows a name that a restart would lose.
     fn handle_rename(&mut self, outcome: RenameOutcome, now_ms: u64) {
+        // What Enter on the untouched editor gives: saving it would pin a derived name.
+        let untouched = self.rename.as_ref().and_then(|r| {
+            let name = self.fleet.name_of(&r.id)?;
+            Some(RenameState::new(&r.id, &name).key(Key::Enter))
+        });
+        let outcome = if untouched.as_ref() == Some(&outcome) {
+            RenameOutcome::Cancel
+        } else {
+            outcome
+        };
         match outcome {
             RenameOutcome::Editing => {}
             RenameOutcome::Cancel => self.rename = None,

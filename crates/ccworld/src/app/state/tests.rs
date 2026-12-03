@@ -401,3 +401,62 @@ fn a_new_app_starts_with_nothing_pending() {
     assert!(app.focused.is_empty());
     assert_eq!((app.date)(&["+%z"]), None);
 }
+
+#[test]
+fn a_click_for_a_session_that_ended_flashes_and_switches_nothing() {
+    let dir = TempDir::new("app-gone");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = FakeTerminal::default();
+    let snap = Snapshot {
+        now_ms: NOW,
+        sessions: vec![file("a", 11, 1), file("b", 12, 2)],
+        alive: BTreeSet::from([11, 12]),
+        ..Snapshot::default()
+    };
+    app.fleet.update(&snap);
+    let click = Input::NotificationClicked {
+        id: "ccw-1".to_owned(),
+    };
+    app.handle(&click, &mut term, NOW);
+    assert_eq!(term.switches, Vec::<u32>::new());
+    assert!(app.pending_switch.is_empty());
+    assert_eq!(app.flash(NOW), Some("session ended"));
+}
+
+#[test]
+fn a_click_for_a_session_now_in_another_pid_switches_nothing() {
+    let dir = TempDir::new("app-reused");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = FakeTerminal::default();
+    let snap = Snapshot {
+        now_ms: NOW,
+        sessions: vec![file("a", 11, 1), file("b", 12, 2), file("c", 14, 3)],
+        alive: BTreeSet::from([11, 12, 14]),
+        ..Snapshot::default()
+    };
+    app.fleet.update(&snap);
+    let click = Input::NotificationClicked {
+        id: "ccw-1".to_owned(),
+    };
+    app.handle(&click, &mut term, NOW);
+    assert_eq!(term.switches, Vec::<u32>::new());
+    assert_eq!(app.flash(NOW), Some("session ended"));
+}
+
+#[test]
+fn enter_on_an_unchanged_rename_cancels_and_pins_nothing() {
+    let dir = TempDir::new("app-same");
+    let path = dir.path().join("names.json");
+    let mut app = app(&path);
+    let mut term = FakeTerminal::default();
+    select(&mut app, "b");
+    press(&mut app, &mut term, &[Key::Char('r'), Key::Enter]);
+    assert_eq!(app.rename, None);
+    assert!(!path.exists());
+    assert_eq!(app.names.get("b"), None);
+    let retyped = [Key::Char('r'), Key::Char('x'), Key::Backspace, Key::Enter];
+    press(&mut app, &mut term, &retyped);
+    assert_eq!(app.rename, None);
+    assert!(!path.exists());
+    assert_eq!(app.flash(NOW), None);
+}
