@@ -86,7 +86,12 @@ fn probe_ps_finds_our_own_pid() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let got = probe_starts(&[me, 0], now, false);
+    // A pid that existed and was reaped is a valid argument to every `ps`; pid 0 is a syntax
+    // error to procps, which then prints nothing at all.
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    let gone_pid = gone.id();
+    gone.wait().unwrap();
+    let got = probe_starts(&[me, gone_pid], now, false);
     assert_eq!(got.len(), 1);
     assert!(got[&me] <= now);
     assert!(got[&me] + 3600 > now);
