@@ -7,7 +7,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ccworld_term::{Input, Key, Terminal};
 
@@ -69,8 +69,9 @@ pub struct App {
     pub(crate) held: Vec<(Notice, u64)>,
     /// When the terminal was last asked which windows have focus.
     pub(crate) last_focus_ask_ms: Option<u64>,
-    /// The pids of the focus check in flight; the terminal answers one at a time.
-    pub(crate) asked: Option<Vec<u32>>,
+    /// Focus checks a coming answer may belong to, oldest first, each with its pids and when it
+    /// was asked: the one in flight and those given up without an answer.
+    pub(crate) asked: VecDeque<(Vec<u32>, u64)>,
     /// Pids of focus checks answered since the last tick took them.
     pub(crate) answered: BTreeSet<u32>,
     /// When the renames were last marked seen and saved; `None` until the first tick does it.
@@ -111,7 +112,7 @@ impl App {
             focused: BTreeSet::new(),
             held: Vec::new(),
             last_focus_ask_ms: None,
-            asked: None,
+            asked: VecDeque::new(),
             answered: BTreeSet::new(),
             names_saved_ms: None,
             pruned_ms: parts.started_ms,
@@ -148,7 +149,15 @@ impl App {
             }
             Input::Focused { pids } => {
                 self.focused.extend(pids);
-                self.answered.extend(self.asked.take().unwrap_or_default());
+                // An answer names no check, and the terminal drops a check asked while another
+                // is in flight, so it may answer any of `asked`. Only the pids every one of
+                // them covered are credited, so a late answer never stands for a newer check.
+                if let Some((first, _)) = self.asked.pop_front() {
+                    let covered = first
+                        .into_iter()
+                        .filter(|p| self.asked.iter().all(|(pids, _)| pids.contains(p)));
+                    self.answered.extend(covered.collect::<Vec<u32>>());
+                }
             }
             _ => {}
         }

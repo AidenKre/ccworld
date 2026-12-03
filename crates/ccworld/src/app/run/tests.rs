@@ -362,7 +362,7 @@ fn a_done_ship_is_checked_once_a_second_and_a_focus_answer_anchors_it() {
     term.answer = true;
     r.run(&mut app, &mut src, &mut term, 300).unwrap();
     assert_eq!(term.fake.focus_asks, vec![vec![61]; 60]);
-    assert_eq!(app.asked, None);
+    assert_eq!(app.asked, std::collections::VecDeque::new());
     let now = r.now.get();
     assert!(matches!(activity(&app, "d", now), Activity::Done { .. }));
     app.handle(&Input::Focused { pids: vec![61] }, &mut term, now + 1);

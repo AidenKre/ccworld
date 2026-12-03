@@ -65,3 +65,50 @@ fn a_held_notice_without_a_window_is_sent_at_once() {
     assert_eq!(sent, [held(None, 1, START).0]);
     assert_eq!(app.held, [held(Some(5), 2, START)]);
 }
+
+#[test]
+fn an_unanswered_check_is_given_up_after_its_deadline() {
+    let r = rig("run-giveup");
+    r.session(61, "d");
+    r.ev("d", START - 100, "Stop");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    app.tick(&mut src, &mut term, START + ASK_DEADLINE_MS - 1)
+        .unwrap();
+    assert_eq!(term.fake.focus_asks, [vec![61]]);
+    app.tick(&mut src, &mut term, START + ASK_DEADLINE_MS)
+        .unwrap();
+    assert_eq!(term.fake.focus_asks, [vec![61], vec![61]]);
+}
+
+#[test]
+fn given_up_checks_are_forgotten_after_a_minute() {
+    let r = rig("run-forget");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    let kept = (vec![8], START + 1 - 60_000);
+    app.asked = [(vec![7], START - 60_000), kept.clone()].into();
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert_eq!(app.asked, [kept]);
+}
+
+#[test]
+fn an_answer_after_the_give_up_is_not_credited_to_the_newer_checks_pids() {
+    let r = rig("run-stale-answer");
+    r.session(61, "d");
+    r.session(41, "a");
+    r.ev("d", START - 100, "Stop");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    r.ev("a", START + ASK_DEADLINE_MS - 100, "PermissionRequest");
+    app.tick(&mut src, &mut term, START + ASK_DEADLINE_MS)
+        .unwrap();
+    assert_eq!(term.fake.focus_asks, [vec![61], vec![41, 61]]);
+    let late = START + ASK_DEADLINE_MS + 100;
+    app.handle(&Input::Focused { pids: vec![] }, &mut term, late);
+    app.tick(&mut src, &mut term, late + 100).unwrap();
+    assert_eq!(term.fake.notes, Vec::<Notification>::new());
+    assert_eq!(app.held.len(), 1);
+    app.handle(&Input::Focused { pids: vec![] }, &mut term, late + 150);
+    app.tick(&mut src, &mut term, late + 200).unwrap();
+    assert_eq!(term.fake.notes.len(), 1);
+}

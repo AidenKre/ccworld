@@ -30,6 +30,12 @@ pub const HOLD_MS: u64 = 500;
 pub const FOCUS_POLL_MS: u64 = 1_000;
 /// Milliseconds between marking the live sessions' renames seen and saving them.
 pub const NAMES_SAVE_MS: u64 = 3_600_000;
+/// How long a focus check may go unanswered before another is asked. The terminal answers
+/// within its 250 ms deadline, or up to 1.25 s when a window switch is queued ahead; while
+/// remote control is down an answer may never come.
+pub const ASK_DEADLINE_MS: u64 = 5_000;
+/// How long a given-up check is still counted as one a late answer might belong to.
+const ASK_FORGET_MS: u64 = 60_000;
 /// Milliseconds between prunes of the notifier's memory.
 const PRUNE_MS: u64 = 60_000;
 /// Most notices held at once; past it the oldest is sent without waiting.
@@ -153,12 +159,17 @@ impl App {
     }
 
     /// Asks which windows have focus when a held notice needs the answer, or at most once per
-    /// [`FOCUS_POLL_MS`] while a Done ship is visible, and never while a check is unanswered.
+    /// [`FOCUS_POLL_MS`] while a Done ship is visible. One check at a time: the next waits for
+    /// the answer, or gives the check up after [`ASK_DEADLINE_MS`], since while remote control
+    /// is down an answer may never come.
     fn ask_focus(&mut self, view: &FleetView, term: &mut dyn Terminal, now_ms: u64) {
-        // The terminal answers every check it takes and drops one asked while another is in
-        // flight, which can last over a second behind a queued switch. Waiting for the answer
-        // means a late one is always for the check in `asked`, never credited to a newer one.
-        if self.asked.is_some() {
+        let age = |at: &u64| now_ms.saturating_sub(*at);
+        self.asked.retain(|(_, at)| age(at) < ASK_FORGET_MS);
+        if self
+            .asked
+            .back()
+            .is_some_and(|(_, at)| age(at) < ASK_DEADLINE_MS)
+        {
             return;
         }
         let since = self.last_focus_ask_ms.map(|t| now_ms.saturating_sub(t));
@@ -175,7 +186,7 @@ impl App {
         }
         let pids: Vec<u32> = held.union(&done).copied().collect();
         term.request_focused(&pids);
-        self.asked = Some(pids);
+        self.asked.push_back((pids, now_ms));
         self.last_focus_ask_ms = Some(now_ms);
     }
 }

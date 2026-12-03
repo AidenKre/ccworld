@@ -448,9 +448,9 @@ fn a_focus_answer_marks_the_pids_of_the_check_in_flight_answered() {
     let dir = TempDir::new("app-answer");
     let mut app = app(&dir.path().join("names.json"));
     let mut term = FakeTerminal::default();
-    app.asked = Some(vec![11, 13]);
+    app.asked = VecDeque::from([(vec![11, 13], NOW)]);
     app.handle(&Input::Focused { pids: vec![13] }, &mut term, NOW);
-    assert_eq!(app.asked, None);
+    assert_eq!(app.asked, VecDeque::new());
     assert_eq!(app.answered, BTreeSet::from([11, 13]));
     app.handle(&Input::Focused { pids: vec![12] }, &mut term, NOW);
     assert_eq!(app.answered, BTreeSet::from([11, 13]));
