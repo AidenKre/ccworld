@@ -142,6 +142,9 @@ pub struct Tracker {
     /// Newest status change time of the session file the no-hook rules have read; a busy
     /// status no newer than this is a turn already accounted for.
     status_seen_ms: Option<u64>,
+    /// Time of the newest API error the transcript rules have applied or found past; an error
+    /// no newer is never applied again, since the transcript's facts come back every poll.
+    error_handled_ms: Option<u64>,
 }
 
 impl Tracker {
@@ -167,6 +170,7 @@ impl Tracker {
             plan_limit: None,
             pending_rate_limit: None,
             status_seen_ms: None,
+            error_handled_ms: None,
         }
     }
 

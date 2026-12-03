@@ -18,6 +18,7 @@ mod samples;
 mod ship_sprite;
 #[cfg(test)]
 mod tests;
+mod text_composer;
 
 use std::fmt::Write as _;
 use std::fs;

@@ -5,7 +5,7 @@
 
 use ccworld_term::{Cell, Frame, Style};
 
-use super::font::GLYPHS;
+use super::font::glyph;
 use super::{Rgb, RgbFrame};
 
 /// A glyph's width in pixels at scale 1.
@@ -15,7 +15,7 @@ const GLYPH_H: u16 = 7;
 
 /// `frame` drawn with every cell `cell_w` x `cell_h` pixels. Each cell is filled with its
 /// background, then a printable ASCII char is drawn in its foreground with a 5 x 7 bitmap
-/// font, centred in the cell, and any other char as a filled foreground box of that glyph
+/// font, centred in the cell, and `·`, `…` and `▏` from the font, and any other char as a filled foreground box of that glyph
 /// area. A wide char's box runs over the `Covered` cell to its right; a `Scaled` char is drawn
 /// at `scale` times the size over its whole block. `Covered` cells draw nothing themselves.
 pub fn raster(frame: &Frame, cell_w: u16, cell_h: u16) -> RgbFrame {
@@ -87,10 +87,7 @@ impl Canvas {
         let area_h = u32::from(GLYPH_H) * k32;
         let gx = x0 + block_w.saturating_sub(area_w) / 2;
         let gy = y0 + block_h.saturating_sub(area_h) / 2;
-        let glyph = u32::from(ch)
-            .checked_sub(0x20)
-            .and_then(|i| GLYPHS.get(usize::try_from(i).ok()?));
-        let Some(columns) = glyph else {
+        let Some(columns) = glyph(ch) else {
             self.fill((gx, gy), (area_w, area_h), style.fg);
             return;
         };
@@ -238,5 +235,39 @@ mod tests {
         );
         let out = raster(&frame, 3, 4);
         assert_eq!(picture(&out, (0, 0), (3, 4)), [".#.", ".#.", "###", ".#."]);
+    }
+
+    #[test]
+    fn raster_draws_the_ui_symbols_as_shapes_not_boxes() {
+        let mut frame = Frame::new(
+            3,
+            1,
+            Cell::Glyph {
+                ch: ' ',
+                style: style(BG, BG),
+            },
+        );
+        for (i, ch) in ['\u{B7}', '\u{2026}', '\u{258F}'].into_iter().enumerate() {
+            let cell = Cell::Glyph {
+                ch,
+                style: style(FG, BG),
+            };
+            frame.set(u16::try_from(i).unwrap_or(0), 0, cell);
+        }
+        let out = raster(&frame, 7, 9);
+        let blank = ".......";
+        let dot = [
+            blank, blank, blank, blank, "..##...", "..##...", blank, blank, blank,
+        ];
+        let cut = [
+            blank, blank, blank, blank, blank, blank, blank, ".#.#.#.", blank,
+        ];
+        let bar = [
+            blank, ".#.....", ".#.....", ".#.....", ".#.....", ".#.....", ".#.....", ".#.....",
+            blank,
+        ];
+        assert_eq!(picture(&out, (0, 0), (7, 9)), dot);
+        assert_eq!(picture(&out, (7, 0), (7, 9)), cut);
+        assert_eq!(picture(&out, (14, 0), (7, 9)), bar);
     }
 }

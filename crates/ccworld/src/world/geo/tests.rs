@@ -1,0 +1,299 @@
+//! Tests for `geo`.
+
+use super::*;
+
+/// Land and crag pixels over the whole picture.
+fn count(view: &View) -> (usize, usize) {
+    let m = LandMask::new(view);
+    let mut lands = 0;
+    let mut crags = 0;
+    for y in 0..view.h {
+        for x in 0..view.w {
+            lands += usize::from(m.is_land(x, y));
+            crags += usize::from(m.is_crag(x, y));
+        }
+    }
+    (lands, crags)
+}
+
+#[test]
+fn constants_equal_the_art_times_256() {
+    assert_eq!((CX, CY), (136 * 256, 86 * 256));
+    assert_eq!(
+        BODY,
+        Ellipse {
+            cx: fx(136),
+            cy: fx(86),
+            rx: fx(80),
+            ry: fx(30)
+        }
+    );
+    assert_eq!(
+        ISLETS[3],
+        Ellipse {
+            cx: fx(60),
+            cy: fx(-10),
+            rx: fx(20),
+            ry: fx(7)
+        }
+    );
+    assert_eq!((LIGHT, CHURCH), ((fx(138), fx(76)), (fx(182), fx(93))));
+    assert_eq!(
+        (SKERRIES[0], SKERRIES[13]),
+        ((fx(240), fx(128), fx(8)), (fx(300), fx(172), fx(8)))
+    );
+    assert_eq!(
+        (ICE[0], ICE[17]),
+        ((fx(226), fx(134), fx(10)), (fx(30), fx(10), fx(7)))
+    );
+    assert_eq!(PINES.len(), 46);
+    assert_eq!(
+        (PINES[0], PINES[45]),
+        ((fx(84), fx(70)), (fx(-38), fx(147)))
+    );
+    assert_eq!((LAMPS[0], LAMPS[8]), ((fx(22), fx(88)), (fx(96), fx(104))));
+    assert_eq!(PATHS.map(<[_]>::len), [7, 4, 4, 2]);
+    assert_eq!(PATHS[0][6], (fx(70), fx(92)));
+    assert_eq!(
+        HOUSES[0],
+        House {
+            x: fx(150),
+            y: fx(80),
+            w: fx(7),
+            wall: WHITE
+        }
+    );
+    assert_eq!(
+        HOUSES[18],
+        House {
+            x: fx(362),
+            y: fx(143),
+            w: fx(7),
+            wall: OCHRE
+        }
+    );
+    assert_eq!(
+        RED,
+        Rgb {
+            r: 132,
+            g: 46,
+            b: 42
+        }
+    );
+    assert_eq!(
+        SHADOW,
+        Rgb {
+            r: 120,
+            g: 140,
+            b: 178
+        }
+    );
+}
+
+#[test]
+fn inside_is_strict_and_grows() {
+    let e = Ellipse {
+        cx: fx(10),
+        cy: fx(20),
+        rx: fx(4),
+        ry: fx(2),
+    };
+    assert!(inside(fx(10), fx(20), &e, 0, 0));
+    assert!(inside(fx(13), fx(20), &e, 0, 0));
+    assert!(!inside(fx(14), fx(20), &e, 0, 0));
+    assert!(!inside(fx(10), fx(22), &e, 0, 0));
+    assert!(inside(fx(10), fx(21), &e, 0, 0));
+    assert!(inside(fx(14), fx(20), &e, 0, fx(1)));
+    assert!(!inside(fx(10), fx(21), &e, 200, 0));
+}
+
+#[test]
+fn inside_adds_the_wobble_term_to_the_sum() {
+    let e = Ellipse {
+        cx: fx(0),
+        cy: fx(0),
+        rx: fx(10),
+        ry: fx(10),
+    };
+    // At x = 5 the squared distance is 0.25, so a wobble of 0.7 leaves 0.95 < 1 but 0.8 does not.
+    assert!(inside(fx(5), 0, &e, 179, 0));
+    assert!(!inside(fx(5), 0, &e, 205, 0));
+}
+
+#[test]
+fn wobble_is_pinned() {
+    let got = [
+        wobble(0, 0),
+        wobble(fx(136), fx(86)),
+        wobble(fx(-200), fx(0)),
+        wobble(fx(300), fx(150)),
+    ];
+    assert_eq!(got, [28, 4, -35, -13]);
+}
+
+#[test]
+fn wobble_stays_within_its_weights() {
+    for x in (-300..400).step_by(13) {
+        for y in (-50..250).step_by(11) {
+            let w = wobble(fx(x), fx(y));
+            assert!(w.abs() <= W1 + W2 + W3, "{x},{y}: {w}");
+        }
+    }
+}
+
+#[test]
+fn land_finds_each_landmass_and_the_sea() {
+    assert_eq!(land(LIGHT.0, LIGHT.1), Some(0));
+    assert!(crag(LIGHT.0, LIGHT.1));
+    for (i, e) in ISLETS.iter().enumerate() {
+        assert_eq!(
+            land(e.cx, e.cy),
+            Some(u8::try_from(i + 1).unwrap_or(0)),
+            "islet {i}"
+        );
+    }
+    assert_eq!(land(BAY.cx, BAY.cy), None);
+    assert_eq!(land(fx(-200), 0), None);
+    assert_eq!(land(EAST_POINT.cx, EAST_POINT.cy), Some(0));
+}
+
+#[test]
+fn crag_is_a_small_part_of_the_island() {
+    assert!(crag(CRAG.cx, CRAG.cy));
+    assert!(crag(CRAG.cx + CRAG.rx - fx(8), CRAG.cy));
+    assert!(!crag(fx(60), fx(100)));
+    assert!(!crag(CX, fx(110)));
+}
+
+#[test]
+fn view_sizes_follow_k() {
+    let one = View::new(1);
+    assert_eq!(
+        (one.k, one.s, one.w, one.h, one.hz, one.bottom),
+        (1, 133, 272, 160, 26, 148)
+    );
+    let two = View::new(2);
+    assert_eq!(
+        (two.k, two.s, two.w, two.h, two.hz, two.bottom),
+        (2, 266, 544, 320, 52, 296)
+    );
+    assert_eq!(View::new(0), one);
+    assert_eq!(View::new(-5), one);
+    assert_eq!(View::new(3), two);
+}
+
+#[test]
+fn centre_maps_to_screen_middle() {
+    assert_eq!(View::new(1).to_screen(CX, CY), (136, 86));
+    assert_eq!(View::new(2).to_screen(CX, CY), (272, 172));
+}
+
+#[test]
+fn to_screen_scales_distance_from_the_centre() {
+    // 0.52 pixels per world unit at k = 1, so 100 units east and 50 south is (52, 26).
+    assert_eq!(
+        View::new(1).to_screen(CX + fx(100), CY + fx(50)),
+        (188, 112)
+    );
+    assert_eq!(
+        View::new(2).to_screen(CX - fx(100), CY - fx(50)),
+        (168, 120)
+    );
+}
+
+#[test]
+fn to_world_inverts_to_screen_within_a_pixel() {
+    let points = [
+        (fx(0), fx(0)),
+        (LIGHT.0, LIGHT.1),
+        (fx(322), fx(80)),
+        (fx(-44), fx(150)),
+        (fx(200), fx(30)),
+    ];
+    for k in [1, 2] {
+        let v = View::new(k);
+        for (wx, wy) in points {
+            let (sx, sy) = v.to_screen(wx, wy);
+            let (bx, by) = v.to_world(sx, sy);
+            let pixel = 2 * ONE / k;
+            assert!((bx - wx).abs() <= pixel, "k={k} x {wx} -> {bx}");
+            assert!((by - wy).abs() <= pixel, "k={k} y {wy} -> {by}");
+        }
+    }
+    let v = View::new(1);
+    assert_eq!(v.to_world(136, 86), (CX, CY));
+}
+
+#[test]
+fn len_scales_and_floors() {
+    let v = View::new(1);
+    assert_eq!(v.len(fx(10), 3), 5);
+    assert_eq!(v.len(fx(1), 3), 3);
+    assert_eq!(v.len(fx(100), 0), 52);
+    assert_eq!(View::new(2).len(fx(10), 3), 10);
+}
+
+#[test]
+fn sea_rows_exclude_two_rows_at_each_edge() {
+    let v = View::new(1);
+    assert!(!v.on_sea_row(v.hz + 1));
+    assert!(v.on_sea_row(v.hz + 2));
+    assert!(v.on_sea_row(v.bottom - 3));
+    assert!(!v.on_sea_row(v.bottom - 2));
+}
+
+#[test]
+fn label_cell_is_two_by_four_pixels_per_k() {
+    assert_eq!(View::new(1).label_cell(), (2, 4));
+    assert_eq!(View::new(2).label_cell(), (4, 8));
+}
+
+#[test]
+fn land_pixel_counts_are_pinned() {
+    assert_eq!(count(&View::new(1)), (2610, 270));
+    assert_eq!(count(&View::new(2)), (10453, 1083));
+}
+
+#[test]
+fn mask_answers_for_targeted_pixels() {
+    for k in [1, 2] {
+        let v = View::new(k);
+        let m = LandMask::new(&v);
+        let (lx, ly) = v.to_screen(LIGHT.0, LIGHT.1);
+        assert!(m.is_land(lx, ly));
+        assert!(m.is_crag(lx, ly));
+        assert_eq!(m.landmass(lx, ly), Some(0));
+        let (bx, by) = v.to_screen(BAY.cx, BAY.cy);
+        assert!(!m.is_land(bx, by));
+        assert_eq!(m.landmass(bx, by), None);
+        assert!(!m.is_crag(bx, by));
+        let (ix, iy) = v.to_screen(ISLETS[2].cx, ISLETS[2].cy);
+        assert_eq!(m.landmass(ix, iy), Some(3));
+        assert!(!m.is_crag(ix, iy));
+    }
+}
+
+#[test]
+fn mask_is_empty_outside_its_rows_and_columns() {
+    let v = View::new(1);
+    let m = LandMask::new(&v);
+    let (lx, ly) = v.to_screen(LIGHT.0, LIGHT.1);
+    assert!(!m.is_land(-1, ly));
+    assert!(!m.is_crag(-1, ly));
+    assert!(!m.is_land(v.w, ly));
+    assert!(!m.is_land(lx, v.hz));
+    assert!(!m.is_land(lx, v.bottom + 1));
+    assert!(!m.is_crag(lx, v.hz));
+    assert_eq!(m.landmass(-1, ly), None);
+}
+
+#[test]
+fn mask_edges_follow_the_first_and_last_row() {
+    let v = View::new(1);
+    let m = LandMask::new(&v);
+    let rows_with_land: Vec<i32> = (0..v.h)
+        .filter(|&y| (0..v.w).any(|x| m.is_land(x, y)))
+        .collect();
+    assert!(rows_with_land.first().is_some_and(|&y| y > v.hz));
+    assert!(rows_with_land.last().is_some_and(|&y| y <= v.bottom));
+}
