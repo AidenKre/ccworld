@@ -4,7 +4,8 @@
 //! Must not know: display rules.
 
 use std::collections::BTreeMap;
-use std::io;
+use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 
 use ccworld_json::write::quote;
@@ -109,6 +110,7 @@ impl NamesFile {
                 Some(n) => next.insert(id.to_string(), (n, now_ms)),
                 None => next.remove(id),
             };
+            true
         })
     }
 
@@ -118,12 +120,15 @@ impl NamesFile {
         if !valid_id(to) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut next = self.entries.clone();
-        let Some((name, _)) = next.remove(from) else {
-            return Ok(());
-        };
-        next.insert(to.to_string(), (name, now_ms));
-        self.commit(next)
+        // The disk copy decides; ours only covers a rename the file has not got yet.
+        let ours = self.entries.get(from).cloned();
+        self.merge(|next| {
+            let Some((name, _)) = next.remove(from).or(ours) else {
+                return false;
+            };
+            next.insert(to.to_string(), (name, now_ms));
+            true
+        })
     }
 
     /// Marks the `live` sessions as seen now, drops renames unseen for [`KEEP_MS`] or more,
@@ -137,18 +142,29 @@ impl NamesFile {
                 }
             }
             next.retain(|_, (_, seen)| now_ms - *seen < KEEP_MS);
+            true
         })
     }
 
     /// Applies `change` to what is on disk now, not to this process's copy, so that another
     /// instance's renames survive, and saves. A file that is there but is not JSON is left
-    /// alone and the call fails.
-    fn merge(&mut self, change: impl FnOnce(&mut Entries)) -> io::Result<()> {
+    /// alone and the call fails, as it does for a file that is too big, not UTF-8 or not a
+    /// regular file; only a missing file starts empty. `change` says whether it changed anything;
+    /// if not, nothing is written.
+    fn merge(&mut self, change: impl FnOnce(&mut Entries) -> bool) -> io::Result<()> {
         let mut next = match read_capped(&self.path, MAX_FILE)? {
             Some(text) => parse_entries(&text).ok_or(io::ErrorKind::InvalidData)?,
-            None => BTreeMap::new(),
+            None => match fs::metadata(&self.path) {
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                    BTreeMap::new()
+                }
+                Err(e) => return Err(e),
+                Ok(_) => return Err(ErrorKind::InvalidData.into()),
+            },
         };
-        change(&mut next);
+        if !change(&mut next) {
+            return Ok(());
+        }
         self.commit(next)
     }
 

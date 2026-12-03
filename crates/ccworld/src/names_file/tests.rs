@@ -214,6 +214,36 @@ fn touch_keeps_renames_another_instance_wrote() {
 }
 
 #[test]
+fn carry_keeps_other_instances_renames_and_carries_theirs() {
+    let dir = TempDir::new("names");
+    let mut a = NamesFile::load(file(&dir));
+    let mut c = NamesFile::load(file(&dir));
+    a.set("s2", Some("two"), 1).unwrap();
+    a.set("s9", Some("nine"), 2).unwrap();
+    c.carry("s2", "s3", 3).unwrap();
+    let all = NamesFile::load(file(&dir)).all();
+    assert_eq!(all.keys().collect::<Vec<_>>(), ["s3", "s9"]);
+    assert_eq!(all["s3"], "two");
+    assert_eq!(c.all(), all);
+}
+
+#[test]
+fn set_and_touch_leave_a_file_they_cannot_read_whole_alone() {
+    let dir = TempDir::new("names");
+    let mut f = NamesFile::load(file(&dir));
+    let big = format!("{{\"v\":1,\"names\":{{}},\"pad\":\"{}\"}}", " ".repeat(262_144));
+    fs::write(file(&dir), &big).unwrap();
+    assert!(f.set("a", Some("n"), 1).is_err());
+    assert!(f.touch_and_save(&[], 1).is_err());
+    assert!(f.carry("a", "b", 1).is_err());
+    assert_eq!(fs::read_to_string(file(&dir)).unwrap(), big);
+    let bytes = b"{\"v\":1,\"names\":{},\"x\":\"\xff\"}";
+    fs::write(file(&dir), bytes).unwrap();
+    assert!(f.set("a", Some("n"), 1).is_err());
+    assert_eq!(fs::read(file(&dir)).unwrap(), bytes);
+}
+
+#[test]
 fn failed_write_leaves_memory_unchanged() {
     let dir = TempDir::new("names");
     let blocker = dir.write("blocker", "x");
