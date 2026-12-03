@@ -198,9 +198,19 @@ impl Sources {
         let Some(path) = path else {
             return;
         };
-        let path = clean(Path::new(path));
-        if path.starts_with(self.paths.projects_dir()) {
-            self.hook_paths.insert(id.to_string(), path);
+        let path = Path::new(path);
+        if !path.is_absolute() {
+            return;
+        }
+        // Symlinks are resolved so that no component can lead out of the projects directory.
+        let (Ok(real), Ok(root)) = (
+            clean(path).canonicalize(),
+            self.paths.projects_dir().canonicalize(),
+        ) else {
+            return;
+        };
+        if real.starts_with(root) {
+            self.hook_paths.insert(id.to_string(), real);
         }
     }
 

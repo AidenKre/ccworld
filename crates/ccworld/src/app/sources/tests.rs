@@ -21,6 +21,7 @@ struct Rig {
     paths: Paths,
     alive: Rc<RefCell<BTreeSet<u32>>>,
     calls: Rc<Cell<u32>>,
+    seen_s: Rc<RefCell<Vec<u64>>>,
 }
 
 fn rig() -> Rig {
@@ -36,6 +37,7 @@ fn rig() -> Rig {
         paths,
         alive: Rc::new(RefCell::new(BTreeSet::new())),
         calls: Rc::new(Cell::new(0)),
+        seen_s: Rc::new(RefCell::new(Vec::new())),
     }
 }
 
@@ -43,8 +45,10 @@ impl Rig {
     fn sources(&self, cheap: bool) -> Sources {
         let alive = Rc::clone(&self.alive);
         let calls = Rc::clone(&self.calls);
-        let probe: Probe = Box::new(move |pids, _| {
+        let seen_s = Rc::clone(&self.seen_s);
+        let probe: Probe = Box::new(move |pids, now_s| {
             calls.set(calls.get() + 1);
+            seen_s.borrow_mut().push(now_s);
             pids.iter()
                 .filter(|p| alive.borrow().contains(p))
                 .map(|&p| (p, STARTED_MS / 1000))
@@ -357,4 +361,46 @@ fn due_fires_at_the_interval_and_when_the_clock_goes_back() {
     assert!(!due(Some(5), 14, 10));
     assert!(due(Some(5), 15, 10));
     assert!(due(Some(5), 4, 10));
+}
+
+#[test]
+fn the_probe_is_given_the_time_in_whole_seconds() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.sources(false).poll(NOW + 789);
+    assert_eq!(*r.seen_s.borrow(), [NOW / 1000]);
+}
+
+#[test]
+fn a_sibling_directory_sharing_the_projects_prefix_is_ignored() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let evil = r.paths.claude_dir.join("projects-evil/s1.jsonl");
+    Rig::reply(&evil, "evil");
+    Rig::reply(&r.paths.projects_dir().join("keep/other.jsonl"), "m");
+    r.event("s1", "Start", Some(evil.to_str().unwrap()));
+    assert_eq!(r.sources(false).poll(NOW).transcripts.len(), 0);
+}
+
+#[test]
+fn a_relative_hook_path_is_ignored() {
+    let r = rig();
+    r.session(11, "s1", true);
+    Rig::reply(&r.paths.projects_dir().join("keep/other.jsonl"), "m");
+    r.event("s1", "Start", Some("projects/keep/other.jsonl"));
+    assert_eq!(r.sources(false).poll(NOW).transcripts.len(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_component_cannot_lead_out_of_the_projects_directory() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let outside = r.dir.path().join("outside");
+    Rig::reply(&outside.join("s1.jsonl"), "stolen");
+    fs::create_dir_all(r.paths.projects_dir()).unwrap();
+    let link = r.paths.projects_dir().join("link");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    r.event("s1", "Start", Some(link.join("s1.jsonl").to_str().unwrap()));
+    assert_eq!(r.sources(false).poll(NOW).transcripts.len(), 0);
 }
