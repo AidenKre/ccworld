@@ -1,5 +1,6 @@
 //! Tests for `locate` that touch the machine: sockets bound in a temporary directory, a
-//! hand-written `/proc` tree, and `ps` and `/proc` asked about this test process itself.
+//! hand-written `/proc` tree, and `ps` and `/proc` asked about this test process's parent and
+//! one variable of its environment whose value is known when the test is compiled.
 
 use super::tests::{later, no_env};
 use super::{
@@ -174,26 +175,44 @@ fn value_in(env: &str, name: &str) -> Option<String> {
     }
 }
 
+// The known variable is `CARGO_PKG_NAME`, which cargo puts in the environment of every test
+// process it starts; `env!` gives the expected value at compile time, so the test reads no
+// environment of its own. A spawned probe would not do: macOS's `ps -E` shows no
+// environment for Apple's own binaries such as `/bin/sleep`.
+
 #[test]
-fn system_processes_read_this_process() {
+fn system_processes_read_a_known_variable_of_this_process() {
+    let procs = SystemProcesses::new(Path::new("/proc/self").exists());
+    let env = procs.environ(std::process::id());
+    let got = env.as_deref().and_then(|e| value_in(e, "CARGO_PKG_NAME"));
+    assert_eq!(got.as_deref(), Some(env!("CARGO_PKG_NAME")));
+}
+
+#[test]
+fn system_processes_read_this_process_parent() {
     let own = std::process::id();
     let procs = SystemProcesses::new(Path::new("/proc/self").exists());
-    let env = procs.environ(own).unwrap();
-    assert_eq!(value_in(&env, "HOME"), std::env::var("HOME").ok());
     let parent = procs.parent(own, later());
     assert_eq!(parent, Some(std::os::unix::process::parent_id()));
 }
 
 #[test]
-fn ps_reads_this_process() {
+fn ps_reads_this_process_parent() {
     let own = std::process::id();
     let procs = SystemProcesses::new(false);
     let parent = procs.parent(own, later());
     assert_eq!(parent, Some(std::os::unix::process::parent_id()));
+}
+
+#[test]
+fn ps_reads_a_known_variable_of_this_process_on_macos() {
     // Only macOS's ps prints the environment with -E.
     if cfg!(target_os = "macos") {
-        let env = procs.environ(own).unwrap();
-        assert_eq!(parse_ps_env(&env, "HOME"), std::env::var("HOME").ok());
+        let env = SystemProcesses::new(false).environ(std::process::id());
+        let got = env
+            .as_deref()
+            .and_then(|e| parse_ps_env(e, "CARGO_PKG_NAME"));
+        assert_eq!(got.as_deref(), Some(env!("CARGO_PKG_NAME")));
     }
 }
 
