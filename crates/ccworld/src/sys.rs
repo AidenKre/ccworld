@@ -258,11 +258,24 @@ fn write_atomic_with(path: &Path, bytes: &[u8], mode: u32, sync: bool) -> io::Re
         .and_then(|()| file.write_all(bytes))
         .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
         .and_then(|()| fs::rename(&tmp, path));
+    if written.is_ok() && sync {
+        sync_parent(path);
+    }
     if written.is_err() {
         // The write's own error is the one worth reporting.
         fs::remove_file(&tmp).ok();
     }
     written
+}
+
+/// Syncs the directory holding `path`, so a crash cannot undo the rename into it. Where a
+/// directory cannot be opened or synced the file is already in place, so that is not an error.
+fn sync_parent(path: &Path) {
+    let dir = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    File::open(dir).and_then(|d| d.sync_all()).ok();
 }
 
 /// Creates `<name>.<pid>.<n>.tmp` beside `path` with `mode`, taking `n` from `seq` and

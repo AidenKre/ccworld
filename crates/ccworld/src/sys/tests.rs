@@ -253,6 +253,17 @@ fn write_atomic_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
 }
 
 #[test]
+fn write_atomic_into_a_bare_file_name_syncs_the_current_directory_quietly() {
+    let dir = TempDir::new("atomic-bare");
+    let file = dir.write("keep", "old");
+    sync_parent(&file);
+    sync_parent(Path::new("bare.json"));
+    sync_parent(&dir.path().join("missing").join("f"));
+    assert_eq!(read_with_mode(&file).0, b"old".to_vec());
+    assert_eq!(temp_files(dir.path()), 0);
+}
+
+#[test]
 fn write_atomic_unsynced_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
     let dir = TempDir::new("unsynced");
     let file = dir.write("snap.json", "old and longer");

@@ -46,11 +46,10 @@ fn tidy(name: &str) -> Option<String> {
     (!c.is_empty()).then_some(c)
 }
 
-fn parse_entries(text: &str) -> Entries {
+/// The valid renames in `text`; `None` when it is not JSON at all.
+fn parse_entries(text: &str) -> Option<Entries> {
     let mut entries = BTreeMap::new();
-    let Ok(root) = parse(text) else {
-        return entries;
-    };
+    let root = parse(text).ok()?;
     for (id, v) in root
         .get("names")
         .and_then(Value::as_object)
@@ -62,7 +61,7 @@ fn parse_entries(text: &str) -> Entries {
             entries.insert(id.clone(), (name, seen));
         }
     }
-    entries
+    Some(entries)
 }
 
 fn render(entries: &Entries) -> String {
@@ -79,7 +78,7 @@ impl NamesFile {
     /// Reads `path`; a missing, unreadable, invalid or oversized file gives no names.
     pub fn load(path: PathBuf) -> NamesFile {
         let entries = match read_capped(&path, MAX_FILE) {
-            Ok(Some(text)) => parse_entries(&text),
+            Ok(Some(text)) => parse_entries(&text).unwrap_or_default(),
             _ => BTreeMap::new(),
         };
         NamesFile { path, entries }
@@ -104,12 +103,13 @@ impl NamesFile {
         if !valid_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let mut next = self.entries.clone();
-        match name.and_then(tidy) {
-            Some(n) => next.insert(id.to_string(), (n, now_ms)),
-            None => next.remove(id),
-        };
-        self.commit(next)
+        let name = name.and_then(tidy);
+        self.merge(|next| {
+            match name {
+                Some(n) => next.insert(id.to_string(), (n, now_ms)),
+                None => next.remove(id),
+            };
+        })
     }
 
     /// Moves the rename of `from` to `to`, as when `/clear` gives a session a new id, and
@@ -129,14 +129,26 @@ impl NamesFile {
     /// Marks the `live` sessions as seen now, drops renames unseen for [`KEEP_MS`] or more,
     /// and saves.
     pub fn touch_and_save(&mut self, live: &[String], now_ms: u64) -> io::Result<()> {
-        let mut next = self.entries.clone();
-        for (id, (_, seen)) in &mut next {
-            // A stamp in the future (a hand edit) would never age out; it starts aging now.
-            if live.contains(id) || *seen > now_ms {
-                *seen = now_ms;
+        self.merge(|next| {
+            for (id, (_, seen)) in &mut *next {
+                // A stamp in the future (a hand edit) would never age out; it starts aging now.
+                if live.contains(id) || *seen > now_ms {
+                    *seen = now_ms;
+                }
             }
-        }
-        next.retain(|_, (_, seen)| now_ms - *seen < KEEP_MS);
+            next.retain(|_, (_, seen)| now_ms - *seen < KEEP_MS);
+        })
+    }
+
+    /// Applies `change` to what is on disk now, not to this process's copy, so that another
+    /// instance's renames survive, and saves. A file that is there but is not JSON is left
+    /// alone and the call fails.
+    fn merge(&mut self, change: impl FnOnce(&mut Entries)) -> io::Result<()> {
+        let mut next = match read_capped(&self.path, MAX_FILE)? {
+            Some(text) => parse_entries(&text).ok_or(io::ErrorKind::InvalidData)?,
+            None => BTreeMap::new(),
+        };
+        change(&mut next);
         self.commit(next)
     }
 

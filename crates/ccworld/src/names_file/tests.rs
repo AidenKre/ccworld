@@ -177,6 +177,43 @@ fn future_stamp_is_restamped_and_ages_out_later() {
 }
 
 #[test]
+fn two_instances_keep_each_others_renames() {
+    let dir = TempDir::new("names");
+    let mut a = NamesFile::load(file(&dir));
+    let mut b = NamesFile::load(file(&dir));
+    a.set("s1", Some("one"), 1).unwrap();
+    b.set("s2", Some("two"), 2).unwrap();
+    let on_disk = NamesFile::load(file(&dir));
+    assert_eq!(on_disk.get("s1"), Some("one"));
+    assert_eq!(on_disk.get("s2"), Some("two"));
+    assert_eq!(b.all(), on_disk.all());
+    b.set("s1", None, 3).unwrap();
+    a.set("s3", Some("three"), 4).unwrap();
+    let all = NamesFile::load(file(&dir)).all();
+    assert_eq!(all.keys().collect::<Vec<_>>(), ["s2", "s3"]);
+}
+
+#[test]
+fn set_refuses_to_overwrite_a_corrupt_file() {
+    let dir = TempDir::new("names");
+    fs::write(file(&dir), "not json").unwrap();
+    let mut f = NamesFile::load(file(&dir));
+    assert!(f.set("a", Some("n"), 1).is_err());
+    assert_eq!(f.get("a"), None);
+    assert_eq!(fs::read_to_string(file(&dir)).unwrap(), "not json");
+}
+
+#[test]
+fn touch_keeps_renames_another_instance_wrote() {
+    let dir = TempDir::new("names");
+    let mut a = NamesFile::load(file(&dir));
+    let mut b = NamesFile::load(file(&dir));
+    a.set("s1", Some("one"), 1).unwrap();
+    b.touch_and_save(&["s1".to_string()], 5).unwrap();
+    assert_eq!(NamesFile::load(file(&dir)).get("s1"), Some("one"));
+}
+
+#[test]
 fn failed_write_leaves_memory_unchanged() {
     let dir = TempDir::new("names");
     let blocker = dir.write("blocker", "x");
