@@ -81,7 +81,8 @@ pub enum Input {
         /// The id given in `Notification::id`.
         id: String,
     },
-    /// Where the cursor is, counted from 1 at the top left.
+    /// Where the cursor is, counted from 1 at the top left as the terminal reports it, unlike
+    /// `Frame`, which counts from 0.
     CursorReport {
         /// The row, from 1.
         row: u16,
@@ -105,7 +106,8 @@ pub enum Input {
 /// A desktop notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notification {
-    /// Comes back in `Input::NotificationClicked` when the person clicks it.
+    /// Comes back in `Input::NotificationClicked` when the person clicks it. One or more of
+    /// `A-Z`, `a-z`, `0-9`, `_` and `-`; see `Terminal::notify`.
     pub id: String,
     /// The first line.
     pub title: String,
@@ -129,16 +131,23 @@ pub trait Terminal {
     /// Shows `frame`, writing only what differs from the frame shown last.
     fn present(&mut self, frame: &Frame) -> io::Result<()>;
 
-    /// Sends a desktop notification. An id with characters the terminal cannot carry is an
-    /// error and nothing is sent.
+    /// Sends a desktop notification. An id that is empty or holds a character outside
+    /// `[A-Za-z0-9_-]` is rejected with `io::ErrorKind::InvalidInput` and nothing is sent; the
+    /// adapter's `notify` module checks it. Control characters in `title` and `body` are
+    /// never written raw: each is replaced by U+FFFD, so callers need not clean the text.
     fn notify(&mut self, n: &Notification) -> io::Result<()>;
 
-    /// Asks for the window holding `pid` to get focus. Returns at once; the outcome arrives
-    /// later from `poll_input` as `Input::Switched`.
+    /// Asks for the window holding `pid` to get focus. Returns at once. Every call yields
+    /// exactly one `Input::Switched` for `pid` from a later `poll_input`, never none and never
+    /// two: `Ok` once the window has focus, otherwise `Err` with plain words, which is always
+    /// the case while `remote_status` is `Some`.
     fn focus_session(&mut self, pid: u32);
 
     /// Asks which of `pids` sit in the focused window. Returns at once; the answer arrives
-    /// later from `poll_input` as `Input::Focused`. At most one such question is in flight.
+    /// from a later `poll_input` as `Input::Focused`. At most one question is in flight: a
+    /// call made while one is pending is dropped, and the answer that arrives covers only the
+    /// pending call's pids. While `remote_status` is `Some` no answer ever arrives, so callers
+    /// wait with a deadline of their own.
     fn request_focused(&mut self, pids: &[u32]);
 
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
@@ -148,6 +157,7 @@ pub trait Terminal {
 
 /// What opening the terminal needs from the edge of the program, so that nothing below it
 /// reads the process environment or asks whether a stream is a terminal.
+#[derive(Clone, Copy, Debug)]
 pub struct OpenArgs<'a> {
     /// The process environment.
     pub env: &'a BTreeMap<String, String>,
