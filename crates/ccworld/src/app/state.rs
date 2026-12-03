@@ -36,39 +36,49 @@ pub struct AppParts {
     pub date: Box<DateFn>,
 }
 
-/// The whole application state. Fields are public so the tick and the loop (`app::run`) and
-/// tests can reach them; only `handle` changes them in response to input.
+/// The whole application state. Fields are crate-visible so the tick (`app::run`) and tests can
+/// reach them; only `handle` changes them in response to input.
 pub struct App {
     /// The sessions.
-    pub fleet: Fleet,
+    pub(crate) fleet: Fleet,
     /// The renames on disk.
-    pub names: NamesFile,
+    pub(crate) names: NamesFile,
     /// Notice decisions and click targets.
-    pub notifier: Notifier,
+    pub(crate) notifier: Notifier,
     /// Builds frames and knows where each ship was drawn.
-    pub composer: Composer,
+    pub(crate) composer: Composer,
     /// The selected ship.
-    pub selection: Selection,
+    pub(crate) selection: Selection,
     /// The rename editor while one is open; keys go to it instead of the map.
-    pub rename: Option<RenameState>,
+    pub(crate) rename: Option<RenameState>,
     /// Cached UTC offsets.
-    pub offsets: Offsets,
+    pub(crate) offsets: Offsets,
     /// Runs `date` to learn the UTC offset.
-    pub date: Box<DateFn>,
+    pub(crate) date: Box<DateFn>,
     /// When ccworld started, in milliseconds since the epoch.
-    pub started_ms: u64,
+    pub(crate) started_ms: u64,
     /// Set once the person asked to quit.
-    pub quit: bool,
+    pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
-    pub flash: Option<(String, u64)>,
+    pub(crate) flash: Option<(String, u64)>,
     /// Window switches asked for and not yet answered: pid to session id.
-    pub pending_switch: BTreeMap<u32, String>,
+    pub(crate) pending_switch: BTreeMap<u32, String>,
     /// Pids reported focused since the last tick took them.
-    pub focused: BTreeSet<u32>,
+    pub(crate) focused: BTreeSet<u32>,
     /// Notices waiting for a focus answer, each with when it was held.
-    pub held: Vec<(Notice, u64)>,
+    pub(crate) held: Vec<(Notice, u64)>,
     /// When the terminal was last asked which windows have focus.
-    pub last_focus_ask_ms: Option<u64>,
+    pub(crate) last_focus_ask_ms: Option<u64>,
+    /// The pids of the focus check in flight; the terminal answers one at a time.
+    pub(crate) asked: Option<Vec<u32>>,
+    /// Pids of focus checks answered since the last tick took them.
+    pub(crate) answered: BTreeSet<u32>,
+    /// When the renames were last marked seen and saved.
+    pub(crate) names_saved_ms: u64,
+    /// When the notifier last forgot the keys of ended sessions.
+    pub(crate) pruned_ms: u64,
+    /// Set once a notification failed to send; later failures are not shown.
+    pub(crate) notify_failed: bool,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -101,6 +111,11 @@ impl App {
             focused: BTreeSet::new(),
             held: Vec::new(),
             last_focus_ask_ms: None,
+            asked: None,
+            answered: BTreeSet::new(),
+            names_saved_ms: parts.started_ms,
+            pruned_ms: parts.started_ms,
+            notify_failed: false,
         }
     }
 
@@ -131,7 +146,10 @@ impl App {
                     }
                 }
             }
-            Input::Focused { pids } => self.focused.extend(pids),
+            Input::Focused { pids } => {
+                self.focused.extend(pids);
+                self.answered.extend(self.asked.take().unwrap_or_default());
+            }
             _ => {}
         }
     }

@@ -444,6 +444,20 @@ fn a_click_for_a_session_now_in_another_pid_switches_nothing() {
 }
 
 #[test]
+fn a_focus_answer_marks_the_pids_of_the_check_in_flight_answered() {
+    let dir = TempDir::new("app-answer");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = FakeTerminal::default();
+    app.asked = Some(vec![11, 13]);
+    app.handle(&Input::Focused { pids: vec![13] }, &mut term, NOW);
+    assert_eq!(app.asked, None);
+    assert_eq!(app.answered, BTreeSet::from([11, 13]));
+    app.handle(&Input::Focused { pids: vec![12] }, &mut term, NOW);
+    assert_eq!(app.answered, BTreeSet::from([11, 13]));
+    assert_eq!(app.take_focused(), BTreeSet::from([12, 13]));
+}
+
+#[test]
 fn enter_on_an_unchanged_rename_cancels_and_pins_nothing() {
     let dir = TempDir::new("app-same");
     let path = dir.path().join("names.json");
