@@ -29,7 +29,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             Anchored and Error, a notice arrives, the selection moves and a rename is typed.",
         check: &[
             "the top bar counts the sessions and the number that need you as they change",
-            "each session line shows its name, its state word and a figure, in the state's colour",
+            "each session line shows its name, then its figure in the state's colour: a speed when working, a wait when blocked, done and its age, or error",
             "the selection mark moves from the first line to the second and the panel follows",
             "the notice appears at the right of the top row, and goes when the next frame starts",
             "while renaming, the last row reads rename, the name, a colon and what is typed",

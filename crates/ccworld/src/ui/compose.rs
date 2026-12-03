@@ -161,7 +161,7 @@ impl Canvas {
         }
     }
 
-    /// Right-aligns the notices on row 0 when at least `NOTICE_MIN` cells remain after `end`.
+    /// Right-aligns the notices on row 0 when at least `NOTICE_MIN` cells remain after `end`, with a blank cell between.
     fn notices(&mut self, notices: &[String], end: u16) {
         let cols = self.frame.cols();
         let remain = cols.saturating_sub(end);
@@ -169,8 +169,10 @@ impl Canvas {
             return;
         }
         let cleaned: Vec<String> = notices.iter().map(|n| clean(n)).collect();
-        let text = truncate(&cleaned.join(SEP), usize::from(remain));
-        let start = cols - u16::try_from(width(&text)).unwrap_or(remain);
+        // One blank cell keeps the notice from running into the bar.
+        let room = remain - 1;
+        let text = truncate(&cleaned.join(SEP), usize::from(room));
+        let start = cols - u16::try_from(width(&text)).unwrap_or(room);
         self.put(0, start, &[(text, Tone::Alert)]);
     }
 

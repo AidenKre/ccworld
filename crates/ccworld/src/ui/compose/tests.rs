@@ -227,8 +227,14 @@ fn notices_sit_right_in_alert_and_drop_below_twelve_cells() {
     assert!(!text(&f, 0).contains("hello"));
     let long = vec!["a".repeat(40)];
     let f = draw(&v, None, None, &long, (cols12, 6));
-    assert!(text(&f, 0).ends_with("aaaaaaaaaaa…"));
+    assert!(text(&f, 0).ends_with(" aaaaaaaaaa…"));
     assert_eq!(width(&text(&f, 0)), usize::from(cols12));
+    let gap = u16::try_from(1 + bar).unwrap_or(0);
+    assert!(matches!(f.get(gap, 0), Some(Cell::Glyph { ch: ' ', .. })));
+    assert!(matches!(
+        f.get(gap + 1, 0),
+        Some(Cell::Glyph { ch: 'a', .. })
+    ));
 }
 
 #[test]
