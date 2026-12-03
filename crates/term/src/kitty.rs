@@ -13,8 +13,10 @@ use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, Terminal};
 use std::collections::VecDeque;
 use std::io::{self, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
+use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -95,6 +97,8 @@ pub struct Kitty {
     last_bytes: Instant,
     /// Makes the remote calls, or `None` when remote control is not set up.
     worker: Option<Worker>,
+    /// Set once the terminal has been put back, by `drop` or the panic hook.
+    restored: Arc<AtomicBool>,
 }
 
 impl Kitty {
@@ -116,6 +120,7 @@ impl Kitty {
             pending: VecDeque::new(),
             last_bytes: Instant::now(),
             worker: None,
+            restored: Arc::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -136,6 +141,19 @@ impl Kitty {
     pub fn with_worker(mut self, worker: Worker) -> Kitty {
         self.worker = Some(worker);
         self
+    }
+
+    /// Installs a panic hook that, for a panic on the calling thread, puts the terminal back
+    /// on standard output with `runner` (once, shared with `drop`) before the hook that was
+    /// there runs, so the panic message lands on the normal screen.
+    pub fn install_panic_hook<R: Runner + Sync + 'static>(&self, runner: R) {
+        let (saved, done) = (self.saved.clone(), Arc::clone(&self.restored));
+        let owner = thread::current().id();
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
+            previous(info);
+        }));
     }
 
     /// The settings saved at start, for restoring the terminal from a panic hook.
@@ -279,7 +297,9 @@ impl Terminal for Kitty {
 
 impl Drop for Kitty {
     fn drop(&mut self) {
-        put_back(&mut self.out, self.runner.as_ref(), self.saved.as_deref());
+        if !self.restored.swap(true, Ordering::SeqCst) {
+            put_back(&mut self.out, self.runner.as_ref(), self.saved.as_deref());
+        }
     }
 }
 
@@ -296,12 +316,15 @@ pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
     }
 }
 
-/// Installs a panic hook that runs `put_back` on standard output with `runner` and `saved`
-/// before the hook that was there, so the panic message lands on the normal screen.
-pub fn install_panic_hook<R: Runner + Sync + 'static>(saved: Option<String>, runner: R) {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        put_back(&mut io::stdout(), &runner, saved.as_deref());
-        previous(info);
-    }));
+/// `put_back`, but only on thread `owner` and only if `done` was not yet set, which it
+/// then is: a panic on another thread must not take the screen from a loop still drawing.
+pub fn put_back_once(
+    out: &mut dyn Write,
+    runner: &dyn Runner,
+    saved: Option<&str>,
+    (done, owner): (&AtomicBool, ThreadId),
+) {
+    if thread::current().id() == owner && !done.swap(true, Ordering::SeqCst) {
+        put_back(out, runner, saved);
+    }
 }

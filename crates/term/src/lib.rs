@@ -146,8 +146,8 @@ pub trait Terminal {
     /// Asks which of `pids` sit in the focused window. Returns at once; the answer arrives
     /// from a later `poll_input` as `Input::Focused`. At most one question is in flight: a
     /// call made while one is pending is dropped, and the answer that arrives covers only the
-    /// pending call's pids. While `remote_status` is `Some` no answer ever arrives, so callers
-    /// wait with a deadline of their own.
+    /// pending call's pids. While `remote_status` is `Some` an answer may never come, so
+    /// callers wait with a deadline of their own.
     fn request_focused(&mut self, pids: &[u32]);
 
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
@@ -187,7 +187,7 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
     let term = kitty::Kitty::start(kitty::Parts::stdout(incoming, Box::new(stty()?)))?;
-    kitty::install_panic_hook(term.saved_mode().map(str::to_string), stty()?);
+    term.install_panic_hook(stty()?);
     Ok(Box::new(term.with_worker(worker)))
 }
 

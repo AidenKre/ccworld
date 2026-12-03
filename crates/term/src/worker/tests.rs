@@ -3,7 +3,8 @@
 //! the test moves by hand. No test reaches a real kitty.
 
 use super::{
-    BACKOFF_MAX, BACKOFF_START, FOCUS_DEADLINE, NO_WINDOW, SWITCH_DEADLINE, Worker, WorkerParts,
+    BACKOFF_MAX, BACKOFF_START, FOCUS_DEADLINE, NO_WINDOW, STOPPED, SWITCH_DEADLINE, Worker,
+    WorkerParts,
 };
 use crate::Input;
 use crate::kitty::Incoming;
@@ -31,6 +32,9 @@ pub(super) const LS_A: &str = r#"[{"id":1,"is_focused":true,"tabs":[{"id":2,"is_
 /// Another instance, whose OS window lacks focus: its window 3 is not the focused one.
 const LS_B: &str = r#"[{"id":1,"is_focused":false,"tabs":[{"id":2,"is_focused":true,"windows":[
   {"id":3,"is_focused":true,"pid":300}]}]}]"#;
+
+/// Asking about this pid panics the worker thread.
+const PANIC_PID: u32 = 666;
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(50);
@@ -142,6 +146,7 @@ impl Procs {
 
 impl ProcessInfo for Procs {
     fn environ(&self, pid: u32) -> Option<String> {
+        assert_ne!(pid, PANIC_PID, "the fake is told to panic");
         self.environ_calls.fetch_add(1, Ordering::SeqCst);
         self.envs.get(&pid).cloned()
     }
@@ -236,7 +241,7 @@ fn the_defaults_are_pinned() {
 fn switch_focuses_the_window_named_in_the_env() {
     let dir = TempDir::new("w-switch");
     let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
-    let procs = Procs::default().with(10, Some(7), None);
+    let procs = Procs::default().with(10, Some(7), Some(&kitty.path));
     let rig = Rig::new(Ok(kitty.remote()), &dir, &procs);
     assert_eq!(rig.switch(10), switched(10, Ok(())));
     let bodies = kitty.bodies();
@@ -281,7 +286,7 @@ fn switch_to_a_pid_in_no_window_fails_and_keeps_the_status() {
 }
 
 #[test]
-fn a_switch_through_its_own_socket_clears_the_status_until_one_finds_none() {
+fn a_switch_through_its_own_socket_clears_the_status_while_that_pid_is_known() {
     let dir = TempDir::new("w-own");
     let own = FakeKitty::serve(dir.path().join("own"), LS_A, Duration::ZERO);
     let procs = Procs::default()
@@ -292,7 +297,20 @@ fn a_switch_through_its_own_socket_clears_the_status_until_one_finds_none() {
     assert!(own.bodies()[0].contains(r#""match":"id:5""#));
     assert_eq!(rig.worker.status(), None);
     assert_eq!(rig.switch(11), switched(11, Err("no main")));
+    assert_eq!(rig.worker.status(), None);
+    assert_eq!(rig.ask(&[11]), focused(&[]));
     assert_eq!(rig.worker.status().as_deref(), Some("no main"));
+}
+
+#[test]
+fn a_focus_check_that_finds_an_own_socket_clears_the_status() {
+    let dir = TempDir::new("w-own-ask");
+    let own = FakeKitty::serve(dir.path().join("own"), LS_A, Duration::ZERO);
+    let procs = Procs::default().with(10, Some(3), Some(&own.path));
+    let rig = Rig::new(Err("several".to_string()), &dir, &procs);
+    assert_eq!(rig.worker.status().as_deref(), Some("several"));
+    assert_eq!(rig.ask(&[10]), focused(&[10]));
+    assert_eq!(rig.worker.status(), None);
 }
 
 #[test]
@@ -300,10 +318,14 @@ fn an_untrusted_listen_address_gives_way_to_the_main_socket() {
     let dir = TempDir::new("w-untrusted");
     let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
     let file = dir.write("plain", "not a socket");
-    let procs = Procs::default().with(10, Some(7), Some(&file));
+    // Pid 100 is the shell of window 3 of the main instance; its own id 7 is not trusted
+    // there.
+    let procs = Procs::default().with(100, Some(7), Some(&file));
     let rig = Rig::new(Ok(kitty.remote()), &dir, &procs);
-    assert_eq!(rig.switch(10), switched(10, Ok(())));
-    assert!(kitty.bodies()[0].contains(r#""match":"id:7""#));
+    assert_eq!(rig.switch(100), switched(100, Ok(())));
+    let bodies = kitty.bodies();
+    assert!(bodies[0].contains(r#""cmd":"ls""#), "{bodies:?}");
+    assert!(bodies[1].contains(r#""match":"id:3""#), "{bodies:?}");
 }
 
 #[test]
@@ -311,11 +333,12 @@ fn ask_focused_answers_with_the_pids_whose_window_has_focus() {
     let dir = TempDir::new("w-focus");
     let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
     let procs = Procs::default()
-        .with(10, Some(3), None)
-        .with(11, Some(4), None)
-        .with(12, None, None);
+        .with(10, Some(3), Some(&kitty.path))
+        .with(11, Some(4), Some(&kitty.path))
+        .with(12, None, None)
+        .with(100, None, None);
     let rig = Rig::new(Ok(kitty.remote()), &dir, &procs);
-    assert_eq!(rig.ask(&[11, 10, 12]), focused(&[10]));
+    assert_eq!(rig.ask(&[11, 10, 12, 100]), focused(&[10, 100]));
     assert_eq!(kitty.bodies().len(), 1);
 }
 
@@ -339,7 +362,7 @@ fn each_pid_is_checked_against_the_ls_of_its_own_instance() {
 fn a_second_ask_while_one_is_in_flight_is_dropped() {
     let dir = TempDir::new("w-inflight");
     let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, QUIET);
-    let procs = Procs::default().with(10, Some(3), None);
+    let procs = Procs::default().with(10, Some(3), Some(&kitty.path));
     // Wide enough for the delayed reply.
     let rig = Rig::with_deadline(Ok(kitty.remote()), &dir, &procs, SWITCH_DEADLINE);
     rig.worker.ask_focused(&[10]);
@@ -351,13 +374,13 @@ fn a_second_ask_while_one_is_in_flight_is_dropped() {
 }
 
 #[test]
-fn ask_focused_is_dropped_while_switching_does_not_work() {
+fn ask_focused_without_any_route_is_answered_empty() {
     let dir = TempDir::new("w-off");
     let procs = Procs::default().with(10, Some(3), None);
     let rig = Rig::new(Err("off".to_string()), &dir, &procs);
-    rig.worker.ask_focused(&[10]);
-    rig.nothing_more();
-    assert_eq!(procs.environs(), 0);
+    assert_eq!(rig.ask(&[10]), focused(&[]));
+    assert_eq!(procs.environs(), 1);
+    assert_eq!(rig.worker.status().as_deref(), Some("off"));
 }
 
 #[test]
@@ -414,7 +437,7 @@ fn a_good_check_resets_the_backoff() {
     let dir = TempDir::new("w-reset");
     let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
     kitty.silent.store(true, Ordering::SeqCst);
-    let procs = Procs::default().with(10, Some(3), None);
+    let procs = Procs::default().with(10, Some(3), Some(&kitty.path));
     let rig = Rig::new(Ok(kitty.remote()), &dir, &procs);
     assert_eq!(rig.ask(&[10]), focused(&[]));
     rig.advance(BACKOFF_START);
@@ -433,9 +456,44 @@ fn a_switch_is_tried_while_focus_checks_are_silenced() {
     let dir = TempDir::new("w-switch-quiet");
     let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
     kitty.silent.store(true, Ordering::SeqCst);
-    let procs = Procs::default().with(10, Some(3), None);
+    let procs = Procs::default().with(10, Some(3), Some(&kitty.path));
     let rig = Rig::new(Ok(kitty.remote()), &dir, &procs);
     assert_eq!(rig.ask(&[10]), focused(&[]));
     kitty.silent.store(false, Ordering::SeqCst);
     assert_eq!(rig.switch(10), switched(10, Ok(())));
+}
+
+#[test]
+fn the_main_socket_is_not_asked_about_another_instances_window_id() {
+    let dir = TempDir::new("w-xinst");
+    // The main socket is instance A, whose window 3 has focus. Pid 300 sits in window 3 of
+    // an instance with no socket.
+    let a = FakeKitty::serve(dir.path().join("a"), LS_A, Duration::ZERO);
+    let procs = Procs::default().with(300, Some(3), None);
+    let rig = Rig::new(Ok(a.remote()), &dir, &procs);
+    assert_eq!(rig.ask(&[300]), focused(&[]));
+    assert_eq!(rig.switch(300), switched(300, Err(NO_WINDOW)));
+    let bodies = a.bodies();
+    assert_eq!(bodies.len(), 2, "{bodies:?}");
+    assert!(
+        bodies.iter().all(|b| b.contains(r#""cmd":"ls""#)),
+        "{bodies:?}"
+    );
+}
+
+#[test]
+fn a_panicking_worker_frees_the_slot_and_says_it_stopped() {
+    let dir = TempDir::new("w-panic");
+    let kitty = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
+    let rig = Rig::new(Ok(kitty.remote()), &dir, &Procs::default());
+    rig.worker.ask_focused(&[PANIC_PID]);
+    let begun = Instant::now();
+    while rig.worker.status().is_none() && begun.elapsed() < WAIT {
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(rig.worker.status().as_deref(), Some(STOPPED));
+    assert!(!rig.worker.in_flight.load(Ordering::SeqCst));
+    assert_eq!(rig.switch(10), switched(10, Err(STOPPED)));
+    rig.worker.ask_focused(&[10]);
+    rig.nothing_more();
 }

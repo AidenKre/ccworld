@@ -7,7 +7,7 @@ use super::{
     FOCUS_DEADLINE, RESTART, SWITCH_DEADLINE, Worker, WorkerParts, kitty_alive, system_parts,
 };
 use crate::Terminal;
-use crate::kitty::{Kitty, Parts, put_back};
+use crate::kitty::{Kitty, Parts, put_back, put_back_once};
 use crate::rc::Remote;
 use crate::testutil::TempDir;
 use crate::tty::{LEAVE, Runner};
@@ -16,8 +16,10 @@ use std::fs;
 use std::io;
 use std::os::unix::net::UnixListener;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -110,6 +112,24 @@ impl Runner for Stty {
 }
 
 #[test]
+fn put_back_once_runs_once_and_only_on_its_own_thread() {
+    let stty = Stty::default();
+    let done = AtomicBool::new(false);
+    let elsewhere = thread::spawn(|| thread::current().id()).join().unwrap();
+    let mut out = Vec::new();
+    put_back_once(&mut out, &stty, Some("500:5"), (&done, elsewhere));
+    assert_eq!(out, Vec::<u8>::new());
+    assert!(!done.load(Ordering::SeqCst));
+    let here = thread::current().id();
+    put_back_once(&mut out, &stty, Some("500:5"), (&done, here));
+    assert_eq!(out, LEAVE);
+    assert_eq!(*stty.calls.lock().unwrap(), ["500:5"]);
+    put_back_once(&mut out, &stty, Some("500:5"), (&done, here));
+    assert_eq!(out, LEAVE);
+    assert_eq!(stty.calls.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn put_back_leaves_the_full_screen_and_restores_the_saved_mode() {
     let stty = Stty::default();
     let mut out = Vec::new();
@@ -133,7 +153,7 @@ fn kitty_routes_switches_and_focus_checks_to_its_worker() {
         runner: Box::new(Stty::default()),
         probe_timeout: Duration::ZERO,
     };
-    let procs = Procs::default().with(10, Some(3), None);
+    let procs = Procs::default().with(10, Some(3), Some(&kitty.path));
     let worker = Worker::spawn(WorkerParts {
         focus_deadline: FOCUS_DEADLINE,
         switch_deadline: SWITCH_DEADLINE,

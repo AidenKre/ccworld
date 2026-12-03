@@ -133,10 +133,10 @@ impl Worker {
         }
     }
 
-    /// Queues a focus check of `pids`, answered by one `Input::Focused`. Dropped while one
-    /// is in flight or while `status` is `Some`.
+    /// Queues a focus check of `pids`, answered by one `Input::Focused`, empty when no pid can
+    /// be reached. Dropped while one is in flight or once the thread has stopped.
     pub fn ask_focused(&self, pids: &[u32]) {
-        if self.status().is_some() || self.in_flight.swap(true, Ordering::SeqCst) {
+        if self.in_flight.swap(true, Ordering::SeqCst) {
             return;
         }
         if self.requests.send(Request::Focused(pids.to_vec())).is_err() {
@@ -144,8 +144,9 @@ impl Worker {
         }
     }
 
-    /// `None` while switching windows works, else plain words saying why not: the main
-    /// socket's error until a switch succeeds, and again after a switch finds no socket.
+    /// `None` while some route to kitty works, else plain words saying why not: `STOPPED` once
+    /// the thread has stopped; the main socket's error while there is no main socket and no
+    /// pid asked about last, or switched to since, has a socket of its own.
     pub fn status(&self) -> Option<String> {
         self.status
             .lock()
@@ -182,17 +183,23 @@ struct State {
     quiet_until: Option<Instant>,
 }
 
+impl Drop for State {
+    fn drop(&mut self) {
+        // Also reached when the thread panics: the app then sees the remote as off rather
+        // than waiting for an answer that never comes.
+        self.in_flight.store(false, Ordering::SeqCst);
+        set(&self.status, Some(STOPPED.to_string()));
+    }
+}
+
 impl State {
     fn run(mut self, requests: &Receiver<Request>) {
         for request in requests {
             let input = match request {
-                Request::Switch(pid) => {
-                    let result = self.switch(pid);
-                    if result.is_ok() {
-                        set(&self.status, None);
-                    }
-                    Input::Switched { pid, result }
-                }
+                Request::Switch(pid) => Input::Switched {
+                    pid,
+                    result: self.switch(pid),
+                },
                 Request::Focused(pids) => {
                     let pids = self.focused(&pids);
                     // Cleared before the answer goes, so the next ask is never dropped.
@@ -200,6 +207,10 @@ impl State {
                     Input::Focused { pids }
                 }
             };
+            let p = &self.parts;
+            let own = |e: &KittyEnv| instance_socket(e, &p.tmpdir, p.own_uid).is_some();
+            let routed = self.envs.values().any(own);
+            set(&self.status, p.remote.clone().err().filter(|_| !routed));
             if self.parts.reply.send(Incoming::Reply(input)).is_err() {
                 return;
             }
@@ -215,21 +226,23 @@ impl State {
             .clone()
     }
 
-    /// The socket of `env`'s own kitty if it can be used, else the main one.
-    fn remote_for(&self, env: &KittyEnv) -> Result<Remote, String> {
+    /// The socket of `env`'s own kitty with `env` as it is, else the main socket with
+    /// `window_id` dropped: window ids are counted per instance, and the main socket may
+    /// belong to another, so the window is found by pid instead.
+    fn route(&self, env: &KittyEnv) -> Result<(Remote, KittyEnv), String> {
         let p = &self.parts;
-        match instance_socket(env, &p.tmpdir, p.own_uid) {
-            Some(path) => Ok(Remote::new(path)),
-            None => p.remote.clone(),
+        if let Some(path) = instance_socket(env, &p.tmpdir, p.own_uid) {
+            return Ok((Remote::new(path), env.clone()));
         }
+        let mut env = env.clone();
+        env.window_id = None;
+        Ok((p.remote.clone()?, env))
     }
 
     fn switch(&mut self, pid: u32) -> Result<(), String> {
         let end = Instant::now().checked_add(self.parts.switch_deadline);
         let env = self.env(pid);
-        let remote = self.remote_for(&env).inspect_err(|e| {
-            set(&self.status, Some(e.clone()));
-        })?;
+        let (remote, env) = self.route(&env)?;
         let id = if let Some(id) = env.window_id {
             id
         } else {
@@ -255,7 +268,7 @@ impl State {
         let mut found = Vec::new();
         for &pid in pids {
             let env = self.env(pid);
-            let Ok(remote) = self.remote_for(&env) else {
+            let Ok((remote, env)) = self.route(&env) else {
                 continue;
             };
             let windows = lists
