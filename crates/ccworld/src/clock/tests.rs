@@ -1,0 +1,262 @@
+//! Tests for `clock`.
+
+use super::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// A fake `date`: records every call and answers from `reply`.
+fn recorder(
+    reply: impl Fn(&[&str]) -> Option<String> + 'static,
+) -> (Box<DateFn>, Rc<RefCell<Vec<String>>>) {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let seen = log.clone();
+    let f = move |args: &[&str]| {
+        seen.borrow_mut().push(args.join(" "));
+        reply(args)
+    };
+    (Box::new(f), log)
+}
+
+#[test]
+fn iso_epoch_and_exact_value() {
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00Z"), Some(0));
+    // 2026-12-03 is day 20_790 since the epoch: 20_790 * 86_400 + 10 h.
+    assert_eq!(
+        parse_iso_ms("2026-12-03T10:00:00.123Z"),
+        Some(1_796_292_000_123)
+    );
+}
+
+#[test]
+fn iso_offset_fraction_and_zone_forms() {
+    assert_eq!(parse_iso_ms("1970-01-02T01:00:00+01:00"), Some(86_400_000));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00-01:30"), Some(5_400_000));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.5Z"), Some(500));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.123456789Z"), Some(123));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:01"), Some(1000));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.1234567890Z"), None);
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.Z"), None);
+}
+
+#[test]
+fn iso_calendar_validation() {
+    assert!(parse_iso_ms("2024-02-29T00:00:00Z").is_some());
+    assert_eq!(parse_iso_ms("2023-02-29T00:00:00Z"), None);
+    assert!(parse_iso_ms("2000-02-29T00:00:00Z").is_some());
+    assert_eq!(parse_iso_ms("1900-02-29T00:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2024-04-31T00:00:00Z"), None);
+    assert!(parse_iso_ms("2024-04-30T23:59:59Z").is_some());
+    assert_eq!(parse_iso_ms("2024-13-01T00:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2024-00-01T00:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2024-01-00T00:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2024-01-01T24:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2024-01-01T00:60:00Z"), None);
+    assert_eq!(parse_iso_ms("2024-01-01T00:00:60Z"), None);
+    assert_eq!(parse_iso_ms("2024-01-01T00:00:00+24:00"), None);
+    assert_eq!(parse_iso_ms("2024-01-01T00:00:00+01:60"), None);
+}
+
+#[test]
+fn iso_rejects_junk_without_panicking() {
+    for s in [
+        "",
+        "2024",
+        "2024-01-01",
+        "2024-01-01 00:00:00Z",
+        "2024-01-01T00:00:00X",
+        "2024-01-01T00:00:00+0100",
+        "2024-01-01T00:00:00Zjunk",
+        "２０２４-01-01T00:00:00Z",
+        "2024-01-01T00:00:0é",
+        "é2024-01-01T00:00:00Z",
+        "1969-12-31T23:59:59Z",
+    ] {
+        assert_eq!(parse_iso_ms(s), None, "{s}");
+    }
+}
+
+#[test]
+fn offset_parsing() {
+    assert_eq!(parse_offset("+0000"), Some(0));
+    assert_eq!(parse_offset("+0130"), Some(5400));
+    assert_eq!(parse_offset("+0530"), Some(19_800));
+    assert_eq!(parse_offset("-0800"), Some(-28_800));
+    for s in [
+        "0100", "+01", "", "+0160", "+9959", "+2360", "+01:30", "*0100", "+01é0",
+    ] {
+        assert_eq!(parse_offset(s), None, "{s}");
+    }
+}
+
+#[test]
+fn current_runs_once_then_caches() {
+    let (date, log) = recorder(|_| Some("+0100".into()));
+    let mut o = Offsets::new();
+    // 1000 s is 00:16:40 UTC, far from a boundary.
+    assert_eq!(o.current(1000, &*date), 3600);
+    assert_eq!(o.current(1001, &*date), 3600);
+    assert_eq!(*log.borrow(), vec!["+%z"]);
+}
+
+#[test]
+fn current_refreshes_at_half_hour_boundary() {
+    let (date, log) = recorder(|_| Some("+0100".into()));
+    let mut o = Offsets::new();
+    o.current(1799, &*date);
+    o.current(1799, &*date);
+    assert_eq!(log.borrow().len(), 1);
+    o.current(1800, &*date);
+    assert_eq!(log.borrow().len(), 2);
+}
+
+#[test]
+fn current_refreshes_after_ten_minutes() {
+    let (date, log) = recorder(|_| Some("+0100".into()));
+    let mut o = Offsets::new();
+    o.current(0, &*date);
+    o.current(599, &*date);
+    assert_eq!(log.borrow().len(), 1);
+    o.current(600, &*date);
+    assert_eq!(log.borrow().len(), 2);
+}
+
+#[test]
+fn current_is_zero_for_junk_and_does_not_respawn_each_call() {
+    let (date, log) = recorder(|_| Some("junk".into()));
+    let mut o = Offsets::new();
+    assert_eq!(o.current(10, &*date), 0);
+    assert_eq!(o.current(11, &*date), 0);
+    assert_eq!(log.borrow().len(), 1);
+    let (none, _) = recorder(|_| None);
+    assert_eq!(Offsets::new().current(10, &*none), 0);
+}
+
+#[test]
+fn at_tries_bsd_then_gnu_and_caches() {
+    let (date, log) = recorder(|a| (a[0] == "-d").then(|| "-0800".to_string()));
+    let mut o = Offsets::new();
+    assert_eq!(o.at(5000, 0, &*date), -28_800);
+    assert_eq!(*log.borrow(), vec!["-r 5000 +%z", "-d @5000 +%z"]);
+    assert_eq!(o.at(5000, 0, &*date), -28_800);
+    assert_eq!(log.borrow().len(), 2);
+}
+
+#[test]
+fn at_uses_bsd_result_without_trying_gnu() {
+    let (date, log) = recorder(|_| Some("+0200".into()));
+    assert_eq!(Offsets::new().at(7, 0, &*date), 7200);
+    assert_eq!(*log.borrow(), vec!["-r 7 +%z"]);
+}
+
+#[test]
+fn at_falls_back_to_current_and_caches_the_failure() {
+    let (date, log) = recorder(|a| (a == ["+%z"]).then(|| "+0300".to_string()));
+    let mut o = Offsets::new();
+    assert_eq!(o.at(9, 0, &*date), 10_800);
+    assert_eq!(log.borrow().len(), 3);
+    assert_eq!(o.at(9, 0, &*date), 10_800);
+    assert_eq!(o.at(9, 5000, &*date), 10_800);
+    assert_eq!(log.borrow().len(), 3);
+}
+
+#[test]
+fn current_keeps_the_last_good_offset_when_a_read_fails() {
+    let good = Rc::new(RefCell::new(true));
+    let flag = good.clone();
+    let (date, log) = recorder(move |_| flag.borrow().then(|| "+0100".to_string()));
+    let mut o = Offsets::new();
+    assert_eq!(o.current(0, &*date), 3600);
+    *good.borrow_mut() = false;
+    assert_eq!(o.current(600, &*date), 3600);
+    assert_eq!(o.current(629, &*date), 3600);
+    assert_eq!(log.borrow().len(), 2);
+    assert_eq!(o.current(630, &*date), 3600);
+    assert_eq!(log.borrow().len(), 3);
+    *good.borrow_mut() = true;
+    let (date2, _) = recorder(|_| Some("+0200".into()));
+    assert_eq!(o.current(660, &*date2), 7200);
+}
+
+#[test]
+fn at_evicts_the_oldest_after_sixteen() {
+    let (date, log) = recorder(|_| Some("+0100".into()));
+    let mut o = Offsets::new();
+    for e in 0..16 {
+        o.at(e, 0, &*date);
+    }
+    assert_eq!(log.borrow().len(), 16);
+    o.at(1, 0, &*date);
+    assert_eq!(log.borrow().len(), 16);
+    o.at(16, 0, &*date);
+    assert_eq!(log.borrow().len(), 17);
+    o.at(1, 0, &*date);
+    assert_eq!(log.borrow().len(), 17);
+    o.at(0, 0, &*date);
+    assert_eq!(log.borrow().len(), 18);
+}
+
+#[test]
+fn hhmm_formats_and_wraps() {
+    assert_eq!(hhmm(0, 0), "00:00");
+    assert_eq!(hhmm(3600 * 13 + 300, 0), "13:05");
+    assert_eq!(hhmm(3600 * 13 + 300, -3600), "12:05");
+    assert_eq!(hhmm(1800, -3600), "23:30");
+    assert_eq!(hhmm(86_399, 0), "23:59");
+    assert_eq!(hhmm(86_399, 3600), "00:59");
+}
+
+#[test]
+fn weekday_cycles_and_follows_offset() {
+    assert_eq!(weekday(0, 0), "Thu");
+    let names: Vec<_> = (0..8).map(|d| weekday(d * 86_400, 0)).collect();
+    assert_eq!(
+        names,
+        ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"]
+    );
+    assert_eq!(weekday(0, -3600), "Wed");
+    assert_eq!(weekday(86_399, 1), "Fri");
+    assert_eq!(weekday(86_399, 0), "Thu");
+}
+
+#[test]
+fn same_local_day_at_midnight() {
+    assert!(same_local_day(0, 86_399, 0));
+    assert!(!same_local_day(86_399, 86_400, 0));
+    assert!(same_local_day(86_399, 86_400, -1));
+    assert!(same_local_day(86_398, 86_399, -1));
+}
+
+#[test]
+fn iso_combines_every_field() {
+    assert_eq!(parse_iso_ms("1970-01-01T01:02:03Z"), Some(3_723_000));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.001Z"), Some(1));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.01Z"), Some(10));
+    assert_eq!(
+        parse_iso_ms("2100-02-28T00:00:00Z"),
+        Some(4_107_456_000_000)
+    );
+    assert_eq!(parse_iso_ms("2100-02-29T00:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2000-03-01T00:00:00Z"), Some(951_868_800_000));
+}
+
+#[test]
+fn zone_and_offset_bounds_are_inclusive() {
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+23:59"), Some(60_000));
+    assert_eq!(parse_iso_ms("1970-01-01T01:00:00+00:59"), Some(60_000));
+    // After the epoch, so a rejection here is the zone's, not a negative instant's.
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01:00"), Some(82_800_000));
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01:00X"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01x00"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+12"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01:0"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+0100:"), None);
+    assert_eq!(parse_offset("+2359"), Some(86_340));
+    assert_eq!(parse_offset("-0059"), Some(-3540));
+}
+
+#[test]
+fn wrappers_run_for_real() {
+    assert!(parse_offset(&system_date(&["+%z"]).unwrap()).is_some());
+    assert!(system_date(&["--no-such-option-x"]).is_none());
+    assert!(now_ms() > 1_764_547_200_000);
+}
