@@ -1,6 +1,42 @@
-//! Reads Claude Code's session transcripts.
+//! Reads Claude Code's session transcripts: tails a transcript by byte offset and keeps the
+//! few facts ccworld shows or reasons with (model, branch, context, output over time, the last
+//! line where a person answered, turn ends, API errors, the last auto-compaction).
+//!
+//! Lines are found by their top-level `type`, which is not the first key: `message` holds a
+//! nested `type` on nearly every `assistant` line, so only a depth-aware scan finds the real
+//! one. Lines of types that carry no fact are never parsed, and huge `user` lines are read
+//! field by field.
 //!
 //! Must not know: state rules, pixels.
+
+#[cfg(test)]
+mod tests;
+
+use std::mem;
+use std::path::PathBuf;
+
+use ccworld_json::{Value, parse};
+
+use crate::clock::parse_iso_ms;
+use crate::jsonl::Tail;
+use crate::text::clean;
+
+/// How far back output samples are kept, in milliseconds.
+pub const WINDOW_MS: u64 = 5 * 3600 * 1000;
+/// The most output samples kept; the oldest go first.
+pub const MAX_SAMPLES: usize = 4096;
+/// A `user` line longer than this, in bytes, is not parsed whole; tool results reach
+/// megabytes and only a few small fields of them matter.
+pub const BIG_USER_LINE: usize = 64 * 1024;
+
+/// Bytes read from a transcript per poll.
+const READ_BUDGET: u64 = 4 * 1024 * 1024;
+/// The span `tokens_per_sec` averages over, in milliseconds.
+const RATE_SPAN_MS: u64 = 30_000;
+/// The start of the text Claude Code writes when the person interrupts a turn.
+const INTERRUPT: &str = "[Request interrupted by user";
+/// The model name Claude Code gives the lines it writes itself.
+const SYNTHETIC: &str = "<synthetic>";
 
 /// A plan-limit hit named in an API error.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,4 +79,333 @@ pub struct TranscriptFacts {
     pub api_error: Option<ApiError>,
     /// Token count before the last automatic compaction.
     pub auto_compact_pre_tokens: Option<u64>,
+}
+
+/// The raw JSON text of the value of `key` in the object `line`, found only among the
+/// object's own members: never inside a nested value or a string. Surrounding whitespace is
+/// trimmed and nothing is parsed. `None` when `line` is not an object, has no such member,
+/// or ends before the value does.
+pub fn top_level_raw<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut str_start = 0;
+    let mut expect_key = false;
+    let mut found = false;
+    let mut value_start = None;
+    for (i, c) in line.bytes().enumerate() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if c == b'\\' {
+                escaped = true;
+            } else if c == b'"' {
+                in_str = false;
+                if expect_key {
+                    expect_key = false;
+                    found = line.get(str_start..i) == Some(key);
+                }
+            }
+            continue;
+        }
+        match c {
+            b' ' | b'\t' | b'\r' | b'\n' => {}
+            _ if depth == 0 && c != b'{' => return None,
+            b'"' => {
+                in_str = true;
+                str_start = i + 1;
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                expect_key = depth == 1;
+            }
+            b':' if depth == 1 && found => value_start = Some(i + 1),
+            b',' | b'}' | b']' if depth == 1 => {
+                if let Some(start) = value_start {
+                    return line.get(start..i).map(str::trim);
+                }
+                if c != b',' {
+                    return None;
+                }
+                expect_key = true;
+            }
+            b'}' | b']' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The line's top-level `type` without quotes; `None` when there is none or it is not a
+/// string free of escapes.
+pub fn line_type(line: &str) -> Option<&str> {
+    let raw = top_level_raw(line, "type")?;
+    let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
+    (!inner.contains(['"', '\\'])).then_some(inner)
+}
+
+/// Applies one transcript line to `f`; returns whether any fact changed. `last_id` is the
+/// `message.id` of the last reply counted, since one reply spans several lines. Output
+/// samples older than `WINDOW_MS` before `now_ms`, and past `MAX_SAMPLES`, are dropped.
+pub fn apply_line(
+    f: &mut TranscriptFacts,
+    line: &str,
+    now_ms: u64,
+    last_id: &mut Option<String>,
+) -> bool {
+    let before = (without_output(f), ends(&f.output));
+    let ts = str_field(line, "timestamp").and_then(|s| parse_iso_ms(&s));
+    if ts.is_some() {
+        f.last_line_ms = ts;
+    }
+    match line_type(line) {
+        Some("assistant") => apply_assistant(f, line, ts, now_ms, last_id),
+        Some("user") => {
+            if let Some(ts) = ts
+                && user_answered(line)
+            {
+                f.last_unblock_ms = Some(ts);
+            }
+        }
+        Some("system") => apply_system(f, line, ts),
+        _ => {}
+    }
+    before != (without_output(f), ends(&f.output))
+}
+
+/// Output tokens per second over the 30 s ending at `now_ms` (start excluded, end included).
+pub fn tokens_per_sec(f: &TranscriptFacts, now_ms: u64) -> u32 {
+    let from = now_ms.saturating_sub(RATE_SPAN_MS);
+    let sum: u64 = f
+        .output
+        .iter()
+        .filter(|(ts, _)| *ts > from && *ts <= now_ms)
+        .map(|(_, n)| n)
+        .sum();
+    u32::try_from(sum / (RATE_SPAN_MS / 1000)).unwrap_or(u32::MAX)
+}
+
+/// Output tokens of the replies at or after `since_ms`.
+pub fn output_since(f: &TranscriptFacts, since_ms: u64) -> u64 {
+    f.output
+        .iter()
+        .filter(|(ts, _)| *ts >= since_ms)
+        .map(|(_, n)| n)
+        .sum()
+}
+
+/// Follows one transcript and keeps its facts.
+pub struct TranscriptReader {
+    /// The file, tailed by offset.
+    tail: Tail,
+    /// What the lines read so far say.
+    facts: TranscriptFacts,
+    /// `message.id` of the last reply counted.
+    last_id: Option<String>,
+}
+
+impl TranscriptReader {
+    /// Follows the transcript at `path`, starting `replay_bytes` before its end.
+    pub fn open(path: PathBuf, replay_bytes: u64) -> TranscriptReader {
+        TranscriptReader {
+            tail: Tail::from_end(path, replay_bytes),
+            facts: TranscriptFacts::default(),
+            last_id: None,
+        }
+    }
+
+    /// Reads at most 4 MiB of new lines; true when the facts changed. A read error reads
+    /// nothing.
+    pub fn poll(&mut self, now_ms: u64) -> bool {
+        let lines = self.tail.read_lines(READ_BUDGET).unwrap_or_default();
+        let mut changed = false;
+        for line in &lines {
+            changed |= apply_line(&mut self.facts, line, now_ms, &mut self.last_id);
+        }
+        changed
+    }
+
+    /// What the transcript says so far.
+    pub fn facts(&self) -> &TranscriptFacts {
+        &self.facts
+    }
+}
+
+/// A copy of `f` without its samples, which would be costly to copy for every line.
+fn without_output(f: &mut TranscriptFacts) -> TranscriptFacts {
+    let output = mem::take(&mut f.output);
+    let copy = f.clone();
+    f.output = output;
+    copy
+}
+
+/// One output sample: (`ts_ms`, output tokens).
+type Sample = (u64, u64);
+
+/// Enough of the samples to see a change: each change pushes one, and pruning drops the first.
+fn ends(o: &[Sample]) -> (usize, Option<Sample>, Option<Sample>) {
+    (o.len(), o.first().copied(), o.last().copied())
+}
+
+/// The parsed value of a top-level member.
+fn field(line: &str, key: &str) -> Option<Value> {
+    parse(top_level_raw(line, key)?).ok()
+}
+
+/// The text of a top-level string member.
+fn str_field(line: &str, key: &str) -> Option<String> {
+    field(line, key)?.as_str().map(str::to_owned)
+}
+
+/// True when `v` is the boolean `true`.
+fn is_true(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_bool) == Some(true)
+}
+
+/// An `assistant` line: errors, model, branch, and one context and sample per reply.
+fn apply_assistant(
+    f: &mut TranscriptFacts,
+    line: &str,
+    ts: Option<u64>,
+    now_ms: u64,
+    last_id: &mut Option<String>,
+) {
+    let Ok(v) = parse(line) else {
+        return;
+    };
+    if is_true(v.get("isSidechain")) {
+        return;
+    }
+    if let Some(branch) = v.get("gitBranch").and_then(Value::as_str) {
+        f.branch = Some(clean(branch)).filter(|b| !b.is_empty());
+    }
+    if is_true(v.get("isApiErrorMessage")) {
+        if let Some(ts) = ts {
+            f.api_error = Some(api_error(&v, ts));
+        }
+        return;
+    }
+    let Some(msg) = v.get("message") else {
+        return;
+    };
+    let model = msg.get("model").and_then(Value::as_str);
+    if model == Some(SYNTHETIC) {
+        return;
+    }
+    if let Some(model) = model {
+        f.model = Some(clean(model));
+    }
+    let id = msg.get("id").and_then(Value::as_str).map(str::to_owned);
+    if id.is_some() && id == *last_id {
+        return;
+    }
+    *last_id = id;
+    let Some(usage) = msg.get("usage").filter(|u| u.as_object().is_some()) else {
+        return;
+    };
+    let n = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let context = n("input_tokens")
+        .saturating_add(n("cache_creation_input_tokens"))
+        .saturating_add(n("cache_read_input_tokens"));
+    f.context_tokens = Some(context);
+    if let Some(ts) = ts {
+        push_sample(f, ts, n("output_tokens"), now_ms);
+    }
+}
+
+/// The error an `isApiErrorMessage` line names; a plan limit is a `rate_limit` whose
+/// `quotaLimits.status` is `rejected`.
+fn api_error(v: &Value, ts_ms: u64) -> ApiError {
+    let kind = v
+        .get("error")
+        .and_then(Value::as_str)
+        .map_or_else(|| "unknown".to_owned(), clean);
+    let quota = v.get("quotaLimits").filter(|q| {
+        kind == "rate_limit" && q.get("status").and_then(Value::as_str) == Some("rejected")
+    });
+    let quota = quota.and_then(|q| {
+        Some(QuotaHit {
+            window: q
+                .get("rateLimitType")
+                .and_then(Value::as_str)
+                .map_or_else(|| "unknown".to_owned(), clean),
+            resets_at_s: q.get("resetsAt")?.as_u64()?,
+        })
+    });
+    ApiError { ts_ms, kind, quota }
+}
+
+/// Adds a sample, then drops those past the window and the cap.
+fn push_sample(f: &mut TranscriptFacts, ts: u64, out: u64, now_ms: u64) {
+    f.output.push((ts, out));
+    let floor = now_ms.saturating_sub(WINDOW_MS);
+    f.output.retain(|(t, _)| *t >= floor);
+    let excess = f.output.len().saturating_sub(MAX_SAMPLES);
+    f.output.drain(..excess);
+}
+
+/// A `system` line: a finished turn, or a compaction and its sizes.
+fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
+    match str_field(line, "subtype").as_deref() {
+        Some("turn_duration") if ts.is_some() => f.last_turn_end_ms = ts,
+        Some("compact_boundary") => {
+            let Some(meta) = field(line, "compactMetadata") else {
+                return;
+            };
+            let tokens = |k: &str| meta.get(k).and_then(Value::as_u64);
+            if let Some(post) = tokens("postTokens") {
+                f.context_tokens = Some(post);
+            }
+            let auto = meta.get("trigger").and_then(Value::as_str) == Some("auto");
+            if let Some(pre) = tokens("preTokens").filter(|_| auto) {
+                f.auto_compact_pre_tokens = Some(pre);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Decision 10: a `user` line shows a person answered when it is their own prompt, a tool
+/// result they allowed, rejected or cancelled, or their interrupt. A huge line is read field
+/// by field; there only a prompt with `origin.kind` `human` counts, since telling a prompt
+/// from a tool result would need the whole message.
+fn user_answered(line: &str) -> bool {
+    if line.len() > BIG_USER_LINE {
+        let origin = field(line, "origin");
+        let prompt = origin.is_some();
+        return answered(&|k| field(line, k), prompt, line.contains(INTERRUPT));
+    }
+    let Ok(v) = parse(line) else {
+        return false;
+    };
+    let content = v.get_path(&["message", "content"]);
+    let items = content.and_then(Value::as_array).unwrap_or_default();
+    let tool_result = items
+        .iter()
+        .any(|i| i.get("type").and_then(Value::as_str) == Some("tool_result"));
+    let interrupt = content
+        .into_iter()
+        .chain(items.iter().filter_map(|i| i.get("text")))
+        .filter_map(Value::as_str)
+        .any(|t| t.starts_with(INTERRUPT));
+    answered(&|k| v.get(k).cloned(), !tool_result, interrupt)
+}
+
+/// The rule behind [`user_answered`], over the line's top-level members from `get`.
+/// `prompt` says the line has a prompt's shape.
+fn answered(get: &dyn Fn(&str) -> Option<Value>, prompt: bool, interrupt: bool) -> bool {
+    let flag = |k: &str| is_true(get(k).as_ref());
+    if flag("isSidechain") || flag("isCompactSummary") {
+        return false;
+    }
+    let text = |k: &str, path: &[&str]| {
+        get(k).and_then(|v| v.get_path(path).and_then(Value::as_str).map(str::to_owned))
+    };
+    let by_person = text("permissionDecision", &["source"]).is_some_and(|s| s.starts_with("user_"));
+    let denied = matches!(
+        text("toolDenialKind", &[]).as_deref(),
+        Some("user-rejected" | "cancelled")
+    );
+    let human = get("origin").is_none_or(|_| text("origin", &["kind"]).as_deref() == Some("human"));
+    interrupt || by_person || denied || (prompt && human && !flag("isMeta"))
 }
