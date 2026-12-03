@@ -6,6 +6,7 @@
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,50 +24,75 @@ const STTY_DEADLINE: Duration = Duration::from_secs(2);
 /// comes first.
 const BIN_STTY: &str = "/bin/stty";
 
+/// The most output `run_with_deadline` keeps: `stty -g` prints under 200 bytes, and a
+/// runaway child cannot fill memory before its deadline.
+const MAX_STDOUT: u64 = 1 << 20;
+
 /// Alternate screen, hidden cursor, focus reports, in-band resize reports (mode 2048), then
 /// the cursor home and the screen cleared.
 pub const ENTER: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2048h\x1b[H\x1b[2J";
 
-/// Undoes `ENTER` in reverse order and resets colours, so the shell gets back the screen it
-/// had.
-pub const LEAVE: &[u8] = b"\x1b[?2048l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
+/// Ends any synchronized update a frame left open, undoes `ENTER` in reverse order and resets
+/// colours, so the shell gets back the screen it had.
+pub const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?2048l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
 
 /// Runs `program` with `args` and returns its standard output once it exits with status 0.
 /// Its standard input is this process's own when `stdin_tty` is true (so `stty` acts on the
 /// terminal), else empty; its standard error is discarded.
 ///
-/// Fails with the spawn error, with `ErrorKind::Other` on a non-zero exit, or with
-/// `ErrorKind::TimedOut` once `deadline` has passed; the child is then killed and reaped
-/// before this returns.
+/// Fails with the spawn error, with `ErrorKind::Other` on a non-zero exit, with
+/// `ErrorKind::InvalidData` for output over 1 MiB or not UTF-8, or with `ErrorKind::TimedOut`
+/// once `deadline` has passed, which bounds the whole call. A child still running then is
+/// killed and reaped before this returns; a grandchild holding the output pipe is not killed,
+/// and the thread reading the pipe lives as long as it does.
 pub fn run_with_deadline(
     program: &str,
     args: &[&str],
     stdin_tty: bool,
     deadline: Duration,
 ) -> io::Result<String> {
+    let named = |e: io::Error| io::Error::new(e.kind(), format!("{program}: {e}"));
+    let end = Instant::now()
+        .checked_add(deadline)
+        .ok_or(io::ErrorKind::InvalidInput)?;
     let mut child = spawn(program, args, stdin_tty)?;
     // Read on a thread of its own: a child that fills the pipe would otherwise block until
     // the deadline instead of exiting.
-    let out = child.stdout.take();
-    let reader = thread::Builder::new()
-        .name("ccworld-run".to_string())
-        .spawn(move || {
-            let mut text = String::new();
-            match out {
-                Some(mut out) => out.read_to_string(&mut text).map(|_| text),
-                None => Ok(text),
-            }
-        })?;
-    let status = wait_until(&mut child, deadline)
-        .map_err(|e| io::Error::new(e.kind(), format!("{program}: {e}")))?;
-    let text = reader
-        .join()
-        .map_err(|_| io::Error::other(format!("{program}: output reader stopped")))??;
-    if status.success() {
-        Ok(text)
-    } else {
-        Err(io::Error::other(format!("{program} exited with {status}")))
+    let (tx, rx) = mpsc::channel();
+    if let Some(out) = child.stdout.take() {
+        thread::Builder::new()
+            .name("ccworld-run".to_string())
+            .spawn(move || {
+                // The receiver is gone only once `run_with_deadline` has given up.
+                tx.send(read_capped(out)).ok();
+            })?;
     }
+    let status = wait_until(&mut child, end).map_err(named)?;
+    // A grandchild can keep the pipe open after the child exits, so the read shares the
+    // deadline.
+    let left = end.saturating_duration_since(Instant::now());
+    let bytes = rx
+        .recv_timeout(left)
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))
+        .and_then(|read| read)
+        .map_err(named)?;
+    if !status.success() {
+        return Err(io::Error::other(format!("{program} exited with {status}")));
+    }
+    String::from_utf8(bytes).map_err(|_| named(io::ErrorKind::InvalidData.into()))
+}
+
+/// Reads `out` to its end if that is at most `MAX_STDOUT` bytes; `InvalidData` if more.
+fn read_capped(mut out: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    // One byte past the cap tells exactly `MAX_STDOUT` from more.
+    (&mut out).take(MAX_STDOUT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 <= MAX_STDOUT {
+        return Ok(bytes);
+    }
+    // Draining lets the child exit instead of blocking on a full pipe.
+    io::copy(&mut out, &mut io::sink())?;
+    Err(io::ErrorKind::InvalidData.into())
 }
 
 fn spawn(program: &str, args: &[&str], stdin_tty: bool) -> io::Result<Child> {
@@ -83,18 +109,14 @@ fn spawn(program: &str, args: &[&str], stdin_tty: bool) -> io::Result<Child> {
         .spawn()
 }
 
-/// Waits for `child` to exit; past `deadline` kills it, reaps it and fails with `TimedOut`.
-fn wait_until(child: &mut Child, deadline: Duration) -> io::Result<ExitStatus> {
-    let start = Instant::now();
+/// Waits for `child` to exit; at `end` kills it, reaps it and fails with `TimedOut`.
+fn wait_until(child: &mut Child, end: Instant) -> io::Result<ExitStatus> {
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }
-        if start.elapsed() >= deadline {
-            // Fails only if the child exited since `try_wait`; `wait` reaps it either way.
-            match child.kill() {
-                Ok(()) | Err(_) => {}
-            }
+        if Instant::now() >= end {
+            child.kill().ok();
             child.wait()?;
             return Err(io::Error::new(io::ErrorKind::TimedOut, "deadline passed"));
         }
@@ -150,10 +172,16 @@ impl Runner for SttyRunner {
 }
 
 /// Saves the terminal's settings, then switches it to raw mode without echo. Returns the
-/// saved settings (`stty -g`, trimmed) for `restore`. Nothing is switched if saving fails.
+/// saved settings (`stty -g`, trimmed) for `restore`. On failure the terminal is left as it
+/// was.
 pub fn save_and_raw(r: &dyn Runner) -> io::Result<String> {
     let saved = r.run(&["-g"])?.trim().to_string();
-    r.run(&["raw", "-echo"])?;
+    if let Err(e) = r.run(&["raw", "-echo"]) {
+        // A failed or timed-out switch may still have changed the terminal, and the caller
+        // gets no saved state to restore with. The switch's error is the one worth reporting.
+        r.run(&[&saved]).ok();
+        return Err(e);
+    }
     Ok(saved)
 }
 
@@ -193,7 +221,8 @@ where
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(_) => return,
                 };
-                if !send(buf.get(..n).unwrap_or_default().to_vec()) {
+                let Some(chunk) = buf.get(..n) else { return };
+                if !send(chunk.to_vec()) {
                     return;
                 }
             }

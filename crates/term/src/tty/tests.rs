@@ -6,7 +6,7 @@ use super::{
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Records every call and answers from a script, one reply per call.
 struct Fake {
@@ -61,7 +61,21 @@ fn save_and_raw_does_not_switch_when_saving_fails() {
 fn save_and_raw_reports_a_failed_switch() {
     let fake = Fake::new(vec![Ok("500:5\n".to_string()), Err(failed())]);
     assert_eq!(save_and_raw(&fake).unwrap_err().to_string(), "stty failed");
-    assert_eq!(fake.calls().len(), 2);
+    assert_eq!(fake.calls().len(), 3);
+}
+
+#[test]
+fn save_and_raw_restores_the_saved_state_when_the_switch_fails() {
+    let fake = Fake::new(vec![
+        Ok("500:5\n".to_string()),
+        Err(failed()),
+        Err(failed()),
+    ]);
+    assert_eq!(save_and_raw(&fake).unwrap_err().to_string(), "stty failed");
+    assert_eq!(
+        fake.calls(),
+        vec![vec!["-g"], vec!["raw", "-echo"], vec!["500:5"]]
+    );
 }
 
 #[test]
@@ -181,11 +195,50 @@ fn run_with_deadline_fails_when_the_program_is_missing() {
 fn run_with_deadline_kills_and_reaps_a_child_that_overruns() {
     let mut child = super::spawn("sleep", &["5"], false).unwrap();
     let pid = child.id().to_string();
-    let err = super::wait_until(&mut child, Duration::from_millis(50)).unwrap_err();
+    let err =
+        super::wait_until(&mut child, Instant::now() + Duration::from_millis(50)).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::TimedOut);
     // `kill -0` still succeeds on a zombie, so this fails unless the child was reaped.
     let probe = run_with_deadline("kill", &["-0", &pid], false, Duration::from_secs(10));
     assert!(probe.is_err(), "pid {pid} is still there");
+}
+
+#[test]
+fn run_with_deadline_bounds_the_read_when_a_grandchild_holds_the_pipe() {
+    let args = ["-c", "sleep 5 & echo hi"];
+    let err = run_with_deadline("sh", &args, false, Duration::from_millis(200)).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(err.to_string().starts_with("sh: "), "{err}");
+}
+
+#[test]
+fn run_with_deadline_keeps_output_up_to_the_cap() {
+    let cap = super::MAX_STDOUT.to_string();
+    let args = ["-c", &cap, "/dev/zero"];
+    let out = run_with_deadline("head", &args, false, Duration::from_secs(10)).unwrap();
+    assert_eq!(out.len() as u64, super::MAX_STDOUT);
+}
+
+#[test]
+fn run_with_deadline_refuses_output_past_the_cap() {
+    let over = (super::MAX_STDOUT + 1).to_string();
+    let args = ["-c", &over, "/dev/zero"];
+    let err = run_with_deadline("head", &args, false, Duration::from_secs(10)).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn run_with_deadline_refuses_output_that_is_not_utf8() {
+    let err = run_with_deadline("printf", &["\\377"], false, Duration::from_secs(10));
+    assert_eq!(err.unwrap_err().kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn stty_runner_runs_its_program_with_the_given_arguments() {
+    let r = SttyRunner {
+        program: PathBuf::from("printf"),
+    };
+    assert_eq!(r.run(&["%s|", "a", "b"]).unwrap(), "a|b|");
 }
 
 #[test]
@@ -201,7 +254,10 @@ fn enter_and_leave_are_pinned() {
         ENTER,
         b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2048h\x1b[H\x1b[2J"
     );
-    assert_eq!(LEAVE, b"\x1b[?2048l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m");
+    assert_eq!(
+        LEAVE,
+        b"\x1b[?2026l\x1b[?2048l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
+    );
 }
 
 fn collect(rx: &mpsc::Receiver<Vec<u8>>) -> Vec<Vec<u8>> {
@@ -268,5 +324,21 @@ impl Read for Broken {
 fn spawn_reader_stops_on_a_read_error() {
     let (tx, rx) = mpsc::channel();
     spawn_reader(Broken, move |b| tx.send(b).is_ok()).unwrap();
+    assert_eq!(collect(&rx), Vec::<Vec<u8>>::new());
+}
+
+/// Claims to have read more bytes than the buffer holds.
+struct Liar;
+
+impl Read for Liar {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        Ok(buf.len() + 1)
+    }
+}
+
+#[test]
+fn spawn_reader_stops_rather_than_send_an_impossible_chunk() {
+    let (tx, rx) = mpsc::channel();
+    spawn_reader(Liar, move |b| tx.send(b).is_ok()).unwrap();
     assert_eq!(collect(&rx), Vec::<Vec<u8>>::new());
 }
