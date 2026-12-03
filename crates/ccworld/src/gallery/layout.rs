@@ -128,3 +128,78 @@ fn frames() -> Vec<RgbFrame> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        HOLD, HULL_H, HULL_W, HULLS, MARK, SEA, SNOW, STEPS, backdrop, draw, entries, frames, put,
+    };
+    use crate::gallery::Rgb;
+    use crate::world::fixed::fx;
+    use crate::world::geo::View;
+    use crate::world::layout::{FISHING, Slot};
+
+    fn at(px: &[Rgb], view: &View, (x, y): (i32, i32)) -> Rgb {
+        px[usize::try_from(y * view.w + x).unwrap_or(0)]
+    }
+
+    #[test]
+    fn the_entry_is_named_layout_slots() {
+        let e = entries();
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0].name, "layout-slots");
+    }
+
+    #[test]
+    fn put_writes_one_pixel_at_its_row_and_column() {
+        let view = View::new(1);
+        let mut px = vec![SEA; usize::try_from(view.w * view.h).unwrap_or(0)];
+        let w = usize::try_from(view.w).unwrap_or(0);
+        put(&mut px, &view, w, (5, 3), MARK);
+        put(&mut px, &view, w, (-1, 3), SNOW);
+        put(&mut px, &view, w, (view.w, 3), SNOW);
+        assert_eq!(px.iter().filter(|&&p| p != SEA).count(), 1);
+        assert_eq!(at(&px, &view, (5, 3)), MARK);
+    }
+
+    #[test]
+    fn a_ship_is_a_block_on_its_waterline() {
+        let view = View::new(1);
+        let base = vec![SEA; usize::try_from(view.w * view.h).unwrap_or(0)];
+        let s = Slot {
+            x: fx(100),
+            y: fx(60),
+            mirror: false,
+            label_above: false,
+        };
+        let frame = draw(&base, &view, &[None, Some(s)]);
+        let (x, y) = view.to_screen(s.x, s.y);
+        let on: Vec<(i32, i32)> = (0..view.h)
+            .flat_map(|j| (0..view.w).map(move |i| (i, j)))
+            .filter(|&p| at(&frame.px, &view, p) == HULLS[1])
+            .collect();
+        assert_eq!(on.len(), usize::try_from(HULL_W * HULL_H).unwrap_or(0));
+        assert_eq!(on.iter().map(|p| p.0).min(), Some(x - HULL_W / 2));
+        assert_eq!(on.iter().map(|p| p.0).max(), Some(x + HULL_W / 2));
+        assert_eq!(on.iter().map(|p| p.1).min(), Some(y - HULL_H + 1));
+        assert_eq!(on.iter().map(|p| p.1).max(), Some(y));
+    }
+
+    #[test]
+    fn the_backdrop_marks_slots_on_sea_beside_the_island() {
+        let view = View::new(1);
+        let px = backdrop(&view);
+        let (x, y) = view.to_screen(FISHING[0].x, FISHING[0].y);
+        assert_eq!(at(&px, &view, (x, y)), MARK);
+        assert!(px.contains(&SNOW));
+        assert_eq!(at(&px, &view, (0, 0)), SEA);
+    }
+
+    #[test]
+    fn every_arrangement_is_held_for_the_same_frames() {
+        let f = frames();
+        assert_eq!(f.len(), STEPS.len() * HOLD);
+        assert_eq!(f[0], f[HOLD - 1]);
+        assert_ne!(f[HOLD - 1], f[HOLD]);
+    }
+}
