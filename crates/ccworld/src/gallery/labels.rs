@@ -224,6 +224,14 @@ mod tests {
     fn the_selection_brackets_sit_on_one_ship_at_a_time() {
         let frames = selection_frames();
         assert_eq!(frames.len(), 12);
+        // Ship one's hull: columns 10 to 23, rows 12 to 14, so pixels x 60..144, y 108..135.
+        let f = &frames[4];
+        assert_eq!(at(f, 60, 108), HULL);
+        assert_eq!(at(f, 143, 134), HULL);
+        assert_eq!(at(f, 59, 108), SEA);
+        assert_eq!(at(f, 144, 134), SEA);
+        assert_eq!(at(f, 60, 107), SEA);
+        assert_eq!(at(f, 60, 135), SEA);
         let alert = tone_rgb(Tone::Alert);
         let has_alert = |f: &RgbFrame, x0: u16, x1: u16| {
             (x0..x1).any(|x| (0..f.height).any(|y| at(f, x, y) == alert))
@@ -238,5 +246,6 @@ mod tests {
     fn the_entries_are_named() {
         let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
         assert_eq!(names, ["labels-overlap", "selection-corners"]);
+        assert_eq!(entries().len(), 2);
     }
 }

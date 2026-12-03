@@ -259,3 +259,21 @@ fn corners_stay_inside_the_grid() {
     assert_eq!(text_at(&g, 134, 1, 2), "─┐");
     assert_eq!(g.cells().len(), 4, "the bottom marks are off the grid");
 }
+
+#[test]
+fn get_past_the_last_column_does_not_read_the_next_row() {
+    let mut g = TextGrid::new(COLS, ROWS);
+    g.put(0, 1, &seg("x"));
+    assert_eq!(g.get(0, 1), Some(('x', Tone::Bright)));
+    assert_eq!(g.get(COLS, 0), None);
+    assert_eq!(g.get(0, ROWS), None);
+}
+
+#[test]
+fn overwriting_a_narrow_char_leaves_the_next_cell_untouched() {
+    let mut g = TextGrid::new(COLS, ROWS);
+    g.put(4, 1, &seg("ab"));
+    g.put(4, 1, &seg("x"));
+    assert_eq!(g.get(4, 1), Some(('x', Tone::Bright)));
+    assert_eq!(g.get(5, 1), Some(('b', Tone::Bright)));
+}
