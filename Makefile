@@ -58,5 +58,10 @@ mutants:
 secrets:
 	gitleaks dir . --redact --no-banner --verbose
 
+# Not a check: writes the animation gallery to target/gallery/README.md for looking at by eye.
+.PHONY: gallery
+gallery:
+	cargo run --release --features gallery --example gallery -- target/gallery
+
 deps:
 	cargo deny --all-features check
