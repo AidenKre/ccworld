@@ -52,10 +52,11 @@ struct Scene {
     rename: Option<&'static str>,
 }
 
-fn blocked(secs: u64) -> Activity {
+/// A session waiting on a question since `since_ms`.
+fn blocked(since_ms: u64) -> Activity {
     Activity::Blocked {
         reason: BlockReason::Question,
-        since_ms: NOW_MS - secs * 1000,
+        since_ms,
     }
 }
 
@@ -82,14 +83,14 @@ fn session(i: usize, name: &str, activity: Activity) -> Session {
 fn scenes() -> Vec<Scene> {
     let w = || Activity::Working;
     let done = || Activity::Done {
-        since_ms: NOW_MS - 5000,
+        since_ms: 1_700_006_395_000,
     };
     let anchored = || Activity::Anchored {
-        since_ms: NOW_MS - 600_000,
+        since_ms: 1_700_005_800_000,
     };
     let error = || Activity::Error {
         message: "overloaded".to_string(),
-        since_ms: NOW_MS - 3000,
+        since_ms: 1_700_006_397_000,
     };
     let scene = |acts, selected, notice, rename| Scene {
         acts,
@@ -100,36 +101,57 @@ fn scenes() -> Vec<Scene> {
     let note = Some("api needs you");
     vec![
         scene([w(), w(), w()], 0, None, None),
-        scene([blocked(2), w(), w()], 0, None, None),
-        scene([blocked(20), w(), w()], 0, note, None),
-        scene([blocked(25), w(), w()], 1, None, None),
-        scene([blocked(30), done(), w()], 1, None, None),
-        scene([blocked(35), anchored(), w()], 1, None, None),
-        scene([blocked(40), anchored(), error()], 2, None, None),
-        scene([blocked(45), anchored(), error()], 2, None, Some("")),
-        scene([blocked(50), anchored(), error()], 2, None, Some("de")),
-        scene([blocked(55), anchored(), error()], 2, None, Some("deploy")),
+        scene([blocked(1_700_006_398_000), w(), w()], 0, None, None),
+        scene([blocked(1_700_006_380_000), w(), w()], 0, note, None),
+        scene([blocked(1_700_006_375_000), w(), w()], 1, None, None),
+        scene([blocked(1_700_006_370_000), done(), w()], 1, None, None),
+        scene([blocked(1_700_006_365_000), anchored(), w()], 1, None, None),
+        scene(
+            [blocked(1_700_006_360_000), anchored(), error()],
+            2,
+            None,
+            None,
+        ),
+        scene(
+            [blocked(1_700_006_355_000), anchored(), error()],
+            2,
+            None,
+            Some(""),
+        ),
+        scene(
+            [blocked(1_700_006_350_000), anchored(), error()],
+            2,
+            None,
+            Some("de"),
+        ),
+        scene(
+            [blocked(1_700_006_345_000), anchored(), error()],
+            2,
+            None,
+            Some("deploy"),
+        ),
     ]
 }
 
 /// The frame for one scene.
 fn compose(scene: &Scene) -> Frame {
-    let names = ["api", "web", "deploy-bot"];
+    let names = [("api", 52), ("web", 41), ("deploy-bot", 33)];
     let ships: Vec<Session> = scene
         .acts
         .iter()
         .enumerate()
         .map(|(i, a)| {
-            let mut s = session(i, names[i], a.clone());
+            let (name, tps) = names[i];
+            let mut s = session(i, name, a.clone());
             if matches!(a, Activity::Working) {
-                s.tokens_per_sec = 30 + 11 * u32::try_from(i).unwrap_or(0);
+                s.tokens_per_sec = tps;
             }
             s
         })
         .collect();
     let window = UsageWindow {
         used_pct: 61,
-        resets_at_s: NOW_MS / 1000 + 7200,
+        resets_at_s: 1_700_013_600,
     };
     let view = FleetView {
         total: ships.len(),
@@ -169,7 +191,7 @@ pub(super) fn states() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CELL, COLS, ROWS, compose, scenes, states};
+    use super::{CELL, COLS, ROWS, compose, entries, scenes, states};
 
     #[test]
     fn the_story_has_one_distinct_frame_per_scene() {
@@ -196,6 +218,7 @@ mod tests {
                 })
                 .collect()
         };
+        assert!(row(0, 0).contains("5h 61% · resets 02:00 · 3 sessions · 126 t/s"));
         assert!(row(2, 0).trim_end().ends_with("api needs you"));
         assert!(!row(3, 0).contains("needs you"));
         assert!(
@@ -205,5 +228,14 @@ mod tests {
         );
         assert!(row(0, 3).starts_with("  web"));
         assert!(row(3, 3).starts_with("> web"));
+    }
+
+    #[test]
+    fn the_entry_is_registered() {
+        let e = entries();
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0].name, "text-composer-states");
+        let all = crate::gallery::registry();
+        assert!(all.iter().any(|x| x.name == "text-composer-states"));
     }
 }

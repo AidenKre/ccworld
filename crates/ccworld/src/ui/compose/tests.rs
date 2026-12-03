@@ -248,3 +248,18 @@ fn tiny_windows_are_blank_and_composing_is_repeatable() {
     assert!(!black(&a));
     assert_eq!(a, draw(&v, Some("s1"), None, &[], (20, 4)));
 }
+
+#[test]
+fn put_cuts_with_an_ellipsis_and_reports_the_end() {
+    let mut c = Canvas::new(20, 4);
+    let end = c.put(1, 2, &[("a".repeat(30), Tone::Text)]);
+    assert_eq!(end, 20);
+    assert_eq!(
+        text(&c.frame, 1).trim_end(),
+        format!("  {}…", "a".repeat(17))
+    );
+    let end = c.put(2, 0, &[("abc".to_string(), Tone::Text)]);
+    assert_eq!(end, 3);
+    assert_eq!(c.put(3, 20, &[("x".to_string(), Tone::Text)]), 20);
+    assert_eq!(c.put(3, 0, &[("日本".to_string(), Tone::Text)]), 4);
+}
