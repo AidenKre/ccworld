@@ -159,6 +159,8 @@ fn land_finds_each_landmass_and_the_sea() {
 
 #[test]
 fn crag_is_a_small_part_of_the_island() {
+    assert!(crag(CRAG.cx, CRAG.cy));
+    assert!(crag(CRAG.cx + CRAG.rx - fx(8), CRAG.cy));
     assert!(!crag(fx(60), fx(100)));
     assert!(!crag(CX, fx(110)));
 }
