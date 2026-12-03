@@ -1,0 +1,360 @@
+//! Tests for `sources`, each inside its own `TempDir`.
+
+use super::*;
+use crate::claude::settings::install;
+use crate::claude::statusline_input::StatuslineSnapshot;
+use crate::events::{EventLine, encode};
+use crate::model::types::UsageWindow;
+use crate::statusline::encode_snapshot;
+use crate::testutil::TempDir;
+use std::cell::{Cell, RefCell};
+use std::fs;
+use std::io::Write;
+use std::rc::Rc;
+
+const NOW: u64 = 1_700_000_100_000;
+const STARTED_MS: u64 = 1_700_000_000_000;
+const CWD: &str = "/w/a";
+
+struct Rig {
+    dir: TempDir,
+    paths: Paths,
+    alive: Rc<RefCell<BTreeSet<u32>>>,
+    calls: Rc<Cell<u32>>,
+}
+
+fn rig() -> Rig {
+    let dir = TempDir::new("sources");
+    let home = dir.path().to_path_buf();
+    let paths = Paths {
+        claude_dir: home.join(".claude"),
+        state_dir: home.join("state"),
+        home,
+    };
+    Rig {
+        dir,
+        paths,
+        alive: Rc::new(RefCell::new(BTreeSet::new())),
+        calls: Rc::new(Cell::new(0)),
+    }
+}
+
+impl Rig {
+    fn sources(&self, cheap: bool) -> Sources {
+        let alive = Rc::clone(&self.alive);
+        let calls = Rc::clone(&self.calls);
+        let probe: Probe = Box::new(move |pids, _| {
+            calls.set(calls.get() + 1);
+            pids.iter()
+                .filter(|p| alive.borrow().contains(p))
+                .map(|&p| (p, STARTED_MS / 1000))
+                .collect()
+        });
+        Sources::new(
+            self.paths.clone(),
+            probe,
+            cheap,
+            Slow::new(self.paths.clone()),
+        )
+    }
+
+    /// A session file for `pid` and `id` in `CWD`; `live` says whether the probe finds it.
+    fn session(&self, pid: u32, id: &str, live: bool) {
+        let text =
+            format!(r#"{{"pid":{pid},"sessionId":"{id}","cwd":"{CWD}","startedAt":{STARTED_MS}}}"#);
+        self.dir
+            .write(&format!(".claude/sessions/{pid}.json"), &text);
+        if live {
+            self.alive.borrow_mut().insert(pid);
+        }
+    }
+
+    fn drop_session(&self, pid: u32) {
+        fs::remove_file(self.paths.sessions_dir().join(format!("{pid}.json"))).unwrap();
+        self.alive.borrow_mut().remove(&pid);
+    }
+
+    fn derived_transcript(&self, id: &str) -> PathBuf {
+        transcript_candidates(&self.paths.projects_dir(), Path::new(CWD), id)[0].clone()
+    }
+
+    fn append(path: &Path, line: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(f, "{line}").unwrap();
+    }
+
+    fn event(&self, id: &str, name: &str, transcript: Option<&str>) {
+        let line = encode(&EventLine {
+            ts_ms: NOW,
+            event: name.to_string(),
+            session_id: id.to_string(),
+            transcript_path: transcript.map(str::to_string),
+            ..EventLine::default()
+        });
+        let path = self.paths.events_dir().join(format!("{id}.jsonl"));
+        Self::append(&path, line.trim_end());
+    }
+
+    fn reply(path: &Path, model: &str) {
+        let line = format!(
+            r#"{{"type":"assistant","message":{{"id":"m-{model}","model":"{model}","usage":{{"input_tokens":5,"output_tokens":7}}}}}}"#
+        );
+        Self::append(path, &line);
+    }
+}
+
+fn model_of(snap: &Snapshot, id: &str) -> Option<String> {
+    snap.transcripts.get(id)?.model.clone()
+}
+
+#[test]
+fn the_first_poll_gathers_the_live_session_and_everything_about_it() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.session(12, "s2", false);
+    r.event("s1", "Stop", None);
+    Rig::reply(&r.derived_transcript("s1"), "claude-x");
+    r.dir.write(
+        "state/statusline/s1.json",
+        &encode_snapshot(&StatuslineSnapshot {
+            session_id: "s1".to_string(),
+            ts_ms: NOW,
+            usage: Usage {
+                five_hour: Some(UsageWindow {
+                    used_pct: 40,
+                    resets_at_s: NOW / 1000 + 3600,
+                }),
+                seven_day: None,
+            },
+        }),
+    );
+    let text = install(&ccworld_json::parse("{}").unwrap(), "/opt/ccworld", false)
+        .value
+        .to_pretty();
+    r.dir.write(".claude/settings.json", &text);
+    let snap = r.sources(false).poll(NOW);
+    assert_eq!(snap.now_ms, NOW);
+    let ids: Vec<&str> = snap
+        .sessions
+        .iter()
+        .map(|s| s.session_id.as_str())
+        .collect();
+    assert_eq!(ids, ["s1"]);
+    assert_eq!(snap.alive, BTreeSet::from([11]));
+    assert_eq!(snap.events.len(), 1);
+    assert_eq!(snap.events[0].event, "Stop");
+    assert_eq!(model_of(&snap, "s1").as_deref(), Some("claude-x"));
+    assert_eq!(snap.transcripts.len(), 1);
+    assert_eq!(snap.usage.unwrap().five_hour.unwrap().used_pct, 40);
+    assert!(snap.hooks_installed);
+    assert_eq!(snap.points.keys().collect::<Vec<_>>(), ["s1"]);
+    assert!(snap.focused.is_empty());
+}
+
+#[test]
+fn events_are_read_on_every_poll() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.event("s1", "Start", None);
+    let mut s = r.sources(false);
+    assert_eq!(s.poll(NOW).events.len(), 1);
+    r.event("s1", "Stop", None);
+    assert_eq!(s.poll(NOW + 1).events.len(), 1);
+    r.event("s1", "Stop", None);
+    assert_eq!(s.poll(NOW + 2).events.len(), 1);
+    assert_eq!(s.poll(NOW + 3).events.len(), 0);
+}
+
+#[test]
+fn the_session_directory_is_read_once_a_second() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let mut s = r.sources(false);
+    assert_eq!(s.poll(NOW).sessions.len(), 1);
+    r.session(12, "s2", true);
+    assert_eq!(s.poll(NOW + 999).sessions.len(), 1);
+    assert_eq!(s.poll(NOW + 1000).sessions.len(), 2);
+}
+
+#[test]
+fn a_probe_costing_a_ps_runs_every_ten_seconds() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    assert_eq!(r.calls.get(), 1);
+    s.poll(NOW + 9_999);
+    assert_eq!(r.calls.get(), 1);
+    s.poll(NOW + 10_000);
+    assert_eq!(r.calls.get(), 2);
+}
+
+#[test]
+fn eleven_polls_a_second_apart_probe_twice() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let mut s = r.sources(false);
+    for i in 0..=10 {
+        s.poll(NOW + i * 1000);
+    }
+    assert_eq!(r.calls.get(), 2);
+}
+
+#[test]
+fn a_cheap_probe_runs_every_second() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let mut s = r.sources(true);
+    s.poll(NOW);
+    s.poll(NOW + 999);
+    assert_eq!(r.calls.get(), 1);
+    s.poll(NOW + 1000);
+    assert_eq!(r.calls.get(), 2);
+}
+
+#[test]
+fn a_new_session_file_is_probed_at_once() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    r.session(12, "s2", true);
+    let snap = s.poll(NOW + 1000);
+    assert_eq!(r.calls.get(), 2);
+    assert_eq!(snap.alive, BTreeSet::from([11, 12]));
+}
+
+#[test]
+fn a_session_end_event_is_probed_at_once() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.event("s1", "Start", None);
+    let mut s = r.sources(false);
+    assert_eq!(s.poll(NOW).alive, BTreeSet::from([11]));
+    r.alive.borrow_mut().clear();
+    r.event("s1", "SessionEnd", None);
+    let snap = s.poll(NOW + 1);
+    assert_eq!(r.calls.get(), 2);
+    assert!(snap.alive.is_empty());
+    assert_eq!(snap.sessions.len(), 0);
+}
+
+#[test]
+fn transcript_facts_come_only_when_they_changed() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let path = r.derived_transcript("s1");
+    Rig::reply(&path, "m1");
+    let mut s = r.sources(false);
+    assert_eq!(model_of(&s.poll(NOW), "s1").as_deref(), Some("m1"));
+    assert!(s.poll(NOW + 1000).transcripts.is_empty());
+    Rig::reply(&path, "m2");
+    assert_eq!(model_of(&s.poll(NOW + 2000), "s1").as_deref(), Some("m2"));
+}
+
+#[test]
+fn a_vanished_session_drops_its_reader() {
+    let r = rig();
+    r.session(11, "s1", true);
+    Rig::reply(&r.derived_transcript("s1"), "m1");
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    assert_eq!(s.sizes().1, 1);
+    r.drop_session(11);
+    s.poll(NOW + 1000);
+    assert_eq!(s.sizes().1, 0);
+}
+
+#[test]
+fn the_hook_transcript_path_is_used_when_derived_ones_do_not_exist() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let odd = r.paths.projects_dir().join("custom/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    let named = format!("{}/x/../custom/s1.jsonl", r.paths.projects_dir().display());
+    r.event("s1", "Start", Some(&named));
+    let snap = r.sources(false).poll(NOW);
+    assert_eq!(model_of(&snap, "s1").as_deref(), Some("from-hook"));
+}
+
+#[test]
+fn the_hook_transcript_path_wins_over_a_derived_one() {
+    let r = rig();
+    r.session(11, "s1", true);
+    Rig::reply(&r.derived_transcript("s1"), "derived");
+    let odd = r.paths.projects_dir().join("custom/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    r.event("s1", "Start", Some(odd.to_str().unwrap()));
+    let snap = r.sources(false).poll(NOW);
+    assert_eq!(model_of(&snap, "s1").as_deref(), Some("from-hook"));
+}
+
+#[test]
+fn a_hook_path_outside_the_projects_directory_is_ignored() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let outside = r.dir.path().join("other/s1.jsonl");
+    Rig::reply(&outside, "stolen");
+    let escaping = format!("{}/../other/s1.jsonl", r.paths.projects_dir().display());
+    r.event("s1", "Start", Some(outside.to_str().unwrap()));
+    r.event("s1", "Stop", Some(&escaping));
+    let snap = r.sources(false).poll(NOW);
+    assert!(snap.transcripts.is_empty());
+    assert_eq!(snap.events.len(), 2);
+}
+
+#[test]
+fn a_session_without_a_transcript_has_no_reader_until_it_appears() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let mut s = r.sources(false);
+    assert!(s.poll(NOW).transcripts.is_empty());
+    assert_eq!(s.sizes().1, 0);
+    Rig::reply(&r.derived_transcript("s1"), "late");
+    assert_eq!(model_of(&s.poll(NOW + 1000), "s1").as_deref(), Some("late"));
+}
+
+#[test]
+fn a_session_id_unfit_for_a_path_gets_no_reader() {
+    let r = rig();
+    r.session(11, "../evil", true);
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    assert_eq!(s.sizes().1, 0);
+}
+
+#[test]
+fn a_thousand_sessions_coming_and_going_leave_readers_sized_by_the_live_ones() {
+    let r = rig();
+    let mut s = r.sources(false);
+    for i in 0..1000u32 {
+        let pid = 10_000 + i;
+        let id = format!("s{i}");
+        r.session(pid, &id, true);
+        Rig::reply(&r.derived_transcript(&id), "m");
+        let snap = s.poll(NOW + u64::from(i) * 1000);
+        assert_eq!(snap.sessions.len(), 1);
+        assert!(s.sizes().1 <= 1);
+        r.drop_session(pid);
+    }
+    s.poll(NOW + 1_000_000);
+    assert_eq!(s.sizes().1, 0);
+}
+
+#[test]
+fn clean_resolves_dots_by_text() {
+    assert_eq!(clean(Path::new("/a/./b/../c")), PathBuf::from("/a/c"));
+}
+
+#[test]
+fn due_fires_at_the_interval_and_when_the_clock_goes_back() {
+    assert!(due(None, 5, 10));
+    assert!(!due(Some(5), 14, 10));
+    assert!(due(Some(5), 15, 10));
+    assert!(due(Some(5), 4, 10));
+}
