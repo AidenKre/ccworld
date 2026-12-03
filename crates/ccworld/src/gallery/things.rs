@@ -1,0 +1,98 @@
+//! The gallery entry for the lighthouse lamp: calm, then the red alarm pulse.
+//!
+//! Must not know: how the lamp or the land is drawn beyond the world module's calls.
+
+use super::{Entry, Rgb, RgbFrame};
+use crate::world::canvas::Canvas;
+use crate::world::fixed::ONE;
+use crate::world::geo::{LandMask, SNOW, View};
+use crate::world::things::{paint_lamp, paint_things};
+
+/// Frames per second; two seconds of alarm is `ALARM_FRAMES` of them.
+const FPS: i32 = 6;
+/// Frames of the calm lamp before the alarm starts.
+const CALM_FRAMES: i32 = 4;
+/// Frames of one whole two-second alarm cycle.
+const ALARM_FRAMES: i32 = 2 * FPS;
+/// The window cropped around the lighthouse, in pixels: half width, rows above, rows below.
+const CROP: (i32, i32, i32) = (56, 28, 52);
+
+/// The lamp's entries.
+pub(crate) fn entries() -> Vec<Entry> {
+    vec![Entry {
+        name: "lighthouse-lamp",
+        title: "Lighthouse lamp",
+        what_it_shows: "The lighthouse at night: four frames of the calm warm lamp, then one \
+            whole two-second cycle of the red alarm light, bright on even seconds and dim on \
+            odd ones.",
+        check: &[
+            "the calm lamp is a warm yellow glow around the lantern, with no red in it",
+            "the alarm lamp is red, not orange or pink, and the lantern glass turns red too",
+            "the red brightens and dims smoothly, once every two seconds, with no flicker",
+            "the glow never goes out: the dim moment is still clearly lit",
+            "the tower and the land do not change or move while the lamp pulses",
+        ],
+        fps: 6,
+        scale: 5,
+        frames: lamp_frames,
+    }]
+}
+
+/// The night scene with the things painted, the land filled with snow, and the lamp spot.
+fn scene() -> (Canvas, View, (i32, i32)) {
+    let view = View::new(2);
+    let mask = LandMask::new(&view);
+    let mut canvas = Canvas::new(view.w, view.h);
+    canvas.rect((0, 0), (view.w - 1, view.h - 1), Rgb::new(10, 20, 40), 256);
+    for y in view.hz + 1..=view.bottom {
+        for x in 0..view.w {
+            if mask.is_land(x, y) {
+                canvas.set(x, y, SNOW);
+            }
+        }
+    }
+    let lamp = paint_things(&mut canvas, &view, &mask);
+    (canvas, view, lamp)
+}
+
+/// Calm frames then a whole alarm cycle, each cropped around the lighthouse.
+fn lamp_frames() -> Vec<RgbFrame> {
+    let (base, view, lamp) = scene();
+    let (half, above, below) = CROP;
+    let (x0, y0) = (lamp.0 - half, lamp.1 - above);
+    let (w, h) = (2 * half, above + below);
+    let mut frames = Vec::new();
+    for i in 0..CALM_FRAMES + ALARM_FRAMES {
+        let mut canvas = base.clone();
+        let alarm = i >= CALM_FRAMES;
+        let t = (i - CALM_FRAMES).max(0) * 2 * ONE / ALARM_FRAMES;
+        paint_lamp(&mut canvas, &view, lamp, alarm, t);
+        let mut px = Vec::new();
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                px.push(canvas.get(x, y).unwrap_or_default());
+            }
+        }
+        frames.push(RgbFrame {
+            width: u16::try_from(w).unwrap_or(0),
+            height: u16::try_from(h).unwrap_or(0),
+            px,
+        });
+    }
+    frames
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ALARM_FRAMES, CALM_FRAMES, lamp_frames};
+
+    #[test]
+    fn the_entry_has_a_calm_part_and_a_whole_alarm_cycle() {
+        let frames = lamp_frames();
+        let n = usize::try_from(CALM_FRAMES + ALARM_FRAMES).unwrap_or(0);
+        assert_eq!(frames.len(), n);
+        assert_eq!(frames[0], frames[1], "the calm lamp is steady");
+        assert_ne!(frames[3], frames[4], "the alarm starts");
+        assert_ne!(frames[4], frames[7], "the alarm pulses");
+    }
+}

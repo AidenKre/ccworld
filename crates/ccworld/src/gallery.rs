@@ -17,6 +17,7 @@ mod raster;
 mod samples;
 #[cfg(test)]
 mod tests;
+mod things;
 
 use std::fmt::Write as _;
 use std::fs;
