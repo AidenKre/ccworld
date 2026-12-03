@@ -84,12 +84,92 @@ test('summed shards above the minimum pass with the usual score line and every m
   assert.match(r.stdout, /^mutation-gate: 19 of 21 mutants caught \(90\.5%\), minimum 80%$/m);
 });
 
-test('summed shards below the minimum fail', () => {
+test('summed shards below the minimum fail and print every missed line, not a file to look in', () => {
   const dir = repo();
-  const shards = fourShards(dir, [{ caught: 4, missed: 1 }, { caught: 3, missed: 1 }, { missed: 1 }, { caught: 1 }]);
+  const shards = fourShards(dir, [
+    { caught: 4, missed: 1, missedLines: ['a.rs:1:1: replace f -> bool with true'] },
+    { caught: 3, missed: 1, missedLines: ['b.rs:2:3: replace + with -'] },
+    { missed: 1, missedLines: ['c.rs:4:5: delete !'] },
+    { caught: 1 },
+  ]);
   const r = run(dir, { MUTATION_SHARDS_FROM: shards });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /^mutation-gate: 8 of 11 mutants caught \(72\.7%\), minimum 80%$/m);
+  for (const l of ['a.rs:1:1: replace f -> bool with true', 'b.rs:2:3: replace + with -', 'c.rs:4:5: delete !']) {
+    assert.ok(r.stderr.includes('MISSED   ' + l), l);
+  }
+  assert.doesNotMatch(r.stderr, /missed\.txt/);
+});
+
+test('a shard record with a negative or fractional count cannot be summed', () => {
+  for (const bad of [{ caught: -1 }, { missed: 1.5 }, { unviable: -2 }]) {
+    const dir = repo();
+    const shards = fourShards(dir, [{ caught: 9 }, {}, {}, {}]);
+    shard(shards, 2, 4, bad);
+    const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+    assert.equal(r.status, 2, JSON.stringify(bad));
+    assert.match(r.stderr, /shard 2's record is damaged/);
+  }
+});
+
+// A stand-in for cargo-mutants: it logs its arguments, then writes the report kept for its
+// shard (`all` when unsharded) where cargo-mutants would, and exits 2 when a mutant was missed.
+const fakeCargo = (reports) => {
+  const bin = mkdtempSync(join(tmpdir(), 'fake-cargo-'));
+  for (const [k, { outcomes, missed }] of Object.entries(reports)) {
+    writeFileSync(join(bin, `outcomes-${k}.json`), JSON.stringify({ outcomes: [], total_mutants: 0, success: 0, ...outcomes }));
+    if (missed) writeFileSync(join(bin, `missed-${k}.txt`), missed.map((l) => l + '\n').join(''));
+  }
+  const script = `#!/bin/sh
+echo "$*" >> "${bin}/args.log"
+k=all
+while [ $# -gt 0 ]; do [ "$1" = --shard ] && k=\${2%/*}; shift; done
+mkdir -p target/mutants.out
+cp "${bin}/outcomes-$k.json" target/mutants.out/outcomes.json
+if [ -f "${bin}/missed-$k.txt" ]; then cp "${bin}/missed-$k.txt" target/mutants.out/missed.txt; exit 2; fi
+`;
+  writeFileSync(join(bin, 'cargo'), script, { mode: 0o755 });
+  return bin;
+};
+
+test('four real shard runs sum to the same verdict as one unsharded run', () => {
+  const counts = [
+    { caught: 5, missed: 1, timeout: 0, unviable: 2 },
+    { caught: 3, missed: 0, timeout: 1, unviable: 0 },
+    { caught: 2, missed: 2, timeout: 0, unviable: 1 },
+    { caught: 0, missed: 0, timeout: 0, unviable: 0 },
+  ];
+  const missed = [['a.rs:1:1: replace f -> bool with true'], null, ['b.rs:2:3: replace + with -', 'b.rs:9:1: delete !'], null];
+  const all = { caught: 10, missed: 3, timeout: 1, unviable: 3 };
+  const bin = fakeCargo({
+    ...Object.fromEntries(counts.map((c, k) => [k, { outcomes: c, missed: missed[k] }])),
+    all: { outcomes: all, missed: missed.flat().filter(Boolean) },
+  });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  const env = { PATH: `${bin}:${process.env.PATH}` };
+
+  for (let k = 0; k < 4; k++) {
+    const r = run(dir, { ...env, MUTATION_SHARD: `${k}/4` });
+    assert.equal(r.status, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(dir, `target/mutants-shards/shard-${k}.json`), 'utf8'));
+    assert.deepEqual({ ...record, diff: undefined }, { shard: k, of: 4, diff: undefined, ...counts[k], missedLines: missed[k] ?? [] });
+  }
+  const args = readFileSync(join(bin, 'args.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(
+    args.map((a) => /--shard (\S+)/.exec(a)?.[1]),
+    ['0/4', '1/4', '2/4', '3/4'],
+  );
+  assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
+
+  const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
+  const whole = run(dir, env);
+  const line = /^mutation-gate: 11 of 14 mutants caught \(78\.6%\), minimum 80%$/m;
+  assert.equal(summed.status, 1);
+  assert.equal(whole.status, 1);
+  assert.match(summed.stderr, line);
+  assert.match(whole.stderr, line);
+  assert.doesNotMatch(readFileSync(join(bin, 'args.log'), 'utf8').trim().split('\n').at(-1), /--shard/);
 });
 
 test('exactly the minimum passes', () => {

@@ -66,7 +66,8 @@ const diffHash = createHash('sha256').update(diff).digest('hex');
 
 // A mutant that makes the tests hang was noticed, so it counts as caught. A mutant that does
 // not compile says nothing about the tests and is left out.
-const judge = ({ caught, missed, timeout }) => {
+// Summed shards have no missed.txt here, so their missed lines are printed with the verdict.
+const judge = ({ caught, missed, timeout }, missedLines = null) => {
   const judged = caught + missed + timeout;
   if (judged === 0) {
     console.log('mutation-gate: no viable mutants in the change');
@@ -74,12 +75,12 @@ const judge = ({ caught, missed, timeout }) => {
   }
   const score = (100 * (caught + timeout)) / judged;
   const line = `mutation-gate: ${caught + timeout} of ${judged} mutants caught (${score.toFixed(1)}%), minimum ${min}%`;
-  if (score >= min) {
-    console.log(line);
-    process.exit(0);
-  }
-  console.error(line);
-  console.error('Each MISSED line above is a change to the code that no test noticed. Add assertions that would; see target/mutants.out/missed.txt.');
+  const out = score >= min ? console.log : console.error;
+  for (const l of missedLines ?? []) out('MISSED   ' + l);
+  out(line);
+  if (score >= min) process.exit(0);
+  const where = missedLines ? '' : '; see target/mutants.out/missed.txt';
+  console.error(`Each MISSED line above is a change to the code that no test noticed. Add assertions that would${where}.`);
   process.exit(1);
 };
 const COUNTS = ['caught', 'missed', 'timeout', 'unviable'];
@@ -102,13 +103,15 @@ if (fromShards) {
   for (let k = 0; k < of; k++) if (!records.some((r) => r.shard === k)) bail(`shard ${k} of ${of} has no record`);
   if (records.length !== of) bail(`expected ${of} shard records, found ${records.length}`);
   const sum = Object.fromEntries(COUNTS.map((c) => [c, 0]));
+  const missedLines = [];
   for (const r of records) {
     if (r.diff !== diffHash) bail(`shard ${r.shard} tested a different change`);
-    if (!COUNTS.every((c) => Number.isInteger(r[c])) || !Array.isArray(r.missedLines)) bail(`shard ${r.shard}'s record is damaged`);
+    const counted = COUNTS.every((c) => Number.isInteger(r[c]) && r[c] >= 0);
+    if (!counted || !Array.isArray(r.missedLines)) bail(`shard ${r.shard}'s record is damaged`);
     for (const c of COUNTS) sum[c] += r[c];
-    for (const l of r.missedLines) console.log('MISSED   ' + l);
+    missedLines.push(...r.missedLines);
   }
-  judge(sum);
+  judge(sum, missedLines);
 }
 
 const shardArg = process.env.MUTATION_SHARD;
