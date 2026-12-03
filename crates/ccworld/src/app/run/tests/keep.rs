@@ -1,0 +1,109 @@
+//! Tests for what the tick keeps tidy: renames carried by `/clear` and saved hourly, and the
+//! notifier pruned once a minute.
+
+use super::*;
+
+/// Gives pid 71 the new session id `s2` after a `/clear`.
+fn clear_to_s2(r: &Rig) {
+    r.session(71, "s2");
+    r.event(&EventLine {
+        ts_ms: START + 500,
+        event: "SessionStart".to_owned(),
+        session_id: "s2".to_owned(),
+        source: Some("clear".to_owned()),
+        ..EventLine::default()
+    });
+}
+
+#[test]
+fn a_clear_carry_is_written_to_the_names_file() {
+    let r = rig("run-carry");
+    let path = r.paths.names_file();
+    NamesFile::load(path.clone())
+        .set("s1", Some("boat"), BORN)
+        .unwrap();
+    r.session(71, "s1");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    clear_to_s2(&r);
+    app.tick(&mut src, &mut term, START + 1_000).unwrap();
+    let saved = NamesFile::load(path);
+    assert_eq!(saved.get("s2"), Some("boat"));
+    assert_eq!(saved.get("s1"), None);
+    assert_eq!(app.flash(START + 1_000), None);
+}
+
+#[test]
+fn a_carry_that_cannot_be_saved_flashes() {
+    let r = rig("run-nocarry");
+    let path = r.dir.path().join("sub/names.json");
+    fs::create_dir_all(r.dir.path().join("sub")).unwrap();
+    NamesFile::load(path.clone())
+        .set("s1", Some("boat"), BORN)
+        .unwrap();
+    r.session(71, "s1");
+    let (mut app, mut src, mut term) = (Rig::app_at(path), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    fs::remove_dir_all(r.dir.path().join("sub")).unwrap();
+    r.dir.write("sub", "a regular file");
+    clear_to_s2(&r);
+    app.tick(&mut src, &mut term, START + 1_000).unwrap();
+    let flash = app.flash(START + 1_000).unwrap_or_default();
+    assert!(flash.starts_with("could not save the name: "), "{flash}");
+}
+
+#[test]
+fn renames_are_saved_once_an_hour() {
+    let r = rig("run-hourly");
+    let path = r.paths.names_file();
+    r.session(11, "a");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(path.exists(), "the first tick marks live renames seen");
+    fs::remove_file(&path).unwrap();
+    app.tick(&mut src, &mut term, START + NAMES_SAVE_MS - 1)
+        .unwrap();
+    assert!(!path.exists());
+    app.tick(&mut src, &mut term, START + NAMES_SAVE_MS)
+        .unwrap();
+    assert!(path.exists());
+    assert_eq!(app.names_saved_ms, Some(START + NAMES_SAVE_MS));
+    assert_eq!(app.flash(START + NAMES_SAVE_MS), None);
+}
+
+#[test]
+fn a_failed_hourly_save_flashes() {
+    let r = rig("run-nohourly");
+    let blocker = r.dir.write("blocker", "a regular file");
+    let (mut app, mut src, mut term) = (
+        Rig::app_at(blocker.join("names.json")),
+        r.sources(),
+        r.term(),
+    );
+    app.tick(&mut src, &mut term, START + NAMES_SAVE_MS)
+        .unwrap();
+    let flash = app.flash(START + NAMES_SAVE_MS).unwrap_or_default();
+    assert!(flash.starts_with("could not save the names: "), "{flash}");
+}
+
+#[test]
+fn the_notifier_is_pruned_once_a_minute() {
+    let r = rig("run-prune");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    let hits: Vec<Transition> = (0..300)
+        .map(|n| Transition::PlanLimitHit {
+            limit: PlanLimit {
+                window: "5h".to_owned(),
+                resets_at_s: n,
+            },
+            since_ms: START,
+        })
+        .collect();
+    let empty = app.fleet.view(START);
+    assert_eq!(app.notifier.decide(&hits, &empty).len(), 300);
+    app.tick(&mut src, &mut term, START + 60_000 - 1).unwrap();
+    assert_eq!(app.notifier.keys_len(), 300);
+    app.tick(&mut src, &mut term, START + 60_000).unwrap();
+    assert!(app.notifier.keys_len() < 300);
+    assert_eq!(app.pruned_ms, START + 60_000);
+}
