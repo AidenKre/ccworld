@@ -1,4 +1,221 @@
 //! `EventReader`: lists, stats and tails the event files from saved offsets and returns lines
-//! ordered by (ts, append order).
+//! ordered by (ts, append order); `prune_dir` keeps the directory bounded.
 //!
-//! Must not know: Claude Code's hook JSON.
+//! Must not know: Claude Code's hook JSON, or where the state directory is.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, Metadata};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use super::{EventLine, MAX_LINE, decode, rotated_name, valid_session_id};
+use crate::jsonl::Tail;
+
+/// The directory is listed at most once per this many milliseconds.
+pub const DISCOVER_MS: u64 = 1_000;
+
+/// A file of a session that is not live is read only while its last change is at most this
+/// many milliseconds old.
+pub const RECENT_MS: u64 = 600_000;
+
+/// The most bytes read from one file in one poll; the rest waits for the next poll.
+pub const READ_CAP: u64 = 4 * 1024 * 1024;
+
+/// One followed file and its last modification time, in ms since the epoch.
+struct Followed {
+    tail: Tail,
+    mtime_ms: u64,
+}
+
+/// Follows every `<id>.jsonl` in one directory and hands out the new events.
+pub struct EventReader {
+    dir: PathBuf,
+    tails: BTreeMap<String, Followed>,
+    replay: u64,
+    last_scan_ms: Option<u64>,
+    seq: u64,
+}
+
+impl EventReader {
+    /// A reader of `dir` that has read nothing yet. Files found by the first poll are read
+    /// from their last `replay_bytes` bytes; files that appear later from their start.
+    pub fn new(dir: PathBuf, replay_bytes: u64) -> EventReader {
+        EventReader {
+            dir,
+            tails: BTreeMap::new(),
+            replay: replay_bytes,
+            last_scan_ms: None,
+            seq: 0,
+        }
+    }
+
+    /// The events appended since the last poll, sorted by (`ts_ms`, `seq`).
+    ///
+    /// The directory is listed on the first poll, then once at least [`DISCOVER_MS`] have
+    /// passed (or the clock went back). Each line gets the next `seq` in file order. Only the
+    /// files of sessions in `live`, or modified at most [`RECENT_MS`] before `now_ms`, are read,
+    /// at most [`READ_CAP`] bytes each. A line that does not decode, or names another session
+    /// than its file, is skipped. A file renamed to `<id>.jsonl.1` has its unread end read
+    /// first. A file no longer listed, with no `.1` either, is forgotten.
+    pub fn poll(&mut self, now_ms: u64, live: &BTreeSet<String>) -> Vec<EventLine> {
+        let due = self
+            .last_scan_ms
+            .is_none_or(|last| now_ms < last || now_ms - last >= DISCOVER_MS);
+        if due {
+            self.discover();
+            self.last_scan_ms = Some(now_ms);
+        }
+        let mut out = Vec::new();
+        for (id, followed) in &mut self.tails {
+            let age = now_ms.saturating_sub(followed.mtime_ms);
+            if !live.contains(id) && age > RECENT_MS {
+                continue;
+            }
+            // An unreadable file is tried again at the next poll.
+            let Ok(lines) = followed.tail.read_lines(READ_CAP) else {
+                continue;
+            };
+            for line in lines {
+                let Some(mut event) = parse(&line) else {
+                    continue;
+                };
+                if event.session_id != *id {
+                    continue;
+                }
+                event.seq = self.seq;
+                self.seq += 1;
+                out.push(event);
+            }
+        }
+        out.sort_by_key(|e| (e.ts_ms, e.seq));
+        out
+    }
+
+    /// How many files are followed.
+    pub fn tracked(&self) -> usize {
+        self.tails.len()
+    }
+
+    /// Lists the directory: follows new `<id>.jsonl` files, refreshes the modification times
+    /// and forgets sessions with neither file left. A directory that cannot be listed changes
+    /// nothing, so a passing error never makes a file be read again from its start.
+    fn discover(&mut self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        let first = self.last_scan_ms.is_none();
+        let mut seen = BTreeSet::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if let Some(id) = name.strip_suffix(".jsonl.1") {
+                seen.insert(id.to_string());
+                continue;
+            }
+            let Some(id) = name.strip_suffix(".jsonl") else {
+                continue;
+            };
+            if !valid_session_id(id) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            seen.insert(id.to_string());
+            let mtime_ms = mtime_ms(&meta);
+            if let Some(followed) = self.tails.get_mut(id) {
+                followed.mtime_ms = mtime_ms;
+                continue;
+            }
+            let path = entry.path();
+            let tail = if first {
+                Tail::from_end(path, self.replay)
+            } else {
+                Tail::new(path)
+            };
+            let tail = tail.rotated_to(self.dir.join(rotated_name(id)));
+            self.tails
+                .insert(id.to_string(), Followed { tail, mtime_ms });
+        }
+        // A file between its rename to `.1` and the hook creating the next one is kept, so its
+        // unread end is still drained once the new file appears.
+        self.tails.retain(|id, _| seen.contains(id));
+    }
+}
+
+/// `line` decoded, unless it is too long to be one [`super::encode`] wrote.
+fn parse(line: &str) -> Option<EventLine> {
+    if line.len() >= MAX_LINE {
+        return None;
+    }
+    decode(line)
+}
+
+/// The modification time of `meta` in ms since the epoch; 0 when unknown.
+fn mtime_ms(meta: &Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// Deletes the regular files `<id>.jsonl`, `<id>.jsonl.1`, `<id>.json` and `<id>.*.tmp` in
+/// `dir` last modified more than `max_age_ms` before `now_ms`, for valid ids not in `keep`,
+/// and returns how many it deleted.
+///
+/// At most `max_entries` directory entries are looked at per call, so a huge directory costs
+/// a bounded amount; later calls get to the rest. Other names, links and directories are never
+/// touched. A file that cannot be deleted is skipped. Only a directory that cannot be listed
+/// is an error.
+pub fn prune_dir(
+    dir: &Path,
+    keep: &BTreeSet<String>,
+    now_ms: u64,
+    max_age_ms: u64,
+    max_entries: usize,
+) -> io::Result<usize> {
+    let mut removed = 0;
+    for entry in fs::read_dir(dir)?.take(max_entries).flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(prunable_id) else {
+            continue;
+        };
+        if keep.contains(id) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() || now_ms.saturating_sub(mtime_ms(&meta)) <= max_age_ms {
+            continue;
+        }
+        // A failure means another pruner got there first or the file is not ours to delete;
+        // neither should stop the rest.
+        if fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// The session id of a name `prune_dir` may delete.
+fn prunable_id(name: &str) -> Option<&str> {
+    let id = if let Some(stem) = name.strip_suffix(".tmp") {
+        stem.split('.').next()
+    } else {
+        name.strip_suffix(".jsonl.1")
+            .or_else(|| name.strip_suffix(".jsonl"))
+            .or_else(|| name.strip_suffix(".json"))
+    };
+    id.filter(|id| valid_session_id(id))
+}
+
+#[cfg(test)]
+mod tests;
