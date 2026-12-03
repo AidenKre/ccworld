@@ -2,7 +2,7 @@
 //!
 //! Must not know: state rules, pixels.
 
-use crate::{events, sys};
+use crate::{events, sys, text};
 use ccworld_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -52,11 +52,11 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
         .ok()
         .filter(|&p| p > 0)?;
     let session_id = v.get("sessionId")?.as_str()?;
-    let cwd = v.get("cwd")?.as_str().filter(|c| !c.is_empty())?;
-    if !events::valid_session_id(session_id) {
+    let cwd = text::clean(v.get("cwd")?.as_str()?);
+    if cwd.is_empty() || !events::valid_session_id(session_id) {
         return None;
     }
-    let text_of = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let text_of = |k: &str| v.get(k).and_then(Value::as_str).map(text::clean);
     let status = v.get("status").and_then(Value::as_str).map(|s| match s {
         "busy" => SessionStatus::Busy,
         "idle" => SessionStatus::Idle,
@@ -88,7 +88,8 @@ pub fn read_sessions(dir: &Path) -> Vec<SessionFile> {
         .filter_map(|entry| {
             let name = entry.file_name();
             let stem = name.to_str()?.strip_suffix(".json")?;
-            if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_digit()) {
+            // Only digits name a pid file; this keeps the `.key` secrets and strays unopened.
+            if !stem.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
             let text = sys::read_capped(&entry.path(), MAX_FILE).ok()??;
@@ -193,14 +194,42 @@ mod tests {
         dir.write("x.json", CURRENT);
         dir.write("456.json", "{ damaged");
         dir.write("789.json", &CURRENT.replace("123", "790"));
-        let big = format!(
-            r#"{{"pid":5,"sessionId":"a","cwd":"/s","name":"{}"}}"#,
-            "n".repeat(usize::try_from(MAX_FILE).unwrap())
-        );
-        dir.write("5.json", &big);
+        dir.write("5.json", &padded(5, 65_537));
         std::os::unix::fs::symlink("/dev/zero", dir.path().join("6.json")).unwrap();
         let got = read_sessions(dir.path());
         assert_eq!(got.iter().map(|s| s.pid).collect::<Vec<_>>(), [123]);
+    }
+
+    /// A valid session file for `pid` of exactly `len` bytes.
+    fn padded(pid: u32, len: usize) -> String {
+        let head = format!(r#"{{"pid":{pid},"sessionId":"a","cwd":"/s","name":""#);
+        let tail = r#""}"#;
+        let fill = "n".repeat(len - head.len() - tail.len());
+        format!("{head}{fill}{tail}")
+    }
+
+    #[test]
+    fn size_limit_is_64_kib_inclusive() {
+        assert_eq!(MAX_FILE, 65_536);
+        let dir = TempDir::new("sess3");
+        dir.write("5.json", &padded(5, 65_536));
+        dir.write("6.json", &padded(6, 65_537));
+        let pids: Vec<u32> = read_sessions(dir.path()).iter().map(|s| s.pid).collect();
+        assert_eq!(pids, [5]);
+    }
+
+    #[test]
+    fn external_text_is_cleaned() {
+        let s = parse_session(
+            "{\"pid\":7,\"sessionId\":\"a\",\"cwd\":\"/s\\u001b[31mx\\u0007\",\
+             \"name\":\"a\\u001b[0mb\\u0000\",\"nameSource\":\"u\\u0007\"}",
+        )
+        .unwrap();
+        assert_eq!(s.cwd, PathBuf::from("/s[31mx"));
+        assert_eq!(s.name.as_deref(), Some("a[0mb"));
+        assert_eq!(s.name_source.as_deref(), Some("u"));
+        let empty = r#"{"pid":7,"sessionId":"a","cwd":"\u001b\u0007"}"#;
+        assert_eq!(parse_session(empty), None);
     }
 
     #[test]

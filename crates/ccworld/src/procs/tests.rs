@@ -117,3 +117,25 @@ fn probe_proc_reads_a_proc_shaped_tree() {
     let bare = TempDir::new("proc2");
     assert!(probe_proc(bare.path(), &[42]).is_empty());
 }
+
+#[test]
+fn proc_read_caps_are_inclusive() {
+    assert_eq!(MAX_PROC_STAT, 1_048_576);
+    assert_eq!(MAX_PID_STAT, 4096);
+    for (extra, found) in [(0, 1), (1, 0)] {
+        let dir = TempDir::new("cap");
+        let head = "btime 1000\n";
+        let pad = "#".repeat(1_048_576 - head.len() + extra);
+        dir.write("stat", &format!("{head}{pad}"));
+        dir.write("42/stat", &stat_line("sh", 700));
+        assert_eq!(probe_proc(dir.path(), &[42]).len(), found, "stat +{extra}");
+    }
+    for (extra, found) in [(0, 1), (1, 0)] {
+        let dir = TempDir::new("cap2");
+        dir.write("stat", "btime 1000\n");
+        let body = stat_line("sh", 700);
+        let pad = " ".repeat(4096 - body.len() + extra);
+        dir.write("42/stat", &format!("{body}{pad}"));
+        assert_eq!(probe_proc(dir.path(), &[42]).len(), found, "pid +{extra}");
+    }
+}

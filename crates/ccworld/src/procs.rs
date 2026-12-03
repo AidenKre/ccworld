@@ -14,6 +14,12 @@ pub const START_SLACK_S: u64 = 10;
 /// Kernel clock ticks per second in `/proc/<pid>/stat`.
 const CLK_TCK: u64 = 100;
 
+/// Most bytes read from `/proc/stat`, which holds a line per CPU.
+const MAX_PROC_STAT: u64 = 1 << 20;
+
+/// Most bytes read from `/proc/<pid>/stat`.
+const MAX_PID_STAT: u64 = 4096;
+
 /// Longest wait for the one `ps` call.
 const PS_DEADLINE: Duration = Duration::from_secs(1);
 
@@ -117,8 +123,7 @@ pub fn probe_starts(pids: &[u32], now_s: u64, proc_exists: bool) -> BTreeMap<u32
 
 /// [`probe_starts`] reading a `/proc`-shaped tree at `root`.
 fn probe_proc(root: &Path, pids: &[u32]) -> BTreeMap<u32, u64> {
-    // /proc/stat holds a line per CPU; 1 MiB covers any machine.
-    let Some(btime) = sys::read_capped(&root.join("stat"), 1 << 20)
+    let Some(btime) = sys::read_capped(&root.join("stat"), MAX_PROC_STAT)
         .ok()
         .flatten()
         .and_then(|t| parse_btime(&t))
@@ -128,7 +133,7 @@ fn probe_proc(root: &Path, pids: &[u32]) -> BTreeMap<u32, u64> {
     pids.iter()
         .filter_map(|&pid| {
             let path = root.join(pid.to_string()).join("stat");
-            let text = sys::read_capped(&path, 4096).ok()??;
+            let text = sys::read_capped(&path, MAX_PID_STAT).ok()??;
             Some((pid, parse_proc_start(&text, btime)?))
         })
         .collect()
