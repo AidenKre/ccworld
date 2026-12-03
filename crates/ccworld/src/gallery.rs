@@ -13,10 +13,12 @@
 mod entries;
 mod font;
 mod gif;
+mod labels;
 mod raster;
 mod samples;
 #[cfg(test)]
 mod tests;
+mod text_composer;
 mod things;
 
 use std::fmt::Write as _;

@@ -178,8 +178,14 @@ fn house(c: &mut Canvas, ctx: &Ctx, (x, y): (i32, i32), (w0, wall): (Fx, Rgb)) {
             256,
         );
     }
-    let door = (x + w / 2, y);
-    c.rect((door.0, y - 1.min(wh - 1)), door, Rgb::new(34, 24, 22), 256);
+    if ctx.fine() {
+        c.rect(
+            (x + w / 2, y - 1),
+            (x + w / 2, y),
+            Rgb::new(34, 24, 22),
+            256,
+        );
+    }
     let mut lit = vec![x + 1];
     if w >= 6 {
         lit.push(x + w - 2);
@@ -406,7 +412,8 @@ fn beacon(c: &mut Canvas, ctx: &Ctx) {
 }
 
 /// Lights the lamp at `lamp` (from `paint_things`): a warm glow, or with `alarm` a red one
-/// that pulses with period two seconds, brightest at every even second of `t`.
+/// that pulses with period two seconds, brightest at every even second of `t`. It draws onto
+/// a fresh copy of the static layer each frame, since the glow adds light and never undoes it.
 pub fn paint_lamp(c: &mut Canvas, view: &View, lamp: (i32, i32), alarm: bool, t: Fx) {
     let radius = view.len(fx(8), 4);
     if !alarm {
@@ -422,8 +429,8 @@ pub fn paint_lamp(c: &mut Canvas, view: &View, lamp: (i32, i32), alarm: bool, t:
     c.rect(
         (lamp.0 - lw, top),
         (lamp.0 + lw, top + lh - 1),
-        ALARM,
-        share(230),
+        shade(ALARM, level),
+        256,
     );
     c.glow(lamp, ALARM, radius, share(160));
 }

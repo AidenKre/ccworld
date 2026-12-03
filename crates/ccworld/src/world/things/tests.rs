@@ -66,7 +66,7 @@ fn nothing_is_drawn_above_the_horizon() {
 #[test]
 fn painting_is_pure_and_pinned() {
     let sums = [
-        (1, 312_440_483_262_220_461_u64),
+        (1, 10_265_484_644_702_302_697_u64),
         (2, 11_592_450_373_055_750_228_u64),
     ];
     for (k, want) in sums {
@@ -152,5 +152,51 @@ fn the_alarm_is_red_and_pulses_every_two_seconds() {
         assert_eq!(added(k, true, 2 * ONE), (bright, best));
         let (calm, _) = added(k, false, 0);
         assert_ne!(calm, bright);
+    }
+}
+
+#[test]
+fn the_alarm_glass_is_red_at_every_phase_and_dimmer_when_dim() {
+    let (base, view, lamp) = painted(2);
+    let (lw, lh) = super::lantern_size(&view);
+    let glass = |t| {
+        let mut lit = base.clone();
+        paint_lamp(&mut lit, &view, lamp, true, t);
+        let top = lamp.1 - lh / 2;
+        let mut sum = 0_u32;
+        for dx in -lw..=lw {
+            for dy in 0..lh {
+                let p = lit.get(lamp.0 + dx, top + dy).unwrap_or_default();
+                assert!(u16::from(p.r) > 2 * u16::from(p.g), "t {t}: {p:?}");
+                sum += u32::from(p.r) + u32::from(p.g) + u32::from(p.b);
+            }
+        }
+        sum
+    };
+    let (bright, dim, mid) = (glass(0), glass(ONE), glass(ONE / 2));
+    assert!(dim < mid && mid < bright, "{dim} {mid} {bright}");
+}
+
+#[test]
+fn a_house_has_a_roof_edge_and_the_door_only_on_the_fine_view() {
+    for k in [1, 2] {
+        let (canvas, view, _) = painted(k);
+        let home = HOUSES[0];
+        let (x, y) = view.to_screen(home.x, home.y);
+        let wh = view.len(fx(4), 2);
+        // Window glow only ever lightens the edge.
+        let edge = canvas.get(x - 1, y - wh).unwrap_or_default();
+        assert!(
+            edge.r >= 132 && edge.g >= 148 && edge.b >= 182,
+            "k {k}: {edge:?}"
+        );
+        assert!(
+            edge.b < 200,
+            "k {k}: still the slate edge, not snow: {edge:?}"
+        );
+        let w = view.len(home.w, 4);
+        let px = canvas.get(x + w / 2, y).unwrap_or_default();
+        let dark = u16::from(px.r) + u16::from(px.g) + u16::from(px.b) < 200;
+        assert_eq!(dark, k == 2, "k {k}: {px:?}");
     }
 }

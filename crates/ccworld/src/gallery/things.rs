@@ -9,11 +9,11 @@ use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::things::{paint_lamp, paint_things};
 
 /// Frames per second; two seconds of alarm is `ALARM_FRAMES` of them.
-const FPS: i32 = 6;
+const FPS: u16 = 6;
 /// Frames of the calm lamp before the alarm starts.
 const CALM_FRAMES: i32 = 4;
 /// Frames of one whole two-second alarm cycle.
-const ALARM_FRAMES: i32 = 2 * FPS;
+const ALARM_FRAMES: i32 = 12;
 /// The window cropped around the lighthouse, in pixels: half width, rows above, rows below.
 const CROP: (i32, i32, i32) = (56, 28, 52);
 
@@ -32,7 +32,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             "the glow never goes out: the dim moment is still clearly lit",
             "the tower and the land do not change or move while the lamp pulses",
         ],
-        fps: 6,
+        fps: FPS,
         scale: 5,
         frames: lamp_frames,
     }]
@@ -84,7 +84,33 @@ fn lamp_frames() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ALARM_FRAMES, CALM_FRAMES, lamp_frames};
+    use super::super::registry;
+    use super::{ALARM_FRAMES, CALM_FRAMES, FPS, lamp_frames, scene};
+    use crate::world::fixed::ONE;
+    use crate::world::things::paint_lamp;
+
+    #[test]
+    fn the_alarm_cycle_is_two_seconds_at_the_entry_rate() {
+        assert_eq!(ALARM_FRAMES, 2 * i32::from(FPS));
+        let entry = registry().into_iter().find(|e| e.name == "lighthouse-lamp");
+        assert_eq!(entry.map(|e| e.fps), Some(FPS));
+    }
+
+    #[test]
+    fn the_middle_of_the_cycle_is_the_dim_phase() {
+        let frames = lamp_frames();
+        let (mut lit, view, lamp) = scene();
+        paint_lamp(&mut lit, &view, lamp, true, ONE);
+        let mid = usize::try_from(CALM_FRAMES + ALARM_FRAMES / 2).unwrap_or(0);
+        let frame = &frames[mid];
+        assert_eq!((frame.width, frame.height), (112, 80));
+        let (x0, y0) = (lamp.0 - 56, lamp.1 - 28);
+        for (i, px) in frame.px.iter().enumerate() {
+            let x = i32::try_from(i % 112).unwrap_or(0);
+            let y = i32::try_from(i / 112).unwrap_or(0);
+            assert_eq!(lit.get(x0 + x, y0 + y), Some(*px), "{x},{y}");
+        }
+    }
 
     #[test]
     fn the_entry_has_a_calm_part_and_a_whole_alarm_cycle() {
