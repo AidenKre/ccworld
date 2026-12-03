@@ -77,6 +77,12 @@ fn the_cut_splits_where_the_pixel_count_reaches_half_and_rounds_the_means() {
     assert_eq!(median_cut(hist, 2), [red(13), red(30)]);
     let even = vec![(red(0), 1), (red(10), 1), (red(20), 1), (red(30), 1)];
     assert_eq!(median_cut(even, 2), [red(5), red(25)]);
+    let heavy_last = vec![(red(0), 1), (red(10), 5)];
+    assert_eq!(
+        median_cut(heavy_last, 2),
+        [red(0), red(10)],
+        "each side keeps one"
+    );
 }
 
 #[test]
@@ -137,6 +143,8 @@ fn the_adaptive_table_passes_at_the_bounds_and_fails_past_them() {
     assert!(!ok(&max_13), "one pixel 13 off");
     assert!(ok(&[red(0), red(6)]), "a mean of 3 in red");
     assert!(!ok(&[red(0), red(8)]), "a mean of 4 in red alone");
+    let weighted = [red(0), red(9), red(9), red(9)];
+    assert!(!ok(&weighted), "errors 7 and three of 2 average 3.25");
     let (palette, _) = Palette::adaptive(&[&[red(0), red(6)], &[red(6)]], 1);
     assert_eq!(palette.colours, [red(4)]);
     assert_eq!(palette.indices(&[red(0), red(6), red(1)]), [0, 0, 0]);
