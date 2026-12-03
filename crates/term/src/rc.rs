@@ -1,4 +1,276 @@
 //! Kitty remote control: finds and trusts the socket, and makes framed calls under one
 //! deadline.
 //!
+//! A call runs under one `Instant` deadline shared by the write and every read, so a peer
+//! that dribbles a byte at a time still fails when the deadline passes. `UnixStream::connect`
+//! has no timeout in std (a unix connect to a listening socket returns at once, but a peer
+//! with a full backlog can stall it), so every call belongs on the worker thread, never on
+//! the frame path.
+//!
 //! Must not know: the app's types.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use ccworld_json::{Value, parse, write::quote};
+
+use crate::ls::{OsWindow, parse_ls};
+
+#[cfg(test)]
+mod socket_tests;
+#[cfg(test)]
+mod tests;
+
+/// The largest reply frame accepted, in bytes; `ls` with many windows stays far below it.
+pub const MAX_REPLY: usize = 16 * 1024 * 1024;
+
+/// Opens a remote-control frame (DCS `@kitty-cmd`).
+const START: &[u8] = b"\x1bP@kitty-cmd";
+/// Closes a frame (ST).
+const END: &[u8] = b"\x1b\\";
+/// The protocol version sent with every command, as kitty's own `kitten @` sends it.
+const VERSION: &str = "[0,14,2]";
+/// Said when no step of the lookup finds a usable socket.
+const NOT_FOUND: &str = "kitty remote control socket not found";
+/// Said when the deadline passes before the reply is complete.
+const TOO_SLOW: &str = "no reply from kitty in time";
+
+/// Finds kitty's remote-control socket. In order: `CCWORLD_KITTY_SOCKET`; `KITTY_LISTEN_ON`
+/// when it is `unix:<path>` (any other form is an error); `<TMPDIR>/kitty-<KITTY_PID>`; then
+/// the one `kitty-<pid>` entry of `TMPDIR` for which `kitty_alive` is true (several such
+/// entries are an error: which kitty is meant cannot be told).
+/// `TMPDIR` comes from `env` alone, `/tmp` when absent. Every answer has passed
+/// `trusted_socket`.
+pub fn find_socket(
+    env: &BTreeMap<String, String>,
+    own_uid: u32,
+    kitty_alive: &dyn Fn(u32) -> bool,
+) -> Result<PathBuf, String> {
+    if let Some(path) = env.get("CCWORLD_KITTY_SOCKET") {
+        return checked(PathBuf::from(path), own_uid);
+    }
+    if let Some(addr) = env.get("KITTY_LISTEN_ON") {
+        return match addr.strip_prefix("unix:") {
+            Some(path) if !path.starts_with('@') => checked(PathBuf::from(path), own_uid),
+            _ => Err(format!("kitty listens on {addr}, which ccworld cannot use")),
+        };
+    }
+    let tmp = Path::new(env.get("TMPDIR").map_or("/tmp", String::as_str));
+    if let Some(pid) = env.get("KITTY_PID").and_then(|p| p.parse::<u32>().ok()) {
+        let path = tmp.join(format!("kitty-{pid}"));
+        if trusted_socket(&path, own_uid) {
+            return Ok(path);
+        }
+    }
+    let entries = fs::read_dir(tmp).map_err(|_| NOT_FOUND.to_string())?;
+    let live = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let pid = e
+                .file_name()
+                .to_str()?
+                .strip_prefix("kitty-")?
+                .parse()
+                .ok()?;
+            let path = e.path();
+            (trusted_socket(&path, own_uid) && kitty_alive(pid)).then_some(path)
+        })
+        .collect::<Vec<_>>();
+    match <[PathBuf; 1]>::try_from(live) {
+        Ok([path]) => Ok(path),
+        Err(live) if live.is_empty() => Err(NOT_FOUND.to_string()),
+        Err(_) => Err("several kitty instances are listening; set CCWORLD_KITTY_SOCKET".into()),
+    }
+}
+
+/// `path` itself if it passes `trusted_socket`, else an error naming it.
+fn checked(path: PathBuf, own_uid: u32) -> Result<PathBuf, String> {
+    if trusted_socket(&path, own_uid) {
+        Ok(path)
+    } else {
+        Err(format!(
+            "{} is not a kitty socket of this user",
+            path.display()
+        ))
+    }
+}
+
+/// True if `path` itself (a symlink is not followed) is a unix socket owned by `own_uid`, so
+/// that no other user can stand in for kitty.
+pub fn trusted_socket(path: &Path, own_uid: u32) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket() && m.uid() == own_uid)
+}
+
+/// The frame that sends `cmd` with `payload`, as `kitten @` writes it.
+pub fn encode_command(cmd: &str, payload: &Value) -> Vec<u8> {
+    let body = format!(
+        r#"{{"cmd":{},"version":{VERSION},"payload":{}}}"#,
+        quote(cmd),
+        payload.to_compact()
+    );
+    [START, body.as_bytes(), END].concat()
+}
+
+/// Reads one whole reply frame: `Some(data)` when kitty said ok and sent data (still raw: for
+/// `ls` a JSON string), `None` when it said ok without data, and an error when it refused,
+/// when the frame is malformed or larger than `MAX_REPLY`.
+pub fn decode_reply(frame: &[u8]) -> Result<Option<Value>, String> {
+    if frame.len() > MAX_REPLY {
+        return Err("kitty's reply is too large".to_string());
+    }
+    let body = frame
+        .strip_prefix(START)
+        .and_then(|b| b.strip_suffix(END))
+        .ok_or("kitty's reply is not a remote control frame")?;
+    let text = std::str::from_utf8(body).map_err(|_| "kitty's reply is not UTF-8")?;
+    let mut reply = parse(text).map_err(|e| format!("kitty's reply is not JSON: {e}"))?;
+    match reply.get("ok").and_then(Value::as_bool) {
+        Some(true) => Ok(reply.remove("data").filter(|d| *d != Value::Null)),
+        Some(false) => {
+            let why = reply.get("error").and_then(Value::as_str);
+            Err(format!(
+                "kitty refused: {}",
+                why.unwrap_or("no reason given")
+            ))
+        }
+        None => Err("kitty's reply does not say whether it worked".to_string()),
+    }
+}
+
+/// A connection point to kitty: each call opens the socket, sends one command and reads one
+/// reply.
+#[derive(Clone, Debug)]
+pub struct Remote {
+    /// The socket.
+    path: PathBuf,
+}
+
+impl Remote {
+    /// A remote for the socket at `path`; nothing is opened until a call.
+    pub fn new(path: PathBuf) -> Remote {
+        Remote { path }
+    }
+
+    /// The socket this remote calls.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Sends `cmd` with `payload` and waits for the reply, all within `deadline` (connecting
+    /// excepted; see the module comment). The result is `decode_reply`'s.
+    pub fn call(
+        &self,
+        cmd: &str,
+        payload: &Value,
+        deadline: Duration,
+    ) -> Result<Option<Value>, String> {
+        let end = Instant::now()
+            .checked_add(deadline)
+            .ok_or("the deadline is too far away")?;
+        let mut stream =
+            UnixStream::connect(&self.path).map_err(|e| format!("cannot reach kitty: {e}"))?;
+        send(&mut stream, &encode_command(cmd, payload), end)?;
+        decode_reply(&receive(&mut stream, end)?)
+    }
+
+    /// Kitty's windows, from its `ls` command.
+    pub fn ls(&self, deadline: Duration) -> Result<Vec<OsWindow>, String> {
+        match self.call("ls", &Value::Object(Vec::new()), deadline)? {
+            Some(data) => Ok(parse_ls(&data)),
+            None => Err("kitty sent no window list".to_string()),
+        }
+    }
+
+    /// Gives focus to the window with kitty id `id`, raising its tab and OS window.
+    pub fn focus_window(&self, id: u64, deadline: Duration) -> Result<(), String> {
+        let payload = Value::Object(vec![("match".to_string(), format!("id:{id}").into())]);
+        self.call("focus-window", &payload, deadline).map(|_| ())
+    }
+}
+
+/// The time left before `end`, or the timeout error once none is.
+fn left(end: Instant) -> Result<Duration, String> {
+    let d = end.saturating_duration_since(Instant::now());
+    if d.is_zero() {
+        Err(TOO_SLOW.to_string())
+    } else {
+        Ok(d)
+    }
+}
+
+/// Limits the next read or write on `stream` to the time left before `end`.
+fn limit(stream: &UnixStream, end: Instant) -> Result<(), String> {
+    let d = Some(left(end)?);
+    tolerate_shut(stream.set_read_timeout(d))?;
+    tolerate_shut(stream.set_write_timeout(d))
+}
+
+/// The result of setting a socket option, with `InvalidInput` (EINVAL) passed over.
+///
+/// macOS refuses socket options with EINVAL once the peer has shut both directions, as a
+/// peer may right after replying. Neither a read nor a write can block on such a socket, so
+/// the read still collects the reply already buffered. Any other refusal is an error.
+fn tolerate_shut(r: io::Result<()>) -> Result<(), String> {
+    match r {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        r => r.map_err(|e| io_error(&e)),
+    }
+}
+
+/// An I/O failure in words; a timed-out read or write is the deadline passing.
+fn io_error(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => TOO_SLOW.to_string(),
+        _ => format!("lost the connection to kitty: {e}"),
+    }
+}
+
+/// Writes all of `bytes`, each write limited to the time left before `end`.
+fn send(stream: &mut UnixStream, mut bytes: &[u8], end: Instant) -> Result<(), String> {
+    while !bytes.is_empty() {
+        limit(stream, end)?;
+        match stream.write(bytes) {
+            Ok(0) => return Err("kitty closed the connection".to_string()),
+            Ok(n) => bytes = bytes.get(n..).unwrap_or_default(),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_error(&e)),
+        }
+    }
+    Ok(())
+}
+
+/// Reads up to and including the first frame terminator, each read limited to the time left
+/// before `end`. Gives up once `MAX_REPLY` bytes arrive without one,
+/// since no frame that long could pass `decode_reply`.
+fn receive(stream: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    loop {
+        limit(stream, end)?;
+        let n = match stream.read(&mut chunk) {
+            Ok(0) => return Err("kitty closed the connection without replying".to_string()),
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(io_error(&e)),
+        };
+        // The terminator may straddle two reads; searching only the new bytes (and the one
+        // before) keeps a 16 MiB reply linear rather than quadratic.
+        let from = buf.len().saturating_sub(1);
+        buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
+        if let Some(at) = buf
+            .get(from..)
+            .and_then(|b| b.windows(2).position(|w| w == END))
+        {
+            buf.truncate(from + at + END.len());
+            return Ok(buf);
+        }
+        if buf.len() >= MAX_REPLY {
+            return Err("kitty's reply is too large".to_string());
+        }
+    }
+}
