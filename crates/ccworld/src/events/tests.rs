@@ -1,9 +1,8 @@
-//! Tests for the event line format and `append`, each file test inside its own `TempDir`.
+//! Tests for the event line format; `append`'s are in `append`.
 
 use super::*;
-use crate::testutil::TempDir;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-use std::path::PathBuf;
+
+mod append;
 
 fn minimal() -> EventLine {
     EventLine {
@@ -30,18 +29,6 @@ fn full() -> EventLine {
         background_tasks: 2,
         transcript_path: Some("/srv/a/t.jsonl".to_string()),
     }
-}
-
-fn own_uid(dir: &TempDir) -> u32 {
-    fs::metadata(dir.path()).unwrap().uid()
-}
-
-fn lines_of(path: &Path) -> Vec<String> {
-    fs::read_to_string(path)
-        .unwrap()
-        .lines()
-        .map(str::to_string)
-        .collect()
 }
 
 #[test]
@@ -76,14 +63,16 @@ fn a_minimal_line_omits_empty_keys_and_round_trips() {
 }
 
 #[test]
-fn an_empty_optional_string_is_still_written() {
+fn an_empty_optional_text_is_still_written_but_an_empty_tool_is_not() {
     let e = EventLine {
+        error: Some(String::new()),
         tool: Some(String::new()),
         ..minimal()
     };
     let line = encode(&e);
-    assert!(line.contains(r#""tool":"""#), "{line}");
-    assert_eq!(decode(&line), Some(e));
+    assert!(line.contains(r#""error":"""#), "{line}");
+    assert!(!line.contains("tool"), "{line}");
+    assert_eq!(decode(&line), Some(EventLine { tool: None, ..e }));
 }
 
 #[test]
@@ -171,21 +160,9 @@ type Setter = fn(&mut EventLine, String);
 type Getter = fn(&EventLine) -> String;
 
 #[test]
-fn every_other_string_keeps_128_chars_and_cuts_129() {
-    let setters: [(&str, Setter, Getter); 8] = [
+fn event_note_error_and_source_keep_128_chars_and_cut_129() {
+    let setters: [(&str, Setter, Getter); 4] = [
         ("event", |e, s| e.event = s, |e| e.event.clone()),
-        ("session", |e, s| e.session_id = s, |e| e.session_id.clone()),
-        (
-            "agent",
-            |e, s| e.agent_id = Some(s),
-            |e| e.agent_id.clone().unwrap(),
-        ),
-        ("tool", |e, s| e.tool = Some(s), |e| e.tool.clone().unwrap()),
-        (
-            "tuid",
-            |e, s| e.tool_use_id = Some(s),
-            |e| e.tool_use_id.clone().unwrap(),
-        ),
         ("note", |e, s| e.note = Some(s), |e| e.note.clone().unwrap()),
         (
             "error",
@@ -233,75 +210,95 @@ fn a_10_kb_detail_still_gives_a_line_under_max_line() {
     assert_eq!(line.matches('\n').count(), 1);
 }
 
-/// A line of every field at its limit in 4-byte chars, so the line is far over `MAX_LINE`.
-fn widest() -> EventLine {
-    let wide = |n: usize| "𝄞".repeat(n);
+/// The widest line there is: the largest numbers, every token at 128 bytes, and every char of
+/// free text a control char, which `quote` writes as six bytes, the most it writes for any.
+fn worst() -> EventLine {
+    let ctl = |n: usize| "\u{1}".repeat(n);
+    let tok = |c: &str| c.repeat(128);
     EventLine {
         ts_ms: u64::MAX,
         seq: 0,
-        event: wide(128),
-        session_id: wide(128),
-        agent_id: Some(wide(128)),
-        tool: Some(wide(128)),
-        tool_use_id: Some(wide(128)),
-        detail: Some("\u{1}".repeat(200)),
-        note: Some(wide(128)),
-        error: Some(wide(128)),
-        source: Some(wide(128)),
+        event: ctl(128),
+        session_id: tok("s"),
+        agent_id: Some(tok("a")),
+        tool: Some(tok("t")),
+        tool_use_id: Some(tok("u")),
+        detail: Some(ctl(200)),
+        note: Some(ctl(128)),
+        error: Some(ctl(128)),
+        source: Some(ctl(128)),
         background_tasks: u32::MAX,
-        transcript_path: Some(wide(1024)),
+        transcript_path: Some(ctl(1024)),
     }
 }
 
 #[test]
-fn an_oversized_line_drops_detail_then_transcript_then_note_until_it_fits() {
-    let line = encode(&widest());
-    assert!(line.len() < MAX_LINE, "{}", line.len());
-    let back = decode(&line).unwrap();
-    assert_eq!(back.detail, None);
-    assert_eq!(back.transcript_path, None);
-    assert_eq!(back.note, None);
+fn the_worst_line_drops_detail_and_transcript_and_is_3722_bytes() {
+    let line = encode(&worst());
+    assert_eq!(line.len(), 3722);
+    assert!(line.len() < MAX_LINE);
     assert_eq!(
-        back,
-        EventLine {
+        decode(&line),
+        Some(EventLine {
             detail: None,
             transcript_path: None,
-            note: None,
-            ..widest()
-        }
+            ..worst()
+        })
     );
 }
 
 #[test]
-fn control_chars_at_every_limit_drop_up_to_source_and_keep_the_ids() {
-    // Each control char is escaped as six bytes, the most any char can take.
-    let ctl = |n: usize| "\u{1}".repeat(n);
+fn a_worst_line_without_transcript_drops_only_detail() {
     let e = EventLine {
-        event: ctl(128),
-        session_id: ctl(128),
-        agent_id: Some(ctl(128)),
-        tool: Some(ctl(128)),
-        tool_use_id: Some(ctl(128)),
-        note: Some(ctl(128)),
-        error: Some(ctl(128)),
-        source: Some(ctl(128)),
-        transcript_path: Some(ctl(1024)),
-        ..widest()
+        transcript_path: Some("\u{1}".repeat(30)),
+        ..worst()
     };
-    let line = encode(&e);
-    assert!(line.len() < MAX_LINE, "{}", line.len());
-    let back = decode(&line).unwrap();
-    assert_eq!(
-        back,
-        EventLine {
-            detail: None,
-            transcript_path: None,
-            note: None,
-            error: None,
-            source: None,
-            ..e
-        }
-    );
+    let back = decode(&encode(&e)).unwrap();
+    assert_eq!(back.detail, None);
+    assert_eq!(back.transcript_path, e.transcript_path);
+}
+
+#[test]
+fn tokens_of_128_bytes_are_kept_and_others_are_absent() {
+    let with = |s: &str| EventLine {
+        agent_id: Some(s.to_string()),
+        tool: Some(s.to_string()),
+        tool_use_id: Some(s.to_string()),
+        ..minimal()
+    };
+    let ok = "a-Z_9".repeat(25) + "xyz";
+    assert_eq!(decode(&encode(&with(&ok))), Some(with(&ok)));
+    let long = "x".repeat(129);
+    for bad in ["", "a/b", "a b", "a\"b", "a…", "é", long.as_str()] {
+        let line = encode(&with(bad));
+        assert_eq!(line, encode(&minimal()), "{bad:?}");
+    }
+}
+
+#[test]
+fn an_invalid_session_is_written_empty() {
+    for bad in ["../x", "a b", ""] {
+        let e = EventLine {
+            session_id: bad.to_string(),
+            ..minimal()
+        };
+        assert!(encode(&e).contains(r#""session":"""#), "{bad:?}");
+    }
+    let long = EventLine {
+        session_id: "x".repeat(129),
+        ..minimal()
+    };
+    assert_eq!(decode(&encode(&long)).unwrap().session_id, "");
+}
+
+#[test]
+fn is_token_takes_1_to_128_safe_bytes() {
+    assert!(is_token("a"));
+    assert!(is_token("AZaz09_-"));
+    assert!(is_token(&"x".repeat(128)));
+    assert!(!is_token(&"x".repeat(129)));
+    assert!(!is_token(""));
+    assert!(!is_token("a.b"));
 }
 
 /// `n` bytes of text in at most 200 chars: 4-byte chars, then ASCII for the rest.
@@ -350,150 +347,4 @@ fn session_ids_are_1_to_128_safe_chars() {
 #[test]
 fn rotated_name_adds_dot_one() {
     assert_eq!(rotated_name("abc"), "abc.jsonl.1");
-}
-
-#[test]
-fn append_twice_gives_two_lines_in_a_private_file_and_dir() {
-    let tmp = TempDir::new("append");
-    let dir = tmp.path().join("events");
-    append(&dir, own_uid(&tmp), &minimal()).unwrap();
-    append(&dir, own_uid(&tmp), &full_with_session("s1")).unwrap();
-    let file = dir.join("s1.jsonl");
-    assert_eq!(
-        lines_of(&file),
-        vec![
-            encode(&minimal()).trim_end().to_string(),
-            encode(&full_with_session("s1")).trim_end().to_string()
-        ]
-    );
-    assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
-    assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
-}
-
-fn full_with_session(id: &str) -> EventLine {
-    EventLine {
-        session_id: id.to_string(),
-        ..full()
-    }
-}
-
-#[test]
-fn append_accepts_a_128_char_session_id() {
-    let tmp = TempDir::new("id128");
-    let id = "x".repeat(128);
-    append(tmp.path(), own_uid(&tmp), &full_with_session(&id)).unwrap();
-    assert_eq!(lines_of(&tmp.path().join(format!("{id}.jsonl"))).len(), 1);
-}
-
-#[test]
-fn append_refuses_a_bad_session_id_and_creates_nothing() {
-    let tmp = TempDir::new("badid");
-    let dir = tmp.path().join("events");
-    for id in ["../x".to_string(), String::new(), "x".repeat(129)] {
-        let err = append(&dir, own_uid(&tmp), &full_with_session(&id)).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::InvalidInput, "{id}");
-    }
-    assert!(!dir.exists());
-    assert!(!tmp.path().join("x.jsonl").exists());
-}
-
-#[test]
-fn append_refuses_a_dir_others_can_write_and_writes_nothing() {
-    let tmp = TempDir::new("open");
-    let dir = tmp.path().join("events");
-    fs::create_dir(&dir).unwrap();
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
-    let err = append(&dir, own_uid(&tmp), &minimal()).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::PermissionDenied);
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
-}
-
-#[test]
-fn append_refuses_a_symlinked_dir_and_writes_nothing() {
-    let tmp = TempDir::new("link");
-    let real = tmp.path().join("real");
-    fs::create_dir(&real).unwrap();
-    fs::set_permissions(&real, fs::Permissions::from_mode(0o700)).unwrap();
-    let dir = tmp.path().join("events");
-    symlink(&real, &dir).unwrap();
-    let err = append(&dir, own_uid(&tmp), &minimal()).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::PermissionDenied);
-    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
-}
-
-#[test]
-fn append_refuses_a_dir_of_another_user() {
-    let tmp = TempDir::new("uid");
-    let other = own_uid(&tmp).wrapping_add(1);
-    let err = append(tmp.path(), other, &minimal()).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::PermissionDenied);
-    assert!(!tmp.path().join("s1.jsonl").exists());
-}
-
-/// Creates `name` in `tmp` as a sparse file of `len` bytes and returns its path.
-fn sized(tmp: &TempDir, name: &str, len: u64) -> PathBuf {
-    let path = tmp.path().join(name);
-    fs::File::create(&path).unwrap().set_len(len).unwrap();
-    path
-}
-
-#[test]
-fn a_file_of_exactly_rotate_at_is_not_rotated() {
-    let tmp = TempDir::new("rot0");
-    let file = sized(&tmp, "s1.jsonl", ROTATE_AT);
-    append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
-    let line = encode(&minimal());
-    assert_eq!(
-        fs::metadata(&file).unwrap().len(),
-        ROTATE_AT + line.len() as u64
-    );
-    assert!(!tmp.path().join(rotated_name("s1")).exists());
-}
-
-#[test]
-fn a_file_one_byte_over_rotate_at_is_rotated_before_the_append() {
-    let tmp = TempDir::new("rot1");
-    let file = sized(&tmp, "s1.jsonl", ROTATE_AT + 1);
-    append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
-    assert_eq!(
-        lines_of(&file),
-        vec![encode(&minimal()).trim_end().to_string()]
-    );
-    let rotated = tmp.path().join(rotated_name("s1"));
-    assert_eq!(fs::metadata(&rotated).unwrap().len(), ROTATE_AT + 1);
-}
-
-#[test]
-fn rotation_replaces_an_older_rotated_file() {
-    let tmp = TempDir::new("rot2");
-    let rotated = tmp.write("s1.jsonl.1", "old\n");
-    let file = sized(&tmp, "s1.jsonl", ROTATE_AT + 1);
-    append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
-    assert_eq!(fs::metadata(&rotated).unwrap().len(), ROTATE_AT + 1);
-    assert_eq!(lines_of(&file).len(), 1);
-}
-
-#[test]
-fn rotation_leaves_other_sessions_alone() {
-    let tmp = TempDir::new("rot3");
-    let other = sized(&tmp, "s2.jsonl", ROTATE_AT + 1);
-    append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
-    assert_eq!(fs::metadata(&other).unwrap().len(), ROTATE_AT + 1);
-    assert!(!tmp.path().join(rotated_name("s2")).exists());
-}
-
-#[test]
-fn the_limits_are_4_kib_a_line_and_8_mib_a_file() {
-    assert_eq!(MAX_LINE, 4096);
-    assert_eq!(ROTATE_AT, 8_388_608);
-}
-
-#[test]
-fn a_rotation_that_fails_stops_the_append() {
-    let tmp = TempDir::new("rotfail");
-    // A directory with something in it cannot be replaced by a rename.
-    tmp.write("s1.jsonl.1/keep", "x");
-    let file = sized(&tmp, "s1.jsonl", ROTATE_AT + 1);
-    assert!(append(tmp.path(), own_uid(&tmp), &minimal()).is_err());
-    assert_eq!(fs::metadata(&file).unwrap().len(), ROTATE_AT + 1);
 }

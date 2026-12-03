@@ -30,9 +30,14 @@ another file; inside a directory only we can write, nobody else can plant one.
 out: `v` (1), `ts` (ms since the epoch), `event`, `session`, `agent`, `tool`, `tuid` (the
 tool call id), `detail`, `note` (a notification's kind, verbatim), `error`, `source`, `bg`
 (background tasks), `transcript`. The append order (`seq`) is never written; the reader
-assigns it. Strings are cut by chars, with `…` last: `detail` 200, `transcript` 1024, the
-rest 128. A line is always under 4 KiB: if it would not be, `detail` is dropped, then
-`transcript`, `note`, `error`, `source`, `agent`, `tool`, `tuid`, until it fits.
+assigns it. `agent`, `tool` and `tuid` must be tokens (`[A-Za-z0-9_-]{1,128}`, the shape
+of real ids and tool names) and are left out, never cut, when they are not; a `session`
+that is not a token is written as `""`. The free text is cut by chars, with `…` last:
+`detail` 200, `transcript` 1024, `event`, `note`, `error` and `source` 128. A line is
+always under 4 KiB: if it would not be, `detail` is dropped, then `transcript`. Without
+both, the widest line possible is 3722 bytes (the largest `ts` and `bg`, 128-byte tokens,
+and every free-text char a control char escaped to six bytes), so nothing else is ever
+dropped; a test pins that number.
 
 **The append.** The file is opened with `O_APPEND | O_CREAT`, the whole line is built in
 memory first and goes out in one `write()`; a short write is an error. With `O_APPEND`
@@ -41,10 +46,17 @@ whole and in some order, never torn into each other. POSIX promises atomicity on
 pipe writes up to `PIPE_BUF` (512 bytes minimum, 4 KiB on Linux); for regular files a
 single small `write` with `O_APPEND` not being interleaved is what Linux and macOS do in
 practice, not a documented guarantee (inferred). Keeping lines under 4 KiB keeps us where
-that holds best and where a reader tolerating one torn line loses little.
+that holds best and where a reader tolerating one torn line loses little. A short write
+(a full disk) leaves a line without its newline; the next line is glued onto it, and the
+reader, which skips a line it cannot parse, loses both events but nothing more.
 
-**Bounds.** Before the append, a file over 8 MiB is renamed to `<id>.jsonl.1`, replacing an
-older `.1`, so a session never holds more than about 16 MiB while ccworld is down. On
+**Bounds.** A file over 8 MiB is renamed to `<id>.jsonl.1`, replacing an older `.1`, so a
+session never holds more than about 16 MiB while ccworld is down. The hook opens the file
+first; when it is over the limit, it takes a lock on it (`File::lock`) and renames it only
+if the name still points at the inode it holds, then opens a fresh file. Hooks of one
+session run in parallel; without this, a hook that saw the full file late would rename the
+first hook's fresh file, holding its new line, over `.1`, where the reader never looks for
+it. On
 `SessionStart` the hook prunes files in `events/` older than 7 days (looking at no more
 than 256 entries), so ended sessions do not pile up.
 
@@ -69,7 +81,9 @@ do not know.
 
 The hook is a few system calls and works whether or not the app runs; the app replays
 recent history from the files on start. Disk use is bounded per session by rotation and
-over time by pruning. Two hooks rotating the same file at once can lose the older `.1`;
-that costs history, not correctness. Revisit if lines must grow past 4 KiB, if events
+over time by pruning. One small window remains: a hook that opened the full file just
+before another renamed it writes its line into `.1`, possibly after the reader drained
+it. That window is the microseconds between open and write, against a 200 ms poll.
+Revisit if lines must grow past 4 KiB, if events
 need to reach the app faster than it polls, or if a platform is found where `O_APPEND`
 writes of this size interleave.
