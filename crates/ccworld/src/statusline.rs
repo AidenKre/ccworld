@@ -178,6 +178,19 @@ pub fn run_statusline(
     now_ms: u64,
     out: &mut dyn Write,
 ) -> i32 {
+    run_with(stdin, original, dir, uid, now_ms, out, ORIGINAL_DEADLINE)
+}
+
+/// [`run_statusline`] with the deadline for the user's command given.
+fn run_with(
+    stdin: &[u8],
+    original: Option<Original>,
+    dir: &Path,
+    uid: u32,
+    now_ms: u64,
+    out: &mut dyn Write,
+    deadline: Duration,
+) -> i32 {
     if let Some(snap) = std::str::from_utf8(stdin)
         .ok()
         .and_then(|t| snapshot_from_json(t, now_ms))
@@ -188,7 +201,7 @@ pub fn run_statusline(
         return 0;
     };
     let args = ["-c", original.command];
-    match sys::run_with_deadline(original.shell, &args, Some(stdin), ORIGINAL_DEADLINE) {
+    match sys::run_with_deadline(original.shell, &args, Some(stdin), deadline) {
         Ok(done) => {
             out.write_all(&done.stdout).ok();
             done.status.unwrap_or(1)

@@ -227,9 +227,25 @@ fn bad_json_stdin_still_runs_the_original() {
 #[test]
 fn slow_original_is_cut_off_at_the_deadline() {
     let d = TempDir::new("sl-slow");
+    assert_eq!(ORIGINAL_DEADLINE, Duration::from_secs(5));
+    let original = Original {
+        command: "sleep 30",
+        shell: "sh",
+    };
+    let mut out = Vec::new();
+    let deadline = Duration::from_millis(50);
     let started = std::time::Instant::now();
-    assert_eq!(run(b"{}", Some("sleep 30"), d.path()), (String::new(), 1));
-    assert!(started.elapsed() < Duration::from_secs(20));
+    let code = run_with(
+        b"{}",
+        Some(original),
+        d.path(),
+        uid(),
+        1,
+        &mut out,
+        deadline,
+    );
+    assert_eq!((code, out.len()), (1, 0));
+    assert!(started.elapsed() < Duration::from_secs(1));
 }
 
 /// A snapshot file of exactly `len` bytes: valid JSON padded with trailing spaces.
@@ -293,8 +309,9 @@ fn write_prunes_snapshots_older_than_a_day() {
     let d = TempDir::new("sl-age");
     let dir = d.path().join("state");
     write_snapshot(&dir, uid(), &snap("seed", 1)).unwrap();
-    let now = 3 * MAX_AGE_MS;
-    for (name, age) in [("old", MAX_AGE_MS + 1), ("edge", MAX_AGE_MS), ("new", 1)] {
+    assert_eq!(MAX_AGE_MS, 86_400_000);
+    let now = 300_000_000;
+    for (name, age) in [("old", 86_400_001), ("edge", 86_400_000), ("new", 1)] {
         let path = dir.join(format!("{name}.json"));
         fs::write(&path, "x").unwrap();
         set_mtime(&path, now - age);
