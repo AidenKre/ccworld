@@ -1,0 +1,268 @@
+//! Tests for the JSON writer and the `Value` accessors and edits: round trips, number text,
+//! escapes, rounding and a mutation loop over the parser and writer together.
+
+use super::*;
+use crate::parse;
+
+fn ok(text: &str) -> Value {
+    parse(text).unwrap_or_else(|e| panic!("{text:?} should parse: {e}"))
+}
+
+fn num(text: &str) -> Value {
+    Value::Number(text.to_string())
+}
+
+const SETTINGS: &str = r#"{
+  "env": {},
+  "permissions": {
+    "allow": [
+      "Bash(ls:*)",
+      "Read"
+    ],
+    "deny": []
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/x/ccworld' hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "verbose": true,
+  "model": null
+}"#;
+
+#[test]
+fn pretty_reproduces_a_claude_style_file_byte_for_byte() {
+    assert_eq!(ok(SETTINGS).to_pretty(), SETTINGS);
+}
+
+#[test]
+fn compact_has_no_whitespace_and_round_trips() {
+    let v = ok(r#" { "a" : [ 1 , 2.50 , "x\ty" ] , "b" : { } , "c" : [ ] , "d" : null } "#);
+    let text = v.to_compact();
+    assert_eq!(text, r#"{"a":[1,2.50,"x\ty"],"b":{},"c":[],"d":null}"#);
+    assert_eq!(ok(&text), v);
+}
+
+#[test]
+fn scalars_write_as_themselves() {
+    assert_eq!(Value::Null.to_compact(), "null");
+    assert_eq!(Value::Bool(true).to_compact(), "true");
+    assert_eq!(Value::Bool(false).to_pretty(), "false");
+    assert_eq!(Value::from("a").to_pretty(), "\"a\"");
+    assert_eq!(Value::Array(vec![]).to_pretty(), "[]");
+    assert_eq!(Value::Object(vec![]).to_pretty(), "{}");
+}
+
+#[test]
+fn number_text_and_duplicate_keys_survive() {
+    let text = r#"{"a":1.0,"b":1e3,"c":-0,"a":2}"#;
+    let v = ok(text);
+    assert_eq!(v.to_compact(), text);
+    assert_eq!(v.get("a"), Some(&num("1.0")));
+}
+
+#[test]
+fn quote_escapes_what_json_requires() {
+    assert_eq!(quote("a\"b\\c\nd\te"), r#""a\"b\\c\nd\te""#);
+    assert_eq!(quote("\u{1}\u{1f}\r\u{8}"), r#""\u0001\u001f\u000d\u0008""#);
+    assert_eq!(quote("é日本😀\u{7f}"), "\"é日本😀\u{7f}\"");
+    assert_eq!(quote(""), "\"\"");
+}
+
+#[test]
+fn keys_are_quoted_too() {
+    let v = Value::Object(vec![("a\"b".into(), Value::Null)]);
+    assert_eq!(v.to_compact(), r#"{"a\"b":null}"#);
+}
+
+#[test]
+fn get_finds_the_first_match_and_none_off_objects() {
+    let v = ok(r#"{"a":1,"b":{"c":[true]},"a":2}"#);
+    assert_eq!(v.get("a"), Some(&num("1")));
+    assert_eq!(v.get("zz"), None);
+    assert_eq!(num("1").get("a"), None);
+    assert_eq!(v.get_path(&["b", "c"]), Some(&ok("[true]")));
+    assert_eq!(v.get_path(&["b", "x"]), None);
+    assert_eq!(v.get_path(&["a", "x"]), None);
+    assert_eq!(v.get_path(&[]), Some(&v));
+}
+
+#[test]
+fn accessors_return_none_on_type_mismatch() {
+    assert_eq!(Value::from("s").as_str(), Some("s"));
+    assert_eq!(Value::Null.as_str(), None);
+    assert_eq!(Value::Bool(true).as_bool(), Some(true));
+    assert_eq!(Value::Bool(false).as_bool(), Some(false));
+    assert_eq!(Value::from("true").as_bool(), None);
+    assert_eq!(ok("[1]").as_array(), Some(&[num("1")][..]));
+    assert_eq!(ok("{}").as_array(), None);
+    assert_eq!(ok("{\"a\":1}").as_object().map(<[_]>::len), Some(1));
+    assert_eq!(ok("[]").as_object(), None);
+    for v in [Value::Null, Value::from("1"), Value::Bool(true), ok("[1]")] {
+        assert_eq!(v.as_u64(), None);
+        assert_eq!(v.as_i64(), None);
+        assert_eq!(v.as_f64(), None);
+        assert_eq!(v.as_u64_rounded(), None);
+    }
+}
+
+#[test]
+fn as_u64_takes_whole_non_negative_numbers() {
+    let u = |t: &str| num(t).as_u64();
+    assert_eq!(u("0"), Some(0));
+    assert_eq!(u("42"), Some(42));
+    assert_eq!(u("1.0"), Some(1));
+    assert_eq!(u("1e3"), Some(1000));
+    assert_eq!(u("12.50e1"), Some(125));
+    assert_eq!(u("1E+2"), Some(100));
+    assert_eq!(u("0e5"), Some(0));
+    assert_eq!(u("-0"), Some(0));
+    assert_eq!(u("18446744073709551615"), Some(u64::MAX));
+    assert_eq!(u("18446744073709551616"), None);
+    assert_eq!(u("-1"), None);
+    assert_eq!(u("1.5"), None);
+    assert_eq!(u("1e400"), None);
+    assert_eq!(u("1e-1"), None);
+    assert_eq!(u("1e-400"), None);
+    assert_eq!(u("1e99999999999999999999"), None);
+}
+
+#[test]
+fn as_i64_takes_whole_numbers_in_range() {
+    let i = |t: &str| num(t).as_i64();
+    assert_eq!(i("-1"), Some(-1));
+    assert_eq!(i("7"), Some(7));
+    assert_eq!(i("-0"), Some(0));
+    assert_eq!(i("-2.0e1"), Some(-20));
+    assert_eq!(i("-9223372036854775808"), Some(i64::MIN));
+    assert_eq!(i("9223372036854775808"), None);
+    assert_eq!(i("1.5"), None);
+    assert_eq!(i("-1e400"), None);
+}
+
+#[test]
+fn as_f64_is_none_when_not_finite() {
+    assert_eq!(num("1.5").as_f64(), Some(1.5));
+    assert_eq!(num("-2e2").as_f64(), Some(-200.0));
+    assert_eq!(num("1e400").as_f64(), None);
+    assert_eq!(num("-1e400").as_f64(), None);
+}
+
+#[test]
+fn as_u64_rounded_rounds_half_up_in_decimal() {
+    let r = |t: &str| num(t).as_u64_rounded();
+    assert_eq!(r("61"), Some(61));
+    assert_eq!(r("61.4"), Some(61));
+    assert_eq!(r("61.5"), Some(62));
+    assert_eq!(r("61.49999"), Some(61));
+    assert_eq!(r("0.5"), Some(1));
+    assert_eq!(r("0.49"), Some(0));
+    assert_eq!(r("0.05"), Some(0));
+    assert_eq!(r("0.0"), Some(0));
+    assert_eq!(r("6.15e1"), Some(62));
+    assert_eq!(r("6.14e1"), Some(61));
+    assert_eq!(r("5e-1"), Some(1));
+    assert_eq!(r("5e-2"), Some(0));
+    assert_eq!(r("123e-2"), Some(1));
+    assert_eq!(r("-1"), None);
+    assert_eq!(r("-0.4"), Some(0));
+    assert_eq!(r("-0.6"), None);
+    assert_eq!(r("1e30"), None);
+    assert_eq!(r("18446744073709551615"), Some(u64::MAX));
+    assert_eq!(r("18446744073709551615.5"), None);
+}
+
+#[test]
+fn set_replaces_in_place_or_appends() {
+    let mut v = ok(r#"{"a":1,"b":2,"a":3}"#);
+    assert!(v.set("a", Value::from(9)));
+    assert_eq!(v.to_compact(), r#"{"a":9,"b":2,"a":3}"#);
+    assert!(v.set("c", Value::Bool(true)));
+    assert_eq!(v.to_compact(), r#"{"a":9,"b":2,"a":3,"c":true}"#);
+    let mut not_object = Value::Null;
+    assert!(!not_object.set("a", Value::Null));
+    assert_eq!(not_object, Value::Null);
+}
+
+#[test]
+fn remove_returns_the_first_match() {
+    let mut v = ok(r#"{"a":1,"b":2,"a":3}"#);
+    assert_eq!(v.remove("a"), Some(num("1")));
+    assert_eq!(v.to_compact(), r#"{"b":2,"a":3}"#);
+    assert_eq!(v.remove("zz"), None);
+    assert_eq!(num("1").remove("a"), None);
+}
+
+#[test]
+fn get_mut_edits_in_place() {
+    let mut v = ok(r#"{"a":{"n":1},"b":2}"#);
+    if let Some(inner) = v.get_mut("a") {
+        assert!(inner.set("n", Value::from("x")));
+    }
+    assert_eq!(v.to_compact(), r#"{"a":{"n":"x"},"b":2}"#);
+    assert!(v.get_mut("zz").is_none());
+    assert!(Value::Null.get_mut("a").is_none());
+}
+
+#[test]
+fn from_impls_build_the_matching_variant() {
+    assert_eq!(Value::from("a"), Value::String("a".into()));
+    assert_eq!(Value::from(String::from("a")), Value::String("a".into()));
+    assert_eq!(Value::from(7_u64), num("7"));
+    assert_eq!(Value::from(true), Value::Bool(true));
+}
+
+struct XorShift(u64);
+
+impl XorShift {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        usize::try_from(self.next() % (n as u64)).unwrap_or(0)
+    }
+}
+
+#[test]
+fn whatever_parses_writes_back_to_an_equal_value() {
+    let fixtures: [&str; 6] = [
+        r#"{"type":"assistant","message":{"usage":{"input_tokens":12,"output_tokens":3.5e2}}}"#,
+        r#"[1,-0,1.5E-3,true,false,null,"x\tyé😀"]"#,
+        r#"{"a":{"a":{"a":[[[],{}],[1,2,3]]}},"a":"dup"}"#,
+        r#""\u0001 \\ \" \/ ok""#,
+        r#"  [ {"k" : "v" } , [ ] , { } ]  "#,
+        r#"{"cwd":"/tmp/x","tools":["a","b"],"n":0,"ok":true,"none":null}"#,
+    ];
+    let mut rng = XorShift(0x2545_F491_4F6C_DD1D);
+    let mut accepted = 0;
+    for round in 0..20_000 {
+        let mut bytes = fixtures[round % fixtures.len()].as_bytes().to_vec();
+        let at = rng.below(bytes.len());
+        let byte = u8::try_from(rng.next() % 256).unwrap_or(0);
+        match rng.below(3) {
+            0 => bytes[at] ^= 1 << rng.below(8),
+            1 => bytes.insert(at, byte),
+            _ => bytes.truncate(at),
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        if let Ok(v) = parse(&text) {
+            accepted += 1;
+            assert_eq!(parse(&v.to_compact()), Ok(v.clone()), "compact of {text:?}");
+            assert_eq!(parse(&v.to_pretty()), Ok(v), "pretty of {text:?}");
+        }
+    }
+    assert!(accepted > 0);
+}
