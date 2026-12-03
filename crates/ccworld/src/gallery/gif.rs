@@ -1,11 +1,14 @@
 //! A `GIF89a` encoder for gallery frames: looping, one delay for every frame, exact colours
-//! whenever 256 are enough, LZW by hand.
+//! whenever 256 are enough, else a median-cut palette of the frames' own colours; LZW by hand.
 //!
 //! Must not know: where frames come from or where the bytes go.
 
 use std::collections::BTreeMap;
 
 use super::{Rgb, RgbFrame};
+
+#[cfg(test)]
+mod tests;
 
 /// The LZW clear code for a minimum code size of 8.
 const CLEAR: u16 = 256;
@@ -15,8 +18,15 @@ const END: u16 = 257;
 const FIRST: u16 = 258;
 /// GIF codes are at most 12 bits, so the table holds at most this many.
 const MAX_CODES: u16 = 4096;
+/// The most colours a GIF colour table holds.
+const TABLE: usize = 256;
+/// The largest mean error, per channel, a shared adaptive palette may cause.
+const MEAN_BOUND: u64 = 3;
+/// The largest error in any channel of any pixel a shared adaptive palette may cause.
+const MAX_BOUND: u8 = 12;
 
-/// An exact colour table: colours in first-seen order and each one's index.
+/// A colour table and the index of each colour the frames use: the colour itself when the
+/// table is exact, its nearest entry when the table is adaptive.
 #[derive(Default)]
 struct Palette {
     /// The colours, at most 256.
@@ -27,6 +37,15 @@ struct Palette {
 
 fn key(c: Rgb) -> u32 {
     u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b)
+}
+
+/// Channel `axis` of `c`: 0 red, 1 green, 2 blue.
+fn channel(c: Rgb, axis: usize) -> u8 {
+    match axis {
+        0 => c.r,
+        1 => c.g,
+        _ => c.b,
+    }
 }
 
 impl Palette {
@@ -45,6 +64,33 @@ impl Palette {
         true
     }
 
+    /// The exact table of `px`, or `None` when it uses more than 256 colours.
+    fn exact(px: &[Rgb]) -> Option<Palette> {
+        let mut p = Palette::default();
+        p.add(px).then_some(p)
+    }
+
+    /// A median-cut table of at most `most` colours for every pixel of `frames`, each colour
+    /// mapped to its nearest entry, and whether that keeps within `MEAN_BOUND` and `MAX_BOUND`.
+    fn adaptive(frames: &[&[Rgb]], most: usize) -> (Palette, bool) {
+        let hist = histogram(frames);
+        let colours = median_cut(hist.clone(), most);
+        let (mut sum, mut max, mut total) = ([0_u64; 3], 0, 0);
+        let mut index = BTreeMap::new();
+        for (c, n) in hist {
+            let (i, near) = nearest(&colours, c);
+            index.insert(key(c), i);
+            for (axis, s) in sum.iter_mut().enumerate() {
+                let err = channel(c, axis).abs_diff(channel(near, axis));
+                *s += u64::from(err) * n;
+                max = max.max(err);
+            }
+            total += n;
+        }
+        let ok = max <= MAX_BOUND && sum.iter().all(|&s| s <= MEAN_BOUND * total);
+        (Palette { colours, index }, ok)
+    }
+
     fn indices(&self, px: &[Rgb]) -> Vec<u8> {
         px.iter()
             .map(|c| self.index.get(&key(*c)).copied().unwrap_or(0))
@@ -52,19 +98,132 @@ impl Palette {
     }
 }
 
-/// The fixed 3-3-2 index of `c`, for a frame with more than 256 colours.
-pub(super) fn quantise(c: Rgb) -> u8 {
-    (c.r & 0xE0) | (c.g >> 5) << 2 | c.b >> 6
+/// Every distinct colour of `frames` with its pixel count, in key order.
+fn histogram(frames: &[&[Rgb]]) -> Vec<(Rgb, u64)> {
+    let mut counts = BTreeMap::new();
+    for &c in frames.iter().copied().flatten() {
+        counts.entry(key(c)).or_insert((c, 0)).1 += 1;
+    }
+    counts.into_values().collect()
 }
 
-/// The colour each 3-3-2 index stands for, its components spread over 0 to 255.
-pub(super) fn table_332() -> Vec<Rgb> {
-    (0..=255_u8)
-        .map(|i| {
-            let (r, g, b) = (i >> 5, (i >> 2) & 7, i & 3);
-            Rgb::new(r * 36 + r / 2, g * 36 + g / 2, b * 85)
-        })
+/// The channel along which `colours` spread widest, and that spread; the lower channel wins a
+/// tie.
+fn widest(colours: &[(Rgb, u64)]) -> (usize, u8) {
+    let mut best = (0, 0);
+    for axis in 0..3 {
+        let values = colours.iter().map(|(c, _)| channel(*c, axis));
+        let spread = values.clone().max().unwrap_or(0) - values.min().unwrap_or(0);
+        if spread > best.1 {
+            best = (axis, spread);
+        }
+    }
+    best
+}
+
+/// The pixel-weighted mean of `colours`, rounded to nearest.
+fn mean(colours: &[(Rgb, u64)]) -> Rgb {
+    let total = colours.iter().map(|(_, n)| n).sum::<u64>().max(1);
+    let avg = |axis| {
+        let sum: u64 = colours
+            .iter()
+            .map(|(c, n)| u64::from(channel(*c, axis)) * n)
+            .sum();
+        u8::try_from((sum + total / 2) / total).unwrap_or(u8::MAX)
+    };
+    Rgb::new(avg(0), avg(1), avg(2))
+}
+
+/// The index of the entry of `table` nearest `c` by squared distance, the lowest on a tie,
+/// and that entry.
+fn nearest(table: &[Rgb], c: Rgb) -> (u8, Rgb) {
+    let mut best = (0, table.first().copied().unwrap_or_default(), u32::MAX);
+    for (i, &t) in (0..=u8::MAX).zip(table) {
+        let d = (0..3)
+            .map(|axis| u32::from(channel(c, axis).abs_diff(channel(t, axis))).pow(2))
+            .sum();
+        if d < best.2 {
+            best = (i, t, d);
+        }
+    }
+    (best.0, best.1)
+}
+
+/// At most `most` colours standing for `hist`, by median cut. The box with the widest channel
+/// (the earliest box on a tie) is sorted along that channel, ties by colour key, and split
+/// where its pixel count first reaches half, until there are `most` boxes or none holds two
+/// colours. Each box gives its pixel-weighted mean.
+fn median_cut(mut hist: Vec<(Rgb, u64)>, most: usize) -> Vec<Rgb> {
+    // A box is a range of `hist` with its widest channel and spread.
+    let mut boxes = vec![(0, hist.len(), widest(&hist))];
+    while boxes.len() < most {
+        let mut pick = 0;
+        for (i, b) in boxes.iter().enumerate() {
+            if b.2.1 > boxes.get(pick).map_or(0, |p| p.2.1) {
+                pick = i;
+            }
+        }
+        let Some(&(start, end, (axis, spread))) = boxes.get(pick) else {
+            break;
+        };
+        if spread == 0 {
+            break;
+        }
+        let part = hist.get_mut(start..end).unwrap_or_default();
+        part.sort_unstable_by_key(|(c, _)| (channel(*c, axis), key(*c)));
+        let total: u64 = part.iter().map(|(_, n)| n).sum();
+        let mut seen = 0;
+        let before_half = part
+            .iter()
+            .take_while(|(_, n)| {
+                seen += n;
+                seen * 2 < total
+            })
+            .count();
+        // A spread above zero means at least two colours, so both sides keep one.
+        let cut = start + (before_half + 1).clamp(1, end - start - 1);
+        let side = |s, e| widest(hist.get(s..e).unwrap_or_default());
+        let (left, right) = ((start, cut, side(start, cut)), (cut, end, side(cut, end)));
+        if let Some(b) = boxes.get_mut(pick) {
+            *b = left;
+        }
+        boxes.push(right);
+    }
+    boxes
+        .iter()
+        .map(|&(s, e, _)| mean(hist.get(s..e).unwrap_or_default()))
         .collect()
+}
+
+/// The global table, if any, and each frame's local table, if any. All frames share one exact
+/// table when 256 colours cover them all. Otherwise a frame of at most 256 colours keeps an
+/// exact table of its own, and the rest share one median-cut table when it keeps within the
+/// error bounds over all of them, so their colours do not flicker; else each gets its own.
+fn tables(frames: &[RgbFrame]) -> (Option<Palette>, Vec<Option<Palette>>) {
+    let mut global = Palette::default();
+    if frames.iter().all(|f| global.add(&f.px)) {
+        return (Some(global), frames.iter().map(|_| None).collect());
+    }
+    let mut local: Vec<Option<Palette>> = frames.iter().map(|f| Palette::exact(&f.px)).collect();
+    let wide: Vec<&[Rgb]> = frames
+        .iter()
+        .zip(&local)
+        .filter(|(_, l)| l.is_none())
+        .map(|(f, _)| f.px.as_slice())
+        .collect();
+    if wide.is_empty() {
+        return (None, local);
+    }
+    let (shared, ok) = Palette::adaptive(&wide, TABLE);
+    if ok {
+        return (Some(shared), local);
+    }
+    for (l, f) in local.iter_mut().zip(frames) {
+        if l.is_none() {
+            *l = Some(Palette::adaptive(&[&f.px], TABLE).0);
+        }
+    }
+    (None, local)
 }
 
 fn push_u16(out: &mut Vec<u8>, v: u16) {
@@ -80,43 +239,38 @@ fn push_table(out: &mut Vec<u8>, colours: &[Rgb]) {
 }
 
 /// The GIF file showing `frames` in order, looping forever, each for `delay_cs` hundredths of
-/// a second. The screen is the first frame's size, and every frame should be that size. One
-/// global colour table when all frames together use at most 256 colours, else a table per
-/// frame: exact when that frame uses at most 256, else the 3-3-2 table.
+/// a second. The screen is the first frame's size, and every frame should be that size. A
+/// frame of at most 256 colours shows them exactly. Past that its colours come from a
+/// median-cut palette, shared by all such frames when that keeps every channel's mean error
+/// within `MEAN_BOUND` and every error within `MAX_BOUND`. The same frames give the same bytes.
 pub fn encode_gif(frames: &[RgbFrame], delay_cs: u16) -> Vec<u8> {
     let (width, height) = frames.first().map_or((0, 0), |f| (f.width, f.height));
-    let mut global = Palette::default();
-    let global_fits = frames.iter().all(|f| global.add(&f.px));
+    let (global, local) = tables(frames);
     let mut out = b"GIF89a".to_vec();
     push_u16(&mut out, width);
     push_u16(&mut out, height);
     // Global table flag, 8 bits per primary, table size 2^(7+1); background 0; square pixels.
-    out.extend_from_slice(&[if global_fits { 0xF7 } else { 0x70 }, 0, 0]);
-    if global_fits {
-        push_table(&mut out, &global.colours);
+    out.extend_from_slice(&[if global.is_some() { 0xF7 } else { 0x70 }, 0, 0]);
+    if let Some(g) = &global {
+        push_table(&mut out, &g.colours);
     }
     out.extend_from_slice(b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00");
-    for f in frames {
+    for (f, local) in frames.iter().zip(&local) {
         // Graphic control: leave the frame in place, no transparency.
         out.extend_from_slice(&[0x21, 0xF9, 4, 0x04]);
         push_u16(&mut out, delay_cs);
         out.extend_from_slice(&[0, 0, 0x2C, 0, 0, 0, 0]);
         push_u16(&mut out, f.width);
         push_u16(&mut out, f.height);
-        let indices = if global_fits {
-            out.push(0);
-            global.indices(&f.px)
-        } else {
+        // `tables` gives every frame a local table or a global one to use.
+        let table = local.as_ref().or(global.as_ref());
+        if let Some(l) = local {
             out.push(0x87);
-            let mut local = Palette::default();
-            if local.add(&f.px) {
-                push_table(&mut out, &local.colours);
-                local.indices(&f.px)
-            } else {
-                push_table(&mut out, &table_332());
-                f.px.iter().map(|c| quantise(*c)).collect()
-            }
-        };
+            push_table(&mut out, &l.colours);
+        } else {
+            out.push(0);
+        }
+        let indices = table.map_or_default(|t| t.indices(&f.px));
         out.push(8);
         for block in lzw(&indices).chunks(255) {
             out.push(u8::try_from(block.len()).unwrap_or(u8::MAX));
