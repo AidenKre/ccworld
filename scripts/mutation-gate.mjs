@@ -6,13 +6,20 @@
 // a "missed mutant", and it means the tests run that code without checking what it does.
 // This script only builds the diff, runs cargo-mutants on it and applies the minimum score.
 //
+// CI splits one run across runners (docs/decisions/0010). With MUTATION_SHARD=k/n in the
+// environment it runs cargo-mutants' shard k (0 to n-1) and only records the counts in
+// target/mutants-shards/shard-k.json; with MUTATION_SHARDS_FROM=<dir> it runs nothing and
+// judges the sum of every shard's record. With neither it runs and judges the whole change.
+//
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
-// Exit:  0 the score meets the minimum, or the change has nothing to mutate
+// Exit:  0 the score meets the minimum, the change has nothing to mutate, or a shard recorded
 //        1 the score is below the minimum
-//        2 the check could not run
+//        2 the check could not run, or a shard's record is missing or does not match
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { join } from 'node:path';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -55,8 +62,77 @@ const untracked = untrackedFiles
   })
   .join('');
 const diff = tracked + untracked;
+const diffHash = createHash('sha256').update(diff).digest('hex');
+
+// A mutant that makes the tests hang was noticed, so it counts as caught. A mutant that does
+// not compile says nothing about the tests and is left out.
+const judge = ({ caught, missed, timeout }) => {
+  const judged = caught + missed + timeout;
+  if (judged === 0) {
+    console.log('mutation-gate: no viable mutants in the change');
+    process.exit(0);
+  }
+  const score = (100 * (caught + timeout)) / judged;
+  const line = `mutation-gate: ${caught + timeout} of ${judged} mutants caught (${score.toFixed(1)}%), minimum ${min}%`;
+  if (score >= min) {
+    console.log(line);
+    process.exit(0);
+  }
+  console.error(line);
+  console.error('Each MISSED line above is a change to the code that no test noticed. Add assertions that would; see target/mutants.out/missed.txt.');
+  process.exit(1);
+};
+const COUNTS = ['caught', 'missed', 'timeout', 'unviable'];
+
+// A shard that failed or timed out left no record, and a record of another change judges a
+// run that never happened: either one fails here rather than adding up to an empty pass.
+const fromShards = process.env.MUTATION_SHARDS_FROM;
+if (fromShards) {
+  const names = existsSync(fromShards) ? readdirSync(fromShards).filter((f) => /^shard-\d+\.json$/.test(f)) : [];
+  if (names.length === 0) bail('no shard records in ' + fromShards);
+  const records = names.map((f) => {
+    try {
+      return JSON.parse(readFileSync(join(fromShards, f), 'utf8'));
+    } catch (e) {
+      return bail('could not read ' + f + ': ' + e.message);
+    }
+  });
+  const of = records[0].of;
+  if (!Number.isInteger(of) || records.some((r) => r.of !== of)) bail('the shard records disagree on how many shards there are');
+  for (let k = 0; k < of; k++) if (!records.some((r) => r.shard === k)) bail(`shard ${k} of ${of} has no record`);
+  if (records.length !== of) bail(`expected ${of} shard records, found ${records.length}`);
+  const sum = Object.fromEntries(COUNTS.map((c) => [c, 0]));
+  for (const r of records) {
+    if (r.diff !== diffHash) bail(`shard ${r.shard} tested a different change`);
+    if (!COUNTS.every((c) => Number.isInteger(r[c])) || !Array.isArray(r.missedLines)) bail(`shard ${r.shard}'s record is damaged`);
+    for (const c of COUNTS) sum[c] += r[c];
+    for (const l of r.missedLines) console.log('MISSED   ' + l);
+  }
+  judge(sum);
+}
+
+const shardArg = process.env.MUTATION_SHARD;
+const shardMatch = shardArg === undefined ? null : /^(\d+)\/(\d+)$/.exec(shardArg);
+if (shardArg !== undefined && !(shardMatch && Number(shardMatch[1]) < Number(shardMatch[2]))) {
+  bail('MUTATION_SHARD must be k/n with k from 0 to n-1');
+}
+// In a shard, every way of finishing writes the record and exits; the judging is check-full's.
+// A record from an earlier run, restored with the build cache, must never stand for this one.
+const recordFile = shardMatch ? `target/mutants-shards/shard-${Number(shardMatch[1])}.json` : null;
+if (recordFile) rmSync(recordFile, { force: true });
+const record = (counts, missedLines = []) => {
+  if (!shardMatch) return;
+  const r = { shard: Number(shardMatch[1]), of: Number(shardMatch[2]), diff: diffHash, ...counts, missedLines };
+  mkdirSync('target/mutants-shards', { recursive: true });
+  writeFileSync(recordFile, JSON.stringify(r));
+  console.log(`mutation-gate: shard ${shardArg} recorded ${COUNTS.map((c) => `${r[c]} ${c}`).join(', ')}`);
+  process.exit(0);
+};
+const NONE = { caught: 0, missed: 0, timeout: 0, unviable: 0 };
+
 if (diff.trim() === '') {
   console.log('mutation-gate: no Rust changes, nothing to mutate');
+  record(NONE);
   process.exit(0);
 }
 
@@ -70,9 +146,10 @@ writeFileSync('target/mutants.diff', diff);
 // minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
 // the tree, so more jobs than half the cores slow the builds down.
 const jobs = String(Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))));
+const shardFlags = shardMatch ? ['--shard', shardArg] : [];
 const run = spawnSync(
   'cargo',
-  ['mutants', '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--all-features', '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--all-features', '--', '--locked'],
   { stdio: 'inherit' },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
@@ -81,6 +158,7 @@ if (![0, 2, 3].includes(run.status)) bail('cargo mutants exited with ' + run.sta
 if (!existsSync(outcomes)) {
   if (run.status !== 0) bail('cargo mutants reported findings but wrote no report');
   console.log('mutation-gate: the change has no code to mutate');
+  record(NONE);
   process.exit(0);
 }
 
@@ -90,22 +168,11 @@ try {
 } catch (e) {
   bail('could not read ' + outcomes + ': ' + e.message);
 }
-const { caught, missed, timeout } = report;
+const { caught, missed, timeout, unviable } = report;
 if (![caught, missed, timeout].every(Number.isInteger)) bail('unexpected report format in ' + outcomes);
-
-// A mutant that makes the tests hang was noticed, so it counts as caught. A mutant that does
-// not compile says nothing about the tests and is left out.
-const judged = caught + missed + timeout;
-if (judged === 0) {
-  console.log('mutation-gate: no viable mutants in the change');
-  process.exit(0);
+if (shardMatch) {
+  if (!Number.isInteger(unviable)) bail('unexpected report format in ' + outcomes);
+  const missedTxt = 'target/mutants.out/missed.txt';
+  record({ caught, missed, timeout, unviable }, existsSync(missedTxt) ? readFileSync(missedTxt, 'utf8').split('\n').filter(Boolean) : []);
 }
-const score = (100 * (caught + timeout)) / judged;
-const line = `mutation-gate: ${caught + timeout} of ${judged} mutants caught (${score.toFixed(1)}%), minimum ${min}%`;
-if (score >= min) {
-  console.log(line);
-  process.exit(0);
-}
-console.error(line);
-console.error('Each MISSED line above is a change to the code that no test noticed. Add assertions that would; see target/mutants.out/missed.txt.');
-process.exit(1);
+judge({ caught, missed, timeout });
