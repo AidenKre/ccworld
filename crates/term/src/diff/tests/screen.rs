@@ -87,12 +87,13 @@ fn csi(params: &str, last: char) -> Tok {
 /// was written at (the top-left cell of its block for an enlarged one).
 pub(super) type Screen = Vec<Option<(char, Style, usize)>>;
 
-/// Plays `out` onto `screen`, `cols` wide, the way kitty would.
+/// Plays `out` onto `screen`, `cols` wide, the way kitty would. Overwriting either half of a
+/// wide char blanks the other, as overwriting any cell of an enlarged one blanks the rest.
 pub(super) fn play(screen: &mut Screen, cols: usize, out: &str) {
     let rows = screen.len() / cols;
     let (mut at, mut pen) = ((0, 0), None);
     for tok in tokens(out) {
-        let (ch, side) = match tok {
+        let (ch, wide, high) = match tok {
             Tok::Sync | Tok::Reset => continue,
             Tok::Clear => {
                 screen.fill(None);
@@ -106,13 +107,14 @@ pub(super) fn play(screen: &mut Screen, cols: usize, out: &str) {
                 pen = Some(s);
                 continue;
             }
-            Tok::Text(ch) => (ch, 1),
-            Tok::Big(side, ch) => (ch, side),
+            Tok::Text(ch) => (ch, cells(ch), 1),
+            Tok::Big(side, ch) => (ch, side, side),
         };
         let (r0, c0) = at;
         assert!(r0 < rows && c0 < cols, "write outside the screen at {at:?}");
-        let area: Vec<usize> = (r0..(r0 + side).min(rows))
-            .flat_map(|r| (c0..(c0 + side).min(cols)).map(move |c| r * cols + c))
+        assert!(high > 1 || c0 + wide <= cols, "{ch:?} split at the edge");
+        let area: Vec<usize> = (r0..(r0 + high).min(rows))
+            .flat_map(|r| (c0..(c0 + wide).min(cols)).map(move |c| r * cols + c))
             .collect();
         for &p in &area {
             if let Some((_, _, o)) = screen[p] {
@@ -127,6 +129,11 @@ pub(super) fn play(screen: &mut Screen, cols: usize, out: &str) {
         for &p in &area {
             screen[p] = Some((ch, style, r0 * cols + c0));
         }
-        at = (r0, c0 + side);
+        at = (r0, c0 + wide);
     }
+}
+
+/// How many cells `ch` takes in the model: two for the one wide char the tests use.
+pub(super) fn cells(ch: char) -> usize {
+    if ch == '雪' { 2 } else { 1 }
 }

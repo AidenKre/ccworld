@@ -2,11 +2,12 @@
 //! diff leaves the screen as a full paint would, and control characters never reaching the
 //! terminal.
 
+mod equivalence;
 mod screen;
 
 use super::*;
 use crate::frame::Rgb;
-use screen::{Screen, play, strip_known};
+use screen::strip_known;
 
 const A: Style = Style {
     fg: Rgb::new(1, 2, 3),
@@ -151,14 +152,61 @@ fn scaled_cell_is_osc_66_with_text_sizing_and_moves_the_cursor_by_its_scale() {
 }
 
 #[test]
-fn scaled_cell_is_the_plain_char_without_text_sizing() {
+fn scaled_cell_without_text_sizing_is_the_plain_char_and_spaces_over_its_block() {
     let prev = blank(6, 3);
     let mut next = prev.clone();
     next.put_scaled(1, 0, 'X', 2, B);
     next.set(3, 0, g('y', B));
     let (out, n) = run(Some(&prev), &next, PLAIN);
-    let want = format!("\x1b[?2026h\x1b[1;2H{}X\x1b[1;4Hy\x1b[?2026l", sgr_of(B));
+    let want = format!(
+        "\x1b[?2026h\x1b[1;2H{}X \x1b[2;2H  \x1b[1;4Hy\x1b[?2026l",
+        sgr_of(B)
+    );
     assert_eq!((out, n), (want, 2));
+}
+
+#[test]
+fn a_plain_block_leaves_the_cursor_after_its_last_row() {
+    let prev = blank(6, 3);
+    let mut next = prev.clone();
+    next.put_scaled(1, 0, 'X', 2, B);
+    next.set(3, 1, g('y', B));
+    let want = format!("\x1b[?2026h\x1b[1;2H{}X \x1b[2;2H  y\x1b[?2026l", sgr_of(B));
+    assert_eq!(run(Some(&prev), &next, PLAIN), (want, 2));
+}
+
+#[test]
+fn a_plain_block_is_clipped_to_the_frame() {
+    let big = |scale| Cell::Scaled {
+        ch: 'X',
+        scale,
+        style: B,
+    };
+    let prev = blank(3, 2);
+    let mut next = prev.clone();
+    next.set(1, 1, big(3));
+    next.set(2, 1, Cell::Covered);
+    let want = format!("\x1b[?2026h\x1b[2;2H{}X \x1b[?2026l", sgr_of(B));
+    assert_eq!(run(Some(&prev), &next, PLAIN), (want, 1));
+    let mut next = prev.clone();
+    next.set(2, 0, big(2));
+    next.set(2, 1, Cell::Covered);
+    let want = format!("\x1b[?2026h\x1b[1;3H{}X\x1b[2;3H \x1b[?2026l", sgr_of(B));
+    assert_eq!(run(Some(&prev), &next, PLAIN), (want, 1));
+}
+
+#[test]
+fn a_wide_glyph_leaves_the_cursor_stale_so_the_next_cell_moves_first() {
+    let prev = blank(3, 1);
+    let mut next = prev.clone();
+    next.set(0, 0, g('雪', A));
+    next.set(1, 0, Cell::Covered);
+    next.set(2, 0, g('x', A));
+    let want = format!("\x1b[?2026h\x1b[1;1H{}雪\x1b[1;3Hx\x1b[?2026l", sgr_of(A));
+    assert_eq!(run(Some(&prev), &next, BIG), (want, 2));
+    let (full, n) = run(None, &next, BIG);
+    assert!(full.ends_with("雪\x1b[1;3Hx\x1b[?2026l"), "{full:?}");
+    assert_eq!(n, 2);
 }
 
 #[test]
@@ -333,92 +381,28 @@ fn control_chars_in_glyphs_and_scaled_cells_become_u_fffd() {
         next.set(col, 0, g(ch, A));
     }
     next.put_scaled(0, 1, '\x1b', 2, A);
-    for caps in [BIG, PLAIN] {
+    for (caps, block_spaces) in [(BIG, ""), (PLAIN, "   ")] {
         let (out, n) = run(Some(&prev), &next, caps);
         assert_eq!(n, 6);
         assert_eq!(out.matches('\u{FFFD}').count(), 6, "{out:?}");
         let rest = strip_known(&out);
         assert!(!rest.contains(|c: char| c.is_control()), "{rest:?}");
-        assert_eq!(rest, "\u{FFFD}".repeat(6));
-    }
-}
-
-fn painted(f: &Frame) -> Screen {
-    let cols = usize::from(f.cols());
-    let mut screen = vec![Some(('?', B, usize::MAX)); f.cells().len()];
-    play(&mut screen, cols, &run(None, f, BIG).0);
-    screen
-}
-
-struct Lcg(u64);
-
-impl Lcg {
-    fn next(&mut self, n: u8) -> u8 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        u8::try_from((self.0 >> 33) % u64::from(n)).unwrap()
-    }
-}
-
-/// A small frame of a few glyph kinds and non-overlapping blocks, sometimes with a glyph
-/// written into a block, the caller's bug the diff still has to survive.
-fn random_frame(rng: &mut Lcg) -> Frame {
-    let style = |rng: &mut Lcg| if rng.next(2) == 0 { A } else { B };
-    let mut f = Frame::new(7, 5, g('.', A));
-    for r in 0..5 {
-        for c in 0..7 {
-            if rng.next(4) == 0 {
-                let ch = char::from(b'a' + rng.next(3));
-                f.set(c, r, g(ch, style(rng)));
-            }
-        }
-    }
-    for _ in 0..rng.next(4) {
-        let (c, r, s) = (rng.next(6), rng.next(4), 2 + rng.next(2));
-        let (c, r) = (u16::from(c), u16::from(r));
-        let free = (r..r + u16::from(s)).all(|y| {
-            (c..c + u16::from(s)).all(|x| matches!(f.get(x, y), Some(Cell::Glyph { .. })))
-        });
-        if free {
-            f.put_scaled(c, r, char::from(b'P' + s), s, style(rng));
-        }
-    }
-    let (c, r) = (u16::from(rng.next(7)), u16::from(rng.next(5)));
-    if rng.next(5) == 0 && !matches!(f.get(c, r), Some(Cell::Scaled { .. })) {
-        f.set(c, r, g('!', B));
-    }
-    f
-}
-
-#[test]
-fn a_diff_leaves_the_screen_as_a_full_paint_of_next_would() {
-    let mut rng = Lcg(9);
-    for round in 0..3000 {
-        let prev = random_frame(&mut rng);
-        let next = random_frame(&mut rng);
-        let mut screen = painted(&prev);
-        let (out, n) = run(Some(&prev), &next, BIG);
-        play(&mut screen, usize::from(next.cols()), &out);
-        assert_eq!(
-            screen,
-            painted(&next),
-            "round {round}: {prev:?} -> {next:?}"
-        );
-        let cells = next.cells().iter().filter(|c| **c != Cell::Covered).count();
-        assert!(n <= cells, "round {round}");
-        assert_eq!(n == 0, out.is_empty(), "round {round}");
+        assert_eq!(rest, "\u{FFFD}".repeat(6) + block_spaces);
     }
 }
 
 #[test]
-fn the_screen_model_erases_a_block_written_into() {
-    let mut screen: Screen = vec![None; 6];
-    let x = format!("{}\x1b]66;s=2;X\x07", sgr_of(A));
-    play(&mut screen, 3, &x);
-    assert_eq!(screen.iter().filter(|c| c.is_some()).count(), 4);
-    play(&mut screen, 3, &format!("\x1b[2;2H{}y", sgr_of(A)));
-    assert_eq!(screen[4], Some(('y', A, 4)));
-    assert_eq!(screen.iter().filter(|c| c.is_some()).count(), 1);
+fn a_rewritten_block_brings_back_a_glyph_set_inside_it() {
+    let mut prev = blank(5, 4);
+    prev.put_scaled(1, 1, 'X', 2, B);
+    prev.set(2, 2, g('!', A));
+    let mut next = prev.clone();
+    next.put_scaled(1, 1, 'Y', 2, B);
+    next.set(2, 2, g('!', A));
+    let want = format!(
+        "\x1b[?2026h\x1b[2;2H{}\x1b]66;s=2;Y\x07\x1b[3;3H{}!\x1b[?2026l",
+        sgr_of(B),
+        sgr_of(A)
+    );
+    assert_eq!(run(Some(&prev), &next, BIG), (want, 2));
 }

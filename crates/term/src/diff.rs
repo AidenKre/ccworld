@@ -1,6 +1,11 @@
 //! Turns the previous and next `Frame` into bytes. A control character is never emitted; U+FFFD
 //! stands in for it.
 //!
+//! A wide (two-cell) char is a `Glyph` at col c with `Covered` at c + 1, never in the last
+//! col, and a `Scaled` cell's char is always narrow. The cursor is tracked as if every glyph
+//! were one cell wide: after a wide one it is stale, so the next write starts with a cursor
+//! move, which is the safe side when a frame breaks the rule.
+//!
 //! Must not know: sessions, pixels.
 
 use crate::Caps;
@@ -29,17 +34,19 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     };
     let mut pen = Pen {
         caps,
+        cols: u32::from(next.cols()),
+        rows: u32::from(next.rows()),
         at: None,
         style: None,
         out,
     };
     let mut written = 0;
-    for row in 0..next.rows() {
-        for col in 0..next.cols() {
-            let i = usize::from(row) * usize::from(next.cols()) + usize::from(col);
-            let wanted = write.get(i).copied().unwrap_or(false);
-            if let (true, Some(cell)) = (wanted, next.get(col, row)) {
-                written += usize::from(pen.cell(row, col, cell));
+    let width = usize::from(next.cols()).max(1);
+    let lines = next.cells().chunks(width).zip(write.chunks(width));
+    for (row, (cells, wanted)) in (0..).zip(lines) {
+        for (col, (&cell, &w)) in (0..).zip(cells.iter().zip(wanted)) {
+            if w {
+                written += usize::from(pen.cell(col, row, cell));
             }
         }
     }
@@ -76,29 +83,27 @@ pub fn safe_char(ch: char) -> char {
     }
 }
 
-/// Writes cells while tracking the cursor and the last style sent.
+/// Writes cells of a `cols` x `rows` frame while tracking the cursor, as (col, row), and the
+/// last style sent.
 struct Pen<'a> {
     caps: Caps,
-    at: Option<(u16, u32)>,
+    cols: u32,
+    rows: u32,
+    at: Option<(u32, u32)>,
     style: Option<Style>,
     out: &'a mut Vec<u8>,
 }
 
 impl Pen<'_> {
     /// Writes `cell` at (`col`, `row`); returns whether anything was written.
-    fn cell(&mut self, row: u16, col: u16, cell: Cell) -> bool {
+    fn cell(&mut self, col: u32, row: u32, cell: Cell) -> bool {
         let (ch, style, scale) = match cell {
             Cell::Glyph { ch, style } => (ch, style, None),
             Cell::Scaled { ch, scale, style } => (ch, style, Some(scale)),
             Cell::Covered => return false,
         };
-        let col = u32::from(col);
-        if self.at != Some((row, col)) {
-            self.out.extend_from_slice(b"\x1b[");
-            push_num(self.out, u32::from(row) + 1);
-            self.out.push(b';');
-            push_num(self.out, col + 1);
-            self.out.push(b'H');
+        if self.at != Some((col, row)) {
+            self.goto(col, row);
         }
         if self.style != Some(style) {
             sgr(style, self.out);
@@ -106,21 +111,43 @@ impl Pen<'_> {
         }
         let mut buf = [0; 4];
         let text = safe_char(ch).encode_utf8(&mut buf).as_bytes();
-        // Without text sizing the terminal draws the plain char one cell wide, so the cursor
-        // moves one cell, not `scale`.
-        let width = if let Some(scale) = scale.filter(|_| self.caps.text_scale) {
+        if let (Some(scale), true) = (scale, self.caps.text_scale) {
             self.out.extend_from_slice(b"\x1b]66;s=");
             push_num(self.out, u32::from(scale));
             self.out.push(b';');
             self.out.extend_from_slice(text);
             self.out.push(0x07);
-            u32::from(scale)
+            self.at = Some((col + u32::from(scale), row));
         } else {
+            // Without text sizing the char is drawn one cell wide, so spaces in its style
+            // paint the rest of its block: the cells OSC 66 would have covered. The cursor
+            // ends after the block's last row.
+            let side = scale.map_or(1, u32::from);
+            let span = side.min(self.cols.saturating_sub(col));
             self.out.extend_from_slice(text);
-            1
-        };
-        self.at = Some((row, col + width));
+            self.spaces(span.saturating_sub(1));
+            self.at = Some((col + span, row));
+            for r in row + 1..(row + side).min(self.rows) {
+                self.goto(col, r);
+                self.spaces(span);
+                self.at = Some((col + span, r));
+            }
+        }
         true
+    }
+
+    fn goto(&mut self, col: u32, row: u32) {
+        self.out.extend_from_slice(b"\x1b[");
+        push_num(self.out, row + 1);
+        self.out.push(b';');
+        push_num(self.out, col + 1);
+        self.out.push(b'H');
+    }
+
+    fn spaces(&mut self, n: u32) {
+        for _ in 0..n {
+            self.out.push(b' ');
+        }
     }
 }
 
@@ -128,7 +155,8 @@ impl Pen<'_> {
 ///
 /// kitty erases an enlarged character whole when any cell of its block is written, so a write
 /// into an old block brings back every cell of that block, and a change anywhere in a new
-/// block rewrites its `Scaled` cell, whose own write may land in further old blocks.
+/// block rewrites its `Scaled` cell, whose own write may land in further old blocks and paints
+/// over any glyph inside its own.
 fn to_write(prev: &Frame, next: &Frame) -> Vec<bool> {
     let (old, new) = (owners(prev), owners(next));
     let (prev_cells, next_cells) = (prev.cells(), next.cells());
@@ -146,6 +174,8 @@ fn to_write(prev: &Frame, next: &Frame) -> Vec<bool> {
             }
             write[t] = true;
             for p in area(next, t) {
+                // A glyph the frame put inside the block is painted over, so it is due again.
+                pending.push(p);
                 if let Some(o) = old.get(p).copied().flatten()
                     && erased.get(o) == Some(&false)
                 {
