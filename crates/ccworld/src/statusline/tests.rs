@@ -3,6 +3,7 @@
 use super::*;
 use crate::testutil::TempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::time::UNIX_EPOCH;
 
 fn uid() -> u32 {
     fs::metadata(".").map_or(0, |m| m.uid())
@@ -169,7 +170,7 @@ fn large_stdin_passes_through() {
     let big = "x".repeat(1 << 20);
     let (out, code) = run(big.as_bytes(), Some("cat"), d.path());
     assert_eq!(code, 0);
-    assert_eq!(out.len(), big.len());
+    assert_eq!(out, big);
 }
 
 #[test]
@@ -212,4 +213,117 @@ fn unstartable_shell_is_one() {
 fn signal_death_is_one() {
     let d = TempDir::new("sl-sig");
     assert_eq!(run(b"{}", Some("kill -9 $$"), d.path()), (String::new(), 1));
+}
+
+#[test]
+fn bad_json_stdin_still_runs_the_original() {
+    let d = TempDir::new("sl-badjson");
+    let dir = d.path().join("state");
+    let got = run(b"not json", Some("cat; printf '!'; exit 2"), &dir);
+    assert_eq!(got, ("not json!".to_string(), 2));
+    assert!(!dir.exists());
+}
+
+#[test]
+fn slow_original_is_cut_off_at_the_deadline() {
+    let d = TempDir::new("sl-slow");
+    let started = std::time::Instant::now();
+    assert_eq!(run(b"{}", Some("sleep 30"), d.path()), (String::new(), 1));
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+/// A snapshot file of exactly `len` bytes: valid JSON padded with trailing spaces.
+fn padded(s: &StatuslineSnapshot, len: u64) -> String {
+    let mut text = encode_snapshot(s);
+    text.push_str(&" ".repeat(usize::try_from(len).unwrap() - text.len()));
+    text
+}
+
+#[test]
+fn snapshot_size_cap_is_64_kib_inclusive() {
+    assert_eq!(MAX_SNAPSHOT, 65536);
+    let d = TempDir::new("sl-cap");
+    d.write("n.json", &padded(&snap("n", 5), MAX_SNAPSHOT));
+    d.write("big.json", &padded(&snap("big", 9), MAX_SNAPSHOT + 1));
+    assert_eq!(latest_usage(d.path()).map(|(_, ts)| ts), Some(5));
+}
+
+#[test]
+fn equal_timestamps_go_to_the_greater_session_id() {
+    let d = TempDir::new("sl-tie");
+    for (id, pct) in [("b", 2), ("c", 3), ("a", 1)] {
+        let mut s = snap(id, 7);
+        s.usage.five_hour = Some(win(pct, 1));
+        d.write(&format!("{id}.json"), &encode_snapshot(&s));
+    }
+    let (usage, ts) = latest_usage(d.path()).unwrap();
+    assert_eq!((usage.five_hour, ts), (Some(win(3, 1)), 7));
+}
+
+#[test]
+fn latest_usage_finds_the_newest_among_300_files() {
+    let d = TempDir::new("sl-300");
+    for i in 0..300u64 {
+        d.write(
+            &format!("s{i}.json"),
+            &encode_snapshot(&snap(&format!("s{i}"), i)),
+        );
+    }
+    assert_eq!(latest_usage(d.path()).map(|(_, ts)| ts), Some(299));
+}
+
+fn set_mtime(path: &Path, ms: u64) {
+    let file = fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_millis(ms))
+        .unwrap();
+}
+
+fn json_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn write_prunes_snapshots_older_than_a_day() {
+    let d = TempDir::new("sl-age");
+    let dir = d.path().join("state");
+    write_snapshot(&dir, uid(), &snap("seed", 1)).unwrap();
+    let now = 3 * MAX_AGE_MS;
+    for (name, age) in [("old", MAX_AGE_MS + 1), ("edge", MAX_AGE_MS), ("new", 1)] {
+        let path = dir.join(format!("{name}.json"));
+        fs::write(&path, "x").unwrap();
+        set_mtime(&path, now - age);
+    }
+    fs::write(dir.join("old.txt"), "keep").unwrap();
+    write_snapshot(&dir, uid(), &snap("cur", now)).unwrap();
+    let names = json_names(&dir);
+    assert!(!names.contains(&"old.json".to_string()));
+    for kept in ["edge.json", "new.json", "cur.json", "old.txt"] {
+        assert!(names.contains(&kept.to_string()), "{kept} in {names:?}");
+    }
+}
+
+#[test]
+fn write_keeps_the_newest_256_by_mtime() {
+    let d = TempDir::new("sl-keep");
+    let dir = d.path().join("state");
+    write_snapshot(&dir, uid(), &snap("seed", 1)).unwrap();
+    let base = 1_000_000;
+    for i in 0..300u64 {
+        let path = dir.join(format!("f{i:03}.json"));
+        fs::write(&path, "x").unwrap();
+        set_mtime(&path, base + i);
+    }
+    write_snapshot(&dir, uid(), &snap("cur", base + 300)).unwrap();
+    let names = json_names(&dir);
+    assert_eq!(names.len(), 256);
+    assert!(names.contains(&"cur.json".to_string()));
+    assert!(names.contains(&"f299.json".to_string()));
+    assert!(names.contains(&"f046.json".to_string()));
+    assert!(!names.contains(&"f045.json".to_string()));
 }

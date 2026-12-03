@@ -11,18 +11,25 @@ use ccworld_json::write::quote;
 use ccworld_json::{Value, parse};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 use std::{fmt, fs};
 
 /// The most a snapshot file may hold.
 pub const MAX_SNAPSHOT: u64 = 64 * 1024;
 
 /// How many snapshot files one scan looks at.
-const MAX_FILES: usize = 256;
+const MAX_SCAN: usize = 1024;
 
-/// Stands in for "no deadline" on the user's command: a status line that runs this long is
-/// stuck, and `run_with_deadline` has no unbounded form.
-const ORIGINAL_DEADLINE: Duration = Duration::from_secs(600);
+/// How many snapshot files a write leaves behind, the newest by modification time.
+const MAX_KEPT: usize = 256;
+
+/// How old a snapshot may be, by its modification time, before a write deletes it.
+const MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// How long the user's command may run. Claude Code refreshes the status line often and may
+/// kill the wrapper when a run is slow, so a slow command must not pile up behind it. Real
+/// timing is checked by hand (task 60).
+const ORIGINAL_DEADLINE: Duration = Duration::from_secs(5);
 
 /// The user's own status line command and the shell that runs it.
 pub struct Original<'a> {
@@ -85,22 +92,60 @@ pub fn decode_snapshot(text: &str) -> Option<StatuslineSnapshot> {
 }
 
 /// Saves `s` as `<dir>/<session>.json` (mode 0600) in a private `dir`, replacing the
-/// session's older snapshot whole.
+/// session's older snapshot whole, then deletes snapshots older than 24 hours (judged against
+/// `s.ts_ms`) and all but the newest 256.
 pub fn write_snapshot(dir: &Path, uid: u32, s: &StatuslineSnapshot) -> io::Result<()> {
     if !valid_session_id(&s.session_id) {
         return Err(ErrorKind::InvalidInput.into());
     }
     sys::ensure_private_dir(dir, uid)?;
     let path = dir.join(format!("{}.json", s.session_id));
-    sys::write_atomic(&path, encode_snapshot(s).as_bytes(), 0o600)
+    // A snapshot is rewritten on every refresh and the next one replaces it, so it is not synced.
+    sys::write_atomic_unsynced(&path, encode_snapshot(s).as_bytes(), 0o600)?;
+    prune(dir, &path, s.ts_ms);
+    Ok(())
 }
 
-/// The usage of the snapshot with the newest timestamp in `dir`, with that timestamp.
+/// Deletes the stale and surplus snapshots in `dir`, never `keep`. Errors are ignored: a file
+/// that stays is only clutter.
+fn prune(dir: &Path, keep: &Path, now_ms: u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files = Vec::new();
+    for entry in entries.take(MAX_SCAN).flatten() {
+        let path = entry.path();
+        if path == keep || path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let mtime_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        if now_ms.saturating_sub(mtime_ms) > MAX_AGE_MS {
+            fs::remove_file(&path).ok();
+        } else {
+            files.push((mtime_ms, path));
+        }
+    }
+    files.sort();
+    let surplus = files.len().saturating_sub(MAX_KEPT - 1);
+    for (_, path) in files.into_iter().take(surplus) {
+        fs::remove_file(path).ok();
+    }
+}
+
+/// The usage of the snapshot with the newest timestamp in `dir`, with that timestamp; the
+/// greater session id wins a tie.
 ///
 /// Damaged files, files that are not regular and files over [`MAX_SNAPSHOT`] are skipped.
 pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
     let mut best: Option<StatuslineSnapshot> = None;
-    for entry in fs::read_dir(dir).ok()?.take(MAX_FILES).flatten() {
+    for entry in fs::read_dir(dir).ok()?.take(MAX_SCAN).flatten() {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "json") {
             continue;
@@ -109,7 +154,9 @@ pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
             continue;
         };
         if let Some(s) = decode_snapshot(&text)
-            && best.as_ref().is_none_or(|b| s.ts_ms > b.ts_ms)
+            && best
+                .as_ref()
+                .is_none_or(|b| (s.ts_ms, &s.session_id) > (b.ts_ms, &b.session_id))
         {
             best = Some(s);
         }
