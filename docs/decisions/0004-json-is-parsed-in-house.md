@@ -9,7 +9,10 @@ ccworld reads Claude Code's JSON files and edits one of them: `settings.json`, t
 its hooks and later restore it. A rewrite must change as little of the user's file as
 possible, so duplicate keys, key order and number text (`1e3`, `1.50`, `-0`) have to
 survive. Claude Code writes that file with `JSON.stringify(v, null, 2)`, so a pretty writer
-with a two-space indent reproduces an untouched file byte for byte.
+with a two-space indent reproduces the output of a typical file (`to_pretty()` plus a trailing
+newline). It is not guaranteed for every file: a lone surrogate escape is read as U+FFFD, for
+one. Restoring a file exactly relies on keeping its original bytes (ADR 0007, task 40), not on
+the writer.
 
 AGENTS.md says to reach for the standard library first, and CONSTRAINTS.md counts every
 external crate as permanent weight. Measured on the candidates:
@@ -25,6 +28,12 @@ JSON lives in the `ccworld-json` crate with no external dependencies. `Value` ke
 ordered member lists with duplicates and numbers as their source text. `parse` accepts
 nesting up to `MAX_DEPTH`; `to_compact` and `to_pretty` write it back; accessors decode number
 text by decimal arithmetic, so there are no float casts.
+
+Duplicate keys follow JavaScript's `JSON.parse`, where the last wins: `get`, `get_mut` and
+`set` act on the last occurrence, and `remove` removes every occurrence. `duplicate_keys`
+reports a repeated key at any depth, so setup can refuse a file whose meaning an edit would
+change. Number text is validated against the JSON grammar by `Value::number`, and the writer
+emits `null` for a `Value::Number` holding anything else, so text cannot inject structure.
 
 ## Alternatives
 

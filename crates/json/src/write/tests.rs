@@ -67,13 +67,13 @@ fn number_text_and_duplicate_keys_survive() {
     let text = r#"{"a":1.0,"b":1e3,"c":-0,"a":2}"#;
     let v = ok(text);
     assert_eq!(v.to_compact(), text);
-    assert_eq!(v.get("a"), Some(&num("1.0")));
+    assert_eq!(v.get("a"), Some(&num("2")));
 }
 
 #[test]
 fn quote_escapes_what_json_requires() {
     assert_eq!(quote("a\"b\\c\nd\te"), r#""a\"b\\c\nd\te""#);
-    assert_eq!(quote("\u{1}\u{1f}\r\u{8}"), r#""\u0001\u001f\u000d\u0008""#);
+    assert_eq!(quote("\u{1}\u{1f}\r\u{8}\u{c}"), r#""\u0001\u001f\r\b\f""#);
     assert_eq!(quote("é日本😀\u{7f}"), "\"é日本😀\u{7f}\"");
     assert_eq!(quote(""), "\"\"");
 }
@@ -85,9 +85,9 @@ fn keys_are_quoted_too() {
 }
 
 #[test]
-fn get_finds_the_first_match_and_none_off_objects() {
+fn get_finds_the_last_match_and_none_off_objects() {
     let v = ok(r#"{"a":1,"b":{"c":[true]},"a":2}"#);
-    assert_eq!(v.get("a"), Some(&num("1")));
+    assert_eq!(v.get("a"), Some(&num("2")));
     assert_eq!(v.get("zz"), None);
     assert_eq!(num("1").get("a"), None);
     assert_eq!(v.get_path(&["b", "c"]), Some(&ok("[true]")));
@@ -185,21 +185,129 @@ fn as_u64_rounded_rounds_half_up_in_decimal() {
 fn set_replaces_in_place_or_appends() {
     let mut v = ok(r#"{"a":1,"b":2,"a":3}"#);
     assert!(v.set("a", Value::from(9)));
-    assert_eq!(v.to_compact(), r#"{"a":9,"b":2,"a":3}"#);
+    assert_eq!(v.to_compact(), r#"{"a":1,"b":2,"a":9}"#);
     assert!(v.set("c", Value::Bool(true)));
-    assert_eq!(v.to_compact(), r#"{"a":9,"b":2,"a":3,"c":true}"#);
+    assert_eq!(v.to_compact(), r#"{"a":1,"b":2,"a":9,"c":true}"#);
     let mut not_object = Value::Null;
     assert!(!not_object.set("a", Value::Null));
     assert_eq!(not_object, Value::Null);
 }
 
 #[test]
-fn remove_returns_the_first_match() {
+fn remove_drops_every_match_and_returns_the_last() {
     let mut v = ok(r#"{"a":1,"b":2,"a":3}"#);
-    assert_eq!(v.remove("a"), Some(num("1")));
-    assert_eq!(v.to_compact(), r#"{"b":2,"a":3}"#);
+    assert_eq!(v.remove("a"), Some(num("3")));
+    assert_eq!(v.to_compact(), r#"{"b":2}"#);
     assert_eq!(v.remove("zz"), None);
     assert_eq!(num("1").remove("a"), None);
+}
+
+#[test]
+fn get_mut_targets_the_last_duplicate() {
+    let mut v = ok(r#"{"a":1,"a":2}"#);
+    assert_eq!(v.get_mut("a").map(|x| x.clone()), Some(num("2")));
+    if let Some(x) = v.get_mut("a") {
+        *x = Value::Null;
+    }
+    assert_eq!(v.to_compact(), r#"{"a":1,"a":null}"#);
+}
+
+#[test]
+fn duplicate_keys_are_found_at_any_depth() {
+    assert!(!ok(r#"{"a":1,"b":[{"a":1},{"c":2}]}"#).duplicate_keys());
+    assert!(!ok("[1,\"a\",null]").duplicate_keys());
+    assert!(ok(r#"{"a":1,"b":2,"a":3}"#).duplicate_keys());
+    assert!(ok(r#"{"x":{"y":[{"k":1,"k":2}]}}"#).duplicate_keys());
+    assert!(ok(r#"[{"k":1,"k":2}]"#).duplicate_keys());
+}
+
+#[test]
+fn number_constructor_accepts_only_json_numbers() {
+    for good in ["0", "-0", "1.50", "1e3", "-12.5E+2", "10", "0.1e-9"] {
+        assert_eq!(Value::number(good), Some(num(good)), "{good}");
+    }
+    for bad in [
+        "",
+        "-",
+        "+1",
+        "01",
+        "1.",
+        ".5",
+        "1e",
+        "1e+",
+        "1,2",
+        "1 ",
+        " 1",
+        "0x1",
+        "NaN",
+        "1,\"x\":2",
+        "--1",
+        "1.e3",
+        "1e3.5",
+    ] {
+        assert_eq!(Value::number(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn invalid_number_text_never_reaches_the_output() {
+    let inject = Value::Object(vec![("a".into(), num("1,\"x\":2"))]);
+    assert_eq!(inject.to_compact(), r#"{"a":null}"#);
+    assert_eq!(Value::Array(vec![num("")]).to_pretty(), "[\n  null\n]");
+    assert_eq!(ok(&inject.to_compact()).get("x"), None);
+}
+
+/// A small linear congruential generator, so the generated values are the same every run.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0 >> 33
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        usize::try_from(self.next() % (n as u64)).unwrap_or(0)
+    }
+
+    fn text(&mut self) -> String {
+        const PIECES: [&str; 12] = [
+            "a", "Z", " ", "\"", "\\", "\n", "\u{1}", "é", "日", "😀", "/", "\u{7f}",
+        ];
+        (0..self.below(6)).map(|_| PIECES[self.below(12)]).collect()
+    }
+
+    fn value(&mut self, depth: u32) -> Value {
+        let kinds = if depth == 0 { 4 } else { 6 };
+        match self.below(kinds) {
+            0 => Value::Null,
+            1 => Value::Bool(self.below(2) == 0),
+            2 => {
+                const NUMBERS: [&str; 7] = ["0", "-0", "7", "1.50", "1e3", "-2.5E-4", "123456789"];
+                num(NUMBERS[self.below(7)])
+            }
+            3 => Value::String(self.text()),
+            4 => Value::Array((0..self.below(4)).map(|_| self.value(depth - 1)).collect()),
+            _ => Value::Object(
+                (0..self.below(4))
+                    .map(|_| (self.text(), self.value(depth - 1)))
+                    .collect(),
+            ),
+        }
+    }
+}
+
+#[test]
+fn generated_values_survive_both_writers() {
+    let mut rng = Lcg(0x5851_F42D_4C95_7F2D);
+    for _ in 0..4_000 {
+        let v = rng.value(4);
+        assert_eq!(parse(&v.to_compact()), Ok(v.clone()), "compact {v:?}");
+        assert_eq!(parse(&v.to_pretty()), Ok(v), "pretty");
+    }
 }
 
 #[test]

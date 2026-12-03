@@ -132,13 +132,38 @@ impl Decimal {
 }
 
 impl Value {
-    /// The first member named `key`, or `None` if this is not an object or has no such member.
+    /// A number from its text, or `None` unless the text is a JSON number (`-0`, `1.50`, `1e3`
+    /// are; `""`, `+1`, `1,2` are not). Use this instead of `Value::Number` for untrusted text.
+    #[must_use]
+    pub fn number(text: &str) -> Option<Value> {
+        write::is_number(text).then(|| Value::Number(text.to_string()))
+    }
+
+    /// The last member named `key`, or `None` if this is not an object or has no such member.
+    /// The last wins, as in JavaScript's `JSON.parse`.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.as_object()?
             .iter()
+            .rev()
             .find(|(k, _)| k == key)
             .map(|(_, v)| v)
+    }
+
+    /// True if any object, at any depth, has the same key twice.
+    #[must_use]
+    pub fn duplicate_keys(&self) -> bool {
+        match self {
+            Value::Array(items) => items.iter().any(Value::duplicate_keys),
+            Value::Object(members) => {
+                members
+                    .iter()
+                    .enumerate()
+                    .any(|(i, (k, _))| members[..i].iter().any(|(earlier, _)| earlier == k))
+                    || members.iter().any(|(_, v)| v.duplicate_keys())
+            }
+            _ => false,
+        }
     }
 
     /// Follows `path` through nested objects with `get`; an empty path is `self`.
@@ -237,34 +262,41 @@ impl Value {
         }
     }
 
-    /// Sets the first member named `key` in place, or appends one; `false` (and no change) if
+    /// Sets the last member named `key` in place, or appends one; `false` (and no change) if
     /// this is not an object.
     pub fn set(&mut self, key: &str, v: Value) -> bool {
         let Value::Object(members) = self else {
             return false;
         };
-        match members.iter_mut().find(|(k, _)| k == key) {
+        match members.iter_mut().rev().find(|(k, _)| k == key) {
             Some((_, slot)) => *slot = v,
             None => members.push((key.to_string(), v)),
         }
         true
     }
 
-    /// Removes the first member named `key` and returns its value.
+    /// Removes every member named `key` and returns the value `get` would have found (the
+    /// last one).
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let Value::Object(members) = self else {
             return None;
         };
-        let at = members.iter().position(|(k, _)| k == key)?;
-        Some(members.remove(at).1)
+        let at = members.iter().rposition(|(k, _)| k == key)?;
+        let last = members.remove(at).1;
+        members.retain(|(k, _)| k != key);
+        Some(last)
     }
 
-    /// The first member named `key`, for editing in place.
+    /// The last member named `key`, for editing in place.
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
         let Value::Object(members) = self else {
             return None;
         };
-        members.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
+        members
+            .iter_mut()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
     }
 
     /// Writes with no whitespace.
