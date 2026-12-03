@@ -82,9 +82,7 @@ impl Tail {
             // A path that vanished and came back is a new file even when Linux reuses the inode.
             Some(old) if self.gone || old != meta.ino() => {
                 // The unread end of the old file sits under the rotated name.
-                if let Some((mut old_file, old_len)) = self.rotated_old(old)?
-                    && old_len > self.offset
-                {
+                if let Some((mut old_file, old_len)) = self.rotated_old(old)? {
                     budget = budget.saturating_sub(self.pump(&mut old_file, budget, &mut lines)?);
                     if self.offset < old_len {
                         return Ok(lines);

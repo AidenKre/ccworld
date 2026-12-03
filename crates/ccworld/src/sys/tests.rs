@@ -313,14 +313,47 @@ fn write_atomic_cleans_up_after_a_failed_rename_and_refuses_a_nameless_path() {
 }
 
 #[test]
-fn open_regular_opens_files_only() {
+fn open_regular_opens_files_and_follows_links_to_them() {
     let dir = TempDir::new("openreg");
-    let file = dir.write("f", "x");
-    assert!(open_regular(&file).unwrap().is_some());
-    assert!(open_regular(&dir.path().join("none")).unwrap().is_none());
-    assert!(open_regular(dir.path()).unwrap().is_none());
-    assert!(open_regular(Path::new("/dev/zero")).unwrap().is_none());
+    let file = dir.write("f", "hello");
+    let mut text = String::new();
+    open_regular(&file)
+        .unwrap()
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    assert_eq!(text, "hello");
     let link = dir.path().join("l");
     symlink(&file, &link).unwrap();
     assert!(open_regular(&link).unwrap().is_some());
+}
+
+#[test]
+fn open_regular_is_none_for_missing_paths_directories_and_devices() {
+    let dir = TempDir::new("openreg-none");
+    assert!(open_regular(&dir.path().join("none")).unwrap().is_none());
+    let file = dir.write("f", "x");
+    assert!(open_regular(&file.join("below")).unwrap().is_none());
+    assert!(open_regular(dir.path()).unwrap().is_none());
+    assert!(open_regular(Path::new("/dev/zero")).unwrap().is_none());
+}
+
+#[test]
+fn open_regular_returns_at_once_for_a_fifo_without_a_writer() {
+    let dir = TempDir::new("openreg-fifo");
+    let fifo = dir.path().join("fifo");
+    let made = run_with_deadline("mkfifo", &[fifo.to_str().unwrap()], None, LONG).unwrap();
+    assert_eq!(made.status, Some(0));
+    // On a thread, so that an open which blocks fails the test instead of hanging.
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || tx.send(open_regular(&fifo).unwrap().is_none()).unwrap());
+    assert!(rx.recv_timeout(LONG).unwrap());
+}
+
+#[test]
+fn open_regular_is_an_error_for_a_symlink_loop() {
+    let dir = TempDir::new("openreg-loop");
+    let a = dir.path().join("a");
+    symlink(&a, &a).unwrap();
+    assert!(open_regular(&a).is_err());
 }
