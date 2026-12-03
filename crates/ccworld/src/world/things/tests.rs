@@ -200,3 +200,20 @@ fn a_house_has_a_roof_edge_and_the_door_only_on_the_fine_view() {
         assert_eq!(dark, k == 2, "k {k}: {px:?}");
     }
 }
+
+#[test]
+fn the_fine_roof_steps_in_from_the_left_as_it_rises() {
+    let (canvas, view, _) = painted(2);
+    let home = HOUSES[0];
+    let (x, y) = view.to_screen(home.x, home.y);
+    let row = y - view.len(fx(4), 2) - 3;
+    let light = |px: Option<Rgb>| px.is_some_and(|p| p.r > 200 && p.g > 200 && p.b > 200);
+    assert!(
+        light(canvas.get(x, row)),
+        "the roof's third row starts at x"
+    );
+    assert!(
+        !light(canvas.get(x - 1, row)),
+        "and not a pixel further left"
+    );
+}

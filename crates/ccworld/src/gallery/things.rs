@@ -86,8 +86,19 @@ fn lamp_frames() -> Vec<RgbFrame> {
 mod tests {
     use super::super::registry;
     use super::{ALARM_FRAMES, CALM_FRAMES, FPS, lamp_frames, scene};
+    use super::{Rgb, SNOW};
     use crate::world::fixed::ONE;
     use crate::world::things::paint_lamp;
+
+    #[test]
+    fn the_scene_is_sea_at_its_corners_and_snow_on_land() {
+        let (canvas, view, _) = scene();
+        let sea = Rgb::new(10, 20, 40);
+        assert_eq!(canvas.get(0, 0), Some(sea));
+        assert_eq!(canvas.get(view.w - 1, view.h - 1), Some(sea));
+        assert_eq!(canvas.get(0, view.bottom), Some(sea));
+        assert!(canvas.pixels().contains(&SNOW));
+    }
 
     #[test]
     fn the_alarm_cycle_is_two_seconds_at_the_entry_rate() {
