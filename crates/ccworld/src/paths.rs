@@ -1,3 +1,158 @@
 //! The directories ccworld and Claude Code keep their files in.
 //!
 //! Must not know: Claude Code's file formats.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+/// The directories in use: the home directory, Claude Code's configuration directory and
+/// ccworld's own state directory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paths {
+    /// The user's home directory.
+    pub home: PathBuf,
+    /// `$CLAUDE_CONFIG_DIR`, else `<home>/.claude`.
+    pub claude_dir: PathBuf,
+    /// `$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`, else `<home>/.local/state/ccworld`.
+    pub state_dir: PathBuf,
+}
+
+/// The value of `key` when it is set and not empty.
+fn non_empty<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    env.get(key).map(String::as_str).filter(|v| !v.is_empty())
+}
+
+impl Paths {
+    /// Works the directories out from `env` alone; `None` when `HOME` is missing or empty.
+    /// Empty values count as unset.
+    pub fn from_env(env: &BTreeMap<String, String>) -> Option<Paths> {
+        let home = PathBuf::from(non_empty(env, "HOME")?);
+        let claude_dir =
+            non_empty(env, "CLAUDE_CONFIG_DIR").map_or_else(|| home.join(".claude"), PathBuf::from);
+        let state_dir = if let Some(dir) = non_empty(env, "CCWORLD_STATE_DIR") {
+            PathBuf::from(dir)
+        } else if let Some(xdg) = non_empty(env, "XDG_STATE_HOME") {
+            PathBuf::from(xdg).join("ccworld")
+        } else {
+            home.join(".local/state/ccworld")
+        };
+        Some(Paths {
+            home,
+            claude_dir,
+            state_dir,
+        })
+    }
+
+    /// Claude Code's live session files.
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.claude_dir.join("sessions")
+    }
+
+    /// Claude Code's transcripts, one directory per project.
+    pub fn projects_dir(&self) -> PathBuf {
+        self.claude_dir.join("projects")
+    }
+
+    /// Claude Code's user settings.
+    pub fn settings_file(&self) -> PathBuf {
+        self.claude_dir.join("settings.json")
+    }
+
+    /// Where Claude Code caches its model catalog.
+    pub fn catalog_dir(&self) -> PathBuf {
+        self.claude_dir.join("cache/model-catalog")
+    }
+
+    /// ccworld's hook event files.
+    pub fn events_dir(&self) -> PathBuf {
+        self.state_dir.join("events")
+    }
+
+    /// ccworld's statusline snapshots.
+    pub fn statusline_dir(&self) -> PathBuf {
+        self.state_dir.join("statusline")
+    }
+
+    /// The renames the user made.
+    pub fn names_file(&self) -> PathBuf {
+        self.state_dir.join("names.json")
+    }
+
+    /// Where `setup` keeps its backups.
+    pub fn setup_dir(&self) -> PathBuf {
+        self.state_dir.join("setup")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn home_only_gives_the_defaults() {
+        let p = Paths::from_env(&env(&[("HOME", "/h")])).unwrap();
+        assert_eq!(p.home, PathBuf::from("/h"));
+        assert_eq!(p.claude_dir, PathBuf::from("/h/.claude"));
+        assert_eq!(p.state_dir, PathBuf::from("/h/.local/state/ccworld"));
+        assert_eq!(p.sessions_dir(), PathBuf::from("/h/.claude/sessions"));
+        assert_eq!(p.projects_dir(), PathBuf::from("/h/.claude/projects"));
+        assert_eq!(p.settings_file(), PathBuf::from("/h/.claude/settings.json"));
+        assert_eq!(
+            p.catalog_dir(),
+            PathBuf::from("/h/.claude/cache/model-catalog")
+        );
+        let s = "/h/.local/state/ccworld";
+        assert_eq!(p.events_dir(), PathBuf::from(format!("{s}/events")));
+        assert_eq!(p.statusline_dir(), PathBuf::from(format!("{s}/statusline")));
+        assert_eq!(p.names_file(), PathBuf::from(format!("{s}/names.json")));
+        assert_eq!(p.setup_dir(), PathBuf::from(format!("{s}/setup")));
+    }
+
+    #[test]
+    fn overrides_apply_with_state_dir_beating_xdg() {
+        let p = Paths::from_env(&env(&[
+            ("HOME", "/h"),
+            ("CLAUDE_CONFIG_DIR", "/c"),
+            ("XDG_STATE_HOME", "/x"),
+        ]))
+        .unwrap();
+        assert_eq!(p.claude_dir, PathBuf::from("/c"));
+        assert_eq!(p.state_dir, PathBuf::from("/x/ccworld"));
+        let p = Paths::from_env(&env(&[
+            ("HOME", "/h"),
+            ("XDG_STATE_HOME", "/x"),
+            ("CCWORLD_STATE_DIR", "/s"),
+        ]))
+        .unwrap();
+        assert_eq!(p.state_dir, PathBuf::from("/s"));
+    }
+
+    #[test]
+    fn empty_values_are_ignored_and_home_is_required() {
+        let p = Paths::from_env(&env(&[
+            ("HOME", "/h"),
+            ("CLAUDE_CONFIG_DIR", ""),
+            ("XDG_STATE_HOME", ""),
+            ("CCWORLD_STATE_DIR", ""),
+        ]))
+        .unwrap();
+        assert_eq!(p.claude_dir, PathBuf::from("/h/.claude"));
+        assert_eq!(p.state_dir, PathBuf::from("/h/.local/state/ccworld"));
+        assert_eq!(Paths::from_env(&env(&[])), None);
+        assert_eq!(Paths::from_env(&env(&[("HOME", "")])), None);
+    }
+
+    #[test]
+    fn tmpdir_does_not_matter() {
+        let a = Paths::from_env(&env(&[("HOME", "/h")]));
+        let b = Paths::from_env(&env(&[("HOME", "/h"), ("TMPDIR", "/t")]));
+        assert_eq!(a, b);
+    }
+}
