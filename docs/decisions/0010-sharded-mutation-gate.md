@@ -43,3 +43,21 @@ A run uses five Linux runners instead of one, and each shard builds the tree and
 baseline tests itself. The 80% rule, the required check name and the local command are
 unchanged. If the shards' setup comes to dominate, or a shard nears its limit, change the
 shard count in `ci.yml`; the sum adapts because each record names how many shards there are.
+
+## The guard asks cargo which dependencies were added
+
+The same change stops the floor guard reporting the workspace's own crates as added
+dependencies. A hand-written TOML reader for that was fooled in review, again and again, by
+text that looked like `path = "..."`: a comment, another key's string, a multi-line string.
+The guard now runs `cargo metadata --no-deps --offline` on the working tree and on the base
+tree (unpacked with `git archive` into a temporary directory), and compares each package's
+dependencies by name, rename, kind, target, source and path. A dependency is the workspace's
+own only when cargo gives it no source and its path lies inside the repository; every other
+addition is reported. If cargo cannot read either tree, every changed manifest is reported.
+It takes about 0.2 s, and only when a `Cargo.toml` changed.
+
+Considered instead: a fuller TOML parser in the script (it would still be ours to get
+wrong, and would not resolve `workspace = true` the way cargo does); a TOML library (a new
+dependency for a check script); `cargo tree` (it needs the registry, so it fails offline).
+Nothing reports a crate named only in `[workspace.dependencies]` until a member uses it; such
+a crate is not in the build, and cargo-deny does not see it either.
