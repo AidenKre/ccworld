@@ -99,8 +99,11 @@ fn clean_keeps_narrow_ranges_and_replaces_their_outside_neighbours() {
 fn clean_keeps_wide_ranges_and_replaces_their_outside_neighbours() {
     let wide = [
         (0x1100, 0x115F),
-        (0x3000, 0x30FF),
-        (0x3400, 0x9FFF),
+        (0x3000, 0x303E),
+        (0x3041, 0x3096),
+        (0x309B, 0x30FF),
+        (0x3400, 0x4DBF),
+        (0x4E00, 0x9FFF),
         (0xAC00, 0xD7A3),
         (0xF900, 0xFAFF),
         (0xFF01, 0xFF60),
@@ -113,8 +116,8 @@ fn clean_keeps_wide_ranges_and_replaces_their_outside_neighbours() {
         }
     }
     for n in [
-        0x10FF, 0x1160, 0x33FF, 0xA000, 0xABFF, 0xD7A4, 0xF8FF, 0xFB00, 0xFF00, 0xFF61, 0xFFDF,
-        0xFFE7,
+        0x10FF, 0x1160, 0x303F, 0x3040, 0x3097, 0x33FF, 0x4DC0, 0xA000, 0xABFF, 0xD7A4, 0xF8FF,
+        0xFB00, 0xFF00, 0xFF61, 0xFFDF, 0xFFE7,
     ] {
         assert_eq!(clean(&ch(n)), "?", "U+{n:X}");
     }
@@ -191,4 +194,16 @@ fn width_of_cleaned_text_counts_wide_chars_twice() {
     assert_eq!(cleaned, "ålborg [31m日本 e? x ");
     assert_eq!(width(&cleaned), cleaned.chars().count() + 2);
     assert_eq!(width(&cleaned), 21);
+}
+
+#[test]
+fn range_tables_are_sorted_and_disjoint() {
+    for table in [NARROW, WIDE, DROP] {
+        for &(lo, hi) in table {
+            assert!(lo <= hi, "U+{lo:X}");
+        }
+        for pair in table.windows(2) {
+            assert!(pair[0].1 < pair[1].0, "U+{:X}", pair[1].0);
+        }
+    }
 }
