@@ -81,7 +81,9 @@ fn offset_parsing() {
     assert_eq!(parse_offset("+0130"), Some(5400));
     assert_eq!(parse_offset("+0530"), Some(19_800));
     assert_eq!(parse_offset("-0800"), Some(-28_800));
-    for s in ["0100", "+01", "", "+0160", "+01:30", "*0100", "+01é0"] {
+    for s in [
+        "0100", "+01", "", "+0160", "+9959", "+2360", "+01:30", "*0100", "+01é0",
+    ] {
         assert_eq!(parse_offset(s), None, "{s}");
     }
 }
@@ -147,14 +149,32 @@ fn at_uses_bsd_result_without_trying_gnu() {
 }
 
 #[test]
-fn at_falls_back_to_current_when_both_fail() {
+fn at_falls_back_to_current_and_caches_the_failure() {
     let (date, log) = recorder(|a| (a == ["+%z"]).then(|| "+0300".to_string()));
     let mut o = Offsets::new();
     assert_eq!(o.at(9, 0, &*date), 10_800);
     assert_eq!(log.borrow().len(), 3);
-    // Failures are not cached: the next call asks again for the instant.
-    o.at(9, 0, &*date);
-    assert_eq!(log.borrow().len(), 5);
+    assert_eq!(o.at(9, 0, &*date), 10_800);
+    assert_eq!(o.at(9, 5000, &*date), 10_800);
+    assert_eq!(log.borrow().len(), 3);
+}
+
+#[test]
+fn current_keeps_the_last_good_offset_when_a_read_fails() {
+    let good = Rc::new(RefCell::new(true));
+    let flag = good.clone();
+    let (date, log) = recorder(move |_| flag.borrow().then(|| "+0100".to_string()));
+    let mut o = Offsets::new();
+    assert_eq!(o.current(0, &*date), 3600);
+    *good.borrow_mut() = false;
+    assert_eq!(o.current(600, &*date), 3600);
+    assert_eq!(o.current(629, &*date), 3600);
+    assert_eq!(log.borrow().len(), 2);
+    assert_eq!(o.current(630, &*date), 3600);
+    assert_eq!(log.borrow().len(), 3);
+    *good.borrow_mut() = true;
+    let (date2, _) = recorder(|_| Some("+0200".into()));
+    assert_eq!(o.current(660, &*date2), 7200);
 }
 
 #[test]

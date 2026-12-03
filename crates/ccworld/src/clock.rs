@@ -15,6 +15,9 @@ const MAX_AT: usize = 16;
 /// The longest a "now" offset is trusted, in seconds.
 const NOW_TTL_S: u64 = 600;
 
+/// How soon a failed "now" read is retried, in seconds.
+const RETRY_S: u64 = 30;
+
 /// DST changes happen on the hour or half hour, so the offset is re-read at each.
 const BOUNDARY_S: u64 = 1800;
 
@@ -129,7 +132,7 @@ pub fn parse_offset(s: &str) -> Option<i32> {
         _ => return None,
     };
     let (h, m) = (digits(&b[1..], 2)?, digits(&b[3..], 2)?);
-    if m > 59 {
+    if h > 23 || m > 59 {
         return None;
     }
     i32::try_from(sign * (h * 3600 + m * 60)).ok()
@@ -152,24 +155,29 @@ impl Offsets {
         Offsets::default()
     }
 
-    /// The offset in seconds east of UTC now; 0 when `date` gives nothing usable.
+    /// The offset in seconds east of UTC now.
     ///
-    /// Re-read when `now_s` crosses a :00 or :30 boundary and at least every 10 minutes.
+    /// Re-read when `now_s` crosses a :00 or :30 boundary and at least every 10 minutes. When
+    /// `date` gives nothing usable the last good offset is kept (0 if there never was one) and
+    /// the read is retried after 30 s, not on every call.
     pub fn current(&mut self, now_s: u64, date: &DateFn) -> i32 {
         if let Some((offset, next)) = self.now
             && now_s < next
         {
             return offset;
         }
-        let offset = date(&["+%z"]).and_then(|s| parse_offset(&s)).unwrap_or(0);
+        let read = date(&["+%z"]).and_then(|s| parse_offset(&s));
         let boundary = (now_s / BOUNDARY_S + 1) * BOUNDARY_S;
-        self.now = Some((offset, boundary.min(now_s + NOW_TTL_S)));
+        let ttl = if read.is_some() { NOW_TTL_S } else { RETRY_S };
+        let offset = read.or(self.now.map(|(o, _)| o)).unwrap_or(0);
+        self.now = Some((offset, boundary.min(now_s + ttl)));
         offset
     }
 
     /// The offset in force at `epoch_s`, so a reset after a DST change shows the right hour.
     ///
-    /// Tries BSD `date -r`, then GNU `date -d @`; when both fail it is [`Offsets::current`].
+    /// Tries BSD `date -r`, then GNU `date -d @`; when both fail the
+    /// [`Offsets::current`] value is cached for that instant, so a bad instant never respawns `date`.
     pub fn at(&mut self, epoch_s: u64, now_s: u64, date: &DateFn) -> i32 {
         if let Some(&offset) = self.at.get(&epoch_s) {
             return offset;
@@ -179,8 +187,9 @@ impl Offsets {
         let found = date(&["-r", &stamp, "+%z"])
             .and_then(|s| parse_offset(&s))
             .or_else(|| date(&["-d", &at_stamp, "+%z"]).and_then(|s| parse_offset(&s)));
-        let Some(offset) = found else {
-            return self.current(now_s, date);
+        let offset = match found {
+            Some(offset) => offset,
+            None => self.current(now_s, date),
         };
         if self.order.len() >= MAX_AT
             && let Some(old) = self.order.pop_front()
