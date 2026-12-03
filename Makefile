@@ -1,0 +1,62 @@
+# Check commands for ccworld.
+#
+# CONSTRAINTS.md is the source of truth for what each check enforces and why. These
+# targets mirror its "Checked by" column; if the two disagree, CONSTRAINTS.md wins.
+#
+#   make check-fast   after an edit                floor guard, format                    (seconds)
+#   make check-task   before handing work back     + lint, docs, tests, coverage, secrets (under 90 s)
+#   make check-full   before a pull request, in CI + mutation testing, dependency policy
+
+BASE ?= origin/main
+# Set by the agent hook and by CI's required job; see scripts/floor-guard.mjs.
+GUARD_FLAGS ?=
+LCOV := target/lcov.info
+
+# Tests never see the real machine. They get an empty home directory, no terminal socket
+# and no configuration directories, so a test that depends on the developer's own files
+# or on a running terminal fails here instead of passing by accident. Cargo and rustup
+# keep their real directories, because those live in the home directory too.
+TEST_HOME := $(CURDIR)/target/test-home
+HERMETIC = rm -rf "$(TEST_HOME)" && mkdir -p "$(TEST_HOME)" && env \
+	-u KITTY_LISTEN_ON -u KITTY_WINDOW_ID -u KITTY_PID -u CLAUDE_CONFIG_DIR \
+	-u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u XDG_RUNTIME_DIR \
+	CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" \
+	HOME="$(TEST_HOME)"
+
+.PHONY: check-fast check-task check-full guard fmt lint docs test coverage mutants secrets deps
+
+check-fast: guard fmt
+check-task: check-fast lint docs coverage secrets
+check-full: check-task mutants deps
+
+guard:
+	node scripts/floor-guard.mjs --base $(BASE) $(GUARD_FLAGS)
+
+fmt:
+	cargo fmt --all --check
+
+lint:
+	cargo clippy --all-targets --all-features --locked -- -D warnings
+
+# Doc comments must build, and every link in them must resolve.
+docs:
+	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items --all-features --locked --quiet
+
+# The plain test run, for platforms where only the tests are checked.
+test:
+	$(HERMETIC) cargo test --all-features --locked
+
+# One test run produces both the verdict and the coverage report.
+coverage:
+	$(HERMETIC) cargo llvm-cov --all-features --locked --lcov --output-path $(LCOV)
+	diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
+
+# Breaks the changed code on purpose and counts how many of the breaks a test notices.
+mutants:
+	$(HERMETIC) node scripts/mutation-gate.mjs --base $(BASE) --min 80
+
+secrets:
+	gitleaks dir . --redact --no-banner --verbose
+
+deps:
+	cargo deny --all-features check

@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/agent-hook.sh fast",
+            "timeout": 30,
+            "statusMessage": "Checking format and floor"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/agent-hook.sh task",
+            "timeout": 180,
+            "statusMessage": "Running task-end checks"
+          }
+        ]
+      }
+    ]
+  }
+}

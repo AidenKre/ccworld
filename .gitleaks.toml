@@ -1,0 +1,13 @@
+# Secret scanning, run as `gitleaks dir . --redact --no-banner`.
+# Part of the quality bar in CONSTRAINTS.md.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Directories that are never committed (see .gitignore)"
+paths = [
+    '''(^|/)target/''',
+    '''(^|/)\.notes/''',
+    '''(^|/)\.git/''',
+]

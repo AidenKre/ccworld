@@ -1,0 +1,16 @@
+# Part of the quality bar in CONSTRAINTS.md.
+
+# Tests may panic: a failed unwrap in a test is a failed test, which is the point.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+
+# A function longer than this is doing several jobs. 100 is clippy's own default,
+# written down so that changing it shows up in review.
+too-many-lines-threshold = 100
+too-many-arguments-threshold = 7
+
+# Doc comments are required on modules and on items visible outside their own module,
+# not on private helpers: a comment forced onto every private function is noise.
+missing-docs-in-crate-items = true

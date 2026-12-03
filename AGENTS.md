@@ -1,0 +1,52 @@
+# Working in this repository
+
+Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
+
+## Checks
+
+- Run `make check-fast` after edits, `make check-task` before handing work back, and
+  `make check-full` before opening a pull request. Work is not finished while
+  `make check-task` fails.
+- When a check fails, fix the code. If you think the rule is wrong for this case, stop and
+  say so. Do not add a suppression, skip or delete a test, edit a threshold, change a
+  checker's configuration or add an exception row yourself.
+
+## Tests
+
+- Write the test with the change. Changed lines need 80% coverage, and 80% of the ways
+  `cargo-mutants` can break them must be caught, so a test has to assert on results, not
+  just run the code.
+- A bug fix starts with a test that fails because of the bug.
+- Tests run with an empty home directory and no terminal. Build what a test needs inside a
+  temporary directory and pass paths in; never read the real home directory or a live
+  terminal.
+- Never copy real session files, transcripts or paths from your own machine into the
+  repository. It is public. Write fixtures by hand.
+
+## Comments
+
+- Every module starts with a `//!` comment saying what it is for and what it must not know
+  about. Every item another module can see has a `///` comment saying what it promises.
+- Inside a function, comment only the why: a constraint, a measured number, the cause of a
+  workaround. If the comment restates the line below it, delete the comment.
+- No history ("now uses", "changed to", "fixed"): that belongs in the commit message. No
+  commented-out code.
+
+## Dependencies
+
+- Reach for the standard library first. A new dependency is reported to the owner for
+  approval, so say in the commit message what it is for and what was considered instead.
+
+## Commits and pull requests
+
+- `main` is protected. Work on a branch and open a pull request; do not merge it yourself.
+- One logical change per commit and per pull request. The subject line is an imperative
+  sentence of at most 72 characters; the body says why the change was needed.
+- A change to the quality bar (CONSTRAINTS.md, a checker's configuration, a new dependency)
+  goes in its own commit.
+
+## Decisions
+
+- A choice that constrains future code (a module boundary, a file format, a protocol, a
+  dependency chosen over another) gets a short record in `docs/decisions/`. See the README
+  there.
