@@ -2,13 +2,15 @@
 //!
 //! Must not know: how any entry draws its frames.
 
-use super::{Entry, backdrop, samples};
+use super::{Entry, backdrop, labels, samples};
 
 /// Every gallery entry, in page order. A module with entries adds one `extend` line.
 pub fn registry() -> Vec<Entry> {
     let mut all = Vec::new();
     all.extend(samples::entries());
     all.extend(backdrop::entries());
+    all.extend(labels::entries());
+    all.extend(super::text_composer::entries());
     all
 }
 
@@ -19,6 +21,7 @@ mod tests {
     #[test]
     fn every_registered_entry_follows_the_rules() {
         let entries = registry();
+        assert!(!entries.is_empty(), "the registry holds entries");
         let mut names: Vec<&str> = entries.iter().map(|e| e.name).collect();
         names.sort_unstable();
         names.dedup();

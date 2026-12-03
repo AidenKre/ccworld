@@ -417,10 +417,10 @@ fn a_failed_check_silences_checks_for_a_doubling_while_up_to_the_cap() {
     for secs in [30, 60, 120, 240, 300, 300] {
         let calls = kitty.bodies().len();
         rig.advance(Duration::from_secs(secs - 1));
-        // Answered at once and the slot freed: a second ask is answered too.
+        // The worker handles one request at a time and calls kitty before it answers, so
+        // once the second answer is here the first ask has made any call it was going to.
         assert_eq!(rig.ask(&[10]), focused(&[]));
         assert_eq!(rig.ask(&[10]), focused(&[]));
-        thread::sleep(QUIET);
         assert_eq!(kitty.bodies().len(), calls, "called before {secs} s");
         rig.advance(Duration::from_secs(1));
         assert_eq!(rig.ask(&[10]), focused(&[]));

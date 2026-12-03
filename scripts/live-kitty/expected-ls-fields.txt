@@ -1,0 +1,13 @@
+# Fields of kitty's `ls` reply that ccworld's parse_ls reads, one per line: `<level> <field>`.
+# Levels: os_window, tab, window, foreground_process. Extra fields are listed, never failed.
+os_window id
+os_window is_focused
+os_window tabs
+tab id
+tab is_focused
+tab windows
+window id
+window is_focused
+window pid
+window foreground_processes
+foreground_process pid

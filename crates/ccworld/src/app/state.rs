@@ -1,3 +1,212 @@
-//! `App`: the application state and what each key does to it.
+//! `App`: the application state and what each input does to it: keys, renaming, notification
+//! clicks, and the answers to queued window switches and focus checks. The tick and the loop
+//! that drive it are `app::run`'s.
 //!
 //! Must not know: file formats, escape bytes.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ccworld_term::{Input, Key, Terminal};
+
+use crate::clock::{DateFn, Offsets};
+use crate::model::fleet::Fleet;
+use crate::model::notify::{Notice, Notifier};
+use crate::names_file::NamesFile;
+use crate::ui::compose::Composer;
+use crate::ui::rename::{RenameOutcome, RenameState};
+use crate::ui::select::{Dir, Selection};
+
+/// How long a flash message stays on screen, in milliseconds.
+pub const FLASH_MS: u64 = 5_000;
+
+/// What `App::new` is built from; everything here is made at the edge of the program.
+pub struct AppParts {
+    /// The sessions, with the persisted renames already loaded.
+    pub fleet: Fleet,
+    /// The renames on disk.
+    pub names: NamesFile,
+    /// Remembers which notices were sent and where a click on each goes.
+    pub notifier: Notifier,
+    /// When ccworld started, in milliseconds since the epoch.
+    pub started_ms: u64,
+    /// Runs `date` to learn the UTC offset.
+    pub date: Box<DateFn>,
+}
+
+/// The whole application state. Fields are public so the tick and the loop (`app::run`) and
+/// tests can reach them; only `handle` changes them in response to input.
+pub struct App {
+    /// The sessions.
+    pub fleet: Fleet,
+    /// The renames on disk.
+    pub names: NamesFile,
+    /// Notice decisions and click targets.
+    pub notifier: Notifier,
+    /// Builds frames and knows where each ship was drawn.
+    pub composer: Composer,
+    /// The selected ship.
+    pub selection: Selection,
+    /// The rename editor while one is open; keys go to it instead of the map.
+    pub rename: Option<RenameState>,
+    /// Cached UTC offsets.
+    pub offsets: Offsets,
+    /// Runs `date` to learn the UTC offset.
+    pub date: Box<DateFn>,
+    /// When ccworld started, in milliseconds since the epoch.
+    pub started_ms: u64,
+    /// Set once the person asked to quit.
+    pub quit: bool,
+    /// A short message and when it was raised; shown for [`FLASH_MS`].
+    pub flash: Option<(String, u64)>,
+    /// Window switches asked for and not yet answered: pid to session id.
+    pub pending_switch: BTreeMap<u32, String>,
+    /// Pids reported focused since the last tick took them.
+    pub focused: BTreeSet<u32>,
+    /// Notices waiting for a focus answer, each with when it was held.
+    pub held: Vec<(Notice, u64)>,
+    /// When the terminal was last asked which windows have focus.
+    pub last_focus_ask_ms: Option<u64>,
+}
+
+/// The direction a map key moves the selection: vim keys and arrows.
+fn dir_of(key: Key) -> Option<Dir> {
+    match key {
+        Key::Char('h') | Key::Left => Some(Dir::Left),
+        Key::Char('j') | Key::Down => Some(Dir::Down),
+        Key::Char('k') | Key::Up => Some(Dir::Up),
+        Key::Char('l') | Key::Right => Some(Dir::Right),
+        _ => None,
+    }
+}
+
+impl App {
+    /// A fresh app over `parts`: nothing selected, no editor open, no flash.
+    pub fn new(parts: AppParts) -> App {
+        App {
+            fleet: parts.fleet,
+            names: parts.names,
+            notifier: parts.notifier,
+            composer: Composer::new(),
+            selection: Selection::default(),
+            rename: None,
+            offsets: Offsets::new(),
+            date: parts.date,
+            started_ms: parts.started_ms,
+            quit: false,
+            flash: None,
+            pending_switch: BTreeMap::new(),
+            focused: BTreeSet::new(),
+            held: Vec::new(),
+            last_focus_ask_ms: None,
+        }
+    }
+
+    /// Applies one input. Never fails and never quits on its own: a failed switch or save only
+    /// raises a flash. Window switches are asked of `term` and take effect when their
+    /// `Input::Switched` answer arrives.
+    pub fn handle(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
+        match input {
+            Input::Key(key) => match self.rename.as_mut().map(|r| r.key(*key)) {
+                Some(outcome) => self.handle_rename(outcome, now_ms),
+                None => self.handle_key(*key, term, now_ms),
+            },
+            Input::Switched { pid, result } => {
+                let id = self.pending_switch.remove(pid);
+                match (result, id) {
+                    (Ok(()), Some(id)) => self.fleet.visit(&id, now_ms),
+                    (Ok(()), None) => {}
+                    (Err(why), _) => self.raise(format!("could not switch: {why}"), now_ms),
+                }
+            }
+            Input::NotificationClicked { id } => {
+                if let Some((session, pid)) = self.notifier.target(id) {
+                    self.switch(session, pid, term);
+                }
+            }
+            Input::Focused { pids } => self.focused.extend(pids),
+            _ => {}
+        }
+    }
+
+    /// Whether the person asked to quit.
+    pub fn quit_requested(&self) -> bool {
+        self.quit
+    }
+
+    /// The flash message, until [`FLASH_MS`] after it was raised.
+    pub fn flash(&self, now_ms: u64) -> Option<&str> {
+        self.flash
+            .as_ref()
+            .filter(|(_, at)| now_ms.saturating_sub(*at) < FLASH_MS)
+            .map(|(text, _)| text.as_str())
+    }
+
+    /// The pids reported focused since the last call, for the next tick's snapshot.
+    pub fn take_focused(&mut self) -> BTreeSet<u32> {
+        std::mem::take(&mut self.focused)
+    }
+
+    /// A key while no rename is open.
+    fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
+        if let Some(dir) = dir_of(key) {
+            self.selection.step_dir(dir, self.composer.positions());
+            return;
+        }
+        let selected = self.selection.get().map(str::to_owned);
+        match key {
+            Key::Char('q') | Key::CtrlC => self.quit = true,
+            Key::Tab | Key::BackTab => {
+                let view = self.fleet.view(now_ms);
+                self.selection.step_queue(key == Key::Tab, &view);
+            }
+            Key::Enter => {
+                if let Some(id) = selected
+                    && let Some(pid) = self.fleet.pid_of(&id)
+                {
+                    self.switch(id, pid, term);
+                }
+            }
+            Key::Char('r') => {
+                if let Some(id) = selected
+                    && let Some(name) = self.fleet.name_of(&id)
+                {
+                    self.rename = Some(RenameState::new(&id, &name));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What a key did in the open rename editor. The name is saved to disk first and shown only
+    /// once saved, so the screen never shows a name that a restart would lose.
+    fn handle_rename(&mut self, outcome: RenameOutcome, now_ms: u64) {
+        match outcome {
+            RenameOutcome::Editing => {}
+            RenameOutcome::Cancel => self.rename = None,
+            RenameOutcome::Save { id, name } => {
+                self.rename = None;
+                match self.names.set(&id, name.as_deref(), now_ms) {
+                    Ok(()) => {
+                        let kept = self.names.get(&id).map(str::to_owned);
+                        self.fleet.set_custom(&id, kept);
+                    }
+                    Err(e) => self.raise(format!("could not save the name: {e}"), now_ms),
+                }
+            }
+        }
+    }
+
+    /// Asks `term` to focus `pid`'s window and remembers which session it was for.
+    fn switch(&mut self, id: String, pid: u32, term: &mut dyn Terminal) {
+        self.pending_switch.insert(pid, id);
+        term.focus_session(pid);
+    }
+
+    /// Shows `text` as the flash from `now_ms`.
+    fn raise(&mut self, text: String, now_ms: u64) {
+        self.flash = Some((text, now_ms));
+    }
+}
