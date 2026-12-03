@@ -41,6 +41,29 @@ fn containers_keep_order_and_duplicates() {
 }
 
 #[test]
+fn whitespace_inside_containers_is_skipped() {
+    let expected = Value::Object(vec![
+        ("a".into(), n("1")),
+        ("b".into(), Value::Array(vec![])),
+    ]);
+    assert_eq!(ok("{ \"a\" : 1 , \"b\" :\n[ ] }"), expected);
+    assert_eq!(ok("{\n  \"a\": 1,\n  \"b\": [\n  ]\n}\n"), expected);
+    assert_eq!(
+        ok("[ 1 ,\t2 , { \"k\" : [ true ] } ]"),
+        Value::Array(vec![
+            n("1"),
+            n("2"),
+            Value::Object(vec![("k".into(), Value::Array(vec![Value::Bool(true)]))]),
+        ])
+    );
+}
+
+#[test]
+fn unterminated_string_reports_end_of_input() {
+    assert_eq!(parse("\"abc").unwrap_err().offset, 4);
+}
+
+#[test]
 fn numbers_keep_their_text() {
     for t in [
         "-0", "0", "1e5", "1.5E-3", "1.0", "1e3", "-12.50", "2E+2", "10",
@@ -95,6 +118,9 @@ fn lone_surrogates_become_replacement() {
     assert_eq!(ok(r#""\ud83d\n""#), s("\u{fffd}\n"));
     assert_eq!(ok(r#""\ud83d\ud83d\ude00""#), s("\u{fffd}\u{1f600}"));
     assert_eq!(ok(r#""\ude00\ud83d""#), s("\u{fffd}\u{fffd}"));
+    assert_eq!(ok(r#""\ud83dxxdc00""#), s("\u{fffd}xxdc00"));
+    assert_eq!(ok(r#""\ud83d: dead""#), s("\u{fffd}: dead"));
+    assert_eq!(ok(r#""\ud83d\n""#), s("\u{fffd}\n"));
 }
 
 #[test]
@@ -132,6 +158,7 @@ fn nested(open: &str, close: &str, depth: usize) -> String {
 
 #[test]
 fn depth_limit_is_exact() {
+    assert!(parse(&nested("[", "]", MAX_DEPTH - 1)).is_ok());
     assert!(parse(&nested("[", "]", MAX_DEPTH)).is_ok());
     let err = parse(&nested("[", "]", MAX_DEPTH + 1)).unwrap_err();
     assert_eq!(err.reason, "nesting too deep");
