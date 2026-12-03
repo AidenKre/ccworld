@@ -1,0 +1,5 @@
+# Pinned so the compiler and the lint set are the same on every machine and in CI.
+# A new stable release adds lints; moving this pin is a deliberate change of its own.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]

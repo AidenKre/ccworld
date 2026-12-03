@@ -1,0 +1,150 @@
+# Constraints
+
+Last reviewed: 2026-12-03 by @AidenKre
+
+This file is ccworld's quality bar: what a change must satisfy before it lands, and the
+command that decides. Most of the code here is written by agents and not read line by line,
+so the bar is enforced by checks, not by review. Every rule has a reason beside it. A rule
+whose reason no longer holds should be changed here, in the open, not worked around.
+
+## Running the checks
+
+| Stage | When | Budget | What runs |
+|-------|------|--------|-----------|
+| `make check-fast` | after every edit | under 5 s | floor guard, format |
+| `make check-task` | before work is handed back | under 90 s | `check-fast`, then lint, doc build, tests, coverage of changed lines, secret scan |
+| `make check-full` | before a pull request, and in CI on every push, pull request and week | no limit | `check-task`, then mutation testing of changed code and dependency policy |
+
+The budgets are the reason each check sits where it does: a check that stalls the edit loop
+gets switched off, and a switched-off check is worse than none because the bar still looks
+like it exists. A check that outgrows its budget moves one stage later; it is not deleted.
+
+In Claude Code the first two stages run by themselves (`.claude/settings.json` calls
+`scripts/agent-hook.sh`). Any other agent or person runs the `make` targets by hand.
+
+Tools: the Rust toolchain pinned in `rust-toolchain.toml` (installed by `rustup toolchain
+install`), Node 18 or later (for the two scripts in `scripts/`), and `cargo-llvm-cov`,
+`cargo-mutants`, `cargo-deny`, `gitleaks` and `diff-cover`
+(`brew install cargo-llvm-cov cargo-mutants cargo-deny gitleaks`, then
+`uv tool install diff-cover` or `pipx install diff-cover`). A missing tool fails the check;
+it never counts as a pass.
+
+## Floor (always enforced)
+
+Checked on the lines a change touches by `make guard` (`scripts/floor-guard.mjs`), at every
+stage. These are the cheap roads to a green build, and none of them is allowed.
+
+- No new suppressions: `#[allow]`, `#[expect]`, `rustfmt::skip`, coverage exclusions, `gitleaks:allow`, a `.gitleaksignore` entry
+- No unfinished work: `todo!()`, `unimplemented!()`, or a comment marking work still to do where the implementation should be
+- No test made easier: none ignored, commented out or deleted, and no assertion taken out of a test that stays
+- No commented-out code: version control remembers it; a comment that is really dead code misleads whoever reads it next
+- Source files are at most 500 lines: past that a file holds several jobs, and anyone changing one of them has to read all of it
+- No secrets in source
+- No absolute home-directory paths: nothing may tie the code to one machine, and such a path is the mark of a file copied from a real session
+- No real session data in the repository: fixtures are written by hand or scrubbed, because this repository is public and transcripts hold private work
+- This file and the checkers' configuration are not weakened to make a change pass
+
+## Enforced
+
+| Dimension | Rule | Why | Checked by | Stage |
+|-----------|------|-----|------------|-------|
+| Format | Zero differences from `rustfmt`'s default style | Diffs stay about the change; nobody argues style | `make fmt` (`cargo fmt --check`) | fast |
+| Types and lint | Zero warnings from the compiler and from the lint policy below | See the policy | `make lint` (`cargo clippy -D warnings`) | task |
+| Doc comments | Every module, and every item another module can see, has one; every link in them resolves | Agents arrive with no memory of the code. The module comment is how the next one learns what a file is for without reading all of it | `make lint` (`missing_docs_in_private_items`), `make docs` (`cargo doc -D warnings`) | task |
+| Tests | Every test passes, on Linux and on macOS | It must not be locked to one machine | `make coverage` (`cargo llvm-cov`), and `make test` on macOS in CI | task, CI |
+| Test isolation | Tests run with an empty home directory, no terminal socket and no configuration directories | A test that reads the developer's own sessions or talks to a running terminal passes on one machine by accident and proves nothing | the `HERMETIC` wrapper in `Makefile`, around every test run | task, CI |
+| Coverage | Changed lines ≥ 80% covered | High enough that new behaviour needs a test, low enough to leave room for thin glue such as `main` | `make coverage` (`diff-cover` over the report the test run already wrote) | task |
+| Assertion quality | ≥ 80% of the mutants in changed code are caught by a test | Coverage shows a line ran, not that anything checked it. The agent writes both the code and its tests, so this is the check that the tests would notice the code breaking. 80 matches coverage and leaves room for the few breaks no test can sensibly observe | `make mutants` (`cargo-mutants` on the diff, scored by `scripts/mutation-gate.mjs`) | CI |
+| Secrets | No finding | The repository is public | `make secrets` (`gitleaks`, always with `--redact`) | task |
+| Dependencies: advisories | No RustSec advisory and no yanked version in the dependency tree | A vulnerability database is an outside opinion the code cannot argue with; it also changes while the code stands still, hence the weekly run | `make deps` (`cargo deny`) | CI |
+| Dependencies: licences | Only the permissive licences listed in `deny.toml` | ccworld is MIT and ships as one binary | `make deps` | CI |
+| Dependencies: sources | crates.io only, no wildcard versions | Builds must be repeatable | `make deps` | CI |
+| Dependencies: additions | Every new dependency is reported for the owner to approve | Each one is permanent weight in a program meant to be light, and one more party to trust. The standard library comes first | `make guard` | every stage |
+| Toolchain | Built and checked with the one version in `rust-toolchain.toml` | A new compiler brings new lints; moving the pin is a change of its own, never a side effect | `rustup` reads the file | every stage |
+| Merging | `main` changes only through a pull request whose `check-full` and `test-macos` runs passed | Without this the checks are a notice, not a gate | GitHub branch protection on `main` | merge |
+
+### Lint policy
+
+The levels live in `Cargo.toml` under `[lints]`, with thresholds in `clippy.toml`. They are
+warnings there and errors in the checks.
+
+| Group | Lints | Why |
+|-------|-------|-----|
+| No unsafe code | `unsafe_code` is forbidden | Nothing ccworld does needs it, and `forbid` cannot be overridden lower down |
+| No panics outside tests | `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo`, `unimplemented`, `string_slice`, `exit` | ccworld runs all day in a full-screen terminal; a panic or a hard exit leaves that terminal broken. `string_slice` is here because names come from the file system and are not always ASCII |
+| One writer to the terminal | `print_stdout`, `print_stderr`, `dbg_macro` | A stray print lands in the middle of a frame |
+| No discarded errors | `let_underscore_must_use`, with the compiler's own `unused_must_use` | The Rust form of an empty catch block |
+| Visible suppressions | `allow_attributes`, `allow_attributes_without_reason` | A suppression must say why, and must stop compiling once it is no longer needed |
+| Documented seams | `missing_docs_in_private_items`, narrowed in `clippy.toml` to modules and items visible outside their module | Private helpers are exempt on purpose: a comment forced onto every function is noise |
+| Pedantic | all of `clippy::pedantic` except the three below | It catches lossy casts (a negative coordinate turned into a huge index), needless copies and unclear code while they are cheap to fix |
+| Function size | at most 100 lines and at most 7 arguments | Past that a function is doing several jobs |
+
+Switched off, for the whole project: `cast_precision_loss` (integer to float is routine in
+drawing code and the loss is irrelevant at screen sizes), `must_use_candidate` and
+`missing_errors_doc` (both are for published libraries; this is an application).
+
+## Conventions (written, not checked)
+
+No tool can judge these, so they rest on the agent following `AGENTS.md` and on review. They
+are listed here so that nobody mistakes them for enforced rules.
+
+- A bug fix comes with a test that fails without the fix.
+- A comment says why, never what: a constraint, a measured number, the cause of a workaround. No narration of the code, no history of how it changed.
+- One logical change per commit and per pull request, with the reason in the message.
+- A choice that constrains future code gets a record in `docs/decisions/`.
+
+## Decided, not yet enforced
+
+These come from the design and are binding on new code, but nothing checks them yet. Each
+names what will. Until then they are judged in review, and that is a weaker guarantee.
+
+| Rule | Why | Becomes enforced when |
+|------|-----|-----------------------|
+| Terminal-specific code sits behind one adapter; nothing outside it names a terminal or its protocols | Other terminals come later | The module layout exists: split it into its own crate so the compiler enforces the boundary |
+| Reading another program's files happens in one module, which accepts unknown fields and survives missing ones | Those formats are undocumented and change between versions | The first reader lands: fixture tests for an old, a current and a damaged file |
+| A full frame is painted, encoded and diffed well inside the tick | It has to be light enough to leave running | The renderer lands: measure it, record it below, hold it |
+| Changes to a person's own configuration are shown first, asked for, and reversible | It edits files that belong to the user | The setup command lands: a test that install followed by remove restores the file byte for byte |
+
+## Measured, not yet enforced
+
+Record the value, then refuse to get worse. A drop of more than 0.5 points is a finding; the
+tolerance absorbs drift when an unrelated file moves the number.
+
+| Metric | Today | Direction |
+|--------|-------|-----------|
+| Project line coverage | 92.9% of 14 lines (skeleton only; record again when the first build lands) | must not fall |
+| Crates in the dependency tree | 0 | each addition approved by the owner |
+| Release binary size | 435 kB (skeleton only; record again when the first build lands) | must not grow without a reason |
+| Frame cost | not measured yet | must not grow |
+| `make check-task` wall time | 5 s | must stay under 90 s |
+
+## Not applicable
+
+Web performance and accessibility scanners (Lighthouse, axe) need a URL, and ccworld is a
+terminal program. They are left out, not forgotten.
+
+## Exceptions
+
+An exception lets one rule be broken in one place for a limited time. It needs an owner and
+an expiry at most 90 days out: long enough to plan the fix, short enough to remember why.
+At expiry it is fixed or renewed by the owner, never left to lapse silently.
+
+| ID | Rule | Path | Reason | Owner | Expires |
+|----|------|------|--------|-------|---------|
+
+## Changing the bar
+
+Tightening is always welcome and needs no ceremony. Loosening is a decision for the
+repository owner, and it is meant to be loud:
+
+- The floor guard reports any new exception, lowered number, removed rule, lint switched
+  off, new dependency, or edit to a checker's configuration (`Makefile`, `clippy.toml`,
+  `deny.toml`, `.gitleaks.toml`, `rust-toolchain.toml`, the CI workflow, and the scripts in
+  `scripts/`).
+- In CI that report is its own job, `bar-review`. It fails on the change that moved the bar
+  and is deliberately not required for merging: the red mark on the pull request is the
+  notice, and the owner merges past it knowingly. Every other check still has to pass.
+- A change to the bar goes in its own commit, with the reason in the message. It never
+  rides along with the feature that was failing.
+- An agent that believes a rule is wrong for a case stops and says so. It does not add the
+  suppression, skip the test, edit the number or add the exception row itself.

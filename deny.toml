@@ -1,0 +1,38 @@
+# Dependency policy, checked by `cargo deny --all-features check`.
+# Part of the quality bar in CONSTRAINTS.md.
+
+[advisories]
+version = 2
+# Any RustSec advisory against a dependency fails the check. An entry in `ignore`
+# needs a matching row in the Exceptions table of CONSTRAINTS.md.
+ignore = []
+yanked = "deny"
+
+[licenses]
+version = 2
+# Permissive licences only: ccworld is MIT and ships as one binary.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+# The list is set ahead of the dependencies, so an unused entry is expected.
+unused-allowed-license = "allow"
+
+[bans]
+# Two versions of one crate is bloat rather than a defect, so it warns.
+multiple-versions = "warn"
+# `foo = "*"` makes builds unrepeatable.
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
