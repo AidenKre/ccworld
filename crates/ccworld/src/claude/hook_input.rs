@@ -1,3 +1,111 @@
 //! Reads the JSON a Claude Code hook receives and keeps small cleaned fields.
 //!
 //! Must not know: state rules, pixels.
+
+use std::path::Path;
+
+use ccworld_json::{Value, parse};
+
+use crate::events::{EventLine, is_token, valid_session_id};
+use crate::text::clean;
+
+/// Turns one hook payload into the line ccworld stores, stamped `now_ms`.
+///
+/// `None` if `text` is not a JSON object with a string `hook_event_name` that is not empty
+/// once cleaned and a `session_id` that passes [`valid_session_id`]. Large bodies (the
+/// prompt, `tool_input`, `last_assistant_message`, `compact_summary`) are never kept: only
+/// [`summarize_tool`]'s line, or a notification's `message`, or a failure's
+/// `error_details`, becomes `detail`. Every string kept has been through [`clean`].
+#[must_use]
+pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
+    let root = parse(text).ok()?;
+    let event = clean(root.get("hook_event_name")?.as_str()?);
+    let session_id = root.get("session_id")?.as_str()?;
+    if event.is_empty() || !valid_session_id(session_id) {
+        return None;
+    }
+    let s = |key: &str| root.get(key).and_then(Value::as_str).map(clean);
+    let tool = s("tool_name");
+    let summary = tool
+        .as_deref()
+        .zip(root.get("tool_input"))
+        .and_then(|(tool, input)| summarize_tool(tool, input));
+    let bg = root
+        .get("background_tasks")
+        .and_then(Value::as_array)
+        .map_or(0, |tasks| u32::try_from(tasks.len()).unwrap_or(u32::MAX));
+    Some(EventLine {
+        ts_ms: now_ms,
+        seq: 0,
+        event,
+        session_id: session_id.to_string(),
+        agent_id: s("agent_id"),
+        tool,
+        tool_use_id: s("tool_use_id"),
+        detail: summary
+            .or_else(|| s("message"))
+            .or_else(|| s("error_details")),
+        note: s("notification_type"),
+        error: s("error"),
+        source: s("source").or_else(|| s("reason")).or_else(|| s("trigger")),
+        background_tasks: bg,
+        transcript_path: s("transcript_path"),
+    })
+}
+
+/// One short cleaned line saying what a call of `tool` with `input` does, or `None` for a
+/// tool without one or an input missing the field.
+///
+/// Bash: the first line of `command`. Edit, Write, Read, `MultiEdit`, `NotebookEdit`: the
+/// file name of `file_path` or `notebook_path`. Glob, Grep: `pattern`. `WebFetch`: `url`.
+/// `WebSearch`: `query`. Task, Agent: `description`. `AskUserQuestion`: the first question.
+#[must_use]
+pub fn summarize_tool(tool: &str, input: &Value) -> Option<String> {
+    let field = |key: &str| input.get(key).and_then(Value::as_str);
+    let text = match tool {
+        "Bash" => field("command")?.lines().next()?,
+        "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => {
+            let path = field("file_path").or_else(|| field("notebook_path"))?;
+            Path::new(path).file_name()?.to_str()?
+        }
+        "Glob" | "Grep" => field("pattern")?,
+        "WebFetch" => field("url")?,
+        "WebSearch" => field("query")?,
+        "Task" | "Agent" => field("description")?,
+        "AskUserQuestion" => input
+            .get("questions")?
+            .as_array()?
+            .first()?
+            .get("question")?
+            .as_str()?,
+        _ => return None,
+    };
+    Some(clean(text))
+}
+
+/// Finds `hook_event_name` and `session_id` in the first bytes of a payload too large to
+/// parse, as `(event, session)`.
+///
+/// A plain scan for the first `"key":"value"` of each (spaces allowed after the colon); both
+/// values must be tokens ([`is_token`]) and the session must pass [`valid_session_id`].
+/// Inside a JSON string every quote is escaped, so a key quoted in a prompt never matches.
+#[must_use]
+pub fn scan_header(prefix: &[u8]) -> Option<(String, String)> {
+    let event = scan_value(prefix, "hook_event_name").filter(|e| is_token(e))?;
+    let session = scan_value(prefix, "session_id").filter(|s| valid_session_id(s))?;
+    Some((event, session))
+}
+
+/// The string after the first `"key":` in `bytes`, up to the next quote.
+fn scan_value(bytes: &[u8], key: &str) -> Option<String> {
+    let needle = format!("\"{key}\":");
+    let at = bytes
+        .windows(needle.len())
+        .position(|w| w == needle.as_bytes())?;
+    let rest = bytes.get(at + needle.len()..)?;
+    let rest = rest.get(rest.iter().position(|b| !b" \t\r\n".contains(b))?..)?;
+    let rest = rest.strip_prefix(b"\"")?;
+    let end = rest.iter().position(|&b| b == b'"')?;
+    let value = std::str::from_utf8(rest.get(..end)?).ok()?;
+    Some(value.to_string())
+}
