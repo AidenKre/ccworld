@@ -1,4 +1,5 @@
-//! The 5 x 7 bitmap font the gallery's `raster` draws printable ASCII with.
+//! The 5 x 7 bitmap font the gallery's `raster` draws printable ASCII and the few other chars
+//! the screen text uses with.
 //!
 //! Must not know: cells, frames or colours; this is data only.
 
@@ -101,3 +102,18 @@ pub(super) const GLYPHS: [[u8; 5]; 95] = [
     [0x00, 0x41, 0x36, 0x08, 0x00], // '}'
     [0x08, 0x04, 0x08, 0x10, 0x08], // '~'
 ];
+
+/// The non-ASCII chars the UI text uses: the separator dot, the cut mark and the rename cursor.
+const EXTRA: [(char, [u8; 5]); 3] = [
+    ('\u{B7}', [0x00, 0x18, 0x18, 0x00, 0x00]),
+    ('\u{2026}', [0x40, 0x00, 0x40, 0x00, 0x40]),
+    ('\u{258F}', [0x7F, 0x00, 0x00, 0x00, 0x00]),
+];
+
+/// The bitmap for `ch`, or `None` when the font has none and it is drawn as a box.
+pub(super) fn glyph(ch: char) -> Option<&'static [u8; 5]> {
+    let ascii = u32::from(ch)
+        .checked_sub(0x20)
+        .and_then(|i| GLYPHS.get(usize::try_from(i).ok()?));
+    ascii.or_else(|| EXTRA.iter().find(|(c, _)| *c == ch).map(|(_, g)| g))
+}
