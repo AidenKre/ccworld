@@ -1,3 +1,238 @@
 //! Parses command-line arguments into a `Command`.
 //!
 //! Must not know: rendering.
+
+/// What the command line asked ccworld to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Show the fleet view (the default).
+    Run,
+    /// Record one Claude hook event from standard input.
+    Hook,
+    /// Print the status line, wrapping the original status line command if given.
+    Statusline {
+        /// The command that was configured before ccworld, if any.
+        original: Option<String>,
+    },
+    /// Install or remove ccworld's entries in Claude's settings.
+    Setup {
+        /// Undo a previous install.
+        remove: bool,
+        /// Skip the confirmation question.
+        yes: bool,
+    },
+    /// Measure frame cost.
+    Bench {
+        /// How many frames to draw.
+        frames: u32,
+        /// Seconds of live measurement, if requested.
+        live_secs: Option<u32>,
+    },
+    /// Print the version.
+    Version,
+    /// Print the usage text.
+    Help,
+}
+
+/// One line per command, plain words, at most 100 columns each.
+pub const USAGE: &str = "\
+usage: ccworld [command]
+  ccworld, ccworld run          show the fleet of Claude sessions
+  ccworld hook                  record a Claude hook event read from standard input
+  ccworld statusline [-- CMD]   print the status line, running CMD first if given
+  ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
+  ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
+  ccworld --version, -V         print the version
+  ccworld help, -h, --help      print this text";
+
+/// Turns the arguments (without the program name) into a `Command`.
+/// The error is a plain reason, ready to show beside the usage text.
+pub fn parse(args: &[String]) -> Result<Command, String> {
+    let Some((first, rest)) = args.split_first() else {
+        return Ok(Command::Run);
+    };
+    match first.as_str() {
+        "run" => no_more(rest, "run").map(|()| Command::Run),
+        "hook" => no_more(rest, "hook").map(|()| Command::Hook),
+        "--version" | "-V" => no_more(rest, "--version").map(|()| Command::Version),
+        "help" | "-h" | "--help" => no_more(rest, "help").map(|()| Command::Help),
+        "statusline" => parse_statusline(rest),
+        "setup" => parse_setup(rest),
+        "bench" => parse_bench(rest),
+        other => Err(format!("unknown command '{other}'")),
+    }
+}
+
+/// Fails when arguments follow a command that takes none.
+fn no_more(rest: &[String], name: &str) -> Result<(), String> {
+    match rest.first() {
+        None => Ok(()),
+        Some(extra) => Err(format!("'{name}' takes no argument, got '{extra}'")),
+    }
+}
+
+/// Everything after `--` is the original command; several words are joined by single spaces.
+fn parse_statusline(rest: &[String]) -> Result<Command, String> {
+    match rest.split_first() {
+        None => Ok(Command::Statusline { original: None }),
+        Some((sep, words)) if sep == "--" => Ok(Command::Statusline {
+            original: if words.is_empty() {
+                None
+            } else {
+                Some(words.join(" "))
+            },
+        }),
+        Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'statusline'")),
+    }
+}
+
+/// Reads `--remove` and `--yes` in any order.
+fn parse_setup(rest: &[String]) -> Result<Command, String> {
+    let (mut remove, mut yes) = (false, false);
+    for arg in rest {
+        match arg.as_str() {
+            "--remove" => remove = true,
+            "--yes" => yes = true,
+            other => return Err(format!("unknown argument '{other}' for 'setup'")),
+        }
+    }
+    Ok(Command::Setup { remove, yes })
+}
+
+/// Reads `--frames N` and `--live SECS`, each with its range checked.
+fn parse_bench(rest: &[String]) -> Result<Command, String> {
+    let (mut frames, mut live_secs) = (100, None);
+    let mut it = rest.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--frames" => frames = number(it.next(), "--frames", 10_000)?,
+            "--live" => live_secs = Some(number(it.next(), "--live", 3600)?),
+            other => return Err(format!("unknown argument '{other}' for 'bench'")),
+        }
+    }
+    Ok(Command::Bench { frames, live_secs })
+}
+
+/// Parses a flag's value as a whole number in `1..=max`.
+fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
+    let text = value.ok_or_else(|| format!("{flag} needs a number"))?;
+    match text.parse::<u32>() {
+        Ok(n) if (1..=max).contains(&n) => Ok(n),
+        _ => Err(format!(
+            "{flag} needs a whole number from 1 to {max}, got '{text}'"
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command, USAGE, parse};
+
+    fn p(args: &[&str]) -> Result<Command, String> {
+        let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+        parse(&owned)
+    }
+
+    fn sl(original: Option<&str>) -> Command {
+        let original = original.map(str::to_string);
+        Command::Statusline { original }
+    }
+
+    #[test]
+    fn run_forms() {
+        assert_eq!(p(&[]), Ok(Command::Run));
+        assert_eq!(p(&["run"]), Ok(Command::Run));
+        assert!(p(&["run", "x"]).is_err());
+        assert_eq!(p(&["hook"]), Ok(Command::Hook));
+    }
+
+    #[test]
+    fn statusline_original_is_joined_after_double_dash() {
+        assert_eq!(p(&["statusline"]), Ok(sl(None)));
+        assert_eq!(p(&["statusline", "--", "a | b"]), Ok(sl(Some("a | b"))));
+        assert_eq!(p(&["statusline", "--", "a", "b"]), Ok(sl(Some("a b"))));
+        assert_eq!(p(&["statusline", "--"]), Ok(sl(None)));
+        assert!(p(&["statusline", "x"]).unwrap_err().contains('x'));
+    }
+
+    #[test]
+    fn setup_flags_in_any_order() {
+        let setup = |remove, yes| Ok(Command::Setup { remove, yes });
+        assert_eq!(p(&["setup"]), setup(false, false));
+        assert_eq!(p(&["setup", "--remove"]), setup(true, false));
+        assert_eq!(p(&["setup", "--yes"]), setup(false, true));
+        assert_eq!(p(&["setup", "--yes", "--remove"]), setup(true, true));
+        assert_eq!(p(&["setup", "--remove", "--yes"]), setup(true, true));
+        assert!(p(&["setup", "--x"]).unwrap_err().contains("--x"));
+    }
+
+    #[test]
+    fn bench_frames_and_live() {
+        let bench = |frames, live_secs| Ok(Command::Bench { frames, live_secs });
+        assert_eq!(p(&["bench"]), bench(100, None));
+        assert_eq!(p(&["bench", "--frames", "1"]), bench(1, None));
+        assert_eq!(p(&["bench", "--frames", "10000"]), bench(10_000, None));
+        assert_eq!(p(&["bench", "--live", "60"]), bench(100, Some(60)));
+        assert_eq!(p(&["bench", "--live", "3600"]), bench(100, Some(3600)));
+        assert_eq!(
+            p(&["bench", "--live", "1", "--frames", "5"]),
+            bench(5, Some(1))
+        );
+    }
+
+    #[test]
+    fn bench_rejects_bad_values() {
+        for bad in [
+            &["bench", "--frames", "0"][..],
+            &["bench", "--frames", "10001"],
+            &["bench", "--frames", "x"],
+            &["bench", "--frames", "-1"],
+            &["bench", "--frames"],
+            &["bench", "--live", "0"],
+            &["bench", "--live", "3601"],
+            &["bench", "--live"],
+            &["bench", "--nope"],
+        ] {
+            assert!(p(bad).is_err(), "{bad:?}");
+        }
+        assert!(
+            p(&["bench", "--frames", "0"])
+                .unwrap_err()
+                .contains("--frames")
+        );
+    }
+
+    #[test]
+    fn version_and_help() {
+        for v in ["--version", "-V"] {
+            assert_eq!(p(&[v]), Ok(Command::Version));
+        }
+        for h in ["help", "-h", "--help"] {
+            assert_eq!(p(&[h]), Ok(Command::Help));
+        }
+        assert!(p(&["--version", "x"]).is_err());
+        assert!(p(&["help", "x"]).is_err());
+    }
+
+    #[test]
+    fn unknown_and_extra_arguments_fail() {
+        assert!(p(&["bogus"]).unwrap_err().contains("bogus"));
+        assert!(p(&["hook", "extra"]).unwrap_err().contains("extra"));
+    }
+
+    #[test]
+    fn usage_names_every_command_within_100_columns() {
+        for word in [
+            "run",
+            "hook",
+            "statusline",
+            "setup",
+            "bench",
+            "--version",
+            "help",
+        ] {
+            assert!(USAGE.contains(word), "{word}");
+        }
+        assert!(USAGE.lines().all(|l| l.chars().count() <= 100));
+    }
+}
