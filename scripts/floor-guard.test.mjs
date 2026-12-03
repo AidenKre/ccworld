@@ -75,6 +75,34 @@ test('a path outside the repository is still reported', () => {
   assert.deepEqual(reported(r).sort(), ['crates/app/Cargo.toml: abs', 'crates/app/Cargo.toml: far']);
 });
 
+test('a path written in a comment does not hide a crate from crates.io', () => {
+  const r = guard(
+    { 'Cargo.toml': ROOT, 'crates/app/Cargo.toml': MEMBER },
+    {
+      'crates/app/Cargo.toml':
+        MEMBER + 'serde = "1" # path = "crates/lib"\n\n[dependencies.rand]\nversion = "1"\n# path = "../lib"\n',
+    },
+  );
+  assert.deepEqual(reported(r).sort(), ['crates/app/Cargo.toml: rand', 'crates/app/Cargo.toml: serde']);
+});
+
+test('a # inside a quoted string is not a comment', () => {
+  const r = guard(
+    { 'Cargo.toml': ROOT, 'crates/app/Cargo.toml': MEMBER },
+    {
+      'crates/app/Cargo.toml':
+        MEMBER + "lib = { path = \"../lib#1\" } # a comment\nlib2 = { path = '../lib#2' }\nfar = { path = '../../../x#y' }\n",
+    },
+  );
+  assert.deepEqual(reported(r), ['crates/app/Cargo.toml: far']);
+});
+
+test("an edit to the check scripts' own tests is reported to the owner", () => {
+  const r = guard({ 'scripts/gate.test.mjs': "test('a', () => {});\n" }, { 'scripts/gate.test.mjs': '\n' });
+  assert.match(r.stderr, /\[check-config-changed\] scripts\/gate\.test\.mjs/);
+  assert.equal(r.status, 1);
+});
+
 test('a dependency table of its own from crates.io is reported', () => {
   const r = guard(
     { 'Cargo.toml': ROOT, 'crates/app/Cargo.toml': MEMBER },

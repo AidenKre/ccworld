@@ -136,6 +136,7 @@ const BAR_FILES = [
   /^scripts\/mutation-gate\.mjs$/,
   /^scripts\/agent-hook\.sh$/,
   /^scripts\/ci-base\.sh$/,
+  /^scripts\/[^/]+\.test\.mjs$/,
 ];
 const isBarFile = (f) => BAR_FILES.some((re) => re.test(f));
 
@@ -199,7 +200,9 @@ const dependencies = (toml) => {
   let inTable = false;
   let own = null;
   for (const raw of toml.split('\n')) {
-    const line = raw.trim();
+    // A comment could otherwise make a crates.io crate read as a path: cut at the first `#`
+    // outside a quoted string.
+    const line = /^(?:[^#"']|"(?:[^"\\]|\\.)*"|'[^']*')*/.exec(raw)[0].trim();
     const section = /^\[+([^\]]+)\]+/.exec(line);
     if (section) {
       const name = section[1].trim();
@@ -217,7 +220,8 @@ const dependencies = (toml) => {
 // The workspace's own crates are code in this repository, held to the same checks as any
 // other change: a path that stays inside the repository, or `workspace = true` naming one.
 const pathInRepo = (manifest, spec) => {
-  const p = /(?:^|[\s{,.])path\s*=\s*"([^"]+)"/.exec(spec)?.[1];
+  const m = /(?:^|[\s{,.])path\s*=\s*(?:"([^"]+)"|'([^']+)')/.exec(spec);
+  const p = m?.[1] ?? m?.[2];
   if (p === undefined || p.startsWith('/')) return false;
   const resolved = posix.normalize(posix.join(posix.dirname(manifest), p));
   return resolved !== '..' && !resolved.startsWith('../');
