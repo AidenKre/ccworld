@@ -173,6 +173,7 @@ impl Tracker {
         for ev in s.events {
             hooks::apply(self, ev, &mut out);
         }
+        fallback::apply(self, s, &mut out);
         self.prune_answers();
         out
     }
