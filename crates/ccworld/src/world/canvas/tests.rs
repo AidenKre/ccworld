@@ -273,8 +273,12 @@ fn checksum_is_fnv1a_over_rgb_row_major() {
     c.set(0, 0, Rgb::new(1, 2, 3));
     c.set(1, 0, Rgb::new(4, 5, 6));
     assert_eq!(c.checksum(), 0x9746_a713_f3a6_584a);
+    assert_eq!(c.get(0, 0), Some(Rgb::new(1, 2, 3)));
+    assert_eq!(c.get(1, 0), Some(Rgb::new(4, 5, 6)));
+    assert_eq!(c.get(2, 0), None);
     c.set(1, 0, Rgb::new(4, 5, 7));
     assert_eq!(c.checksum(), 0x9746_a813_f3a6_59fd);
+    assert_eq!(c.get(1, 0), Some(Rgb::new(4, 5, 7)));
 }
 
 #[test]
@@ -416,4 +420,31 @@ fn to_png_splits_blocks_at_65535_bytes() {
         assert_eq!(d.finals, finals, "{w}x{h}");
         assert_eq!(d.pixels, c.pixels(), "{w}x{h}");
     }
+}
+
+#[test]
+fn glow_with_extreme_input_visits_only_the_canvas() {
+    for radius in [i32::MAX, i32::MIN + 1, i32::MIN] {
+        let mut c = Canvas::new(5, 5);
+        c.glow((2, 2), WHITE, radius, 256);
+        assert_eq!(lit(&c), if radius > 0 { 25 } else { 0 }, "{radius}");
+    }
+    let mut far = Canvas::new(5, 5);
+    far.glow((i32::MAX, i32::MIN), WHITE, 3, 256);
+    far.glow((-100, 2), WHITE, 3, 256);
+    assert_eq!(lit(&far), 0);
+    let mut edge = Canvas::new(5, 5);
+    edge.glow((-1, 2), WHITE, 3, 256);
+    assert!(edge.get(0, 2).unwrap().r > 0 && edge.get(3, 2).unwrap().r == 0);
+}
+
+#[test]
+fn vgrad_with_extreme_rows_finishes_and_clips() {
+    let mut c = Canvas::new(1, 2);
+    c.vgrad(i32::MIN, i32::MAX, &[(0, RED), (256, BLUE)]);
+    assert_eq!(c.get(0, 0), Some(mix(RED, BLUE, 128)));
+    assert_eq!(c.get(0, 1), Some(mix(RED, BLUE, 128)));
+    let mut d = Canvas::new(1, 2);
+    d.vgrad(i32::MAX, i32::MIN, &[(0, RED)]);
+    assert_eq!(lit(&d), 0);
 }

@@ -71,22 +71,23 @@ impl Canvas {
         self.h
     }
 
-    /// The pixel at `(x, y)` for writing, `None` outside the canvas.
-    fn at(&mut self, x: i32, y: i32) -> Option<&mut Rgb> {
+    /// The index of `(x, y)` in `px`, `None` outside the canvas.
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
         if x < 0 || y < 0 || x >= self.w || y >= self.h {
             return None;
         }
-        let i = usize::try_from(i64::from(y) * i64::from(self.w) + i64::from(x)).ok()?;
+        usize::try_from(i64::from(y) * i64::from(self.w) + i64::from(x)).ok()
+    }
+
+    /// The pixel at `(x, y)` for writing, `None` outside the canvas.
+    fn at(&mut self, x: i32, y: i32) -> Option<&mut Rgb> {
+        let i = self.index(x, y)?;
         self.px.get_mut(i)
     }
 
     /// The pixel at `(x, y)`, `None` outside.
     pub fn get(&self, x: i32, y: i32) -> Option<Rgb> {
-        if x < 0 || y < 0 || x >= self.w || y >= self.h {
-            return None;
-        }
-        let i = usize::try_from(i64::from(y) * i64::from(self.w) + i64::from(x)).ok()?;
-        self.px.get(i).copied()
+        self.px.get(self.index(x, y)?).copied()
     }
 
     /// Replaces the pixel at `(x, y)`; outside is ignored.
@@ -157,7 +158,8 @@ impl Canvas {
         }
     }
 
-    /// Blends every pixel whose distance from `centre` is at most `r`.
+    /// Blends every pixel whose distance from `centre` is at most `r`. The centre is a pixel
+    /// index; `polygon` works on pixel centres, so add `HALF` to align a disc with one.
     pub fn disc(&mut self, centre: (Fx, Fx), r: Fx, c: Rgb, a: Alpha) {
         let x0 = floor(centre.0.saturating_sub(r)).max(0);
         let x1 = ceil(centre.0.saturating_add(r)).min(self.w - 1);
@@ -172,11 +174,21 @@ impl Canvas {
         }
     }
 
-    /// Adds light that fades from `a` at `at` to nothing past `radius` pixels.
+    /// Adds light that fades from `a` at `at` to nothing past `radius` pixels. Only the
+    /// pixels on the canvas are visited, so a huge radius costs no more than the canvas.
     pub fn glow(&mut self, at: (i32, i32), c: Rgb, radius: i32, a: Alpha) {
-        let reach = fx(radius.max(0)) + HALF;
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
+        let reach = fx(radius.max(0)).saturating_add(HALF);
+        let span = |at: i32, size: i32| {
+            let lo = (-i64::from(radius)).max(-i64::from(at));
+            let hi = i64::from(radius).min(i64::from(size) - 1 - i64::from(at));
+            lo..=hi
+        };
+        for dy in span(at.1, self.h) {
+            for dx in span(at.0, self.w) {
+                let (dx, dy) = (
+                    i32::try_from(dx).unwrap_or(0),
+                    i32::try_from(dy).unwrap_or(0),
+                );
                 let dist = hypot(fx(dx), fx(dy));
                 if dist > fx(radius) {
                     continue;
@@ -184,12 +196,7 @@ impl Canvas {
                 let falloff = ONE - div(dist, reach);
                 let strength = round(mul(fx(i32::from(a)), mul(falloff, falloff)));
                 let strength = Alpha::try_from(strength).unwrap_or(0);
-                self.add(
-                    at.0.saturating_add(dx),
-                    at.1.saturating_add(dy),
-                    c,
-                    strength,
-                );
+                self.add(at.0 + dx, at.1 + dy, c, strength);
             }
         }
     }
@@ -197,9 +204,9 @@ impl Canvas {
     /// Fills rows `y0..y1` with a vertical gradient through `stops` (position 0..=256 down
     /// the rows, colour): the first row is the first stop, the last row the last.
     pub fn vgrad(&mut self, y0: i32, y1: i32, stops: &[(Alpha, Rgb)]) {
-        let span = i64::from(y1 - y0 - 1).max(1);
+        let span = (i64::from(y1) - i64::from(y0) - 1).max(1);
         for y in y0.max(0)..y1.min(self.h) {
-            let t = (i64::from(y - y0) * FULL / span).clamp(0, FULL);
+            let t = ((i64::from(y) - i64::from(y0)) * FULL / span).clamp(0, FULL);
             let Some(c) = gradient_colour(stops, t) else {
                 return;
             };
