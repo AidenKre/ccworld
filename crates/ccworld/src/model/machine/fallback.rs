@@ -3,9 +3,11 @@
 //! for one with them (R15). They run after the hook rules of each poll.
 //!
 //! An API error is stale once the person or the model moved past it: a real prompt after it,
-//! or a running turn that began after it. Without hooks a turn starts when the session file
-//! turned busy. Claude Code writes bookkeeping lines after every error, so a newer line alone
-//! says nothing.
+//! a turn that began after it, or a rest (`Done`, `Anchored`) the session reached after it.
+//! Without hooks a turn starts when the session file turned busy. Claude Code writes
+//! bookkeeping lines after every error, so a newer line alone says nothing. Each error is
+//! applied at most once: the same facts come back on every poll, long after the turn that
+//! followed the error ended. A plan limit is the exception: it holds until its reset.
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
@@ -13,7 +15,7 @@
 mod tests;
 
 use super::{Step, Tracker};
-use crate::claude::sessions::SessionStatus;
+use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
 use crate::model::types::{Activity, PlanLimit, Transition};
 
@@ -31,7 +33,7 @@ const RATE_LIMIT: &str = "rate_limit";
 /// `out`: `Errored` on entering an error, `PlanLimitHit` once per new reset time.
 pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     if let Some(facts) = s.transcript {
-        apply_transcript(t, facts, s.now_ms, out);
+        apply_transcript(t, s, facts, out);
     }
     apply_pending_rate_limit(t, s, out);
     if !t.saw_hooks {
@@ -43,12 +45,7 @@ pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
 
 /// Decision 10: a real prompt, a denial or an interrupt after a main-agent prompt opened
 /// resolves it. A subagent's prompt has no such line in the main transcript.
-fn apply_transcript(
-    t: &mut Tracker,
-    facts: &TranscriptFacts,
-    now_ms: u64,
-    out: &mut Vec<Transition>,
-) {
+fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mut Vec<Transition>) {
     if let Some(unblock) = facts.last_unblock_ms.filter(|u| *u > 0) {
         // A hook line older than the unblock can still land a poll late; it must not reopen.
         t.answers(&None).end(unblock);
@@ -58,30 +55,61 @@ fn apply_transcript(
             t.settle(Activity::Working, out);
         }
     }
-    if let Some(err) = &facts.api_error
-        && is_current(t, facts, err)
-    {
-        match &err.quota {
-            Some(quota) => hit_limit(t, quota, err.ts_ms, now_ms, out),
-            None if err.kind == RATE_LIMIT => {
-                t.pending_rate_limit = Some(err.ts_ms);
-            }
-            None => {
-                let next = Activity::Error {
-                    message: err.kind.clone(),
-                    since_ms: err.ts_ms,
-                };
-                t.settle(next, out);
-            }
+    let Some(err) = &facts.api_error else {
+        return;
+    };
+    if t.error_handled_ms.is_some_and(|h| err.ts_ms <= h) {
+        return;
+    }
+    if !is_current(t, s.file, facts, err) {
+        t.error_handled_ms = Some(err.ts_ms);
+        return;
+    }
+    match &err.quota {
+        Some(quota) => hit_limit(t, quota, err.ts_ms, s.now_ms, out),
+        None if err.kind == RATE_LIMIT => {
+            t.pending_rate_limit = Some(err.ts_ms);
         }
+        None => {
+            let next = Activity::Error {
+                message: err.kind.clone(),
+                since_ms: err.ts_ms,
+            };
+            t.settle(next, out);
+        }
+    }
+    // An open prompt holds the session, so the error waits for it to close. A plan limit
+    // holds until its reset, so a quota is applied again on every poll and `hit_limit`
+    // reports it once per reset time.
+    if t.blocks.is_empty() && err.quota.is_none() {
+        t.error_handled_ms = Some(err.ts_ms);
     }
 }
 
-/// No real prompt came after the error and the running turn is not newer, so it speaks for
-/// the session now rather than for a turn the person has moved past.
-fn is_current(t: &Tracker, facts: &TranscriptFacts, err: &ApiError) -> bool {
-    facts.last_unblock_ms.is_none_or(|u| u <= err.ts_ms)
-        && t.turn_start.is_none_or(|s| s <= err.ts_ms)
+/// Nothing newer than the error moved the session on: no real prompt, no turn begun (by hook
+/// or by a busy status), and no `Done` or `Anchored` the session reached after it. A plan
+/// limit holds until its reset however the session rested, so neither ends one.
+fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &ApiError) -> bool {
+    let after = |ms: u64| ms > err.ts_ms;
+    let busy_since = file
+        .status_updated_at_ms
+        .filter(|_| file.status == Some(SessionStatus::Busy));
+    // An API error fires `StopFailure`, never `Stop`, so only a hooked `Done` is a later
+    // turn; without hooks the failed turn's own idle status can be read before its error.
+    // Without hooks `Anchored` is ccworld's start, which only outlasts a plain rate limit:
+    // that one is retried, and errs only after a silent minute.
+    let rested = err.quota.is_none()
+        && match t.activity {
+            Activity::Done { since_ms } => t.saw_hooks && after(since_ms),
+            Activity::Anchored { since_ms } => {
+                (t.saw_hooks || err.kind == RATE_LIMIT) && after(since_ms)
+            }
+            _ => false,
+        };
+    !rested
+        && !facts.last_unblock_ms.is_some_and(after)
+        && !t.turn_start.is_some_and(after)
+        && !busy_since.is_some_and(after)
 }
 
 /// Decision 11: a plan limit is `Limited`, not an error, and is reported once per reset time.

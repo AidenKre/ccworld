@@ -1,0 +1,166 @@
+use super::tests::{START, ev, file, fleet, output, permission, quota, snap};
+use super::*;
+
+/// Sessions anchored at `START + i` for each `i` in `anchored`, plus `n_busy` working ones.
+fn crowd(n_busy: u32, anchored: u32) -> Fleet {
+    let mut f = fleet();
+    let mut files = Vec::new();
+    let mut evs = Vec::new();
+    for i in 0..anchored {
+        let id = format!("z{i:02}");
+        files.push(file(&id, 100 + i, false, u64::from(i)));
+        evs.push(ev(&id, START + u64::from(i), "SessionStart"));
+    }
+    for i in 0..n_busy {
+        files.push(file(&format!("w{i:02}"), 200 + i, true, 50));
+    }
+    f.update(&snap(START + 100, &files, evs));
+    f
+}
+
+#[test]
+fn the_cap_hides_the_longest_idle_anchored_ships() {
+    let v = crowd(3, 12).view(START + 100);
+    assert_eq!(v.ships.len(), MAX_SHIPS);
+    assert_eq!(v.hidden_anchored, 3);
+    assert_eq!(v.total, 15);
+    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
+    assert!(!shown.contains(&"z00") && !shown.contains(&"z02"));
+    assert!(shown.contains(&"z03") && shown.contains(&"w02"));
+}
+
+#[test]
+fn exactly_twelve_hides_nothing() {
+    let v = crowd(2, 10).view(START + 100);
+    assert_eq!((v.ships.len(), v.hidden_anchored), (12, 0));
+}
+
+#[test]
+fn blocked_ships_are_never_hidden() {
+    let mut f = fleet();
+    let files: Vec<SessionFile> = (0..14)
+        .map(|i| file(&format!("b{i}"), i + 1, true, 1))
+        .collect();
+    let evs = files
+        .iter()
+        .map(|x| permission(&x.session_id, START))
+        .collect();
+    f.update(&snap(START, &files, evs));
+    let v = f.view(START);
+    assert_eq!((v.ships.len(), v.hidden_anchored), (14, 0));
+}
+
+#[test]
+fn limited_ships_are_hidden_like_anchored_ones() {
+    let mut f = crowd(12, 0);
+    let mut files: Vec<SessionFile> = (0..12)
+        .map(|i| file(&format!("w{i:02}"), 200 + i, true, 50))
+        .collect();
+    files.push(file("lim", 9, true, 60));
+    let mut s = snap(START + 200, &files, vec![]);
+    s.transcripts
+        .insert("lim".to_owned(), quota(START + 150, 2 * START / 1000));
+    f.update(&s);
+    let v = f.view(START + 200);
+    assert_eq!((v.ships.len(), v.hidden_anchored), (12, 1));
+}
+
+#[test]
+fn usage_share_is_each_sessions_part_of_five_hours_output() {
+    let now = START + WINDOW_MS;
+    let mut f = fleet();
+    let mut s = snap(
+        now,
+        &[
+            file("a", 1, true, 1),
+            file("b", 2, true, 2),
+            file("c", 3, true, 3),
+        ],
+        vec![],
+    );
+    s.transcripts
+        .insert("a".to_owned(), output(&[(START - 1, 900), (START, 300)]));
+    s.transcripts.insert("b".to_owned(), output(&[(now, 100)]));
+    f.update(&s);
+    let shares: Vec<Option<u32>> = f
+        .view(now)
+        .ships
+        .iter()
+        .map(|x| x.usage_share_pct)
+        .collect();
+    assert_eq!(shares, [Some(75), Some(25), None]);
+}
+
+#[test]
+fn no_output_means_no_share() {
+    let mut f = fleet();
+    let mut s = snap(START, &[file("a", 1, true, 1)], vec![]);
+    s.transcripts.insert("a".to_owned(), output(&[]));
+    f.update(&s);
+    assert_eq!(f.view(START).ships[0].usage_share_pct, None);
+}
+
+#[test]
+fn the_last_facts_and_point_stay_until_they_change() {
+    let mut f = fleet();
+    let a = file("a", 1, true, 1);
+    let mut s = snap(START, std::slice::from_ref(&a), vec![]);
+    let facts = TranscriptFacts {
+        model: Some("m".to_owned()),
+        branch: Some("main".to_owned()),
+        context_tokens: Some(40),
+        output: vec![(START, 300)],
+        ..TranscriptFacts::default()
+    };
+    s.transcripts.insert("a".to_owned(), facts);
+    s.points.insert("a".to_owned(), 100);
+    f.update(&s);
+    f.update(&snap(START + 1, &[a], vec![]));
+    let ship = &f.view(START + 1).ships[0];
+    assert_eq!(ship.model.as_deref(), Some("m"));
+    assert_eq!(ship.branch.as_deref(), Some("main"));
+    assert_eq!(ship.context.as_ref().unwrap().percent(), Some(40));
+    assert_eq!(ship.tokens_per_sec, 10);
+    assert_eq!(ship.name, "a");
+    assert!(!ship.hooks_seen);
+}
+
+#[test]
+fn ids_pids_and_names_of_live_sessions() {
+    let mut f = fleet();
+    f.update(&snap(
+        START,
+        &[file("b", 2, true, 5), file("a", 1, true, 9)],
+        vec![],
+    ));
+    assert_eq!(f.live_ids(), ["b", "a"]);
+    assert_eq!((f.pid_of("a"), f.pid_of("x")), (Some(1), None));
+    assert_eq!((f.id_of(2).as_deref(), f.id_of(3)), (Some("b"), None));
+    assert_eq!(f.name_of("a").as_deref(), Some("a"));
+    assert_eq!(f.name_of("x"), None);
+}
+
+#[test]
+fn the_plan_limit_is_the_latest_reset_and_outlives_its_session() {
+    let mut f = fleet();
+    let files = [file("a", 1, true, 1), file("b", 2, true, 2)];
+    let reset_a = START / 1000 + 50;
+    let reset_b = START / 1000 + 100;
+    let mut s = snap(START, &files, vec![]);
+    s.transcripts.insert("a".to_owned(), quota(START, reset_a));
+    s.transcripts.insert("b".to_owned(), quota(START, reset_b));
+    s.usage = Some(Usage::default());
+    s.hooks_installed = true;
+    let out = f.update(&s);
+    assert_eq!(out.len(), 2);
+    let v = f.view(START);
+    assert_eq!(v.plan_limit.unwrap().resets_at_s, reset_b);
+    assert_eq!(v.usage, Some(Usage::default()));
+    assert!(v.hooks_installed);
+    f.update(&snap(reset_b * 1000 - 1, &[], vec![]));
+    let v = f.view(reset_b * 1000 - 1);
+    assert_eq!(v.plan_limit.map(|l| l.resets_at_s), Some(reset_b));
+    assert_eq!((v.usage, v.hooks_installed), (None, false));
+    f.update(&snap(reset_b * 1000, &[], vec![]));
+    assert_eq!(f.view(reset_b * 1000).plan_limit, None);
+}

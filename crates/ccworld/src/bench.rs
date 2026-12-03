@@ -1,5 +1,243 @@
 //! The `bench` subcommand: measures frame cost against the budgets.
 //!
-//! Must not know: terminal bytes.
+//! Paints frames of a synthetic fleet, diffs them and times JSON parsing. This is the one
+//! place that reads the clock to measure; results are integers (microseconds, cells, bytes).
+//!
+//! Must not know: terminal bytes beyond their count.
+
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use ccworld_term::diff::diff;
+use ccworld_term::{Caps, Frame};
+
+use crate::model::types::{Activity, BlockReason, FleetView, Session};
+use crate::ui::compose::{ComposeInput, Composer};
 
 pub mod live;
+
+#[cfg(test)]
+mod tests;
+
+/// Window width the benchmark paints.
+const COLS: u16 = 272;
+/// Window height the benchmark paints.
+const ROWS: u16 = 80;
+/// Animation step between frames, matching the 200 ms tick.
+const STEP_MS: u64 = 200;
+/// Fixed "now" of the synthetic fleet, in milliseconds since the epoch.
+const NOW_MS: u64 = 1_700_000_000_000;
+/// Size the big JSON line must reach, in bytes.
+const BIG_BYTES: usize = 4 * 1024 * 1024;
+/// Number of lines in the many-small-lines parse test.
+const SMALL_LINES: usize = 10_000;
+/// Target length of one small line, in bytes.
+const SMALL_LEN: usize = 320;
+
+/// Summary of one series of samples.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Arithmetic mean, rounded down.
+    pub mean: u64,
+    /// 95th percentile, nearest rank.
+    pub p95: u64,
+    /// 99th percentile, nearest rank.
+    pub p99: u64,
+    /// Largest sample.
+    pub max: u64,
+}
+
+/// Everything one benchmark run measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BenchReport {
+    /// Frames painted.
+    pub frames: u32,
+    /// Compose + diff time per frame, in microseconds.
+    pub frame_us: Stats,
+    /// Cells written per frame.
+    pub changed_cells: Stats,
+    /// Bytes written per frame.
+    pub bytes: Stats,
+    /// Time to parse the 4 MiB line, in microseconds.
+    pub json_big_us: u64,
+    /// Time to parse all small lines, in microseconds.
+    pub json_small_us: u64,
+}
+
+/// Mean and nearest-rank percentiles of `samples` (sorted in place); zeros when empty.
+pub fn stats(samples: &mut [u64]) -> Stats {
+    if samples.is_empty() {
+        return Stats::default();
+    }
+    samples.sort_unstable();
+    let n = samples.len();
+    let rank = |p: usize| samples[(n * p).div_ceil(100).max(1) - 1];
+    let sum: u128 = samples.iter().map(|&s| u128::from(s)).sum();
+    Stats {
+        mean: u64::try_from(sum / n as u128).unwrap_or(u64::MAX),
+        p95: rank(95),
+        p99: rank(99),
+        max: samples[n - 1],
+    }
+}
+
+/// A fleet of 12: 4 working, 2 blocked, 2 done, 1 error, 3 anchored; unique ids and pids.
+pub fn synthetic_fleet(now_ms: u64) -> FleetView {
+    let activities = (0..12).map(|i| match i {
+        0..=3 => Activity::Working,
+        4..=5 => Activity::Blocked {
+            reason: BlockReason::Permission {
+                tool: "Bash".to_string(),
+            },
+            since_ms: now_ms - 30_000,
+        },
+        6..=7 => Activity::Done {
+            since_ms: now_ms - 60_000,
+        },
+        8 => Activity::Error {
+            message: "request failed".to_string(),
+            since_ms: now_ms - 90_000,
+        },
+        _ => Activity::Anchored {
+            since_ms: now_ms - 600_000,
+        },
+    });
+    let ships = activities
+        .enumerate()
+        .map(|(i, activity)| {
+            let n = u32::try_from(i).unwrap_or(0);
+            Session {
+                id: format!("bench-session-{i:02}"),
+                pid: 1000 + n,
+                cwd: PathBuf::from(format!("/work/project-{i}")),
+                name: format!("project-{i}"),
+                activity,
+                model: Some("opus".to_string()),
+                branch: Some("main".to_string()),
+                context: None,
+                tokens_per_sec: 40 + n,
+                subagents: u32::from(n % 3 == 0),
+                turn_started_ms: Some(now_ms - 20_000),
+                doing: Some("editing a file".to_string()),
+                usage_share_pct: Some(8),
+                hooks_seen: true,
+            }
+        })
+        .collect();
+    FleetView {
+        ships,
+        hidden_anchored: 0,
+        total: 12,
+        usage: None,
+        plan_limit: None,
+        hooks_installed: true,
+    }
+}
+
+/// One JSON line of about 4 MiB, mostly escaped string content.
+pub fn big_json_line() -> String {
+    let chunk = "line one\\nline \\\"two\\\" caf\\u00e9 tab\\there \\\\ end ";
+    let mut s = String::with_capacity(BIG_BYTES + 64);
+    s.push_str("{\"type\":\"user\",\"text\":\"");
+    while s.len() < BIG_BYTES {
+        s.push_str(chunk);
+    }
+    s.push_str("\"}");
+    s
+}
+
+/// 10,000 assistant-like JSON lines of about 320 bytes each.
+pub fn small_json_lines() -> Vec<String> {
+    (0..SMALL_LINES)
+        .map(|i| {
+            let head = format!(
+                "{{\"type\":\"assistant\",\"uuid\":\"u-{i}\",\"message\":{{\"role\":\"assistant\",\"model\":\"opus\",\"usage\":{{\"input_tokens\":{i},\"output_tokens\":7}},\"content\":[{{\"type\":\"text\",\"text\":\""
+            );
+            let tail = "\"}]}}";
+            let pad = SMALL_LEN.saturating_sub(head.len() + tail.len());
+            format!("{head}{}{tail}", "x".repeat(pad))
+        })
+        .collect()
+}
+
+/// One frame's measurements: microseconds, cells written, bytes written.
+type Sample = (u64, u64, u64);
+
+/// Animation clock and wall clock, in milliseconds, of frame `i`.
+fn tick_times(i: u32) -> (u64, u64) {
+    let t_ms = u64::from(i) * STEP_MS;
+    (t_ms, NOW_MS + t_ms)
+}
+
+/// Paints `frames` frames of the synthetic fleet, timing compose + diff for each.
+fn measure(frames: u32) -> Vec<Sample> {
+    let view = synthetic_fleet(NOW_MS);
+    let caps = Caps { text_scale: true };
+    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
+    let mut composer = Composer::new();
+    let mut prev: Option<Frame> = None;
+    let mut out = Vec::new();
+    let mut samples = Vec::new();
+    for i in 0..frames {
+        let (t_ms, now_ms) = tick_times(i);
+        let input = ComposeInput {
+            view: &view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms,
+            offset_at: offset,
+            t_ms,
+        };
+        out.clear();
+        let start = Instant::now();
+        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let cells = diff(prev.as_ref(), &frame, caps, &mut out);
+        let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
+        samples.push((us, cells as u64, out.len() as u64));
+        prev = Some(frame);
+    }
+    samples
+}
+
+/// Microseconds `f` takes.
+fn time_us(f: impl FnOnce()) -> u64 {
+    let start = Instant::now();
+    f();
+    u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
+/// Runs the benchmark and writes the one-line report to `out`.
+pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
+    let samples = measure(frames);
+    let series =
+        |pick: fn(&Sample) -> u64| stats(&mut samples.iter().map(pick).collect::<Vec<_>>());
+    let big = big_json_line();
+    let json_big_us = time_us(|| drop(ccworld_json::parse(&big)));
+    let small = small_json_lines();
+    let json_small_us = time_us(|| small.iter().for_each(|l| drop(ccworld_json::parse(l))));
+    let report = BenchReport {
+        frames,
+        frame_us: series(|s| s.0),
+        changed_cells: series(|s| s.1),
+        bytes: series(|s| s.2),
+        json_big_us,
+        json_small_us,
+    };
+    writeln!(
+        out,
+        "frames {} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{} · json 4MiB µs {} · json 10k µs {}",
+        report.frames,
+        report.frame_us.mean,
+        report.frame_us.p99,
+        report.changed_cells.mean,
+        report.changed_cells.p95,
+        report.bytes.mean,
+        report.bytes.p95,
+        report.bytes.max,
+        report.json_big_us,
+        report.json_small_us,
+    )?;
+    Ok(report)
+}

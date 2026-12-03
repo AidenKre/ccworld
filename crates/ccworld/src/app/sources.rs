@@ -1,3 +1,287 @@
-//! Polls every source of session data into a `Snapshot`; never sees the terminal.
+//! Polls every source of session data into a `Snapshot` on a schedule that keeps ccworld
+//! light; never sees the terminal.
 //!
-//! Must not know: file formats, escape bytes.
+//! Must not know: file formats, escape bytes, focus.
+
+use crate::app::slow::{PointQuery, Slow};
+use crate::claude::sessions::{SessionFile, read_sessions, transcript_candidates};
+use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
+use crate::events::reader::EventReader;
+use crate::events::valid_session_id;
+use crate::model::types::{Snapshot, Usage};
+use crate::paths::Paths;
+use crate::procs::alive;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path, PathBuf};
+
+/// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second.
+pub type Probe = Box<dyn FnMut(&[u32], u64) -> BTreeMap<u32, u64>>;
+
+/// Milliseconds between liveness probes when each costs a `ps`.
+pub const LIVENESS_MS_PS: u64 = 10_000;
+/// Milliseconds between liveness probes when `/proc` answers.
+pub const LIVENESS_MS_PROC: u64 = 1_000;
+
+/// Milliseconds between reads of the session directory and the transcripts.
+const FILES_MS: u64 = 1_000;
+/// Milliseconds between the usage, hooks flag and point jobs.
+const SLOW_MS: u64 = 5_000;
+/// Milliseconds between prunes of old state files.
+const PRUNE_MS: u64 = 60_000;
+/// Bytes of each event file replayed at start.
+const EVENT_REPLAY: u64 = 1 << 20;
+/// Bytes of each transcript replayed when it is first followed.
+const TRANSCRIPT_REPLAY: u64 = 2 << 20;
+
+/// True when a job last run at `last` is due at `now` after `every` ms; a clock that went back
+/// makes it due.
+fn due(last: Option<u64>, now: u64, every: u64) -> bool {
+    last.is_none_or(|l| now < l || now - l >= every)
+}
+
+/// `path` without `.` and `..` components, resolved by text alone.
+fn clean(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The sources of one fleet and what they remember between polls.
+pub struct Sources {
+    /// Where the files are.
+    paths: Paths,
+    /// Follows the event files.
+    events: EventReader,
+    /// One reader per live session, by session id.
+    transcripts: BTreeMap<String, TranscriptReader>,
+    /// Transcript paths the hooks reported, by session id.
+    hook_paths: BTreeMap<String, PathBuf>,
+    /// Session files as last read.
+    files: Vec<SessionFile>,
+    /// Pids of live processes as last probed.
+    alive: BTreeSet<u32>,
+    /// Finds process start times.
+    probe: Probe,
+    /// True when a probe is as cheap as reading `/proc`.
+    cheap_probe: bool,
+    /// The slow jobs.
+    slow: Slow,
+    /// When the session directory was last read.
+    files_at: Option<u64>,
+    /// When liveness was last probed.
+    probe_at: Option<u64>,
+    /// When the slow jobs last ran.
+    slow_at: Option<u64>,
+    /// When old files were last pruned.
+    prune_at: Option<u64>,
+    /// Plan usage from the last slow run.
+    usage: Option<Usage>,
+    /// Hooks flag from the last slow run.
+    hooks_installed: bool,
+    /// Points from the last slow run.
+    points: BTreeMap<String, u64>,
+}
+
+impl Sources {
+    /// Sources reading under `paths`. `probe` answers liveness; `cheap_probe` says it reads
+    /// `/proc` and so may run every second.
+    pub fn new(paths: Paths, probe: Probe, cheap_probe: bool, slow: Slow) -> Sources {
+        Sources {
+            events: EventReader::new(paths.events_dir(), EVENT_REPLAY),
+            paths,
+            transcripts: BTreeMap::new(),
+            hook_paths: BTreeMap::new(),
+            files: Vec::new(),
+            alive: BTreeSet::new(),
+            probe,
+            cheap_probe,
+            slow,
+            files_at: None,
+            probe_at: None,
+            slow_at: None,
+            prune_at: None,
+            usage: None,
+            hooks_installed: false,
+            points: BTreeMap::new(),
+        }
+    }
+
+    /// Event tails and transcript readers held.
+    pub fn sizes(&self) -> (usize, usize) {
+        (self.events.tracked(), self.transcripts.len())
+    }
+
+    /// Runs the jobs that are due at `now_ms` and returns what they found. The first poll runs
+    /// all of them. Only the live sessions are listed, and only transcript facts that changed
+    /// are included. `focused` is left empty.
+    pub fn poll(&mut self, now_ms: u64) -> Snapshot {
+        let files_due = due(self.files_at, now_ms, FILES_MS);
+        let mut force_probe = false;
+        if files_due {
+            force_probe = self.read_files();
+            self.files_at = Some(now_ms);
+        }
+        let live = self.live_ids();
+        let events = self.events.poll(now_ms, &live);
+        for e in &events {
+            force_probe |= e.event == "SessionEnd";
+            self.note_transcript_path(&e.session_id, e.transcript_path.as_deref());
+        }
+        self.probe_liveness(now_ms, force_probe);
+        let mut transcripts = BTreeMap::new();
+        if files_due || force_probe {
+            self.follow_transcripts(now_ms, &mut transcripts);
+        }
+        self.run_slow(now_ms);
+        Snapshot {
+            now_ms,
+            sessions: self.live_files().cloned().collect(),
+            events,
+            transcripts,
+            alive: self.alive.clone(),
+            usage: self.usage.clone(),
+            hooks_installed: self.hooks_installed,
+            points: self.points.clone(),
+            focused: BTreeSet::new(),
+        }
+    }
+
+    /// Reads the session directory; true when a pid appeared that was not there before.
+    fn read_files(&mut self) -> bool {
+        let before: BTreeSet<u32> = self.files.iter().map(|f| f.pid).collect();
+        self.files = read_sessions(&self.paths.sessions_dir());
+        self.files.iter().any(|f| !before.contains(&f.pid))
+    }
+
+    /// The session files whose process is alive.
+    fn live_files(&self) -> impl Iterator<Item = &SessionFile> {
+        self.files.iter().filter(|f| self.alive.contains(&f.pid))
+    }
+
+    /// Ids of the live sessions.
+    fn live_ids(&self) -> BTreeSet<String> {
+        self.live_files().map(|f| f.session_id.clone()).collect()
+    }
+
+    /// Asks the probe which session processes exist, when it is time or `force` is set.
+    fn probe_liveness(&mut self, now_ms: u64, force: bool) {
+        let every = if self.cheap_probe {
+            LIVENESS_MS_PROC
+        } else {
+            LIVENESS_MS_PS
+        };
+        if !force && !due(self.probe_at, now_ms, every) {
+            return;
+        }
+        self.probe_at = Some(now_ms);
+        let pids: Vec<u32> = self.files.iter().map(|f| f.pid).collect();
+        let starts = (self.probe)(&pids, now_ms / 1000);
+        let wanted: Vec<(u32, Option<u64>)> = self
+            .files
+            .iter()
+            .map(|f| (f.pid, f.started_at_ms.map(|ms| ms / 1000)))
+            .collect();
+        self.alive = alive(&wanted, &starts);
+    }
+
+    /// Remembers the transcript path a hook named for `id` when it lies under the projects
+    /// directory.
+    fn note_transcript_path(&mut self, id: &str, path: Option<&str>) {
+        let Some(path) = path else {
+            return;
+        };
+        let path = Path::new(path);
+        if !path.is_absolute() {
+            return;
+        }
+        // Symlinks are resolved so that no component can lead out of the projects directory.
+        let (Ok(real), Ok(root)) = (
+            clean(path).canonicalize(),
+            self.paths.projects_dir().canonicalize(),
+        ) else {
+            return;
+        };
+        if real.starts_with(root) {
+            self.hook_paths.insert(id.to_string(), real);
+        }
+    }
+
+    /// The first existing transcript of `file`: the hook's, then the derived ones.
+    fn transcript_path(&self, file: &SessionFile) -> Option<PathBuf> {
+        if !valid_session_id(&file.session_id) {
+            return None;
+        }
+        let derived =
+            transcript_candidates(&self.paths.projects_dir(), &file.cwd, &file.session_id);
+        self.hook_paths
+            .get(&file.session_id)
+            .cloned()
+            .into_iter()
+            .chain(derived)
+            .find(|p| p.is_file())
+    }
+
+    /// Opens readers for new live sessions, drops those of gone ones and puts the facts that
+    /// changed into `out`.
+    fn follow_transcripts(&mut self, now_ms: u64, out: &mut BTreeMap<String, TranscriptFacts>) {
+        let live = self.live_ids();
+        self.transcripts.retain(|id, _| live.contains(id));
+        self.hook_paths.retain(|id, _| live.contains(id));
+        let wanted: Vec<SessionFile> = self
+            .live_files()
+            .filter(|f| !self.transcripts.contains_key(&f.session_id))
+            .cloned()
+            .collect();
+        for f in wanted {
+            if let Some(path) = self.transcript_path(&f) {
+                let reader = TranscriptReader::open(path, TRANSCRIPT_REPLAY);
+                self.transcripts.insert(f.session_id, reader);
+            }
+        }
+        for (id, reader) in &mut self.transcripts {
+            if reader.poll(now_ms) {
+                out.insert(id.clone(), reader.facts().clone());
+            }
+        }
+    }
+
+    /// Runs the usage, hooks flag, point and prune jobs when due.
+    fn run_slow(&mut self, now_ms: u64) {
+        if due(self.slow_at, now_ms, SLOW_MS) {
+            self.slow_at = Some(now_ms);
+            self.usage = self.slow.usage(now_ms);
+            self.hooks_installed = self.slow.hooks_installed();
+            let (files, alive, transcripts) = (&self.files, &self.alive, &self.transcripts);
+            let queries: Vec<PointQuery> = files
+                .iter()
+                .filter(|f| alive.contains(&f.pid))
+                .map(|f| {
+                    let facts = transcripts.get(&f.session_id).map(TranscriptReader::facts);
+                    PointQuery {
+                        id: &f.session_id,
+                        cwd: &f.cwd,
+                        model: facts.and_then(|t| t.model.as_deref()),
+                        calibrated: facts.and_then(|t| t.auto_compact_pre_tokens),
+                    }
+                })
+                .collect();
+            self.points = self.slow.points(&queries, now_ms);
+        }
+        if due(self.prune_at, now_ms, PRUNE_MS) {
+            self.prune_at = Some(now_ms);
+            let keep = self.live_ids();
+            self.slow.prune(&keep, now_ms);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

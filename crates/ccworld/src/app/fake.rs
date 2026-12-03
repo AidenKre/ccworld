@@ -1,3 +1,131 @@
-//! `FakeTerminal`, a `Terminal` for tests.
+//! `FakeTerminal`, a `Terminal` for tests: it hands out scripted input and records every call,
+//! so a test can assert on what the app asked of the terminal.
 //!
 //! Must not know: file formats, escape bytes.
+
+use std::collections::VecDeque;
+use std::io;
+use std::time::Duration;
+
+use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
+
+/// A terminal that answers nothing on its own: a test pushes each answer (`Input::Switched`,
+/// `Input::Focused`) into `inputs`, so it decides when and what arrives.
+#[derive(Debug, Default)]
+pub struct FakeTerminal {
+    /// Reported by `size`.
+    pub size: (u16, u16),
+    /// Reported by `caps`.
+    pub caps: Caps,
+    /// What each `poll_input` returns, one batch per call; empty once used up.
+    pub inputs: VecDeque<Vec<Input>>,
+    /// Every frame presented, oldest first.
+    pub frames: Vec<Frame>,
+    /// Every notification sent, oldest first.
+    pub notes: Vec<Notification>,
+    /// The pid of every `focus_session` call, oldest first.
+    pub switches: Vec<u32>,
+    /// The pids of every `request_focused` call, oldest first.
+    pub focus_asks: Vec<Vec<u32>>,
+    /// Reported by `remote_status`.
+    pub remote: Option<String>,
+}
+
+impl Terminal for FakeTerminal {
+    fn size(&self) -> (u16, u16) {
+        self.size
+    }
+
+    fn caps(&self) -> Caps {
+        self.caps
+    }
+
+    fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {
+        self.inputs.pop_front().unwrap_or_default()
+    }
+
+    fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        self.frames.push(frame.clone());
+        Ok(())
+    }
+
+    /// Rejects an id the real adapter would reject, so tests catch a bad one.
+    fn notify(&mut self, n: &Notification) -> io::Result<()> {
+        let ok = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+        if n.id.is_empty() || !n.id.bytes().all(ok) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.notes.push(n.clone());
+        Ok(())
+    }
+
+    fn focus_session(&mut self, pid: u32) {
+        self.switches.push(pid);
+    }
+
+    fn request_focused(&mut self, pids: &[u32]) {
+        self.focus_asks.push(pids.to_vec());
+    }
+
+    fn remote_status(&self) -> Option<String> {
+        self.remote.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ccworld_term::{Cell, Key};
+
+    fn note(id: &str) -> Notification {
+        Notification {
+            id: id.to_owned(),
+            title: "t".to_owned(),
+            body: "b".to_owned(),
+        }
+    }
+
+    #[test]
+    fn it_reports_what_it_was_given_and_hands_out_inputs_in_batches() {
+        let mut t = FakeTerminal {
+            size: (90, 30),
+            caps: Caps { text_scale: true },
+            remote: Some("no socket".to_owned()),
+            ..FakeTerminal::default()
+        };
+        t.inputs
+            .push_back(vec![Input::Key(Key::Tab), Input::FocusLost]);
+        t.inputs.push_back(vec![Input::FocusGained]);
+        assert_eq!(t.size(), (90, 30));
+        assert!(t.caps().text_scale);
+        assert_eq!(t.remote_status().as_deref(), Some("no socket"));
+        let wait = Duration::ZERO;
+        assert_eq!(t.poll_input(wait), [Input::Key(Key::Tab), Input::FocusLost]);
+        assert_eq!(t.poll_input(wait), [Input::FocusGained]);
+        assert_eq!(t.poll_input(wait), Vec::<Input>::new());
+    }
+
+    #[test]
+    fn it_records_calls_and_never_answers_them() {
+        let mut t = FakeTerminal::default();
+        let frame = Frame::new(2, 1, Cell::Covered);
+        t.present(&frame).unwrap();
+        t.focus_session(7);
+        t.request_focused(&[1, 2]);
+        assert_eq!(t.frames, [frame]);
+        assert_eq!(t.switches, [7]);
+        assert_eq!(t.focus_asks, [vec![1, 2]]);
+        assert_eq!(t.poll_input(Duration::ZERO), Vec::<Input>::new());
+    }
+
+    #[test]
+    fn notify_keeps_good_ids_and_rejects_bad_ones() {
+        let mut t = FakeTerminal::default();
+        t.notify(&note("ccw-1_A")).unwrap();
+        for bad in ["", "a b", "ccw:1", "é"] {
+            let err = t.notify(&note(bad)).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+        }
+        assert_eq!(t.notes, [note("ccw-1_A")]);
+    }
+}

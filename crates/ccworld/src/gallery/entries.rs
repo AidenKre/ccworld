@@ -9,6 +9,7 @@ pub fn registry() -> Vec<Entry> {
     let mut all = Vec::new();
     all.extend(samples::entries());
     all.extend(labels::entries());
+    all.extend(super::text_composer::entries());
     all
 }
 
