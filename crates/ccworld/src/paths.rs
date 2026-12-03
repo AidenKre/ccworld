@@ -3,7 +3,7 @@
 //! Must not know: Claude Code's file formats.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The directories in use: the home directory, Claude Code's configuration directory and
 /// ccworld's own state directory.
@@ -17,14 +17,17 @@ pub struct Paths {
     pub state_dir: PathBuf,
 }
 
-/// The value of `key` when it is set and not empty.
+/// The value of `key` when it is set to an absolute path; a relative one is ignored, as the
+/// XDG specification says, so a stray `HOME=.` cannot aim ccworld at the current directory.
 fn non_empty<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
-    env.get(key).map(String::as_str).filter(|v| !v.is_empty())
+    env.get(key)
+        .map(String::as_str)
+        .filter(|v| Path::new(v).is_absolute())
 }
 
 impl Paths {
     /// Works the directories out from `env` alone; `None` when `HOME` is missing or empty.
-    /// Empty values count as unset.
+    /// Empty and relative values count as unset.
     pub fn from_env(env: &BTreeMap<String, String>) -> Option<Paths> {
         let home = PathBuf::from(non_empty(env, "HOME")?);
         let claude_dir =
@@ -147,6 +150,20 @@ mod tests {
         assert_eq!(p.state_dir, PathBuf::from("/h/.local/state/ccworld"));
         assert_eq!(Paths::from_env(&env(&[])), None);
         assert_eq!(Paths::from_env(&env(&[("HOME", "")])), None);
+    }
+
+    #[test]
+    fn relative_values_are_ignored() {
+        let p = Paths::from_env(&env(&[
+            ("HOME", "/h"),
+            ("CLAUDE_CONFIG_DIR", "rel"),
+            ("XDG_STATE_HOME", "rel"),
+            ("CCWORLD_STATE_DIR", "rel"),
+        ]))
+        .unwrap();
+        assert_eq!(p.claude_dir, PathBuf::from("/h/.claude"));
+        assert_eq!(p.state_dir, PathBuf::from("/h/.local/state/ccworld"));
+        assert_eq!(Paths::from_env(&env(&[("HOME", "rel")])), None);
     }
 
     #[test]

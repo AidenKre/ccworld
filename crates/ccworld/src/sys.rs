@@ -56,6 +56,25 @@ fn read_regular(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
     read_up_to(&mut File::open(path)?, max)
 }
 
+/// Opens `path` for reading if it is a regular file (after following links).
+///
+/// `Ok(None)` when the path is missing or is not a regular file. The type is checked before
+/// the open, so a FIFO or a device is never opened and cannot block the caller.
+pub fn open_regular(path: &Path) -> io::Result<Option<File>> {
+    match fs::metadata(path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(None);
+        }
+        Err(e) => return Err(e),
+    }
+    match File::open(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        other => other.map(Some),
+    }
+}
+
 /// Reads `reader` to its end if that is at most `max` bytes; `None` if there is more.
 fn read_up_to(reader: &mut impl Read, max: u64) -> io::Result<Option<Vec<u8>>> {
     // One byte past the cap tells exactly `max` bytes from more, including a file that grew

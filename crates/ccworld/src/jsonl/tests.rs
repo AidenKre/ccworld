@@ -1,6 +1,7 @@
 use super::*;
 use crate::testutil::TempDir;
 use std::io::Write;
+use std::path::Path;
 
 fn append(path: &Path, bytes: &[u8]) {
     let mut f = fs::OpenOptions::new()
@@ -71,11 +72,10 @@ fn rotation_drain_respects_the_byte_budget() {
     append(&p, b"bb\ncc\n");
     fs::rename(&p, &old).unwrap();
     append(&p, b"d\n");
-    let mut all = Vec::new();
-    for _ in 0..10 {
-        all.extend(t.read_lines(3).unwrap());
-    }
-    assert_eq!(all, s(&["bb", "cc", "d"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&["bb"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&["cc"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&["d"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&[]));
 }
 
 #[test]
@@ -165,4 +165,44 @@ fn a_directory_gives_no_lines() {
     let mut t = Tail::new(d.path().to_path_buf());
     assert_eq!(t.read_lines(100).unwrap(), s(&[]));
     assert!(!t.exists());
+}
+
+#[test]
+fn a_file_that_vanished_and_came_back_is_read_from_the_start() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\nb\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a", "b"]));
+    fs::remove_file(&p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+    // Longer than the old offset, so only the gone flag can tell it is new, whatever the inode.
+    append(&p, b"c\nd\ne\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["c", "d", "e"]));
+}
+
+#[test]
+fn a_fifo_is_never_opened() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("fifo");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut t = Tail::new(p);
+        tx.send(t.read_lines(100).unwrap()).unwrap();
+    });
+    let got = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    assert_eq!(got, s(&[]));
+}
+
+#[test]
+fn a_device_gives_no_lines() {
+    let mut t = Tail::new(PathBuf::from("/dev/zero"));
+    assert_eq!(t.read_lines(100).unwrap(), s(&[]));
 }

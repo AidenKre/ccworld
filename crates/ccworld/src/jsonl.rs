@@ -5,7 +5,9 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+use crate::sys::open_regular;
 
 /// The longest line kept, in bytes without the newline; a longer one is dropped.
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
@@ -18,18 +20,8 @@ pub struct Tail {
     ino: Option<u64>,
     partial: Vec<u8>,
     skipping: bool,
+    gone: bool,
     first: Option<u64>,
-}
-
-/// The file at `path` and its metadata, or `None` when it is missing or not a regular file.
-fn open_regular(path: &Path) -> io::Result<Option<(File, fs::Metadata)>> {
-    let file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let meta = file.metadata()?;
-    Ok(meta.is_file().then_some((file, meta)))
 }
 
 impl Tail {
@@ -42,6 +34,7 @@ impl Tail {
             ino: None,
             partial: Vec::new(),
             skipping: false,
+            gone: false,
             first: None,
         }
     }
@@ -77,20 +70,23 @@ impl Tail {
     /// Reads at most `max_bytes` of new bytes and returns the lines they complete: no `\n`, no
     /// trailing CR, invalid UTF-8 replaced. A missing file or a non-file gives no lines.
     pub fn read_lines(&mut self, max_bytes: u64) -> io::Result<Vec<String>> {
-        let Some((mut file, meta)) = open_regular(&self.path)? else {
+        let Some(mut file) = open_regular(&self.path)? else {
+            self.gone = self.ino.is_some();
             return Ok(Vec::new());
         };
+        let meta = file.metadata()?;
         let mut lines = Vec::new();
         let mut budget = max_bytes;
         match self.ino {
             None => self.start(meta.ino(), meta.len()),
-            Some(old) if old != meta.ino() => {
+            // A path that vanished and came back is a new file even when Linux reuses the inode.
+            Some(old) if self.gone || old != meta.ino() => {
                 // The unread end of the old file sits under the rotated name.
-                if let Some((mut old_file, old_meta)) = self.rotated_old(old)?
-                    && old_meta.len() > self.offset
+                if let Some((mut old_file, old_len)) = self.rotated_old(old)?
+                    && old_len > self.offset
                 {
                     budget = budget.saturating_sub(self.pump(&mut old_file, budget, &mut lines)?);
-                    if self.offset < old_meta.len() {
+                    if self.offset < old_len {
                         return Ok(lines);
                     }
                 }
@@ -104,11 +100,15 @@ impl Tail {
     }
 
     /// The rotated file, when it is the file this tail was reading.
-    fn rotated_old(&self, old: u64) -> io::Result<Option<(File, fs::Metadata)>> {
+    fn rotated_old(&self, old: u64) -> io::Result<Option<(File, u64)>> {
         let Some(path) = &self.rotated else {
             return Ok(None);
         };
-        Ok(open_regular(path)?.filter(|(_, m)| m.ino() == old))
+        let Some(file) = open_regular(path)? else {
+            return Ok(None);
+        };
+        let meta = file.metadata()?;
+        Ok((meta.ino() == old).then_some((file, meta.len())))
     }
 
     /// Forgets the old file and begins the one with inode `ino` at its start.
@@ -117,6 +117,7 @@ impl Tail {
         self.offset = 0;
         self.partial.clear();
         self.skipping = false;
+        self.gone = false;
     }
 
     /// Sets up the first read of the file with inode `ino`, `len` bytes long.
