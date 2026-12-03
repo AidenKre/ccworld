@@ -1,3 +1,252 @@
 //! Kitty's `ls` call and its answer.
 //!
+//! The answer is read leniently: an entry whose `id` is missing or of the wrong type is
+//! skipped, any other missing field takes its empty value, and unknown fields are ignored.
+//!
 //! Must not know: the app's types.
+
+use ccworld_json::{Value, parse};
+
+/// One kitty window: a pane holding one shell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// Kitty's id for the window, as `focus_window` takes it.
+    pub id: u64,
+    /// Whether this is the active window of its tab.
+    pub is_focused: bool,
+    /// The pid of the shell kitty started in the window.
+    pub pid: Option<u32>,
+    /// The pids of the processes in the window's foreground process group.
+    pub foreground_pids: Vec<u32>,
+}
+
+/// One tab of an OS window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tab {
+    /// Kitty's id for the tab.
+    pub id: u64,
+    /// Whether this is the active tab of its OS window.
+    pub is_focused: bool,
+    /// The tab's windows, in kitty's order.
+    pub windows: Vec<Window>,
+}
+
+/// One top-level window on the desktop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OsWindow {
+    /// Kitty's id for the OS window.
+    pub id: u64,
+    /// Whether this OS window has keyboard focus.
+    pub is_focused: bool,
+    /// The OS window's tabs, in kitty's order.
+    pub tabs: Vec<Tab>,
+}
+
+/// Reads the `data` of kitty's `ls` reply: the list itself, or the list written as a JSON
+/// string (as kitty sends it), decoded with the depth-capped parser. Anything that is not a
+/// list gives an empty one.
+pub fn parse_ls(data: &Value) -> Vec<OsWindow> {
+    let decoded;
+    let list = match data {
+        Value::String(text) => match parse(text) {
+            Ok(v) => {
+                decoded = v;
+                &decoded
+            }
+            Err(_) => return Vec::new(),
+        },
+        other => other,
+    };
+    items(list).filter_map(os_window).collect()
+}
+
+/// The elements of `v` if it is an array, else none.
+fn items(v: &Value) -> std::slice::Iter<'_, Value> {
+    v.as_array().unwrap_or_default().iter()
+}
+
+/// The elements of the array member `key` of `v`, or none.
+fn member_items<'a>(v: &'a Value, key: &str) -> std::slice::Iter<'a, Value> {
+    v.get(key).map_or([].iter(), items)
+}
+
+/// The `is_focused` member, false unless it is `true`.
+fn focused(v: &Value) -> bool {
+    v.get("is_focused")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// The `pid` member, if it is a number that fits a pid.
+fn pid(v: &Value) -> Option<u32> {
+    u32::try_from(v.get("pid")?.as_u64()?).ok()
+}
+
+/// The `id` member, if it is a whole number.
+fn id(v: &Value) -> Option<u64> {
+    v.get("id")?.as_u64()
+}
+
+fn os_window(v: &Value) -> Option<OsWindow> {
+    Some(OsWindow {
+        id: id(v)?,
+        is_focused: focused(v),
+        tabs: member_items(v, "tabs").filter_map(tab).collect(),
+    })
+}
+
+fn tab(v: &Value) -> Option<Tab> {
+    Some(Tab {
+        id: id(v)?,
+        is_focused: focused(v),
+        windows: member_items(v, "windows").filter_map(window).collect(),
+    })
+}
+
+fn window(v: &Value) -> Option<Window> {
+    Some(Window {
+        id: id(v)?,
+        is_focused: focused(v),
+        pid: pid(v),
+        foreground_pids: member_items(v, "foreground_processes")
+            .filter_map(pid)
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OsWindow, Tab, Window, parse_ls};
+    use ccworld_json::{Value, parse, write::quote};
+
+    const TWO: &str = r#"[
+      {"id": 1, "is_focused": true, "platform_window_id": 99, "tabs": [
+        {"id": 2, "is_focused": true, "title": "a", "windows": [
+          {"id": 3, "is_focused": true, "pid": 100, "cwd": "/x",
+           "foreground_processes": [{"pid": 101, "cmdline": ["claude"]}, {"pid": 102}]},
+          {"id": 4, "is_focused": false, "pid": 200}
+        ]}
+      ]},
+      {"id": 5, "is_focused": false, "tabs": []}
+    ]"#;
+
+    fn expected() -> Vec<OsWindow> {
+        let w3 = Window {
+            id: 3,
+            is_focused: true,
+            pid: Some(100),
+            foreground_pids: vec![101, 102],
+        };
+        let w4 = Window {
+            id: 4,
+            is_focused: false,
+            pid: Some(200),
+            foreground_pids: vec![],
+        };
+        let tab = Tab {
+            id: 2,
+            is_focused: true,
+            windows: vec![w3, w4],
+        };
+        vec![
+            OsWindow {
+                id: 1,
+                is_focused: true,
+                tabs: vec![tab],
+            },
+            OsWindow {
+                id: 5,
+                is_focused: false,
+                tabs: vec![],
+            },
+        ]
+    }
+
+    #[test]
+    fn a_list_is_read_with_unknown_fields_ignored() {
+        assert_eq!(parse_ls(&parse(TWO).unwrap()), expected());
+    }
+
+    #[test]
+    fn a_list_written_as_a_json_string_is_decoded_first() {
+        let data = parse(&quote(TWO)).unwrap();
+        assert!(matches!(data, Value::String(_)));
+        assert_eq!(parse_ls(&data), expected());
+    }
+
+    #[test]
+    fn a_string_that_is_not_json_or_not_a_list_gives_nothing() {
+        assert_eq!(parse_ls(&Value::from("[{")), vec![]);
+        assert_eq!(parse_ls(&Value::from(quote(TWO))), vec![]);
+        assert_eq!(parse_ls(&parse(r#"{"id": 1}"#).unwrap()), vec![]);
+        assert_eq!(parse_ls(&Value::Null), vec![]);
+    }
+
+    #[test]
+    fn entries_with_a_missing_or_wrong_id_are_skipped() {
+        let text = r#"[{"tabs": []}, {"id": "1"}, {"id": -1}, {"id": 1.5}, {"id": 7,
+            "tabs": [{"id": null}, {"id": 8, "windows": [{"pid": 1}, {"id": 9}, "w"]}, 3]}]"#;
+        let w9 = Window {
+            id: 9,
+            is_focused: false,
+            pid: None,
+            foreground_pids: vec![],
+        };
+        let tab = Tab {
+            id: 8,
+            is_focused: false,
+            windows: vec![w9],
+        };
+        let want = vec![OsWindow {
+            id: 7,
+            is_focused: false,
+            tabs: vec![tab],
+        }];
+        assert_eq!(parse_ls(&parse(text).unwrap()), want);
+    }
+
+    #[test]
+    fn fields_of_the_wrong_type_take_their_empty_value() {
+        let text = r#"[{"id": 1, "is_focused": "yes", "tabs": {"id": 2}}, {"id": 3, "tabs": [
+            {"id": 4, "is_focused": 1, "windows": [{"id": 5, "is_focused": true,
+              "pid": 4294967296, "foreground_processes": [{"pid": "6"}, {"pid": -7}, 8, {"pid": 9}]},
+              {"id": 6, "pid": "10", "foreground_processes": "11"}]}]}]"#;
+        let w5 = Window {
+            id: 5,
+            is_focused: true,
+            pid: None,
+            foreground_pids: vec![9],
+        };
+        let w6 = Window {
+            id: 6,
+            is_focused: false,
+            pid: None,
+            foreground_pids: vec![],
+        };
+        let tab = Tab {
+            id: 4,
+            is_focused: false,
+            windows: vec![w5, w6],
+        };
+        let want = vec![
+            OsWindow {
+                id: 1,
+                is_focused: false,
+                tabs: vec![],
+            },
+            OsWindow {
+                id: 3,
+                is_focused: false,
+                tabs: vec![tab],
+            },
+        ];
+        assert_eq!(parse_ls(&parse(text).unwrap()), want);
+    }
+
+    #[test]
+    fn the_largest_pid_is_kept() {
+        let text = r#"[{"id": 1, "tabs": [{"id": 2, "windows": [{"id": 3, "pid": 4294967295}]}]}]"#;
+        let got = parse_ls(&parse(text).unwrap());
+        assert_eq!(got[0].tabs[0].windows[0].pid, Some(u32::MAX));
+    }
+}

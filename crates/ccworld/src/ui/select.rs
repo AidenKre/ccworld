@@ -1,3 +1,377 @@
 //! Selection: which ship is picked and how keys move the pick.
 //!
 //! Must not know: files, terminal bytes.
+
+use crate::model::types::{Activity, FleetView};
+
+/// A direction of travel on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    /// Towards smaller x.
+    Left,
+    /// Towards larger y (screen y grows downward).
+    Down,
+    /// Towards smaller y.
+    Up,
+    /// Towards larger x.
+    Right,
+}
+
+/// Indices into `view.ships` of the ships needing attention, in visiting order: blocked, then
+/// errored, then done, each longest waiting first. Limited ships are not attention cases.
+pub fn attention_queue(view: &FleetView) -> Vec<usize> {
+    let mut keyed: Vec<(u8, u64, usize)> = view
+        .ships
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match s.activity {
+            Activity::Blocked { since_ms, .. } => Some((0, since_ms, i)),
+            Activity::Error { since_ms, .. } => Some((1, since_ms, i)),
+            Activity::Done { since_ms } => Some((2, since_ms, i)),
+            _ => None,
+        })
+        .collect();
+    keyed.sort_unstable();
+    keyed.into_iter().map(|(_, _, i)| i).collect()
+}
+
+/// Splits the offset to a point into (distance along `dir`, distance across it).
+fn axes(dir: Dir, dx: i64, dy: i64) -> (i64, i64) {
+    match dir {
+        Dir::Right => (dx, dy),
+        Dir::Left => (-dx, dy),
+        Dir::Down => (dy, dx),
+        Dir::Up => (-dy, dx),
+    }
+}
+
+/// The ship to jump to from `from` in `dir`: the best-scored one strictly on that side, else
+/// wrapping to the far side. `None` when there is no other ship or `from` is out of range.
+pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
+    let origin = *points.get(from)?;
+    let rel: Vec<(usize, i64, i64)> = points
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != from)
+        .map(|(i, p)| {
+            let (along, across) = axes(
+                dir,
+                i64::from(p.0) - i64::from(origin.0),
+                i64::from(p.1) - i64::from(origin.1),
+            );
+            (i, along, across.abs())
+        })
+        .collect();
+    // Keys end in the index so that ties go to the lower one.
+    let ahead = rel
+        .iter()
+        .filter(|r| r.1 > 0)
+        .min_by_key(|r| (r.1 + 2 * r.2, r.0));
+    // When the far side is `from`'s own line, rank by index order after `from` so repeated
+    // presses visit the whole line instead of bouncing between two ships.
+    let pick = ahead.or_else(|| {
+        rel.iter().min_by_key(|r| {
+            if r.1 == 0 {
+                (r.1, 0, r.0 < from, r.0)
+            } else {
+                (r.1, r.2, false, r.0)
+            }
+        })
+    });
+    pick.map(|r| r.0)
+}
+
+/// The selected ship, kept by session id so it survives reordering.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// Session id of the selected ship.
+    id: Option<String>,
+}
+
+impl Selection {
+    /// The selected session id.
+    pub fn get(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
+    /// Keeps the selection if its ship is still there; else picks the head of the attention
+    /// queue, else the first ship, else nothing.
+    pub fn ensure(&mut self, view: &FleetView) {
+        if let Some(id) = &self.id
+            && view.ships.iter().any(|s| &s.id == id)
+        {
+            return;
+        }
+        let pick = attention_queue(view)
+            .first()
+            .copied()
+            .or(if view.ships.is_empty() { None } else { Some(0) });
+        self.id = pick.map(|i| view.ships[i].id.clone());
+    }
+
+    /// Moves to the nearest ship in `dir`; `ships` holds (id, x, y) in screen pixels.
+    pub fn step_dir(&mut self, dir: Dir, ships: &[(String, i32, i32)]) {
+        let points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
+        let from = ships.iter().position(|s| Some(s.0.as_str()) == self.get());
+        let to = match from {
+            Some(f) => nearest(f, dir, &points),
+            None if ships.is_empty() => None,
+            None => Some(0),
+        };
+        if let Some(t) = to {
+            self.id = Some(ships[t].0.clone());
+        }
+    }
+
+    /// Moves along the attention queue, wrapping; from outside it, enters at the head (forward)
+    /// or the tail (back).
+    pub fn step_queue(&mut self, forward: bool, view: &FleetView) {
+        let queue = attention_queue(view);
+        let Some(last) = queue.len().checked_sub(1) else {
+            return;
+        };
+        let at = queue
+            .iter()
+            .position(|&i| Some(view.ships[i].id.as_str()) == self.get());
+        let next = match (at, forward) {
+            (None, true) => 0,
+            (None, false) => last,
+            (Some(p), true) => (p + 1) % queue.len(),
+            (Some(p), false) => p.checked_sub(1).unwrap_or(last),
+        };
+        self.id = Some(view.ships[queue[next]].id.clone());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::types::{BlockReason, Session};
+
+    fn ship(id: &str, activity: Activity) -> Session {
+        Session {
+            id: id.to_string(),
+            pid: 1,
+            cwd: "/w".into(),
+            name: id.to_string(),
+            activity,
+            model: None,
+            branch: None,
+            context: None,
+            tokens_per_sec: 0,
+            subagents: 0,
+            turn_started_ms: None,
+            doing: None,
+            usage_share_pct: None,
+            hooks_seen: true,
+        }
+    }
+
+    fn blocked(since_ms: u64) -> Activity {
+        Activity::Blocked {
+            reason: BlockReason::Question,
+            since_ms,
+        }
+    }
+
+    fn view(ships: Vec<Session>) -> FleetView {
+        FleetView {
+            ships,
+            ..FleetView::default()
+        }
+    }
+
+    fn fixture() -> FleetView {
+        view(vec![
+            ship("w", Activity::Working),
+            ship("d1", Activity::Done { since_ms: 5 }),
+            ship(
+                "e",
+                Activity::Error {
+                    message: "x".into(),
+                    since_ms: 50,
+                },
+            ),
+            ship("b2", blocked(20)),
+            ship("a", Activity::Anchored { since_ms: 1 }),
+            ship(
+                "l",
+                Activity::Limited {
+                    resets_at_s: 9,
+                    since_ms: 1,
+                },
+            ),
+            ship("b1", blocked(10)),
+            ship("d0", Activity::Done { since_ms: 2 }),
+        ])
+    }
+
+    const GRID: [(i32, i32); 9] = [
+        (0, 0),
+        (10, 0),
+        (20, 0),
+        (0, 10),
+        (10, 10),
+        (20, 10),
+        (0, 20),
+        (10, 20),
+        (20, 20),
+    ];
+
+    fn sel(id: &str) -> Selection {
+        Selection {
+            id: Some(id.to_string()),
+        }
+    }
+
+    #[test]
+    fn queue_orders_blocked_error_done_oldest_first() {
+        assert_eq!(attention_queue(&fixture()), vec![6, 3, 2, 7, 1]);
+        assert_eq!(attention_queue(&view(vec![])), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn nearest_from_centre_in_each_direction() {
+        assert_eq!(nearest(4, Dir::Right, &GRID), Some(5));
+        assert_eq!(nearest(4, Dir::Left, &GRID), Some(3));
+        assert_eq!(nearest(4, Dir::Up, &GRID), Some(1));
+        assert_eq!(nearest(4, Dir::Down, &GRID), Some(7));
+    }
+
+    #[test]
+    fn nearest_weighs_the_cross_distance_double() {
+        // Ship 1 scores 15 + 2 = 17, ship 2 scores 6 + 16 = 22.
+        let pts = [(0, 0), (15, 1), (6, 8)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        // Ship 1 scores 20, ship 2 scores 6 + 12 = 18.
+        let pts = [(0, 0), (20, 0), (6, 6)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+    }
+
+    #[test]
+    fn nearest_ties_go_to_the_lower_index() {
+        let pts = [(0, 0), (10, -5), (10, 5)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        let pts = [(0, 0), (10, 5), (10, -5)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+    }
+
+    #[test]
+    fn nearest_wraps_from_each_edge_to_the_same_row_or_column() {
+        assert_eq!(nearest(5, Dir::Right, &GRID), Some(3));
+        assert_eq!(nearest(3, Dir::Left, &GRID), Some(5));
+        assert_eq!(nearest(1, Dir::Up, &GRID), Some(7));
+        assert_eq!(nearest(7, Dir::Down, &GRID), Some(1));
+    }
+
+    #[test]
+    fn nearest_single_point_or_bad_index_is_none() {
+        assert_eq!(nearest(0, Dir::Right, &[(0, 0)]), None);
+        assert_eq!(nearest(3, Dir::Right, &[(0, 0)]), None);
+    }
+
+    #[test]
+    fn same_column_is_not_right() {
+        let pts = [(5, 0), (5, 10)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        let pts = [(5, 0), (5, 10), (6, 90)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+    }
+
+    #[test]
+    fn nearest_wrap_cycles_a_shared_column_in_index_order() {
+        let pts = [(5, 0), (5, 10), (5, 20)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        assert_eq!(nearest(1, Dir::Right, &pts), Some(2));
+        assert_eq!(nearest(2, Dir::Right, &pts), Some(0));
+        assert_eq!(nearest(1, Dir::Left, &pts), Some(2));
+    }
+
+    #[test]
+    fn ensure_keeps_a_present_id() {
+        let mut s = sel("w");
+        s.ensure(&fixture());
+        assert_eq!(s.get(), Some("w"));
+    }
+
+    #[test]
+    fn ensure_moves_to_queue_head_when_id_vanished() {
+        let mut s = sel("gone");
+        s.ensure(&fixture());
+        assert_eq!(s.get(), Some("b1"));
+        let mut s = Selection::default();
+        s.ensure(&fixture());
+        assert_eq!(s.get(), Some("b1"));
+    }
+
+    #[test]
+    fn ensure_falls_back_to_first_then_clears() {
+        let v = view(vec![
+            ship("w", Activity::Working),
+            ship("a", Activity::Anchored { since_ms: 1 }),
+        ]);
+        let mut s = Selection::default();
+        s.ensure(&v);
+        assert_eq!(s.get(), Some("w"));
+        s.ensure(&view(vec![]));
+        assert_eq!(s.get(), None);
+    }
+
+    #[test]
+    fn step_queue_cycles_and_wraps() {
+        let v = fixture();
+        let mut s = sel("b1");
+        let mut seen = vec![];
+        for _ in 0..5 {
+            s.step_queue(true, &v);
+            seen.push(s.get().unwrap_or("").to_string());
+        }
+        assert_eq!(seen, ["b2", "e", "d0", "d1", "b1"]);
+        s.step_queue(false, &v);
+        assert_eq!(s.get(), Some("d1"));
+    }
+
+    #[test]
+    fn step_queue_enters_at_head_or_tail_from_outside() {
+        let v = fixture();
+        let mut s = sel("w");
+        s.step_queue(true, &v);
+        assert_eq!(s.get(), Some("b1"));
+        let mut s = sel("w");
+        s.step_queue(false, &v);
+        assert_eq!(s.get(), Some("d1"));
+    }
+
+    #[test]
+    fn step_queue_with_an_empty_queue_changes_nothing() {
+        let v = view(vec![ship("w", Activity::Working)]);
+        let mut s = sel("w");
+        s.step_queue(true, &v);
+        assert_eq!(s.get(), Some("w"));
+    }
+
+    #[test]
+    fn step_dir_moves_by_position() {
+        let ships: Vec<(String, i32, i32)> = GRID
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (format!("s{i}"), p.0, p.1))
+            .collect();
+        let mut s = sel("s4");
+        s.step_dir(Dir::Right, &ships);
+        assert_eq!(s.get(), Some("s5"));
+        s.step_dir(Dir::Right, &ships);
+        assert_eq!(s.get(), Some("s3"));
+    }
+
+    #[test]
+    fn step_dir_without_a_known_selection_takes_the_first() {
+        let ships = vec![("p".to_string(), 1, 1), ("q".to_string(), 2, 2)];
+        let mut s = Selection::default();
+        s.step_dir(Dir::Left, &ships);
+        assert_eq!(s.get(), Some("p"));
+        let mut s = Selection::default();
+        s.step_dir(Dir::Left, &[]);
+        assert_eq!(s.get(), None);
+    }
+}

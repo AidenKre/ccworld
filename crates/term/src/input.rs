@@ -1,3 +1,278 @@
 //! Bytes to `Input`: keys, mode-2048 resizes, focus, OSC 99 clicks and cursor position reports.
 //!
 //! Must not know: what keys mean.
+
+use crate::{Input, Key};
+
+/// The most bytes of an unfinished sequence kept; more than this is treated as garbage and
+/// discarded.
+pub const MAX_PENDING: usize = 4096;
+
+const ESC: u8 = 0x1b;
+const BEL: u8 = 0x07;
+
+/// Turns the bytes read from standard input into `Input`s, holding back any sequence that has
+/// not fully arrived.
+#[derive(Debug, Default)]
+pub struct Decoder {
+    pending: Vec<u8>,
+    skip: Option<Skip>,
+}
+
+/// The most bytes dropped while looking for the end of an oversized sequence, so that a
+/// stream that never ends it cannot hold the decoder forever.
+const SKIP_LIMIT: usize = 16 * MAX_PENDING;
+
+/// An oversized sequence being dropped up to its end.
+#[derive(Debug)]
+struct Skip {
+    /// A string ends at BEL or ESC and a backslash; a CSI ends at a final byte.
+    string: bool,
+    /// The last byte dropped was ESC.
+    esc: bool,
+    /// Bytes dropped so far.
+    seen: usize,
+}
+
+impl Skip {
+    /// How many of `bytes` belong to the dropped sequence, or `None` if all of them do and
+    /// the end has not come.
+    fn advance(&mut self, bytes: &[u8]) -> Option<usize> {
+        for (i, &b) in bytes.iter().enumerate() {
+            let ended = if self.string {
+                b == BEL || (self.esc && b == b'\\')
+            } else {
+                (0x40..=0x7e).contains(&b)
+            };
+            self.esc = b == ESC;
+            if ended || self.seen + i + 1 >= SKIP_LIMIT {
+                return Some(i + 1);
+            }
+        }
+        self.seen += bytes.len();
+        None
+    }
+}
+
+/// What reading the front of the pending bytes gave.
+enum Step {
+    /// The sequence is not complete yet.
+    Wait,
+    /// This many bytes were used, giving this input if any.
+    Took(usize, Option<Input>),
+}
+
+impl Decoder {
+    /// A decoder with nothing pending.
+    #[must_use]
+    pub fn new() -> Decoder {
+        Decoder::default()
+    }
+
+    /// Adds `bytes` and returns every input now complete, oldest first. An incomplete
+    /// sequence waits for the next call; more than `MAX_PENDING` waiting bytes are discarded.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Input> {
+        let mut bytes = bytes;
+        if let Some(skip) = &mut self.skip {
+            let Some(n) = skip.advance(bytes) else {
+                return Vec::new();
+            };
+            bytes = bytes.get(n..).unwrap_or_default();
+            self.skip = None;
+        }
+        self.pending.extend_from_slice(bytes);
+        let mut out = Vec::new();
+        let mut at = 0;
+        while let Some(rest) = self.pending.get(at..).filter(|r| !r.is_empty()) {
+            match step(rest) {
+                Step::Wait => break,
+                Step::Took(n, input) => {
+                    at += n;
+                    out.extend(input);
+                }
+            }
+        }
+        self.pending.drain(..at);
+        if self.pending.len() > MAX_PENDING {
+            // What is left is the start of one sequence; its tail must not arrive as keys.
+            let string = self.pending.get(1) != Some(&b'[');
+            let esc = self.pending.last() == Some(&ESC);
+            self.skip = Some(Skip {
+                string,
+                esc,
+                seen: 0,
+            });
+            self.pending.clear();
+        }
+        out
+    }
+
+    /// Gives up on what is pending: a lone Escape becomes `Key::Esc`, any other partial
+    /// sequence is dropped.
+    pub fn flush(&mut self) -> Vec<Input> {
+        let lone_esc = self.pending == [ESC];
+        self.pending.clear();
+        self.skip = None;
+        if lone_esc {
+            vec![Input::Key(Key::Esc)]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+fn key(k: Key) -> Step {
+    Step::Took(1, Some(Input::Key(k)))
+}
+
+fn step(buf: &[u8]) -> Step {
+    match buf.first() {
+        None => Step::Wait,
+        Some(&ESC) => escape(buf),
+        Some(0x0d | 0x0a) => key(Key::Enter),
+        Some(0x09) => key(Key::Tab),
+        Some(0x7f | 0x08) => key(Key::Backspace),
+        Some(0x03) => key(Key::CtrlC),
+        Some(0x00..=0x1f) => Step::Took(1, None),
+        Some(&lead) => text(buf, utf8_len(lead)),
+    }
+}
+
+/// The length of the UTF-8 character starting with `lead`, or 1 for a byte that starts none.
+fn utf8_len(lead: u8) -> usize {
+    match lead {
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => 1,
+    }
+}
+
+fn text(buf: &[u8], len: usize) -> Step {
+    let Some(bytes) = buf.get(..len) else {
+        // A prefix that is already invalid is dropped now, not held until the rest arrives.
+        let valid_so_far = buf.iter().skip(1).all(|b| b & 0xc0 == 0x80);
+        return if valid_so_far {
+            Step::Wait
+        } else {
+            Step::Took(1, None)
+        };
+    };
+    match std::str::from_utf8(bytes) {
+        Ok(s) => {
+            let ch = s.chars().next().filter(|c| !c.is_control());
+            Step::Took(len, ch.map(|c| Input::Key(Key::Char(c))))
+        }
+        Err(_) => Step::Took(1, None),
+    }
+}
+
+fn escape(buf: &[u8]) -> Step {
+    match buf.get(1) {
+        None => Step::Wait,
+        Some(b'[') => csi(buf),
+        Some(b']' | b'P' | b'_' | b'^' | b'X') => string(buf),
+        Some(b'O') => match buf.get(2) {
+            None => Step::Wait,
+            Some(&b) if (0x40..=0x7e).contains(&b) => Step::Took(3, arrow(b).map(Input::Key)),
+            Some(_) => key(Key::Esc),
+        },
+        Some(_) => key(Key::Esc),
+    }
+}
+
+fn arrow(final_byte: u8) -> Option<Key> {
+    match final_byte {
+        b'A' => Some(Key::Up),
+        b'B' => Some(Key::Down),
+        b'C' => Some(Key::Right),
+        b'D' => Some(Key::Left),
+        _ => None,
+    }
+}
+
+fn csi(buf: &[u8]) -> Step {
+    for (i, &b) in buf.iter().enumerate().skip(2) {
+        match b {
+            0x20..=0x3f => {}
+            0x40..=0x7e => {
+                let params = buf.get(2..i).unwrap_or_default();
+                return Step::Took(i + 1, csi_input(params, b));
+            }
+            // A byte that cannot be in a sequence ends it; it is decoded on its own.
+            _ => return Step::Took(i, None),
+        }
+    }
+    Step::Wait
+}
+
+fn csi_input(params: &[u8], final_byte: u8) -> Option<Input> {
+    match final_byte {
+        b'Z' if params.is_empty() => Some(Input::Key(Key::BackTab)),
+        b'I' if params.is_empty() => Some(Input::FocusGained),
+        b'O' if params.is_empty() => Some(Input::FocusLost),
+        b'A'..=b'D' => arrow(final_byte).map(Input::Key),
+        b'R' => match numbers(params)?.as_slice() {
+            &[row, col] => Some(Input::CursorReport { row, col }),
+            _ => None,
+        },
+        b't' => match numbers(params)?.as_slice() {
+            &[48, rows, cols, ..] => Some(Input::Resize { cols, rows }),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The `;`-separated numbers in `params`, or `None` if any part is not a plain number.
+fn numbers(params: &[u8]) -> Option<Vec<u16>> {
+    std::str::from_utf8(params)
+        .ok()?
+        .split(';')
+        .map(|p| p.parse().ok())
+        .collect()
+}
+
+/// An OSC, DCS, APC, PM or SOS string, ended by BEL or by ESC followed by a backslash.
+fn string(buf: &[u8]) -> Step {
+    for (i, &b) in buf.iter().enumerate().skip(2) {
+        match b {
+            BEL => return Step::Took(i + 1, osc_input(buf, i)),
+            ESC => match buf.get(i + 1) {
+                None => return Step::Wait,
+                Some(b'\\') => return Step::Took(i + 2, osc_input(buf, i)),
+                // A new sequence starts here, so this string was cut short.
+                Some(_) => return Step::Took(i, None),
+            },
+            _ => {}
+        }
+    }
+    Step::Wait
+}
+
+/// The click report in the string `buf[..end]`, if it is one.
+fn osc_input(buf: &[u8], end: usize) -> Option<Input> {
+    if buf.get(1) != Some(&b']') {
+        return None;
+    }
+    let body = std::str::from_utf8(buf.get(2..end)?).ok()?;
+    let mut parts = body.splitn(3, ';');
+    let (code, meta, payload) = (parts.next()?, parts.next()?, parts.next()?);
+    if code != "99" || !payload.is_empty() {
+        return None;
+    }
+    // Only an activation is a click; `p=close` and the like are not.
+    let mut keys = meta.split(':');
+    if keys.any(|kv| kv.starts_with("p=") && kv != "p=report") {
+        return None;
+    }
+    let id = meta.split(':').find_map(|kv| kv.strip_prefix("i="))?;
+    let valid = (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    valid.then(|| Input::NotificationClicked { id: id.to_string() })
+}
+
+#[cfg(test)]
+mod tests;
