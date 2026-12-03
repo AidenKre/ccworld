@@ -243,9 +243,13 @@ fn iso_combines_every_field() {
 fn zone_and_offset_bounds_are_inclusive() {
     assert_eq!(parse_iso_ms("1970-01-02T00:00:00+23:59"), Some(60_000));
     assert_eq!(parse_iso_ms("1970-01-01T01:00:00+00:59"), Some(60_000));
-    assert_eq!(parse_iso_ms("1970-01-01T00:00:00+01:00X"), None);
-    assert_eq!(parse_iso_ms("1970-01-01T00:00:00+01:0"), None);
-    assert_eq!(parse_iso_ms("1970-01-01T00:00:00+0100:"), None);
+    // After the epoch, so a rejection here is the zone's, not a negative instant's.
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01:00"), Some(82_800_000));
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01:00X"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01x00"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+12"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+01:0"), None);
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+0100:"), None);
     assert_eq!(parse_offset("+2359"), Some(86_340));
     assert_eq!(parse_offset("-0059"), Some(-3540));
 }
