@@ -55,6 +55,9 @@ impl Terminal for Term {
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input> {
         let batch = self.fake.poll_input(timeout);
         let ms = u64::try_from(timeout.as_millis()).unwrap();
+        // The longest test polls about 700 times; a loop that stops ticking would otherwise
+        // spin until the runner runs out of memory recording its waits.
+        assert!(self.waits.len() < 10_000, "the loop spins without ticking");
         self.waits.push(ms);
         let step = if batch.is_empty() { ms } else { ms / 2 };
         let lag = if self.lag.is_empty() {
@@ -412,16 +415,6 @@ fn a_tick_that_fell_behind_restarts_the_count_from_now() {
     term.lag = vec![0, 450];
     r.run(&mut app, &mut src, &mut term, 3).unwrap();
     assert_eq!(term.presented_at, [START, START + 650, START + 850]);
-}
-
-#[test]
-fn a_tick_exactly_one_late_keeps_the_count_and_catches_up_at_once() {
-    let r = rig("run-late");
-    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
-    term.lag = vec![0, 200];
-    r.run(&mut app, &mut src, &mut term, 4).unwrap();
-    let want = [START, START + 400, START + 400, START + 600];
-    assert_eq!(term.presented_at, want);
 }
 
 #[test]

@@ -14,6 +14,16 @@ fn a_clock_that_steps_back_never_makes_the_loop_wait_longer_than_a_tick() {
 }
 
 #[test]
+fn a_tick_exactly_one_late_keeps_the_count_and_catches_up_at_once() {
+    let r = rig("run-late");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    term.lag = vec![0, 200];
+    r.run(&mut app, &mut src, &mut term, 4).unwrap();
+    let want = [START, START + 400, START + 400, START + 600];
+    assert_eq!(term.presented_at, want);
+}
+
+#[test]
 fn a_clock_that_jumps_forward_gives_no_burst_of_catch_up_ticks() {
     let r = rig("run-ahead");
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
