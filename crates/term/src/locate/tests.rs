@@ -1,26 +1,24 @@
-//! Tests for `locate`. A fake process table and hand-built `ls` answers stand in for the
-//! machine; only the `SystemProcesses` tests look at a real process, and that is this one.
+//! Tests for `locate` on its pure parts: a fake process table and hand-built `ls` answers
+//! stand in for the machine. `system_tests` holds the ones that touch it.
 
 use super::{
-    KittyEnv, MAX_PARENT_STEPS, ProcessInfo, SystemProcesses, WindowRef, instance_socket,
-    kitty_env, parse_environ, parse_ppid, parse_proc_stat_ppid, parse_ps_env, window_for,
+    KittyEnv, MAX_PARENT_STEPS, ProcessInfo, WindowRef, kitty_env, parse_environ, parse_ppid,
+    parse_proc_stat_ppid, parse_ps_env, window_for,
 };
 use crate::ls::{OsWindow, Tab, Window};
-use crate::testutil::TempDir;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::fs;
-use std::os::unix::fs::MetadataExt;
-use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-/// A process table from maps, counting how often each question is asked.
+/// A process table from maps, counting how often each question is asked and keeping the
+/// deadline each `parent` call was given.
 #[derive(Default)]
 struct Fake {
     env: HashMap<u32, String>,
     parents: HashMap<u32, u32>,
     environ_calls: Cell<u32>,
     parent_calls: Cell<u32>,
+    ends: RefCell<Vec<Instant>>,
 }
 
 impl ProcessInfo for Fake {
@@ -28,10 +26,16 @@ impl ProcessInfo for Fake {
         self.environ_calls.set(self.environ_calls.get() + 1);
         self.env.get(&pid).cloned()
     }
-    fn parent(&self, pid: u32) -> Option<u32> {
+    fn parent(&self, pid: u32, end: Instant) -> Option<u32> {
         self.parent_calls.set(self.parent_calls.get() + 1);
+        self.ends.borrow_mut().push(end);
         self.parents.get(&pid).copied()
     }
+}
+
+/// Far enough ahead that no test reaches it.
+pub(super) fn later() -> Instant {
+    Instant::now() + Duration::from_secs(60)
 }
 
 fn window(id: u64, is_focused: bool, pid: u32, fg: &[u32]) -> Window {
@@ -87,7 +91,7 @@ fn env_with_id(id: u64) -> KittyEnv {
     }
 }
 
-fn no_env() -> KittyEnv {
+pub(super) fn no_env() -> KittyEnv {
     KittyEnv {
         window_id: None,
         listen_on: None,
@@ -357,100 +361,16 @@ fn nothing_found_gives_none() {
     assert_eq!(window_for(5, &no_env(), &[], None), None);
 }
 
-fn uid_of(dir: &TempDir) -> u32 {
-    fs::metadata(dir.path()).unwrap().uid()
-}
-
-fn env_socket(listen_on: Option<String>, kitty_pid: Option<u32>) -> KittyEnv {
-    KittyEnv {
-        window_id: None,
-        listen_on,
-        kitty_pid,
-    }
-}
-
 #[test]
-fn instance_socket_uses_a_trusted_unix_listen_address() {
-    let dir = TempDir::new("loc-listen");
-    let path = dir.path().join("k");
-    let _l = UnixListener::bind(&path).unwrap();
-    let env = env_socket(Some(format!("unix:{}", path.display())), None);
-    let uid = uid_of(&dir);
-    assert_eq!(instance_socket(&env, dir.path(), uid), Some(path));
-    assert_eq!(instance_socket(&env, dir.path(), uid + 1), None);
-}
-
-#[test]
-fn instance_socket_falls_back_to_the_kitty_pid_socket() {
-    let dir = TempDir::new("loc-pid");
-    let by_pid = dir.path().join("kitty-42");
-    let _l = UnixListener::bind(&by_pid).unwrap();
-    let uid = uid_of(&dir);
-    let tcp = env_socket(Some("tcp:localhost:1".into()), Some(42));
-    assert_eq!(instance_socket(&tcp, dir.path(), uid), Some(by_pid.clone()));
-    let abstract_name = env_socket(Some("unix:@kitty".into()), Some(42));
-    assert_eq!(
-        instance_socket(&abstract_name, dir.path(), uid),
-        Some(by_pid)
-    );
-    assert_eq!(instance_socket(&tcp, dir.path(), uid + 1), None);
-}
-
-#[test]
-fn instance_socket_skips_what_is_not_a_socket() {
-    let dir = TempDir::new("loc-file");
-    let file = dir.write("kitty-42", "not a socket");
-    let env = env_socket(Some(format!("unix:{}", file.display())), Some(42));
-    assert_eq!(instance_socket(&env, dir.path(), uid_of(&dir)), None);
-    let nothing = env_socket(None, None);
-    assert_eq!(instance_socket(&nothing, dir.path(), uid_of(&dir)), None);
-}
-
-#[test]
-fn system_processes_pick_proc_only_when_it_exists() {
-    let with = SystemProcesses::new(true);
-    assert_eq!(with.proc_root, Some(PathBuf::from("/proc")));
-    assert_eq!(SystemProcesses::new(false).proc_root, None);
-}
-
-#[test]
-fn system_processes_read_a_proc_tree() {
-    let dir = TempDir::new("loc-proc");
-    dir.write("77/environ", "A=1\0KITTY_WINDOW_ID=4\0");
-    dir.write("77/stat", "77 (claude) S 76 77 77 0");
-    let procs = SystemProcesses {
-        proc_root: Some(dir.path().to_path_buf()),
-    };
-    let env = kitty_env(77, &procs);
-    assert_eq!(env.window_id, Some(4));
-    assert_eq!(procs.parent(77), Some(76));
-    assert_eq!(procs.environ(78), None);
-    assert_eq!(procs.parent(78), None);
-}
-
-#[test]
-fn system_processes_read_this_process() {
-    let own = std::process::id();
-    let procs = SystemProcesses::new(Path::new("/proc/self").exists());
-    let env = procs.environ(own).unwrap();
-    assert!(env.contains("HOME="), "{env}");
-    assert_eq!(procs.parent(own), Some(std::os::unix::process::parent_id()));
-}
-
-#[test]
-fn ps_reads_this_process() {
-    let own = std::process::id();
-    let procs = SystemProcesses::new(false);
-    assert_eq!(procs.parent(own), Some(std::os::unix::process::parent_id()));
-    // Only macOS's ps prints the environment with -E.
-    if cfg!(target_os = "macos") {
-        let env = procs.environ(own).unwrap();
-        assert!(env.contains(" HOME="), "{env}");
-    }
-}
-
-#[test]
-fn ps_of_a_missing_pid_gives_none() {
-    let procs = SystemProcesses::new(false);
-    assert_eq!(procs.parent(u32::MAX - 1), None);
+fn the_whole_walk_shares_one_deadline_of_one_second() {
+    let (fake, windows) = chain(3);
+    let before = Instant::now();
+    let got = window_for(1000, &no_env(), &windows, Some(&fake));
+    let after = Instant::now();
+    assert_eq!(got, Some(hit(7, true, None)));
+    let ends = fake.ends.borrow();
+    assert_eq!(ends.len(), 3);
+    assert!(ends.iter().all(|e| *e == ends[0]));
+    let second = Duration::from_secs(1);
+    assert!(ends[0] >= before + second && ends[0] <= after + second);
 }

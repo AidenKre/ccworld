@@ -1,0 +1,204 @@
+//! Tests for `locate` that touch the machine: sockets bound in a temporary directory, a
+//! hand-written `/proc` tree, and `ps` and `/proc` asked about this test process itself.
+
+use super::tests::{later, no_env};
+use super::{
+    KittyEnv, ProcessInfo, SUN_PATH, SystemProcesses, instance_socket, kitty_env, parse_environ,
+    parse_ps_env, window_for,
+};
+use crate::testutil::TempDir;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn uid_of(dir: &TempDir) -> u32 {
+    fs::metadata(dir.path()).unwrap().uid()
+}
+
+fn env_socket(listen_on: Option<String>, kitty_pid: Option<u32>) -> KittyEnv {
+    KittyEnv {
+        window_id: None,
+        listen_on,
+        kitty_pid,
+    }
+}
+
+#[test]
+fn instance_socket_uses_a_trusted_unix_listen_address() {
+    let dir = TempDir::new("loc-listen");
+    let path = dir.path().join("k");
+    let _l = UnixListener::bind(&path).unwrap();
+    let env = env_socket(Some(format!("unix:{}", path.display())), None);
+    let uid = uid_of(&dir);
+    assert_eq!(instance_socket(&env, dir.path(), uid), Some(path));
+    assert_eq!(instance_socket(&env, dir.path(), uid + 1), None);
+}
+
+#[test]
+fn instance_socket_falls_back_to_the_kitty_pid_socket() {
+    let dir = TempDir::new("loc-pid");
+    let by_pid = dir.path().join("kitty-42");
+    let _l = UnixListener::bind(&by_pid).unwrap();
+    let uid = uid_of(&dir);
+    let tcp = env_socket(Some("tcp:localhost:1".into()), Some(42));
+    assert_eq!(instance_socket(&tcp, dir.path(), uid), Some(by_pid.clone()));
+    let abstract_name = env_socket(Some("unix:@kitty".into()), Some(42));
+    assert_eq!(
+        instance_socket(&abstract_name, dir.path(), uid),
+        Some(by_pid)
+    );
+    assert_eq!(instance_socket(&tcp, dir.path(), uid + 1), None);
+}
+
+#[test]
+fn instance_socket_skips_what_is_not_a_socket() {
+    let dir = TempDir::new("loc-file");
+    let file = dir.write("kitty-42", "not a socket");
+    let env = env_socket(Some(format!("unix:{}", file.display())), Some(42));
+    assert_eq!(instance_socket(&env, dir.path(), uid_of(&dir)), None);
+    let nothing = env_socket(None, None);
+    assert_eq!(instance_socket(&nothing, dir.path(), uid_of(&dir)), None);
+}
+
+#[test]
+fn instance_socket_refuses_a_relative_path() {
+    let dir = TempDir::new("loc-rel");
+    let sock = dir.path().join("s");
+    let _l = UnixListener::bind(&sock).unwrap();
+    // The same socket reached from the working directory by a relative path, so only the
+    // absolute-path rule can refuse it.
+    let cwd = std::env::current_dir().unwrap();
+    let up = "../".repeat(cwd.components().count() - 1);
+    let rel = format!("{up}{}", sock.display().to_string().trim_start_matches('/'));
+    assert!(Path::new(&rel).exists());
+    let env = env_socket(Some(format!("unix:{rel}")), None);
+    assert_eq!(instance_socket(&env, dir.path(), uid_of(&dir)), None);
+}
+
+/// A path to `<dir>/s` padded with extra slashes to exactly `len` bytes.
+fn padded_to(dir: &Path, len: usize) -> String {
+    let base = format!("{}/", dir.display());
+    format!("{base}{}s", "/".repeat(len - base.len() - 1))
+}
+
+#[test]
+fn instance_socket_drops_a_path_too_long_for_sun_path() {
+    let dir = TempDir::new("loc-long");
+    let _l = UnixListener::bind(dir.path().join("s")).unwrap();
+    let uid = uid_of(&dir);
+    let fits = padded_to(dir.path(), SUN_PATH - 1);
+    let env = env_socket(Some(format!("unix:{fits}")), None);
+    assert_eq!(
+        instance_socket(&env, dir.path(), uid),
+        Some(PathBuf::from(fits))
+    );
+    let too_long = padded_to(dir.path(), SUN_PATH);
+    let env = env_socket(Some(format!("unix:{too_long}")), None);
+    assert_eq!(instance_socket(&env, dir.path(), uid), None);
+}
+
+#[test]
+fn sun_path_matches_the_platform() {
+    let want = if cfg!(target_os = "linux") { 108 } else { 104 };
+    assert_eq!(SUN_PATH, want);
+}
+
+#[test]
+fn system_processes_pick_proc_only_when_it_exists() {
+    let with = SystemProcesses::new(true);
+    assert_eq!(with.proc_root, Some(PathBuf::from("/proc")));
+    assert_eq!(with.ps, &["ps"]);
+    assert_eq!(SystemProcesses::new(false).proc_root, None);
+}
+
+fn proc_tree(dir: &TempDir) -> SystemProcesses {
+    SystemProcesses {
+        proc_root: Some(dir.path().to_path_buf()),
+        ps: &["ps"],
+    }
+}
+
+#[test]
+fn system_processes_read_a_proc_tree() {
+    let dir = TempDir::new("loc-proc");
+    dir.write("77/environ", "A=1\0KITTY_WINDOW_ID=4\0");
+    dir.write("77/stat", "77 (claude) S 76 77 77 0");
+    let procs = proc_tree(&dir);
+    let env = kitty_env(77, &procs);
+    assert_eq!(env.window_id, Some(4));
+    assert_eq!(procs.parent(77, later()), Some(76));
+    assert_eq!(procs.environ(78), None);
+    assert_eq!(procs.parent(78, later()), None);
+}
+
+/// An environment of exactly `n` bytes that ends with `KITTY_WINDOW_ID=4`.
+fn environ_of_size(n: usize) -> String {
+    let tail = "KITTY_WINDOW_ID=4\0";
+    format!("P={}\0{tail}", "x".repeat(n - tail.len() - 3))
+}
+
+#[test]
+fn a_proc_file_of_one_mib_is_read_and_one_byte_more_is_not() {
+    let dir = TempDir::new("loc-cap");
+    dir.write("5/environ", &environ_of_size(1_048_576));
+    dir.write("6/environ", &environ_of_size(1_048_577));
+    let procs = proc_tree(&dir);
+    assert_eq!(procs.environ(5).map(|e| e.len()), Some(1_048_576));
+    assert_eq!(kitty_env(5, &procs).window_id, Some(4));
+    assert_eq!(procs.environ(6), None);
+    assert_eq!(kitty_env(6, &procs), no_env());
+}
+
+#[test]
+fn a_slow_ps_cannot_stretch_the_walk_past_its_deadline() {
+    // Each step answers pid + 1 after 0.3 s, so 32 steps with a second each would take 9.6 s.
+    let procs = SystemProcesses {
+        proc_root: None,
+        ps: &["/bin/sh", "-c", "sleep 0.3; echo $(($4 + 1))", "sh"],
+    };
+    let start = Instant::now();
+    assert_eq!(window_for(1000, &no_env(), &[], Some(&procs)), None);
+    let took = start.elapsed();
+    let ok = took >= Duration::from_millis(900) && took < Duration::from_millis(2500);
+    assert!(ok, "{took:?}");
+}
+
+/// What the real environment text says `name` is, read with the parser its form needs.
+fn value_in(env: &str, name: &str) -> Option<String> {
+    if env.contains('\0') {
+        parse_environ(env.as_bytes(), name)
+    } else {
+        parse_ps_env(env, name)
+    }
+}
+
+#[test]
+fn system_processes_read_this_process() {
+    let own = std::process::id();
+    let procs = SystemProcesses::new(Path::new("/proc/self").exists());
+    let env = procs.environ(own).unwrap();
+    assert_eq!(value_in(&env, "HOME"), std::env::var("HOME").ok());
+    let parent = procs.parent(own, later());
+    assert_eq!(parent, Some(std::os::unix::process::parent_id()));
+}
+
+#[test]
+fn ps_reads_this_process() {
+    let own = std::process::id();
+    let procs = SystemProcesses::new(false);
+    let parent = procs.parent(own, later());
+    assert_eq!(parent, Some(std::os::unix::process::parent_id()));
+    // Only macOS's ps prints the environment with -E.
+    if cfg!(target_os = "macos") {
+        let env = procs.environ(own).unwrap();
+        assert_eq!(parse_ps_env(&env, "HOME"), std::env::var("HOME").ok());
+    }
+}
+
+#[test]
+fn ps_of_a_missing_pid_gives_none() {
+    let procs = SystemProcesses::new(false);
+    assert_eq!(procs.parent(u32::MAX - 1, later()), None);
+}
