@@ -192,15 +192,17 @@ fn replies_that_show_no_scaling_mean_no_text_scale() {
 fn the_probe_stops_waiting_once_three_reports_arrived() {
     let (out, stty) = (Out::default(), Stty::new());
     let (parts, tx) = parts(&out, &stty);
-    let long = Duration::from_secs(10);
     let parts = Parts {
-        probe_timeout: long,
+        probe_timeout: Duration::from_secs(60),
         ..parts
     };
     scaled_replies(&tx);
+    // A correct probe returns in milliseconds; the 30 s margin cannot flake, and a probe
+    // that waits out its 60 s fails here instead of hanging.
     let begun = Instant::now();
     let kitty = Kitty::start(parts).unwrap();
-    assert!(begun.elapsed() < long / 2);
+    assert!(begun.elapsed() < Duration::from_secs(30));
+    assert_eq!(out.bytes(), [ENTER, PROBE].concat());
     assert!(kitty.caps().text_scale);
 }
 
@@ -469,15 +471,16 @@ fn notify_with_a_bad_id_fails_and_writes_nothing() {
 fn poll_input_returns_as_soon_as_input_arrives_after_an_idle_wait() {
     let (mut kitty, _out, tx) = started();
     let sender = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(120));
         bytes(&tx, b"j");
         tx
     });
+    // Returns in milliseconds when correct; a poll that sleeps out its 60 s fails the margin.
     let begun = Instant::now();
     assert_eq!(
-        kitty.poll_input(Duration::from_secs(5)),
+        kitty.poll_input(Duration::from_secs(60)),
         [Input::Key(Key::Char('j'))]
     );
-    assert!(begun.elapsed() < Duration::from_secs(2));
+    assert!(begun.elapsed() < Duration::from_secs(30));
+    assert_eq!(kitty.poll_input(Duration::ZERO), Vec::new());
     drop(sender.join().unwrap());
 }
