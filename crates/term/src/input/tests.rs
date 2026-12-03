@@ -1,4 +1,4 @@
-use super::{Decoder, MAX_PENDING};
+use super::{Decoder, ESC, MAX_PENDING, SKIP_LIMIT};
 use crate::{Input, Key};
 
 fn keys(bytes: &[u8]) -> Vec<Input> {
@@ -169,7 +169,7 @@ fn flush_gives_lone_escape_and_drops_partials() {
 
 /// An unfinished click report of exactly `len` bytes, whose id is `ab`.
 fn partial_click(len: usize) -> Vec<u8> {
-    let mut seq = b"\x1b]99;i=ab:p=".to_vec();
+    let mut seq = b"\x1b]99;i=ab:x=".to_vec();
     seq.resize(len, b'0');
     seq
 }
@@ -182,9 +182,66 @@ fn pending_of_exactly_the_limit_is_kept() {
 }
 
 #[test]
-fn pending_over_the_limit_is_discarded() {
+fn pending_over_the_limit_drops_the_rest_of_the_string() {
     let mut d = Decoder::new();
     assert_eq!(d.feed(&partial_click(MAX_PENDING + 1)), vec![]);
+    assert_eq!(d.feed(b"qq"), vec![]);
+    assert_eq!(d.feed(b"\x1b"), vec![]);
+    assert_eq!(d.feed(b"\\q"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn overflow_ending_on_esc_still_finds_the_terminator() {
+    let mut d = Decoder::new();
+    let mut seq = partial_click(MAX_PENDING);
+    seq.push(ESC);
+    assert_eq!(d.feed(&seq), vec![]);
+    assert_eq!(d.feed(b"\\q"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn pending_over_the_limit_drops_the_rest_of_a_csi() {
+    let mut d = Decoder::new();
+    let mut seq = b"\x1b[".to_vec();
+    seq.resize(MAX_PENDING + 1, b'1');
+    assert_eq!(d.feed(&seq), vec![]);
+    assert_eq!(d.feed(b"11"), vec![]);
+    assert_eq!(d.feed(b"Zq"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn bel_ends_a_dropped_string() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(&partial_click(MAX_PENDING + 1)), vec![]);
+    assert_eq!(d.feed(b"x\x07q"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn dropping_is_bounded() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(&partial_click(MAX_PENDING + 1)), vec![]);
+    assert_eq!(d.feed(&vec![b'x'; SKIP_LIMIT - 1]), vec![]);
+    assert_eq!(d.feed(b"q"), vec![]);
+    assert_eq!(d.feed(b"q"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn dropping_is_bounded_across_feeds() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(&partial_click(MAX_PENDING + 1)), vec![]);
+    for _ in 0..15 {
+        assert_eq!(d.feed(&vec![b'x'; MAX_PENDING]), vec![]);
+    }
+    assert_eq!(d.feed(&vec![b'x'; MAX_PENDING - 1]), vec![]);
+    assert_eq!(d.feed(b"q"), vec![]);
+    assert_eq!(d.feed(b"q"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn flush_ends_dropping() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(&partial_click(MAX_PENDING + 1)), vec![]);
+    assert_eq!(d.flush(), vec![]);
     assert_eq!(d.feed(b"q"), vec![k(Key::Char('q'))]);
 }
 
@@ -193,7 +250,47 @@ fn pending_is_counted_across_feeds() {
     let mut d = Decoder::new();
     assert_eq!(d.feed(&partial_click(MAX_PENDING)), vec![]);
     assert_eq!(d.feed(b"0"), vec![]);
-    assert_eq!(d.feed(b"q"), vec![k(Key::Char('q'))]);
+    assert_eq!(d.feed(b"\x07q"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn ss3_with_a_non_final_byte_is_escape_then_that_byte() {
+    assert_eq!(
+        keys(b"\x1bO1"),
+        vec![k(Key::Esc), k(Key::Char('O')), k(Key::Char('1'))]
+    );
+    assert_eq!(
+        keys(b"\x1bO\x01a"),
+        vec![k(Key::Esc), k(Key::Char('O')), k(Key::Char('a'))]
+    );
+}
+
+#[test]
+fn ss3_split_across_feeds_waits() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(b"\x1bO"), vec![]);
+    assert_eq!(d.feed(b"A"), vec![k(Key::Up)]);
+}
+
+#[test]
+fn dcs_is_not_a_click() {
+    assert_eq!(keys(b"\x1bP99;i=ab;\x1b\\"), vec![]);
+}
+
+#[test]
+fn apc_pm_and_sos_are_consumed_silently() {
+    assert_eq!(keys(b"\x1b_Gabc\x1b\\q"), vec![k(Key::Char('q'))]);
+    assert_eq!(keys(b"\x1b^abc\x1b\\q"), vec![k(Key::Char('q'))]);
+    assert_eq!(keys(b"\x1bXabc\x07q"), vec![k(Key::Char('q'))]);
+    assert_eq!(keys(b"\x1b]99;i=ab;\x1b\\"), vec![clicked("ab")]);
+}
+
+#[test]
+fn other_p_values_are_not_clicks() {
+    assert_eq!(keys(b"\x1b]99;i=ab:p=close;\x1b\\"), vec![]);
+    assert_eq!(keys(b"\x1b]99;p=close:i=ab;\x1b\\"), vec![]);
+    assert_eq!(keys(b"\x1b]99;i=ab:p=;\x1b\\"), vec![]);
+    assert_eq!(keys(b"\x1b]99;i=ab:p=report;\x1b\\"), vec![clicked("ab")]);
 }
 
 #[test]

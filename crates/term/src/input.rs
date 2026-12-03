@@ -16,6 +16,42 @@ const BEL: u8 = 0x07;
 #[derive(Debug, Default)]
 pub struct Decoder {
     pending: Vec<u8>,
+    skip: Option<Skip>,
+}
+
+/// The most bytes dropped while looking for the end of an oversized sequence, so that a
+/// stream that never ends it cannot hold the decoder forever.
+const SKIP_LIMIT: usize = 16 * MAX_PENDING;
+
+/// An oversized sequence being dropped up to its end.
+#[derive(Debug)]
+struct Skip {
+    /// A string ends at BEL or ESC and a backslash; a CSI ends at a final byte.
+    string: bool,
+    /// The last byte dropped was ESC.
+    esc: bool,
+    /// Bytes dropped so far.
+    seen: usize,
+}
+
+impl Skip {
+    /// How many of `bytes` belong to the dropped sequence, or `None` if all of them do and
+    /// the end has not come.
+    fn advance(&mut self, bytes: &[u8]) -> Option<usize> {
+        for (i, &b) in bytes.iter().enumerate() {
+            let ended = if self.string {
+                b == BEL || (self.esc && b == b'\\')
+            } else {
+                (0x40..=0x7e).contains(&b)
+            };
+            self.esc = b == ESC;
+            if ended || self.seen + i + 1 >= SKIP_LIMIT {
+                return Some(i + 1);
+            }
+        }
+        self.seen += bytes.len();
+        None
+    }
 }
 
 /// What reading the front of the pending bytes gave.
@@ -36,6 +72,14 @@ impl Decoder {
     /// Adds `bytes` and returns every input now complete, oldest first. An incomplete
     /// sequence waits for the next call; more than `MAX_PENDING` waiting bytes are discarded.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Input> {
+        let mut bytes = bytes;
+        if let Some(skip) = &mut self.skip {
+            let Some(n) = skip.advance(bytes) else {
+                return Vec::new();
+            };
+            bytes = bytes.get(n..).unwrap_or_default();
+            self.skip = None;
+        }
         self.pending.extend_from_slice(bytes);
         let mut out = Vec::new();
         let mut at = 0;
@@ -50,6 +94,14 @@ impl Decoder {
         }
         self.pending.drain(..at);
         if self.pending.len() > MAX_PENDING {
+            // What is left is the start of one sequence; its tail must not arrive as keys.
+            let string = self.pending.get(1) != Some(&b'[');
+            let esc = self.pending.last() == Some(&ESC);
+            self.skip = Some(Skip {
+                string,
+                esc,
+                seen: 0,
+            });
             self.pending.clear();
         }
         out
@@ -60,6 +112,7 @@ impl Decoder {
     pub fn flush(&mut self) -> Vec<Input> {
         let lone_esc = self.pending == [ESC];
         self.pending.clear();
+        self.skip = None;
         if lone_esc {
             vec![Input::Key(Key::Esc)]
         } else {
@@ -118,10 +171,11 @@ fn escape(buf: &[u8]) -> Step {
     match buf.get(1) {
         None => Step::Wait,
         Some(b'[') => csi(buf),
-        Some(b']' | b'P') => string(buf),
+        Some(b']' | b'P' | b'_' | b'^' | b'X') => string(buf),
         Some(b'O') => match buf.get(2) {
             None => Step::Wait,
-            Some(&b) => Step::Took(3, arrow(b).map(Input::Key)),
+            Some(&b) if (0x40..=0x7e).contains(&b) => Step::Took(3, arrow(b).map(Input::Key)),
+            Some(_) => key(Key::Esc),
         },
         Some(_) => key(Key::Esc),
     }
@@ -179,7 +233,7 @@ fn numbers(params: &[u8]) -> Option<Vec<u16>> {
         .collect()
 }
 
-/// An OSC or DCS string, ended by BEL or by ESC followed by a backslash.
+/// An OSC, DCS, APC, PM or SOS string, ended by BEL or by ESC followed by a backslash.
 fn string(buf: &[u8]) -> Step {
     for (i, &b) in buf.iter().enumerate().skip(2) {
         match b {
@@ -205,6 +259,11 @@ fn osc_input(buf: &[u8], end: usize) -> Option<Input> {
     let mut parts = body.splitn(3, ';');
     let (code, meta, payload) = (parts.next()?, parts.next()?, parts.next()?);
     if code != "99" || !payload.is_empty() {
+        return None;
+    }
+    // Only an activation is a click; `p=close` and the like are not.
+    let mut keys = meta.split(':');
+    if keys.any(|kv| kv.starts_with("p=") && kv != "p=report") {
         return None;
     }
     let id = meta.split(':').find_map(|kv| kv.strip_prefix("i="))?;
