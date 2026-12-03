@@ -38,7 +38,7 @@ impl RenameState {
     pub fn new(id: &str, current: &str) -> RenameState {
         RenameState {
             id: id.to_string(),
-            buffer: current.to_string(),
+            buffer: current.chars().take(MAX_CHARS).collect(),
         }
     }
 
@@ -85,6 +85,12 @@ mod tests {
         type_all(&mut r, "cd");
         assert_eq!(r.buffer, "abcd");
         assert_eq!(r.id, "s1");
+    }
+
+    #[test]
+    fn a_long_current_name_is_capped_on_entry() {
+        let r = RenameState::new("s1", &"x".repeat(40));
+        assert_eq!(r.buffer, "x".repeat(24));
     }
 
     #[test]

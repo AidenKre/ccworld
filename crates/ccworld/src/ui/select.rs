@@ -67,7 +67,17 @@ pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
         .iter()
         .filter(|r| r.1 > 0)
         .min_by_key(|r| (r.1 + 2 * r.2, r.0));
-    let pick = ahead.or_else(|| rel.iter().min_by_key(|r| (r.1, r.2, r.0)));
+    // When the far side is `from`'s own line, rank by index order after `from` so repeated
+    // presses visit the whole line instead of bouncing between two ships.
+    let pick = ahead.or_else(|| {
+        rel.iter().min_by_key(|r| {
+            if r.1 == 0 {
+                (r.1, 0, r.0 < from, r.0)
+            } else {
+                (r.1, r.2, false, r.0)
+            }
+        })
+    });
     pick.map(|r| r.0)
 }
 
@@ -266,6 +276,15 @@ mod tests {
         assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
         let pts = [(5, 0), (5, 10), (6, 90)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+    }
+
+    #[test]
+    fn nearest_wrap_cycles_a_shared_column_in_index_order() {
+        let pts = [(5, 0), (5, 10), (5, 20)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        assert_eq!(nearest(1, Dir::Right, &pts), Some(2));
+        assert_eq!(nearest(2, Dir::Right, &pts), Some(0));
+        assert_eq!(nearest(1, Dir::Left, &pts), Some(2));
     }
 
     #[test]
