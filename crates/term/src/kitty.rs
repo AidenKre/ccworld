@@ -1,3 +1,256 @@
-//! `Kitty`, the `Terminal` for kitty, and `open()`.
+//! `Kitty`, the `Terminal` for kitty: raw mode, the text-size probe, diffed frames, decoded
+//! input, notifications, and the terminal put back on drop. Remote control and `open()` come
+//! with the worker.
 //!
 //! Must not know: the app's types.
+
+use crate::diff::diff;
+use crate::input::Decoder;
+use crate::notify::notification_bytes;
+use crate::textsize::{PROBE, scale_supported};
+use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size};
+use crate::{Caps, Frame, Input, Notification, Terminal};
+use std::collections::VecDeque;
+use std::io::{self, Write};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[cfg(test)]
+mod tests;
+
+/// How long input may pause before a partial sequence is given up on: a lone Escape becomes
+/// `Key::Esc`, anything else is dropped. Kitty sends a whole sequence in one write, so a gap
+/// this long means the person pressed Escape on its own.
+const IDLE: Duration = Duration::from_millis(50);
+
+/// The size assumed when `stty size` gives no answer, until the terminal reports one.
+const FALLBACK_SIZE: (u16, u16) = (80, 24);
+
+/// Why window switching does not work, while remote control is not set up.
+pub const REMOTE_OFF: &str = "window switching is not set up";
+
+/// One message on the input channel: bytes read from standard input, or the answer to a
+/// remote call. Both share a channel so that `poll_input` wakes for either.
+#[derive(Debug)]
+pub enum Incoming {
+    /// Raw bytes from standard input, to be decoded.
+    Bytes(Vec<u8>),
+    /// An answer that is already an `Input`, passed through as it is.
+    Reply(Input),
+}
+
+/// What `Kitty::start` needs, so that tests can hand in fakes for every piece.
+pub struct Parts {
+    /// Where escape bytes go: the terminal.
+    pub out: Box<dyn Write + Send>,
+    /// Standard input's bytes and remote answers.
+    pub incoming: mpsc::Receiver<Incoming>,
+    /// Runs `stty`.
+    pub runner: Box<dyn Runner>,
+    /// How long to wait for the answers to the text-size probe.
+    pub probe_timeout: Duration,
+}
+
+/// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
+pub struct Kitty {
+    /// Where escape bytes go.
+    out: Box<dyn Write + Send>,
+    /// Standard input's bytes and remote answers.
+    incoming: mpsc::Receiver<Incoming>,
+    /// Runs `stty`.
+    runner: Box<dyn Runner>,
+    /// Turns standard input's bytes into `Input`s.
+    decoder: Decoder,
+    /// The frame on screen, or `None` when the screen's content is unknown.
+    prev: Option<Frame>,
+    /// What the probe found.
+    caps: Caps,
+    /// The size as (cols, rows).
+    size: (u16, u16),
+    /// The settings `stty -g` saved, restored on drop.
+    saved: Option<String>,
+    /// Reused for each frame's bytes.
+    buf: Vec<u8>,
+    /// Inputs not yet returned by `poll_input`.
+    pending: VecDeque<Input>,
+    /// When bytes last arrived on standard input.
+    last_bytes: Instant,
+}
+
+impl Kitty {
+    /// Saves the terminal's settings and switches to raw mode, reads the size, enters the full
+    /// screen and probes for scaled text, waiting at most `parts.probe_timeout` for the
+    /// answers; none in time means no scaled text. Input that arrives during the probe is
+    /// kept for `poll_input`. On failure the terminal is put back as it was.
+    pub fn start(parts: Parts) -> io::Result<Kitty> {
+        let mut kitty = Kitty {
+            out: parts.out,
+            incoming: parts.incoming,
+            runner: parts.runner,
+            decoder: Decoder::new(),
+            prev: None,
+            caps: Caps::default(),
+            size: FALLBACK_SIZE,
+            saved: None,
+            buf: Vec::new(),
+            pending: VecDeque::new(),
+            last_bytes: Instant::now(),
+        };
+        // From here every early return drops `kitty`, which leaves the full screen and
+        // restores whatever was saved.
+        kitty.saved = Some(save_and_raw(kitty.runner.as_ref())?);
+        if let Some(size) = size(kitty.runner.as_ref()) {
+            kitty.size = size;
+        }
+        kitty.out.write_all(&[ENTER, PROBE].concat())?;
+        kitty.out.flush()?;
+        let cols = kitty.probe(parts.probe_timeout);
+        kitty.caps.text_scale = scale_supported(&cols);
+        Ok(kitty)
+    }
+
+    /// The settings saved at start, for restoring the terminal from a panic hook.
+    pub fn saved_mode(&self) -> Option<&str> {
+        self.saved.as_deref()
+    }
+
+    /// Collects the columns of the first three cursor reports arriving within `timeout`.
+    fn probe(&mut self, timeout: Duration) -> Vec<u16> {
+        let begun = Instant::now();
+        let mut cols = Vec::new();
+        while cols.len() < 3 {
+            let left = timeout.saturating_sub(begun.elapsed());
+            let Ok(msg) = self.incoming.recv_timeout(left) else {
+                break;
+            };
+            self.take(msg, Some(&mut cols));
+        }
+        cols
+    }
+
+    /// Decodes `msg` into `pending`. Cursor reports go to `reports`, or are dropped without it.
+    fn take(&mut self, msg: Incoming, reports: Option<&mut Vec<u16>>) {
+        match msg {
+            Incoming::Bytes(bytes) => {
+                self.last_bytes = Instant::now();
+                let inputs = self.decoder.feed(&bytes);
+                self.keep(inputs, reports);
+            }
+            Incoming::Reply(input) => self.pending.push_back(input),
+        }
+    }
+
+    /// Moves decoded `inputs` into `pending`, noting resizes on the way.
+    fn keep(&mut self, inputs: Vec<Input>, mut reports: Option<&mut Vec<u16>>) {
+        for input in inputs {
+            match input {
+                Input::CursorReport { col, .. } => {
+                    if let Some(reports) = reports.as_deref_mut() {
+                        reports.push(col);
+                    }
+                }
+                Input::Resize { cols, rows } => {
+                    self.size = (cols, rows);
+                    self.pending.push_back(input);
+                }
+                _ => self.pending.push_back(input),
+            }
+        }
+    }
+}
+
+impl Terminal for Kitty {
+    fn size(&self) -> (u16, u16) {
+        self.size
+    }
+
+    fn caps(&self) -> Caps {
+        self.caps
+    }
+
+    fn poll_input(&mut self, timeout: Duration) -> Vec<Input> {
+        let begun = Instant::now();
+        loop {
+            let left = timeout.saturating_sub(begun.elapsed());
+            // Waits are cut to `IDLE` so a partial sequence is given up on in time; once
+            // something is ready, only what has already arrived is taken.
+            let wait = if self.pending.is_empty() {
+                left.min(IDLE)
+            } else {
+                Duration::ZERO
+            };
+            match self.incoming.recv_timeout(wait) {
+                Ok(msg) => self.take(msg, None),
+                Err(e) => {
+                    // Flushing on every idle wait also clears the decoder's discard state
+                    // after an oversized sequence.
+                    if self.last_bytes.elapsed() >= IDLE {
+                        let inputs = self.decoder.flush();
+                        self.keep(inputs, None);
+                    }
+                    let gone = e == RecvTimeoutError::Disconnected;
+                    if gone && self.pending.is_empty() {
+                        // Nothing can arrive any more; returning early would make the caller
+                        // spin.
+                        thread::sleep(left);
+                    }
+                    if gone || !self.pending.is_empty() || left <= wait {
+                        break;
+                    }
+                }
+            }
+        }
+        self.pending.drain(..).collect()
+    }
+
+    fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        self.buf.clear();
+        diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let written = self
+            .out
+            .write_all(&self.buf)
+            .and_then(|()| self.out.flush());
+        match (&written, &mut self.prev) {
+            // A failed write leaves the screen unknown, so the next frame repaints it all.
+            (Err(_), _) => self.prev = None,
+            (Ok(()), Some(prev)) => prev.clone_from(frame),
+            (Ok(()), None) => self.prev = Some(frame.clone()),
+        }
+        written
+    }
+
+    fn notify(&mut self, n: &Notification) -> io::Result<()> {
+        let bytes = notification_bytes(n)?;
+        self.out.write_all(&bytes)?;
+        self.out.flush()
+    }
+
+    fn focus_session(&mut self, pid: u32) {
+        let result = Err(REMOTE_OFF.to_string());
+        self.pending.push_back(Input::Switched { pid, result });
+    }
+
+    fn request_focused(&mut self, _pids: &[u32]) {}
+
+    fn remote_status(&self) -> Option<String> {
+        Some(REMOTE_OFF.to_string())
+    }
+}
+
+impl Drop for Kitty {
+    fn drop(&mut self) {
+        // Nothing can be done about a failure here, and the restore must still be tried.
+        match self.out.write_all(LEAVE).and_then(|()| self.out.flush()) {
+            Ok(()) | Err(_) => {}
+        }
+        if let Some(saved) = &self.saved {
+            match restore(self.runner.as_ref(), saved) {
+                Ok(()) | Err(_) => {}
+            }
+        }
+    }
+}
