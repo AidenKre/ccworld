@@ -3,6 +3,7 @@
 //! uses integers, and nothing prints. It reads source text only and knows no program types.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Where a rule applies.
@@ -175,13 +176,13 @@ fn code_lines(text: &str) -> Vec<(usize, &str)> {
             if decl.starts_with("mod ") && next.trim_end().ends_with(';') {
                 i += 2;
             } else if decl.starts_with("mod ") && next.trim_end().ends_with('{') {
-                let mut depth = 0_i32;
+                let mut depth = 0_usize;
                 i += 1;
                 while i < lines.len() {
-                    depth += lines[i].matches('{').count() as i32;
-                    depth -= lines[i].matches('}').count() as i32;
+                    let opened = depth + lines[i].matches('{').count();
+                    depth = opened.saturating_sub(lines[i].matches('}').count());
                     i += 1;
-                    if depth <= 0 {
+                    if depth == 0 {
                         break;
                     }
                 }
@@ -229,47 +230,46 @@ fn is_test_file(path: &Path) -> bool {
     )
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
+/// The sorted entries of a directory.
+fn children(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut entries = fs::read_dir(dir)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<io::Result<Vec<_>>>()?;
     entries.sort();
-    for p in entries {
+    Ok(entries)
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    for p in children(dir)? {
         if p.is_dir() {
-            walk(&p, out);
+            walk(&p, out)?;
         } else if p.extension().is_some_and(|e| e == "rs") {
             out.push(p);
         }
     }
+    Ok(())
 }
 
 /// Every `crates/*/src/**/*.rs` as a `/`-separated path relative to the root.
-fn source_files(root: &Path) -> Vec<String> {
-    let mut crates: Vec<PathBuf> = fs::read_dir(root.join("crates"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    crates.sort();
+fn source_files(root: &Path) -> io::Result<Vec<String>> {
     let mut files = Vec::new();
-    for c in crates {
+    for c in children(&root.join("crates"))? {
         let src = c.join("src");
         if src.is_dir() {
-            walk(&src, &mut files);
+            walk(&src, &mut files)?;
         }
     }
-    files
+    Ok(files
         .iter()
         .filter(|f| !is_test_file(f))
+        .filter_map(|f| f.strip_prefix(root).ok())
         .map(|f| {
-            f.strip_prefix(root)
-                .unwrap()
-                .components()
+            f.components()
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join("/")
         })
-        .collect()
+        .collect())
 }
 
 fn root() -> PathBuf {
@@ -280,7 +280,7 @@ fn root() -> PathBuf {
 fn the_tree_respects_every_boundary() {
     let root = root();
     let mut all = Vec::new();
-    for path in source_files(&root) {
+    for path in source_files(&root).unwrap() {
         let text = fs::read_to_string(root.join(&path)).unwrap();
         all.extend(check(&path, &text));
     }
@@ -297,13 +297,17 @@ fn the_tree_respects_every_boundary() {
 
 #[test]
 fn the_walker_sees_all_three_crates() {
-    let files = source_files(&root());
+    let files = source_files(&root()).unwrap();
     for expected in
         "crates/term/src/lib.rs crates/json/src/lib.rs crates/ccworld/src/lib.rs".split(' ')
     {
         assert!(files.iter().any(|f| f == expected), "missing {expected}");
     }
     assert!(!files.iter().any(|f| f.ends_with("/testutil.rs")));
+}
+
+fn assert_clean(path: &str, text: &str) {
+    assert_eq!(check(path, text), Vec::<Violation>::new(), "{path}");
 }
 
 fn rules_hit(path: &str, text: &str) -> Vec<&'static str> {
@@ -317,7 +321,7 @@ fn env_is_read_only_in_main() {
         rules_hit("crates/ccworld/src/paths.rs", text),
         ["env only at the edge"]
     );
-    assert!(check("crates/ccworld/src/main.rs", text).is_empty());
+    assert_clean("crates/ccworld/src/main.rs", text);
     for p in ["env::vars", "env::home_dir", "env::temp_dir", "current_exe"] {
         assert_eq!(
             rules_hit("crates/term/src/rc.rs", p),
@@ -335,8 +339,8 @@ fn tty_is_confined_to_the_adapter_and_main() {
             ["tty"],
             "{p}"
         );
-        assert!(check("crates/term/src/tty.rs", p).is_empty());
-        assert!(check("crates/ccworld/src/main.rs", p).is_empty());
+        assert_clean("crates/term/src/tty.rs", p);
+        assert_clean("crates/ccworld/src/main.rs", p);
     }
 }
 
@@ -347,7 +351,7 @@ fn spawning_is_confined_to_three_files() {
     for ok in "crates/ccworld/src/sys.rs crates/ccworld/src/statusline.rs crates/term/src/tty.rs"
         .split(' ')
     {
-        assert!(check(ok, text).is_empty(), "{ok}");
+        assert_clean(ok, text);
     }
 }
 
@@ -366,7 +370,7 @@ fn terminal_words_stay_in_the_term_crate() {
             ["terminal words"],
             "{p}"
         );
-        assert!(check("crates/term/src/diff.rs", p).is_empty(), "{p}");
+        assert_clean("crates/term/src/diff.rs", p);
     }
 }
 
@@ -377,10 +381,10 @@ fn whole_file_reads_are_confined() {
             rules_hit("crates/ccworld/src/names_file.rs", p),
             ["whole-file reads"]
         );
-        assert!(check("crates/ccworld/src/sys.rs", p).is_empty());
-        assert!(check("crates/term/src/locate.rs", p).is_empty());
+        assert_clean("crates/ccworld/src/sys.rs", p);
+        assert_clean("crates/term/src/locate.rs", p);
     }
-    assert!(check("crates/ccworld/src/names_file.rs", "fs::read_dir(p)").is_empty());
+    assert_clean("crates/ccworld/src/names_file.rs", "fs::read_dir(p)");
 }
 
 #[test]
@@ -392,7 +396,7 @@ fn json_is_used_only_where_files_are_parsed() {
     );
     assert_eq!(rules_hit("crates/term/src/diff.rs", text), ["JSON users"]);
     for ok in "crates/ccworld/src/claude/sessions.rs crates/ccworld/src/events.rs crates/ccworld/src/events/reader.rs crates/ccworld/src/names_file.rs crates/ccworld/src/statusline.rs crates/ccworld/src/setup.rs crates/ccworld/src/setup/files.rs crates/ccworld/src/bench.rs crates/ccworld/src/bench/live.rs crates/ccworld/src/app/slow.rs crates/term/src/rc.rs crates/term/src/ls.rs crates/term/src/worker.rs".split(' ') {
-        assert!(check(ok, text).is_empty(), "{ok}");
+        assert_clean(ok, text);
     }
 }
 
@@ -403,7 +407,7 @@ fn the_model_imports_neither_ui_nor_term() {
             rules_hit("crates/ccworld/src/model/fleet.rs", p),
             ["model purity"]
         );
-        assert!(check("crates/ccworld/src/app/run.rs", p).is_empty());
+        assert_clean("crates/ccworld/src/app/run.rs", p);
     }
 }
 
@@ -418,8 +422,8 @@ fn the_art_has_no_floats() {
         rules_hit("crates/ccworld/src/render/octant.rs", "as f64"),
         ["integer art"]
     );
-    assert!(check("crates/ccworld/src/ui/compose.rs", text).is_empty());
-    assert!(check("crates/ccworld/src/world/scene.rs", "let buf32 = 1; f320").is_empty());
+    assert_clean("crates/ccworld/src/ui/compose.rs", text);
+    assert_clean("crates/ccworld/src/world/scene.rs", "let buf32 = 1; f320");
 }
 
 #[test]
@@ -432,12 +436,9 @@ fn nothing_prints() {
 
 #[test]
 fn comment_lines_are_ignored() {
-    assert!(
-        check(
-            "crates/ccworld/src/ui/hud.rs",
-            "    // kitty\n/// kitty\n//! kitty"
-        )
-        .is_empty()
+    assert_clean(
+        "crates/ccworld/src/ui/hud.rs",
+        "    // kitty\n/// kitty\n//! kitty",
     );
     assert_eq!(
         rules_hit("crates/ccworld/src/ui/hud.rs", "let a = 1; // kitty"),
