@@ -14,6 +14,7 @@ mod entries;
 mod font;
 mod gif;
 mod labels;
+mod layout;
 mod raster;
 mod samples;
 #[cfg(test)]
