@@ -164,6 +164,12 @@ pub fn small_json_lines() -> Vec<String> {
 /// One frame's measurements: microseconds, cells written, bytes written.
 type Sample = (u64, u64, u64);
 
+/// Animation clock and wall clock, in milliseconds, of frame `i`.
+fn tick_times(i: u32) -> (u64, u64) {
+    let t_ms = u64::from(i) * STEP_MS;
+    (t_ms, NOW_MS + t_ms)
+}
+
 /// Paints `frames` frames of the synthetic fleet, timing compose + diff for each.
 fn measure(frames: u32) -> Vec<Sample> {
     let view = synthetic_fleet(NOW_MS);
@@ -174,13 +180,13 @@ fn measure(frames: u32) -> Vec<Sample> {
     let mut out = Vec::new();
     let mut samples = Vec::new();
     for i in 0..frames {
-        let t_ms = u64::from(i) * STEP_MS;
+        let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
             view: &view,
             selected: None,
             rename: None,
             notices: &[],
-            now_ms: NOW_MS + t_ms,
+            now_ms,
             offset_at: offset,
             t_ms,
         };

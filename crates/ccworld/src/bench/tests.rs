@@ -88,3 +88,102 @@ fn run_bench_writes_one_labelled_line() {
     }
     assert!(report.bytes.max > 0);
 }
+
+#[test]
+fn ticks_advance_by_the_step() {
+    assert_eq!(tick_times(0), (0, NOW_MS));
+    assert_eq!(tick_times(3), (600, NOW_MS + 600));
+}
+
+#[test]
+fn measure_returns_one_sample_per_frame() {
+    assert_eq!(measure(0).len(), 0);
+    assert_eq!(measure(2).len(), 2);
+}
+
+#[test]
+fn time_us_measures_elapsed_microseconds() {
+    let us = time_us(|| std::thread::sleep(std::time::Duration::from_millis(5)));
+    assert!((5_000..5_000_000).contains(&us), "{us}");
+}
+
+#[test]
+fn stats_rounds_mean_down_and_ranks_up() {
+    let one = stats(&mut [7]);
+    assert_eq!((one.mean, one.p95, one.p99, one.max), (7, 7, 7, 7));
+    assert_eq!(stats(&mut [1, 2]).mean, 1);
+    let mut v: Vec<u64> = (1..=20).collect();
+    let s = stats(&mut v);
+    assert_eq!((s.p95, s.p99), (19, 20));
+}
+
+#[test]
+fn fleet_sessions_carry_their_fields() {
+    let now = NOW_MS;
+    let fleet = synthetic_fleet(now);
+    assert_eq!((fleet.total, fleet.hidden_anchored), (12, 0));
+    for (i, s) in fleet.ships.iter().enumerate() {
+        let n = u32::try_from(i).unwrap_or(0);
+        assert_eq!(s.pid, 1000 + n);
+        assert_eq!(s.id, format!("bench-session-{i:02}"));
+        assert_eq!(s.tokens_per_sec, 40 + n);
+        assert_eq!(s.subagents, u32::from(n % 3 == 0));
+        assert_eq!(s.turn_started_ms, Some(now - 20_000));
+    }
+    let blocked = Activity::Blocked {
+        reason: BlockReason::Permission {
+            tool: "Bash".to_string(),
+        },
+        since_ms: now - 30_000,
+    };
+    assert_eq!(fleet.ships[4].activity, blocked);
+    assert_eq!(
+        fleet.ships[6].activity,
+        Activity::Done {
+            since_ms: now - 60_000
+        }
+    );
+    let error = Activity::Error {
+        message: "request failed".to_string(),
+        since_ms: now - 90_000,
+    };
+    assert_eq!(fleet.ships[8].activity, error);
+    let anchored = Activity::Anchored {
+        since_ms: now - 600_000,
+    };
+    assert_eq!(fleet.ships[9].activity, anchored);
+}
+
+#[test]
+fn big_line_stops_within_one_chunk_of_4_mib() {
+    let line = big_json_line();
+    assert!(line.len() < 4 * 1024 * 1024 + 100);
+    assert!(line.ends_with("\"}"));
+}
+
+#[test]
+fn small_lines_are_exactly_320_bytes() {
+    assert!(small_json_lines().iter().all(|l| l.len() == 320));
+}
+
+#[test]
+fn report_line_carries_the_report_numbers() {
+    let mut out = Vec::new();
+    let r = run_bench(3, &mut out).unwrap_or_default();
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let want = format!(
+        "frames 3 · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{} · json 4MiB µs {} · json 10k µs {}\n",
+        r.frame_us.mean,
+        r.frame_us.p99,
+        r.changed_cells.mean,
+        r.changed_cells.p95,
+        r.bytes.mean,
+        r.bytes.p95,
+        r.bytes.max,
+        r.json_big_us,
+        r.json_small_us
+    );
+    assert_eq!(text, want);
+    assert!(r.changed_cells.max > 0 && r.bytes.mean <= r.bytes.max);
+    assert!(r.frame_us.mean <= r.frame_us.max);
+}
