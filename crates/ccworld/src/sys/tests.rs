@@ -253,6 +253,17 @@ fn write_atomic_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
 }
 
 #[test]
+fn write_atomic_unsynced_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
+    let dir = TempDir::new("unsynced");
+    let file = dir.write("snap.json", "old and longer");
+    write_atomic_unsynced(&file, b"new", 0o600).unwrap();
+    assert_eq!(read_with_mode(&file), (b"new".to_vec(), 0o600));
+    assert_eq!(temp_files(dir.path()), 0);
+    let missing_name = dir.path().join("..");
+    assert!(write_atomic_unsynced(&missing_name, b"x", 0o600).is_err());
+}
+
+#[test]
 fn create_temp_steps_over_planted_links_without_following_them() {
     let dir = TempDir::new("planted");
     let victim = dir.write("victim", "untouched");

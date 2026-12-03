@@ -227,6 +227,16 @@ fn denied(path: &Path, problem: &str) -> io::Error {
 /// (so a planted link is never followed and concurrent writers never share one), synced,
 /// then renamed over `path`. The temp file is removed if any step fails.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    write_atomic_with(path, bytes, mode, true)
+}
+
+/// [`write_atomic`] without the sync, for files that are rewritten constantly and lost
+/// without harm: a crash may leave the old content or an empty file, never a part.
+pub(crate) fn write_atomic_unsynced(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    write_atomic_with(path, bytes, mode, false)
+}
+
+fn write_atomic_with(path: &Path, bytes: &[u8], mode: u32, sync: bool) -> io::Result<()> {
     let Some(name) = path.file_name() else {
         return Err(ErrorKind::InvalidInput.into());
     };
@@ -235,7 +245,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let written = file
         .set_permissions(Permissions::from_mode(mode))
         .and_then(|()| file.write_all(bytes))
-        .and_then(|()| file.sync_all())
+        .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
         .and_then(|()| fs::rename(&tmp, path));
     if written.is_err() {
         // The write's own error is the one worth reporting.
