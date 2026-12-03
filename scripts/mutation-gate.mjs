@@ -12,6 +12,7 @@
 //        2 the check could not run
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -65,9 +66,13 @@ mkdirSync('target', { recursive: true });
 rmSync('target/mutants.out', { recursive: true, force: true });
 writeFileSync('target/mutants.diff', diff);
 
+// Run one mutant per two cores, at most four. Serially, a 264-mutant change took 15 to over 30
+// minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
+// the tree, so more jobs than half the cores slow the builds down.
+const jobs = String(Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))));
 const run = spawnSync(
   'cargo',
-  ['mutants', '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--all-features', '--', '--locked'],
+  ['mutants', '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--all-features', '--', '--locked'],
   { stdio: 'inherit' },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
