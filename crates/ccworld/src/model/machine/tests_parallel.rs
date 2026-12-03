@@ -242,3 +242,40 @@ fn a_stopped_subagent_keeps_only_its_end() {
         [&Some("a2".to_owned())]
     );
 }
+
+#[test]
+fn a_result_closes_its_own_block_before_a_notice_block() {
+    // The notice stands in for a missed PermissionRequest, so it names no tool of its own.
+    let notice_then_bash = [
+        "6000 Notification n=permission_prompt",
+        "7000 PermissionRequest t=Bash d=y",
+    ];
+    let bash_done = "8000 PostToolUse t=Bash d=y i=b2";
+    check_polls(
+        "own block closed",
+        &notice_then_bash,
+        bash_done,
+        quiet(blocked(perm("permission"), 6000)),
+    );
+    let polls: [&[&str]; 3] = [
+        &notice_then_bash,
+        &[bash_done],
+        &["9000 PostToolUse t=Read i=r9"],
+    ];
+    let (t, out) = run_polls(BUSY, &polls);
+    assert_eq!(
+        (t.activity(), out),
+        (&W, vec![]),
+        "next result clears notice"
+    );
+}
+
+#[test]
+fn a_result_closes_a_notice_block_left_alone() {
+    check_polls(
+        "notice block alone",
+        &["6000 Notification n=permission_prompt"],
+        "8000 PostToolUse t=Bash d=y i=b2",
+        quiet(W),
+    );
+}

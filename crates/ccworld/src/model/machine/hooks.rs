@@ -69,7 +69,15 @@ fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 
 fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.answers(&ev.agent_id).add_result(ev);
-    if let Some(i) = t.blocks.iter().position(|b| b.resolved_by(ev)) {
+    // A notice block names no tool, so any result of its agent resolves it; the call's own
+    // block comes first, or that block would wait on a result already spent.
+    let own = |b: &super::Block| b.call.tool.is_some() && b.resolved_by(ev);
+    if let Some(i) = t
+        .blocks
+        .iter()
+        .position(own)
+        .or_else(|| t.blocks.iter().position(|b| b.resolved_by(ev)))
+    {
         t.blocks.remove(i);
     }
     if t.settle(Activity::Working, out) {
