@@ -15,6 +15,7 @@ mod font;
 mod gif;
 mod raster;
 mod samples;
+mod ship_sprite;
 #[cfg(test)]
 mod tests;
 
