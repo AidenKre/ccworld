@@ -62,20 +62,29 @@ fn ev(spec: &str, seq: usize) -> EventLine {
 }
 
 fn run(busy: bool, events: &[&str]) -> (Tracker, Vec<Transition>) {
+    run_polls(busy, &[events])
+}
+
+/// Feeds each batch to its own `step`, as successive polls do; returns the last step's
+/// transitions.
+fn run_polls(busy: bool, polls: &[&[&str]]) -> (Tracker, Vec<Transition>) {
     let f = file(Some(if busy {
         SessionStatus::Busy
     } else {
         SessionStatus::Idle
     }));
     let mut t = Tracker::new(&f, 0);
-    let evs: Vec<EventLine> = events.iter().enumerate().map(|(i, s)| ev(s, i)).collect();
-    let step = Step {
-        now_ms: 1_000_000,
-        file: &f,
-        events: &evs,
-        transcript: None,
-    };
-    let out = t.step(&step);
+    let mut out = Vec::new();
+    for events in polls {
+        let evs: Vec<EventLine> = events.iter().enumerate().map(|(i, s)| ev(s, i)).collect();
+        let step = Step {
+            now_ms: 1_000_000,
+            file: &f,
+            events: &evs,
+            transcript: None,
+        };
+        out = t.step(&step);
+    }
     (t, out)
 }
 
@@ -181,8 +190,15 @@ fn prompts_block() {
             => bash_held();
         "Notification alone": BUSY ["50 Notification n=permission_prompt"]
             => held(perm("permission"), 50);
-        "another reason keeps since": BUSY [BASH, ASK_LATER]
-            => (blocked(Q, 100), vec![blk(perm("Bash"), 100)]);
+        "the same agent's next prompt replaces": BUSY [BASH, ASK_LATER]
+            => (blocked(Q, 110), vec![blk(perm("Bash"), 100)]);
+        "a second agent's prompt adds no notice": BUSY
+            [SUB_BASH, "105 PermissionRequest t=Edit a=a2"] => bash_held();
+        "a notice while a subagent waits": BUSY
+            [SUB_BASH, "6100 Notification n=permission_prompt"] => bash_held();
+        "ids fill only from the same agent": BUSY ["100 PermissionRequest t=Ask d=x a=a1",
+            "105 PreToolUse t=Ask i=Y a=a2", "110 PostToolUse t=Ask i=Y a=a2",
+            "120 PostToolUse t=Ask i=Y d=z a=a1"] => held(Q, 100);
         "block, clear, block again": BUSY
             [BASH, "150 PostToolUse t=Bash d=ls", "200 PermissionRequest t=Read"]
             => (blocked(perm("Read"), 200), vec![blk(perm("Bash"), 100), blk(perm("Read"), 200)]);
@@ -217,6 +233,28 @@ fn only_evidence_clears_a_block() {
         "a missing id is filled": BUSY ["100 PermissionRequest t=Ask",
             "101 PreToolUse t=Ask i=q1 d=x", "120 PostToolUse t=Ask i=q1 d=y"]
             => (W, vec![blk(Q, 100)]);
+        "a question without an id, by tool and detail": BUSY
+            ["100 PreToolUse t=Ask d=q", "150 PostToolUse t=Ask d=q"] => (W, vec![blk(Q, 100)]);
+        "SubagentStop of the waiting agent": BUSY [SUB_BASH, "300 SubagentStop a=a1"]
+            => bash_left(W);
+        "stale SubagentStop": BUSY [SUB_BASH, "90 SubagentStop a=a1"] => bash_held();
+        "SubagentStop of another agent": BUSY [SUB_BASH, "300 SubagentStop a=a2"] => bash_held();
+        "notice block, any result of its agent": BUSY
+            ["50 Notification n=permission_prompt", "60 PostToolUse t=Bash"]
+            => (W, vec![blk(perm("permission"), 50)]);
+        "notice block, stale result": BUSY
+            ["50 Notification n=permission_prompt", "40 PostToolUse t=Bash"]
+            => held(perm("permission"), 50);
+        "notice block, a subagent's result": BUSY
+            ["50 Notification n=permission_prompt", "60 PostToolUse t=Bash a=a1"]
+            => held(perm("permission"), 50);
+        "notice block, UserPromptSubmit": BUSY
+            ["50 Notification n=permission_prompt", "60 UserPromptSubmit"]
+            => (W, vec![blk(perm("permission"), 50)]);
+        "notice block, Stop": BUSY ["50 Notification n=permission_prompt", "60 Stop"]
+            => (done(60), vec![blk(perm("permission"), 50)]);
+        "UserPromptSubmit keeps a subagent block": BUSY [SUB_BASH, "120 UserPromptSubmit"]
+            => bash_held();
         "a known id is kept": BUSY [ASK, "101 PreToolUse t=Ask i=q2", "120 PostToolUse t=Ask i=q2"]
             => held(Q, 100);
     }
@@ -239,6 +277,10 @@ fn turns_end_done_or_errored() {
         "StopFailure rate limit is held": BUSY ["300 StopFailure e=rate_limit"] => quiet(W);
         "stale StopFailure": BUSY [BASH, "90 StopFailure e=x"] => bash_held();
         "idle_prompt while working": BUSY ["400 Notification n=idle_prompt"] => quiet(done(400));
+        "idle_prompt after a rate limit": BUSY
+            ["300 StopFailure e=rate_limit", "360000 Notification n=idle_prompt"] => quiet(W);
+        "a repeated failure errs once": BUSY ["300 StopFailure e=x", "310 StopFailure e=x"]
+            => (error("x", 310), vec![errored("x", 300)]);
         "idle_prompt while anchored": IDLE ["400 Notification n=idle_prompt"]
             => quiet(anchored(0));
         "a result after an error": BUSY ["300 StopFailure e=x", "400 PostToolUse t=Bash"]
@@ -277,52 +319,39 @@ fn new_follows_the_file_status() {
 
 #[test]
 fn doing_describes_the_wait_or_the_work() {
-    let doing = |events: &[&str]| run(BUSY, events).0.doing().map(str::to_owned);
-    assert_eq!(doing(&[BASH]).as_deref(), Some("Bash: ls"));
+    let doing = |events: &[&str]| run(BUSY, events).0.doing().unwrap_or("none").to_owned();
+    assert_eq!(doing(&[BASH]), "Bash: ls");
+    assert_eq!(doing(&["1 PermissionRequest t=Bash"]), "Bash");
+    assert_eq!(doing(&[ASK]), "which");
+    assert_eq!(doing(&["1 PreToolUse t=Plan"]), "none");
+    assert_eq!(doing(&["1 PostToolUse t=Read d=a.rs"]), "Read a.rs");
+    assert_eq!(doing(&["1 PostToolUse t=Read"]), "Read");
+    assert_eq!(doing(&["1 PostToolUse t=Read", "2 PostToolUse"]), "none");
+    assert_eq!(doing(&[BASH, "150 PostToolUse"]), "Bash: ls");
+    assert_eq!(doing(&[BASH, "150 Stop bg=1"]), "none");
     assert_eq!(
-        doing(&["1 PermissionRequest t=Bash"]).as_deref(),
-        Some("Bash")
+        doing(&["1 PostToolUse t=Read", "2 SubagentStart a=a"]),
+        "Read"
     );
-    assert_eq!(doing(&[ASK]).as_deref(), Some("which"));
-    assert_eq!(doing(&["1 PreToolUse t=Plan"]), None);
+    assert_eq!(doing(&["1 PostToolUse t=Read", "2 Stop"]), "none");
     assert_eq!(
-        doing(&["1 PostToolUse t=Read d=a.rs"]).as_deref(),
-        Some("Read a.rs")
+        doing(&["1 PostToolUse t=Read", "2 UserPromptSubmit"]),
+        "none"
     );
-    assert_eq!(doing(&["1 PostToolUse t=Read"]).as_deref(), Some("Read"));
-    assert_eq!(doing(&["1 PostToolUse t=Read", "2 PostToolUse"]), None);
-    assert_eq!(
-        doing(&[BASH, "150 PostToolUse"]).as_deref(),
-        Some("Bash: ls")
-    );
-    assert_eq!(doing(&[BASH, "150 Stop bg=1"]), None);
-    assert_eq!(
-        doing(&["1 PostToolUse t=Read", "2 SubagentStart a=a"]).as_deref(),
-        Some("Read")
-    );
-    assert_eq!(doing(&["1 PostToolUse t=Read", "2 Stop"]), None);
-    assert_eq!(doing(&["1 PostToolUse t=Read", "2 UserPromptSubmit"]), None);
-    assert_eq!(doing(&[BASH, ASK_LATER]).as_deref(), Some("which"));
+    assert_eq!(doing(&[BASH, ASK_LATER]), "which");
+    assert_eq!(doing(&[A1, A2_EDIT, A2_EDIT_DONE]), "Bash: npm");
 }
 
 #[test]
 fn turn_start_lasts_until_the_turn_ends() {
+    const PROMPT: &str = "120 UserPromptSubmit";
     let turn = |events: &[&str]| run(BUSY, events).0.turn_started_ms();
-    assert_eq!(turn(&["120 UserPromptSubmit"]), Some(120));
-    assert_eq!(
-        turn(&["120 UserPromptSubmit", "130 PermissionRequest t=Bash"]),
-        Some(120)
-    );
-    assert_eq!(
-        turn(&["120 UserPromptSubmit", "130 PostToolUse t=Bash"]),
-        Some(120)
-    );
-    assert_eq!(turn(&["120 UserPromptSubmit", "130 Stop"]), None);
-    assert_eq!(turn(&["120 UserPromptSubmit", "130 StopFailure e=x"]), None);
-    assert_eq!(
-        turn(&["120 UserPromptSubmit", "130 SessionStart s=clear"]),
-        None
-    );
+    assert_eq!(turn(&[PROMPT]), Some(120));
+    assert_eq!(turn(&[PROMPT, "130 PermissionRequest t=Bash"]), Some(120));
+    assert_eq!(turn(&[PROMPT, "130 PostToolUse t=Bash"]), Some(120));
+    assert_eq!(turn(&[PROMPT, "130 Stop"]), None);
+    assert_eq!(turn(&[PROMPT, "130 StopFailure e=x"]), None);
+    assert_eq!(turn(&[PROMPT, "130 SessionStart s=clear"]), None);
     assert_eq!(turn(&[BASH, "90 UserPromptSubmit"]), None);
 }
 
@@ -353,12 +382,60 @@ fn any_event_marks_hooks_seen() {
 #[test]
 fn a_rate_limit_waits_until_a_new_prompt() {
     let (t, _) = run(BUSY, &["300 StopFailure e=rate_limit"]);
-    assert_eq!(t.pending_rate_limit(), Some(300));
+    assert_eq!(t.pending_rate_limit, Some(300));
     let (t, _) = run(
         BUSY,
         &["300 StopFailure e=rate_limit", "400 UserPromptSubmit"],
     );
-    assert_eq!(t.pending_rate_limit(), None);
+    assert_eq!(t.pending_rate_limit, None);
+}
+
+#[test]
+fn last_event_is_the_newest_seen() {
+    assert_eq!(run(IDLE, &[]).0.last_event_ms(), None);
+    let (t, _) = run_polls(IDLE, &[&["300 SessionEnd"], &["100 SessionEnd"]]);
+    assert_eq!(t.last_event_ms(), Some(300));
+}
+
+fn check_polls(name: &str, first: &[&str], late: &str, (want, trans): Want) {
+    let (t, out) = run_polls(BUSY, &[first, &[late]]);
+    assert_eq!(t.activity(), &want, "{name}");
+    assert_eq!(out, trans, "{name}");
+}
+
+/// Rows `name: [first poll's events] then late_event => want;`: the late line comes in the
+/// next poll, and `want` holds that poll's transitions only.
+macro_rules! polls {
+    ($($name:literal: [$($e:expr),*] then $late:literal => $want:expr;)*) => {
+        $(check_polls($name, &[$($e),*], $late, $want);)*
+    };
+}
+
+#[test]
+fn a_prompt_line_landing_after_its_answer_is_ignored() {
+    polls! {
+        "permission": ["130 PostToolUse t=Read d=x"] then "100 PermissionRequest t=Read d=x"
+            => quiet(W);
+        "notice": ["7000 PostToolUse t=Bash"] then "6100 Notification n=permission_prompt"
+            => quiet(W);
+        "after the turn": ["300 Stop"] then "200 PermissionRequest t=Bash" => quiet(done(300));
+        "after its agent stopped": ["130 SubagentStop a=a1"]
+            then "100 PermissionRequest t=Bash a=a1" => quiet(W);
+        // The turn's end forgets subagents, but the main agent's stop still dates its lines.
+        "main, after the turn": ["130 PostToolUse a=a1", "200 Stop"]
+            then "150 PermissionRequest t=Bash" => quiet(done(200));
+    }
+}
+
+#[test]
+fn a_prompt_line_not_older_than_its_agents_answer_blocks() {
+    polls! {
+        "same time": ["100 PostToolUse t=Read"] then "100 PermissionRequest t=Bash"
+            => held(perm("Bash"), 100);
+        "another agent's answer": ["130 PostToolUse t=Read a=a1"]
+            then "100 PermissionRequest t=Read" => held(perm("Read"), 100);
+        "its answer in the next poll": [BASH] then "150 PostToolUse t=Bash d=ls" => quiet(W);
+    }
 }
 
 #[test]
@@ -387,4 +464,30 @@ fn settle_replayed_anchors_done_before_the_cutoff() {
     let (mut working, _) = run(BUSY, &[]);
     working.settle_replayed(u64::MAX, 900);
     assert_eq!(working.activity(), &Activity::Working);
+}
+
+const A1: &str = "100 PermissionRequest t=Bash d=npm a=a1";
+const A1_DONE: &str = "900 PostToolUse t=Bash d=npm a=a1";
+const A2_BASH: &str = "105 PermissionRequest t=Bash d=cargo a=a2";
+const A2_BASH_DONE: &str = "950 PostToolUse t=Bash d=cargo a=a2";
+const A2_EDIT: &str = "105 PermissionRequest t=Edit d=f a=a2";
+const A2_EDIT_DONE: &str = "950 PostToolUse t=Edit d=f a=a2";
+
+#[test]
+fn parallel_subagents_stay_blocked_until_both_are_answered() {
+    let a1_told = || vec![blk(perm("Bash"), 100)];
+    table! {
+        "same tool, a1 answered": BUSY [A1, A2_BASH, A1_DONE]
+            => (blocked(perm("Bash"), 105), a1_told());
+        "same tool, a2 answered": BUSY [A1, A2_BASH, A2_BASH_DONE]
+            => (blocked(perm("Bash"), 100), a1_told());
+        "same tool, a1 then a2": BUSY [A1, A2_BASH, A1_DONE, A2_BASH_DONE] => (W, a1_told());
+        "same tool, a2 then a1": BUSY [A1, A2_BASH, A2_BASH_DONE, A1_DONE] => (W, a1_told());
+        "other tools, a1 answered": BUSY [A1, A2_EDIT, A1_DONE]
+            => (blocked(perm("Edit"), 105), a1_told());
+        "other tools, a2 answered": BUSY [A1, A2_EDIT, A2_EDIT_DONE]
+            => (blocked(perm("Bash"), 100), a1_told());
+        "other tools, a1 then a2": BUSY [A1, A2_EDIT, A1_DONE, A2_EDIT_DONE] => (W, a1_told());
+        "other tools, a2 then a1": BUSY [A1, A2_EDIT, A2_EDIT_DONE, A1_DONE] => (W, a1_told());
+    }
 }
