@@ -190,11 +190,53 @@ fn write_settings_refuses_duplicate_keys_before_or_after() {
 }
 
 #[test]
-fn write_settings_writes_bytes_that_are_not_json_as_they_are() {
+fn write_settings_refuses_new_bytes_that_are_not_json() {
     let dir = TempDir::new("raw");
     let file = dir.write("settings.json", "not json");
-    write_settings(&file, Some(b"not json"), &[0xff, b'{']).unwrap();
-    assert_eq!(fs::read(&file).unwrap(), [0xff, b'{']);
+    for bytes in [&b"not json"[..], &[0xff, b'{'], b""] {
+        let err = write_settings(&file, Some(b"not json"), bytes).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(err.to_string().contains("not JSON"), "{err}");
+    }
+    assert_eq!(fs::read(&file).unwrap(), b"not json");
+    assert_eq!(names_in(dir.path()), ["settings.json"]);
+}
+
+#[test]
+fn write_settings_compares_an_expected_that_is_not_json_as_bytes() {
+    let dir = TempDir::new("raw-expected");
+    let file = dir.write("settings.json", "not json");
+    write_settings(&file, Some(b"not json"), b"{}").unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"{}");
+}
+
+#[test]
+fn a_file_created_in_place_of_an_absent_one_is_never_overwritten() {
+    let dir = TempDir::new("appeared-late");
+    let tmp = dir.write("new.tmp", "[1]");
+    let target = dir.write("settings.json", "{\"by\":\"claude\"}");
+    let err = create_new_from(&tmp, &target).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+    assert!(is_race(&err), "{err}");
+    assert!(err.to_string().contains("created meanwhile"), "{err}");
+    assert_eq!(fs::read(&target).unwrap(), b"{\"by\":\"claude\"}");
+    fs::remove_file(&target).unwrap();
+    create_new_from(&tmp, &target).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"[1]");
+}
+
+#[test]
+fn a_failed_hard_link_names_the_directory_and_what_it_needs() {
+    let dir = TempDir::new("no-link");
+    let target = dir.path().join("settings.before.json");
+    let err = link_new(&dir.path().join("missing.tmp"), &target).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::NotFound);
+    let message = err.to_string();
+    assert!(
+        message.contains(&dir.path().display().to_string()),
+        "{message}"
+    );
+    assert!(message.contains("supports hard links"), "{message}");
 }
 
 #[test]
@@ -209,19 +251,17 @@ fn delete_settings_removes_the_file_only_when_unchanged() {
 }
 
 #[test]
-fn delete_settings_through_a_link_removes_the_target() {
+fn delete_settings_refuses_a_symlink_and_changes_nothing() {
     let dir = TempDir::new("delete-link");
     let target = dir.write("real.json", "{}");
     let link = dir.path().join("settings.json");
     symlink(&target, &link).unwrap();
-    delete_settings(&link, b"{}").unwrap();
-    assert_eq!(names_in(dir.path()), ["settings.json"]);
-    assert!(
-        fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
+    let err = delete_settings(&link, b"{}").unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Unsupported);
+    assert!(err.to_string().contains("symlink"), "{err}");
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    assert_eq!(fs::read(&target).unwrap(), b"{}");
+    assert_eq!(names_in(dir.path()), ["real.json", "settings.json"]);
 }
 
 #[test]
@@ -335,58 +375,6 @@ fn save_before_leaves_no_temp_when_a_copy_exists() {
     assert!(!publish_new(&setup.join("settings.before.json"), b"b").unwrap());
     assert_eq!(names_in(&setup), ["settings.before.json"]);
     assert_eq!(fs::read(setup.join("settings.before.json")).unwrap(), b"a");
-}
-
-#[test]
-fn temp_files_are_private_and_beside_the_target() {
-    let dir = TempDir::new("temp");
-    let target = dir.path().join("s.json");
-    let seq = AtomicU64::new(7);
-    let (tmp, _f) = create_temp(&target, &seq).unwrap();
-    let name = format!("s.json.{}.7.tmp", std::process::id());
-    assert_eq!(tmp, dir.path().join(name));
-    assert_eq!(mode_of(&tmp), 0o600);
-}
-
-fn take_temp_name(target: &Path, n: u64) {
-    let mut name = target.file_name().unwrap().to_os_string();
-    name.push(format!(".{}.{n}.tmp", std::process::id()));
-    fs::write(target.with_file_name(name), b"taken").unwrap();
-}
-
-#[test]
-fn temp_names_step_over_taken_ones() {
-    let dir = TempDir::new("temp-step");
-    let target = dir.path().join("s.json");
-    take_temp_name(&target, 0);
-    take_temp_name(&target, 1);
-    let seq = AtomicU64::new(0);
-    let (tmp, _f) = create_temp(&target, &seq).unwrap();
-    let name = format!("s.json.{}.2.tmp", std::process::id());
-    assert_eq!(tmp, dir.path().join(name));
-    assert_eq!(seq.load(Ordering::Relaxed), 3);
-}
-
-#[test]
-fn temp_names_give_up_after_the_last_try() {
-    let dir = TempDir::new("temp-full");
-    let target = dir.path().join("s.json");
-    for n in 0..TEMP_TRIES {
-        take_temp_name(&target, n);
-    }
-    let seq = AtomicU64::new(0);
-    let err = create_temp(&target, &seq).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::AlreadyExists);
-    assert_eq!(seq.load(Ordering::Relaxed), TEMP_TRIES);
-}
-
-#[test]
-fn temp_names_are_not_retried_on_other_errors() {
-    let dir = TempDir::new("temp-missing");
-    let seq = AtomicU64::new(0);
-    let err = create_temp(&dir.path().join("gone/s.json"), &seq).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::NotFound);
-    assert_eq!(seq.load(Ordering::Relaxed), 1);
 }
 
 #[test]

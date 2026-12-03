@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 const POLL: Duration = Duration::from_millis(5);
 
 /// The number in the next temp file name, shared by every writer in the process.
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+pub(crate) static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// How many taken temp names one write steps over before it gives up.
 const TEMP_TRIES: u64 = 64;
@@ -246,7 +246,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
 
 /// Creates `<name>.<pid>.<n>.tmp` beside `path` with `mode`, taking `n` from `seq` and
 /// stepping over at most [`TEMP_TRIES`] names that already exist.
-fn create_temp(
+pub(crate) fn create_temp(
     path: &Path,
     name: &OsStr,
     mode: u32,

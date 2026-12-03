@@ -8,12 +8,11 @@
 //!
 //! Must not know: terminal bytes, or what the settings say beyond refusing duplicate keys.
 
-use crate::sys::{ensure_private_dir, read_capped_bytes, write_atomic};
-use std::fs::{self, File, OpenOptions, Permissions};
+use crate::sys::{TEMP_SEQ, create_temp, ensure_private_dir, read_capped_bytes, write_atomic};
+use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The largest settings file or image read whole: far above any real settings file.
 const MAX_SETTINGS: u64 = 16 << 20;
@@ -23,12 +22,6 @@ const PRIVATE: u32 = 0o600;
 
 /// What a write finds when the file is not the one its edit started from.
 const RACE: &str = "settings changed while editing, run again";
-
-/// The number in the next temp file name, shared by every writer in the process.
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// How many taken temp names one write steps over before it gives up.
-const TEMP_TRIES: u64 = 64;
 
 const BEFORE_JSON: &str = "settings.before.json";
 const BEFORE_ABSENT: &str = "settings.before.absent";
@@ -76,34 +69,66 @@ fn read_only(path: &Path) -> io::Error {
 /// new file).
 ///
 /// `expected` is what the edit started from (`None`: there was no file). If the file is
-/// anything else just before the rename, or `path` now leads elsewhere, nothing changes and
-/// the `Err` says "settings changed while editing, run again". Settings that parse as JSON
-/// with a key twice in one object, before or after, are refused, because an edit to one copy
-/// of such a key may not be the copy Claude Code reads. No temp file is left behind.
+/// anything else just before it is replaced, or `path` now leads elsewhere, nothing changes
+/// and the `Err` says "settings changed while editing, run again"; a file that appears in
+/// place of an absent one is never overwritten (`AlreadyExists`). `bytes` must be JSON
+/// (`InvalidData` otherwise). Settings with a key twice in one object, before or after, are
+/// refused, because an edit to one copy of such a key may not be the copy Claude Code reads.
+/// No temp file is left behind.
 pub fn write_settings(path: &Path, expected: Option<&[u8]>, bytes: &[u8]) -> io::Result<()> {
-    refuse_duplicate_keys(expected.unwrap_or_default())?;
-    refuse_duplicate_keys(bytes)?;
+    if let Some(expected) = expected {
+        refuse_duplicate_keys(expected)?;
+    }
+    match std::str::from_utf8(bytes).map(ccworld_json::parse) {
+        Ok(Ok(value)) if value.duplicate_keys() => return Err(duplicate_keys()),
+        Ok(Ok(_)) => {}
+        _ => {
+            let message = "the new settings are not JSON; nothing was written";
+            return Err(io::Error::new(ErrorKind::InvalidData, message));
+        }
+    }
     let target = resolve_target(path)?;
     // A target that is there but cannot be looked at fails the comparison before the rename.
     let mode = fs::metadata(&target).map_or(PRIVATE, |meta| meta.mode() & 0o7777);
-    let (tmp, mut file) = create_temp(&target, &TEMP_SEQ)?;
+    let name = target.file_name().ok_or(ErrorKind::InvalidInput)?;
+    let (tmp, mut file) = create_temp(&target, name, PRIVATE, &TEMP_SEQ)?;
     let written = file
         .set_permissions(Permissions::from_mode(mode))
         .and_then(|()| file.write_all(bytes))
         .and_then(|()| file.sync_all())
         .and_then(|()| check_unchanged(path, &target, expected))
-        .and_then(|()| fs::rename(&tmp, &target));
-    if written.is_err() {
-        // The write's own error is the one worth reporting.
-        fs::remove_file(&tmp).ok();
-    }
+        .and_then(|()| match expected {
+            Some(_) => fs::rename(&tmp, &target),
+            None => create_new_from(&tmp, &target),
+        });
+    // After a rename the temp name is gone; after a link or a failure it is still there, and
+    // the write's own result is the one worth reporting.
+    fs::remove_file(&tmp).ok();
     written?;
     sync_dir(&target)
 }
 
-/// Removes the file at [`resolve_target`]`(path)` if it still holds `expected`; otherwise
-/// changes nothing and fails as [`write_settings`] does.
+/// Puts `tmp` in place at `target` only if nothing is there, so a file Claude Code created
+/// after the comparison is never overwritten.
+fn create_new_from(tmp: &Path, target: &Path) -> io::Result<()> {
+    if link_new(tmp, target)? {
+        return Ok(());
+    }
+    let message = format!("{RACE}: {} was created meanwhile", target.display());
+    Err(io::Error::new(ErrorKind::AlreadyExists, message))
+}
+
+/// Removes the file at [`resolve_target`]`(path)` if it still holds `expected`, which must be
+/// ccworld's own after-image; otherwise changes nothing and fails as [`write_settings`] does.
+///
+/// A `path` that is a symlink is refused with `Unsupported`, changing nothing: deleting the
+/// file a dotfile manager links to would leave a dangling link, so the caller takes its edits
+/// out with [`write_settings`] instead.
 pub fn delete_settings(path: &Path, expected: &[u8]) -> io::Result<()> {
+    if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        let message = format!("{} is a symlink; it is not deleted", path.display());
+        return Err(io::Error::new(ErrorKind::Unsupported, message));
+    }
     let target = resolve_target(path)?;
     check_unchanged(path, &target, Some(expected))?;
     fs::remove_file(&target)?;
@@ -115,12 +140,14 @@ fn refuse_duplicate_keys(bytes: &[u8]) -> io::Result<()> {
         .ok()
         .and_then(|text| ccworld_json::parse(text).ok());
     if parsed.is_some_and(|value| value.duplicate_keys()) {
-        return Err(io::Error::new(
-            ErrorKind::InvalidData,
-            "settings have the same key twice in one object; remove one copy and run again",
-        ));
+        return Err(duplicate_keys());
     }
     Ok(())
+}
+
+fn duplicate_keys() -> io::Error {
+    let message = "settings have the same key twice in one object; remove one copy and run again";
+    io::Error::new(ErrorKind::InvalidData, message)
 }
 
 /// `Ok` if `path` still leads to `target` and `target` holds `expected`.
@@ -149,43 +176,41 @@ fn sync_dir(file: &Path) -> io::Result<()> {
     File::open(file.parent().ok_or(ErrorKind::InvalidInput)?)?.sync_all()
 }
 
-/// Creates `<name>.<pid>.<n>.tmp` beside `path` with mode 0600, only if nothing is there, so a
-/// planted link is never followed; `n` comes from `seq`, stepping over at most [`TEMP_TRIES`]
-/// names that are taken.
-fn create_temp(path: &Path, seq: &AtomicU64) -> io::Result<(PathBuf, File)> {
-    let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(PRIVATE);
-    let mut tries = 1;
-    loop {
-        let n = seq.fetch_add(1, Ordering::Relaxed);
-        let mut tmp_name = name.to_os_string();
-        tmp_name.push(format!(".{}.{n}.tmp", std::process::id()));
-        let tmp = path.with_file_name(tmp_name);
-        match options.open(&tmp) {
-            Ok(file) => return Ok((tmp, file)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && tries < TEMP_TRIES => tries += 1,
-            Err(e) => return Err(e),
-        }
-    }
-}
-
 /// Writes `bytes` to `path` whole, only if nothing is there yet: `false`, changing nothing, if
 /// something is.
 ///
 /// The bytes are synced in a temp file and then hard-linked into place, which fails rather
 /// than replaces, so a crash mid-write never leaves a partial copy under the final name.
 fn publish_new(path: &Path, bytes: &[u8]) -> io::Result<bool> {
-    let (tmp, mut file) = create_temp(path, &TEMP_SEQ)?;
+    let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+    let (tmp, mut file) = create_temp(path, name, PRIVATE, &TEMP_SEQ)?;
     let linked = file
         .write_all(bytes)
         .and_then(|()| file.sync_all())
-        .and_then(|()| fs::hard_link(&tmp, path));
-    fs::remove_file(&tmp)?;
-    match linked {
-        Ok(()) => sync_dir(path).map(|()| true),
+        .and_then(|()| link_new(&tmp, path));
+    // The link, if made, holds the bytes; a temp name left behind is not worth failing for.
+    fs::remove_file(&tmp).ok();
+    if !linked? {
+        return Ok(false);
+    }
+    sync_dir(path)?;
+    Ok(true)
+}
+
+/// Hard-links `tmp` to `path`, which fails rather than replaces: `false` if something is at
+/// `path`.
+fn link_new(tmp: &Path, path: &Path) -> io::Result<bool> {
+    match fs::hard_link(tmp, path) {
+        Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(e),
+        Err(e) => {
+            let dir = path.parent().unwrap_or(path).display();
+            let message = format!(
+                "cannot hard-link a new file into {dir} ({e}); ccworld needs a file system \
+                 there that supports hard links"
+            );
+            Err(io::Error::new(e.kind(), message))
+        }
     }
 }
 
@@ -230,6 +255,9 @@ impl Images {
 
     /// Saves `before` (mode 0600) unless a `before` image exists: `false`, changing nothing,
     /// if one does, so the first, pristine copy is the one kept.
+    ///
+    /// Setup must call this before [`write_settings`] changes the file, or the pristine copy
+    /// is lost. Fails, naming the directory, on a file system without hard links.
     pub fn save_before(&self, before: &Before) -> io::Result<bool> {
         if self.before()?.is_some() {
             return Ok(false);
@@ -242,7 +270,9 @@ impl Images {
 
     /// Saves `bytes` as the `after` image (mode 0600), replacing any earlier one in one step.
     pub fn save_after(&self, bytes: &[u8]) -> io::Result<()> {
-        write_atomic(&self.dir.join(AFTER_JSON), bytes, PRIVATE)
+        let path = self.dir.join(AFTER_JSON);
+        write_atomic(&path, bytes, PRIVATE)?;
+        sync_dir(&path)
     }
 
     /// Removes every image; images already gone are not an error.
