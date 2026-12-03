@@ -252,7 +252,7 @@ pub fn polygon_spans(pts: &[(Fx, Fx)], f: &mut dyn FnMut(i32, i32, i32)) {
     }
 }
 
-/// Tests for the rasterising helpers, kept beside them because `tests.rs` is at the
+/// Tests for the rasterising helpers, kept here because with them `tests.rs` would pass the
 /// 500-line file limit.
 #[cfg(test)]
 mod raster_tests {

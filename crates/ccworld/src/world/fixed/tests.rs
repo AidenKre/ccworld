@@ -328,6 +328,16 @@ fn pow_table_matches_pow_unit_for_every_input() {
 }
 
 #[test]
+fn pow_unit_is_pinned() {
+    // Frozen outputs (ADR 0003). These sit next to half-way cases, so they also pin the
+    // rounding inside the Q32 loop.
+    assert_eq!(pow_unit(4, 384), 0);
+    assert_eq!(pow_unit(36, 384), 13);
+    assert_eq!(pow_unit(100, 384), 62);
+    assert_eq!(pow_unit(183, 474), 138);
+}
+
+#[test]
 fn pow_unit_clamps_its_inputs() {
     assert_eq!(pow_unit(fx(2), 384), ONE);
     assert_eq!(pow_unit(-5, 141), 0);
