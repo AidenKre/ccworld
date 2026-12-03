@@ -274,10 +274,11 @@ impl Lcg {
     }
 
     fn text(&mut self) -> String {
-        const PIECES: [&str; 12] = [
-            "a", "Z", " ", "\"", "\\", "\n", "\u{1}", "é", "日", "😀", "/", "\u{7f}",
+        const PIECES: [&str; 16] = [
+            "a", "Z", " ", "\"", "\\", "\n", "\u{1}", "é", "日", "😀", "/", "\u{7f}", "\r",
+            "\u{8}", "\u{c}", "\u{2028}",
         ];
-        (0..self.below(6)).map(|_| PIECES[self.below(12)]).collect()
+        (0..self.below(6)).map(|_| PIECES[self.below(16)]).collect()
     }
 
     fn value(&mut self, depth: u32) -> Value {
@@ -297,6 +298,51 @@ impl Lcg {
                     .collect(),
             ),
         }
+    }
+}
+
+#[test]
+fn the_writer_and_the_parser_agree_on_what_a_number_is() {
+    let accepted = |text: &str| parse(text) == Ok(num(text));
+    for text in [
+        "-0",
+        "1e999",
+        "0.0e-0",
+        "0e0",
+        "-0.0",
+        "12345678901234567890123456789",
+        "1E+2",
+        "0.5",
+        "-1e-400",
+        "01",
+        "1.",
+        ".5",
+        "-",
+        "1e",
+        "--1",
+        "+1",
+        "1e+",
+        "0x1",
+        "1 2",
+        "",
+    ] {
+        assert_eq!(accepted(text), is_number(text), "{text:?}");
+    }
+    // Every string up to six characters over the characters a number is made of.
+    let alphabet = ['-', '+', '0', '1', '9', '.', 'e'];
+    let mut texts = vec![String::new()];
+    let mut start = 0;
+    for _ in 0..6 {
+        let end = texts.len();
+        for i in start..end {
+            for c in alphabet {
+                texts.push(format!("{}{c}", texts[i]));
+            }
+        }
+        start = end;
+    }
+    for text in &texts {
+        assert_eq!(accepted(text), is_number(text), "{text:?}");
     }
 }
 
