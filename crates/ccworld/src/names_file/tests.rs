@@ -231,7 +231,10 @@ fn carry_keeps_other_instances_renames_and_carries_theirs() {
 fn set_and_touch_leave_a_file_they_cannot_read_whole_alone() {
     let dir = TempDir::new("names");
     let mut f = NamesFile::load(file(&dir));
-    let big = format!("{{\"v\":1,\"names\":{{}},\"pad\":\"{}\"}}", " ".repeat(262_144));
+    let big = format!(
+        "{{\"v\":1,\"names\":{{}},\"pad\":\"{}\"}}",
+        " ".repeat(262_144)
+    );
     fs::write(file(&dir), &big).unwrap();
     assert!(f.set("a", Some("n"), 1).is_err());
     assert!(f.touch_and_save(&[], 1).is_err());
