@@ -222,6 +222,7 @@ fn only_evidence_clears_a_block() {
         "subagent block, own result": BUSY [SUB_BASH, "150 PostToolUse t=Bash d=ls a=a1"]
             => bash_left(W);
         "UserPromptSubmit": BUSY [BASH, "120 UserPromptSubmit"] => bash_left(W);
+        "UserPromptSubmit at since": BUSY [BASH, "100 UserPromptSubmit"] => bash_left(W);
         "stale UserPromptSubmit": BUSY [BASH, "90 UserPromptSubmit"] => bash_held();
         "idle_prompt": BUSY [BASH, "400 Notification n=idle_prompt"] => bash_held();
         "SubagentStart": BUSY [SUB_BASH, "150 SubagentStart a=a2"] => bash_held();
