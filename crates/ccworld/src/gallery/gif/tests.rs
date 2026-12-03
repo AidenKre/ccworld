@@ -83,6 +83,9 @@ fn the_cut_splits_where_the_pixel_count_reaches_half_and_rounds_the_means() {
         [red(0), red(10)],
         "each side keeps one"
     );
+    // The second cut is of a box that starts past the first colour.
+    let later = vec![(red(0), 6), (red(100), 1), (red(200), 5)];
+    assert_eq!(median_cut(later, 3), [red(0), red(100), red(200)]);
 }
 
 #[test]
