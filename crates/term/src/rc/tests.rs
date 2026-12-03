@@ -326,3 +326,21 @@ fn only_einval_from_a_socket_option_is_passed_over() {
     let err = tolerate_shut(Err(io::ErrorKind::OutOfMemory.into())).unwrap_err();
     assert!(err.starts_with("lost the connection to kitty"), "{err}");
 }
+
+#[test]
+fn a_full_cap_without_a_terminator_fails_at_once_not_at_the_deadline() {
+    let dir = TempDir::new("cap-quiet");
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (path, _rx, h) = fake_kitty(&dir, move |c| {
+        c.write_all(&vec![b'a'; MAX_REPLY]).unwrap();
+        // Then quiet, with the connection open, until the test has its answer.
+        done_rx.recv_timeout(Duration::from_secs(10)).ok();
+    });
+    let start = Instant::now();
+    let got = Remote::new(path).call("x", &Value::Null, Duration::from_secs(5));
+    let took = start.elapsed();
+    done_tx.send(()).unwrap();
+    assert_eq!(got, Err("kitty's reply is too large".to_string()));
+    assert!(took < Duration::from_secs(3), "{took:?}");
+    h.join().unwrap();
+}

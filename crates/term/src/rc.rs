@@ -245,7 +245,8 @@ fn send(stream: &mut UnixStream, mut bytes: &[u8], end: Instant) -> Result<(), S
 }
 
 /// Reads up to and including the first frame terminator, each read limited to the time left
-/// before `end`. Gives up once more than `MAX_REPLY` bytes arrive without one.
+/// before `end`. Gives up once `MAX_REPLY` bytes arrive without one,
+/// since no frame that long could pass `decode_reply`.
 fn receive(stream: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
@@ -268,7 +269,7 @@ fn receive(stream: &mut UnixStream, end: Instant) -> Result<Vec<u8>, String> {
             buf.truncate(from + at + END.len());
             return Ok(buf);
         }
-        if buf.len() > MAX_REPLY {
+        if buf.len() >= MAX_REPLY {
             return Err("kitty's reply is too large".to_string());
         }
     }

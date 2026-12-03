@@ -192,9 +192,9 @@ fn a_missing_tmpdir_is_not_found() {
 
 #[test]
 fn an_empty_map_never_reads_the_process_environment() {
-    // TMPDIR falls back to /tmp, where kitty on macOS never puts its socket and CI has none.
-    let uid = uid_of(&TempDir::new("empty-map"));
-    assert!(find_socket(&BTreeMap::new(), uid, &always).is_err());
+    // TMPDIR falls back to /tmp. No socket there is owned by u32::MAX, so even a machine
+    // running kitty with its socket in /tmp gives no answer.
+    assert!(find_socket(&BTreeMap::new(), u32::MAX, &always).is_err());
 }
 
 #[test]
