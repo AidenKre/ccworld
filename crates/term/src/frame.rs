@@ -50,8 +50,9 @@ pub enum Cell {
         /// Its colours and weight.
         style: Style,
     },
-    /// A cell inside an enlarged character's block, other than its top-left one. The diff
-    /// never writes to it.
+    /// A cell inside an enlarged character's block, other than its top-left one, or the right
+    /// half of a wide (two-cell) char, whose `Glyph` sits just left of it and never in the last
+    /// column. The diff never writes to it.
     Covered,
 }
 
