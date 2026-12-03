@@ -1,6 +1,10 @@
 //! Repeatable randomness (ADR 0003): splitmix64 and `hash2`. The same seed gives the same
 //! numbers on every platform, in integers only.
 //!
+//! The outputs are frozen: art checksums depend on every stream here, including how
+//! `below`, `range`, `unit` and `uniform` map draws to numbers and how `hash2` packs its key,
+//! so changing any result needs a new decision record and re-pinned checksums.
+//!
 //! Must not know: sessions, files, cells.
 
 use super::fixed::{Fx, ONE};
@@ -77,6 +81,22 @@ mod tests {
         assert_eq!(rng.next_u64(), 0x63CB_E1E4_5932_0DD7);
         assert_eq!(rng.next_u64(), 0x044C_3CD7_F43C_661C);
         assert_eq!(rng.next_u64(), 0xE698_4080_BAB1_2A02);
+    }
+
+    #[test]
+    fn derived_streams_are_pinned() {
+        let mut rng = Rng::new(11);
+        let below: Vec<u32> = (0..8).map(|_| rng.below(10)).collect();
+        assert_eq!(below, [3, 2, 6, 5, 1, 5, 1, 7]);
+        let mut rng = Rng::new(11);
+        let range: Vec<i32> = (0..5).map(|_| rng.range(-50, 50)).collect();
+        assert_eq!(range, [-19, -24, 13, 0, -34]);
+        let mut rng = Rng::new(11);
+        let unit: Vec<Fx> = (0..5).map(|_| rng.unit()).collect();
+        assert_eq!(unit, [80, 67, 163, 129, 42]);
+        let mut rng = Rng::new(11);
+        let uniform: Vec<Fx> = (0..5).map(|_| rng.uniform(0, ONE)).collect();
+        assert_eq!(uniform, [80, 67, 163, 129, 42]);
     }
 
     #[test]

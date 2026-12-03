@@ -2,6 +2,9 @@
 //! Every result is computed with integers only, so a picture is bit-identical on every
 //! platform and no float is ever cast to an integer.
 //!
+//! The outputs are frozen: art checksums depend on every table entry and rounding rule
+//! here, so changing any result needs a new decision record and re-pinned checksums.
+//!
 //! Must not know: sessions, files, cells.
 
 mod tables;
@@ -108,12 +111,14 @@ fn phase(a: Fx) -> i64 {
 
 /// The sine of `a` radians, from a 1024-step table, linearly interpolated.
 /// Exactly odd (`sin(-a) == -sin(a)`) and periodic in `TAU`; `sin(TAU / 4) == ONE`.
+/// Any `i32` angle is valid: callers need not wrap phases into one turn.
 pub fn sin(a: Fx) -> Fx {
     sin_phase(phase(a))
 }
 
 /// The cosine of `a` radians, from the same table as `sin`.
 /// Exactly even (`cos(-a) == cos(a)`) and periodic in `TAU`; `cos(0) == ONE`.
+/// Any `i32` angle is valid: callers need not wrap phases into one turn.
 pub fn cos(a: Fx) -> Fx {
     sin_phase(phase(a) + TURN / 4)
 }
@@ -139,6 +144,8 @@ pub fn hypot(dx: Fx, dy: Fx) -> Fx {
 
 /// `x` to the power `e`, for `x` in `0..=ONE` (clamped) and `e > 0`, within 2/256 of the
 /// true power. `e <= 0` gives `ONE`. `pow_unit(ONE, e) == ONE` and `pow_unit(0, e) == 0`.
+/// About 144 ns a call (release, Apple silicon), some 40 times `sin`: per-pixel callers
+/// build a `pow_table` once per exponent instead.
 pub fn pow_unit(x: Fx, e: Fx) -> Fx {
     const Q: u32 = 32;
     const UNIT: u128 = 1 << Q;
@@ -158,6 +165,11 @@ pub fn pow_unit(x: Fx, e: Fx) -> Fx {
     }
     let fx = (acc + (1 << (Q - 9))) >> (Q - 8);
     i32::try_from(fx).unwrap_or(ONE)
+}
+
+/// `pow_unit(x, e)` for every `x` in `0..=ONE`, indexed by `x`.
+pub fn pow_table(e: Fx) -> [Fx; 257] {
+    std::array::from_fn(|x| pow_unit(i32::try_from(x).unwrap_or(ONE), e))
 }
 
 /// Seconds since start for `t_ms`, wrapped every hour, rounded down to 1/256 s.
@@ -197,10 +209,21 @@ pub fn line_points(from: (i32, i32), to: (i32, i32), visit: &mut dyn FnMut(i32, 
     }
 }
 
+/// Where the edge from `p` to `q` (with `p.1 < q.1`) crosses the row `yc`, rounded down.
+fn cross_x(p: (Fx, Fx), q: (Fx, Fx), yc: i64) -> i64 {
+    let (px, py) = (i128::from(p.0), i128::from(p.1));
+    let (qx, qy) = (i128::from(q.0), i128::from(q.1));
+    // Corners at opposite i32 bounds make this product reach 2^64, past i64.
+    let x = px + ((i128::from(yc) - py) * (qx - px)).div_euclid(qy - py);
+    i64::try_from(x).unwrap_or(i64::from(p.0))
+}
+
 /// Calls `f(y, x0, x1)` for every run of pixels inside the polygon `pts` (closed, `Fx`
 /// corners), rows top to bottom and runs left to right, `x0..=x1` inclusive. A pixel is
 /// inside when its centre is, by the even-odd rule; a centre on a top or left edge is
 /// inside, on a bottom or right edge outside. Fewer than 3 corners give nothing.
+/// The work is one pass over the corners per row of the polygon's height, off screen or
+/// not, so callers clip corners to the canvas first.
 pub fn polygon_spans(pts: &[(Fx, Fx)], f: &mut dyn FnMut(i32, i32, i32)) {
     if pts.len() < 3 {
         return;
@@ -213,10 +236,8 @@ pub fn polygon_spans(pts: &[(Fx, Fx)], f: &mut dyn FnMut(i32, i32, i32)) {
         xs.clear();
         for (&p, &q) in pts.iter().zip(pts.iter().cycle().skip(1)) {
             let (p, q) = if p.1 <= q.1 { (p, q) } else { (q, p) };
-            let (px, py) = (i64::from(p.0), i64::from(p.1));
-            let (qx, qy) = (i64::from(q.0), i64::from(q.1));
-            if py <= yc && yc < qy {
-                xs.push(px + ((yc - py) * (qx - px)).div_euclid(qy - py));
+            if i64::from(p.1) <= yc && yc < i64::from(q.1) {
+                xs.push(cross_x(p, q, yc));
             }
         }
         xs.sort_unstable();
@@ -228,5 +249,165 @@ pub fn polygon_spans(pts: &[(Fx, Fx)], f: &mut dyn FnMut(i32, i32, i32)) {
                 f(row, x0, x1);
             }
         }
+    }
+}
+
+/// Tests for the rasterising helpers, kept beside them because `tests.rs` is at the
+/// 500-line file limit.
+#[cfg(test)]
+mod raster_tests {
+    use super::*;
+
+    /// Every point `line_points` visits from `a` to `b`, in order.
+    fn line(a: (i32, i32), b: (i32, i32)) -> Vec<(i32, i32)> {
+        let mut out = Vec::new();
+        line_points(a, b, &mut |x, y| out.push((x, y)));
+        out
+    }
+
+    #[test]
+    fn line_points_follows_bresenham() {
+        assert_eq!(line((0, 0), (3, 1)), [(0, 0), (1, 0), (2, 1), (3, 1)]);
+        assert_eq!(line((3, 1), (0, 0)), [(3, 1), (2, 1), (1, 0), (0, 0)]);
+        assert_eq!(line((0, 0), (1, 3)), [(0, 0), (0, 1), (1, 2), (1, 3)]);
+        assert_eq!(line((0, 0), (-2, -2)), [(0, 0), (-1, -1), (-2, -2)]);
+        assert_eq!(line((5, -1), (5, 1)), [(5, -1), (5, 0), (5, 1)]);
+        assert_eq!(line((-1, 4), (1, 4)), [(-1, 4), (0, 4), (1, 4)]);
+        assert_eq!(line((2, 2), (2, 2)), [(2, 2)]);
+    }
+
+    #[test]
+    fn line_points_visits_both_ends_one_step_at_a_time() {
+        for a in [(0, 0), (2, -3)] {
+            for bx in -6..=6 {
+                for by in -6..=6 {
+                    let b = (bx, by);
+                    let pts = line(a, b);
+                    let steps = (bx - a.0).abs().max((by - a.1).abs());
+                    assert_eq!(
+                        pts.len(),
+                        usize::try_from(steps + 1).unwrap_or(0),
+                        "{a:?} {b:?}"
+                    );
+                    assert_eq!(pts.first(), Some(&a));
+                    assert_eq!(pts.last(), Some(&b));
+                    for w in pts.windows(2) {
+                        assert!((w[1].0 - w[0].0).abs() <= 1 && (w[1].1 - w[0].1).abs() <= 1);
+                        assert_ne!(w[0], w[1]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn line_points_survives_the_i32_bounds() {
+        let pts = line((i32::MAX, i32::MIN), (i32::MAX - 2, i32::MIN + 1));
+        assert_eq!(
+            pts,
+            [
+                (i32::MAX, i32::MIN),
+                (i32::MAX - 1, i32::MIN + 1),
+                (i32::MAX - 2, i32::MIN + 1)
+            ]
+        );
+    }
+
+    /// Every span `polygon_spans` reports for `pts`, in order.
+    fn spans(pts: &[(Fx, Fx)]) -> Vec<(i32, i32, i32)> {
+        let mut out = Vec::new();
+        polygon_spans(pts, &mut |y, x0, x1| out.push((y, x0, x1)));
+        out
+    }
+
+    #[test]
+    fn polygon_spans_fills_a_triangle_by_pixel_centres() {
+        let tri = [(0, 0), (fx(4), 0), (0, fx(4))];
+        assert_eq!(spans(&tri), [(0, 0, 2), (1, 0, 1), (2, 0, 0)]);
+    }
+
+    #[test]
+    fn polygon_spans_fills_a_square() {
+        let square = [
+            (fx(1), fx(1)),
+            (fx(3), fx(1)),
+            (fx(3), fx(3)),
+            (fx(1), fx(3)),
+        ];
+        assert_eq!(spans(&square), [(1, 1, 2), (2, 1, 2)]);
+    }
+
+    #[test]
+    fn polygon_spans_handles_negative_and_fractional_corners() {
+        let rect = [(-384, -128), (384, -128), (384, 384), (-384, 384)];
+        assert_eq!(spans(&rect), [(-1, -2, 0), (0, -2, 0)]);
+    }
+
+    #[test]
+    fn polygon_spans_gives_one_span_per_inside_run() {
+        let u = [
+            (0, 0),
+            (fx(6), 0),
+            (fx(6), fx(3)),
+            (fx(4), fx(3)),
+            (fx(4), fx(1)),
+            (fx(2), fx(1)),
+            (fx(2), fx(3)),
+            (0, fx(3)),
+        ];
+        assert_eq!(
+            spans(&u),
+            [(0, 0, 5), (1, 0, 1), (1, 4, 5), (2, 0, 1), (2, 4, 5)]
+        );
+    }
+
+    #[test]
+    fn polygon_spans_uses_even_odd() {
+        let twice = [
+            (0, 0),
+            (fx(4), 0),
+            (0, fx(4)),
+            (0, 0),
+            (fx(4), 0),
+            (0, fx(4)),
+        ];
+        assert_eq!(spans(&twice), []);
+    }
+
+    #[test]
+    fn cross_x_survives_corners_at_the_i32_bounds() {
+        assert_eq!(
+            cross_x((i32::MIN, i32::MIN), (i32::MAX, i32::MAX), 128),
+            128
+        );
+        assert_eq!(
+            cross_x((i32::MAX, i32::MIN), (i32::MIN, i32::MAX), 128),
+            -129
+        );
+        assert_eq!(cross_x((i32::MIN, 0), (i32::MAX, 512), 384), 1_073_741_823);
+    }
+
+    #[test]
+    fn polygon_spans_survives_corners_at_the_i32_bounds() {
+        let wide = [(i32::MIN, 0), (i32::MAX, 0), (i32::MAX, fx(2))];
+        assert_eq!(
+            spans(&wide),
+            [(0, -4_194_304, 8_388_607), (1, 4_194_304, 8_388_607)]
+        );
+        let full_width = [
+            (i32::MIN, 0),
+            (i32::MAX, 0),
+            (i32::MAX, ONE),
+            (i32::MIN, ONE),
+        ];
+        assert_eq!(spans(&full_width), [(0, -8_388_608, 8_388_607)]);
+    }
+
+    #[test]
+    fn polygon_spans_of_too_few_points_is_empty() {
+        assert_eq!(spans(&[]), []);
+        assert_eq!(spans(&[(0, 0)]), []);
+        assert_eq!(spans(&[(0, 0), (fx(4), fx(4))]), []);
+        assert_eq!(spans(&[(0, 0), (fx(2), fx(2)), (fx(4), fx(4))]), []);
     }
 }

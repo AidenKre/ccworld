@@ -39,3 +39,12 @@ reference art are accepted. `TAU` is 1608, so `sin` repeats exactly every `TAU` 
 from true radians by under 1/256 within one turn. Scene time reaches the art as seconds
 wrapped every hour (`secs`), so ambient motion jumps once an hour. Revisit if the art needs
 precision beyond 1/256 that a wider fixed-point type cannot give.
+
+The outputs of `world::fixed` and `world::rng` are frozen: the sine table, every rounding
+rule, splitmix64's constants, how `below`, `range`, `unit` and `uniform` map draws to
+numbers, and `hash2`'s key packing. Art checksums depend on all of them, and tests pin
+them. Changing any result needs a new decision record and re-pinned checksums.
+
+`pow_unit` costs about 144 ns a call (release, Apple silicon), so per-pixel art uses
+`pow_table` once per exponent. `polygon_spans` and `line_points` do work proportional to
+their extent, off screen or not, so the canvas clips before calling them.

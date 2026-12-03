@@ -215,7 +215,7 @@ fn every_table_entry_is_within_one_65536th_of_sin() {
     for (i, &entry) in SIN_QUARTER.iter().enumerate() {
         let step = f64::from(u32::try_from(i).unwrap_or(0));
         let want = (step * std::f64::consts::PI / 512.0).sin() * 65536.0;
-        assert!((f64::from(entry) - want).abs() <= 1.0, "entry {i}");
+        assert!((f64::from(entry) - want).abs() <= 0.5, "entry {i}");
     }
 }
 
@@ -226,6 +226,22 @@ fn sqrt_is_exact_on_perfect_squares() {
     assert_eq!(sqrt(fx(9)), fx(3));
     assert_eq!(sqrt(fx(10_000)), fx(100));
     assert_eq!(sqrt(64), HALF);
+}
+
+#[test]
+fn sin_cos_and_sqrt_are_pinned() {
+    // Frozen outputs (ADR 0003): art checksums depend on these exact values.
+    assert_eq!(sin(100), 98);
+    assert_eq!(cos(100), 237);
+    assert_eq!(sin(1000), -177);
+    assert_eq!(cos(1000), -185);
+    assert_eq!(sin(-777), -27);
+    assert_eq!(cos(-777), -255);
+    assert_eq!(sin(123_456), -253);
+    assert_eq!(cos(123_456), 42);
+    assert_eq!(sqrt(3), 28);
+    assert_eq!(sqrt(1000), 506);
+    assert_eq!(sqrt(12_345), 1778);
 }
 
 #[test]
@@ -300,6 +316,18 @@ fn pow_unit_rounds_every_input_to_the_nearest_256th() {
 }
 
 #[test]
+fn pow_table_matches_pow_unit_for_every_input() {
+    for e in [1, 141, 256, 282, 384, 2560] {
+        let table = pow_table(e);
+        for (x, &v) in (0..=ONE).zip(table.iter()) {
+            assert_eq!(v, pow_unit(x, e), "{x}^{e}");
+        }
+    }
+    assert_eq!(pow_table(384)[256], ONE);
+    assert_eq!(pow_table(384)[0], 0);
+}
+
+#[test]
 fn pow_unit_clamps_its_inputs() {
     assert_eq!(pow_unit(fx(2), 384), ONE);
     assert_eq!(pow_unit(-5, 141), 0);
@@ -330,128 +358,4 @@ fn clamp_u8_clamps_to_a_byte() {
     assert_eq!(clamp_u8(255), 255);
     assert_eq!(clamp_u8(256), 255);
     assert_eq!(clamp_u8(i32::MAX), 255);
-}
-
-/// Every point `line_points` visits from `a` to `b`, in order.
-fn line(a: (i32, i32), b: (i32, i32)) -> Vec<(i32, i32)> {
-    let mut out = Vec::new();
-    line_points(a, b, &mut |x, y| out.push((x, y)));
-    out
-}
-
-#[test]
-fn line_points_follows_bresenham() {
-    assert_eq!(line((0, 0), (3, 1)), [(0, 0), (1, 0), (2, 1), (3, 1)]);
-    assert_eq!(line((3, 1), (0, 0)), [(3, 1), (2, 1), (1, 0), (0, 0)]);
-    assert_eq!(line((0, 0), (1, 3)), [(0, 0), (0, 1), (1, 2), (1, 3)]);
-    assert_eq!(line((0, 0), (-2, -2)), [(0, 0), (-1, -1), (-2, -2)]);
-    assert_eq!(line((5, -1), (5, 1)), [(5, -1), (5, 0), (5, 1)]);
-    assert_eq!(line((-1, 4), (1, 4)), [(-1, 4), (0, 4), (1, 4)]);
-    assert_eq!(line((2, 2), (2, 2)), [(2, 2)]);
-}
-
-#[test]
-fn line_points_visits_both_ends_one_step_at_a_time() {
-    for a in [(0, 0), (2, -3)] {
-        for bx in -6..=6 {
-            for by in -6..=6 {
-                let b = (bx, by);
-                let pts = line(a, b);
-                let steps = (bx - a.0).abs().max((by - a.1).abs());
-                assert_eq!(
-                    pts.len(),
-                    usize::try_from(steps + 1).unwrap_or(0),
-                    "{a:?} {b:?}"
-                );
-                assert_eq!(pts.first(), Some(&a));
-                assert_eq!(pts.last(), Some(&b));
-                for w in pts.windows(2) {
-                    assert!((w[1].0 - w[0].0).abs() <= 1 && (w[1].1 - w[0].1).abs() <= 1);
-                    assert_ne!(w[0], w[1]);
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn line_points_survives_the_i32_bounds() {
-    let pts = line((i32::MAX, i32::MIN), (i32::MAX - 2, i32::MIN + 1));
-    assert_eq!(
-        pts,
-        [
-            (i32::MAX, i32::MIN),
-            (i32::MAX - 1, i32::MIN + 1),
-            (i32::MAX - 2, i32::MIN + 1)
-        ]
-    );
-}
-
-/// Every span `polygon_spans` reports for `pts`, in order.
-fn spans(pts: &[(Fx, Fx)]) -> Vec<(i32, i32, i32)> {
-    let mut out = Vec::new();
-    polygon_spans(pts, &mut |y, x0, x1| out.push((y, x0, x1)));
-    out
-}
-
-#[test]
-fn polygon_spans_fills_a_triangle_by_pixel_centres() {
-    let tri = [(0, 0), (fx(4), 0), (0, fx(4))];
-    assert_eq!(spans(&tri), [(0, 0, 2), (1, 0, 1), (2, 0, 0)]);
-}
-
-#[test]
-fn polygon_spans_fills_a_square() {
-    let square = [
-        (fx(1), fx(1)),
-        (fx(3), fx(1)),
-        (fx(3), fx(3)),
-        (fx(1), fx(3)),
-    ];
-    assert_eq!(spans(&square), [(1, 1, 2), (2, 1, 2)]);
-}
-
-#[test]
-fn polygon_spans_handles_negative_and_fractional_corners() {
-    let rect = [(-384, -128), (384, -128), (384, 384), (-384, 384)];
-    assert_eq!(spans(&rect), [(-1, -2, 0), (0, -2, 0)]);
-}
-
-#[test]
-fn polygon_spans_gives_one_span_per_inside_run() {
-    let u = [
-        (0, 0),
-        (fx(6), 0),
-        (fx(6), fx(3)),
-        (fx(4), fx(3)),
-        (fx(4), fx(1)),
-        (fx(2), fx(1)),
-        (fx(2), fx(3)),
-        (0, fx(3)),
-    ];
-    assert_eq!(
-        spans(&u),
-        [(0, 0, 5), (1, 0, 1), (1, 4, 5), (2, 0, 1), (2, 4, 5)]
-    );
-}
-
-#[test]
-fn polygon_spans_uses_even_odd() {
-    let twice = [
-        (0, 0),
-        (fx(4), 0),
-        (0, fx(4)),
-        (0, 0),
-        (fx(4), 0),
-        (0, fx(4)),
-    ];
-    assert_eq!(spans(&twice), []);
-}
-
-#[test]
-fn polygon_spans_of_too_few_points_is_empty() {
-    assert_eq!(spans(&[]), []);
-    assert_eq!(spans(&[(0, 0)]), []);
-    assert_eq!(spans(&[(0, 0), (fx(4), fx(4))]), []);
-    assert_eq!(spans(&[(0, 0), (fx(2), fx(2)), (fx(4), fx(4))]), []);
 }
