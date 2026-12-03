@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use super::tests_parallel::{A1, A2_EDIT, A2_EDIT_DONE};
 use super::{Step, Tracker};
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::events::EventLine;
@@ -160,7 +161,7 @@ fn anchored(since_ms: u64) -> Activity {
     Activity::Anchored { since_ms }
 }
 
-fn check(name: &str, busy: bool, events: &[&str], (want, trans): Want) {
+pub(super) fn check(name: &str, busy: bool, events: &[&str], (want, trans): Want) {
     let (t, out) = run(busy, events);
     assert_eq!(t.activity(), &want, "{name}");
     assert_eq!(out, trans, "{name}");
@@ -184,14 +185,17 @@ fn prompts_block() {
         "permission names the question": BUSY ["9 PermissionRequest t=Ask"] => held(Q, 9);
         "permission names the plan": BUSY ["9 PermissionRequest t=Plan"] => held(PLAN, 9);
         "permission without a tool": BUSY ["9 PermissionRequest"] => held(perm("permission"), 9);
-        "PermissionRequest after PreToolUse": BUSY [ASK, "105 PermissionRequest t=Ask"]
+        "PermissionRequest after PreToolUse": BUSY [ASK, "105 PermissionRequest t=Ask d=which"]
             => held(Q, 100);
+        "the same question answered once": BUSY
+            [ASK, "105 PermissionRequest t=Ask d=which", "120 PostToolUse t=Ask i=q1"]
+            => (W, vec![blk(Q, 100)]);
         "Notification after PermissionRequest": BUSY [BASH, "6100 Notification n=permission_prompt"]
             => bash_held();
         "Notification alone": BUSY ["50 Notification n=permission_prompt"]
             => held(perm("permission"), 50);
-        "the same agent's next prompt replaces": BUSY [BASH, ASK_LATER]
-            => (blocked(Q, 110), vec![blk(perm("Bash"), 100)]);
+        "the same agent's second prompt adds no notice": BUSY [BASH, ASK_LATER]
+            => bash_held();
         "a second agent's prompt adds no notice": BUSY
             [SUB_BASH, "105 PermissionRequest t=Edit a=a2"] => bash_held();
         "a notice while a subagent waits": BUSY
@@ -209,7 +213,10 @@ fn prompts_block() {
 fn only_evidence_clears_a_block() {
     table! {
         "sibling with another id": BUSY [ASK, "110 PostToolUse t=Ask i=q2 d=which"] => held(Q, 100);
-        "result without an id": BUSY [ASK, "110 PostToolUse t=Ask d=which"] => held(Q, 100);
+        "result without an id, same detail": BUSY [ASK, "110 PostToolUse t=Ask d=which"]
+            => (W, vec![blk(Q, 100)]);
+        "result without an id, other detail": BUSY [ASK, "110 PostToolUse t=Ask d=what"]
+            => held(Q, 100);
         "sibling with another detail": BUSY [BASH, "110 PostToolUse t=Bash d=pwd"] => bash_held();
         "sibling with another tool": BUSY [BASH, "110 PostToolUse t=Read d=ls"] => bash_held();
         "matching id": BUSY [ASK, "200 PostToolUse t=Ask i=q1"] => (W, vec![blk(Q, 100)]);
@@ -229,9 +236,12 @@ fn only_evidence_clears_a_block() {
         "PreCompact": BUSY [BASH, "150 PreCompact"] => bash_held();
         "SessionStart compact": BUSY [BASH, "150 SessionStart s=compact"] => bash_held();
         "SessionStart clear": BUSY [BASH, "200 SessionStart s=clear"] => bash_left(anchored(200));
-        "another reason takes over": BUSY [BASH, ASK_LATER, "120 PostToolUse t=Ask i=q1"]
-            => (W, vec![blk(perm("Bash"), 100)]);
-        "a missing id is filled": BUSY ["100 PermissionRequest t=Ask",
+        "the later prompt answered first": BUSY [BASH, ASK_LATER, "120 PostToolUse t=Ask i=q1"]
+            => bash_held();
+        "both prompts answered": BUSY
+            [BASH, ASK_LATER, "120 PostToolUse t=Ask i=q1", "130 PostToolUse t=Bash d=ls"]
+            => bash_left(W);
+        "a missing id is filled": BUSY ["100 PermissionRequest t=Ask d=x",
             "101 PreToolUse t=Ask i=q1 d=x", "120 PostToolUse t=Ask i=q1 d=y"]
             => (W, vec![blk(Q, 100)]);
         "a question without an id, by tool and detail": BUSY
@@ -339,7 +349,11 @@ fn doing_describes_the_wait_or_the_work() {
         doing(&["1 PostToolUse t=Read", "2 UserPromptSubmit"]),
         "none"
     );
-    assert_eq!(doing(&[BASH, ASK_LATER]), "which");
+    assert_eq!(doing(&[BASH, ASK_LATER]), "Bash: ls");
+    assert_eq!(
+        doing(&[BASH, ASK_LATER, "200 PostToolUse t=Bash d=ls"]),
+        "which"
+    );
     assert_eq!(doing(&[A1, A2_EDIT, A2_EDIT_DONE]), "Bash: npm");
 }
 
@@ -465,30 +479,4 @@ fn settle_replayed_anchors_done_before_the_cutoff() {
     let (mut working, _) = run(BUSY, &[]);
     working.settle_replayed(u64::MAX, 900);
     assert_eq!(working.activity(), &Activity::Working);
-}
-
-const A1: &str = "100 PermissionRequest t=Bash d=npm a=a1";
-const A1_DONE: &str = "900 PostToolUse t=Bash d=npm a=a1";
-const A2_BASH: &str = "105 PermissionRequest t=Bash d=cargo a=a2";
-const A2_BASH_DONE: &str = "950 PostToolUse t=Bash d=cargo a=a2";
-const A2_EDIT: &str = "105 PermissionRequest t=Edit d=f a=a2";
-const A2_EDIT_DONE: &str = "950 PostToolUse t=Edit d=f a=a2";
-
-#[test]
-fn parallel_subagents_stay_blocked_until_both_are_answered() {
-    let a1_told = || vec![blk(perm("Bash"), 100)];
-    table! {
-        "same tool, a1 answered": BUSY [A1, A2_BASH, A1_DONE]
-            => (blocked(perm("Bash"), 105), a1_told());
-        "same tool, a2 answered": BUSY [A1, A2_BASH, A2_BASH_DONE]
-            => (blocked(perm("Bash"), 100), a1_told());
-        "same tool, a1 then a2": BUSY [A1, A2_BASH, A1_DONE, A2_BASH_DONE] => (W, a1_told());
-        "same tool, a2 then a1": BUSY [A1, A2_BASH, A2_BASH_DONE, A1_DONE] => (W, a1_told());
-        "other tools, a1 answered": BUSY [A1, A2_EDIT, A1_DONE]
-            => (blocked(perm("Edit"), 105), a1_told());
-        "other tools, a2 answered": BUSY [A1, A2_EDIT, A2_EDIT_DONE]
-            => (blocked(perm("Bash"), 100), a1_told());
-        "other tools, a1 then a2": BUSY [A1, A2_EDIT, A1_DONE, A2_EDIT_DONE] => (W, a1_told());
-        "other tools, a2 then a1": BUSY [A1, A2_EDIT, A2_EDIT_DONE, A1_DONE] => (W, a1_told());
-    }
 }

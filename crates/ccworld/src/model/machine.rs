@@ -32,29 +32,60 @@ pub struct Step<'a> {
 /// Key of the per-agent maps: the subagent id, `None` for the main agent.
 type Agent = Option<String>;
 
-/// A prompt one agent waits on, kept to recognise the event that resolves it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Block {
-    reason: BlockReason,
-    since_ms: u64,
+/// One tool call as hook lines name it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Call {
     tool: Option<String>,
     detail: Option<String>,
-    tool_use_id: Option<String>,
+    id: Option<String>,
+}
+
+impl Call {
+    fn of(ev: &EventLine) -> Call {
+        Call {
+            tool: ev.tool.clone(),
+            detail: ev.detail.clone(),
+            id: ev.tool_use_id.clone(),
+        }
+    }
+
+    /// Two lines name the same call when their ids agree or, when either has none, their tool
+    /// and detail do. Parallel calls of one tool each get their own dialog.
+    fn same(&self, other: &Call) -> bool {
+        match (&self.id, &other.id) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.tool == other.tool && self.detail == other.detail,
+        }
+    }
+}
+
+/// A prompt one call waits on, kept to recognise the event that resolves it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Block {
+    agent: Agent,
+    reason: BlockReason,
+    since_ms: u64,
+    call: Call,
 }
 
 impl Block {
     /// Decision 10: only the blocked call's own result counts, never a parallel sibling's. A
     /// block without a tool (from a notice) cannot be told apart, so any result answers it.
     fn resolved_by(&self, ev: &EventLine) -> bool {
-        match &self.tool_use_id {
-            Some(id) => ev.tool_use_id.as_ref() == Some(id),
-            None => self.tool.is_none() || (self.tool == ev.tool && self.detail == ev.detail),
-        }
+        self.agent == ev.agent_id
+            && self.since_ms <= ev.ts_ms
+            && (self.call.tool.is_none() || self.call.same(&Call::of(ev)))
     }
 }
 
-/// Tool call ids remembered per agent; a turn's end forgets them all anyway.
-const REMEMBERED_IDS: usize = 64;
+/// Results remembered per agent; a turn's end forgets them all anyway.
+const REMEMBERED_RESULTS: usize = 64;
+/// How long a stopped subagent's end is kept, in event time. Hook lines land within a poll or
+/// two of each other, so a minute is far beyond any late line.
+const ENDED_KEPT_MS: u64 = 60_000;
+/// Most agents whose answers are kept. A background task keeps every turn open, so without a
+/// cap a day of subagents would pile up.
+const MAX_ANSWERED: usize = 256;
 
 /// What one agent has already had answered, to refuse a prompt line that lands after the
 /// result of its own call. Hooks are separate processes, so a line can arrive a poll late.
@@ -62,10 +93,8 @@ const REMEMBERED_IDS: usize = 64;
 struct Answers {
     /// The agent's turn ended here: any older prompt of it is over.
     ended_ms: Option<u64>,
-    /// Newest result time by tool name.
-    by_tool: BTreeMap<String, u64>,
-    /// Ids of calls that have a result, oldest first.
-    ids: VecDeque<String>,
+    /// Calls that have a result, with the result's time, oldest first.
+    results: VecDeque<(Call, u64)>,
 }
 
 impl Answers {
@@ -75,24 +104,18 @@ impl Answers {
         if self.ended_ms.is_some_and(|t| ev.ts_ms < t) {
             return true;
         }
-        match (&ev.tool_use_id, &ev.tool) {
-            (Some(id), _) => self.ids.contains(id),
-            (None, Some(tool)) => self.by_tool.get(tool).is_some_and(|t| *t >= ev.ts_ms),
-            (None, None) => self.by_tool.values().any(|t| *t >= ev.ts_ms),
-        }
+        let call = Call::of(ev);
+        self.results.iter().any(|(c, t)| {
+            let by_id = c.id.is_some() && call.id.is_some();
+            (call.tool.is_none() || c.same(&call)) && (by_id || *t >= ev.ts_ms)
+        })
     }
 
     fn add_result(&mut self, ev: &EventLine) {
-        if let Some(tool) = &ev.tool {
-            let t = self.by_tool.entry(tool.clone()).or_insert(ev.ts_ms);
-            *t = (*t).max(ev.ts_ms);
+        if self.results.len() == REMEMBERED_RESULTS {
+            self.results.pop_front();
         }
-        if let Some(id) = &ev.tool_use_id {
-            if self.ids.len() == REMEMBERED_IDS {
-                self.ids.pop_front();
-            }
-            self.ids.push_back(id.clone());
-        }
+        self.results.push_back((Call::of(ev), ev.ts_ms));
     }
 
     fn end(&mut self, ts_ms: u64) {
@@ -105,10 +128,9 @@ impl Answers {
 pub struct Tracker {
     id: String,
     activity: Activity,
-    /// Open prompts by agent; `activity` is `Blocked` exactly while this is non-empty.
-    blocks: BTreeMap<Agent, Block>,
-    /// Answered calls by agent. Subagent entries last until the turn ends, so this is bounded
-    /// by one turn's agents.
+    /// Open prompts, one per call; `activity` is `Blocked` exactly while this is non-empty.
+    blocks: Vec<Block>,
+    /// Answered calls by agent, at most `MAX_ANSWERED` agents.
     answered: BTreeMap<Agent, Answers>,
     agents: BTreeSet<String>,
     doing: Option<String>,
@@ -132,7 +154,7 @@ impl Tracker {
         Tracker {
             id: file.session_id.clone(),
             activity,
-            blocks: BTreeMap::new(),
+            blocks: Vec::new(),
             answered: BTreeMap::new(),
             agents: BTreeSet::new(),
             doing: None,
@@ -151,6 +173,7 @@ impl Tracker {
         for ev in s.events {
             hooks::apply(self, ev, &mut out);
         }
+        self.prune_answers();
         out
     }
 
@@ -212,8 +235,8 @@ impl Tracker {
         self.last_event_ms
     }
 
-    /// Opens a prompt for the event's agent. An agent asks one thing at a time, so a prompt
-    /// for another tool replaces its open one; the same tool only fills a missing id.
+    /// Opens a prompt for the event's call; a second line for the same call (`PreToolUse`
+    /// then `PermissionRequest`) only fills a missing id.
     fn enter_block(&mut self, reason: BlockReason, ev: &EventLine, out: &mut Vec<Transition>) {
         if self
             .answered
@@ -223,22 +246,23 @@ impl Tracker {
             return;
         }
         let first = self.blocks.is_empty();
-        match self.blocks.get_mut(&ev.agent_id) {
-            Some(b) if b.tool == ev.tool => {
-                if b.tool_use_id.is_none() {
-                    b.tool_use_id.clone_from(&ev.tool_use_id);
+        let call = Call::of(ev);
+        match self
+            .blocks
+            .iter_mut()
+            .find(|b| b.agent == ev.agent_id && b.call.same(&call))
+        {
+            Some(b) => {
+                if b.call.id.is_none() {
+                    b.call.id = call.id;
                 }
             }
-            _ => {
-                let block = Block {
-                    reason,
-                    since_ms: ev.ts_ms,
-                    tool: ev.tool.clone(),
-                    detail: ev.detail.clone(),
-                    tool_use_id: ev.tool_use_id.clone(),
-                };
-                self.blocks.insert(ev.agent_id.clone(), block);
-            }
+            None => self.blocks.push(Block {
+                agent: ev.agent_id.clone(),
+                reason,
+                since_ms: ev.ts_ms,
+                call,
+            }),
         }
         self.show_blocks();
         if let (true, Activity::Blocked { reason, since_ms }) = (first, &self.activity) {
@@ -252,8 +276,8 @@ impl Tracker {
 
     /// Shows the earliest open prompt, which the person has waited on longest.
     fn show_blocks(&mut self) {
-        if let Some(b) = self.blocks.values().min_by_key(|b| b.since_ms) {
-            self.doing = blocked_doing(&b.reason, b.detail.as_deref());
+        if let Some(b) = self.blocks.iter().min_by_key(|b| b.since_ms) {
+            self.doing = blocked_doing(&b.reason, b.call.detail.as_deref());
             self.activity = Activity::Blocked {
                 reason: b.reason.clone(),
                 since_ms: b.since_ms,
@@ -265,7 +289,7 @@ impl Tracker {
     /// a stale event is no evidence that a newer prompt resolved.
     fn close_blocks(&mut self, ts_ms: u64, pick: impl Fn(&Agent) -> bool) {
         self.blocks
-            .retain(|agent, b| b.since_ms > ts_ms || !pick(agent));
+            .retain(|b| b.since_ms > ts_ms || !pick(&b.agent));
     }
 
     /// Moves to `next` once no prompt is open; while one is, stays `Blocked` on the earliest.
@@ -296,6 +320,29 @@ impl Tracker {
 
     fn answers(&mut self, agent: &Agent) -> &mut Answers {
         self.answered.entry(agent.clone()).or_default()
+    }
+
+    fn has_block(&self, agent: &Agent) -> bool {
+        self.blocks.iter().any(|b| &b.agent == agent)
+    }
+
+    /// Forgets subagents that stopped over a minute of event time ago, then the oldest ones
+    /// past `MAX_ANSWERED`. The main agent's entry is one and stays.
+    fn prune_answers(&mut self) {
+        let newest = self.last_event_ms.unwrap_or(0);
+        self.answered.retain(|agent, a| {
+            agent.is_none()
+                || a.ended_ms
+                    .is_none_or(|t| t.saturating_add(ENDED_KEPT_MS) >= newest)
+        });
+        while self.answered.len() > MAX_ANSWERED {
+            let oldest = (self.answered.iter())
+                .filter(|(agent, _)| agent.is_some())
+                .min_by_key(|(_, a)| a.ended_ms.unwrap_or(u64::MAX))
+                .map(|(agent, _)| agent.clone());
+            let Some(agent) = oldest else { break };
+            self.answered.remove(&agent);
+        }
     }
 }
 

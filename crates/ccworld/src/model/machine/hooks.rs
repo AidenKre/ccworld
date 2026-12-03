@@ -7,7 +7,7 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
-use super::Tracker;
+use super::{Answers, Tracker};
 use crate::events::EventLine;
 use crate::model::types::{Activity, BlockReason, Transition};
 
@@ -69,11 +69,8 @@ fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 
 fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.answers(&ev.agent_id).add_result(ev);
-    if let Some(b) = t.blocks.get(&ev.agent_id) {
-        if !b.resolved_by(ev) || ev.ts_ms < b.since_ms {
-            return;
-        }
-        t.blocks.remove(&ev.agent_id);
+    if let Some(i) = t.blocks.iter().position(|b| b.resolved_by(ev)) {
+        t.blocks.remove(i);
     }
     if t.settle(Activity::Working, out) {
         t.doing = ev.tool.as_ref().map(|tool| match &ev.detail {
@@ -85,7 +82,7 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 
 fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.close_blocks(ev.ts_ms, Option::is_none);
-    if t.blocks.contains_key(&None) {
+    if t.has_block(&None) {
         return;
     }
     t.turn_start = Some(ev.ts_ms);
@@ -104,8 +101,13 @@ fn subagent(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         return;
     }
     t.agents.remove(agent);
-    t.answers(&ev.agent_id).end(ev.ts_ms);
-    if t.blocks.contains_key(&ev.agent_id) {
+    // Its end covers every older line of it, so its results need no remembering.
+    let ended = Answers {
+        ended_ms: Some(ev.ts_ms),
+        ..Answers::default()
+    };
+    t.answered.insert(ev.agent_id.clone(), ended);
+    if t.has_block(&ev.agent_id) {
         t.close_blocks(ev.ts_ms, |a| a == &ev.agent_id);
         t.settle(Activity::Working, out);
     }
