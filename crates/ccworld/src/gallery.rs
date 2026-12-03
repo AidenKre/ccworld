@@ -10,6 +10,7 @@
 //! Must not know: sessions, Claude's files, the real terminal. Frames come from the entries;
 //! the only files touched are the ones `run` writes into the directory it is given.
 
+mod backdrop;
 mod entries;
 mod font;
 mod gif;
