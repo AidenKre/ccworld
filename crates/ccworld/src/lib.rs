@@ -1,0 +1,27 @@
+//! The ccworld application: the session model, the art, the user interface and the subcommands.
+//! `main.rs` is a thin edge over it.
+//!
+//! Must not know: escape sequences or any terminal protocol; those are `ccworld_term`'s.
+
+pub mod app;
+pub mod bench;
+pub mod claude;
+pub mod cli;
+pub mod clock;
+pub mod commands;
+pub mod events;
+pub mod hook;
+pub mod jsonl;
+pub mod model;
+pub mod names_file;
+pub mod paths;
+pub mod procs;
+pub mod render;
+pub mod setup;
+pub mod statusline;
+pub mod sys;
+#[cfg(test)]
+pub mod testutil;
+pub mod text;
+pub mod ui;
+pub mod world;

@@ -1,0 +1,93 @@
+//! Test helpers: `TempDir`, a scratch directory whose path is short enough to hold a unix
+//! socket.
+//!
+//! Must not know: any other module of this crate.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// A fresh directory under `std::env::temp_dir()`, removed with everything in it on drop.
+/// It is named `ccw-<pid>-<n>`, so a socket path inside it stays under the 100-byte limit
+/// for unix sockets.
+pub struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    /// Creates a directory that no other `TempDir` alive at the same time shares.
+    ///
+    /// # Panics
+    ///
+    /// If the directory cannot be made; the message names `tag`.
+    pub fn new(tag: &str) -> TempDir {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ccw-{}-{n}", std::process::id()));
+        // A directory of this name can only be left over from an earlier process with our pid.
+        match fs::remove_dir_all(&path) {
+            Ok(()) | Err(_) => {}
+        }
+        fs::create_dir(&path).unwrap_or_else(|e| panic!("TempDir for {tag}: {e}"));
+        TempDir { path }
+    }
+
+    /// The directory.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Writes `text` to `rel` inside the directory, creating missing parent directories, and
+    /// returns the file's full path.
+    ///
+    /// # Panics
+    ///
+    /// If a directory or the file cannot be written.
+    pub fn write(&self, rel: &str, text: &str) -> PathBuf {
+        let file = self.path.join(rel);
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&file, text).unwrap();
+        file
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        // Cleanup failing must not fail a test that already passed.
+        match fs::remove_dir_all(&self.path) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+}
+
+#[test]
+fn each_temp_dir_is_a_new_directory_of_its_own() {
+    let a = TempDir::new("a");
+    let b = TempDir::new("b");
+    assert_ne!(a.path(), b.path());
+    assert!(a.path().is_dir());
+    assert!(b.path().is_dir());
+    let prefix = format!("ccw-{}-", std::process::id());
+    let name = a.path().file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with(&prefix), "unexpected name {name}");
+}
+
+#[test]
+fn write_creates_missing_parents_and_returns_the_file() {
+    let dir = TempDir::new("write");
+    let file = dir.write("a/b/c.txt", "hello");
+    assert_eq!(file, dir.path().join("a/b/c.txt"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "hello");
+}
+
+#[test]
+fn drop_removes_the_directory_and_its_files() {
+    let dir = TempDir::new("drop");
+    let path = dir.path().to_path_buf();
+    dir.write("sub/f.txt", "x");
+    drop(dir);
+    assert!(!path.exists());
+}

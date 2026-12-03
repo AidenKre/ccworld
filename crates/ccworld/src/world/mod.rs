@@ -1,0 +1,18 @@
+//! The art, in integer pixels.
+//!
+//! Must not know: sessions, files, cells.
+
+pub mod backdrop;
+pub mod canvas;
+pub mod fixed;
+pub mod fleet_draw;
+pub mod geo;
+pub mod layout;
+pub mod rng;
+pub mod scene;
+pub mod ship;
+pub mod shore;
+pub mod spotlight;
+pub mod sprite;
+pub mod things;
+pub mod weather;
