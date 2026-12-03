@@ -4,7 +4,7 @@
 use super::*;
 use crate::claude::settings::HOOK_EVENTS;
 use crate::testutil::TempDir;
-use std::os::unix::fs::{MetadataExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
 struct Fixture {
@@ -393,5 +393,69 @@ fn a_file_replaced_by_a_link_after_install_is_cleaned_structurally() {
     let out = f.remove();
     assert!(!fs::read_to_string(&real).unwrap().contains("ccworld"));
     assert!(f.is_link());
-    assert!(out.contains("back as it was") || out.contains("reformatted"));
+    assert!(out.contains("reformatted"));
+}
+
+const ESC_LINE: &str = "{\"statusLine\":{\"type\":\"command\",\"command\":\"echo \\u001b[31mhi\"}}";
+
+#[test]
+fn the_change_list_never_carries_escape_sequences_from_the_status_line() {
+    let f = Fixture::with_settings(ESC_LINE);
+    let (_, out) = f.run(SetupArgs::default(), "y\nn\n");
+    assert!(out.contains("status line"));
+    assert!(!out.contains('\u{1b}'));
+}
+
+#[test]
+fn the_removal_list_never_carries_escape_sequences_either() {
+    let f = Fixture::with_settings(ESC_LINE);
+    f.run(YES, "");
+    let (_, out) = f.run(REMOVE, "n\n");
+    assert!(out.contains("restore status line"));
+    assert!(!out.contains('\u{1b}'));
+}
+
+#[test]
+fn a_status_line_that_cannot_be_wrapped_raises_no_question() {
+    for text in [
+        "{\"statusLine\":{\"type\":\"command\"}}",
+        "{\"statusLine\":{\"type\":\"other\",\"command\":\"x\"}}",
+    ] {
+        let f = Fixture::with_settings(text);
+        let (_, out) = f.run(SetupArgs::default(), "n\n");
+        assert!(!out.contains("Also wrap"), "{text}: {out}");
+    }
+}
+
+#[test]
+fn a_status_line_without_a_type_but_with_a_command_is_still_asked_about() {
+    let f = Fixture::with_settings("{\"statusLine\":{\"command\":\"x\"}}");
+    let (_, out) = f.run(SetupArgs::default(), "n\nn\n");
+    assert!(out.contains("Also wrap"));
+}
+
+#[test]
+fn a_failure_to_save_the_restore_image_after_the_write_is_reported_truthfully() {
+    let f = Fixture::new();
+    f.install();
+    let dir = f.paths.setup_dir();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let (code, out) = f.run_exe(SetupArgs::default(), "/new/place/ccworld", "y\n");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(code, 1);
+    assert!(out.contains("were written, but the restore image was not saved"));
+    assert!(!out.contains("nothing was changed"));
+    assert!(f.text().contains("/new/place/ccworld"));
+}
+
+#[test]
+fn a_failure_to_delete_the_saved_copies_after_the_restore_is_reported_truthfully() {
+    let f = Fixture::new();
+    f.install();
+    fs::create_dir(f.paths.setup_dir().join("settings.before.json")).unwrap();
+    let (code, out) = f.run(REMOVE, "y\n");
+    assert_eq!(code, 1);
+    assert!(out.contains("were removed, but the saved copies were not deleted"));
+    assert!(!out.contains("nothing was changed"));
+    assert!(!f.file().exists());
 }

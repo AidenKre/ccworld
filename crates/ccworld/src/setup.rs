@@ -125,10 +125,10 @@ fn has_ours(value: &Value) -> bool {
 
 fn print_edit(out: &mut dyn Write, edit: &settings::Edit) -> io::Result<()> {
     for note in &edit.notes {
-        writeln!(out, "Note: {note}")?;
+        writeln!(out, "Note: {}", text::clean(note))?;
     }
     for change in &edit.changes {
-        writeln!(out, "  {change}")?;
+        writeln!(out, "  {}", text::clean(change))?;
     }
     Ok(())
 }
@@ -160,12 +160,14 @@ fn wrap_choice(
         return Ok(false);
     };
     let command = line.get("command").and_then(Value::as_str);
-    if args.yes || command.is_some_and(|c| settings::original_statusline(c).is_some()) {
+    let kind = line.get("type").and_then(Value::as_str);
+    let Some(command) = command.filter(|_| kind.is_none_or(|k| k == "command")) else {
+        return Ok(false);
+    };
+    if args.yes || settings::original_statusline(command).is_some() {
         return Ok(true);
     }
-    if let Some(command) = command {
-        writeln!(out, "Your status line runs: {}", text::clean(command))?;
-    }
+    writeln!(out, "Your status line runs: {}", text::clean(command))?;
     ask(
         input,
         out,
@@ -199,16 +201,25 @@ fn install_flow(
         return Ok(0);
     }
     let bytes = render(&edit.value);
-    let applied = Images::open(&env.paths.setup_dir(), env.uid).and_then(|images| {
+    let written = Images::open(&env.paths.setup_dir(), env.uid).and_then(|images| {
         keep_images(&images, &value, current.as_deref())?;
         write_settings(&path, current.as_deref(), &bytes)?;
-        images.save_after(&bytes)
+        Ok(images)
     });
-    if let Err(e) = applied {
-        return refuse(
-            out,
-            &format!("{}: {e}; nothing was changed", path.display()),
+    let images = match written {
+        Ok(images) => images,
+        Err(e) => {
+            let message = format!("{}: {e}; nothing was changed", path.display());
+            return refuse(out, &message);
+        }
+    };
+    if let Err(e) = images.save_after(&bytes) {
+        let message = format!(
+            "{}: the settings were written, but the restore image was not saved ({e}); \
+             `ccworld setup --remove` will still work but reformat the file",
+            path.display()
         );
+        return refuse(out, &message);
     }
     writeln!(
         out,
@@ -255,28 +266,36 @@ fn remove_flow(
         writeln!(out, "Nothing changed.")?;
         return Ok(0);
     }
-    let removed = Images::open(&env.paths.setup_dir(), env.uid).and_then(|images| {
+    let restored = Images::open(&env.paths.setup_dir(), env.uid).and_then(|images| {
         let exact = restore_exactly(&images, &path, current.as_deref())?;
         if !exact {
             write_settings(&path, current.as_deref(), &render(&edit.value))?;
         }
-        images.clear()?;
-        Ok(exact)
+        Ok((images, exact))
     });
-    match removed {
-        Ok(true) => writeln!(out, "Done. {} is back as it was.", path.display())?,
-        Ok(false) => writeln!(
+    let (images, exact) = match restored {
+        Ok(done) => done,
+        Err(e) => {
+            let message = format!("{}: {e}; nothing was changed", path.display());
+            return refuse(out, &message);
+        }
+    };
+    if let Err(e) = images.clear() {
+        let message = format!(
+            "{}: ccworld's changes were removed, but the saved copies were not deleted ({e})",
+            path.display()
+        );
+        return refuse(out, &message);
+    }
+    if exact {
+        writeln!(out, "Done. {} is back as it was.", path.display())?;
+    } else {
+        writeln!(
             out,
             "Done. {} was changed since setup, so it was reformatted with only ccworld's \
              entries taken out.",
             path.display()
-        )?,
-        Err(e) => {
-            return refuse(
-                out,
-                &format!("{}: {e}; nothing was changed", path.display()),
-            );
-        }
+        )?;
     }
     Ok(0)
 }
