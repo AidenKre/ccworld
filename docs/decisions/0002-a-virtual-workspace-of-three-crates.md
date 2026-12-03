@@ -29,8 +29,9 @@ member sets `lints.workspace = true`.
 - **One crate with modules.** The terminal boundary would rest on review, not the compiler.
 - **A root package with members beside it.** Coverage and mutation testing would need
   `--workspace` in the Makefile and scripts, and a missed flag silently drops a crate.
-- **Lints copied into each member.** Three copies drift; one changed copy is a loosened bar
-  that the guard reads as a new file and does not report.
+- **Lints copied into each member.** Three copies drift. The guard reports a level loosened
+  in an existing manifest, but it does not read a newly created member's manifest, so a new
+  crate could start with a weaker copy unnoticed.
 
 ## Consequences
 
@@ -46,6 +47,16 @@ dropped), with the Makefile and scripts untouched:
 
 The "Crates in the dependency tree" row of CONSTRAINTS.md counts external crates only; the
 workspace's own path crates are not in it, and it stays at 0. The release binary is still
-`target/release/ccworld`. Until the first code imports term from ccworld, or json from term,
-cargo prints an `unused_dependencies` warning for that line; it goes away with the first
-import and is not suppressed. Revisit if a crate boundary starts forcing duplicated code.
+`target/release/ccworld`.
+
+`crates/ccworld/tests/workspace.rs` enforces the opt-in: every directory under `crates/` with
+a manifest is a member, and every member's `[lints]` table holds exactly `workspace = true`
+with no `[lints.*]` table of its own. The guard already reports a deleted or weakened test.
+
+Until the first code imports term from ccworld, or json from term, cargo prints an
+`unused_dependencies` warning for that line. This is accepted until those imports land in
+the second wave of tasks; the warning is not suppressed.
+
+`testutil::TempDir` is the same file in the app and term crates, because a test-only module
+cannot cross a crate boundary. Revisit if a crate boundary starts forcing more duplicated
+code than that, for example with a shared dev-dependency crate.
