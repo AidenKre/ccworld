@@ -45,17 +45,27 @@ pub enum Cell {
     Scaled {
         /// The character.
         ch: char,
-        /// The block's side in cells, at least 1.
+        /// The block's side in cells, 1 to `MAX_SCALE` when made by `Frame::put_scaled`.
         scale: u8,
         /// Its colours and weight.
         style: Style,
     },
-    /// A cell inside an enlarged character's block, other than its top-left one. Nothing is
-    /// ever written to it.
+    /// A cell inside an enlarged character's block, other than its top-left one. The diff
+    /// never writes to it.
     Covered,
 }
 
+/// The largest side `Frame::put_scaled` gives a block; kitty's text sizing accepts 1 to 7.
+pub const MAX_SCALE: u8 = 7;
+
 /// A `cols` x `rows` grid of cells, the whole picture for one moment.
+///
+/// An enlarged character is one `Scaled` cell plus the `Covered` rest of its block, and the
+/// terminal erases it whole when any of its cells is written. So a block is drawn whole, by
+/// `put_scaled`, into each frame that shows it. Writing into a block with `set`, or
+/// overlapping one `put_scaled` with another, is the caller's bug: `Frame` does not repair
+/// it. Each write replaces just the cells it names, so a `Covered` cell written by `set`
+/// becomes that cell while the block's `Scaled` origin keeps its scale.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     cols: u16,
@@ -90,7 +100,8 @@ impl Frame {
             .copied()
     }
 
-    /// Puts `cell` at (`col`, `row`). Returns false, changing nothing, outside the frame.
+    /// Puts `cell` at (`col`, `row`). Returns false, changing nothing, outside the frame. Not
+    /// for cells inside an enlarged character's block; see `Frame`.
     pub fn set(&mut self, col: u16, row: u16, cell: Cell) -> bool {
         match self.index(col, row).and_then(|i| self.cells.get_mut(i)) {
             Some(slot) => {
@@ -102,9 +113,11 @@ impl Frame {
     }
 
     /// Puts `ch` enlarged to `scale` x `scale` cells with its top-left cell at (`col`, `row`):
-    /// that cell becomes `Scaled` and the rest of the block `Covered`. Returns false, changing
-    /// nothing, when `scale` is 0 or the block does not fit inside the frame.
+    /// that cell becomes `Scaled` and the rest of the block `Covered`. A `scale` above
+    /// `MAX_SCALE` is lowered to it. Returns false, changing nothing, when `scale` is 0 or the
+    /// block does not fit inside the frame. The block must not overlap another; see `Frame`.
     pub fn put_scaled(&mut self, col: u16, row: u16, ch: char, scale: u8, style: Style) -> bool {
+        let scale = scale.min(MAX_SCALE);
         let side = u32::from(scale);
         let fits = |start: u16, len: u16| u32::from(start) + side <= u32::from(len);
         if scale == 0 || !fits(col, self.cols) || !fits(row, self.rows) {
@@ -215,6 +228,20 @@ mod tests {
         assert_eq!(f.get(3, 2), Some(Cell::Covered));
         assert!(f.put_scaled(0, 0, 'q', 3, S));
         assert_eq!(f.get(2, 2), Some(Cell::Covered));
+    }
+
+    #[test]
+    fn put_scaled_clamps_the_scale_to_seven() {
+        let mut f = Frame::new(8, 8, glyph('.'));
+        assert!(f.put_scaled(0, 0, 'a', u8::MAX, S));
+        assert_eq!(f.get(0, 0), Some(scaled('a', 7, S)));
+        assert_eq!(f.get(6, 6), Some(Cell::Covered));
+        assert_eq!(
+            (f.get(7, 0), f.get(0, 7)),
+            (Some(glyph('.')), Some(glyph('.')))
+        );
+        assert!(f.put_scaled(1, 1, 'b', 8, S));
+        assert_eq!(f.get(1, 1), Some(scaled('b', 7, S)));
     }
 
     #[test]
