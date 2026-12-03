@@ -87,3 +87,27 @@ fn the_entries_are_registered() {
     assert!(all.iter().any(|e| e.name == "hud-events"));
     assert!(all.iter().any(|e| e.name == "panel-rename"));
 }
+
+#[test]
+fn the_sessions_and_the_view_carry_their_numbers() {
+    let b = blocked(0, "api", "npm test");
+    assert_eq!(
+        b.activity,
+        Activity::Blocked {
+            reason: BlockReason::Permission {
+                tool: "Bash".to_string()
+            },
+            since_ms: 1_700_006_395_000,
+        }
+    );
+    assert_eq!(b.turn_started_ms, Some(1_700_006_210_000));
+    assert_eq!(b.doing.as_deref(), Some("npm test"));
+    let w = working(1, "web", 41);
+    assert_eq!(w.tokens_per_sec, 41);
+    assert_eq!(w.turn_started_ms, Some(1_700_006_210_000));
+    let v = view_of(vec![b, w], false);
+    assert_eq!(v.total, 2);
+    let five = v.usage.unwrap().five_hour.unwrap();
+    assert_eq!((five.used_pct, five.resets_at_s), (61, 1_700_013_600));
+    assert_eq!(view_of(Vec::new(), true).plan_limit.unwrap().window, "5h");
+}

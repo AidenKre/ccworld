@@ -383,3 +383,78 @@ fn fit_cuts_across_segments_and_stops() {
     assert_eq!(fit(&segs, 3), segs[..1].to_vec());
     assert_eq!(fit(&segs, 0), Vec::<Seg>::new());
 }
+
+#[test]
+fn a_rename_buffer_longer_than_the_row_shows_its_tail_and_cursor() {
+    let s = blocked_session();
+    let mut r = RenameState::new("s1", "");
+    r.buffer = format!("{}END", "x".repeat(200));
+    let grid = draw(&view_of(vec![s.clone()]), Some(&s), Some(&r), &[]);
+    let r38 = row_text(&grid, 38);
+    // Prompt, ellipsis, the tail, the cursor, one space, the hint, the border.
+    assert!(r38.starts_with("│ rename api-server: …xxx"), "{r38}");
+    assert!(r38.contains("xxxEND\u{258F} "), "{r38}");
+    assert!(r38.ends_with("Enter save · Esc cancel │"), "{r38}");
+    assert_eq!(ch_at(&grid, 134 - 23 - 1, 38), Some(' '));
+    assert_eq!(ch_at(&grid, 134 - 23 - 2, 38), Some('\u{258F}'));
+    assert_eq!(ch_at(&grid, 135, 38), Some('│'));
+}
+
+#[test]
+fn a_wide_rename_tail_keeps_its_pairs() {
+    let s = blocked_session();
+    let mut r = RenameState::new("s1", "");
+    r.buffer = "名".repeat(100);
+    let grid = draw(&view_of(vec![s.clone()]), Some(&s), Some(&r), &[]);
+    assert!(pairs_are_whole(&grid, 38));
+    // A wide char may leave one spare cell, which goes into the gap before the hint.
+    let r38 = row_text(&grid, 38);
+    assert!(r38.contains("名\u{258F}") && r38.contains("…名"), "{r38}");
+    assert!(r38.ends_with("Enter save · Esc cancel │"), "{r38}");
+}
+
+#[test]
+fn the_smallest_grid_draws_the_panel_and_cuts_the_bar_at_its_edge() {
+    let mut grid = TextGrid::new(40, 5);
+    draw_on(&mut grid, &FleetView::default(), None, None, &[]);
+    assert!(row_text(&grid, 2).starts_with("╭─ ccworld ─"));
+    assert_eq!(ch_at(&grid, 39, 2), Some('╮'));
+    assert_eq!(ch_at(&grid, 39, 3), Some('│'));
+    assert_eq!(ch_at(&grid, 39, 4), Some('╯'));
+    // The bar has 38 cells at most, from column 1.
+    assert_eq!(ch_at(&grid, 38, 0), Some('…'));
+    assert_eq!(grid.get(39, 0), None);
+    assert_eq!(ch_at(&grid, 1, 0), Some('u'));
+}
+
+#[test]
+fn a_cut_line_one_ends_with_an_ellipsis_a_space_and_the_corner() {
+    let mut s = blocked_session();
+    s.doing = Some("d".repeat(200));
+    let grid = draw(&view_of(vec![s.clone()]), Some(&s), None, &[]);
+    assert_eq!(ch_at(&grid, 133, 37), Some('…'));
+    assert_eq!(ch_at(&grid, 134, 37), Some(' '));
+    assert_eq!(ch_at(&grid, 135, 37), Some('╮'));
+    assert_eq!(ch_at(&grid, 132, 37), Some('d'));
+}
+
+#[test]
+fn a_cut_line_two_leaves_one_space_before_the_hint() {
+    let mut s = blocked_session();
+    s.branch = Some("b".repeat(200));
+    let grid = draw(&view_of(vec![s.clone()]), Some(&s), None, &[]);
+    assert_eq!(ch_at(&grid, 113, 38), Some('…'));
+    assert_eq!(ch_at(&grid, 114, 38), Some(' '));
+    assert_eq!(ch_at(&grid, 115, 38), Some('E'));
+    assert_eq!(ch_at(&grid, 134, 38), Some(' '));
+    assert_eq!(ch_at(&grid, 135, 38), Some('│'));
+}
+
+#[test]
+fn the_empty_fleet_row_is_filled_to_the_border() {
+    let grid = draw(&FleetView::default(), None, None, &[]);
+    for col in 33..135 {
+        assert_eq!(ch_at(&grid, col, 38), Some(' '), "col {col}");
+    }
+    assert_eq!(ch_at(&grid, 135, 38), Some('│'));
+}

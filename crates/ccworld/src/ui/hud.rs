@@ -147,27 +147,54 @@ fn title_row(w: usize, name: &str, one: Option<&[Seg]>) -> Vec<Seg> {
     out
 }
 
+/// The last `max` cells of `s`, led by `…` when something was dropped; a wide char is never
+/// split.
+fn tail_of(s: &str, max: usize) -> String {
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let mut used = 1;
+    let mut kept: Vec<char> = Vec::new();
+    for c in s.chars().rev() {
+        used += width(c.encode_utf8(&mut [0; 4]));
+        if used > max {
+            break;
+        }
+        kept.push(c);
+    }
+    let mut out = String::from("…");
+    out.extend(kept.iter().rev());
+    out
+}
+
 /// The panel's inner row: line two, or the rename prompt, or the empty-fleet words.
 fn body_row(w: usize, hud: &Hud, two: Option<&Vec<Seg>>) -> Vec<Seg> {
-    let (content, hint) = if let Some(r) = hud.rename {
-        let name = hud
-            .selected
-            .map_or_else(|| name_of(&r.id), |s| name_of(&s.name));
-        let prompt = vec![
-            ("rename ".to_string(), Tone::Quiet),
-            (name, Tone::Bright),
-            (": ".to_string(), Tone::Quiet),
-            (clean(&r.buffer), Tone::Text),
-            ("\u{258F}".to_string(), Tone::Alert),
-        ];
-        (prompt, RENAME_HINT)
-    } else if let Some(two) = two {
-        (two.clone(), SWITCH_HINT)
-    } else {
-        (vec![(EMPTY_TEXT.to_string(), Tone::Quiet)], "")
+    let hint = match (hud.rename, two) {
+        (Some(_), _) => RENAME_HINT,
+        (None, Some(_)) => SWITCH_HINT,
+        (None, None) => "",
     };
     let hint_w = width(hint);
     let room = w.saturating_sub(4 + hint_w + usize::from(hint_w > 0));
+    let content = if let Some(r) = hud.rename {
+        let name = hud
+            .selected
+            .map_or_else(|| name_of(&r.id), |s| name_of(&s.name));
+        let lead = format!("rename {name}: ");
+        // The cursor takes one cell; the typed text keeps what is left, from its end.
+        let left = room.saturating_sub(width(&lead) + 1);
+        vec![
+            ("rename ".to_string(), Tone::Quiet),
+            (name, Tone::Bright),
+            (": ".to_string(), Tone::Quiet),
+            (tail_of(&clean(&r.buffer), left), Tone::Text),
+            ("\u{258F}".to_string(), Tone::Alert),
+        ]
+    } else if let Some(two) = two {
+        two.clone()
+    } else {
+        vec![(EMPTY_TEXT.to_string(), Tone::Quiet)]
+    };
     let mut out = vec![dim("│ ", 1)];
     out.extend(fit(&content, room));
     let tail = vec![(hint.to_string(), Tone::Dim), dim(" │", 1)];
