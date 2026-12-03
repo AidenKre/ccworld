@@ -17,6 +17,7 @@ mod raster;
 mod samples;
 #[cfg(test)]
 mod tests;
+mod text_composer;
 
 use std::fmt::Write as _;
 use std::fs;

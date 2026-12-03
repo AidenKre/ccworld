@@ -253,6 +253,20 @@ fn write_atomic_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
 }
 
 #[test]
+fn parent_dir_is_the_containing_directory_or_the_current_one() {
+    assert_eq!(parent_dir(Path::new("/a/b/f")), Path::new("/a/b"));
+    assert_eq!(parent_dir(Path::new("f")), Path::new("."));
+    assert_eq!(parent_dir(Path::new("/f")), Path::new("/"));
+}
+
+#[test]
+fn sync_dir_works_on_a_directory_and_fails_on_a_missing_one() {
+    let dir = TempDir::new("syncdir");
+    assert!(sync_dir(dir.path()).is_ok());
+    assert!(sync_dir(&dir.path().join("missing")).is_err());
+}
+
+#[test]
 fn write_atomic_unsynced_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
     let dir = TempDir::new("unsynced");
     let file = dir.write("snap.json", "old and longer");
