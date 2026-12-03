@@ -295,3 +295,16 @@ fn write_atomic_cleans_up_after_a_failed_rename_and_refuses_a_nameless_path() {
     let nameless = write_atomic(&dir.path().join(".."), b"x", 0o600);
     assert_eq!(nameless.unwrap_err().kind(), io::ErrorKind::InvalidInput);
 }
+
+#[test]
+fn open_regular_opens_files_only() {
+    let dir = TempDir::new("openreg");
+    let file = dir.write("f", "x");
+    assert!(open_regular(&file).unwrap().is_some());
+    assert!(open_regular(&dir.path().join("none")).unwrap().is_none());
+    assert!(open_regular(dir.path()).unwrap().is_none());
+    assert!(open_regular(Path::new("/dev/zero")).unwrap().is_none());
+    let link = dir.path().join("l");
+    symlink(&file, &link).unwrap();
+    assert!(open_regular(&link).unwrap().is_some());
+}

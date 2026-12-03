@@ -1,0 +1,208 @@
+use super::*;
+use crate::testutil::TempDir;
+use std::io::Write;
+use std::path::Path;
+
+fn append(path: &Path, bytes: &[u8]) {
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    f.write_all(bytes).unwrap();
+}
+
+fn s(v: &[&str]) -> Vec<String> {
+    v.iter().map(|x| (*x).to_string()).collect()
+}
+
+#[test]
+fn partial_lines_wait_for_their_newline() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+    assert!(!t.exists());
+    append(&p, b"a\nb");
+    assert!(t.exists());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    assert_eq!(t.offset(), 3);
+    append(&p, b"c\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["bc"]));
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+}
+
+#[test]
+fn truncation_and_replacement_restart_at_zero() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"one\ntwo\nthree\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap().len(), 3);
+    fs::write(&p, b"x\n").unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["x"]));
+    let other = d.write("other", "n1\nn2\nn3\n");
+    fs::rename(&other, &p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["n1", "n2", "n3"]));
+}
+
+#[test]
+fn rotation_drains_the_old_file_first() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    let old = d.path().join("f.1");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone()).rotated_to(old.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    append(&p, b"b\nc\n");
+    fs::rename(&p, &old).unwrap();
+    append(&p, b"d\ne\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["b", "c", "d", "e"]));
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+}
+
+#[test]
+fn rotation_drain_respects_the_byte_budget() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    let old = d.path().join("f.1");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone()).rotated_to(old.clone());
+    t.read_lines(1000).unwrap();
+    append(&p, b"bb\ncc\n");
+    fs::rename(&p, &old).unwrap();
+    append(&p, b"d\n");
+    assert_eq!(t.read_lines(3).unwrap(), s(&["bb"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&["cc"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&["d"]));
+    assert_eq!(t.read_lines(3).unwrap(), s(&[]));
+}
+
+#[test]
+fn rotation_without_the_old_file_starts_the_new_one() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone()).rotated_to(d.path().join("gone"));
+    t.read_lines(1000).unwrap();
+    fs::remove_file(&p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+    append(&p, b"z\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["z"]));
+}
+
+#[test]
+fn a_byte_budget_loses_and_repeats_nothing() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "aaaa\nbb\n");
+    let mut t = Tail::new(p);
+    let mut all = Vec::new();
+    for _ in 0..6 {
+        all.extend(t.read_lines(4).unwrap());
+    }
+    assert_eq!(all, s(&["aaaa", "bb"]));
+}
+
+#[test]
+fn from_end_starts_on_a_whole_line() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "line1\nline2\nline3\n");
+    let read = |w| Tail::from_end(p.clone(), w).read_lines(1000).unwrap();
+    assert_eq!(read(6), s(&["line3"]));
+    assert_eq!(read(8), s(&["line3"]));
+    assert_eq!(read(100), s(&["line1", "line2", "line3"]));
+    assert_eq!(read(18), s(&["line1", "line2", "line3"]));
+}
+
+#[test]
+fn endless_line_is_dropped_and_buffer_stays_bounded() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    let chunk = vec![b'x'; 1024 * 1024];
+    let mut t = Tail::new(p.clone());
+    for _ in 0..10 {
+        append(&p, &chunk);
+        assert_eq!(t.read_lines(1024 * 1024).unwrap(), s(&[]));
+        assert!(t.partial.len() <= MAX_LINE + 1024 * 1024);
+    }
+    append(&p, b"x\n");
+    assert_eq!(t.read_lines(1024 * 1024).unwrap(), s(&[]));
+    append(&p, b"y\n");
+    assert_eq!(t.read_lines(1024 * 1024).unwrap(), s(&["y"]));
+}
+
+#[test]
+fn line_limit_is_exact() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    let mut exact = vec![b'a'; MAX_LINE];
+    exact.push(b'\n');
+    let mut over = vec![b'b'; MAX_LINE + 1];
+    over.push(b'\n');
+    append(&p, &exact);
+    append(&p, &over);
+    append(&p, b"c\n");
+    let lines = Tail::new(p).read_lines(u64::MAX).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].len(), MAX_LINE);
+    assert_eq!(lines[1], "c");
+}
+
+#[test]
+fn crlf_and_invalid_utf8_are_cleaned() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\r\nb\xff\n\r\n");
+    assert_eq!(
+        Tail::new(p).read_lines(100).unwrap(),
+        s(&["a", "b\u{fffd}", ""])
+    );
+}
+
+#[test]
+fn a_directory_gives_no_lines() {
+    let d = TempDir::new("jl");
+    let mut t = Tail::new(d.path().to_path_buf());
+    assert_eq!(t.read_lines(100).unwrap(), s(&[]));
+    assert!(!t.exists());
+}
+
+#[test]
+fn a_file_that_vanished_and_came_back_is_read_from_the_start() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\nb\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a", "b"]));
+    fs::remove_file(&p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+    // Longer than the old offset, so only the gone flag can tell it is new, whatever the inode.
+    append(&p, b"c\nd\ne\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["c", "d", "e"]));
+}
+
+#[test]
+fn a_fifo_is_never_opened() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("fifo");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut t = Tail::new(p);
+        tx.send(t.read_lines(100).unwrap()).unwrap();
+    });
+    let got = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    assert_eq!(got, s(&[]));
+}
+
+#[test]
+fn a_device_gives_no_lines() {
+    let mut t = Tail::new(PathBuf::from("/dev/zero"));
+    assert_eq!(t.read_lines(100).unwrap(), s(&[]));
+}
