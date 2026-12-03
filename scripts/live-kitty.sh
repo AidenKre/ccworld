@@ -59,12 +59,12 @@ if [ ${#tmp} -gt 80 ]; then
   tmp=$(mktemp -d /tmp/lk.XXXXXX)
 fi
 SOCK=$tmp/k.sock
-mkdir -p "$tmp/work" "$tmp/fakehome/.claude/sessions" "$tmp/config"
+mkdir -p "$tmp/cache" "$tmp/work" "$tmp/fakehome/.claude/sessions" "$tmp/config"
 started=
 
 cleanup() {
   if [ "$keep" -eq 1 ] && [ -n "$started" ]; then
-    echo "live-kitty: second instance left running (pid $started); close it yourself" >&2
+    echo "live-kitty: second instance left running (pid $started, socket $SOCK); close it yourself" >&2
     return
   fi
   if [ -n "$started" ] && [ "$started" != "${KITTY_PID:-}" ]; then
@@ -73,7 +73,7 @@ cleanup() {
       kill -0 "$started" 2>/dev/null || break
       sleep 0.3
     done
-    kill -9 "$started" 2>/dev/null || true
+    if kill -0 "$started" 2>/dev/null; then kill -9 "$started" 2>/dev/null || true; fi
   fi
   rm -rf "$tmp"
 }
@@ -95,7 +95,7 @@ with_timeout() {
   return "$rc"
 }
 
-kc() { env -u KITTY_LISTEN_ON "$KITTEN" @ --to "unix:$SOCK" "$@"; }
+kc() { env -u KITTY_LISTEN_ON -u KITTY_WINDOW_ID -u KITTY_PUBLIC_KEY "$KITTEN" @ --to "unix:$SOCK" "$@"; }
 kct() { with_timeout 5 kc "$@"; }
 
 rows=()
@@ -153,8 +153,8 @@ py_window() {
 sleeper='import time; time.sleep(300)'
 
 # 1 instance: start it and see it answer.
-env -u KITTY_LISTEN_ON -u KITTY_PID -u KITTY_WINDOW_ID \
-  KITTY_CONFIG_DIRECTORY="$tmp/config" XDG_CACHE_HOME="$tmp/config" \
+env -u KITTY_LISTEN_ON -u KITTY_PID -u KITTY_WINDOW_ID -u KITTY_PUBLIC_KEY -u CCWORLD_KITTY_SOCKET \
+  KITTY_CONFIG_DIRECTORY="$tmp/config" KITTY_CACHE_DIRECTORY="$tmp/cache" XDG_CACHE_HOME="$tmp/cache" \
   "$KITTY" --config NONE --listen-on "unix:$SOCK" -o allow_remote_control=socket-only \
   --directory "$tmp/work" >/dev/null 2>&1 &
 started=$!
@@ -182,7 +182,6 @@ else
   add instance FAIL "no answer to ls within ${WAIT_S}s"
 fi
 
-skip_all() { add "$1" SKIP "$2"; }
 no_windows="no second instance or windows"
 
 # 2 ls-fields
@@ -367,7 +366,8 @@ else
   printf '{"pid":%s,"sessionId":"live-kitty-1","cwd":"%s","name":"livekitty","status":"idle","startedAt":%s}\n' \
     "$bpid" "$tmp/work" "$B_ms" >"$tmp/fakehome/.claude/sessions/$bpid.json"
   C=$(kct launch --type=window --keep-focus --cwd "$tmp/work" \
-    --env "HOME=$tmp/fakehome" --env "CLAUDE_CONFIG_DIR=$tmp/fakehome/.claude" "$CCW" 2>/dev/null || true)
+    --env "HOME=$tmp/fakehome" --env "CLAUDE_CONFIG_DIR=$tmp/fakehome/.claude" \
+    --env "CCWORLD_KITTY_SOCKET=$SOCK" "$CCW" 2>/dev/null || true)
   cpid=$(kct ls 2>/dev/null | win_info "${C:-0}" pid || true)
   case $C$cpid in
     "" | *[!0-9]*) add ccworld-60s FAIL "ccworld window did not open" ;;
@@ -385,11 +385,11 @@ else
         t=$((t + STEP))
       done
       if [ "$name" = no ] && wait_text "$C" livekitty 2; then name=yes; fi
-      stat() {
+      sample_stats() {
         awk 'NR == 1 { first = $2 } { s += $1; n++; last = $2 }
           END { if (n) printf "cpu %.1f rss first %d last %d", s / n, first, last; else printf "no samples" }' "$1"
       }
-      detail="kitty $(stat "$tmp/s-kitty" k), ccworld $(stat "$tmp/s-ccw" c), name shown $name"
+      detail="kitty $(sample_stats "$tmp/s-kitty"), ccworld $(sample_stats "$tmp/s-ccw"), name shown $name"
       if [ "$alive" = yes ] && [ "$name" = yes ]; then
         add ccworld-60s PASS "$detail"
       else
