@@ -34,18 +34,21 @@ pub struct EventReader {
     tails: BTreeMap<String, Followed>,
     replay: u64,
     last_scan_ms: Option<u64>,
+    listed: bool,
     seq: u64,
 }
 
 impl EventReader {
-    /// A reader of `dir` that has read nothing yet. Files found by the first poll are read
-    /// from their last `replay_bytes` bytes; files that appear later from their start.
+    /// A reader of `dir` that has read nothing yet. Files found by the first successful
+    /// listing are read from their last `replay_bytes` bytes; files that appear later from
+    /// their start.
     pub fn new(dir: PathBuf, replay_bytes: u64) -> EventReader {
         EventReader {
             dir,
             tails: BTreeMap::new(),
             replay: replay_bytes,
             last_scan_ms: None,
+            listed: false,
             seq: 0,
         }
     }
@@ -57,7 +60,7 @@ impl EventReader {
     /// files of sessions in `live`, or modified at most [`RECENT_MS`] before `now_ms`, are read,
     /// at most [`READ_CAP`] bytes each. A line that does not decode, or names another session
     /// than its file, is skipped. A file renamed to `<id>.jsonl.1` has its unread end read
-    /// first. A file no longer listed, with no `.1` either, is forgotten.
+    /// first. A session with neither `<id>.jsonl` nor `<id>.jsonl.1` left is forgotten.
     pub fn poll(&mut self, now_ms: u64, live: &BTreeSet<String>) -> Vec<EventLine> {
         let due = self
             .last_scan_ms
@@ -97,55 +100,55 @@ impl EventReader {
         self.tails.len()
     }
 
-    /// Lists the directory: follows new `<id>.jsonl` files, refreshes the modification times
-    /// and forgets sessions with neither file left. A directory that cannot be listed changes
-    /// nothing, so a passing error never makes a file be read again from its start.
+    /// Lists the directory and hands the regular `<valid id>.jsonl` files to [`Self::adopt`].
+    /// A directory that cannot be listed changes nothing, so a passing error never makes a
+    /// file be read again from its start, nor costs the replay window.
     fn discover(&mut self) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
-        let first = self.last_scan_ms.is_none();
-        let mut seen = BTreeSet::new();
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                continue;
-            };
-            if let Some(id) = name.strip_suffix(".jsonl.1") {
-                seen.insert(id.to_string());
-                continue;
-            }
-            let Some(id) = name.strip_suffix(".jsonl") else {
-                continue;
-            };
-            if !valid_session_id(id) {
-                continue;
-            }
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            if !meta.is_file() {
-                continue;
-            }
-            seen.insert(id.to_string());
-            let mtime_ms = mtime_ms(&meta);
-            if let Some(followed) = self.tails.get_mut(id) {
+        let first = !self.listed;
+        self.listed = true;
+        let found = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let id = name
+                    .strip_suffix(".jsonl")
+                    .filter(|id| valid_session_id(id))?;
+                let meta = entry.metadata().ok().filter(Metadata::is_file)?;
+                Some((id.to_string(), entry.path(), mtime_ms(&meta)))
+            })
+            .collect();
+        self.adopt(found, first);
+    }
+
+    /// Takes one listing's `(id, path, mtime_ms)` files: follows the new ones (from the replay
+    /// window when `first`), refreshes the modification times of the rest, and forgets
+    /// sessions with neither `<id>.jsonl` nor `<id>.jsonl.1` on disk.
+    fn adopt(&mut self, found: Vec<(String, PathBuf, u64)>, first: bool) {
+        let seen: BTreeSet<String> = found.iter().map(|(id, ..)| id.clone()).collect();
+        for (id, path, mtime_ms) in found {
+            if let Some(followed) = self.tails.get_mut(&id) {
                 followed.mtime_ms = mtime_ms;
                 continue;
             }
-            let path = entry.path();
             let tail = if first {
                 Tail::from_end(path, self.replay)
             } else {
                 Tail::new(path)
             };
-            let tail = tail.rotated_to(self.dir.join(rotated_name(id)));
-            self.tails
-                .insert(id.to_string(), Followed { tail, mtime_ms });
+            let tail = tail.rotated_to(self.dir.join(rotated_name(&id)));
+            self.tails.insert(id, Followed { tail, mtime_ms });
         }
-        // A file between its rename to `.1` and the hook creating the next one is kept, so its
-        // unread end is still drained once the new file appears.
-        self.tails.retain(|id, _| seen.contains(id));
+        // A readdir racing the hook's rename may list neither name, and a file between its
+        // rename to `.1` and the next create has only the `.1`. Either way the tail must stay to
+        // drain the old file's unread end. The rename is atomic, so a stat taken after the
+        // listing finds one of the two names.
+        let dir = &self.dir;
+        self.tails.retain(|id, followed| {
+            seen.contains(id) || followed.tail.exists() || dir.join(rotated_name(id)).is_file()
+        });
     }
 }
 
@@ -171,7 +174,9 @@ fn mtime_ms(meta: &Metadata) -> u64 {
 /// and returns how many it deleted.
 ///
 /// At most `max_entries` directory entries are looked at per call, so a huge directory costs
-/// a bounded amount; later calls get to the rest. Other names, links and directories are never
+/// a bounded amount. The listing order is stable and no cursor is kept between calls, so the
+/// entries past the first `max_entries` are reached only as entries at the front are deleted:
+/// while those are young or kept, the rest wait. Other names, links and directories are never
 /// touched. A file that cannot be deleted is skipped. Only a directory that cannot be listed
 /// is an error.
 pub fn prune_dir(
