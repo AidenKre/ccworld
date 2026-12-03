@@ -6,9 +6,9 @@ use crate::events::EventLine;
 use crate::model::types::{Activity, BlockReason, Transition};
 
 const ID: &str = "s1";
-const BUSY: bool = true;
+pub(super) const BUSY: bool = true;
 const IDLE: bool = false;
-const Q: BlockReason = BlockReason::Question;
+pub(super) const Q: BlockReason = BlockReason::Question;
 const PLAN: BlockReason = BlockReason::Plan;
 
 fn file(status: Option<SessionStatus>) -> SessionFile {
@@ -67,7 +67,7 @@ fn run(busy: bool, events: &[&str]) -> (Tracker, Vec<Transition>) {
 
 /// Feeds each batch to its own `step`, as successive polls do; returns the last step's
 /// transitions.
-fn run_polls(busy: bool, polls: &[&[&str]]) -> (Tracker, Vec<Transition>) {
+pub(super) fn run_polls(busy: bool, polls: &[&[&str]]) -> (Tracker, Vec<Transition>) {
     let f = file(Some(if busy {
         SessionStatus::Busy
     } else {
@@ -88,17 +88,17 @@ fn run_polls(busy: bool, polls: &[&[&str]]) -> (Tracker, Vec<Transition>) {
     (t, out)
 }
 
-fn perm(tool: &str) -> BlockReason {
+pub(super) fn perm(tool: &str) -> BlockReason {
     BlockReason::Permission {
         tool: tool.to_owned(),
     }
 }
 
-fn blocked(reason: BlockReason, since_ms: u64) -> Activity {
+pub(super) fn blocked(reason: BlockReason, since_ms: u64) -> Activity {
     Activity::Blocked { reason, since_ms }
 }
 
-fn blk(reason: BlockReason, since_ms: u64) -> Transition {
+pub(super) fn blk(reason: BlockReason, since_ms: u64) -> Transition {
     Transition::Blocked {
         id: ID.to_owned(),
         reason,
@@ -125,13 +125,13 @@ const ASK: &str = "100 PreToolUse t=Ask i=q1 d=which";
 const ASK_LATER: &str = "110 PreToolUse t=Ask i=q1 d=which";
 const BASH: &str = "100 PermissionRequest t=Bash d=ls";
 const SUB_BASH: &str = "100 PermissionRequest t=Bash d=ls a=a1";
-const W: Activity = Activity::Working;
+pub(super) const W: Activity = Activity::Working;
 
 /// The activity after the events, and the transitions they made.
-type Want = (Activity, Vec<Transition>);
+pub(super) type Want = (Activity, Vec<Transition>);
 
 /// Blocked for `reason` since `since_ms`, announced once.
-fn held(reason: BlockReason, since_ms: u64) -> Want {
+pub(super) fn held(reason: BlockReason, since_ms: u64) -> Want {
     (
         blocked(reason.clone(), since_ms),
         vec![blk(reason, since_ms)],
@@ -148,11 +148,11 @@ fn bash_left(next: Activity) -> Want {
     (next, vec![blk(perm("Bash"), 100)])
 }
 
-fn quiet(activity: Activity) -> Want {
+pub(super) fn quiet(activity: Activity) -> Want {
     (activity, vec![])
 }
 
-fn done(since_ms: u64) -> Activity {
+pub(super) fn done(since_ms: u64) -> Activity {
     Activity::Done { since_ms }
 }
 
@@ -398,7 +398,7 @@ fn last_event_is_the_newest_seen() {
     assert_eq!(t.last_event_ms(), Some(300));
 }
 
-fn check_polls(name: &str, first: &[&str], late: &str, (want, trans): Want) {
+pub(super) fn check_polls(name: &str, first: &[&str], late: &str, (want, trans): Want) {
     let (t, out) = run_polls(BUSY, &[first, &[late]]);
     assert_eq!(t.activity(), &want, "{name}");
     assert_eq!(out, trans, "{name}");

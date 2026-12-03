@@ -68,7 +68,7 @@ fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 }
 
 fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
-    t.record_answer(ev);
+    t.answers(&ev.agent_id).add_result(ev);
     if let Some(b) = t.blocks.get(&ev.agent_id) {
         if !b.resolved_by(ev) || ev.ts_ms < b.since_ms {
             return;
@@ -104,7 +104,7 @@ fn subagent(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         return;
     }
     t.agents.remove(agent);
-    t.record_answer(ev);
+    t.answers(&ev.agent_id).end(ev.ts_ms);
     if t.blocks.contains_key(&ev.agent_id) {
         t.close_blocks(ev.ts_ms, |a| a == &ev.agent_id);
         t.settle(Activity::Working, out);
@@ -129,7 +129,7 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         t.pending_rate_limit = Some(ev.ts_ms);
         return;
     }
-    t.record_answer(ev);
+    t.answers(&None).end(ev.ts_ms);
     if ev.event == "StopFailure" {
         let message = ev.error.clone().unwrap_or_else(|| "error".to_owned());
         t.close_blocks(ev.ts_ms, |_| true);
@@ -148,7 +148,9 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         t.close_blocks(ev.ts_ms, |_| true);
         if t.settle(Activity::Done { since_ms: ev.ts_ms }, out) {
             t.agents.clear();
-            t.answered.retain(|agent, _| agent.is_none());
+            // The turn's end covers every older line, so its calls need no remembering.
+            t.answered.clear();
+            t.answers(&None).end(ev.ts_ms);
         }
     }
 }

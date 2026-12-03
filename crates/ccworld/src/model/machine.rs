@@ -7,8 +7,10 @@ mod fallback;
 mod hooks;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_parallel;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::TranscriptFacts;
@@ -51,6 +53,53 @@ impl Block {
     }
 }
 
+/// Tool call ids remembered per agent; a turn's end forgets them all anyway.
+const REMEMBERED_IDS: usize = 64;
+
+/// What one agent has already had answered, to refuse a prompt line that lands after the
+/// result of its own call. Hooks are separate processes, so a line can arrive a poll late.
+#[derive(Clone, Debug, Default)]
+struct Answers {
+    /// The agent's turn ended here: any older prompt of it is over.
+    ended_ms: Option<u64>,
+    /// Newest result time by tool name.
+    by_tool: BTreeMap<String, u64>,
+    /// Ids of calls that have a result, oldest first.
+    ids: VecDeque<String>,
+}
+
+impl Answers {
+    /// Only the same call's result counts, so a parallel sibling's result never hides a
+    /// prompt. A line without a tool (a notice) names no call, so any result covers it.
+    fn covers(&self, ev: &EventLine) -> bool {
+        if self.ended_ms.is_some_and(|t| ev.ts_ms < t) {
+            return true;
+        }
+        match (&ev.tool_use_id, &ev.tool) {
+            (Some(id), _) => self.ids.contains(id),
+            (None, Some(tool)) => self.by_tool.get(tool).is_some_and(|t| *t >= ev.ts_ms),
+            (None, None) => self.by_tool.values().any(|t| *t >= ev.ts_ms),
+        }
+    }
+
+    fn add_result(&mut self, ev: &EventLine) {
+        if let Some(tool) = &ev.tool {
+            let t = self.by_tool.entry(tool.clone()).or_insert(ev.ts_ms);
+            *t = (*t).max(ev.ts_ms);
+        }
+        if let Some(id) = &ev.tool_use_id {
+            if self.ids.len() == REMEMBERED_IDS {
+                self.ids.pop_front();
+            }
+            self.ids.push_back(id.clone());
+        }
+    }
+
+    fn end(&mut self, ts_ms: u64) {
+        self.ended_ms = Some(self.ended_ms.map_or(ts_ms, |t| t.max(ts_ms)));
+    }
+}
+
 /// One session's state, advanced by `step` and by the person looking at it.
 #[derive(Clone, Debug)]
 pub struct Tracker {
@@ -58,9 +107,9 @@ pub struct Tracker {
     activity: Activity,
     /// Open prompts by agent; `activity` is `Blocked` exactly while this is non-empty.
     blocks: BTreeMap<Agent, Block>,
-    /// Newest result or stop time by agent, to refuse a prompt line that lands after its
-    /// answer. Subagent entries last until the turn ends, so it is bounded by one turn's agents.
-    answered: BTreeMap<Agent, u64>,
+    /// Answered calls by agent. Subagent entries last until the turn ends, so this is bounded
+    /// by one turn's agents.
+    answered: BTreeMap<Agent, Answers>,
     agents: BTreeSet<String>,
     doing: Option<String>,
     turn_start: Option<u64>,
@@ -169,7 +218,7 @@ impl Tracker {
         if self
             .answered
             .get(&ev.agent_id)
-            .is_some_and(|t| ev.ts_ms < *t)
+            .is_some_and(|a| a.covers(ev))
         {
             return;
         }
@@ -245,9 +294,8 @@ impl Tracker {
         true
     }
 
-    fn record_answer(&mut self, ev: &EventLine) {
-        let t = self.answered.entry(ev.agent_id.clone()).or_insert(ev.ts_ms);
-        *t = (*t).max(ev.ts_ms);
+    fn answers(&mut self, agent: &Agent) -> &mut Answers {
+        self.answered.entry(agent.clone()).or_default()
     }
 }
 
