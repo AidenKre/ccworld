@@ -5,3 +5,18 @@ version = 4
 [[package]]
 name = "ccworld"
 version = "0.0.0"
+dependencies = [
+ "ccworld-json",
+ "ccworld-term",
+]
+
+[[package]]
+name = "ccworld-json"
+version = "0.0.0"
+
+[[package]]
+name = "ccworld-term"
+version = "0.0.0"
+dependencies = [
+ "ccworld-json",
+]

@@ -65,7 +65,7 @@ stage. These are the cheap roads to a green build, and none of them is allowed.
 
 ### Lint policy
 
-The levels live in `Cargo.toml` under `[lints]`, with thresholds in `clippy.toml`. They are
+The levels live in the root `Cargo.toml` under `[workspace.lints]`, with thresholds in `clippy.toml`. They are
 warnings there and errors in the checks.
 
 | Group | Lints | Why |

@@ -1,5 +1,10 @@
-[package]
-name = "ccworld"
+# A virtual workspace: with no package at the root, cargo, clippy, doc, llvm-cov and
+# cargo-mutants cover every member without `--workspace` (docs/decisions/0002).
+[workspace]
+members = ["crates/ccworld", "crates/term", "crates/json"]
+resolver = "3"
+
+[workspace.package]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
@@ -7,14 +12,19 @@ license = "MIT"
 repository = "https://github.com/AidenKre/ccworld"
 publish = false
 
+# The workspace's own crates. `version` is set because deny.toml bans wildcard versions.
+[workspace.dependencies]
+ccworld-json = { path = "crates/json", version = "0.0.0" }
+ccworld-term = { path = "crates/term", version = "0.0.0" }
+
 # The lint levels below are part of the quality bar in CONSTRAINTS.md, which gives
 # the reason for each group. They are warnings here and errors in every check
 # (`-D warnings`), so work in progress still compiles and finished work cannot
-# carry one.
-[lints.rust]
+# carry one. Every member opts in with `lints.workspace = true`.
+[workspace.lints.rust]
 unsafe_code = "forbid"
 
-[lints.clippy]
+[workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 
 # Suppressions must be visible and justified.
