@@ -21,6 +21,7 @@
 // often the one holding a secret-like value, and this output lands in terminals and logs.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 
 const base = (() => {
   const i = process.argv.indexOf('--base');
@@ -191,24 +192,35 @@ for (const r of removed) {
 // ---- New dependencies ----------------------------------------------------------------------
 
 // Every crate named in a manifest's dependency tables, whichever way it is written:
-// `name = ...` under `[dependencies]`, or a `[dependencies.name]` table of its own.
-const dependencyNames = (toml) => {
-  const names = new Set();
+// `name = ...` under `[dependencies]`, or a `[dependencies.name]` table of its own. Each name
+// maps to the text that specifies it, which tells a path or workspace crate from the rest.
+const dependencies = (toml) => {
+  const deps = new Map();
   let inTable = false;
+  let own = null;
   for (const raw of toml.split('\n')) {
     const line = raw.trim();
     const section = /^\[+([^\]]+)\]+/.exec(line);
     if (section) {
       const name = section[1].trim();
-      const own = /(^|\.)(dev-|build-)?dependencies\.([^.]+)$/.exec(name);
-      if (own) names.add(own[3].replace(/["']/g, ''));
+      own = /(^|\.)(dev-|build-)?dependencies\.([^.]+)$/.exec(name)?.[3].replace(/["']/g, '') ?? null;
+      if (own) deps.set(own, '');
       inTable = /(^|\.)(dev-|build-)?dependencies$/.test(name);
       continue;
     }
     const key = inTable ? /^([A-Za-z0-9_-]+|"[^"]+")\s*[=.]/.exec(line) : null;
-    if (key) names.add(key[1].replace(/"/g, ''));
+    const name = own ?? key?.[1].replace(/"/g, '');
+    if (name) deps.set(name, (deps.get(name) ?? '') + ' ' + (own ? line : line.slice(key[0].length - 1)));
   }
-  return names;
+  return deps;
+};
+// The workspace's own crates are code in this repository, held to the same checks as any
+// other change: a path that stays inside the repository, or `workspace = true` naming one.
+const pathInRepo = (manifest, spec) => {
+  const p = /(?:^|[\s{,.])path\s*=\s*"([^"]+)"/.exec(spec)?.[1];
+  if (p === undefined || p.startsWith('/')) return false;
+  const resolved = posix.normalize(posix.join(posix.dirname(manifest), p));
+  return resolved !== '..' && !resolved.startsWith('../');
 };
 const readNow = (f) => {
   try {
@@ -217,14 +229,20 @@ const readNow = (f) => {
     return null;
   }
 };
+const workspaceDeps = dependencies(readNow('Cargo.toml') ?? '');
+const isOwnCrate = (manifest, name, spec) =>
+  pathInRepo(manifest, spec) ||
+  (/(?:^|[\s{,.])workspace\s*=\s*true/.test(spec) && workspaceDeps.has(name) && pathInRepo('Cargo.toml', workspaceDeps.get(name)));
 const changedFiles = new Set([...added, ...removed].map((l) => l.file));
 for (const f of changedFiles) {
   if (!isManifest(f) || created.has(f) || deleted.includes(f)) continue;
   const before = git(['show', `${mergeBase}:${f}`]);
   const now = readNow(f);
   if (before === null || now === null) bail('could not read ' + f + ' to compare its dependencies');
-  const had = dependencyNames(before);
-  for (const name of dependencyNames(now)) if (!had.has(name)) flag('dependency-added', `${f}: ${name}`);
+  const had = dependencies(before);
+  for (const [name, spec] of dependencies(now)) {
+    if (!had.has(name) && !isOwnCrate(f, name, spec)) flag('dependency-added', `${f}: ${name}`);
+  }
 }
 
 // ---- File size -----------------------------------------------------------------------------
