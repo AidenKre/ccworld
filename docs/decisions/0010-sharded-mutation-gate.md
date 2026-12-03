@@ -54,7 +54,13 @@ tree (unpacked with `git archive` into a temporary directory), and compares each
 dependencies by name, rename, kind, target, source and path. A dependency is the workspace's
 own only when cargo gives it no source and its path lies inside the repository; every other
 addition is reported. If cargo cannot read either tree, every changed manifest is reported.
-It takes about 0.2 s, and only when a `Cargo.toml` changed.
+It takes about 0.2 s, and only when a `Cargo.toml` changed. A path is judged by where it
+really leads, so a link inside the repository to a crate outside it is reported.
+
+`[patch]`, `[replace]` and `.cargo/config` do not show in that metadata. CI builds with
+`--locked`, so every crate built is in `Cargo.lock`: when the lock changes, each package new
+there that is not a workspace member is reported, as is a lock deleted or unreadable. Any
+`.cargo/config` or `.cargo/config.toml`, new or edited, is reported as a checker change.
 
 Considered instead: a fuller TOML parser in the script (it would still be ours to get
 wrong, and would not resolve `workspace = true` the way cargo does); a TOML library (a new

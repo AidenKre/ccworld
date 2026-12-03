@@ -136,6 +136,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The guard asks cargo for the dependencies; without the pinned toolchain it could not,
+      # and would report every manifest change as unreadable.
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
       - name: Floor guard, strict
         run: node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)"
 

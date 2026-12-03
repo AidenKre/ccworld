@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ const WORKSPACE = {
 
 // A temp directory holding `repo/`, a git repository whose base commit has the `repo/` files of
 // `files`, then `changes` written over it uncommitted. Files outside `repo/` sit beside it.
-const guard = (files, changes, env = process.env) => {
+const guard = (files, changes, env = process.env, after = () => {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'guard-'));
   const write = (all) => {
     for (const [f, text] of Object.entries(all)) {
@@ -51,6 +51,7 @@ const guard = (files, changes, env = process.env) => {
   git('add', '.');
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'base');
   write(changes);
+  after(dir);
   return spawnSync('node', [GUARD, '--base', 'HEAD'], { cwd: repo, encoding: 'utf8', env });
 };
 const reported = (r) => [...r.stderr.matchAll(/\[dependency-added\] (.*)/g)].map((m) => m[1]).sort();
@@ -185,6 +186,53 @@ test('a dependency already there is not reported again, and one moved out of the
 test('a base tree cargo cannot read is reported too', () => {
   const r = guard(WORKSPACE, { ...app('# changed\n'), 'repo/meta.json': meta([]) }, fakeCargo());
   assert.deepEqual(reported(r), [unknown('crates/app/Cargo.toml')]);
+});
+
+test('a link inside the repository to a crate outside it is reported', () => {
+  const r = guard(
+    WORKSPACE,
+    { ...app('far = { path = "../link" }\n'), 'far/Cargo.toml': pkg('far'), 'far/src/lib.rs': '' },
+    process.env,
+    (dir) => symlinkSync(join(dir, 'far'), join(dir, 'repo/crates/link')),
+  );
+  expectReported(r, ['crates/app/Cargo.toml: far']);
+});
+
+test('cargo configuration at any depth is reported, a new file included', () => {
+  const r = guard(
+    { ...WORKSPACE, 'repo/.cargo/config': '[net]\noffline = true\n' },
+    { 'repo/.cargo/config': '[net]\n', 'repo/crates/app/.cargo/config.toml': '[patch.crates-io]\n' },
+  );
+  const changed = [...r.stderr.matchAll(/\[check-config-changed\] (.*)/g)].map((m) => m[1]).sort();
+  assert.deepEqual(changed, ['.cargo/config', 'crates/app/.cargo/config.toml']);
+  assert.equal(r.status, 1);
+});
+
+const LOCK_HEAD = 'version = 4\n\n[[package]]\nname = "app"\nversion = "0.1.0"\n\n[[package]]\nname = "base"\nversion = "0.1.0"\n';
+const lockPkg = (name, version, source) =>
+  `\n[[package]]\nname = "${name}"\nversion = "${version}"\n${source ? `source = "${source}"\nchecksum = "00"\n` : ''}`;
+
+test('a package added to Cargo.lock that is not a member is reported, wherever it comes from', () => {
+  const had = LOCK_HEAD + lockPkg('libc', '0.2.0', CRATES_IO);
+  const r = guard(
+    { ...WORKSPACE, 'repo/Cargo.lock': had },
+    {
+      'repo/Cargo.lock':
+        had + lockPkg('serde', '1.0.0', CRATES_IO) + lockPkg('libc', '0.2.1', CRATES_IO) + lockPkg('patched', '1.0.0'),
+    },
+  );
+  expectReported(
+    r,
+    ['Cargo.lock: libc 0.2.1 from ' + CRATES_IO, 'Cargo.lock: patched 1.0.0 (path)', 'Cargo.lock: serde 1.0.0 from ' + CRATES_IO],
+    ['Cargo.lock'],
+  );
+});
+
+test('a Cargo.lock that is deleted or unreadable is reported', () => {
+  const gone = guard({ ...WORKSPACE, 'repo/Cargo.lock': LOCK_HEAD }, {}, process.env, (dir) => rmSync(join(dir, 'repo/Cargo.lock')));
+  assert.deepEqual(reported(gone), ['Cargo.lock: deleted']);
+  const bad = guard({ ...WORKSPACE, 'repo/Cargo.lock': LOCK_HEAD }, { 'repo/Cargo.lock': '[[package]]\nname = \n' });
+  assert.deepEqual(reported(bad), ['Cargo.lock: unreadable']);
 });
 
 test("an edit to the check scripts' own tests is reported to the owner", () => {
