@@ -192,6 +192,19 @@ fn a_pixel_moves_group_when_the_means_shift() {
 }
 
 #[test]
+fn colour_distance_adds_all_three_channels() {
+    let (a, b, c) = (
+        Rgb::new(200, 100, 200),
+        Rgb::new(0, 100, 100),
+        Rgb::new(100, 200, 0),
+    );
+    let px = [a, b, c, a, a, c, b, a];
+    // Seeded by b (darkest) and a (farthest from b by the sum of squares), c joins b; a
+    // distance that multiplied two channels would put c with a instead.
+    assert_eq!(two_colours(&px), (0b1001_1001, a, Rgb::new(50, 150, 50)));
+}
+
+#[test]
 fn a_pixel_halfway_between_the_groups_stays_dark() {
     let (k, m, w) = (BLACK, grey(127), grey(254));
     let px = [k, m, w, w, k, k, w, w];
