@@ -20,13 +20,206 @@ impl Rgb {
     }
 }
 
+/// How one cell is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Style {
+    /// The colour of the character.
+    pub fg: Rgb,
+    /// The colour behind the character.
+    pub bg: Rgb,
+    /// Whether the character is drawn bold.
+    pub bold: bool,
+}
+
+/// One character cell of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// A character one cell wide.
+    Glyph {
+        /// The character.
+        ch: char,
+        /// Its colours and weight.
+        style: Style,
+    },
+    /// The top-left cell of a character enlarged to a `scale` x `scale` block of cells.
+    Scaled {
+        /// The character.
+        ch: char,
+        /// The block's side in cells, at least 1.
+        scale: u8,
+        /// Its colours and weight.
+        style: Style,
+    },
+    /// A cell inside an enlarged character's block, other than its top-left one. Nothing is
+    /// ever written to it.
+    Covered,
+}
+
+/// A `cols` x `rows` grid of cells, the whole picture for one moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    cols: u16,
+    rows: u16,
+    cells: Vec<Cell>,
+}
+
+impl Frame {
+    /// A frame of `cols` x `rows` cells, each one `fill`.
+    pub fn new(cols: u16, rows: u16, fill: Cell) -> Frame {
+        Frame {
+            cols,
+            rows,
+            cells: vec![fill; usize::from(cols) * usize::from(rows)],
+        }
+    }
+
+    /// The width in cells.
+    pub fn cols(&self) -> u16 {
+        self.cols
+    }
+
+    /// The height in cells.
+    pub fn rows(&self) -> u16 {
+        self.rows
+    }
+
+    /// The cell at (`col`, `row`), counted from 0 at the top left; `None` outside the frame.
+    pub fn get(&self, col: u16, row: u16) -> Option<Cell> {
+        self.index(col, row)
+            .and_then(|i| self.cells.get(i))
+            .copied()
+    }
+
+    /// Puts `cell` at (`col`, `row`). Returns false, changing nothing, outside the frame.
+    pub fn set(&mut self, col: u16, row: u16, cell: Cell) -> bool {
+        match self.index(col, row).and_then(|i| self.cells.get_mut(i)) {
+            Some(slot) => {
+                *slot = cell;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Puts `ch` enlarged to `scale` x `scale` cells with its top-left cell at (`col`, `row`):
+    /// that cell becomes `Scaled` and the rest of the block `Covered`. Returns false, changing
+    /// nothing, when `scale` is 0 or the block does not fit inside the frame.
+    pub fn put_scaled(&mut self, col: u16, row: u16, ch: char, scale: u8, style: Style) -> bool {
+        let side = u32::from(scale);
+        let fits = |start: u16, len: u16| u32::from(start) + side <= u32::from(len);
+        if scale == 0 || !fits(col, self.cols) || !fits(row, self.rows) {
+            return false;
+        }
+        let side = u16::from(scale);
+        for r in row..row + side {
+            for c in col..col + side {
+                self.set(c, r, Cell::Covered);
+            }
+        }
+        self.set(col, row, Cell::Scaled { ch, scale, style })
+    }
+
+    /// Every cell, row by row from the top, each row left to right.
+    pub fn cells(&self) -> &[Cell] {
+        &self.cells
+    }
+
+    fn index(&self, col: u16, row: u16) -> Option<usize> {
+        (col < self.cols && row < self.rows)
+            .then(|| usize::from(row) * usize::from(self.cols) + usize::from(col))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Rgb;
+    use super::{Cell, Frame, Rgb, Style};
+
+    const S: Style = Style {
+        fg: Rgb::new(1, 2, 3),
+        bg: Rgb::new(4, 5, 6),
+        bold: true,
+    };
+
+    fn glyph(ch: char) -> Cell {
+        Cell::Glyph { ch, style: S }
+    }
+
+    fn scaled(ch: char, scale: u8, style: Style) -> Cell {
+        Cell::Scaled { ch, scale, style }
+    }
 
     #[test]
     fn new_puts_each_component_in_its_own_field() {
         let c = Rgb::new(1, 2, 3);
         assert_eq!((c.r, c.g, c.b), (1, 2, 3));
+    }
+
+    #[test]
+    fn new_fills_every_cell_and_keeps_its_size() {
+        let f = Frame::new(3, 2, glyph('.'));
+        assert_eq!((f.cols(), f.rows()), (3, 2));
+        assert_eq!(f.cells(), &[glyph('.'); 6]);
+        assert_eq!(Frame::new(0, 5, glyph('.')).cells(), []);
+    }
+
+    #[test]
+    fn cells_are_row_major_at_the_corners() {
+        let mut frame = Frame::new(3, 2, Cell::Covered);
+        for (col, row, ch) in [(0, 0, 'a'), (2, 0, 'b'), (0, 1, 'c'), (2, 1, 'd')] {
+            assert!(frame.set(col, row, glyph(ch)));
+        }
+        let [a, b, c, d] = ['a', 'b', 'c', 'd'].map(glyph);
+        let gap = Cell::Covered;
+        assert_eq!(frame.cells(), &[a, gap, b, c, gap, d]);
+        assert_eq!((frame.get(2, 0), frame.get(0, 1)), (Some(b), Some(c)));
+    }
+
+    #[test]
+    fn the_last_cell_is_inside_and_one_past_is_outside() {
+        let mut f = Frame::new(3, 2, glyph('.'));
+        let before = f.clone();
+        assert_eq!(f.get(2, 1), Some(glyph('.')));
+        assert_eq!((f.get(3, 1), f.get(2, 2)), (None, None));
+        assert!(!f.set(3, 1, glyph('y')));
+        assert!(!f.set(0, 2, glyph('y')));
+        assert!(!f.set(u16::MAX, u16::MAX, glyph('y')));
+        assert_eq!(f, before);
+    }
+
+    #[test]
+    fn put_scaled_writes_the_char_once_and_covers_the_rest_of_its_block() {
+        let mut f = Frame::new(4, 3, glyph('.'));
+        assert!(f.put_scaled(1, 1, 'a', 2, S));
+        let (d, a, c) = (glyph('.'), scaled('a', 2, S), Cell::Covered);
+        assert_eq!(f.cells(), &[d, d, d, d, d, a, c, d, d, c, c, d]);
+    }
+
+    #[test]
+    fn put_scaled_writes_nothing_when_the_block_does_not_fit_or_scale_is_zero() {
+        let mut f = Frame::new(4, 3, glyph('.'));
+        let before = f.clone();
+        assert!(!f.put_scaled(3, 2, 'a', 2, S));
+        assert!(!f.put_scaled(3, 0, 'a', 2, S));
+        assert!(!f.put_scaled(0, 2, 'a', 2, S));
+        assert!(!f.put_scaled(u16::MAX, u16::MAX, 'a', u8::MAX, S));
+        assert!(!f.put_scaled(1, 1, 'a', 0, S));
+        assert_eq!(f, before);
+    }
+
+    #[test]
+    fn put_scaled_fits_a_block_that_reaches_both_edges() {
+        let mut f = Frame::new(4, 3, glyph('.'));
+        assert!(f.put_scaled(2, 1, 'z', 2, S));
+        assert_eq!(f.get(3, 2), Some(Cell::Covered));
+        assert!(f.put_scaled(0, 0, 'q', 3, S));
+        assert_eq!(f.get(2, 2), Some(Cell::Covered));
+    }
+
+    #[test]
+    fn put_scaled_at_scale_one_covers_nothing() {
+        let mut f = Frame::new(4, 3, glyph('.'));
+        assert!(f.put_scaled(3, 2, 'a', 1, S));
+        assert_eq!(f.get(3, 2), Some(scaled('a', 1, S)));
+        assert_eq!(f.cells().iter().filter(|c| **c == glyph('.')).count(), 11);
     }
 }
