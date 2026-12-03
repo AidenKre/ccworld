@@ -70,12 +70,21 @@ fn parallel_calls_of_one_tool_are_answered_one_by_one() {
         "both with ids, a answered": [a_id, b_id, a_by_id] => told("WebFetch", 100, web(101));
         "both with ids, b answered": [a_id, b_id, b_by_id] => told("WebFetch", 100, web(100));
         "both with ids, b then a": [a_id, b_id, b_by_id, a_by_id] => told("WebFetch", 100, W);
+        "a notice while blocked opens nothing": ["100 PermissionRequest t=Bash d=ls",
+            "6100 Notification n=permission_prompt", "6200 PostToolUse t=Bash d=ls"]
+            => told("Bash", 100, W);
     }
 }
 
 #[test]
 fn a_parallel_siblings_result_does_not_hide_a_late_prompt() {
     let bash = || held(perm("Bash"), 100);
+    check_polls(
+        "an older result with an id",
+        &["90 PostToolUse t=Bash i=b1 d=x"],
+        "100 PermissionRequest t=Bash d=x",
+        held(perm("Bash"), 100),
+    );
     check_polls(
         "another tool",
         &["130 PostToolUse t=Read d=x"],
