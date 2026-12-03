@@ -1,3 +1,308 @@
-//! The words the screen shows.
+//! The words the screen shows, as toned segments: ship labels, the top bar, the detail panel,
+//! reset times and the words of desktop notifications.
 //!
-//! Must not know: files, terminal bytes.
+//! Must not know: files, terminal bytes, colours, where anything is placed.
+
+use crate::clock::{hhmm, same_local_day, weekday};
+use crate::model::notify::{Notice, NoticeKind};
+use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
+pub use crate::text::{ago, clean, truncate};
+
+/// How a piece of text is meant to look; the colours are chosen elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Ordinary text.
+    Text,
+    /// Names and other emphasis.
+    Bright,
+    /// Secondary text.
+    Quiet,
+    /// Separators.
+    Dim,
+    /// Needs attention.
+    Alert,
+    /// Something failed.
+    Danger,
+    /// Finished well.
+    Good,
+}
+
+impl Tone {
+    /// True for the tones drawn in bold: `Bright`, `Alert` and `Danger`.
+    #[must_use]
+    pub fn is_bold(self) -> bool {
+        matches!(self, Tone::Bright | Tone::Alert | Tone::Danger)
+    }
+}
+
+/// A piece of text and its tone.
+pub type Seg = (String, Tone);
+/// Joins the parts of a line.
+pub const SEP: &str = " · ";
+/// Maps an epoch second to the UTC offset in force at that instant.
+pub type OffsetAt<'a> = &'a dyn Fn(u64) -> i32;
+
+/// Longest text of one segment or notification part, in cells.
+const MAX: usize = 120;
+
+/// Cleaned and cut to `MAX` cells.
+fn tidy(s: &str) -> String {
+    truncate(&clean(s), MAX)
+}
+
+fn seg(s: impl Into<String>, t: Tone) -> Seg {
+    (s.into(), t)
+}
+
+/// Joins groups of segments with a dim separator.
+fn join(groups: Vec<Vec<Seg>>) -> Vec<Seg> {
+    let mut out: Vec<Seg> = Vec::new();
+    for g in groups {
+        if !out.is_empty() {
+            out.push(seg(SEP, Tone::Dim));
+        }
+        out.extend(g);
+    }
+    out
+}
+
+/// `resets 13:05`, or `resets Fri 13:05` when that is not today, both in the offset in force at
+/// the reset instant.
+#[must_use]
+pub fn reset_text(resets_at_s: u64, now_s: u64, offset_at: OffsetAt) -> String {
+    let off = offset_at(resets_at_s);
+    let time = hhmm(resets_at_s, off);
+    if same_local_day(resets_at_s, now_s, off) {
+        format!("resets {time}")
+    } else {
+        format!("resets {} {time}", weekday(resets_at_s, off))
+    }
+}
+
+/// The label under a ship: its name and one figure that depends on what it is doing.
+#[must_use]
+pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+    let age = |since: u64| ago(now_ms.saturating_sub(since));
+    let name_tone = match s.activity {
+        Activity::Anchored { .. } | Activity::Limited { .. } => Tone::Quiet,
+        _ => Tone::Bright,
+    };
+    let mut out = vec![seg(tidy(&s.name), name_tone)];
+    let figure = match &s.activity {
+        Activity::Working if s.tokens_per_sec > 0 => {
+            Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text))
+        }
+        Activity::Working | Activity::Anchored { .. } => None,
+        Activity::Blocked { reason, since_ms } => Some((
+            format!(" {} {}", block_word(reason), age(*since_ms)),
+            Tone::Alert,
+        )),
+        Activity::Done { since_ms } => Some((format!(" done {}", age(*since_ms)), Tone::Good)),
+        Activity::Error { .. } => Some((" error".to_string(), Tone::Danger)),
+        Activity::Limited { resets_at_s, .. } => Some((
+            format!(
+                " limit{SEP}{}",
+                reset_text(*resets_at_s, now_ms / 1000, offset_at)
+            ),
+            Tone::Quiet,
+        )),
+    };
+    out.extend(figure);
+    out
+}
+
+/// `5h 61% · resets 13:05` as segments; the figure turns alert from 90%.
+fn window(label: &str, w: &UsageWindow, now_s: u64, offset_at: OffsetAt) -> Vec<Seg> {
+    let tone = if w.used_pct >= 90 {
+        Tone::Alert
+    } else {
+        Tone::Text
+    };
+    vec![
+        seg(format!("{label} {}%", w.used_pct), tone),
+        seg(SEP, Tone::Dim),
+        seg(reset_text(w.resets_at_s, now_s, offset_at), Tone::Quiet),
+    ]
+}
+
+/// The line across the top: plan usage, then the fleet in numbers.
+#[must_use]
+pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+    let secs = now_ms / 1000;
+    let mut groups: Vec<Vec<Seg>> = Vec::new();
+    if let Some(limit) = &view.plan_limit {
+        let text = format!(
+            "plan limit{SEP}{}",
+            reset_text(limit.resets_at_s, secs, offset_at)
+        );
+        groups.push(vec![seg(text, Tone::Danger)]);
+    }
+    let usage = view.usage.as_ref();
+    let five = usage.and_then(|u| u.five_hour.as_ref());
+    let seven = usage.and_then(|u| u.seven_day.as_ref());
+    if let Some(w) = five {
+        groups.push(window("5h", w, secs, offset_at));
+    }
+    if let Some(w) = seven {
+        groups.push(window("7d", w, secs, offset_at));
+    }
+    if five.is_none() && seven.is_none() && view.plan_limit.is_none() {
+        groups.push(vec![seg("usage unknown", Tone::Quiet)]);
+    }
+    let noun = if view.total == 1 {
+        "session"
+    } else {
+        "sessions"
+    };
+    groups.push(vec![seg(format!("{} {noun}", view.total), Tone::Text)]);
+    let tps: u64 = view.ships.iter().map(|s| u64::from(s.tokens_per_sec)).sum();
+    groups.push(vec![seg(format!("{tps} t/s"), Tone::Text)]);
+    let need = view
+        .ships
+        .iter()
+        .filter(|s| s.activity.needs_attention())
+        .count();
+    let tone = if need > 0 { Tone::Alert } else { Tone::Text };
+    groups.push(vec![seg(format!("{need} need you"), tone)]);
+    if view.hidden_anchored > 0 {
+        groups.push(vec![seg(
+            format!("+{} anchored", view.hidden_anchored),
+            Tone::Quiet,
+        )]);
+    }
+    join(groups)
+}
+
+/// What a blocked session waits for, in one word.
+#[must_use]
+pub fn block_word(r: &BlockReason) -> &'static str {
+    match r {
+        BlockReason::Permission { .. } => "permission",
+        BlockReason::Question => "question",
+        BlockReason::Plan => "plan",
+    }
+}
+
+/// Line one of the detail panel: what the session is doing or waiting for.
+fn line_one(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+    let age = |since: u64| ago(now_ms.saturating_sub(since));
+    let doing = s.doing.as_deref().map(tidy);
+    let (text, tone) = match &s.activity {
+        Activity::Working => (
+            doing.map_or_else(|| "working".to_string(), |d| format!("working: {d}")),
+            Tone::Text,
+        ),
+        Activity::Blocked { reason, .. } => match reason {
+            BlockReason::Permission { tool } => (
+                format!("wants {}", doing.unwrap_or_else(|| tidy(tool))),
+                Tone::Alert,
+            ),
+            BlockReason::Question => (
+                doing.map_or_else(|| "asks a question".to_string(), |d| format!("asks: {d}")),
+                Tone::Alert,
+            ),
+            BlockReason::Plan => ("plan ready for approval".to_string(), Tone::Alert),
+        },
+        Activity::Done { since_ms } => (format!("finished {} ago", age(*since_ms)), Tone::Good),
+        Activity::Anchored { since_ms } => (format!("idle {}", age(*since_ms)), Tone::Quiet),
+        Activity::Error { message, .. } => (format!("error: {}", tidy(message)), Tone::Danger),
+        Activity::Limited { resets_at_s, .. } => (
+            format!(
+                "limit{SEP}{}",
+                reset_text(*resets_at_s, now_ms / 1000, offset_at)
+            ),
+            Tone::Quiet,
+        ),
+    };
+    vec![seg(truncate(&text, MAX), tone)]
+}
+
+/// Tokens as `120k tokens`, or the plain count below a thousand.
+fn tokens_text(n: u64) -> String {
+    if n >= 1000 {
+        format!("{}k tokens", n / 1000)
+    } else {
+        format!("{n} tokens")
+    }
+}
+
+/// Line two of the detail panel: the facts that are known, joined with a dim separator.
+fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(c) = &s.context {
+        parts.push(match c.percent() {
+            Some(p) => format!("context {p}%"),
+            None => format!("context {}", tokens_text(c.used_tokens)),
+        });
+    }
+    if s.tokens_per_sec > 0 {
+        parts.push(format!("{} t/s", s.tokens_per_sec));
+    }
+    match s.subagents {
+        0 => {}
+        1 => parts.push("1 subagent".to_string()),
+        n => parts.push(format!("{n} subagents")),
+    }
+    if let Some(t) = s.turn_started_ms {
+        parts.push(format!("turn {}", ago(now_ms.saturating_sub(t))));
+    }
+    parts.extend(s.branch.as_deref().map(tidy));
+    parts.extend(s.model.as_deref().map(tidy));
+    if let Some(p) = s.usage_share_pct {
+        parts.push(format!("{p}% of usage"));
+    }
+    if view.hooks_installed && !s.hooks_seen {
+        parts.push("no hooks in this session: restart it to see when it is blocked".to_string());
+    }
+    join(
+        parts
+            .into_iter()
+            .map(|p| vec![seg(truncate(&p, MAX), Tone::Text)])
+            .collect(),
+    )
+}
+
+/// The two lines of the detail panel for one session.
+#[must_use]
+pub fn detail_lines(
+    s: &Session,
+    view: &FleetView,
+    now_ms: u64,
+    offset_at: OffsetAt,
+) -> (Vec<Seg>, Vec<Seg>) {
+    (line_one(s, now_ms, offset_at), line_two(s, view, now_ms))
+}
+
+/// Title and body of a desktop notification. Bodies name the tool, never the command, and never
+/// quote a question: they may show on a lock screen.
+#[must_use]
+pub fn notice_text(
+    n: &Notice,
+    view: &FleetView,
+    now_s: u64,
+    offset_at: OffsetAt,
+) -> (String, String) {
+    let name = n
+        .session_id
+        .as_ref()
+        .and_then(|id| view.ships.iter().find(|s| &s.id == id))
+        .map_or_else(|| "a session".to_string(), |s| tidy(&s.name));
+    match &n.kind {
+        NoticeKind::Blocked(reason) => {
+            let body = match reason {
+                BlockReason::Permission { tool } => format!("permission: {}", tidy(tool)),
+                BlockReason::Question => "question waiting".to_string(),
+                BlockReason::Plan => "plan ready for approval".to_string(),
+            };
+            (format!("{name} needs you"), body)
+        }
+        NoticeKind::Errored(message) => (format!("{name} stopped with an error"), tidy(message)),
+        NoticeKind::PlanLimit(limit) => (
+            "Plan limit reached".to_string(),
+            reset_text(limit.resets_at_s, now_s, offset_at),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests;
