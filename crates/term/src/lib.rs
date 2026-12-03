@@ -19,4 +19,206 @@ pub mod textsize;
 pub mod tty;
 pub mod worker;
 
-pub use frame::Rgb;
+pub use frame::{Cell, Frame, Rgb, Style};
+
+use std::collections::BTreeMap;
+use std::io;
+use std::time::Duration;
+
+/// What the terminal turned out to support.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Caps {
+    /// Whether characters can be enlarged across several cells, so `Cell::Scaled` is drawn
+    /// big rather than as its plain character.
+    pub text_scale: bool,
+}
+
+/// A key the app reacts to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    /// A printable character.
+    Char(char),
+    /// Return or Enter.
+    Enter,
+    /// Tab.
+    Tab,
+    /// Shift and Tab.
+    BackTab,
+    /// Escape.
+    Esc,
+    /// Backspace.
+    Backspace,
+    /// Arrow up.
+    Up,
+    /// Arrow down.
+    Down,
+    /// Arrow left.
+    Left,
+    /// Arrow right.
+    Right,
+    /// Control and C.
+    CtrlC,
+}
+
+/// Something that happened at the terminal, or the answer to a queued remote call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// A key was pressed.
+    Key(Key),
+    /// The window now has this many cells.
+    Resize {
+        /// Width in cells.
+        cols: u16,
+        /// Height in cells.
+        rows: u16,
+    },
+    /// The terminal window gained focus.
+    FocusGained,
+    /// The terminal window lost focus.
+    FocusLost,
+    /// The person clicked the notification sent with this id.
+    NotificationClicked {
+        /// The id given in `Notification::id`.
+        id: String,
+    },
+    /// Where the cursor is, counted from 1 at the top left.
+    CursorReport {
+        /// The row, from 1.
+        row: u16,
+        /// The column, from 1.
+        col: u16,
+    },
+    /// The answer to `Terminal::request_focused`.
+    Focused {
+        /// Those of the asked pids whose window has focus now.
+        pids: Vec<u32>,
+    },
+    /// The answer to `Terminal::focus_session`.
+    Switched {
+        /// The pid that was asked for.
+        pid: u32,
+        /// `Ok` once its window has focus, else plain words saying why not.
+        result: Result<(), String>,
+    },
+}
+
+/// A desktop notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notification {
+    /// Comes back in `Input::NotificationClicked` when the person clicks it.
+    pub id: String,
+    /// The first line.
+    pub title: String,
+    /// The text under the title.
+    pub body: String,
+}
+
+/// The terminal as the app sees it. One adapter implements it for the real terminal; tests
+/// implement it with a fake.
+pub trait Terminal {
+    /// The current size as (cols, rows).
+    fn size(&self) -> (u16, u16);
+
+    /// What the terminal supports. Fixed for the life of the value.
+    fn caps(&self) -> Caps;
+
+    /// Waits at most `timeout` for input and returns what arrived, oldest first. Returns as
+    /// soon as anything arrives; an empty list means the time ran out.
+    fn poll_input(&mut self, timeout: Duration) -> Vec<Input>;
+
+    /// Shows `frame`, writing only what differs from the frame shown last.
+    fn present(&mut self, frame: &Frame) -> io::Result<()>;
+
+    /// Sends a desktop notification. An id with characters the terminal cannot carry is an
+    /// error and nothing is sent.
+    fn notify(&mut self, n: &Notification) -> io::Result<()>;
+
+    /// Asks for the window holding `pid` to get focus. Returns at once; the outcome arrives
+    /// later from `poll_input` as `Input::Switched`.
+    fn focus_session(&mut self, pid: u32);
+
+    /// Asks which of `pids` sit in the focused window. Returns at once; the answer arrives
+    /// later from `poll_input` as `Input::Focused`. At most one such question is in flight.
+    fn request_focused(&mut self, pids: &[u32]);
+
+    /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
+    /// saying why it does not.
+    fn remote_status(&self) -> Option<String>;
+}
+
+/// What opening the terminal needs from the edge of the program, so that nothing below it
+/// reads the process environment or asks whether a stream is a terminal.
+pub struct OpenArgs<'a> {
+    /// The process environment.
+    pub env: &'a BTreeMap<String, String>,
+    /// The user id this process runs as.
+    pub own_uid: u32,
+    /// Whether standard input is a terminal.
+    pub stdin_tty: bool,
+    /// Whether standard output is a terminal.
+    pub stdout_tty: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Caps, Cell, Frame, Input, Notification, Terminal};
+    use std::io;
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Echo {
+        queued: Vec<Input>,
+    }
+
+    impl Terminal for Echo {
+        fn size(&self) -> (u16, u16) {
+            (272, 80)
+        }
+        fn caps(&self) -> Caps {
+            Caps { text_scale: true }
+        }
+        fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {
+            std::mem::take(&mut self.queued)
+        }
+        fn present(&mut self, _frame: &Frame) -> io::Result<()> {
+            Ok(())
+        }
+        fn notify(&mut self, _n: &Notification) -> io::Result<()> {
+            Ok(())
+        }
+        fn focus_session(&mut self, pid: u32) {
+            let result = Ok(());
+            self.queued.push(Input::Switched { pid, result });
+        }
+        fn request_focused(&mut self, pids: &[u32]) {
+            let pids = pids.to_vec();
+            self.queued.push(Input::Focused { pids });
+        }
+        fn remote_status(&self) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_terminal_can_be_driven_through_a_box() {
+        let mut t: Box<dyn Terminal> = Box::new(Echo::default());
+        assert_eq!(t.size(), (272, 80));
+        assert!(t.caps().text_scale);
+        assert_eq!(t.remote_status(), None);
+        t.present(&Frame::new(2, 1, Cell::Covered)).unwrap();
+        let (id, title, body) = (String::new(), String::new(), String::new());
+        t.notify(&Notification { id, title, body }).unwrap();
+        t.focus_session(7);
+        t.request_focused(&[1, 2]);
+        let (pid, result) = (7, Ok(()));
+        let switched = Input::Switched { pid, result };
+        let focused = Input::Focused { pids: vec![1, 2] };
+        assert_eq!(t.poll_input(Duration::ZERO), vec![switched, focused]);
+        assert_eq!(t.poll_input(Duration::ZERO), Vec::<Input>::new());
+    }
+
+    #[test]
+    fn caps_default_to_nothing_supported() {
+        assert_eq!(Caps::default(), Caps { text_scale: false });
+    }
+}
