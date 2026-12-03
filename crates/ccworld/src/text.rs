@@ -33,6 +33,8 @@ const DROP: &[(u32, u32)] = &[
     (0x2060, 0x2064),
     (0x2066, 0x2069),
     (0x20D0, 0x20FF),
+    (0x302A, 0x302F),
+    (0x3099, 0x309A),
     (0xFE00, 0xFE0F),
     (0xFE20, 0xFE2F),
     (0xFEFF, 0xFEFF),
@@ -61,6 +63,17 @@ const NARROW: &[(u32, u32)] = &[
     (0x25FF, 0x25FF),
 ];
 
+/// Sorted, disjoint ranges known to take exactly two cells (CJK, kana, Hangul, fullwidth).
+const WIDE: &[(u32, u32)] = &[
+    (0x1100, 0x115F),
+    (0x3000, 0x30FF),
+    (0x3400, 0x9FFF),
+    (0xAC00, 0xD7A3),
+    (0xF900, 0xFAFF),
+    (0xFF01, 0xFF60),
+    (0xFFE0, 0xFFE6),
+];
+
 fn in_table(table: &[(u32, u32)], n: u32) -> bool {
     table
         .binary_search_by(|&(lo, hi)| {
@@ -87,29 +100,47 @@ fn clean_char(c: char) -> Option<char> {
     if in_table(DROP, n) {
         return None;
     }
-    Some(if in_table(NARROW, n) { c } else { '?' })
+    Some(if in_table(NARROW, n) || in_table(WIDE, n) {
+        c
+    } else {
+        '?'
+    })
 }
 
 /// Makes text from another program safe to draw: removes controls, escapes, bidi and
 /// zero-width characters and combining marks, turns line breaks and tabs into spaces, and
-/// replaces every char not known to be one cell wide with `?`. Afterwards one char occupies
-/// exactly one cell.
+/// replaces every char not known to be one or two cells wide with `?`. Afterwards `width`
+/// is exact.
 #[must_use]
 pub fn clean(s: &str) -> String {
     s.chars().filter_map(clean_char).collect()
 }
 
-/// Cuts `s` to at most `max_chars` chars, ending with `…` when something was cut.
-/// A `max_chars` of 0 gives an empty string. Expects cleaned input.
+/// Cells one cleaned char occupies.
+fn cells(c: char) -> usize {
+    if in_table(WIDE, u32::from(c)) { 2 } else { 1 }
+}
+
+/// Cuts `s` to at most `max_cells` cells, ending with `…` when something was cut; a wide char
+/// is never split. A `max_cells` of 0 gives an empty string. Expects cleaned input.
 #[must_use]
-pub fn truncate(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
+pub fn truncate(s: &str, max_cells: usize) -> String {
+    if width(s) <= max_cells {
         return s.to_string();
     }
-    if max_chars == 0 {
+    if max_cells == 0 {
         return String::new();
     }
-    let mut out: String = s.chars().take(max_chars - 1).collect();
+    let budget = max_cells - 1;
+    let mut used = 0;
+    let mut out = String::new();
+    for c in s.chars() {
+        used += cells(c);
+        if used > budget {
+            break;
+        }
+        out.push(c);
+    }
     out.push('…');
     out
 }
@@ -129,10 +160,11 @@ pub fn ago(ms: u64) -> String {
     }
 }
 
-/// Cells a cleaned string occupies, which is its char count. Expects cleaned input.
+/// Cells a cleaned string occupies: 2 for each wide char, 1 for every other. Expects cleaned
+/// input.
 #[must_use]
 pub fn width(s: &str) -> usize {
-    s.chars().count()
+    s.chars().map(cells).sum()
 }
 
 #[cfg(test)]

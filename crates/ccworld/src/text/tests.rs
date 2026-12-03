@@ -96,14 +96,56 @@ fn clean_keeps_narrow_ranges_and_replaces_their_outside_neighbours() {
 }
 
 #[test]
-fn clean_turns_wide_emoji_and_symbols_into_question_marks() {
+fn clean_keeps_wide_ranges_and_replaces_their_outside_neighbours() {
+    let wide = [
+        (0x1100, 0x115F),
+        (0x3000, 0x30FF),
+        (0x3400, 0x9FFF),
+        (0xAC00, 0xD7A3),
+        (0xF900, 0xFAFF),
+        (0xFF01, 0xFF60),
+        (0xFFE0, 0xFFE6),
+    ];
+    for (lo, hi) in wide {
+        for n in [lo, hi] {
+            assert_eq!(clean(&ch(n)), ch(n), "U+{n:X}");
+            assert_eq!(width(&ch(n)), 2, "U+{n:X}");
+        }
+    }
     for n in [
-        0x1100, 0x115F, 0x2E80, 0x3042, 0x30A2, 0x4E00, 0x9FFF, 0xAC00, 0xD7A3, 0xF900, 0xFAFF,
-        0xFE30, 0xFF01, 0xFF60, 0xFFE0, 0xFFE6, 0x1F300, 0x1F600, 0x1FAFF, 0x20000, 0x3FFFD,
-        0x1F1E6, 0x2705, 0x2B50, 0x1F000,
+        0x10FF, 0x1160, 0x33FF, 0xA000, 0xABFF, 0xD7A4, 0xF8FF, 0xFB00, 0xFF00, 0xFF61, 0xFFDF,
+        0xFFE7,
     ] {
         assert_eq!(clean(&ch(n)), "?", "U+{n:X}");
     }
+    assert_eq!(clean("\u{302A}\u{3099}\u{309A}"), "");
+}
+
+#[test]
+fn clean_turns_emoji_and_symbols_into_question_marks() {
+    for n in [
+        0x1F300, 0x1F600, 0x1FAFF, 0x20000, 0x3FFFD, 0x1F1E6, 0x2705, 0x2B50, 0x1F000,
+    ] {
+        assert_eq!(clean(&ch(n)), "?", "U+{n:X}");
+    }
+}
+
+#[test]
+fn cjk_names_are_kept_and_counted_two_cells_each() {
+    assert_eq!(clean("日本"), "日本");
+    assert_eq!(width("日本"), 4);
+    assert_eq!(width("a日"), 3);
+}
+
+#[test]
+fn truncate_never_splits_a_wide_char() {
+    assert_eq!(truncate("日本語", 3), "日…");
+    assert_eq!(truncate("日本語", 2), "…");
+    assert_eq!(truncate("日本語", 1), "…");
+    assert_eq!(truncate("日本語", 6), "日本語");
+    assert_eq!(truncate("日本語", 5), "日本…");
+    assert_eq!(truncate("a日本", 3), "a…");
+    assert_eq!(truncate("日本語", 0), "");
 }
 
 #[test]
@@ -144,9 +186,9 @@ fn ago_picks_the_unit() {
 }
 
 #[test]
-fn width_of_cleaned_text_is_its_char_count() {
+fn width_of_cleaned_text_counts_wide_chars_twice() {
     let cleaned = clean("ålborg \u{1b}[31m日本 e\u{301}\u{1F600} \u{202E}x\n");
-    assert_eq!(cleaned, "ålborg [31m?? e? x ");
-    assert_eq!(width(&cleaned), cleaned.chars().count());
-    assert_eq!(width(&cleaned), 19);
+    assert_eq!(cleaned, "ålborg [31m日本 e? x ");
+    assert_eq!(width(&cleaned), cleaned.chars().count() + 2);
+    assert_eq!(width(&cleaned), 21);
 }
