@@ -206,10 +206,13 @@ fn enter_and_leave_are_pinned() {
 
 fn collect(rx: &mpsc::Receiver<Vec<u8>>) -> Vec<Vec<u8>> {
     let mut got = Vec::new();
-    while let Ok(chunk) = rx.recv_timeout(Duration::from_secs(10)) {
-        got.push(chunk);
+    loop {
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(chunk) => got.push(chunk),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return got,
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("the reader thread did not stop"),
+        }
     }
-    got
 }
 
 #[test]
