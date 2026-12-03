@@ -118,7 +118,7 @@ fn words_are_ours(words: &[String], sub: &str) -> bool {
 
 /// True if `cmd` runs a program named `ccworld` with `sub` as its subcommand.
 pub fn is_ccworld_command(cmd: &str, sub: &str) -> bool {
-    split_words(cmd).is_some_and(|words| words_are_ours(&words, sub))
+    split_words(cmd).is_some_and(|words| words.len() == 2 && words_are_ours(&words, sub))
 }
 
 /// For a status-line command: `Some(original)` if it is ccworld's wrapper (`original` is what
@@ -174,34 +174,53 @@ fn new_group(matcher: Option<&str>, cmd: &str) -> Value {
     object(members)
 }
 
+/// Sets the fields of a ccworld handler to what [`install`] writes; true if any differed.
+fn refresh(handler: &mut Value, cmd: &str) -> bool {
+    let wanted = [
+        ("command", Value::from(cmd)),
+        ("async", Value::Bool(true)),
+        ("timeout", Value::Number(HOOK_TIMEOUT_S.to_string())),
+    ];
+    let mut changed = false;
+    for (key, value) in wanted {
+        if handler.get(key) != Some(&value) {
+            handler.set(key, value);
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn install_event(
     groups: &mut Vec<Value>,
     (event, matcher): (&str, Option<&str>),
     cmd: &str,
-    log: &mut Vec<String>,
+    log: &mut Log,
 ) {
+    let mut found = false;
     for handler in groups.iter_mut().filter_map(handlers_mut).flatten() {
         if is_ours(handler) {
-            if command_of(handler) != Some(cmd) {
-                handler.set("command", cmd.into());
-                log.push(format!("update hook {event}: {cmd}"));
+            found = true;
+            if refresh(handler, cmd) {
+                log.changes.push(format!("update hook {event}: {cmd}"));
             }
-            return;
         }
     }
-    groups.push(new_group(matcher, cmd));
-    log.push(format!(
-        "add hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)"
-    ));
+    if !found {
+        groups.push(new_group(matcher, cmd));
+        let note = format!("add hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)");
+        log.changes.push(note);
+    }
 }
 
-fn install_hooks(out: &mut Value, exe: &str, log: &mut Vec<String>) {
+fn install_hooks(out: &mut Value, exe: &str, log: &mut Log) {
     let cmd = hook_command(exe);
     if out.get("hooks").is_none() {
         out.set("hooks", Value::Object(Vec::new()));
     }
     let Some(hooks @ Value::Object(_)) = out.get_mut("hooks") else {
-        log.push("leave hooks alone: \"hooks\" is not an object".to_string());
+        log.notes
+            .push("leave hooks alone: \"hooks\" is not an object".to_string());
         return;
     };
     for (event, matcher) in HOOK_EVENTS {
@@ -210,12 +229,14 @@ fn install_hooks(out: &mut Value, exe: &str, log: &mut Vec<String>) {
         }
         match hooks.get_mut(event) {
             Some(Value::Array(groups)) => install_event(groups, (event, matcher), &cmd, log),
-            _ => log.push(format!("leave hook {event} alone: it is not a list")),
+            _ => log
+                .notes
+                .push(format!("leave hook {event} alone: it is not a list")),
         }
     }
 }
 
-fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Vec<String>) {
+fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Log) {
     let Some(line) = out.get("statusLine") else {
         if wrap {
             let command = statusline_command(exe, None);
@@ -224,14 +245,17 @@ fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Vec<Stri
                 ("command", command.as_str().into()),
             ]);
             out.set("statusLine", line);
-            log.push("wrap status line: none set, ccworld adds its own".to_string());
+            log.changes
+                .push("wrap status line: none set, ccworld adds its own".to_string());
         }
         return;
     };
+    let is_command = line.get("type").and_then(Value::as_str) == Some("command");
     let current = line.get("command").and_then(Value::as_str);
     let Some(current) = current.map(str::to_string) else {
         if wrap {
-            log.push("leave status line alone: it has no command to wrap".to_string());
+            log.notes
+                .push("leave status line alone: it has no command to wrap".to_string());
         }
         return;
     };
@@ -240,6 +264,11 @@ fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Vec<Stri
             statusline_command(exe, original.as_deref()),
             format!("update status line: {current}"),
         ),
+        None if wrap && !is_command => {
+            let note = "leave status line alone: its type is not \"command\"";
+            log.notes.push(note.to_string());
+            return;
+        }
         None if wrap => (
             statusline_command(exe, Some(&current)),
             format!("wrap status line: {current}"),
@@ -250,27 +279,65 @@ fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Vec<Stri
         if let Some(line) = out.get_mut("statusLine") {
             line.set("command", new.as_str().into());
         }
-        log.push(entry);
+        log.changes.push(entry);
     }
 }
 
-/// `settings` with ccworld's hooks (and, if `wrap_statusline`, its status-line wrapper) added,
-/// and one sentence for each change. Idempotent: an entry already there is kept, its command
-/// moved to `exe` if that differs. A value that is not an object is returned unchanged.
-pub fn install(settings: &Value, exe: &str, wrap_statusline: bool) -> (Value, Vec<String>) {
-    let mut out = settings.clone();
-    if !matches!(out, Value::Object(_)) {
-        let note = "settings.json is not a JSON object, so nothing was changed";
-        return (out, vec![note.to_string()]);
+/// What an edit produced.
+#[derive(Debug, PartialEq)]
+pub struct Edit {
+    /// The edited settings (the input, unchanged, if nothing was edited).
+    pub value: Value,
+    /// One plain sentence for each change made; empty when the edit was a no-op.
+    pub changes: Vec<String>,
+    /// Reasons something was left alone; they are not changes.
+    pub notes: Vec<String>,
+}
+
+/// The sentences gathered while editing.
+#[derive(Default)]
+struct Log {
+    changes: Vec<String>,
+    notes: Vec<String>,
+}
+
+/// An edit that changes nothing, with the reason, if `settings` is not safe to edit.
+fn refusal(settings: &Value) -> Option<Edit> {
+    let reason = match settings {
+        Value::Object(_) if settings.duplicate_keys() => {
+            "settings.json has duplicate keys, so ccworld will not edit it"
+        }
+        Value::Object(_) => return None,
+        _ => "settings.json is not a JSON object, so nothing was changed",
+    };
+    Some(Edit {
+        value: settings.clone(),
+        changes: Vec::new(),
+        notes: vec![reason.to_string()],
+    })
+}
+
+/// `settings` with ccworld's hooks (and, if `wrap_statusline`, its status-line wrapper) added.
+/// Idempotent: every ccworld entry already there is refreshed to `exe` and the current
+/// timeout, and only a real difference is a change. A value that is not an object, or has
+/// duplicate keys, is returned unchanged with a note.
+pub fn install(settings: &Value, exe: &str, wrap_statusline: bool) -> Edit {
+    if let Some(refused) = refusal(settings) {
+        return refused;
     }
-    let mut log = Vec::new();
-    install_hooks(&mut out, exe, &mut log);
-    install_statusline(&mut out, exe, wrap_statusline, &mut log);
-    (out, log)
+    let mut value = settings.clone();
+    let mut log = Log::default();
+    install_hooks(&mut value, exe, &mut log);
+    install_statusline(&mut value, exe, wrap_statusline, &mut log);
+    Edit {
+        value,
+        changes: log.changes,
+        notes: log.notes,
+    }
 }
 
 /// Takes ccworld's handlers out of `groups`, and the groups they leave empty; true if any went.
-fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Vec<String>) -> bool {
+fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Log) -> bool {
     let mut removed_any = false;
     groups.retain_mut(|group| {
         let Some(handlers) = handlers_mut(group) else {
@@ -281,7 +348,7 @@ fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Vec<String>) -> b
             let ours = is_ours(h);
             if ours {
                 let cmd = command_of(h).unwrap_or_default();
-                log.push(format!("remove hook {event}: {cmd}"));
+                log.changes.push(format!("remove hook {event}: {cmd}"));
             }
             !ours
         });
@@ -292,7 +359,7 @@ fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Vec<String>) -> b
     removed_any
 }
 
-fn remove_hooks(out: &mut Value, log: &mut Vec<String>) {
+fn remove_hooks(out: &mut Value, log: &mut Log) {
     let Some(Value::Object(events)) = out.get_mut("hooks") else {
         return;
     };
@@ -313,7 +380,7 @@ fn remove_hooks(out: &mut Value, log: &mut Vec<String>) {
     }
 }
 
-fn remove_statusline(out: &mut Value, log: &mut Vec<String>) {
+fn remove_statusline(out: &mut Value, log: &mut Log) {
     let line = out.get("statusLine");
     let current = line.and_then(|l| l.get("command")).and_then(Value::as_str);
     match current.and_then(original_statusline) {
@@ -321,23 +388,31 @@ fn remove_statusline(out: &mut Value, log: &mut Vec<String>) {
             if let Some(line) = out.get_mut("statusLine") {
                 line.set("command", original.as_str().into());
             }
-            log.push(format!("restore status line: {original}"));
+            log.changes.push(format!("restore status line: {original}"));
         }
         Some(None) => {
             out.remove("statusLine");
-            log.push("remove status line: ccworld had added it".to_string());
+            log.changes
+                .push("remove status line: ccworld had added it".to_string());
         }
         None => {}
     }
 }
 
-/// `settings` without what [`install`] added, and one sentence for each change.
-pub fn remove(settings: &Value) -> (Value, Vec<String>) {
-    let mut out = settings.clone();
-    let mut log = Vec::new();
-    remove_hooks(&mut out, &mut log);
-    remove_statusline(&mut out, &mut log);
-    (out, log)
+/// `settings` without what [`install`] added. Refuses like [`install`] does.
+pub fn remove(settings: &Value) -> Edit {
+    if let Some(refused) = refusal(settings) {
+        return refused;
+    }
+    let mut value = settings.clone();
+    let mut log = Log::default();
+    remove_hooks(&mut value, &mut log);
+    remove_statusline(&mut value, &mut log);
+    Edit {
+        value,
+        changes: log.changes,
+        notes: log.notes,
+    }
 }
 
 fn event_has_ours(settings: &Value, event: &str) -> bool {

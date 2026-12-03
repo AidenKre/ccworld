@@ -12,7 +12,17 @@ fn json(text: &str) -> Value {
 }
 
 fn installed(text: &str, wrap: bool) -> Value {
-    install(&json(text), EXE, wrap).0
+    inst(&json(text), EXE, wrap).0
+}
+
+fn inst(v: &Value, exe: &str, wrap: bool) -> (Value, Vec<String>) {
+    let e = install(v, exe, wrap);
+    (e.value, e.changes)
+}
+
+fn rem(v: &Value) -> (Value, Vec<String>) {
+    let e = remove(v);
+    (e.value, e.changes)
 }
 
 fn command_at(v: &Value) -> Option<&str> {
@@ -21,7 +31,7 @@ fn command_at(v: &Value) -> Option<&str> {
 
 #[test]
 fn install_into_empty_adds_every_event_async_with_timeout() {
-    let (out, log) = install(&json("{}"), EXE, false);
+    let (out, log) = inst(&json("{}"), EXE, false);
     assert_eq!(log.len(), 14);
     assert_eq!(
         log[5],
@@ -67,10 +77,10 @@ fn users_own_hook_stays_first_and_key_order_is_kept() {
 #[test]
 fn install_twice_changes_nothing_and_a_moved_exe_updates_in_place() {
     let once = installed("{}", true);
-    let (twice, log) = install(&once, EXE, true);
+    let (twice, log) = inst(&once, EXE, true);
     assert_eq!(twice, once);
     assert_eq!(log, Vec::<String>::new());
-    let (moved, log) = install(&once, "/srv/ccworld", true);
+    let (moved, log) = inst(&once, "/srv/ccworld", true);
     assert_eq!(log.len(), 15);
     assert_eq!(log[0], "update hook SessionStart: '/srv/ccworld' hook");
     assert!(log.contains(&"update status line: '/opt/ccworld' statusline".to_string()));
@@ -90,7 +100,7 @@ fn remove_undoes_install_exactly() {
     for text in cases {
         for wrap in [false, true] {
             let before = json(text);
-            let (after, log) = remove(&install(&before, EXE, wrap).0);
+            let (after, log) = rem(&inst(&before, EXE, wrap).0);
             assert_eq!(after.to_pretty(), before.to_pretty(), "{text} wrap={wrap}");
             assert_ne!(log, Vec::<String>::new());
         }
@@ -105,31 +115,129 @@ fn install_without_wrap_leaves_the_status_line_and_with_wrap_creates_one() {
         line.get("statusLine").unwrap().to_compact(),
         r#"{"type":"command","command":"'/opt/ccworld' statusline"}"#
     );
-    let mine = json(r#"{"statusLine":{"command":"mine"}}"#);
-    let (wrapped, log) = install(&mine, EXE, true);
+    let mine = json(r#"{"statusLine":{"type":"command","command":"mine"}}"#);
+    let (wrapped, log) = inst(&mine, EXE, true);
     assert_eq!(
         command_at(&wrapped),
         Some("'/opt/ccworld' statusline -- 'mine'")
     );
     assert!(log.contains(&"wrap status line: mine".to_string()));
-    let (kept, _) = install(&mine, EXE, false);
+    let (kept, _) = inst(&mine, EXE, false);
     assert_eq!(command_at(&kept), Some("mine"));
 }
 
 #[test]
-fn a_status_line_without_a_command_is_left_alone() {
+fn a_status_line_without_a_command_or_of_another_type_is_left_alone() {
     let odd = json(r#"{"statusLine":"odd"}"#);
-    let (out, log) = install(&odd, EXE, true);
-    assert_eq!(out.get("statusLine").unwrap().as_str(), Some("odd"));
-    assert!(log.contains(&"leave status line alone: it has no command to wrap".to_string()));
-    let (_, log) = install(&odd, EXE, false);
-    assert!(!log.iter().any(|l| l.contains("status line")));
+    let e = install(&odd, EXE, true);
+    assert_eq!(e.value.get("statusLine").unwrap().as_str(), Some("odd"));
+    assert_eq!(
+        e.notes,
+        ["leave status line alone: it has no command to wrap"]
+    );
+    assert_eq!(install(&odd, EXE, false).notes, Vec::<String>::new());
+    let other = json(r#"{"statusLine":{"type":"static","command":"mine"}}"#);
+    let e = install(&other, EXE, true);
+    assert_eq!(e.value.get("statusLine"), other.get("statusLine"));
+    assert_eq!(e.notes.len(), 1);
+    assert!(e.changes.iter().all(|c| !c.contains("status line")));
+}
+
+#[test]
+fn a_second_install_beside_a_status_line_without_command_has_no_changes() {
+    let first = install(&json(r#"{"statusLine":{"padding":2}}"#), EXE, true);
+    let second = install(&first.value, EXE, true);
+    assert_eq!(second.changes, Vec::<String>::new());
+    assert_eq!(second.value, first.value);
+    assert_eq!(second.notes.len(), 1);
+}
+
+#[test]
+fn commands_that_merely_start_with_ours_are_the_users_and_stay_untouched() {
+    for cmd in [
+        "ccworld hook && say done",
+        "/opt/ccworld hook | logger",
+        "ccworld hook ; rm x",
+        "ccworld hook extra",
+    ] {
+        let text = format!(
+            r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"{cmd}"}}]}}]}},"statusLine":{{"type":"command","command":"{cmd}"}}}}"#
+        );
+        let before = json(&text);
+        assert!(!is_ccworld_command(cmd, "hook"), "{cmd}");
+        assert_eq!(remove(&before).value.to_pretty(), before.to_pretty());
+        assert_eq!(remove(&before).changes, Vec::<String>::new());
+        let stop = install(&before, EXE, false).value;
+        let groups = stop.get("hooks").unwrap().get("Stop").unwrap();
+        assert_eq!(groups.as_array().unwrap().len(), 2, "{cmd}");
+        assert_eq!(
+            groups.as_array().unwrap()[0],
+            before
+                .get("hooks")
+                .unwrap()
+                .get("Stop")
+                .unwrap()
+                .as_array()
+                .unwrap()[0]
+        );
+    }
+}
+
+#[test]
+fn duplicate_keys_make_install_and_remove_refuse() {
+    let text = r#"{"hooks":{"Stop":[{"hooks":[{"command":"mine"}]}],"Stop":[{"hooks":[{"command":"/o/ccworld hook"}]}]}}"#;
+    let before = json(text);
+    for e in [install(&before, EXE, true), remove(&before)] {
+        assert_eq!(e.value, before);
+        assert_eq!(e.changes, Vec::<String>::new());
+        assert_eq!(e.notes.len(), 1);
+        assert!(e.notes[0].contains("duplicate keys"));
+    }
+}
+
+#[test]
+fn remove_leaves_containers_it_did_not_empty() {
+    for text in [
+        r#"{"hooks":{}}"#,
+        r#"{"hooks":{"Stop":[{"matcher":"X","hooks":[]}]}}"#,
+    ] {
+        let e = remove(&json(text));
+        assert_eq!(e.value, json(text));
+        assert_eq!(e.changes, Vec::<String>::new());
+    }
+}
+
+#[test]
+fn install_refreshes_every_ccworld_handler_with_current_fields() {
+    let old = r#"{"hooks":{"Stop":[
+        {"hooks":[{"type":"command","command":"/a/ccworld hook"}]},
+        {"hooks":[{"type":"command","command":"'/b/ccworld' hook","async":false,"timeout":600}]}]}}"#;
+    let e = install(&json(old), EXE, false);
+    let stop = e.value.get("hooks").unwrap().get("Stop").unwrap();
+    let stop = stop.as_array().unwrap();
+    assert_eq!(stop.len(), 2);
+    for group in stop {
+        let handler = &group.get("hooks").unwrap().as_array().unwrap()[0];
+        assert_eq!(
+            handler.get("command").unwrap().as_str(),
+            Some("'/opt/ccworld' hook")
+        );
+        assert_eq!(handler.get("async"), Some(&Value::Bool(true)));
+        assert_eq!(handler.get("timeout"), Some(&json("10")));
+    }
+    assert_eq!(
+        e.changes
+            .iter()
+            .filter(|c| c.starts_with("update hook Stop"))
+            .count(),
+        2
+    );
 }
 
 #[test]
 fn remove_takes_entries_installed_without_a_timeout() {
     let old = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"'/x/ccworld' hook","async":true}]}]}}"#;
-    let (out, log) = remove(&json(old));
+    let (out, log) = rem(&json(old));
     assert_eq!(out, json("{}"));
     assert_eq!(log, ["remove hook Stop: '/x/ccworld' hook"]);
 }
@@ -138,7 +246,7 @@ fn remove_takes_entries_installed_without_a_timeout() {
 fn remove_keeps_a_users_handler_in_a_shared_group() {
     let text =
         r#"{"hooks":{"Stop":[{"hooks":[{"command":"mine"},{"command":"/x/ccworld hook"}]}]}}"#;
-    let (out, _) = remove(&json(text));
+    let (out, _) = rem(&json(text));
     assert_eq!(
         out.to_compact(),
         r#"{"hooks":{"Stop":[{"hooks":[{"command":"mine"}]}]}}"#
@@ -147,8 +255,8 @@ fn remove_keeps_a_users_handler_in_a_shared_group() {
 
 #[test]
 fn remove_with_nothing_of_ours_changes_nothing() {
-    let text = r#"{"hooks":{"Stop":[]},"statusLine":{"command":"mine"}}"#;
-    let (out, log) = remove(&json(text));
+    let text = r#"{"hooks":{"Stop":[]},"statusLine":{"type":"command","command":"mine"}}"#;
+    let (out, log) = rem(&json(text));
     assert_eq!(out, json(text));
     assert_eq!(log, Vec::<String>::new());
 }
@@ -156,32 +264,34 @@ fn remove_with_nothing_of_ours_changes_nothing() {
 #[test]
 fn remove_restores_the_wrapped_status_line_and_deletes_one_ccworld_made() {
     let wrapped = json(r#"{"statusLine":{"command":"'/o/ccworld' statusline -- 'a b'"}}"#);
-    let (out, log) = remove(&wrapped);
+    let (out, log) = rem(&wrapped);
     assert_eq!(command_at(&out), Some("a b"));
     assert_eq!(log, ["restore status line: a b"]);
     let made = json(r#"{"x":1,"statusLine":{"command":"'/o/ccworld' statusline"}}"#);
-    let (out, log) = remove(&made);
+    let (out, log) = rem(&made);
     assert_eq!(out, json(r#"{"x":1}"#));
     assert_eq!(log.len(), 1);
 }
 
 #[test]
 fn a_settings_value_that_is_not_an_object_is_returned_as_it_is() {
-    let (out, log) = install(&json("[1]"), EXE, true);
-    assert_eq!(out, json("[1]"));
-    assert_eq!(log.len(), 1);
-    assert!(log[0].contains("not a JSON object"));
+    let e = install(&json("[1]"), EXE, true);
+    assert_eq!(e.value, json("[1]"));
+    assert_eq!(e.changes, Vec::<String>::new());
+    assert_eq!(e.notes.len(), 1);
+    assert!(e.notes[0].contains("not a JSON object"));
 }
 
 #[test]
-fn malformed_hooks_are_skipped_with_a_sentence() {
-    let (out, log) = install(&json(r#"{"hooks":3}"#), EXE, false);
-    assert_eq!(out, json(r#"{"hooks":3}"#));
-    assert_eq!(log.len(), 1);
-    let (out, log) = install(&json(r#"{"hooks":{"Stop":5}}"#), EXE, false);
-    assert_eq!(out.get("hooks").unwrap().get("Stop"), Some(&json("5")));
-    assert!(log.contains(&"leave hook Stop alone: it is not a list".to_string()));
-    assert_eq!(log.len(), 14);
+fn malformed_hooks_are_skipped_with_a_note() {
+    let e = install(&json(r#"{"hooks":3}"#), EXE, false);
+    assert_eq!(e.value, json(r#"{"hooks":3}"#));
+    assert_eq!(e.changes, Vec::<String>::new());
+    assert_eq!(e.notes.len(), 1);
+    let e = install(&json(r#"{"hooks":{"Stop":5}}"#), EXE, false);
+    assert_eq!(e.value.get("hooks").unwrap().get("Stop"), Some(&json("5")));
+    assert_eq!(e.notes, ["leave hook Stop alone: it is not a list"]);
+    assert_eq!(e.changes.len(), 13);
 }
 
 #[test]
