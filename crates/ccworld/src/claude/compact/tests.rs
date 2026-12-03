@@ -140,10 +140,11 @@ fn read_settings_refuses_devices_and_big_files() {
     let zero = dir.path().join("zero.json");
     symlink("/dev/zero", &zero).unwrap();
     assert!(read_settings(&zero).is_none());
-    let pad = " ".repeat(usize::try_from(MAX_FILE).unwrap());
-    let edge = dir.write("edge.json", &format!("{{}}{}", " ".repeat(pad.len() - 2)));
+    assert_eq!(MAX_FILE, 1_048_576);
+    let edge = dir.write("edge.json", &format!("{{}}{}", " ".repeat(1_048_574)));
+    assert_eq!(fs::metadata(&edge).unwrap().len(), 1_048_576);
     assert!(read_settings(&edge).is_some());
-    let big = dir.write("big.json", &format!("{{}}{pad}"));
+    let big = dir.write("big.json", &format!("{{}}{}", " ".repeat(1_048_575)));
     assert!(read_settings(&big).is_none());
 }
 
@@ -174,4 +175,51 @@ fn catalog_window_finds_exact_then_longest_prefix() {
     assert_eq!(catalog_window(d, "other"), None);
     assert_eq!(catalog_window(d, "bad"), None);
     assert_eq!(catalog_window(&d.join("missing"), "claude-x"), None);
+}
+
+#[test]
+fn zero_windows_and_zero_calibration_are_ignored() {
+    let file = [v(r#"{"autoCompactWindow":0}"#)];
+    assert_eq!(point(None, &file, Some(200_000)), Some(167_000));
+    let env = [v(r#"{"env":{"CLAUDE_CODE_AUTO_COMPACT_WINDOW":"0"}}"#)];
+    assert_eq!(point(None, &env, Some(200_000)), Some(167_000));
+    let i = PointInputs {
+        model: None,
+        settings: &[],
+        catalog_window: Some(200_000),
+        calibrated: Some(0),
+    };
+    assert_eq!(compaction_point(&i), Some(167_000));
+}
+
+#[test]
+fn huge_windows_are_clamped_and_never_overflow() {
+    let s = [v(
+        r#"{"autoCompactWindow":18446744073709551615,"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":100}}"#,
+    )];
+    assert_eq!(point(None, &s, Some(u64::MAX)), Some(10_000_000));
+    assert_eq!(point(None, &[], Some(u64::MAX)), Some(367_000));
+}
+
+#[test]
+fn one_m_model_has_a_million_window_whatever_the_catalog_says() {
+    let dir = TempDir::new("onem");
+    dir.write(
+        "a.json",
+        &catalog(r#"{"id":"claude-opus-4-6","runtime":{"max_input_tokens":200000}}"#),
+    );
+    let d = dir.path();
+    assert_eq!(catalog_window(d, "claude-opus-4-6[1m]"), Some(1_000_000));
+    assert_eq!(catalog_window(d, "claude-opus-4-6"), Some(200_000));
+    assert_eq!(catalog_window(d, "unknown[1m]"), Some(1_000_000));
+}
+
+#[test]
+fn catalog_windows_are_clamped() {
+    let dir = TempDir::new("clamp");
+    dir.write(
+        "a.json",
+        &catalog(r#"{"id":"m","runtime":{"max_input_tokens":99999999999}}"#),
+    );
+    assert_eq!(catalog_window(dir.path(), "m"), Some(10_000_000));
 }

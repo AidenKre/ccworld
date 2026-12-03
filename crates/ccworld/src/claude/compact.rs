@@ -19,6 +19,10 @@ pub const MAX_FILE: u64 = 1024 * 1024;
 /// Window of a 1M-token model, and the auto-compaction window Claude Code picks on it.
 const MILLION: u64 = 1_000_000;
 const AUTO_ON_MILLION: u64 = 400_000;
+/// Ceiling for any window read from a file, so the percentage multiply cannot overflow.
+const MAX_WINDOW: u64 = 10_000_000;
+/// Marks a model id as the 1M-token variant.
+const ONE_M: &str = "[1m]";
 /// Window assumed when the catalog does not know the model.
 const UNKNOWN_WINDOW: u64 = 200_000;
 
@@ -56,8 +60,12 @@ pub fn read_settings(path: &Path) -> Option<Value> {
 }
 
 /// The window of `model` in the catalog files of `catalog_dir`: the exact id, else the longest
-/// catalog id the model starts with. Damaged files are skipped.
+/// catalog id the model starts with. Damaged files are skipped. A trailing `[1m]` means a
+/// 1,000,000-token window whatever the catalog says for the base id.
 pub fn catalog_window(catalog_dir: &Path, model: &str) -> Option<u64> {
+    if model.ends_with(ONE_M) {
+        return Some(MILLION);
+    }
     let mut files: Vec<PathBuf> = fs::read_dir(catalog_dir)
         .ok()?
         .filter_map(|e| Some(e.ok()?.path()))
@@ -78,6 +86,7 @@ pub fn catalog_window(catalog_dir: &Path, model: &str) -> Option<u64> {
             let Some(window) = window.and_then(Value::as_u64) else {
                 continue;
             };
+            let window = window.min(MAX_WINDOW);
             if id == model {
                 return Some(window);
             }
@@ -108,7 +117,7 @@ fn configured_window(i: &PointInputs) -> Option<u64> {
         s.get_path(&["env", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
     });
     let per_model = i.model.and_then(|m| {
-        let bare = m.strip_suffix("[1m]").unwrap_or(m);
+        let bare = m.strip_suffix(ONE_M).unwrap_or(m);
         first(i.settings, |s| {
             let table = s.get("modelSettings")?;
             let entry = table.get(m).or_else(|| table.get(bare))?;
@@ -125,7 +134,7 @@ fn configured_window(i: &PointInputs) -> Option<u64> {
 /// The estimated context size at which the session auto-compacts, or `None` when auto
 /// compaction is off. A calibration wins over every setting.
 pub fn compaction_point(i: &PointInputs) -> Option<u64> {
-    if let Some(c) = i.calibrated {
+    if let Some(c) = i.calibrated.filter(|&c| c > 0) {
         return Some(c);
     }
     let enabled = first(i.settings, |s| {
@@ -137,7 +146,7 @@ pub fn compaction_point(i: &PointInputs) -> Option<u64> {
     if !enabled {
         return None;
     }
-    let model_window = i.catalog_window.unwrap_or(UNKNOWN_WINDOW);
+    let model_window = i.catalog_window.unwrap_or(UNKNOWN_WINDOW).min(MAX_WINDOW);
     let big = model_window >= MILLION;
     let configured = configured_window(i);
     let window = match configured {
