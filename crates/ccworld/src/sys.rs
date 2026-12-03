@@ -258,11 +258,29 @@ fn write_atomic_with(path: &Path, bytes: &[u8], mode: u32, sync: bool) -> io::Re
         .and_then(|()| file.write_all(bytes))
         .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
         .and_then(|()| fs::rename(&tmp, path));
+    if written.is_ok() && sync {
+        // The file is already in place; a platform that cannot sync a directory loses nothing.
+        sync_dir(parent_dir(path)).ok();
+    }
     if written.is_err() {
         // The write's own error is the one worth reporting.
         fs::remove_file(&tmp).ok();
     }
     written
+}
+
+/// The directory a file is renamed into: `path`'s parent, or the current directory for a bare
+/// file name.
+fn parent_dir(path: &Path) -> &Path {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+
+/// Syncs directory `dir`, so a crash cannot undo a rename into it.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
 }
 
 /// Creates `<name>.<pid>.<n>.tmp` beside `path` with `mode`, taking `n` from `seq` and
