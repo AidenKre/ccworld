@@ -86,6 +86,12 @@ fn a_multi_line_bash_command_gives_its_first_line() {
 }
 
 #[test]
+fn a_bash_command_starting_with_blank_lines_gives_its_first_non_blank_line() {
+    let input = r#"{"command":"\n  \t\ncargo build\ncargo test"}"#;
+    assert_eq!(summary("Bash", input), Some("cargo build".to_string()));
+}
+
+#[test]
 fn file_path_wins_over_notebook_path() {
     let input = r#"{"file_path":"/srv/a/f.rs","notebook_path":"/srv/a/n.ipynb"}"#;
     assert_eq!(summary("Edit", input), Some("f.rs".to_string()));
@@ -97,6 +103,7 @@ fn a_missing_or_unusable_field_gives_none() {
         ("Bash", r#"{"description":"no command"}"#),
         ("Bash", r#"{"command":""}"#),
         ("Bash", r#"{"command":7}"#),
+        ("Bash", r#"{"command":"\n \n"}"#),
         ("Read", r#"{"offset":1}"#),
         ("Read", r#"{"file_path":"/"}"#),
         ("Glob", r"{}"),
@@ -174,5 +181,30 @@ fn a_header_that_is_missing_cut_or_unsafe_gives_none() {
     ];
     for head in cases {
         assert_eq!(scan_header(head), None, "{}", String::from_utf8_lossy(head));
+    }
+}
+
+#[test]
+fn the_agent_id_before_the_event_name_is_found() {
+    let head =
+        br#"{"session_id":"s1","agent_id": "ag-1","agent_type":"x","hook_event_name":"Stop""#;
+    assert_eq!(scan_agent_id(head), Some("ag-1".to_string()));
+}
+
+#[test]
+fn an_agent_id_that_is_late_unsafe_or_without_an_event_name_is_not_taken() {
+    let cases: [&[u8]; 4] = [
+        br#"{"session_id":"s1","hook_event_name":"PreToolUse","tool_input":{"agent_id":"ag1"}"#,
+        br#"{"session_id":"s1","agent_id":"../ag","hook_event_name":"Stop""#,
+        br#"{"session_id":"s1","agent_id":"ag1","hook_event_nam"#,
+        br#"{"session_id":"s1","hook_event_name":"Stop""#,
+    ];
+    for head in cases {
+        assert_eq!(
+            scan_agent_id(head),
+            None,
+            "{}",
+            String::from_utf8_lossy(head)
+        );
     }
 }

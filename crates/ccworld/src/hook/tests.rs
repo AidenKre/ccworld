@@ -10,7 +10,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use ccworld_json::parse;
 
 use super::*;
-use crate::claude::hook_input::{event_from_hook_json, scan_header, summarize_tool};
+use crate::claude::hook_input::{event_from_hook_json, scan_agent_id, scan_header, summarize_tool};
 use crate::events::{EventLine, decode};
 use crate::testutil::TempDir;
 
@@ -112,6 +112,7 @@ fn pre_tool_use_ask_user_question_keeps_the_first_question() {
         "{",
         main_head!(),
         r#""effort":{"level":"high"},"hook_event_name":"PreToolUse","#,
+        // tool_input: shape from docs, not yet observed
         r#""tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which db?","#,
         r#""header":"DB","options":[{"label":"pg","description":"Postgres"}],"#,
         r#""multiSelect":false},{"question":"Second?"}]},"tool_use_id":"toolu_1"}"#
@@ -131,6 +132,7 @@ fn pre_tool_use_exit_plan_mode_drops_the_plan() {
         "{",
         main_head!(),
         r#""effort":{"level":"high"},"hook_event_name":"PreToolUse","#,
+        // tool_input: shape from docs, not yet observed
         r##""tool_name":"ExitPlanMode","tool_input":{"plan":"# Plan\nStep one"},"##,
         r#""tool_use_id":"toolu_2"}"#
     );

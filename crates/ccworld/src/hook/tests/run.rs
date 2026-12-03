@@ -180,6 +180,21 @@ fn an_input_one_byte_over_the_cap_writes_the_header_only_and_is_drained() {
 }
 
 #[test]
+fn an_oversized_subagent_payload_keeps_its_agent_id() {
+    let st = State::new();
+    let head = concat!(
+        r#"{"session_id":"s1","transcript_path":"/srv/a/s1.jsonl","cwd":"/srv/a","#,
+        r#""agent_id":"ag1","agent_type":"general-purpose","hook_event_name":"PostToolUse","#,
+        r#""tool_name":"Read","tool_input":{"file_path":"/srv/a/big"},"tool_response":""#
+    );
+    st.run(&mut Lazy::new(head, MAX_INPUT + 1));
+    let got = st.lines("s1");
+    assert_eq!(got[0].event, "PostToolUse");
+    assert_eq!(got[0].agent_id, Some("ag1".to_string()));
+    assert_eq!(got[0].detail, None);
+}
+
+#[test]
 fn an_input_of_exactly_the_cap_is_parsed_whole() {
     let st = State::new();
     let mut text = concat!(

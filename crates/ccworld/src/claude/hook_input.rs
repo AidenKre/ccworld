@@ -56,14 +56,16 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
 /// One short cleaned line saying what a call of `tool` with `input` does, or `None` for a
 /// tool without one or an input missing the field.
 ///
-/// Bash: the first line of `command`. Edit, Write, Read, `MultiEdit`, `NotebookEdit`: the
+/// Bash: the first non-blank line of `command`. Edit, Write, Read, `MultiEdit`, `NotebookEdit`: the
 /// file name of `file_path` or `notebook_path`. Glob, Grep: `pattern`. `WebFetch`: `url`.
 /// `WebSearch`: `query`. Task, Agent: `description`. `AskUserQuestion`: the first question.
 #[must_use]
 pub fn summarize_tool(tool: &str, input: &Value) -> Option<String> {
     let field = |key: &str| input.get(key).and_then(Value::as_str);
     let text = match tool {
-        "Bash" => field("command")?.lines().next()?,
+        "Bash" => field("command")?
+            .lines()
+            .find(|line| !line.trim().is_empty())?,
         "Edit" | "Write" | "Read" | "MultiEdit" | "NotebookEdit" => {
             let path = field("file_path").or_else(|| field("notebook_path"))?;
             Path::new(path).file_name()?.to_str()?
@@ -96,13 +98,30 @@ pub fn scan_header(prefix: &[u8]) -> Option<(String, String)> {
     Some((event, session))
 }
 
-/// The string after the first `"key":` in `bytes`, up to the next quote.
-fn scan_value(bytes: &[u8], key: &str) -> Option<String> {
+/// Finds the top-level `agent_id` in the first bytes of a payload too large to parse, by the
+/// same scan as [`scan_header`]; it must be a token ([`is_token`]).
+///
+/// Only a match before `hook_event_name` counts: Claude Code sends `agent_id` ahead of it,
+/// and a later one may belong to a nested object such as `tool_input`.
+#[must_use]
+pub fn scan_agent_id(prefix: &[u8]) -> Option<String> {
+    let (event_at, _) = find_key(prefix, "hook_event_name")?;
+    scan_value(prefix.get(..event_at)?, "agent_id").filter(|a| is_token(a))
+}
+
+/// Where the first `"key":` in `bytes` starts, and where it ends.
+fn find_key(bytes: &[u8], key: &str) -> Option<(usize, usize)> {
     let needle = format!("\"{key}\":");
     let at = bytes
         .windows(needle.len())
         .position(|w| w == needle.as_bytes())?;
-    let rest = bytes.get(at + needle.len()..)?;
+    Some((at, at + needle.len()))
+}
+
+/// The string after the first `"key":` in `bytes`, up to the next quote.
+fn scan_value(bytes: &[u8], key: &str) -> Option<String> {
+    let (_, after) = find_key(bytes, key)?;
+    let rest = bytes.get(after..)?;
     let rest = rest.get(rest.iter().position(|b| !b" \t\r\n".contains(b))?..)?;
     let rest = rest.strip_prefix(b"\"")?;
     let end = rest.iter().position(|&b| b == b'"')?;

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::path::Path;
 
-use crate::claude::hook_input::{event_from_hook_json, scan_header};
+use crate::claude::hook_input::{event_from_hook_json, scan_agent_id, scan_header};
 use crate::events::reader::prune_dir;
 use crate::events::{self, EventLine};
 use crate::sys;
@@ -44,7 +44,8 @@ pub struct HookDirs<'a> {
 /// Never fails and never prints: a payload that cannot be read or parsed, or has no valid
 /// session id, writes nothing, and a write error is dropped. Stdin is read to its end, up to
 /// [`MAX_DRAIN`] bytes. A payload over [`MAX_INPUT`] is written without detail when its
-/// first 64 KiB name the event and session ([`scan_header`]). A `SessionStart` from
+/// first 64 KiB name the event and session ([`scan_header`]), keeping its agent id
+/// ([`scan_agent_id`]). A `SessionStart` from
 /// `startup` first prunes `dirs.events` and `dirs.statusline` of other sessions' files older
 /// than [`PRUNE_AGE_MS`], looking at most at [`PRUNE_MAX_ENTRIES`] entries in each.
 pub fn run_hook(stdin: &mut dyn Read, dirs: &HookDirs, now_ms: u64) {
@@ -80,6 +81,7 @@ fn read_event(stdin: &mut dyn Read, now_ms: u64) -> Option<EventLine> {
         ts_ms: now_ms,
         event,
         session_id,
+        agent_id: scan_agent_id(&buf),
         ..EventLine::default()
     })
 }
