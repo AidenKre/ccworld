@@ -23,8 +23,8 @@ is why PATH comes first. With neither, opening the terminal fails with words say
 not found. Every call goes through `run_with_deadline` (2 s), so a wedged terminal cannot hang
 start-up or the restore.
 
-Restoring relies on `Drop` and on a panic hook (task 56), both of which need unwinding: the
-release profile must never set `panic = "abort"`.
+`Drop` restores the terminal on every exit path, which needs unwinding, so the release profile
+must never set `panic = "abort"`; a panic hook restores it as well.
 
 ## Alternatives
 
