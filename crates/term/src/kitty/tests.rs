@@ -158,6 +158,19 @@ fn drop_writes_leave_and_restores_the_saved_mode() {
 }
 
 #[test]
+fn drop_does_nothing_once_the_panic_hook_put_the_terminal_back() {
+    let (out, stty) = (Out::default(), Stty::new());
+    let (parts, _tx) = parts(&out, &stty);
+    let kitty = Kitty::start(parts).unwrap();
+    kitty
+        .restored
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    drop(kitty);
+    assert_eq!(out.bytes(), [ENTER, PROBE].concat());
+    assert_eq!(stty.calls(), ["-g", "raw -echo", "size"]);
+}
+
+#[test]
 fn no_probe_reply_means_no_text_scale_after_the_probe_timeout() {
     let (out, stty) = (Out::default(), Stty::new());
     let (parts, _tx) = parts(&out, &stty);
