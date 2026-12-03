@@ -227,6 +227,30 @@ fn same_local_day_at_midnight() {
 }
 
 #[test]
+fn iso_combines_every_field() {
+    assert_eq!(parse_iso_ms("1970-01-01T01:02:03Z"), Some(3_723_000));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.001Z"), Some(1));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00.01Z"), Some(10));
+    assert_eq!(
+        parse_iso_ms("2100-02-28T00:00:00Z"),
+        Some(4_107_456_000_000)
+    );
+    assert_eq!(parse_iso_ms("2100-02-29T00:00:00Z"), None);
+    assert_eq!(parse_iso_ms("2000-03-01T00:00:00Z"), Some(951_868_800_000));
+}
+
+#[test]
+fn zone_and_offset_bounds_are_inclusive() {
+    assert_eq!(parse_iso_ms("1970-01-02T00:00:00+23:59"), Some(60_000));
+    assert_eq!(parse_iso_ms("1970-01-01T01:00:00+00:59"), Some(60_000));
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00+01:00X"), None);
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00+01:0"), None);
+    assert_eq!(parse_iso_ms("1970-01-01T00:00:00+0100:"), None);
+    assert_eq!(parse_offset("+2359"), Some(86_340));
+    assert_eq!(parse_offset("-0059"), Some(-3540));
+}
+
+#[test]
 fn wrappers_run_for_real() {
     assert!(parse_offset(&system_date(&["+%z"]).unwrap()).is_some());
     assert!(system_date(&["--no-such-option-x"]).is_none());
