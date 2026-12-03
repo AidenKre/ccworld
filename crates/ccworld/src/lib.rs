@@ -10,6 +10,8 @@ pub mod cli;
 pub mod clock;
 pub mod commands;
 pub mod events;
+#[cfg(any(test, feature = "gallery"))]
+pub mod gallery;
 pub mod hook;
 pub mod jsonl;
 pub mod model;
