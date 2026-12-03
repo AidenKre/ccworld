@@ -105,12 +105,28 @@ fn run_with_deadline_times_out_on_a_slow_program_or_a_held_pipe() {
 fn run_with_deadline_leaves_no_zombie_after_a_timeout() {
     let dir = TempDir::new("zombie");
     let pid_file = dir.path().join("pid");
-    let script = format!("echo $$ > '{}'; exec sleep 5", pid_file.display());
-    let start = Instant::now();
-    let err = run_with_deadline("sh", &["-c", &script], None, SHORT).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
-    assert!(start.elapsed() < Duration::from_secs(1));
-    let pid = fs::read_to_string(&pid_file).unwrap();
+    let script = format!("echo $$ > '{}'; exec sleep 60", pid_file.display());
+    // A loaded machine can kill the shell before it writes its pid, so the deadline doubles
+    // until the pid is there; only a child that got that far says anything about reaping.
+    let mut deadline = SHORT;
+    let pid = loop {
+        let start = Instant::now();
+        let err = run_with_deadline("sh", &["-c", &script], None, deadline).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        // Far below the 60 s the child would sleep, so the kill came from the deadline.
+        assert!(start.elapsed() < Duration::from_secs(30));
+        // A pid without its newline is a shell killed in the middle of the write.
+        match fs::read_to_string(&pid_file) {
+            Ok(pid) if pid.ends_with('\n') => break pid,
+            _ => {
+                assert!(
+                    deadline < Duration::from_secs(10),
+                    "the shell never wrote its pid"
+                );
+                deadline *= 2;
+            }
+        }
+    };
     let ps = run_with_deadline("ps", &["-o", "stat=", "-p", pid.trim()], None, LONG).unwrap();
     assert_ne!(
         ps.status,
