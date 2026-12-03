@@ -1,0 +1,8 @@
+# Private planning notes
+.notes/
+
+# Build output, including coverage reports
+/target/
+
+# Personal agent settings
+.claude/settings.local.json

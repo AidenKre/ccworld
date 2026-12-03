@@ -1,0 +1,50 @@
+[package]
+name = "ccworld"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/AidenKre/ccworld"
+publish = false
+
+# The lint levels below are part of the quality bar in CONSTRAINTS.md, which gives
+# the reason for each group. They are warnings here and errors in every check
+# (`-D warnings`), so work in progress still compiles and finished work cannot
+# carry one.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+# Suppressions must be visible and justified.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+# No panics: a panic in a full-screen terminal program leaves the terminal broken.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unreachable = "warn"
+todo = "warn"
+unimplemented = "warn"
+string_slice = "warn"
+exit = "warn"
+
+# All terminal output goes through one writer; a stray print corrupts the frame.
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"
+
+# A discarded error is an empty catch block.
+let_underscore_must_use = "warn"
+
+# Every module, and every item another module can see, says what it is for.
+# (clippy.toml narrows this lint to those items; private helpers are exempt.)
+missing_docs_in_private_items = "warn"
+
+# Pedantic lints switched off for the whole project. Each has its reason in
+# CONSTRAINTS.md; adding to this list is a change to the bar.
+cast_precision_loss = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
