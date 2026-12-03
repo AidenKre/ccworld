@@ -3,10 +3,11 @@
 //! for one with them (R15). They run after the hook rules of each poll.
 //!
 //! An API error is stale once the person or the model moved past it: a real prompt after it,
-//! a turn that began after it, or a rest (`Done`, `Anchored`) newer than it. Without hooks a
-//! turn starts when the session file turned busy. Claude Code writes bookkeeping lines after
-//! every error, so a newer line alone says nothing. Each error is applied at most once: the
-//! same facts come back on every poll, long after the turn that followed the error ended.
+//! a turn that began after it, or a rest (`Done`, `Anchored`) the session reached after it.
+//! Without hooks a turn starts when the session file turned busy. Claude Code writes
+//! bookkeeping lines after every error, so a newer line alone says nothing. Each error is
+//! applied at most once: the same facts come back on every poll, long after the turn that
+//! followed the error ended. A plan limit is the exception: it holds until its reset.
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
@@ -77,25 +78,34 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
             t.settle(next, out);
         }
     }
-    // An open prompt holds the session, so the error waits for it to close.
-    if t.blocks.is_empty() {
+    // An open prompt holds the session, so the error waits for it to close. A plan limit
+    // holds until its reset, so a quota is applied again on every poll and `hit_limit`
+    // reports it once per reset time.
+    if t.blocks.is_empty() && err.quota.is_none() {
         t.error_handled_ms = Some(err.ts_ms);
     }
 }
 
 /// Nothing newer than the error moved the session on: no real prompt, no turn begun (by hook
-/// or by a busy status), no `Done` and no `Anchored`. A plan limit holds until its reset
-/// however long the session sat, so an `Anchored` time does not end one.
+/// or by a busy status), and no `Done` or `Anchored` the session reached after it. A plan
+/// limit holds until its reset however the session rested, so neither ends one.
 fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &ApiError) -> bool {
     let after = |ms: u64| ms > err.ts_ms;
     let busy_since = file
         .status_updated_at_ms
         .filter(|_| file.status == Some(SessionStatus::Busy));
-    let rested = match t.activity {
-        Activity::Done { since_ms } => after(since_ms),
-        Activity::Anchored { since_ms } => err.quota.is_none() && after(since_ms),
-        _ => false,
-    };
+    // An API error fires `StopFailure`, never `Stop`, so only a hooked `Done` is a later
+    // turn; without hooks the failed turn's own idle status can be read before its error.
+    // Without hooks `Anchored` is ccworld's start, which only outlasts a plain rate limit:
+    // that one is retried, and errs only after a silent minute.
+    let rested = err.quota.is_none()
+        && match t.activity {
+            Activity::Done { since_ms } => t.saw_hooks && after(since_ms),
+            Activity::Anchored { since_ms } => {
+                (t.saw_hooks || err.kind == RATE_LIMIT) && after(since_ms)
+            }
+            _ => false,
+        };
     !rested
         && !facts.last_unblock_ms.is_some_and(after)
         && !t.turn_start.is_some_and(after)

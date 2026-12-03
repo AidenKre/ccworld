@@ -255,3 +255,69 @@ fn an_anchored_state_at_the_errors_own_time_leaves_it_current() {
     assert_eq!(t.activity(), &activity("error:server_error:5000"));
     assert_eq!(out, transitions("errored:server_error:5000"));
 }
+
+#[test]
+fn without_hooks_an_idle_read_before_its_server_error_still_errs() {
+    // The failed turn's own idle status lands a poll before the transcript line.
+    let polls = [
+        "5100 idle 5008",
+        "6000 idle 5008 | | err=5000:server_error end=5008 line=5008",
+    ];
+    check(
+        "lag",
+        &polls,
+        "error:server_error:5000",
+        "errored:server_error:5000",
+        false,
+    );
+}
+
+#[test]
+fn without_hooks_an_idle_read_before_its_quota_is_still_limited() {
+    let polls = [
+        "5100 idle 5008",
+        "6000 idle 5008 | | quota=5000 end=5008 line=5008",
+    ];
+    check("lag quota", &polls, "limited:5000", "limit:5000", true);
+}
+
+#[test]
+fn without_hooks_a_server_error_just_before_startup_errs() {
+    let mut t = Tracker::new(&file(status("idle"), Some(5008)), 7000);
+    let out = step(
+        &mut t,
+        "7000 idle 5008 | | err=5000:server_error end=5008 line=5008",
+    );
+    assert_eq!(t.activity(), &activity("error:server_error:5000"));
+    assert_eq!(out, transitions("errored:server_error:5000"));
+}
+
+#[test]
+fn a_plain_rate_limit_at_the_startup_time_still_errs() {
+    let mut t = Tracker::new(&file(status("idle"), Some(4000)), 5000);
+    let mut out = step(&mut t, "5000 idle 4000 | | err=5000:rate_limit line=5000");
+    out.extend(step(&mut t, "65000 idle 4000"));
+    assert_eq!(t.activity(), &activity("error:rate_limit:5000"));
+    assert_eq!(out, transitions("errored:rate_limit:5000"));
+}
+
+#[test]
+fn a_hooked_quota_stays_limited_after_a_stop_without_a_prompt() {
+    let polls = [
+        "5000 busy - | 5000 StopFailure e=rate_limit",
+        "5100 idle 5008 | | quota=5000 end=5008 line=5008",
+        "6000 idle 5008 | 6000 Stop | quota=5000 end=5008 line=5008",
+        "7000 idle 5008 | | quota=5000 end=5008 line=5008",
+    ];
+    check("stop after", &polls, "limited:5000", "limit:5000", true);
+}
+
+#[test]
+fn a_hooked_quota_seen_after_its_stop_is_limited() {
+    let polls = [
+        "5000 busy - | 5000 StopFailure e=rate_limit",
+        "6000 idle 5008 | 6000 Stop",
+        "6500 idle 5008 | | quota=5000 end=5008 line=5008",
+    ];
+    check("stop first", &polls, "limited:5000", "limit:5000", true);
+}
