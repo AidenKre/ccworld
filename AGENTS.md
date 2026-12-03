@@ -4,9 +4,10 @@ Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 
 ## Checks
 
-- Run `make check-fast` after edits, `make check-task` before handing work back, and
-  `make check-full` before opening a pull request. Work is not finished while
-  `make check-task` fails.
+- Run `make check-fast` after edits and `make check-task` before handing work back.
+  `make check-full` runs in CI on every pull request and must pass there before the
+  merge; run it locally only where no CI will. Work is not finished while
+  `make check-task` or CI's `check-full` fails.
 - When a check fails, fix the code. If you think the rule is wrong for this case, stop and
   say so. Do not add a suppression, skip or delete a test, edit a threshold, change a
   checker's configuration or add an exception row yourself.
