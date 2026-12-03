@@ -62,17 +62,17 @@ impl Sprite {
 
     /// Draws a one-pixel line, both ends included, with the pixels `fixed::line_points`
     /// would give. Only the part inside the sprite is walked, so far-off ends cost nothing.
-    pub fn line(&mut self, p0: (i32, i32), p1: (i32, i32), c: Rgb) {
+    pub fn line(&mut self, p0: (i32, i32), p1: (i32, i32), colour: Rgb) {
         let steep =
             (i64::from(p1.1) - i64::from(p0.1)).abs() > (i64::from(p1.0) - i64::from(p0.0)).abs();
-        let swap = |p: (i32, i32)| if steep { (p.1, p.0) } else { p };
-        let (a, b) = (swap(p0), swap(p1));
+        let swap = |pt: (i32, i32)| if steep { (pt.1, pt.0) } else { pt };
+        let (from, to) = (swap(p0), swap(p1));
         let extent = i128::from(if steep { self.h } else { self.w });
-        let (x0, y0) = (i128::from(a.0), i128::from(a.1));
-        let dx = (i128::from(b.0) - x0).abs();
-        let dy = (i128::from(b.1) - y0).abs();
-        let sx = if b.0 < a.0 { -1 } else { 1 };
-        let sy = if b.1 < a.1 { -1 } else { 1 };
+        let (x0, y0) = (i128::from(from.0), i128::from(from.1));
+        let dx = (i128::from(to.0) - x0).abs();
+        let dy = (i128::from(to.1) - y0).abs();
+        let sx = if to.0 < from.0 { -1 } else { 1 };
+        let sy = if to.1 < from.1 { -1 } else { 1 };
         // Step k of Bresenham's walk along the long axis sits at this many steps along the
         // short one; it matches the error-term walk of `line_points` exactly.
         let (first, last) = if sx > 0 {
@@ -80,15 +80,15 @@ impl Sprite {
         } else {
             (x0 + 1 - extent, x0)
         };
-        for k in first.max(0)..=last.min(dx) {
-            let m = if dx == 0 {
+        for step in first.max(0)..=last.min(dx) {
+            let minor = if dx == 0 {
                 0
             } else {
-                (2 * dy * k + dx) / (2 * dx)
+                (2 * dy * step + dx) / (2 * dx)
             };
-            let (x, y) = swap_back(steep, x0 + sx * k, y0 + sy * m);
-            if let (Ok(x), Ok(y)) = (i32::try_from(x), i32::try_from(y)) {
-                self.put(x, y, c);
+            let (px, py) = swap_back(steep, x0 + sx * step, y0 + sy * minor);
+            if let (Ok(px), Ok(py)) = (i32::try_from(px), i32::try_from(py)) {
+                self.put(px, py, colour);
             }
         }
     }
@@ -113,6 +113,7 @@ impl Sprite {
     }
 
     /// The mirror image left to right.
+    #[must_use]
     pub fn flip_h(&self) -> Sprite {
         let mut out = Sprite::new(self.w, self.h);
         for y in 0..self.h {
@@ -315,7 +316,7 @@ mod tests {
         for y in 0..8 {
             let xs: Vec<i32> = (0..16).filter(|&x| s.get(x, y).is_some()).collect();
             let (lo, hi) = (xs[0], xs[xs.len() - 1]);
-            assert_eq!(xs.len() as i32, hi - lo + 1, "row {y}: {xs:?}");
+            assert_eq!(i32::try_from(xs.len()), Ok(hi - lo + 1), "row {y}: {xs:?}");
         }
     }
 
