@@ -384,6 +384,10 @@ busy: no hooks, a resume read a poll after the limit lifted is Working
   100000 idle 1600
   101000 busy 100000
   => working | limit:1500 | -
+busy: no hooks, a busy status at an error's own time stays Error
+  1500 idle 1000 | | err=1200:server_error line=1200
+  3000 busy 1200
+  => error:server_error:1200 | errored:server_error:1200 | -
 busy: no hooks, a busy status without a time stays Done
   2000 idle 1000
   3000 busy -
