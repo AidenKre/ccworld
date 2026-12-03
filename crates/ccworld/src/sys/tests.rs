@@ -253,14 +253,17 @@ fn write_atomic_replaces_the_content_with_the_given_mode_and_leaves_no_temp() {
 }
 
 #[test]
-fn write_atomic_into_a_bare_file_name_syncs_the_current_directory_quietly() {
-    let dir = TempDir::new("atomic-bare");
-    let file = dir.write("keep", "old");
-    sync_parent(&file);
-    sync_parent(Path::new("bare.json"));
-    sync_parent(&dir.path().join("missing").join("f"));
-    assert_eq!(read_with_mode(&file).0, b"old".to_vec());
-    assert_eq!(temp_files(dir.path()), 0);
+fn parent_dir_is_the_containing_directory_or_the_current_one() {
+    assert_eq!(parent_dir(Path::new("/a/b/f")), Path::new("/a/b"));
+    assert_eq!(parent_dir(Path::new("f")), Path::new("."));
+    assert_eq!(parent_dir(Path::new("/f")), Path::new("/"));
+}
+
+#[test]
+fn sync_dir_works_on_a_directory_and_fails_on_a_missing_one() {
+    let dir = TempDir::new("syncdir");
+    assert!(sync_dir(dir.path()).is_ok());
+    assert!(sync_dir(&dir.path().join("missing")).is_err());
 }
 
 #[test]
