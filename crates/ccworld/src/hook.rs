@@ -1,3 +1,104 @@
-//! The `hook` subcommand: turns one Claude Code hook call into one event line.
+//! The `hook` subcommand: turns one Claude Code hook call into one event line, and on a
+//! fresh session start prunes old files so the state directory stays bounded.
 //!
-//! Must not know: terminal bytes.
+//! Must not know: terminal bytes, where the state directory is, the real clock.
+
+use std::collections::BTreeSet;
+use std::io::{self, Read};
+use std::path::Path;
+
+use crate::claude::hook_input::{event_from_hook_json, scan_agent_id, scan_header};
+use crate::events::reader::prune_dir;
+use crate::events::{self, EventLine};
+use crate::sys;
+
+/// A payload longer than this many bytes is not parsed; only its header is scanned.
+pub const MAX_INPUT: u64 = 16 * 1024 * 1024;
+
+/// The most bytes read from stdin. Claude Code writes the whole payload before it reads the
+/// exit status, so stopping early would hand it a broken pipe.
+pub const MAX_DRAIN: u64 = 64 * 1024 * 1024;
+
+/// Files in `events/` and `statusline/` untouched for longer than this are pruned.
+pub const PRUNE_AGE_MS: u64 = 7 * 24 * 3600 * 1000;
+
+/// The most directory entries one prune looks at, per directory.
+pub const PRUNE_MAX_ENTRIES: usize = 256;
+
+/// How much of an oversized payload is scanned for its header.
+const HEADER_SCAN: usize = 64 * 1024;
+
+/// Where the hook writes, and the user that must own those directories.
+pub struct HookDirs<'a> {
+    /// The event files' directory, `$STATE/events`.
+    pub events: &'a Path,
+    /// The status line snapshots' directory, `$STATE/statusline`.
+    pub statusline: &'a Path,
+    /// The uid that must own both directories.
+    pub uid: u32,
+}
+
+/// Reads one hook payload from `stdin` and appends its event line, stamped `now_ms`, to the
+/// session's file in `dirs.events`.
+///
+/// Never fails and never prints: a payload that cannot be read or parsed, or has no valid
+/// session id, writes nothing, and a write error is dropped. Stdin is read to its end, up to
+/// [`MAX_DRAIN`] bytes. A payload over [`MAX_INPUT`] is written without detail when its
+/// first 64 KiB name the event and session ([`scan_header`]), keeping its agent id
+/// ([`scan_agent_id`]). A `SessionStart` from
+/// `startup` first prunes `dirs.events` and `dirs.statusline` of other sessions' files older
+/// than [`PRUNE_AGE_MS`], looking at most at [`PRUNE_MAX_ENTRIES`] entries in each.
+pub fn run_hook(stdin: &mut dyn Read, dirs: &HookDirs, now_ms: u64) {
+    let Some(event) = read_event(stdin, now_ms) else {
+        return;
+    };
+    if event.event == "SessionStart" && event.source.as_deref() == Some("startup") {
+        prune(dirs, &event.session_id, now_ms);
+    }
+    // The hook has nowhere to report a failure: stdout is Claude Code's, and an exit status
+    // other than 0 would show up in the user's session.
+    match events::append(dirs.events, dirs.uid, &event) {
+        Ok(()) | Err(_) => {}
+    }
+}
+
+/// Reads and drains `stdin`, then turns what it held into an event line.
+fn read_event(stdin: &mut dyn Read, now_ms: u64) -> Option<EventLine> {
+    let mut buf = Vec::new();
+    let read = stdin.take(MAX_INPUT + 1).read_to_end(&mut buf);
+    if buf.len() as u64 <= MAX_INPUT {
+        read.ok()?;
+        return event_from_hook_json(&String::from_utf8_lossy(&buf), now_ms);
+    }
+    let rest = MAX_DRAIN - buf.len() as u64;
+    // Only the drain matters here, not how many bytes it threw away or why it stopped.
+    match io::copy(&mut stdin.take(rest), &mut io::sink()) {
+        Ok(_) | Err(_) => {}
+    }
+    buf.truncate(HEADER_SCAN);
+    let (event, session_id) = scan_header(&buf)?;
+    Some(EventLine {
+        ts_ms: now_ms,
+        event,
+        session_id,
+        agent_id: scan_agent_id(&buf),
+        ..EventLine::default()
+    })
+}
+
+/// Deletes old files of sessions other than `own` from both directories, after checking each
+/// is private to `dirs.uid`; a directory that fails is left alone.
+fn prune(dirs: &HookDirs, own: &str, now_ms: u64) {
+    let keep = BTreeSet::from([own.to_string()]);
+    for dir in [dirs.events, dirs.statusline] {
+        if sys::ensure_private_dir(dir, dirs.uid).is_ok() {
+            // A failed listing leaves the files for the next session start.
+            match prune_dir(dir, &keep, now_ms, PRUNE_AGE_MS, PRUNE_MAX_ENTRIES) {
+                Ok(_) | Err(_) => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
