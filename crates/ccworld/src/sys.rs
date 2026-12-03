@@ -56,23 +56,34 @@ fn read_regular(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
     read_up_to(&mut File::open(path)?, max)
 }
 
+/// `O_NONBLOCK` as `open(2)` takes it: 0o4000 in Linux's `fcntl.h`, 0x4 in macOS's
+/// `sys/fcntl.h`. `std` has no name for it and the crate takes no `libc`.
+#[cfg(target_os = "linux")]
+const O_NONBLOCK: i32 = 0o4000;
+/// `O_NONBLOCK` as `open(2)` takes it: 0o4000 in Linux's `fcntl.h`, 0x4 in macOS's
+/// `sys/fcntl.h`. `std` has no name for it and the crate takes no `libc`.
+#[cfg(target_os = "macos")]
+const O_NONBLOCK: i32 = 0x4;
+
 /// Opens `path` for reading if it is a regular file (after following links).
 ///
-/// `Ok(None)` when the path is missing or is not a regular file. The type is checked before
-/// the open, so a FIFO or a device is never opened and cannot block the caller.
+/// `Ok(None)` when the path is missing or is not a regular file. The open does not block, and
+/// the type is checked on the open handle, so a path swapped for a FIFO between a check and
+/// the open cannot freeze the caller.
 pub fn open_regular(path: &Path) -> io::Result<Option<File>> {
-    match fs::metadata(path) {
-        Ok(m) if m.is_file() => {}
-        Ok(_) => return Ok(None),
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             return Ok(None);
         }
         Err(e) => return Err(e),
-    }
-    match File::open(path) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        other => other.map(Some),
-    }
+    };
+    // O_NONBLOCK does not change reads of a regular file, so the handle is safe to hand out.
+    Ok(file.metadata()?.is_file().then_some(file))
 }
 
 /// Reads `reader` to its end if that is at most `max` bytes; `None` if there is more.
