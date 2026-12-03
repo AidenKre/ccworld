@@ -121,6 +121,18 @@ fn unknown_session_is_dropped() {
 }
 
 #[test]
+fn errored_for_unknown_session_is_dropped() {
+    let mut n = Notifier::new(0);
+    let t = Transition::Errored {
+        id: "zz".into(),
+        message: "boom".into(),
+        since_ms: 5,
+    };
+    assert_eq!(n.decide(&[t], &view(&[("a", 1)])).len(), 0);
+    assert_eq!(n.keys_len(), 0);
+}
+
+#[test]
 fn targets_resolve_and_are_bounded() {
     let mut n = Notifier::new(0);
     let v = view(&[("a", 7)]);
