@@ -22,6 +22,8 @@ use ccworld_json::{Value, parse, write::quote};
 use crate::ls::{OsWindow, parse_ls};
 
 #[cfg(test)]
+mod socket_tests;
+#[cfg(test)]
 mod tests;
 
 /// The largest reply frame accepted, in bytes; `ls` with many windows stays far below it.
@@ -40,7 +42,8 @@ const TOO_SLOW: &str = "no reply from kitty in time";
 
 /// Finds kitty's remote-control socket. In order: `CCWORLD_KITTY_SOCKET`; `KITTY_LISTEN_ON`
 /// when it is `unix:<path>` (any other form is an error); `<TMPDIR>/kitty-<KITTY_PID>`; then
-/// the `kitty-<pid>` entry of `TMPDIR` with the lowest pid for which `kitty_alive` is true.
+/// the one `kitty-<pid>` entry of `TMPDIR` for which `kitty_alive` is true (several such
+/// entries are an error: which kitty is meant cannot be told).
 /// `TMPDIR` comes from `env` alone, `/tmp` when absent. Every answer has passed
 /// `trusted_socket`.
 pub fn find_socket(
@@ -65,7 +68,7 @@ pub fn find_socket(
         }
     }
     let entries = fs::read_dir(tmp).map_err(|_| NOT_FOUND.to_string())?;
-    entries
+    let live = entries
         .filter_map(Result::ok)
         .filter_map(|e| {
             let pid = e
@@ -75,11 +78,14 @@ pub fn find_socket(
                 .parse()
                 .ok()?;
             let path = e.path();
-            (kitty_alive(pid) && trusted_socket(&path, own_uid)).then_some((pid, path))
+            (trusted_socket(&path, own_uid) && kitty_alive(pid)).then_some(path)
         })
-        .min()
-        .map(|(_, path)| path)
-        .ok_or_else(|| NOT_FOUND.to_string())
+        .collect::<Vec<_>>();
+    match <[PathBuf; 1]>::try_from(live) {
+        Ok([path]) => Ok(path),
+        Err(live) if live.is_empty() => Err(NOT_FOUND.to_string()),
+        Err(_) => Err("several kitty instances are listening; set CCWORLD_KITTY_SOCKET".into()),
+    }
 }
 
 /// `path` itself if it passes `trusted_socket`, else an error naming it.
@@ -200,11 +206,19 @@ fn left(end: Instant) -> Result<Duration, String> {
 /// Limits the next read or write on `stream` to the time left before `end`.
 fn limit(stream: &UnixStream, end: Instant) -> Result<(), String> {
     let d = Some(left(end)?);
-    // macOS refuses socket options (EINVAL) once the peer has shut both directions, as a peer
-    // may right after replying. Neither a read nor a write can block on such a socket, so
-    // the refusal is passed over and the read still collects the reply already buffered.
-    match stream.set_read_timeout(d).and(stream.set_write_timeout(d)) {
-        Ok(()) | Err(_) => Ok(()),
+    tolerate_shut(stream.set_read_timeout(d))?;
+    tolerate_shut(stream.set_write_timeout(d))
+}
+
+/// The result of setting a socket option, with `InvalidInput` (EINVAL) passed over.
+///
+/// macOS refuses socket options with EINVAL once the peer has shut both directions, as a
+/// peer may right after replying. Neither a read nor a write can block on such a socket, so
+/// the read still collects the reply already buffered. Any other refusal is an error.
+fn tolerate_shut(r: io::Result<()>) -> Result<(), String> {
+    match r {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        r => r.map_err(|e| io_error(&e)),
     }
 }
 
