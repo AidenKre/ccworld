@@ -130,12 +130,13 @@ impl NamesFile {
     /// and saves.
     pub fn touch_and_save(&mut self, live: &[String], now_ms: u64) -> io::Result<()> {
         let mut next = self.entries.clone();
-        for id in live {
-            if let Some(e) = next.get_mut(id) {
-                e.1 = now_ms;
+        for (id, (_, seen)) in &mut next {
+            // A stamp in the future (a hand edit) would never age out; it starts aging now.
+            if live.contains(id) || *seen > now_ms {
+                *seen = now_ms;
             }
         }
-        next.retain(|_, (_, seen)| now_ms.saturating_sub(*seen) < KEEP_MS);
+        next.retain(|_, (_, seen)| now_ms - *seen < KEEP_MS);
         self.commit(next)
     }
 

@@ -87,17 +87,30 @@ fn garbage_and_missing_files_are_empty() {
 
 #[test]
 fn oversized_file_is_empty() {
+    assert_eq!(MAX_FILE, 262_144);
     let dir = TempDir::new("names");
     let head = r#"{"v":1,"names":{"a":{"name":"x","seen":1}},"pad":""#;
     let tail = "\"}";
-    let max = usize::try_from(MAX_FILE).unwrap();
-    let fill = max - head.len() - tail.len();
-    let ok = format!("{head}{}{tail}", " ".repeat(fill));
-    assert_eq!(ok.len(), max);
+    let ok = format!(
+        "{head}{}{tail}",
+        " ".repeat(262_144 - head.len() - tail.len())
+    );
+    assert_eq!(ok.len(), 262_144);
     fs::write(file(&dir), &ok).unwrap();
     assert_eq!(NamesFile::load(file(&dir)).get("a"), Some("x"));
     fs::write(file(&dir), format!("{ok} ")).unwrap();
     assert!(NamesFile::load(file(&dir)).all().is_empty());
+}
+
+#[test]
+fn last_duplicate_key_wins() {
+    let dir = TempDir::new("names");
+    let text = r#"{"v":1,"names":{"a":{"name":"first","seen":1},"a":{"name":"x","name":"last","seen":2}}}"#;
+    fs::write(file(&dir), text).unwrap();
+    let f = NamesFile::load(file(&dir));
+    assert_eq!(f.all().len(), 1);
+    assert_eq!(f.get("a"), Some("last"));
+    assert_eq!(f.entries["a"].1, 2);
 }
 
 #[test]
@@ -124,18 +137,43 @@ fn carry_without_a_name_is_a_no_op() {
 
 #[test]
 fn touch_prunes_by_age_and_stamps_live_ids() {
+    const THIRTY_DAYS: u64 = 2_592_000_000;
+    assert_eq!(KEEP_MS, THIRTY_DAYS);
     let dir = TempDir::new("names");
     let mut f = NamesFile::load(file(&dir));
-    let now = KEEP_MS * 2;
-    f.set("kept", Some("a"), now - (KEEP_MS - 1)).unwrap();
-    f.set("dropped", Some("b"), now - KEEP_MS).unwrap();
+    let now = 2 * THIRTY_DAYS;
+    f.set("kept", Some("a"), 2_592_000_001).unwrap();
+    f.set("dropped", Some("b"), now - THIRTY_DAYS).unwrap();
     f.set("live", Some("c"), 1).unwrap();
     f.touch_and_save(&["live".to_string(), "ghost".to_string()], now)
         .unwrap();
     let all = f.all();
     assert_eq!(all.keys().collect::<Vec<_>>(), ["kept", "live"]);
     assert_eq!(f.entries["live"].1, now);
+    assert_eq!(f.entries["kept"].1, 2_592_000_001);
     assert_eq!(NamesFile::load(file(&dir)).all(), all);
+}
+
+#[test]
+fn future_stamp_is_restamped_and_ages_out_later() {
+    const THIRTY_DAYS: u64 = 2_592_000_000;
+    let dir = TempDir::new("names");
+    fs::write(
+        file(&dir),
+        format!(
+            r#"{{"v":1,"names":{{"a":{{"name":"x","seen":{}}}}}}}"#,
+            u64::MAX
+        ),
+    )
+    .unwrap();
+    let mut f = NamesFile::load(file(&dir));
+    let now = 1_000;
+    f.touch_and_save(&[], now).unwrap();
+    assert_eq!(f.entries["a"].1, now);
+    f.touch_and_save(&[], now + THIRTY_DAYS - 1).unwrap();
+    assert_eq!(f.get("a"), Some("x"));
+    f.touch_and_save(&[], now + THIRTY_DAYS).unwrap();
+    assert_eq!(f.get("a"), None);
 }
 
 #[test]
