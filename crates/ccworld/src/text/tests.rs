@@ -14,57 +14,102 @@ fn clean_strips_escape_sequences() {
 }
 
 #[test]
-fn clean_removes_ranges_at_both_ends_and_keeps_neighbours() {
+fn clean_removes_zero_width_and_attaching_chars_at_both_ends() {
     let dropped = [
         (0x0, 0x08),
-        (0x0B, 0x1F),
-        (0x7F, 0x9F),
+        (0x0E, 0x1F),
+        (0x7F, 0x84),
+        (0x86, 0x9F),
+        (0xAD, 0xAD),
+        (0x300, 0x36F),
+        (0x483, 0x489),
+        (0x591, 0x5C7),
+        (0x610, 0x61A),
+        (0x61C, 0x61C),
+        (0x64B, 0x65F),
+        (0x670, 0x670),
+        (0x6D6, 0x6ED),
+        (0x900, 0x902),
+        (0x93C, 0x93C),
+        (0x941, 0x948),
+        (0x94D, 0x94D),
+        (0x951, 0x957),
+        (0x962, 0x963),
+        (0xE31, 0xE31),
+        (0xE34, 0xE3A),
+        (0xE47, 0xE4E),
+        (0x180B, 0x180F),
+        (0x1AB0, 0x1AFF),
+        (0x1DC0, 0x1DFF),
         (0x200B, 0x200F),
         (0x202A, 0x202E),
         (0x2060, 0x2064),
         (0x2066, 0x2069),
-        (0x300, 0x36F),
+        (0x20D0, 0x20FF),
+        (0xFE00, 0xFE0F),
+        (0xFE20, 0xFE2F),
         (0xFEFF, 0xFEFF),
-        (0xFE0F, 0xFE0F),
+        (0xE0000, 0xE007F),
+        (0xE0100, 0xE01EF),
     ];
     for (lo, hi) in dropped {
         for n in [lo, hi] {
             assert_eq!(clean(&ch(n)), "", "U+{n:X}");
         }
     }
+    for n in [0x9B, 0x9D, 0x1B, 0x07, 0xFE0E, 0xFE0F] {
+        assert_eq!(clean(&ch(n)), "", "U+{n:X}");
+    }
+}
+
+#[test]
+fn clean_keeps_narrow_ranges_and_replaces_their_outside_neighbours() {
+    let narrow = [
+        (0x20, 0x7E),
+        (0xA0, 0x24F),
+        (0x250, 0x2AF),
+        (0x370, 0x58F),
+        (0x1E00, 0x1EFF),
+        (0x2010, 0x2027),
+        (0x2030, 0x205E),
+        (0x20A0, 0x20CF),
+        (0x2100, 0x22FF),
+        (0x2500, 0x25FC),
+        (0x25FF, 0x25FF),
+    ];
+    for (lo, hi) in narrow {
+        assert_eq!(clean(&ch(lo)), ch(lo), "U+{lo:X}");
+        assert_eq!(clean(&ch(hi)), ch(hi), "U+{hi:X}");
+    }
+    // Outside neighbours: U+007E is kept, so these are the ones just past the ends.
     for n in [
-        0x20, 0xA0, 0x2029, 0x2065, 0x200A, 0x2070, 0x2FF, 0x370, 0xFE10, 0xFEFE, 0xFE0E,
+        0x2B0, 0x1D00, 0x1F00, 0x2028, 0x2029, 0x202F, 0x205F, 0x2065, 0x2300, 0x25FD, 0x25FE,
+        0x2600, 0x2700,
     ] {
+        assert_eq!(clean(&ch(n)), "?", "U+{n:X}");
+    }
+    for n in [0x2010, 0x007E, 0x00A0, 0x2027, 0x2030] {
         assert_eq!(clean(&ch(n)), ch(n), "U+{n:X}");
     }
+    assert_eq!(clean(&ch(0x1F)), "");
+    assert_eq!(clean(&ch(0x2F)), ch(0x2F));
 }
 
 #[test]
-fn clean_turns_wide_ranges_into_question_marks() {
-    let wide = [
-        (0x1100, 0x115F),
-        (0x2E80, 0xA4CF),
-        (0xAC00, 0xD7A3),
-        (0xF900, 0xFAFF),
-        (0xFE30, 0xFE4F),
-        (0xFF00, 0xFF60),
-        (0xFFE0, 0xFFE6),
-        (0x1F300, 0x1FAFF),
-        (0x20000, 0x3FFFD),
-    ];
-    for (lo, hi) in wide {
-        assert_eq!(clean(&ch(lo)), "?", "U+{lo:X}");
-        assert_eq!(clean(&ch(hi)), "?", "U+{hi:X}");
-        // U+FEFF, just below the FF00 range, is a dropped format char instead.
-        let below = if lo == 0xFF00 { 0xFEFE } else { lo - 1 };
-        assert_eq!(clean(&ch(below)), ch(below), "U+{below:X}");
-        assert_eq!(clean(&ch(hi + 1)), ch(hi + 1), "U+{:X}", hi + 1);
+fn clean_turns_wide_emoji_and_symbols_into_question_marks() {
+    for n in [
+        0x1100, 0x115F, 0x2E80, 0x3042, 0x30A2, 0x4E00, 0x9FFF, 0xAC00, 0xD7A3, 0xF900, 0xFAFF,
+        0xFE30, 0xFF01, 0xFF60, 0xFFE0, 0xFFE6, 0x1F300, 0x1F600, 0x1FAFF, 0x20000, 0x3FFFD,
+        0x1F1E6, 0x2705, 0x2B50, 0x1F000,
+    ] {
+        assert_eq!(clean(&ch(n)), "?", "U+{n:X}");
     }
 }
 
 #[test]
-fn clean_turns_newline_and_tab_into_spaces() {
+fn clean_turns_line_breaks_and_tabs_into_spaces() {
     assert_eq!(clean("a\nb\tc"), "a b c");
+    assert_eq!(clean("a\rb\u{b}c\u{c}d\u{85}e"), "a b c d e");
 }
 
 #[test]
