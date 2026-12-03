@@ -367,13 +367,15 @@ fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
 
 /// Decision 10: a `user` line shows a person answered when it is their own prompt, a tool
 /// result they allowed, rejected or cancelled, or their interrupt. A huge line is read field
-/// by field; there only a prompt with `origin.kind` `human` counts, since telling a prompt
-/// from a tool result would need the whole message.
+/// by field: a top-level `toolUseResult` marks a tool result, whose output may quote the
+/// interrupt text, so only other lines are searched for it.
 fn user_answered(line: &str) -> bool {
     if line.len() > BIG_USER_LINE {
-        let origin = field(line, "origin");
-        let prompt = origin.is_some();
-        return answered(&|k| field(line, k), prompt, line.contains(INTERRUPT));
+        let result = top_level_raw(line, "toolUseResult").is_some();
+        let prompt = !result || field(line, "origin").is_some();
+        let interrupt =
+            !result && top_level_raw(line, "message").is_some_and(|m| m.contains(INTERRUPT));
+        return answered(&|k| field(line, k), prompt, interrupt);
     }
     let Ok(v) = parse(line) else {
         return false;

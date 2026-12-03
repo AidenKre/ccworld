@@ -172,15 +172,16 @@ fn samples_are_pruned_by_age_and_count() {
 
 #[test]
 fn strings_are_cleaned_before_they_are_stored() {
-    let raw = "x\u{1b}[2J\u{202e}名";
+    let esc = char::from(0x1b_u8);
+    let raw = format!("x{esc}[2J\u{202e}名");
     let json = "x\\u001b[2J\\u202e名";
     let rest = format!(r#","gitBranch":"{json}""#);
     let line = asst(false, "m1", json, &usage(1, 0, 0, 1), 1, &rest);
     let err = error_line(2, &format!(r#","error":"{json}""#));
     let f = run(&[err, line], ms(9));
-    let want = clean(raw);
+    let want = clean(&raw);
     assert_ne!(want, raw);
-    assert!(!want.contains(['\u{1b}', '\u{202e}']) && want.contains('名'));
+    assert!(!want.contains([esc, '\u{202e}']) && want.contains('名'));
     assert_eq!(f.model.as_deref(), Some(want.as_str()));
     assert_eq!(f.branch.as_deref(), Some(want.as_str()));
     assert_eq!(f.api_error.map(|e| e.kind), Some(want));

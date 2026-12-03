@@ -100,7 +100,7 @@ fn huge_user_lines_are_read_field_by_field() {
         "[Request interrupted by user]",
         &decision("accept", "config"),
     );
-    assert_eq!(unblock(interrupted), Some(ms(12)));
+    assert_eq!(unblock(interrupted), None);
     assert_eq!(
         unblock(big_result(13, "", &decision("accept", "config"))),
         None
@@ -133,7 +133,11 @@ fn huge_user_lines_are_read_field_by_field() {
         )),
         None
     );
-    assert_eq!(unblock(user(&typed, 15, "")), None);
+    assert_eq!(unblock(user(&typed, 15, "")), Some(ms(15)));
+    let stopped = format!(r#"[{{"type":"text","text":"{pad} [Request interrupted by user]"}}]"#);
+    assert_eq!(unblock(user(&stopped, 17, "")), Some(ms(17)));
+    let quoted = r#","origin":{"kind":"peer"},"note":"[Request interrupted by user]""#;
+    assert_eq!(unblock(user(&typed, 18, quoted)), None);
     let summary = format!(r#""{pad} [Request interrupted by user]""#);
     assert_eq!(
         unblock(user(&summary, 16, r#","isCompactSummary":true"#)),
