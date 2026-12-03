@@ -181,6 +181,7 @@ mod tests {
         assert_eq!(f.get(2, 1), Some(glyph('.')));
         assert_eq!((f.get(3, 1), f.get(2, 2)), (None, None));
         assert!(!f.set(3, 1, glyph('y')));
+        assert!(!f.set(3, 0, glyph('y')));
         assert!(!f.set(0, 2, glyph('y')));
         assert!(!f.set(u16::MAX, u16::MAX, glyph('y')));
         assert_eq!(f, before);
@@ -201,6 +202,7 @@ mod tests {
         assert!(!f.put_scaled(3, 2, 'a', 2, S));
         assert!(!f.put_scaled(3, 0, 'a', 2, S));
         assert!(!f.put_scaled(0, 2, 'a', 2, S));
+        assert!(!f.put_scaled(0, 1, 'a', 3, S));
         assert!(!f.put_scaled(u16::MAX, u16::MAX, 'a', u8::MAX, S));
         assert!(!f.put_scaled(1, 1, 'a', 0, S));
         assert_eq!(f, before);
