@@ -1,3 +1,158 @@
 //! State rules driven by hook events.
 //!
+//! Prompts are held per agent, and one closes only on evidence that it resolved: the blocked
+//! call's own result, its agent stopping, a new prompt, the end of the turn or a new session.
+//! Events that merely show the session is busy (a subagent starting, a compaction) leave a
+//! prompt open, because a parallel subagent can be busy while another waits.
+//!
 //! Must not know: files, pixels, the terminal, the UI.
+
+use super::{Answers, Tracker};
+use crate::events::EventLine;
+use crate::model::types::{Activity, BlockReason, Transition};
+
+/// Applies one event to the tracker, pushing any transition it causes onto `out`.
+pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    t.saw_hooks = true;
+    t.last_event_ms = Some(t.last_event_ms.unwrap_or(0).max(ev.ts_ms));
+    match ev.event.as_str() {
+        "PermissionRequest" => permission_request(t, ev, out),
+        "PreToolUse" => {
+            if let Some(reason) = prompt_reason(ev.tool.as_deref()) {
+                t.enter_block(reason, ev, out);
+            }
+        }
+        "Notification" => notification(t, ev, out),
+        "PostToolUse" | "PostToolUseFailure" => post_tool_use(t, ev, out),
+        "UserPromptSubmit" => user_prompt(t, ev, out),
+        "SubagentStart" | "SubagentStop" => subagent(t, ev, out),
+        "PreCompact" | "SessionStart" => session(t, ev, out),
+        "Stop" | "StopFailure" => stop(t, ev, out),
+        _ => {}
+    }
+}
+
+/// The tools whose very call is a prompt to the person.
+fn prompt_reason(tool: Option<&str>) -> Option<BlockReason> {
+    match tool {
+        Some("AskUserQuestion") => Some(BlockReason::Question),
+        Some("ExitPlanMode") => Some(BlockReason::Plan),
+        _ => None,
+    }
+}
+
+fn permission_request(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    let reason = prompt_reason(ev.tool.as_deref()).unwrap_or_else(|| BlockReason::Permission {
+        tool: ev.tool.clone().unwrap_or_else(|| "permission".to_owned()),
+    });
+    t.enter_block(reason, ev, out);
+}
+
+/// `permission_prompt` arrives seconds after `PermissionRequest`, so it only stands in when
+/// that hook was missed. A plan limit also goes idle; that is the transcript rules' call.
+fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    match ev.note.as_deref() {
+        Some("permission_prompt") if t.blocks.is_empty() => {
+            let reason = BlockReason::Permission {
+                tool: "permission".to_owned(),
+            };
+            t.enter_block(reason, ev, out);
+        }
+        Some("idle_prompt")
+            if t.activity == Activity::Working && t.pending_rate_limit.is_none() =>
+        {
+            t.settle(Activity::Done { since_ms: ev.ts_ms }, out);
+        }
+        _ => {}
+    }
+}
+
+fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    t.answers(&ev.agent_id).add_result(ev);
+    if let Some(i) = t.blocks.iter().position(|b| b.resolved_by(ev)) {
+        t.blocks.remove(i);
+    }
+    if t.settle(Activity::Working, out) {
+        t.doing = ev.tool.as_ref().map(|tool| match &ev.detail {
+            Some(d) => format!("{tool} {d}"),
+            None => tool.clone(),
+        });
+    }
+}
+
+fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    t.close_blocks(ev.ts_ms, Option::is_none);
+    if t.has_block(&None) {
+        return;
+    }
+    t.turn_start = Some(ev.ts_ms);
+    t.pending_rate_limit = None;
+    if t.settle(Activity::Working, out) {
+        t.doing = None;
+    }
+}
+
+/// A stopped subagent waits on nothing, whether or not its prompt was answered.
+fn subagent(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    let Some(agent) = &ev.agent_id else { return };
+    if ev.event == "SubagentStart" {
+        t.agents.insert(agent.clone());
+        t.settle(Activity::Working, out);
+        return;
+    }
+    t.agents.remove(agent);
+    // Its end covers every older line of it, so its results need no remembering.
+    let ended = Answers {
+        ended_ms: Some(ev.ts_ms),
+        ..Answers::default()
+    };
+    t.answered.insert(ev.agent_id.clone(), ended);
+    if t.has_block(&ev.agent_id) {
+        t.close_blocks(ev.ts_ms, |a| a == &ev.agent_id);
+        t.settle(Activity::Working, out);
+    }
+}
+
+/// Compaction is work in progress; any other session start is a fresh, idle session.
+fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    if ev.event == "PreCompact" || ev.source.as_deref() == Some("compact") {
+        t.settle(Activity::Working, out);
+        return;
+    }
+    t.close_blocks(ev.ts_ms, |_| true);
+    if t.settle(Activity::Anchored { since_ms: ev.ts_ms }, out) {
+        t.agents.clear();
+        t.answered.clear();
+    }
+}
+
+fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    if ev.event == "StopFailure" && ev.error.as_deref() == Some("rate_limit") {
+        t.pending_rate_limit = Some(ev.ts_ms);
+        return;
+    }
+    t.answers(&None).end(ev.ts_ms);
+    if ev.event == "StopFailure" {
+        let message = ev.error.clone().unwrap_or_else(|| "error".to_owned());
+        t.close_blocks(ev.ts_ms, |_| true);
+        t.settle(
+            Activity::Error {
+                message,
+                since_ms: ev.ts_ms,
+            },
+            out,
+        );
+    } else if ev.background_tasks > 0 {
+        // Background subagents outlive the turn, so their prompts can outlive it too.
+        t.close_blocks(ev.ts_ms, Option::is_none);
+        t.settle(Activity::Working, out);
+    } else {
+        t.close_blocks(ev.ts_ms, |_| true);
+        if t.settle(Activity::Done { since_ms: ev.ts_ms }, out) {
+            t.agents.clear();
+            // The turn's end covers every older line, so its calls need no remembering.
+            t.answered.clear();
+            t.answers(&None).end(ev.ts_ms);
+        }
+    }
+}
