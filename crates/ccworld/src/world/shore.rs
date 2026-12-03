@@ -9,7 +9,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use ccworld_term::Rgb;
 
@@ -69,7 +69,7 @@ pub fn paint_snow(c: &mut Canvas, view: &View, mask: &LandMask) {
     land_fill(c, view, mask, &mut rng);
     crag_face(c, view, mask);
     shore_edge(c, view, mask);
-    paths_and_lamps(c, view);
+    paths(c, view);
     loose_rock(c, view, mask, &mut rng);
 }
 
@@ -197,8 +197,8 @@ fn shore_edge(c: &mut Canvas, view: &View, mask: &LandMask) {
     }
 }
 
-/// Footpaths trodden in the snow, and the street lamps.
-fn paths_and_lamps(c: &mut Canvas, view: &View) {
+/// Footpaths trodden in the snow.
+fn paths(c: &mut Canvas, view: &View) {
     let fine = view.s >= 230;
     for pts in PATHS {
         for pair in pts.windows(2) {
@@ -212,6 +212,10 @@ fn paths_and_lamps(c: &mut Canvas, view: &View) {
             }
         }
     }
+}
+
+/// The street lamps, drawn last so no pier plank covers a post.
+fn lamps(c: &mut Canvas, view: &View) {
     for &(wx, wy) in &LAMPS {
         let (lx, ly) = view.to_screen(wx, wy);
         let post = view.len(fx(4), 2);
@@ -236,7 +240,7 @@ fn loose_rock(c: &mut Canvas, view: &View, mask: &LandMask, rng: &mut Rng) {
     }
 }
 
-/// Paints the breakwater, the quay's wharves and the finger piers.
+/// Paints the breakwater, wharves, finger piers and, over them, the street lamps.
 pub fn paint_harbour(c: &mut Canvas, view: &View, mask: &LandMask) {
     mole(c, view, mask);
     for &(x0, x1, y) in WHARVES {
@@ -245,6 +249,7 @@ pub fn paint_harbour(c: &mut Canvas, view: &View, mask: &LandMask) {
     pier(c, view, (fx(113), fx(108), fx(124)), 3);
     pier(c, view, (fx(131), fx(106), fx(126)), 3);
     pier(c, view, (fx(151), fx(107), fx(138)), 5);
+    lamps(c, view);
 }
 
 /// World point `i` of the art's mole curve.
@@ -257,8 +262,8 @@ fn mole_point(i: i32) -> (Fx, Fx) {
 }
 
 /// The screen pixels of the breakwater's stone: round caps along the mole curve.
-fn mole_pixels(view: &View, mask: &LandMask) -> HashSet<(i32, i32)> {
-    let mut set = HashSet::new();
+fn mole_pixels(view: &View, mask: &LandMask) -> BTreeSet<(i32, i32)> {
+    let mut set = BTreeSet::new();
     for i in 0..MOLE_STEPS {
         let (wx, wy) = mole_point(i);
         let (px, py) = view.to_screen(wx, wy);

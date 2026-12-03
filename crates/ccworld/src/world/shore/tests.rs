@@ -44,7 +44,7 @@ fn touches_sky(c: &Canvas, view: &View) -> bool {
 
 #[test]
 fn tables_match_the_art_calls() {
-    // outport.py:552-553: wharf(20, 66, 90) and wharf(212, 246, 90).
+    // outport.py:560-561: wharf(20, 66, 90) and wharf(212, 246, 90).
     assert_eq!(
         WHARVES,
         &[(fx(20), fx(66), fx(90)), (fx(212), fx(246), fx(90)),]
@@ -79,15 +79,35 @@ fn snow_covers_the_land_and_only_the_land() {
 }
 
 #[test]
-fn lamps_glow_warm_and_paths_are_trodden() {
-    let (c, view, mask) = painted(1, Layer::Snow);
-    for &(wx, wy) in &LAMPS {
-        let (lx, ly) = view.to_screen(wx, wy);
-        let post = px(&c, lx, ly - 1);
-        assert!(post.r > post.b, "lamp post at {lx},{ly}: {post:?}");
-        let flame = px(&c, lx, ly - view.len(fx(4), 2) - 1);
-        assert!(flame.r > 200 && flame.r > flame.b, "flame {flame:?}");
+fn every_lamp_is_lit_after_both_layers_in_scene_order() {
+    for k in [1, 2] {
+        let (c, view, _) = painted(k, Layer::Both);
+        for &(wx, wy) in &LAMPS {
+            let (lx, ly) = view.to_screen(wx, wy);
+            let post = px(&c, lx, ly - 1);
+            assert!(
+                post.r >= 52 && post.r > post.b,
+                "k={k} post {lx},{ly}: {post:?}"
+            );
+            let flame = px(&c, lx, ly - view.len(fx(4), 2) - 1);
+            assert!(
+                flame.r == 255 && flame.g >= 214 && flame.r > flame.b,
+                "k={k} flame at {lx},{ly}: {flame:?}"
+            );
+        }
     }
+}
+
+#[test]
+fn snow_alone_draws_no_lamps() {
+    let (c, view, _) = painted(1, Layer::Snow);
+    let (lx, ly) = view.to_screen(LAMPS[0].0, LAMPS[0].1);
+    assert_ne!(px(&c, lx, ly - 1), Rgb::new(52, 40, 30));
+}
+
+#[test]
+fn paths_are_trodden() {
+    let (c, view, mask) = painted(1, Layer::Snow);
     // A bend of the east path, on land: the path colour is mixed into the snow.
     let bend = PATHS[2][1];
     let (mx, my) = view.to_screen(bend.0, bend.1);
@@ -202,10 +222,10 @@ fn painting_is_pure_and_pinned() {
     assert_eq!(
         sums,
         [
-            68_415_930_525_985_210,
-            13_568_568_359_224_749_444,
-            8_567_382_215_408_767_383,
-            10_943_937_636_122_562_638
+            15_513_878_478_687_825_835,
+            6_138_089_021_940_097_814,
+            9_678_465_545_799_243_980,
+            627_050_834_779_800_061
         ]
     );
 }
