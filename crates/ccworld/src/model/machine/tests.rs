@@ -79,7 +79,9 @@ pub(super) fn run_polls(busy: bool, polls: &[&[&str]]) -> (Tracker, Vec<Transiti
     for events in polls {
         let evs: Vec<EventLine> = events.iter().enumerate().map(|(i, s)| ev(s, i)).collect();
         let step = Step {
-            now_ms: 1_000_000,
+            // Under a minute after the rate limits these tables hold at 300, so the fallback's
+            // wait for a silent transcript never ends here; these tests are of the hook rules.
+            now_ms: 60_000,
             file: &f,
             events: &evs,
             transcript: None,

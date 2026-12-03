@@ -1,3 +1,221 @@
-//! State rules for a session without hook events, from its transcript and liveness.
+//! State rules that do not come from hooks: transcript lines that resolve a prompt, API errors
+//! and the plan limit, the rules for a session with no hook events (R13) and the idle fallback
+//! for one with them (R15). They run after the hook rules of each poll.
+//!
+//! An API error is stale once the person or the model moved past it: a real prompt after it,
+//! or a running turn that began after it. Without hooks a turn starts when the session file
+//! turned busy. Claude Code writes bookkeeping lines after every error, so a newer line alone
+//! says nothing.
 //!
 //! Must not know: files, pixels, the terminal, the UI.
+
+#[cfg(test)]
+mod tests;
+
+use super::{Step, Tracker};
+use crate::claude::sessions::SessionStatus;
+use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
+use crate::model::types::{Activity, PlanLimit, Transition};
+
+/// How long a rate limit without a plan quota waits for a newer reply or prompt before it
+/// counts as an error: Claude Code retries a plain rate limit by itself.
+pub const RATE_LIMIT_SILENCE_MS: u64 = 60_000;
+/// How long a session with hooks may sit idle while still `Working` before it is anchored: an
+/// interrupt fires no `Stop`.
+pub const IDLE_FALLBACK_MS: u64 = 5_000;
+
+/// The error kind Claude Code names a rate limit with.
+const RATE_LIMIT: &str = "rate_limit";
+
+/// Applies the non-hook rules for one poll, after the hook rules, pushing any transition onto
+/// `out`: `Errored` on entering an error, `PlanLimitHit` once per new reset time.
+pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    if let Some(facts) = s.transcript {
+        apply_transcript(t, facts, s.now_ms, out);
+    }
+    apply_pending_rate_limit(t, s, out);
+    if !t.saw_hooks {
+        apply_no_hooks(t, s, out);
+    }
+    apply_idle_fallback(t, s, out);
+    apply_limit_expiry(t, s.now_ms, out);
+}
+
+/// Decision 10: a real prompt, a denial or an interrupt after a main-agent prompt opened
+/// resolves it. A subagent's prompt has no such line in the main transcript.
+fn apply_transcript(
+    t: &mut Tracker,
+    facts: &TranscriptFacts,
+    now_ms: u64,
+    out: &mut Vec<Transition>,
+) {
+    if let Some(unblock) = facts.last_unblock_ms.filter(|u| *u > 0) {
+        // A hook line older than the unblock can still land a poll late; it must not reopen.
+        t.answers(&None).end(unblock);
+        let before = t.blocks.len();
+        t.close_blocks(unblock - 1, Option::is_none);
+        if t.blocks.len() < before {
+            t.settle(Activity::Working, out);
+        }
+    }
+    if let Some(err) = &facts.api_error
+        && is_current(t, facts, err)
+    {
+        match &err.quota {
+            Some(quota) => hit_limit(t, quota, err.ts_ms, now_ms, out),
+            None if err.kind == RATE_LIMIT => {
+                t.pending_rate_limit = Some(err.ts_ms);
+            }
+            None => {
+                let next = Activity::Error {
+                    message: err.kind.clone(),
+                    since_ms: err.ts_ms,
+                };
+                t.settle(next, out);
+            }
+        }
+    }
+}
+
+/// No real prompt came after the error and the running turn is not newer, so it speaks for
+/// the session now rather than for a turn the person has moved past.
+fn is_current(t: &Tracker, facts: &TranscriptFacts, err: &ApiError) -> bool {
+    facts.last_unblock_ms.is_none_or(|u| u <= err.ts_ms)
+        && t.turn_start.is_none_or(|s| s <= err.ts_ms)
+}
+
+/// Decision 11: a plan limit is `Limited`, not an error, and is reported once per reset time.
+/// A limit that has already lifted is old news.
+fn hit_limit(
+    t: &mut Tracker,
+    quota: &QuotaHit,
+    ts_ms: u64,
+    now_ms: u64,
+    out: &mut Vec<Transition>,
+) {
+    if now_ms >= reset_ms(quota.resets_at_s) {
+        return;
+    }
+    t.pending_rate_limit = None;
+    if t.plan_limit.as_ref().map(|l| l.resets_at_s) != Some(quota.resets_at_s) {
+        let limit = PlanLimit {
+            window: quota.window.clone(),
+            resets_at_s: quota.resets_at_s,
+        };
+        t.plan_limit = Some(limit.clone());
+        out.push(Transition::PlanLimitHit {
+            limit,
+            since_ms: ts_ms,
+        });
+    }
+    let next = Activity::Limited {
+        resets_at_s: quota.resets_at_s,
+        since_ms: ts_ms,
+    };
+    t.settle(next, out);
+}
+
+/// Spec R14: a rate limit without a quota is an error only once a minute passes with no newer
+/// reply (the retry went on) or prompt (the person moved on). System lines do not count.
+fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let Some(ts_ms) = t.pending_rate_limit else {
+        return;
+    };
+    let moved_on = s.transcript.is_some_and(|f| {
+        let reply = f.output.last().is_some_and(|(ts, _)| *ts > ts_ms);
+        reply || f.last_unblock_ms.is_some_and(|u| u > ts_ms)
+    });
+    if moved_on || matches!(t.activity, Activity::Limited { .. }) {
+        t.pending_rate_limit = None;
+    } else if s.now_ms >= ts_ms.saturating_add(RATE_LIMIT_SILENCE_MS) {
+        t.pending_rate_limit = None;
+        let next = Activity::Error {
+            message: RATE_LIMIT.to_owned(),
+            since_ms: ts_ms,
+        };
+        t.settle(next, out);
+    }
+}
+
+/// Spec R13, for a session that has sent no hook event: the session file's status and the
+/// transcript's turn ends drive it. It is never `Blocked`, since nothing says so.
+fn apply_no_hooks(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let updated = s.file.status_updated_at_ms;
+    if s.file.status == Some(SessionStatus::Busy)
+        && t.activity != Activity::Working
+        && updated.is_some_and(|u| is_new_busy(t, u))
+    {
+        t.settle(Activity::Working, out);
+        t.turn_start = updated;
+    }
+    t.status_seen_ms = t.status_seen_ms.max(updated);
+    if t.activity != Activity::Working {
+        return;
+    }
+    let start = *t.turn_start.get_or_insert(updated.unwrap_or(s.now_ms));
+    // As with `idle_prompt` under hooks, a rate limit holds the turn open for its minute.
+    if t.pending_rate_limit.is_some() {
+        return;
+    }
+    let turn_end = s
+        .transcript
+        .and_then(|f| f.last_turn_end_ms)
+        .filter(|end| *end > start);
+    if let Some(end) = turn_end {
+        t.settle(Activity::Done { since_ms: end }, out);
+    } else if s.file.status == Some(SessionStatus::Idle) {
+        let since_ms = updated.unwrap_or(s.now_ms);
+        t.settle(Activity::Done { since_ms }, out);
+    }
+}
+
+/// A busy status changed at `updated_ms` starts a new turn when it changed after the status
+/// last read, and after the state's own time when that time is evidence (a turn end, an idle
+/// change, an error). An `Anchored` time is a poll or a visit: the person can look between
+/// typing a prompt and the status read that shows it, so it is never compared.
+fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
+    let after_state = match &t.activity {
+        Activity::Anchored { .. } => true,
+        a => a.since_ms().is_some_and(|since| updated_ms > since),
+    };
+    after_state && t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
+}
+
+/// Spec R15: with hooks, an interrupt fires no `Stop`, so a session the file has shown idle
+/// for a while, with no event since, is anchored. A pending rate limit has its own wait.
+fn apply_idle_fallback(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    if !t.saw_hooks
+        || t.activity != Activity::Working
+        || t.pending_rate_limit.is_some()
+        || s.file.status != Some(SessionStatus::Idle)
+    {
+        return;
+    }
+    let Some(updated) = s.file.status_updated_at_ms else {
+        return;
+    };
+    let quiet = t.last_event_ms.is_none_or(|e| e <= updated);
+    if quiet && s.now_ms >= updated.saturating_add(IDLE_FALLBACK_MS) {
+        t.settle(Activity::Anchored { since_ms: s.now_ms }, out);
+    }
+}
+
+/// Decision 11: once the reset time passes, the limit is gone and a `Limited` session rests.
+fn apply_limit_expiry(t: &mut Tracker, now_ms: u64, out: &mut Vec<Transition>) {
+    if t.plan_limit
+        .as_ref()
+        .is_some_and(|l| now_ms >= reset_ms(l.resets_at_s))
+    {
+        t.plan_limit = None;
+    }
+    if let Activity::Limited { resets_at_s, .. } = t.activity
+        && now_ms >= reset_ms(resets_at_s)
+    {
+        t.settle(Activity::Anchored { since_ms: now_ms }, out);
+    }
+}
+
+/// A reset time in seconds as milliseconds, saturating.
+fn reset_ms(resets_at_s: u64) -> u64 {
+    resets_at_s.saturating_mul(1000)
+}
