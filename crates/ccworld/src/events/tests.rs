@@ -3,6 +3,7 @@
 use super::*;
 use crate::testutil::TempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::PathBuf;
 
 fn minimal() -> EventLine {
     EventLine {
@@ -130,17 +131,12 @@ fn decode_ignores_unknown_keys_and_wrongly_typed_optional_ones() {
 
 #[test]
 fn decode_reads_bg_up_to_u32_max_and_drops_a_larger_count() {
-    let at = |n: u64| format!(r#"{{"v":1,"ts":1,"event":"x","session":"s","bg":{n}}}"#);
-    assert_eq!(
-        decode(&at(u64::from(u32::MAX))).unwrap().background_tasks,
-        u32::MAX
-    );
-    assert_eq!(
-        decode(&at(u64::from(u32::MAX) + 1))
-            .unwrap()
-            .background_tasks,
-        0
-    );
+    let bg = |n: u64| {
+        let line = format!(r#"{{"v":1,"ts":1,"event":"x","session":"s","bg":{n}}}"#);
+        decode(&line).unwrap().background_tasks
+    };
+    assert_eq!(bg(u64::from(u32::MAX)), u32::MAX);
+    assert_eq!(bg(u64::from(u32::MAX) + 1), 0);
 }
 
 #[test]
@@ -434,11 +430,17 @@ fn append_refuses_a_dir_of_another_user() {
     assert!(!tmp.path().join("s1.jsonl").exists());
 }
 
+/// Creates `name` in `tmp` as a sparse file of `len` bytes and returns its path.
+fn sized(tmp: &TempDir, name: &str, len: u64) -> PathBuf {
+    let path = tmp.path().join(name);
+    fs::File::create(&path).unwrap().set_len(len).unwrap();
+    path
+}
+
 #[test]
 fn a_file_of_exactly_rotate_at_is_not_rotated() {
     let tmp = TempDir::new("rot0");
-    let file = tmp.path().join("s1.jsonl");
-    fs::File::create(&file).unwrap().set_len(ROTATE_AT).unwrap();
+    let file = sized(&tmp, "s1.jsonl", ROTATE_AT);
     append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
     let line = encode(&minimal());
     assert_eq!(
@@ -451,11 +453,7 @@ fn a_file_of_exactly_rotate_at_is_not_rotated() {
 #[test]
 fn a_file_one_byte_over_rotate_at_is_rotated_before_the_append() {
     let tmp = TempDir::new("rot1");
-    let file = tmp.path().join("s1.jsonl");
-    fs::File::create(&file)
-        .unwrap()
-        .set_len(ROTATE_AT + 1)
-        .unwrap();
+    let file = sized(&tmp, "s1.jsonl", ROTATE_AT + 1);
     append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
     assert_eq!(
         lines_of(&file),
@@ -469,11 +467,7 @@ fn a_file_one_byte_over_rotate_at_is_rotated_before_the_append() {
 fn rotation_replaces_an_older_rotated_file() {
     let tmp = TempDir::new("rot2");
     let rotated = tmp.write("s1.jsonl.1", "old\n");
-    let file = tmp.path().join("s1.jsonl");
-    fs::File::create(&file)
-        .unwrap()
-        .set_len(ROTATE_AT + 1)
-        .unwrap();
+    let file = sized(&tmp, "s1.jsonl", ROTATE_AT + 1);
     append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
     assert_eq!(fs::metadata(&rotated).unwrap().len(), ROTATE_AT + 1);
     assert_eq!(lines_of(&file).len(), 1);
@@ -482,12 +476,24 @@ fn rotation_replaces_an_older_rotated_file() {
 #[test]
 fn rotation_leaves_other_sessions_alone() {
     let tmp = TempDir::new("rot3");
-    let other = tmp.path().join("s2.jsonl");
-    fs::File::create(&other)
-        .unwrap()
-        .set_len(ROTATE_AT + 1)
-        .unwrap();
+    let other = sized(&tmp, "s2.jsonl", ROTATE_AT + 1);
     append(tmp.path(), own_uid(&tmp), &minimal()).unwrap();
     assert_eq!(fs::metadata(&other).unwrap().len(), ROTATE_AT + 1);
     assert!(!tmp.path().join(rotated_name("s2")).exists());
+}
+
+#[test]
+fn the_limits_are_4_kib_a_line_and_8_mib_a_file() {
+    assert_eq!(MAX_LINE, 4096);
+    assert_eq!(ROTATE_AT, 8_388_608);
+}
+
+#[test]
+fn a_rotation_that_fails_stops_the_append() {
+    let tmp = TempDir::new("rotfail");
+    // A directory with something in it cannot be replaced by a rename.
+    tmp.write("s1.jsonl.1/keep", "x");
+    let file = sized(&tmp, "s1.jsonl", ROTATE_AT + 1);
+    assert!(append(tmp.path(), own_uid(&tmp), &minimal()).is_err());
+    assert_eq!(fs::metadata(&file).unwrap().len(), ROTATE_AT + 1);
 }
