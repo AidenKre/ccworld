@@ -1,3 +1,339 @@
 //! The model's data: `Session`, `Activity`, `Zone`, `FleetView`, `Transition`, `Snapshot`.
 //!
 //! Must not know: files, pixels, the terminal, the UI.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use crate::claude::sessions::SessionFile;
+use crate::claude::transcript::TranscriptFacts;
+use crate::events::EventLine;
+
+/// Why a session is waiting for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockReason {
+    /// Waiting for permission to run the named tool.
+    Permission {
+        /// Name of the tool that needs permission.
+        tool: String,
+    },
+    /// Waiting for an answer to a question.
+    Question,
+    /// Waiting for approval of a plan.
+    Plan,
+}
+
+/// What a session is doing now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// Running a turn.
+    Working,
+    /// Waiting for the person.
+    Blocked {
+        /// What it waits for.
+        reason: BlockReason,
+        /// When the wait began, in milliseconds since the epoch.
+        since_ms: u64,
+    },
+    /// Finished a turn; the person has not looked yet.
+    Done {
+        /// When the turn ended, in milliseconds since the epoch.
+        since_ms: u64,
+    },
+    /// Idle and already seen.
+    Anchored {
+        /// When it became idle, in milliseconds since the epoch.
+        since_ms: u64,
+    },
+    /// Stopped by a plan limit; not an attention case.
+    Limited {
+        /// When the limit lifts, in seconds since the epoch.
+        resets_at_s: u64,
+        /// When the limit was hit, in milliseconds since the epoch.
+        since_ms: u64,
+    },
+    /// The last request failed.
+    Error {
+        /// Short cleaned text of the failure.
+        message: String,
+        /// When it failed, in milliseconds since the epoch.
+        since_ms: u64,
+    },
+}
+
+/// Where a ship lies on the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Zone {
+    /// Working at sea.
+    Fishing,
+    /// At rest in the anchorage.
+    Anchorage,
+    /// Waiting at the pier.
+    Pier,
+}
+
+impl Activity {
+    /// The zone this activity puts a ship in; `None` for `Error`, which keeps the zone it had.
+    #[must_use]
+    pub fn zone(&self) -> Option<Zone> {
+        match self {
+            Activity::Working => Some(Zone::Fishing),
+            Activity::Blocked { .. } => Some(Zone::Pier),
+            Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => {
+                Some(Zone::Anchorage)
+            }
+            Activity::Error { .. } => None,
+        }
+    }
+
+    /// True for the states that ask the person to act: `Blocked`, `Error` and `Done`.
+    #[must_use]
+    pub fn needs_attention(&self) -> bool {
+        matches!(
+            self,
+            Activity::Blocked { .. } | Activity::Error { .. } | Activity::Done { .. }
+        )
+    }
+
+    /// When the state began, in milliseconds; `None` for `Working`.
+    #[must_use]
+    pub fn since_ms(&self) -> Option<u64> {
+        match self {
+            Activity::Working => None,
+            Activity::Blocked { since_ms, .. }
+            | Activity::Done { since_ms }
+            | Activity::Anchored { since_ms }
+            | Activity::Limited { since_ms, .. }
+            | Activity::Error { since_ms, .. } => Some(*since_ms),
+        }
+    }
+}
+
+/// How full a session's context is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Context {
+    /// Tokens in the context now.
+    pub used_tokens: u64,
+    /// Token count at which Claude Code compacts; unknown when `None`.
+    pub point_tokens: Option<u64>,
+}
+
+impl Context {
+    /// Used share of the compaction point in whole percent, saturating; `None` when the point
+    /// is unknown or zero. May exceed 100.
+    #[must_use]
+    pub fn percent(&self) -> Option<u32> {
+        let point = self.point_tokens.filter(|p| *p > 0)?;
+        let pct = u128::from(self.used_tokens) * 100 / u128::from(point);
+        Some(u32::try_from(pct).unwrap_or(u32::MAX))
+    }
+}
+
+/// One Claude Code session as the rest of the app sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    /// Claude's session id.
+    pub id: String,
+    /// Process id of the session.
+    pub pid: u32,
+    /// Working directory.
+    pub cwd: PathBuf,
+    /// Display name.
+    pub name: String,
+    /// Current activity.
+    pub activity: Activity,
+    /// Model name, when known.
+    pub model: Option<String>,
+    /// Git branch, when known.
+    pub branch: Option<String>,
+    /// Context fill, when known.
+    pub context: Option<Context>,
+    /// Recent output speed in tokens per second.
+    pub tokens_per_sec: u32,
+    /// Running subagents.
+    pub subagents: u32,
+    /// Start of the current turn in milliseconds, while one runs.
+    pub turn_started_ms: Option<u64>,
+    /// Short text of what it is doing.
+    pub doing: Option<String>,
+    /// Share of the plan usage this session accounts for, in percent.
+    pub usage_share_pct: Option<u32>,
+    /// True once a hook event has been seen for it.
+    pub hooks_seen: bool,
+}
+
+/// One usage window of the plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageWindow {
+    /// Percent of the window used.
+    pub used_pct: u32,
+    /// When the window resets, in seconds since the epoch.
+    pub resets_at_s: u64,
+}
+
+/// Plan usage as last reported.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Usage {
+    /// The five-hour window.
+    pub five_hour: Option<UsageWindow>,
+    /// The seven-day window.
+    pub seven_day: Option<UsageWindow>,
+}
+
+/// A plan limit that has been hit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanLimit {
+    /// Name of the window that ran out.
+    pub window: String,
+    /// When it resets, in seconds since the epoch.
+    pub resets_at_s: u64,
+}
+
+/// What the UI draws: the fleet at one instant.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct FleetView {
+    /// Ships to draw, in display order.
+    pub ships: Vec<Session>,
+    /// Anchored sessions left out for lack of room.
+    pub hidden_anchored: usize,
+    /// All live sessions.
+    pub total: usize,
+    /// Plan usage, when known.
+    pub usage: Option<Usage>,
+    /// A plan limit in force, when any.
+    pub plan_limit: Option<PlanLimit>,
+    /// True when ccworld's hooks are installed.
+    pub hooks_installed: bool,
+}
+
+/// A change worth telling the person about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Transition {
+    /// A session became blocked.
+    Blocked {
+        /// Session id.
+        id: String,
+        /// What it waits for.
+        reason: BlockReason,
+        /// When, in milliseconds.
+        since_ms: u64,
+    },
+    /// A session hit an error.
+    Errored {
+        /// Session id.
+        id: String,
+        /// Short cleaned text of the failure.
+        message: String,
+        /// When, in milliseconds.
+        since_ms: u64,
+    },
+    /// A plan limit was hit.
+    PlanLimitHit {
+        /// The limit.
+        limit: PlanLimit,
+        /// When, in milliseconds.
+        since_ms: u64,
+    },
+}
+
+/// Everything read from outside in one poll.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Snapshot {
+    /// Poll time in milliseconds since the epoch.
+    pub now_ms: u64,
+    /// Session files found.
+    pub sessions: Vec<SessionFile>,
+    /// New event lines, ordered by (ts, seq).
+    pub events: Vec<EventLine>,
+    /// Transcript facts by session id; only those that changed this poll.
+    pub transcripts: BTreeMap<String, TranscriptFacts>,
+    /// Pids of live processes.
+    pub alive: BTreeSet<u32>,
+    /// Plan usage, when known.
+    pub usage: Option<Usage>,
+    /// True when ccworld's hooks are installed.
+    pub hooks_installed: bool,
+    /// Compaction points in tokens by session id.
+    pub points: BTreeMap<String, u64>,
+    /// Pids the terminal reported focused since the last update.
+    pub focused: BTreeSet<u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all() -> Vec<Activity> {
+        vec![
+            Activity::Working,
+            Activity::Blocked {
+                reason: BlockReason::Question,
+                since_ms: 1,
+            },
+            Activity::Done { since_ms: 2 },
+            Activity::Anchored { since_ms: 3 },
+            Activity::Limited {
+                resets_at_s: 9,
+                since_ms: 4,
+            },
+            Activity::Error {
+                message: "x".into(),
+                since_ms: 5,
+            },
+        ]
+    }
+
+    #[test]
+    fn zones_follow_the_state() {
+        let zones: Vec<_> = all().iter().map(Activity::zone).collect();
+        assert_eq!(
+            zones,
+            [
+                Some(Zone::Fishing),
+                Some(Zone::Pier),
+                Some(Zone::Anchorage),
+                Some(Zone::Anchorage),
+                Some(Zone::Anchorage),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn attention_is_blocked_error_done_only() {
+        let flags: Vec<_> = all().iter().map(Activity::needs_attention).collect();
+        assert_eq!(flags, [false, true, true, false, false, true]);
+    }
+
+    #[test]
+    fn since_ms_per_variant() {
+        let since: Vec<_> = all().iter().map(Activity::since_ms).collect();
+        assert_eq!(since, [None, Some(1), Some(2), Some(3), Some(4), Some(5)]);
+    }
+
+    #[test]
+    fn percent_rounds_down_and_allows_over_100() {
+        let c = |used, point| Context {
+            used_tokens: used,
+            point_tokens: point,
+        };
+        assert_eq!(c(41_000, Some(100_000)).percent(), Some(41));
+        assert_eq!(c(150_000, Some(100_000)).percent(), Some(150));
+        assert_eq!(c(1, None).percent(), None);
+        assert_eq!(c(1, Some(0)).percent(), None);
+        assert_eq!(c(u64::MAX, Some(1)).percent(), Some(u32::MAX));
+        assert_eq!(c(u64::MAX, Some(u64::MAX)).percent(), Some(100));
+    }
+
+    #[test]
+    fn zones_order_fishing_before_pier() {
+        assert!(Zone::Fishing < Zone::Anchorage && Zone::Anchorage < Zone::Pier);
+    }
+
+    #[test]
+    fn defaults_are_empty() {
+        assert_eq!(FleetView::default().total, 0);
+        assert_eq!(Usage::default().five_hour, None);
+        assert_eq!(Snapshot::default().sessions.len(), 0);
+    }
+}
