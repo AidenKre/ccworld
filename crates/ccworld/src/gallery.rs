@@ -23,6 +23,8 @@ mod raster;
 mod route;
 mod samples;
 mod scene;
+mod scene_reference;
+mod scene_table;
 mod settings;
 mod ship_looks;
 mod ship_sprite;

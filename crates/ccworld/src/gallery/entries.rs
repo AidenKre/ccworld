@@ -19,6 +19,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::fleet_draw::entries());
     all.extend(super::ship_looks::entries());
     all.extend(super::scene::entries());
+    all.extend(super::scene_reference::entries());
     all.extend(super::compose::entries());
     all
 }
@@ -26,6 +27,39 @@ pub fn registry() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::registry;
+
+    #[test]
+    fn the_registry_lists_every_entry_in_page_order() {
+        let names: Vec<&str> = registry().iter().map(|e| e.name).collect();
+        assert_eq!(
+            names,
+            [
+                "test-pattern",
+                "text-raster",
+                "sea-aurora",
+                "drift-ice",
+                "ship-rigs",
+                "ship-gunports",
+                "labels-overlap",
+                "selection-corners",
+                "lighthouse-lamp",
+                "layout-slots",
+                "sea-routes",
+                "hud-events",
+                "panel-rename",
+                "settings-screen",
+                "ship-motion",
+                "spotlight-beam",
+                "snowfall",
+                "ship-states",
+                "scene-tick",
+                "scene-alarm",
+                "scene-vs-reference",
+                "frame-states",
+                "frame-selection",
+            ]
+        );
+    }
 
     #[test]
     fn every_registered_entry_follows_the_rules() {

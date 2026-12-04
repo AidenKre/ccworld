@@ -366,6 +366,40 @@ fn the_three_ship_scene_is_pinned() {
 }
 
 #[test]
+fn a_mirrored_anchored_ship_with_its_cable_is_pinned() {
+    let sums: Vec<u64> = [1, 2]
+        .into_iter()
+        .map(|k| {
+            let mut s = ship(Rig::Brig, CX, CY);
+            s.mirror = true;
+            s.cable = true;
+            s.phase = 300;
+            paint(&View::new(k), &[s], 300).0.checksum()
+        })
+        .collect();
+    assert_eq!(
+        sums,
+        [14_006_706_149_146_850_249, 1_390_367_332_062_357_464]
+    );
+}
+
+#[test]
+fn a_spotlight_aimed_up_and_left_of_the_lamp_is_pinned() {
+    let sums: Vec<u64> = [1, 2]
+        .into_iter()
+        .map(|k| {
+            let (mut c, view) = gloom(k);
+            paint_spotlight(&mut c, &view, (200 * k, 100 * k), (40 * k, 30 * k));
+            c.checksum()
+        })
+        .collect();
+    assert_eq!(
+        sums,
+        [1_690_510_477_315_272_937, 16_602_941_920_771_331_972]
+    );
+}
+
+#[test]
 fn the_spotlight_scene_is_pinned() {
     let sums: Vec<u64> = [1, 2]
         .into_iter()
