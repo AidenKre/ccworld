@@ -125,6 +125,14 @@ mod tests {
     }
 
     #[test]
+    fn signalled_reports_the_settable_flag() {
+        let mut t = FakeTerminal::default();
+        assert!(!t.signalled());
+        t.signalled = true;
+        assert!(t.signalled());
+    }
+
+    #[test]
     fn notify_keeps_good_ids_and_rejects_bad_ones() {
         let mut t = FakeTerminal::default();
         t.notify(&note("ccw-1_A")).unwrap();

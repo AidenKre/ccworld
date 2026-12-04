@@ -36,3 +36,12 @@ fn signalled_follows_the_flag_and_the_terminal_is_still_put_back() {
     assert_eq!(out.bytes(), [ENTER, PROBE, LEAVE].concat());
     assert_eq!(stty.calls().last().map(String::as_str), Some(SAVED));
 }
+
+#[test]
+fn stdout_parts_arrive_with_the_signals_registered() {
+    let (_tx, incoming) = std::sync::mpsc::channel();
+    let parts = crate::kitty::Parts::stdout(incoming, Box::new(Stty::new())).unwrap();
+    assert!(!parts.signalled.load(Ordering::SeqCst));
+    signal_hook::low_level::raise(signal_hook::consts::SIGTERM).unwrap();
+    assert!(parts.signalled.load(Ordering::SeqCst));
+}

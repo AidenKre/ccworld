@@ -63,20 +63,22 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` flag is the
-    /// one given.
+    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` flag is set
+    /// by SIGTERM, SIGHUP and SIGQUIT from here on (`register_signals`). Fails when a handler
+    /// cannot be installed.
     pub fn stdout(
         incoming: mpsc::Receiver<Incoming>,
         runner: Box<dyn Runner>,
-        signalled: Arc<AtomicBool>,
-    ) -> Parts {
-        Parts {
+    ) -> io::Result<Parts> {
+        let signalled = Arc::default();
+        register_signals(&signalled)?;
+        Ok(Parts {
             out: Box::new(io::stdout()),
             incoming,
             runner,
             probe_timeout: PROBE_TIMEOUT,
             signalled,
-        }
+        })
     }
 }
 

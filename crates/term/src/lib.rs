@@ -190,9 +190,7 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
         bytes.send(kitty::Incoming::Bytes(b)).is_ok()
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
-    let signalled = std::sync::Arc::default();
-    kitty::register_signals(&signalled)?;
-    let parts = kitty::Parts::stdout(incoming, Box::new(stty()?), signalled);
+    let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
     let term = kitty::Kitty::start(parts)?;
     term.install_panic_hook(stty()?);
     Ok(Box::new(term.with_worker(worker)))
@@ -247,6 +245,7 @@ mod tests {
         assert_eq!(t.size(), (272, 80));
         assert!(t.caps().text_scale);
         assert_eq!(t.remote_status(), None);
+        assert!(!t.signalled());
         t.present(&Frame::new(2, 1, Cell::Covered)).unwrap();
         let (id, title, body) = (String::new(), String::new(), String::new());
         t.notify(&Notification { id, title, body }).unwrap();
