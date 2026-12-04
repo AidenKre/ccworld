@@ -2,7 +2,7 @@
 //!
 //! Must not know: how any entry draws its frames.
 
-use super::{Entry, backdrop, labels, samples};
+use super::{Entry, backdrop, labels, samples, things};
 
 /// Every gallery entry, in page order. A module with entries adds one `extend` line.
 pub fn registry() -> Vec<Entry> {
@@ -11,8 +11,10 @@ pub fn registry() -> Vec<Entry> {
     all.extend(backdrop::entries());
     all.extend(labels::entries());
     all.extend(super::text_composer::entries());
+    all.extend(things::entries());
     all.extend(super::layout::entries());
     all.extend(super::hud::entries());
+    all.extend(super::settings::entries());
     all
 }
 

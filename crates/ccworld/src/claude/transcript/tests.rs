@@ -9,6 +9,7 @@ use super::*;
 use crate::text::clean;
 
 mod fixtures;
+mod members;
 mod unblock;
 
 /// The first member of every line: a string that holds keys the reader looks for.
@@ -269,6 +270,40 @@ fn compaction_sets_context_and_auto_sets_pre_tokens() {
         (f.context_tokens, f.auto_compact_pre_tokens),
         (Some(6), None)
     );
+}
+
+#[test]
+fn the_latest_compaction_of_either_kind_is_kept_by_its_stamp() {
+    let f = run(&[compact("auto", 180_000, 20_000, 2)], ms(9));
+    assert_eq!(f.last_compact, Some((ms(2), Some(180_000))));
+    let manual = system(
+        "compact_boundary",
+        5,
+        r#","compactMetadata":{"trigger":"manual"}"#,
+    );
+    let f = run(
+        &[compact("auto", 180_000, 20_000, 2), manual.clone()],
+        ms(9),
+    );
+    assert_eq!(f.last_compact, Some((ms(5), None)));
+    let f = run(&[manual, compact("auto", 180_000, 20_000, 2)], ms(9));
+    assert_eq!(f.last_compact, Some((ms(5), None)));
+}
+
+#[test]
+fn a_damaged_boundary_leaves_the_kept_compaction() {
+    let good = compact("auto", 180_000, 20_000, 2);
+    let untimed = compact("manual", 1, 1, 4).replace(&iso(4), "later");
+    let text = compact("manual", 1, 1, 5).replace(r#""preTokens":1,"#, r#""preTokens":"big","#);
+    let extra = system(
+        "compact_boundary",
+        6,
+        r#","compactMetadata":{"trigger":"manual","preTokens":7,"novel":[1]},"other":1"#,
+    );
+    let f = run(&[good.clone(), untimed, text], ms(9));
+    assert_eq!(f.last_compact, Some((ms(2), Some(180_000))));
+    let f = run(&[good, extra], ms(9));
+    assert_eq!(f.last_compact, Some((ms(6), Some(7))));
 }
 
 #[test]

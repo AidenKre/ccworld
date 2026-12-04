@@ -1,0 +1,347 @@
+//! Tests for `run_command`: every branch, in-process, over a fake terminal and in-memory stdio.
+
+use super::*;
+use crate::app::fake::FakeTerminal;
+use crate::testutil::TempDir;
+use ccworld_term::{Caps, Frame, Input, Key, Notification};
+use std::cell::{Cell, RefCell};
+use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::rc::Rc;
+use std::time::Duration;
+
+/// A terminal the test can look into after `run_command` has dropped it.
+#[derive(Clone)]
+struct Shared {
+    term: Rc<RefCell<FakeTerminal>>,
+    log: Rc<RefCell<Vec<&'static str>>>,
+    live: Rc<()>,
+}
+
+impl Terminal for Shared {
+    fn size(&self) -> (u16, u16) {
+        self.term.borrow().size()
+    }
+    fn caps(&self) -> Caps {
+        self.term.borrow().caps()
+    }
+    fn poll_input(&mut self, t: Duration) -> Vec<Input> {
+        self.term.borrow_mut().poll_input(t)
+    }
+    fn present(&mut self, f: &Frame) -> io::Result<()> {
+        if self.term.borrow().remote.as_deref() == Some("break") {
+            return Err(io::Error::other("screen gone"));
+        }
+        self.term.borrow_mut().present(f)
+    }
+    fn notify(&mut self, n: &Notification) -> io::Result<()> {
+        self.term.borrow_mut().notify(n)
+    }
+    fn focus_session(&mut self, pid: u32) {
+        self.term.borrow_mut().focus_session(pid);
+    }
+    fn request_focused(&mut self, pids: &[u32]) {
+        self.term.borrow_mut().request_focused(pids);
+    }
+    fn remote_status(&self) -> Option<String> {
+        None
+    }
+    fn signalled(&self) -> Option<i32> {
+        self.term.borrow().signalled()
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // The test holds one handle and `run_command` the other.
+        if Rc::strong_count(&self.live) == 2 {
+            self.log.borrow_mut().push("terminal restored");
+        }
+    }
+}
+
+/// A writer that notes in the shared log when something is written to it.
+struct Logged(Rc<RefCell<Vec<&'static str>>>, Vec<u8>);
+
+impl Write for Logged {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().push("stderr written");
+        self.1.extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A home directory with its settings, and the environment pointing at it.
+struct World {
+    dir: TempDir,
+    uid: u32,
+}
+
+impl World {
+    fn new() -> World {
+        let dir = TempDir::new("commands");
+        let uid = fs::metadata(dir.path()).unwrap().uid();
+        World { dir, uid }
+    }
+
+    fn env(&self) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("HOME".to_string(), self.dir.path().display().to_string()),
+            ("TMPDIR".to_string(), "/scratch-temp".to_string()),
+        ])
+    }
+
+    fn state(&self) -> PathBuf {
+        self.dir.path().join(".local/state/ccworld")
+    }
+}
+
+/// What a command wrote and returned.
+struct Done {
+    code: u8,
+    out: String,
+    err: String,
+    /// The signal `end_by_signal` was asked to end the process with.
+    ended: Option<i32>,
+}
+
+fn no_terminal(_: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
+    Err(io::Error::other("open must not be called"))
+}
+
+fn run_with(
+    env: BTreeMap<String, String>,
+    uid: u32,
+    stdin: &mut dyn Read,
+    ttys: bool,
+    open: OpenFn,
+    args: &[&str],
+) -> Done {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let clock = || 1_700_000_000_000;
+    let ended = Cell::new(None);
+    let mut ctx = Ctx {
+        env,
+        stdin,
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::from("/opt/bin/ccworld"),
+        uid,
+        stdin_tty: ttys,
+        stdout_tty: ttys,
+        proc_exists: false,
+        open,
+        end_by_signal: &|signo| ended.set(Some(signo)),
+    };
+    let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+    let code = run_args(&args, &mut ctx);
+    Done {
+        code,
+        out: String::from_utf8(out).unwrap(),
+        err: String::from_utf8(err).unwrap(),
+        ended: ended.get(),
+    }
+}
+
+fn run(w: &World, stdin: &str, args: &[&str]) -> Done {
+    run_with(
+        w.env(),
+        w.uid,
+        &mut stdin.as_bytes(),
+        false,
+        &no_terminal,
+        args,
+    )
+}
+
+fn script(inputs: Vec<Vec<Input>>) -> Shared {
+    Shared {
+        term: Rc::new(RefCell::new(FakeTerminal {
+            size: (80, 24),
+            inputs: inputs.into(),
+            ..FakeTerminal::default()
+        })),
+        log: Rc::default(),
+        live: Rc::default(),
+    }
+}
+
+fn quit_after_one_tick() -> Vec<Vec<Input>> {
+    vec![vec![], vec![Input::Key(Key::Char('q'))]]
+}
+
+fn run_on_terminal(w: &World, shared: &Shared) -> Done {
+    let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(shared.clone())) };
+    run_with(w.env(), w.uid, &mut io::empty(), true, &open, &[])
+}
+
+#[test]
+fn version_prints_one_line() {
+    let w = World::new();
+    let done = run(&w, "", &["--version"]);
+    assert_eq!(done.out, format!("ccworld {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(done.code, 0);
+}
+
+#[test]
+fn help_prints_version_and_usage() {
+    let w = World::new();
+    let done = run(&w, "", &["help"]);
+    assert!(done.out.starts_with("ccworld "));
+    assert!(done.out.ends_with(&format!("{USAGE}\n")));
+    assert_eq!(done.code, 0);
+}
+
+#[test]
+fn run_without_terminals_prints_usage_and_does_not_open() {
+    let w = World::new();
+    let done = run(&w, "", &[]);
+    assert!(done.out.contains(USAGE));
+    assert_eq!((done.code, done.err.as_str()), (0, ""));
+}
+
+#[test]
+fn run_shows_one_frame_then_quits_on_q() {
+    let w = World::new();
+    let shared = script(quit_after_one_tick());
+    let done = run_on_terminal(&w, &shared);
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "", "")
+    );
+    assert_eq!(shared.term.borrow().frames.len(), 1);
+    assert!(w.state().is_dir());
+}
+
+#[test]
+fn run_opens_with_the_tty_facts_and_environment() {
+    let w = World::new();
+    let seen = RefCell::new(None);
+    let open = |a: &OpenArgs| -> io::Result<Box<dyn Terminal>> {
+        *seen.borrow_mut() = Some((a.own_uid, a.stdin_tty, a.stdout_tty, a.env.len()));
+        Err(io::Error::other("stop"))
+    };
+    run_with(w.env(), w.uid, &mut io::empty(), true, &open, &[]);
+    assert_eq!(*seen.borrow(), Some((w.uid, true, true, 2)));
+}
+
+#[test]
+fn run_reports_an_open_failure_on_stderr_only() {
+    let w = World::new();
+    let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Err(io::Error::other("no tty")) };
+    let done = run_with(w.env(), w.uid, &mut io::empty(), true, &open, &[]);
+    assert_eq!(done.code, 1);
+    assert_eq!(done.out, "");
+    assert!(done.err.contains("no tty"), "{}", done.err);
+}
+
+#[test]
+fn run_without_home_fails_before_opening() {
+    let done = run_with(
+        BTreeMap::new(),
+        1,
+        &mut io::empty(),
+        true,
+        &no_terminal,
+        &[],
+    );
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("HOME"), "{}", done.err);
+    assert_eq!(done.out, "");
+}
+
+#[test]
+fn run_refuses_a_state_directory_others_can_write() {
+    let w = World::new();
+    fs::create_dir_all(w.state()).unwrap();
+    fs::set_permissions(w.state(), fs::Permissions::from_mode(0o777)).unwrap();
+    let done = run_with(w.env(), w.uid, &mut io::empty(), true, &no_terminal, &[]);
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("state directory"), "{}", done.err);
+}
+
+#[test]
+fn run_ended_by_a_signal_ends_as_that_signal_after_restoring() {
+    for signo in [1, 3, 15] {
+        let w = World::new();
+        let shared = script(vec![]);
+        shared.term.borrow_mut().signalled = Some(signo);
+        let done = run_on_terminal(&w, &shared);
+        assert_eq!(done.ended, Some(signo));
+        assert_eq!(i32::from(done.code), 128 + signo);
+        assert_eq!(done.err, "");
+        assert_eq!(shared.log.borrow()[0], "terminal restored");
+    }
+}
+
+#[test]
+fn run_not_ended_by_a_signal_does_not_end_the_process() {
+    let w = World::new();
+    let done = run_on_terminal(&w, &script(quit_after_one_tick()));
+    assert_eq!((done.code, done.ended), (0, None));
+}
+
+#[test]
+fn run_drops_the_terminal_before_writing_an_error() {
+    let w = World::new();
+    let shared = script(vec![vec![]]);
+    shared.term.borrow_mut().remote = Some("break".to_string());
+    let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(shared.clone())) };
+    let mut err = Logged(shared.log.clone(), Vec::new());
+    let mut out = Vec::new();
+    let clock = || 1_700_000_000_000;
+    let mut ctx = Ctx {
+        env: w.env(),
+        stdin: &mut io::empty(),
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::new(),
+        uid: w.uid,
+        stdin_tty: true,
+        stdout_tty: true,
+        proc_exists: false,
+        open: &open,
+        end_by_signal: &|_| {},
+    };
+    let code = run_args(&[], &mut ctx);
+    assert_eq!(code, 1);
+    assert!(String::from_utf8(err.1).unwrap().contains("screen gone"));
+    // `writeln!` writes the message and the newline separately.
+    assert_eq!(
+        shared.log.borrow()[..2],
+        ["terminal restored", "stderr written"]
+    );
+}
+
+mod subcommands;
+
+#[test]
+fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
+    for (stdin_tty, stdout_tty) in [(true, false), (false, true)] {
+        let w = World::new();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let clock = || 1;
+        let mut ctx = Ctx {
+            env: w.env(),
+            stdin: &mut io::empty(),
+            stdout: &mut out,
+            stderr: &mut err,
+            now_ms: &clock,
+            exe: PathBuf::new(),
+            uid: w.uid,
+            stdin_tty,
+            stdout_tty,
+            proc_exists: false,
+            open: &no_terminal,
+            end_by_signal: &|_| {},
+        };
+        assert_eq!(run_args(&[], &mut ctx), 0);
+        assert!(String::from_utf8(out).unwrap().contains(USAGE));
+        assert_eq!(err, b"");
+    }
+}

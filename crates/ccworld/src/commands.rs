@@ -1,4 +1,292 @@
 //! Runs a `Command` with `run_command(cmd, &mut Ctx)`. With `main.rs`, the only reader of the
-//! real environment, arguments, clock, stdio, tty-ness and uid.
+//! real environment, arguments, clock, stdio, tty-ness and uid: `main.rs` gathers those into
+//! a `Ctx`, and every branch below is tested in-process.
 //!
 //! Must not know: rendering.
+
+use std::collections::BTreeMap;
+use std::io::{self, BufReader, Read, Write};
+use std::panic::{self, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+
+use ccworld_term::{OpenArgs, Terminal};
+
+use crate::app::run::run;
+use crate::app::slow::Slow;
+use crate::app::sources::{Probe, Sources};
+use crate::app::state::{App, AppParts};
+use crate::bench::live::{LiveSpec, run_live};
+use crate::bench::run_bench;
+use crate::cli::{Command, USAGE, parse};
+use crate::clock::system_date;
+use crate::hook::{HookDirs, MAX_DRAIN, run_hook};
+use crate::model::fleet::Fleet;
+use crate::model::notify::Notifier;
+use crate::names_file::NamesFile;
+use crate::paths::Paths;
+use crate::procs::probe_starts;
+use crate::setup::{SetupArgs, SetupEnv, run_setup};
+use crate::statusline::{Original, run_statusline};
+use crate::sys::ensure_private_dir;
+
+/// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
+pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
+
+/// The most bytes of a status line payload read from standard input.
+const MAX_STATUSLINE_INPUT: u64 = 1 << 20;
+
+/// Everything a command needs from the real world, gathered by `main.rs`.
+pub struct Ctx<'a> {
+    /// The process environment.
+    pub env: BTreeMap<String, String>,
+    /// Standard input.
+    pub stdin: &'a mut dyn Read,
+    /// Standard output.
+    pub stdout: &'a mut dyn Write,
+    /// Standard error.
+    pub stderr: &'a mut dyn Write,
+    /// Milliseconds since the epoch.
+    pub now_ms: &'a dyn Fn() -> u64,
+    /// The running binary, written into Claude's settings by `setup`.
+    pub exe: PathBuf,
+    /// The user id this process runs as.
+    pub uid: u32,
+    /// Whether standard input is a terminal.
+    pub stdin_tty: bool,
+    /// Whether standard output is a terminal.
+    pub stdout_tty: bool,
+    /// Whether `/proc` answers process questions.
+    pub proc_exists: bool,
+    /// Opens the terminal for `Command::Run`.
+    pub open: OpenFn<'a>,
+    /// Ends the process as the given signal number would, once the terminal is back; it
+    /// returns only if that fails. `main.rs` passes `ccworld_term::end_by_signal`.
+    pub end_by_signal: &'a dyn Fn(i32),
+}
+
+/// Parses `args` (without the program name) and runs the command; returns the exit status.
+/// A parse error goes to standard error with the usage text and gives 2. `hook` is the
+/// exception: whatever follows it, it runs and gives 0, because status 2 would block Claude Code.
+pub fn run_args(args: &[String], ctx: &mut Ctx) -> u8 {
+    if args.first().is_some_and(|a| a == "hook") {
+        return run_command(Command::Hook, ctx);
+    }
+    match parse(args) {
+        Ok(cmd) => run_command(cmd, ctx),
+        Err(reason) => {
+            say(ctx.stderr, &format!("ccworld: {reason}\n{USAGE}"));
+            2
+        }
+    }
+}
+
+/// Runs `cmd` against `ctx` and returns the exit status. `Hook` always returns 0; `Run`
+/// ends as the signal that stopped it would, or with 128 plus its number if that fails.
+pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
+    match cmd {
+        Command::Version => {
+            say(ctx.stdout, &version_line());
+            0
+        }
+        Command::Help => usage(ctx),
+        Command::Run if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
+        Command::Run => run_fleet(ctx),
+        Command::Hook => hook(ctx, &run_hook),
+        Command::Statusline { original } => statusline(ctx, original.as_deref()),
+        Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
+        Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
+    }
+}
+
+/// `ccworld <version>`.
+fn version_line() -> String {
+    format!("ccworld {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// Writes `text` and a newline; a closed stream is not worth a second failure.
+fn say(out: &mut dyn Write, text: &str) {
+    match writeln!(out, "{text}") {
+        Ok(()) | Err(_) => {}
+    }
+}
+
+/// The version line and the usage text.
+fn usage(ctx: &mut Ctx) -> u8 {
+    say(ctx.stdout, &format!("{}\n{USAGE}", version_line()));
+    0
+}
+
+/// Writes `message` to standard error and returns 1.
+fn fail(ctx: &mut Ctx, message: &str) -> u8 {
+    say(ctx.stderr, message);
+    1
+}
+
+/// Reads standard input to its end (up to [`MAX_DRAIN`]) and drops it, so the writer never
+/// meets a broken pipe.
+fn drain(stdin: &mut dyn Read) {
+    match io::copy(&mut stdin.take(MAX_DRAIN), &mut io::sink()) {
+        Ok(_) | Err(_) => {}
+    }
+}
+
+/// An exit code from a subcommand as a status byte.
+fn status(code: i32) -> u8 {
+    u8::try_from(code).unwrap_or(1)
+}
+
+/// The system temp directory as the environment names it.
+fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
+    env.get("TMPDIR")
+        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
+}
+
+/// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown.
+fn run_fleet(ctx: &mut Ctx) -> u8 {
+    let Some(paths) = Paths::from_env(&ctx.env) else {
+        return fail(ctx, "ccworld: HOME is not set to an absolute path");
+    };
+    if let Err(e) = ensure_private_dir(&paths.state_dir, ctx.uid) {
+        return fail(
+            ctx,
+            &format!("ccworld: will not use its state directory: {e}"),
+        );
+    }
+    let args = OpenArgs {
+        env: &ctx.env,
+        own_uid: ctx.uid,
+        stdin_tty: ctx.stdin_tty,
+        stdout_tty: ctx.stdout_tty,
+    };
+    let mut term = match (ctx.open)(&args) {
+        Ok(term) => term,
+        Err(e) => return fail(ctx, &format!("ccworld: {e}")),
+    };
+    let started = (ctx.now_ms)();
+    let names = NamesFile::load(paths.names_file());
+    let mut app = App::new(AppParts {
+        fleet: Fleet::new(names.all(), started),
+        names,
+        notifier: Notifier::new(started),
+        started_ms: started,
+        date: Box::new(system_date),
+    });
+    let proc_exists = ctx.proc_exists;
+    let probe: Probe = Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists));
+    let mut sources = Sources::new(paths.clone(), probe, proc_exists, Slow::new(paths));
+    let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
+    let signalled = term.signalled();
+    // The terminal goes back to the person before anything is written to standard error. The
+    // signal handlers stay registered, so a second signal still ends the process.
+    drop(term);
+    match result {
+        Err(e) => fail(ctx, &format!("ccworld: {e}")),
+        Ok(()) => signalled.map_or(0, |signo| {
+            (ctx.end_by_signal)(signo);
+            status(128 + signo)
+        }),
+    }
+}
+
+/// Records one hook event through `step`; always 0, because anything else would show up in
+/// the user's Claude session. A panic in `step` is caught and not reported.
+fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
+    let now_ms = (ctx.now_ms)();
+    let previous = panic::take_hook();
+    panic::set_hook(Box::new(|_| {}));
+    let caught = panic::catch_unwind(AssertUnwindSafe(|| {
+        let ready =
+            Paths::from_env(&ctx.env).filter(|p| ensure_private_dir(&p.state_dir, ctx.uid).is_ok());
+        let Some(paths) = ready else {
+            drain(ctx.stdin);
+            return;
+        };
+        let (events, statusline) = (paths.events_dir(), paths.statusline_dir());
+        let dirs = HookDirs {
+            events: &events,
+            statusline: &statusline,
+            uid: ctx.uid,
+        };
+        step(ctx.stdin, &dirs, now_ms);
+    }));
+    panic::set_hook(previous);
+    caught.ok();
+    // After a panic the payload may be unread; Claude Code must not meet a broken pipe.
+    drain(ctx.stdin);
+    0
+}
+
+/// Saves the usage in the payload and runs the user's own status line command on it; the
+/// command's exit status is ours, and with no `original` it is 0.
+fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
+    let mut payload = Vec::new();
+    // A payload that cannot be read is the same as an empty one to the original command.
+    ctx.stdin
+        .take(MAX_STATUSLINE_INPUT)
+        .read_to_end(&mut payload)
+        .ok();
+    let dir = Paths::from_env(&ctx.env).map(|p| p.statusline_dir());
+    let original = original.map(|command| Original {
+        command,
+        shell: "sh",
+    });
+    status(run_statusline(
+        &payload,
+        original,
+        dir.as_deref(),
+        ctx.uid,
+        (ctx.now_ms)(),
+        ctx.stdout,
+    ))
+}
+
+/// Adds or removes ccworld's entries in Claude's settings, asking on standard input.
+fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
+    let Some(paths) = Paths::from_env(&ctx.env) else {
+        return fail(ctx, "ccworld: HOME is not set to an absolute path");
+    };
+    let temp = temp_dir(&ctx.env);
+    let env = SetupEnv {
+        paths: &paths,
+        uid: ctx.uid,
+        exe: &ctx.exe,
+        temp_dir: &temp,
+    };
+    let mut input = BufReader::new(&mut *ctx.stdin);
+    match run_setup(args, &env, &mut input, ctx.stdout) {
+        Ok(code) => status(code),
+        Err(e) => fail(ctx, &format!("ccworld: setup failed: {e}")),
+    }
+}
+
+/// Measures frame cost, then, if asked, runs the app live over synthetic state in a
+/// directory of its own, removed afterwards.
+fn bench(ctx: &mut Ctx, frames: u32, live_secs: Option<u32>) -> u8 {
+    if let Err(e) = run_bench(frames, ctx.stdout) {
+        return fail(ctx, &format!("ccworld: bench failed: {e}"));
+    }
+    let Some(secs) = live_secs else {
+        return 0;
+    };
+    let root = temp_dir(&ctx.env).join(format!("ccworld-bench-{}", std::process::id()));
+    let spec = LiveSpec {
+        secs,
+        ..LiveSpec::default()
+    };
+    let result = run_live(&root, &spec, ctx.stdout);
+    remove_all(&root);
+    match result {
+        Ok(_) => 0,
+        Err(e) => fail(ctx, &format!("ccworld: live bench failed: {e}")),
+    }
+}
+
+/// Removes `dir` and what is in it; one that is already gone is fine.
+fn remove_all(dir: &Path) {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) | Err(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests;

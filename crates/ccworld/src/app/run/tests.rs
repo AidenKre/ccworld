@@ -3,6 +3,7 @@
 
 mod keep;
 mod late;
+mod signal;
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -96,6 +97,9 @@ impl Terminal for Term {
     fn remote_status(&self) -> Option<String> {
         self.fake.remote_status()
     }
+    fn signalled(&self) -> Option<i32> {
+        self.fake.signalled
+    }
 }
 
 struct Rig {
@@ -111,6 +115,7 @@ fn rig(name: &str) -> Rig {
     let paths = Paths {
         claude_dir: home.join(".claude"),
         state_dir: home.join("state"),
+        config_dir: home.join("config"),
         home,
     };
     Rig {

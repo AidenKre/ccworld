@@ -8,6 +8,8 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 use super::*;
 use crate::world::canvas::Canvas;
 
+mod split;
+
 const BLACK: Rgb = Rgb::new(0, 0, 0);
 const WHITE: Rgb = Rgb::new(255, 255, 255);
 const RED: Rgb = Rgb::new(255, 0, 0);
@@ -155,13 +157,16 @@ fn white_over_black_is_the_upper_half_in_white() {
 }
 
 #[test]
-fn the_brighter_colour_is_the_foreground() {
+fn the_colour_farthest_from_the_darkest_is_the_foreground() {
     let px = [BLUE, RED, BLUE, RED, BLUE, RED, BLUE, RED];
     assert_eq!(two_colours(&px), (0b1010_1010, RED, BLUE));
     let px = [GREEN, RED, GREEN, RED, GREEN, RED, GREEN, RED];
     assert_eq!(two_colours(&px), (0b0101_0101, GREEN, RED));
     let px = [BLUE, GREEN, BLUE, BLUE, BLUE, BLUE, BLUE, BLUE];
     assert_eq!(two_colours(&px), (0b0000_0010, GREEN, BLUE));
+    let mut px = [Rgb::new(100, 100, 100); 8];
+    (px[0], px[1]) = (BLACK, BLUE);
+    assert_eq!(two_colours(&px), (0b0000_0010, BLUE, Rgb::new(86, 86, 86)));
 }
 
 #[test]

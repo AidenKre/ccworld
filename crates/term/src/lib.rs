@@ -20,6 +20,7 @@ pub mod tty;
 pub mod worker;
 
 pub use frame::{Cell, Frame, Rgb, Style};
+pub use kitty::end_by_signal;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -139,8 +140,9 @@ pub trait Terminal {
 
     /// Asks for the window holding `pid` to get focus. Returns at once. Every call yields
     /// exactly one `Input::Switched` for `pid` from a later `poll_input`, never none and never
-    /// two: `Ok` once the window has focus, otherwise `Err` with plain words, which is always
-    /// the case while `remote_status` is `Some`.
+    /// two: `Ok` once the window has focus, otherwise `Err` with plain words. While
+    /// `remote_status` is `Some` it is normally `Err`, but a session whose own kitty instance
+    /// listens can still be switched to.
     fn focus_session(&mut self, pid: u32);
 
     /// Asks which of `pids` sit in the focused window. Returns at once; the answer arrives
@@ -153,6 +155,11 @@ pub trait Terminal {
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
+
+    /// The number of the first SIGTERM, SIGHUP or SIGQUIT that arrived, or `None` while none
+    /// has. The app is then to stop and return normally, so that dropping the terminal puts
+    /// it back, and then end the process as the signal asked (`end_by_signal`).
+    fn signalled(&self) -> Option<i32>;
 }
 
 /// What opening the terminal needs from the edge of the program, so that nothing below it
@@ -186,7 +193,8 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
         bytes.send(kitty::Incoming::Bytes(b)).is_ok()
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
-    let term = kitty::Kitty::start(kitty::Parts::stdout(incoming, Box::new(stty()?)))?;
+    let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
+    let term = kitty::Kitty::start(parts)?;
     term.install_panic_hook(stty()?);
     Ok(Box::new(term.with_worker(worker)))
 }
@@ -229,6 +237,9 @@ mod tests {
         fn remote_status(&self) -> Option<String> {
             None
         }
+        fn signalled(&self) -> Option<i32> {
+            None
+        }
     }
 
     #[test]
@@ -237,6 +248,7 @@ mod tests {
         assert_eq!(t.size(), (272, 80));
         assert!(t.caps().text_scale);
         assert_eq!(t.remote_status(), None);
+        assert_eq!(t.signalled(), None);
         t.present(&Frame::new(2, 1, Cell::Covered)).unwrap();
         let (id, title, body) = (String::new(), String::new(), String::new());
         t.notify(&Notification { id, title, body }).unwrap();

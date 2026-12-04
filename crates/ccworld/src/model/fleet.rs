@@ -20,7 +20,7 @@ use crate::events::EventLine;
 use crate::model::machine::{Step, Tracker};
 use crate::model::names::{NameInput, display_names};
 use crate::model::types::{
-    Activity, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
+    Activity, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
 
 /// The most ships drawn; anchored and limited ones beyond it are left out.
@@ -226,6 +226,12 @@ impl Fleet {
         self.names().remove(id)
     }
 
+    /// How many unknown ids have events waiting for a session file, for the soak test.
+    #[must_use]
+    pub fn pending_ids(&self) -> usize {
+        self.pending.len()
+    }
+
     /// The live session ids in start order; a file without a start time sorts last.
     #[must_use]
     pub fn live_ids(&self) -> Vec<String> {
@@ -382,6 +388,9 @@ impl Fleet {
             doing: tracker.doing().map(str::to_owned),
             usage_share_pct: share,
             hooks_seen: tracker.saw_hooks(),
+            compaction: facts
+                .and_then(|f| f.last_compact)
+                .map(|(at_ms, pre_tokens)| Compaction { at_ms, pre_tokens }),
         })
     }
 }

@@ -29,6 +29,8 @@ pub struct FakeTerminal {
     pub focus_asks: Vec<Vec<u32>>,
     /// Reported by `remote_status`.
     pub remote: Option<String>,
+    /// Reported by `signalled`.
+    pub signalled: Option<i32>,
 }
 
 impl Terminal for FakeTerminal {
@@ -69,6 +71,10 @@ impl Terminal for FakeTerminal {
 
     fn remote_status(&self) -> Option<String> {
         self.remote.clone()
+    }
+
+    fn signalled(&self) -> Option<i32> {
+        self.signalled
     }
 }
 
@@ -116,6 +122,14 @@ mod tests {
         assert_eq!(t.switches, [7]);
         assert_eq!(t.focus_asks, [vec![1, 2]]);
         assert_eq!(t.poll_input(Duration::ZERO), Vec::<Input>::new());
+    }
+
+    #[test]
+    fn signalled_reports_the_settable_flag() {
+        let mut t = FakeTerminal::default();
+        assert_eq!(t.signalled(), None);
+        t.signalled = Some(1);
+        assert_eq!(t.signalled(), Some(1));
     }
 
     #[test]
