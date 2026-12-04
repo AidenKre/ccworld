@@ -12,6 +12,7 @@
 
 mod backdrop;
 mod entries;
+mod fleet_draw;
 mod font;
 mod gif;
 mod hud;
