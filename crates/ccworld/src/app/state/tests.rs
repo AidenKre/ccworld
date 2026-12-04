@@ -8,6 +8,7 @@ use crate::app::fake::FakeTerminal;
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::events::EventLine;
 use crate::model::types::{Activity, Snapshot};
+use crate::prefs::PrefsFile;
 use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
@@ -64,6 +65,9 @@ fn app(names: &Path) -> App {
         notifier,
         started_ms: START,
         date: Box::new(|_| None),
+        prefs: PrefsFile::load(names.with_file_name("settings.json")),
+        uid: 0,
+        home: String::new(),
     });
     let view = app.fleet.view(NOW);
     let input = ComposeInput {
