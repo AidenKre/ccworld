@@ -12,7 +12,7 @@ use ccworld_term::Rgb;
 use super::backdrop::{paint_skerries, paint_sky_and_sea};
 use super::canvas::Canvas;
 use super::fixed::{Fx, floor, fx};
-use super::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
+use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::shore::{paint_harbour, paint_snow};
 use super::spotlight::paint_spotlight;
@@ -59,6 +59,8 @@ pub struct Scene {
     sea_second: Option<u64>,
     /// The frame handed out by `paint`.
     frame: Canvas,
+    /// The ship sprites of the last frame: rebuilding them was most of a frame's cost.
+    sprites: SpriteCache,
 }
 
 impl Scene {
@@ -87,6 +89,7 @@ impl Scene {
             frame: sea.clone(),
             sea,
             sea_second: None,
+            sprites: SpriteCache::default(),
         }
     }
 
@@ -119,7 +122,7 @@ impl Scene {
         }
         let frame = &mut self.frame;
         frame.copy_from(&self.base);
-        let drawn = paint_fleet(frame, &self.view, input.ships, t);
+        let drawn = paint_fleet_cached(frame, &self.view, input.ships, t, &mut self.sprites);
         if let Some(ship) = input.spotlight.and_then(|i| drawn.get(i)) {
             paint_spotlight(frame, &self.view, self.lamp, ship.spot);
         }

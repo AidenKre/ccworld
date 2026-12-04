@@ -63,10 +63,69 @@ pub struct DrawnShip {
     pub spot: (i32, i32),
 }
 
-/// A ship's sprite and where it sits on this frame.
-struct Placed {
+/// Ship sprites built for earlier frames, so a ship that looks as it did last frame is not
+/// drawn from scratch again. Holds at most one sprite per ship of the last frame.
+#[derive(Debug, Default)]
+pub struct SpriteCache {
+    /// The sprites the last frame used.
+    kept: Vec<Built>,
+}
+
+impl SpriteCache {
+    /// The sprite of `draw` with a hull `len` pixels long: taken out of the cache if it is
+    /// there, built otherwise.
+    fn take(&mut self, len: i32, draw: &ShipDraw) -> Built {
+        let same = |b: &Built| b.len == len && b.mirror == draw.mirror && b.look == draw.look;
+        match self.kept.iter().position(same) {
+            Some(at) => self.kept.swap_remove(at),
+            None => Built::new(len, draw),
+        }
+    }
+}
+
+/// One ship's sprite, built for a hull length, a look and a facing.
+#[derive(Debug)]
+struct Built {
+    /// Hull length in pixels.
+    len: i32,
+    /// The look it was built for.
+    look: ShipLook,
+    /// Faces left.
+    mirror: bool,
     /// The sprite, already mirrored if the ship faces left.
     sprite: Sprite,
+    /// Lantern points on the sprite.
+    lanterns: Vec<(i32, i32)>,
+    /// The hull's first and last columns on the sprite.
+    hull: (i32, i32),
+}
+
+impl Built {
+    /// Builds the sprite of `draw` with a hull `len` pixels long.
+    fn new(len: i32, draw: &ShipDraw) -> Built {
+        let (sprite, lanterns) = oriented(ship_sprite(len, &draw.look), draw.mirror);
+        let (tw, th) = (sprite.width(), sprite.height());
+        // The hull is what touches the water: the two bottom rows.
+        let solid = |tx: i32| sprite.get(tx, th - 1).or(sprite.get(tx, th - 2)).is_some();
+        let hull: Vec<i32> = (0..tw).filter(|&tx| solid(tx)).collect();
+        Built {
+            len,
+            look: draw.look.clone(),
+            mirror: draw.mirror,
+            hull: (
+                hull.first().copied().unwrap_or(0),
+                hull.last().copied().unwrap_or(tw - 1),
+            ),
+            sprite,
+            lanterns,
+        }
+    }
+}
+
+/// A ship's sprite and where it sits on this frame.
+struct Placed<'a> {
+    /// The sprite, already mirrored if the ship faces left.
+    sprite: &'a Sprite,
     /// Left edge on the canvas.
     x: i32,
     /// Waterline row this frame, bob included.
@@ -79,7 +138,7 @@ struct Placed {
     mirror: bool,
 }
 
-impl Placed {
+impl Placed<'_> {
     /// Top row of the sprite on the canvas.
     fn top(&self) -> i32 {
         self.wl - self.sprite.height() + 1
@@ -108,12 +167,28 @@ pub fn paint_fleet(
     ships: &[ShipDraw],
     time: Fx,
 ) -> Vec<DrawnShip> {
+    paint_fleet_cached(canvas, view, ships, time, &mut SpriteCache::default())
+}
+
+/// `paint_fleet`, reusing the sprites in `cache` and leaving in it the ones this frame used.
+pub fn paint_fleet_cached(
+    canvas: &mut Canvas,
+    view: &View,
+    ships: &[ShipDraw],
+    time: Fx,
+    cache: &mut SpriteCache,
+) -> Vec<DrawnShip> {
     let mut order: Vec<usize> = (0..ships.len()).collect();
     order.sort_by_key(|&i| ships[i].y);
     let mut drawn = vec![None; ships.len()];
+    let mut used = Vec::with_capacity(ships.len());
     for i in order {
-        drawn[i] = Some(ship_on_sea(canvas, view, &ships[i], time));
+        let draw = &ships[i];
+        let built = cache.take(view.len(hull_len(draw.look.rig), 9), draw);
+        drawn[i] = Some(ship_on_sea(canvas, view, draw, &built, time));
+        used.push(built);
     }
+    cache.kept = used;
     drawn.into_iter().flatten().collect()
 }
 
@@ -127,23 +202,25 @@ fn oriented(s: ShipSprite, mirror: bool) -> (Sprite, Vec<(i32, i32)>) {
     (s.sprite.flip_h(), lanterns)
 }
 
-/// Draws one ship with everything around it.
-fn ship_on_sea(canvas: &mut Canvas, view: &View, draw: &ShipDraw, time: Fx) -> DrawnShip {
-    let len = view.len(hull_len(draw.look.rig), 9);
-    let (sprite, lanterns) = oriented(ship_sprite(len, &draw.look), draw.mirror);
+/// Draws one ship, from the sprite `built` for it, with everything around it.
+fn ship_on_sea(
+    canvas: &mut Canvas,
+    view: &View,
+    draw: &ShipDraw,
+    built: &Built,
+    time: Fx,
+) -> DrawnShip {
+    let sprite = &built.sprite;
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
     let bob = round(mul(179 * view.k, sin(mul(time, 538) + draw.phase)));
-    let mid = 3 + len / 2;
+    let mid = 3 + built.len / 2;
     let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
-    // The hull is what touches the water: the two bottom rows.
-    let solid = |tx: i32| sprite.get(tx, th - 1).or(sprite.get(tx, th - 2)).is_some();
-    let hull: Vec<i32> = (0..tw).filter(|&tx| solid(tx)).collect();
     let placed = Placed {
         x,
         wl: rest + bob,
-        hx0: x + hull.first().copied().unwrap_or(0),
-        hx1: x + hull.last().copied().unwrap_or(tw - 1),
+        hx0: x + built.hull.0,
+        hx1: x + built.hull.1,
         mirror: draw.mirror,
         sprite,
     };
@@ -156,7 +233,7 @@ fn ship_on_sea(canvas: &mut Canvas, view: &View, draw: &ShipDraw, time: Fx) -> D
         cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
-    glow(canvas, view, &placed, &lanterns);
+    glow(canvas, view, &placed, &built.lanterns);
     DrawnShip {
         x0: x,
         top: rest - th + 1,
