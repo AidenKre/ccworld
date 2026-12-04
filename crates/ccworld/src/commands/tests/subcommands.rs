@@ -1,0 +1,291 @@
+//! Tests for the subcommands that do not open a terminal: hook, statusline, setup, bench.
+
+use super::*;
+use crate::sys::{read_capped, read_capped_bytes};
+
+fn text_of(path: impl AsRef<Path>) -> String {
+    read_capped(path.as_ref(), 1 << 20).unwrap().unwrap()
+}
+
+fn bytes_of(path: &Path) -> Vec<u8> {
+    read_capped_bytes(path, 1 << 20).unwrap().unwrap()
+}
+
+const PERMISSION: &str = concat!(
+    r#"{"session_id":"s1","transcript_path":"/srv/a/s1.jsonl","cwd":"/srv/a","#,
+    r#""hook_event_name":"PermissionRequest","tool_name":"Bash","#,
+    r#""tool_input":{"command":"ls"}}"#
+);
+
+#[test]
+fn hook_appends_one_event_line_and_prints_nothing() {
+    let w = World::new();
+    let done = run(&w, PERMISSION, &["hook"]);
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "", "")
+    );
+    let file = w.state().join("events/s1.jsonl");
+    let text = text_of(file);
+    assert_eq!(text.lines().count(), 1);
+    assert!(text.contains("PermissionRequest"), "{text}");
+    assert!(text.contains("1700000000000"), "{text}");
+}
+
+#[test]
+fn hook_with_extra_arguments_still_exits_0_and_drains_stdin() {
+    let w = World::new();
+    let mut stdin = PERMISSION.as_bytes();
+    let done = run_with(
+        w.env(),
+        w.uid,
+        &mut stdin,
+        false,
+        &no_terminal,
+        &["hook", "extra"],
+    );
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "", "")
+    );
+    assert_eq!(stdin, b"");
+}
+
+#[test]
+fn hook_that_panics_drains_stdin() {
+    let w = World::new();
+    let mut stdin = PERMISSION.as_bytes();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let clock = || 5;
+    let mut ctx = Ctx {
+        env: w.env(),
+        stdin: &mut stdin,
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::new(),
+        uid: w.uid,
+        stdin_tty: false,
+        stdout_tty: false,
+        proc_exists: false,
+        open: &no_terminal,
+    };
+    assert_eq!(hook(&mut ctx, &|_, _, _| panic!("a step failed")), 0);
+    assert_eq!(stdin, b"");
+}
+
+#[test]
+fn hook_without_home_exits_0_silently_and_drains_stdin() {
+    let mut stdin = PERMISSION.as_bytes();
+    let done = run_with(
+        BTreeMap::new(),
+        1,
+        &mut stdin,
+        false,
+        &no_terminal,
+        &["hook"],
+    );
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "", "")
+    );
+    assert_eq!(stdin, b"");
+}
+
+#[test]
+fn hook_in_a_refused_state_directory_writes_nothing() {
+    let w = World::new();
+    fs::create_dir_all(w.state()).unwrap();
+    fs::set_permissions(w.state(), fs::Permissions::from_mode(0o777)).unwrap();
+    let done = run(&w, PERMISSION, &["hook"]);
+    assert_eq!((done.code, done.out.as_str()), (0, ""));
+    assert!(!w.state().join("events").exists());
+}
+
+#[test]
+fn hook_that_panics_still_exits_0_with_nothing_written() {
+    let w = World::new();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let clock = || 5;
+    let mut ctx = Ctx {
+        env: w.env(),
+        stdin: &mut io::empty(),
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::new(),
+        uid: w.uid,
+        stdin_tty: false,
+        stdout_tty: false,
+        proc_exists: false,
+        open: &no_terminal,
+    };
+    let ran = Cell::new(false);
+    let code = hook(&mut ctx, &|_, _, _| {
+        ran.set(true);
+        panic!("a step failed");
+    });
+    assert!(ran.get());
+    assert_eq!(code, 0);
+    assert!(out.is_empty() && err.is_empty());
+}
+
+const USAGE_JSON: &str =
+    r#"{"session_id":"s-1","rate_limits":{"five_hour":{"used_percentage":61,"resets_at":1000}}}"#;
+
+#[test]
+fn statusline_echoes_through_the_original_and_saves_the_snapshot() {
+    let w = World::new();
+    let done = run(&w, USAGE_JSON, &["statusline", "--", "cat"]);
+    assert_eq!((done.code, done.out.as_str()), (0, USAGE_JSON));
+    let saved = text_of(w.state().join("statusline/s-1.json"));
+    assert!(saved.contains("\"pct\":61"), "{saved}");
+}
+
+#[test]
+fn statusline_returns_the_originals_exit_status() {
+    let w = World::new();
+    assert_eq!(run(&w, "", &["statusline", "--", "exit 3"]).code, 3);
+}
+
+#[test]
+fn statusline_without_home_still_runs_the_original() {
+    let done = run_with(
+        BTreeMap::new(),
+        1,
+        &mut USAGE_JSON.as_bytes(),
+        false,
+        &no_terminal,
+        &["statusline", "--", "cat"],
+    );
+    assert_eq!((done.code, done.out.as_str()), (0, USAGE_JSON));
+}
+
+#[test]
+fn statusline_with_no_original_prints_nothing() {
+    let w = World::new();
+    let done = run(&w, USAGE_JSON, &["statusline"]);
+    assert_eq!((done.code, done.out.as_str()), (0, ""));
+}
+
+#[test]
+fn setup_then_remove_restores_the_settings_byte_for_byte() {
+    let w = World::new();
+    let file = w
+        .dir
+        .write(".claude/settings.json", "{\"theme\":\"dark\"}\n");
+    let before = bytes_of(&file);
+    let added = run(&w, "", &["setup", "--yes"]);
+    assert_eq!(added.code, 0, "{}", added.out);
+    let installed = text_of(&file);
+    assert!(installed.contains("/opt/bin/ccworld"), "{installed}");
+    let removed = run(&w, "", &["setup", "--remove", "--yes"]);
+    assert_eq!(removed.code, 0, "{}", removed.out);
+    assert_eq!(bytes_of(&file), before);
+}
+
+#[test]
+fn setup_asks_on_standard_input() {
+    let w = World::new();
+    let file = w.dir.write(".claude/settings.json", "{}\n");
+    let declined = run(&w, "n\n", &["setup"]);
+    assert_eq!(declined.code, 0);
+    assert_eq!(text_of(&file), "{}\n");
+    run(&w, "y\n", &["setup"]);
+    assert!(text_of(&file).contains("hook"));
+}
+
+#[test]
+fn setup_without_home_fails_on_stderr() {
+    let done = run_with(
+        BTreeMap::new(),
+        1,
+        &mut io::empty(),
+        false,
+        &no_terminal,
+        &["setup"],
+    );
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("HOME"), "{}", done.err);
+}
+
+#[test]
+fn a_bad_command_line_gives_2_with_the_usage_on_stderr() {
+    let w = World::new();
+    let done = run(&w, "", &["bogus"]);
+    assert_eq!(done.code, 2);
+    assert_eq!(done.out, "");
+    assert!(
+        done.err.contains("bogus") && done.err.contains(USAGE),
+        "{}",
+        done.err
+    );
+}
+
+#[test]
+fn bench_writes_one_report_line() {
+    let w = World::new();
+    let done = run(&w, "", &["bench", "--frames", "2"]);
+    assert_eq!(done.code, 0);
+    assert!(done.out.starts_with("frames 2 "), "{}", done.out);
+    assert_eq!(done.out.lines().count(), 1);
+}
+
+#[test]
+fn bench_live_runs_in_a_directory_that_is_removed_afterwards() {
+    let w = World::new();
+    let scratch = w.dir.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let mut env = w.env();
+    env.insert("TMPDIR".to_string(), scratch.display().to_string());
+    let done = run_with(
+        env,
+        w.uid,
+        &mut io::empty(),
+        false,
+        &no_terminal,
+        &["bench", "--frames", "1", "--live", "1"],
+    );
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.contains("live: first frame"), "{}", done.out);
+    // One second is about five ticks; the default minute would show about three hundred.
+    let frames: u32 = done
+        .out
+        .split("frames ")
+        .nth(2)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(u32::MAX);
+    assert!((1..40).contains(&frames), "{}", done.out);
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[test]
+fn bench_live_failure_is_reported_on_stderr() {
+    let w = World::new();
+    let mut env = w.env();
+    env.insert("TMPDIR".to_string(), "/nonexistent/scratch".to_string());
+    let done = run_with(
+        env,
+        w.uid,
+        &mut io::empty(),
+        false,
+        &no_terminal,
+        &["bench", "--frames", "1", "--live", "1"],
+    );
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("live bench failed"), "{}", done.err);
+}
+
+#[test]
+fn status_keeps_a_byte_and_turns_anything_else_into_1() {
+    assert_eq!((status(0), status(3), status(255)), (0, 3, 255));
+    assert_eq!((status(256), status(-1)), (1, 1));
+}
+
+#[test]
+fn temp_dir_is_tmpdir_else_tmp() {
+    let with = BTreeMap::from([("TMPDIR".to_string(), "/x/y".to_string())]);
+    assert_eq!(temp_dir(&with), PathBuf::from("/x/y"));
+    assert_eq!(temp_dir(&BTreeMap::new()), PathBuf::from("/tmp"));
+}
