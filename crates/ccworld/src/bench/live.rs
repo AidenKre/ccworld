@@ -28,6 +28,9 @@ use crate::paths::Paths;
 const LINE_BYTES: usize = 512;
 /// First pid of the synthetic sessions; the probe never asks the system about them.
 const FIRST_PID: u32 = 40_000;
+/// The longest run: the terminal keeps one count and one instant per frame, so a cap on the
+/// seconds is a cap on its memory (18,000 frames, under 0.5 MB) and the report needs no sampling.
+pub const MAX_SECS: u32 = 3600;
 /// A gap between two frames longer than this many ticks counts as a late tick.
 const LATE_TICKS: u64 = 2;
 
@@ -38,6 +41,8 @@ pub struct NullTerminal {
     size: (u16, u16),
     /// Bytes the diffs would have written.
     bytes: u64,
+    /// Notifications sent.
+    notices: u64,
     /// Frames presented.
     frames: u64,
     /// The frame shown last, which the next diff starts from.
@@ -60,6 +65,7 @@ impl NullTerminal {
         NullTerminal {
             size: (cols, rows),
             bytes: 0,
+            notices: 0,
             frames: 0,
             prev: None,
             per_frame: Vec::new(),
@@ -73,6 +79,11 @@ impl NullTerminal {
     /// Total bytes the frames presented so far would have written.
     pub fn bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// How many notifications were sent.
+    pub fn notices(&self) -> u64 {
+        self.notices
     }
 
     /// How many frames were presented.
@@ -116,6 +127,7 @@ impl Terminal for NullTerminal {
     }
 
     fn notify(&mut self, _n: &Notification) -> io::Result<()> {
+        self.notices += 1;
         Ok(())
     }
 
@@ -242,6 +254,11 @@ pub fn build_state(root: &Path, spec: &LiveSpec, now_ms: u64) -> io::Result<()> 
     Ok(())
 }
 
+/// The second a session started at `started_ms` is reported to have, as the probe answers it.
+fn start_second(started_ms: u64) -> u64 {
+    started_ms / 1000
+}
+
 /// Ticks in `secs` seconds.
 fn ticks_for(secs: u32) -> u64 {
     u64::from(secs) * 1000 / TICK_MS
@@ -256,8 +273,11 @@ fn late_ticks(gaps_ms: &[u64]) -> u64 {
 }
 
 /// Runs the real app for `spec.secs` seconds on the real clock over the state `build_state`
-/// writes under `root` (which must not be a real home), and writes one report line to `out`.
+/// writes under `root` (which must not be a real home), and writes one report line to `out`. Fails with `InvalidInput` for more than [`MAX_SECS`] seconds.
 pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result<LiveReport> {
+    if spec.secs > MAX_SECS {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let started = now_ms();
     build_state(root, spec, started)?;
     let paths = paths_of(root);
@@ -270,7 +290,7 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
         date: Box::new(|_| None),
     });
     // Every synthetic pid is alive and started when its file says.
-    let start_s = started / 1000;
+    let start_s = start_second(started);
     let probe: Probe = Box::new(move |pids, _| pids.iter().map(|&p| (p, start_s)).collect());
     let mut sources = Sources::new(paths.clone(), probe, true, Slow::new(paths));
     let mut term = NullTerminal::new(COLS, ROWS);
@@ -304,157 +324,4 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::claude::sessions::read_sessions;
-    use crate::testutil::TempDir;
-    use ccworld_term::{Cell, Rgb, Style};
-
-    fn frame(ch: char) -> Frame {
-        let style = Style {
-            fg: Rgb { r: 9, g: 9, b: 9 },
-            bg: Rgb { r: 0, g: 0, b: 0 },
-            bold: false,
-        };
-        let mut f = Frame::new(6, 3, Cell::Glyph { ch: ' ', style });
-        f.set(2, 1, Cell::Glyph { ch, style });
-        f
-    }
-
-    fn sizes(dir: &Path) -> Vec<u64> {
-        let mut out = Vec::new();
-        for e in fs::read_dir(dir).unwrap().flatten() {
-            if e.path().is_dir() {
-                out.extend(sizes(&e.path()));
-            } else {
-                out.push(e.metadata().unwrap().len());
-            }
-        }
-        out.sort_unstable();
-        out
-    }
-
-    #[test]
-    fn build_state_writes_valid_sessions_events_and_transcripts() {
-        let dir = TempDir::new("live-build");
-        let spec = LiveSpec {
-            secs: 1,
-            sessions: 3,
-            transcript_bytes: 4096,
-        };
-        build_state(dir.path(), &spec, 1_700_000_000_000).unwrap();
-        let files = read_sessions(&paths_of(dir.path()).sessions_dir());
-        let ids: Vec<&str> = files.iter().map(|f| f.session_id.as_str()).collect();
-        assert_eq!(ids, ["live-000", "live-001", "live-002"]);
-        assert_eq!(files[1].pid, FIRST_PID + 1);
-        assert_eq!(files[0].started_at_ms, Some(1_700_000_000_000));
-        let events = fs::read_to_string(dir.path().join("state/events/live-002.jsonl")).unwrap();
-        assert_eq!(events.lines().count(), 2);
-        let big: Vec<u64> = sizes(&dir.path().join(".claude/projects"));
-        assert_eq!(big.len(), 3);
-        assert!(
-            big.iter().all(|&n| (4096..4096 + 512).contains(&n)),
-            "{big:?}"
-        );
-    }
-
-    #[test]
-    fn a_transcript_is_whole_lines_of_numbered_replies() {
-        let text = transcript_text(LINE_BYTES as u64 * 2 + 1);
-        assert_eq!(text.len(), LINE_BYTES * 3);
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 3);
-        for (n, line) in lines.iter().enumerate() {
-            assert_eq!(line.len() + 1, LINE_BYTES);
-            assert!(line.contains(&format!("\"id\":\"m-{n}\"")), "{line}");
-        }
-    }
-
-    #[test]
-    fn a_session_starts_with_two_events_stamped_and_named() {
-        let dir = TempDir::new("live-events");
-        write_session(dir.path(), "s-1", 77, 10, 123_456).unwrap();
-        let text = fs::read_to_string(dir.path().join("state/events/s-1.jsonl")).unwrap();
-        let got: Vec<(u64, String, String)> = text
-            .lines()
-            .map(|l| crate::events::decode(l).unwrap())
-            .map(|e| (e.ts_ms, e.event, e.session_id))
-            .collect();
-        let want = |event: &str| (123_456, event.to_string(), "s-1".to_string());
-        assert_eq!(got, [want("SessionStart"), want("UserPromptSubmit")]);
-    }
-
-    #[test]
-    fn ticks_follow_the_seconds_and_late_ones_exceed_two_ticks() {
-        assert_eq!(ticks_for(0), 0);
-        assert_eq!(ticks_for(3), 15);
-        let two = LATE_TICKS * TICK_MS;
-        assert_eq!(late_ticks(&[0, two - 1, two, two + 1, 10 * two]), 2);
-    }
-
-    #[test]
-    fn build_state_twice_leaves_the_same_state() {
-        let dir = TempDir::new("live-twice");
-        let spec = LiveSpec {
-            secs: 1,
-            sessions: 2,
-            transcript_bytes: 1024,
-        };
-        build_state(dir.path(), &spec, 5_000).unwrap();
-        let first = sizes(dir.path());
-        build_state(dir.path(), &spec, 5_000).unwrap();
-        assert_eq!(sizes(dir.path()), first);
-        assert_eq!(first.len(), 6);
-    }
-
-    #[test]
-    fn null_terminal_counts_what_diff_writes() {
-        let (a, b) = (frame('a'), frame('b'));
-        let mut want = Vec::new();
-        diff(None, &a, Caps { text_scale: true }, &mut want);
-        let first = want.len() as u64;
-        diff(Some(&a), &b, Caps { text_scale: true }, &mut want);
-        let mut t = NullTerminal::new(6, 3);
-        t.present(&a).unwrap();
-        assert_eq!((t.bytes(), t.frames()), (first, 1));
-        t.present(&b).unwrap();
-        assert_eq!((t.bytes(), t.frames()), (want.len() as u64, 2));
-        assert_eq!(t.per_frame, [first, want.len() as u64 - first]);
-        assert!(t.first_ms.is_some());
-        assert_eq!(t.size(), (6, 3));
-        assert!(t.caps().text_scale);
-        assert_eq!(t.remote_status(), None);
-    }
-
-    #[test]
-    fn null_terminal_answers_a_focus_check_with_nothing_focused() {
-        let mut t = NullTerminal::new(6, 3);
-        assert_eq!(t.poll_input(Duration::ZERO), Vec::<Input>::new());
-        t.request_focused(&[7]);
-        assert_eq!(
-            t.poll_input(Duration::ZERO),
-            [Input::Focused { pids: vec![] }]
-        );
-        assert_eq!(t.poll_input(Duration::ZERO), Vec::<Input>::new());
-    }
-
-    #[test]
-    fn run_live_writes_one_labelled_line_and_presents_frames() {
-        let dir = TempDir::new("live-run");
-        let spec = LiveSpec {
-            secs: 1,
-            sessions: 3,
-            transcript_bytes: 64 << 10,
-        };
-        let mut out = Vec::new();
-        let report = run_live(dir.path(), &spec, &mut out).unwrap();
-        let line = String::from_utf8(out).unwrap();
-        assert_eq!(line.lines().count(), 1);
-        for label in ["first frame ms", "frames", "bytes", "late ticks"] {
-            assert!(line.contains(label), "{label} missing from {line}");
-        }
-        assert_eq!(report.frames, 5);
-        assert!(report.bytes.max > 0);
-        assert!(line.contains(&format!("frames {}", report.frames)));
-    }
-}
+mod tests;

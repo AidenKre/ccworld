@@ -226,6 +226,12 @@ impl Fleet {
         self.names().remove(id)
     }
 
+    /// How many unknown ids have events waiting for a session file, for the soak test.
+    #[must_use]
+    pub fn pending_ids(&self) -> usize {
+        self.pending.len()
+    }
+
     /// The live session ids in start order; a file without a start time sorts last.
     #[must_use]
     pub fn live_ids(&self) -> Vec<String> {

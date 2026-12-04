@@ -119,6 +119,11 @@ impl Sources {
         (self.events.tracked(), self.transcripts.len())
     }
 
+    /// Transcript paths the hooks named and compaction points held, for the soak test.
+    pub fn cache_sizes(&self) -> (usize, usize) {
+        (self.hook_paths.len(), self.points.len())
+    }
+
     /// Runs the jobs that are due at `now_ms` and returns what they found. The first poll runs
     /// all of them. Only the live sessions are listed, and only transcript facts that changed
     /// are included. `focused` is left empty.
