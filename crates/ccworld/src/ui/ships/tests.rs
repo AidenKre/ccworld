@@ -1,0 +1,262 @@
+use std::collections::BTreeSet;
+
+use ccworld_term::Rgb;
+
+use super::*;
+use crate::model::types::{BlockReason, Context};
+use crate::world::layout::{FISHING, PIER};
+
+fn session(id: &str, activity: Activity) -> Session {
+    Session {
+        id: id.to_string(),
+        pid: 1,
+        cwd: "/w".into(),
+        name: id.to_string(),
+        activity,
+        model: None,
+        branch: None,
+        context: None,
+        tokens_per_sec: 0,
+        subagents: 0,
+        turn_started_ms: None,
+        doing: None,
+        usage_share_pct: None,
+        hooks_seen: true,
+        compaction: None,
+    }
+}
+
+fn blocked(since_ms: u64) -> Activity {
+    Activity::Blocked {
+        reason: BlockReason::Question,
+        since_ms,
+    }
+}
+
+fn view(ships: Vec<Session>) -> FleetView {
+    FleetView {
+        total: ships.len(),
+        ships,
+        ..FleetView::default()
+    }
+}
+
+fn one(activity: Activity) -> Placed {
+    let mut layout = Layout::new();
+    let mut found = ship_draws(&view(vec![session("a", activity)]), &mut layout);
+    assert_eq!(found.len(), 1);
+    found.remove(0)
+}
+
+/// Sails, flag, masthead, wake, cable.
+type Summary = (Sails, Option<Rgb>, Option<Rgb>, bool, bool);
+
+fn summary(p: &Placed) -> Summary {
+    let l = &p.draw.look;
+    (l.sails, l.flag, l.masthead, p.draw.wake, p.draw.cable)
+}
+
+#[test]
+fn working_sets_sails_with_a_wake() {
+    let p = one(Activity::Working);
+    assert_eq!(summary(&p), (Sails::Set, None, None, true, false));
+}
+
+#[test]
+fn blocked_shows_half_sails_and_a_yellow_flag() {
+    let p = one(blocked(1));
+    assert_eq!(
+        summary(&p),
+        (Sails::Half, Some(FLAG_BLOCKED), None, false, false)
+    );
+}
+
+#[test]
+fn done_furls_with_a_gold_lantern_and_a_cable() {
+    let p = one(Activity::Done { since_ms: 1 });
+    assert_eq!(
+        summary(&p),
+        (Sails::Furled, None, Some(LANTERN_DONE), false, true)
+    );
+}
+
+#[test]
+fn anchored_furls_with_a_cable() {
+    let p = one(Activity::Anchored { since_ms: 1 });
+    assert_eq!(summary(&p), (Sails::Furled, None, None, false, true));
+}
+
+#[test]
+fn limited_furls_with_a_cable() {
+    let p = one(Activity::Limited {
+        resets_at_s: 9,
+        since_ms: 1,
+    });
+    assert_eq!(summary(&p), (Sails::Furled, None, None, false, true));
+}
+
+#[test]
+fn error_shows_half_sails_and_a_red_flag() {
+    let p = one(Activity::Error {
+        message: "x".into(),
+        since_ms: 1,
+    });
+    assert_eq!(
+        summary(&p),
+        (Sails::Half, Some(FLAG_ERROR), None, false, false)
+    );
+}
+
+fn with_context(used: u64, point: Option<u64>) -> ShipLook {
+    let mut s = session("a", Activity::Working);
+    s.context = Some(Context {
+        used_tokens: used,
+        point_tokens: point,
+    });
+    ship_look(&s)
+}
+
+#[test]
+fn ports_turn_red_at_ninety_percent() {
+    let l = with_context(89, Some(100));
+    assert_eq!((l.ports_lit, l.ports_red), (89 * 256 / 100, false));
+    let l = with_context(90, Some(100));
+    assert_eq!((l.ports_lit, l.ports_red), (90 * 256 / 100, true));
+}
+
+#[test]
+fn ports_without_a_point_or_context_are_dark() {
+    let l = with_context(500, None);
+    assert_eq!((l.ports_lit, l.ports_red), (0, false));
+    let l = ship_look(&session("a", Activity::Working));
+    assert_eq!((l.ports_lit, l.ports_red), (0, false));
+}
+
+#[test]
+fn ports_saturate_at_all_lit() {
+    let l = with_context(150, Some(100));
+    assert_eq!((l.ports_lit, l.ports_red), (256, true));
+}
+
+#[test]
+fn rigs_follow_the_model_name() {
+    let r = rig_for_model;
+    assert_eq!(r(Some("claude-opus-4-7")), Rig::Ship);
+    assert_eq!(r(Some("Fable-5")), Rig::Ship);
+    assert_eq!(r(Some("claude-sonnet-5")), Rig::Brig);
+    assert_eq!(r(Some("claude-haiku-5-5")), Rig::Sloop);
+    assert_eq!(r(Some("gpt")), Rig::Brig);
+    assert_eq!(r(None), Rig::Brig);
+}
+
+#[test]
+fn zones_map_to_areas() {
+    assert_eq!(area_for(Zone::Fishing), Area::Fishing);
+    assert_eq!(area_for(Zone::Anchorage), Area::Anchorage);
+    assert_eq!(area_for(Zone::Pier), Area::Pier);
+}
+
+#[test]
+fn the_seed_is_fnv1a() {
+    assert_eq!(seed_for(""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(seed_for("abc"), 0xe71f_a219_0541_574b);
+}
+
+#[test]
+fn the_phase_comes_from_the_seed() {
+    let p = one(Activity::Working);
+    let want = i32::try_from(seed_for("a") % 1608).unwrap_or(-1);
+    assert_eq!(p.draw.phase, want);
+    assert_eq!(p.draw.look.seed, seed_for("a"));
+}
+
+#[test]
+fn a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right() {
+    let ships: Vec<Session> = (0..=PIER.len())
+        .map(|i| session(&format!("s{i}"), blocked(i as u64)))
+        .collect();
+    let mut layout = Layout::new();
+    let placed = ship_draws(&view(ships), &mut layout);
+    assert_eq!(placed.len(), PIER.len());
+    let idx: BTreeSet<usize> = placed.iter().map(|p| p.ship_idx).collect();
+    assert_eq!(idx.len(), PIER.len());
+    for p in &placed {
+        assert_eq!(p.draw.look.seed, seed_for(&format!("s{}", p.ship_idx)));
+    }
+}
+
+#[test]
+fn an_unplaced_ship_does_not_shift_later_indices() {
+    let mut ships: Vec<Session> = (0..PIER.len())
+        .map(|i| session(&format!("s{i}"), blocked(i as u64)))
+        .collect();
+    ships.push(session("late", blocked(99)));
+    ships.push(session("w", Activity::Working));
+    let mut layout = Layout::new();
+    let placed = ship_draws(&view(ships), &mut layout);
+    assert_eq!(placed.last().map(|p| p.ship_idx), Some(PIER.len() + 1));
+    assert!(placed.iter().all(|p| p.ship_idx != PIER.len()));
+}
+
+#[test]
+fn an_error_ship_keeps_its_slot_across_calls() {
+    let mut layout = Layout::new();
+    let first = ship_draws(&view(vec![session("a", blocked(1))]), &mut layout);
+    let err = Activity::Error {
+        message: "x".into(),
+        since_ms: 2,
+    };
+    let second = ship_draws(&view(vec![session("a", err.clone())]), &mut layout);
+    let third = ship_draws(&view(vec![session("a", err)]), &mut layout);
+    for p in [&second[0], &third[0]] {
+        assert_eq!((p.draw.x, p.draw.y), (first[0].draw.x, first[0].draw.y));
+    }
+}
+
+#[test]
+fn slot_mirror_and_label_side_reach_the_draw() {
+    let mut layout = Layout::new();
+    let placed = ship_draws(&view(vec![session("a", Activity::Working)]), &mut layout);
+    let slot = FISHING
+        .iter()
+        .find(|s| s.x == placed[0].draw.x && s.y == placed[0].draw.y);
+    assert!(slot.is_some(), "a working ship lies in a fishing slot");
+    let slot = slot.copied().unwrap_or(FISHING[0]);
+    assert_eq!(placed[0].draw.mirror, slot.mirror);
+    assert_eq!(placed[0].label_above, slot.label_above);
+}
+
+fn spot(ships: Vec<Session>, selected: Option<&str>) -> Option<usize> {
+    spotlight_target(&view(ships), selected)
+}
+
+#[test]
+fn the_spotlight_prefers_the_selected_blocked_ship() {
+    let ships = vec![session("a", blocked(5)), session("b", blocked(9))];
+    assert_eq!(spot(ships, Some("b")), Some(1));
+}
+
+#[test]
+fn the_spotlight_falls_to_the_longest_waiting() {
+    let ships = vec![
+        session("a", blocked(9)),
+        session("w", Activity::Working),
+        session("b", blocked(5)),
+    ];
+    assert_eq!(spot(ships.clone(), Some("w")), Some(2));
+    assert_eq!(spot(ships.clone(), Some("zzz")), Some(2));
+    assert_eq!(spot(ships, None), Some(2));
+}
+
+#[test]
+fn the_spotlight_is_dark_without_a_blocked_ship() {
+    let limited = Activity::Limited {
+        resets_at_s: 1,
+        since_ms: 0,
+    };
+    let ships = vec![
+        session("a", limited),
+        session("b", Activity::Done { since_ms: 1 }),
+    ];
+    assert_eq!(spot(ships, Some("a")), None);
+}
