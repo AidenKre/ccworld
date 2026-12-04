@@ -42,11 +42,17 @@ fn view(ships: Vec<Session>) -> FleetView {
     }
 }
 
+/// By then a ship first drawn at 0 has sailed in and lies in its slot.
+const SETTLED: u64 = 6_000;
+
+/// The one ship of a session in `activity`, once it lies in its slot.
 fn one(activity: Activity) -> Placed {
     let mut harbour = Harbour::default();
-    let mut found = ship_draws(&view(vec![session("a", activity)]), &mut harbour, 0);
-    assert_eq!(found.len(), 1);
-    found.remove(0)
+    let v = view(vec![session("a", activity)]);
+    ship_draws(&v, &mut harbour, 0);
+    let mut found = ship_draws(&v, &mut harbour, SETTLED);
+    assert_eq!((found.placed.len(), found.ghosts.len()), (1, 0));
+    found.placed.remove(0)
 }
 
 /// Sails, flag, masthead, wake, cable.
@@ -177,7 +183,7 @@ fn a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right() {
         .map(|i| session(&format!("s{i}"), blocked(i as u64)))
         .collect();
     let mut harbour = Harbour::default();
-    let placed = ship_draws(&view(ships), &mut harbour, 0);
+    let placed = ship_draws(&view(ships), &mut harbour, 0).placed;
     assert_eq!(placed.len(), PIER.len());
     let idx: BTreeSet<usize> = placed.iter().map(|p| p.ship_idx).collect();
     assert_eq!(idx.len(), PIER.len());
@@ -194,7 +200,7 @@ fn an_unplaced_ship_does_not_shift_later_indices() {
     ships.push(session("late", blocked(99)));
     ships.push(session("w", Activity::Working));
     let mut harbour = Harbour::default();
-    let placed = ship_draws(&view(ships), &mut harbour, 0);
+    let placed = ship_draws(&view(ships), &mut harbour, 0).placed;
     assert_eq!(placed.last().map(|p| p.ship_idx), Some(PIER.len() + 1));
     assert!(placed.iter().all(|p| p.ship_idx != PIER.len()));
 }
@@ -202,26 +208,32 @@ fn an_unplaced_ship_does_not_shift_later_indices() {
 #[test]
 fn an_error_ship_keeps_its_slot_across_calls() {
     let mut harbour = Harbour::default();
-    let first = ship_draws(&view(vec![session("a", blocked(1))]), &mut harbour, 0);
+    let calm = view(vec![session("a", blocked(1))]);
+    ship_draws(&calm, &mut harbour, 0);
+    let first = ship_draws(&calm, &mut harbour, SETTLED).placed;
     let err = Activity::Error {
         message: "x".into(),
         since_ms: 2,
     };
-    let second = ship_draws(&view(vec![session("a", err.clone())]), &mut harbour, 0);
-    let third = ship_draws(&view(vec![session("a", err)]), &mut harbour, 0);
-    for p in [&second[0], &third[0]] {
+    let second = ship_draws(
+        &view(vec![session("a", err.clone())]),
+        &mut harbour,
+        SETTLED + 200,
+    );
+    let third = ship_draws(&view(vec![session("a", err)]), &mut harbour, SETTLED + 400);
+    assert!(
+        PIER.iter()
+            .any(|s| (s.x, s.y) == (first[0].draw.x, first[0].draw.y))
+    );
+    for p in [&second.placed[0], &third.placed[0]] {
         assert_eq!((p.draw.x, p.draw.y), (first[0].draw.x, first[0].draw.y));
+        assert!(!p.draw.fx.underway);
     }
 }
 
 #[test]
 fn slot_mirror_and_label_side_reach_the_draw() {
-    let mut harbour = Harbour::default();
-    let placed = ship_draws(
-        &view(vec![session("a", Activity::Working)]),
-        &mut harbour,
-        0,
-    );
+    let placed = [one(Activity::Working)];
     let slot = FISHING
         .iter()
         .find(|s| s.x == placed[0].draw.x && s.y == placed[0].draw.y);
@@ -270,7 +282,8 @@ fn the_spotlight_is_dark_without_a_blocked_ship() {
 fn every_placed_ship_carries_its_key_and_its_effects() {
     let mut harbour = Harbour::default();
     let calm = vec![session("a", Activity::Working), session("b", blocked(1))];
-    ship_draws(&view(calm), &mut harbour, 0);
+    ship_draws(&view(calm.clone()), &mut harbour, 0);
+    ship_draws(&view(calm), &mut harbour, SETTLED);
     let mut busy = session("a", Activity::Working);
     busy.tokens_per_sec = 95;
     busy.subagents = 3;
@@ -279,8 +292,8 @@ fn every_placed_ship_carries_its_key_and_its_effects() {
         since_ms: 1_500,
     };
     let v = view(vec![busy, session("b", burning)]);
-    ship_draws(&v, &mut harbour, 2_000);
-    let placed = ship_draws(&v, &mut harbour, 2_600);
+    ship_draws(&v, &mut harbour, SETTLED + 2_000);
+    let placed = ship_draws(&v, &mut harbour, SETTLED + 2_600).placed;
     let keys: Vec<u64> = placed.iter().map(|p| p.draw.key).collect();
     assert_eq!(keys, [seed_for("a"), seed_for("b")]);
     let fx: Vec<ShipFx> = placed.iter().map(|p| p.draw.fx).collect();
@@ -301,6 +314,7 @@ fn every_placed_ship_carries_its_key_and_its_effects() {
     ];
     assert_eq!(fx, want);
     assert_eq!(harbour.fx.len(), 2);
-    ship_draws(&view(Vec::new()), &mut harbour, 3_000);
+    let gone = ship_draws(&view(Vec::new()), &mut harbour, SETTLED + 3_000);
     assert_eq!(harbour.fx.len(), 0);
+    assert_eq!((gone.placed.len(), gone.ghosts.len()), (0, 2));
 }

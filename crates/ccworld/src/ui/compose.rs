@@ -10,7 +10,7 @@ use crate::render::octant::{TextCell, encode, overlay_text};
 use crate::ui::hud::{Hud, draw_hud};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
-use crate::ui::ships::{Harbour, Placed, ship_draws, spotlight_target};
+use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
 use crate::world::scene::{Scene, SceneInput};
 
@@ -88,7 +88,7 @@ pub struct Composer {
     scenes: Vec<(i32, Scene)>,
     /// Which slot each session holds and when its effects began.
     harbour: Harbour,
-    /// (id, x, y) of every drawn ship's spotlight spot, in picture pixels.
+    /// (id, x, y) of every placed ship's spotlight spot, in picture pixels.
     positions: Vec<(String, i32, i32)>,
 }
 
@@ -113,7 +113,8 @@ impl Composer {
         frame
     }
 
-    /// The spot of each drawn ship in the last frame as (id, x, y) in picture pixels.
+    /// The spot of each placed ship in the last frame as (id, x, y) in picture pixels; ships
+    /// sailing off are not in it.
     #[must_use]
     pub fn positions(&self) -> &[(String, i32, i32)] {
         &self.positions
@@ -122,9 +123,13 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
-        let placed = ship_draws(view, &mut self.harbour, input.t_ms);
-        let mut sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
-        self.harbour.motion.advance(&mut sprites, input.t_ms);
+        let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        // Ghosts go last, so the boxes the scene returns start with `placed`'s, in order.
+        let sprites: Vec<_> = placed
+            .iter()
+            .map(|p| p.draw.clone())
+            .chain(ghosts)
+            .collect();
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, input.selected)
             .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
@@ -144,23 +149,29 @@ impl Composer {
             SHADE,
             PANEL_ALPHA,
         );
-        let boxes: Vec<LabelBox> = placed
+        // A ship still wholly off the picture, sailing in, gets no label: the label would be
+        // pinned to the picture's edge with no ship beside it.
+        let (labelled, boxes): (Vec<&Placed>, Vec<LabelBox>) = placed
             .iter()
             .zip(&drawn)
-            .map(|(p, d)| LabelBox {
-                x0: d.x0,
-                top: d.top,
-                x1: d.x1,
-                waterline: d.waterline,
-                above: p.label_above,
+            .filter(|(_, d)| d.x1 >= 0 && d.x0 < w)
+            .map(|(p, d)| {
+                let b = LabelBox {
+                    x0: d.x0,
+                    top: d.top,
+                    x1: d.x1,
+                    waterline: d.waterline,
+                    above: p.label_above,
+                };
+                (p, b)
             })
-            .collect();
+            .unzip();
         self.positions = placed
             .iter()
             .zip(&drawn)
             .map(|(p, d)| (view.ships[p.ship_idx].id.clone(), d.spot.0, d.spot.1))
             .collect();
-        let grid = label_grid(input, &placed, &boxes, cell);
+        let grid = label_grid(input, &labelled, &boxes, cell);
         let cells: Vec<TextCell> = grid
             .cells()
             .into_iter()
@@ -186,10 +197,11 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     &mut scenes[at].1
 }
 
-/// The text layer: top bar and panel, one label per placed ship, corners on the selected one.
+/// The text layer: top bar and panel, one label per ship of `placed`, corners on the selected
+/// one.
 fn label_grid(
     input: &ComposeInput,
-    placed: &[Placed],
+    placed: &[&Placed],
     boxes: &[LabelBox],
     cell: (i32, i32),
 ) -> TextGrid {

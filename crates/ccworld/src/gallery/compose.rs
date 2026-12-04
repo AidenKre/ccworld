@@ -19,6 +19,9 @@ const ROWS: u16 = 40;
 const CELL: (u16, u16) = (6, 8);
 /// The clock all frames start from, in milliseconds.
 const NOW_MS: u64 = 1_700_006_400_000;
+/// The animation clock of the first frame. The fleet is composed every 200 ms from 0 off the
+/// record first, so its ships have sailed in and lie in their slots.
+const WARM_MS: u64 = 6_000;
 /// Frames per second: the main loop's rate.
 const FPS: u64 = 5;
 /// Frames each selection lasts.
@@ -85,7 +88,8 @@ fn session(id: &str, model: &str, activity: Activity) -> Session {
     }
 }
 
-/// The composed frame for `view` with `selected`, at frame number `i` of the story.
+/// The composed frame for `view` with `selected`, at frame number `i` of the story: `i`
+/// fifths of a second after `NOW_MS`, on the animation clock from `WARM_MS`.
 fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) -> Frame {
     let t = i * 1000 / FPS;
     let input = ComposeInput {
@@ -95,9 +99,27 @@ fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) ->
         notices: &[],
         now_ms: NOW_MS + t,
         offset_at: &|_| 0,
-        t_ms: t,
+        t_ms: WARM_MS + t,
     };
     composer.compose(&input, COLS, ROWS, Caps::default())
+}
+
+/// A composer that has drawn `view` every 200 ms up to `WARM_MS`, so its ships lie in place.
+fn warmed(view: &FleetView) -> Composer {
+    let mut composer = Composer::new();
+    for t_ms in (0..WARM_MS).step_by(200) {
+        let input = ComposeInput {
+            view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms: NOW_MS + t_ms - WARM_MS,
+            offset_at: &|_| 0,
+            t_ms,
+        };
+        composer.compose(&input, COLS, ROWS, Caps::default());
+    }
+    composer
 }
 
 /// A fleet of `ships`.
@@ -123,22 +145,27 @@ fn stage(n: u64) -> Activity {
     }
 }
 
+/// The fleet of the states entry at stage `n`: api in `stage(n)` among two that keep their own.
+fn states_view(n: u64) -> FleetView {
+    fleet(vec![
+        session("api", "opus", stage(n)),
+        session("web", "haiku", Activity::Working),
+        session(
+            "docs",
+            "sonnet",
+            Activity::Anchored {
+                since_ms: NOW_MS - 600_000,
+            },
+        ),
+    ])
+}
+
 /// Four states of one session among two that keep their own.
 fn states() -> Vec<RgbFrame> {
-    let mut composer = Composer::new();
+    let mut composer = warmed(&states_view(0));
     (0..4 * STATE_HOLD)
         .map(|i| {
-            let view = fleet(vec![
-                session("api", "opus", stage(i / STATE_HOLD)),
-                session("web", "haiku", Activity::Working),
-                session(
-                    "docs",
-                    "sonnet",
-                    Activity::Anchored {
-                        since_ms: NOW_MS - 600_000,
-                    },
-                ),
-            ]);
+            let view = states_view(i / STATE_HOLD);
             raster(&compose(&mut composer, &view, "api", i), CELL.0, CELL.1)
         })
         .collect()
@@ -164,8 +191,8 @@ fn selection_fleet() -> FleetView {
 
 /// The selection moving across four working ships of the three rigs.
 fn selection() -> Vec<RgbFrame> {
-    let mut composer = Composer::new();
     let view = selection_fleet();
+    let mut composer = warmed(&view);
     (0..4 * HOLD / 2)
         .map(|i| {
             raster(
@@ -243,7 +270,7 @@ mod tests {
                 .map(|id| session(id, "opus", Activity::Working))
                 .collect(),
         );
-        let mut c = Composer::new();
+        let mut c = warmed(&view);
         let spots: Vec<_> = VISITS
             .iter()
             .map(|id| corner(&compose(&mut c, &view, id, 0)))
@@ -263,7 +290,7 @@ mod tests {
     #[test]
     fn no_other_label_sits_between_the_corners_of_the_selected_ship() {
         let view = selection_fleet();
-        let mut c = Composer::new();
+        let mut c = warmed(&view);
         for id in VISITS {
             let f = compose(&mut c, &view, id, 0);
             let (col, r) = corner(&f).expect("corners");
@@ -292,7 +319,7 @@ mod tests {
             notices: &[],
             now_ms: NOW_MS + 10_000,
             offset_at: &|_| 0,
-            t_ms: 10_000,
+            t_ms: WARM_MS + 10_000,
         };
         let want = Composer::new().compose(&input, COLS, ROWS, Caps::default());
         assert_eq!(compose(&mut Composer::new(), &view, "api", 50), want);

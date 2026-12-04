@@ -22,7 +22,7 @@ use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, Shi
 pub struct Placed {
     /// Index into `FleetView::ships`.
     pub ship_idx: usize,
-    /// What to draw.
+    /// What to draw, where the ship is on its voyage to the slot.
     pub draw: ShipDraw,
     /// Whether its label sits above the hull.
     pub label_above: bool,
@@ -94,9 +94,20 @@ pub struct Harbour {
     pub motion: Motion,
 }
 
+/// The ships of one frame.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drawn {
+    /// The ships that have a slot, in `view.ships` order.
+    pub placed: Vec<Placed>,
+    /// Ships whose sessions are gone, sailing off: drawn after `placed`, with no label, no
+    /// selection and no spotlight.
+    pub ghosts: Vec<ShipDraw>,
+}
+
 /// The ships that have a slot, in `view.ships` order, with their effects at `t_ms` (the
-/// animation clock). A ship in `Error` keeps the area it held.
-pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Vec<Placed> {
+/// animation clock) and moved along their voyages, and the ghosts sailing off. A ship in
+/// `Error` keeps the area it held.
+pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     harbour.fx.observe(view, t_ms);
     let wanted: Vec<(&str, Option<Area>)> = view
         .ships
@@ -104,7 +115,8 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Vec<Pla
         .map(|s| (s.id.as_str(), s.activity.zone().map(area_for)))
         .collect();
     let slots = harbour.layout.place(&wanted);
-    view.ships
+    let mut placed: Vec<Placed> = view
+        .ships
         .iter()
         .zip(slots)
         .enumerate()
@@ -133,7 +145,13 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Vec<Pla
                 label_above: slot.label_above,
             })
         })
-        .collect()
+        .collect();
+    let mut draws: Vec<ShipDraw> = placed.iter().map(|p| p.draw.clone()).collect();
+    let ghosts = harbour.motion.advance(&mut draws, t_ms);
+    for (p, d) in placed.iter_mut().zip(draws) {
+        p.draw = d;
+    }
+    Drawn { placed, ghosts }
 }
 
 /// The ship the spotlight rests on, as an index into `view.ships`: the selected one if it is

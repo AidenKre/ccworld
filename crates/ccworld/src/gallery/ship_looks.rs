@@ -132,12 +132,15 @@ fn frames() -> Vec<RgbFrame> {
     let (base, lamp) = backdrop(&view);
     let mut harbour = Harbour::default();
     let mut out = Vec::new();
-    for (name, activity) in states() {
+    for (n, (name, activity)) in (0..).zip(states()) {
         let fleet = FleetView {
             ships: vec![session(activity)],
             ..FleetView::default()
         };
-        let draws: Vec<_> = ship_draws(&fleet, &mut harbour, 0)
+        // The ship sails in and between slots; 6 s later it lies in its slot, as shown.
+        ship_draws(&fleet, &mut harbour, n * 12_000);
+        let draws: Vec<_> = ship_draws(&fleet, &mut harbour, n * 12_000 + 6_000)
+            .placed
             .into_iter()
             .map(|p| p.draw)
             .collect();

@@ -53,6 +53,8 @@ mod tests {
                 "spotlight-beam",
                 "snowfall",
                 "ship-voyage",
+                "startup-sail-in",
+                "sail-off",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",
