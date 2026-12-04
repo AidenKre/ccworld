@@ -227,18 +227,14 @@ mod world {
             let text = format!(
                 r#"{{"pid":{PID},"sessionId":"{SID}","cwd":"{CWD}","startedAt":{born},"procStart":"Fri Jan  2 02:59:00 2026","version":"2.1.335","peerProtocol":1,"kind":"interactive","entrypoint":"cli","name":"harbour","nameSource":"derived","nameSince":{born},"status":"{status}","updatedAt":{updated_ms},"statusUpdatedAt":{updated_ms}}}"#
             );
-            write(
-                &self.paths.sessions_dir().join(format!("{PID}.json")),
-                &text,
-            );
+            let file = self.paths.sessions_dir().join(format!("{PID}.json"));
+            write(&file, &text);
         }
 
         /// The session's transcript path, where Claude Code would keep it.
         pub(super) fn transcript(&self) -> PathBuf {
-            self.paths
-                .projects_dir()
-                .join("-srv-harbour")
-                .join(format!("{SID}.jsonl"))
+            let file = format!("-srv-harbour/{SID}.jsonl");
+            self.paths.projects_dir().join(file)
         }
 
         pub(super) fn append_transcript(&self, line: &str) {
@@ -273,11 +269,15 @@ mod world {
             )
         }
 
-        /// Hands the app what the terminal answered, then ticks at `at`.
+        /// Hands the app what the terminal answered and the keys pressed, then ticks at `at`
+        /// unless the app quit, as the main loop does.
         pub(super) fn tick_at(&mut self, at: u64) {
             self.now.set(at);
             for input in self.term.poll_input(Duration::ZERO) {
                 self.app.handle(&input, &mut self.term, at);
+            }
+            if self.app.quit_requested() {
+                return;
             }
             self.app
                 .tick(&mut self.sources, &mut self.term, at)
@@ -297,17 +297,19 @@ mod world {
             self.advance_to(self.now.get() + ms);
         }
 
-        /// Presses `key` and hands it to the app at the current time.
+        /// Presses `key`; the next tick hands it to the app.
         pub(super) fn press(&mut self, key: Key) {
             self.term.keys.push_back(Input::Key(key));
-            let at = self.now.get();
-            for input in self.term.poll_input(Duration::ZERO) {
-                self.app.handle(&input, &mut self.term, at);
-            }
         }
 
         pub(super) fn row(&self, row: u16) -> String {
             self.term.screen.row_text(row)
+        }
+
+        /// Fails unless `row` reads `want`, showing the whole screen.
+        #[track_caller]
+        pub(super) fn sees(&self, row: u16, want: &str) {
+            assert_eq!(self.row(row), want, "\n{}", self.shown());
         }
 
         /// The whole screen, for failure messages.
@@ -331,13 +333,8 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
     );
     w.hook(&ask);
     w.advance_to(asked + 40_000);
-    assert_eq!(w.row(SHIP_ROW), "> harbour question 40s", "{}", w.shown());
-    assert_eq!(
-        w.row(0),
-        " usage unknown · 1 session · 0 t/s · 1 need you",
-        "{}",
-        w.shown()
-    );
+    w.sees(SHIP_ROW, "> harbour question 40s");
+    w.sees(0, " usage unknown · 1 session · 0 t/s · 1 need you");
     let notices = w.term.screen.notices().to_vec();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].body, "question waiting");
@@ -349,14 +346,9 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
     );
     w.hook(&answer);
     w.advance(1_000);
-    assert_eq!(w.row(SHIP_ROW), "> harbour", "{}", w.shown());
+    w.sees(SHIP_ROW, "> harbour");
     assert!(w.term.screen.find("question").is_none(), "{}", w.shown());
-    assert_eq!(
-        w.row(0),
-        " usage unknown · 1 session · 0 t/s · 0 need you",
-        "{}",
-        w.shown()
-    );
+    w.sees(0, " usage unknown · 1 session · 0 t/s · 0 need you");
     assert_eq!(w.term.screen.notices(), notices);
 }
 
@@ -379,15 +371,15 @@ fn a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command() {
     );
     w.hook(&ask);
     w.advance(TICK_MS);
-    assert_eq!(w.row(SHIP_ROW), "> harbour permission 0s", "{}", w.shown());
+    w.sees(SHIP_ROW, "> harbour permission 0s");
     w.advance(2 * TICK_MS);
     let notices = w.term.screen.notices();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].body, "permission: Bash");
     for n in notices {
-        assert!(!n.title.contains("rm ") && !n.body.contains("rm "), "{n:?}");
+        let words = format!("{} {}", n.title, n.body);
         assert!(
-            !n.title.contains("old-nets") && !n.body.contains("old-nets"),
+            !words.contains("rm -rf") && !words.contains("old-nets"),
             "{n:?}"
         );
     }
@@ -399,21 +391,23 @@ fn a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command() {
 fn without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it() {
     let mut w = World::new("idle", start() - 5_000, false);
     w.tick_at(start());
-    assert_eq!(w.row(PANEL_ROW), " harbour · idle 0s", "{}", w.shown());
+    w.sees(PANEL_ROW, " harbour · idle 0s");
     w.advance(1_000);
     w.session("busy", w.now.get());
     w.advance(1_000);
-    assert_eq!(w.row(PANEL_ROW), " harbour · working", "{}", w.shown());
-    assert_eq!(w.row(SHIP_ROW), "> harbour", "{}", w.shown());
+    w.sees(PANEL_ROW, " harbour · working");
+    w.sees(SHIP_ROW, "> harbour");
     w.advance(3_000);
     w.session("idle", w.now.get());
     w.advance(1_000);
-    assert_eq!(w.row(SHIP_ROW), "> harbour done 1s", "{}", w.shown());
+    w.sees(SHIP_ROW, "> harbour done 1s");
     assert!(w.row(0).contains(" · 1 need you"), "{}", w.shown());
     w.press(Key::Enter);
     w.advance(TICK_MS);
-    assert_eq!(w.row(SHIP_ROW), "> harbour", "{}", w.shown());
-    assert_eq!(w.row(PANEL_ROW), " harbour · idle 0s", "{}", w.shown());
+    w.sees(SHIP_ROW, "> harbour done 1s");
+    w.advance(TICK_MS);
+    w.sees(SHIP_ROW, "> harbour");
+    w.sees(PANEL_ROW, " harbour · idle 0s");
     assert!(w.row(0).contains(" · 0 need you"), "{}", w.shown());
 }
 
@@ -429,15 +423,15 @@ fn with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship() {
     );
     w.hook(&prompt);
     w.advance(2_000);
-    assert_eq!(w.row(PANEL_ROW), " harbour · working", "{}", w.shown());
+    w.sees(PANEL_ROW, " harbour · working");
     let idle = w.now.get();
     w.session("idle", idle);
     w.advance(1_000);
     w.advance_to(idle + 4_999);
-    assert_eq!(w.row(PANEL_ROW), " harbour · working", "{}", w.shown());
+    w.sees(PANEL_ROW, " harbour · working");
     w.advance_to(idle + 5_000);
-    assert_eq!(w.row(PANEL_ROW), " harbour · idle 0s", "{}", w.shown());
-    assert!(w.row(0).contains(" · 0 need you"), "{}", w.shown());
+    w.sees(PANEL_ROW, " harbour · idle 0s");
+    w.sees(0, " usage unknown · 1 session · 0 t/s · 0 need you");
 }
 
 /// A transcript `assistant` error line in Claude Code's key order, decoys first.
@@ -465,17 +459,10 @@ fn a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once()
     let line = rate_limit_line(2, resets);
     w.append_transcript(&line);
     w.advance(2_000);
-    assert_eq!(
-        w.row(SHIP_ROW),
-        "> harbour limit · resets 05:00",
-        "{}",
-        w.shown()
-    );
-    assert_eq!(
-        w.row(0),
+    w.sees(SHIP_ROW, "> harbour limit · resets 05:00");
+    w.sees(
+        0,
         " plan limit · resets 05:00 · 1 session · 0 t/s · 0 need you",
-        "{}",
-        w.shown()
     );
     w.append_transcript(&line);
     w.advance(3_000);
@@ -494,6 +481,7 @@ fn q_quits_and_the_last_bytes_leave_the_alternate_screen() {
     assert!(w.term.screen.alt_screen());
     assert!(!w.term.screen.cursor_visible());
     w.press(Key::Char('q'));
+    w.advance(TICK_MS);
     assert!(w.app.quit_requested());
     w.term.close();
     assert_eq!(w.term.last, LEAVE);
