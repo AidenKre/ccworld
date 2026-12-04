@@ -9,6 +9,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
+use super::distress::{paint_fire, paint_flare};
 use super::effects::ShipFx;
 use super::fixed::{Fx, fx, mul, round, sin};
 use super::geo::View;
@@ -194,7 +195,13 @@ pub fn paint_fleet_cached(
         used.push(built);
     }
     cache.kept = used;
-    drawn.into_iter().flatten().collect()
+    let drawn: Vec<DrawnShip> = drawn.into_iter().flatten().collect();
+    for (draw, d) in ships.iter().zip(&drawn) {
+        if let Some(ms) = draw.fx.error_ms {
+            paint_flare(canvas, view, d, ms);
+        }
+    }
+    drawn
 }
 
 /// The sprite flipped, with its lantern points, when `mirror`.
@@ -238,8 +245,7 @@ fn ship_on_sea(
         cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
-    glow(canvas, view, &placed, &built.lanterns);
-    DrawnShip {
+    let drawn = DrawnShip {
         x0: x,
         top: rest - th + 1,
         x1: x + tw - 1,
@@ -248,7 +254,12 @@ fn ship_on_sea(
             i32::midpoint(placed.hx0, placed.hx1),
             rest - view.len(fx(5), 1),
         ),
+    };
+    if let Some(ms) = draw.fx.error_ms {
+        paint_fire(canvas, view, &drawn, draw.key, ms, time);
     }
+    glow(canvas, view, &placed, &built.lanterns);
+    drawn
 }
 
 /// A soft dark band under the hull, offset to the lower right.
