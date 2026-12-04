@@ -5,17 +5,19 @@ use ccworld_term::Rgb;
 use super::super::backdrop::{paint_skerries, paint_sky_and_sea};
 use super::super::canvas::Canvas;
 use super::super::effects::ShipFx;
-use super::super::fixed::{Fx, fx};
+use super::super::fixed::{CLOCK_WRAP_MS, Fx, fx};
 use super::super::fleet_draw::{ShipDraw, paint_fleet};
 use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::super::shore::{paint_harbour, paint_snow};
 use super::super::things::{paint_lamp, paint_things};
 use super::super::weather::{SNOW_STEP_MS, paint_snowfall};
-use super::{PERIOD_S, SEA_STEP_S, Scene, SceneInput};
+use super::{SEA_STEP_S, Scene, SceneInput};
 
 /// The clock's period in milliseconds.
-const PERIOD_MS: u64 = PERIOD_S * 1000;
+const PERIOD_MS: u64 = CLOCK_WRAP_MS;
+/// The clock's period in seconds.
+const PERIOD_S: u64 = PERIOD_MS / 1000;
 /// The sea's step in milliseconds.
 const SEA_STEP_MS: u64 = SEA_STEP_S * 1000;
 
