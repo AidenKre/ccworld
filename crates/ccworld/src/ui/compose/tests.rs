@@ -91,11 +91,11 @@ fn plain(segs: &[Seg]) -> String {
 /// Where the ships of `v` are drawn at k, found by painting them on a scene of their own.
 fn reference(layout: &mut Layout, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<DrawnShip>) {
     let placed = ship_draws(v, layout);
-    let draws: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
+    let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
     let drawn = Scene::new(k)
         .paint(&SceneInput {
             t_ms: 0,
-            ships: &draws,
+            ships: &sprites,
             spotlight: None,
             alarm: false,
         })
@@ -154,7 +154,7 @@ fn too_small_is_black_with_one_centred_message() {
     }
     let black = |c: u16, r: u16| matches!(f.get(c, r), Some(Cell::Glyph { style, .. }) if style.bg == Rgb::new(0, 0, 0));
     assert!(black(0, 0) && black(50, 10) && black(99, 20));
-    assert!(c.positions().is_empty());
+    assert_eq!(c.positions(), []);
     let narrow = draw(&v, None, (20, 3), SCALE);
     assert!(text(&narrow, 1).starts_with("window too small"));
 }
@@ -280,7 +280,7 @@ fn fine_frames_scale_the_label_chars() {
 fn fine_frames_are_centred_in_a_larger_window() {
     let v = two();
     let f = draw(&v, None, (280, 84), SCALE);
-    assert!(text(&f, 1).trim().is_empty());
+    assert_eq!(text(&f, 1).trim(), "");
     let g = draw(&v, None, (272, 80), SCALE);
     assert_eq!(f.get(4 + 100, 2 + 40), g.get(100, 40));
 }
