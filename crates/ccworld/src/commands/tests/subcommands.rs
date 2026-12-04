@@ -69,6 +69,7 @@ fn hook_that_panics_drains_stdin() {
         stdout_tty: false,
         proc_exists: false,
         open: &no_terminal,
+        end_by_signal: &|_| {},
     };
     assert_eq!(hook(&mut ctx, &|_, _, _| panic!("a step failed")), 0);
     assert_eq!(stdin, b"");
@@ -119,6 +120,7 @@ fn hook_that_panics_still_exits_0_with_nothing_written() {
         stdout_tty: false,
         proc_exists: false,
         open: &no_terminal,
+        end_by_signal: &|_| {},
     };
     let ran = Cell::new(false);
     let code = hook(&mut ctx, &|_, _, _| {
@@ -251,9 +253,9 @@ fn bench_live_runs_in_a_directory_that_is_removed_afterwards() {
     // One second is about five ticks; the default minute would show about three hundred.
     let frames: u32 = done
         .out
-        .split("frames ")
-        .nth(2)
-        .and_then(|t| t.split(' ').next())
+        .lines()
+        .find_map(|line| line.strip_prefix("live: "))
+        .and_then(|live| live.split(" · ").find_map(|f| f.strip_prefix("frames ")))
         .and_then(|n| n.parse().ok())
         .unwrap_or(u32::MAX);
     assert!((1..40).contains(&frames), "{}", done.out);

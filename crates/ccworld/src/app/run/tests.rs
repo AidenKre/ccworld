@@ -97,7 +97,7 @@ impl Terminal for Term {
     fn remote_status(&self) -> Option<String> {
         self.fake.remote_status()
     }
-    fn signalled(&self) -> bool {
+    fn signalled(&self) -> Option<i32> {
         self.fake.signalled
     }
 }

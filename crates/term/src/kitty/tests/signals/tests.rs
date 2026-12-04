@@ -13,12 +13,16 @@ const THIS_TEST: &str = "kitty::tests::signals::tests::child";
 /// Runs only inside a child spawned below, in the mode the environment names. `open` builds
 /// its `Parts` the way `open` does and exits normally once the flag is set; `hang` registers
 /// the signals and keeps looping, so only a second signal can end it. On its own it does
-/// nothing.
+/// nothing. `die` ends the process through `end_by_signal`, with no handler registered.
 #[test]
 fn child() {
     let Ok(mode) = std::env::var(CHILD) else {
         return;
     };
+    if mode == "die" {
+        crate::end_by_signal(SIGHUP);
+        return;
+    }
     let (_tx, incoming) = std::sync::mpsc::channel();
     let flag = if mode == "open" {
         let stty = Box::new(super::Stty::new());
@@ -34,9 +38,10 @@ fn child() {
     let begun = Instant::now();
     let mut said = false;
     while begun.elapsed() < Duration::from_secs(20) {
-        if flag.load(Ordering::SeqCst) && !said {
+        let number = flag.load(Ordering::SeqCst);
+        if number != 0 && !said {
             said = true;
-            println!("signalled");
+            println!("signalled {number}");
             if mode == "open" {
                 return;
             }
@@ -82,7 +87,7 @@ fn each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_norma
         let (mut child, mut lines) = spawn("open");
         wait_for(&mut lines, "ready");
         signal(&child, name);
-        wait_for(&mut lines, "signalled");
+        wait_for(&mut lines, &format!("signalled {number}"));
         let status = child.wait().unwrap();
         assert_eq!(status.code(), Some(0), "signal {number} ({name})");
     }
@@ -94,9 +99,17 @@ fn a_second_signal_ends_a_process_whose_loop_hangs() {
     let (mut child, mut lines) = spawn("hang");
     wait_for(&mut lines, "ready");
     signal(&child, "TERM");
-    wait_for(&mut lines, "signalled");
-    signal(&child, "TERM");
+    wait_for(&mut lines, &format!("signalled {SIGTERM}"));
+    signal(&child, "HUP");
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(1));
     assert!(begun.elapsed() < Duration::from_secs(15));
+}
+
+#[test]
+fn end_by_signal_kills_the_process_by_that_signal() {
+    use std::os::unix::process::ExitStatusExt;
+    let (mut child, _lines) = spawn("die");
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(SIGHUP));
 }

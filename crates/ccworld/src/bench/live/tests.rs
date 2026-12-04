@@ -184,5 +184,5 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
 #[test]
 fn the_bench_terminal_never_reports_a_signal_so_the_run_lasts_its_frames() {
     let t = NullTerminal::new(6, 3);
-    assert!(!t.signalled());
+    assert_eq!(t.signalled(), None);
 }
