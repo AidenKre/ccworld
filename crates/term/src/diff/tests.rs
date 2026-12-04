@@ -1,13 +1,37 @@
-//! Tests for the frame diff: exact bytes for small cases, a model of kitty's screen that checks a
-//! diff leaves the screen as a full paint would, and control characters never reaching the
-//! terminal.
+//! Tests for the frame diff: exact bytes for small cases, the screen model of `testutil` that
+//! checks a diff leaves the screen as a full paint would, and control characters never reaching
+//! the terminal.
 
 mod equivalence;
-mod screen;
 
 use super::*;
 use crate::frame::Rgb;
-use screen::strip_known;
+use crate::testutil::Screen;
+
+/// The equivalence tests' view of `testutil::Screen`: a screen is its cells, and each play
+/// starts with the cursor at the top left and no style set.
+mod screen {
+    use crate::testutil::{self, Shown};
+
+    pub(super) type Screen = Vec<Shown>;
+
+    pub(super) fn play(screen: &mut Screen, cols: usize, out: &str) {
+        let mut model = testutil::Screen::from_cells(cols, std::mem::take(screen));
+        model.play(out.as_bytes());
+        *screen = model.cells().to_vec();
+    }
+
+    pub(super) fn cells(ch: char) -> usize {
+        testutil::width(ch)
+    }
+}
+
+/// The text `out` writes, sequences left out, played onto a screen the size of `frame`.
+fn strip_known(out: &str, frame: &Frame) -> String {
+    let mut screen = Screen::new(frame.cols(), frame.rows());
+    screen.play(out.as_bytes());
+    screen.typed().to_owned()
+}
 
 const A: Style = Style {
     fg: Rgb::new(1, 2, 3),
@@ -385,7 +409,7 @@ fn control_chars_in_glyphs_and_scaled_cells_become_u_fffd() {
         let (out, n) = run(Some(&prev), &next, caps);
         assert_eq!(n, 6);
         assert_eq!(out.matches('\u{FFFD}').count(), 6, "{out:?}");
-        let rest = strip_known(&out);
+        let rest = strip_known(&out, &next);
         assert!(!rest.contains(|c: char| c.is_control()), "{rest:?}");
         assert_eq!(rest, "\u{FFFD}".repeat(6) + block_spaces);
     }
