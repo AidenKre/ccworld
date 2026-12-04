@@ -233,7 +233,7 @@ pub(super) fn switched(pid: u32, result: Result<(), &str>) -> Input {
 #[test]
 fn the_defaults_are_pinned() {
     assert_eq!(FOCUS_DEADLINE, Duration::from_millis(250));
-    assert_eq!(SWITCH_DEADLINE, Duration::from_secs(1));
+    assert_eq!(SWITCH_DEADLINE, Duration::from_secs(2));
     assert_eq!(BACKOFF_START, Duration::from_secs(30));
     assert_eq!(BACKOFF_MAX, Duration::from_secs(300));
 }

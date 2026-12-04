@@ -32,8 +32,9 @@ mod tests;
 
 /// The overall deadline of one focus check, `ls` calls included.
 pub const FOCUS_DEADLINE: Duration = Duration::from_millis(250);
-/// The overall deadline of one switch: the parent walk, `ls` and `focus-window` together.
-pub const SWITCH_DEADLINE: Duration = Duration::from_secs(1);
+/// The overall deadline of one switch: `ls`, the parent walk and `focus-window` together.
+/// The walk alone may take up to a second (`locate`), so this leaves the calls room.
+pub const SWITCH_DEADLINE: Duration = Duration::from_secs(2);
 /// How long focus checks are skipped after the first failure.
 pub const BACKOFF_START: Duration = Duration::from_secs(30);
 /// The longest focus checks are ever skipped for.
@@ -251,6 +252,7 @@ impl State {
             let walk = StopAt {
                 procs: self.parts.procs.as_ref(),
                 kitty: env.kitty_pid,
+                end,
             };
             window_for(pid, &env, &windows, Some(&walk))
                 .ok_or(NO_WINDOW)?
@@ -296,13 +298,16 @@ impl State {
 }
 
 /// The process table as the parent walk of a switch sees it: the session's own `kitty` has
-/// no parent. A walk that leaves that kitty can only reach the window that launched it, in
-/// another instance, never the session's own window.
+/// no parent, and no step runs past the switch's `end`. A walk that leaves that kitty can
+/// only reach the window that launched it, in another instance, never the session's own
+/// window.
 struct StopAt<'a> {
     /// The real table.
     procs: &'a (dyn ProcessInfo + Sync),
     /// The pid of the kitty the session runs in, when known.
     kitty: Option<u32>,
+    /// The switch's deadline; `None` leaves each step the walk's own.
+    end: Option<Instant>,
 }
 
 impl ProcessInfo for StopAt<'_> {
@@ -312,7 +317,7 @@ impl ProcessInfo for StopAt<'_> {
 
     fn parent(&self, pid: u32, end: Instant) -> Option<u32> {
         self.procs
-            .parent(pid, end)
+            .parent(pid, self.end.map_or(end, |own| own.min(end)))
             .filter(|&parent| Some(parent) != self.kitty)
     }
 }

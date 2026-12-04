@@ -1,10 +1,106 @@
 //! Tests for a switch's parent walk: where it stops, and the deadline it runs under.
 
-use super::{FakeKitty, LS_A, Procs, Rig, switched};
+use super::{FakeKitty, LS_A, Procs, Rig, switched, uid_of};
+use crate::Input;
 use crate::locate::ProcessInfo;
 use crate::testutil::TempDir;
-use crate::worker::{NO_WINDOW, StopAt};
+use crate::worker::{NO_WINDOW, StopAt, Worker, WorkerParts};
+use std::collections::HashMap;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
+
+/// Below the walk's own one-second deadline in `locate`, so a walk that kept its own
+/// deadline would be seen with more time left than the switch had.
+const SWITCH: Duration = Duration::from_millis(600);
+
+/// A process table with no kitty environment whose parent steps each take `step`, but never
+/// past the `end` they are given, as `ps` run under that deadline does. Records the time
+/// each step had left.
+#[derive(Clone, Default)]
+struct SlowProcs {
+    parents: HashMap<u32, u32>,
+    step: Duration,
+    left: Arc<Mutex<Vec<Duration>>>,
+}
+
+impl SlowProcs {
+    fn left(&self) -> Vec<Duration> {
+        self.left.lock().unwrap().clone()
+    }
+}
+
+impl ProcessInfo for SlowProcs {
+    fn environ(&self, _pid: u32) -> Option<String> {
+        Some("claude --resume".to_string())
+    }
+
+    fn parent(&self, pid: u32, end: Instant) -> Option<u32> {
+        let left = end.saturating_duration_since(Instant::now());
+        self.left.lock().unwrap().push(left);
+        thread::sleep(self.step.min(left));
+        let parent = self.parents.get(&pid).copied();
+        parent.filter(|_| Instant::now() < end)
+    }
+}
+
+/// A worker whose switches have `SWITCH` in all, through the main socket `kitty`.
+fn rig(kitty: &FakeKitty, dir: &TempDir, procs: &SlowProcs) -> Rig {
+    let (reply, rx) = mpsc::channel();
+    let clock = Arc::new(Mutex::new(Instant::now()));
+    let worker = Worker::spawn(WorkerParts {
+        focus_deadline: SWITCH,
+        switch_deadline: SWITCH,
+        remote: Ok(kitty.remote()),
+        tmpdir: dir.path().to_path_buf(),
+        procs: Box::new(procs.clone()),
+        own_uid: uid_of(dir),
+        reply,
+        now: Box::new(Instant::now),
+    });
+    Rig { worker, rx, clock }
+}
+
+#[test]
+fn every_walk_step_runs_under_the_switchs_own_deadline() {
+    let dir = TempDir::new("w-one-end");
+    let main = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
+    let procs = SlowProcs {
+        parents: HashMap::from([(50, 40), (40, 200)]),
+        ..SlowProcs::default()
+    };
+    let rig = rig(&main, &dir, &procs);
+    assert_eq!(rig.switch(50), switched(50, Ok(())));
+    let left = procs.left();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(left.iter().all(|l| *l <= SWITCH), "{left:?}");
+}
+
+#[test]
+fn a_switch_slow_at_every_step_gives_up_at_its_one_deadline() {
+    let dir = TempDir::new("w-slow");
+    let main = FakeKitty::serve(dir.path().join("main"), LS_A, SWITCH / 3);
+    // The `ls` takes a third of the deadline and the walk four steps of a quarter each, so
+    // the walk alone would take the whole deadline.
+    let procs = SlowProcs {
+        parents: HashMap::from([(50, 40), (40, 30), (30, 20), (20, 200)]),
+        step: SWITCH / 4,
+        ..SlowProcs::default()
+    };
+    let rig = rig(&main, &dir, &procs);
+    let Input::Switched { pid: 50, result } = rig.switch(50) else {
+        panic!("not the answer to the switch");
+    };
+    assert!(result.is_err(), "{result:?}");
+    let bodies = main.bodies();
+    assert!(
+        bodies.iter().all(|b| !b.contains("focus-window")),
+        "{bodies:?}"
+    );
+    let left = procs.left();
+    assert!(left.iter().all(|l| *l <= SWITCH), "{left:?}");
+}
 
 #[test]
 fn stop_at_hides_only_the_kitty_as_a_parent_and_passes_environments_through() {
@@ -13,6 +109,7 @@ fn stop_at_hides_only_the_kitty_as_a_parent_and_passes_environments_through() {
     let walk = StopAt {
         procs: &procs,
         kitty: Some(77),
+        end: None,
     };
     let end = Instant::now() + Duration::from_secs(60);
     assert_eq!(walk.parent(50, end), None);
