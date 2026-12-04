@@ -69,7 +69,16 @@ impl Tail {
 
     /// Reads at most `max_bytes` of new bytes and returns the lines they complete: no `\n`, no
     /// trailing CR, invalid UTF-8 replaced. A missing file or a non-file gives no lines.
+    /// A file whose inode and length are those already read to the end is not opened: a look
+    /// is one system call where a read takes six, and most polls find nothing new.
     pub fn read_lines(&mut self, max_bytes: u64) -> io::Result<Vec<String>> {
+        if let Ok(meta) = fs::metadata(&self.path)
+            && !self.gone
+            && self.ino == Some(meta.ino())
+            && meta.len() == self.offset
+        {
+            return Ok(Vec::new());
+        }
         let Some(mut file) = open_regular(&self.path)? else {
             self.gone = self.ino.is_some();
             return Ok(Vec::new());

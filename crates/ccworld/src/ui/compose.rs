@@ -6,7 +6,7 @@
 use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 
 use crate::model::types::FleetView;
-use crate::render::octant::{TextCell, encode, overlay_text};
+use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, draw_hud};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
@@ -90,6 +90,9 @@ pub struct Composer {
     harbour: Harbour,
     /// (id, x, y) of every placed ship's spotlight spot, in picture pixels.
     positions: Vec<(String, i32, i32)>,
+    /// Turns the picture into cells, working out again only the cells that changed: doing
+    /// every cell was most of a frame's cost.
+    encoder: Encoder,
 }
 
 impl Composer {
@@ -183,7 +186,7 @@ impl Composer {
                 bold: tone.is_bold(),
             })
             .collect();
-        encode(canvas, frame, origin.0, origin.1);
+        self.encoder.encode(canvas, frame, origin.0, origin.1);
         overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
     }
 }

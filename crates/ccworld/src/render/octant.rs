@@ -111,40 +111,122 @@ fn mean(px: &[Rgb; 8], bits: u8, set: bool) -> Rgb {
 }
 
 /// Writes the canvas as `width / 2` x `height / 4` octant cells with its top-left cell at
-/// (`col0`, `row0`). Pixels short of a whole cell and cells past the frame's edge are left out.
+/// (`col0`, `row0`), as a fresh [`Encoder`] does. Pixels short of a whole cell and cells past
+/// the frame's edge are left out.
 pub fn encode(canvas: &Canvas, frame: &mut Frame, col0: u16, row0: u16) {
-    for r in 0..canvas.height() / PH {
-        let Some(row) = place(row0, r, frame.rows()) else {
-            break;
-        };
-        for c in 0..canvas.width() / PW {
-            let Some(col) = place(col0, c, frame.cols()) else {
-                break;
+    Encoder::default().encode(canvas, frame, col0, row0);
+}
+
+/// A glyph and its foreground and background.
+type Drawing = (char, Rgb, Rgb);
+
+/// Encodes canvases of one size frame after frame, remembering each cell's pixels and drawing
+/// so that only cells whose pixels changed are worked out again.
+#[derive(Debug, Default)]
+pub struct Encoder {
+    /// Width and height of the canvas the memory is for.
+    size: (i32, i32),
+    /// Each cell's pixels as last encoded, row-major, packed by [`pack`]; black at first.
+    px: Vec<[u64; 4]>,
+    /// Each cell's drawing as last encoded, row-major; a black space at first.
+    drawn: Vec<Drawing>,
+}
+
+impl Encoder {
+    /// Writes the canvas as [`encode`] describes. A cell shows its pixels as [`two_colours`]
+    /// splits them. A cell whose pixels are those it had when last encoded keeps its glyph and
+    /// colours, and so does one whose new split draws exactly as before. Otherwise of the two
+    /// ways to draw a split, the glyph and its complement's with the colours exchanged, the one
+    /// sharing more colours with the cell worked out before it is taken (the glyph's own on a
+    /// tie), and a space takes that cell's foreground, so the terminal changes colour less
+    /// often. A canvas of another size starts the memory again.
+    pub fn encode(&mut self, canvas: &Canvas, frame: &mut Frame, col0: u16, row0: u16) {
+        let size = (canvas.width(), canvas.height());
+        let w = usize::try_from(size.0).unwrap_or(0);
+        let across = w / 2;
+        if self.size != size {
+            let n = across * usize::try_from(size.1 / PH).unwrap_or(0);
+            *self = Encoder {
+                size,
+                px: vec![[0; 4]; n],
+                drawn: vec![(' ', Rgb::default(), Rgb::default()); n],
             };
-            let px: [Rgb; 8] = std::array::from_fn(|i| {
-                let i = i32::try_from(i).unwrap_or(0);
-                canvas
-                    .get(PW * c + i % PW, PH * r + i / PW)
-                    .unwrap_or_default()
-            });
-            let (pattern, fg, bg) = two_colours(&px);
-            let (ch, swap) = octant_char(pattern);
-            let (fg, bg) = if swap { (bg, fg) } else { (fg, bg) };
-            let style = Style {
-                fg,
-                bg,
-                bold: false,
-            };
-            frame.set(col, row, Cell::Glyph { ch, style });
+        }
+        let cols_on = usize::from(frame.cols().saturating_sub(col0));
+        let rows_on = usize::from(frame.rows().saturating_sub(row0));
+        let mut pen = None;
+        // The 4 pixel rows of each row of cells are walked as slices: reaching each pixel by
+        // its coordinates made this loop a third of a frame's cost.
+        let bands = canvas.pixels().chunks_exact((w * 4).max(1));
+        let memory = self.px.chunks_exact_mut(across.max(1));
+        let memory = memory.zip(self.drawn.chunks_exact_mut(across.max(1)));
+        for ((row, band), (pxs, drawn)) in (row0..).zip(bands).zip(memory).take(rows_on) {
+            let (r0, rest) = band.split_at(w);
+            let (r1, rest) = rest.split_at(w);
+            let (r2, r3) = rest.split_at(w);
+            let pairs = pairs(r0).zip(pairs(r1)).zip(pairs(r2).zip(pairs(r3)));
+            let cells = (col0..)
+                .zip(pairs)
+                .zip(pxs.iter_mut().zip(drawn.iter_mut()));
+            for ((col, ((a, b), (e, f))), (seen, d)) in cells.take(cols_on) {
+                let key = [pack(*a), pack(*b), pack(*e), pack(*f)];
+                if *seen != key {
+                    let px = [a[0], a[1], b[0], b[1], e[0], e[1], f[0], f[1]];
+                    let new = choose(two_colours(&px), pen, *d);
+                    if new != *d {
+                        pen = Some((new.1, new.2));
+                    }
+                    (*seen, *d) = (key, new);
+                }
+                let (ch, fg, bg) = *d;
+                let style = Style {
+                    fg,
+                    bg,
+                    bold: false,
+                };
+                frame.set(col, row, Cell::Glyph { ch, style });
+            }
         }
     }
 }
 
-/// `origin + i` when it is below `limit`.
-fn place(origin: u16, i: i32, limit: u16) -> Option<u16> {
-    u16::try_from(i64::from(origin) + i64::from(i))
-        .ok()
-        .filter(|&v| v < limit)
+/// The pixels of a row two by two, as the cells across it take them.
+fn pairs(row: &[Rgb]) -> std::slice::Iter<'_, [Rgb; 2]> {
+    row.as_chunks().0.iter()
+}
+
+/// Two pixels as one number, 8 bits a channel.
+fn pack(two: [Rgb; 2]) -> u64 {
+    two.iter().fold(0, |k, p| {
+        k << 24 | u64::from(p.r) << 16 | u64::from(p.g) << 8 | u64::from(p.b)
+    })
+}
+
+/// The drawing of the split `(pattern, hi, lo)`: `old` when it is one of the two ways to draw
+/// it, else the way sharing more of the colours `pen` holds, with a space in `pen`'s
+/// foreground.
+fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawing {
+    let (pattern, hi, lo) = split;
+    let ways = [(pattern, hi, lo), (!pattern, lo, hi)]
+        .into_iter()
+        .filter(|(p, _, _)| !tables::SWAPPED.contains(p))
+        .map(|(p, fg, bg)| (tables::GLYPHS[usize::from(p)], fg, bg));
+    let mut best: Option<(u8, Drawing)> = None;
+    for way in ways {
+        if old == way {
+            return way;
+        }
+        let (ch, fg, bg) = way;
+        let fg = match pen {
+            Some((pen_fg, _)) if ch == ' ' => pen_fg,
+            _ => fg,
+        };
+        let shared = pen.map_or(0, |(f, b)| u8::from(fg == f) + u8::from(bg == b));
+        if best.is_none_or(|(s, _)| shared > s) {
+            best = Some((shared, (ch, fg, bg)));
+        }
+    }
+    best.map_or((' ', lo, lo), |(_, d)| d)
 }
 
 /// The colour behind label cell (`col`, `row`) at scale `k`: the mean of the 2k x 4k pixels
