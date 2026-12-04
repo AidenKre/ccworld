@@ -22,6 +22,7 @@ mod raster;
 mod route;
 mod samples;
 mod settings;
+mod ship_looks;
 mod ship_sprite;
 #[cfg(test)]
 mod tests;

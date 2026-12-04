@@ -1,0 +1,178 @@
+//! Gallery entry for ship looks: one session's ship going through every state.
+//!
+//! Must not know: how the art is drawn; it only feeds sessions to `ui::ships`.
+
+use super::font::glyph;
+use super::{Entry, Rgb, RgbFrame};
+use crate::model::types::{Activity, BlockReason, Context, FleetView, Session};
+use crate::ui::ships::{ship_draws, spotlight_target};
+use crate::world::canvas::Canvas;
+use crate::world::fixed::{ONE, secs};
+use crate::world::fleet_draw::paint_fleet;
+use crate::world::geo::{LandMask, SNOW, View};
+use crate::world::layout::Layout;
+use crate::world::spotlight::paint_spotlight;
+use crate::world::things::{paint_lamp, paint_things};
+
+/// Frames each state is shown for, at 4 frames per second.
+const HOLD: usize = 6;
+/// The caption colour.
+const CAPTION: Rgb = Rgb::new(235, 235, 245);
+
+/// This module's entries.
+pub(crate) fn entries() -> Vec<Entry> {
+    vec![Entry {
+        name: "ship-states",
+        title: "Ship states",
+        what_it_shows: "One ship, one session, going through Working, Blocked, Done, Anchored, \
+            Error and Limited in turn. Its sails, flag, lantern and cable change, it moves to \
+            the area of its state, and the lighthouse beam picks it out while it is blocked.",
+        check: &[
+            "working: every sail set, white foam behind the stern, out at sea away from the island",
+            "blocked: half sails and a yellow flag at the pier, with the lamp turned red and its beam resting on the ship",
+            "done: furled sails, a gold lantern at the masthead and a cable, near the island",
+            "anchored: furled sails and a cable, no lantern, no flag, in the same place as done",
+            "error: half sails and a red flag, and the ship stays where it was",
+            "limited: furled sails and a cable, no flag: it looks calm, not alarming",
+        ],
+        fps: 4,
+        scale: 2,
+        frames,
+    }]
+}
+
+/// The session in each state, with its caption.
+fn states() -> Vec<(&'static str, Activity)> {
+    vec![
+        ("WORKING", Activity::Working),
+        (
+            "BLOCKED",
+            Activity::Blocked {
+                reason: BlockReason::Question,
+                since_ms: 1,
+            },
+        ),
+        ("DONE", Activity::Done { since_ms: 2 }),
+        ("ANCHORED", Activity::Anchored { since_ms: 3 }),
+        (
+            "ERROR",
+            Activity::Error {
+                message: "failed".to_string(),
+                since_ms: 4,
+            },
+        ),
+        (
+            "LIMITED",
+            Activity::Limited {
+                resets_at_s: 9,
+                since_ms: 5,
+            },
+        ),
+    ]
+}
+
+/// The one session, in `activity`, with its context nearly full so the ports show.
+fn session(activity: Activity) -> Session {
+    Session {
+        id: "demo".to_string(),
+        pid: 1,
+        cwd: "/work".into(),
+        name: "demo".to_string(),
+        activity,
+        model: Some("claude-opus-4-7".to_string()),
+        branch: None,
+        context: Some(Context {
+            used_tokens: 70,
+            point_tokens: Some(100),
+        }),
+        tokens_per_sec: 0,
+        subagents: 0,
+        turn_started_ms: None,
+        doing: None,
+        usage_share_pct: None,
+        hooks_seen: true,
+        compaction: None,
+    }
+}
+
+/// Night sky, sea and the island with its lighthouse; returns them with the lamp position.
+fn backdrop(view: &View) -> (Canvas, (i32, i32)) {
+    let mut canvas = Canvas::new(view.w, view.h);
+    let sky = [(0, Rgb::new(10, 16, 36)), (256, Rgb::new(28, 40, 70))];
+    let sea = [(0, Rgb::new(18, 36, 66)), (256, Rgb::new(8, 18, 38))];
+    canvas.vgrad(0, view.hz + 1, &sky);
+    canvas.vgrad(view.hz + 1, view.h, &sea);
+    let mask = LandMask::new(view);
+    for y in view.hz + 1..=view.bottom {
+        for x in 0..view.w {
+            if mask.is_land(x, y) {
+                canvas.set(x, y, SNOW);
+            }
+        }
+    }
+    let lamp = paint_things(&mut canvas, view, &mask);
+    (canvas, lamp)
+}
+
+/// `text` in the top-left corner, five by seven pixels a letter.
+fn caption(canvas: &mut Canvas, text: &str) {
+    for (n, ch) in (0_i32..).zip(text.chars()) {
+        for (dx, bits) in (0_i32..).zip(glyph(ch).into_iter().flatten()) {
+            for dy in 0..7 {
+                if bits >> dy & 1 == 1 {
+                    canvas.set(4 + n * 6 + dx, 4 + dy, CAPTION);
+                }
+            }
+        }
+    }
+}
+
+/// Every state held for `HOLD` frames, one layout across all of them.
+fn frames() -> Vec<RgbFrame> {
+    let view = View::new(2);
+    let (base, lamp) = backdrop(&view);
+    let mut layout = Layout::new();
+    let mut out = Vec::new();
+    for (name, activity) in states() {
+        let fleet = FleetView {
+            ships: vec![session(activity)],
+            total: 1,
+            ..FleetView::default()
+        };
+        let draws: Vec<_> = ship_draws(&fleet, &mut layout)
+            .into_iter()
+            .map(|p| p.draw)
+            .collect();
+        for i in 0..HOLD {
+            let t = secs(250 * u64::try_from(i).unwrap_or(0));
+            let mut canvas = base.clone();
+            let boxes = paint_fleet(&mut canvas, &view, &draws, t);
+            let lit = spotlight_target(&fleet, None);
+            paint_lamp(&mut canvas, &view, lamp, lit.is_some(), ONE);
+            if let Some(b) = lit.and_then(|n| boxes.get(n)) {
+                paint_spotlight(&mut canvas, &view, lamp, b.spot);
+            }
+            caption(&mut canvas, name);
+            out.push(RgbFrame {
+                width: u16::try_from(view.w).unwrap_or(0),
+                height: u16::try_from(view.h).unwrap_or(0),
+                px: canvas.pixels().to_vec(),
+            });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HOLD, frames, states};
+
+    #[test]
+    fn every_state_is_held_and_the_ship_changes_between_states() {
+        let frames = frames();
+        assert_eq!(frames.len(), states().len() * HOLD);
+        for pair in frames.chunks(HOLD).collect::<Vec<_>>().windows(2) {
+            assert_ne!(pair[0][0], pair[1][0]);
+        }
+    }
+}
