@@ -184,7 +184,7 @@ fn report_line_carries_the_report_numbers() {
         r.json_big_us,
         r.json_small_us
     );
-    assert!(text.starts_with(&want), "{text}");
+    assert_eq!(text.lines().next(), Some(want.trim_end()), "{text}");
     assert!(r.changed_cells.max > 0 && r.bytes.mean <= r.bytes.max);
     assert!(r.frame_us.mean <= r.frame_us.max);
 }
