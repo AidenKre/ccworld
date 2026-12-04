@@ -2,7 +2,14 @@
 //!
 //! Must not know: what the share measures, or how the ice is painted beyond `Scene`'s calls.
 
-use super::{Entry, RgbFrame};
+use std::path::PathBuf;
+
+use ccworld_term::Caps;
+
+use super::{Entry, RgbFrame, raster};
+use crate::model::types::{Activity, FleetView, PlanLimit, Session, Usage, UsageWindow};
+use crate::prefs::SeaIce;
+use crate::ui::compose::{ComposeInput, Composer};
 use crate::world::effects::ShipFx;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
@@ -20,6 +27,11 @@ const HOLD_FRAMES: u64 = 10;
 /// Frames after the reset: the four-second thaw and a second of open water.
 const THAW_FRAMES: u64 = 25;
 
+/// Frames each stage of the setting story lasts: the four-second thaw and a second more.
+const STAGE_FRAMES: u64 = 25;
+/// The clock the setting story starts from, in milliseconds.
+const NOW_MS: u64 = 1_700_006_400_000;
+
 /// A few ships: two on the fishing grounds, one at anchor, one waiting at the pier, as
 /// (world x, world y, rig, sails).
 const FLEET: [(i32, i32, Rig, Sails); 4] = [
@@ -31,23 +43,132 @@ const FLEET: [(i32, i32, Rig, Sails); 4] = [
 
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
-    vec![Entry {
-        name: "sea-ice",
-        title: "Sea ice",
-        what_it_shows: "The coarse harbour with the share of the limit used climbing from 0 to \
+    vec![
+        Entry {
+            name: "sea-ice",
+            title: "Sea ice",
+            what_it_shows: "The coarse harbour with the share of the limit used climbing from 0 to \
             1000 in steps of 100, held at full for two seconds, then reset to 0: the ice thaws \
             back over four seconds in ten steps, breaking up into floes.",
-        check: &[
-            "the ice closes in from the edges of the sea, never on land or above the horizon",
-            "more ice means more of the limit used: each step pushes the edge further in",
-            "at full the fishing ships sit in the ice, while the harbour, pier and anchorage stay open",
-            "the edge is ragged but still: it never shimmers while the share holds",
-            "on reset the ice breaks up into loose floes that thin out and thaw back to open sea",
-        ],
-        fps: FPS,
-        scale: 3,
-        frames: climb_and_thaw,
-    }]
+            check: &[
+                "the ice closes in from the edges of the sea, never on land or above the horizon",
+                "more ice means more of the limit used: each step pushes the edge further in",
+                "at full the fishing ships sit in the ice, while the harbour, pier and anchorage stay open",
+                "the edge is ragged but still: it never shimmers while the share holds",
+                "on reset the ice breaks up into loose floes that thin out and thaw back to open sea",
+            ],
+            fps: FPS,
+            scale: 3,
+            frames: climb_and_thaw,
+        },
+        Entry {
+            name: "ice-follows-setting",
+            title: "Ice follows the setting",
+            what_it_shows: "The whole screen at the coarse size with the 5-hour limit at 61% and the \
+            7-day limit at 23%. The setting goes auto, 7-day, 5-hour; then a plan with no \
+            5-hour limit on auto; then the plan limit is hit and the ice closes in fully with \
+            the ships limited; then the limit resets and the ice thaws.",
+            check: &[
+                "the ice follows the chosen limit: about six tenths on auto and 5-hour, about a quarter on 7-day",
+                "switching the setting changes the ice at once: it closes in or starts to thaw as soon as the stage changes",
+                "a plan with no 5-hour limit still shows ice on auto, at the 7-day share",
+                "at the limit the ice closes in fully and the names of the limited ships can still be read over it",
+                "on reset the ice thaws back to open water",
+            ],
+            fps: FPS,
+            scale: 1,
+            frames: follows_setting,
+        },
+    ]
+}
+
+/// The stages of the setting story: what the setting is, which windows the plan reports and
+/// whether the plan limit is hit.
+const STAGES: [(SeaIce, Option<u32>, Option<u32>, bool); 6] = [
+    (SeaIce::Auto, Some(61), Some(23), false),
+    (SeaIce::SevenDay, Some(61), Some(23), false),
+    (SeaIce::FiveHour, Some(61), Some(23), false),
+    (SeaIce::Auto, None, Some(23), false),
+    (SeaIce::Auto, Some(100), Some(23), true),
+    (SeaIce::Auto, Some(3), Some(23), false),
+];
+
+/// A session on the fishing grounds, or limited when the plan limit is hit.
+fn session(id: &str, limited: bool) -> Session {
+    Session {
+        id: id.to_string(),
+        pid: 1,
+        cwd: PathBuf::from("work"),
+        name: id.to_string(),
+        activity: if limited {
+            Activity::Limited {
+                resets_at_s: NOW_MS / 1000 + 3600,
+                since_ms: NOW_MS,
+            }
+        } else {
+            Activity::Working
+        },
+        model: Some("opus".to_string()),
+        branch: Some("main".to_string()),
+        context: None,
+        tokens_per_sec: 40,
+        subagents: 0,
+        turn_started_ms: None,
+        doing: Some("the tests".to_string()),
+        usage_share_pct: None,
+        hooks_seen: true,
+        compaction: None,
+    }
+}
+
+/// The fleet of stage `stage`: three ships, limited while the plan limit is hit.
+fn stage_view(stage: usize) -> (FleetView, SeaIce) {
+    let (choice, five, seven, hit) = STAGES[stage];
+    let window = |used_pct| UsageWindow {
+        used_pct,
+        resets_at_s: NOW_MS / 1000 + 3600,
+    };
+    let ships: Vec<Session> = ["api", "web", "docs"]
+        .iter()
+        .map(|id| session(id, hit))
+        .collect();
+    let view = FleetView {
+        total: ships.len(),
+        ships,
+        usage: Some(Usage {
+            five_hour: five.map(window),
+            seven_day: seven.map(window),
+        }),
+        plan_limit: hit.then(|| PlanLimit {
+            window: "5h".to_string(),
+            resets_at_s: NOW_MS / 1000 + 3600,
+        }),
+        ..FleetView::default()
+    };
+    (view, choice)
+}
+
+/// The composed screen through the stages of the setting story.
+fn follows_setting() -> Vec<RgbFrame> {
+    let mut composer = Composer::new();
+    (0..STAGES.len() as u64 * STAGE_FRAMES)
+        .map(|i| {
+            let (view, sea_ice) = stage_view(usize::try_from(i / STAGE_FRAMES).unwrap_or(0));
+            let t = i * 1000 / u64::from(FPS);
+            let input = ComposeInput {
+                view: &view,
+                selected: None,
+                rename: None,
+                notices: &[],
+                now_ms: NOW_MS + t,
+                offset_at: &|_| 0,
+                t_ms: t,
+                sea_ice,
+            };
+            let frame = composer.compose(&input, 136, 40, Caps::default());
+            raster(&frame, 6, 8)
+        })
+        .collect()
 }
 
 /// The share shown to the scene in frame `i`.
@@ -113,7 +234,10 @@ fn climb_and_thaw() -> Vec<RgbFrame> {
 mod tests {
     use ccworld_term::Rgb;
 
-    use super::{HOLD_FRAMES, STEP_FRAMES, STEPS, THAW_FRAMES, climb_and_thaw, share_at};
+    use super::{
+        HOLD_FRAMES, STAGE_FRAMES, STAGES, STEP_FRAMES, STEPS, THAW_FRAMES, climb_and_thaw,
+        follows_setting, share_at,
+    };
 
     /// Pixels of the pack's fill colour in a frame.
     fn pack(f: &super::RgbFrame) -> usize {
@@ -148,5 +272,20 @@ mod tests {
         let (held, mid) = (pack(&frames[reset - 1]), pack(&frames[reset + 10]));
         assert!(held > mid && mid > 0, "{held} {mid}");
         assert_eq!(pack(&frames[frames.len() - 1]), 0, "open sea at the end");
+    }
+
+    #[test]
+    fn the_setting_story_moves_the_ice_with_each_stage() {
+        let frames = follows_setting();
+        let each = usize::try_from(STAGE_FRAMES).unwrap_or(0);
+        let stage = |n: usize| pack(&frames[(n + 1) * each - 1]);
+        let packs: Vec<usize> = (0..STAGES.len()).map(stage).collect();
+        assert_eq!(frames.len(), STAGES.len() * each);
+        // Auto and 5-hour show the 5-hour 61%, 7-day the 23%, the weekly-only plan 23% again.
+        assert!(packs[0].abs_diff(packs[2]) < packs[0] / 50, "{packs:?}");
+        assert!(packs[1] < packs[0] && packs[3] < packs[0], "{packs:?}");
+        assert!(packs[1].abs_diff(packs[3]) < packs[1] / 10, "{packs:?}");
+        assert!(packs[4] > packs[0], "full ice beats 61%: {packs:?}");
+        assert!(packs[5] < packs[1], "thawed after the reset: {packs:?}");
     }
 }

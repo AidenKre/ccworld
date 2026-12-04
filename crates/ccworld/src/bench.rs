@@ -13,6 +13,7 @@ use ccworld_term::diff::diff;
 use ccworld_term::{Caps, Frame};
 
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
+use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 pub mod live;
@@ -190,6 +191,7 @@ fn measure(frames: u32) -> Vec<Sample> {
             now_ms,
             offset_at: offset,
             t_ms,
+            sea_ice: SeaIce::Auto,
         };
         out.clear();
         let start = Instant::now();

@@ -9,6 +9,7 @@ use ccworld_term::{Caps, Frame};
 
 use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
+use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 /// Window size of every frame, in cells: the coarse picture.
@@ -96,6 +97,7 @@ fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) ->
         now_ms: NOW_MS + t,
         offset_at: &|_| 0,
         t_ms: t,
+        sea_ice: SeaIce::Auto,
     };
     composer.compose(&input, COLS, ROWS, Caps::default())
 }
@@ -293,6 +295,7 @@ mod tests {
             now_ms: NOW_MS + 10_000,
             offset_at: &|_| 0,
             t_ms: 10_000,
+            sea_ice: SeaIce::Auto,
         };
         let want = Composer::new().compose(&input, COLS, ROWS, Caps::default());
         assert_eq!(compose(&mut Composer::new(), &view, "api", 50), want);

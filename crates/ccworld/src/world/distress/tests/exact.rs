@@ -154,6 +154,7 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
         now_ms: 1_700_006_400_000,
         offset_at: &offset,
         t_ms,
+        sea_ice: crate::prefs::SeaIce::Auto,
     };
     c.compose(&input, 136, 40, Caps { text_scale: false })
 }

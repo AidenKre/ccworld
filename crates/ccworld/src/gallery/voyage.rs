@@ -9,6 +9,7 @@ use ccworld_term::{Caps, Frame};
 
 use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
+use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 /// Window size in cells: the coarse picture.
@@ -98,6 +99,7 @@ fn story(mut each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
             now_ms: NOW_MS + i * 200,
             offset_at: &|_| 0,
             t_ms: i * 200,
+            sea_ice: SeaIce::Auto,
         };
         let frame = composer.compose(&input, COLS, ROWS, Caps::default());
         each(&composer, &input, &frame);

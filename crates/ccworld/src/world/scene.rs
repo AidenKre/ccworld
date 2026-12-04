@@ -165,7 +165,8 @@ impl Scene {
 
     /// Moves the ice shown towards `target` at `t_ms` and rebuilds the layer if what it shows
     /// changed; returns whether it did. A fall of `THAW_DROP` or more thaws over `THAW_MS`;
-    /// any other change, and a new target during a thaw that is a rise, snaps.
+    /// any other change snaps. A new target during a thaw ends that thaw: a target still
+    /// `THAW_DROP` or more below the share shown starts a new thaw from there, any other snaps.
     fn step_ice(&mut self, target: u16, t_ms: u64) -> bool {
         let target = target.min(ICE_FULL);
         let shown = self.ice_key.0;

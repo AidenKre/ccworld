@@ -108,6 +108,7 @@ impl App {
             now_ms,
             offset_at: &offset_at,
             t_ms: now_ms.saturating_sub(self.started_ms),
+            sea_ice: self.prefs.sea_ice,
         };
         let (cols, rows) = term.size();
         let mut frame = self.composer.compose(&input, cols, rows, term.caps());
