@@ -304,14 +304,15 @@ fn fall_share(before: &Canvas, after: &Canvas) -> usize {
 }
 
 #[test]
-fn the_snow_changes_only_twice_and_a_half_times_a_second() {
+fn the_snow_changes_only_once_every_0_8_s() {
     for k in [1, 2] {
         let (mut a, view) = gloom(k);
         let (mut b, _) = gloom(k);
         let (mut c, _) = gloom(k);
+        // 0.8 s is 204.8 in 1/256 s.
         paint_snowfall(&mut a, &view, 0);
-        paint_snowfall(&mut b, &view, 102);
-        paint_snowfall(&mut c, &view, 103);
+        paint_snowfall(&mut b, &view, 204);
+        paint_snowfall(&mut c, &view, 205);
         assert_eq!(a, b, "k={k}: still inside the first step");
         assert_ne!(a, c, "k={k}: the second step");
         let lit = a
@@ -406,7 +407,8 @@ fn the_spotlight_scene_is_pinned() {
         .map(|k| {
             let (mut c, view) = gloom(k);
             paint_spotlight(&mut c, &view, (40 * k, 30 * k), (200 * k, 100 * k));
-            paint_snowfall(&mut c, &view, 300);
+            // The third snow step, 1.6 to 2.4 s.
+            paint_snowfall(&mut c, &view, 600);
             c.checksum()
         })
         .collect();

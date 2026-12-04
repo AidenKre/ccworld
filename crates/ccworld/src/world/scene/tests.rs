@@ -8,7 +8,7 @@ use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::super::shore::{paint_harbour, paint_snow};
 use super::super::things::{paint_lamp, paint_things};
-use super::super::weather::paint_snowfall;
+use super::super::weather::{SNOW_STEP_MS, paint_snowfall};
 use super::{PERIOD_S, SEA_STEP_S, Scene, SceneInput};
 
 /// The clock's period in milliseconds.
@@ -127,6 +127,12 @@ fn the_scene_view_is_the_view_of_its_size() {
 fn the_sea_steps_every_four_seconds_a_whole_number_of_times_a_clock_period() {
     assert_eq!(SEA_STEP_S, 4);
     assert_eq!(PERIOD_S % SEA_STEP_S, 0);
+}
+
+#[test]
+fn the_snow_steps_every_0_8_s_a_whole_number_of_times_a_clock_period() {
+    assert_eq!(SNOW_STEP_MS, 800);
+    assert_eq!(PERIOD_MS % SNOW_STEP_MS.unsigned_abs(), 0);
 }
 
 #[test]
