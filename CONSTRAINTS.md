@@ -143,7 +143,8 @@ repository owner, and it is meant to be loud:
   `scripts/`).
 - In CI that report is its own job, `bar-review`. It fails on the change that moved the bar
   and is deliberately not required for merging: the red mark on the pull request is the
-  notice, and the owner merges past it knowingly. Every other check still has to pass.
+  notice to the owner. The coordinating agent merges past it once every required check
+  passes, and names the bar change in its report to the owner.
 - A change to the bar goes in its own commit, with the reason in the message. It never
   rides along with the feature that was failing.
 - An agent that believes a rule is wrong for a case stops and says so. It does not add the

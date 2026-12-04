@@ -40,7 +40,8 @@ Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 
 ## Commits and pull requests
 
-- `main` is protected. Work on a branch and open a pull request; do not merge it yourself.
+- `main` is protected. Work on a branch and open a pull request. The coordinating agent merges
+  it once its required checks pass; the owner does not merge by hand.
 - One logical change per commit and per pull request. The subject line is an imperative
   sentence of at most 72 characters; the body says why the change was needed.
 - A change to the quality bar (CONSTRAINTS.md, a checker's configuration, a new dependency)
