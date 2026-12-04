@@ -1,6 +1,6 @@
 //! `Scene`: caches the static layer per size and repaints each moving layer at its own rate.
-//! Land, snow, skerries, harbour and things are painted once; the sea and aurora once a
-//! second; ships, spotlight, lamp and snowfall on every frame.
+//! Land, snow, skerries, harbour and things are painted once; the sea and aurora once every
+//! `SEA_STEP_S` seconds; ships, spotlight, lamp and snowfall on every frame.
 //!
 //! Must not know: sessions, files, cells.
 
@@ -21,11 +21,16 @@ use super::weather::paint_snowfall;
 
 /// The animation clock's period in seconds, about 15 hours: a whole number of every cycle,
 /// so the wrap is an ordinary step. `sin` repeats every 1608 (`TAU`), so the aurora's and
-/// glints' phases (`t / 4`, 154 t, 51 t, 38 t over whole seconds) repeat after 1608 s, the
+/// glints' phases (`t / 16`, 38 t, 12 t, 9 t over whole seconds) repeat after 1608 s, the
 /// ship bob (538 t) after 804 s and the alarm beam after 8 s; the swell moves one of the
-/// 272 pixels at k = 1 a second. 54672 = 34 * 1608 = 201 * 272. Only the snowfall jumps,
+/// 272 pixels at k = 1 every 3 s. 54672 = 34 * 1608 = 67 * 816. Only the snowfall jumps,
 /// and a snow step moves every flake anyway.
 const PERIOD_S: u64 = 54_672;
+
+/// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
+/// clock's period. A repaint changes about half the cells of the picture, so at one a second
+/// it alone took ambient churn past 10%.
+pub const SEA_STEP_S: u64 = 4;
 
 /// What changes from one frame to the next.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +60,8 @@ pub struct Scene {
     sea: Canvas,
     /// `sea` with the statics over it.
     base: Canvas,
-    /// The whole second of the clock `sea` was painted for; `None` before the first frame.
+    /// The second of the clock `sea` was painted for, the start of a sea step; `None` before
+    /// the first frame.
     sea_second: Option<u64>,
     /// The frame handed out by `paint`.
     frame: Canvas,
@@ -103,7 +109,7 @@ impl Scene {
         self.lamp
     }
 
-    /// The sky, sea and aurora of the second of the last `paint`.
+    /// The sky, sea and aurora of the sea step of the last `paint`.
     pub fn sea_layer(&self) -> &Canvas {
         &self.sea
     }
@@ -113,9 +119,11 @@ impl Scene {
     /// caller may draw on it.
     pub fn paint(&mut self, input: &SceneInput) -> (&mut Canvas, Vec<DrawnShip>) {
         let t = clock(input.t_ms);
-        let second = u64::try_from(floor(t)).unwrap_or(0);
+        let whole = u64::try_from(floor(t)).unwrap_or(0);
+        let second = whole - whole % SEA_STEP_S;
         if self.sea_second != Some(second) {
-            paint_sky_and_sea(&mut self.sea, &self.view, fx(floor(t)));
+            let at = fx(i32::try_from(second).unwrap_or(0));
+            paint_sky_and_sea(&mut self.sea, &self.view, at);
             self.base.copy_from(&self.sea);
             self.base.paste(&self.statics, self.view.w, (0, 0));
             self.sea_second = Some(second);
