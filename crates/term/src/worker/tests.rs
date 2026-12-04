@@ -2,6 +2,7 @@
 //! processes a fake `ProcessInfo` that counts its calls, and the backoff clock a fake one
 //! the test moves by hand. No test reaches a real kitty.
 
+mod walk;
 use super::{
     BACKOFF_MAX, BACKOFF_START, FOCUS_DEADLINE, NO_WINDOW, STOPPED, SWITCH_DEADLINE, Worker,
     WorkerParts,
