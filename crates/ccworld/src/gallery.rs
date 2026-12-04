@@ -31,6 +31,7 @@ mod ship_sprite;
 #[cfg(test)]
 mod tests;
 mod things;
+mod voyage;
 
 use std::fmt::Write as _;
 use std::fs;

@@ -9,6 +9,7 @@ pub mod fixed;
 pub mod fleet_draw;
 pub mod geo;
 pub mod layout;
+pub mod motion;
 pub mod rng;
 pub mod route;
 pub mod scene;
