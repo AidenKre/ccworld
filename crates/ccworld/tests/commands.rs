@@ -101,7 +101,7 @@ fn hook_and_statusline_survive_text_that_is_not_utf8() {
 }
 
 /// A terminal that shows nothing and waits for a signal; it lives only in the signal child.
-struct Waiting(std::sync::Arc<std::sync::atomic::AtomicBool>);
+struct Waiting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl ccworld_term::Terminal for Waiting {
     fn size(&self) -> (u16, u16) {
@@ -125,18 +125,25 @@ impl ccworld_term::Terminal for Waiting {
     fn remote_status(&self) -> Option<String> {
         None
     }
-    fn signalled(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    fn signalled(&self) -> Option<i32> {
+        let number = self.0.load(std::sync::atomic::Ordering::SeqCst);
+        i32::try_from(number).ok().filter(|n| *n != 0)
     }
 }
 
-/// The child half of `sigterm_ends_a_run_with_143`: does nothing unless the parent asked.
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        println_flushed("restored");
+    }
+}
+
+/// The child half of `a_signal_ends_a_run_as_that_signal_after_restoring`: does nothing unless the parent asked.
 #[test]
 fn signal_child() {
     let Some(home) = std::env::var_os("CCWORLD_SIGNAL_CHILD_HOME") else {
         return;
     };
-    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     ccworld_term::kitty::register_signals(&flag).unwrap();
     let env = BTreeMap::from([("HOME".to_string(), home.to_string_lossy().into_owned())]);
     let uid = std::os::unix::fs::MetadataExt::uid(&fs::metadata(&home).unwrap());
@@ -158,6 +165,7 @@ fn signal_child() {
         stdout_tty: true,
         proc_exists: false,
         open: &open,
+        end_by_signal: &ccworld_term::end_by_signal,
     };
     let code = ccworld::commands::run_command(ccworld::cli::Command::Run, &mut ctx);
     println_flushed(&format!("code {code}"));
@@ -169,32 +177,35 @@ fn println_flushed(text: &str) {
     out.flush().ok();
 }
 
+/// Each termination signal sent to the child ends it as that signal, after the terminal was
+/// given back; the status a shell reports is then 128 plus the number.
 #[test]
-fn sigterm_ends_a_run_with_143() {
-    let dir = TempDir::new("signal").unwrap();
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "signal_child", "--nocapture", "--test-threads=1"])
-        .env("CCWORLD_SIGNAL_CHILD_HOME", &dir.0)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut seen = Vec::new();
-    for line in lines.by_ref() {
-        let line = line.unwrap();
-        if line.ends_with("ready") {
-            break;
+fn a_signal_ends_a_run_as_that_signal_after_restoring() {
+    use std::os::unix::process::ExitStatusExt;
+    for (name, number) in [("TERM", 15), ("HUP", 1), ("QUIT", 3)] {
+        let dir = TempDir::new(&format!("signal-{name}")).unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "signal_child", "--nocapture", "--test-threads=1"])
+            .env("CCWORLD_SIGNAL_CHILD_HOME", &dir.0)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        for line in lines.by_ref() {
+            if line.unwrap().ends_with("ready") {
+                break;
+            }
         }
-        seen.push(line);
+        // Only the child gets the signal, never this test process.
+        let sent = Command::new("kill")
+            .args([&format!("-{name}"), &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        let said: Vec<String> = lines.map(Result::unwrap).collect();
+        let status = child.wait().unwrap();
+        assert_eq!(said, ["restored"], "{name}");
+        assert_eq!(status.signal(), Some(number), "{name}: {status:?}");
     }
-    // Only the child gets the signal, never this test process.
-    let sent = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success());
-    let said: Vec<String> = lines.map(Result::unwrap).collect();
-    assert!(said.contains(&"code 143".to_string()), "{said:?}");
-    child.wait().unwrap();
 }

@@ -150,7 +150,7 @@ fn run(stdin: &[u8], cmd: Option<&str>, dir: &Path) -> (String, i32) {
         command,
         shell: "sh",
     });
-    let code = run_statusline(stdin, original, dir, uid(), 5, &mut out);
+    let code = run_statusline(stdin, original, Some(dir), uid(), 5, &mut out);
     (String::from_utf8(out).unwrap(), code)
 }
 
@@ -204,7 +204,7 @@ fn unstartable_shell_is_one() {
         command: "true",
         shell: "/nonexistent/sh",
     };
-    let code = run_statusline(b"{}", Some(o), d.path(), uid(), 1, &mut out);
+    let code = run_statusline(b"{}", Some(o), Some(d.path()), uid(), 1, &mut out);
     assert_eq!(code, 1);
     assert_eq!(out, Vec::<u8>::new());
 }
@@ -237,7 +237,7 @@ fn slow_original_is_cut_off_at_the_deadline() {
     let code = run_with(
         b"{}",
         Some(original),
-        d.path(),
+        Some(d.path()),
         uid(),
         1,
         &mut out,
