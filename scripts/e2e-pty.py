@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import signal
@@ -33,6 +34,13 @@ ENTER = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2048h\x1b[H\x1b[2J"
 CURSOR_ASK = b"\x1b[6n"
 CURSOR_ANSWER = b"\x1b[1;1R"
 NAME = b"smokeship"
+# Label chars sit on their own backgrounds, so colour changes split a name in the raw bytes.
+CSI = re.compile(rb"\x1b\[[0-9;:?]*[A-Za-z]")
+
+
+def text_of(out):
+    """The output with its CSI sequences taken out, so words drawn cell by cell read whole."""
+    return CSI.sub(b"", out)
 
 
 class Fail(Exception):
@@ -70,6 +78,9 @@ class Run:
         # With `stdin_pty` the child's stdin is a second pty whose master is closed on demand.
         self.in_master, self.in_slave = pty.openpty() if stdin_pty else (None, None)
         stdin_fd = self.in_slave if stdin_pty else self.slave
+        if stdin_pty:
+            # The window is only big enough for the picture when stdin's terminal says so.
+            fcntl.ioctl(self.in_master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
         def own_tty():
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
@@ -147,7 +158,7 @@ def check_main(binary):
     """Draw, keys, exit code, restore (the `q` hang of PR 13 shows here as a timeout)."""
     run = Run(binary)
     try:
-        expect(run.pump(3, lambda o: NAME in o), "session name not drawn within 3 s")
+        expect(run.pump(3, lambda o: NAME in text_of(o)), "session name not drawn within 3 s")
         expect(ENTER in run.out, "ENTER bytes missing from the output")
         run.send(b"j")
         run.pump(0.2)
@@ -166,7 +177,7 @@ def check_resize(binary):
     """A mid-run resize redraws; q still exits 0 and restores."""
     run = Run(binary)
     try:
-        expect(run.pump(3, lambda o: NAME in o), "session name not drawn within 3 s")
+        expect(run.pump(3, lambda o: NAME in text_of(o)), "session name not drawn within 3 s")
         before = len(run.out)
         run.set_size(40, 120)
         os.killpg(run.child.pid, signal.SIGWINCH)
@@ -185,7 +196,7 @@ def check_closed_stdin(binary):
     """Hanging up the input ends the program, with the screen restored."""
     run = Run(binary, stdin_pty=True)
     try:
-        expect(run.pump(3, lambda o: NAME in o), "session name not drawn within 3 s")
+        expect(run.pump(3, lambda o: NAME in text_of(o)), "session name not drawn within 3 s")
         os.close(run.in_master)
         run.in_master = None
         code = run.wait_exit(2)
