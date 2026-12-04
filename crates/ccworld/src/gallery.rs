@@ -11,6 +11,7 @@
 //! the only files touched are the ones `run` writes into the directory it is given.
 
 mod entries;
+mod fleet_draw;
 mod font;
 mod gif;
 mod hud;

@@ -1,3 +1,253 @@
-//! Places and draws every ship.
+//! Places and draws every ship on the sea: shadow, reflection, wake, anchor cable, lantern
+//! glow and a gentle bob. Returns each ship's box in screen pixels for labels and selection.
 //!
 //! Must not know: sessions, files, cells.
+
+#[cfg(test)]
+mod tests;
+
+use ccworld_term::Rgb;
+
+use super::canvas::Canvas;
+use super::fixed::{Fx, fx, mul, round, sin};
+use super::geo::View;
+use super::ship::{ShipLook, ShipSprite, hull_len, ship_sprite};
+use super::sprite::Sprite;
+
+/// Shadow under the hull.
+const SHADOW: Rgb = Rgb::new(2, 6, 16);
+/// Wake foam.
+const FOAM: Rgb = Rgb::new(196, 214, 236);
+/// Darker wake lines on the waterline.
+const FOAM_DARK: Rgb = Rgb::new(150, 176, 210);
+/// Foam piled at the bow.
+const BOW_FOAM: Rgb = Rgb::new(214, 228, 244);
+/// The anchor cable.
+const CABLE: Rgb = Rgb::new(70, 70, 84);
+/// Window and stern lantern light.
+const AMBER: Rgb = Rgb::new(255, 196, 92);
+/// Masthead lantern light.
+const GOLD: Rgb = Rgb::new(255, 214, 110);
+
+/// One ship to draw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShipDraw {
+    /// How the ship looks.
+    pub look: ShipLook,
+    /// World x of the middle of the hull.
+    pub x: Fx,
+    /// World y of the waterline.
+    pub y: Fx,
+    /// Faces left instead of right.
+    pub mirror: bool,
+    /// Leaves a wake and shows bow foam.
+    pub wake: bool,
+    /// Rides at anchor with a cable from the bow.
+    pub cable: bool,
+    /// Offsets the bob so ships do not rise together, in radians.
+    pub phase: Fx,
+}
+
+/// Where a ship ended up, in screen pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawnShip {
+    /// Left edge of the sprite.
+    pub x0: i32,
+    /// Top row of the sprite.
+    pub top: i32,
+    /// Right edge of the sprite.
+    pub x1: i32,
+    /// The waterline row at rest, before the bob.
+    pub waterline: i32,
+    /// Where the spotlight lands: the middle of the hull, just above the water.
+    pub spot: (i32, i32),
+}
+
+/// A ship's sprite and where it sits on this frame.
+struct Placed {
+    /// The sprite, already mirrored if the ship faces left.
+    sprite: Sprite,
+    /// Left edge on the canvas.
+    x: i32,
+    /// Waterline row this frame, bob included.
+    wl: i32,
+    /// The hull's first column on the canvas.
+    hx0: i32,
+    /// The hull's last column on the canvas.
+    hx1: i32,
+    /// Faces left.
+    mirror: bool,
+}
+
+impl Placed {
+    /// Top row of the sprite on the canvas.
+    fn top(&self) -> i32 {
+        self.wl - self.sprite.height() + 1
+    }
+
+    /// The stern column and the direction a wake trails in (+1 right, -1 left).
+    fn stern(&self) -> (i32, i32) {
+        if self.mirror {
+            (self.hx1, 1)
+        } else {
+            (self.hx0, -1)
+        }
+    }
+
+    /// The bow column.
+    fn bow(&self) -> i32 {
+        if self.mirror { self.hx0 } else { self.hx1 }
+    }
+}
+
+/// Draws `ships`, far ones first so near ones cover them, and returns their boxes in input
+/// order.
+pub fn paint_fleet(
+    canvas: &mut Canvas,
+    view: &View,
+    ships: &[ShipDraw],
+    time: Fx,
+) -> Vec<DrawnShip> {
+    let mut order: Vec<usize> = (0..ships.len()).collect();
+    order.sort_by_key(|&i| ships[i].y);
+    let mut drawn = vec![None; ships.len()];
+    for i in order {
+        drawn[i] = Some(ship_on_sea(canvas, view, &ships[i], time));
+    }
+    drawn.into_iter().flatten().collect()
+}
+
+/// The sprite flipped, with its lantern points, when `mirror`.
+fn oriented(s: ShipSprite, mirror: bool) -> (Sprite, Vec<(i32, i32)>) {
+    if !mirror {
+        return (s.sprite, s.lanterns);
+    }
+    let w = s.sprite.width();
+    let lanterns = s.lanterns.iter().map(|&(x, y)| (w - 1 - x, y)).collect();
+    (s.sprite.flip_h(), lanterns)
+}
+
+/// Draws one ship with everything around it.
+fn ship_on_sea(canvas: &mut Canvas, view: &View, draw: &ShipDraw, time: Fx) -> DrawnShip {
+    let len = view.len(hull_len(draw.look.rig), 9);
+    let (sprite, lanterns) = oriented(ship_sprite(len, &draw.look), draw.mirror);
+    let (tw, th) = (sprite.width(), sprite.height());
+    let (sx, rest) = view.to_screen(draw.x, draw.y);
+    let bob = round(mul(179 * view.k, sin(mul(time, 538) + draw.phase)));
+    let mid = 3 + len / 2;
+    let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
+    // The hull is what touches the water: the two bottom rows.
+    let solid = |tx: i32| sprite.get(tx, th - 1).or(sprite.get(tx, th - 2)).is_some();
+    let hull: Vec<i32> = (0..tw).filter(|&tx| solid(tx)).collect();
+    let placed = Placed {
+        x,
+        wl: rest + bob,
+        hx0: x + hull.first().copied().unwrap_or(0),
+        hx1: x + hull.last().copied().unwrap_or(tw - 1),
+        mirror: draw.mirror,
+        sprite,
+    };
+    shadow(canvas, view, &placed);
+    reflection(canvas, view, &placed);
+    if draw.wake {
+        wake(canvas, view, &placed);
+    }
+    if draw.cable {
+        cable(canvas, view, &placed);
+    }
+    canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
+    glow(canvas, view, &placed, &lanterns);
+    DrawnShip {
+        x0: x,
+        top: rest - th + 1,
+        x1: x + tw - 1,
+        waterline: rest,
+        spot: (
+            i32::midpoint(placed.hx0, placed.hx1),
+            rest - view.len(fx(5), 1),
+        ),
+    }
+}
+
+/// A soft dark band under the hull, offset to the lower right.
+fn shadow(canvas: &mut Canvas, view: &View, placed: &Placed) {
+    for dy in 1..=view.len(fx(3), 1) {
+        canvas.hline(
+            placed.hx0 + 2 + dy,
+            placed.hx1 + 2 + dy,
+            placed.wl + dy,
+            SHADOW,
+            alpha(108 - 26 * dy),
+        );
+    }
+}
+
+/// The hull's lowest rows mirrored faintly into the water.
+fn reflection(canvas: &mut Canvas, view: &View, placed: &Placed) {
+    let th = placed.sprite.height();
+    let rows = usize::try_from(view.len(fx(3), 1)).unwrap_or(1);
+    for dy in [2, 4, 6].into_iter().take(rows) {
+        for tx in 0..placed.sprite.width() {
+            if let Some(col) = placed.sprite.get(tx, th - 1 - dy) {
+                canvas.blend(
+                    placed.x + tx + (dy / 2) % 2,
+                    placed.wl + dy,
+                    col,
+                    alpha(51 - 6 * dy),
+                );
+            }
+        }
+    }
+}
+
+/// A trail of foam behind the stern and a little at the bow.
+fn wake(canvas: &mut Canvas, view: &View, placed: &Placed) {
+    let (stern, dir) = placed.stern();
+    let n = view.len(fx(22), 8);
+    for i in 2..n {
+        let a = 141 * (n - i) / n;
+        let x = stern + dir * i;
+        canvas.blend(x, placed.wl - 1 - ((i * 56 + 128) >> 8), FOAM, alpha(a));
+        canvas.blend(x, placed.wl + 1 + ((i * 41 + 128) >> 8), FOAM, alpha(a));
+        if i % 3 == 0 {
+            canvas.blend(x, placed.wl, FOAM_DARK, alpha(a * 7 / 10));
+        }
+    }
+    for i in 0..view.len(fx(4), 2) {
+        canvas.blend(
+            placed.bow() - dir * i,
+            placed.wl + 1,
+            BOW_FOAM,
+            alpha(205 - 38 * i),
+        );
+    }
+}
+
+/// A cable from the bow down into the water.
+fn cable(canvas: &mut Canvas, view: &View, placed: &Placed) {
+    let (bow, reach) = (placed.bow(), view.len(fx(4), 2));
+    let end = if placed.mirror {
+        bow - reach
+    } else {
+        bow + reach
+    };
+    canvas.line((bow, placed.wl - 2), (end, placed.wl + reach), CABLE, 179);
+}
+
+/// Lantern light: gold at the masthead, amber elsewhere.
+fn glow(canvas: &mut Canvas, view: &View, placed: &Placed, lanterns: &[(i32, i32)]) {
+    let top = placed.top();
+    for (n, &(lx, ly)) in lanterns.iter().enumerate() {
+        let (col, r) = if n == 1 {
+            (GOLD, view.len(fx(6), 3))
+        } else {
+            (AMBER, view.len(fx(4), 2))
+        };
+        canvas.glow((placed.x + lx, top + ly), col, r, 128);
+    }
+}
+
+/// A blend strength from an `i32` that may stray outside `0..=256`.
+fn alpha(a: i32) -> u16 {
+    u16::try_from(a.clamp(0, 256)).unwrap_or(0)
+}
