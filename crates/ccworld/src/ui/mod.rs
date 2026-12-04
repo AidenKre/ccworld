@@ -7,5 +7,6 @@ pub mod hud;
 pub mod labels;
 pub mod rename;
 pub mod select;
+pub mod settings;
 pub mod ships;
 pub mod text;

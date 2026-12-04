@@ -13,6 +13,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(things::entries());
     all.extend(super::layout::entries());
     all.extend(super::hud::entries());
+    all.extend(super::settings::entries());
     all
 }
 

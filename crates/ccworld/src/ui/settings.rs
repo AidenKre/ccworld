@@ -1,0 +1,257 @@
+//! The settings screen: which row is selected, what each key does to the values, and the box
+//! drawn over an already composed frame.
+//!
+//! Must not know: files, usage, how a change is saved or applied, terminal bytes.
+
+use ccworld_term::{Cell, Frame, Key, Rgb, Style};
+
+use crate::prefs::{Prefs, SeaIce};
+use crate::text::{clean, truncate, width};
+use crate::ui::compose::tone_rgb;
+use crate::ui::text::Tone;
+
+/// Box width in cells.
+const BOX_W: u16 = 56;
+/// Cells of box that are not rows: borders, blank lines, file, problem and key lines.
+const BOX_EXTRA: u16 = 7;
+/// Left edge of the text inside the box, from the box's left edge.
+const INSET: u16 = 2;
+/// Cells a line of text may take inside the box.
+const INNER: usize = (BOX_W - 2 * INSET) as usize;
+/// Cells the row labels take, so the values line up.
+const LABEL_W: usize = 16;
+/// The box's background.
+const BG: Rgb = Rgb::new(8, 10, 16);
+/// Shown in place of the box when the frame cannot hold it.
+const TOO_SMALL: &str = "settings: window too small";
+/// The key line.
+const KEYS: &str = "j k move · h l change · esc close";
+
+/// One setting: its words and how a key changes it.
+struct Row {
+    label: &'static str,
+    value: fn(&Prefs) -> &'static str,
+    change: fn(&mut Prefs, bool),
+}
+
+/// How many rows there are.
+const ROW_COUNT: u16 = 2;
+
+/// `s` in cells, as a column offset; cleaned text never comes near the limit.
+fn cells(s: &str) -> u16 {
+    u16::try_from(width(s)).unwrap_or(u16::MAX)
+}
+
+/// The rows, top to bottom.
+const ROWS: [Row; ROW_COUNT as usize] = [
+    Row {
+        label: "sea ice follows",
+        value: |p| match p.sea_ice {
+            SeaIce::Auto => "auto (5-hour if your plan has one)",
+            SeaIce::FiveHour => "5-hour limit",
+            SeaIce::SevenDay => "7-day limit",
+        },
+        change: |p, forward| {
+            p.sea_ice = match (p.sea_ice, forward) {
+                (SeaIce::Auto, true) | (SeaIce::SevenDay, false) => SeaIce::FiveHour,
+                (SeaIce::FiveHour, true) | (SeaIce::Auto, false) => SeaIce::SevenDay,
+                (SeaIce::SevenDay, true) | (SeaIce::FiveHour, false) => SeaIce::Auto,
+            };
+        },
+    },
+    Row {
+        label: "notifications",
+        value: |p| if p.notifications { "on" } else { "off" },
+        change: |p, _| p.notifications = !p.notifications,
+    },
+];
+
+/// What a key did to the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScreenAction {
+    /// Nothing the caller needs to act on.
+    None,
+    /// The screen should close.
+    Close,
+    /// A value changed; these are the new settings to save.
+    Changed(Prefs),
+}
+
+/// What the caller tells the screen about the world around it.
+pub struct ScreenInfo<'a> {
+    /// The settings file's path.
+    pub path: &'a str,
+    /// The home directory, shown as `~` at the start of the path; empty for none.
+    pub home: &'a str,
+    /// Why the file could not be read, if so.
+    pub problem: Option<&'a str>,
+    /// Per row, a note that its current choice cannot work right now.
+    pub hints: &'a [Option<String>],
+}
+
+/// The open settings screen.
+pub struct SettingsScreen {
+    row: usize,
+    prefs: Prefs,
+}
+
+impl SettingsScreen {
+    /// Opens on the first row showing `prefs`.
+    #[must_use]
+    pub fn open(prefs: &Prefs) -> SettingsScreen {
+        SettingsScreen {
+            row: 0,
+            prefs: prefs.clone(),
+        }
+    }
+
+    /// Applies one key; a value change returns the new settings.
+    pub fn key(&mut self, k: Key) -> ScreenAction {
+        let n = ROWS.len();
+        match k {
+            Key::Esc | Key::Char('s' | 'q') => return ScreenAction::Close,
+            Key::Char('j') | Key::Down => self.row = (self.row + 1) % n,
+            Key::Char('k') | Key::Up => self.row = (self.row + n - 1) % n,
+            Key::Char('h') | Key::Left => return self.change(false),
+            Key::Char('l' | ' ') | Key::Right | Key::Enter => return self.change(true),
+            _ => {}
+        }
+        ScreenAction::None
+    }
+
+    fn change(&mut self, forward: bool) -> ScreenAction {
+        (ROWS[self.row].change)(&mut self.prefs, forward);
+        ScreenAction::Changed(self.prefs.clone())
+    }
+
+    /// The settings as shown.
+    #[must_use]
+    pub fn prefs(&self) -> &Prefs {
+        &self.prefs
+    }
+
+    /// Shows `p` instead, as after a reload from disk; the selected row stays.
+    pub fn set_prefs(&mut self, p: &Prefs) {
+        self.prefs = p.clone();
+    }
+
+    /// Draws the box centred over `frame`, or only a short notice when it does not fit.
+    pub fn draw(&self, frame: &mut Frame, info: &ScreenInfo) {
+        let h = ROW_COUNT + BOX_EXTRA;
+        if frame.cols() < BOX_W || frame.rows() < h {
+            let text = truncate(TOO_SMALL, usize::from(frame.cols()));
+            let col = (frame.cols() - cells(&text)) / 2;
+            put(frame, col, frame.rows() / 2, &text, Tone::Text);
+            return;
+        }
+        let (x, y) = ((frame.cols() - BOX_W) / 2, (frame.rows() - h) / 2);
+        draw_box(frame, x, y, h);
+        for i in 0..ROW_COUNT {
+            self.draw_row(frame, (x + INSET, y + 2 + i), usize::from(i), info);
+        }
+        let below = y + 2 + ROW_COUNT;
+        let path = left_truncate(&clean(&shown_path(info.path, info.home)), INNER - 6);
+        put(
+            frame,
+            x + INSET,
+            below + 1,
+            &format!("file: {path}"),
+            Tone::Text,
+        );
+        if let Some(p) = info.problem {
+            let text = truncate(&clean(p), INNER);
+            put(frame, x + INSET, below + 2, &text, Tone::Danger);
+        }
+        put(frame, x + INSET, below + 3, KEYS, Tone::Quiet);
+    }
+
+    /// One row at `(col, row)`: marker, label, value and the hint beside it.
+    fn draw_row(&self, frame: &mut Frame, (col, row): (u16, u16), i: usize, info: &ScreenInfo) {
+        let (marker, label_tone) = if i == self.row {
+            ("›", Tone::Bright)
+        } else {
+            (" ", Tone::Text)
+        };
+        let label = format!("{marker} {:<w$}", ROWS[i].label, w = LABEL_W);
+        put(frame, col, row, &label, label_tone);
+        let value = truncate(&clean((ROWS[i].value)(&self.prefs)), INNER - width(&label));
+        let value_col = col + cells(&label);
+        put(frame, value_col, row, &value, Tone::Alert);
+        if let Some(Some(hint)) = info.hints.get(i) {
+            let room = INNER.saturating_sub(width(&label) + width(&value) + 1);
+            let hint = truncate(&clean(hint), room);
+            put(
+                frame,
+                value_col + cells(&value) + 1,
+                row,
+                &hint,
+                Tone::Quiet,
+            );
+        }
+    }
+}
+
+/// `path` with a leading `home` shown as `~`.
+fn shown_path(path: &str, home: &str) -> String {
+    match path.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("~{rest}")
+        }
+        _ => path.to_string(),
+    }
+}
+
+/// Cuts `s` to at most `max` cells from the left, starting with `…` when something was cut.
+/// A wide char is never split. Expects cleaned input.
+fn left_truncate(s: &str, max: usize) -> String {
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let mut kept: Vec<char> = Vec::new();
+    let mut used = 1;
+    for c in s.chars().rev() {
+        used += width(c.encode_utf8(&mut [0; 4]));
+        if used > max {
+            break;
+        }
+        kept.push(c);
+    }
+    kept.push('…');
+    kept.iter().rev().collect()
+}
+
+/// Writes `text` from (`col`, `row`), a wide char taking its cell and the one after.
+fn put(frame: &mut Frame, col: u16, row: u16, text: &str, tone: Tone) {
+    let style = Style {
+        fg: tone_rgb(tone),
+        bg: BG,
+        bold: tone.is_bold(),
+    };
+    let mut c = col;
+    for ch in text.chars() {
+        frame.set(c, row, Cell::Glyph { ch, style });
+        c += 1;
+        if width(ch.encode_utf8(&mut [0; 4])) == 2 {
+            frame.set(c, row, Cell::Covered);
+            c += 1;
+        }
+    }
+}
+
+/// Fills the box and draws its border.
+fn draw_box(frame: &mut Frame, x: u16, y: u16, h: u16) {
+    let blank = " ".repeat(usize::from(BOX_W));
+    for r in 0..h {
+        put(frame, x, y + r, &blank, Tone::Text);
+    }
+    let bar = "─".repeat(usize::from(BOX_W) - 2);
+    put(frame, x, y, &format!("┌{bar}┐"), Tone::Dim);
+    put(frame, x, y + h - 1, &format!("└{bar}┘"), Tone::Dim);
+    for r in 1..h - 1 {
+        put(frame, x, y + r, "│", Tone::Dim);
+        put(frame, x + BOX_W - 1, y + r, "│", Tone::Dim);
+    }
+}
+
+#[cfg(test)]
+mod tests;
