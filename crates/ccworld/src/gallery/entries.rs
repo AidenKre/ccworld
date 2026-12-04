@@ -28,6 +28,12 @@ mod tests {
     use super::registry;
 
     #[test]
+    fn the_registry_lists_every_entry_in_page_order() {
+        let names: Vec<&str> = registry().iter().map(|e| e.name).collect();
+        assert_eq!(names, Vec::<&str>::new());
+    }
+
+    #[test]
     fn every_registered_entry_follows_the_rules() {
         let entries = registry();
         assert!(!entries.is_empty(), "the registry holds entries");
