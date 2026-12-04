@@ -1,3 +1,142 @@
-//! Maps model sessions to world ships.
+//! Maps model sessions to world ships: how each looks, where each lies, and which one the
+//! spotlight rests on.
 //!
-//! Must not know: files, terminal bytes.
+//! Index spaces stay explicit: a `Placed` carries its index into `FleetView::ships`, so a ship
+//! without a slot never shifts the others.
+//!
+//! Must not know: files, terminal bytes, pixels.
+
+#[cfg(test)]
+mod tests;
+
+use crate::model::types::{Activity, Context, FleetView, Session, Zone};
+use crate::world::fixed::Fx;
+use crate::world::fleet_draw::ShipDraw;
+use crate::world::layout::{Area, Layout};
+use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, ShipLook};
+
+/// A ship that has a slot, with where it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placed {
+    /// Index into `FleetView::ships`.
+    pub ship_idx: usize,
+    /// What to draw.
+    pub draw: ShipDraw,
+    /// Whether its label sits above the hull.
+    pub label_above: bool,
+}
+
+/// The vessel for a model name: opus and fable are ships, haiku a sloop, anything else a brig.
+/// The match ignores case and looks for the word anywhere in the name.
+#[must_use]
+pub fn rig_for_model(model: Option<&str>) -> Rig {
+    let name = model.unwrap_or_default().to_lowercase();
+    if name.contains("opus") || name.contains("fable") {
+        Rig::Ship
+    } else if name.contains("haiku") {
+        Rig::Sloop
+    } else {
+        Rig::Brig
+    }
+}
+
+/// The area of the scene a zone lies in.
+#[must_use]
+pub fn area_for(zone: Zone) -> Area {
+    match zone {
+        Zone::Fishing => Area::Fishing,
+        Zone::Anchorage => Area::Anchorage,
+        Zone::Pier => Area::Pier,
+    }
+}
+
+/// FNV-1a 64 of the id's bytes: the same id looks and bobs the same on every run.
+#[must_use]
+pub fn seed_for(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// How a session's ship looks: sails, flag, lantern and gun ports.
+#[must_use]
+pub fn ship_look(s: &Session) -> ShipLook {
+    let (sails, flag, masthead) = match s.activity {
+        Activity::Working => (Sails::Set, None, None),
+        Activity::Blocked { .. } => (Sails::Half, Some(FLAG_BLOCKED), None),
+        Activity::Done { .. } => (Sails::Furled, None, Some(LANTERN_DONE)),
+        Activity::Anchored { .. } | Activity::Limited { .. } => (Sails::Furled, None, None),
+        Activity::Error { .. } => (Sails::Half, Some(FLAG_ERROR), None),
+    };
+    let percent = s.context.as_ref().and_then(Context::percent);
+    let lit = percent.map_or(0, |p| p.min(100) * 256 / 100);
+    ShipLook {
+        rig: rig_for_model(s.model.as_deref()),
+        sails,
+        ports_lit: u16::try_from(lit).unwrap_or(256),
+        ports_red: percent.is_some_and(|p| p >= 90),
+        flag,
+        masthead,
+        seed: seed_for(&s.id),
+    }
+}
+
+/// The ships that have a slot, in `view.ships` order. A ship in `Error` keeps the area it held.
+pub fn ship_draws(view: &FleetView, layout: &mut Layout) -> Vec<Placed> {
+    let wanted: Vec<(&str, Option<Area>)> = view
+        .ships
+        .iter()
+        .map(|s| (s.id.as_str(), s.activity.zone().map(area_for)))
+        .collect();
+    let slots = layout.place(&wanted);
+    view.ships
+        .iter()
+        .zip(slots)
+        .enumerate()
+        .filter_map(|(ship_idx, (s, slot))| {
+            let slot = slot?;
+            let look = ship_look(s);
+            Some(Placed {
+                ship_idx,
+                draw: ShipDraw {
+                    // 1608 is one turn in 1/256 radians, so the phase is a point on the bob.
+                    phase: Fx::try_from(look.seed % 1608).unwrap_or(0),
+                    look,
+                    x: slot.x,
+                    y: slot.y,
+                    mirror: slot.mirror,
+                    wake: matches!(s.activity, Activity::Working),
+                    cable: matches!(
+                        s.activity,
+                        Activity::Done { .. }
+                            | Activity::Anchored { .. }
+                            | Activity::Limited { .. }
+                    ),
+                },
+                label_above: slot.label_above,
+            })
+        })
+        .collect()
+}
+
+/// The ship the spotlight rests on, as an index into `view.ships`: the selected one if it is
+/// blocked, else the longest-waiting blocked ship; `None` when nothing is blocked.
+#[must_use]
+pub fn spotlight_target(view: &FleetView, selected: Option<&str>) -> Option<usize> {
+    let since = |s: &Session| match s.activity {
+        Activity::Blocked { since_ms, .. } => Some(since_ms),
+        _ => None,
+    };
+    let chosen = view
+        .ships
+        .iter()
+        .position(|s| Some(s.id.as_str()) == selected && since(s).is_some());
+    chosen.or_else(|| {
+        view.ships
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| since(s).map(|t| (t, i)))
+            .min()
+            .map(|(_, i)| i)
+    })
+}
