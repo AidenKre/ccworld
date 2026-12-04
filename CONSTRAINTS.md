@@ -111,7 +111,9 @@ Record the value, then refuse to get worse. A drop of more than 0.5 points is a 
 tolerance absorbs drift when an unrelated file moves the number.
 
 Measured 2026-12-04 on an Apple M4 Pro, macOS 27.2.1, release binary, other agents' builds
-not running (background system load about 130% of one core on 14 cores). Commands: `cargo
+not running (background system load about 130% of one core on 14 cores). The binary size, frame,
+bytes, CPU, RSS and first-frame rows were measured again for task fu11 the same way, with no
+cargo or rustc running (load average 1.0 to 1.5). Commands: `cargo
 build --release`; `ccworld bench --frames 200` (272 x 80, 12 ships); `ccworld bench --live 60`
 under `/usr/bin/time -l`; `ccworld hook` with HOME in a temporary directory.
 
@@ -119,14 +121,14 @@ under `/usr/bin/time -l`; `ccworld hook` with HOME in a temporary directory.
 |--------|-------|-----------|
 | Project line coverage | 99.05% (14,762 of 14,903 lines; the lcov of `make coverage`, all workspace members, all features, test code included) | must not fall |
 | Crates in the dependency tree | 0 | each addition approved by the owner |
-| Release binary size | 2,168,128 bytes | must not grow without a reason |
-| Frame cost, compose + diff | mean 1,055 to 1,084 us, p99 1,864 to 1,942 us over 3 runs (budget: mean under 3 ms, p99 at most 10 ms) | must not grow |
+| Release binary size | 2,183,824 bytes (task fu11: +15,696 for the cell-remembering octant encoder) | must not grow without a reason |
+| Frame cost, compose + diff | mean 550 to 666 us, p99 1,725 to 2,093 us over 3 runs (budget: mean under 3 ms, p99 at most 10 ms) | must not grow |
 | Changed cells per frame | mean 1,362 (6.3% of 21,760), p95 2,507 (budget: mean at most 10%) | must not grow |
-| Output bytes per frame (bench) | mean 40,702, p95 82,902, max 381,213 (budget: mean under 40 KB, so the mean is 40,702 B = 39.75 KiB: over 40 KB = 40,000 B, under 40 KiB) | must not grow |
-| Output bytes per frame (live, 20 sessions) | mean 41,501, p95 89,598, p99 256,921, max 383,600 | must not grow |
-| Process CPU, live bench 60 s | 1.98 s of CPU in 59.95 s = 3.3% of a core (budget: under 2%; OVER, includes building the 20 x 2 MiB state) | must not grow |
-| Peak RSS, live bench 60 s | 26.7 MB (sampled 17.7 to 25.2 MB while running; flat) | must not grow |
-| First frame, 20 x 2 MiB transcripts | 143 ms (budget: at most 500 ms) | must not grow |
+| Output bytes per frame (bench) | mean 39,139, p95 80,112, max 357,574 (budget: mean under 40 KB = 40,000 B; met) | must not grow |
+| Output bytes per frame (live, 20 sessions) | mean 39,927 to 39,964, p95 86,907, p99 239,972, max 359,514 over 3 runs | must not grow |
+| Process CPU, live bench 60 s | 1.14 to 1.30 s of CPU in 59.9 s = 1.90% to 2.17% of a core, mean 2.05%, over 3 runs (budget: under 2%; OVER in 2 of 3; the run includes the 100-frame bench and reading the 20 x 2 MiB transcripts at start; `main` before task fu11 measured 2.25 to 2.29 s = 3.8% alongside) | must not grow |
+| Peak RSS, live bench 60 s | 26.5 to 26.9 MB over 3 runs (sampled 17.7 to 25.2 MB while running; flat) | must not grow |
+| First frame, 20 x 2 MiB transcripts | 141 to 147 ms (budget: at most 500 ms) | must not grow |
 | `ccworld hook`, 5 MB payload | median 8.3 ms, max 10.9 ms over 10 runs (budget: at most 50 ms) | must not grow |
 | `ccworld hook`, 20 calls/s for 60 s (1,200 calls of 1.7 KB, 4 sessions) | per call mean 8.61 ms, p99 12.45 ms, max 13.32 ms; 6.35 s CPU in all; 175,800 bytes written; 1,200 of 1,200 lines intact | must not grow |
 | JSON, one 4 MiB string-heavy line | 3,051 to 3,110 us (budget: at most 40 ms) | must not grow |
