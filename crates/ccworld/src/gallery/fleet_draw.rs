@@ -6,11 +6,11 @@
 use super::{Entry, Rgb, RgbFrame};
 use crate::world::canvas::Canvas;
 use crate::world::effects::ShipFx;
-use crate::world::fixed::{Fx, ONE, fx, mul};
-use crate::world::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
+use crate::world::fixed::{Fx, ONE};
+use crate::world::fleet_draw::{ShipDraw, paint_fleet};
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::ship::{FLAG_BLOCKED, LANTERN_DONE, Rig, Sails, ShipLook};
-use crate::world::spotlight::paint_spotlight;
+use crate::world::spotlight::{Glide, paint_spotlight};
 use crate::world::things::{paint_lamp, paint_things};
 use crate::world::weather::{SNOW_STEP_MS, paint_snowfall};
 
@@ -18,10 +18,6 @@ use crate::world::weather::{SNOW_STEP_MS, paint_snowfall};
 const BOB_FRAMES: i32 = 24;
 /// One bob cycle, 2 pi over 2.1 radians per second, in 1/256 s.
 const BOB_PERIOD: Fx = 765;
-/// Frames the beam rests on a ship before and after gliding.
-const DWELL: i32 = 5;
-/// Frames the beam takes to glide from one ship to the other.
-const GLIDE: i32 = 8;
 /// Snowfall steps shown, 0.8 s each: ten of them are eight seconds.
 const SNOW_STEPS: i32 = 10;
 /// Frames each snow step is held for at the main loop's five frames a second.
@@ -50,16 +46,17 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry {
             name: "spotlight-beam",
             title: "Spotlight beam",
-            what_it_shows: "The lighthouse lamp throws a narrow beam to a pool of light on a \
-                waiting ship, rests there, glides to a second ship and rests again.",
+            what_it_shows: "The lighthouse lamp is dark, then lights a blocked ship. A second ship \
+                blocks and the beam glides over to it; the first is answered and the beam \
+                stays; the second sails off and the beam follows it.",
             check: &[
                 "the beam starts at the lighthouse lamp and ends in a pool of light on the ship",
-                "the beam is narrow at the lamp and widens a little towards the ship",
-                "the pool has a brighter rim and a hard edge, and stays centred on the ship",
-                "the glide from one ship to the other is smooth, with no jump",
-                "the ships and the land keep still while the beam moves",
+                "the beam glides from the first ship to the second over about a second rather than jumping",
+                "the beam only ever lights a blocked ship, and appears on it at once from the dark lamp",
+                "when the first ship is answered the beam stays on the second",
+                "the beam follows the second ship as it sails, its pool staying centred on the hull",
             ],
-            fps: 6,
+            fps: 5,
             scale: 3,
             frames: beam,
         },
@@ -161,13 +158,14 @@ fn motion() -> Vec<RgbFrame> {
         .collect()
 }
 
-/// The smooth step from 0 to `ONE` over `GLIDE` frames, at frame `i`.
-fn ease(i: i32) -> Fx {
-    let u = i * ONE / GLIDE;
-    mul(mul(u, u), fx(3) - 2 * u)
-}
+/// Milliseconds between the beam's frames (five a second, the main loop's rate).
+const BEAM_MS: u64 = 200;
+/// Frames of the beam story: the lamp alone, the beam on the first ship, a second ship blocks
+/// and the beam glides over, the first is answered, and the second sails.
+const BEAM_FRAMES: [i32; 5] = [2, 4, 8, 4, 8];
 
-/// The beam resting on one ship, gliding to a second, and resting there.
+/// The beam lighting one blocked ship, gliding to a second that blocks, staying when the first
+/// is answered, and following the second as it sails.
 fn beam() -> Vec<RgbFrame> {
     let view = View::new(2);
     let mask = LandMask::new(&view);
@@ -180,29 +178,45 @@ fn beam() -> Vec<RgbFrame> {
         }
     }
     let lamp = paint_things(&mut base, &view, &mask);
-    let ships = [
-        ship_at(
+    let at = |dx: i32, dy: i32, rig: Rig, blocked: bool, key: u64| {
+        let mut s = ship_at(
             &view,
-            (lamp.0 + 70, lamp.1 + 112),
-            look(Rig::Brig, Sails::Half, true),
-        ),
-        ship_at(
-            &view,
-            (lamp.0 + 165, lamp.1 + 104),
-            look(Rig::Ship, Sails::Half, true),
-        ),
-    ];
-    let mut sea = base.clone();
-    let boxes: Vec<DrawnShip> = paint_fleet(&mut sea, &view, &ships, 0);
-    let (a, b) = (boxes[0].spot, boxes[1].spot);
-    let steps = DWELL + GLIDE + DWELL;
-    (0..steps)
+            (lamp.0 + dx, lamp.1 + dy),
+            look(rig, Sails::Half, blocked),
+        );
+        s.key = key;
+        s
+    };
+    let [dark, first, glide, answered, _] = BEAM_FRAMES;
+    let mut glide_state = None;
+    (0..BEAM_FRAMES.iter().sum::<i32>())
         .map(|i| {
-            let along = ease((i - DWELL).clamp(0, GLIDE));
-            let target = (a.0 + mul(b.0 - a.0, along), a.1 + mul(b.1 - a.1, along));
-            let mut canvas = sea.clone();
+            let (ships, lit) = if i < dark {
+                (vec![at(70, 112, Rig::Brig, false, 1)], None)
+            } else if i < dark + first {
+                (vec![at(70, 112, Rig::Brig, true, 1)], Some(0))
+            } else if i < dark + first + glide {
+                let ships = vec![
+                    at(70, 112, Rig::Brig, true, 1),
+                    at(165, 104, Rig::Ship, true, 2),
+                ];
+                (ships, Some(1))
+            } else {
+                let sail = (i - (dark + first + glide + answered)).max(0) * 6;
+                let ships = vec![
+                    at(70, 112, Rig::Brig, false, 1),
+                    at(165 - sail, 104, Rig::Ship, true, 2),
+                ];
+                (ships, Some(1))
+            };
+            let mut canvas = base.clone();
+            let boxes = paint_fleet(&mut canvas, &view, &ships, 0);
+            let target = lit.map(|n| (ships[n].key, boxes[n].spot));
+            let t_ms = u64::try_from(i).unwrap_or(0) * BEAM_MS;
             paint_lamp(&mut canvas, &view, lamp, true, ONE * i / 6);
-            paint_spotlight(&mut canvas, &view, lamp, target);
+            if let Some(end) = Glide::step(&mut glide_state, target, t_ms) {
+                paint_spotlight(&mut canvas, &view, lamp, end);
+            }
             crop(&canvas, (lamp.0 - 30, lamp.1 - 30), (260, 170))
         })
         .collect()
@@ -227,8 +241,7 @@ fn snow() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BOB_FRAMES, DWELL, GLIDE, SNOW_HOLD, SNOW_STEP_MS, beam, ease, motion, snow};
-    use crate::world::fixed::ONE;
+    use super::{BEAM_FRAMES, BOB_FRAMES, SNOW_HOLD, SNOW_STEP_MS, beam, motion, snow};
 
     #[test]
     fn the_bob_cycle_comes_back_to_where_it_began() {
@@ -239,27 +252,34 @@ mod tests {
         assert!(dark(&frames[0]).abs_diff(dark(&frames[1])) < 40);
     }
 
-    #[test]
-    fn the_glide_is_a_smooth_step_from_one_ship_to_the_other() {
-        assert_eq!((ease(0), ease(GLIDE)), (0, ONE));
-        assert_eq!(ease(GLIDE / 2), ONE / 2);
-        assert!(ease(1) < ease(2) && ease(GLIDE - 2) < ease(GLIDE - 1));
+    /// The summed brightness of pixel `(x, y)` of `f`.
+    fn lit(f: &super::RgbFrame, x: usize, y: usize) -> u32 {
+        let p = f.px[y * usize::from(f.width) + x];
+        u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
     }
 
     #[test]
-    fn the_beam_rests_glides_and_rests() {
+    fn the_beam_lights_a_ship_and_glides_to_the_next() {
         let frames = beam();
         assert_eq!(
             frames.len(),
-            usize::try_from(DWELL + GLIDE + DWELL).unwrap_or(0)
+            usize::try_from(BEAM_FRAMES.iter().sum::<i32>()).unwrap_or(0)
         );
-        let lit = |f: &super::RgbFrame, x: usize, y: usize| {
-            let p = f.px[y * usize::from(f.width) + x];
-            u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
-        };
-        // The pool leaves the first ship (centre of the crop near x 99) for the second.
-        assert!(lit(&frames[0], 99, 135) > lit(&frames[frames.len() - 1], 99, 135));
-        assert!(lit(&frames[0], 190, 128) < lit(&frames[frames.len() - 1], 190, 128));
+        // The pool is on the first ship (crop x 99, y 135) before the second blocks, on the
+        // second (x 190, y 128) after the glide, and gone from the first by then.
+        assert!(lit(&frames[1], 99, 135) < lit(&frames[5], 99, 135));
+        // It appears on the first ship the frame it is blocked, with no glide from the lamp.
+        assert!(lit(&frames[1], 99, 135) + 30 < lit(&frames[2], 99, 135));
+        assert!(lit(&frames[2], 99, 135) > lit(&frames[9], 99, 135));
+        assert!(lit(&frames[13], 190, 128) > lit(&frames[5], 190, 128));
+        assert!(lit(&frames[5], 99, 135) > lit(&frames[13], 99, 135));
+    }
+
+    #[test]
+    fn the_beam_follows_the_second_ship_as_it_sails_left() {
+        let frames = beam();
+        // The pool's right rim leaves x 215 (crop) as the ship sails left.
+        assert!(lit(&frames[17], 215, 128) > lit(&frames[25], 215, 128));
     }
 
     #[test]

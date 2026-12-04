@@ -2,6 +2,9 @@
 //!
 //! Must not know: sessions, files, cells.
 
+#[cfg(test)]
+mod tests;
+
 use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
@@ -10,6 +13,68 @@ use super::geo::View;
 
 /// The beam's colour.
 const LIGHT: Rgb = Rgb::new(255, 238, 176);
+
+/// Milliseconds the beam takes to glide from one ship to the next.
+pub const GLIDE_MS: u64 = 1_000;
+
+/// The beam's end `ms` milliseconds into a glide from `from` to `to`, on a smoothstep that
+/// holds at `to` from `GLIDE_MS` on.
+pub fn glide(from: (i32, i32), to: (i32, i32), ms: u64) -> (i32, i32) {
+    let s = i64::try_from(ms.min(GLIDE_MS)).unwrap_or(0);
+    // s in thousandths: s*s*(3 - 2s) over 1000^3, exact in i64.
+    let eased = s * s * (3_000 - 2 * s);
+    let at = |a: i32, b: i32| {
+        i32::try_from(i64::from(a) + i64::from(b - a) * eased / 1_000_000_000).unwrap_or(a)
+    };
+    (at(from.0, to.0), at(from.1, to.1))
+}
+
+/// The beam's glide between ships: where it set out from, the ship it heads for and when.
+#[derive(Clone, Copy, Debug)]
+pub struct Glide {
+    /// Where the beam's end was when it set out for `key`.
+    from: (i32, i32),
+    /// The `ShipDraw.key` of the ship the beam is on.
+    key: u64,
+    /// The `t_ms` the glide began.
+    start_ms: u64,
+    /// Where the beam's end was drawn last frame.
+    at: (i32, i32),
+}
+
+impl Glide {
+    /// Moves `state` on to `t_ms` for `target` (the lit ship's key and current spot) and
+    /// returns the beam's end. No target clears the beam; a first target is lit at once; a
+    /// new key glides from where the beam is; the same key follows the ship's spot.
+    pub fn step(
+        state: &mut Option<Glide>,
+        target: Option<(u64, (i32, i32))>,
+        t_ms: u64,
+    ) -> Option<(i32, i32)> {
+        let Some((key, spot)) = target else {
+            *state = None;
+            return None;
+        };
+        let mut g = match *state {
+            Some(g) if g.key == key => g,
+            Some(g) => Glide {
+                from: g.at,
+                key,
+                start_ms: t_ms,
+                at: g.at,
+            },
+            None => Glide {
+                from: spot,
+                key,
+                start_ms: t_ms,
+                at: spot,
+            },
+        };
+        g.at = glide(g.from, spot, t_ms.saturating_sub(g.start_ms));
+        *state = Some(g);
+        Some(g.at)
+    }
+}
 
 /// Paints the pool of light around `target` and the shaft from `lamp` to it.
 pub fn paint_spotlight(c: &mut Canvas, view: &View, lamp: (i32, i32), target: (i32, i32)) {
