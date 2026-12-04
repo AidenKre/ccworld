@@ -30,7 +30,32 @@ mod tests {
     #[test]
     fn the_registry_lists_every_entry_in_page_order() {
         let names: Vec<&str> = registry().iter().map(|e| e.name).collect();
-        assert_eq!(names, Vec::<&str>::new());
+        assert_eq!(
+            names,
+            [
+                "test-pattern",
+                "text-raster",
+                "sea-aurora",
+                "drift-ice",
+                "ship-rigs",
+                "ship-gunports",
+                "labels-overlap",
+                "selection-corners",
+                "text-composer-states",
+                "lighthouse-lamp",
+                "layout-slots",
+                "sea-routes",
+                "hud-events",
+                "panel-rename",
+                "settings-screen",
+                "ship-motion",
+                "spotlight-beam",
+                "snowfall",
+                "ship-states",
+                "scene-tick",
+                "scene-alarm",
+            ]
+        );
     }
 
     #[test]

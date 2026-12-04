@@ -377,7 +377,10 @@ fn a_mirrored_anchored_ship_with_its_cable_is_pinned() {
             paint(&View::new(k), &[s], 300).0.checksum()
         })
         .collect();
-    assert_eq!(sums, [0, 0]);
+    assert_eq!(
+        sums,
+        [14_006_706_149_146_850_249, 1_390_367_332_062_357_464]
+    );
 }
 
 #[test]
@@ -390,7 +393,10 @@ fn a_spotlight_aimed_up_and_left_of_the_lamp_is_pinned() {
             c.checksum()
         })
         .collect();
-    assert_eq!(sums, [0, 0]);
+    assert_eq!(
+        sums,
+        [1_690_510_477_315_272_937, 16_602_941_920_771_331_972]
+    );
 }
 
 #[test]
