@@ -1,0 +1,302 @@
+use ccworld_term::Rgb;
+
+use super::super::backdrop::{paint_skerries, paint_sky_and_sea};
+use super::super::canvas::Canvas;
+use super::super::fixed::{Fx, fx};
+use super::super::fleet_draw::{ShipDraw, paint_fleet};
+use super::super::geo::{LandMask, View};
+use super::super::ship::{Rig, Sails, ShipLook};
+use super::super::shore::{paint_harbour, paint_snow};
+use super::super::things::{paint_lamp, paint_things};
+use super::super::weather::paint_snowfall;
+use super::{PERIOD_S, Scene, SceneInput};
+
+/// The clock's period in milliseconds.
+const PERIOD_MS: u64 = PERIOD_S * 1000;
+
+fn look(rig: Rig, seed: u64) -> ShipLook {
+    ShipLook {
+        rig,
+        sails: Sails::Half,
+        ports_lit: 128,
+        ports_red: false,
+        flag: None,
+        masthead: Some(Rgb::new(255, 214, 110)),
+        seed,
+    }
+}
+
+/// A ship whose waterline is at screen pixel `at`.
+fn ship_at(view: &View, at: (i32, i32), rig: Rig, seed: u64) -> ShipDraw {
+    let (x, y) = view.to_world(at.0, at.1);
+    ShipDraw {
+        look: look(rig, seed),
+        x,
+        y,
+        mirror: false,
+        wake: true,
+        cable: false,
+        phase: 0,
+    }
+}
+
+/// Two ships on open sea, south of the island.
+fn two_ships(view: &View) -> Vec<ShipDraw> {
+    let k = view.k;
+    vec![
+        ship_at(view, (60 * k, 140 * k), Rig::Ship, 1),
+        ship_at(view, (200 * k, 136 * k), Rig::Brig, 2),
+    ]
+}
+
+fn input(t_ms: u64, ships: &[ShipDraw]) -> SceneInput<'_> {
+    SceneInput {
+        t_ms,
+        ships,
+        spotlight: None,
+        alarm: false,
+    }
+}
+
+/// The frame at `t_ms` with no ships, spotlight or alarm.
+fn quiet(scene: &mut Scene, t_ms: u64) -> Canvas {
+    scene.paint(&input(t_ms, &[])).0.clone()
+}
+
+/// Indices of the pixels where `a` and `b` differ.
+fn changed(a: &Canvas, b: &Canvas) -> Vec<usize> {
+    let pairs = a.pixels().iter().zip(b.pixels());
+    pairs
+        .enumerate()
+        .filter(|(_, (p, q))| p != q)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Whether pixel `i` is touched by the snowfall at `t`, on a black canvas.
+fn snow_at(view: &View, t: Fx) -> Vec<bool> {
+    let black = Canvas::new(view.w, view.h);
+    let mut c = black.clone();
+    paint_snowfall(&mut c, view, t);
+    c.pixels()
+        .iter()
+        .zip(black.pixels())
+        .map(|(p, q)| p != q)
+        .collect()
+}
+
+fn luma(p: Rgb) -> i32 {
+    (3 * i32::from(p.r) + 6 * i32::from(p.g) + i32::from(p.b)) / 10
+}
+
+#[test]
+fn a_quiet_frame_at_time_zero_is_every_layer_painted_in_art_order() {
+    let view = View::new(1);
+    let mask = LandMask::new(&view);
+    let mut want = Canvas::new(view.w, view.h);
+    paint_sky_and_sea(&mut want, &view, 0);
+    paint_snow(&mut want, &view, &mask);
+    paint_skerries(&mut want, &view, &mask);
+    paint_harbour(&mut want, &view, &mask);
+    let lamp = paint_things(&mut want, &view, &mask);
+    paint_lamp(&mut want, &view, lamp, false, 0);
+    paint_snowfall(&mut want, &view, 0);
+
+    let mut scene = Scene::new(1);
+    assert_eq!(scene.lamp(), lamp);
+    assert_eq!(*scene.view(), view);
+    let got = quiet(&mut scene, 0);
+    assert_eq!(got.checksum(), want.checksum());
+    let land = (0..view.w)
+        .find(|&x| mask.is_land(x, 100))
+        .map_or((0, 0), |x| (x + 3, 100));
+    for (x, y) in [(10, 10), lamp, land, (view.w / 2, view.bottom - 1)] {
+        assert_eq!(got.get(x, y), want.get(x, y), "pixel {x},{y}");
+    }
+}
+
+#[test]
+fn the_scene_view_is_the_view_of_its_size() {
+    assert_eq!(*Scene::new(2).view(), View::new(2));
+    assert_eq!(Scene::new(2).sea_layer().width(), View::new(2).w);
+}
+
+#[test]
+fn the_sea_layer_holds_for_a_second_and_frames_within_it_differ_only_in_snow() {
+    let mut scene = Scene::new(1);
+    let view = *scene.view();
+    let early = quiet(&mut scene, 200);
+    let sea_early = scene.sea_layer().clone();
+    let late = quiet(&mut scene, 800);
+    assert_eq!(scene.sea_layer().checksum(), sea_early.checksum());
+    let (snow_a, snow_b) = (snow_at(&view, 51), snow_at(&view, 204));
+    let diff = changed(&early, &late);
+    assert!(!diff.is_empty(), "the snow moves within a second");
+    for i in diff {
+        assert!(snow_a[i] || snow_b[i], "pixel {i} changed outside the snow");
+    }
+    quiet(&mut scene, 1200);
+    assert_ne!(scene.sea_layer().checksum(), sea_early.checksum());
+}
+
+#[test]
+fn the_sea_layer_matches_the_backdrop_of_the_whole_second() {
+    let mut scene = Scene::new(1);
+    let view = *scene.view();
+    quiet(&mut scene, 7_400);
+    let mut want = Canvas::new(view.w, view.h);
+    paint_sky_and_sea(&mut want, &view, fx(7));
+    assert_eq!(scene.sea_layer().checksum(), want.checksum());
+}
+
+#[test]
+fn the_sea_repaints_when_the_second_turns_and_not_within_it() {
+    let mut scene = Scene::new(1);
+    let mut sums = Vec::new();
+    for t_ms in [999, 1_000, 1_001, 1_500, 1_999] {
+        quiet(&mut scene, t_ms);
+        sums.push(scene.sea_layer().checksum());
+    }
+    let repaints = sums.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(repaints, 1);
+    assert_ne!(sums[0], sums[1], "999 -> 1000 repaints");
+}
+
+#[test]
+fn the_spotlight_lights_the_chosen_ship_and_a_bad_index_is_ignored() {
+    let mut scene = Scene::new(1);
+    let ships = two_ships(scene.view());
+    let (dark, drawn) = {
+        let (c, d) = scene.paint(&input(3_000, &ships));
+        (c.clone(), d)
+    };
+    let mut lit_input = input(3_000, &ships);
+    lit_input.spotlight = Some(1);
+    let lit = scene.paint(&lit_input).0.clone();
+    let (x, y) = drawn[1].spot;
+    let brighter = |c: &Canvas| luma(c.get(x, y).unwrap_or_default());
+    assert!(brighter(&lit) > brighter(&dark) + 10);
+
+    lit_input.spotlight = Some(2);
+    let ignored = scene.paint(&lit_input).0.clone();
+    assert_eq!(ignored.checksum(), dark.checksum());
+}
+
+/// The brightest pixel of the lantern, one pixel either side of the lamp at k = 1.
+fn brightest_near_lamp(c: &Canvas, lamp: (i32, i32)) -> Rgb {
+    let mut best = Rgb::default();
+    for y in lamp.1 - 1..=lamp.1 + 1 {
+        for x in lamp.0 - 1..=lamp.0 + 1 {
+            let p = c.get(x, y).unwrap_or_default();
+            if luma(p) > luma(best) {
+                best = p;
+            }
+        }
+    }
+    best
+}
+
+#[test]
+fn the_alarm_turns_the_lamp_red() {
+    let red = |p: Rgb| u16::from(p.r) > 2 * u16::from(p.g) && u16::from(p.r) > 2 * u16::from(p.b);
+    let mut scene = Scene::new(1);
+    let lamp = scene.lamp();
+    let calm = quiet(&mut scene, 2_000);
+    assert!(!red(brightest_near_lamp(&calm, lamp)));
+    let mut alarm = input(2_000, &[]);
+    alarm.alarm = true;
+    let alarmed = scene.paint(&alarm).0.clone();
+    let p = brightest_near_lamp(&alarmed, lamp);
+    assert!(red(p), "{p:?}");
+}
+
+#[test]
+fn the_ships_come_back_as_paint_fleet_draws_them() {
+    for k in [1, 2] {
+        let mut scene = Scene::new(k);
+        let view = *scene.view();
+        let ships = two_ships(&view);
+        for t_ms in [0, 1_300, 2_600] {
+            let mut alone = Canvas::new(view.w, view.h);
+            let want = paint_fleet(&mut alone, &view, &ships, scene_t(t_ms));
+            assert_eq!(scene.paint(&input(t_ms, &ships)).1, want, "k {k} t {t_ms}");
+        }
+    }
+}
+
+/// The scene's time in 1/256 s for `t_ms` well inside the first period.
+fn scene_t(t_ms: u64) -> Fx {
+    Fx::try_from(t_ms * 256 / 1000).unwrap_or(0)
+}
+
+#[test]
+fn every_moving_layer_comes_back_to_where_it_was_after_one_period() {
+    let period = fx(i32::try_from(PERIOD_S).unwrap_or(0));
+    for k in [1, 2] {
+        let view = View::new(k);
+        let sea = |t: Fx| {
+            let mut c = Canvas::new(view.w, view.h);
+            paint_sky_and_sea(&mut c, &view, t);
+            c.checksum()
+        };
+        assert_eq!(sea(period + fx(5)), sea(fx(5)), "sea k {k}");
+        let ships = two_ships(&view);
+        let fleet = |t: Fx| {
+            let mut c = Canvas::new(view.w, view.h);
+            paint_fleet(&mut c, &view, &ships, t);
+            c.checksum()
+        };
+        assert_eq!(fleet(period + 77), fleet(77), "fleet k {k}");
+        let lamp = |t: Fx| {
+            let mut c = Canvas::new(view.w, view.h);
+            paint_lamp(&mut c, &view, (view.w / 2, view.h / 2), true, t);
+            c.checksum()
+        };
+        assert_eq!(lamp(period + 77), lamp(77), "lamp k {k}");
+    }
+}
+
+/// Pixels that change from the frame at `t_ms` to the one a second later, leaving out any
+/// pixel the snowfall touches at either time (snow moves every flake at every step).
+fn step_outside_snow(scene: &mut Scene, ships: &[ShipDraw], t_ms: u64) -> usize {
+    let view = *scene.view();
+    let mut frame = |t_ms: u64| {
+        let mut i = input(t_ms, ships);
+        i.alarm = true;
+        i.spotlight = Some(0);
+        scene.paint(&i).0.clone()
+    };
+    let (a, b) = (frame(t_ms), frame(t_ms + 1_000));
+    let t = |t_ms: u64| Fx::try_from(t_ms % PERIOD_MS * 256 / 1000).unwrap_or(0);
+    let (snow_a, snow_b) = (snow_at(&view, t(t_ms)), snow_at(&view, t(t_ms + 1_000)));
+    changed(&a, &b)
+        .into_iter()
+        .filter(|&i| !snow_a[i] && !snow_b[i])
+        .count()
+}
+
+#[test]
+fn the_step_across_the_clock_wrap_is_no_bigger_than_an_ordinary_one() {
+    let mut scene = Scene::new(1);
+    let ships = two_ships(scene.view());
+    // Seconds spread over the aurora's 1608 s and the beam's 8 s, so the steps sample
+    // every phase of the moving layers.
+    let ordinary = (0..40)
+        .map(|j| step_outside_snow(&mut scene, &ships, (1 + 41 * j) * 1_000))
+        .max()
+        .unwrap_or(0);
+    // The hour, where a clock wrapped every 3600 s would make the swell and aurora jump.
+    let hour = step_outside_snow(&mut scene, &ships, 3_599_000);
+    let wrap = step_outside_snow(&mut scene, &ships, PERIOD_MS - 1_000);
+    assert!(hour <= ordinary, "hour {hour} > {ordinary}");
+    assert!(wrap <= ordinary, "wrap {wrap} > {ordinary}");
+}
+
+#[test]
+fn the_clock_wraps_exactly_once_a_period() {
+    let mut scene = Scene::new(1);
+    let ships = two_ships(scene.view());
+    let first = scene.paint(&input(1_500, &ships)).0.clone();
+    let later = scene.paint(&input(PERIOD_MS * 3 + 1_500, &ships)).0.clone();
+    assert_eq!(first.checksum(), later.checksum());
+}

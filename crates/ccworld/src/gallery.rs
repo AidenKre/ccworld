@@ -21,6 +21,7 @@ mod layout;
 mod raster;
 mod route;
 mod samples;
+mod scene;
 mod settings;
 mod ship_looks;
 mod ship_sprite;

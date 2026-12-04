@@ -7,7 +7,7 @@ use super::{Entry, Rgb, RgbFrame};
 use crate::model::types::{Activity, BlockReason, Context, FleetView, Session};
 use crate::ui::ships::{ship_draws, spotlight_target};
 use crate::world::canvas::Canvas;
-use crate::world::fixed::{ONE, secs};
+use crate::world::fixed::{Fx, ONE};
 use crate::world::fleet_draw::paint_fleet;
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::layout::Layout;
@@ -143,7 +143,8 @@ fn frames() -> Vec<RgbFrame> {
             .map(|p| p.draw)
             .collect();
         for i in 0..HOLD {
-            let t = secs(250 * u64::try_from(i).unwrap_or(0));
+            // 250 ms is 64 in 1/256 s; the frames stay inside one second and a half.
+            let t = 64 * Fx::try_from(i).unwrap_or(0);
             let mut canvas = base.clone();
             let boxes = paint_fleet(&mut canvas, &view, &draws, t);
             let lit = spotlight_target(&fleet, None);
