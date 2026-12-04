@@ -193,6 +193,12 @@ impl Remote {
         let end = Instant::now()
             .checked_add(deadline)
             .ok_or("the deadline is too far away")?;
+        // A socket that is gone (kitty quit) is unreachable, not untrusted.
+        if let Err(e) = fs::symlink_metadata(&self.path) {
+            if e.kind() == io::ErrorKind::NotFound {
+                return Err(format!("cannot reach kitty: {e}"));
+            }
+        }
         if !trusted_socket(&self.path, self.own_uid) {
             return Err(untrusted(&self.path));
         }

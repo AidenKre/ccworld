@@ -251,7 +251,16 @@ fn no_socket_is_an_error_naming_kitty() {
     let err = Remote::new(dir.path().join("kitty-1"), uid_of(dir.path()))
         .call("x", &Value::Null, DEADLINE)
         .unwrap_err();
-    assert!(err.ends_with("is not a kitty socket of this user"), "{err}");
+    assert!(err.starts_with("cannot reach kitty"), "{err}");
+}
+
+#[test]
+fn a_socket_that_vanished_after_open_reads_as_unreachable() {
+    let dir = TempDir::new("vanished");
+    let (remote, _listener) = trusted_remote(&dir);
+    fs::remove_file(remote.path()).unwrap();
+    let err = remote.call("x", &Value::Null, DEADLINE).unwrap_err();
+    assert!(err.starts_with("cannot reach kitty"), "{err}");
 }
 
 /// Binds a socket in `dir`, checks that a call reaches it, then returns the listener (now
