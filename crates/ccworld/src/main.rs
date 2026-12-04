@@ -38,7 +38,9 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use ccworld::commands::{Ctx, run_args};
+    use std::collections::BTreeMap;
     use std::io;
+    use std::path::PathBuf;
 
     #[test]
     fn the_version_flag_writes_name_and_version_on_one_line() {
@@ -48,12 +50,12 @@ mod tests {
             Err(io::Error::other("not wanted"))
         };
         let mut ctx = Ctx {
-            env: Default::default(),
+            env: BTreeMap::default(),
             stdin: &mut io::empty(),
             stdout: &mut out,
             stderr: &mut err,
             now_ms: &clock,
-            exe: Default::default(),
+            exe: PathBuf::default(),
             uid: 0,
             stdin_tty: false,
             stdout_tty: false,

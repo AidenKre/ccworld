@@ -8,11 +8,11 @@ use std::process::{Command, Output, Stdio};
 struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new(tag: &str) -> TempDir {
+    fn new(tag: &str) -> std::io::Result<TempDir> {
         let dir = std::env::temp_dir().join(format!("ccw-cmd-{tag}-{}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
+        fs::create_dir_all(&dir)?;
+        Ok(TempDir(dir))
     }
 }
 
@@ -36,14 +36,14 @@ fn ccworld(cwd: &Path, args: &[&str]) -> Command {
     cmd
 }
 
-fn run(cmd: &mut Command) -> Output {
-    cmd.output().unwrap()
+fn run(cmd: &mut Command) -> std::io::Result<Output> {
+    cmd.output()
 }
 
 #[test]
 fn version_flag_prints_the_version() {
-    let dir = TempDir::new("version");
-    let out = run(&mut ccworld(&dir.0, &["--version"]));
+    let dir = TempDir::new("version").unwrap();
+    let out = run(&mut ccworld(&dir.0, &["--version"])).unwrap();
     assert!(out.status.success());
     let want = format!("ccworld {}\n", env!("CARGO_PKG_VERSION"));
     assert_eq!(String::from_utf8(out.stdout).unwrap(), want);
@@ -51,26 +51,26 @@ fn version_flag_prints_the_version() {
 
 #[test]
 fn hook_with_no_home_exits_0_with_empty_stdout() {
-    let dir = TempDir::new("hook");
-    let out = run(&mut ccworld(&dir.0, &["hook"]));
+    let dir = TempDir::new("hook").unwrap();
+    let out = run(&mut ccworld(&dir.0, &["hook"])).unwrap();
     assert_eq!(out.status.code(), Some(0));
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout, b"");
 }
 
 #[test]
 fn unknown_command_exits_2_and_says_why_on_stderr() {
-    let dir = TempDir::new("bogus");
-    let out = run(&mut ccworld(&dir.0, &["bogus"]));
+    let dir = TempDir::new("bogus").unwrap();
+    let out = run(&mut ccworld(&dir.0, &["bogus"])).unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout, b"");
     assert!(String::from_utf8(out.stderr).unwrap().contains("bogus"));
 }
 
 #[test]
 fn live_bench_runs_end_to_end_and_cleans_up() {
-    let dir = TempDir::new("live");
+    let dir = TempDir::new("live").unwrap();
     let mut cmd = ccworld(&dir.0, &["bench", "--frames", "1", "--live", "1"]);
-    let out = run(cmd.env("HOME", &dir.0).env("TMPDIR", &dir.0));
+    let out = run(cmd.env("HOME", &dir.0).env("TMPDIR", &dir.0)).unwrap();
     assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(

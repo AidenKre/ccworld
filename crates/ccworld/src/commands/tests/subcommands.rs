@@ -47,7 +47,7 @@ fn hook_without_home_exits_0_silently_and_drains_stdin() {
         (done.code, done.out.as_str(), done.err.as_str()),
         (0, "", "")
     );
-    assert!(stdin.is_empty());
+    assert_eq!(stdin, b"");
 }
 
 #[test]
