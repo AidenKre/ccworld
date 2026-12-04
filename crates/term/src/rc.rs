@@ -100,10 +100,23 @@ fn checked(path: PathBuf, own_uid: u32) -> Result<PathBuf, String> {
     }
 }
 
-/// True if `path` itself (a symlink is not followed) is a unix socket owned by `own_uid`, so
-/// that no other user can stand in for kitty.
+/// True if `path` itself (a symlink is not followed) is a unix socket owned by `own_uid`, in
+/// a directory that passes `trusted_dir`, so that no other user can stand in for kitty, nor
+/// swap the socket between this check and the connect.
 pub fn trusted_socket(path: &Path, own_uid: u32) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket() && m.uid() == own_uid)
+    let socket =
+        fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket() && m.uid() == own_uid);
+    socket && path.parent().is_some_and(|dir| trusted_dir(dir, own_uid))
+}
+
+/// True if `dir` belongs to `own_uid` or root and no one else can write to it, or only with
+/// the sticky bit set, which bars them from renaming or removing what is ours.
+fn trusted_dir(dir: &Path, own_uid: u32) -> bool {
+    fs::metadata(dir).is_ok_and(|m| {
+        let others_write = m.mode() & 0o022 != 0;
+        let sticky = m.mode() & 0o1000 != 0;
+        (m.uid() == own_uid || m.uid() == 0) && (!others_write || sticky)
+    })
 }
 
 /// The frame that sends `cmd` with `payload`, as `kitten @` writes it.

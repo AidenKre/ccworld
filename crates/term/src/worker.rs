@@ -32,8 +32,9 @@ mod tests;
 
 /// The overall deadline of one focus check, `ls` calls included.
 pub const FOCUS_DEADLINE: Duration = Duration::from_millis(250);
-/// The overall deadline of one switch: the parent walk, `ls` and `focus-window` together.
-pub const SWITCH_DEADLINE: Duration = Duration::from_secs(1);
+/// The overall deadline of one switch: `ls`, the parent walk and `focus-window` together.
+/// The walk alone may take up to a second (`locate`), so this leaves the calls room.
+pub const SWITCH_DEADLINE: Duration = Duration::from_secs(2);
 /// How long focus checks are skipped after the first failure.
 pub const BACKOFF_START: Duration = Duration::from_secs(30);
 /// The longest focus checks are ever skipped for.
@@ -63,8 +64,9 @@ pub struct WorkerParts {
     pub remote: Result<Remote, String>,
     /// The `TMPDIR` that `<TMPDIR>/kitty-<KITTY_PID>` sockets are looked for in.
     pub tmpdir: PathBuf,
-    /// Reads other processes' environments and parents.
-    pub procs: Box<dyn ProcessInfo>,
+    /// Reads other processes' environments and parents. `Sync` so that a switch can lend it
+    /// to the parent walk behind a `StopAt`.
+    pub procs: Box<dyn ProcessInfo + Sync>,
     /// The user id a socket must belong to.
     pub own_uid: u32,
     /// Where answers go, as `Incoming::Reply`.
@@ -247,8 +249,12 @@ impl State {
             id
         } else {
             let windows = remote.ls(left(end))?;
-            let procs = Some(self.parts.procs.as_ref());
-            window_for(pid, &env, &windows, procs)
+            let walk = StopAt {
+                procs: self.parts.procs.as_ref(),
+                kitty: env.kitty_pid,
+                end,
+            };
+            window_for(pid, &env, &windows, Some(&walk))
                 .ok_or(NO_WINDOW)?
                 .window_id
         };
@@ -288,6 +294,31 @@ impl State {
             self.backoff = BACKOFF_START;
         }
         found
+    }
+}
+
+/// The process table as the parent walk of a switch sees it: the session's own `kitty` has
+/// no parent, and no step runs past the switch's `end`. A walk that leaves that kitty can
+/// only reach the window that launched it, in another instance, never the session's own
+/// window.
+struct StopAt<'a> {
+    /// The real table.
+    procs: &'a (dyn ProcessInfo + Sync),
+    /// The pid of the kitty the session runs in, when known.
+    kitty: Option<u32>,
+    /// The switch's deadline; `None` leaves each step the walk's own.
+    end: Option<Instant>,
+}
+
+impl ProcessInfo for StopAt<'_> {
+    fn environ(&self, pid: u32) -> Option<String> {
+        self.procs.environ(pid)
+    }
+
+    fn parent(&self, pid: u32, end: Instant) -> Option<u32> {
+        self.procs
+            .parent(pid, self.end.map_or(end, |own| own.min(end)))
+            .filter(|&parent| Some(parent) != self.kitty)
     }
 }
 

@@ -67,11 +67,32 @@ pub const MAX_SCALE: u8 = 7;
 /// overlapping one `put_scaled` with another, is the caller's bug: `Frame` does not repair
 /// it. Each write replaces just the cells it names, so a `Covered` cell written by `set`
 /// becomes that cell while the block's `Scaled` origin keeps its scale.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `clone_from` reuses the target's cell buffer, so keeping the last frame shown costs no
+/// allocation per tick.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Frame {
     cols: u16,
     rows: u16,
     cells: Vec<Cell>,
+}
+
+impl Clone for Frame {
+    fn clone(&self) -> Frame {
+        Frame {
+            cols: self.cols,
+            rows: self.rows,
+            cells: self.cells.clone(),
+        }
+    }
+
+    // The derived `clone_from` is `*self = source.clone()`, a new grid of a few hundred KB
+    // at 272x80 for every frame shown.
+    fn clone_from(&mut self, source: &Frame) {
+        self.cols = source.cols;
+        self.rows = source.rows;
+        self.cells.clone_from(&source.cells);
+    }
 }
 
 impl Frame {
@@ -243,6 +264,27 @@ mod tests {
         );
         assert!(f.put_scaled(1, 1, 'b', 8, S));
         assert_eq!(f.get(1, 1), Some(scaled('b', 7, S)));
+    }
+
+    #[test]
+    fn clone_from_copies_the_frame_into_the_buffer_already_there() {
+        let mut source = Frame::new(4, 3, glyph('.'));
+        assert!(source.put_scaled(1, 1, 'a', 2, S));
+        let mut target = Frame::new(4, 3, glyph('x'));
+        let buffer = target.cells.as_ptr();
+        target.clone_from(&source);
+        assert_eq!(target, source);
+        assert_eq!(target.cells.as_ptr(), buffer, "the cells were reallocated");
+        assert_eq!(source.clone(), source);
+    }
+
+    #[test]
+    fn clone_from_a_frame_of_another_size_takes_its_size() {
+        let source = Frame::new(5, 2, glyph('s'));
+        let mut target = Frame::new(2, 4, glyph('t'));
+        target.clone_from(&source);
+        assert_eq!((target.cols(), target.rows()), (5, 2));
+        assert_eq!(target, source);
     }
 
     #[test]

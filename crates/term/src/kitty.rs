@@ -28,6 +28,11 @@ mod tests;
 /// this long means the person pressed Escape on its own.
 const IDLE: Duration = Duration::from_millis(50);
 
+/// Once this many inputs are pending, `poll_input` takes no more messages and returns, so a
+/// flood such as a large paste cannot keep the tick waiting; the rest stays queued for the
+/// next call.
+pub const MAX_DRAIN: usize = 4096;
+
 /// The size assumed when `stty size` gives no answer, until the terminal reports one.
 const FALLBACK_SIZE: (u16, u16) = (80, 24);
 
@@ -254,7 +259,12 @@ impl Terminal for Kitty {
                 Duration::ZERO
             };
             match self.incoming.recv_timeout(wait) {
-                Ok(msg) => self.take(msg, None),
+                Ok(msg) => {
+                    self.take(msg, None);
+                    if self.pending.len() >= MAX_DRAIN {
+                        break;
+                    }
+                }
                 Err(e) => {
                     // Flushing on every idle wait also clears the decoder's discard state
                     // after an oversized sequence.
