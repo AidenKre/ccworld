@@ -19,6 +19,7 @@ mod hud;
 mod labels;
 mod layout;
 mod raster;
+mod route;
 mod samples;
 mod settings;
 mod ship_sprite;
