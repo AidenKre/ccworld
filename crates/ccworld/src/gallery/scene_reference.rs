@@ -51,6 +51,7 @@ fn frames() -> Vec<RgbFrame> {
         ships: &[],
         spotlight: None,
         alarm: false,
+        ice: 0,
     };
     let canvas = scene.paint(&input).0;
     let rust: Vec<Rgb> = (0..ROWS * COLS)
@@ -189,6 +190,7 @@ mod tests {
             ships: &[],
             spotlight: None,
             alarm: false,
+            ice: 0,
         };
         let canvas = scene.paint(&input).0;
         let f = frames();

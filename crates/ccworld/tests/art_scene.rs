@@ -93,6 +93,7 @@ fn paint() -> (Scene, Canvas) {
         ships: &[],
         spotlight: None,
         alarm: false,
+        ice: 0,
     };
     let canvas = scene.paint(&input).0.clone();
     (scene, canvas)
