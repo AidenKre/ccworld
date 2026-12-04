@@ -136,7 +136,6 @@ fn frames() -> Vec<RgbFrame> {
     for (name, activity) in states() {
         let fleet = FleetView {
             ships: vec![session(activity)],
-            total: 1,
             ..FleetView::default()
         };
         let draws: Vec<_> = ship_draws(&fleet, &mut layout)
@@ -165,7 +164,9 @@ fn frames() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HOLD, frames, states};
+    use super::{CAPTION, HOLD, Rgb, backdrop, caption, frames, states};
+    use crate::world::canvas::Canvas;
+    use crate::world::geo::View;
 
     #[test]
     fn every_state_is_held_and_the_ship_changes_between_states() {
@@ -174,5 +175,61 @@ mod tests {
         for pair in frames.chunks(HOLD).collect::<Vec<_>>().windows(2) {
             assert_ne!(pair[0][0], pair[1][0]);
         }
+    }
+
+    #[test]
+    fn the_ship_bobs_while_a_state_is_held() {
+        let frames = frames();
+        assert_ne!(frames[0], frames[HOLD - 1]);
+    }
+
+    #[test]
+    fn the_flags_show_in_blocked_and_error_only() {
+        let frames = frames();
+        let yellow = |p: &Rgb| p.r > 200 && p.g > 180 && p.b < 110;
+        let red = |p: &Rgb| p.r > 200 && p.g < 60 && p.b < 60;
+        let count = |n: usize, f: &dyn Fn(&Rgb) -> bool| {
+            frames[n * HOLD].px.iter().filter(|p| f(p)).count()
+        };
+        // Lit windows on the island are yellow too, so compare with the working frame.
+        assert!(count(1, &yellow) > count(0, &yellow) && count(4, &yellow) <= count(0, &yellow));
+        assert!(count(4, &red) > count(0, &red));
+    }
+
+    #[test]
+    fn each_frame_carries_its_state_name_in_the_corner() {
+        for f in frames() {
+            let corner = (4..11)
+                .flat_map(|y| (4..60).map(move |x| (x, y)))
+                .filter(|&(x, y)| f.px[y * usize::from(f.width) + x] == CAPTION)
+                .count();
+            assert!(corner > 10, "caption pixels {corner}");
+        }
+    }
+
+    #[test]
+    fn a_caption_draws_each_letter_six_pixels_after_the_last() {
+        let mut c = Canvas::new(30, 12);
+        caption(&mut c, "!!");
+        // '!' is one column (index 2) with rows 0-4 and 6 lit.
+        for (x, y) in [(6, 4), (6, 8), (6, 10), (12, 4), (12, 10)] {
+            assert_eq!(c.get(x, y), Some(CAPTION), "({x}, {y})");
+        }
+        let lit = c.pixels().iter().filter(|&&p| p == CAPTION).count();
+        assert_eq!(lit, 12);
+        assert_ne!(c.get(6, 9), Some(CAPTION));
+    }
+
+    #[test]
+    fn the_backdrop_is_sky_over_sea_with_snow_on_the_island() {
+        let view = View::new(2);
+        let (c, lamp) = backdrop(&view);
+        let at = |y| c.get(0, y);
+        assert_eq!(at(0), Some(Rgb::new(10, 16, 36)));
+        assert_eq!(at(view.hz), Some(Rgb::new(28, 40, 70)));
+        assert_eq!(at(view.hz + 1), Some(Rgb::new(18, 36, 66)));
+        assert_eq!(at(view.h - 1), Some(Rgb::new(8, 18, 38)));
+        assert!(c.pixels().contains(&crate::world::geo::SNOW));
+        assert!(lamp.0 > 0 && lamp.1 > view.hz);
     }
 }
