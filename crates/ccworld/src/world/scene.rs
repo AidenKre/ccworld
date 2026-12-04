@@ -15,7 +15,7 @@ use super::fixed::{Fx, floor, fx};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::shore::{paint_harbour, paint_snow};
-use super::spotlight::paint_spotlight;
+use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
 use super::weather::paint_snowfall;
 
@@ -67,6 +67,10 @@ pub struct Scene {
     frame: Canvas,
     /// The ship sprites of the last frame: rebuilding them was most of a frame's cost.
     sprites: SpriteCache,
+    /// The spotlight's glide between ships.
+    glide: Option<Glide>,
+    /// Where the beam's end was drawn in the last frame; `None` if there was no beam.
+    beam: Option<(i32, i32)>,
 }
 
 impl Scene {
@@ -96,6 +100,8 @@ impl Scene {
             sea,
             sea_second: None,
             sprites: SpriteCache::default(),
+            glide: None,
+            beam: None,
         }
     }
 
@@ -107,6 +113,11 @@ impl Scene {
     /// The lighthouse lamp, in screen pixels: where the spotlight starts.
     pub fn lamp(&self) -> (i32, i32) {
         self.lamp
+    }
+
+    /// Where the spotlight's pool was centred in the last `paint`; `None` if it was dark.
+    pub fn beam_end(&self) -> Option<(i32, i32)> {
+        self.beam
     }
 
     /// The sky, sea and aurora of the sea step of the last `paint`.
@@ -131,8 +142,12 @@ impl Scene {
         let frame = &mut self.frame;
         frame.copy_from(&self.base);
         let drawn = paint_fleet_cached(frame, &self.view, input.ships, t, &mut self.sprites);
-        if let Some(ship) = input.spotlight.and_then(|i| drawn.get(i)) {
-            paint_spotlight(frame, &self.view, self.lamp, ship.spot);
+        let target = input
+            .spotlight
+            .and_then(|i| Some((input.ships.get(i)?.key, drawn.get(i)?.spot)));
+        self.beam = Glide::step(&mut self.glide, target, input.t_ms);
+        if let Some(end) = self.beam {
+            paint_spotlight(frame, &self.view, self.lamp, end);
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
         paint_snowfall(frame, &self.view, t);
