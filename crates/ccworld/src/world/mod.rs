@@ -9,6 +9,7 @@ pub mod fleet_draw;
 pub mod geo;
 pub mod layout;
 pub mod rng;
+pub mod route;
 pub mod scene;
 pub mod ship;
 pub mod shore;
