@@ -1,28 +1,66 @@
-//! ccworld: entry point.
+//! ccworld: entry point. The only place that reads the real environment, arguments, clock,
+//! standard streams, tty-ness, the running binary and the user id; everything else is in
+//! `commands`, which is tested without any of them.
 
-use std::io::{self, Write};
+use std::collections::BTreeMap;
+use std::io::{self, IsTerminal};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::process::ExitCode;
 
-/// Writes the program name and version, the only thing a bare run does so far.
-fn run(out: &mut impl Write) -> io::Result<()> {
-    writeln!(out, "ccworld {}", env!("CARGO_PKG_VERSION"))
-}
+use ccworld::clock::now_ms;
+use ccworld::commands::{Ctx, run_args};
 
 fn main() -> ExitCode {
-    match run(&mut io::stdout().lock()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
-    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    // The home directory's owner is this user; without one nothing is written anyway.
+    let uid = env
+        .get("HOME")
+        .and_then(|h| std::fs::metadata(h).ok())
+        .map_or(u32::MAX, |m| m.uid());
+    let mut ctx = Ctx {
+        env,
+        stdin: &mut io::stdin().lock(),
+        stdout: &mut io::stdout().lock(),
+        stderr: &mut io::stderr().lock(),
+        now_ms: &now_ms,
+        exe: std::env::current_exe().unwrap_or_default(),
+        uid,
+        stdin_tty: io::stdin().is_terminal(),
+        stdout_tty: io::stdout().is_terminal(),
+        proc_exists: Path::new("/proc/stat").is_file(),
+        open: &ccworld_term::open,
+    };
+    ExitCode::from(run_args(&args, &mut ctx))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::run;
+    use ccworld::commands::{Ctx, run_args};
+    use std::io;
 
     #[test]
-    fn run_writes_name_and_version_on_one_line() {
-        let mut out = Vec::new();
-        run(&mut out).unwrap();
+    fn the_version_flag_writes_name_and_version_on_one_line() {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let clock = || 0;
+        let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn ccworld_term::Terminal>> {
+            Err(io::Error::other("not wanted"))
+        };
+        let mut ctx = Ctx {
+            env: Default::default(),
+            stdin: &mut io::empty(),
+            stdout: &mut out,
+            stderr: &mut err,
+            now_ms: &clock,
+            exe: Default::default(),
+            uid: 0,
+            stdin_tty: false,
+            stdout_tty: false,
+            proc_exists: false,
+            open: &open,
+        };
+        assert_eq!(run_args(&["--version".to_string()], &mut ctx), 0);
         let text = String::from_utf8(out).unwrap();
         assert_eq!(text, format!("ccworld {}\n", env!("CARGO_PKG_VERSION")));
     }
