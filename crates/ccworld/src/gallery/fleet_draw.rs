@@ -11,7 +11,7 @@ use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::ship::{FLAG_BLOCKED, LANTERN_DONE, Rig, Sails, ShipLook};
 use crate::world::spotlight::paint_spotlight;
 use crate::world::things::{paint_lamp, paint_things};
-use crate::world::weather::paint_snowfall;
+use crate::world::weather::{SNOW_STEP_MS, paint_snowfall};
 
 /// Frames in one bob cycle (the bob's period is 2.99 s, shown at 8 frames per second).
 const BOB_FRAMES: i32 = 24;
@@ -21,8 +21,10 @@ const BOB_PERIOD: Fx = 765;
 const DWELL: i32 = 5;
 /// Frames the beam takes to glide from one ship to the other.
 const GLIDE: i32 = 8;
-/// Snowfall steps shown, 0.4 s each: ten of them are four seconds.
+/// Snowfall steps shown, 0.8 s each: ten of them are eight seconds.
 const SNOW_STEPS: i32 = 10;
+/// Frames each snow step is held for at the main loop's five frames a second.
+const SNOW_HOLD: i32 = 4;
 
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -63,15 +65,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry {
             name: "snowfall",
             title: "Snowfall",
-            what_it_shows: "Light snow over the sea for ten steps of 0.4 seconds each. The \
-                snow changes 2.5 times a second and holds still in between, so each step \
-                is shown twice.",
+            what_it_shows: "Light snow over the sea for ten steps of 0.8 seconds each, at \
+                the main loop's five frames a second. The snow changes once every 0.8 seconds \
+                and holds still in between, so each step is shown for four frames.",
             check: &[
                 "snow falls gently down, with a few larger flakes falling faster",
                 "the flakes are sparse: the sea is never hidden behind them",
                 "the snow drifts a little sideways while it falls",
                 "the ship and the sea do not change while the snow does",
-                "every other frame is a repeat of the one before it",
+                "the snow holds still for four frames, then every flake moves a small step",
             ],
             fps: 5,
             scale: 4,
@@ -203,17 +205,18 @@ fn beam() -> Vec<RgbFrame> {
         .collect()
 }
 
-/// Ten snowfall steps, each held for two frames, over a quiet ship.
+/// Ten snowfall steps, each held for `SNOW_HOLD` frames, over a quiet ship.
 fn snow() -> Vec<RgbFrame> {
     let view = View::new(2);
     let mut sea = night(&view);
     let ship = ship_at(&view, (200, 160), look(Rig::Brig, Sails::Furled, false));
     paint_fleet(&mut sea, &view, &[ship], 0);
-    (0..SNOW_STEPS * 2)
+    (0..SNOW_STEPS * SNOW_HOLD)
         .map(|i| {
             let mut canvas = sea.clone();
-            // 0.4 s is 102.4 in 1/256 s; the middle of the step is safe from rounding.
-            paint_snowfall(&mut canvas, &view, (i / 2) * 1024 / 10 + 20);
+            // 20/256 s into a step is safe from rounding.
+            let t = i64::from(i / SNOW_HOLD) * SNOW_STEP_MS * 256 / 1000 + 20;
+            paint_snowfall(&mut canvas, &view, Fx::try_from(t).unwrap_or(0));
             crop(&canvas, (100, 60), (200, 140))
         })
         .collect()
@@ -221,7 +224,7 @@ fn snow() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BOB_FRAMES, DWELL, GLIDE, SNOW_STEPS, beam, ease, motion, snow};
+    use super::{BOB_FRAMES, DWELL, GLIDE, SNOW_HOLD, SNOW_STEP_MS, beam, ease, motion, snow};
     use crate::world::fixed::ONE;
 
     #[test]
@@ -257,13 +260,14 @@ mod tests {
     }
 
     #[test]
-    fn each_snow_step_is_shown_twice_and_every_step_differs() {
+    fn each_snow_step_is_held_for_a_step_of_frames_and_every_step_differs() {
+        assert_eq!(i64::from(SNOW_HOLD) * 200, SNOW_STEP_MS);
         let frames = snow();
-        assert_eq!(frames.len(), usize::try_from(SNOW_STEPS * 2).unwrap_or(0));
-        for pair in frames.chunks(2) {
-            assert_eq!(pair[0], pair[1]);
+        assert_eq!(frames.len(), 40);
+        for held in frames.chunks(4) {
+            assert!(held.iter().all(|f| *f == held[0]));
         }
-        for step in frames.chunks(2).collect::<Vec<_>>().windows(2) {
+        for step in frames.chunks(4).collect::<Vec<_>>().windows(2) {
             assert_ne!(step[0][0], step[1][0]);
         }
     }

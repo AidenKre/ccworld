@@ -53,12 +53,13 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "scene-tick",
             title: "Scene tick",
             what_it_shows: "The whole harbour at the coarse size for ten seconds at the main \
-                loop's five frames a second: the sea and aurora step once a second, the snow \
-                2.5 times a second, the ships bob, and the spotlight rests on a waiting ship.",
+                loop's five frames a second: the sea and aurora step every 4 seconds (at 4 \
+                and 8), the snow every 0.8 seconds, the ships bob, and the spotlight rests on \
+                a waiting ship.",
             check: &[
                 "the island, its snow, the harbour and the lighthouse never move or flicker",
-                "the aurora and the swell change only once a second, in small steps",
-                "the snow falls in steps between those, and only the snow and ships move in between",
+                "the aurora and the swell change only at 4 and 8 seconds, in small steps",
+                "the snow falls in small steps, holding for four frames; between steps only the ships move",
                 "the spotlight beam runs from the lamp to the waiting brig by the pier and stays on it",
                 "the ships bob gently and nothing is drawn over the top rows of the sky",
             ],
@@ -161,12 +162,18 @@ mod tests {
     use super::{ALARM_FRAMES, CALM_FRAMES, TICK_FRAMES, alarm, tick};
 
     #[test]
-    fn the_tick_shows_ten_seconds_and_frames_in_one_snow_step_repeat() {
+    fn the_tick_shows_ten_seconds_with_the_sea_stepping_at_four() {
         let frames = tick();
         assert_eq!(frames.len(), usize::try_from(TICK_FRAMES).unwrap_or(0));
-        // 0 ms and 200 ms share a snow step (0.4 s) and a second; the rest moves.
-        assert_ne!(frames[0], frames[1], "the ships bob");
-        assert_ne!(frames[4], frames[5], "the sea steps at a second");
+        let changed = |a: usize, b: usize| {
+            let (p, q) = (&frames[a].px, &frames[b].px);
+            p.iter().zip(q).filter(|(x, y)| x != y).count()
+        };
+        // 3.6 s to 3.8 s moves only the ships; 3.8 s to 4 s also steps the sea and snow.
+        let (a, b, c) = (changed(17, 18), changed(18, 19), changed(19, 20));
+        assert!(b > 0, "the ships bob");
+        assert!(c > 5 * b, "the sea steps at 4 s: {a} {b} {c}");
+        assert!(a < 2 * b, "the sea holds at 3.6 s: {a} {b} {c}");
     }
 
     #[test]

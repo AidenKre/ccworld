@@ -27,9 +27,10 @@ use super::weather::paint_snowfall;
 /// and a snow step moves every flake anyway.
 const PERIOD_S: u64 = 54_672;
 
-/// Seconds the sky, sea and aurora hold between repaints. A repaint changes about half the
-/// cells of the picture, so at one a second it alone took ambient churn past 10%.
-const SEA_STEP_S: u64 = 4;
+/// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
+/// clock's period. A repaint changes about half the cells of the picture, so at one a second
+/// it alone took ambient churn past 10%.
+pub const SEA_STEP_S: u64 = 4;
 
 /// What changes from one frame to the next.
 #[derive(Clone, Copy, Debug)]
