@@ -21,9 +21,9 @@ use super::weather::paint_snowfall;
 
 /// The animation clock's period in seconds, about 15 hours: a whole number of every cycle,
 /// so the wrap is an ordinary step. `sin` repeats every 1608 (`TAU`), so the aurora's and
-/// glints' phases (`t / 4`, 154 t, 51 t, 38 t over whole seconds) repeat after 1608 s, the
+/// glints' phases (`t / 16`, 38 t, 12 t, 9 t over whole seconds) repeat after 1608 s, the
 /// ship bob (538 t) after 804 s and the alarm beam after 8 s; the swell moves one of the
-/// 272 pixels at k = 1 a second. 54672 = 34 * 1608 = 201 * 272. Only the snowfall jumps,
+/// 272 pixels at k = 1 every 3 s. 54672 = 34 * 1608 = 67 * 816. Only the snowfall jumps,
 /// and a snow step moves every flake anyway.
 const PERIOD_S: u64 = 54_672;
 
