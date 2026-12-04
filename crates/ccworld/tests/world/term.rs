@@ -23,8 +23,8 @@ pub(crate) struct Term {
     pub(crate) keys: VecDeque<Input>,
     /// Every write, oldest first.
     pub(crate) writes: Vec<Vec<u8>>,
-    /// What a termination signal would set; false until a story sets it.
-    pub(crate) signalled: bool,
+    /// What a termination signal would set; `None` until a story sets it.
+    pub(crate) signalled: Option<i32>,
 }
 
 impl Term {
@@ -36,7 +36,7 @@ impl Term {
             replies: VecDeque::new(),
             keys: VecDeque::new(),
             writes: Vec::new(),
-            signalled: false,
+            signalled: None,
         };
         t.write(ENTER);
         t
@@ -95,7 +95,7 @@ impl Terminal for Term {
         None
     }
 
-    fn signalled(&self) -> bool {
+    fn signalled(&self) -> Option<i32> {
         self.signalled
     }
 }

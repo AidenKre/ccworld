@@ -20,6 +20,7 @@ pub mod tty;
 pub mod worker;
 
 pub use frame::{Cell, Frame, Rgb, Style};
+pub use kitty::end_by_signal;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -155,9 +156,10 @@ pub trait Terminal {
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
 
-    /// True once SIGTERM, SIGHUP or SIGQUIT has arrived. The app is then to stop and return
-    /// normally, so that dropping the terminal puts it back.
-    fn signalled(&self) -> bool;
+    /// The number of the first SIGTERM, SIGHUP or SIGQUIT that arrived, or `None` while none
+    /// has. The app is then to stop and return normally, so that dropping the terminal puts
+    /// it back, and then end the process as the signal asked (`end_by_signal`).
+    fn signalled(&self) -> Option<i32>;
 }
 
 /// What opening the terminal needs from the edge of the program, so that nothing below it
@@ -235,8 +237,8 @@ mod tests {
         fn remote_status(&self) -> Option<String> {
             None
         }
-        fn signalled(&self) -> bool {
-            false
+        fn signalled(&self) -> Option<i32> {
+            None
         }
     }
 
@@ -246,7 +248,7 @@ mod tests {
         assert_eq!(t.size(), (272, 80));
         assert!(t.caps().text_scale);
         assert_eq!(t.remote_status(), None);
-        assert!(!t.signalled());
+        assert_eq!(t.signalled(), None);
         t.present(&Frame::new(2, 1, Cell::Covered)).unwrap();
         let (id, title, body) = (String::new(), String::new(), String::new());
         t.notify(&Notification { id, title, body }).unwrap();

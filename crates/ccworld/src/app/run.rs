@@ -215,7 +215,7 @@ pub fn run(
         for input in term.poll_input(Duration::from_millis(wait)) {
             app.handle(&input, term, clock());
         }
-        if app.quit_requested() || term.signalled() {
+        if app.quit_requested() || term.signalled().is_some() {
             return Ok(());
         }
         let now = clock();

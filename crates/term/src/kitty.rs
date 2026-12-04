@@ -15,7 +15,7 @@ use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -63,12 +63,13 @@ pub struct Parts {
     pub runner: Box<dyn Runner>,
     /// How long to wait for the answers to the text-size probe.
     pub probe_timeout: Duration,
-    /// Set by a termination signal; see `register_signals`.
-    pub signalled: Arc<AtomicBool>,
+    /// Holds the number of the first termination signal, 0 until one arrives; see
+    /// `register_signals`.
+    pub signalled: Arc<AtomicUsize>,
 }
 
 impl Parts {
-    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` flag is set
+    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` number is set
     /// by SIGTERM, SIGHUP and SIGQUIT from here on (`register_signals`). Fails when a handler
     /// cannot be installed.
     pub fn stdout(
@@ -87,17 +88,31 @@ impl Parts {
     }
 }
 
-/// Makes SIGTERM, SIGHUP and SIGQUIT set `flag` instead of ending the process, so the loop
-/// can return and `Kitty`'s drop can put the terminal back. The handler does nothing else:
-/// restoring from inside it would not be safe. A second signal, arriving once `flag` is
-/// already set, ends the process with status 1, so a loop that hangs cannot ignore a kill.
-pub fn register_signals(flag: &Arc<AtomicBool>) -> io::Result<()> {
+/// Makes SIGTERM, SIGHUP and SIGQUIT store their number in `number` instead of ending the
+/// process, so the loop can return and `Kitty`'s drop can put the terminal back. The handler
+/// does nothing else: restoring from inside it would not be safe. A second signal, arriving
+/// once the first has been stored, ends the process with status 1, so a loop that hangs
+/// cannot ignore a kill, and it leaves the first number in place.
+pub fn register_signals(number: &Arc<AtomicUsize>) -> io::Result<()> {
+    let seen = Arc::new(AtomicBool::new(false));
     for signal in [SIGTERM, SIGHUP, SIGQUIT] {
-        // Registered before the flag-setter so that the first signal finds the flag clear.
-        signal_hook::flag::register_conditional_shutdown(signal, 1, Arc::clone(flag))?;
-        signal_hook::flag::register(signal, Arc::clone(flag))?;
+        // Registered before the setters so that the first signal finds `seen` clear.
+        signal_hook::flag::register_conditional_shutdown(signal, 1, Arc::clone(&seen))?;
+        signal_hook::flag::register_usize(
+            signal,
+            Arc::clone(number),
+            usize::try_from(signal).unwrap_or(0),
+        )?;
+        signal_hook::flag::register(signal, Arc::clone(&seen))?;
     }
     Ok(())
+}
+
+/// Ends the process as `signo` would have, with the default action for it (so a shell sees a
+/// kill by that signal). Returns only when that is not possible; the caller then exits with
+/// 128 + `signo`. Call it after the terminal has been put back.
+pub fn end_by_signal(signo: i32) {
+    signal_hook::low_level::emulate_default_handler(signo).ok();
 }
 
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
@@ -129,7 +144,7 @@ pub struct Kitty {
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
     /// Set by a termination signal.
-    signalled: Arc<AtomicBool>,
+    signalled: Arc<AtomicUsize>,
 }
 
 impl Kitty {
@@ -331,8 +346,9 @@ impl Terminal for Kitty {
         }
     }
 
-    fn signalled(&self) -> bool {
-        self.signalled.load(Ordering::SeqCst)
+    fn signalled(&self) -> Option<i32> {
+        let number = self.signalled.load(Ordering::SeqCst);
+        i32::try_from(number).ok().filter(|n| *n != 0)
     }
 }
 

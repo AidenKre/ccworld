@@ -30,7 +30,7 @@ pub struct FakeTerminal {
     /// Reported by `remote_status`.
     pub remote: Option<String>,
     /// Reported by `signalled`.
-    pub signalled: bool,
+    pub signalled: Option<i32>,
 }
 
 impl Terminal for FakeTerminal {
@@ -73,7 +73,7 @@ impl Terminal for FakeTerminal {
         self.remote.clone()
     }
 
-    fn signalled(&self) -> bool {
+    fn signalled(&self) -> Option<i32> {
         self.signalled
     }
 }
@@ -127,9 +127,9 @@ mod tests {
     #[test]
     fn signalled_reports_the_settable_flag() {
         let mut t = FakeTerminal::default();
-        assert!(!t.signalled());
-        t.signalled = true;
-        assert!(t.signalled());
+        assert_eq!(t.signalled(), None);
+        t.signalled = Some(1);
+        assert_eq!(t.signalled(), Some(1));
     }
 
     #[test]
