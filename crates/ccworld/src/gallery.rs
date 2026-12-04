@@ -22,6 +22,7 @@ mod raster;
 mod route;
 mod samples;
 mod scene;
+mod scene_reference;
 mod settings;
 mod ship_sprite;
 #[cfg(test)]

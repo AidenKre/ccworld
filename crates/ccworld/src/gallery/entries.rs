@@ -19,6 +19,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::settings::entries());
     all.extend(super::fleet_draw::entries());
     all.extend(super::scene::entries());
+    all.extend(super::scene_reference::entries());
     all
 }
 
