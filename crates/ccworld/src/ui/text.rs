@@ -50,9 +50,10 @@ fn tidy(s: &str) -> String {
     truncate(&clean(s), MAX)
 }
 
-/// An error's message tidied, or `None` when nothing readable is left of it.
+/// An error's message tidied, or `None` when nothing readable is left of it. The hook path
+/// stands in the word `error` for a missing message, which must not be shown twice.
 fn error_text(message: &str) -> Option<String> {
-    Some(tidy(message)).filter(|m| !m.trim().is_empty())
+    Some(tidy(message)).filter(|m| !m.trim().is_empty() && m != "error")
 }
 
 fn seg(s: impl Into<String>, t: Tone) -> Seg {

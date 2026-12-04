@@ -46,6 +46,15 @@ fn near(rng: &mut Rng, c: Rgb, spread: u32) -> Rgb {
 fn stopping_early_changes_no_cell() {
     let mut rng = Rng::new(0x0c7a_0075);
     let mut moved = [0; ROUNDS];
+    // An all-same cell and a cell of eight distinct colours, the two extremes of the palette.
+    let same = [Rgb::new(9, 8, 7); 8];
+    let noise: [Rgb; 8] = std::array::from_fn(|i| {
+        let v = u8::try_from(i * 30 + 5).unwrap();
+        Rgb::new(v, 255 - v, v / 2 + u8::try_from(i * 7).unwrap())
+    });
+    for px in [same, noise] {
+        assert_eq!(two_colours(&px), fixed_rounds(&px, ROUNDS), "{px:?}");
+    }
     for n in 0..100_000u32 {
         let base = Rgb::new(
             u8::try_from(rng.below(256)).unwrap(),
