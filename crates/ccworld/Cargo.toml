@@ -11,6 +11,10 @@ publish.workspace = true
 ccworld-json.workspace = true
 ccworld-term.workspace = true
 
+[dev-dependencies]
+# The strict screen model the scenario tests read (docs/decisions/0008).
+ccworld-term = { workspace = true, features = ["testutil"] }
+
 [features]
 # The development gallery of animations (`make gallery`); never in a release build.
 gallery = []
