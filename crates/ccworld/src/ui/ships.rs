@@ -10,7 +10,7 @@
 mod tests;
 
 use crate::model::types::{Activity, Context, FleetView, Session, Zone};
-use crate::world::effects::ShipFx;
+use crate::ui::fx::FxClock;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::layout::{Area, Layout};
@@ -82,14 +82,25 @@ pub fn ship_look(s: &Session) -> ShipLook {
     }
 }
 
-/// The ships that have a slot, in `view.ships` order. A ship in `Error` keeps the area it held.
-pub fn ship_draws(view: &FleetView, layout: &mut Layout) -> Vec<Placed> {
+/// What `ship_draws` keeps from one frame to the next.
+#[derive(Debug, Default)]
+pub struct Harbour {
+    /// Which slot each session holds.
+    pub layout: Layout,
+    /// When each session's effects began.
+    pub fx: FxClock,
+}
+
+/// The ships that have a slot, in `view.ships` order, with their effects at `t_ms` (the
+/// animation clock). A ship in `Error` keeps the area it held.
+pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Vec<Placed> {
+    harbour.fx.observe(view, t_ms);
     let wanted: Vec<(&str, Option<Area>)> = view
         .ships
         .iter()
         .map(|s| (s.id.as_str(), s.activity.zone().map(area_for)))
         .collect();
-    let slots = layout.place(&wanted);
+    let slots = harbour.layout.place(&wanted);
     view.ships
         .iter()
         .zip(slots)
@@ -103,7 +114,7 @@ pub fn ship_draws(view: &FleetView, layout: &mut Layout) -> Vec<Placed> {
                     // 1608 is one turn in 1/256 radians, so the phase is a point on the bob.
                     phase: Fx::try_from(look.seed % 1608).unwrap_or(0),
                     key: look.seed,
-                    fx: ShipFx::default(),
+                    fx: harbour.fx.ship_fx(s, view, t_ms),
                     look,
                     x: slot.x,
                     y: slot.y,
