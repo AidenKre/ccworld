@@ -140,6 +140,10 @@ impl Terminal for NullTerminal {
     fn remote_status(&self) -> Option<String> {
         None
     }
+
+    fn signalled(&self) -> bool {
+        false
+    }
 }
 
 /// What a live run is made of.
