@@ -109,6 +109,7 @@ mod world {
             let paths = Paths {
                 claude_dir: home.join(".claude"),
                 state_dir: home.join("state"),
+                config_dir: home.join("config"),
                 home,
             };
             fs::create_dir_all(&paths.state_dir).unwrap();
