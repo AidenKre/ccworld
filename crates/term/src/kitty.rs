@@ -84,9 +84,12 @@ impl Parts {
 
 /// Makes SIGTERM, SIGHUP and SIGQUIT set `flag` instead of ending the process, so the loop
 /// can return and `Kitty`'s drop can put the terminal back. The handler does nothing else:
-/// restoring from inside it would not be safe.
+/// restoring from inside it would not be safe. A second signal, arriving once `flag` is
+/// already set, ends the process with status 1, so a loop that hangs cannot ignore a kill.
 pub fn register_signals(flag: &Arc<AtomicBool>) -> io::Result<()> {
     for signal in [SIGTERM, SIGHUP, SIGQUIT] {
+        // Registered before the flag-setter so that the first signal finds the flag clear.
+        signal_hook::flag::register_conditional_shutdown(signal, 1, Arc::clone(flag))?;
         signal_hook::flag::register(signal, Arc::clone(flag))?;
     }
     Ok(())

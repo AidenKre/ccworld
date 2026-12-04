@@ -1,4 +1,4 @@
-# 0010. SIGTERM, SIGHUP and SIGQUIT set a flag, through `signal-hook`
+# 0011. SIGTERM, SIGHUP and SIGQUIT set a flag, through `signal-hook`
 
 Date: 2026-12-03
 Status: accepted
@@ -14,10 +14,15 @@ in raw mode and are already handled. Installing a handler needs `sigaction`, whi
 
 `crates/term` depends on `signal-hook` 0.4.6 with `default-features = false`, and uses only
 its flag API: `register` sets an `AtomicBool` for each of the three signals, once, when the
-terminal opens. No restore code runs in a handler. `Terminal::signalled()` reports the flag;
+terminal opens, each with a conditional shutdown: a second signal of the same kind, arriving
+while the flag is already set, ends the process with status 1, so a hung loop cannot ignore
+a kill. No restore code runs in a handler. `Terminal::signalled()` reports the flag;
 the 5 fps loop sees it within one tick, returns normally, and `Kitty`'s `Drop` restores the
-terminal as on any other exit. The crate brings `signal-hook-registry` and `libc`; licence
-MIT OR Apache-2.0.
+terminal as on any other exit. Besides signal-hook itself, a unix build gains
+`signal-hook-registry`, `libc` and `errno` (the registry uses it): four crates, one more than
+the three first counted. `Cargo.lock` also lists `windows-sys` and `windows-link`, which only a
+Windows build uses. Licence
+MIT OR Apache-2.0 throughout.
 
 ## Alternatives
 
