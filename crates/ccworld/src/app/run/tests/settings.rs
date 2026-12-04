@@ -59,6 +59,19 @@ fn s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it() {
 }
 
 #[test]
+fn the_path_under_the_home_directory_is_shown_with_a_tilde() {
+    let r = rig("set-home");
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.home = r.dir.path().to_string_lossy().into_owned();
+    press(&mut app, &mut term, &[Key::Char('s')], START);
+    app.tick(&mut src, &mut term, START).unwrap();
+    let shown = last(&term);
+    let line = shown.lines().find(|l| l.contains("file:")).unwrap();
+    assert!(line.contains("file: ~/state/settings.json"), "{line}");
+}
+
+#[test]
 fn with_the_screen_open_keys_reach_only_the_screen_and_ctrl_c_quits() {
     let r = rig("set-keys");
     r.session(11, "a");

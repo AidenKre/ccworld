@@ -40,6 +40,8 @@ pub struct AppParts {
     pub prefs: PrefsFile,
     /// The user id that must own the settings directory.
     pub uid: u32,
+    /// The home directory, shown as `~` in the settings path; empty for none.
+    pub home: String,
 }
 
 /// The whole application state. Fields are crate-visible so the tick (`app::run`) and tests can
@@ -92,6 +94,8 @@ pub struct App {
     pub(crate) prefs: Prefs,
     /// The user id that must own the settings directory.
     pub(crate) uid: u32,
+    /// The home directory shown as `~` on the settings screen.
+    pub(crate) home: String,
     /// The settings screen while it is open; keys go to it instead of the map.
     pub(crate) settings: Option<SettingsScreen>,
     /// When the settings file was last checked for a hand edit.
@@ -136,6 +140,7 @@ impl App {
             prefs: parts.prefs.prefs(),
             prefs_file: parts.prefs,
             uid: parts.uid,
+            home: parts.home,
             settings: None,
             prefs_checked_ms: parts.started_ms,
         }

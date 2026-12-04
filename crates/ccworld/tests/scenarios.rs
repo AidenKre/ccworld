@@ -127,6 +127,7 @@ mod world {
                 date: Box::new(|_| None),
                 prefs: PrefsFile::load(paths.prefs_file()),
                 uid: 0,
+                home: String::new(),
             });
             let w = World {
                 tmp,

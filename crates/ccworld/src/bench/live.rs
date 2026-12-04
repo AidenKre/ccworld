@@ -296,6 +296,7 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
         date: Box::new(|_| None),
         prefs: PrefsFile::load(paths.prefs_file()),
         uid: 0,
+        home: String::new(),
     });
     // Every synthetic pid is alive and started when its file says.
     let start_s = start_second(started);

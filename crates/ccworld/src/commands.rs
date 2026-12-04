@@ -173,6 +173,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         date: Box::new(system_date),
         prefs: PrefsFile::load(paths.prefs_file()),
         uid: ctx.uid,
+        home: paths.home.to_string_lossy().into_owned(),
     });
     let proc_exists = ctx.proc_exists;
     let probe: Probe = Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists));

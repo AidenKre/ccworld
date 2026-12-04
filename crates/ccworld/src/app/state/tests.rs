@@ -67,6 +67,7 @@ fn app(names: &Path) -> App {
         date: Box::new(|_| None),
         prefs: PrefsFile::load(names.with_file_name("settings.json")),
         uid: 0,
+        home: String::new(),
     });
     let view = app.fleet.view(NOW);
     let input = ComposeInput {

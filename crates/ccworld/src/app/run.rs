@@ -116,7 +116,7 @@ impl App {
             let path = self.prefs_file.path().to_string_lossy();
             let info = ScreenInfo {
                 path: &path,
-                home: "",
+                home: &self.home,
                 problem: self.prefs_file.problem(),
                 hints: &hints,
             };

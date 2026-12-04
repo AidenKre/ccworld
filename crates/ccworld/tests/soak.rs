@@ -108,6 +108,7 @@ impl World {
             date: Box::new(|_| None),
             prefs: PrefsFile::load(paths.prefs_file()),
             uid,
+            home: String::new(),
         });
         Ok(World {
             sources: Sources::new(paths.clone(), probe, true, Slow::new(paths.clone())),

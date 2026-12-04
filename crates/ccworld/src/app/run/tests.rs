@@ -185,6 +185,7 @@ impl Rig {
             date: Box::new(|_| None),
             prefs,
             uid: 0,
+            home: String::new(),
         })
     }
 
