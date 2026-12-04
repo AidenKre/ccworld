@@ -1,0 +1,290 @@
+//! Tests for ships under way in the composed frame: a sailing ship takes its label and
+//! position along, a ghost is drawn with no label, corners or position, and a ship less than
+//! half in the picture gets no label, corners, position or spotlight.
+
+use super::*;
+use crate::ui::labels::corners;
+use crate::world::fixed::Fx;
+use crate::world::geo::View;
+
+/// The ships of `v` placed at `t_ms` and moved along their voyages, then the ghosts, as the
+/// composer draws them.
+fn sailed(h: &mut Harbour, v: &FleetView, t_ms: u64) -> (Vec<Placed>, Vec<ShipDraw>) {
+    let Drawn { placed, ghosts } = ship_draws(v, h, t_ms);
+    let sprites = placed
+        .iter()
+        .map(|p| p.draw.clone())
+        .chain(ghosts)
+        .collect();
+    (placed, sprites)
+}
+
+/// A harbour that has seen `v` at each of `WARM_UP` and at `T0`, as `warmed` and one
+/// compose at `T0` leave the composer's.
+fn warm_harbour(v: &FleetView) -> Harbour {
+    let mut h = Harbour::default();
+    for t in WARM_UP.into_iter().chain([T0]) {
+        sailed(&mut h, v, t);
+    }
+    h
+}
+
+#[test]
+fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
+    let calm = view(vec![
+        session("s1", "api", Activity::Working),
+        session("s2", "web", Activity::Working),
+    ]);
+    let v = two();
+    let (mut c, mut h) = (warmed(&calm), warm_harbour(&calm));
+    let at = |v, t_ms| ComposeInput {
+        t_ms,
+        ..input(v, None)
+    };
+    c.compose(&at(&calm, T0), 136, 40, NONE);
+    let start = c.positions()[0].clone();
+    c.compose(&at(&v, T0 + 200), 136, 40, NONE);
+    sailed(&mut h, &v, T0 + 200);
+    let f = c.compose(&at(&v, T0 + 1_400), 136, 40, NONE);
+    let (placed, sprites) = sailed(&mut h, &v, T0 + 1_400);
+    assert!(sprites[0].fx.underway && !sprites[1].fx.underway);
+    let mid = c.positions()[0].clone();
+    let mut scene = Scene::new(1);
+    let drawn = scene
+        .paint(&SceneInput {
+            t_ms: T0 + 1_400,
+            ships: &sprites,
+            spotlight: Some(0),
+            alarm: false,
+            ice: 0,
+        })
+        .1;
+    assert_eq!((mid.1, mid.2), drawn[0].spot);
+    assert_eq!(
+        c.positions()[1],
+        ("s2".into(), drawn[1].spot.0, drawn[1].spot.1)
+    );
+    assert_ne!((mid.1, mid.2), (start.1, start.2));
+    let (col, row) = label_cells(&v, &placed, &drawn, 1)[0];
+    let label = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
+    let got: String = text(&f, row).chars().skip(usize::from(col)).collect();
+    assert!(got.starts_with(&label), "{got:?} at {col},{row}");
+    assert!(shows_scene(&f, &sprites, T0 + 1_400, Some(0)));
+    c.compose(&at(&v, T0 + 8_000), 136, 40, NONE);
+    let (berthed, _) = sailed(&mut h, &v, T0 + 8_000);
+    let berth: Vec<_> = berthed.iter().map(|p| p.draw.clone()).collect();
+    assert!(!shows_scene(&f, &berth, T0 + 1_400, Some(0)));
+    let end = c.positions()[0].clone();
+    assert_ne!((end.1, end.2), (mid.1, mid.2));
+    assert_eq!(c.harbour.motion.underway(), 0);
+}
+
+/// The corner glyphs of the selection.
+const CORNER_GLYPHS: &str = "\u{250c}\u{2510}\u{2514}\u{2518}";
+
+/// The cells of `f` that show a corner glyph, by row then column.
+fn corner_cells(f: &Frame) -> Vec<(u16, u16)> {
+    let mut at = Vec::new();
+    for row in 0..f.rows() {
+        for col in 0..f.cols() {
+            if let Some(Cell::Glyph { ch, .. }) = f.get(col, row)
+                && CORNER_GLYPHS.contains(ch)
+            {
+                at.push((col, row));
+            }
+        }
+    }
+    at
+}
+
+/// The corner glyph cells `corners` puts around ship box `d` at k = 1, by row then column.
+fn corners_of(d: &DrawnShip, above: bool) -> Vec<(u16, u16)> {
+    let mut grid = TextGrid::new(COLS, ROWS);
+    let b = LabelBox {
+        x0: d.x0,
+        top: d.top,
+        x1: d.x1,
+        waterline: d.waterline,
+        above,
+    };
+    corners(&mut grid, &b, View::new(1).label_cell());
+    let mut at: Vec<(u16, u16)> = grid
+        .cells()
+        .into_iter()
+        .filter(|c| CORNER_GLYPHS.contains(c.2))
+        .map(|c| (c.0, c.1))
+        .collect();
+    at.sort_unstable_by_key(|&(col, row)| (row, col));
+    at
+}
+
+/// Whether frame `f` shows a selection corner anywhere.
+fn has_corner(f: &Frame) -> bool {
+    (0..f.rows()).any(|row| text(f, row).contains('\u{250c}'))
+}
+
+#[test]
+fn a_gone_session_sails_off_drawn_but_without_a_label_corners_or_a_position() {
+    let v = view(vec![
+        session("s1", "api", Activity::Working),
+        session("s2", "web", Activity::Working),
+    ]);
+    let (mut c, mut h) = (warmed(&v), warm_harbour(&v));
+    let before = c.compose(&input(&v, Some("s1")), 136, 40, NONE);
+    assert!(has_corner(&before) && text(&before, 37).contains("api"));
+    let left = view(vec![session("s2", "web", Activity::Working)]);
+    let at = |t_ms| ComposeInput {
+        t_ms,
+        ..input(&left, Some("s1"))
+    };
+    let f = c.compose(&at(T0 + 200), 136, 40, NONE);
+    let (placed, sprites) = sailed(&mut h, &left, T0 + 200);
+    assert_eq!((placed.len(), sprites.len()), (1, 2));
+    assert_eq!(c.harbour.motion.ghosts(), 1);
+    let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(ids, ["s2"]);
+    assert!(shows_scene(&f, &sprites, T0 + 200, None));
+    assert!(!shows_scene(&f, &sprites[..1], T0 + 200, None));
+    for row in 0..40 {
+        assert!(!text(&f, row).contains("api"), "row {row}");
+    }
+    let drawn = Scene::new(1)
+        .paint(&SceneInput {
+            t_ms: T0 + 200,
+            ships: &sprites,
+            spotlight: None,
+            alarm: false,
+            ice: 0,
+        })
+        .1;
+    assert_eq!(
+        corner_cells(&f),
+        corners_of(&drawn[0], placed[0].label_above),
+        "the selection falls to the ship still there"
+    );
+    let later = c.compose(&at(T0 + 6_000), 136, 40, NONE);
+    let (_, sprites) = sailed(&mut h, &left, T0 + 6_000);
+    assert_eq!((sprites.len(), c.harbour.motion.ghosts()), (1, 0));
+    assert!(shows_scene(&later, &sprites, T0 + 6_000, None));
+}
+
+#[test]
+fn a_ship_still_off_the_picture_has_no_label_or_corners_yet() {
+    let v = view(vec![
+        session("s1", "api", Activity::Working),
+        session("s2", "web", Activity::Working),
+    ]);
+    let first = Composer::new().compose(&input(&v, Some("s1")), 136, 40, NONE);
+    for row in 1..36 {
+        let t = text(&first, row);
+        assert!(!t.contains("api") && !t.contains("web"), "row {row}: {t}");
+    }
+    assert!(!has_corner(&first));
+    let settled = draw(&v, Some("s1"), (136, 40), NONE);
+    let labels: String = (1..36).map(|row| text(&settled, row)).collect();
+    assert!(labels.contains("api"), "{labels}");
+    assert!(has_corner(&settled));
+}
+
+/// The first world x along row `y` that `pic` draws at screen column `col` or right of it.
+fn first_x_at(pic: &View, col: i32, y: Fx) -> Fx {
+    let mut x = pic.to_world(col - 2, 0).0;
+    while pic.to_screen(x, y).0 < col {
+        x += 1;
+    }
+    x
+}
+
+#[test]
+fn a_ship_is_in_the_picture_while_the_middle_of_its_hull_is() {
+    let pic = View::new(1);
+    let v = view(vec![session("s1", "api", Activity::Working)]);
+    let mut d = ship_draws(&v, &mut Harbour::default(), 0).placed[0]
+        .draw
+        .clone();
+    let y = d.y;
+    let mut at = |x: Fx| {
+        d.x = x;
+        in_picture(&pic, &d)
+    };
+    let (left, right) = (first_x_at(&pic, 0, y), first_x_at(&pic, pic.w, y));
+    assert_eq!(pic.to_screen(right - 1, y).0, pic.w - 1);
+    assert!(at(left) && at(right - 1));
+    assert!(!at(left - 1) && !at(right));
+}
+
+/// Whether a row of `f` between the top bar and the panel shows `name`.
+fn labelled(f: &Frame, name: &str) -> bool {
+    (1..37).any(|row| text(f, row).contains(name))
+}
+
+/// The ship boxes of `sprites` painted at `t_ms` on a scene of their own at k = 1.
+fn boxes(sprites: &[ShipDraw], t_ms: u64) -> Vec<DrawnShip> {
+    Scene::new(1)
+        .paint(&SceneInput {
+            t_ms,
+            ships: sprites,
+            spotlight: None,
+            alarm: false,
+            ice: 0,
+        })
+        .1
+}
+
+#[test]
+fn only_a_ship_at_least_half_in_gets_a_label_corners_a_position_and_the_spotlight() {
+    let web = session("s2", "web", Activity::Working);
+    let early = view(vec![web.clone()]);
+    let late = view(vec![session("s1", "api", blocked(40)), web]);
+    let pic = View::new(1);
+    let (mut c, mut h) = (Composer::new(), Harbour::default());
+    let (mut sliver, mut none_in, mut fell) = (false, false, false);
+    let phases = [
+        (&early, "s2", (0..=T0).step_by(200)),
+        (&late, "s1", (T0 + 200..=2 * T0).step_by(200)),
+    ];
+    for (v, chosen, times) in phases {
+        for t_ms in times {
+            let frame_in = ComposeInput {
+                t_ms,
+                ..input(v, Some(chosen))
+            };
+            let f = c.compose(&frame_in, 136, 40, NONE);
+            let (placed, sprites) = sailed(&mut h, v, t_ms);
+            let mut seen = Vec::new();
+            for (p, b) in placed.iter().zip(boxes(&sprites, t_ms)) {
+                let s = &v.ships[p.ship_idx];
+                let half_in = in_picture(&pic, &p.draw);
+                assert_eq!(labelled(&f, &s.name), half_in, "{} at {t_ms}", s.name);
+                sliver |= !half_in && b.x1 >= 0 && b.x0 < pic.w;
+                if half_in {
+                    seen.push(s);
+                }
+            }
+            let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
+            let want: Vec<&str> = seen.iter().map(|s| s.id.as_str()).collect();
+            assert_eq!(ids, want, "at {t_ms}");
+            let held = v.ships.iter().find(|s| s.id == chosen);
+            let shown = seen
+                .iter()
+                .find(|s| s.id == chosen)
+                .or(seen.first())
+                .or(held.as_ref())
+                .map_or("", |s| s.name.as_str());
+            none_in |= seen.is_empty();
+            fell |= !want.contains(&chosen) && !seen.is_empty();
+            let other = if shown == "api" { "web" } else { "api" };
+            let panel = text(&f, 37);
+            assert!(panel.contains(shown), "{panel:?} at {t_ms}");
+            assert!(!panel.contains(other), "{panel:?} at {t_ms}");
+            assert_eq!(has_corner(&f), !seen.is_empty(), "at {t_ms}");
+            if !want.contains(&"s1") {
+                assert_eq!(c.scenes[0].1.beam_end(), None, "at {t_ms}");
+            }
+        }
+    }
+    assert!(sliver && none_in && fell, "{sliver} {none_in} {fell}");
+    let (_, sprites) = sailed(&mut h, &late, 2 * T0);
+    let spot = boxes(&sprites, 2 * T0)[0].spot;
+    assert_eq!(c.scenes[0].1.beam_end(), Some(spot));
+}

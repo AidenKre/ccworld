@@ -56,6 +56,8 @@ mod tests {
                 "snowfall",
                 "flare-fire",
                 "ship-voyage",
+                "startup-sail-in",
+                "sail-off",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",

@@ -160,7 +160,9 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
 
 /// How many cells of `frame` show flame or flare colours in their glyph's ink or backing.
 fn fiery_cells(frame: &Frame) -> usize {
-    let fiery = |p: Rgb| p.r > 200 && p.g < 230 && p.b < 130 && p.r > p.g + p.b / 2;
+    let fiery = |p: Rgb| {
+        p.r > 200 && p.g < 230 && p.b < 130 && u16::from(p.r) > u16::from(p.g) + u16::from(p.b) / 2
+    };
     frame
         .cells()
         .iter()
@@ -181,14 +183,16 @@ fn a_session_in_error_burns_and_the_next_frame_after_it_works_again_does_not() {
     let mut well = Composer::new();
     let count =
         |composer: &mut Composer, activity, t_ms| fiery_cells(&composed(composer, activity, t_ms));
-    for t_ms in [0, 1_000] {
+    // Ships sail in from the edge for up to 5 s after the first frame, so both fleets are
+    // drawn past that before anything is counted.
+    for t_ms in (0..=6_000).step_by(200) {
         count(&mut sick, err(), t_ms);
         count(&mut well, Activity::Working, t_ms);
     }
-    let burning = count(&mut sick, err(), 2_000);
-    let calm = count(&mut well, Activity::Working, 2_000);
+    let burning = count(&mut sick, err(), 6_200);
+    let calm = count(&mut well, Activity::Working, 6_200);
     assert!(burning > calm + 2, "burning {burning} calm {calm}");
-    let after = count(&mut sick, Activity::Working, 2_200);
-    let calm = count(&mut well, Activity::Working, 2_200);
+    let after = count(&mut sick, Activity::Working, 6_400);
+    let calm = count(&mut well, Activity::Working, 6_400);
     assert_eq!(after, calm);
 }
