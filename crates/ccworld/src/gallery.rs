@@ -18,6 +18,7 @@ mod fleet_draw;
 mod font;
 mod gif;
 mod hud;
+mod ice;
 mod labels;
 mod layout;
 mod raster;

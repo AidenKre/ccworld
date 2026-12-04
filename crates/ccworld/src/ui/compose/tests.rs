@@ -98,6 +98,7 @@ fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<
             ships: &sprites,
             spotlight: None,
             alarm: false,
+            ice: 0,
         })
         .1;
     (placed, drawn)
@@ -211,6 +212,7 @@ fn shows_scene(f: &Frame, sprites: &[ShipDraw], t_ms: u64, spotlight: Option<usi
         ships: sprites,
         spotlight,
         alarm: false,
+        ice: 0,
     });
     let shade = Rgb::new(8, 10, 16);
     canvas.rect((0, 0), (271, 3), shade, 184);
@@ -458,6 +460,7 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
             ships: &sprites,
             spotlight: Some(0),
             alarm: false,
+            ice: 0,
         })
         .1;
     assert_eq!((mid.1, mid.2), drawn[0].spot);
