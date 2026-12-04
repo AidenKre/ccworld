@@ -5,10 +5,15 @@ use super::super::effects::{OLD_MS, ShipFx};
 use super::super::fixed::{CLOCK_WRAP_MS, Fx, fx};
 use super::super::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
 use super::super::geo::{CX, CY, View};
+use super::super::rng::hash2;
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::{
     FIRE_FROM_MS, FLAME, FLARE_FALL_MS, FLARE_RISE_MS, SMOKE_MS, STEP_MS, paint_fire, paint_flare,
 };
+use crate::model::types::{Activity, FleetView, Session};
+use crate::ui::compose::{ComposeInput, Composer};
+use ccworld_term::{Caps, Cell, Frame};
+use std::path::PathBuf;
 
 const SEA: Rgb = Rgb::new(10, 20, 40);
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -360,3 +365,5 @@ fn a_fresh_error_draws_the_flare_above_the_ship_and_an_old_one_does_not() {
         }
     }
 }
+
+mod exact;

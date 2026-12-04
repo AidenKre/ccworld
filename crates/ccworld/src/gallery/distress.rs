@@ -41,15 +41,28 @@ pub(crate) fn entries() -> Vec<Entry> {
     }]
 }
 
-/// The ship, in its error dress when `burning`.
+/// Whether frame `i` is in the error, and how long the error has lasted by then.
+fn story(i: i32) -> (bool, Option<u64>) {
+    let burning = (LEAD..LEAD + BURN).contains(&i);
+    let since = u64::try_from((i - LEAD) * FRAME_MS).ok();
+    (burning, since.filter(|_| burning))
+}
+
+/// The scene time of frame `i`, in 1/256 s.
+fn clock(i: i32) -> Fx {
+    i * FRAME_MS * 256 / 1000
+}
+
+/// The ship, in its error dress when `burning`: half sails and a red flag; red ports are for
+/// a context at 90% or more, which this ship does not have.
 fn ship(view: &View, burning: bool, error_ms: Option<u64>) -> ShipDraw {
     let (x, y) = view.to_world(180, 190);
     ShipDraw {
         look: ShipLook {
             rig: Rig::Brig,
-            sails: Sails::Set,
+            sails: if burning { Sails::Half } else { Sails::Set },
             ports_lit: 150,
-            ports_red: burning,
+            ports_red: false,
             flag: burning.then_some(FLAG_ERROR),
             masthead: Some(LANTERN_DONE),
             seed: 5,
@@ -84,12 +97,8 @@ fn frames() -> Vec<RgbFrame> {
                 view.h,
                 &[(0, Rgb::new(18, 36, 66)), (256, Rgb::new(8, 18, 38))],
             );
-            let burning = (LEAD..LEAD + BURN).contains(&i);
-            let since = u64::try_from((i - LEAD) * FRAME_MS)
-                .ok()
-                .filter(|_| burning);
-            let t: Fx = i * FRAME_MS * 256 / 1000;
-            paint_fleet(&mut canvas, &view, &[ship(&view, burning, since)], t);
+            let (burning, since) = story(i);
+            paint_fleet(&mut canvas, &view, &[ship(&view, burning, since)], clock(i));
             let mut px = Vec::new();
             for y in 20..200 {
                 for x in 100..260 {
@@ -125,5 +134,33 @@ mod tests {
         assert!(fiery(&all[n(LEAD + 6)]) > fiery(&all[0]));
         assert!(fiery(&all[n(LEAD + BURN - 1)]) > fiery(&all[0]));
         assert_ne!(all[n(LEAD + BURN - 1)], all[n(LEAD + BURN)]);
+    }
+
+    #[test]
+    fn the_story_times_the_error_from_the_first_burning_frame() {
+        assert_eq!(story(LEAD - 1), (false, None));
+        assert_eq!(story(LEAD), (true, Some(0)));
+        assert_eq!(story(LEAD + 3), (true, Some(600)));
+        assert_eq!(story(LEAD + BURN - 1), (true, Some(8_800)));
+        assert_eq!(story(LEAD + BURN), (false, None));
+        assert_eq!(story(0), (false, None));
+        assert_eq!(clock(0), 0);
+        assert_eq!(clock(5), 256);
+    }
+
+    #[test]
+    fn the_ship_burns_in_its_error_dress_and_sails_calm_otherwise() {
+        let view = View::new(2);
+        let hot = ship(&view, true, Some(600));
+        assert_eq!(hot.look.sails, Sails::Half);
+        assert!(!hot.look.ports_red);
+        assert_eq!(hot.look.flag, Some(FLAG_ERROR));
+        assert!(!hot.wake);
+        assert_eq!(hot.fx.error_ms, Some(600));
+        let calm = ship(&view, false, None);
+        assert_eq!(calm.look.sails, Sails::Set);
+        assert_eq!(calm.look.flag, None);
+        assert!(calm.wake);
+        assert_eq!(calm.fx.error_ms, None);
     }
 }
