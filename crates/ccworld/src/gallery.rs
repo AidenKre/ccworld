@@ -137,14 +137,22 @@ pub fn readme(entries: &[Entry]) -> String {
 /// Writes `<name>.gif` for every registered entry and `README.md` into `out_dir`, creating the
 /// directory if needed. The same build writes byte-identical files every time.
 pub fn run(out_dir: &Path) -> io::Result<()> {
-    let entries = registry();
+    write_entries(out_dir, &registry())
+}
+
+/// `run` for any list of entries, so a test can use a small one.
+fn write_entries(out_dir: &Path, entries: &[Entry]) -> io::Result<()> {
     fs::create_dir_all(out_dir)?;
-    for e in &entries {
-        let frames: Vec<RgbFrame> = (e.frames)().iter().map(|f| upscale(f, e.scale)).collect();
-        let gif = encode_gif(&frames, delay_cs(e.fps));
-        fs::write(out_dir.join(format!("{}.gif", e.name)), gif)?;
+    for e in entries {
+        fs::write(out_dir.join(format!("{}.gif", e.name)), entry_gif(e))?;
     }
-    fs::write(out_dir.join("README.md"), readme(&entries))
+    fs::write(out_dir.join("README.md"), readme(entries))
+}
+
+/// The bytes of `e`'s GIF: its frames blown up by its scale, at its frame rate.
+fn entry_gif(e: &Entry) -> Vec<u8> {
+    let frames: Vec<RgbFrame> = (e.frames)().iter().map(|f| upscale(f, e.scale)).collect();
+    encode_gif(&frames, delay_cs(e.fps))
 }
 
 #[cfg(test)]
