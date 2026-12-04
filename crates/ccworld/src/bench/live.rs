@@ -242,6 +242,19 @@ pub fn build_state(root: &Path, spec: &LiveSpec, now_ms: u64) -> io::Result<()> 
     Ok(())
 }
 
+/// Ticks in `secs` seconds.
+fn ticks_for(secs: u32) -> u64 {
+    u64::from(secs) * 1000 / TICK_MS
+}
+
+/// How many of `gaps_ms`, the times between frames, are longer than [`LATE_TICKS`] ticks.
+fn late_ticks(gaps_ms: &[u64]) -> u64 {
+    gaps_ms
+        .iter()
+        .filter(|&&g| g > LATE_TICKS * TICK_MS)
+        .count() as u64
+}
+
 /// Runs the real app for `spec.secs` seconds on the real clock over the state `build_state`
 /// writes under `root` (which must not be a real home), and writes one report line to `out`.
 pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result<LiveReport> {
@@ -261,15 +274,15 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
     let probe: Probe = Box::new(move |pids, _| pids.iter().map(|&p| (p, start_s)).collect());
     let mut sources = Sources::new(paths.clone(), probe, true, Slow::new(paths));
     let mut term = NullTerminal::new(COLS, ROWS);
-    let ticks = u64::from(spec.secs) * 1000 / TICK_MS;
+    let ticks = ticks_for(spec.secs);
     run(&mut app, &mut sources, &mut term, &now_ms, Some(ticks))?;
 
-    let late = LATE_TICKS * TICK_MS;
-    let ticks_late = term
+    let gaps: Vec<u64> = term
         .at
         .windows(2)
-        .filter(|w| w[1].duration_since(w[0]).as_millis() > u128::from(late))
-        .count() as u64;
+        .map(|w| u64::try_from(w[1].duration_since(w[0]).as_millis()).unwrap_or(u64::MAX))
+        .collect();
+    let ticks_late = late_ticks(&gaps);
     let report = LiveReport {
         first_frame_ms: term.first_ms.unwrap_or(0),
         frames: term.frames,
@@ -346,6 +359,40 @@ mod tests {
     }
 
     #[test]
+    fn a_transcript_is_whole_lines_of_numbered_replies() {
+        let text = transcript_text(LINE_BYTES as u64 * 2 + 1);
+        assert_eq!(text.len(), LINE_BYTES * 3);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 3);
+        for (n, line) in lines.iter().enumerate() {
+            assert_eq!(line.len() + 1, LINE_BYTES);
+            assert!(line.contains(&format!("\"id\":\"m-{n}\"")), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_session_starts_with_two_events_stamped_and_named() {
+        let dir = TempDir::new("live-events");
+        write_session(dir.path(), "s-1", 77, 10, 123_456).unwrap();
+        let text = fs::read_to_string(dir.path().join("state/events/s-1.jsonl")).unwrap();
+        let got: Vec<(u64, String, String)> = text
+            .lines()
+            .map(|l| crate::events::decode(l).unwrap())
+            .map(|e| (e.ts_ms, e.event, e.session_id))
+            .collect();
+        let want = |event: &str| (123_456, event.to_string(), "s-1".to_string());
+        assert_eq!(got, [want("SessionStart"), want("UserPromptSubmit")]);
+    }
+
+    #[test]
+    fn ticks_follow_the_seconds_and_late_ones_exceed_two_ticks() {
+        assert_eq!(ticks_for(0), 0);
+        assert_eq!(ticks_for(3), 15);
+        let two = LATE_TICKS * TICK_MS;
+        assert_eq!(late_ticks(&[0, two - 1, two, two + 1, 10 * two]), 2);
+    }
+
+    #[test]
     fn build_state_twice_leaves_the_same_state() {
         let dir = TempDir::new("live-twice");
         let spec = LiveSpec {
@@ -406,7 +453,7 @@ mod tests {
         for label in ["first frame ms", "frames", "bytes", "late ticks"] {
             assert!(line.contains(label), "{label} missing from {line}");
         }
-        assert!(report.frames >= 1);
+        assert_eq!(report.frames, 5);
         assert!(report.bytes.max > 0);
         assert!(line.contains(&format!("frames {}", report.frames)));
     }
