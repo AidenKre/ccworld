@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
-use crate::render::octant::text_backing;
+use crate::render::octant::{encode, text_backing};
 use crate::ui::labels::TextGrid;
 use crate::world::fleet_draw::DrawnShip;
 use std::path::PathBuf;
