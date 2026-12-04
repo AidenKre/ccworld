@@ -144,3 +144,85 @@ fn huge_user_lines_are_read_field_by_field() {
         None
     );
 }
+
+/// `make(rest)` with a padding member added to `rest` so that the line is `len` bytes long.
+fn sized(make: &dyn Fn(&str) -> String, rest: &str, len: usize) -> String {
+    let base = make(&format!(r#"{rest},"pad":"""#)).len();
+    let line = make(&format!(r#"{rest},"pad":"{}""#, "z".repeat(len - base)));
+    assert_eq!(line.len(), len);
+    line
+}
+
+type Make<'a> = &'a dyn Fn(&str) -> String;
+
+#[test]
+fn results_are_the_same_on_both_sides_of_the_big_line_size() {
+    let interrupt = r#"[{"type":"text","text":"[Request interrupted by user]"}]"#;
+    let denied = format!(
+        r#"{},"toolDenialKind":"user-rejected""#,
+        decision("reject", "config")
+    );
+    let side =
+        |r: &str| user(interrupt, 20, r).replace(r#""isSidechain":false"#, r#""isSidechain":true"#);
+    let cases: [(Make, String, bool); 10] = [
+        (&|r| prompt(20, r), String::new(), true),
+        (
+            &|r| prompt(20, r),
+            r#","origin":{"kind":"human"}"#.into(),
+            true,
+        ),
+        (
+            &|r| prompt(20, r),
+            r#","origin":{"kind":"peer"}"#.into(),
+            false,
+        ),
+        (&|r| prompt(20, r), r#","isMeta":true"#.into(), false),
+        (
+            &|r| prompt(20, r),
+            r#","isCompactSummary":true"#.into(),
+            false,
+        ),
+        (
+            &|r| tool_result(20, r),
+            decision("accept", "user_abort"),
+            true,
+        ),
+        (&|r| tool_result(20, r), decision("accept", "config"), false),
+        (&|r| tool_result(20, r), denied, true),
+        (&|r| user(interrupt, 20, r), String::new(), true),
+        (&side, String::new(), false),
+    ];
+    for (make, rest, answered) in &cases {
+        for len in [BIG_USER_LINE, BIG_USER_LINE + 1] {
+            let line = sized(*make, rest, len);
+            let want = TranscriptFacts {
+                last_line_ms: Some(ms(20)),
+                last_unblock_ms: answered.then(|| ms(20)),
+                ..TranscriptFacts::default()
+            };
+            assert_eq!(run(&[line], ms(30)), want, "{len} {rest}");
+        }
+    }
+}
+
+#[test]
+fn other_line_types_read_the_same_past_the_big_line_size() {
+    for len in [BIG_USER_LINE, BIG_USER_LINE + 1] {
+        let reply = sized(
+            &|r| asst(false, "m1", "claude-test-1", &usage(1, 2, 3, 4), 20, r),
+            r#","gitBranch":"main""#,
+            len,
+        );
+        let turn = sized(&|r| system("turn_duration", 25, r), "", len);
+        let want = TranscriptFacts {
+            model: Some("claude-test-1".into()),
+            branch: Some("main".into()),
+            context_tokens: Some(6),
+            output: vec![(ms(20), 4)],
+            last_turn_end_ms: Some(ms(25)),
+            last_line_ms: Some(ms(25)),
+            ..TranscriptFacts::default()
+        };
+        assert_eq!(run(&[reply, turn], ms(30)), want, "{len}");
+    }
+}
