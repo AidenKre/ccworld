@@ -105,7 +105,9 @@ fn blocks(colours: &[Rgb]) -> RgbFrame {
 
 #[cfg(test)]
 mod tests {
-    use super::{COLS, ROWS, Rgb, SIDE, frames};
+    use super::{COLS, ROWS, Rgb, SIDE, blocks, entries, frames, mean};
+    use crate::world::canvas::Canvas;
+    use crate::world::scene::{Scene, SceneInput};
 
     #[test]
     fn two_full_size_frames_the_first_read_from_the_table() {
@@ -123,5 +125,92 @@ mod tests {
             }
         );
         assert_ne!(f[1].px[0], Rgb::default(), "the scene's block is painted");
+    }
+
+    /// A colour that differs for every block position.
+    fn tint(bx: usize, by: usize) -> Rgb {
+        Rgb {
+            r: u8::try_from(bx * 7).unwrap_or(0),
+            g: u8::try_from(by * 11).unwrap_or(0),
+            b: u8::try_from(bx + by * 3).unwrap_or(0),
+        }
+    }
+
+    #[test]
+    fn the_entry_is_one_slow_flip() {
+        let all = entries();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].name, "scene-vs-reference");
+        assert_eq!((all[0].fps, all[0].scale), (1, 2));
+    }
+
+    #[test]
+    fn mean_reads_its_own_block_and_floors_the_sum() {
+        let mut c = Canvas::new(272, 160);
+        for by in 0..ROWS {
+            for bx in 0..COLS {
+                for y in 0..SIDE {
+                    for x in 0..SIDE {
+                        let at = |v: usize, b: usize| i32::try_from(b * SIDE + v).unwrap_or(0);
+                        c.set(at(x, bx), at(y, by), tint(bx, by));
+                    }
+                }
+            }
+        }
+        for (bx, by) in [(0, 0), (2, 3), (3, 2), (33, 19), (17, 9)] {
+            assert_eq!(mean(&c, bx, by), tint(bx, by));
+        }
+        // One bright pixel in a block adds 255/64 = 3 after flooring.
+        c.set(
+            8,
+            8,
+            Rgb {
+                r: 255,
+                g: 255,
+                b: 255,
+            },
+        );
+        let m = mean(&c, 1, 1);
+        let t = tint(1, 1);
+        assert_eq!(m.r, t.r + (255 - t.r) / 64);
+    }
+
+    #[test]
+    fn blocks_fill_each_square_with_its_colour() {
+        let colours: Vec<Rgb> = (0..ROWS * COLS).map(|i| tint(i % COLS, i / COLS)).collect();
+        let f = blocks(&colours);
+        let w = usize::from(f.width);
+        for (x, y) in [
+            (0, 0),
+            (7, 7),
+            (8, 0),
+            (0, 8),
+            (43, 58),
+            (271, 159),
+            (135, 79),
+        ] {
+            assert_eq!(f.px[y * w + x], tint(x / SIDE, y / SIDE), "pixel {x},{y}");
+        }
+    }
+
+    #[test]
+    fn the_second_frame_is_the_scene_block_by_block() {
+        let mut scene = Scene::new(1);
+        let input = SceneInput {
+            t_ms: 0,
+            ships: &[],
+            spotlight: None,
+            alarm: false,
+        };
+        let canvas = scene.paint(&input).0;
+        let f = frames();
+        let w = usize::from(f[1].width);
+        for (bx, by) in [(0, 0), (5, 7), (7, 5), (33, 19), (17, 9), (20, 2)] {
+            assert_eq!(
+                f[1].px[by * SIDE * w + bx * SIDE],
+                mean(canvas, bx, by),
+                "block {bx},{by}"
+            );
+        }
     }
 }
