@@ -172,9 +172,14 @@ pub fn pow_table(e: Fx) -> [Fx; 257] {
     std::array::from_fn(|x| pow_unit(i32::try_from(x).unwrap_or(ONE), e))
 }
 
-/// Seconds since start for `t_ms`, wrapped every hour, rounded down to 1/256 s.
+/// The scene clock's wrap in milliseconds: 54672 s, about 15 hours, the least common multiple
+/// of the aurora's 1608 s and the swell's 272 s. Every repeating animation period divides it,
+/// so the wrap is an ordinary step.
+pub const CLOCK_WRAP_MS: u64 = 54_672_000;
+
+/// Seconds since start for `t_ms`, wrapped every `CLOCK_WRAP_MS`, rounded down to 1/256 s.
 pub fn secs(t_ms: u64) -> Fx {
-    let ms = t_ms % 3_600_000;
+    let ms = t_ms % CLOCK_WRAP_MS;
     i32::try_from(ms * 256 / 1000).unwrap_or(0)
 }
 
