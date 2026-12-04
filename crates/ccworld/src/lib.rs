@@ -17,6 +17,7 @@ pub mod jsonl;
 pub mod model;
 pub mod names_file;
 pub mod paths;
+pub mod prefs;
 pub mod procs;
 pub mod render;
 pub mod setup;

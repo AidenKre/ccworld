@@ -109,6 +109,7 @@ mod world {
             let paths = Paths {
                 claude_dir: home.join(".claude"),
                 state_dir: home.join("state"),
+                config_dir: home.join("config"),
                 home,
             };
             fs::create_dir_all(&paths.state_dir).unwrap();
@@ -429,7 +430,7 @@ fn a_termination_signal_ends_the_loop_and_the_screen_is_given_back() {
     let mut w = World::new("idle", start() - 5_000, true);
     w.tick_at(start());
     let before = w.term.writes.len();
-    w.term.signalled = true;
+    w.term.signalled = Some(15);
     w.run_loop();
     assert_eq!(
         w.term.writes.len(),

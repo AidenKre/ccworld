@@ -65,3 +65,9 @@ gallery:
 
 deps:
 	cargo deny --all-features check
+
+# Runs the real binary in a real pseudo-terminal. Not part of check-full until the owner agrees.
+.PHONY: e2e
+e2e:
+	cargo build --release --locked
+	python3 -I scripts/e2e-pty.py target/release/ccworld

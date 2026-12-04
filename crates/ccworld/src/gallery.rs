@@ -18,10 +18,12 @@ mod labels;
 mod layout;
 mod raster;
 mod samples;
+mod settings;
 mod ship_sprite;
 #[cfg(test)]
 mod tests;
 mod text_composer;
+mod things;
 
 use std::fmt::Write as _;
 use std::fs;

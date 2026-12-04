@@ -44,6 +44,7 @@ fn main() -> ExitCode {
         stdout_tty: io::stdout().is_terminal(),
         proc_exists: Path::new("/proc/stat").is_file(),
         open: &ccworld_term::open,
+        end_by_signal: &ccworld_term::end_by_signal,
     };
     ExitCode::from(run_args(&args, &mut ctx))
 }
@@ -87,6 +88,7 @@ mod tests {
             stdout_tty: false,
             proc_exists: false,
             open: &open,
+            end_by_signal: &|_| {},
         };
         assert_eq!(run_args(&["--version".to_string()], &mut ctx), 0);
         let text = String::from_utf8(out).unwrap();

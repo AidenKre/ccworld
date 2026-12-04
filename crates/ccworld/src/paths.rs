@@ -15,6 +15,8 @@ pub struct Paths {
     pub claude_dir: PathBuf,
     /// `$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`, else `<home>/.local/state/ccworld`.
     pub state_dir: PathBuf,
+    /// `$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`, else `<home>/.config/ccworld`.
+    pub config_dir: PathBuf,
 }
 
 /// The value of `key` when it is set to an absolute path; a relative one is ignored, as the
@@ -39,10 +41,18 @@ impl Paths {
         } else {
             home.join(".local/state/ccworld")
         };
+        let config_dir = if let Some(dir) = non_empty(env, "CCWORLD_CONFIG_DIR") {
+            PathBuf::from(dir)
+        } else if let Some(xdg) = non_empty(env, "XDG_CONFIG_HOME") {
+            PathBuf::from(xdg).join("ccworld")
+        } else {
+            home.join(".config/ccworld")
+        };
         Some(Paths {
             home,
             claude_dir,
             state_dir,
+            config_dir,
         })
     }
 
@@ -79,6 +89,11 @@ impl Paths {
     /// The renames the user made.
     pub fn names_file(&self) -> PathBuf {
         self.state_dir.join("names.json")
+    }
+
+    /// ccworld's own settings.
+    pub fn prefs_file(&self) -> PathBuf {
+        self.config_dir.join("settings.json")
     }
 
     /// Where `setup` keeps its backups.
@@ -164,6 +179,43 @@ mod tests {
         assert_eq!(p.claude_dir, PathBuf::from("/h/.claude"));
         assert_eq!(p.state_dir, PathBuf::from("/h/.local/state/ccworld"));
         assert_eq!(Paths::from_env(&env(&[("HOME", "rel")])), None);
+    }
+
+    #[test]
+    fn prefs_file_follows_config_dir_then_xdg_then_home() {
+        let h = [("HOME", "/srv/h")];
+        let p = Paths::from_env(&env(&h)).unwrap();
+        assert_eq!(
+            p.prefs_file(),
+            PathBuf::from("/srv/h/.config/ccworld/settings.json")
+        );
+        let p = Paths::from_env(&env(&[("HOME", "/srv/h"), ("XDG_CONFIG_HOME", "/x")])).unwrap();
+        assert_eq!(p.prefs_file(), PathBuf::from("/x/ccworld/settings.json"));
+        let p = Paths::from_env(&env(&[
+            ("HOME", "/srv/h"),
+            ("XDG_CONFIG_HOME", "/x"),
+            ("CCWORLD_CONFIG_DIR", "/c"),
+        ]))
+        .unwrap();
+        assert_eq!(p.prefs_file(), PathBuf::from("/c/settings.json"));
+    }
+
+    #[test]
+    fn prefs_file_ignores_empty_and_relative_values() {
+        for bad in ["", "rel"] {
+            let p = Paths::from_env(&env(&[
+                ("HOME", "/srv/h"),
+                ("XDG_CONFIG_HOME", "/x"),
+                ("CCWORLD_CONFIG_DIR", bad),
+            ]))
+            .unwrap();
+            assert_eq!(p.prefs_file(), PathBuf::from("/x/ccworld/settings.json"));
+            let p = Paths::from_env(&env(&[("HOME", "/srv/h"), ("XDG_CONFIG_HOME", bad)])).unwrap();
+            assert_eq!(
+                p.prefs_file(),
+                PathBuf::from("/srv/h/.config/ccworld/settings.json")
+            );
+        }
     }
 
     #[test]
