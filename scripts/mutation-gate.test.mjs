@@ -1,5 +1,6 @@
-// Tests for mutation-gate.mjs in its two CI modes (docs/decisions/0010): a shard records its
-// counts, and check-full sums every shard's record. Each test builds a throwaway git
+// Tests for mutation-gate.mjs in its three CI modes (docs/decisions/0010 and 0012): the plan
+// picks how many shards a change needs, a shard records its counts, and check-full sums every
+// shard's record. Each test builds a throwaway git
 // repository and runs the script there, so nothing here reads this repository or cargo.
 // Run with `node --test scripts/`.
 import { test } from 'node:test';
@@ -192,7 +193,17 @@ test('a missing shard is a failure to run, never an empty pass', () => {
   for (const k of [0, 1, 3]) shard(shards, k, 4, {});
   const r = run(dir, { MUTATION_SHARDS_FROM: shards });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /shard 2 of 4 has no record/);
+  assert.match(r.stderr, /1 of 4 shards did not finish, so the change has no score: mutants \(2\)\./);
+  assert.match(r.stderr, /cut off by its time limit/);
+});
+
+test('every missing shard is named at once', () => {
+  const dir = repo();
+  const shards = join(dir, 'shards');
+  for (const k of [1, 3]) shard(shards, k, 4, {});
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /2 of 4 shards did not finish, so the change has no score: mutants \(0\), mutants \(2\)\./);
 });
 
 test('no shard reports at all is a failure to run', () => {
@@ -227,4 +238,97 @@ test('a damaged shard report cannot be summed', () => {
   assert.equal(run(dir, { MUTATION_SHARDS_FROM: shards }).status, 2);
   shard(shards, 1, 4, { caught: '3' });
   assert.equal(run(dir, { MUTATION_SHARDS_FROM: shards }).status, 2);
+});
+
+// A stand-in for `cargo mutants --list --json` that prints `count` mutants, or `raw` as given.
+const listingCargo = ({ count = 0, raw, status = 0 }) => {
+  const bin = mkdtempSync(join(tmpdir(), 'list-cargo-'));
+  const out = raw ?? JSON.stringify(Array.from({ length: count }, (_, i) => ({ name: `m${i}` })));
+  writeFileSync(join(bin, 'out.json'), out);
+  const script = `#!/bin/sh
+echo "$*" >> "${bin}/args.log"
+cat "${bin}/out.json"
+exit ${status}
+`;
+  writeFileSync(join(bin, 'cargo'), script, { mode: 0o755 });
+  return bin;
+};
+
+const planRun = (dir, bin) =>
+  spawnSync('node', [GATE, '--plan', '--base', 'HEAD'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: `${bin}:${process.env.PATH}` },
+  });
+
+test('the plan gives one shard for every 60 mutants, at least one and at most 16', () => {
+  const cases = [
+    [1, [0]],
+    [60, [0]],
+    [61, [0, 1]],
+    [600, [...Array(10).keys()]],
+    [960, [...Array(16).keys()]],
+    [5000, [...Array(16).keys()]],
+  ];
+  for (const [count, shards] of cases) {
+    const dir = repo();
+    writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+    const bin = listingCargo({ count });
+    const r = planRun(dir, bin);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), shards, String(count));
+    assert.match(r.stderr, new RegExp(`${count} mutants in the change, so ${shards.length} shards?$`, 'm'));
+    const args = readFileSync(join(bin, 'args.log'), 'utf8').trim();
+    assert.equal(args, 'mutants --list --json --in-diff target/mutants.diff --all-features');
+    assert.equal(readFileSync(join(dir, 'target/mutants.diff'), 'utf8').includes('+fn f() {}'), true);
+  }
+});
+
+test('a plan for a change with no Rust, or none cargo-mutants can mutate, is one shard', () => {
+  const dir = repo();
+  const bin = listingCargo({ count: 3 });
+  const none = planRun(dir, bin);
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(none.stdout, '[0]\n');
+  assert.equal(existsSync(join(bin, 'args.log')), false);
+
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const silent = planRun(dir, listingCargo({ raw: '' }));
+  assert.equal(silent.status, 0, silent.stderr);
+  assert.equal(silent.stdout, '[0]\n');
+  assert.match(silent.stderr, /0 mutants in the change, so 1 shard$/m);
+});
+
+test('a plan that cannot list the mutants fails to run instead of guessing', () => {
+  const bad = [
+    [{ status: 1 }, /cargo mutants --list exited with 1/],
+    [{ raw: '[{' }, /could not read the list of mutants/],
+    [{ raw: '{"a":1}' }, /did not print a list/],
+  ];
+  for (const [opts, message] of bad) {
+    const dir = repo();
+    writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+    const r = planRun(dir, listingCargo(opts));
+    assert.equal(r.status, 2, JSON.stringify(opts));
+    assert.match(r.stderr, message);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('the plan needs no minimum, and a run still does', () => {
+  const r = spawnSync('node', [GATE, '--base', 'HEAD'], { cwd: repo(), encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--min <percent> is required/);
+});
+
+test('cargo-mutants builds incrementally at opt-level 1, even where CI switched incremental off', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_INCREMENTAL: '0', MUTATION_SHARD: '0/1', KEPT: 'yes' });
+  assert.equal(r.status, 0, r.stderr);
+  const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
+  for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'KEPT=yes']) assert.ok(env.includes(line), line);
+  assert.equal(env.filter((l) => l.startsWith('CARGO_INCREMENTAL=')).length, 1);
 });
