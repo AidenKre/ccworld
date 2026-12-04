@@ -141,7 +141,11 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     }
     t.answers(&None).end(ev.ts_ms);
     if ev.event == "StopFailure" {
-        let message = ev.error.clone().unwrap_or_else(|| "error".to_owned());
+        let message = ev
+            .error
+            .clone()
+            .filter(|e| !e.trim().is_empty())
+            .unwrap_or_else(|| "error".to_owned());
         t.close_blocks(ev.ts_ms, |_| true);
         t.settle(
             Activity::Error {
