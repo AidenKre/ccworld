@@ -26,7 +26,7 @@ fn file(status: Option<SessionStatus>) -> SessionFile {
 }
 
 /// `"<ts> <event> key=value ..."`. Keys: `t` tool, `i` tool use id, `d` detail, `a` agent,
-/// `n` note, `e` error, `s` source, `bg` background tasks. Tool `Ask` stands for
+/// `n` note, `e` error (`~` for a space), `s` source, `bg` background tasks. Tool `Ask` stands for
 /// `AskUserQuestion` and `Plan` for `ExitPlanMode`, so that each table row fits on a line.
 fn ev(spec: &str, seq: usize) -> EventLine {
     let mut words = spec.split_whitespace();
@@ -53,7 +53,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
             "d" => e.detail = v,
             "a" => e.agent_id = v,
             "n" => e.note = v,
-            "e" => e.error = v,
+            "e" => e.error = Some(raw.replace('~', " ")),
             "s" => e.source = v,
             "bg" => e.background_tasks = raw.parse().unwrap(),
             _ => panic!("unknown key {k}"),
@@ -287,6 +287,12 @@ fn turns_end_done_or_errored() {
             => (error("server_error", 300), vec![errored("server_error", 300)]);
         "StopFailure without text": BUSY ["300 StopFailure"]
             => (error("error", 300), vec![errored("error", 300)]);
+        "StopFailure with empty text": BUSY ["300 StopFailure e="]
+            => (error("error", 300), vec![errored("error", 300)]);
+        "StopFailure with blank text": BUSY ["300 StopFailure e=~~"]
+            => (error("error", 300), vec![errored("error", 300)]);
+        "StopFailure keeps spaces in text": BUSY ["300 StopFailure e=~x~"]
+            => (error(" x ", 300), vec![errored(" x ", 300)]);
         "StopFailure rate limit is held": BUSY ["300 StopFailure e=rate_limit"] => quiet(W);
         "stale StopFailure": BUSY [BASH, "90 StopFailure e=x"] => bash_held();
         "idle_prompt while working": BUSY ["400 Notification n=idle_prompt"] => quiet(done(400));

@@ -4,8 +4,8 @@
 //!
 //! Lines are found by their top-level `type`, which is not the first key: `message` holds a
 //! nested `type` on nearly every `assistant` line, so only a depth-aware scan finds the real
-//! one. Lines of types that carry no fact are never parsed, and huge `user` lines are read
-//! field by field.
+//! one. Lines of types that carry no fact are never parsed, and of a huge line only the few
+//! members a `user` line is judged by are taken, all in one pass.
 //!
 //! Must not know: state rules, pixels.
 
@@ -88,13 +88,26 @@ pub struct TranscriptFacts {
 /// trimmed and nothing is parsed. `None` when `line` is not an object, has no such member,
 /// or ends before the value does.
 pub fn top_level_raw<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let [raw] = top_level_members(line, [key]);
+    raw
+}
+
+/// What [`top_level_raw`] gives for each of `keys`, found in one pass over `line` that stops
+/// once every key has its value. The first of duplicate members counts.
+pub fn top_level_members<'a, const N: usize>(
+    line: &'a str,
+    keys: [&str; N],
+) -> [Option<&'a str>; N] {
+    let mut out = [None; N];
     let mut depth = 0usize;
     let mut in_str = false;
     let mut escaped = false;
     let mut str_start = 0;
     let mut expect_key = false;
-    let mut found = false;
-    let mut value_start = None;
+    let mut found = None;
+    // A value runs from its `:` to the next member boundary, even past a later key, so values
+    // of several keys can be open at once.
+    let mut starts = [None; N];
     for (i, c) in line.bytes().enumerate() {
         if in_str {
             if escaped {
@@ -105,14 +118,15 @@ pub fn top_level_raw<'a>(line: &'a str, key: &str) -> Option<&'a str> {
                 in_str = false;
                 if expect_key {
                     expect_key = false;
-                    found = line.get(str_start..i) == Some(key);
+                    let name = line.get(str_start..i);
+                    found = keys.iter().position(|k| Some(*k) == name);
                 }
             }
             continue;
         }
         match c {
             b' ' | b'\t' | b'\r' | b'\n' => {}
-            _ if depth == 0 && c != b'{' => return None,
+            _ if depth == 0 && c != b'{' => return out,
             b'"' => {
                 in_str = true;
                 str_start = i + 1;
@@ -121,13 +135,19 @@ pub fn top_level_raw<'a>(line: &'a str, key: &str) -> Option<&'a str> {
                 depth += 1;
                 expect_key = depth == 1;
             }
-            b':' if depth == 1 && found => value_start = Some(i + 1),
-            b',' | b'}' | b']' if depth == 1 => {
-                if let Some(start) = value_start {
-                    return line.get(start..i).map(str::trim);
+            b':' if depth == 1 => {
+                if let Some(k) = found.filter(|&k| out[k].is_none()) {
+                    starts[k] = Some(i + 1);
                 }
-                if c != b',' {
-                    return None;
+            }
+            b',' | b'}' | b']' if depth == 1 => {
+                for (k, start) in starts.iter_mut().enumerate() {
+                    if let Some(start) = start.take() {
+                        out[k] = line.get(start..i).map(str::trim);
+                    }
+                }
+                if c != b',' || out.iter().all(Option::is_some) {
+                    return out;
                 }
                 expect_key = true;
             }
@@ -135,15 +155,66 @@ pub fn top_level_raw<'a>(line: &'a str, key: &str) -> Option<&'a str> {
             _ => {}
         }
     }
-    None
+    out
 }
 
 /// The line's top-level `type` without quotes; `None` when there is none or it is not a
 /// string free of escapes.
 pub fn line_type(line: &str) -> Option<&str> {
-    let raw = top_level_raw(line, "type")?;
+    plain_string(top_level_raw(line, "type")?)
+}
+
+/// The text of a raw JSON string that holds no escapes.
+fn plain_string(raw: &str) -> Option<&str> {
     let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
     (!inner.contains(['"', '\\'])).then_some(inner)
+}
+
+/// The members `apply_line` and `user_answered` read from a line over `BIG_USER_LINE`.
+const BIG_LINE_KEYS: [&str; 10] = [
+    "timestamp",
+    "type",
+    "toolUseResult",
+    "message",
+    "origin",
+    "isSidechain",
+    "isCompactSummary",
+    "permissionDecision",
+    "toolDenialKind",
+    "isMeta",
+];
+
+/// A line's top-level members: a short line is scanned once per key asked for, a line over
+/// `BIG_USER_LINE` once for all of `BIG_LINE_KEYS`, which are then the only keys it has.
+enum Members<'a> {
+    /// Scanned on demand.
+    Short(&'a str),
+    /// The raw value of each of `BIG_LINE_KEYS`.
+    Big([Option<&'a str>; 10]),
+}
+
+impl<'a> Members<'a> {
+    fn of(line: &'a str) -> Members<'a> {
+        if line.len() > BIG_USER_LINE {
+            Members::Big(top_level_members(line, BIG_LINE_KEYS))
+        } else {
+            Members::Short(line)
+        }
+    }
+
+    fn raw(&self, key: &str) -> Option<&'a str> {
+        match self {
+            Members::Short(line) => top_level_raw(line, key),
+            Members::Big(found) => {
+                let i = BIG_LINE_KEYS.iter().position(|k| *k == key)?;
+                found[i]
+            }
+        }
+    }
+
+    fn field(&self, key: &str) -> Option<Value> {
+        parse(self.raw(key)?).ok()
+    }
 }
 
 /// Applies one transcript line to `f`; returns whether any fact changed. `last_id` is the
@@ -156,15 +227,17 @@ pub fn apply_line(
     last_id: &mut Option<String>,
 ) -> bool {
     let before = (without_output(f), ends(&f.output));
-    let ts = str_field(line, "timestamp").and_then(|s| parse_iso_ms(&s));
+    let members = Members::of(line);
+    let ts = members.field("timestamp");
+    let ts = ts.as_ref().and_then(Value::as_str).and_then(parse_iso_ms);
     if ts.is_some() {
         f.last_line_ms = ts;
     }
-    match line_type(line) {
+    match members.raw("type").and_then(plain_string) {
         Some("assistant") => apply_assistant(f, line, ts, now_ms, last_id),
         Some("user") => {
             if let Some(ts) = ts
-                && user_answered(line)
+                && user_answered(line, &members)
             {
                 f.last_unblock_ms = Some(ts);
             }
@@ -389,15 +462,17 @@ fn stamp_compaction(f: &mut TranscriptFacts, meta: &Value, ts: Option<u64>) {
 
 /// Decision 10: a `user` line shows a person answered when it is their own prompt, a tool
 /// result they allowed, rejected or cancelled, or their interrupt. A huge line is read field
-/// by field: a top-level `toolUseResult` marks a tool result, whose output may quote the
-/// interrupt text, so only other lines are searched for it.
-fn user_answered(line: &str) -> bool {
-    if line.len() > BIG_USER_LINE {
-        let result = top_level_raw(line, "toolUseResult").is_some();
-        let prompt = !result || field(line, "origin").is_some();
-        let interrupt =
-            !result && top_level_raw(line, "message").is_some_and(|m| m.contains(INTERRUPT));
-        return answered(&|k| field(line, k), prompt, interrupt);
+/// by field from `members`: a top-level `toolUseResult` marks a tool result, whose output may
+/// quote the interrupt text, so only other lines are searched for it.
+fn user_answered(line: &str, members: &Members) -> bool {
+    if let Members::Big(_) = members {
+        let result = members.raw("toolUseResult").is_some();
+        let prompt = !result || members.field("origin").is_some();
+        let interrupt = !result
+            && members
+                .raw("message")
+                .is_some_and(|m| m.contains(INTERRUPT));
+        return answered(&|k| members.field(k), prompt, interrupt);
     }
     let Ok(v) = parse(line) else {
         return false;

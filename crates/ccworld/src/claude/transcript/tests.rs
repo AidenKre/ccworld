@@ -9,6 +9,7 @@ use super::*;
 use crate::text::clean;
 
 mod fixtures;
+mod members;
 mod unblock;
 
 /// The first member of every line: a string that holds keys the reader looks for.

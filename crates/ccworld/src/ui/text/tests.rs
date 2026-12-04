@@ -413,6 +413,26 @@ fn notice_text_each_kind() {
 }
 
 #[test]
+fn a_blank_error_message_reads_plainly() {
+    let mut v = view();
+    v.ships = vec![session(Activity::Working)];
+    for message in ["", "  \t", "\u{7}", "error"] {
+        let err = session(Activity::Error {
+            message: message.into(),
+            since_ms: 0,
+        });
+        assert_eq!(
+            line1(&err),
+            vec![("error".into(), Tone::Danger)],
+            "{message:?}"
+        );
+        let failed = notice(NoticeKind::Errored(message.into()), Some("s1"));
+        let words = ("api stopped with an error".into(), "see the session".into());
+        assert_eq!(text_of(&failed, &v), words, "{message:?}");
+    }
+}
+
+#[test]
 fn permission_body_never_has_the_command() {
     let mut s = session(Activity::Working);
     s.doing = Some("Bash: rm -rf secret".into());
