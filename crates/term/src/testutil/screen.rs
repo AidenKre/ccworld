@@ -105,8 +105,9 @@ impl Screen {
 
     /// Plays `out` onto the screen. Fails with plain words, leaving what came before played,
     /// on bytes that are not UTF-8, a control char outside a sequence, a bare ESC, a CSI or
-    /// OSC the model does not know or that is cut off, text before any style, and a write or
-    /// move outside the screen, including a wide char split at the right edge.
+    /// OSC the model does not know or that is cut off, text or an SGR that sets only some
+    /// attributes before any style, and a write or move outside the screen, including a wide
+    /// char split at the right edge.
     pub fn try_play(&mut self, out: &[u8]) -> Result<(), String> {
         let text = std::str::from_utf8(out).map_err(|e| format!("not UTF-8: {e}"))?;
         let mut rest = text;
@@ -225,7 +226,36 @@ impl Screen {
         match (params, last) {
             ("0", 'm') => self.pen = None,
             (_, 'm') => {
-                self.pen = Some(sgr(params).ok_or_else(|| format!("unknown SGR {params:?}"))?);
+                let (bold, fg, bg) =
+                    sgr(params).ok_or_else(|| format!("unknown SGR {params:?}"))?;
+                let full = || {
+                    Some(Style {
+                        fg: fg?,
+                        bg: bg?,
+                        bold: bold?,
+                    })
+                };
+                let old = self
+                    .pen
+                    .or_else(full)
+                    .ok_or_else(|| format!("partial SGR {params:?} before any style"))?;
+                self.pen = Some(Style {
+                    fg: fg.unwrap_or(old.fg),
+                    bg: bg.unwrap_or(old.bg),
+                    bold: bold.unwrap_or(old.bold),
+                });
+            }
+            (_, 'C') => {
+                let n = params.parse::<usize>().ok().filter(|&n| n > 0);
+                let col = self.at.1 + n.ok_or_else(unknown)?;
+                if col >= self.cols {
+                    let row = self.at.0 + 1;
+                    return Err(format!(
+                        "move outside the screen to row {row} col {}",
+                        col + 1
+                    ));
+                }
+                self.at.1 = col;
             }
             ("2", 'J') => self.cells.fill(None),
             ("", 'H') => self.at = (0, 0),
@@ -364,19 +394,25 @@ impl Screen {
     }
 }
 
-/// The style of an SGR as the diff writes it: weight (1 bold, 22 normal), then `38;2;r;g;b`
-/// and `48;2;r;g;b`. `None` for any other shape.
-fn sgr(params: &str) -> Option<Style> {
+/// The attributes an SGR sets as the diff writes it, as (bold, foreground, background): at
+/// least one of weight (1 bold, 22 normal), `38;2;r;g;b` and `48;2;r;g;b`, each at most once
+/// and in that order. `None` for any other shape.
+fn sgr(params: &str) -> Option<(Option<bool>, Option<Rgb>, Option<Rgb>)> {
     let nums: Vec<u8> = params
         .split(';')
         .map(|n| n.parse().ok())
         .collect::<Option<_>>()?;
-    match nums.as_slice() {
-        &[weight @ (1 | 22), 38, 2, r, g, b, 48, 2, br, bg, bb] => Some(Style {
-            fg: Rgb::new(r, g, b),
-            bg: Rgb::new(br, bg, bb),
-            bold: weight == 1,
-        }),
-        _ => None,
-    }
+    let (bold, rest) = match nums.as_slice() {
+        [1, rest @ ..] => (Some(true), rest),
+        [22, rest @ ..] => (Some(false), rest),
+        rest => (None, rest),
+    };
+    let colour = |rest: &[u8], lead: u8| match *rest {
+        [l, 2, r, g, b, ref tail @ ..] if l == lead => (Some(Rgb::new(r, g, b)), tail.to_vec()),
+        _ => (None, rest.to_vec()),
+    };
+    let (fg, rest) = colour(rest, 38);
+    let (bg, rest) = colour(&rest, 48);
+    let any = bold.is_some() || fg.is_some() || bg.is_some();
+    (any && rest.is_empty()).then_some((bold, fg, bg))
 }
