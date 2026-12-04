@@ -123,7 +123,8 @@ impl Composer {
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
         let placed = ship_draws(view, &mut self.harbour, input.t_ms);
-        let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
+        let mut sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
+        self.harbour.motion.advance(&mut sprites, input.t_ms);
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, input.selected)
             .and_then(|i| placed.iter().position(|p| p.ship_idx == i));

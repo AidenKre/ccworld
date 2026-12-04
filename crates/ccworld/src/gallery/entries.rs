@@ -17,6 +17,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::hud::entries());
     all.extend(super::settings::entries());
     all.extend(super::fleet_draw::entries());
+    all.extend(super::voyage::entries());
     all.extend(super::ship_looks::entries());
     all.extend(super::scene::entries());
     all.extend(super::scene_reference::entries());
@@ -52,6 +53,7 @@ mod tests {
                 "ship-motion",
                 "spotlight-beam",
                 "snowfall",
+                "ship-voyage",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",
