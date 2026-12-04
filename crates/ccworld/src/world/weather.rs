@@ -16,8 +16,8 @@ pub const SNOW_STEP_MS: i64 = 800;
 /// How far a flake moves in a step, as milliseconds at its speed: half a step, so the snow
 /// falls at half its speed in the art and each step stays a small jump.
 const DRIFT_MS: i64 = 400;
-/// Small and large flakes per pixel-multiplier squared, about a third of the art's 936.
-pub const FLAKES_PER_K2: u32 = 310;
+/// Small and large flakes per pixel-multiplier squared, about a quarter of the art's 936.
+pub const FLAKES_PER_K2: u32 = 240;
 /// Of those, the large 2 by 2 ones.
 const LARGE_PER_K2: u32 = 10;
 /// Flake colour.

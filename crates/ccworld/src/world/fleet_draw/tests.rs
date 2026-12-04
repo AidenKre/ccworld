@@ -321,7 +321,7 @@ fn the_snow_changes_only_once_every_0_8_s() {
             .filter(|p| **p != Rgb::new(0, 0, 0))
             .count();
         let n = usize::try_from(FLAKES_PER_K2 * u32::try_from(k * k).unwrap_or(1)).unwrap_or(0);
-        assert_eq!(lit, if k == 1 { 336 } else { 1357 }, "pinned lit pixels");
+        assert_eq!(lit, if k == 1 { 267 } else { 1078 }, "pinned lit pixels");
         assert!(
             (n / 2..=n * 4).contains(&lit),
             "k={k}: {lit} lit pixels for {n} flakes"
@@ -414,7 +414,7 @@ fn the_spotlight_scene_is_pinned() {
         .collect();
     assert_eq!(
         sums,
-        [14_443_784_535_018_639_804, 7_372_463_639_011_498_325]
+        [17_148_102_912_807_203_064, 16_116_826_466_232_559_508]
     );
 }
 
