@@ -102,8 +102,8 @@ fn draw(base: &[Rgb], view: &View, placed: &[Option<Slot>]) -> RgbFrame {
         let Some(s) = slot else { continue };
         let (x, y) = view.to_screen(s.x, s.y);
         for dy in 1 - HULL_H..=0 {
-            for dx in -HULL_W / 2..=HULL_W / 2 {
-                put(&mut px, view, w, (x + dx, y + dy), hull);
+            for dx in 0..HULL_W {
+                put(&mut px, view, w, (x - HULL_W / 2 + dx, y + dy), hull);
             }
         }
     }
