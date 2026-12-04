@@ -22,6 +22,7 @@ mod settings;
 #[cfg(test)]
 mod tests;
 mod text_composer;
+mod things;
 
 use std::fmt::Write as _;
 use std::fs;
