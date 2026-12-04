@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
 #[test]
 fn stats_small_set() {
@@ -75,7 +76,7 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 1);
+    assert_eq!(text.lines().count(), 2);
     for label in [
         "frames 3",
         "frame µs",
@@ -183,7 +184,41 @@ fn report_line_carries_the_report_numbers() {
         r.json_big_us,
         r.json_small_us
     );
-    assert_eq!(text, want);
+    assert_eq!(text.lines().next(), Some(want.trim_end()), "{text}");
     assert!(r.changed_cells.max > 0 && r.bytes.mean <= r.bytes.max);
     assert!(r.frame_us.mean <= r.frame_us.max);
+}
+
+#[test]
+fn the_start_up_frames_last_past_the_fleet_sailing_in() {
+    let routed_ms = 4 * STEP_MS;
+    assert!(u64::from(STARTUP_FRAMES) * STEP_MS >= STARTUP_SAIL_MAX_MS + routed_ms);
+}
+
+#[test]
+fn the_recorded_frames_follow_the_start_up_frames_on_a_line_of_their_own() {
+    let mut out = Vec::new();
+    let r = run_bench(3, &mut out).unwrap_or_default();
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let all = measure(STARTUP_FRAMES + 3);
+    let series =
+        |s: &[Sample], pick: fn(&Sample) -> u64| stats(&mut s.iter().map(pick).collect::<Vec<_>>());
+    let (start, recorded) = all.split_at(STARTUP_FRAMES as usize);
+    assert_eq!(r.changed_cells, series(recorded, |s| s.1));
+    assert_eq!(r.bytes, series(recorded, |s| s.2));
+    assert_eq!(r.startup_cells, series(start, |s| s.1));
+    assert_eq!(r.startup_bytes, series(start, |s| s.2));
+    assert!(r.startup_bytes.max > r.bytes.max, "{r:?}");
+    let line = text.lines().nth(1).unwrap_or_default();
+    let want = format!(
+        "start-up frames {STARTUP_FRAMES}, not in the line above · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
+        r.startup_frame_us.mean,
+        r.startup_frame_us.max,
+        r.startup_cells.mean,
+        r.startup_cells.max,
+        r.startup_bytes.mean,
+        r.startup_bytes.max,
+    );
+    assert_eq!(line, want);
+    assert!(r.startup_frame_us.max > 0);
 }
