@@ -244,7 +244,21 @@ fn slot_mirror_and_label_side_reach_the_draw() {
 }
 
 fn spot(ships: Vec<Session>, selected: Option<&str>) -> Option<usize> {
-    spotlight_target(&view(ships), selected)
+    spotlight_target(&view(ships), selected, |_| true)
+}
+
+#[test]
+fn the_spotlight_passes_over_a_blocked_ship_not_seen() {
+    let v = view(vec![
+        session("a", blocked(9)),
+        session("w", Activity::Working),
+        session("b", blocked(5)),
+    ]);
+    assert_eq!(spotlight_target(&v, Some("b"), |_| true), Some(2));
+    assert_eq!(spotlight_target(&v, Some("b"), |i| i != 2), Some(0));
+    assert_eq!(spotlight_target(&v, None, |i| i != 2), Some(0));
+    assert_eq!(spotlight_target(&v, Some("a"), |i| i != 0), Some(2));
+    assert_eq!(spotlight_target(&v, None, |i| i == 1), None);
 }
 
 #[test]

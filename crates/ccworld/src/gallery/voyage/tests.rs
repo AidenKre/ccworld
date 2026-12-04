@@ -84,16 +84,26 @@ fn off_picture(x: i32) -> bool {
     !(0..272).contains(&x)
 }
 
+/// Whether picture x `x` is within a few pixels of a side of the coarse picture: where a
+/// ship sailing in first has half its hull in.
+fn at_an_edge(x: i32) -> bool {
+    x.min(271 - x) < 8
+}
+
 #[test]
 fn at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds() {
     let all = positions(|each| startup_story(each));
     assert_eq!(all.len(), 28, "0 to 5.4 s");
-    let (first, last) = (&all[0], &all[27]);
-    assert_eq!(first.len(), 12);
-    for (start, end) in first.iter().zip(last) {
-        assert_eq!(start.0, end.0);
-        assert!(off_picture(start.1), "{} starts on the picture", start.0);
-        assert_eq!(start.1 < 0, end.1 < 136, "{} from the nearer edge", start.0);
+    assert_eq!(all[0], [], "no ship is in the picture at first");
+    let last = &all[27];
+    assert_eq!(last.len(), 12);
+    for end in last {
+        let entered = all
+            .iter()
+            .find_map(|f| f.iter().find(|p| p.0 == end.0))
+            .map_or(i32::MIN, |p| p.1);
+        assert!(at_an_edge(entered), "{} enters at {entered}", end.0);
+        assert_eq!(entered < 136, end.1 < 136, "{} from the nearer edge", end.0);
         assert!(!off_picture(end.1), "{} ends on the picture", end.0);
     }
     // Frame 25 is 5.0 s after the first.
@@ -120,12 +130,15 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
     assert!(has(LEAD - 1, "w3") && !has(LEAD, "w3"), "gone at once");
     assert_eq!(ids(LEAD).len(), 11);
     assert!(has(LEAD + HOLD - 1, "a0") && !has(LEAD + HOLD, "a0"));
-    assert!(!has(LEAD + HOLD - 1, "h0") && has(LEAD + HOLD, "h0"));
+    assert!(!has(LEAD + HOLD - 1, "h0") && !has(LEAD + HOLD, "h0"));
     assert_eq!(ids(SAIL_OFF_FRAMES - 1).len(), 11);
     let spot = |i: usize, id: &str| all[i].iter().find(|p| p.0 == id).map(|p| (p.1, p.2));
     let woke = usize::try_from(LEAD + HOLD).unwrap_or(0);
-    let h0 = spot(woke, "h0").unwrap_or_default();
-    assert!(off_picture(h0.0), "h0 starts off the picture at {h0:?}");
+    let h0 = all
+        .iter()
+        .find_map(|f| f.iter().find(|p| p.0 == "h0"))
+        .map_or((i32::MIN, 0), |p| (p.1, p.2));
+    assert!(at_an_edge(h0.0), "h0 enters at {h0:?}");
     let end = all.len() - 1;
     assert_ne!(spot(end, "h0"), Some(h0));
     // A voyage of at most 5 s from frame `woke` ends by frame `woke + 25`.

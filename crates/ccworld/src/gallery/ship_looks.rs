@@ -149,7 +149,7 @@ fn frames() -> Vec<RgbFrame> {
             let t = 64 * Fx::try_from(i).unwrap_or(0);
             let mut canvas = base.clone();
             let boxes = paint_fleet(&mut canvas, &view, &draws, t);
-            let lit = spotlight_target(&fleet, None);
+            let lit = spotlight_target(&fleet, None, |_| true);
             paint_lamp(&mut canvas, &view, lamp, lit.is_some(), ONE);
             if let Some(b) = lit.and_then(|n| boxes.get(n)) {
                 paint_spotlight(&mut canvas, &view, lamp, b.spot);

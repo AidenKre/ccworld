@@ -154,23 +154,29 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     Drawn { placed, ghosts }
 }
 
-/// The ship the spotlight rests on, as an index into `view.ships`: the selected one if it is
-/// blocked, else the longest-waiting blocked ship; `None` when nothing is blocked.
+/// The ship the spotlight rests on, as an index into `view.ships`, among those `seen` holds
+/// to be in the picture: the selected one if it is blocked, else the longest-waiting blocked
+/// ship; `None` when no ship seen is blocked.
 #[must_use]
-pub fn spotlight_target(view: &FleetView, selected: Option<&str>) -> Option<usize> {
-    let since = |s: &Session| match s.activity {
-        Activity::Blocked { since_ms, .. } => Some(since_ms),
+pub fn spotlight_target(
+    view: &FleetView,
+    selected: Option<&str>,
+    seen: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let since = |i: usize, s: &Session| match s.activity {
+        Activity::Blocked { since_ms, .. } if seen(i) => Some(since_ms),
         _ => None,
     };
     let chosen = view
         .ships
         .iter()
-        .position(|s| Some(s.id.as_str()) == selected && since(s).is_some());
+        .enumerate()
+        .position(|(i, s)| Some(s.id.as_str()) == selected && since(i, s).is_some());
     chosen.or_else(|| {
         view.ships
             .iter()
             .enumerate()
-            .filter_map(|(i, s)| since(s).map(|t| (t, i)))
+            .filter_map(|(i, s)| since(i, s).map(|t| (t, i)))
             .min()
             .map(|(_, i)| i)
     })

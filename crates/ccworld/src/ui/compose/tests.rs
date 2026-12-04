@@ -384,7 +384,7 @@ fn notices_the_panel_and_the_rename_prompt_reach_the_frame() {
     let notes = vec!["api needs you".to_string()];
     let mut i = input(&v, Some("s2"));
     i.notices = &notes;
-    let f = Composer::new().compose(&i, 136, 40, NONE);
+    let f = warmed(&v).compose(&i, 136, 40, NONE);
     assert!(text(&f, 0).contains("api needs you"), "{}", text(&f, 0));
     assert!(text(&f, 37).contains("web"), "{}", text(&f, 37));
     assert!(
@@ -398,7 +398,7 @@ fn notices_the_panel_and_the_rename_prompt_reach_the_frame() {
     let mut r = RenameState::new("s2", "web");
     r.buffer.push('x');
     i.rename = Some(&r);
-    let f = Composer::new().compose(&i, 136, 40, NONE);
+    let f = warmed(&v).compose(&i, 136, 40, NONE);
     assert!(
         text(&f, 38).contains("rename web: webx"),
         "{}",

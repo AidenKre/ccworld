@@ -12,6 +12,8 @@ use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
+use crate::world::fleet_draw::ShipDraw;
+use crate::world::geo::View;
 use crate::world::scene::{Scene, SceneInput};
 
 /// The window background.
@@ -88,7 +90,8 @@ pub struct Composer {
     scenes: Vec<(i32, Scene)>,
     /// Which slot each session holds and when its effects began.
     harbour: Harbour,
-    /// (id, x, y) of every placed ship's spotlight spot, in picture pixels.
+    /// (id, x, y) of the spotlight spot of every placed ship in the picture, in picture
+    /// pixels.
     positions: Vec<(String, i32, i32)>,
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
@@ -117,7 +120,7 @@ impl Composer {
     }
 
     /// The spot of each placed ship in the last frame as (id, x, y) in picture pixels; ships
-    /// sailing off are not in it.
+    /// sailing off, and ships less than half in the picture, are not in it.
     #[must_use]
     pub fn positions(&self) -> &[(String, i32, i32)] {
         &self.positions
@@ -133,11 +136,32 @@ impl Composer {
             .map(|p| p.draw.clone())
             .chain(ghosts)
             .collect();
-        // The scene wants an index into the ships it draws, not into `view.ships`.
-        let spotlight = spotlight_target(view, input.selected)
-            .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
         let scene = scene_for(&mut self.scenes, i32::from(k));
         let cell = scene.view().label_cell();
+        let seen: Vec<bool> = placed
+            .iter()
+            .map(|p| in_picture(scene.view(), &p.draw))
+            .collect();
+        let id_of = |p: &Placed| view.ships[p.ship_idx].id.as_str();
+        let mut shown = placed
+            .iter()
+            .zip(&seen)
+            .filter(|(_, s)| **s)
+            .map(|(p, _)| p);
+        // A selection not in the picture falls, for this frame, to the first ship that is. With
+        // none in, it stays for the panel, which would otherwise say no session is running
+        // while the fleet sails in; it gets no corners, as it has no box in the picture.
+        let selected = input.selected.map(|id| {
+            if shown.clone().any(|p| id_of(p) == id) {
+                id
+            } else {
+                shown.next().map_or(id, id_of)
+            }
+        });
+        let lit = |i: usize| placed.iter().zip(&seen).any(|(p, s)| *s && p.ship_idx == i);
+        // The scene wants an index into the ships it draws, not into `view.ships`.
+        let spotlight = spotlight_target(view, selected, lit)
+            .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
         let (canvas, drawn) = scene.paint(&SceneInput {
             t_ms: input.t_ms,
             ships: &sprites,
@@ -154,13 +178,9 @@ impl Composer {
             SHADE,
             PANEL_ALPHA,
         );
-        // A ship still wholly off the picture, sailing in, gets no label: the label would be
-        // pinned to the picture's edge with no ship beside it.
-        let (labelled, boxes): (Vec<&Placed>, Vec<LabelBox>) = placed
-            .iter()
-            .zip(&drawn)
-            .filter(|(_, d)| d.x1 >= 0 && d.x0 < w)
-            .map(|(p, d)| {
+        let in_view = || placed.iter().zip(&drawn).zip(&seen).filter(|(_, s)| **s);
+        let (labelled, boxes): (Vec<&Placed>, Vec<LabelBox>) = in_view()
+            .map(|((p, d), _)| {
                 let b = LabelBox {
                     x0: d.x0,
                     top: d.top,
@@ -171,12 +191,10 @@ impl Composer {
                 (p, b)
             })
             .unzip();
-        self.positions = placed
-            .iter()
-            .zip(&drawn)
-            .map(|(p, d)| (view.ships[p.ship_idx].id.clone(), d.spot.0, d.spot.1))
+        self.positions = in_view()
+            .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        let grid = label_grid(input, &labelled, &boxes, cell);
+        let grid = label_grid(input, selected, &labelled, &boxes, cell);
         let cells: Vec<TextCell> = grid
             .cells()
             .into_iter()
@@ -193,6 +211,13 @@ impl Composer {
     }
 }
 
+/// Whether the middle of the hull of `d` is in picture `pic`. A ship less than half in, sailing
+/// in or off, gets no label, corners, arrow-key stop or spotlight: a label would sit pinned to
+/// the picture's edge beside a sliver of hull.
+fn in_picture(pic: &View, d: &ShipDraw) -> bool {
+    (0..pic.w).contains(&pic.to_screen(d.x, d.y).0)
+}
+
 /// The scene for pixel multiplier `k`, made on first use.
 fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     let at = scenes.iter().position(|(n, _)| *n == k).unwrap_or_else(|| {
@@ -202,24 +227,21 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     &mut scenes[at].1
 }
 
-/// The text layer: top bar and panel, one label per ship of `placed`, corners on the selected
-/// one.
+/// The text layer: top bar and panel, one label per ship of `placed`, corners on `selected`.
 fn label_grid(
     input: &ComposeInput,
+    selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
     cell: (i32, i32),
 ) -> TextGrid {
     let view = input.view;
     let mut grid = TextGrid::new(COLS, ROWS);
-    let selected = input
-        .selected
-        .and_then(|id| view.ships.iter().find(|s| s.id == id));
     draw_hud(
         &mut grid,
         &Hud {
             view,
-            selected,
+            selected: selected.and_then(|id| view.ships.iter().find(|s| s.id == id)),
             rename: input.rename,
             notices: input.notices,
             now_ms: input.now_ms,
@@ -233,7 +255,7 @@ fn label_grid(
     place_labels(&mut grid, boxes, &labels, cell);
     let chosen = placed
         .iter()
-        .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == input.selected);
+        .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
