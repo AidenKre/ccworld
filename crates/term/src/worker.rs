@@ -234,7 +234,7 @@ impl State {
     fn route(&self, env: &KittyEnv) -> Result<(Remote, KittyEnv), String> {
         let p = &self.parts;
         if let Some(path) = instance_socket(env, &p.tmpdir, p.own_uid) {
-            return Ok((Remote::new(path), env.clone()));
+            return Ok((Remote::new(path, p.own_uid), env.clone()));
         }
         let mut env = env.clone();
         env.window_id = None;
@@ -301,6 +301,11 @@ impl State {
 /// no parent, and no step runs past the switch's `end`. A walk that leaves that kitty can
 /// only reach the window that launched it, in another instance, never the session's own
 /// window.
+///
+/// The kitty comes from `KITTY_PID`. When that is missing or unparsable, `kitty` is `None`,
+/// nothing is stopped, and the walk acts as it would without a `StopAt` and can still match
+/// across instances. A wrong number only ends the walk early (no window found), never at a
+/// wrong window.
 struct StopAt<'a> {
     /// The real table.
     procs: &'a (dyn ProcessInfo + Sync),
@@ -351,7 +356,7 @@ pub fn system_parts(
     WorkerParts {
         focus_deadline: FOCUS_DEADLINE,
         switch_deadline: SWITCH_DEADLINE,
-        remote: remote.map(Remote::new),
+        remote: remote.map(|path| Remote::new(path, own_uid)),
         tmpdir: PathBuf::from(env.get("TMPDIR").map_or("/tmp", String::as_str)),
         procs: Box::new(SystemProcesses::new(proc_root.is_some())),
         own_uid,

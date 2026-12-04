@@ -93,16 +93,19 @@ fn checked(path: PathBuf, own_uid: u32) -> Result<PathBuf, String> {
     if trusted_socket(&path, own_uid) {
         Ok(path)
     } else {
-        Err(format!(
-            "{} is not a kitty socket of this user",
-            path.display()
-        ))
+        Err(untrusted(&path))
     }
 }
 
+/// The error for a socket that fails `trusted_socket`.
+fn untrusted(path: &Path) -> String {
+    format!("{} is not a kitty socket of this user", path.display())
+}
+
 /// True if `path` itself (a symlink is not followed) is a unix socket owned by `own_uid`, in
-/// a directory that passes `trusted_dir`, so that no other user can stand in for kitty, nor
-/// swap the socket between this check and the connect.
+/// a directory that passes `trusted_dir`, so that no other user can stand in for kitty at the
+/// moment of the check. `Remote::call` repeats it before every connect; a swap between that
+/// check and the connect itself is not prevented.
 pub fn trusted_socket(path: &Path, own_uid: u32) -> bool {
     let socket =
         fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket() && m.uid() == own_uid);
@@ -155,18 +158,21 @@ pub fn decode_reply(frame: &[u8]) -> Result<Option<Value>, String> {
     }
 }
 
-/// A connection point to kitty: each call opens the socket, sends one command and reads one
-/// reply.
+/// A connection point to kitty: each call checks the socket with `trusted_socket` (two `stat`
+/// calls), opens it, sends one command and reads one reply.
 #[derive(Clone, Debug)]
 pub struct Remote {
     /// The socket.
     path: PathBuf,
+    /// The user the socket and its directory must belong to.
+    own_uid: u32,
 }
 
 impl Remote {
-    /// A remote for the socket at `path`; nothing is opened until a call.
-    pub fn new(path: PathBuf) -> Remote {
-        Remote { path }
+    /// A remote for the socket at `path`, which `own_uid` must own; nothing is opened until a
+    /// call.
+    pub fn new(path: PathBuf, own_uid: u32) -> Remote {
+        Remote { path, own_uid }
     }
 
     /// The socket this remote calls.
@@ -175,7 +181,9 @@ impl Remote {
     }
 
     /// Sends `cmd` with `payload` and waits for the reply, all within `deadline` (connecting
-    /// excepted; see the module comment). The result is `decode_reply`'s.
+    /// excepted; see the module comment). The socket is checked with `trusted_socket` right
+    /// before the connect, and a socket that no longer passes fails the call without
+    /// connecting. The result is otherwise `decode_reply`'s.
     pub fn call(
         &self,
         cmd: &str,
@@ -185,6 +193,15 @@ impl Remote {
         let end = Instant::now()
             .checked_add(deadline)
             .ok_or("the deadline is too far away")?;
+        // A socket that is gone (kitty quit) is unreachable, not untrusted.
+        if let Err(e) = fs::symlink_metadata(&self.path)
+            && e.kind() == io::ErrorKind::NotFound
+        {
+            return Err(format!("cannot reach kitty: {e}"));
+        }
+        if !trusted_socket(&self.path, self.own_uid) {
+            return Err(untrusted(&self.path));
+        }
         let mut stream =
             UnixStream::connect(&self.path).map_err(|e| format!("cannot reach kitty: {e}"))?;
         send(&mut stream, &encode_command(cmd, payload), end)?;
