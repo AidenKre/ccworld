@@ -103,11 +103,18 @@ pub(super) const GLYPHS: [[u8; 5]; 95] = [
     [0x08, 0x04, 0x08, 0x10, 0x08], // '~'
 ];
 
-/// The non-ASCII chars the UI text uses: the separator dot, the cut mark and the rename cursor.
-const EXTRA: [(char, [u8; 5]); 3] = [
+/// The non-ASCII chars the UI text uses: the separator dot, the cut mark, the rename cursor and
+/// the box-drawing chars of the detail panel.
+const EXTRA: [(char, [u8; 5]); 9] = [
     ('\u{B7}', [0x00, 0x18, 0x18, 0x00, 0x00]),
     ('\u{2026}', [0x40, 0x00, 0x40, 0x00, 0x40]),
     ('\u{258F}', [0x7F, 0x00, 0x00, 0x00, 0x00]),
+    ('\u{2500}', [0x08, 0x08, 0x08, 0x08, 0x08]),
+    ('\u{2502}', [0x00, 0x00, 0x7F, 0x00, 0x00]),
+    ('\u{256D}', [0x00, 0x00, 0x78, 0x08, 0x08]),
+    ('\u{256E}', [0x08, 0x08, 0x78, 0x00, 0x00]),
+    ('\u{256F}', [0x08, 0x08, 0x0F, 0x00, 0x00]),
+    ('\u{2570}', [0x00, 0x00, 0x0F, 0x08, 0x08]),
 ];
 
 /// The bitmap for `ch`, or `None` when the font has none and it is drawn as a box.
@@ -116,4 +123,23 @@ pub(super) fn glyph(ch: char) -> Option<&'static [u8; 5]> {
         .checked_sub(0x20)
         .and_then(|i| GLYPHS.get(usize::try_from(i).ok()?));
     ascii.or_else(|| EXTRA.iter().find(|(c, _)| *c == ch).map(|(_, g)| g))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glyph;
+
+    #[test]
+    fn each_box_drawing_char_is_drawn_and_differs_from_the_others() {
+        let chars = [
+            '\u{256D}', '\u{256E}', '\u{2570}', '\u{256F}', '\u{2502}', '\u{2500}',
+        ];
+        let glyphs: Vec<[u8; 5]> = chars.iter().map(|&c| *glyph(c).unwrap()).collect();
+        for (i, g) in glyphs.iter().enumerate() {
+            assert!(g.iter().any(|&col| col != 0), "{:?} is blank", chars[i]);
+            for (j, h) in glyphs.iter().enumerate() {
+                assert!(i == j || g != h, "{:?} equals {:?}", chars[i], chars[j]);
+            }
+        }
+    }
 }
