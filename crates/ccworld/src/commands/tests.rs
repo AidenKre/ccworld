@@ -46,7 +46,7 @@ impl Terminal for Shared {
     fn remote_status(&self) -> Option<String> {
         None
     }
-    fn signalled(&self) -> bool {
+    fn signalled(&self) -> Option<i32> {
         self.term.borrow().signalled()
     }
 }
@@ -104,6 +104,8 @@ struct Done {
     code: u8,
     out: String,
     err: String,
+    /// The signal `end_by_signal` was asked to end the process with.
+    ended: Option<i32>,
 }
 
 fn no_terminal(_: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
@@ -120,6 +122,7 @@ fn run_with(
 ) -> Done {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let clock = || 1_700_000_000_000;
+    let ended = Cell::new(None);
     let mut ctx = Ctx {
         env,
         stdin,
@@ -132,6 +135,7 @@ fn run_with(
         stdout_tty: ttys,
         proc_exists: false,
         open,
+        end_by_signal: &|signo| ended.set(Some(signo)),
     };
     let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
     let code = run_args(&args, &mut ctx);
@@ -139,6 +143,7 @@ fn run_with(
         code,
         out: String::from_utf8(out).unwrap(),
         err: String::from_utf8(err).unwrap(),
+        ended: ended.get(),
     }
 }
 
@@ -260,13 +265,24 @@ fn run_refuses_a_state_directory_others_can_write() {
 }
 
 #[test]
-fn run_ended_by_a_signal_exits_143_after_restoring() {
+fn run_ended_by_a_signal_ends_as_that_signal_after_restoring() {
+    for signo in [1, 3, 15] {
+        let w = World::new();
+        let shared = script(vec![]);
+        shared.term.borrow_mut().signalled = Some(signo);
+        let done = run_on_terminal(&w, &shared);
+        assert_eq!(done.ended, Some(signo));
+        assert_eq!(i32::from(done.code), 128 + signo);
+        assert_eq!(done.err, "");
+        assert_eq!(shared.log.borrow()[0], "terminal restored");
+    }
+}
+
+#[test]
+fn run_not_ended_by_a_signal_does_not_end_the_process() {
     let w = World::new();
-    let shared = script(vec![]);
-    shared.term.borrow_mut().signalled = true;
-    let done = run_on_terminal(&w, &shared);
-    assert_eq!(done.code, SIGNALLED_EXIT);
-    assert_eq!(done.err, "");
+    let done = run_on_terminal(&w, &script(quit_after_one_tick()));
+    assert_eq!((done.code, done.ended), (0, None));
 }
 
 #[test]
@@ -290,6 +306,7 @@ fn run_drops_the_terminal_before_writing_an_error() {
         stdout_tty: true,
         proc_exists: false,
         open: &open,
+        end_by_signal: &|_| {},
     };
     let code = run_args(&[], &mut ctx);
     assert_eq!(code, 1);
@@ -321,6 +338,7 @@ fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
             stdout_tty,
             proc_exists: false,
             open: &no_terminal,
+            end_by_signal: &|_| {},
         };
         assert_eq!(run_args(&[], &mut ctx), 0);
         assert!(String::from_utf8(out).unwrap().contains(USAGE));

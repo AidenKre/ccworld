@@ -189,9 +189,9 @@ def check_closed_stdin(binary):
         os.close(run.in_master)
         run.in_master = None
         code = run.wait_exit(2)
-        # Closing a pty master hangs up its slave: SIGHUP, which the app answers with 143
-        # (commands::SIGNALLED_EXIT) after restoring; an input error would exit 1.
-        expect(code in (0, 1, 143), "exit code %r after stdin closed, want 0, 1 or 143" % code)
+        # Closing a pty master hangs up its slave: SIGHUP, which the app answers by ending as
+        # SIGHUP (returncode -1) after restoring the screen; an input error would exit 1.
+        expect(code == -1, "exit code %r after stdin closed, want -1 (killed by SIGHUP)" % code)
         expect(run.out.endswith(LEAVE), "output does not end with LEAVE after stdin closed")
     finally:
         run.close()

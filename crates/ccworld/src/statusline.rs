@@ -167,13 +167,14 @@ pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
 /// Saves the usage in `stdin`, then runs the user's status line command on the same input and
 /// writes its output to `out`. Returns the command's exit code.
 ///
-/// A failure to save is ignored: the user's status line comes first. With no `original`
+/// With no `dir` nothing is saved. A failure to save is ignored: the user's status line comes
+/// first. With no `original`
 /// nothing is written and the code is 0; if the command cannot be started or is ended by a
 /// signal, nothing is written and the code is 1.
 pub fn run_statusline(
     stdin: &[u8],
     original: Option<Original>,
-    dir: &Path,
+    dir: Option<&Path>,
     uid: u32,
     now_ms: u64,
     out: &mut dyn Write,
@@ -185,16 +186,16 @@ pub fn run_statusline(
 fn run_with(
     stdin: &[u8],
     original: Option<Original>,
-    dir: &Path,
+    dir: Option<&Path>,
     uid: u32,
     now_ms: u64,
     out: &mut dyn Write,
     deadline: Duration,
 ) -> i32 {
-    if let Some(snap) = std::str::from_utf8(stdin)
+    let snapshot = std::str::from_utf8(stdin)
         .ok()
-        .and_then(|t| snapshot_from_json(t, now_ms))
-    {
+        .and_then(|t| snapshot_from_json(t, now_ms));
+    if let (Some(dir), Some(snap)) = (dir, snapshot) {
         write_snapshot(dir, uid, &snap).ok();
     }
     let Some(original) = original else {

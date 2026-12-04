@@ -141,8 +141,8 @@ impl Terminal for NullTerminal {
         None
     }
 
-    fn signalled(&self) -> bool {
-        false
+    fn signalled(&self) -> Option<i32> {
+        None
     }
 }
 

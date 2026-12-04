@@ -32,10 +32,6 @@ use crate::sys::ensure_private_dir;
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
 
-/// The exit status of a run ended by a termination signal. The terminal does not say which of
-/// SIGTERM, SIGHUP and SIGQUIT arrived, so this is SIGTERM's 128 + 15.
-pub const SIGNALLED_EXIT: u8 = 143;
-
 /// The most bytes of a status line payload read from standard input.
 const MAX_STATUSLINE_INPUT: u64 = 1 << 20;
 
@@ -63,6 +59,9 @@ pub struct Ctx<'a> {
     pub proc_exists: bool,
     /// Opens the terminal for `Command::Run`.
     pub open: OpenFn<'a>,
+    /// Ends the process as the given signal number would, once the terminal is back; it
+    /// returns only if that fails. `main.rs` passes `ccworld_term::end_by_signal`.
+    pub end_by_signal: &'a dyn Fn(i32),
 }
 
 /// Parses `args` (without the program name) and runs the command; returns the exit status.
@@ -82,7 +81,7 @@ pub fn run_args(args: &[String], ctx: &mut Ctx) -> u8 {
 }
 
 /// Runs `cmd` against `ctx` and returns the exit status. `Hook` always returns 0; `Run`
-/// returns [`SIGNALLED_EXIT`] when a signal ended it.
+/// ends as the signal that stopped it would, or with 128 plus its number if that fails.
 pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
     match cmd {
         Command::Version => {
@@ -182,8 +181,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     drop(term);
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),
-        Ok(()) if signalled => SIGNALLED_EXIT,
-        Ok(()) => 0,
+        Ok(()) => signalled.map_or(0, |signo| {
+            (ctx.end_by_signal)(signo);
+            status(128 + signo)
+        }),
     }
 }
 
@@ -224,8 +225,7 @@ fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
         .take(MAX_STATUSLINE_INPUT)
         .read_to_end(&mut payload)
         .ok();
-    // Without a home there is nowhere to save; the empty path makes the save fail quietly.
-    let dir = Paths::from_env(&ctx.env).map_or_else(PathBuf::new, |p| p.statusline_dir());
+    let dir = Paths::from_env(&ctx.env).map(|p| p.statusline_dir());
     let original = original.map(|command| Original {
         command,
         shell: "sh",
@@ -233,7 +233,7 @@ fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
     status(run_statusline(
         &payload,
         original,
-        &dir,
+        dir.as_deref(),
         ctx.uid,
         (ctx.now_ms)(),
         ctx.stdout,
