@@ -9,10 +9,12 @@ use super::super::ship::{Rig, Sails, ShipLook};
 use super::super::shore::{paint_harbour, paint_snow};
 use super::super::things::{paint_lamp, paint_things};
 use super::super::weather::paint_snowfall;
-use super::{PERIOD_S, Scene, SceneInput};
+use super::{PERIOD_S, SEA_STEP_S, Scene, SceneInput};
 
 /// The clock's period in milliseconds.
 const PERIOD_MS: u64 = PERIOD_S * 1000;
+/// The sea's step in milliseconds.
+const SEA_STEP_MS: u64 = SEA_STEP_S * 1000;
 
 fn look(rig: Rig, seed: u64) -> ShipLook {
     ShipLook {
@@ -122,44 +124,50 @@ fn the_scene_view_is_the_view_of_its_size() {
 }
 
 #[test]
-fn the_sea_layer_holds_for_a_second_and_frames_within_it_differ_only_in_snow() {
+fn the_sea_steps_every_four_seconds_a_whole_number_of_times_a_clock_period() {
+    assert_eq!(SEA_STEP_S, 4);
+    assert_eq!(PERIOD_S % SEA_STEP_S, 0);
+}
+
+#[test]
+fn the_sea_layer_holds_for_a_step_and_frames_within_it_differ_only_in_snow() {
     let mut scene = Scene::new(1);
     let view = *scene.view();
     let early = quiet(&mut scene, 200);
     let sea_early = scene.sea_layer().clone();
-    let late = quiet(&mut scene, 800);
+    let late = quiet(&mut scene, 3_800);
     assert_eq!(scene.sea_layer().checksum(), sea_early.checksum());
-    let (snow_a, snow_b) = (snow_at(&view, 51), snow_at(&view, 204));
+    let (snow_a, snow_b) = (snow_at(&view, 51), snow_at(&view, 972));
     let diff = changed(&early, &late);
-    assert!(!diff.is_empty(), "the snow moves within a second");
+    assert!(!diff.is_empty(), "the snow moves within a step");
     for i in diff {
         assert!(snow_a[i] || snow_b[i], "pixel {i} changed outside the snow");
     }
-    quiet(&mut scene, 1200);
+    quiet(&mut scene, 4_200);
     assert_ne!(scene.sea_layer().checksum(), sea_early.checksum());
 }
 
 #[test]
-fn the_sea_layer_matches_the_backdrop_of_the_whole_second() {
+fn the_sea_layer_matches_the_backdrop_at_the_start_of_its_step() {
     let mut scene = Scene::new(1);
     let view = *scene.view();
     quiet(&mut scene, 7_400);
     let mut want = Canvas::new(view.w, view.h);
-    paint_sky_and_sea(&mut want, &view, fx(7));
+    paint_sky_and_sea(&mut want, &view, fx(4));
     assert_eq!(scene.sea_layer().checksum(), want.checksum());
 }
 
 #[test]
-fn the_sea_repaints_when_the_second_turns_and_not_within_it() {
+fn the_sea_repaints_when_the_step_turns_and_not_within_it() {
     let mut scene = Scene::new(1);
     let mut sums = Vec::new();
-    for t_ms in [999, 1_000, 1_001, 1_500, 1_999] {
+    for t_ms in [3_999, 4_000, 4_001, 5_000, 6_000, 7_999] {
         quiet(&mut scene, t_ms);
         sums.push(scene.sea_layer().checksum());
     }
     let repaints = sums.windows(2).filter(|w| w[0] != w[1]).count();
     assert_eq!(repaints, 1);
-    assert_ne!(sums[0], sums[1], "999 -> 1000 repaints");
+    assert_ne!(sums[0], sums[1], "3999 -> 4000 repaints");
 }
 
 #[test]
@@ -256,7 +264,7 @@ fn every_moving_layer_comes_back_to_where_it_was_after_one_period() {
     }
 }
 
-/// Pixels that change from the frame at `t_ms` to the one a second later, leaving out any
+/// Pixels that change from the frame at `t_ms` to the one a sea step later, leaving out any
 /// pixel the snowfall touches at either time (snow moves every flake at every step).
 fn step_outside_snow(scene: &mut Scene, ships: &[ShipDraw], t_ms: u64) -> usize {
     let view = *scene.view();
@@ -266,9 +274,12 @@ fn step_outside_snow(scene: &mut Scene, ships: &[ShipDraw], t_ms: u64) -> usize 
         i.spotlight = Some(0);
         scene.paint(&i).0.clone()
     };
-    let (a, b) = (frame(t_ms), frame(t_ms + 1_000));
+    let (a, b) = (frame(t_ms), frame(t_ms + SEA_STEP_MS));
     let t = |t_ms: u64| Fx::try_from(t_ms % PERIOD_MS * 256 / 1000).unwrap_or(0);
-    let (snow_a, snow_b) = (snow_at(&view, t(t_ms)), snow_at(&view, t(t_ms + 1_000)));
+    let (snow_a, snow_b) = (
+        snow_at(&view, t(t_ms)),
+        snow_at(&view, t(t_ms + SEA_STEP_MS)),
+    );
     changed(&a, &b)
         .into_iter()
         .filter(|&i| !snow_a[i] && !snow_b[i])
@@ -287,7 +298,7 @@ fn the_step_across_the_clock_wrap_is_no_bigger_than_an_ordinary_one() {
         .unwrap_or(0);
     // The hour, where a clock wrapped every 3600 s would make the swell and aurora jump.
     let hour = step_outside_snow(&mut scene, &ships, 3_599_000);
-    let wrap = step_outside_snow(&mut scene, &ships, PERIOD_MS - 1_000);
+    let wrap = step_outside_snow(&mut scene, &ships, PERIOD_MS - SEA_STEP_MS);
     assert!(hour <= ordinary, "hour {hour} > {ordinary}");
     assert!(wrap <= ordinary, "wrap {wrap} > {ordinary}");
 }
