@@ -135,10 +135,16 @@ impl Motion {
                 rest: target,
                 leg: Leg::Moored,
             });
-            if (pose.target.0, pose.target.1) != (d.x, d.y) {
+            if pose.target != target {
                 pose.rest = pose.spot(t_ms);
                 pose.target = target;
-                pose.leg = Leg::Waiting(t_ms);
+                // Already at the slot's place: only the facing changes, with no voyage.
+                pose.leg = if (pose.rest.0, pose.rest.1) == (d.x, d.y) {
+                    pose.rest = target;
+                    Leg::Moored
+                } else {
+                    Leg::Waiting(t_ms)
+                };
             }
         }
         plan(grid, &mut self.poses, t_ms);

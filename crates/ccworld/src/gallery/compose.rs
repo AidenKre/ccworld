@@ -21,8 +21,10 @@ const CELL: (u16, u16) = (6, 8);
 const NOW_MS: u64 = 1_700_006_400_000;
 /// Frames per second: the main loop's rate.
 const FPS: u64 = 5;
-/// Frames each state of the story, and each selection, lasts.
+/// Frames each selection lasts.
 const HOLD: u64 = 8;
+/// Frames each state of the api story lasts: 5.6 s at 5 fps, past the longest voyage of 5 s.
+const STATE_HOLD: u64 = 28;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -109,7 +111,7 @@ fn fleet(ships: Vec<Session>) -> FleetView {
 
 /// The activities of api in each stage of the story, with the time it began.
 fn stage(n: u64) -> Activity {
-    let began = NOW_MS + n * HOLD * 200;
+    let began = NOW_MS + n * STATE_HOLD * 200;
     match n {
         0 => Activity::Working,
         1 => Activity::Blocked {
@@ -124,10 +126,10 @@ fn stage(n: u64) -> Activity {
 /// Four states of one session among two that keep their own.
 fn states() -> Vec<RgbFrame> {
     let mut composer = Composer::new();
-    (0..4 * HOLD)
+    (0..4 * STATE_HOLD)
         .map(|i| {
             let view = fleet(vec![
-                session("api", "opus", stage(i / HOLD)),
+                session("api", "opus", stage(i / STATE_HOLD)),
                 session("web", "haiku", Activity::Working),
                 session(
                     "docs",
@@ -208,14 +210,14 @@ mod tests {
     #[test]
     fn the_story_has_every_stage_and_the_frames_are_the_window_size() {
         let frames = states();
-        assert_eq!(frames.len(), usize::try_from(4 * HOLD).unwrap_or(0));
+        assert_eq!(frames.len(), usize::try_from(4 * STATE_HOLD).unwrap_or(0));
         for f in &frames {
             assert_eq!((f.width, f.height), (COLS * CELL.0, ROWS * CELL.1));
         }
         for n in 0..3 {
             let (a, b) = (
-                usize::try_from(n * HOLD).unwrap_or(0),
-                usize::try_from((n + 1) * HOLD).unwrap_or(0),
+                usize::try_from(n * STATE_HOLD).unwrap_or(0),
+                usize::try_from((n + 1) * STATE_HOLD).unwrap_or(0),
             );
             assert_ne!(frames[a], frames[b], "stage {n} to {}", n + 1);
         }
@@ -224,12 +226,12 @@ mod tests {
     #[test]
     fn the_bar_and_panel_follow_the_session_through_its_states() {
         let mut c = Composer::new();
-        let mut need = |n: u64| row(&compose(&mut c, &view_at(n), "api", n * HOLD), 0);
+        let mut need = |n: u64| row(&compose(&mut c, &view_at(n), "api", n * STATE_HOLD), 0);
         assert!(need(0).contains("2 sessions") && !need(0).contains("1 need you"));
         assert!(need(1).contains("1 need you"), "{}", need(1));
         assert!(need(2).contains("1 need you"), "{}", need(2));
         assert!(need(3).contains("0 need you"), "{}", need(3));
-        let panel = row(&compose(&mut c, &view_at(3), "api", 3 * HOLD), 37);
+        let panel = row(&compose(&mut c, &view_at(3), "api", 3 * STATE_HOLD), 37);
         assert!(panel.contains("api"), "{panel}");
     }
 
@@ -273,7 +275,7 @@ mod tests {
 
     #[test]
     fn the_stages_begin_when_their_hold_begins() {
-        let at = |n: u64| NOW_MS + n * HOLD * 200;
+        let at = |n: u64| NOW_MS + n * STATE_HOLD * 200;
         assert!(matches!(stage(0), Activity::Working));
         assert!(matches!(stage(1), Activity::Blocked { since_ms, .. } if since_ms == at(1)));
         assert!(matches!(stage(2), Activity::Done { since_ms } if since_ms == at(2)));

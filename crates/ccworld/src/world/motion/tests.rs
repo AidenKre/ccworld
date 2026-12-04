@@ -245,3 +245,29 @@ fn the_grid_is_built_with_the_first_frame_not_the_first_voyage() {
     step(&mut m, Vec::new(), 0);
     assert_eq!(m.grid, Some(SeaGrid::new()));
 }
+
+#[test]
+fn a_waiting_ship_whose_slot_flips_back_is_moored_not_underway() {
+    let mut m = Motion::new();
+    step(&mut m, fleet(&FISHING[..4]), 0);
+    step(&mut m, fleet(&ANCHORAGE[..4]), 200);
+    assert_eq!(m.underway(), 3, "the fourth waits for a route");
+    let mut back = fleet(&ANCHORAGE[..3]);
+    back.push(at(3, FISHING[3]));
+    let d = step(&mut m, back, 400);
+    assert_eq!(m.underway(), 3);
+    assert_eq!(pose(&d[3]), pose(&at(3, FISHING[3])));
+    assert!(!d[3].fx.underway && !d[3].wake && d[3].cable);
+}
+
+#[test]
+fn a_changed_facing_at_the_same_place_shows_at_once_without_a_voyage() {
+    let mut m = Motion::new();
+    step(&mut m, fleet(&FISHING[..1]), 0);
+    let mut flipped = at(0, FISHING[0]);
+    flipped.mirror = !flipped.mirror;
+    let d = step(&mut m, vec![flipped.clone()], 200);
+    assert_eq!(pose(&d[0]), pose(&flipped));
+    assert_eq!(m.underway(), 0);
+    assert!(!d[0].wake && !d[0].fx.underway);
+}

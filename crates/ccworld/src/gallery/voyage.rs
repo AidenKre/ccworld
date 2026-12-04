@@ -63,8 +63,8 @@ fn activity(i: u64) -> Activity {
     }
 }
 
-/// Composes every frame of the story, handing each to `each` with the composer.
-fn story(mut each: impl FnMut(&Composer, &Frame)) {
+/// Composes every frame of the story, handing each to `each` with the composer and its input.
+fn story(mut each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
     let mut composer = Composer::new();
     let mut ship = Session {
         id: "voyager".to_string(),
@@ -100,14 +100,14 @@ fn story(mut each: impl FnMut(&Composer, &Frame)) {
             t_ms: i * 200,
         };
         let frame = composer.compose(&input, COLS, ROWS, Caps::default());
-        each(&composer, &frame);
+        each(&composer, &input, &frame);
     }
 }
 
 /// The story as gallery frames.
 fn frames() -> Vec<RgbFrame> {
     let mut out = Vec::new();
-    story(|_, f| out.push(raster(f, CELL.0, CELL.1)));
+    story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
     out
 }
 
@@ -153,11 +153,18 @@ mod tests {
     #[test]
     fn the_ship_sails_in_small_steps_rests_in_each_slot_and_comes_back_to_where_it_began() {
         let mut spots = Vec::new();
-        story(|c, f| {
+        let mut times = Vec::new();
+        story(|c, input, f| {
+            assert_eq!(input.view.total, 1);
+            assert_eq!(input.t_ms, input.now_ms - NOW_MS);
+            assert_eq!(input.t_ms % 200, 0);
+            times.push(input.t_ms);
             assert_eq!((f.cols(), f.rows()), (COLS, ROWS));
             spots.push((c.positions()[0].1, c.positions()[0].2));
         });
         assert_eq!(spots.len(), usize::try_from(FRAMES).unwrap_or(0));
+        let want: Vec<u64> = (0..FRAMES).map(|i| i * 200).collect();
+        assert_eq!(times, want, "one frame every 200 ms from 0");
         assert_eq!(spots.first(), spots.last(), "back in the same slot");
         let at = |i: u64| spots[usize::try_from(i).unwrap_or(0)];
         let mut rests = vec![at(0)];
