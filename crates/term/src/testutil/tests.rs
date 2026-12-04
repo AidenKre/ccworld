@@ -1,6 +1,8 @@
 //! Tests for `Screen`: each sequence ccworld writes, the text a person would read, and every
 //! way strictness fails a test.
 
+use std::fmt::Write;
+
 use super::{Screen, width};
 use crate::Notification;
 use crate::diff::sgr;
@@ -112,6 +114,88 @@ fn clear_blanks_every_cell_and_keeps_the_cursor() {
 fn a_reset_drops_the_pen() {
     let at = format!("{}a\x1b[0mb", pen(A));
     assert_eq!(error(&at), "text 'b' before any style");
+}
+
+#[test]
+fn a_partial_sgr_changes_only_the_attributes_it_names() {
+    let mut s = Screen::new(6, 1);
+    let steps = [
+        ("1", Style { bold: true, ..A }),
+        (
+            "38;2;7;8;9",
+            Style {
+                fg: Rgb::new(7, 8, 9),
+                ..A
+            },
+        ),
+        (
+            "48;2;7;8;9",
+            Style {
+                bg: Rgb::new(7, 8, 9),
+                ..A
+            },
+        ),
+        ("22;48;2;0;0;255", Style { bg: B.bg, ..A }),
+        ("1;38;2;200;100;0", Style { bg: A.bg, ..B }),
+    ];
+    let mut out = pen(A);
+    for (params, _) in steps {
+        write!(out, "\x1b[{params}mx{}", pen(A)).unwrap();
+    }
+    s.play(out.as_bytes());
+    for (col, (_, want)) in steps.into_iter().enumerate() {
+        assert_eq!(s.cells()[col], Some(('x', want, col)), "{col}");
+    }
+}
+
+#[test]
+fn a_partial_sgr_needs_a_style_to_change() {
+    for params in ["1", "22;38;2;1;2;3", "48;2;1;2;3"] {
+        let want = format!("partial SGR {params:?} before any style");
+        assert_eq!(error(&format!("\x1b[{params}m")), want);
+        let after_reset = format!("{}\x1b[0m\x1b[{params}m", pen(A));
+        assert_eq!(error(&after_reset), want);
+    }
+}
+
+#[test]
+fn an_sgr_out_of_order_repeated_or_empty_is_unknown() {
+    let shapes = [
+        "38;2;1;2;3;22",
+        "48;2;1;2;3;38;2;1;2;3",
+        "1;1",
+        "38;2;1;2;3;38;2;1;2;3",
+        "",
+        "38;2;1;2",
+        "1;",
+    ];
+    for params in shapes {
+        let out = format!("{}\x1b[{params}m", pen(A));
+        assert_eq!(error(&out), format!("unknown SGR {params:?}"), "{params:?}");
+    }
+}
+
+#[test]
+fn a_forward_move_goes_right_on_the_same_row() {
+    let mut s = Screen::new(12, 2);
+    s.play(format!("\x1b[2;1H{}a\x1b[1Cb\x1b[8Cc", pen(A)).as_bytes());
+    assert_eq!(s.row_text(0), "");
+    assert_eq!(s.row_text(1), "a b        c");
+    assert_eq!(s.cells()[12 + 11], Some(('c', A, 23)));
+}
+
+#[test]
+fn a_forward_move_past_the_edge_or_without_a_count_is_an_error() {
+    let cases = [
+        ("\x1b[1;5H\x1b[2C", "move outside the screen to row 1 col 7"),
+        ("\x1b[1;6H\x1b[1C", "move outside the screen to row 1 col 7"),
+        ("\x1b[C", "unknown CSI \"\" 'C'"),
+        ("\x1b[0C", "unknown CSI \"0\" 'C'"),
+        ("\x1b[1;2C", "unknown CSI \"1;2\" 'C'"),
+    ];
+    for (out, want) in cases {
+        assert_eq!(error(out), want, "{out:?}");
+    }
 }
 
 #[test]
