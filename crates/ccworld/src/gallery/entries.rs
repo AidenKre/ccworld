@@ -11,6 +11,8 @@ pub fn registry() -> Vec<Entry> {
     all.extend(labels::entries());
     all.extend(super::text_composer::entries());
     all.extend(things::entries());
+    all.extend(super::layout::entries());
+    all.extend(super::hud::entries());
     all
 }
 
@@ -21,6 +23,7 @@ mod tests {
     #[test]
     fn every_registered_entry_follows_the_rules() {
         let entries = registry();
+        assert!(!entries.is_empty(), "the registry holds entries");
         let mut names: Vec<&str> = entries.iter().map(|e| e.name).collect();
         names.sort_unstable();
         names.dedup();
