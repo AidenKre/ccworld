@@ -417,6 +417,15 @@ fn a_closed_endpoint_joins_the_nearest_open_cell() {
         Some(g.index(g.nearest_cell(fx(-100), 0).0, g.nearest_cell(fx(-100), 0).1))
     );
     assert_eq!(g.nearest_open((fx(-900), fx(-900))), Some(0));
+    // Points off the grid start from the edge cell they are clamped to.
+    let (far_right, last) = (g.index(152, 10), g.index(152, 56));
+    assert!(g.open[far_right] && g.open[last]);
+    assert_eq!(
+        g.nearest_open((fx(900), g.centre(far_right).1)),
+        Some(far_right)
+    );
+    assert_eq!(g.nearest_open((fx(900), fx(900))), Some(last));
+    assert_eq!(g.nearest_open((fx(0), fx(900))), Some(g.index(42, 56)));
 }
 
 #[test]
@@ -432,4 +441,33 @@ fn string_pulling_drops_corners_on_a_clear_straight_run() {
     );
     assert!(!g.clear_line((fx(-80), fx(60)), (fx(-40), fx(60))));
     assert!(g.clear_line((fx(-80), fx(40)), (fx(-40), fx(40))));
+}
+
+#[test]
+fn the_default_grid_is_the_new_grid() {
+    assert_eq!(SeaGrid::default(), SeaGrid::new());
+}
+
+#[test]
+fn routes_round_the_island_are_pinned() {
+    // Pinned so a change to the search, its costs or the string pulling shows up here; a
+    // new pin needs the gallery's `sea-routes` looked at again.
+    let g = SeaGrid::new();
+    let (a, b) = (FISHING[10], PIER[0]);
+    let south = g.route((a.x, a.y), (b.x, b.y));
+    let corners = [
+        (74240, 28672),
+        (47104, 30300),
+        (39936, 36444),
+        (31744, 37468),
+        (8192, 25180),
+        (7680, 25600),
+    ];
+    assert_eq!(south.points(), &corners);
+    assert_eq!(south.len_units(), 282);
+    let (a, b) = (ANCHORAGE[0], PIER[5]);
+    let west = g.route((a.x, a.y), (b.x, b.y));
+    assert_eq!(west.points().len(), 10);
+    assert_eq!(west.len_units(), 254);
+    assert_eq!(west.points()[1], (4096, 22108));
 }
