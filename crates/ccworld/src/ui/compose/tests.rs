@@ -8,6 +8,8 @@ use crate::ui::labels::TextGrid;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
+mod overlap;
+
 const NOW_MS: u64 = 1_700_006_400_000;
 const SCALE: Caps = Caps { text_scale: true };
 const NONE: Caps = Caps { text_scale: false };
@@ -126,7 +128,11 @@ fn label_cells(v: &FleetView, placed: &[Placed], drawn: &[DrawnShip], k: i32) ->
         &boxes,
         &labels,
         (2 * k, 4 * k),
+        None,
     )
+    .into_iter()
+    .map(Option::unwrap_or_default)
+    .collect()
 }
 
 #[test]
