@@ -1,7 +1,7 @@
 # 0010. CI splits mutation testing across four runners and judges the sum
 
 Date: 2026-12-03
-Status: accepted
+Status: accepted; the fixed count of four shards is superseded by 0012
 
 ## Context
 
