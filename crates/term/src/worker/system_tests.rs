@@ -152,6 +152,7 @@ fn kitty_routes_switches_and_focus_checks_to_its_worker() {
         incoming,
         runner: Box::new(Stty::default()),
         probe_timeout: Duration::ZERO,
+        signalled: Arc::default(),
     };
     let procs = Procs::default().with(10, Some(3), Some(&kitty.path));
     let worker = Worker::spawn(WorkerParts {
@@ -181,6 +182,7 @@ fn kitty_reports_its_workers_status() {
         incoming,
         runner: Box::new(Stty::default()),
         probe_timeout: Duration::ZERO,
+        signalled: Arc::default(),
     };
     let worker = Worker::spawn(WorkerParts {
         focus_deadline: FOCUS_DEADLINE,

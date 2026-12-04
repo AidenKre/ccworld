@@ -3,6 +3,7 @@
 
 mod keep;
 mod late;
+mod signal;
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -95,6 +96,9 @@ impl Terminal for Term {
     }
     fn remote_status(&self) -> Option<String> {
         self.fake.remote_status()
+    }
+    fn signalled(&self) -> bool {
+        self.fake.signalled
     }
 }
 
