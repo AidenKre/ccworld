@@ -3,28 +3,11 @@
 //! the terminal.
 
 mod equivalence;
+mod screen;
 
 use super::*;
 use crate::frame::Rgb;
 use crate::testutil::Screen;
-
-/// The equivalence tests' view of `testutil::Screen`: a screen is its cells, and each play
-/// starts with the cursor at the top left and no style set.
-mod screen {
-    use crate::testutil::{self, Shown};
-
-    pub(super) type Screen = Vec<Shown>;
-
-    pub(super) fn play(screen: &mut Screen, cols: usize, out: &str) {
-        let mut model = testutil::Screen::from_cells(cols, std::mem::take(screen));
-        model.play(out.as_bytes());
-        *screen = model.cells().to_vec();
-    }
-
-    pub(super) fn cells(ch: char) -> usize {
-        testutil::width(ch)
-    }
-}
 
 /// The text `out` writes, sequences left out, played onto a screen the size of `frame`.
 fn strip_known(out: &str, frame: &Frame) -> String {

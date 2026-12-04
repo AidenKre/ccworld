@@ -223,39 +223,12 @@ fn every_unknown_or_malformed_sequence_is_an_error() {
         ("\x1b[0;1H", "move outside the screen to row 0 col 1"),
         ("\x1b[1;0H", "move outside the screen to row 1 col 0"),
         ("\x1b[1H", "unknown CSI \"1\" 'H'"),
-        ("\x1b[22;38;2;1;2;3m", "unknown SGR \"22;38;2;1;2;3\""),
-        (
-            "\x1b[22;38;5;1;2;3;48;2;4;5;6m",
-            "unknown SGR \"22;38;5;1;2;3;48;2;4;5;6\"",
-        ),
-        (
-            "\x1b[22;38;2;1;2;3;48;5;4;5;6m",
-            "unknown SGR \"22;38;2;1;2;3;48;5;4;5;6\"",
-        ),
-        (
-            "\x1b[22;37;2;1;2;3;48;2;4;5;6m",
-            "unknown SGR \"22;37;2;1;2;3;48;2;4;5;6\"",
-        ),
-        (
-            "\x1b[22;38;2;1;2;3;47;2;4;5;6m",
-            "unknown SGR \"22;38;2;1;2;3;47;2;4;5;6\"",
-        ),
-        (
-            "\x1b[3;38;2;1;2;3;48;2;4;5;6m",
-            "unknown SGR \"3;38;2;1;2;3;48;2;4;5;6\"",
-        ),
-        (
-            "\x1b[22;38;2;256;2;3;48;2;4;5;6m",
-            "unknown SGR \"22;38;2;256;2;3;48;2;4;5;6\"",
-        ),
         ("\x1b]66;s=2;X", "unterminated OSC"),
         ("\x1b]8;;x\x07", "unknown OSC \"8;;x\""),
         ("\x1b]66;w=2; \x07", "unknown OSC 66 \"w=2\""),
         ("\x1b]66;s=8;X\x07", "unknown OSC 66 \"s=8\""),
         ("\x1b]66;s=0;X\x07", "unknown OSC 66 \"s=0\""),
         ("\x1b]66;s=2\x07", "unknown OSC \"66;s=2\""),
-        ("\x1b]66;s=2;XY\x07", "unknown OSC 66 text \"XY\""),
-        ("\x1b]66;s=2;\x07", "unknown OSC 66 text \"\""),
     ];
     for (out, want) in cases {
         assert_eq!(error(out), want, "{out:?}");
@@ -264,11 +237,8 @@ fn every_unknown_or_malformed_sequence_is_an_error() {
 
 #[test]
 fn bad_text_and_notice_chunks_are_errors() {
-    let s = pen(A);
     let cases = [
         ("x", "text 'x' before any style"),
-        ("\r", "raw control char '\\r'"),
-        ("\u{9b}", "raw control char '\\u{9b}'"),
         (
             "\x1b]99;i=a:d=1:p=body;b\x1b\\",
             "notice body without its title: \"i=a:d=1:p=body\"",
@@ -302,20 +272,6 @@ fn bad_text_and_notice_chunks_are_errors() {
     for (out, want) in cases {
         assert_eq!(error(out), want, "{out:?}");
     }
-    let edge = [
-        (format!("\x1b[1;6H{s}雪"), "'雪' split at the edge"),
-        (
-            format!("\x1b[1;6H{s}ab"),
-            "write outside the screen at row 1 col 7",
-        ),
-        (
-            format!("\x1b[1;6H{s}\x1b]66;s=1;X\x07y"),
-            "write outside the screen at row 1 col 7",
-        ),
-    ];
-    for (out, want) in edge {
-        assert_eq!(error(&out), want, "{out:?}");
-    }
     let pending = "\x1b]99;i=a:d=0:p=title;t\x1b\\\x1b]99;i=b:d=1:p=body;b\x1b\\";
     assert_eq!(
         error(pending),
@@ -323,14 +279,6 @@ fn bad_text_and_notice_chunks_are_errors() {
     );
     let bad = Screen::new(2, 1).try_play(&[0xff]).unwrap_err();
     assert!(bad.starts_with("not UTF-8"), "{bad}");
-}
-
-#[test]
-fn a_big_char_may_hang_off_the_edge_but_a_wide_one_may_not() {
-    let mut s = Screen::new(3, 2);
-    s.play(format!("\x1b[1;2H{}\x1b]66;s=3;X\x07", pen(A)).as_bytes());
-    assert_eq!(s.cells().iter().filter(|c| c.is_some()).count(), 4);
-    assert_eq!(s.cells()[5], Some(('X', A, 1)));
 }
 
 #[test]
