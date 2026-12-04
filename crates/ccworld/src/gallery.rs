@@ -16,6 +16,7 @@ mod distress;
 mod entries;
 mod fleet_draw;
 mod font;
+mod frost;
 mod gif;
 mod hud;
 mod ice;
