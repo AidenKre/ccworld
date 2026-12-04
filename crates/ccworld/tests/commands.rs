@@ -183,7 +183,7 @@ fn sigterm_ends_a_run_with_143() {
     let mut seen = Vec::new();
     for line in lines.by_ref() {
         let line = line.unwrap();
-        if line == "ready" {
+        if line.ends_with("ready") {
             break;
         }
         seen.push(line);
