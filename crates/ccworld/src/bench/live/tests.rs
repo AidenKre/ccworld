@@ -180,3 +180,9 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
     assert!(report.bytes.max > 0);
     assert!(line.contains(&format!("frames {}", report.frames)));
 }
+
+#[test]
+fn the_bench_terminal_never_reports_a_signal_so_the_run_lasts_its_frames() {
+    let t = NullTerminal::new(6, 3);
+    assert!(!t.signalled());
+}
