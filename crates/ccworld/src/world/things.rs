@@ -432,21 +432,14 @@ pub fn paint_lamp(c: &mut Canvas, view: &View, lamp: (i32, i32), alarm: bool, t:
     }
 }
 
-/// The beam's angle at `t`: one turn per eight seconds, so `t + 8 s` gives the same angle
-/// exactly (`TAU / 8` is whole in `Fx`, and 8 s divides the scene clock's cycle).
+/// The beam's angle at `t`: one turn per eight seconds, exactly periodic (`TAU / 8` is whole).
 fn beam_angle(t: Fx) -> Fx {
     mul(t, TAU / 8)
 }
 
-/// A flat-plane length as screen pixels down the picture: the vertical is squashed by the
-/// spotlight pool's `ry / rx` (11 / 27), so the beam sweeps like a disc seen from the side.
+/// A flat-plane length down the picture, squashed by the spotlight pool's `ry / rx` (11 / 27).
 fn squash(v: i32) -> i32 {
     v * 11 / 27
-}
-
-/// The reach of a shaft, in pixels: 0.4 of the view width.
-fn beam_len(view: &View) -> i32 {
-    view.w * 2 / 5
 }
 
 /// The screen boxes (min x, min y, max x, max y) of the two shafts at `t`, unclipped.
@@ -457,9 +450,9 @@ fn beam_boxes(view: &View, lamp: (i32, i32), t: Fx) -> [(i32, i32, i32, i32); 2]
 }
 
 /// The box around one shaft pointing along the flat-plane direction `(sin, cos)`: the lamp
-/// and the two far corners of its cone.
+/// and the two far corners of its cone, which reaches 0.4 of the view width.
 fn shaft_box(view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) -> (i32, i32, i32, i32) {
-    let len = i64::from(beam_len(view));
+    let len = i64::from(view.w * 2 / 5);
     let half = len * i64::from(BEAM_SPREAD) / 256 + i64::from(view.k);
     let corner = |sign: i64| {
         let x = (len * i64::from(co) - sign * half * i64::from(s)) / 256;
@@ -478,14 +471,14 @@ fn shaft_box(view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) -> (i32, i32, i32
     )
 }
 
-/// Adds one red shaft from `lamp` along `(sin, cos)`, brightest at the lamp and on the axis,
-/// fading to nothing at the end. Visits only the pixels of the shaft's box.
+/// Adds one red shaft from `lamp` along `(sin, cos)`, fading to nothing at its end, over
+/// the pixels of its box only.
 fn paint_shaft(c: &mut Canvas, view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) {
     let (x0, y0, x1, y1) = shaft_box(view, lamp, (s, co));
-    let reach = i64::from(beam_len(view)) * 256;
+    let reach = i64::from(view.w * 2 / 5) * 256;
     let (s, co) = (i64::from(s), i64::from(co));
     for y in y0.max(0)..=y1.min(c.height() - 1) {
-        // Back to the flat plane, where the cone is straight.
+        // Unsquashed, the cone is straight.
         let dy = i64::from((y - lamp.1) * 27 / 11);
         for x in x0.max(0)..=x1.min(c.width() - 1) {
             let dx = i64::from(x - lamp.0);
