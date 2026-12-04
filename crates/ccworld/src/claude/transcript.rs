@@ -79,6 +79,8 @@ pub struct TranscriptFacts {
     pub api_error: Option<ApiError>,
     /// Token count before the last automatic compaction.
     pub auto_compact_pre_tokens: Option<u64>,
+    /// The newest compaction of either kind: (`ts_ms`, tokens before it when stated).
+    pub last_compact: Option<(u64, Option<u64>)>,
 }
 
 /// The raw JSON text of the value of `key` in the object `line`, found only among the
@@ -352,6 +354,7 @@ fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
             let Some(meta) = field(line, "compactMetadata") else {
                 return;
             };
+            stamp_compaction(f, &meta, ts);
             let tokens = |k: &str| meta.get(k).and_then(Value::as_u64);
             if let Some(post) = tokens("postTokens") {
                 f.context_tokens = Some(post);
@@ -362,6 +365,25 @@ fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Records a compaction stamped `ts` unless it is older than the one kept. A boundary
+/// without a timestamp, or whose `preTokens` is present but not a number, is damaged and
+/// leaves the kept one.
+fn stamp_compaction(f: &mut TranscriptFacts, meta: &Value, ts: Option<u64>) {
+    let (Some(ts), Some(_)) = (ts, meta.as_object()) else {
+        return;
+    };
+    let pre = match meta.get("preTokens") {
+        None => None,
+        Some(v) => match v.as_u64() {
+            Some(n) => Some(n),
+            None => return,
+        },
+    };
+    if f.last_compact.is_none_or(|(kept, _)| ts >= kept) {
+        f.last_compact = Some((ts, pre));
     }
 }
 

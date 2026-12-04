@@ -28,6 +28,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
         doing: None,
         usage_share_pct: None,
         hooks_seen: true,
+        compaction: None,
     }
 }
 

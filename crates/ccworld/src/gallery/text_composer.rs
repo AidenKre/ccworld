@@ -76,6 +76,7 @@ fn session(i: usize, name: &str, activity: Activity) -> Session {
         doing: Some("the tests".to_string()),
         usage_share_pct: None,
         hooks_seen: true,
+        compaction: None,
     }
 }
 

@@ -76,6 +76,7 @@ fn current_fixture() {
             quota: None,
         }),
         auto_compact_pre_tokens: Some(150_000),
+        last_compact: Some((ms(6), Some(150_000))),
     };
     assert_eq!(run(&lines, ms(60)), expected);
 }
