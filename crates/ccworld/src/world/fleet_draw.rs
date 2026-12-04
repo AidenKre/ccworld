@@ -9,6 +9,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
+use super::effects::ShipFx;
 use super::fixed::{Fx, fx, mul, round, sin};
 use super::geo::View;
 use super::ship::{ShipLook, ShipSprite, hull_len, ship_sprite};
@@ -46,6 +47,10 @@ pub struct ShipDraw {
     pub cable: bool,
     /// Offsets the bob so ships do not rise together, in radians.
     pub phase: Fx,
+    /// Stays the same for one ship across frames, so a tracker can follow it.
+    pub key: u64,
+    /// What its effects are drawn from.
+    pub fx: ShipFx,
 }
 
 /// Where a ship ended up, in screen pixels.

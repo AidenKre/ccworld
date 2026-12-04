@@ -5,12 +5,11 @@
 use super::font::glyph;
 use super::{Entry, Rgb, RgbFrame};
 use crate::model::types::{Activity, BlockReason, Context, FleetView, Session};
-use crate::ui::ships::{ship_draws, spotlight_target};
+use crate::ui::ships::{Harbour, ship_draws, spotlight_target};
 use crate::world::canvas::Canvas;
 use crate::world::fixed::{Fx, ONE};
 use crate::world::fleet_draw::paint_fleet;
 use crate::world::geo::{LandMask, SNOW, View};
-use crate::world::layout::Layout;
 use crate::world::spotlight::paint_spotlight;
 use crate::world::things::{paint_lamp, paint_things};
 
@@ -131,14 +130,14 @@ fn caption(canvas: &mut Canvas, text: &str) {
 fn frames() -> Vec<RgbFrame> {
     let view = View::new(2);
     let (base, lamp) = backdrop(&view);
-    let mut layout = Layout::new();
+    let mut harbour = Harbour::default();
     let mut out = Vec::new();
     for (name, activity) in states() {
         let fleet = FleetView {
             ships: vec![session(activity)],
             ..FleetView::default()
         };
-        let draws: Vec<_> = ship_draws(&fleet, &mut layout)
+        let draws: Vec<_> = ship_draws(&fleet, &mut harbour, 0)
             .into_iter()
             .map(|p| p.draw)
             .collect();
