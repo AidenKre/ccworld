@@ -158,14 +158,52 @@ fn best_shift(earlier: &[i64], later: &[i64], max: usize) -> usize {
 }
 
 #[test]
-fn the_swell_drifts_east_one_to_two_pixels_times_k_a_second() {
+fn the_swell_drifts_east_k_pixels_every_three_seconds() {
     for k in 1..=2 {
         let view = View::new(k);
         let p0 = profile(&scene(&view, 0), &view);
-        let p1 = profile(&scene(&view, ONE), &view);
-        let shift = best_shift(&p0, &p1, 6 * usize::try_from(k).unwrap_or(1));
+        let shift_at = |secs: i32| {
+            let later = profile(&scene(&view, fx(secs)), &view);
+            best_shift(&p0, &later, 12 * usize::try_from(k).unwrap_or(1))
+        };
         let k = usize::try_from(k).unwrap_or(1);
-        assert!((k..=2 * k).contains(&shift), "k={k}: shift {shift}");
+        assert_eq!(shift_at(1), 0, "k={k}: not yet a pixel");
+        assert_eq!(shift_at(3), k, "k={k}");
+        assert_eq!(shift_at(4), k, "k={k}: one sea step");
+        assert_eq!(shift_at(12), 4 * k, "k={k}");
+    }
+}
+
+#[test]
+fn a_four_second_step_moves_the_aurora_as_little_as_a_second_did_in_the_art() {
+    // How far the sky's colours move in one 4 s sea step, summed over the sky and over twelve
+    // steps spread across the aurora's cycle. At the art's speed a 1 s step moved them 502246
+    // at k = 1 and 1911902 at k = 2, and a 4 s step 1155712 and 4632602.
+    let shift = |k: i32| -> u64 {
+        let view = View::new(k);
+        (0..12)
+            .map(|j| {
+                let start = 137 * j;
+                let (a, b) = (scene(&view, fx(start)), scene(&view, fx(start + 4)));
+                (0..view.hz)
+                    .flat_map(|y| (0..view.w).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        let (p, q) = (at(&a, x, y), at(&b, x, y));
+                        u64::from(p.r.abs_diff(q.r))
+                            + u64::from(p.g.abs_diff(q.g))
+                            + u64::from(p.b.abs_diff(q.b))
+                    })
+                    .sum::<u64>()
+            })
+            .sum()
+    };
+    for (k, art_second) in [(1, 502_246), (2, 1_911_902)] {
+        let moved = shift(k);
+        assert!(moved * 10 <= art_second * 11, "k={k}: {moved}");
+        assert!(
+            moved * 2 >= art_second,
+            "k={k}: {moved}, the aurora still moves"
+        );
     }
 }
 
@@ -221,4 +259,15 @@ fn checksums_are_pinned() {
     let mut c = scene(&view, 0);
     paint_skerries(&mut c, &view, &mask);
     assert_eq!(c.checksum(), 17_955_240_508_428_600_499);
+}
+
+#[test]
+fn the_sky_and_sea_at_a_later_step_are_pinned() {
+    let sums: Vec<u64> = (1..=2)
+        .map(|k| scene(&View::new(k), fx(1_000)).checksum())
+        .collect();
+    assert_eq!(
+        sums,
+        [11_599_333_538_619_960_685, 2_133_114_647_760_551_774]
+    );
 }
