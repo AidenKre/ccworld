@@ -61,14 +61,34 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
 /// Appends the SGR sequence that selects `style`: bold or normal weight, then the foreground
 /// and background as 24-bit colours.
 pub fn sgr(style: Style, out: &mut Vec<u8>) {
-    out.extend_from_slice(if style.bold { b"\x1b[1" } else { b"\x1b[22" });
-    for (lead, c) in [(b";38;2;", style.fg), (b";48;2;", style.bg)] {
-        out.extend_from_slice(lead);
-        push_num(out, u32::from(c.r));
-        out.push(b';');
-        push_num(out, u32::from(c.g));
-        out.push(b';');
-        push_num(out, u32::from(c.b));
+    sgr_from(None, style, out);
+}
+
+/// Appends the SGR sequence that turns the terminal's style `from` into `style`, in the order
+/// and form of [`sgr`] but with only the attributes that differ; with no `from`, all three.
+/// `style` must differ from `from`, or the sequence is an empty SGR, which resets.
+fn sgr_from(from: Option<Style>, style: Style, out: &mut Vec<u8>) {
+    let mut sep: &[u8] = b"\x1b[";
+    if from.map(|f| f.bold) != Some(style.bold) {
+        out.extend_from_slice(sep);
+        out.extend_from_slice(if style.bold { b"1" } else { b"22" });
+        sep = b";";
+    }
+    let colours = [
+        (b"38;2;", style.fg, from.map(|f| f.fg)),
+        (b"48;2;", style.bg, from.map(|f| f.bg)),
+    ];
+    for (lead, c, was) in colours {
+        if was != Some(c) {
+            out.extend_from_slice(sep);
+            out.extend_from_slice(lead);
+            push_num(out, u32::from(c.r));
+            out.push(b';');
+            push_num(out, u32::from(c.g));
+            out.push(b';');
+            push_num(out, u32::from(c.b));
+            sep = b";";
+        }
     }
     out.push(b'm');
 }
@@ -106,7 +126,7 @@ impl Pen<'_> {
             self.goto(col, row);
         }
         if self.style != Some(style) {
-            sgr(style, self.out);
+            sgr_from(self.style, style, self.out);
             self.style = Some(style);
         }
         let mut buf = [0; 4];
