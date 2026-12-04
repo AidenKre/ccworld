@@ -1,0 +1,239 @@
+//! ccworld's own settings, in one JSON file: read as untrusted, and written back one changed
+//! key at a time so unknown keys, their order and values we could not read survive.
+//!
+//! Must not know: the settings screen, the terminal or Claude Code's files.
+
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use ccworld_json::{Value, parse};
+
+use crate::sys::{ensure_private_dir, read_capped, write_atomic};
+use crate::text::{clean, truncate};
+
+/// The largest settings file that is read.
+pub const MAX_FILE: u64 = 64 * 1024;
+
+/// The most cells a problem text takes.
+const MAX_PROBLEM: usize = 60;
+
+/// Which limit the sea ice follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SeaIce {
+    /// The 5-hour limit when the plan reports one, else the 7-day limit.
+    #[default]
+    Auto,
+    /// The 5-hour limit.
+    FiveHour,
+    /// The 7-day limit.
+    SevenDay,
+}
+
+impl SeaIce {
+    fn text(self) -> &'static str {
+        match self {
+            SeaIce::Auto => "auto",
+            SeaIce::FiveHour => "5h",
+            SeaIce::SevenDay => "7d",
+        }
+    }
+
+    fn from_text(s: &str) -> Option<SeaIce> {
+        [SeaIce::Auto, SeaIce::FiveHour, SeaIce::SevenDay]
+            .into_iter()
+            .find(|v| v.text() == s)
+    }
+}
+
+/// The settings in force.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prefs {
+    /// Which limit the sea ice follows.
+    pub sea_ice: SeaIce,
+    /// Whether notifications are sent.
+    pub notifications: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            sea_ice: SeaIce::Auto,
+            notifications: true,
+        }
+    }
+}
+
+/// What a stat said about the file: modification time and size, `None` for no file.
+type Stamp = Option<(SystemTime, u64)>;
+
+/// The settings file: its parsed content, kept whole, and why it could not be read, if so.
+pub struct PrefsFile {
+    path: PathBuf,
+    raw: Option<Value>,
+    problem: Option<String>,
+    stamp: Stamp,
+}
+
+fn stamp(path: &Path) -> Stamp {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+/// What reading the file found.
+enum Found {
+    /// No file: all defaults, nothing wrong.
+    Missing,
+    /// A JSON object.
+    Object(Value),
+    /// A plain-words problem.
+    Problem(String),
+}
+
+fn read(path: &Path) -> Found {
+    let text = match read_capped(path, MAX_FILE) {
+        Ok(Some(text)) => text,
+        Ok(None) => return nothing_read(path),
+        Err(e) => return Found::Problem(format!("settings file unreadable: {}", e.kind())),
+    };
+    match parse(&text) {
+        Ok(v @ Value::Object(_)) => Found::Object(v),
+        _ => Found::Problem("settings file is not valid JSON".to_string()),
+    }
+}
+
+/// Tells why `read_capped` gave nothing for `path`: missing, not a regular file, too large
+/// or not text.
+fn nothing_read(path: &Path) -> Found {
+    let text = match fs::metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Found::Missing,
+        Ok(m) if m.is_file() && m.len() > MAX_FILE => "settings file too large".to_string(),
+        Ok(m) if m.is_dir() => format!("settings file unreadable: {}", ErrorKind::IsADirectory),
+        Ok(m) if !m.is_file() => {
+            format!("settings file unreadable: {}", ErrorKind::InvalidInput)
+        }
+        _ => "settings file is not valid JSON".to_string(),
+    };
+    Found::Problem(text)
+}
+
+/// Where a write to `path` must go: `path` itself, or the file a link at `path` points to,
+/// even if that file does not exist yet.
+fn link_target(path: &Path) -> io::Result<PathBuf> {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(path.to_path_buf());
+    }
+    match fs::canonicalize(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let to = fs::read_link(path)?;
+            let to = path.parent().map_or(to.clone(), |p| p.join(&to));
+            match to.parent().map(fs::canonicalize) {
+                Some(Ok(dir)) => Ok(dir.join(to.file_name().unwrap_or_default())),
+                _ => Err(e),
+            }
+        }
+        other => other,
+    }
+}
+
+impl PrefsFile {
+    /// Reads `path`; never fails. A missing file is all defaults and creates nothing; a
+    /// damaged one is all defaults with a [`problem`](Self::problem) and refuses writes.
+    pub fn load(path: PathBuf) -> PrefsFile {
+        let mut file = PrefsFile {
+            path,
+            raw: None,
+            problem: None,
+            stamp: None,
+        };
+        file.read_again();
+        file
+    }
+
+    fn read_again(&mut self) {
+        self.stamp = stamp(&self.path);
+        (self.raw, self.problem) = match read(&self.path) {
+            Found::Missing => (Some(Value::Object(Vec::new())), None),
+            Found::Object(v) => (Some(v), None),
+            Found::Problem(p) => (None, Some(truncate(&clean(&p), MAX_PROBLEM))),
+        };
+    }
+
+    /// The settings in the file; a missing key or a bad value gives its default.
+    pub fn prefs(&self) -> Prefs {
+        let default = Prefs::default();
+        let Some(raw) = &self.raw else {
+            return default;
+        };
+        Prefs {
+            sea_ice: raw
+                .get("sea_ice")
+                .and_then(Value::as_str)
+                .and_then(SeaIce::from_text)
+                .unwrap_or(default.sea_ice),
+            notifications: raw
+                .get("notifications")
+                .and_then(Value::as_bool)
+                .unwrap_or(default.notifications),
+        }
+    }
+
+    /// Why the file could not be read, in plain words of at most 60 cells.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    /// Where the file is.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Saves `p`, writing only the keys that differ from [`prefs`](Self::prefs) and keeping
+    /// every other key as it is; nothing is written when nothing differs. A damaged file is
+    /// never overwritten. A symlink is written at its target.
+    pub fn set(&mut self, p: &Prefs, uid: u32) -> io::Result<()> {
+        // A hand edit since the last read must survive; a same-size edit within one
+        // timestamp tick would slip past `reload_if_changed`, so read unconditionally.
+        self.read_again();
+        let Some(raw) = &self.raw else {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "the settings file could not be read",
+            ));
+        };
+        let now = self.prefs();
+        let mut next = raw.clone();
+        if p.sea_ice != now.sea_ice {
+            next.set("sea_ice", Value::from(p.sea_ice.text()));
+        }
+        if p.notifications != now.notifications {
+            next.set("notifications", Value::Bool(p.notifications));
+        }
+        if next == *raw {
+            return Ok(());
+        }
+        let target = link_target(&self.path)?;
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            ensure_private_dir(dir, uid)?;
+        }
+        let mut text = next.to_pretty();
+        text.push('\n');
+        write_atomic(&target, text.as_bytes(), 0o600)?;
+        self.raw = Some(next);
+        self.stamp = stamp(&self.path);
+        Ok(())
+    }
+
+    /// Re-reads the file if its modification time or size changed; true if it did.
+    pub fn reload_if_changed(&mut self) -> bool {
+        if stamp(&self.path) == self.stamp {
+            return false;
+        }
+        self.read_again();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

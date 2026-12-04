@@ -187,6 +187,7 @@ fn paths_of(root: &Path) -> Paths {
         home: root.to_path_buf(),
         claude_dir: root.join(".claude"),
         state_dir: root.join("state"),
+        config_dir: root.join("config"),
     }
 }
 
