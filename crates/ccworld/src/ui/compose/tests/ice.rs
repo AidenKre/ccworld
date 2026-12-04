@@ -135,3 +135,84 @@ fn quiet_text_stays_readable_over_full_ice() {
     let worst = ratios.iter().copied().fold(f64::MAX, f64::min);
     assert!(worst >= 4.0, "{worst} over {}", ratios.len());
 }
+
+/// Whether `f` is the 136 x 40 picture of a scene painted with `ice` at `t_ms` and no ships, the
+/// bar and panel darkened, and, when `shaded`, every non-space text glyph's cell darkened
+/// exactly: every cell is the plain encode or a text cell on its backing.
+fn shows_ice(f: &Frame, ice: u16, t_ms: u64, shaded: bool) -> bool {
+    let mut scene = Scene::new(1);
+    let (canvas, _) = scene.paint(&SceneInput {
+        t_ms,
+        ships: &[],
+        spotlight: None,
+        alarm: false,
+        ice,
+    });
+    canvas.rect((0, 0), (271, 3), SHADE, BAR_ALPHA);
+    canvas.rect((0, 148), (271, 159), SHADE, PANEL_ALPHA);
+    let is_text = |col, row| {
+        let cell = f.get(col, row);
+        matches!(cell, Some(Cell::Glyph { ch, .. }) if ch != ' ') && shown(cell).is_none()
+    };
+    if shaded {
+        for (col, row) in (0..40).flat_map(|r| (0..136).map(move |c| (c, r))) {
+            if is_text(col, row) {
+                let (left, top) = (i32::from(col) * 2, i32::from(row) * 4);
+                canvas.rect((left, top), (left + 1, top + 3), SHADE, ICE_TEXT_ALPHA);
+            }
+        }
+    }
+    let mut expect = blank(136, 40);
+    encode(canvas, &mut expect, 0, 0);
+    (0..40).all(|row| {
+        (0..136).all(|col| {
+            let got = f.get(col, row);
+            // A blank text cell is a space on its backing, which an encode never makes.
+            let on_backing = matches!(got, Some(Cell::Glyph { style, .. })
+                if style.bg == text_backing(canvas, col, row, 1));
+            if is_text(col, row) {
+                on_backing
+            } else {
+                shown(got) == shown(expect.get(col, row)) || on_backing
+            }
+        })
+    })
+}
+
+/// A view of no ships whose 5-hour window is `pct` used.
+fn empty_at(pct: Option<u32>) -> FleetView {
+    let mut v = view(Vec::new());
+    v.usage = pct.map(|p| usage(Some(p), None));
+    v
+}
+
+#[test]
+fn text_over_ice_is_shaded_on_exactly_its_own_cells() {
+    let v = empty_at(Some(100));
+    let f = Composer::new().compose(&input(&v, None), 136, 40, NONE);
+    let texts = (0..40)
+        .flat_map(|r| (0..136).map(move |c| (c, r)))
+        .filter(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch, .. }) if ch != ' ' && shown(f.get(c, r)).is_none()))
+        .count();
+    assert!(texts > 10, "{texts}");
+    assert!(shows_ice(&f, 1000, 0, true));
+    assert!(!shows_ice(&f, 1000, 0, false), "the shade is really there");
+}
+
+#[test]
+fn the_shade_leaves_with_the_last_of_the_ice() {
+    let mut c = Composer::new();
+    let at = |c: &mut Composer, pct: Option<u32>, t_ms: u64| {
+        let v = empty_at(pct);
+        let i = ComposeInput {
+            t_ms,
+            ..input(&v, None)
+        };
+        c.compose(&i, 136, 40, NONE)
+    };
+    at(&mut c, Some(61), 0);
+    at(&mut c, None, 1000);
+    let f = at(&mut c, None, 100_000);
+    assert_eq!(c.ice_shown(), 0);
+    assert!(shows_ice(&f, 0, 100_000, false), "no shade on open water");
+}

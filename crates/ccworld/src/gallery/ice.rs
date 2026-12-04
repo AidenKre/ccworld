@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use ccworld_term::Caps;
+use ccworld_term::{Caps, Frame};
 
 use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, FleetView, PlanLimit, Session, Usage, UsageWindow};
@@ -148,27 +148,32 @@ fn stage_view(stage: usize) -> (FleetView, SeaIce) {
     (view, choice)
 }
 
+/// Composes each frame of the setting story and hands the input and frame to `each`.
+fn setting_story(mut each: impl FnMut(&ComposeInput, &Frame)) {
+    let mut composer = Composer::new();
+    for i in 0..STAGES.len() as u64 * STAGE_FRAMES {
+        let (view, sea_ice) = stage_view(usize::try_from(i / STAGE_FRAMES).unwrap_or(0));
+        let t = i * 1000 / u64::from(FPS);
+        let input = ComposeInput {
+            view: &view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms: NOW_MS + t,
+            offset_at: &|_| 0,
+            t_ms: t,
+            sea_ice,
+        };
+        let frame = composer.compose(&input, 136, 40, Caps::default());
+        each(&input, &frame);
+    }
+}
+
 /// The composed screen through the stages of the setting story.
 fn follows_setting() -> Vec<RgbFrame> {
-    let mut composer = Composer::new();
-    (0..STAGES.len() as u64 * STAGE_FRAMES)
-        .map(|i| {
-            let (view, sea_ice) = stage_view(usize::try_from(i / STAGE_FRAMES).unwrap_or(0));
-            let t = i * 1000 / u64::from(FPS);
-            let input = ComposeInput {
-                view: &view,
-                selected: None,
-                rename: None,
-                notices: &[],
-                now_ms: NOW_MS + t,
-                offset_at: &|_| 0,
-                t_ms: t,
-                sea_ice,
-            };
-            let frame = composer.compose(&input, 136, 40, Caps::default());
-            raster(&frame, 6, 8)
-        })
-        .collect()
+    let mut out = Vec::new();
+    setting_story(|_, f| out.push(raster(f, 6, 8)));
+    out
 }
 
 /// The share shown to the scene in frame `i`.
@@ -235,9 +240,11 @@ mod tests {
     use ccworld_term::Rgb;
 
     use super::{
-        HOLD_FRAMES, STAGE_FRAMES, STAGES, STEP_FRAMES, STEPS, THAW_FRAMES, climb_and_thaw,
-        follows_setting, share_at,
+        HOLD_FRAMES, NOW_MS, STAGE_FRAMES, STAGES, STEP_FRAMES, STEPS, THAW_FRAMES, climb_and_thaw,
+        follows_setting, setting_story, share_at, stage_view,
     };
+    use crate::model::types::Activity;
+    use crate::prefs::SeaIce;
 
     /// Pixels of the pack's fill colour in a frame.
     fn pack(f: &super::RgbFrame) -> usize {
@@ -287,5 +294,71 @@ mod tests {
         assert!(packs[1].abs_diff(packs[3]) < packs[1] / 10, "{packs:?}");
         assert!(packs[4] > packs[0], "full ice beats 61%: {packs:?}");
         assert!(packs[5] < packs[1], "thawed after the reset: {packs:?}");
+    }
+
+    #[test]
+    fn each_frame_of_the_setting_story_is_timed_and_shows_its_stage() {
+        let mut seen = Vec::new();
+        setting_story(|input, _| {
+            let usage = input.view.usage.as_ref().map(|u| {
+                (
+                    u.five_hour.as_ref().map(|w| (w.used_pct, w.resets_at_s)),
+                    u.seven_day.as_ref().map(|w| (w.used_pct, w.resets_at_s)),
+                )
+            });
+            seen.push((input.t_ms, input.now_ms - NOW_MS, input.sea_ice, usage));
+        });
+        let reset = NOW_MS / 1000 + 3600;
+        let n = usize::try_from(STAGE_FRAMES).unwrap_or(0);
+        assert_eq!(seen.len(), STAGES.len() * n);
+        for (i, &(t, since, _, _)) in seen.iter().enumerate() {
+            assert_eq!((t, since), (i as u64 * 200, i as u64 * 200), "frame {i}");
+        }
+        let at = |stage: usize| (seen[stage * n].2, seen[stage * n].3);
+        let both = Some((Some((61, reset)), Some((23, reset))));
+        assert_eq!(at(0), (SeaIce::Auto, both));
+        assert_eq!(at(1), (SeaIce::SevenDay, both));
+        assert_eq!(at(2), (SeaIce::FiveHour, both));
+        assert_eq!(at(3), (SeaIce::Auto, Some((None, Some((23, reset))))));
+        assert_eq!(
+            at(4),
+            (SeaIce::Auto, Some((Some((100, reset)), Some((23, reset)))))
+        );
+        assert_eq!(
+            at(5),
+            (SeaIce::Auto, Some((Some((3, reset)), Some((23, reset)))))
+        );
+        assert_eq!(seen[n - 1].2, SeaIce::Auto, "a stage holds its choice");
+        assert_eq!(seen[2 * n - 1].2, SeaIce::SevenDay);
+    }
+
+    #[test]
+    fn the_fleet_of_a_stage_is_three_ships_limited_only_when_the_plan_limit_is_hit() {
+        let reset = NOW_MS / 1000 + 3600;
+        for stage in 0..STAGES.len() {
+            let (view, _) = stage_view(stage);
+            let hit = stage == 4;
+            assert_eq!((view.total, view.ships.len()), (3, 3), "stage {stage}");
+            let ids: Vec<&str> = view.ships.iter().map(|s| s.id.as_str()).collect();
+            assert_eq!(ids, ["api", "web", "docs"]);
+            assert_eq!(view.plan_limit.is_some(), hit, "stage {stage}");
+            for ship in &view.ships {
+                match (&ship.activity, hit) {
+                    (
+                        Activity::Limited {
+                            resets_at_s,
+                            since_ms,
+                        },
+                        true,
+                    ) => {
+                        assert_eq!((*resets_at_s, *since_ms), (reset, NOW_MS));
+                    }
+                    (Activity::Working, false) => {}
+                    (other, _) => panic!("stage {stage}: {other:?}"),
+                }
+            }
+        }
+        let limit = stage_view(4).0.plan_limit.expect("limit at stage 4");
+        assert_eq!((limit.window.as_str(), limit.resets_at_s), ("5h", reset));
     }
 }

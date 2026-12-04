@@ -202,6 +202,12 @@ impl Scene {
         true
     }
 
+    /// The canvas the last `paint` drew, to draw on after reading the scene's state: a canvas
+    /// returned by `paint` keeps the scene borrowed.
+    pub fn frame_mut(&mut self) -> &mut Canvas {
+        &mut self.frame
+    }
+
     /// Paints the frame at `input.t_ms` and returns it, with the ships' boxes in input
     /// order. The canvas is the scene's own and is painted over on the next call, so a
     /// caller may draw on it.

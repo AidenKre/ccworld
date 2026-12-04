@@ -166,14 +166,18 @@ impl Composer {
         let scene = scene_for(&mut self.scenes, i32::from(k));
         let cell = scene.view().label_cell();
         let share = ice_share(view.usage.as_ref(), view.plan_limit.as_ref(), input.sea_ice);
-        let iced = share > 0 || scene.ice_shown() > 0;
-        let (canvas, drawn) = scene.paint(&SceneInput {
-            t_ms: input.t_ms,
-            ships: &sprites,
-            spotlight,
-            alarm: view.plan_limit.is_some(),
-            ice: share,
-        });
+        let drawn = scene
+            .paint(&SceneInput {
+                t_ms: input.t_ms,
+                ships: &sprites,
+                spotlight,
+                alarm: view.plan_limit.is_some(),
+                ice: share,
+            })
+            .1;
+        // After the paint, so the shade follows the ice drawn in this frame, not the last one.
+        let iced = scene.ice_shown() > 0;
+        let canvas = scene.frame_mut();
         let (w, h) = (canvas.width(), canvas.height());
         canvas.rect((0, 0), (w - 1, cell.1 - 1), SHADE, BAR_ALPHA);
         canvas.rect(
