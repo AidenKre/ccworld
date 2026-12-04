@@ -1,24 +1,35 @@
-//! The second-signal test: a child process, never the test runner, is signalled twice.
+//! Tests that signal a child process: the test runner itself never registers a handler and
+//! never raises a signal. The child is this test binary, run on `child` only.
 
-use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
+use std::io::{BufRead, BufReader, Lines};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 const CHILD: &str = "CCW_SIGNAL_CHILD";
 const THIS_TEST: &str = "kitty::tests::signals::tests::child";
 
-/// Runs only inside the child spawned below: registers the signals, announces itself, then
-/// loops without acting on the flag until the second signal ends the process. On its own it
-/// does nothing.
+/// Runs only inside a child spawned below, in the mode the environment names. `open` builds
+/// its `Parts` the way `open` does and exits normally once the flag is set; `hang` registers
+/// the signals and keeps looping, so only a second signal can end it. On its own it does
+/// nothing.
 #[test]
 fn child() {
-    if std::env::var_os(CHILD).is_none() {
+    let Ok(mode) = std::env::var(CHILD) else {
         return;
-    }
-    let flag = Arc::new(AtomicBool::new(false));
-    crate::kitty::register_signals(&flag).unwrap();
+    };
+    let (_tx, incoming) = std::sync::mpsc::channel();
+    let flag = if mode == "open" {
+        let stty = Box::new(super::Stty::new());
+        crate::kitty::Parts::stdout(incoming, stty)
+            .unwrap()
+            .signalled
+    } else {
+        let flag = std::sync::Arc::default();
+        crate::kitty::register_signals(&flag).unwrap();
+        flag
+    };
     println!("ready");
     let begun = Instant::now();
     let mut said = false;
@@ -26,43 +37,65 @@ fn child() {
         if flag.load(Ordering::SeqCst) && !said {
             said = true;
             println!("signalled");
+            if mode == "open" {
+                return;
+            }
         }
         std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-fn signal(pid: u32) {
+fn spawn(mode: &str) -> (Child, Lines<BufReader<ChildStdout>>) {
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new(exe)
+        .args(["--exact", THIS_TEST, "--nocapture", "--test-threads=1"])
+        .env(CHILD, mode)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    (child, lines)
+}
+
+/// Reads the child's output until a line ends with `word`. The harness prints "test <name>
+/// ... " before the first output, on the same line.
+fn wait_for(lines: &mut Lines<BufReader<ChildStdout>>, word: &str) {
+    for line in lines.by_ref() {
+        if line.unwrap().ends_with(word) {
+            return;
+        }
+    }
+    panic!("the child ended before saying {word}");
+}
+
+fn signal(child: &Child, name: &str) {
     let status = Command::new("kill")
-        .args(["-TERM", &pid.to_string()])
+        .args([&format!("-{name}"), &child.id().to_string()])
         .status()
         .unwrap();
     assert!(status.success());
 }
 
 #[test]
+fn each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_normally() {
+    for (number, name) in [(SIGTERM, "TERM"), (SIGHUP, "HUP"), (SIGQUIT, "QUIT")] {
+        let (mut child, mut lines) = spawn("open");
+        wait_for(&mut lines, "ready");
+        signal(&child, name);
+        wait_for(&mut lines, "signalled");
+        let status = child.wait().unwrap();
+        assert_eq!(status.code(), Some(0), "signal {number} ({name})");
+    }
+}
+
+#[test]
 fn a_second_signal_ends_a_process_whose_loop_hangs() {
-    let exe = std::env::current_exe().unwrap();
-    let mut child = Command::new(exe)
-        .args(["--exact", THIS_TEST, "--nocapture", "--test-threads=1"])
-        .env(CHILD, "1")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut wait_for = |word: &str| {
-        for line in lines.by_ref() {
-            // The harness prints "test <name> ... " before the first output, on the same line.
-            if line.unwrap().ends_with(word) {
-                return;
-            }
-        }
-        panic!("the child ended before saying {word}");
-    };
     let begun = Instant::now();
-    wait_for("ready");
-    signal(child.id());
-    wait_for("signalled");
-    signal(child.id());
+    let (mut child, mut lines) = spawn("hang");
+    wait_for(&mut lines, "ready");
+    signal(&child, "TERM");
+    wait_for(&mut lines, "signalled");
+    signal(&child, "TERM");
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(1));
     assert!(begun.elapsed() < Duration::from_secs(15));
