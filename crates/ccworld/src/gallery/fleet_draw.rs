@@ -268,6 +268,9 @@ mod tests {
         // The pool is on the first ship (crop x 99, y 135) before the second blocks, on the
         // second (x 190, y 128) after the glide, and gone from the first by then.
         assert!(lit(&frames[1], 99, 135) < lit(&frames[5], 99, 135));
+        // It appears on the first ship the frame it is blocked, with no glide from the lamp.
+        assert!(lit(&frames[1], 99, 135) + 30 < lit(&frames[2], 99, 135));
+        assert!(lit(&frames[2], 99, 135) > lit(&frames[9], 99, 135));
         assert!(lit(&frames[13], 190, 128) > lit(&frames[5], 190, 128));
         assert!(lit(&frames[5], 99, 135) > lit(&frames[13], 99, 135));
     }
