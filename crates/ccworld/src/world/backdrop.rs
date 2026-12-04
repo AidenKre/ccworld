@@ -1,7 +1,7 @@
 //! The sky, the sea and the aurora.
 //!
 //! Every function here is a pure function of the view and the time: each makes its own `Rng`
-//! from a fixed seed, so repainting at 1 Hz never changes anything that is not meant to move.
+//! from a fixed seed, so a repaint never changes anything that is not meant to move.
 //! The aurora never reaches the top bar's rows and nothing is drawn below the last sea row.
 //!
 //! Must not know: sessions, files, cells.
@@ -24,6 +24,13 @@ const RIDGE_SEED: u64 = 8;
 const SWELL_SEED: u64 = 11;
 /// Rows of the top bar, per pixel multiplier: the aurora stays below them.
 const BAR_ROWS: i32 = 4;
+/// How many times slower than the art the aurora drifts. The scene repaints the sky every
+/// 4 s, so each repaint moves the curtains about as far as a second did in the art. Every
+/// rate divided by it stays a whole number, so the aurora still repeats every 1608 s.
+const AURORA_SLOW: Fx = 4;
+/// Seconds the swell takes to drift k pixels east: 3, so it wraps round the 272 k pixel
+/// width every 816 s, which divides the scene clock's 54672 s.
+const SWELL_SECS_PER_PX: Fx = 3;
 
 /// `n / d` as an `Fx`.
 fn frac(n: i32, d: i32) -> Fx {
@@ -54,8 +61,8 @@ pub fn paint_sky_and_sea(c: &mut Canvas, view: &View, t: Fx) {
 
 /// The curtains' brightness (0..=`ONE`) above column `u` (pixels at k = 1), drifting with `t`.
 fn curtain(u: Fx, t: Fx) -> Fx {
-    let sway = 3 * sin(u / 10 + t / 4);
-    HALF + mul(HALF, sin(mul(u, 218) + sway + mul(t, 154)))
+    let sway = 3 * sin(u / 10 + t / (4 * AURORA_SLOW));
+    HALF + mul(HALF, sin(mul(u, 218) + sway + mul(t, 154 / AURORA_SLOW)))
 }
 
 /// The night sky's gradient.
@@ -102,11 +109,15 @@ fn aurora(canvas: &mut Canvas, v: &View, t: Fx) {
     for x in 0..v.w {
         let u = frac(x, v.k);
         let hem = mul(
-            fx(19) + 3 * sin(u / 38 + mul(t, 51)) + 2 * sin(u / 14 + 333),
+            fx(19) + 3 * sin(u / 38 + mul(t, 51 / AURORA_SLOW)) + 2 * sin(u / 14 + 333),
             fx(v.k),
         );
         let height = mul(fx(13) + 4 * sin(u / 26 + 512), fx(v.k));
-        let env = 90 + mul(166, HALF + mul(HALF, sin(u / 42 + 102 + mul(t, 38))));
+        let env = 90
+            + mul(
+                166,
+                HALF + mul(HALF, sin(u / 42 + 102 + mul(t, 38 / AURORA_SLOW))),
+            );
         let strength = mul(mul(env, 115 + mul(141, curtain(u, t))), 218);
         for i in 0..(height >> 8) {
             let up = div(fx(i), height);
@@ -158,23 +169,23 @@ fn sea(c: &mut Canvas, v: &View, t: Fx) {
         let glint = curtain(frac(x, v.k), t);
         for y in (v.hz + 1..v.hz + 46 * v.k).step_by(2) {
             let falloff = ONE - frac(y - v.hz, 50 * v.k);
-            // Quantised, so a one second step leaves most glints unchanged and the repaint is calm.
+            // Quantised, so a sea step leaves most glints unchanged and the repaint is calm.
             let a = mul(mul(glint, falloff), 51) / 17 * 17;
             c.add(x + (y / 2) % 3 - 1, y, Rgb::new(30, 150, 104), alpha(a));
         }
     }
 }
 
-/// Short wave streaks that drift east k pixels a second.
+/// Short wave streaks that drift east k pixels every `SWELL_SECS_PER_PX` seconds.
 fn swell(c: &mut Canvas, v: &View, t: Fx) {
     let mut rng = Rng::new(SWELL_SEED);
-    // A third fewer streaks than the art's 620 k^2 / s^0.6: each moves a whole pixel a second,
+    // A third fewer streaks than the art's 620 k^2 / s^0.6: each one moves at every sea step,
     // and the repaint must leave most of the picture alone.
     let count = if v.k == 1 { 600 } else { 1580 };
+    let drift = (t * v.k).div_euclid(fx(SWELL_SECS_PER_PX));
     for _ in 0..count {
         let row = rng.range(v.hz + 2, v.bottom);
-        let speed = fx(v.k);
-        let left = (rng.range(0, v.w) + round(mul(t, speed))).rem_euclid(v.w);
+        let left = (rng.range(0, v.w) + drift).rem_euclid(v.w);
         let len = round(mul(fx(rng.range(3, 9)), v.s)).max(2);
         let dark = rng.below(100) >= 72;
         let col = if dark {

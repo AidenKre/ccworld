@@ -9,12 +9,11 @@ use crate::world::backdrop::{paint_skerries, paint_sky_and_sea};
 use crate::world::canvas::Canvas;
 use crate::world::fixed::fx;
 use crate::world::geo::{LandMask, View};
+use crate::world::scene::SEA_STEP_S;
 
-/// The aurora's curtains repeat after about 126 seconds; frames are this many seconds apart.
-const STEP_S: i32 = 3;
-/// Frames in the aurora's cycle.
-const AURORA_FRAMES: i32 = 42;
-/// Frames of the skerries entry, one a second.
+/// Frames of the aurora entry, one per sea step: 200 seconds.
+const AURORA_FRAMES: i32 = 50;
+/// Frames of the skerries entry, one per sea step: 48 seconds.
 const ICE_FRAMES: i32 = 12;
 
 /// The backdrop's entries.
@@ -24,11 +23,12 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "sea-aurora",
             title: "Sea and aurora",
             what_it_shows: "The night sky, the aurora and the sea at both pixel sizes (coarse \
-                on the left, fine on the right), over one 126 second cycle of the aurora, one \
-                frame every 3 seconds. The swell drifts east a pixel a second throughout.",
+                on the left, fine on the right), over 200 seconds at one frame per 4 second \
+                sea step, the steps the main loop shows. The swell drifts east k pixels every \
+                3 seconds throughout.",
             check: &[
                 "the aurora is a green and violet glow low in the sky, under the top bar, \
-                    with soft curtains that sway and brighten in turn",
+                    with soft curtains that sway and brighten in turn, a little at each step",
                 "the stars and the crescent moon stay put and are never washed out by it",
                 "faint green glints on the sea below it follow the curtains",
                 "the swell streaks drift east, all together, and never leap",
@@ -42,8 +42,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "drift-ice",
             title: "Skerries and drift ice",
             what_it_shows: "Rocky skerries capped with snow and small floes of ice on open \
-                sea, at both pixel sizes, over twelve seconds of swell. The skerries and ice \
-                stay where they are while the swell moves past them.",
+                sea, at both pixel sizes, over twelve 4 second sea steps of swell. The skerries \
+                and ice stay where they are while the swell moves past them.",
             check: &[
                 "skerries are dark rocks with a snow cap and a pale waterline",
                 "floes are thin pale slabs with a lighter top and a shadow below",
@@ -99,12 +99,33 @@ fn frames(seconds: impl Iterator<Item = i32>, rocks: bool) -> Vec<RgbFrame> {
         .collect()
 }
 
-/// The aurora's whole cycle.
-fn sea_aurora() -> Vec<RgbFrame> {
-    frames((0..AURORA_FRAMES).map(|i| i * STEP_S), false)
+/// The second of sea step `i`.
+fn step_s(i: i32) -> i32 {
+    i * i32::try_from(SEA_STEP_S).unwrap_or(0)
 }
 
-/// Twelve seconds of swell past the skerries and ice.
+/// The aurora over consecutive sea steps.
+fn sea_aurora() -> Vec<RgbFrame> {
+    frames((0..AURORA_FRAMES).map(step_s), false)
+}
+
+/// The swell past the skerries and ice over consecutive sea steps.
 fn drift_ice() -> Vec<RgbFrame> {
-    frames(0..ICE_FRAMES, true)
+    frames((0..ICE_FRAMES).map(step_s), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drift_ice, frames, sea_aurora};
+
+    #[test]
+    fn the_sea_entries_show_one_frame_per_four_second_sea_step() {
+        let aurora = sea_aurora();
+        assert_eq!(aurora.len(), 50);
+        assert_eq!(aurora[3], frames([12].into_iter(), false)[0]);
+        assert_ne!(aurora[3], aurora[4]);
+        let ice = drift_ice();
+        assert_eq!(ice.len(), 12);
+        assert_eq!(ice[2], frames([8].into_iter(), true)[0]);
+    }
 }

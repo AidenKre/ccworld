@@ -3,6 +3,7 @@
 //! the terminal.
 
 mod equivalence;
+mod pen;
 mod screen;
 
 use super::*;
@@ -138,7 +139,7 @@ fn a_gap_or_a_new_row_needs_a_new_move() {
     next.set(3, 0, g('c', B));
     next.set(0, 1, g('d', B));
     let want = format!(
-        "\x1b[?2026h\x1b[1;1H{}a\x1b[1;3Hbc\x1b[2;1Hd\x1b[?2026l",
+        "\x1b[?2026h\x1b[1;1H{}a\x1b[1Cbc\x1b[2;1Hd\x1b[?2026l",
         sgr_of(B)
     );
     assert_eq!(run(Some(&prev), &next, BIG), (want, 4));

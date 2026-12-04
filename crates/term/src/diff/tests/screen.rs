@@ -1,7 +1,7 @@
 //! The diff tests' view of `testutil::Screen`, kitty's screen as ccworld's output leaves it: a
 //! screen is its cells, and each play starts with the cursor at the top left and no style set.
 //! Also the checks this model once made with assertions of its own, now the strict model's
-//! errors: one char per enlarged write, no raw control char, the one SGR shape the diff
+//! errors: one char per enlarged write, no raw control char, only the SGR shapes the diff
 //! writes, no write outside the screen and no wide char split at the right edge.
 
 use super::{A, sgr_of};
@@ -41,9 +41,12 @@ fn a_raw_control_char_is_an_error() {
 }
 
 #[test]
-fn an_sgr_needs_eleven_numbers_with_a_24_bit_foreground() {
+fn an_sgr_needs_24_bit_colours_and_a_partial_one_a_style_to_change() {
+    assert_eq!(
+        error("\x1b[22;38;2;1;2;3m"),
+        "partial SGR \"22;38;2;1;2;3\" before any style"
+    );
     let cases = [
-        "22;38;2;1;2;3",
         "22;38;5;1;2;3;48;2;4;5;6",
         "22;37;2;1;2;3;48;2;4;5;6",
         "3;38;2;1;2;3;48;2;4;5;6",
