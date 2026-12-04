@@ -13,7 +13,7 @@ pub mod locate;
 pub mod ls;
 pub mod notify;
 pub mod rc;
-#[cfg(test)]
+#[cfg(any(test, feature = "testutil"))]
 pub mod testutil;
 pub mod textsize;
 pub mod tty;

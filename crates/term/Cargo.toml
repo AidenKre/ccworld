@@ -11,5 +11,9 @@ publish.workspace = true
 ccworld-json.workspace = true
 signal-hook.workspace = true
 
+[features]
+# Test support (`testutil::Screen`) for the app's integration tests; never in a release build.
+testutil = []
+
 [lints]
 workspace = true
