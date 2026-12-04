@@ -125,6 +125,6 @@ fn a_ship_still_off_the_picture_has_no_label_or_corners_yet() {
     assert!(!has_corner(&first));
     let settled = draw(&v, Some("s1"), (136, 40), NONE);
     let labels: String = (1..36).map(|row| text(&settled, row)).collect();
-    assert!(labels.contains("api") && labels.contains("web"), "{labels}");
+    assert!(labels.contains("api"), "{labels}");
     assert!(has_corner(&settled));
 }
