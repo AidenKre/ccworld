@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 ccworld-json = { path = "crates/json", version = "0.0.0" }
 ccworld-term = { path = "crates/term", version = "0.0.0" }
+signal-hook = { version = "0.4.6", default-features = false }
 
 # The lint levels below are part of the quality bar in CONSTRAINTS.md, which gives
 # the reason for each group. They are warnings here and errors in every check

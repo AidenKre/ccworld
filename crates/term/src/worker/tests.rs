@@ -2,6 +2,7 @@
 //! processes a fake `ProcessInfo` that counts its calls, and the backoff clock a fake one
 //! the test moves by hand. No test reaches a real kitty.
 
+mod walk;
 use super::{
     BACKOFF_MAX, BACKOFF_START, FOCUS_DEADLINE, NO_WINDOW, STOPPED, SWITCH_DEADLINE, Worker,
     WorkerParts,
@@ -109,7 +110,7 @@ impl FakeKitty {
     }
 
     pub(super) fn remote(&self) -> Remote {
-        Remote::new(self.path.clone())
+        Remote::new(self.path.clone(), fs::metadata(&self.path).unwrap().uid())
     }
 }
 
@@ -232,7 +233,7 @@ pub(super) fn switched(pid: u32, result: Result<(), &str>) -> Input {
 #[test]
 fn the_defaults_are_pinned() {
     assert_eq!(FOCUS_DEADLINE, Duration::from_millis(250));
-    assert_eq!(SWITCH_DEADLINE, Duration::from_secs(1));
+    assert_eq!(SWITCH_DEADLINE, Duration::from_secs(2));
     assert_eq!(BACKOFF_START, Duration::from_secs(30));
     assert_eq!(BACKOFF_MAX, Duration::from_secs(300));
 }

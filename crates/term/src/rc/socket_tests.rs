@@ -1,9 +1,9 @@
-use super::{find_socket, trusted_socket};
+use super::{find_socket, trusted_dir, trusted_socket};
 use crate::testutil::TempDir;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
@@ -211,4 +211,47 @@ fn trusted_socket_wants_our_own_socket() {
     let link = dir.path().join("link");
     std::os::unix::fs::symlink(&sock, &link).unwrap();
     assert!(!trusted_socket(&link, uid));
+}
+
+/// Our socket `s` in a directory of its own, given `mode` once the socket is there.
+fn socket_in_dir_of_mode(dir: &TempDir, mode: u32) -> (PathBuf, UnixListener) {
+    let sub = dir.path().join(format!("d{mode:o}"));
+    fs::create_dir(&sub).unwrap();
+    let sock = sub.join("s");
+    let listener = bind(&sock);
+    fs::set_permissions(&sub, fs::Permissions::from_mode(mode)).unwrap();
+    (sock, listener)
+}
+
+#[test]
+fn a_socket_in_a_directory_others_can_write_to_is_not_trusted() {
+    let dir = TempDir::new("trust-dir");
+    let uid = uid_of(&dir);
+    for mode in [0o720, 0o702, 0o770, 0o777] {
+        let (sock, _l) = socket_in_dir_of_mode(&dir, mode);
+        assert!(!trusted_socket(&sock, uid), "mode {mode:o}");
+    }
+}
+
+#[test]
+fn a_socket_in_a_private_or_sticky_directory_of_ours_is_trusted() {
+    let dir = TempDir::new("trust-dir-ok");
+    let uid = uid_of(&dir);
+    // The sticky bit stops others renaming or removing our socket, as in Linux's `/tmp`.
+    for mode in [0o700, 0o755, 0o750, 0o1777, 0o1770] {
+        let (sock, _l) = socket_in_dir_of_mode(&dir, mode);
+        assert!(trusted_socket(&sock, uid), "mode {mode:o}");
+    }
+}
+
+#[test]
+fn the_socket_directory_must_be_ours_or_roots() {
+    let dir = TempDir::new("trust-dir-owner");
+    let uid = uid_of(&dir);
+    assert!(trusted_dir(dir.path(), uid));
+    assert!(!trusted_dir(dir.path(), uid + 1));
+    // `/` belongs to root and only root writes to it.
+    assert!(trusted_dir(Path::new("/"), uid + 1));
+    assert!(!trusted_dir(&dir.path().join("missing"), uid));
+    assert!(!trusted_dir(Path::new(""), uid));
 }

@@ -49,8 +49,8 @@ pub fn octant_char(pattern: u8) -> (char, bool) {
 }
 
 /// Splits a cell's 8 pixels into two colour groups: (pattern, fg, bg), where bit i of the
-/// pattern is set when pixel i belongs to fg, the brighter group, and each colour is its
-/// group's rounded mean. A cell of one colour gives (0, c, c).
+/// pattern is set when pixel i belongs to fg, the group of the pixel farthest from the darkest
+/// one, and each colour is its group's rounded mean. A cell of one colour gives (0, c, c).
 pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
     let mut lo = px
         .iter()
@@ -67,11 +67,16 @@ pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
     }
     let mut bits = 0;
     for _ in 0..ROUNDS {
-        bits = px
+        let next = px
             .iter()
             .enumerate()
             .filter(|(_, p)| dist(**p, hi) < dist(**p, lo))
             .fold(0u8, |acc, (i, _)| acc | 1 << i);
+        // The means depend only on the groups, so once they repeat every later round would too.
+        if next == bits {
+            break;
+        }
+        bits = next;
         hi = mean(px, bits, true);
         lo = mean(px, bits, false);
     }

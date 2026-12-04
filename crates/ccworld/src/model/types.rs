@@ -129,6 +129,15 @@ impl Context {
     }
 }
 
+/// The latest compaction of a session's transcript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Compaction {
+    /// When it happened, in milliseconds.
+    pub at_ms: u64,
+    /// Tokens in the context just before, when the transcript says.
+    pub pre_tokens: Option<u64>,
+}
+
 /// One Claude Code session as the rest of the app sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -160,6 +169,8 @@ pub struct Session {
     pub usage_share_pct: Option<u32>,
     /// True once a hook event has been seen for it.
     pub hooks_seen: bool,
+    /// Its latest compaction, if the transcript shows one.
+    pub compaction: Option<Compaction>,
 }
 
 /// One usage window of the plan.
