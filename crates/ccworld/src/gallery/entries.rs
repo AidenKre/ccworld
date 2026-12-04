@@ -55,6 +55,7 @@ mod tests {
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",
+                "scene-vs-reference",
             ]
         );
     }
