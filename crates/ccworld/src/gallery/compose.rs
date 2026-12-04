@@ -1,0 +1,258 @@
+//! The gallery entries for the composed frame: the whole coarse screen as the terminal gets it,
+//! with one session going through its states and the selection moving across ships.
+//!
+//! Must not know: how the frames become a GIF, or where sessions come from.
+
+use std::path::PathBuf;
+
+use ccworld_term::{Caps, Frame};
+
+use super::{Entry, RgbFrame, raster};
+use crate::model::types::{Activity, BlockReason, FleetView, Session};
+use crate::ui::compose::{ComposeInput, Composer};
+
+/// Window size of every frame, in cells: the coarse picture.
+const COLS: u16 = 136;
+/// Window height in cells.
+const ROWS: u16 = 40;
+/// Pixels per cell, across and down; even and a multiple of four so octants divide evenly.
+const CELL: (u16, u16) = (6, 8);
+/// The clock all frames start from, in milliseconds.
+const NOW_MS: u64 = 1_700_006_400_000;
+/// Frames per second: the main loop's rate.
+const FPS: u64 = 5;
+/// Frames each state of the story, and each selection, lasts.
+const HOLD: u64 = 8;
+
+/// The entries of this module.
+pub(crate) fn entries() -> Vec<Entry> {
+    vec![
+        Entry {
+            name: "frame-states",
+            title: "Frame states",
+            what_it_shows: "The whole screen at the coarse size while one session, api, goes \
+                Working, Blocked, Done and Anchored, with the top bar, its label and the panel \
+                following it.",
+            check: &[
+                "the api ship moves between the fishing grounds, the pier and the anchorage as its state changes",
+                "its label sits beside the hull and its wording changes with each state",
+                "the top bar counts the sessions and shows one that needs you while api is blocked or done, and zero once it is anchored",
+                "the selection corners stay round api and the spotlight lights it only while it is blocked",
+                "the panel at the bottom names api and its state, and nothing is drawn over the top bar",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: states,
+        },
+        Entry {
+            name: "frame-selection",
+            title: "Frame selection",
+            what_it_shows: "The whole screen at the coarse size while the selection moves from \
+                one ship to the next, four ships in all.",
+            check: &[
+                "the corners jump from ship to ship, one at a time, never two at once",
+                "the panel at the bottom changes to the selected session each time",
+                "the labels stay where they are and no label is hidden by a corner",
+                "the three rigs, ship, sloop and brig, are told apart at a glance",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: selection,
+        },
+    ]
+}
+
+/// A session with a model and an activity.
+fn session(id: &str, model: &str, activity: Activity) -> Session {
+    Session {
+        id: id.to_string(),
+        pid: 1,
+        cwd: PathBuf::from("work"),
+        name: id.to_string(),
+        activity,
+        model: Some(model.to_string()),
+        branch: Some("main".to_string()),
+        context: None,
+        tokens_per_sec: 40,
+        subagents: 0,
+        turn_started_ms: None,
+        doing: Some("the tests".to_string()),
+        usage_share_pct: None,
+        hooks_seen: true,
+        compaction: None,
+    }
+}
+
+/// The composed frame for `view` with `selected`, at frame number `i` of the story.
+fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) -> Frame {
+    let t = i * 1000 / FPS;
+    let input = ComposeInput {
+        view,
+        selected: Some(selected),
+        rename: None,
+        notices: &[],
+        now_ms: NOW_MS + t,
+        offset_at: &|_| 0,
+        t_ms: t,
+    };
+    composer.compose(&input, COLS, ROWS, Caps::default())
+}
+
+/// A fleet of `ships`.
+fn fleet(ships: Vec<Session>) -> FleetView {
+    FleetView {
+        total: ships.len(),
+        ships,
+        ..FleetView::default()
+    }
+}
+
+/// The activities of api in each stage of the story, with the time it began.
+fn stage(n: u64) -> Activity {
+    let began = NOW_MS + n * HOLD * 200;
+    match n {
+        0 => Activity::Working,
+        1 => Activity::Blocked {
+            reason: BlockReason::Question,
+            since_ms: began,
+        },
+        2 => Activity::Done { since_ms: began },
+        _ => Activity::Anchored { since_ms: began },
+    }
+}
+
+/// Four states of one session among two that keep their own.
+fn states() -> Vec<RgbFrame> {
+    let mut composer = Composer::new();
+    (0..4 * HOLD)
+        .map(|i| {
+            let view = fleet(vec![
+                session("api", "opus", stage(i / HOLD)),
+                session("web", "haiku", Activity::Working),
+                session(
+                    "docs",
+                    "sonnet",
+                    Activity::Anchored {
+                        since_ms: NOW_MS - 600_000,
+                    },
+                ),
+            ]);
+            raster(&compose(&mut composer, &view, "api", i), CELL.0, CELL.1)
+        })
+        .collect()
+}
+
+/// The ids of the ships the selection visits, in order.
+const VISITS: [&str; 4] = ["api", "web", "docs", "cli"];
+
+/// The selection moving across four working ships of the three rigs.
+fn selection() -> Vec<RgbFrame> {
+    let mut composer = Composer::new();
+    let view = fleet(vec![
+        session("api", "opus", Activity::Working),
+        session("web", "haiku", Activity::Working),
+        session("docs", "sonnet", Activity::Working),
+        session("cli", "opus", Activity::Working),
+    ]);
+    (0..4 * HOLD / 2)
+        .map(|i| {
+            let id = VISITS[usize::try_from(i / (HOLD / 2)).unwrap_or(0)];
+            raster(&compose(&mut composer, &view, id, i), CELL.0, CELL.1)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use ccworld_term::Cell;
+
+    use super::*;
+
+    /// The chars of one row of the composed frame.
+    fn row(f: &Frame, r: u16) -> String {
+        (0..f.cols())
+            .filter_map(|c| match f.get(c, r) {
+                Some(Cell::Glyph { ch, .. }) => Some(ch),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The cell of the first selection corner, if any.
+    fn corner(f: &Frame) -> Option<(u16, u16)> {
+        (0..f.rows())
+            .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
+            .find(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch: '┌', .. })))
+    }
+
+    fn view_at(n: u64) -> FleetView {
+        fleet(vec![
+            session("api", "opus", stage(n)),
+            session("web", "haiku", Activity::Working),
+        ])
+    }
+
+    #[test]
+    fn the_story_has_every_stage_and_the_frames_are_the_window_size() {
+        let frames = states();
+        assert_eq!(frames.len(), usize::try_from(4 * HOLD).unwrap_or(0));
+        for f in &frames {
+            assert_eq!((f.width, f.height), (COLS * CELL.0, ROWS * CELL.1));
+        }
+        for n in 0..3 {
+            let (a, b) = (
+                usize::try_from(n * HOLD).unwrap_or(0),
+                usize::try_from((n + 1) * HOLD).unwrap_or(0),
+            );
+            assert_ne!(frames[a], frames[b], "stage {n} to {}", n + 1);
+        }
+    }
+
+    #[test]
+    fn the_bar_and_panel_follow_the_session_through_its_states() {
+        let mut c = Composer::new();
+        let mut need = |n: u64| row(&compose(&mut c, &view_at(n), "api", n * HOLD), 0);
+        assert!(need(0).contains("2 sessions") && !need(0).contains("1 need you"));
+        assert!(need(1).contains("1 need you"), "{}", need(1));
+        assert!(need(2).contains("1 need you"), "{}", need(2));
+        assert!(need(3).contains("0 need you"), "{}", need(3));
+        let panel = row(&compose(&mut c, &view_at(3), "api", 3 * HOLD), 37);
+        assert!(panel.contains("api"), "{panel}");
+    }
+
+    #[test]
+    fn the_corners_move_one_ship_at_a_time() {
+        let view = fleet(
+            VISITS
+                .iter()
+                .map(|id| session(id, "opus", Activity::Working))
+                .collect(),
+        );
+        let mut c = Composer::new();
+        let spots: Vec<_> = VISITS
+            .iter()
+            .map(|id| corner(&compose(&mut c, &view, id, 0)))
+            .collect();
+        assert!(spots.iter().all(Option::is_some), "{spots:?}");
+        for (i, a) in spots.iter().enumerate() {
+            for b in &spots[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert_eq!(
+            selection().len(),
+            usize::try_from(4 * HOLD / 2).unwrap_or(0)
+        );
+    }
+
+    #[test]
+    fn the_entries_are_registered() {
+        let e = entries();
+        let names: Vec<&str> = e.iter().map(|x| x.name).collect();
+        assert_eq!(names, ["frame-states", "frame-selection"]);
+        let all = crate::gallery::registry();
+        assert!(all.iter().any(|x| x.name == "frame-states"));
+        assert!(all.iter().any(|x| x.name == "frame-selection"));
+        assert!(!all.iter().any(|x| x.name == "text-composer-states"));
+    }
+}

@@ -190,7 +190,7 @@ pub fn overlay_text(
     row0: u16,
 ) {
     let k = k.max(1);
-    for t in cells {
+    for t in cells.iter().filter(|t| !t.ch.is_control()) {
         let at = |origin: u16, i: u16| {
             u16::try_from(u32::from(origin) + u32::from(i) * u32::from(k)).ok()
         };

@@ -1,25 +1,54 @@
-//! Assembles a `Frame` from the fleet view: the top bar, one line per session, the detail
-//! panel. This is the text-only composer; the art composer keeps its signatures.
+//! Assembles one terminal frame from the fleet: the harbour picture with the ships in their
+//! slots, labels, selection corners, top bar and panel over it, centred in the window.
 //!
-//! Must not know: files, terminal bytes, pictures.
+//! Must not know: files, terminal bytes, how the picture itself is painted.
 
 use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 
 use crate::model::types::FleetView;
-use crate::text::{clean, truncate, width};
+use crate::render::octant::{TextCell, encode, overlay_text};
+use crate::ui::hud::{Hud, draw_hud};
+use crate::ui::labels::{COLS, COVERED, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
-use crate::ui::text::{OffsetAt, SEP, Seg, Tone, detail_lines, ship_label, top_bar};
+use crate::ui::ships::{Placed, ship_draws, spotlight_target};
+use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
+use crate::world::layout::Layout;
+use crate::world::scene::{Scene, SceneInput};
 
-/// Smallest window width that is drawn; anything smaller is left blank.
-const MIN_COLS: u16 = 20;
-/// Smallest window height that is drawn.
-const MIN_ROWS: u16 = 4;
-/// First row of the session list.
-const FIRST_ROW: u16 = 2;
-/// Cells the notices need beside the top bar, or they are dropped.
-const NOTICE_MIN: u16 = 12;
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
+/// What the top bar and panel rows of the picture are darkened toward.
+const SHADE: Rgb = Rgb::new(8, 10, 16);
+/// Opacity of the shade over the top bar row.
+const BAR_ALPHA: u16 = 184;
+/// Opacity of the shade over the three panel rows.
+const PANEL_ALPHA: u16 = 220;
+/// Rows of the label grid the panel covers.
+const PANEL_ROWS: i32 = 3;
+
+/// How big a picture the window can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// 272 x 80 cells, labels at text scale 2.
+    Fine,
+    /// 136 x 40 cells.
+    Coarse,
+    /// Neither fits: only a message is shown.
+    TooSmall,
+}
+
+/// The picture size for a window of `cols` x `rows` cells: fine needs twice the coarse size
+/// and text scaling, coarse needs 136 x 40.
+#[must_use]
+pub fn fit(cols: u16, rows: u16, caps: Caps) -> Fit {
+    if cols >= COLS * 2 && rows >= ROWS * 2 && caps.text_scale {
+        Fit::Fine
+    } else if cols >= COLS && rows >= ROWS {
+        Fit::Coarse
+    } else {
+        Fit::TooSmall
+    }
+}
 
 /// The colour a tone is drawn in.
 #[must_use]
@@ -49,14 +78,18 @@ pub struct ComposeInput<'a> {
     pub now_ms: u64,
     /// UTC offset at an epoch second.
     pub offset_at: OffsetAt<'a>,
-    /// Animation clock in milliseconds; unused by the text composer.
+    /// Animation clock in milliseconds, for the picture.
     pub t_ms: u64,
 }
 
-/// Builds frames and remembers where each session was drawn.
+/// Builds frames and remembers where each ship was drawn.
 #[derive(Debug, Default)]
 pub struct Composer {
-    /// (id, column, row) of every session line in the last frame.
+    /// One scene per pixel multiplier used so far.
+    scenes: Vec<(i32, Scene)>,
+    /// Which slot each session holds.
+    layout: Layout,
+    /// (id, x, y) of every drawn ship's spotlight spot, in picture pixels.
     positions: Vec<(String, i32, i32)>,
 }
 
@@ -67,146 +100,155 @@ impl Composer {
         Composer::default()
     }
 
-    /// The frame for `input` in a `cols` x `rows` window. `caps` is unused here.
-    pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16, _caps: Caps) -> Frame {
+    /// The frame for `input` in a `cols` x `rows` window.
+    pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16, caps: Caps) -> Frame {
         self.positions.clear();
-        let mut canvas = Canvas::new(cols, rows);
-        if cols < MIN_COLS || rows < MIN_ROWS {
-            return canvas.frame;
-        }
-        let view = input.view;
-        let bar = top_bar(view, input.now_ms, input.offset_at);
-        let end = canvas.put(0, 1, &bar);
-        canvas.notices(input.notices, end);
-        let panel = rows - 2;
-        for (row, ship) in (FIRST_ROW..panel).zip(&view.ships) {
-            let selected = input.selected == Some(ship.id.as_str());
-            let mark = if selected { "> " } else { "  " };
-            let mut line: Vec<Seg> = vec![(mark.to_string(), Tone::Bright)];
-            line.extend(ship_label(ship, input.now_ms, input.offset_at));
-            canvas.put(row, 0, &line);
-            self.positions.push((ship.id.clone(), 0, i32::from(row)));
-        }
-        canvas.panel(input, panel);
-        canvas.frame
+        let k: u16 = match fit(cols, rows, caps) {
+            Fit::Fine => 2,
+            Fit::Coarse => 1,
+            Fit::TooSmall => return too_small(cols, rows),
+        };
+        let mut frame = blank(cols, rows);
+        let origin = ((cols - COLS * k) / 2, (rows - ROWS * k) / 2);
+        self.draw(input, k, &mut frame, origin);
+        frame
     }
 
-    /// The session lines of the last frame as (id, 0, row), top to bottom.
+    /// The spot of each drawn ship in the last frame as (id, x, y) in picture pixels.
     #[must_use]
     pub fn positions(&self) -> &[(String, i32, i32)] {
         &self.positions
     }
-}
 
-/// A frame being drawn, with text placement that never splits a wide char.
-struct Canvas {
-    /// The cells.
-    frame: Frame,
-}
-
-impl Canvas {
-    fn new(cols: u16, rows: u16) -> Canvas {
-        let style = Style {
-            fg: tone_rgb(Tone::Text),
-            bg: BLACK,
-            bold: false,
-        };
-        Canvas {
-            frame: Frame::new(cols, rows, Cell::Glyph { ch: ' ', style }),
-        }
-    }
-
-    /// Draws `segs` from `col` on `row`, cut with `…` at the right edge; returns the column
-    /// after the last cell drawn.
-    fn put(&mut self, row: u16, col: u16, segs: &[Seg]) -> u16 {
-        let room = usize::from(self.frame.cols().saturating_sub(col));
-        if room == 0 {
-            return col;
-        }
-        let total: usize = segs.iter().map(|(t, _)| width(t)).sum();
-        let cut = total > room;
-        let budget = if cut { room - 1 } else { room };
-        let mut used = 0;
-        let mut at = col;
-        let mut last = Tone::Text;
-        'segs: for (text, tone) in segs {
-            last = *tone;
-            for ch in text.chars() {
-                let w = width(ch.encode_utf8(&mut [0; 4]));
-                if used + w > budget {
-                    break 'segs;
-                }
-                self.glyph(at, row, ch, *tone, w == 2);
-                used += w;
-                at += if w == 2 { 2 } else { 1 };
-            }
-        }
-        if cut {
-            self.glyph(at, row, '…', last, false);
-            at += 1;
-        }
-        at
-    }
-
-    /// One cell, plus its `Covered` partner for a wide char.
-    fn glyph(&mut self, col: u16, row: u16, ch: char, tone: Tone, wide: bool) {
-        let style = Style {
-            fg: tone_rgb(tone),
-            bg: BLACK,
-            bold: tone.is_bold(),
-        };
-        self.frame.set(col, row, Cell::Glyph { ch, style });
-        if wide {
-            self.frame.set(col + 1, row, Cell::Covered);
-        }
-    }
-
-    /// Right-aligns the notices on row 0 when at least `NOTICE_MIN` cells remain after `end`, with a blank cell between.
-    fn notices(&mut self, notices: &[String], end: u16) {
-        let cols = self.frame.cols();
-        let remain = cols.saturating_sub(end);
-        if notices.is_empty() || remain < NOTICE_MIN {
-            return;
-        }
-        let cleaned: Vec<String> = notices.iter().map(|n| clean(n)).collect();
-        // One blank cell keeps the notice from running into the bar.
-        let room = remain - 1;
-        let text = truncate(&cleaned.join(SEP), usize::from(room));
-        let start = cols - u16::try_from(width(&text)).unwrap_or(room);
-        self.put(0, start, &[(text, Tone::Alert)]);
-    }
-
-    /// The two panel rows starting at `top`: the selected session, or the idle words; an open
-    /// rename replaces the second row.
-    fn panel(&mut self, input: &ComposeInput, top: u16) {
+    /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
+    fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
-        let chosen = input
-            .selected
-            .and_then(|id| view.ships.iter().find(|s| s.id == id));
-        let (first, mut second): (Vec<Seg>, Vec<Seg>) = if let Some(s) = chosen {
-            let (one, two) = detail_lines(s, view, input.now_ms, input.offset_at);
-            let mut first = vec![(clean(&s.name), Tone::Bright), (SEP.to_string(), Tone::Dim)];
-            first.extend(one);
-            (first, two)
-        } else {
-            let idle = "no Claude Code sessions running";
-            (
-                vec![("ccworld".to_string(), Tone::Bright)],
-                vec![(idle.to_string(), Tone::Quiet)],
-            )
-        };
-        if let Some(r) = input.rename {
-            let name = view
-                .ships
-                .iter()
-                .find(|s| s.id == r.id)
-                .map_or(r.id.as_str(), |s| s.name.as_str());
-            let text = format!("rename {}: {}▏", clean(name), clean(&r.buffer));
-            second = vec![(text, Tone::Bright)];
-        }
-        self.put(top, 1, &first);
-        self.put(top + 1, 1, &second);
+        let placed = ship_draws(view, &mut self.layout);
+        let draws: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
+        // The scene wants an index into the ships it draws, not into `view.ships`.
+        let spotlight = spotlight_target(view, input.selected)
+            .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
+        let scene = scene_for(&mut self.scenes, i32::from(k));
+        let cell = scene.view().label_cell();
+        let (canvas, drawn) = scene.paint(&SceneInput {
+            t_ms: input.t_ms,
+            ships: &draws,
+            spotlight,
+            alarm: view.plan_limit.is_some(),
+        });
+        let (w, h) = (canvas.width(), canvas.height());
+        canvas.rect((0, 0), (w - 1, cell.1 - 1), SHADE, BAR_ALPHA);
+        canvas.rect(
+            (0, h - PANEL_ROWS * cell.1),
+            (w - 1, h - 1),
+            SHADE,
+            PANEL_ALPHA,
+        );
+        let boxes: Vec<LabelBox> = placed
+            .iter()
+            .zip(&drawn)
+            .map(|(p, d)| LabelBox {
+                x0: d.x0,
+                top: d.top,
+                x1: d.x1,
+                waterline: d.waterline,
+                above: p.label_above,
+            })
+            .collect();
+        self.positions = placed
+            .iter()
+            .zip(&drawn)
+            .map(|(p, d)| (view.ships[p.ship_idx].id.clone(), d.spot.0, d.spot.1))
+            .collect();
+        let grid = label_grid(input, &placed, &boxes, cell);
+        let cells: Vec<TextCell> = grid
+            .cells()
+            .into_iter()
+            .filter(|&(_, _, ch, _)| ch != COVERED && !ch.is_control())
+            .map(|(col, row, ch, tone)| TextCell {
+                col,
+                row,
+                ch,
+                fg: tone_rgb(tone),
+                bold: tone.is_bold(),
+            })
+            .collect();
+        encode(canvas, frame, origin.0, origin.1);
+        overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
     }
+}
+
+/// The scene for pixel multiplier `k`, made on first use.
+fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
+    let at = scenes.iter().position(|(n, _)| *n == k).unwrap_or_else(|| {
+        scenes.push((k, Scene::new(k)));
+        scenes.len() - 1
+    });
+    &mut scenes[at].1
+}
+
+/// The text layer: top bar and panel, one label per placed ship, corners on the selected one.
+fn label_grid(
+    input: &ComposeInput,
+    placed: &[Placed],
+    boxes: &[LabelBox],
+    cell: (i32, i32),
+) -> TextGrid {
+    let view = input.view;
+    let mut grid = TextGrid::new(COLS, ROWS);
+    let selected = input
+        .selected
+        .and_then(|id| view.ships.iter().find(|s| s.id == id));
+    draw_hud(
+        &mut grid,
+        &Hud {
+            view,
+            selected,
+            rename: input.rename,
+            notices: input.notices,
+            now_ms: input.now_ms,
+            offset_at: input.offset_at,
+        },
+    );
+    let labels: Vec<Vec<Seg>> = placed
+        .iter()
+        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
+        .collect();
+    place_labels(&mut grid, boxes, &labels, cell);
+    let chosen = placed
+        .iter()
+        .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == input.selected);
+    if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
+        corners(&mut grid, b, cell);
+    }
+    grid
+}
+
+/// An all-black window.
+fn blank(cols: u16, rows: u16) -> Frame {
+    let style = Style {
+        fg: tone_rgb(Tone::Text),
+        bg: BLACK,
+        bold: false,
+    };
+    Frame::new(cols, rows, Cell::Glyph { ch: ' ', style })
+}
+
+/// A black window with the size message on its middle row.
+fn too_small(cols: u16, rows: u16) -> Frame {
+    let mut frame = blank(cols, rows);
+    let text = format!("window too small: need {COLS} x {ROWS}, have {cols} x {rows}");
+    let len = u16::try_from(text.len()).unwrap_or(u16::MAX);
+    let start = cols.saturating_sub(len) / 2;
+    let style = Style {
+        fg: tone_rgb(Tone::Text),
+        bg: BLACK,
+        bold: false,
+    };
+    for (col, ch) in (start..cols).zip(text.chars()) {
+        frame.set(col, rows / 2, Cell::Glyph { ch, style });
+    }
+    frame
 }
 
 #[cfg(test)]

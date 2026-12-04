@@ -79,7 +79,7 @@ fn app(names: &Path) -> App {
         offset_at: &|_| 0,
         t_ms: 0,
     };
-    app.composer.compose(&input, 80, 24, Caps::default());
+    app.composer.compose(&input, 136, 40, Caps::default());
     app
 }
 
@@ -143,11 +143,13 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        (Key::Char('j'), "b"),
-        (Key::Down, "c"),
+        // The ships lie at a (58, 61), b (127, 53) and c (193, 90); a press with nothing
+        // further that way wraps to the far side.
+        (Key::Char('j'), "c"),
+        (Key::Down, "b"),
         (Key::Char('j'), "a"),
-        (Key::Char('k'), "c"),
-        (Key::Up, "b"),
+        (Key::Char('k'), "b"),
+        (Key::Up, "c"),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
@@ -331,7 +333,7 @@ fn escape_closes_the_editor_and_writes_nothing() {
     assert!(!path.exists());
     assert_eq!(ship_name(&app, "b"), "b");
     press(&mut app, &mut term, &[Key::Char('j')]);
-    assert_eq!(app.selection.get(), Some("c"));
+    assert_eq!(app.selection.get(), Some("a"));
 }
 
 #[test]
