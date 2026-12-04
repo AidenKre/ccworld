@@ -70,16 +70,21 @@ fn app(names: &Path) -> App {
         home: String::new(),
     });
     let view = app.fleet.view(NOW);
-    let input = ComposeInput {
-        view: &view,
-        selected: None,
-        rename: None,
-        notices: &[],
-        now_ms: NOW,
-        offset_at: &|_| 0,
-        t_ms: 0,
-    };
-    app.composer.compose(&input, 136, 40, Caps::default());
+    // The ships sail in from the edges and have positions only once half in the picture:
+    // three routes a frame, then 6 s to arrive.
+    for t_ms in [0, 200, 6_000] {
+        let input = ComposeInput {
+            view: &view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms: NOW,
+            offset_at: &|_| 0,
+            t_ms,
+        };
+        app.composer.compose(&input, 136, 40, Caps::default());
+    }
+    assert_eq!(app.composer.positions().len(), 3);
     app
 }
 
