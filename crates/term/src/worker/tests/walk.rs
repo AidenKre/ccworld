@@ -152,3 +152,18 @@ fn the_walk_still_reaches_a_shell_below_the_sessions_kitty() {
     let bodies = main.bodies();
     assert!(bodies[1].contains(r#""match":"id:4""#), "{bodies:?}");
 }
+
+#[test]
+fn without_a_usable_kitty_pid_the_walk_is_not_stopped() {
+    for env in ["claude", "claude KITTY_PID=abc"] {
+        let dir = TempDir::new("w-nopid");
+        let main = FakeKitty::serve(dir.path().join("main"), LS_A, Duration::ZERO);
+        let mut procs = Procs::default();
+        procs.envs.insert(50, env.into());
+        procs.parents.extend([(50, 60), (60, 77), (77, 200)]);
+        let rig = Rig::new(Ok(main.remote()), &dir, &procs);
+        assert_eq!(rig.switch(50), switched(50, Ok(())), "{env}");
+        let bodies = main.bodies();
+        assert!(bodies[1].contains(r#""match":"id:4""#), "{env}: {bodies:?}");
+    }
+}

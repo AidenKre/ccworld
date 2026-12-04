@@ -2,12 +2,23 @@ use super::{MAX_REPLY, Remote, decode_reply, encode_command, tolerate_shut};
 use crate::ls::{OsWindow, parse_ls};
 use crate::testutil::TempDir;
 use ccworld_json::{Value, parse, write::quote};
+use std::fs;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+fn uid_of(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().uid()
+}
+
+fn remote_at(path: PathBuf) -> Remote {
+    let uid = uid_of(&path);
+    Remote::new(path, uid)
+}
 
 fn bind(path: &Path) -> UnixListener {
     UnixListener::bind(path).unwrap()
@@ -131,7 +142,7 @@ fn focus_window_sends_the_expected_frame() {
     let (path, rx, h) = fake_kitty(&dir, |c| {
         c.write_all(&frame(r#"{"ok":true}"#)).unwrap();
     });
-    let remote = Remote::new(path.clone());
+    let remote = remote_at(path.clone());
     assert_eq!(remote.path(), path.as_path());
     assert_eq!(remote.focus_window(7, DEADLINE), Ok(()));
     let payload = parse(r#"{"match":"id:7"}"#).unwrap();
@@ -146,7 +157,7 @@ fn focus_window_reports_a_refusal() {
         c.write_all(&frame(r#"{"ok":false,"error":"No matching windows"}"#))
             .unwrap();
     });
-    let got = Remote::new(path).focus_window(9, DEADLINE);
+    let got = remote_at(path).focus_window(9, DEADLINE);
     assert_eq!(got, Err("kitty refused: No matching windows".to_string()));
     h.join().unwrap();
 }
@@ -172,7 +183,7 @@ fn ls_reads_a_two_os_window_reply() {
         let json = format!(r#"{{"ok":true,"data":{}}}"#, quote(LS));
         c.write_all(&frame(&json)).unwrap();
     });
-    assert_eq!(Remote::new(path).ls(DEADLINE), Ok(ls_want()));
+    assert_eq!(remote_at(path).ls(DEADLINE), Ok(ls_want()));
     let sent = rx.recv().unwrap();
     assert_eq!(sent, encode_command("ls", &Value::Object(vec![])));
     h.join().unwrap();
@@ -184,7 +195,7 @@ fn ls_without_data_is_an_error() {
     let (path, _rx, h) = fake_kitty(&dir, |c| {
         c.write_all(&frame(r#"{"ok":true}"#)).unwrap();
     });
-    let got = Remote::new(path).ls(DEADLINE);
+    let got = remote_at(path).ls(DEADLINE);
     assert_eq!(got, Err("kitty sent no window list".to_string()));
     h.join().unwrap();
 }
@@ -204,7 +215,7 @@ fn a_reply_split_across_writes_is_reassembled() {
             thread::sleep(Duration::from_millis(20));
         }
     });
-    assert_eq!(Remote::new(path).ls(DEADLINE), Ok(ls_want()));
+    assert_eq!(remote_at(path).ls(DEADLINE), Ok(ls_want()));
     h.join().unwrap();
 }
 
@@ -216,7 +227,7 @@ fn bytes_after_the_terminator_are_ignored() {
         bytes.extend_from_slice(b"\x1bP@kitty-cmd{");
         c.write_all(&bytes).unwrap();
     });
-    let got = Remote::new(path).call("x", &Value::Null, DEADLINE);
+    let got = remote_at(path).call("x", &Value::Null, DEADLINE);
     assert_eq!(got, Ok(Some(Value::from("x"))));
     h.join().unwrap();
 }
@@ -227,7 +238,7 @@ fn a_connection_closed_before_the_reply_is_an_error() {
     let (path, _rx, h) = fake_kitty(&dir, |c| {
         c.write_all(b"\x1bP@kitty-cmd{\"ok\"").unwrap();
     });
-    let err = Remote::new(path)
+    let err = remote_at(path)
         .call("x", &Value::Null, DEADLINE)
         .unwrap_err();
     assert!(err.contains("closed the connection"), "{err}");
@@ -237,10 +248,54 @@ fn a_connection_closed_before_the_reply_is_an_error() {
 #[test]
 fn no_socket_is_an_error_naming_kitty() {
     let dir = TempDir::new("nosock");
-    let err = Remote::new(dir.path().join("kitty-1"))
+    let err = Remote::new(dir.path().join("kitty-1"), uid_of(dir.path()))
         .call("x", &Value::Null, DEADLINE)
         .unwrap_err();
-    assert!(err.starts_with("cannot reach kitty"), "{err}");
+    assert!(err.ends_with("is not a kitty socket of this user"), "{err}");
+}
+
+/// Binds a socket in `dir`, checks that a call reaches it, then returns the listener (now
+/// non-blocking) so a test can see whether a later call connected.
+fn trusted_remote(dir: &TempDir) -> (Remote, UnixListener) {
+    let path = dir.path().join("kitty-1");
+    let listener = bind(&path);
+    listener.set_nonblocking(true).unwrap();
+    (Remote::new(path, uid_of(dir.path())), listener)
+}
+
+fn assert_untrusted_without_connecting(remote: &Remote, listener: &UnixListener) {
+    let err = remote.call("x", &Value::Null, DEADLINE).unwrap_err();
+    assert!(err.ends_with("is not a kitty socket of this user"), "{err}");
+    let accepted = listener.accept().map(|_| ());
+    assert_eq!(accepted.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+}
+
+#[test]
+fn a_socket_in_a_directory_that_became_writable_fails_the_next_call_without_connecting() {
+    let dir = TempDir::new("dir-open");
+    let (remote, listener) = trusted_remote(&dir);
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o777)).unwrap();
+    assert_untrusted_without_connecting(&remote, &listener);
+}
+
+#[test]
+fn a_socket_replaced_by_a_plain_file_fails_the_next_call_without_connecting() {
+    let dir = TempDir::new("replaced");
+    let (remote, listener) = trusted_remote(&dir);
+    let path = remote.path().to_path_buf();
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, b"").unwrap();
+    assert_untrusted_without_connecting(&remote, &listener);
+}
+
+#[test]
+fn a_socket_of_another_owner_fails_the_call_without_connecting() {
+    let dir = TempDir::new("owner");
+    let path = dir.path().join("kitty-1");
+    let listener = bind(&path);
+    listener.set_nonblocking(true).unwrap();
+    let remote = Remote::new(path, uid_of(dir.path()) + 1);
+    assert_untrusted_without_connecting(&remote, &listener);
 }
 
 #[test]
@@ -248,7 +303,7 @@ fn a_zero_deadline_fails_without_sending() {
     let dir = TempDir::new("zero");
     let path = dir.path().join("kitty-1");
     let listener = bind(&path);
-    let got = Remote::new(path).call("x", &Value::Null, Duration::ZERO);
+    let got = remote_at(path).call("x", &Value::Null, Duration::ZERO);
     assert_eq!(got, Err("no reply from kitty in time".to_string()));
     listener.set_nonblocking(true).unwrap();
     let (mut conn, _) = listener.accept().unwrap();
@@ -267,7 +322,7 @@ fn a_silent_kitty_fails_at_the_deadline() {
         done_rx.recv_timeout(Duration::from_secs(5)).ok();
     });
     let start = Instant::now();
-    let got = Remote::new(path).call("x", &Value::Null, Duration::from_millis(50));
+    let got = remote_at(path).call("x", &Value::Null, Duration::from_millis(50));
     let took = start.elapsed();
     done_tx.send(()).unwrap();
     assert_eq!(got, Err("no reply from kitty in time".to_string()));
@@ -291,7 +346,7 @@ fn a_kitty_dribbling_bytes_fails_at_the_overall_deadline() {
         }
     });
     let start = Instant::now();
-    let got = Remote::new(path).call("x", &Value::Null, Duration::from_millis(100));
+    let got = remote_at(path).call("x", &Value::Null, Duration::from_millis(100));
     let took = start.elapsed();
     assert_eq!(got, Err("no reply from kitty in time".to_string()));
     assert!(took >= Duration::from_millis(100), "{took:?}");
@@ -314,7 +369,7 @@ fn a_reply_with_no_terminator_past_the_cap_is_refused() {
             }
         }
     });
-    let got = Remote::new(path).call("x", &Value::Null, DEADLINE);
+    let got = remote_at(path).call("x", &Value::Null, DEADLINE);
     assert_eq!(got, Err("kitty's reply is too large".to_string()));
     h.join().unwrap();
 }
@@ -337,7 +392,7 @@ fn a_full_cap_without_a_terminator_fails_at_once_not_at_the_deadline() {
         done_rx.recv_timeout(Duration::from_secs(10)).ok();
     });
     let start = Instant::now();
-    let got = Remote::new(path).call("x", &Value::Null, Duration::from_secs(5));
+    let got = remote_at(path).call("x", &Value::Null, Duration::from_secs(5));
     let took = start.elapsed();
     done_tx.send(()).unwrap();
     assert_eq!(got, Err("kitty's reply is too large".to_string()));

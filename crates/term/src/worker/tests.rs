@@ -110,7 +110,7 @@ impl FakeKitty {
     }
 
     pub(super) fn remote(&self) -> Remote {
-        Remote::new(self.path.clone())
+        Remote::new(self.path.clone(), fs::metadata(&self.path).unwrap().uid())
     }
 }
 
