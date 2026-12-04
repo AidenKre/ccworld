@@ -18,6 +18,9 @@ pub type Shown = Option<(char, Style, usize)>;
 /// The DEC private modes ccworld sets: cursor shown (25), focus reports (1004), the alternate
 /// screen (1049), synchronized update (2026) and resize reports (2048).
 const MODES: [u16; 5] = [25, 1004, 1049, 2026, 2048];
+/// The OSC 99 keys `notify::notification_bytes` writes: id, chunk done, payload kind,
+/// actions, occasion and sound.
+const NOTICE_KEYS: [&str; 6] = ["i", "d", "p", "a", "o", "s"];
 /// The largest enlargement OSC 66 allows, so no block is wider or taller.
 const MAX_SIDE: usize = 7;
 
@@ -264,6 +267,7 @@ impl Screen {
                 .ok_or_else(|| format!("unknown OSC 66 {meta:?}"))?;
             let mut chars = text.chars();
             match (chars.next(), chars.next()) {
+                (Some(ch), None) if ch.is_control() => Err(format!("raw control char {ch:?}")),
                 (Some(ch), None) => self.put(ch, side, side),
                 _ => Err(format!("unknown OSC 66 text {text:?}")),
             }
@@ -275,18 +279,30 @@ impl Screen {
         }
     }
 
-    /// One OSC 99 chunk: a title with `d=0` is held until the body with `d=1` and the same
-    /// id, which records the notice.
+    /// One OSC 99 chunk, with only the keys `notification_bytes` writes: a title with `d=0` is
+    /// held until the body with `d=1` and the same id, which records the notice. A second
+    /// title while one waits is an error.
     fn notice(&mut self, meta: &str, text: &str) -> Result<(), String> {
         let unknown = || format!("unknown OSC 99 {meta:?}");
         let mut keys = Vec::new();
         for pair in meta.split(':') {
-            keys.push(pair.split_once('=').ok_or_else(unknown)?);
+            let (name, value) = pair.split_once('=').ok_or_else(unknown)?;
+            if !NOTICE_KEYS.contains(&name) {
+                return Err(format!("unknown OSC 99 key {name:?} in {meta:?}"));
+            }
+            keys.push((name, value));
         }
         let key = |k: &str| keys.iter().find(|(name, _)| *name == k).map(|(_, v)| *v);
         let id = key("i").ok_or_else(unknown)?;
         match (key("p"), key("d")) {
-            (Some("title"), Some("0")) => self.title = Some((id.to_owned(), text.to_owned())),
+            (Some("title"), Some("0")) => {
+                if let Some((held, _)) = &self.title {
+                    return Err(format!(
+                        "notice title {id:?} while {held:?} waits for its body"
+                    ));
+                }
+                self.title = Some((id.to_owned(), text.to_owned()));
+            }
             (Some("body"), Some("1")) => match self.title.take() {
                 Some((held, title)) if held == id => self.notices.push(Notification {
                     id: held,

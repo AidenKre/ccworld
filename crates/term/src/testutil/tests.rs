@@ -293,6 +293,40 @@ fn an_error_leaves_what_was_played_before_it() {
 }
 
 #[test]
+fn a_notice_chunk_with_a_key_notification_bytes_never_writes_is_an_error() {
+    let out = "\x1b]99;i=a:d=0:p=title:w=1;t\x1b\\";
+    assert_eq!(
+        error(out),
+        "unknown OSC 99 key \"w\" in \"i=a:d=0:p=title:w=1\""
+    );
+    let body = "\x1b]99;i=a:d=0:p=title;t\x1b\\\x1b]99;i=a:d=1:p=body:u=2;b\x1b\\";
+    assert_eq!(
+        error(body),
+        "unknown OSC 99 key \"u\" in \"i=a:d=1:p=body:u=2\""
+    );
+}
+
+#[test]
+fn a_second_title_before_the_first_body_is_an_error() {
+    let out = "\x1b]99;i=a:d=0:p=title;t\x1b\\\x1b]99;i=b:d=0:p=title;u\x1b\\";
+    assert_eq!(
+        error(out),
+        "notice title \"b\" while \"a\" waits for its body"
+    );
+}
+
+#[test]
+fn a_control_char_in_an_enlarged_write_is_an_error() {
+    let s = pen(A);
+    assert_eq!(
+        error(&format!("{s}\x1b]66;s=2;\r\x07")),
+        "raw control char '\\r'"
+    );
+    let c1 = format!("{s}\x1b]66;s=2;\u{9b}\x07");
+    assert_eq!(error(&c1), "raw control char '\\u{9b}'");
+}
+
+#[test]
 fn only_the_alt_screen_mode_blanks_the_screen() {
     let mut s = Screen::new(6, 2);
     s.play(format!("{}keep", pen(A)).as_bytes());

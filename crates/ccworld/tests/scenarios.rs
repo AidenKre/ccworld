@@ -99,7 +99,8 @@ mod world {
         shown: Option<Frame>,
         replies: VecDeque<Input>,
         keys: VecDeque<Input>,
-        pub(super) last: Vec<u8>,
+        /// Every write, oldest first.
+        pub(super) writes: Vec<Vec<u8>>,
     }
 
     impl Term {
@@ -110,7 +111,7 @@ mod world {
                 shown: None,
                 replies: VecDeque::new(),
                 keys: VecDeque::new(),
-                last: Vec::new(),
+                writes: Vec::new(),
             };
             t.write(ENTER);
             t
@@ -118,7 +119,7 @@ mod world {
 
         pub(super) fn write(&mut self, bytes: &[u8]) {
             self.screen.play(bytes);
-            self.last = bytes.to_vec();
+            self.writes.push(bytes.to_vec());
         }
 
         /// Gives the screen back the way the real adapter does: `LEAVE` last.
@@ -476,15 +477,22 @@ fn a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once()
 /// screen is gone.
 #[test]
 fn q_quits_and_the_last_bytes_leave_the_alternate_screen() {
-    let mut w = World::new("busy", start() - 5_000, true);
+    // Idle, so the panel reads `idle Ns` and any frame drawn after `q` would differ.
+    let mut w = World::new("idle", start() - 5_000, true);
     w.tick_at(start());
     assert!(w.term.screen.alt_screen());
     assert!(!w.term.screen.cursor_visible());
+    let before = w.term.writes.len();
     w.press(Key::Char('q'));
-    w.advance(TICK_MS);
+    w.advance(2_000);
     assert!(w.app.quit_requested());
+    assert_eq!(
+        w.term.writes.len(),
+        before,
+        "nothing is drawn once q is read"
+    );
     w.term.close();
-    assert_eq!(w.term.last, LEAVE);
+    assert_eq!(w.term.writes[before..], [LEAVE.to_vec()]);
     assert!(!w.term.screen.alt_screen());
     assert!(w.term.screen.cursor_visible());
 }
