@@ -10,9 +10,8 @@ use crate::render::octant::{TextCell, encode, overlay_text};
 use crate::ui::hud::{Hud, draw_hud};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
-use crate::ui::ships::{Placed, ship_draws, spotlight_target};
+use crate::ui::ships::{Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
-use crate::world::layout::Layout;
 use crate::world::scene::{Scene, SceneInput};
 
 /// The window background.
@@ -87,8 +86,8 @@ pub struct ComposeInput<'a> {
 pub struct Composer {
     /// One scene per pixel multiplier used so far.
     scenes: Vec<(i32, Scene)>,
-    /// Which slot each session holds.
-    layout: Layout,
+    /// Which slot each session holds and when its effects began.
+    harbour: Harbour,
     /// (id, x, y) of every drawn ship's spotlight spot, in picture pixels.
     positions: Vec<(String, i32, i32)>,
 }
@@ -123,7 +122,7 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
-        let placed = ship_draws(view, &mut self.layout);
+        let placed = ship_draws(view, &mut self.harbour, input.t_ms);
         let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, input.selected)

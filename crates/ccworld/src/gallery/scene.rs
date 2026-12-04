@@ -5,6 +5,7 @@
 
 use super::{Entry, RgbFrame};
 use crate::world::canvas::Canvas;
+use crate::world::effects::ShipFx;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::scene::{Scene, SceneInput};
@@ -116,6 +117,8 @@ fn fleet() -> Vec<ShipDraw> {
                 wake: matches!(doing, Doing::Working),
                 cable: matches!(doing, Doing::Resting),
                 phase: 300 * i32::try_from(seed).unwrap_or(0),
+                key: seed,
+                fx: ShipFx::default(),
             }
         })
         .collect()

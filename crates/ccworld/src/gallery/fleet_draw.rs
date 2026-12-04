@@ -5,6 +5,7 @@
 
 use super::{Entry, Rgb, RgbFrame};
 use crate::world::canvas::Canvas;
+use crate::world::effects::ShipFx;
 use crate::world::fixed::{Fx, ONE, fx, mul};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
 use crate::world::geo::{LandMask, SNOW, View};
@@ -115,6 +116,7 @@ fn look(rig: Rig, sails: Sails, flag: bool) -> ShipLook {
 fn ship_at(view: &View, at: (i32, i32), look: ShipLook) -> ShipDraw {
     let (x, y) = view.to_world(at.0, at.1);
     ShipDraw {
+        key: look.seed,
         look,
         x,
         y,
@@ -122,6 +124,7 @@ fn ship_at(view: &View, at: (i32, i32), look: ShipLook) -> ShipDraw {
         wake: false,
         cable: false,
         phase: 0,
+        fx: ShipFx::default(),
     }
 }
 

@@ -1,6 +1,7 @@
 use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
+use super::super::effects::ShipFx;
 use super::super::fixed::{Fx, ONE, fx};
 use super::super::geo::{CX, CY, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len, ship_sprite};
@@ -32,6 +33,8 @@ fn ship(rig: Rig, x: Fx, y: Fx) -> ShipDraw {
         wake: false,
         cable: false,
         phase: 0,
+        key: 3,
+        fx: ShipFx::default(),
     }
 }
 

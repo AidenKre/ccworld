@@ -348,14 +348,25 @@ fn pow_unit_clamps_its_inputs() {
 }
 
 #[test]
-fn secs_wraps_every_hour() {
+fn secs_wraps_with_the_scene_clock() {
+    assert_eq!(CLOCK_WRAP_MS, 54_672_000);
     assert_eq!(secs(0), 0);
     assert_eq!(secs(500), HALF);
     assert_eq!(secs(1_000), ONE);
-    assert_eq!(secs(3_599_999), 921_599);
-    assert_eq!(secs(3_600_000), 0);
-    assert_eq!(secs(3_601_000), ONE);
-    assert_eq!(secs(u64::MAX), 397_213);
+    assert_eq!(secs(CLOCK_WRAP_MS - 1), 13_996_031);
+    assert_eq!(secs(CLOCK_WRAP_MS), 0);
+    assert_eq!(secs(CLOCK_WRAP_MS + 1_000), ONE);
+    assert_eq!(secs(u64::MAX), 9_183_133);
+}
+
+#[test]
+fn every_second_build_period_divides_the_wrap() {
+    for period_ms in [
+        400, 800, 2_000, 4_000, 8_000, 16_000, 272_000, 804_000, 1_608_000,
+    ] {
+        assert_eq!(CLOCK_WRAP_MS % period_ms, 0, "{period_ms} ms");
+    }
+    assert_ne!(CLOCK_WRAP_MS % 5_000, 0);
 }
 
 #[test]

@@ -89,8 +89,8 @@ fn plain(segs: &[Seg]) -> String {
 }
 
 /// Where the ships of `v` are drawn at k, found by painting them on a scene of their own.
-fn reference(layout: &mut Layout, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<DrawnShip>) {
-    let placed = ship_draws(v, layout);
+fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<DrawnShip>) {
+    let placed = ship_draws(v, harbour, 0);
     let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
     let drawn = Scene::new(k)
         .paint(&SceneInput {
@@ -163,7 +163,7 @@ fn too_small_is_black_with_one_centred_message() {
 fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     let v = two();
     let f = draw(&v, Some("s1"), (150, 45), NONE);
-    let (placed, drawn) = reference(&mut Layout::new(), &v, 1);
+    let (placed, drawn) = reference(&mut Harbour::default(), &v, 1);
     assert_eq!(placed.len(), 2);
     assert!(text(&f, 2).contains("2 sessions"), "{}", text(&f, 2));
     assert!(text(&f, 1).trim().is_empty() && text(&f, 0).trim().is_empty());
@@ -234,16 +234,16 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
         .map(|i| session(&format!("s{i}"), &format!("n{i}"), blocked(10 + i)))
         .collect();
     let mut c = Composer::new();
-    let mut layout = Layout::new();
+    let mut harbour = Harbour::default();
     c.compose(&input(&view(ships.clone()), None), 136, 40, NONE);
-    reference(&mut layout, &view(ships.clone()), 1);
+    reference(&mut harbour, &view(ships.clone()), 1);
     // The ninth blocked ship comes first in the list but the pier is full.
     ships.insert(0, session("s0", "n0", blocked(99)));
     let v = view(ships);
     let f = c.compose(&input(&v, Some("s8")), 136, 40, NONE);
     let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
     assert_eq!(ids, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
-    let (placed, drawn) = reference(&mut layout, &v, 1);
+    let (placed, drawn) = reference(&mut harbour, &v, 1);
     assert_eq!(placed.iter().map(|p| p.ship_idx).min(), Some(1));
     for (i, p) in placed.iter().enumerate() {
         assert_eq!(c.positions()[i].1, drawn[i].spot.0);
@@ -272,7 +272,7 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
 fn fine_frames_scale_the_label_chars() {
     let v = two();
     let f = draw(&v, None, (272, 80), SCALE);
-    let (placed, drawn) = reference(&mut Layout::new(), &v, 2);
+    let (placed, drawn) = reference(&mut Harbour::default(), &v, 2);
     let (col, row) = label_cells(&v, &placed, &drawn, 2)[0];
     let first = plain(&ship_label(&v.ships[placed[0].ship_idx], NOW_MS, &utc))
         .chars()
@@ -376,4 +376,26 @@ fn tone_colours_and_the_scene_cache() {
     scene_for(&mut scenes, 1);
     assert_eq!(scenes.len(), 2);
     assert_eq!(scene_for(&mut scenes, 2).view().k, 2);
+}
+
+#[test]
+fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
+    let mut c = Composer::new();
+    let at = |v, t_ms| ComposeInput {
+        t_ms,
+        ..input(v, None)
+    };
+    let calm = two();
+    c.compose(&at(&calm, 0), 136, 40, NONE);
+    assert_eq!(c.harbour.fx.len(), 2);
+    let err = Activity::Error {
+        message: "x".into(),
+        since_ms: NOW_MS,
+    };
+    let v = view(vec![session("s2", "web", err)]);
+    c.compose(&at(&v, 1_000), 136, 40, NONE);
+    c.compose(&at(&v, 1_400), 136, 40, NONE);
+    assert_eq!(c.harbour.fx.len(), 1);
+    let fx = c.harbour.fx.ship_fx(&v.ships[0], &v, 1_400);
+    assert_eq!(fx.error_ms, Some(400));
 }
