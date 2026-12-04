@@ -291,3 +291,21 @@ fn an_error_leaves_what_was_played_before_it() {
     );
     assert_eq!(s.row_text(0), "ab");
 }
+
+#[test]
+fn only_the_alt_screen_mode_blanks_the_screen() {
+    let mut s = Screen::new(6, 2);
+    s.play(format!("{}keep", pen(A)).as_bytes());
+    s.play(b"\x1b[?1004h\x1b[?2048h\x1b[?25l\x1b[?2026h\x1b[?2026l\x1b[?25h\x1b[?2048l\x1b[?1004l");
+    assert_eq!(s.row_text(0), "keep");
+}
+
+#[test]
+fn writing_into_an_enlarged_char_low_on_the_screen_erases_all_of_it() {
+    let mut s = Screen::new(4, 12);
+    s.play(format!("\x1b[11;2H{}\x1b]66;s=2;X\x07", pen(A)).as_bytes());
+    assert_eq!(s.cells().iter().filter(|c| c.is_some()).count(), 4);
+    s.play(b"\x1b[12;3Hy");
+    assert_eq!(s.cells().iter().filter(|c| c.is_some()).count(), 1);
+    assert_eq!(s.row_text(11), "  y");
+}
