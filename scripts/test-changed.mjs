@@ -3,8 +3,10 @@
 //
 // A changed file under a crate's src/ runs the unit tests of its module
 // (crates/term/src/diff/rows.rs runs `diff::rows::`), widened one module at a time until some
-// test matches, so a file whose tests live in its parent still gets them. A crate root runs
-// the whole crate. Every integration test under crates/*/tests/ always runs: they check the
+// test matches, so a file whose tests live in its parent still gets them. A crate root, its
+// Cargo.toml, a non-Rust file under src/ (an include_str! input) or the workspace Cargo.toml
+// or Cargo.lock runs the whole crate (the last, every crate), and so does every crate that
+// depends on a changed one, transitively. Every integration test under crates/*/tests/ always runs: they check the
 // whole tree (the module boundaries, the binary starting) and take seconds. The whole suite,
 // measured for coverage, runs in CI's `make check-full`.
 //
@@ -26,15 +28,37 @@ const cargo = (args, capture = false) => {
   return r.stdout ?? '';
 };
 
-for (const dir of readdirSync('crates').sort()) {
-  const pkg = /^name\s*=\s*"([^"]+)"/m.exec(readFileSync(`crates/${dir}/Cargo.toml`, 'utf8'))?.[1];
-  const filters = new Set();
+const crates = readdirSync('crates').sort().map((dir) => {
+  const manifest = readFileSync(`crates/${dir}/Cargo.toml`, 'utf8');
+  return { dir, manifest, pkg: /^name\s*=\s*"([^"]+)"/m.exec(manifest)?.[1], filters: new Set() };
+});
+const everything = changed.some((f) => f === 'Cargo.toml' || f === 'Cargo.lock');
+for (const { dir, filters } of crates) {
+  if (everything || changed.includes(`crates/${dir}/Cargo.toml`)) filters.add('');
   for (const file of changed) {
-    if (!file.startsWith(`crates/${dir}/src/`) || !file.endsWith('.rs')) continue;
+    if (!file.startsWith(`crates/${dir}/src/`)) continue;
+    // An include_str!/include_bytes! input is no module and can break any test of its crate.
+    if (!file.endsWith('.rs')) {
+      filters.add('');
+      continue;
+    }
     const parts = file.slice(`crates/${dir}/src/`.length, -3).split('/');
     if (parts.at(-1) === 'mod' || (parts.length === 1 && ['lib', 'main'].includes(parts[0]))) parts.pop();
     filters.add(parts.length === 0 || parts[0] === 'bin' ? '' : parts.join('::') + '::');
   }
+}
+for (let grew = true; grew; ) {
+  grew = false;
+  for (const dep of crates.filter((c) => c.filters.size > 0)) {
+    for (const c of crates) {
+      if (c.filters.has('') || !new RegExp(`^\\s*${dep.pkg}\\b`, 'm').test(c.manifest)) continue;
+      c.filters.add('');
+      grew = true;
+    }
+  }
+}
+
+for (const { pkg, filters } of crates) {
   if (!pkg || filters.size === 0) continue;
   const unit = ['-p', pkg, '--lib', '--bins'];
   let narrowed = [];
