@@ -1,0 +1,230 @@
+// Tests for mutation-gate.mjs in its two CI modes (docs/decisions/0010): a shard records its
+// counts, and check-full sums every shard's record. Each test builds a throwaway git
+// repository and runs the script there, so nothing here reads this repository or cargo.
+// Run with `node --test scripts/`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const GATE = fileURLToPath(new URL('./mutation-gate.mjs', import.meta.url));
+const EMPTY_DIFF = createHash('sha256').update('').digest('hex');
+
+const repo = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gate-'));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+  git('init', '-q');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base');
+  return dir;
+};
+
+const run = (dir, env) =>
+  spawnSync('node', [GATE, '--min', '80', '--base', 'HEAD'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, ...env },
+  });
+
+const shard = (shardsDir, k, of, counts, extra = {}) => {
+  mkdirSync(shardsDir, { recursive: true });
+  const record = { shard: k, of, diff: EMPTY_DIFF, caught: 0, missed: 0, timeout: 0, unviable: 0, missedLines: [], ...counts, ...extra };
+  writeFileSync(join(shardsDir, `shard-${k}.json`), JSON.stringify(record));
+};
+
+const fourShards = (dir, counts) => {
+  const shards = join(dir, 'shards');
+  counts.forEach((c, k) => shard(shards, k, 4, c));
+  return shards;
+};
+
+test('a shard with nothing to mutate records zero counts for the change it saw', () => {
+  const dir = repo();
+  const r = run(dir, { MUTATION_SHARD: '2/4' });
+  assert.equal(r.status, 0, r.stderr);
+  const record = JSON.parse(readFileSync(join(dir, 'target/mutants-shards/shard-2.json'), 'utf8'));
+  assert.deepEqual(record, { shard: 2, of: 4, diff: EMPTY_DIFF, caught: 0, missed: 0, timeout: 0, unviable: 0, missedLines: [] });
+});
+
+test('a shard that cannot run leaves no record, not even one from an earlier run', () => {
+  const dir = repo();
+  shard(join(dir, 'target/mutants-shards'), 1, 4, { caught: 9 });
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  // Only node and git on the PATH: cargo cannot be found, as when a shard breaks before its record.
+  const path = `${dirname(process.execPath)}:/usr/bin:/bin`;
+  const r = run(dir, { MUTATION_SHARD: '01/4', PATH: path });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /could not start cargo mutants/);
+  assert.equal(existsSync(join(dir, 'target/mutants-shards/shard-1.json')), false);
+});
+
+test('a shard named outside 0..n-1 cannot run', () => {
+  for (const bad of ['4/4', '1/0', 'one/4', '1/4/2']) {
+    const r = run(repo(), { MUTATION_SHARD: bad });
+    assert.equal(r.status, 2, bad);
+    assert.match(r.stderr, /MUTATION_SHARD/);
+  }
+});
+
+test('summed shards above the minimum pass with the usual score line and every missed line', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [
+    { caught: 10, missed: 1, unviable: 3, missedLines: ['a.rs:1:1: replace f -> bool with true'] },
+    { caught: 5, timeout: 1 },
+    { caught: 3, missed: 1, missedLines: ['b.rs:2:3: replace + with -'] },
+    {},
+  ]);
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^MISSED {3}a\.rs:1:1: replace f -> bool with true$/m);
+  assert.match(r.stdout, /^MISSED {3}b\.rs:2:3: replace \+ with -$/m);
+  assert.match(r.stdout, /^mutation-gate: 19 of 21 mutants caught \(90\.5%\), minimum 80%$/m);
+});
+
+test('summed shards below the minimum fail and print every missed line, not a file to look in', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [
+    { caught: 4, missed: 1, missedLines: ['a.rs:1:1: replace f -> bool with true'] },
+    { caught: 3, missed: 1, missedLines: ['b.rs:2:3: replace + with -'] },
+    { missed: 1, missedLines: ['c.rs:4:5: delete !'] },
+    { caught: 1 },
+  ]);
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^mutation-gate: 8 of 11 mutants caught \(72\.7%\), minimum 80%$/m);
+  for (const l of ['a.rs:1:1: replace f -> bool with true', 'b.rs:2:3: replace + with -', 'c.rs:4:5: delete !']) {
+    assert.ok(r.stderr.includes('MISSED   ' + l), l);
+  }
+  assert.doesNotMatch(r.stderr, /missed\.txt/);
+});
+
+test('a shard record with a negative or fractional count cannot be summed', () => {
+  for (const bad of [{ caught: -1 }, { missed: 1.5 }, { unviable: -2 }]) {
+    const dir = repo();
+    const shards = fourShards(dir, [{ caught: 9 }, {}, {}, {}]);
+    shard(shards, 2, 4, bad);
+    const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+    assert.equal(r.status, 2, JSON.stringify(bad));
+    assert.match(r.stderr, /shard 2's record is damaged/);
+  }
+});
+
+// A stand-in for cargo-mutants: it logs its arguments, then writes the report kept for its
+// shard (`all` when unsharded) where cargo-mutants would, and exits 2 when a mutant was missed.
+const fakeCargo = (reports) => {
+  const bin = mkdtempSync(join(tmpdir(), 'fake-cargo-'));
+  for (const [k, { outcomes, missed }] of Object.entries(reports)) {
+    writeFileSync(join(bin, `outcomes-${k}.json`), JSON.stringify({ outcomes: [], total_mutants: 0, success: 0, ...outcomes }));
+    if (missed) writeFileSync(join(bin, `missed-${k}.txt`), missed.map((l) => l + '\n').join(''));
+  }
+  const script = `#!/bin/sh
+echo "$*" >> "${bin}/args.log"
+k=all
+while [ $# -gt 0 ]; do [ "$1" = --shard ] && k=\${2%/*}; shift; done
+mkdir -p target/mutants.out
+cp "${bin}/outcomes-$k.json" target/mutants.out/outcomes.json
+if [ -f "${bin}/missed-$k.txt" ]; then cp "${bin}/missed-$k.txt" target/mutants.out/missed.txt; exit 2; fi
+`;
+  writeFileSync(join(bin, 'cargo'), script, { mode: 0o755 });
+  return bin;
+};
+
+test('four real shard runs sum to the same verdict as one unsharded run', () => {
+  const counts = [
+    { caught: 5, missed: 1, timeout: 0, unviable: 2 },
+    { caught: 3, missed: 0, timeout: 1, unviable: 0 },
+    { caught: 2, missed: 2, timeout: 0, unviable: 1 },
+    { caught: 0, missed: 0, timeout: 0, unviable: 0 },
+  ];
+  const missed = [['a.rs:1:1: replace f -> bool with true'], null, ['b.rs:2:3: replace + with -', 'b.rs:9:1: delete !'], null];
+  const all = { caught: 10, missed: 3, timeout: 1, unviable: 3 };
+  const bin = fakeCargo({
+    ...Object.fromEntries(counts.map((c, k) => [k, { outcomes: c, missed: missed[k] }])),
+    all: { outcomes: all, missed: missed.flat().filter(Boolean) },
+  });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  const env = { PATH: `${bin}:${process.env.PATH}` };
+
+  for (let k = 0; k < 4; k++) {
+    const r = run(dir, { ...env, MUTATION_SHARD: `${k}/4` });
+    assert.equal(r.status, 0, r.stderr);
+    const record = JSON.parse(readFileSync(join(dir, `target/mutants-shards/shard-${k}.json`), 'utf8'));
+    assert.deepEqual({ ...record, diff: undefined }, { shard: k, of: 4, diff: undefined, ...counts[k], missedLines: missed[k] ?? [] });
+  }
+  const args = readFileSync(join(bin, 'args.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(
+    args.map((a) => /--shard (\S+)/.exec(a)?.[1]),
+    ['0/4', '1/4', '2/4', '3/4'],
+  );
+  assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
+
+  const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
+  const whole = run(dir, env);
+  const line = /^mutation-gate: 11 of 14 mutants caught \(78\.6%\), minimum 80%$/m;
+  assert.equal(summed.status, 1);
+  assert.equal(whole.status, 1);
+  assert.match(summed.stderr, line);
+  assert.match(whole.stderr, line);
+  assert.doesNotMatch(readFileSync(join(bin, 'args.log'), 'utf8').trim().split('\n').at(-1), /--shard/);
+});
+
+test('exactly the minimum passes', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [{ caught: 4 }, { missed: 1 }, {}, {}]);
+  assert.equal(run(dir, { MUTATION_SHARDS_FROM: shards }).status, 0);
+});
+
+test('shards that found nothing to mutate pass', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [{}, {}, {}, { unviable: 2 }]);
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /no viable mutants/);
+});
+
+test('a missing shard is a failure to run, never an empty pass', () => {
+  const dir = repo();
+  const shards = join(dir, 'shards');
+  for (const k of [0, 1, 3]) shard(shards, k, 4, {});
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /shard 2 of 4 has no record/);
+});
+
+test('no shard reports at all is a failure to run', () => {
+  const dir = repo();
+  assert.equal(run(dir, { MUTATION_SHARDS_FROM: join(dir, 'absent') }).status, 2);
+  mkdirSync(join(dir, 'empty'));
+  assert.equal(run(dir, { MUTATION_SHARDS_FROM: join(dir, 'empty') }).status, 2);
+});
+
+test('shards that disagree on how many there are cannot be summed', () => {
+  const dir = repo();
+  const shards = join(dir, 'shards');
+  shard(shards, 0, 2, {});
+  shard(shards, 1, 3, {});
+  shard(shards, 2, 3, {});
+  assert.equal(run(dir, { MUTATION_SHARDS_FROM: shards }).status, 2);
+});
+
+test('a shard that tested a different change cannot be summed', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [{}, {}, {}, {}]);
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /tested a different change/);
+});
+
+test('a damaged shard report cannot be summed', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [{}, {}, {}, {}]);
+  writeFileSync(join(shards, 'shard-1.json'), '{"shard":1');
+  assert.equal(run(dir, { MUTATION_SHARDS_FROM: shards }).status, 2);
+  shard(shards, 1, 4, { caught: '3' });
+  assert.equal(run(dir, { MUTATION_SHARDS_FROM: shards }).status, 2);
+});

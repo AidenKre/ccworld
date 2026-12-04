@@ -10,5 +10,9 @@ publish.workspace = true
 [dependencies]
 ccworld-json.workspace = true
 
+[features]
+# Test support (`testutil::Screen`) for the app's integration tests; never in a release build.
+testutil = []
+
 [lints]
 workspace = true

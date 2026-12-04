@@ -1,3 +1,223 @@
-//! The heads-up display: totals, usage and notices.
+//! The heads-up display: the top bar with usage, fleet totals and notices, and the boxed
+//! two-line detail panel for the selected session, which also hosts the rename prompt.
 //!
-//! Must not know: files, terminal bytes.
+//! Must not know: files, terminal bytes, colours, notice wording (it places the strings it is
+//! given) or where the picture ends.
+
+use super::labels::TextGrid;
+use super::rename::RenameState;
+use super::text::{OffsetAt, SEP, Seg, Tone, detail_lines, top_bar, truncate};
+use crate::model::types::{FleetView, Session};
+use crate::text::{clean, width};
+
+/// Everything the display shows, borrowed for one frame.
+pub struct Hud<'a> {
+    /// The fleet: usage, totals.
+    pub view: &'a FleetView,
+    /// The session the panel describes.
+    pub selected: Option<&'a Session>,
+    /// The rename editor, when open.
+    pub rename: Option<&'a RenameState>,
+    /// Notices for the right of the top bar, already in plain words.
+    pub notices: &'a [String],
+    /// The clock, in milliseconds.
+    pub now_ms: u64,
+    /// UTC offset in force at an instant.
+    pub offset_at: OffsetAt<'a>,
+}
+
+/// The keys, shown centred on the panel's bottom border.
+pub const KEYS_HINT: &str = "hjkl move · Tab next · Enter go · r rename · q quit";
+/// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
+pub const MIN_NOTICE_COLS: u16 = 12;
+/// Blank columns kept between the top bar and the notices.
+const NOTICE_GAP: u16 = 3;
+/// Longest session name shown in the panel, in cells.
+const NAME_MAX: usize = 40;
+/// Shown on the panel's second row at the right when a session is selected.
+const SWITCH_HINT: &str = "Enter: switch to it";
+/// Shown at the right of the second row while renaming.
+const RENAME_HINT: &str = "Enter save · Esc cancel";
+/// Shown on the panel when no session exists.
+const EMPTY_TEXT: &str = "no Claude Code sessions running";
+
+/// Cells a run of segments occupies.
+fn cells(segs: &[Seg]) -> usize {
+    segs.iter().map(|(t, _)| width(t)).sum()
+}
+
+/// The segments cut to `max` cells, ending in `…` where text was cut.
+fn fit(segs: &[Seg], max: usize) -> Vec<Seg> {
+    let mut out = Vec::new();
+    let mut left = max;
+    for (text, tone) in segs {
+        if left == 0 {
+            break;
+        }
+        let part = truncate(text, left);
+        left = left.saturating_sub(width(&part));
+        let cut = part != *text;
+        out.push((part, *tone));
+        if cut {
+            break;
+        }
+    }
+    out
+}
+
+/// `n` copies of `s` in the dim tone.
+fn dim(s: &str, n: usize) -> Seg {
+    (s.repeat(n), Tone::Dim)
+}
+
+/// A cleaned, shortened session name.
+fn name_of(s: &str) -> String {
+    truncate(&clean(s), NAME_MAX)
+}
+
+/// Draws the top bar on row 0 and the detail panel on the last three rows. Other rows are not
+/// touched. A grid too small for the panel gets nothing.
+pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
+    let (w, rows) = (usize::from(grid.cols()), grid.rows());
+    if w < 40 || rows < 5 {
+        return;
+    }
+    draw_top(grid, hud);
+    let top = rows - 3;
+    let lines = hud
+        .selected
+        .map(|s| detail_lines(s, hud.view, hud.now_ms, hud.offset_at));
+    let name = hud
+        .selected
+        .map_or_else(|| "ccworld".to_string(), |s| name_of(&s.name));
+    let one = lines.as_ref().map(|l| l.0.as_slice());
+    grid.put(0, top, &title_row(w, &name, one));
+    grid.put(0, top + 1, &body_row(w, hud, lines.as_ref().map(|l| &l.1)));
+    grid.put(0, top + 2, &bottom_row(w));
+}
+
+/// Row 0: the bar from column 1, the notices flush right.
+fn draw_top(grid: &mut TextGrid, hud: &Hud) {
+    let w = grid.cols();
+    let bar = fit(
+        &top_bar(hud.view, hud.now_ms, hud.offset_at),
+        usize::from(w) - 2,
+    );
+    let end = grid.put(1, 0, &bar);
+    let notices: Vec<String> = hud
+        .notices
+        .iter()
+        .map(|n| clean(n))
+        .filter(|n| !n.is_empty())
+        .collect();
+    if notices.is_empty() {
+        return;
+    }
+    if let Some((start, text)) = place_notice(end, w - 1, &notices.join(SEP)) {
+        grid.put(start, 0, &[(text, Tone::Alert)]);
+    }
+}
+
+/// Where the notice text goes: it ends at `edge` (the column of the panel's right border),
+/// starts at least `NOTICE_GAP` after the bar's end `end`, and is cut to fit. `None` when fewer
+/// than `MIN_NOTICE_COLS` remain.
+fn place_notice(end: u16, edge: u16, text: &str) -> Option<(u16, String)> {
+    let room = edge.saturating_sub(end + NOTICE_GAP);
+    if room < MIN_NOTICE_COLS {
+        return None;
+    }
+    let text = truncate(text, usize::from(room));
+    let start = edge - u16::try_from(width(&text)).unwrap_or(room);
+    Some((start, text))
+}
+
+/// The panel's top border: `╭─ name ── line one ───╮`, `w` cells.
+fn title_row(w: usize, name: &str, one: Option<&[Seg]>) -> Vec<Seg> {
+    let mut out = vec![dim("╭─ ", 1), (name.to_string(), Tone::Bright)];
+    if let Some(one) = one {
+        out.push(dim(" ── ", 1));
+        // Room is kept for the closing space and the corner.
+        let room = w.saturating_sub(cells(&out) + 2);
+        out.extend(fit(one, room));
+    }
+    out.push(dim(" ", 1));
+    let fill = w.saturating_sub(cells(&out) + 1);
+    out.push(dim("─", fill));
+    out.push(dim("╮", 1));
+    out
+}
+
+/// The last `max` cells of `s`, led by `…` when something was dropped; a wide char is never
+/// split.
+fn tail_of(s: &str, max: usize) -> String {
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let mut used = 1;
+    let mut kept: Vec<char> = Vec::new();
+    for c in s.chars().rev() {
+        used += width(c.encode_utf8(&mut [0; 4]));
+        if used > max {
+            break;
+        }
+        kept.push(c);
+    }
+    let mut out = String::from("…");
+    out.extend(kept.iter().rev());
+    out
+}
+
+/// The panel's inner row: line two, or the rename prompt, or the empty-fleet words.
+fn body_row(w: usize, hud: &Hud, two: Option<&Vec<Seg>>) -> Vec<Seg> {
+    let hint = match (hud.rename, two) {
+        (Some(_), _) => RENAME_HINT,
+        (None, Some(_)) => SWITCH_HINT,
+        (None, None) => "",
+    };
+    let hint_w = width(hint);
+    let room = w.saturating_sub(4 + hint_w + usize::from(hint_w > 0));
+    let content = if let Some(r) = hud.rename {
+        let name = hud
+            .selected
+            .map_or_else(|| name_of(&r.id), |s| name_of(&s.name));
+        let lead = format!("rename {name}: ");
+        // The cursor takes one cell; the typed text keeps what is left, from its end.
+        let left = room.saturating_sub(width(&lead) + 1);
+        vec![
+            ("rename ".to_string(), Tone::Quiet),
+            (name, Tone::Bright),
+            (": ".to_string(), Tone::Quiet),
+            (tail_of(&clean(&r.buffer), left), Tone::Text),
+            ("\u{258F}".to_string(), Tone::Alert),
+        ]
+    } else if let Some(two) = two {
+        two.clone()
+    } else {
+        vec![(EMPTY_TEXT.to_string(), Tone::Quiet)]
+    };
+    let mut out = vec![dim("│ ", 1)];
+    out.extend(fit(&content, room));
+    let tail = vec![(hint.to_string(), Tone::Dim), dim(" │", 1)];
+    let gap = w.saturating_sub(cells(&out) + cells(&tail));
+    out.push((" ".repeat(gap), Tone::Text));
+    out.extend(tail);
+    out
+}
+
+/// The panel's bottom border with the key hint centred.
+fn bottom_row(w: usize) -> Vec<Seg> {
+    let inner = w - 2;
+    let hint = truncate(&format!(" {KEYS_HINT} "), inner);
+    let rest = inner - width(&hint);
+    let left = rest / 2;
+    vec![
+        dim("╰", 1),
+        dim("─", left),
+        (hint, Tone::Dim),
+        dim("─", rest - left),
+        dim("╯", 1),
+    ]
+}
+
+#[cfg(test)]
+mod tests;
