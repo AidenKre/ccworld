@@ -163,6 +163,18 @@ impl App {
         }
     }
 
+    /// How much the app holds that must stay bounded: `(live sessions, held notices, focus checks
+    /// remembered, ids with events waiting for a file, notifier keys)`, for the soak test.
+    pub fn sizes(&self) -> (usize, usize, usize, usize, usize) {
+        (
+            self.fleet.live_ids().len(),
+            self.held.len(),
+            self.asked.len(),
+            self.fleet.pending_ids(),
+            self.notifier.keys_len(),
+        )
+    }
+
     /// Whether the person asked to quit.
     pub fn quit_requested(&self) -> bool {
         self.quit
