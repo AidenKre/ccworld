@@ -294,8 +294,9 @@ fn run_drops_the_terminal_before_writing_an_error() {
     let code = run_args(&[], &mut ctx);
     assert_eq!(code, 1);
     assert!(String::from_utf8(err.1).unwrap().contains("screen gone"));
+    // `writeln!` writes the message and the newline separately.
     assert_eq!(
-        *shared.log.borrow(),
+        shared.log.borrow()[..2],
         ["terminal restored", "stderr written"]
     );
 }
