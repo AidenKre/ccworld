@@ -30,15 +30,42 @@ env:
   BEFORE: ${{ github.event.before }}
 
 jobs:
-  # Mutation testing of the change, split across four runners (docs/decisions/0010). A shard
-  # only records its counts; check-full sums them and applies the minimum.
+  # Lists the change's mutants and picks how many runners test them: one per 60 mutants, from
+  # 1 to 16 (docs/decisions/0012). Listing parses the source and builds nothing.
+  mutants-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-mutants@27.1.0
+
+      - name: Plan the shards
+        id: plan
+        run: |
+          shards="$(node scripts/mutation-gate.mjs --plan --base "$(scripts/ci-base.sh)")"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+  # Mutation testing of the change, one shard per runner. A shard only records its counts;
+  # check-full sums them and applies the minimum.
   mutants:
+    needs: mutants-plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: ${{ fromJSON(needs.mutants-plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,7 +94,7 @@ jobs:
           retention-days: 7
 
   check-full:
-    needs: mutants
+    needs: [mutants-plan, mutants]
     # A skipped required check counts as passed, so this job runs whatever became of the
     # shards, and fails when one of them did not finish.
     if: ${{ always() }}
@@ -120,9 +147,9 @@ jobs:
           MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
 
       - name: Every mutation shard finished
-        if: ${{ always() && needs.mutants.result != 'success' }}
+        if: ${{ always() && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success') }}
         run: |
-          echo "mutation testing did not finish on every shard: ${{ needs.mutants.result }}" >&2
+          echo "mutation testing did not finish: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}" >&2
           exit 1
 
   # Only a pull request is still open to the owner's judgement; on main the change is merged.
