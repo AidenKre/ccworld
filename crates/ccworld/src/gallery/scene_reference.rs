@@ -4,6 +4,7 @@
 //! Must not know: how the scene is painted beyond `Scene`'s calls; it reads the same table as
 //! `tests/art_scene.rs`.
 
+use super::scene_table::{BX, BY, parse};
 use super::{Entry, Rgb, RgbFrame};
 use crate::world::canvas::Canvas;
 use crate::world::scene::{Scene, SceneInput};
@@ -13,9 +14,9 @@ const TABLE: &str = include_str!("../../tests/data/scene-k1-blocks.txt");
 /// Pixels on a block side.
 const SIDE: usize = 8;
 /// Block columns.
-const COLS: usize = 34;
+const COLS: usize = BX;
 /// Block rows.
-const ROWS: usize = 20;
+const ROWS: usize = BY;
 
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -38,7 +39,12 @@ pub(crate) fn entries() -> Vec<Entry> {
 
 /// The reference blocks, then the scene's, each as a full-size picture.
 fn frames() -> Vec<RgbFrame> {
-    let reference: Vec<Rgb> = TABLE.lines().skip(1).flat_map(row).collect();
+    let reference: Vec<Rgb> = parse(TABLE)
+        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .map(|[r, g, b]| Rgb { r, g, b })
+        .collect();
     let mut scene = Scene::new(1);
     let input = SceneInput {
         t_ms: 0,
@@ -51,24 +57,6 @@ fn frames() -> Vec<RgbFrame> {
         .map(|i| mean(canvas, i % COLS, i / COLS))
         .collect();
     vec![blocks(&reference), blocks(&rust)]
-}
-
-/// One table line as colours; a bad token is black.
-fn row(line: &str) -> Vec<Rgb> {
-    line.split(' ')
-        .map(|t| {
-            let part = |i: usize| {
-                t.get(i..i + 2)
-                    .and_then(|h| u8::from_str_radix(h, 16).ok())
-                    .unwrap_or(0)
-            };
-            Rgb {
-                r: part(0),
-                g: part(2),
-                b: part(4),
-            }
-        })
-        .collect()
 }
 
 /// The integer mean colour of one block of the canvas.

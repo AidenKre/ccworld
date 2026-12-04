@@ -6,11 +6,11 @@
 
 use ccworld::world::canvas::Canvas;
 use ccworld::world::scene::{Scene, SceneInput};
+use scene_table::{BX, BY, Block, parse};
 
-/// Block columns across the scene.
-const BX: usize = 34;
-/// Block rows down the scene.
-const BY: usize = 20;
+#[path = "../src/gallery/scene_table.rs"]
+mod scene_table;
+
 /// Pixels on a block side.
 const SIDE: i32 = 8;
 /// Largest per-channel difference that still counts as the same colour.
@@ -20,52 +20,8 @@ const SKIPPED_ROWS: [usize; 3] = [0, 18, 19];
 /// Share of compared blocks that must match, in percent.
 const PASS_PERCENT: usize = 95;
 
-/// One block's mean colour.
-type Block = [u8; 3];
 /// The whole table, row by row.
 type Table = Vec<Vec<Block>>;
-
-/// Parses the table text: a comment line, then exactly `BY` rows of `BX` hex tokens.
-fn parse(text: &str) -> Result<Table, String> {
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.len() != BY + 1 || !lines.first().is_some_and(|l| l.starts_with('#')) {
-        return Err(format!(
-            "expected a comment line and {BY} rows, got {} lines",
-            lines.len()
-        ));
-    }
-    lines
-        .iter()
-        .enumerate()
-        .skip(1)
-        .map(|(n, line)| {
-            let row: Result<Vec<Block>, String> = line
-                .split(' ')
-                .map(|t| token(t).ok_or_else(|| format!("line {}: bad token {t:?}", n + 1)))
-                .collect();
-            row.and_then(|r| {
-                if r.len() == BX {
-                    Ok(r)
-                } else {
-                    Err(format!("line {}: {} tokens, want {BX}", n + 1, r.len()))
-                }
-            })
-        })
-        .collect()
-}
-
-/// One `rrggbb` token (lower-case hex only), or `None`.
-fn token(t: &str) -> Option<Block> {
-    let ok = t.len() == 6
-        && t.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    let part = |i: usize| t.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
-    if ok {
-        Some([part(0)?, part(2)?, part(4)?])
-    } else {
-        None
-    }
-}
 
 /// The integer per-channel mean of every 8 x 8 block of the canvas.
 fn means(canvas: &Canvas) -> Table {
@@ -129,9 +85,8 @@ fn flat(c: Block) -> Table {
     vec![vec![c; BX]; BY]
 }
 
-#[test]
-fn the_scene_matches_the_reference() {
-    let want = parse(include_str!("data/scene-k1-blocks.txt")).expect("the table parses");
+/// The scene as the reference is made: still, no ships.
+fn paint() -> (Scene, Canvas) {
     let mut scene = Scene::new(1);
     let input = SceneInput {
         t_ms: 0,
@@ -139,14 +94,60 @@ fn the_scene_matches_the_reference() {
         spotlight: None,
         alarm: false,
     };
-    let canvas = scene.paint(&input).0;
-    std::fs::write(
-        concat!(env!("CARGO_TARGET_TMPDIR"), "/art_scene.png"),
-        canvas.to_png(),
-    )
-    .expect("the look-review PNG is written");
-    let (map, hits, total) = compare(&want, &means(canvas));
-    assert!(passes(hits, total), "{hits} of {total} blocks match\n{map}");
+    let canvas = scene.paint(&input).0.clone();
+    (scene, canvas)
+}
+
+/// The blocks around the lamp and the tower under it, which are too few to move the 95% share
+/// but must each match: a missing lighthouse would otherwise pass.
+fn lighthouse_matches(want: &Table, got: &Table, lamp: (i32, i32)) -> bool {
+    let (bx, by) = (
+        usize::try_from(lamp.0 / SIDE),
+        usize::try_from(lamp.1 / SIDE),
+    );
+    let (Ok(bx), Ok(by)) = (bx, by) else {
+        return false;
+    };
+    (by..=by + 2).all(|y| (bx - 1..=bx + 1).all(|x| close(want[y][x], got[y][x])))
+}
+
+#[test]
+fn the_scene_matches_the_reference() {
+    const PNG: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/art_scene.png");
+    let want = parse(include_str!("data/scene-k1-blocks.txt")).expect("the table parses");
+    let (scene, canvas) = paint();
+    std::fs::write(PNG, canvas.to_png()).expect("the look-review PNG is written");
+    let got = means(&canvas);
+    let (map, hits, total) = compare(&want, &got);
+    assert!(
+        passes(hits, total),
+        "{hits} of {total} blocks match (picture: {PNG})\n{map}"
+    );
+    assert!(
+        lighthouse_matches(&want, &got, scene.lamp()),
+        "the lighthouse blocks differ (picture: {PNG})\n{map}"
+    );
+}
+
+#[test]
+fn a_scene_without_its_lighthouse_fails_the_lighthouse_check() {
+    let want = parse(include_str!("data/scene-k1-blocks.txt")).expect("the table parses");
+    let (scene, mut canvas) = paint();
+    let lamp = scene.lamp();
+    assert!(lighthouse_matches(&want, &means(&canvas), lamp));
+    // Sea-coloured rectangle over the lamp and the tower under it.
+    let sea = canvas.get(lamp.0 + 20, lamp.1).expect("a sea pixel");
+    for y in lamp.1 - 4..lamp.1 + 22 {
+        for x in lamp.0 - 5..=lamp.0 + 5 {
+            canvas.set(x, y, sea);
+        }
+    }
+    let (_, hits, total) = compare(&want, &means(&canvas));
+    assert!(
+        passes(hits, total),
+        "a missing lighthouse alone passes the 95% share"
+    );
+    assert!(!lighthouse_matches(&want, &means(&canvas), lamp));
 }
 
 #[test]
@@ -181,34 +182,6 @@ fn a_miss_shows_in_the_map() {
     let (map, hits, total) = compare(&flat([0, 0, 0]), &got);
     assert_eq!((hits, total), (577, 578));
     assert_eq!(map.lines().nth(5).and_then(|l| l.chars().nth(7)), Some('X'));
-}
-
-#[test]
-fn the_table_parses_strictly() {
-    let row = vec!["0a1b2c"; BX].join(" ");
-    let good = format!("# c\n{}\n", vec![row.as_str(); BY].join("\n"));
-    let table = parse(&good).expect("good table");
-    assert_eq!(table[19][33], [0x0a, 0x1b, 0x2c]);
-    assert!(
-        parse(&good.replacen("# c\n", "", 1)).is_err(),
-        "no comment line"
-    );
-    assert!(
-        parse(&good.replacen("0a1b2c", "0A1B2C", 1))
-            .unwrap_err()
-            .contains("line 2")
-    );
-    assert!(
-        parse(&good.replacen("0a1b2c", "0a1b2", 1))
-            .unwrap_err()
-            .contains("line 2")
-    );
-    assert!(
-        parse(&good.replacen(" 0a1b2c", "", 1))
-            .unwrap_err()
-            .contains("line 2")
-    );
-    assert!(parse(&format!("{good}{row}\n")).is_err(), "21 rows");
 }
 
 #[test]
