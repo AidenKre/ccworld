@@ -11,6 +11,7 @@
 //! the only files touched are the ones `run` writes into the directory it is given.
 
 mod backdrop;
+mod compose;
 mod entries;
 mod fleet_draw;
 mod font;
@@ -29,7 +30,6 @@ mod ship_looks;
 mod ship_sprite;
 #[cfg(test)]
 mod tests;
-mod text_composer;
 mod things;
 
 use std::fmt::Write as _;

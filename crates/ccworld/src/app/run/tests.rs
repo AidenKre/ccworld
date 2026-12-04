@@ -196,7 +196,7 @@ impl Rig {
     fn term(&self) -> Term {
         Term {
             fake: FakeTerminal {
-                size: (200, 30),
+                size: (200, 40),
                 ..FakeTerminal::default()
             },
             now: Rc::clone(&self.now),
@@ -218,8 +218,10 @@ impl Rig {
 fn row0(frame: &Frame) -> String {
     let text: String = (0..frame.cols())
         .filter_map(|c| match frame.get(c, 0)? {
+            // The picture's own cells (blocks and octants) read as blanks.
             ccworld_term::Cell::Glyph { ch, .. } | ccworld_term::Cell::Scaled { ch, .. } => {
-                Some(ch)
+                let picture = matches!(ch, '\u{2580}'..='\u{259F}' | '\u{1CD00}'..='\u{1CDE5}');
+                Some(if picture { ' ' } else { ch })
             }
             ccworld_term::Cell::Covered => None,
         })

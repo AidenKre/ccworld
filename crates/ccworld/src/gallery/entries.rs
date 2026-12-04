@@ -11,7 +11,6 @@ pub fn registry() -> Vec<Entry> {
     all.extend(backdrop::entries());
     all.extend(ship_sprite::entries());
     all.extend(labels::entries());
-    all.extend(super::text_composer::entries());
     all.extend(things::entries());
     all.extend(super::layout::entries());
     all.extend(super::route::entries());
@@ -21,6 +20,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::ship_looks::entries());
     all.extend(super::scene::entries());
     all.extend(super::scene_reference::entries());
+    all.extend(super::compose::entries());
     all
 }
 
@@ -42,7 +42,6 @@ mod tests {
                 "ship-gunports",
                 "labels-overlap",
                 "selection-corners",
-                "text-composer-states",
                 "lighthouse-lamp",
                 "layout-slots",
                 "sea-routes",
@@ -56,6 +55,8 @@ mod tests {
                 "scene-tick",
                 "scene-alarm",
                 "scene-vs-reference",
+                "frame-states",
+                "frame-selection",
             ]
         );
     }

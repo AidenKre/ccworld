@@ -3,10 +3,13 @@
 //! Must not know: escape sequences or how a real terminal draws; this is an approximation for
 //! looking at layout and colour, not a font renderer.
 
+use std::collections::HashMap;
+
 use ccworld_term::{Cell, Frame, Style};
 
 use super::font::glyph;
 use super::{Rgb, RgbFrame};
+use crate::render::octant::octant_char;
 
 /// A glyph's width in pixels at scale 1.
 const GLYPH_W: u16 = 5;
@@ -15,7 +18,7 @@ const GLYPH_H: u16 = 7;
 
 /// `frame` drawn with every cell `cell_w` x `cell_h` pixels. Each cell is filled with its
 /// background, then a printable ASCII char is drawn in its foreground with a 5 x 7 bitmap
-/// font, centred in the cell, and `·`, `…` and `▏` from the font, and any other char as a filled foreground box of that glyph
+/// font, centred in the cell, an octant or block char as its 2 x 4 pixels, and `·`, `…` and `▏` from the font, and any other char as a filled foreground box of that glyph
 /// area. A wide char's box runs over the `Covered` cell to its right; a `Scaled` char is drawn
 /// at `scale` times the size over its whole block. `Covered` cells draw nothing themselves.
 pub fn raster(frame: &Frame, cell_w: u16, cell_h: u16) -> RgbFrame {
@@ -30,9 +33,14 @@ pub fn raster(frame: &Frame, cell_w: u16, cell_h: u16) -> RgbFrame {
         cell_w,
         cell_h,
     };
+    let shapes = octant_shapes();
     for row in 0..frame.rows() {
         for col in 0..frame.cols() {
             let (ch, style, span_cols, k) = match frame.get(col, row) {
+                Some(Cell::Glyph { ch, style }) if shapes.contains_key(&ch) => {
+                    canvas.pixels(col, row, shapes[&ch], style);
+                    continue;
+                }
                 Some(Cell::Glyph { ch, style }) => {
                     let wide =
                         col + 1 < frame.cols() && frame.get(col + 1, row) == Some(Cell::Covered);
@@ -50,6 +58,17 @@ pub fn raster(frame: &Frame, cell_w: u16, cell_h: u16) -> RgbFrame {
     canvas.out
 }
 
+/// Which of its 2 x 4 pixels (bit i is pixel i, left to right then top to bottom) each octant
+/// or block char lights, read back from the encoder's own table.
+fn octant_shapes() -> HashMap<char, u8> {
+    (0..=u8::MAX)
+        .map(|pattern| {
+            let (ch, swap) = octant_char(pattern);
+            (ch, if swap { !pattern } else { pattern })
+        })
+        .collect()
+}
+
 /// The picture being drawn and the size of one cell in it.
 struct Canvas {
     /// The pixels.
@@ -61,6 +80,24 @@ struct Canvas {
 }
 
 impl Canvas {
+    /// Draws the cell at (`col`, `row`) as 2 x 4 blocks: the lit ones in the foreground, the rest
+    /// in the background.
+    fn pixels(&mut self, col: u16, row: u16, lit: u8, style: Style) {
+        let (cw, chh) = (u32::from(self.cell_w), u32::from(self.cell_h));
+        let (x0, y0) = (u32::from(col) * cw, u32::from(row) * chh);
+        for i in 0..8u32 {
+            let (px, py) = (i % 2, i / 2);
+            let colour = if lit >> i & 1 == 1 {
+                style.fg
+            } else {
+                style.bg
+            };
+            let (xa, xb) = (x0 + px * cw / 2, x0 + (px + 1) * cw / 2);
+            let (ya, yb) = (y0 + py * chh / 4, y0 + (py + 1) * chh / 4);
+            self.fill((xa, ya), (xb - xa, yb - ya), colour);
+        }
+    }
+
     /// Fills a `size` rectangle with its top left at `origin` with `colour`, clipped to the
     /// picture.
     fn fill(&mut self, origin: (u32, u32), size: (u32, u32), colour: Rgb) {
@@ -220,6 +257,90 @@ mod tests {
         assert!(
             out.px[12..18].iter().all(|p| *p == BG),
             "the third column is its own cell"
+        );
+    }
+
+    #[test]
+    fn raster_draws_octant_and_block_chars_as_their_pixels() {
+        let mut frame = Frame::new(
+            3,
+            1,
+            Cell::Glyph {
+                ch: ' ',
+                style: style(BG, BG),
+            },
+        );
+        // The upper-left quarter, the left half, and the right half drawn in the background
+        // colour over the foreground.
+        let chars = [
+            ('\u{2598}', FG, BG),
+            ('\u{258C}', FG, BG),
+            ('\u{2590}', BG, FG),
+        ];
+        for (i, (ch, fg, bg)) in chars.into_iter().enumerate() {
+            let cell = Cell::Glyph {
+                ch,
+                style: style(fg, bg),
+            };
+            frame.set(u16::try_from(i).unwrap_or(0), 0, cell);
+        }
+        let out = raster(&frame, 4, 8);
+        let quarter = [
+            "##..", "##..", "##..", "##..", "....", "....", "....", "....",
+        ];
+        assert_eq!(picture(&out, (0, 0), (4, 8)), quarter);
+        assert_eq!(picture(&out, (4, 0), (4, 8)), ["##.."; 8]);
+        assert_eq!(picture(&out, (8, 0), (4, 8)), ["##.."; 8]);
+        assert_eq!(
+            at(&out, 10, 3),
+            BG,
+            "the lit half is the foreground, here BG"
+        );
+    }
+
+    #[test]
+    fn raster_splits_an_odd_cell_into_pixels_that_stay_inside_it() {
+        // The cells right of and below the full block draw nothing, so any pixel it spills shows.
+        let mut frame = Frame::new(
+            2,
+            2,
+            Cell::Glyph {
+                ch: ' ',
+                style: style(BG, BG),
+            },
+        );
+        let full = Cell::Glyph {
+            ch: '\u{2588}',
+            style: style(FG, BG),
+        };
+        frame.set(0, 0, full);
+        for (c, r) in [(1, 0), (0, 1), (1, 1)] {
+            frame.set(c, r, Cell::Covered);
+        }
+        let out = raster(&frame, 5, 6);
+        assert_eq!(picture(&out, (0, 0), (10, 12)), {
+            let mut rows = vec!["#####.....".to_string(); 6];
+            rows.extend(vec![".".repeat(10); 6]);
+            rows
+        });
+    }
+
+    #[test]
+    fn raster_draws_a_swapped_octant_char_as_its_own_shape() {
+        // The glyph of a swapped pattern is its complement's: here every pixel but the first.
+        let (ch, swap) = crate::render::octant::octant_char(0b0000_0001);
+        assert!(swap);
+        let frame = Frame::new(
+            1,
+            1,
+            Cell::Glyph {
+                ch,
+                style: style(FG, BG),
+            },
+        );
+        assert_eq!(
+            picture(&raster(&frame, 2, 4), (0, 0), (2, 4)),
+            [".#", "##", "##", "##"]
         );
     }
 

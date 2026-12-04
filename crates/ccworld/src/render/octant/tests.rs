@@ -8,6 +8,7 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 use super::*;
 use crate::world::canvas::Canvas;
 
+mod control;
 mod split;
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);

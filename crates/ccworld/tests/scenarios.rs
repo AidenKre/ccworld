@@ -9,7 +9,7 @@
 use ccworld::app::run::TICK_MS;
 use ccworld_term::Key;
 use ccworld_term::tty::LEAVE;
-use world::{PANEL_ROW, SHIP_ROW, SID, World, iso, start};
+use world::{PANEL_ROW, SID, World, iso, start};
 
 /// The world each story runs in. `cfg(test)` marks it as test support, where the bar lets an
 /// unwrap fail a story as it would fail a test.
@@ -37,12 +37,10 @@ mod world {
     use ccworld::prefs::PrefsFile;
     use ccworld_term::{Input, Key, Terminal};
 
-    const COLS: u16 = 100;
-    const ROWS: u16 = 12;
-    /// The row of the first session line.
-    pub(super) const SHIP_ROW: u16 = 2;
-    /// The rows of the detail panel.
-    pub(super) const PANEL_ROW: u16 = ROWS - 2;
+    const COLS: u16 = 136;
+    const ROWS: u16 = 40;
+    /// The panel's top border, which names the selected session and its state.
+    pub(super) const PANEL_ROW: u16 = ROWS - 3;
     const PID: u32 = 41;
     pub(super) const SID: &str = "5e55a0a1-7c3b-4d2e-9f00-00000000c0de";
     const CWD: &str = "/srv/harbour";
@@ -237,10 +235,17 @@ mod world {
             self.term.screen.row_text(row)
         }
 
-        /// Fails unless `row` reads `want`, showing the whole screen.
+        /// Fails unless `row` holds `want`, showing the whole screen.
         #[track_caller]
         pub(super) fn sees(&self, row: u16, want: &str) {
-            assert_eq!(self.row(row), want, "\n{}", self.shown());
+            assert!(self.row(row).contains(want), "{want:?}\n{}", self.shown());
+        }
+
+        /// Fails unless a label row of the picture (between the bars) holds `want`.
+        #[track_caller]
+        pub(super) fn shows(&self, want: &str) {
+            let found = (1..ROWS - 3).any(|r| self.row(r).contains(want));
+            assert!(found, "{want:?}\n{}", self.shown());
         }
 
         /// The whole screen, for failure messages.
@@ -264,8 +269,8 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
     );
     w.hook(&ask);
     w.advance_to(asked + 40_000);
-    w.sees(SHIP_ROW, "> harbour question 40s");
-    w.sees(0, " usage unknown · 1 session · 0 t/s · 1 need you");
+    w.shows("harbour question 40s");
+    w.sees(0, "usage unknown · 1 session · 0 t/s · 1 need you");
     let notices = w.term.screen.notices().to_vec();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].body, "question waiting");
@@ -277,9 +282,9 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
     );
     w.hook(&answer);
     w.advance(1_000);
-    w.sees(SHIP_ROW, "> harbour");
+    w.shows("harbour");
     assert!(w.term.screen.find("question").is_none(), "{}", w.shown());
-    w.sees(0, " usage unknown · 1 session · 0 t/s · 0 need you");
+    w.sees(0, "usage unknown · 1 session · 0 t/s · 0 need you");
     assert_eq!(w.term.screen.notices(), notices);
 }
 
@@ -302,7 +307,7 @@ fn a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command() {
     );
     w.hook(&ask);
     w.advance(TICK_MS);
-    w.sees(SHIP_ROW, "> harbour permission 0s");
+    w.shows("harbour permission 0s");
     w.advance(2 * TICK_MS);
     let notices = w.term.screen.notices();
     assert_eq!(notices.len(), 1, "{notices:?}");
@@ -322,23 +327,24 @@ fn a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command() {
 fn without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it() {
     let mut w = World::new("idle", start() - 5_000, false);
     w.tick_at(start());
-    w.sees(PANEL_ROW, " harbour · idle 0s");
+    w.sees(PANEL_ROW, "harbour ── idle 0s");
     w.advance(1_000);
     w.session("busy", w.now.get());
     w.advance(1_000);
-    w.sees(PANEL_ROW, " harbour · working");
-    w.sees(SHIP_ROW, "> harbour");
+    w.sees(PANEL_ROW, "harbour ── working");
+    w.shows("harbour");
     w.advance(3_000);
     w.session("idle", w.now.get());
     w.advance(1_000);
-    w.sees(SHIP_ROW, "> harbour done 1s");
+    w.shows("harbour done 1s");
     assert!(w.row(0).contains(" · 1 need you"), "{}", w.shown());
     w.press(Key::Enter);
     w.advance(TICK_MS);
-    w.sees(SHIP_ROW, "> harbour done 1s");
+    w.shows("harbour done 1s");
     w.advance(TICK_MS);
-    w.sees(SHIP_ROW, "> harbour");
-    w.sees(PANEL_ROW, " harbour · idle 0s");
+    w.shows("harbour");
+    assert!(w.term.screen.find("done").is_none(), "{}", w.shown());
+    w.sees(PANEL_ROW, "harbour ── idle 0s");
     assert!(w.row(0).contains(" · 0 need you"), "{}", w.shown());
 }
 
@@ -354,15 +360,15 @@ fn with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship() {
     );
     w.hook(&prompt);
     w.advance(2_000);
-    w.sees(PANEL_ROW, " harbour · working");
+    w.sees(PANEL_ROW, "harbour ── working");
     let idle = w.now.get();
     w.session("idle", idle);
     w.advance(1_000);
     w.advance_to(idle + 4_999);
-    w.sees(PANEL_ROW, " harbour · working");
+    w.sees(PANEL_ROW, "harbour ── working");
     w.advance_to(idle + 5_000);
-    w.sees(PANEL_ROW, " harbour · idle 0s");
-    w.sees(0, " usage unknown · 1 session · 0 t/s · 0 need you");
+    w.sees(PANEL_ROW, "harbour ── idle 0s");
+    w.sees(0, "usage unknown · 1 session · 0 t/s · 0 need you");
 }
 
 /// A transcript `assistant` error line in Claude Code's key order, decoys first.
@@ -390,10 +396,10 @@ fn a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once()
     let line = rate_limit_line(2, resets);
     w.append_transcript(&line);
     w.advance(2_000);
-    w.sees(SHIP_ROW, "> harbour limit · resets 05:00");
+    w.shows("harbour limit · resets 05:00");
     w.sees(
         0,
-        " plan limit · resets 05:00 · 1 session · 0 t/s · 0 need you",
+        "plan limit · resets 05:00 · 1 session · 0 t/s · 0 need you",
     );
     w.append_transcript(&line);
     w.advance(3_000);
