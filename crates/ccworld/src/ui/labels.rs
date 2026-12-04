@@ -157,37 +157,66 @@ fn to_u16(v: i32) -> u16 {
     u16::try_from(v.max(0)).unwrap_or(u16::MAX)
 }
 
-/// Writes one label per box and returns the (col, row) of each, in input order. A label goes
-/// beside its hull; when its cells are taken it tries the rows around, nearest first, and when
-/// none is free it overwrites the first row.
+/// The column a label of `len` cells starts at beside its hull, and the row it would like.
+fn anchor(b: &LabelBox, len: u16, cell: (i32, i32)) -> (u16, i32) {
+    let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
+    let col = to_u16((b.x0 / cell.0 + 1).clamp(0, max_col));
+    let base = if b.above {
+        b.top / cell.1 - 1
+    } else {
+        b.waterline / cell.1 + 1
+    }
+    .clamp(FIRST_ROW, LAST_ROW);
+    (col, base)
+}
+
+/// The nearest row to the wished one where `segs` fits with an empty cell on each side, as
+/// (col, row), or `None` when every row around is taken.
+fn free_spot(grid: &TextGrid, b: &LabelBox, segs: &[Seg], cell: (i32, i32)) -> Option<(u16, u16)> {
+    let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
+    let (col, base) = anchor(b, len, cell);
+    [0, 1, -1, 2, -2, 3, -3]
+        .into_iter()
+        .map(|d| base + d)
+        .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
+        .map(to_u16)
+        .find(|&r| grid.is_free(col.saturating_sub(1), r, len.saturating_add(2)))
+        .map(|r| (col, r))
+}
+
+/// Writes one label per box and returns where each went, in input order. A label goes beside
+/// its hull with an empty cell on each side; when that is taken it tries the rows around,
+/// nearest first. When none is free it shows only its first segment (the name), and when that
+/// does not fit either it is left out (`None`). The `keep` label is placed first and is never
+/// left out: with no free row it overwrites the one beside its hull.
 pub fn place_labels(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
     labels: &[Vec<Seg>],
     cell: (i32, i32),
-) -> Vec<(u16, u16)> {
-    let (cw, ch) = (cell.0.max(1), cell.1.max(1));
-    let mut out = Vec::new();
-    for (b, segs) in boxes.iter().zip(labels) {
-        let cells: usize = segs.iter().map(|(t, _)| width(t)).sum();
-        let len = u16::try_from(cells).unwrap_or(u16::MAX);
-        let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
-        let col = to_u16((b.x0 / cw + 1).clamp(0, max_col));
-        let base = if b.above {
-            b.top / ch - 1
-        } else {
-            b.waterline / ch + 1
-        }
-        .clamp(FIRST_ROW, LAST_ROW);
-        let row = [0, 1, -1, 2, -2, 3, -3]
+    keep: Option<usize>,
+) -> Vec<Option<(u16, u16)>> {
+    let cell = (cell.0.max(1), cell.1.max(1));
+    let n = boxes.len().min(labels.len());
+    let mut out = vec![None; n];
+    let first = keep.filter(|&k| k < n);
+    for i in first
+        .into_iter()
+        .chain((0..n).filter(|&i| Some(i) != first))
+    {
+        let (b, segs) = (&boxes[i], &labels[i]);
+        let shown = [&segs[..], &segs[..segs.len().min(1)]]
             .into_iter()
-            .map(|d| base + d)
-            .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
-            .map(to_u16)
-            .find(|&r| grid.is_free(col, r, len))
-            .unwrap_or_else(|| to_u16(base));
-        grid.put(col, row, segs);
-        out.push((col, row));
+            .find_map(|s| free_spot(grid, b, s, cell).map(|at| (at, s)));
+        let forced = || {
+            let len = segs.iter().map(|(t, _)| width(t)).sum::<usize>();
+            let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), cell);
+            ((col, to_u16(base)), &segs[..])
+        };
+        if let Some(((col, row), s)) = shown.or_else(|| (first == Some(i)).then(forced)) {
+            grid.put(col, row, s);
+            out[i] = Some((col, row));
+        }
     }
     out
 }
