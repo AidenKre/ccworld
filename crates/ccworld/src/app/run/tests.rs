@@ -115,6 +115,7 @@ fn rig(name: &str) -> Rig {
     let paths = Paths {
         claude_dir: home.join(".claude"),
         state_dir: home.join("state"),
+        config_dir: home.join("config"),
         home,
     };
     Rig {

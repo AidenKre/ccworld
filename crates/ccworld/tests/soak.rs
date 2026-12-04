@@ -84,6 +84,7 @@ impl World {
             home: root.to_path_buf(),
             claude_dir: root.join(".claude"),
             state_dir: root.join("state"),
+            config_dir: root.join("config"),
         };
         for dir in [paths.events_dir(), paths.statusline_dir()] {
             DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;

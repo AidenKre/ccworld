@@ -15,6 +15,7 @@ fn slow(dir: &TempDir) -> Slow {
     Slow::new(Paths {
         claude_dir: home.join(".claude"),
         state_dir: home.join("state"),
+        config_dir: home.join("config"),
         home,
     })
 }
