@@ -193,6 +193,9 @@ impl PrefsFile {
     /// every other key as it is; nothing is written when nothing differs. A damaged file is
     /// never overwritten. A symlink is written at its target.
     pub fn set(&mut self, p: &Prefs, uid: u32) -> io::Result<()> {
+        // A hand edit since the last read must survive; a same-size edit within one
+        // timestamp tick would slip past `reload_if_changed`, so read unconditionally.
+        self.read_again();
         let Some(raw) = &self.raw else {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,

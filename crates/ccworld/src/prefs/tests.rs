@@ -345,3 +345,59 @@ fn our_own_write_is_not_seen_as_a_change() {
     f.set(&seven_day(), uid(&dir)).unwrap();
     assert!(!f.reload_if_changed());
 }
+
+#[test]
+fn set_keeps_a_hand_edit_made_since_the_last_load() {
+    let dir = TempDir::new("prefs");
+    let path = dir.write("s.json", r#"{"sea_ice":"auto"}"#);
+    let mut f = PrefsFile::load(path.clone());
+    fs::write(&path, r#"{"sea_ice":"auto","note":"mine"}"#).unwrap();
+    f.set(&seven_day(), uid(&dir)).unwrap();
+    let root = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(root.get("note").and_then(Value::as_str), Some("mine"));
+    assert_eq!(root.get("sea_ice").and_then(Value::as_str), Some("7d"));
+}
+
+#[test]
+fn set_refuses_a_file_damaged_since_the_last_load() {
+    let dir = TempDir::new("prefs");
+    let path = dir.write("s.json", "{}");
+    let mut f = PrefsFile::load(path.clone());
+    fs::write(&path, "broken by hand").unwrap();
+    assert!(f.set(&seven_day(), uid(&dir)).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "broken by hand");
+    assert_eq!(f.problem(), Some("settings file is not valid JSON"));
+}
+
+#[test]
+fn the_cap_is_64_kib() {
+    assert_eq!(MAX_FILE, 65536);
+}
+
+#[test]
+fn a_path_under_a_regular_file_is_not_a_missing_file() {
+    let dir = TempDir::new("prefs");
+    dir.write("plain", "x");
+    let mut f = PrefsFile::load(dir.path().join("plain/settings.json"));
+    assert!(f.problem().is_some());
+    assert!(f.set(&seven_day(), uid(&dir)).is_err());
+}
+
+#[test]
+fn a_non_text_file_of_exactly_64_kib_is_not_too_large() {
+    let dir = TempDir::new("prefs");
+    let path = dir.path().join("s.json");
+    fs::write(&path, vec![0xff; usize::try_from(MAX_FILE).unwrap()]).unwrap();
+    assert_eq!(
+        PrefsFile::load(path).problem(),
+        Some("settings file is not valid JSON")
+    );
+}
+
+#[test]
+fn link_target_gives_up_on_a_link_loop() {
+    let dir = TempDir::new("prefs");
+    let path = dir.path().join("loop.json");
+    symlink(&path, &path).unwrap();
+    assert!(link_target(&path).is_err());
+}
