@@ -9,6 +9,7 @@ use super::*;
 use crate::world::canvas::Canvas;
 
 mod control;
+mod encoder;
 mod split;
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);

@@ -206,3 +206,65 @@ fn a_device_gives_no_lines() {
     let mut t = Tail::new(PathBuf::from("/dev/zero"));
     assert_eq!(t.read_lines(100).unwrap(), s(&[]));
 }
+
+/// Sets the permission bits of `p` to `mode`.
+fn chmod(p: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn a_file_that_did_not_grow_is_not_opened_again() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    // Unreadable, the file can still be looked at, but opening it fails.
+    chmod(&p, 0o000);
+    let unchanged = t.read_lines(1000);
+    chmod(&p, 0o600);
+    assert_eq!(unchanged.unwrap(), s(&[]));
+    append(&p, b"b\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["b"]));
+}
+
+#[test]
+fn a_file_that_grew_is_opened_and_read() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    append(&p, b"b\n");
+    chmod(&p, 0o000);
+    let grown = t.read_lines(1000);
+    chmod(&p, 0o600);
+    assert!(grown.is_err());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["b"]));
+}
+
+#[test]
+fn a_file_replaced_by_one_of_the_same_length_is_read_from_its_start() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    let other = d.write("other", "z\n");
+    fs::rename(&other, &p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["z"]));
+}
+
+#[test]
+fn a_file_that_vanished_and_came_back_at_the_same_length_is_read_again() {
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(&p, b"a\n");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    fs::remove_file(&p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+    append(&p, b"y\n");
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["y"]));
+}
