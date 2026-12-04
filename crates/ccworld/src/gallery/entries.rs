@@ -10,6 +10,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(samples::entries());
     all.extend(labels::entries());
     all.extend(super::text_composer::entries());
+    all.extend(super::layout::entries());
     all.extend(super::hud::entries());
     all
 }
