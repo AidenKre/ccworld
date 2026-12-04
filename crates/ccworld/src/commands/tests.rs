@@ -302,3 +302,28 @@ fn run_drops_the_terminal_before_writing_an_error() {
 }
 
 mod subcommands;
+
+#[test]
+fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
+    for (stdin_tty, stdout_tty) in [(true, false), (false, true)] {
+        let w = World::new();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let clock = || 1;
+        let mut ctx = Ctx {
+            env: w.env(),
+            stdin: &mut io::empty(),
+            stdout: &mut out,
+            stderr: &mut err,
+            now_ms: &clock,
+            exe: PathBuf::new(),
+            uid: w.uid,
+            stdin_tty,
+            stdout_tty,
+            proc_exists: false,
+            open: &no_terminal,
+        };
+        assert_eq!(run_args(&[], &mut ctx), 0);
+        assert!(String::from_utf8(out).unwrap().contains(USAGE));
+        assert_eq!(err, b"");
+    }
+}

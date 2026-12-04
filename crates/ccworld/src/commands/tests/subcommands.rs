@@ -33,6 +33,48 @@ fn hook_appends_one_event_line_and_prints_nothing() {
 }
 
 #[test]
+fn hook_with_extra_arguments_still_exits_0_and_drains_stdin() {
+    let w = World::new();
+    let mut stdin = PERMISSION.as_bytes();
+    let done = run_with(
+        w.env(),
+        w.uid,
+        &mut stdin,
+        false,
+        &no_terminal,
+        &["hook", "extra"],
+    );
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "", "")
+    );
+    assert_eq!(stdin, b"");
+}
+
+#[test]
+fn hook_that_panics_drains_stdin() {
+    let w = World::new();
+    let mut stdin = PERMISSION.as_bytes();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let clock = || 5;
+    let mut ctx = Ctx {
+        env: w.env(),
+        stdin: &mut stdin,
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::new(),
+        uid: w.uid,
+        stdin_tty: false,
+        stdout_tty: false,
+        proc_exists: false,
+        open: &no_terminal,
+    };
+    assert_eq!(hook(&mut ctx, &|_, _, _| panic!("a step failed")), 0);
+    assert_eq!(stdin, b"");
+}
+
+#[test]
 fn hook_without_home_exits_0_silently_and_drains_stdin() {
     let mut stdin = PERMISSION.as_bytes();
     let done = run_with(
@@ -206,6 +248,15 @@ fn bench_live_runs_in_a_directory_that_is_removed_afterwards() {
     );
     assert_eq!(done.code, 0, "{}", done.err);
     assert!(done.out.contains("live: first frame"), "{}", done.out);
+    // One second is about five ticks; the default minute would show about three hundred.
+    let frames: u32 = done
+        .out
+        .split("frames ")
+        .nth(2)
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(u32::MAX);
+    assert!((1..40).contains(&frames), "{}", done.out);
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 }
 

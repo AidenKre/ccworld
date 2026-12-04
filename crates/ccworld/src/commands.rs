@@ -66,8 +66,12 @@ pub struct Ctx<'a> {
 }
 
 /// Parses `args` (without the program name) and runs the command; returns the exit status.
-/// A parse error goes to standard error with the usage text and gives 2.
+/// A parse error goes to standard error with the usage text and gives 2. `hook` is the
+/// exception: whatever follows it, it runs and gives 0, because status 2 would block Claude Code.
 pub fn run_args(args: &[String], ctx: &mut Ctx) -> u8 {
+    if args.first().is_some_and(|a| a == "hook") {
+        return run_command(Command::Hook, ctx);
+    }
     match parse(args) {
         Ok(cmd) => run_command(cmd, ctx),
         Err(reason) => {
@@ -206,6 +210,8 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
     }));
     panic::set_hook(previous);
     caught.ok();
+    // After a panic the payload may be unread; Claude Code must not meet a broken pipe.
+    drain(ctx.stdin);
     0
 }
 

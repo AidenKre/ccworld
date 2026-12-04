@@ -11,9 +11,22 @@ use std::process::ExitCode;
 use ccworld::clock::now_ms;
 use ccworld::commands::{Ctx, run_args};
 
+/// Standard input, unlocked: term reads it on a thread of its own, which a lock held here
+/// would block for good, so no key would ever arrive.
+fn stdin() -> io::Stdin {
+    io::stdin()
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let env: BTreeMap<String, String> = std::env::vars().collect();
+    // Not `args()` or `vars()`: those panic on text that is not UTF-8, and the hook and the
+    // status line must run whatever the environment holds.
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let env: BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect();
     // The home directory's owner is this user; without one nothing is written anyway.
     let uid = env
         .get("HOME")
@@ -21,7 +34,7 @@ fn main() -> ExitCode {
         .map_or(u32::MAX, |m| m.uid());
     let mut ctx = Ctx {
         env,
-        stdin: &mut io::stdin().lock(),
+        stdin: &mut stdin(),
         stdout: &mut io::stdout().lock(),
         stderr: &mut io::stderr().lock(),
         now_ms: &now_ms,
@@ -41,6 +54,19 @@ mod tests {
     use std::collections::BTreeMap;
     use std::io;
     use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn the_input_handed_to_the_commands_does_not_hold_the_stdin_lock() {
+        let _held = super::stdin();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(io::stdin().lock());
+            tx.send(()).ok();
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+    }
 
     #[test]
     fn the_version_flag_writes_name_and_version_on_one_line() {
