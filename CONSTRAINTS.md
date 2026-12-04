@@ -12,8 +12,8 @@ whose reason no longer holds should be changed here, in the open, not worked aro
 | Stage | When | Budget | What runs |
 |-------|------|--------|-----------|
 | `make check-fast` | after every edit | under 5 s | floor guard, format |
-| `make check-task` | before work is handed back | under 90 s | `check-fast`, then lint, doc build, tests, coverage of changed lines, secret scan |
-| `make check-full` | before a pull request, and in CI on every push, pull request and week | no limit | `check-task`, then mutation testing of changed code and dependency policy |
+| `make check-task` | before work is handed back | under 90 s | `check-fast`, then lint, doc build, the tests the change can break (`make test-changed`), secret scan |
+| `make check-full` | before a pull request, and in CI on every push, pull request and week | no limit | `check-task` with the whole test suite and coverage of changed lines in place of the change's tests, then mutation testing of changed code and dependency policy |
 
 The budgets are the reason each check sits where it does: a check that stalls the edit loop
 gets switched off, and a switched-off check is worse than none because the bar still looks
@@ -23,7 +23,7 @@ In Claude Code the first two stages run by themselves (`.claude/settings.json` c
 `scripts/agent-hook.sh`). Any other agent or person runs the `make` targets by hand.
 
 Tools: the Rust toolchain pinned in `rust-toolchain.toml` (installed by `rustup toolchain
-install`), Node 18 or later (for the two scripts in `scripts/`), and `cargo-llvm-cov`,
+install`), Node 18 or later (for the scripts in `scripts/`), and `cargo-llvm-cov`,
 `cargo-mutants`, `cargo-deny`, `gitleaks` and `diff-cover`
 (`brew install cargo-llvm-cov cargo-mutants cargo-deny gitleaks`, then
 `uv tool install diff-cover` or `pipx install diff-cover`). A missing tool fails the check;
@@ -51,9 +51,9 @@ stage. These are the cheap roads to a green build, and none of them is allowed.
 | Format | Zero differences from `rustfmt`'s default style | Diffs stay about the change; nobody argues style | `make fmt` (`cargo fmt --check`) | fast |
 | Types and lint | Zero warnings from the compiler and from the lint policy below | See the policy | `make lint` (`cargo clippy -D warnings`) | task |
 | Doc comments | Every module, and every item another module can see, has one; every link in them resolves | Agents arrive with no memory of the code. The module comment is how the next one learns what a file is for without reading all of it | `make lint` (`missing_docs_in_private_items`), `make docs` (`cargo doc -D warnings`) | task |
-| Tests | Every test passes, on Linux and on macOS | It must not be locked to one machine | `make coverage` (`cargo llvm-cov`), and `make test` on macOS in CI | task, CI |
+| Tests | Every test passes, on Linux and on macOS | It must not be locked to one machine | `make test-changed` (the unit tests of the changed modules and every integration test, `scripts/test-changed.mjs`); the whole suite in `make coverage` (`cargo llvm-cov`), and `make test` on macOS in CI | task, CI |
 | Test isolation | Tests run with an empty home directory, no terminal socket and no configuration directories | A test that reads the developer's own sessions or talks to a running terminal passes on one machine by accident and proves nothing | the `HERMETIC` wrapper in `Makefile`, around every test run | task, CI |
-| Coverage | Changed lines ≥ 80% covered | High enough that new behaviour needs a test, low enough to leave room for thin glue such as `main` | `make coverage` (`diff-cover` over the report the test run already wrote) | task |
+| Coverage | Changed lines ≥ 80% covered | High enough that new behaviour needs a test, low enough to leave room for thin glue such as `main`. It runs in CI because it needs the whole suite instrumented, which took 372 to 752 s, far past check-task's 90 s | `make coverage` (`diff-cover` over the report the test run already wrote) | CI |
 | Assertion quality | ≥ 80% of the mutants in changed code are caught by a test | Coverage shows a line ran, not that anything checked it. The agent writes both the code and its tests, so this is the check that the tests would notice the code breaking. 80 matches coverage and leaves room for the few breaks no test can sensibly observe | `make mutants` (`cargo-mutants` on the diff, scored by `scripts/mutation-gate.mjs`) | CI |
 | Secrets | No finding | The repository is public | `make secrets` (`gitleaks`, always with `--redact`) | task |
 | Dependencies: advisories | No RustSec advisory and no yanked version in the dependency tree | A vulnerability database is an outside opinion the code cannot argue with; it also changes while the code stands still, hence the weekly run | `make deps` (`cargo deny`) | CI |
