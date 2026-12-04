@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
-use crate::render::octant::{encode, text_backing};
+use crate::render::octant::{encode, octant_char, text_backing};
 use crate::ui::labels::TextGrid;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
@@ -220,11 +220,28 @@ fn shows_scene(f: &Frame, sprites: &[ShipDraw], t_ms: u64, spotlight: Option<usi
     (0..40).all(|row| {
         (0..136).all(|col| {
             let got = f.get(col, row);
-            got == expect.get(col, row)
+            shown(got) == shown(expect.get(col, row))
                 || matches!(got, Some(Cell::Glyph { style, .. })
                     if style.bg == text_backing(canvas, col, row, 1))
         })
     })
+}
+
+/// The 8 colours an octant cell shows, `None` for any other cell. A composer that drew
+/// earlier frames may draw a cell as its glyph's complement with the colours exchanged, or a
+/// space in another foreground: the same picture as a fresh encode.
+fn shown(cell: Option<Cell>) -> Option<[Rgb; 8]> {
+    let Some(Cell::Glyph { ch, style }) = cell else {
+        return None;
+    };
+    let ink = (0..=255u8).find(|&p| octant_char(p) == (ch, false))?;
+    Some(std::array::from_fn(|i| {
+        if ink >> i & 1 == 1 {
+            style.fg
+        } else {
+            style.bg
+        }
+    }))
 }
 
 #[test]
