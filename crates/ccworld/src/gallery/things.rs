@@ -1,4 +1,4 @@
-//! The gallery entry for the lighthouse lamp: calm, then the red alarm pulse.
+//! The gallery entry for the lighthouse lamp: calm, then one whole turn of the red alarm beam.
 //!
 //! Must not know: how the lamp or the land is drawn beyond the world module's calls.
 
@@ -8,32 +8,35 @@ use crate::world::fixed::ONE;
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::things::{paint_lamp, paint_things};
 
-/// Frames per second; two seconds of alarm is `ALARM_FRAMES` of them.
+/// Frames per second; eight seconds of alarm is `ALARM_FRAMES` of them.
 const FPS: u16 = 6;
 /// Frames of the calm lamp before the alarm starts.
-const CALM_FRAMES: i32 = 4;
-/// Frames of one whole two-second alarm cycle.
-const ALARM_FRAMES: i32 = 12;
-/// The window cropped around the lighthouse, in pixels: half width, rows above, rows below.
-const CROP: (i32, i32, i32) = (56, 28, 52);
+const CALM_FRAMES: i32 = 6;
+/// Frames of one whole eight-second turn of the beam.
+const ALARM_FRAMES: i32 = 48;
+/// The window cropped around the lighthouse, in pixels: rows above and rows below the lamp
+/// (the whole width is kept, because the shafts reach 0.4 of it each way).
+const CROP: (i32, i32) = (50, 90);
+/// Stand-in hulls on the sea (x, y, width) so the beam can be seen passing over ships.
+const HULLS: [(i32, i32, i32); 3] = [(150, 128, 14), (400, 118, 14), (330, 140, 14)];
 
 /// The lamp's entries.
 pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "lighthouse-lamp",
         title: "Lighthouse lamp",
-        what_it_shows: "The lighthouse at night: four frames of the calm warm lamp, then one \
-            whole two-second cycle of the red alarm light, bright on even seconds and dim on \
-            odd ones.",
+        what_it_shows: "The lighthouse at night: a second of the calm warm lamp, then one whole \
+            eight-second turn of the red alarm beam: two opposite shafts, flattened like the \
+            spotlight pool, sweeping over the island and the sea.",
         check: &[
             "the calm lamp is a warm yellow glow around the lantern, with no red in it",
-            "the alarm lamp is red, not orange or pink, and the lantern glass turns red too",
-            "the red brightens and dims smoothly, once every two seconds, with no flicker",
-            "the glow never goes out: the dim moment is still clearly lit",
-            "the tower and the land do not change or move while the lamp pulses",
+            "the alarm shows two opposite red shafts from the lantern, which stays bright red",
+            "the beam makes one full turn with no jump at the loop point",
+            "the island and the stand-in hulls on the sea stay visible under the beam",
+            "the shafts are red, not pink, and flattened like the spotlight pool",
         ],
         fps: FPS,
-        scale: 5,
+        scale: 2,
         frames: lamp_frames,
     }]
 }
@@ -51,21 +54,24 @@ fn scene() -> (Canvas, View, (i32, i32)) {
             }
         }
     }
+    for (x, y, w) in HULLS {
+        canvas.rect((x, y), (x + w, y + 3), Rgb::new(70, 52, 40), 256);
+    }
     let lamp = paint_things(&mut canvas, &view, &mask);
     (canvas, view, lamp)
 }
 
-/// Calm frames then a whole alarm cycle, each cropped around the lighthouse.
+/// Calm frames then a whole turn of the beam, each cropped around the lighthouse.
 fn lamp_frames() -> Vec<RgbFrame> {
     let (base, view, lamp) = scene();
-    let (half, above, below) = CROP;
-    let (x0, y0) = (lamp.0 - half, lamp.1 - above);
-    let (w, h) = (2 * half, above + below);
+    let (above, below) = CROP;
+    let (x0, y0) = (0, lamp.1 - above);
+    let (w, h) = (view.w, above + below);
     let mut frames = Vec::new();
     for i in 0..CALM_FRAMES + ALARM_FRAMES {
         let mut canvas = base.clone();
         let alarm = i >= CALM_FRAMES;
-        let t = (i - CALM_FRAMES).max(0) * 2 * ONE / ALARM_FRAMES;
+        let t = (i - CALM_FRAMES).max(0) * 8 * ONE / ALARM_FRAMES;
         paint_lamp(&mut canvas, &view, lamp, alarm, t);
         let mut px = Vec::new();
         for y in y0..y0 + h {
@@ -101,35 +107,50 @@ mod tests {
     }
 
     #[test]
-    fn the_alarm_cycle_is_two_seconds_at_the_entry_rate() {
-        assert_eq!(ALARM_FRAMES, 2 * i32::from(FPS));
+    fn the_turn_is_eight_seconds_at_the_entry_rate() {
+        assert_eq!(ALARM_FRAMES, 8 * i32::from(FPS));
         let entry = registry().into_iter().find(|e| e.name == "lighthouse-lamp");
         assert_eq!(entry.map(|e| e.fps), Some(FPS));
     }
 
     #[test]
-    fn the_middle_of_the_cycle_is_the_dim_phase() {
+    fn the_middle_of_the_turn_is_the_half_turn_frame() {
         let frames = lamp_frames();
         let (mut lit, view, lamp) = scene();
-        paint_lamp(&mut lit, &view, lamp, true, ONE);
+        paint_lamp(&mut lit, &view, lamp, true, 4 * ONE);
         let mid = usize::try_from(CALM_FRAMES + ALARM_FRAMES / 2).unwrap_or(0);
         let frame = &frames[mid];
-        assert_eq!((frame.width, frame.height), (112, 80));
-        let (x0, y0) = (lamp.0 - 56, lamp.1 - 28);
+        let w = usize::from(frame.width);
+        assert_eq!(
+            (i32::from(frame.width), i32::from(frame.height)),
+            (view.w, 140)
+        );
+        let y0 = lamp.1 - 50;
         for (i, px) in frame.px.iter().enumerate() {
-            let x = i32::try_from(i % 112).unwrap_or(0);
-            let y = i32::try_from(i / 112).unwrap_or(0);
-            assert_eq!(lit.get(x0 + x, y0 + y), Some(*px), "{x},{y}");
+            let x = i32::try_from(i % w).unwrap_or(0);
+            let y = i32::try_from(i / w).unwrap_or(0);
+            assert_eq!(lit.get(x, y0 + y), Some(*px), "{x},{y}");
         }
     }
 
     #[test]
-    fn the_entry_has_a_calm_part_and_a_whole_alarm_cycle() {
+    fn the_entry_has_a_calm_part_and_a_whole_turn_that_closes() {
         let frames = lamp_frames();
         let n = usize::try_from(CALM_FRAMES + ALARM_FRAMES).unwrap_or(0);
         assert_eq!(frames.len(), n);
         assert_eq!(frames[0], frames[1], "the calm lamp is steady");
-        assert_ne!(frames[3], frames[4], "the alarm starts");
-        assert_ne!(frames[4], frames[7], "the alarm pulses");
+        let first = usize::try_from(CALM_FRAMES).unwrap_or(0);
+        assert_ne!(frames[first - 1], frames[first], "the alarm starts");
+        assert_ne!(frames[first], frames[first + 1], "the beam turns");
+        let (mut again, view, lamp) = scene();
+        paint_lamp(&mut again, &view, lamp, true, 8 * ONE);
+        assert_eq!(again.get(view.w / 2 + 100, lamp.1), {
+            let w = usize::from(frames[first].width);
+            let y = usize::try_from(50).unwrap_or(0);
+            frames[first]
+                .px
+                .get(y * w + usize::try_from(view.w / 2 + 100).unwrap_or(0))
+                .copied()
+        });
     }
 }

@@ -143,38 +143,151 @@ fn the_calm_lamp_is_warm() {
 }
 
 #[test]
-fn the_alarm_is_red_and_pulses_every_two_seconds() {
+fn the_calm_lamp_checksum_is_pinned() {
+    let (mut c, view, lamp) = painted(2);
+    paint_lamp(&mut c, &view, lamp, false, 0);
+    assert_eq!(c.checksum(), 11_177_836_102_229_283_249);
+}
+
+/// The canvas with the lamp lit (alarm or not) at `t`, and the same without the alarm.
+fn lit_pair(k: i32, t: i32) -> (Canvas, Canvas, View, (i32, i32)) {
+    let (base, view, lamp) = painted(k);
+    let mut off = base.clone();
+    paint_lamp(&mut off, &view, lamp, false, t);
+    let mut on = base;
+    paint_lamp(&mut on, &view, lamp, true, t);
+    (on, off, view, lamp)
+}
+
+/// Whether the pixel `dx` right of the lamp, on its row, got red light the alarm added.
+fn beam_at(k: i32, t: i32, dx: i32) -> bool {
+    let (base, view, lamp) = painted(k);
+    let mut on = base.clone();
+    paint_lamp(&mut on, &view, lamp, true, t);
+    let (a, b) = (
+        base.get(lamp.0 + dx, lamp.1).unwrap_or_default(),
+        on.get(lamp.0 + dx, lamp.1).unwrap_or_default(),
+    );
+    b.r > a.r + 10 && u16::from(b.r - a.r) > 2 * u16::from(b.g - a.g)
+}
+
+#[test]
+fn the_alarm_lamp_is_bright_red_and_steady() {
     for k in [1, 2] {
         let (bright, best) = added(k, true, 0);
         assert!(u16::from(best.r) > 2 * u16::from(best.g), "k {k}: {best:?}");
-        let (dim, _) = added(k, true, ONE);
-        assert!(dim > 0 && dim < bright, "k {k}: {dim} vs {bright}");
-        assert_eq!(added(k, true, 2 * ONE), (bright, best));
-        let (calm, _) = added(k, false, 0);
-        assert_ne!(calm, bright);
+        let (base, view, lamp) = painted(k);
+        let (lw, lh) = super::lantern_size(&view);
+        for t in [0, ONE / 2, ONE] {
+            let mut lit = base.clone();
+            paint_lamp(&mut lit, &view, lamp, true, t);
+            let p = lit.get(lamp.0, lamp.1 - lh / 2 + 1).unwrap_or_default();
+            assert!(p.r >= 250 && p.g < 80, "k {k} t {t}: {p:?} (lw {lw})");
+        }
+        assert!(bright > 0);
     }
 }
 
 #[test]
-fn the_alarm_glass_is_red_at_every_phase_and_dimmer_when_dim() {
-    let (base, view, lamp) = painted(2);
-    let (lw, lh) = super::lantern_size(&view);
-    let glass = |t| {
-        let mut lit = base.clone();
-        paint_lamp(&mut lit, &view, lamp, true, t);
-        let top = lamp.1 - lh / 2;
-        let mut sum = 0_u32;
-        for dx in -lw..=lw {
-            for dy in 0..lh {
-                let p = lit.get(lamp.0 + dx, top + dy).unwrap_or_default();
-                assert!(u16::from(p.r) > 2 * u16::from(p.g), "t {t}: {p:?}");
-                sum += u32::from(p.r) + u32::from(p.g) + u32::from(p.b);
+fn a_shaft_points_each_way_and_is_gone_a_quarter_turn_later() {
+    for k in [1, 2] {
+        let w = View::new(k).w;
+        let dx = w / 4;
+        assert!(beam_at(k, 0, dx), "k {k}: right");
+        assert!(beam_at(k, 0, -dx), "k {k}: opposite");
+        assert!(!beam_at(k, 2 * ONE, dx), "k {k}: quarter turn");
+        assert!(!beam_at(k, 2 * ONE, -dx), "k {k}: quarter turn, left");
+        assert!(beam_at(k, 4 * ONE, dx), "k {k}: half turn, other shaft");
+    }
+}
+
+#[test]
+fn the_beam_repeats_every_eight_seconds_and_moves_between() {
+    let sum = |t| lit_pair(2, t).0.checksum();
+    for t in [0, 37, ONE, 5 * ONE + 100] {
+        assert_eq!(sum(t), sum(t + 8 * ONE), "t {t}");
+        assert_ne!(sum(t), sum(t + ONE), "t {t}");
+    }
+}
+
+#[test]
+fn the_beam_only_adds_light_and_stays_under_a_third_and_a_bit() {
+    for k in [1, 2] {
+        let (base, view, lamp) = painted(k);
+        let mut on = base.clone();
+        paint_lamp(&mut on, &view, lamp, true, 5 * ONE / 4);
+        let (mut most, mut changed) = (0, 0);
+        for y in 0..view.h {
+            for x in 0..view.w {
+                let (a, b) = (
+                    base.get(x, y).unwrap_or_default(),
+                    on.get(x, y).unwrap_or_default(),
+                );
+                if (x - lamp.0).abs().max((y - lamp.1).abs()) > view.len(fx(8), 4) {
+                    assert!(b.r >= a.r && b.g >= a.g && b.b >= a.b, "{x},{y}");
+                    most = most.max(b.r - a.r).max(b.g - a.g).max(b.b - a.b);
+                    changed += i32::from(a != b);
+                }
             }
         }
-        sum
+        assert!(most > 30, "k {k}: the beam is visible ({most})");
+        assert!(most <= 89 + 1, "k {k}: {most}");
+        assert!(changed > 50, "k {k}");
+    }
+}
+
+#[test]
+fn the_beam_is_flattened_like_the_spotlight_pool() {
+    let (base, view, lamp) = painted(2);
+    let reach = |t, vertical: bool| {
+        let mut on = base.clone();
+        paint_lamp(&mut on, &view, lamp, true, t);
+        let mut far = 0;
+        for y in 0..view.h {
+            for x in 0..view.w {
+                if on.get(x, y) != base.get(x, y) {
+                    far = far.max(if vertical { y - lamp.1 } else { x - lamp.0 }.abs());
+                }
+            }
+        }
+        far
     };
-    let (bright, dim, mid) = (glass(0), glass(ONE), glass(ONE / 2));
-    assert!(dim < mid && mid < bright, "{dim} {mid} {bright}");
+    // A shaft along the picture runs 0.4 of the width; one toward us only 11/27 of that.
+    let len = view.w * 2 / 5;
+    assert!(reach(0, false) >= len - 4, "{}", reach(0, false));
+    let tilt = reach(2 * ONE, true);
+    assert!(tilt > len / 4 && tilt <= len * 11 / 27 + 6, "{tilt}");
+}
+
+#[test]
+fn the_beam_work_is_bounded_by_the_cone_boxes() {
+    let view = View::new(2);
+    let lamp = (view.w / 2, view.hz + 40);
+    let mut total = 0;
+    for step in 0..32 {
+        let t = step * ONE / 4;
+        for (x0, y0, x1, y1) in super::beam_boxes(&view, lamp, t) {
+            total += (x1 - x0 + 1) * (y1 - y0 + 1);
+        }
+    }
+    let per_frame = total / 32;
+    assert!(per_frame < view.w * view.h / 8, "{per_frame}");
+}
+
+#[test]
+fn a_lamp_at_the_edge_draws_inside_the_canvas_without_panicking() {
+    let view = View::new(1);
+    for lamp in [
+        (0, 0),
+        (view.w - 1, view.h - 1),
+        (-5, view.h + 5),
+        (view.w, 0),
+    ] {
+        for step in 0..8 {
+            let mut c = Canvas::new(view.w, view.h);
+            paint_lamp(&mut c, &view, lamp, true, step * ONE);
+        }
+    }
 }
 
 #[test]

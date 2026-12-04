@@ -15,9 +15,11 @@ use crate::clock::{DateFn, Offsets};
 use crate::model::fleet::Fleet;
 use crate::model::notify::{Notice, Notifier};
 use crate::names_file::NamesFile;
+use crate::prefs::{Prefs, PrefsFile};
 use crate::ui::compose::Composer;
 use crate::ui::rename::{RenameOutcome, RenameState};
 use crate::ui::select::{Dir, Selection};
+use crate::ui::settings::{ScreenAction, SettingsScreen};
 
 /// How long a flash message stays on screen, in milliseconds.
 pub const FLASH_MS: u64 = 5_000;
@@ -34,6 +36,12 @@ pub struct AppParts {
     pub started_ms: u64,
     /// Runs `date` to learn the UTC offset.
     pub date: Box<DateFn>,
+    /// ccworld's own settings file.
+    pub prefs: PrefsFile,
+    /// The user id that must own the settings directory.
+    pub uid: u32,
+    /// The home directory, shown as `~` in the settings path; empty for none.
+    pub home: String,
 }
 
 /// The whole application state. Fields are crate-visible so the tick (`app::run`) and tests can
@@ -80,6 +88,18 @@ pub struct App {
     pub(crate) pruned_ms: u64,
     /// Set once a notification failed to send; later failures are not shown.
     pub(crate) notify_failed: bool,
+    /// The settings file.
+    pub(crate) prefs_file: PrefsFile,
+    /// The settings in force; they differ from the file when a save failed.
+    pub(crate) prefs: Prefs,
+    /// The user id that must own the settings directory.
+    pub(crate) uid: u32,
+    /// The home directory shown as `~` on the settings screen.
+    pub(crate) home: String,
+    /// The settings screen while it is open; keys go to it instead of the map.
+    pub(crate) settings: Option<SettingsScreen>,
+    /// When the settings file was last checked for a hand edit.
+    pub(crate) prefs_checked_ms: u64,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -117,6 +137,12 @@ impl App {
             names_saved_ms: None,
             pruned_ms: parts.started_ms,
             notify_failed: false,
+            prefs: parts.prefs.prefs(),
+            prefs_file: parts.prefs,
+            uid: parts.uid,
+            home: parts.home,
+            settings: None,
+            prefs_checked_ms: parts.started_ms,
         }
     }
 
@@ -127,6 +153,8 @@ impl App {
         match input {
             Input::Key(key) => match self.rename.as_mut().map(|r| r.key(*key)) {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
+                None if *key == Key::CtrlC => self.quit = true,
+                None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
             Input::Switched { pid, result } => {
@@ -175,6 +203,16 @@ impl App {
         )
     }
 
+    /// The settings in force.
+    pub fn prefs(&self) -> Prefs {
+        self.prefs.clone()
+    }
+
+    /// Whether the settings screen is open.
+    pub fn settings_open(&self) -> bool {
+        self.settings.is_some()
+    }
+
     /// Whether the person asked to quit.
     pub fn quit_requested(&self) -> bool {
         self.quit
@@ -213,6 +251,7 @@ impl App {
                     self.switch(id, pid, term);
                 }
             }
+            Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.name_of(&id)
@@ -221,6 +260,24 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A key while the settings screen is open. A change is applied at once and saved; when the
+    /// save fails it stays applied for this run and is reported.
+    fn handle_settings(&mut self, key: Key, now_ms: u64) {
+        let Some(screen) = self.settings.as_mut() else {
+            return;
+        };
+        match screen.key(key) {
+            ScreenAction::None => {}
+            ScreenAction::Close => self.settings = None,
+            ScreenAction::Changed(p) => {
+                if let Err(e) = self.prefs_file.set(&p, self.uid) {
+                    self.raise(format!("could not save settings: {e}"), now_ms);
+                }
+                self.prefs = p;
+            }
         }
     }
 

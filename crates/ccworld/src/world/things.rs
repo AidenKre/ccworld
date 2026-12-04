@@ -1,6 +1,6 @@
 //! Everything that stands on the land: pines, cottages, the church, the lighthouse, fish
 //! racks, boats hauled out and the islet beacon, plus the lighthouse lamp, which is drawn on
-//! its own every frame so it can turn into a red alarm light.
+//! its own every frame so it can turn into a red alarm light with a spinning beam.
 //!
 //! Must not know: sessions, files, cells, the land's shape beyond the mask it is given.
 
@@ -10,7 +10,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas, shade};
-use super::fixed::{Fx, HALF, ONE, TAU, cos, fx, mul};
+use super::fixed::{Fx, HALF, TAU, cos, fx, mul, sin};
 use super::geo::{CHURCH, HOUSES, INK, LIGHT, LandMask, PINES, SHADOW, SNOW, View};
 
 /// The lamp's glow colour at rest.
@@ -23,8 +23,10 @@ const LAMP_CORE: Rgb = Rgb::new(255, 252, 226);
 const AMBER: Rgb = Rgb::new(255, 196, 92);
 /// The alarm's red.
 const ALARM: Rgb = Rgb::new(255, 40, 30);
-/// The alarm at its dimmest, as a share of its brightest, in 1/256.
-const DIM_ALARM: i32 = 96;
+/// A shaft's half-width per pixel of reach in 1/256: tan 4 degrees.
+const BEAM_SPREAD: i32 = 18;
+/// A shaft's strongest light in 1/256, about 0.35 of full strength.
+const BEAM_MAX: Alpha = 89;
 
 /// The view and the land under it, for the things that must stand on land.
 struct Ctx<'a> {
@@ -411,26 +413,85 @@ fn beacon(c: &mut Canvas, ctx: &Ctx) {
     c.glow((x, top - 1), Rgb::new(255, 60, 50), 4, 128);
 }
 
-/// Lights the lamp at `lamp` (from `paint_things`): a warm glow, or with `alarm` a red one
-/// that pulses with period two seconds, brightest at every even second of `t`. It draws onto
-/// a fresh copy of the static layer each frame, since the glow adds light and never undoes it.
+/// Lights the lamp at `lamp` (from `paint_things`): a warm glow, or with `alarm` a steady
+/// red lamp and two opposite red shafts that turn once every eight seconds of `t`, added
+/// over the scene as light. It draws onto a fresh copy of the static layer each frame.
 pub fn paint_lamp(c: &mut Canvas, view: &View, lamp: (i32, i32), alarm: bool, t: Fx) {
     let radius = view.len(fx(8), 4);
     if !alarm {
         c.glow(lamp, LAMP_LIGHT, radius, 141);
         return;
     }
-    // Half a turn per second makes the period two seconds; cos is 1 at even seconds.
-    let wave = cos(mul(t, TAU / 2));
-    let level = DIM_ALARM + mul(ONE - DIM_ALARM, i32::midpoint(ONE, wave));
-    let share = |full: i32| Alpha::try_from(mul(full, level).clamp(0, 256)).unwrap_or(0);
     let (lw, lh) = lantern_size(view);
     let top = lamp.1 - lh / 2;
-    c.rect(
-        (lamp.0 - lw, top),
-        (lamp.0 + lw, top + lh - 1),
-        shade(ALARM, level),
-        256,
-    );
-    c.glow(lamp, ALARM, radius, share(160));
+    c.rect((lamp.0 - lw, top), (lamp.0 + lw, top + lh - 1), ALARM, 256);
+    c.glow(lamp, ALARM, radius, 160);
+    let a = beam_angle(t);
+    for d in [(sin(a), cos(a)), (-sin(a), -cos(a))] {
+        paint_shaft(c, view, lamp, d);
+    }
+}
+
+/// The beam's angle at `t`: one turn per eight seconds, exactly periodic (`TAU / 8` is whole).
+fn beam_angle(t: Fx) -> Fx {
+    mul(t, TAU / 8)
+}
+
+/// A flat-plane length down the picture, squashed by the spotlight pool's `ry / rx` (11 / 27).
+fn squash(v: i32) -> i32 {
+    v * 11 / 27
+}
+
+/// The screen boxes (min x, min y, max x, max y) of the two shafts at `t`, unclipped.
+#[cfg(test)]
+fn beam_boxes(view: &View, lamp: (i32, i32), t: Fx) -> [(i32, i32, i32, i32); 2] {
+    let a = beam_angle(t);
+    [(sin(a), cos(a)), (-sin(a), -cos(a))].map(|d| shaft_box(view, lamp, d))
+}
+
+/// The box around one shaft pointing along the flat-plane direction `(sin, cos)`: the lamp
+/// and the two far corners of its cone, which reaches 0.4 of the view width.
+fn shaft_box(view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) -> (i32, i32, i32, i32) {
+    let len = i64::from(view.w * 2 / 5);
+    let half = len * i64::from(BEAM_SPREAD) / 256 + i64::from(view.k);
+    let corner = |sign: i64| {
+        let x = (len * i64::from(co) - sign * half * i64::from(s)) / 256;
+        let y = (len * i64::from(s) + sign * half * i64::from(co)) / 256;
+        (
+            lamp.0 + i32::try_from(x).unwrap_or(0),
+            lamp.1 + squash(i32::try_from(y).unwrap_or(0)),
+        )
+    };
+    let (p, q) = (corner(1), corner(-1));
+    (
+        lamp.0.min(p.0).min(q.0),
+        lamp.1.min(p.1).min(q.1),
+        lamp.0.max(p.0).max(q.0),
+        lamp.1.max(p.1).max(q.1),
+    )
+}
+
+/// Adds one red shaft from `lamp` along `(sin, cos)`, fading to nothing at its end, over
+/// the pixels of its box only.
+fn paint_shaft(c: &mut Canvas, view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) {
+    let (x0, y0, x1, y1) = shaft_box(view, lamp, (s, co));
+    let reach = i64::from(view.w * 2 / 5) * 256;
+    let (s, co) = (i64::from(s), i64::from(co));
+    for y in y0.max(0)..=y1.min(c.height() - 1) {
+        // Unsquashed, the cone is straight.
+        let dy = i64::from((y - lamp.1) * 27 / 11);
+        for x in x0.max(0)..=x1.min(c.width() - 1) {
+            let dx = i64::from(x - lamp.0);
+            let along = dx * co + dy * s;
+            let off = (dx * s - dy * co).abs();
+            let wide = i64::from(view.k) * 256 + along * i64::from(BEAM_SPREAD) / 256;
+            if along <= 0 || along >= reach || off >= wide {
+                continue;
+            }
+            let across = (wide - off) * 256 / wide;
+            let fade = (reach - along) * 256 / reach;
+            let a = i64::from(BEAM_MAX) * across / 256 * fade / 256;
+            c.add(x, y, ALARM, Alpha::try_from(a).unwrap_or(0));
+        }
+    }
 }
