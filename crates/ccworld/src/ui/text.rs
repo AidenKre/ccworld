@@ -50,6 +50,12 @@ fn tidy(s: &str) -> String {
     truncate(&clean(s), MAX)
 }
 
+/// An error's message tidied, or `None` when nothing readable is left of it. The hook path
+/// stands in the word `error` for a missing message, which must not be shown twice.
+fn error_text(message: &str) -> Option<String> {
+    Some(tidy(message)).filter(|m| !m.trim().is_empty() && m != "error")
+}
+
 fn seg(s: impl Into<String>, t: Tone) -> Seg {
     (s.into(), t)
 }
@@ -205,7 +211,10 @@ fn line_one(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         },
         Activity::Done { since_ms } => (format!("finished {} ago", age(*since_ms)), Tone::Good),
         Activity::Anchored { since_ms } => (format!("idle {}", age(*since_ms)), Tone::Quiet),
-        Activity::Error { message, .. } => (format!("error: {}", tidy(message)), Tone::Danger),
+        Activity::Error { message, .. } => (
+            error_text(message).map_or_else(|| "error".to_string(), |m| format!("error: {m}")),
+            Tone::Danger,
+        ),
         Activity::Limited { resets_at_s, .. } => (
             format!(
                 "limit{SEP}{}",
@@ -296,7 +305,10 @@ pub fn notice_text(
             };
             (format!("{name} needs you"), body)
         }
-        NoticeKind::Errored(message) => (format!("{name} stopped with an error"), tidy(message)),
+        NoticeKind::Errored(message) => (
+            format!("{name} stopped with an error"),
+            error_text(message).unwrap_or_else(|| "see the session".to_string()),
+        ),
         NoticeKind::PlanLimit(limit) => (
             "Plan limit reached".to_string(),
             reset_text(limit.resets_at_s, now_s, offset_at),

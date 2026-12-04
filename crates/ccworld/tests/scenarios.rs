@@ -16,15 +16,14 @@ use world::{PANEL_ROW, SHIP_ROW, SID, World, iso, start};
 #[cfg(test)]
 mod world {
     use std::cell::Cell;
-    use std::collections::VecDeque;
     use std::fs;
-    use std::io::{self, Write};
+    use std::io::Write;
     use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
-    use ccworld::app::run::TICK_MS;
+    use ccworld::app::run::{TICK_MS, run};
     use ccworld::app::slow::Slow;
     use ccworld::app::sources::{Probe, Sources};
     use ccworld::app::state::{App, AppParts};
@@ -35,11 +34,7 @@ mod world {
     use ccworld::model::notify::Notifier;
     use ccworld::names_file::NamesFile;
     use ccworld::paths::Paths;
-    use ccworld_term::diff::diff;
-    use ccworld_term::notify::notification_bytes;
-    use ccworld_term::testutil::Screen;
-    use ccworld_term::tty::{ENTER, LEAVE};
-    use ccworld_term::{Caps, Frame, Input, Key, Notification, Terminal};
+    use ccworld_term::{Input, Key, Terminal};
 
     const COLS: u16 = 100;
     const ROWS: u16 = 12;
@@ -91,85 +86,8 @@ mod world {
         }
     }
 
-    /// The terminal as ccworld drives it, with a screen behind it: frames are diffed against the
-    /// last one and played, notices are played as their OSC 99 bytes, and switches and focus
-    /// checks are answered (switched, nothing focused) by the next poll.
-    pub(super) struct Term {
-        pub(super) screen: Screen,
-        shown: Option<Frame>,
-        replies: VecDeque<Input>,
-        keys: VecDeque<Input>,
-        /// Every write, oldest first.
-        pub(super) writes: Vec<Vec<u8>>,
-    }
-
-    impl Term {
-        /// Opens the screen the way the real adapter does: `ENTER` first.
-        pub(super) fn new() -> Term {
-            let mut t = Term {
-                screen: Screen::new(COLS, ROWS),
-                shown: None,
-                replies: VecDeque::new(),
-                keys: VecDeque::new(),
-                writes: Vec::new(),
-            };
-            t.write(ENTER);
-            t
-        }
-
-        pub(super) fn write(&mut self, bytes: &[u8]) {
-            self.screen.play(bytes);
-            self.writes.push(bytes.to_vec());
-        }
-
-        /// Gives the screen back the way the real adapter does: `LEAVE` last.
-        pub(super) fn close(&mut self) {
-            self.write(LEAVE);
-        }
-    }
-
-    impl Terminal for Term {
-        fn size(&self) -> (u16, u16) {
-            (COLS, ROWS)
-        }
-
-        fn caps(&self) -> Caps {
-            Caps::default()
-        }
-
-        fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {
-            self.replies.drain(..).chain(self.keys.drain(..)).collect()
-        }
-
-        fn present(&mut self, frame: &Frame) -> io::Result<()> {
-            let mut out = Vec::new();
-            diff(self.shown.as_ref(), frame, self.caps(), &mut out);
-            if !out.is_empty() {
-                self.write(&out);
-            }
-            self.shown = Some(frame.clone());
-            Ok(())
-        }
-
-        fn notify(&mut self, n: &Notification) -> io::Result<()> {
-            let bytes = notification_bytes(n)?;
-            self.write(&bytes);
-            Ok(())
-        }
-
-        fn focus_session(&mut self, pid: u32) {
-            let result = Ok(());
-            self.replies.push_back(Input::Switched { pid, result });
-        }
-
-        fn request_focused(&mut self, _pids: &[u32]) {
-            self.replies.push_back(Input::Focused { pids: Vec::new() });
-        }
-
-        fn remote_status(&self) -> Option<String> {
-            None
-        }
-    }
+    mod term;
+    pub(super) use term::Term;
 
     /// One story's world: Claude Code's and ccworld's directories in a temp dir, the app, its
     /// sources, the terminal and the clock.
@@ -191,6 +109,7 @@ mod world {
             let paths = Paths {
                 claude_dir: home.join(".claude"),
                 state_dir: home.join("state"),
+                config_dir: home.join("config"),
                 home,
             };
             fs::create_dir_all(&paths.state_dir).unwrap();
@@ -283,6 +202,13 @@ mod world {
             self.app
                 .tick(&mut self.sources, &mut self.term, at)
                 .unwrap();
+        }
+
+        /// Runs the real main loop on a clock frozen at the world's time; it must return itself.
+        pub(super) fn run_loop(&mut self) {
+            let at = self.now.get();
+            let (app, src, term) = (&mut self.app, &mut self.sources, &mut self.term);
+            run(app, src, term, &move || at, Some(1_000)).unwrap();
         }
 
         /// Ticks every `TICK_MS` until the clock reads `at`, which is ticked last.
@@ -495,4 +421,23 @@ fn q_quits_and_the_last_bytes_leave_the_alternate_screen() {
     assert_eq!(w.term.writes[before..], [LEAVE.to_vec()]);
     assert!(!w.term.screen.alt_screen());
     assert!(w.term.screen.cursor_visible());
+}
+
+/// A termination signal ends the real loop at its first poll without drawing, and the terminal
+/// is then given back with `LEAVE` last.
+#[test]
+fn a_termination_signal_ends_the_loop_and_the_screen_is_given_back() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.tick_at(start());
+    let before = w.term.writes.len();
+    w.term.signalled = Some(15);
+    w.run_loop();
+    assert_eq!(
+        w.term.writes.len(),
+        before,
+        "nothing is drawn after the signal"
+    );
+    w.term.close();
+    assert_eq!(w.term.writes[before..], [LEAVE.to_vec()]);
+    assert!(!w.term.screen.alt_screen());
 }

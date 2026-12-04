@@ -19,10 +19,12 @@ impl Fixture {
         let claude_dir = home.join(".claude");
         fs::create_dir_all(&claude_dir).unwrap();
         let state_dir = dir.path().join("state");
+        let config_dir = home.join("config");
         let paths = Paths {
             home,
             claude_dir,
             state_dir,
+            config_dir,
         };
         Fixture { dir, paths }
     }

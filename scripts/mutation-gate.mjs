@@ -6,13 +6,15 @@
 // a "missed mutant", and it means the tests run that code without checking what it does.
 // This script only builds the diff, runs cargo-mutants on it and applies the minimum score.
 //
-// CI splits one run across runners (docs/decisions/0010). With MUTATION_SHARD=k/n in the
-// environment it runs cargo-mutants' shard k (0 to n-1) and only records the counts in
+// CI splits one run across runners (docs/decisions/0012). With --plan it lists the change's
+// mutants and prints, as a JSON list, the shard numbers CI should run. With MUTATION_SHARD=k/n
+// in the environment it runs cargo-mutants' shard k (0 to n-1) and only records the counts in
 // target/mutants-shards/shard-k.json; with MUTATION_SHARDS_FROM=<dir> it runs nothing and
-// judges the sum of every shard's record. With neither it runs and judges the whole change.
+// judges the sum of every shard's record. With none of these it runs and judges the whole change.
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
-// Exit:  0 the score meets the minimum, the change has nothing to mutate, or a shard recorded
+//        node scripts/mutation-gate.mjs --plan [--base <ref>]
+// Exit:  0 the score meets the minimum, the change has nothing to mutate, a shard recorded, or a plan printed
 //        1 the score is below the minimum
 //        2 the check could not run, or a shard's record is missing or does not match
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -30,8 +32,23 @@ const bail = (msg) => {
   process.exit(2);
 };
 const base = arg('--base') ?? 'origin/main';
+const plan = process.argv.includes('--plan');
 const min = Number(arg('--min'));
-if (!Number.isFinite(min) || min <= 0 || min > 100) bail('--min <percent> is required');
+if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
+
+// Mutants per shard, and the most shards one change may take. On the free 4-vCPU runners a
+// 149-mutant shard took 36 minutes to past the 60-minute job limit (15 to over 24 s a mutant,
+// 2026-12-03), so 60 mutants stay under 30 minutes even at the slowest rate seen. Sixteen
+// leaves room on the account's 20 concurrent runners for test-macos and other pull requests.
+const PER_SHARD = 60;
+const MAX_SHARDS = 16;
+
+// Each mutant's build reuses the one before (incremental), and is optimised a little (opt-level
+// 1, which keeps debug assertions and overflow checks, so a mutant fails the same tests). On a
+// 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
+// instead of 13 s. rust-cache switches incremental builds off for the whole CI job, so it is
+// switched back on here.
+const cargoEnv = { ...process.env, CARGO_INCREMENTAL: '1', CARGO_PROFILE_DEV_OPT_LEVEL: '1' };
 
 const git = (args, { diffExit = false } = {}) => {
   try {
@@ -63,6 +80,35 @@ const untracked = untrackedFiles
   .join('');
 const diff = tracked + untracked;
 const diffHash = createHash('sha256').update(diff).digest('hex');
+
+if (plan) {
+  let count = 0;
+  if (diff.trim() !== '') {
+    mkdirSync('target', { recursive: true });
+    writeFileSync('target/mutants.diff', diff);
+    const list = spawnSync('cargo', ['mutants', '--list', '--json', '--in-diff', 'target/mutants.diff', '--all-features'], {
+      env: cargoEnv,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    if (list.error) bail('could not start cargo mutants: ' + list.error.message);
+    if (list.status !== 0) bail('cargo mutants --list exited with ' + list.status);
+    let mutants = [];
+    // cargo-mutants prints nothing, and exits 0, when the diff touches no code it can mutate.
+    try {
+      if (list.stdout.trim() !== '') mutants = JSON.parse(list.stdout);
+    } catch (e) {
+      bail('could not read the list of mutants: ' + e.message);
+    }
+    if (!Array.isArray(mutants)) bail('cargo mutants --list did not print a list');
+    count = mutants.length;
+  }
+  const shards = Math.min(MAX_SHARDS, Math.max(1, Math.ceil(count / PER_SHARD)));
+  console.error(`mutation-gate: ${count} mutants in the change, so ${shards} shard${shards === 1 ? '' : 's'}`);
+  console.log(JSON.stringify([...Array(shards).keys()]));
+  process.exit(0);
+}
 
 // A mutant that makes the tests hang was noticed, so it counts as caught. A mutant that does
 // not compile says nothing about the tests and is left out.
@@ -100,7 +146,15 @@ if (fromShards) {
   });
   const of = records[0].of;
   if (!Number.isInteger(of) || records.some((r) => r.of !== of)) bail('the shard records disagree on how many shards there are');
-  for (let k = 0; k < of; k++) if (!records.some((r) => r.shard === k)) bail(`shard ${k} of ${of} has no record`);
+  const absent = [...Array(of).keys()].filter((k) => !records.some((r) => r.shard === k));
+  if (absent.length > 0) {
+    const jobs = absent.map((k) => `mutants (${k})`).join(', ');
+    bail(
+      `${absent.length} of ${of} shards did not finish, so the change has no score: ${jobs}. ` +
+        'A shard records its counts only at the end; one cut off by its time limit or broken by an error leaves none. ' +
+        "The job's log shows which.",
+    );
+  }
   if (records.length !== of) bail(`expected ${of} shard records, found ${records.length}`);
   const sum = Object.fromEntries(COUNTS.map((c) => [c, 0]));
   const missedLines = [];
@@ -153,7 +207,7 @@ const shardFlags = shardMatch ? ['--shard', shardArg] : [];
 const run = spawnSync(
   'cargo',
   ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--all-features', '--', '--locked'],
-  { stdio: 'inherit' },
+  { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
 // 0: every mutant caught, or none found. 2: some missed. 3: some timed out. Anything else is a failure to run.
