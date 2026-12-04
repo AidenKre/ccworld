@@ -29,6 +29,8 @@ pub struct FakeTerminal {
     pub focus_asks: Vec<Vec<u32>>,
     /// Reported by `remote_status`.
     pub remote: Option<String>,
+    /// Reported by `signalled`.
+    pub signalled: bool,
 }
 
 impl Terminal for FakeTerminal {
@@ -69,6 +71,10 @@ impl Terminal for FakeTerminal {
 
     fn remote_status(&self) -> Option<String> {
         self.remote.clone()
+    }
+
+    fn signalled(&self) -> bool {
+        self.signalled
     }
 }
 

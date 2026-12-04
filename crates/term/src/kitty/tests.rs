@@ -1,6 +1,8 @@
 //! Tests for `kitty`. A shared byte buffer stands in for the terminal's output, a channel
 //! scripted by each test for its input, and a fake `Runner` for `stty`.
 
+mod signals;
+
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;
 use crate::textsize::PROBE;
@@ -100,6 +102,7 @@ fn parts(out: &Out, stty: &Stty) -> (Parts, Sender<Incoming>) {
         incoming,
         runner: Box::new(stty.clone()),
         probe_timeout: PROBE_TIMEOUT,
+        signalled: Arc::default(),
     };
     (parts, tx)
 }

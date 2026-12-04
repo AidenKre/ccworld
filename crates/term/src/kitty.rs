@@ -11,6 +11,7 @@ use crate::textsize::{PROBE, scale_supported};
 use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size};
 use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, Terminal};
+use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::Arc;
@@ -57,18 +58,36 @@ pub struct Parts {
     pub runner: Box<dyn Runner>,
     /// How long to wait for the answers to the text-size probe.
     pub probe_timeout: Duration,
+    /// Set by a termination signal; see `register_signals`.
+    pub signalled: Arc<AtomicBool>,
 }
 
 impl Parts {
-    /// Parts writing to standard output, with `PROBE_TIMEOUT`.
-    pub fn stdout(incoming: mpsc::Receiver<Incoming>, runner: Box<dyn Runner>) -> Parts {
+    /// Parts writing to standard output, with `PROBE_TIMEOUT`, whose `signalled` flag is the
+    /// one given.
+    pub fn stdout(
+        incoming: mpsc::Receiver<Incoming>,
+        runner: Box<dyn Runner>,
+        signalled: Arc<AtomicBool>,
+    ) -> Parts {
         Parts {
             out: Box::new(io::stdout()),
             incoming,
             runner,
             probe_timeout: PROBE_TIMEOUT,
+            signalled,
         }
     }
+}
+
+/// Makes SIGTERM, SIGHUP and SIGQUIT set `flag` instead of ending the process, so the loop
+/// can return and `Kitty`'s drop can put the terminal back. The handler does nothing else:
+/// restoring from inside it would not be safe.
+pub fn register_signals(flag: &Arc<AtomicBool>) -> io::Result<()> {
+    for signal in [SIGTERM, SIGHUP, SIGQUIT] {
+        signal_hook::flag::register(signal, Arc::clone(flag))?;
+    }
+    Ok(())
 }
 
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
@@ -99,6 +118,8 @@ pub struct Kitty {
     worker: Option<Worker>,
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
+    /// Set by a termination signal.
+    signalled: Arc<AtomicBool>,
 }
 
 impl Kitty {
@@ -121,6 +142,7 @@ impl Kitty {
             last_bytes: Instant::now(),
             worker: None,
             restored: Arc::default(),
+            signalled: parts.signalled,
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -292,6 +314,10 @@ impl Terminal for Kitty {
             Some(worker) => worker.status(),
             None => Some(REMOTE_OFF.to_string()),
         }
+    }
+
+    fn signalled(&self) -> bool {
+        self.signalled.load(Ordering::SeqCst)
     }
 }
 

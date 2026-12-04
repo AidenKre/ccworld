@@ -191,7 +191,7 @@ impl App {
     }
 }
 
-/// Runs `app` until it quits, `max_ticks` ticks have run, or a frame cannot be presented.
+/// Runs `app` until it quits, the terminal is `signalled`, `max_ticks` ticks have run, or a frame cannot be presented.
 /// Input is read until the next tick is due; ticks fall [`TICK_MS`] apart on `clock`. A tick
 /// that fell behind by more than a tick starts the count again from now, and so does a clock
 /// that stepped back, so no wait is ever longer than a tick.
@@ -214,7 +214,7 @@ pub fn run(
         for input in term.poll_input(Duration::from_millis(wait)) {
             app.handle(&input, term, clock());
         }
-        if app.quit_requested() {
+        if app.quit_requested() || term.signalled() {
             return Ok(());
         }
         let now = clock();
