@@ -325,3 +325,86 @@ fn the_clock_wraps_exactly_once_a_period() {
     let later = scene.paint(&input(PERIOD_MS * 3 + 1_500, &ships)).0.clone();
     assert_eq!(first.checksum(), later.checksum());
 }
+
+/// The beam's end after painting `ships` at `t_ms` with the spotlight on `lit`.
+fn beam_at(
+    scene: &mut Scene,
+    ships: &[ShipDraw],
+    t_ms: u64,
+    lit: Option<usize>,
+) -> Option<(i32, i32)> {
+    let mut i = input(t_ms, ships);
+    i.spotlight = lit;
+    scene.paint(&i);
+    scene.beam_end()
+}
+
+#[test]
+fn the_beam_glides_from_one_blocked_ship_to_the_next_and_goes_out_with_none() {
+    let mut scene = Scene::new(1);
+    let ships = two_ships(scene.view());
+    let spots = scene.paint(&input(0, &ships)).1;
+    let (a, b) = (spots[0].spot, spots[1].spot);
+    assert_eq!(beam_at(&mut scene, &ships, 1_000, Some(0)), Some(a));
+    assert_eq!(beam_at(&mut scene, &ships, 2_000, Some(0)), Some(a));
+    assert_eq!(beam_at(&mut scene, &ships, 2_000, Some(1)), Some(a));
+    let mid = beam_at(&mut scene, &ships, 2_500, Some(1)).unwrap_or_default();
+    assert!(
+        (mid.0 - i32::midpoint(a.0, b.0)).abs() <= 3,
+        "{mid:?} between {a:?} and {b:?}"
+    );
+    assert_eq!(beam_at(&mut scene, &ships, 3_000, Some(1)), Some(b));
+    assert_eq!(beam_at(&mut scene, &ships, 4_000, None), None);
+}
+
+#[test]
+fn a_first_target_is_lit_on_its_spot_at_once() {
+    let mut scene = Scene::new(1);
+    let ships = two_ships(scene.view());
+    let b = scene.paint(&input(0, &ships)).1[1].spot;
+    assert_eq!(beam_at(&mut scene, &ships, 7_000, Some(1)), Some(b));
+}
+
+#[test]
+fn a_change_mid_glide_starts_from_where_the_beam_is() {
+    let mut scene = Scene::new(1);
+    let mut ships = two_ships(scene.view());
+    ships.push(ship_at(scene.view(), (130, 150), Rig::Ship, 3));
+    let b = scene.paint(&input(0, &ships)).1[1].spot;
+    beam_at(&mut scene, &ships, 0, Some(0));
+    beam_at(&mut scene, &ships, 0, Some(1));
+    let before = beam_at(&mut scene, &ships, 500, Some(1));
+    assert_ne!(before, Some(b), "still on its way");
+    assert_eq!(beam_at(&mut scene, &ships, 500, Some(2)), before);
+}
+
+#[test]
+fn a_sailing_target_is_followed_on_every_frame_after_the_glide() {
+    let mut scene = Scene::new(1);
+    let mut ships = two_ships(scene.view());
+    beam_at(&mut scene, &ships, 0, Some(0));
+    beam_at(&mut scene, &ships, 1_000, Some(1));
+    for (n, t_ms) in [3_000u64, 3_200, 3_400].into_iter().enumerate() {
+        ships[1].x += fx(5);
+        let mut i = input(t_ms, &ships);
+        i.spotlight = Some(1);
+        let spot = scene.paint(&i).1[1].spot;
+        assert_eq!(scene.beam_end(), Some(spot), "frame {n}");
+    }
+}
+
+#[test]
+fn a_held_beam_adds_no_changed_cells_while_idle() {
+    let mut scene = Scene::new(1);
+    let ships = two_ships(scene.view());
+    let mut frame = |t_ms: u64| {
+        let mut i = input(t_ms, &ships);
+        i.spotlight = Some(1);
+        scene.paint(&i);
+        scene.beam_end()
+    };
+    frame(0);
+    let held = frame(10_000);
+    assert_eq!(frame(10_200), held);
+    assert_eq!(frame(10_400), held);
+}
