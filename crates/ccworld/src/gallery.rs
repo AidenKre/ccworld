@@ -18,6 +18,7 @@ mod labels;
 mod layout;
 mod raster;
 mod samples;
+mod settings;
 #[cfg(test)]
 mod tests;
 mod text_composer;
