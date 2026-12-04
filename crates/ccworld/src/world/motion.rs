@@ -145,9 +145,10 @@ impl Pose {
     }
 
     /// Turns the ship into a ghost at `t_ms`: its last draw with no effects but `underway`,
-    /// a wake and no cable, bound for the side edge nearer where it is.
+    /// a wake and no cable, bound for the side edge nearer where it is. It is forgotten on
+    /// arrival, so its facing there is never drawn: the target keeps the one it has.
     fn sail_off(&mut self, t_ms: u64) {
-        let (x, y, _) = self.spot(t_ms);
+        let (x, y, facing) = self.spot(t_ms);
         let edge = nearer_edge(x);
         self.gone = Some(t_ms);
         self.draw.fx = ShipFx {
@@ -156,7 +157,7 @@ impl Pose {
         };
         self.draw.wake = true;
         self.draw.cable = false;
-        self.head_for((edge, y, edge == SAIL_EDGE_LEFT), t_ms);
+        self.head_for((edge, y, facing), t_ms);
     }
 
     /// Puts the ship of `d` where it is at `t_ms`, moored once its voyage is over.

@@ -401,6 +401,38 @@ fn a_ghost_waiting_for_a_route_keeps_its_last_pose_and_effects_cleared() {
 }
 
 #[test]
+fn a_ship_removed_mid_voyage_stays_underway_while_its_ghost_waits_for_a_route() {
+    let home = fleet(&[FISHING[0], FISHING[1], FISHING[2], FISHING[3]]);
+    let mut m = settled(&home);
+    let mut bound = home.clone();
+    bound[3] = at(3, PIER[2]);
+    step(&mut m, bound, T0 + 200);
+    let route = SeaGrid::new().route((FISHING[3].x, FISHING[3].y), (PIER[2].x, PIER[2].y));
+    let dur = duration_ms(route.len_units());
+    let p = route.at(u32::try_from(200 * 1000 / dur).unwrap_or(0));
+    let mut moved = fleet(&[ANCHORAGE[0], ANCHORAGE[1], ANCHORAGE[2]]);
+    let ghosts = m.advance(&mut moved, T0 + 400);
+    assert_eq!(
+        m.underway(),
+        3,
+        "the three routes of the call go to the older keys"
+    );
+    assert_eq!(ghosts.len(), 1);
+    let g = &ghosts[0];
+    assert_eq!((g.key, g.x, g.y, g.mirror), (3, p.x, p.y, p.heading_left));
+    assert_eq!(
+        g.fx,
+        ShipFx {
+            underway: true,
+            ..ShipFx::default()
+        }
+    );
+    let next = m.advance(&mut moved, T0 + 600);
+    assert_eq!((next[0].x, next[0].y), (p.x, p.y), "it sets off from there");
+    assert!(next[0].fx.underway);
+}
+
+#[test]
 fn one_ship_sails_off_and_one_sails_in_in_the_same_tick() {
     let mut m = settled(&fleet(&ANCHORAGE));
     let mut swapped = fleet(&ANCHORAGE);
