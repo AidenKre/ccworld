@@ -139,8 +139,9 @@ pub trait Terminal {
 
     /// Asks for the window holding `pid` to get focus. Returns at once. Every call yields
     /// exactly one `Input::Switched` for `pid` from a later `poll_input`, never none and never
-    /// two: `Ok` once the window has focus, otherwise `Err` with plain words, which is always
-    /// the case while `remote_status` is `Some`.
+    /// two: `Ok` once the window has focus, otherwise `Err` with plain words. While
+    /// `remote_status` is `Some` it is normally `Err`, but a session whose own kitty instance
+    /// listens can still be switched to.
     fn focus_session(&mut self, pid: u32);
 
     /// Asks which of `pids` sit in the focused window. Returns at once; the answer arrives
