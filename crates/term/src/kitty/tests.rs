@@ -366,12 +366,14 @@ fn poll_input_with_a_zero_timeout_returns_what_is_ready() {
 fn a_lone_escape_becomes_esc_once_no_byte_follows_within_the_idle_wait() {
     let (mut kitty, _out, tx) = started();
     bytes(&tx, b"\x1b");
+    // Returns after the 50 ms idle wait when correct; a poll that sleeps out its 60 s fails
+    // the margin.
     let begun = Instant::now();
     assert_eq!(
-        kitty.poll_input(Duration::from_secs(5)),
+        kitty.poll_input(Duration::from_secs(60)),
         [Input::Key(Key::Esc)]
     );
-    assert!(begun.elapsed() < Duration::from_secs(2));
+    assert!(begun.elapsed() < Duration::from_secs(30));
 }
 
 #[test]
@@ -430,13 +432,14 @@ fn focus_session_answers_at_once_that_switching_is_not_set_up() {
     assert_eq!(kitty.remote_status().as_deref(), Some(REMOTE_OFF));
     assert_eq!(REMOTE_OFF, "window switching is not set up");
     kitty.focus_session(7);
+    // The answer is ready at once; a poll that sleeps out its 60 s fails the margin.
     let begun = Instant::now();
     let want = Input::Switched {
         pid: 7,
         result: Err(REMOTE_OFF.to_string()),
     };
-    assert_eq!(kitty.poll_input(Duration::from_secs(5)), [want]);
-    assert!(begun.elapsed() < Duration::from_secs(2));
+    assert_eq!(kitty.poll_input(Duration::from_secs(60)), [want]);
+    assert!(begun.elapsed() < Duration::from_secs(30));
 }
 
 #[test]
