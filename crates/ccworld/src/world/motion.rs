@@ -105,7 +105,8 @@ impl Pose {
 /// Every ship's voyage, by `ShipDraw::key`. Holds only the keys of the last `advance`.
 #[derive(Debug, Default)]
 pub struct Motion {
-    /// The sea routes run over; built on the first route and kept.
+    /// The sea routes run over: built by the first `advance`, with the first frame, and kept,
+    /// so a voyage never pays for it (about 5 ms).
     grid: Option<SeaGrid>,
     /// Each ship's progress.
     poses: BTreeMap<u64, Pose>,
@@ -124,6 +125,7 @@ impl Motion {
     /// wake, no cable and `fx.underway`; arrived, the draw is left as it came. Keys missing
     /// from `draws` are forgotten.
     pub fn advance(&mut self, draws: &mut [ShipDraw], t_ms: u64) {
+        let grid = self.grid.get_or_insert_with(SeaGrid::new);
         self.poses
             .retain(|key, _| draws.iter().any(|d| d.key == *key));
         for d in draws.iter() {
@@ -139,36 +141,10 @@ impl Motion {
                 pose.leg = Leg::Waiting(t_ms);
             }
         }
-        self.plan(t_ms);
+        plan(grid, &mut self.poses, t_ms);
         for d in draws.iter_mut() {
             if let Some(pose) = self.poses.get_mut(&d.key) {
                 pose.apply(d, t_ms);
-            }
-        }
-    }
-
-    /// Plans routes for the ships that have waited longest, `ROUTES_PER_TICK` at most, each
-    /// setting off at `t_ms`.
-    fn plan(&mut self, t_ms: u64) {
-        let mut waiting: Vec<(u64, u64)> = self
-            .poses
-            .iter()
-            .filter_map(|(&key, p)| match p.leg {
-                Leg::Waiting(since) => Some((since, key)),
-                _ => None,
-            })
-            .collect();
-        waiting.sort_unstable();
-        for (_, key) in waiting.into_iter().take(ROUTES_PER_TICK) {
-            let grid = self.grid.get_or_insert_with(SeaGrid::new);
-            if let Some(p) = self.poses.get_mut(&key) {
-                let route = grid.route((p.rest.0, p.rest.1), (p.target.0, p.target.1));
-                let duration = duration_ms(route.len_units());
-                p.leg = Leg::Sailing {
-                    route,
-                    start: t_ms,
-                    duration,
-                };
             }
         }
     }
@@ -189,5 +165,29 @@ impl Motion {
     /// Whether no ship is known.
     pub fn is_empty(&self) -> bool {
         self.poses.is_empty()
+    }
+}
+
+/// Plans routes on `grid` for the ships of `poses` that have waited longest,
+/// `ROUTES_PER_TICK` at most, each setting off at `t_ms`.
+fn plan(grid: &SeaGrid, poses: &mut BTreeMap<u64, Pose>, t_ms: u64) {
+    let mut waiting: Vec<(u64, u64)> = poses
+        .iter()
+        .filter_map(|(&key, p)| match p.leg {
+            Leg::Waiting(since) => Some((since, key)),
+            _ => None,
+        })
+        .collect();
+    waiting.sort_unstable();
+    for (_, key) in waiting.into_iter().take(ROUTES_PER_TICK) {
+        if let Some(p) = poses.get_mut(&key) {
+            let route = grid.route((p.rest.0, p.rest.1), (p.target.0, p.target.1));
+            let duration = duration_ms(route.len_units());
+            p.leg = Leg::Sailing {
+                route,
+                start: t_ms,
+                duration,
+            };
+        }
     }
 }

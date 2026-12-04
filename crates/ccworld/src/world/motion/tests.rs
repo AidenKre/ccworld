@@ -239,10 +239,9 @@ fn a_ship_missing_from_a_call_is_forgotten_and_the_same_inputs_give_the_same_pos
 }
 
 #[test]
-fn the_grid_is_built_once_on_the_first_route() {
+fn the_grid_is_built_with_the_first_frame_not_the_first_voyage() {
     let mut m = Motion::default();
-    step(&mut m, vec![at(1, FISHING[0])], 0);
-    assert!(m.grid.is_none(), "no route yet, no grid");
-    step(&mut m, vec![at(1, PIER[0])], 200);
+    assert!(m.grid.is_none(), "nothing built before the scene starts");
+    step(&mut m, Vec::new(), 0);
     assert_eq!(m.grid, Some(SeaGrid::new()));
 }
