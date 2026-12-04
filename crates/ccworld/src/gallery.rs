@@ -20,6 +20,7 @@ mod labels;
 mod layout;
 mod raster;
 mod samples;
+mod scene;
 mod settings;
 mod ship_sprite;
 #[cfg(test)]
