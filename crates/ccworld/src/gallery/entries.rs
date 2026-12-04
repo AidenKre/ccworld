@@ -2,12 +2,13 @@
 //!
 //! Must not know: how any entry draws its frames.
 
-use super::{Entry, labels, samples, things};
+use super::{Entry, labels, samples, ship_sprite, things};
 
 /// Every gallery entry, in page order. A module with entries adds one `extend` line.
 pub fn registry() -> Vec<Entry> {
     let mut all = Vec::new();
     all.extend(samples::entries());
+    all.extend(ship_sprite::entries());
     all.extend(labels::entries());
     all.extend(super::text_composer::entries());
     all.extend(things::entries());
