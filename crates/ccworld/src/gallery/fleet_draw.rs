@@ -252,24 +252,31 @@ mod tests {
         assert!(dark(&frames[0]).abs_diff(dark(&frames[1])) < 40);
     }
 
+    /// The summed brightness of pixel `(x, y)` of `f`.
+    fn lit(f: &super::RgbFrame, x: usize, y: usize) -> u32 {
+        let p = f.px[y * usize::from(f.width) + x];
+        u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
+    }
+
     #[test]
-    fn the_beam_lights_a_ship_glides_to_the_next_and_follows_it_sailing() {
+    fn the_beam_lights_a_ship_and_glides_to_the_next() {
         let frames = beam();
         assert_eq!(
             frames.len(),
             usize::try_from(BEAM_FRAMES.iter().sum::<i32>()).unwrap_or(0)
         );
-        let lit = |f: &super::RgbFrame, x: usize, y: usize| {
-            let p = f.px[y * usize::from(f.width) + x];
-            u32::from(p.r) + u32::from(p.g) + u32::from(p.b)
-        };
         // The pool is on the first ship (crop x 99, y 135) before the second blocks, on the
         // second (x 190, y 128) after the glide, and gone from the first by then.
         assert!(lit(&frames[1], 99, 135) < lit(&frames[5], 99, 135));
         assert!(lit(&frames[13], 190, 128) > lit(&frames[5], 190, 128));
         assert!(lit(&frames[5], 99, 135) > lit(&frames[13], 99, 135));
-        // The sailing ship drags the pool left.
-        assert_ne!(frames[17], frames[21]);
+    }
+
+    #[test]
+    fn the_beam_follows_the_second_ship_as_it_sails_left() {
+        let frames = beam();
+        // The pool's right rim leaves x 215 (crop) as the ship sails left.
+        assert!(lit(&frames[17], 215, 128) > lit(&frames[25], 215, 128));
     }
 
     #[test]
