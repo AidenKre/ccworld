@@ -34,6 +34,7 @@ mod world {
     use ccworld::model::notify::Notifier;
     use ccworld::names_file::NamesFile;
     use ccworld::paths::Paths;
+    use ccworld::prefs::PrefsFile;
     use ccworld_term::{Input, Key, Terminal};
 
     const COLS: u16 = 100;
@@ -124,6 +125,8 @@ mod world {
                 notifier: Notifier::new(start()),
                 started_ms: start(),
                 date: Box::new(|_| None),
+                prefs: PrefsFile::load(paths.prefs_file()),
+                uid: 0,
             });
             let w = World {
                 tmp,

@@ -19,7 +19,9 @@ use crate::app::sources::Sources;
 use crate::app::state::App;
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView};
+use crate::prefs::{Prefs, SeaIce};
 use crate::ui::compose::ComposeInput;
+use crate::ui::settings::ScreenInfo;
 use crate::ui::text::notice_text;
 
 /// Milliseconds between ticks: 5 frames a second.
@@ -36,6 +38,8 @@ pub const NAMES_SAVE_MS: u64 = 3_600_000;
 pub const ASK_DEADLINE_MS: u64 = 5_000;
 /// How long a given-up check is still counted as one a late answer might belong to.
 const ASK_FORGET_MS: u64 = 60_000;
+/// Milliseconds between looks at the settings file for a hand edit.
+pub const PREFS_CHECK_MS: u64 = 5_000;
 /// Milliseconds between prunes of the notifier's memory.
 const PRUNE_MS: u64 = 60_000;
 /// Most notices held at once; past it the oldest is sent without waiting.
@@ -60,7 +64,13 @@ impl App {
         self.keep_names(now_ms);
         let view = self.fleet.view(now_ms);
         self.selection.ensure(&view);
-        let notices = self.notifier.decide(&transitions, &view);
+        self.reload_prefs(now_ms);
+        // `decide` runs even with notifications off so its once-only memory stays right.
+        let mut notices = self.notifier.decide(&transitions, &view);
+        if !self.prefs.notifications {
+            notices.clear();
+            self.held.clear();
+        }
         let send = self.hold(notices, &focused, now_ms);
         self.ask_focus(&view, term, now_ms);
 
@@ -100,9 +110,34 @@ impl App {
             t_ms: now_ms.saturating_sub(self.started_ms),
         };
         let (cols, rows) = term.size();
-        let frame = self.composer.compose(&input, cols, rows, term.caps());
+        let mut frame = self.composer.compose(&input, cols, rows, term.caps());
+        if let Some(screen) = &self.settings {
+            let hints = [no_five_hour_hint(&view, screen.prefs())];
+            let path = self.prefs_file.path().to_string_lossy();
+            let info = ScreenInfo {
+                path: &path,
+                home: "",
+                problem: self.prefs_file.problem(),
+                hints: &hints,
+            };
+            screen.draw(&mut frame, &info);
+        }
         self.offsets = offsets.into_inner();
         term.present(&frame)
+    }
+
+    /// Picks up a hand edit of the settings file, looking at most every [`PREFS_CHECK_MS`].
+    fn reload_prefs(&mut self, now_ms: u64) {
+        if now_ms.saturating_sub(self.prefs_checked_ms) < PREFS_CHECK_MS {
+            return;
+        }
+        self.prefs_checked_ms = now_ms;
+        if self.prefs_file.reload_if_changed() {
+            self.prefs = self.prefs_file.prefs();
+            if let Some(screen) = self.settings.as_mut() {
+                screen.set_prefs(&self.prefs);
+            }
+        }
     }
 
     /// Persists renames `/clear` carried to a new id, marks the live sessions' renames seen on
@@ -189,6 +224,14 @@ impl App {
         self.asked.push_back((pids, now_ms));
         self.last_focus_ask_ms = Some(now_ms);
     }
+}
+
+/// The settings screen's note on the sea-ice row when `p` asks for a window the plan lacks;
+/// nothing while usage is unknown.
+fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
+    let usage = view.usage.as_ref()?;
+    (p.sea_ice == SeaIce::FiveHour && usage.five_hour.is_none())
+        .then(|| "(no 5-hour limit)".to_owned())
 }
 
 /// Runs `app` until it quits, the terminal is `signalled`, `max_ticks` ticks have run, or a

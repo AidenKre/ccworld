@@ -24,6 +24,7 @@ use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
 use crate::paths::Paths;
+use crate::prefs::PrefsFile;
 use crate::procs::probe_starts;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
@@ -170,6 +171,8 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         notifier: Notifier::new(started),
         started_ms: started,
         date: Box::new(system_date),
+        prefs: PrefsFile::load(paths.prefs_file()),
+        uid: ctx.uid,
     });
     let proc_exists = ctx.proc_exists;
     let probe: Probe = Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists));

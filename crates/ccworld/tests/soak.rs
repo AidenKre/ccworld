@@ -24,6 +24,7 @@ use ccworld::model::fleet::{Fleet, PENDING_IDS};
 use ccworld::model::notify::{KEEP_KEYS, Notifier};
 use ccworld::names_file::{KEEP_MS, NamesFile};
 use ccworld::paths::Paths;
+use ccworld::prefs::PrefsFile;
 use ccworld_term::Terminal;
 
 const SESSIONS: u32 = 1_000;
@@ -105,6 +106,8 @@ impl World {
             notifier: Notifier::new(started_ms),
             started_ms,
             date: Box::new(|_| None),
+            prefs: PrefsFile::load(paths.prefs_file()),
+            uid,
         });
         Ok(World {
             sources: Sources::new(paths.clone(), probe, true, Slow::new(paths.clone())),
