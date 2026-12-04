@@ -122,6 +122,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
                 doing: Some("editing a file".to_string()),
                 usage_share_pct: Some(8),
                 hooks_seen: true,
+                compaction: None,
             }
         })
         .collect();

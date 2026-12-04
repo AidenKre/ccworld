@@ -164,3 +164,26 @@ fn the_plan_limit_is_the_latest_reset_and_outlives_its_session() {
     f.update(&snap(reset_b * 1000, &[], vec![]));
     assert_eq!(f.view(reset_b * 1000).plan_limit, None);
 }
+
+#[test]
+fn the_view_carries_the_latest_compaction() {
+    let mut f = fleet();
+    let files = [file("a", 1, true, 1), file("b", 2, true, 1)];
+    let mut s = snap(START, &files, vec![]);
+    let facts = TranscriptFacts {
+        last_compact: Some((START - 5, Some(900))),
+        ..TranscriptFacts::default()
+    };
+    s.transcripts.insert("a".to_owned(), facts);
+    f.update(&s);
+    let ships = f.view(START).ships;
+    let by = |id: &str| ships.iter().find(|x| x.id == id).unwrap().compaction;
+    assert_eq!(
+        by("a"),
+        Some(Compaction {
+            at_ms: START - 5,
+            pre_tokens: Some(900)
+        })
+    );
+    assert_eq!(by("b"), None);
+}
