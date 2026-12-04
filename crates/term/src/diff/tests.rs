@@ -3,6 +3,7 @@
 //! the terminal.
 
 mod equivalence;
+mod pen;
 mod screen;
 
 use super::*;
@@ -138,7 +139,7 @@ fn a_gap_or_a_new_row_needs_a_new_move() {
     next.set(3, 0, g('c', B));
     next.set(0, 1, g('d', B));
     let want = format!(
-        "\x1b[?2026h\x1b[1;1H{}a\x1b[1;3Hbc\x1b[2;1Hd\x1b[?2026l",
+        "\x1b[?2026h\x1b[1;1H{}a\x1b[1Cbc\x1b[2;1Hd\x1b[?2026l",
         sgr_of(B)
     );
     assert_eq!(run(Some(&prev), &next, BIG), (want, 4));
@@ -356,76 +357,6 @@ fn full_paint_of_an_empty_frame_still_clears() {
     let want = "\x1b[?2026h\x1b[0m\x1b[2J\x1b[?2026l".to_string();
     assert_eq!(run(None, &next, BIG), (want.clone(), 0));
     assert_eq!(run(Some(&blank(1, 1)), &next, BIG), (want, 0));
-}
-
-#[test]
-fn a_style_change_sends_only_the_attributes_that_differ() {
-    let fg = Rgb::new(7, 80, 255);
-    let cases = [
-        (Style { bold: true, ..A }, "\x1b[1m"),
-        (Style { fg, ..A }, "\x1b[38;2;7;80;255m"),
-        (Style { bg: fg, ..A }, "\x1b[48;2;7;80;255m"),
-        (
-            Style {
-                fg,
-                bold: true,
-                ..A
-            },
-            "\x1b[1;38;2;7;80;255m",
-        ),
-        (
-            Style {
-                bg: fg,
-                bold: true,
-                ..A
-            },
-            "\x1b[1;48;2;7;80;255m",
-        ),
-        (
-            Style { fg, bg: fg, ..A },
-            "\x1b[38;2;7;80;255;48;2;7;80;255m",
-        ),
-        (B, "\x1b[1;38;2;200;100;0;48;2;0;0;255m"),
-    ];
-    let prev = blank(4, 1);
-    for (style, delta) in cases {
-        let mut next = prev.clone();
-        next.set(1, 0, g('a', A));
-        next.set(2, 0, g('b', style));
-        let want = format!("\x1b[?2026h\x1b[1;2H{}a{delta}b\x1b[?2026l", sgr_of(A));
-        assert_eq!(run(Some(&prev), &next, BIG), (want, 2), "{style:?}");
-    }
-}
-
-#[test]
-fn a_weight_change_back_to_normal_is_22() {
-    let prev = blank(3, 1);
-    let mut next = prev.clone();
-    next.set(0, 0, g('a', Style { bold: true, ..A }));
-    next.set(1, 0, g('b', A));
-    let (out, _) = run(Some(&prev), &next, BIG);
-    assert!(out.contains("a\x1b[22mb"), "{out:?}");
-}
-
-#[test]
-fn every_frame_starts_with_a_full_sgr_whatever_the_last_one_left() {
-    let prev = blank(4, 1);
-    let mut first = prev.clone();
-    first.set(0, 0, g('a', B));
-    let mut second = first.clone();
-    second.set(2, 0, g('c', Style { bold: false, ..B }));
-    let (out, _) = run(Some(&first), &second, BIG);
-    let full = sgr_of(Style { bold: false, ..B });
-    assert_eq!(out, format!("\x1b[?2026h\x1b[1;3H{full}c\x1b[?2026l"));
-    let mut screen = Screen::new(4, 1);
-    // A reset written between frames, as `tty::LEAVE` ends with, drops the terminal's pen.
-    let played = run(None, &prev, BIG).0 + &run(Some(&prev), &first, BIG).0 + "\x1b[0m" + &out;
-    screen.play(played.as_bytes());
-    assert_eq!(
-        screen.cells()[2],
-        Some(('c', Style { bold: false, ..B }, 2))
-    );
-    assert_eq!(screen.cells()[0], Some(('a', B, 0)));
 }
 
 #[test]

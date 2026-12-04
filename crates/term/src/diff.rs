@@ -2,9 +2,14 @@
 //! stands in for it.
 //!
 //! A wide (two-cell) char is a `Glyph` at col c with `Covered` at c + 1, never in the last
-//! col, and a `Scaled` cell's char is always narrow. The cursor is tracked as if every glyph
-//! were one cell wide: after a wide one it is stale, so the next write starts with a cursor
-//! move, which is the safe side when a frame breaks the rule.
+//! col, and a `Scaled` cell's char is always narrow. Each glyph moves the tracked cursor one
+//! cell, but after a glyph followed by `Covered` the cursor is unknown (two cells on, or one
+//! when the frame breaks the rule), so the next write starts with an absolute move. A gap on
+//! a row is skipped with a relative move, so a char the terminal draws wider than its frame
+//! cells shifts the rest of that row, up to the next absolute move.
+//!
+//! Each frame starts with the cursor and style unknown: its first write moves absolutely and
+//! sets every attribute, and later SGRs name only the attributes that change.
 //!
 //! Must not know: sessions, pixels.
 
@@ -44,9 +49,13 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     let width = usize::from(next.cols()).max(1);
     let lines = next.cells().chunks(width).zip(write.chunks(width));
     for (row, (cells, wanted)) in (0..).zip(lines) {
-        for (col, (&cell, &w)) in (0..).zip(cells.iter().zip(wanted)) {
-            if w {
-                written += usize::from(pen.cell(col, row, cell));
+        let after = cells.iter().skip(1).map(Some).chain([None]);
+        for (col, ((&cell, &w), after)) in (0..).zip(cells.iter().zip(wanted).zip(after)) {
+            if w && pen.cell(col, row, cell) {
+                written += 1;
+                if matches!(cell, Cell::Glyph { .. }) && after == Some(&Cell::Covered) {
+                    pen.at = None;
+                }
             }
         }
     }
@@ -122,8 +131,15 @@ impl Pen<'_> {
             Cell::Scaled { ch, scale, style } => (ch, style, Some(scale)),
             Cell::Covered => return false,
         };
-        if self.at != Some((col, row)) {
-            self.goto(col, row);
+        match self.at {
+            Some(at) if at == (col, row) => {}
+            // A relative move is shorter than an absolute one whenever it can be used.
+            Some((from, r)) if r == row && from < col => {
+                self.out.extend_from_slice(b"\x1b[");
+                push_num(self.out, col - from);
+                self.out.push(b'C');
+            }
+            _ => self.goto(col, row),
         }
         if self.style != Some(style) {
             sgr_from(self.style, style, self.out);
