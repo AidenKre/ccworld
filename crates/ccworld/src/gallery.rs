@@ -13,6 +13,9 @@
 mod entries;
 mod font;
 mod gif;
+mod hud;
+mod labels;
+mod layout;
 mod raster;
 mod samples;
 mod ship_sprite;

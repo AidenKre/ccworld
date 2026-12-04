@@ -1,3 +1,212 @@
 //! The label grid: one label per ship, placed so none overlap.
 //!
 //! Must not know: files, terminal bytes.
+
+use super::text::{Seg, Tone};
+use crate::text::width;
+
+/// Columns of the label grid.
+pub const COLS: u16 = 136;
+/// Rows of the label grid: row 0 is the top bar, rows 37 to 39 the panel.
+pub const ROWS: u16 = 40;
+/// First row a ship label may use.
+const FIRST_ROW: i32 = 1;
+/// Last row a ship label may use.
+const LAST_ROW: i32 = 36;
+/// The marker stored in the cell a wide char covers.
+pub const COVERED: char = '\0';
+
+/// A grid of text cells laid over the picture. A wide char fills its own cell and puts
+/// [`COVERED`] in the next one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextGrid {
+    /// Columns.
+    cols: u16,
+    /// Rows.
+    rows: u16,
+    /// Row-major cells; `None` is empty.
+    cells: Vec<Option<(char, Tone)>>,
+}
+
+/// Cells a char occupies, 1 or 2.
+fn char_width(ch: char) -> u16 {
+    if width(ch.encode_utf8(&mut [0; 4])) == 2 {
+        2
+    } else {
+        1
+    }
+}
+
+impl TextGrid {
+    /// An empty grid.
+    #[must_use]
+    pub fn new(cols: u16, rows: u16) -> TextGrid {
+        TextGrid {
+            cols,
+            rows,
+            cells: vec![None; usize::from(cols) * usize::from(rows)],
+        }
+    }
+
+    /// Columns.
+    #[must_use]
+    pub fn cols(&self) -> u16 {
+        self.cols
+    }
+
+    /// Rows.
+    #[must_use]
+    pub fn rows(&self) -> u16 {
+        self.rows
+    }
+
+    /// The index of a cell, or `None` outside the grid.
+    fn index(&self, col: u16, row: u16) -> Option<usize> {
+        (col < self.cols && row < self.rows)
+            .then(|| usize::from(row) * usize::from(self.cols) + usize::from(col))
+    }
+
+    /// The char and tone at a cell; `None` when empty or outside the grid.
+    #[must_use]
+    pub fn get(&self, col: u16, row: u16) -> Option<(char, Tone)> {
+        self.index(col, row).and_then(|i| self.cells[i])
+    }
+
+    /// Sets one cell, blanking the other half of any wide pair it breaks.
+    fn set(&mut self, col: u16, row: u16, value: (char, Tone)) {
+        let Some(i) = self.index(col, row) else {
+            return;
+        };
+        let partner = match self.cells[i] {
+            Some((COVERED, _)) => col.checked_sub(1),
+            Some((c, _)) if char_width(c) == 2 => Some(col + 1),
+            _ => None,
+        };
+        if let Some(j) = partner.and_then(|p| self.index(p, row)) {
+            self.cells[j] = Some((' ', Tone::Text));
+        }
+        self.cells[i] = Some(value);
+    }
+
+    /// Writes the segments from (`col`, `row`) and returns the column after the last cell
+    /// written. Clips at the right edge without splitting a wide char (a space is drawn when only
+    /// half of one fits); a row outside the grid writes nothing.
+    pub fn put(&mut self, col: u16, row: u16, segs: &[Seg]) -> u16 {
+        let mut at = col;
+        for (text, tone) in segs {
+            for ch in text.chars() {
+                let w = char_width(ch);
+                if at >= self.cols {
+                    return self.cols;
+                }
+                if at + w > self.cols {
+                    self.set(at, row, (' ', *tone));
+                    return self.cols;
+                }
+                self.set(at, row, (ch, *tone));
+                if w == 2 {
+                    self.set(at + 1, row, (COVERED, *tone));
+                }
+                at += w;
+            }
+        }
+        at
+    }
+
+    /// True when `len` cells from (`col`, `row`) are all empty; cells past the right edge are
+    /// ignored and a row outside the grid is never free.
+    #[must_use]
+    pub fn is_free(&self, col: u16, row: u16, len: u16) -> bool {
+        row < self.rows
+            && (col..col.saturating_add(len)).all(|c| c >= self.cols || self.get(c, row).is_none())
+    }
+
+    /// Every occupied cell as (col, row, char, tone), row by row. The cell a wide char covers
+    /// is listed with the char [`COVERED`].
+    #[must_use]
+    pub fn cells(&self) -> Vec<(u16, u16, char, Tone)> {
+        let mut out = Vec::new();
+        for row in 0..self.rows {
+            for col in 0..self.cols {
+                if let Some((ch, tone)) = self.get(col, row) {
+                    out.push((col, row, ch, tone));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Where a ship sits in the picture, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LabelBox {
+    /// Left edge of the hull.
+    pub x0: i32,
+    /// Top of the ship.
+    pub top: i32,
+    /// Right edge of the hull.
+    pub x1: i32,
+    /// Waterline row in pixels.
+    pub waterline: i32,
+    /// Put the label above the ship instead of below it.
+    pub above: bool,
+}
+
+/// A cell index from a pixel-derived number: at least 0, at most `u16::MAX`.
+fn to_u16(v: i32) -> u16 {
+    u16::try_from(v.max(0)).unwrap_or(u16::MAX)
+}
+
+/// Writes one label per box and returns the (col, row) of each, in input order. A label goes
+/// beside its hull; when its cells are taken it tries the rows around, nearest first, and when
+/// none is free it overwrites the first row.
+pub fn place_labels(
+    grid: &mut TextGrid,
+    boxes: &[LabelBox],
+    labels: &[Vec<Seg>],
+    cell: (i32, i32),
+) -> Vec<(u16, u16)> {
+    let (cw, ch) = (cell.0.max(1), cell.1.max(1));
+    let mut out = Vec::new();
+    for (b, segs) in boxes.iter().zip(labels) {
+        let cells: usize = segs.iter().map(|(t, _)| width(t)).sum();
+        let len = u16::try_from(cells).unwrap_or(u16::MAX);
+        let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
+        let col = to_u16((b.x0 / cw + 1).clamp(0, max_col));
+        let base = if b.above {
+            b.top / ch - 1
+        } else {
+            b.waterline / ch + 1
+        }
+        .clamp(FIRST_ROW, LAST_ROW);
+        let row = [0, 1, -1, 2, -2, 3, -3]
+            .into_iter()
+            .map(|d| base + d)
+            .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
+            .map(to_u16)
+            .find(|&r| grid.is_free(col, r, len))
+            .unwrap_or_else(|| to_u16(base));
+        grid.put(col, row, segs);
+        out.push((col, row));
+    }
+    out
+}
+
+/// Draws the selection brackets around a ship's box in the `Alert` tone.
+pub fn corners(grid: &mut TextGrid, b: &LabelBox, cell: (i32, i32)) {
+    let (cw, ch) = (cell.0.max(1), cell.1.max(1));
+    let c0 = to_u16(b.x0 / cw - 1);
+    let c1 = to_u16((b.x1 / cw + 1).min(i32::from(COLS) - 1) - 1);
+    let r0 = to_u16((b.top / ch).max(FIRST_ROW));
+    let r1 = to_u16(b.waterline / ch);
+    let mut mark = |col: u16, row: u16, s: &str| {
+        grid.put(col, row, &[(s.to_string(), Tone::Alert)]);
+    };
+    mark(c0, r0, "┌─");
+    mark(c1, r0, "─┐");
+    mark(c0, r1, "└─");
+    mark(c1, r1, "─┘");
+}
+
+#[cfg(test)]
+mod tests;

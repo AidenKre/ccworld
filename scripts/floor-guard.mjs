@@ -19,8 +19,10 @@
 //
 // Findings name the rule and the location, never the text of the line: a flagged line is
 // often the one holding a secret-like value, and this output lands in terminals and logs.
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative } from 'node:path';
 
 const base = (() => {
   const i = process.argv.indexOf('--base');
@@ -135,6 +137,7 @@ const BAR_FILES = [
   /^scripts\/mutation-gate\.mjs$/,
   /^scripts\/agent-hook\.sh$/,
   /^scripts\/ci-base\.sh$/,
+  /^scripts\/[^/]+\.test\.mjs$/,
 ];
 const isBarFile = (f) => BAR_FILES.some((re) => re.test(f));
 
@@ -190,25 +193,65 @@ for (const r of removed) {
 
 // ---- New dependencies ----------------------------------------------------------------------
 
-// Every crate named in a manifest's dependency tables, whichever way it is written:
-// `name = ...` under `[dependencies]`, or a `[dependencies.name]` table of its own.
-const dependencyNames = (toml) => {
-  const names = new Set();
-  let inTable = false;
-  for (const raw of toml.split('\n')) {
-    const line = raw.trim();
-    const section = /^\[+([^\]]+)\]+/.exec(line);
-    if (section) {
-      const name = section[1].trim();
-      const own = /(^|\.)(dev-|build-)?dependencies\.([^.]+)$/.exec(name);
-      if (own) names.add(own[3].replace(/["']/g, ''));
-      inTable = /(^|\.)(dev-|build-)?dependencies$/.test(name);
-      continue;
-    }
-    const key = inTable ? /^([A-Za-z0-9_-]+|"[^"]+")\s*[=.]/.exec(line) : null;
-    if (key) names.add(key[1].replace(/"/g, ''));
+// Cargo reads the manifests, because only cargo knows what they declare: a hand-written
+// TOML reader was fooled by comments and strings that looked like `path = ...`
+// (docs/decisions/0010). Each package, keyed by its manifest's path in the repository, maps to
+// its dependencies, keyed by everything that tells one from another. Null means cargo failed.
+const metadata = (root) => {
+  const run = spawnSync(
+    'cargo',
+    ['metadata', '--no-deps', '--format-version', '1', '--offline', '--manifest-path', join(root, 'Cargo.toml')],
+    { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+  );
+  try {
+    const packages = run.status === 0 ? JSON.parse(run.stdout).packages : null;
+    return Array.isArray(packages) ? packages : null;
+  } catch {
+    return null;
   }
-  return names;
+};
+const realOrNull = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+const dependencies = (root) => {
+  const packages = metadata(root);
+  if (!packages) return null;
+  const inRoot = (p) => (p == null ? null : relative(root, p));
+  return new Map(
+    packages.map((p) => [
+      inRoot(p.manifest_path),
+      new Map(
+        p.dependencies.map((d) => {
+          // A link inside the repository can lead out of it, so the real path decides; one that
+          // does not resolve counts as outside.
+          const real = d.path == null ? null : realOrNull(d.path);
+          const path = inRoot(real ?? d.path);
+          // Only a path inside the repository is the workspace's own code, checked like the rest.
+          const own = d.source == null && real !== null && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
+          const key = JSON.stringify([d.name, d.rename, d.kind, d.target, d.source, path]);
+          return [key, { name: d.rename ? `${d.name} (as ${d.rename})` : d.name, own }];
+        }),
+      ),
+    ]),
+  );
+};
+// The base tree is unpacked from git rather than checked out, so nothing is left in the
+// repository's git state if the guard is stopped part way.
+const baseDependencies = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'floor-guard-base-'));
+  try {
+    const tar = execFileSync('git', ['archive', '--format=tar', mergeBase], { maxBuffer: 1024 * 1024 * 1024 });
+    execFileSync('tar', ['-x', '-C', dir], { input: tar, stdio: ['pipe', 'ignore', 'ignore'] });
+    return dependencies(realpathSync(dir));
+  } catch {
+    return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 };
 const readNow = (f) => {
   try {
@@ -218,13 +261,41 @@ const readNow = (f) => {
   }
 };
 const changedFiles = new Set([...added, ...removed].map((l) => l.file));
-for (const f of changedFiles) {
-  if (!isManifest(f) || created.has(f) || deleted.includes(f)) continue;
-  const before = git(['show', `${mergeBase}:${f}`]);
-  const now = readNow(f);
-  if (before === null || now === null) bail('could not read ' + f + ' to compare its dependencies');
-  const had = dependencyNames(before);
-  for (const name of dependencyNames(now)) if (!had.has(name)) flag('dependency-added', `${f}: ${name}`);
+const manifests = [...changedFiles].filter((f) => isManifest(f) && !deleted.includes(f));
+if (manifests.length > 0) {
+  const now = dependencies(realpathSync(top));
+  const before = now && baseDependencies();
+  // A manifest cargo cannot read could declare anything, so it is reported, never passed over.
+  if (!now || !before) for (const f of manifests) flag('dependency-added', `${f}: dependencies unknown, cargo metadata failed`);
+  else {
+    for (const [manifest, deps] of now) {
+      const had = before.get(manifest) ?? new Map();
+      for (const [key, d] of deps) if (!d.own && !had.has(key)) flag('dependency-added', `${manifest}: ${d.name}`);
+    }
+  }
+}
+
+// `[patch]`, `[replace]` and cargo configuration do not show in the manifests' metadata. CI
+// builds with --locked, so every crate that is built is in Cargo.lock: a package new there
+// that is not a workspace member is reported, wherever it comes from.
+const lockPackages = (text) => {
+  const pkgs = [];
+  for (const block of text.split(/^\[\[package\]\][ \t]*$/m).slice(1)) {
+    const field = (k) => new RegExp(`^${k} = "([^"]*)"$`, 'm').exec(block)?.[1];
+    if (!field('name') || !field('version')) return null;
+    pkgs.push(`${field('name')} ${field('version')}${field('source') ? ' from ' + field('source') : ' (path)'}`);
+  }
+  return pkgs;
+};
+if (changedFiles.has('Cargo.lock')) {
+  const text = readNow('Cargo.lock');
+  const now = text === null ? null : lockPackages(text);
+  const members = now && metadata(realpathSync(top))?.map((p) => `${p.name} ${p.version} (path)`);
+  const had = new Set(lockPackages(git(['show', `${mergeBase}:Cargo.lock`]) ?? '') ?? []);
+  if (text === null) flag('dependency-added', 'Cargo.lock: deleted');
+  else if (!now) flag('dependency-added', 'Cargo.lock: unreadable');
+  else if (!members) flag('dependency-added', 'Cargo.lock: dependencies unknown, cargo metadata failed');
+  else for (const p of now) if (!had.has(p) && !members.includes(p)) flag('dependency-added', 'Cargo.lock: ' + p);
 }
 
 // ---- File size -----------------------------------------------------------------------------
@@ -240,7 +311,9 @@ for (const f of changedFiles) {
 // ---- The checkers' own configuration -------------------------------------------------------
 
 const touched = new Set([...added, ...removed].map((l) => l.file));
-for (const f of touched) if (isBarFile(f) && !created.has(f)) flag('check-config-changed', f);
+// Cargo configuration can swap where crates come from, so a new one is reported as well.
+const isCargoConfig = (f) => /(^|\/)\.cargo\/config(\.toml)?$/.test(f);
+for (const f of touched) if ((isBarFile(f) && !created.has(f)) || isCargoConfig(f)) flag('check-config-changed', f);
 for (const f of deleted) if (isBarFile(f) || isConstraints(f)) flag('check-config-deleted', `${f} (file deleted)`);
 
 // ---- Tests made easier ---------------------------------------------------------------------
