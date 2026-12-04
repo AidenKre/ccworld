@@ -4,6 +4,7 @@
 
 pub mod backdrop;
 pub mod canvas;
+pub mod distress;
 pub mod effects;
 pub mod fixed;
 pub mod fleet_draw;
