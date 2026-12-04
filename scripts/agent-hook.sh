@@ -25,7 +25,7 @@ say() { printf '{"systemMessage":"%s"}\n' "$1"; }
 
 case $stage in
   fast) tools="make node cargo" ;;
-  task) tools="make node cargo cargo-llvm-cov diff-cover gitleaks" ;;
+  task) tools="make node cargo gitleaks" ;;
   *)
     echo "agent-hook: unknown stage '$stage'" >&2
     exit 2

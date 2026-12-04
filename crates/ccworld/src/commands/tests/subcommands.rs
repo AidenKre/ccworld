@@ -225,12 +225,18 @@ fn a_bad_command_line_gives_2_with_the_usage_on_stderr() {
 }
 
 #[test]
-fn bench_writes_one_report_line() {
+fn bench_writes_a_report_line_and_a_start_up_line() {
     let w = World::new();
     let done = run(&w, "", &["bench", "--frames", "2"]);
     assert_eq!(done.code, 0);
     assert!(done.out.starts_with("frames 2 "), "{}", done.out);
-    assert_eq!(done.out.lines().count(), 1);
+    assert_eq!(done.out.lines().count(), 2);
+    assert!(
+        done.out
+            .lines()
+            .nth(1)
+            .is_some_and(|l| l.starts_with("start-up frames 30"))
+    );
 }
 
 #[test]

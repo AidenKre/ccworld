@@ -8,7 +8,7 @@ use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len};
 use super::{
     BOB_MS, Crew, Crews, DRIFT_STEP_MS, DoryPhase, MAX_DORIES, ROW, ROW_MS, SWAY_MS, dory_size,
-    paint_dories, paint_dory, spot,
+    drift, paint_dories, paint_dory, spot,
 };
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -437,4 +437,19 @@ fn a_mirrored_ship_lowers_its_dories_from_the_other_side() {
     let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
     let half = view.len(hull_len(Rig::Brig), 9) / 2;
     assert_eq!(p.first().map(|p| p.0), Some(drawn.spot.0 + half));
+}
+
+#[test]
+fn one_spot_and_one_drift_are_pinned_exactly() {
+    assert_eq!(spot(5, 2, hull_len(Rig::Ship)), (14080, -256, false));
+    assert_eq!(drift(2, 1_600), (-495, -56));
+    assert_eq!(drift(2, 1_999), drift(2, 1_600));
+}
+
+#[test]
+fn a_fishing_dory_is_painted_at_its_spot_plus_its_drift() {
+    let view = View::new(1);
+    let mut s = ship(0, 5);
+    let p = dories(&view, &mut s, DoryPhase::Out, at_ms(1_600))[0];
+    assert_eq!(p, (148, 127));
 }
