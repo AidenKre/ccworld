@@ -10,6 +10,7 @@
 mod tests;
 
 use crate::model::types::{Activity, Context, FleetView, Session, Zone};
+use crate::world::effects::ShipFx;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::layout::{Area, Layout};
@@ -101,6 +102,8 @@ pub fn ship_draws(view: &FleetView, layout: &mut Layout) -> Vec<Placed> {
                 draw: ShipDraw {
                     // 1608 is one turn in 1/256 radians, so the phase is a point on the bob.
                     phase: Fx::try_from(look.seed % 1608).unwrap_or(0),
+                    key: look.seed,
+                    fx: ShipFx::default(),
                     look,
                     x: slot.x,
                     y: slot.y,

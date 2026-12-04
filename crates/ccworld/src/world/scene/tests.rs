@@ -2,6 +2,7 @@ use ccworld_term::Rgb;
 
 use super::super::backdrop::{paint_skerries, paint_sky_and_sea};
 use super::super::canvas::Canvas;
+use super::super::effects::ShipFx;
 use super::super::fixed::{Fx, fx};
 use super::super::fleet_draw::{ShipDraw, paint_fleet};
 use super::super::geo::{LandMask, View};
@@ -37,6 +38,8 @@ fn ship_at(view: &View, at: (i32, i32), rig: Rig, seed: u64) -> ShipDraw {
         wake: true,
         cable: false,
         phase: 0,
+        key: seed,
+        fx: ShipFx::default(),
     }
 }
 
@@ -222,6 +225,11 @@ fn the_ships_come_back_as_paint_fleet_draws_them() {
             assert_eq!(scene.paint(&input(t_ms, &ships)).1, want, "k {k} t {t_ms}");
         }
     }
+}
+
+#[test]
+fn the_scene_clock_wraps_at_the_named_wrap() {
+    assert_eq!(PERIOD_MS, super::super::fixed::CLOCK_WRAP_MS);
 }
 
 /// The scene's time in 1/256 s for `t_ms` well inside the first period.
