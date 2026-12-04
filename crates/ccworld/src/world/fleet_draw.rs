@@ -10,6 +10,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::distress::{paint_fire, paint_flare};
+use super::dory::paint_dories;
 use super::effects::ShipFx;
 use super::fixed::{Fx, fx, mul, round, sin};
 use super::geo::View;
@@ -191,7 +192,9 @@ pub fn paint_fleet_cached(
     for i in order {
         let draw = &ships[i];
         let built = cache.take(view.len(hull_len(draw.look.rig), 9), draw);
-        drawn[i] = Some(ship_on_sea(canvas, view, draw, &built, time));
+        let d = ship_on_sea(canvas, view, draw, &built, time);
+        paint_dories(canvas, view, draw, &d, time);
+        drawn[i] = Some(d);
         used.push(built);
     }
     cache.kept = used;

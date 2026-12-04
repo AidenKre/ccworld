@@ -3,6 +3,8 @@
 //!
 //! Must not know: sessions, files, cells.
 
+use super::dory::Crew;
+
 /// Stands in for "how long ago" when an effect began before ccworld opened: old enough that
 /// no start-up flare, freeze-over or sweep plays for it.
 pub const OLD_MS: u64 = 3_600_000;
@@ -27,4 +29,6 @@ pub struct ShipFx {
     pub pre_lit: u16,
     /// The ship is sailing between slots.
     pub underway: bool,
+    /// The dories lowered for the subagents, as of the last tick.
+    pub crew: Crew,
 }
