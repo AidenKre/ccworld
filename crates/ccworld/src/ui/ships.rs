@@ -14,6 +14,7 @@ use crate::ui::fx::FxClock;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::layout::{Area, Layout};
+use crate::world::motion::Motion;
 use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, ShipLook};
 
 /// A ship that has a slot, with where it came from.
@@ -89,6 +90,8 @@ pub struct Harbour {
     pub layout: Layout,
     /// When each session's effects began.
     pub fx: FxClock,
+    /// Each ship's voyage between slots.
+    pub motion: Motion,
 }
 
 /// The ships that have a slot, in `view.ships` order, with their effects at `t_ms` (the
