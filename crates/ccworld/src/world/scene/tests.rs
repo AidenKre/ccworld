@@ -1,3 +1,5 @@
+mod ice;
+
 use ccworld_term::Rgb;
 
 use super::super::backdrop::{paint_skerries, paint_sky_and_sea};
@@ -60,6 +62,7 @@ fn input(t_ms: u64, ships: &[ShipDraw]) -> SceneInput<'_> {
         ships,
         spotlight: None,
         alarm: false,
+        ice: 0,
     }
 }
 
@@ -407,4 +410,20 @@ fn a_held_beam_adds_no_changed_cells_while_idle() {
     let held = frame(10_000);
     assert_eq!(frame(10_200), held);
     assert_eq!(frame(10_400), held);
+}
+
+#[test]
+fn a_frame_with_no_ice_is_the_frame_from_before_the_ice() {
+    let sums: Vec<u64> = [1, 2]
+        .into_iter()
+        .map(|k| {
+            let mut scene = Scene::new(k);
+            let ships = two_ships(scene.view());
+            scene.paint(&input(4_200, &ships)).0.checksum()
+        })
+        .collect();
+    assert_eq!(
+        sums,
+        [10_736_584_590_068_494_486, 9_713_083_213_390_579_259]
+    );
 }

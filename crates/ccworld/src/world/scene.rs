@@ -1,6 +1,7 @@
 //! `Scene`: caches the static layer per size and repaints each moving layer at its own rate.
 //! Land, snow, skerries, harbour and things are painted once; the sea and aurora once every
-//! `SEA_STEP_S` seconds; ships, spotlight, lamp and snowfall on every frame.
+//! `SEA_STEP_S` seconds; ships, spotlight, lamp and snowfall on every frame. The sea ice is
+//! rebuilt only when the share it shows changes, which a thaw does in ten steps.
 //!
 //! Must not know: sessions, files, cells.
 
@@ -14,6 +15,7 @@ use super::canvas::Canvas;
 use super::fixed::{Fx, floor, fx};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
+use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
 use super::shore::{paint_harbour, paint_snow};
 use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
@@ -32,6 +34,11 @@ const PERIOD_S: u64 = 54_672;
 /// it alone took ambient churn past 10%.
 pub const SEA_STEP_S: u64 = 4;
 
+/// Steps of a thaw.
+const THAW_STEPS: u64 = THAW_MS / THAW_STEP_MS;
+/// The smallest fall in the share that thaws instead of snapping: 10 points.
+const THAW_DROP: u16 = 100;
+
 /// What changes from one frame to the next.
 #[derive(Clone, Copy, Debug)]
 pub struct SceneInput<'a> {
@@ -44,6 +51,8 @@ pub struct SceneInput<'a> {
     pub spotlight: Option<usize>,
     /// The plan limit is hit: the lamp turns red and throws turning shafts.
     pub alarm: bool,
+    /// How far the sea ice has closed in, from 0 to `ICE_FULL`; more is taken as full.
+    pub ice: u16,
 }
 
 /// The harbour picture of one size, with the layers that do not change every frame kept
@@ -54,11 +63,23 @@ pub struct Scene {
     view: View,
     /// The lighthouse lamp, in screen pixels.
     lamp: (i32, i32),
+    /// Which pixels are land, for the ice.
+    mask: LandMask,
     /// Every pixel the land, harbour and things cover, row-major; `None` shows the sea.
     statics: Vec<Option<Rgb>>,
+    /// The sea ice of `ice_key`, row-major; empty when there is none.
+    ice: Vec<Option<Rgb>>,
+    /// What `ice` was built for: the share shown, the share a thaw began at (the share shown
+    /// outside a thaw) and the thaw's step.
+    ice_key: (u16, u16, u64),
+    /// The thaw under way, if any: the share shown when it began, the share it thaws to, and
+    /// when it began.
+    thaw: Option<(u16, u16, u64)>,
+    /// How many times `ice` was built.
+    ice_builds: u64,
     /// Sky, sea and aurora of `sea_second`.
     sea: Canvas,
-    /// `sea` with the statics over it.
+    /// `sea` with the ice and then the statics over it.
     base: Canvas,
     /// The second of the clock `sea` was painted for, the start of a sea step; `None` before
     /// the first frame.
@@ -94,7 +115,12 @@ impl Scene {
         Scene {
             view,
             lamp,
+            mask,
             statics,
+            ice: Vec::new(),
+            ice_key: (0, 0, 0),
+            thaw: None,
+            ice_builds: 0,
             base: sea.clone(),
             frame: sea.clone(),
             sea,
@@ -125,6 +151,56 @@ impl Scene {
         &self.sea
     }
 
+    /// The share of sea ice drawn in the last `paint`: the input's, or on its way down to it
+    /// during a thaw.
+    pub fn ice_shown(&self) -> u16 {
+        self.ice_key.0
+    }
+
+    /// How many times the ice layer has been built: once per share shown, so a steady share
+    /// costs one build and a thaw ten.
+    pub fn ice_builds(&self) -> u64 {
+        self.ice_builds
+    }
+
+    /// Moves the ice shown towards `target` at `t_ms` and rebuilds the layer if what it shows
+    /// changed; returns whether it did. A fall of `THAW_DROP` or more thaws over `THAW_MS`;
+    /// any other change, and a new target during a thaw that is a rise, snaps.
+    fn step_ice(&mut self, target: u16, t_ms: u64) -> bool {
+        let target = target.min(ICE_FULL);
+        let shown = self.ice_key.0;
+        if self.thaw.is_some_and(|(_, to, _)| to != target) {
+            self.thaw = None;
+        }
+        if self.thaw.is_none() && shown >= target.saturating_add(THAW_DROP) {
+            self.thaw = Some((shown, target, t_ms));
+        }
+        let key = match self.thaw {
+            Some((from, to, start)) if t_ms.saturating_sub(start) < THAW_MS => {
+                let n = t_ms.saturating_sub(start) / THAW_STEP_MS;
+                let fall = u64::from(from - to) * n / THAW_STEPS;
+                (from - u16::try_from(fall).unwrap_or(0), from, n)
+            }
+            _ => {
+                self.thaw = None;
+                (target, target, 0)
+            }
+        };
+        if key == self.ice_key {
+            return false;
+        }
+        self.ice_key = key;
+        self.ice_builds += 1;
+        let (shown, from, n) = key;
+        let kept = u16::try_from(256 * (THAW_STEPS - n) / THAW_STEPS).unwrap_or(0);
+        self.ice = if from == 0 {
+            Vec::new()
+        } else {
+            thaw_layer(&self.view, &self.mask, shown, from, kept)
+        };
+        true
+    }
+
     /// Paints the frame at `input.t_ms` and returns it, with the ships' boxes in input
     /// order. The canvas is the scene's own and is painted over on the next call, so a
     /// caller may draw on it.
@@ -132,12 +208,17 @@ impl Scene {
         let t = clock(input.t_ms);
         let whole = u64::try_from(floor(t)).unwrap_or(0);
         let second = whole - whole % SEA_STEP_S;
-        if self.sea_second != Some(second) {
+        let iced = self.step_ice(input.ice, input.t_ms);
+        let sea_moved = self.sea_second != Some(second);
+        if sea_moved {
             let at = fx(i32::try_from(second).unwrap_or(0));
             paint_sky_and_sea(&mut self.sea, &self.view, at);
-            self.base.copy_from(&self.sea);
-            self.base.paste(&self.statics, self.view.w, (0, 0));
             self.sea_second = Some(second);
+        }
+        if sea_moved || iced {
+            self.base.copy_from(&self.sea);
+            self.base.paste(&self.ice, self.view.w, (0, 0));
+            self.base.paste(&self.statics, self.view.w, (0, 0));
         }
         let frame = &mut self.frame;
         frame.copy_from(&self.base);

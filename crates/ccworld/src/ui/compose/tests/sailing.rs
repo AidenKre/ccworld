@@ -52,6 +52,7 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
             ships: &sprites,
             spotlight: Some(0),
             alarm: false,
+            ice: 0,
         })
         .1;
     assert_eq!((mid.1, mid.2), drawn[0].spot);

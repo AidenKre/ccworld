@@ -144,6 +144,7 @@ fn frames(n: u64, alarm_from: u64) -> Vec<RgbFrame> {
                 ships: &ships,
                 spotlight: Some(SPOT),
                 alarm: i >= alarm_from,
+                ice: 0,
             };
             whole(scene.paint(&input).0)
         })

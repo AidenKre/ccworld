@@ -143,6 +143,8 @@ impl Composer {
             ships: &sprites,
             spotlight,
             alarm: view.plan_limit.is_some(),
+            // The share of the plan limit used comes with task 89.
+            ice: 0,
         });
         let (w, h) = (canvas.width(), canvas.height());
         canvas.rect((0, 0), (w - 1, cell.1 - 1), SHADE, BAR_ALPHA);
