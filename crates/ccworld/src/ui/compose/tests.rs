@@ -195,15 +195,16 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     ));
 }
 
-#[test]
-fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
-    let v = view(Vec::new());
-    let f = draw(&v, None, (136, 40), NONE);
-    let mut want = Scene::new(1);
-    let (canvas, _) = want.paint(&SceneInput {
+/// Whether every cell of the 136 x 40 frame `f` is the picture of a scene painted with
+/// `spotlight`, the bar and the panel darkened: a cell is that picture's cell, or a text cell
+/// on the picture's text backing.
+fn shows_picture(f: &Frame, placed: &[Placed], spotlight: Option<usize>) -> bool {
+    let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
+    let mut scene = Scene::new(1);
+    let (canvas, _) = scene.paint(&SceneInput {
         t_ms: 0,
-        ships: &[],
-        spotlight: None,
+        ships: &sprites,
+        spotlight,
         alarm: false,
     });
     let shade = Rgb::new(8, 10, 16);
@@ -211,15 +212,20 @@ fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
     canvas.rect((0, 148), (271, 159), shade, 220);
     let mut expect = blank(136, 40);
     encode(canvas, &mut expect, 0, 0);
-    for row in 0..37 {
-        assert_eq!(f.get(0, row), expect.get(0, row), "row {row}");
-    }
-    for row in 37..40 {
-        let Some(Cell::Glyph { style, .. }) = f.get(0, row) else {
-            panic!("no glyph at row {row}");
-        };
-        assert_eq!(style.bg, text_backing(canvas, 0, row, 1), "row {row}");
-    }
+    (0..40).all(|row| {
+        (0..136).all(|col| {
+            let got = f.get(col, row);
+            got == expect.get(col, row)
+                || matches!(got, Some(Cell::Glyph { style, .. })
+                    if style.bg == text_backing(canvas, col, row, 1))
+        })
+    })
+}
+
+#[test]
+fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
+    let f = draw(&view(Vec::new()), None, (136, 40), NONE);
+    assert!(shows_picture(&f, &[], None));
 }
 
 #[test]
@@ -252,6 +258,8 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
             "{name} at {col},{row}"
         );
     }
+    assert!(shows_picture(&f, &placed, Some(7)));
+    assert!(!shows_picture(&f, &placed, Some(6)));
     let d = drawn[7];
     let (c0, r0) = (
         u16::try_from(d.x0 / 2 - 1).unwrap_or(0),

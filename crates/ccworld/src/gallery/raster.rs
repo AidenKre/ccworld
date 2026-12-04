@@ -299,6 +299,52 @@ mod tests {
     }
 
     #[test]
+    fn raster_splits_an_odd_cell_into_pixels_that_stay_inside_it() {
+        // The cells right of and below the full block draw nothing, so any pixel it spills shows.
+        let mut frame = Frame::new(
+            2,
+            2,
+            Cell::Glyph {
+                ch: ' ',
+                style: style(BG, BG),
+            },
+        );
+        let full = Cell::Glyph {
+            ch: '\u{2588}',
+            style: style(FG, BG),
+        };
+        frame.set(0, 0, full);
+        for (c, r) in [(1, 0), (0, 1), (1, 1)] {
+            frame.set(c, r, Cell::Covered);
+        }
+        let out = raster(&frame, 5, 6);
+        assert_eq!(picture(&out, (0, 0), (10, 12)), {
+            let mut rows = vec!["#####.....".to_string(); 6];
+            rows.extend(vec![".".repeat(10); 6]);
+            rows
+        });
+    }
+
+    #[test]
+    fn raster_draws_a_swapped_octant_char_as_its_own_shape() {
+        // The glyph of a swapped pattern is its complement's: here every pixel but the first.
+        let (ch, swap) = crate::render::octant::octant_char(0b0000_0001);
+        assert!(swap);
+        let frame = Frame::new(
+            1,
+            1,
+            Cell::Glyph {
+                ch,
+                style: style(FG, BG),
+            },
+        );
+        assert_eq!(
+            picture(&raster(&frame, 2, 4), (0, 0), (2, 4)),
+            [".#", "##", "##", "##"]
+        );
+    }
+
+    #[test]
     fn raster_clips_a_glyph_bigger_than_its_cell() {
         let frame = Frame::new(
             1,

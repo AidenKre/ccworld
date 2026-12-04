@@ -343,6 +343,7 @@ fn without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it() {
     w.shows("harbour done 1s");
     w.advance(TICK_MS);
     w.shows("harbour");
+    assert!(w.term.screen.find("done").is_none(), "{}", w.shown());
     w.sees(PANEL_ROW, "harbour ── idle 0s");
     assert!(w.row(0).contains(" · 0 need you"), "{}", w.shown());
 }

@@ -8,7 +8,7 @@ use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 use crate::model::types::FleetView;
 use crate::render::octant::{TextCell, encode, overlay_text};
 use crate::ui::hud::{Hud, draw_hud};
-use crate::ui::labels::{COLS, COVERED, LabelBox, ROWS, TextGrid, corners, place_labels};
+use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
@@ -164,7 +164,6 @@ impl Composer {
         let cells: Vec<TextCell> = grid
             .cells()
             .into_iter()
-            .filter(|&(_, _, ch, _)| ch != COVERED && !ch.is_control())
             .map(|(col, row, ch, tone)| TextCell {
                 col,
                 row,

@@ -143,21 +143,34 @@ fn states() -> Vec<RgbFrame> {
 }
 
 /// The ids of the ships the selection visits, in order.
-const VISITS: [&str; 4] = ["api", "web", "docs", "cli"];
+const VISITS: [&str; 4] = ["app", "web", "docs", "cli"];
+
+/// The ship selected at frame `i` of the selection entry; each is held for half of `HOLD`.
+fn visited(i: u64) -> &'static str {
+    VISITS[usize::try_from(i / (HOLD / 2)).unwrap_or(0)]
+}
+
+/// Four working ships of the three rigs, in the order the selection visits them.
+fn selection_fleet() -> FleetView {
+    fleet(vec![
+        session("app", "opus", Activity::Working),
+        session("web", "haiku", Activity::Working),
+        session("docs", "sonnet", Activity::Working),
+        session("cli", "opus", Activity::Working),
+    ])
+}
 
 /// The selection moving across four working ships of the three rigs.
 fn selection() -> Vec<RgbFrame> {
     let mut composer = Composer::new();
-    let view = fleet(vec![
-        session("api", "opus", Activity::Working),
-        session("web", "haiku", Activity::Working),
-        session("docs", "sonnet", Activity::Working),
-        session("cli", "opus", Activity::Working),
-    ]);
+    let view = selection_fleet();
     (0..4 * HOLD / 2)
         .map(|i| {
-            let id = VISITS[usize::try_from(i / (HOLD / 2)).unwrap_or(0)];
-            raster(&compose(&mut composer, &view, id, i), CELL.0, CELL.1)
+            raster(
+                &compose(&mut composer, &view, visited(i), i),
+                CELL.0,
+                CELL.1,
+            )
         })
         .collect()
 }
@@ -243,6 +256,54 @@ mod tests {
             selection().len(),
             usize::try_from(4 * HOLD / 2).unwrap_or(0)
         );
+    }
+
+    #[test]
+    fn no_other_label_sits_between_the_corners_of_the_selected_ship() {
+        let view = selection_fleet();
+        let mut c = Composer::new();
+        for id in VISITS {
+            let f = compose(&mut c, &view, id, 0);
+            let (col, r) = corner(&f).expect("corners");
+            let top: String = row(&f, r).chars().skip(col as usize).collect();
+            let edge = top.split('┐').next().unwrap_or_default();
+            assert!(!edge.chars().any(char::is_alphanumeric), "{id}: {edge}");
+        }
+    }
+
+    #[test]
+    fn the_stages_begin_when_their_hold_begins() {
+        let at = |n: u64| NOW_MS + n * HOLD * 200;
+        assert!(matches!(stage(0), Activity::Working));
+        assert!(matches!(stage(1), Activity::Blocked { since_ms, .. } if since_ms == at(1)));
+        assert!(matches!(stage(2), Activity::Done { since_ms } if since_ms == at(2)));
+        assert!(matches!(stage(3), Activity::Anchored { since_ms } if since_ms == at(3)));
+    }
+
+    #[test]
+    fn frame_i_is_composed_at_i_fifths_of_a_second() {
+        let view = view_at(1);
+        let input = ComposeInput {
+            view: &view,
+            selected: Some("api"),
+            rename: None,
+            notices: &[],
+            now_ms: NOW_MS + 10_000,
+            offset_at: &|_| 0,
+            t_ms: 10_000,
+        };
+        let want = Composer::new().compose(&input, COLS, ROWS, Caps::default());
+        assert_eq!(compose(&mut Composer::new(), &view, "api", 50), want);
+    }
+
+    #[test]
+    fn the_selection_visits_each_ship_for_half_a_hold() {
+        let seen: Vec<&str> = (0..4 * HOLD / 2).map(visited).collect();
+        let want: Vec<&str> = VISITS
+            .iter()
+            .flat_map(|id| std::iter::repeat_n(*id, 4))
+            .collect();
+        assert_eq!(seen, want);
     }
 
     #[test]
