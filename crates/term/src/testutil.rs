@@ -1,21 +1,35 @@
 //! Test helpers: `TempDir`, a scratch directory whose path is short enough to hold a unix
-//! socket.
+//! socket, for this crate's own tests; and `Screen`, a strict model of the screen ccworld's
+//! output leaves, also built with the `testutil` feature so the app's integration tests can
+//! read what a person would see (docs/decisions/0008).
 //!
-//! Must not know: any other module of this crate.
+//! Must not know: the app's types.
 
+mod screen;
+#[cfg(test)]
+mod tests;
+
+pub use screen::{Screen, Shown, width};
+
+#[cfg(test)]
 use std::fs;
+#[cfg(test)]
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::atomic::{AtomicU32, Ordering};
 
+#[cfg(test)]
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// A fresh directory under `std::env::temp_dir()`, removed with everything in it on drop.
 /// It is named `ccw-<pid>-<n>`, so a socket path inside it stays under the 100-byte limit
 /// for unix sockets.
+#[cfg(test)]
 pub struct TempDir {
     path: PathBuf,
 }
 
+#[cfg(test)]
 impl TempDir {
     /// Creates a directory that no other `TempDir` alive at the same time shares.
     ///
@@ -54,6 +68,7 @@ impl TempDir {
     }
 }
 
+#[cfg(test)]
 impl Drop for TempDir {
     fn drop(&mut self) {
         // Cleanup failing must not fail a test that already passed.
