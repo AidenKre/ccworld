@@ -5,7 +5,7 @@
 use ccworld_term::Caps;
 
 use super::{Entry, RgbFrame, raster};
-use crate::bench::full::{VOYAGER, full_fleet};
+use crate::bench::full::full_fleet;
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
@@ -92,6 +92,7 @@ fn frames() -> Vec<RgbFrame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench::full::VOYAGER;
 
     #[test]
     fn the_harbour_shows_every_state() {
