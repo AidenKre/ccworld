@@ -456,3 +456,25 @@ fn a_torn_line_before_a_restart_loses_the_oracle_but_not_before_a_first_start() 
     o.step(&start(0));
     assert!(o.lost_because().is_some_and(|w| w.contains("torn line")));
 }
+
+#[test]
+fn a_restart_of_a_limited_session_is_not_said_plainly() {
+    let limit = || Step::Transcript {
+        slot: 0,
+        line: Line::Limit,
+    };
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[start(0), limit()]).is_some());
+    o.step(&start(0));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("limited session"))
+    );
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[start(0), limit()]).is_some());
+    o.step(&hook(0, Ev::Start));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("limited session"))
+    );
+}

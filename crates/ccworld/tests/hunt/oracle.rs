@@ -212,7 +212,12 @@ impl Oracle {
                 // The start event is lost on a torn line; the session file still says idle,
                 // which only matches what a session that had no earlier state shows.
                 let lost = std::mem::take(&mut self.torn[usize::from(slot)]) && at.is_some();
+                // A plan limit holds until its reset, restart or not.
+                let limited = at.is_some_and(|(_, state)| state == State::Limit);
                 *at = Some((name, State::Idle));
+                if limited {
+                    self.lose("a limited session restarted");
+                }
                 if lost {
                     self.lose("a restart's event was lost to a torn line");
                 }
@@ -253,6 +258,7 @@ impl Oracle {
         }
         let next = match (ev, now) {
             (Ev::Junk(_), _) => return,
+            (Ev::Start, State::Limit) => return self.lose("a limited session restarted"),
             (Ev::Start, _) => State::Idle,
             (Ev::Prompt, State::Idle | State::Done | State::Error | State::Working)
             | (Ev::Resolve, State::Idle | State::Working | State::Blocked)
