@@ -10,7 +10,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas, shade};
-use super::fixed::{Fx, HALF, TAU, cos, fx, mul, sin};
+use super::fixed::{Fx, HALF, TAU, cos, fx, sin};
 use super::geo::{CHURCH, HOUSES, INK, LIGHT, LandMask, PINES, SHADOW, SNOW, View};
 
 /// The lamp's glow colour at rest.
@@ -23,6 +23,8 @@ const LAMP_CORE: Rgb = Rgb::new(255, 252, 226);
 const AMBER: Rgb = Rgb::new(255, 196, 92);
 /// The alarm's red.
 const ALARM: Rgb = Rgb::new(255, 40, 30);
+/// How long the beam holds one angle, in 1/256 s: a sixteenth of its eight-second turn.
+const BEAM_STEP: Fx = 128;
 /// A shaft's half-width per pixel of reach in 1/256: tan 4 degrees.
 const BEAM_SPREAD: i32 = 18;
 /// A shaft's strongest light in 1/256, about 0.35 of full strength.
@@ -432,9 +434,10 @@ pub fn paint_lamp(c: &mut Canvas, view: &View, lamp: (i32, i32), alarm: bool, t:
     }
 }
 
-/// The beam's angle at `t`: one turn per eight seconds, exactly periodic (`TAU / 8` is whole).
+/// The beam's angle at `t`: one turn per eight seconds in sixteen jumps, exactly periodic. A
+/// shaft is wider than one frame's turn, so a smooth turn rewrote every cell under it.
 fn beam_angle(t: Fx) -> Fx {
-    mul(t, TAU / 8)
+    t.div_euclid(BEAM_STEP).rem_euclid(16) * TAU / 16
 }
 
 /// A flat-plane length down the picture, squashed by the spotlight pool's `ry / rx` (11 / 27).
