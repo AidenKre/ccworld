@@ -248,6 +248,23 @@ fn rule_5_the_same_notice_twice_needs_a_new_event() {
 }
 
 #[test]
+fn rule_5_a_notice_repeated_across_a_resize_still_needs_a_new_event() {
+    let mut w = watch();
+    let tick = |w: &mut Watch, writes: &[Vec<u8>]| {
+        w.check(&Tick {
+            writes,
+            known: None,
+            event: false,
+            sizes: (0, 0, 0, 0, 0),
+        })
+    };
+    assert_eq!(tick(&mut w, &[notice("ccw-1", "question waiting")]), Ok(()));
+    w.resize(COLS, ROWS);
+    let again = [ENTER.to_vec(), frame(), notice("ccw-2", "question waiting")];
+    fails(tick(&mut w, &again), "rule 5: 1 notices repeat");
+}
+
+#[test]
 fn rule_5_a_second_entry_into_blocked_allows_a_repeat() {
     let mut w = watch();
     let tick = |w: &mut Watch, writes: &[Vec<u8>], state| {
