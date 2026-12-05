@@ -181,6 +181,32 @@ fn a_window_too_small_shows_its_notice_and_nothing_else() {
 }
 
 #[test]
+fn the_settings_screens_own_notice_passes_in_a_window_too_small_and_nothing_beside_it() {
+    let said = "settings: window too small";
+    let good = [too_small_notice(100, 30, said)];
+    assert_eq!(in_window((100, 30), &good, None).1, Ok(()));
+    // A row narrower than the notice shows the start of it.
+    let narrow = [too_small_notice(10, 30, "settings:")];
+    assert_eq!(in_window((10, 30), &narrow, None).1, Ok(()));
+    // Anything else drawn beside it still fails: on another row, or after it on its own.
+    let mut stray = too_small_notice(100, 30, said);
+    stray.extend_from_slice(b"\x1b[4;1Hx");
+    fails(
+        in_window((100, 30), &[stray], None).1,
+        "rule 4: a too-small window draws more",
+    );
+    let after = [too_small_notice(
+        100,
+        30,
+        "settings: window too small, and more",
+    )];
+    fails(
+        in_window((100, 30), &after, None).1,
+        "rule 4: a too-small window does not say so",
+    );
+}
+
+#[test]
 fn the_tally_counts_the_ticks_each_rule_judged() {
     let k = [known(State::Working)];
     let writes = [picture((7, 2), &harbour_working())];

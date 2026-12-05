@@ -4,10 +4,12 @@
 //!
 //! Must not know: sessions, or how a run is driven.
 
+use ccworld::prefs::Prefs;
 use ccworld::ui::compose::{Fit, fit};
 use ccworld::ui::labels::{COLS, ROWS};
+use ccworld::ui::settings::{ScreenInfo, SettingsScreen};
 use ccworld_term::testutil::Screen;
-use ccworld_term::{Caps, Rgb};
+use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 
 /// A block of cells: where it starts and how big it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,8 +105,44 @@ fn painted(screen: &Screen, cols: usize) -> Option<Rect> {
     })
 }
 
-/// A window too small for the picture shows its notice on the middle row and nothing else.
-/// A row narrower than the notice shows the start of it.
+/// The notice the settings screen shows in a frame too small for its box, as the app draws it:
+/// one row is too short, so the screen draws its notice, and the text is read back.
+fn settings_notice() -> String {
+    let black = Rgb::new(0, 0, 0);
+    let plain = Style {
+        fg: black,
+        bg: black,
+        bold: false,
+    };
+    let mut frame = Frame::new(
+        200,
+        1,
+        Cell::Glyph {
+            ch: ' ',
+            style: plain,
+        },
+    );
+    let info = ScreenInfo {
+        path: "",
+        home: "",
+        problem: None,
+        hints: &[],
+    };
+    SettingsScreen::open(&Prefs::default()).draw(&mut frame, &info);
+    (0..200)
+        .filter_map(|c| match frame.get(c, 0) {
+            Some(Cell::Glyph { ch, .. }) => Some(ch),
+            _ => None,
+        })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// A window too small for the picture shows its notice on the middle row and nothing else. With
+/// the settings open in a frame too small for their box, the settings notice stands in the
+/// notice's place and is the only thing drawn. A row narrower than the notice shows the start of
+/// it.
 fn notice_only(screen: &Screen, (cols, rows): (usize, usize)) -> Result<(), String> {
     let middle = rows / 2;
     let stray = screen
@@ -120,8 +158,10 @@ fn notice_only(screen: &Screen, (cols, rows): (usize, usize)) -> Result<(), Stri
     }
     let said = u16::try_from(middle).map_or_else(|_| String::new(), |r| screen.row_text(r));
     let want = "window too small";
-    let shown = said.trim_start();
-    if shown.is_empty() || !(shown.starts_with(want) || want.starts_with(shown)) {
+    let shown = said.trim();
+    let own = settings_notice();
+    let says = shown.starts_with(want) || want.starts_with(shown) || own.starts_with(shown);
+    if shown.is_empty() || !says {
         return Err(format!(
             "rule 4: a too-small window does not say so on its middle row: {said:?}"
         ));
