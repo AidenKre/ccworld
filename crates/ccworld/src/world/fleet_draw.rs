@@ -12,6 +12,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::distress::{paint_fire, paint_flare};
+use super::dory::paint_dories;
 use super::effects::ShipFx;
 use super::fixed::{Fx, fx, mul, round, sin};
 use super::frost::{frost_share, frost_sprite, paint_ice_collar};
@@ -220,7 +221,9 @@ pub fn paint_fleet_cached(
             draw,
             swept_look(&draw.look, &draw.fx),
         );
-        drawn[i] = Some(ship_on_sea(canvas, view, draw, &mut built, time));
+        let d = ship_on_sea(canvas, view, draw, &mut built, time);
+        paint_dories(canvas, view, draw, &d, time);
+        drawn[i] = Some(d);
         used.push(built);
     }
     cache.kept = used;

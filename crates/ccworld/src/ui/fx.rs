@@ -14,6 +14,7 @@ mod tests;
 use std::collections::BTreeMap;
 
 use crate::model::types::{Activity, FleetView, Session};
+use crate::world::dory::Crew;
 use crate::world::effects::{OLD_MS, ShipFx};
 
 /// Tokens per second from which the catch is steady.
@@ -103,6 +104,7 @@ impl FxClock {
             compacted_ms: s.compaction.and_then(|c| age(st.compaction, c.at_ms, t_ms)),
             pre_lit: pre_lit(s),
             underway: false,
+            crew: Crew::default(),
         }
     }
 
