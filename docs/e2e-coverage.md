@@ -194,7 +194,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 
 ## Animations and visual events
 
-Every gallery entry is a row (all 35 in `src/gallery/entries.rs`). All of them also run in
+Every gallery entry is a row (all 36 in `src/gallery/entries.rs`). All of them also run in
 `src/gallery/tests.rs::every_registered_entry_renders_the_same_frames_and_a_gif_of_them_every_time`;
 the cell names the entry's own module test. A gallery entry is a generator: it draws, nobody
 looks.
@@ -234,6 +234,7 @@ looks.
 | Animations | gallery: compaction-sweep | R19, R32 | src/gallery/sweep.rs::the_ship_changes_through_the_sweep_and_then_holds_its_new_ports | generator |
 | Animations | gallery: dories | R18 | src/gallery/dory.rs::the_dories_are_drawn_while_moored_and_gone_while_sailing | generator |
 | Animations | gallery: catch-levels | R18 | src/gallery/catch.rs::four_ships_stand_at_levels_zero_to_three_and_one_has_dories | generator |
+| Animations | gallery: harbour-everything | R31, R32 | src/gallery/everything.rs::the_harbour_shows_every_state, eight_seconds_of_fine_frames_that_move | generator |
 | Animations | gallery GIFs are the same every run | - | src/gallery/tests.rs::write_entries_writes_a_gif_per_entry_and_the_page_the_same_every_time | generator |
 | Animations | snow changes every 0.8 s, only on land | R39 | src/world/scene/tests.rs::the_snow_steps_every_0_8_s_a_whole_number_of_times_a_clock_period; src/world/shore/tests.rs::snow_covers_the_land_and_only_the_land | animation |
 | Animations | sea sparkle (aurora glints on the sea) | R39 | src/world/backdrop/tests.rs::painting_is_pure_and_t_moves_only_the_aurora_and_the_swell | animation |
