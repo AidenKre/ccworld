@@ -25,6 +25,16 @@ mod screens;
 #[path = "scenarios/effects.rs"]
 mod effects;
 
+/// Stories for the fleet keys and leaving.
+#[cfg(test)]
+#[path = "scenarios/keys.rs"]
+mod keys;
+
+/// Stories that check each effect is drawn.
+#[cfg(test)]
+#[path = "scenarios/drawn.rs"]
+mod drawn;
+
 /// Stories for the settings screen's saving, hand edits and keys.
 #[cfg(test)]
 #[path = "scenarios/settings.rs"]
