@@ -12,7 +12,7 @@ use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::{Caps, Key};
 
 use super::payload::LIMIT_LASTS_MS;
-use super::steps::{DirMode, Ev, FileKind, Line, NAMES, Step};
+use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, NAMES, Step};
 use crate::rules::{Known, State};
 
 /// Sessions the oracle follows, by slot: the plain names are the first of `NAMES`.
@@ -122,7 +122,17 @@ impl Oracle {
             | Step::Focus(_)
             | Step::Hooks(_)
             | Step::Dir(DirMode::Normal)
-            | Step::Fault(_) => {}
+            | Step::Fault(
+                Fault::SwitchFails(_)
+                | Fault::NotifyFails(_)
+                | Fault::Remote(_)
+                | Fault::PresentFails
+                | Fault::TextScale
+                | Fault::Focus(FocusMode::Empty | FocusMode::Never),
+            ) => {}
+            Step::Fault(Fault::Focus(FocusMode::Own)) => {
+                self.lose("a focus answer may have anchored a finished ship");
+            }
             Step::Dir(_) => self.lose("the state directory could not be written"),
             Step::Press(key) => self.press(key),
             Step::Resize(cols, rows) => {
@@ -146,6 +156,10 @@ impl Oracle {
                 slot,
                 line: Line::User,
             } => self.prompt_line(slot),
+            Step::Transcript {
+                line: Line::Torn(_),
+                ..
+            } => self.lose("a transcript line was torn and the next is glued to it"),
             Step::Transcript { .. } => {}
             Step::Jump(_) => self.lose("the clock jumped"),
             Step::Bytes { ref bytes, .. } => self.bytes(bytes),

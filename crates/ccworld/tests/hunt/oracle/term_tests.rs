@@ -95,7 +95,8 @@ fn a_fault_changes_nothing_the_oracle_knows() {
         Step::Fault(Fault::SwitchFails(true)),
         Step::Fault(Fault::NotifyFails(true)),
         Step::Fault(Fault::Remote("no socket".into())),
-        Step::Fault(Fault::Focus(FocusMode::Own)),
+        Step::Fault(Fault::Focus(FocusMode::Never)),
+        Step::Fault(Fault::Focus(FocusMode::Empty)),
         Step::Fault(Fault::TextScale),
     ];
     let got = known_after(&mut o, &steps).unwrap();
@@ -120,4 +121,26 @@ fn only_the_coarse_picture_is_spoken_for() {
             "{size:?} {scaled}"
         );
     }
+}
+
+#[test]
+fn a_focus_answer_naming_every_window_may_anchor_a_finished_ship() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&start(0));
+    o.step(&Step::Fault(Fault::Focus(FocusMode::Own)));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("anchored a finished ship"))
+    );
+}
+
+#[test]
+fn a_torn_transcript_line_glues_the_next_one_to_it() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&start(0));
+    o.step(&Step::Transcript {
+        slot: 0,
+        line: Line::Torn(0),
+    });
+    assert!(o.lost_because().is_some_and(|w| w.contains("torn")));
 }
