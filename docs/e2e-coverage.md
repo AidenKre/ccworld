@@ -26,7 +26,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | Tab walks the attention queue (Blocked, Error, Done, oldest first) | R41 | src/app/state/tests.rs::tab_and_back_tab_walk_the_attention_queue; src/ui/select.rs::queue_orders_blocked_error_done_oldest_first | unit |
 | Fleet keys | Shift-Tab walks it backwards | R41 | src/ui/select.rs::step_queue_cycles_and_wraps, step_queue_enters_at_head_or_tail_from_outside | unit |
 | Fleet keys | Tab with an empty queue changes nothing | R41 | src/ui/select.rs::step_queue_with_an_empty_queue_changes_nothing | unit |
-| Fleet keys | Tab in a story with several ships | R41 | GAP | scenario |
+| Fleet keys | Tab in a story with several ships | R41 | tests/scenarios/screens.rs::tab_and_back_tab_walk_the_waiting_ships_oldest_first | scenario |
 | Fleet keys | Tab through a real terminal | R41 | scripts/e2e-pty.py::check_main | pty |
 | Fleet keys | Enter asks for a switch and visits a Done ship on success | R42 | src/app/state/tests.rs::enter_asks_for_a_switch_and_visits_only_when_it_succeeds | unit |
 | Fleet keys | Enter anchors a Done ship end to end | R16, R42 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
@@ -59,7 +59,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Settings | closing returns to the fleet frame | ADR12 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
 | Settings | a change is saved before the next tick | ADR12 | src/app/run/tests/settings.rs::a_change_is_in_the_file_before_the_next_tick_returns | unit |
 | Settings | a change keeps the file's order and other keys | ADR12 | src/prefs/tests.rs::set_keeps_order_and_unknown_keys | unit |
-| Settings | kept after a restart | ADR12 | GAP (halves: src/prefs/tests.rs::every_value_is_read reads, src/app/run/tests/settings.rs::a_change_is_in_the_file_before_the_next_tick_returns writes) | scenario |
+| Settings | kept after a restart | ADR12 | tests/scenarios/screens.rs::a_changed_setting_is_saved_and_kept_after_a_restart | scenario |
 | Settings | save failure flashes and the value holds for the run | ADR12 | src/app/run/tests/settings.rs::a_failed_save_flashes_and_the_value_stays_for_this_run | unit |
 | Settings | a damaged file shows its problem and refuses writes | ADR12 | src/ui/settings/tests.rs::a_problem_shows_in_danger_under_the_file_line_and_none_leaves_it_blank; src/prefs/tests.rs::a_file_that_is_not_json_refuses_writes | unit |
 | Settings | hand edits picked up on the five second check | ADR12 | src/app/run/tests/settings.rs::a_hand_edit_is_picked_up_on_the_five_second_check_and_shown | unit |
@@ -83,7 +83,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Rename | Backspace, also on an empty buffer | R43 | src/ui/rename.rs::backspace_removes_the_last_char_and_is_safe_when_empty | unit |
 | Rename | wide names keep their pairs in the panel | R22 | src/ui/hud/tests.rs::wide_chars_in_the_rename_buffer_keep_their_pairs, a_wide_rename_tail_keeps_its_pairs | unit |
 | Rename | a name longer than the row shows its tail and cursor | R43 | src/ui/hud/tests.rs::a_rename_buffer_longer_than_the_row_shows_its_tail_and_cursor | unit |
-| Rename | wide and non-ASCII names typed through the app | R22 | GAP | scenario |
+| Rename | wide and non-ASCII names typed through the app | R22 | tests/scenarios/screens.rs::a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart | scenario |
 | Rename | the panel shows the buffer and the hint | R43 | src/ui/hud/tests.rs::rename_shows_the_buffer_and_the_hint; src/gallery/hud/tests.rs::the_rename_frames_end_with_the_new_name | unit |
 | Rename | Enter saves, trimmed, to disk and screen | R43 | src/ui/rename.rs::enter_saves_trimmed_and_empty_clears; src/app/state/tests.rs::rename_saves_to_disk_then_shows_the_name | unit |
 | Rename | an empty name clears the rename | R43 | src/app/state/tests.rs::clearing_a_rename_removes_it_from_disk_and_screen | unit |
@@ -91,21 +91,21 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Rename | Esc cancels and writes nothing | R43 | src/app/state/tests.rs::escape_closes_the_editor_and_writes_nothing | unit |
 | Rename | Ctrl-C cancels | R43 | src/ui/rename.rs::esc_and_ctrl_c_cancel_other_keys_do_nothing | unit |
 | Rename | a failed save flashes and keeps the old name | R43 | src/app/state/tests.rs::a_failed_save_flashes_and_keeps_the_old_name | unit |
-| Rename | kept after a restart | R21 | GAP (half: src/names_file/tests.rs::set_persists_and_load_reads_it_back) | scenario |
+| Rename | kept after a restart | R21 | tests/scenarios/screens.rs::a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart, an_untouched_enter_esc_and_ctrl_c_leave_the_name_alone | scenario |
 | Rename | a rename follows /clear | R21 | src/model/fleet/tests.rs::clear_carries_a_rename_to_the_new_id; src/app/run/tests/keep.rs::a_clear_carry_is_written_to_the_names_file | unit |
 | Rename | rename beats the Claude name and the folder name | R21 | src/model/names/tests.rs::custom_wins_over_everything | unit |
 | Rename | two instances keep each other's renames | R21 | src/names_file/tests.rs::two_instances_keep_each_others_renames | unit |
-| Rename | rename of a session that ends mid-edit | R43 | GAP | scenario |
+| Rename | rename of a session that ends mid-edit | R43 | tests/scenarios/screens.rs::a_session_that_ends_mid_rename_closes_the_editor_and_saves_nothing | scenario |
 
 ## Session states
 
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
 | Session states | no sessions: bars and empty panel | R36, R37 | src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text; src/ui/text/tests.rs::top_bar_missing_usage | unit |
-| Session states | no sessions in a story | R36 | GAP | scenario |
+| Session states | no sessions in a story | R36 | tests/scenarios/states.rs::an_empty_fleet_says_so_in_the_bar_and_the_panel | scenario |
 | Session states | one session: ship, label, bar, panel | R31, R34, R36, R37 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
 | Session states | more than fit: zone caps, `+N anchored` | R31, R35 | src/model/fleet/tests_view.rs::the_cap_hides_the_longest_idle_anchored_ships; src/ui/ships/tests.rs::a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right | unit |
-| Session states | more than fit: seen on screen | R35 | GAP | scenario |
+| Session states | more than fit: seen on screen | R35 | tests/scenarios/states.rs::more_sessions_than_fit_show_a_cap_and_count_the_hidden_anchored | scenario |
 | Session states | many sessions leave memory flat | R60 | tests/soak.rs::a_thousand_sessions_leave_every_structure_sized_by_the_live_ones | scenario |
 | Session states | idle: working then 5 s idle anchors | R15 | tests/scenarios.rs::with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship | scenario |
 | Session states | working: sails, wake, `N t/s` label | R32, R34 | src/ui/ships/tests.rs::working_sets_sails_with_a_wake; src/ui/text/tests.rs::working_label_shows_speed | unit |
@@ -114,24 +114,24 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | blocked on permission: label, pier, flag, panel, notice | R12, R32, R34, R37 | tests/scenarios.rs::a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command | scenario |
 | Session states | blocked on question: label, bar count, notice, cleared by answer | R12, R34, R36 | tests/scenarios.rs::a_question_is_shown_counted_and_notified_once_until_answered | scenario |
 | Session states | blocked on plan: label and panel | R12, R34, R37 | src/ui/text/tests.rs::blocked_labels_name_reason_and_wait, line_one_permission_and_question | unit |
-| Session states | blocked on plan in a story | R12 | GAP | scenario |
+| Session states | blocked on plan in a story | R12 | tests/scenarios/states.rs::a_plan_waiting_for_approval_is_shown_counted_and_cleared_by_approval | scenario |
 | Session states | blocked only clears on evidence | R12 | src/model/machine/tests.rs::only_evidence_clears_a_block | unit |
 | Session states | done, not looked at: `done 5m`, gold lantern, counts as needing you | R32, R34, R36 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
 | Session states | done, looked at: Enter or window focus anchors it | R16 | src/app/run/tests.rs::a_done_ship_is_checked_once_a_second_and_a_focus_answer_anchors_it; src/model/machine/tests.rs::visit_anchors_done_only | unit |
 | Session states | done replayed at startup older than 30 min | R17 | src/model/machine/tests.rs::settle_replayed_anchors_done_before_the_cutoff | unit |
 | Session states | error: red flag, `error`, panel `error: ...` | R14, R32, R34 | src/ui/ships/tests.rs::error_shows_half_sails_and_a_red_flag; src/ui/text/tests.rs::done_error_limited_anchored_labels | unit |
-| Session states | error in a story, notice sent | R50 | GAP | scenario |
+| Session states | error in a story, notice sent | R50 | tests/scenarios/states.rs::a_failed_turn_shows_the_error_and_sends_one_notice | scenario |
 | Session states | error burns, then clears when the session works again | R16 | src/ui/fx/tests.rs::a_second_error_restarts_and_recovery_ends_the_burn | unit |
 | Session states | plan limit with reset time: label, bar in red, no attention, one notice | R14, R36, R50 | tests/scenarios.rs::a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once | scenario |
 | Session states | plan limit stays in force until the reset time | R14 | src/model/machine/fallback/tests/once.rs::an_anchored_state_leaves_a_plan_limit_in_force | unit |
 | Session states | ended: ship removed at once and sails off | R16 | src/ui/compose/tests/sailing.rs::a_gone_session_sails_off_drawn_but_without_a_label_corners_or_a_position | unit |
-| Session states | ended in a story | R10 | GAP | scenario |
+| Session states | ended in a story | R10 | tests/scenarios/states.rs::an_ended_session_leaves_the_bar_the_labels_and_the_panel | scenario |
 | Session states | session end probes liveness at once | R10 | src/app/sources/tests.rs::a_session_end_event_is_probed_at_once | unit |
 | Session states | no hooks: bar notice, state from the session file | R13, R38 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it; src/app/run/tests.rs::row_0_names_missing_hooks_and_the_remote_status | scenario |
 | Session states | hooks installed but none seen: panel hint | R37 | src/ui/text/tests.rs::hooks_hint_only_when_installed_and_unseen | unit |
 | Session states | sessions starting while running: sail in | R10, R39 | src/world/motion/tests.rs::a_ship_that_comes_later_sails_in_with_the_normal_clamp; src/gallery/voyage/tests.rs::at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds | unit |
 | Session states | sessions ending while running: sail off | R16 | src/world/motion/tests.rs::a_removed_ship_sails_off_from_its_last_pose_as_a_ghost_and_is_then_forgotten | unit |
-| Session states | sessions starting and ending in a story | R10 | GAP | scenario |
+| Session states | sessions starting and ending in a story | R10 | tests/scenarios/states.rs::sessions_starting_and_ending_while_running_change_the_count_and_labels | scenario |
 | Session states | top bar usage, resets with the offset at that instant | R36 | src/ui/text/tests.rs::top_bar_both_windows_and_counts, reset_text_uses_offset_at_the_reset_instant | unit |
 | Session states | top bar usage unknown | R36 | tests/scenarios.rs::a_question_is_shown_counted_and_notified_once_until_answered | scenario |
 | Session states | label figures per state, name cleaned | R22, R34 | src/ui/text/tests.rs::blocked_labels_name_reason_and_wait, name_is_cleaned | unit |
