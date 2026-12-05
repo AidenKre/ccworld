@@ -80,6 +80,12 @@ secrets:
 gallery:
 	cargo run --release --features gallery --example gallery -- target/gallery
 
+# Not a check: rewrites the README's pictures in docs/media/ from the code, and fails when
+# one is over the size budget of docs/decisions/0013-readme-media-is-committed.md.
+.PHONY: readme-media
+readme-media:
+	cargo run --release --features gallery --example gallery -- --readme docs/media
+
 deps:
 	cargo deny --all-features check
 

@@ -63,3 +63,35 @@ fn limited_ships_in_the_anchorage_keep_their_labels_apart() {
         }
     }
 }
+
+#[test]
+fn the_selection_brackets_never_cut_another_ships_label() {
+    let v = two();
+    let (placed, _) = reference(&mut Harbour::default(), &v, 1);
+    let refs: Vec<&Placed> = placed.iter().collect();
+    let cell = (2, 4);
+    // The blocked ship's label wants the waterline row of the selected ship, at the column
+    // of the selected ship's left bracket.
+    let boxes: Vec<LabelBox> = placed
+        .iter()
+        .map(|p| {
+            let (x0, waterline) = if v.ships[p.ship_idx].id == "s2" {
+                (100, 80)
+            } else {
+                (96, 76)
+            };
+            LabelBox {
+                x0,
+                top: 40,
+                x1: x0 + 60,
+                waterline,
+                above: false,
+            }
+        })
+        .collect();
+    let g = label_grid(&input(&v, Some("s2")), Some("s2"), &refs, &boxes, cell);
+    let blocked = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
+    let whole = (1..ROWS - 3).any(|r| row_text(&g, 0, r, usize::from(COLS)).contains(&blocked));
+    assert!(whole, "the blocked label {blocked:?} is cut");
+    assert_eq!(g.get(49, 10).map(|c| c.0), Some('┌'), "the selection stays");
+}
