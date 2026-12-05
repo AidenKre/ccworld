@@ -31,7 +31,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         check: &[
             "the calm lamp is a warm yellow glow around the lantern, with no red in it",
             "the alarm shows two opposite red shafts from the lantern, which stays bright red",
-            "the beam makes one full turn with no jump at the loop point",
+            "the beam makes one full turn in sixteen half-second jumps, with no jump at the loop point",
             "the island and the stand-in hulls on the sea stay visible under the beam",
             "the shafts are red, not pink, and flattened like the spotlight pool",
         ],
@@ -141,7 +141,8 @@ mod tests {
         assert_eq!(frames[0], frames[1], "the calm lamp is steady");
         let first = usize::try_from(CALM_FRAMES).unwrap_or(0);
         assert_ne!(frames[first - 1], frames[first], "the alarm starts");
-        assert_ne!(frames[first], frames[first + 1], "the beam turns");
+        assert_eq!(frames[first], frames[first + 2], "the beam holds half a second");
+        assert_ne!(frames[first], frames[first + 3], "the beam jumps");
         let (mut again, view, lamp) = scene();
         paint_lamp(&mut again, &view, lamp, true, 8 * ONE);
         assert_eq!(again.get(view.w / 2 + 100, lamp.1), {
