@@ -66,6 +66,7 @@ mod tests {
                 "frame-states",
                 "frame-selection",
                 "sea-ice",
+                "ice-follows-setting",
                 "freeze-over",
             ]
         );
