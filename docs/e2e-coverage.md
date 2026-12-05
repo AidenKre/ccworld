@@ -22,6 +22,8 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | one ship only: a key changes nothing | R40 | src/ui/select.rs::nearest_single_point_or_bad_index_is_none | unit |
 | Fleet keys | empty fleet: keys do nothing, panel says so | R40 | src/ui/select.rs::ensure_falls_back_to_first_then_clears; src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text | unit |
 | Fleet keys | selection moves when its ship vanishes | R40 | src/ui/select.rs::ensure_moves_to_queue_head_when_id_vanished | unit |
+| Fleet keys | the arrows walk as h j k l, and each direction key goes to a named ship, wrapping | R40 | tests/scenarios/keys.rs::the_arrows_walk_as_h_j_k_and_l_do, each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps | scenario |
+| Fleet keys | one ship or none: direction keys change nothing | R40 | tests/scenarios/keys.rs::with_one_ship_every_direction_key_keeps_it_selected, with_no_ship_the_arrows_do_nothing | scenario |
 | Fleet keys | arrow keys through a real terminal | R40 | GAP | pty |
 | Fleet keys | Tab walks the attention queue (Blocked, Error, Done, oldest first) | R41 | src/app/state/tests.rs::tab_and_back_tab_walk_the_attention_queue; src/ui/select.rs::queue_orders_blocked_error_done_oldest_first | unit |
 | Fleet keys | Shift-Tab walks it backwards | R41 | src/ui/select.rs::step_queue_cycles_and_wraps, step_queue_enters_at_head_or_tail_from_outside | unit |
@@ -31,6 +33,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | Enter asks for a switch and visits a Done ship on success | R42 | src/app/state/tests.rs::enter_asks_for_a_switch_and_visits_only_when_it_succeeds | unit |
 | Fleet keys | Enter anchors a Done ship end to end | R16, R42 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
 | Fleet keys | Enter switch error flashes for five seconds | R42 | src/app/state/tests.rs::a_failed_switch_flashes_for_five_seconds_and_visits_nothing | unit |
+| Fleet keys | Enter switch error flashes end to end and visits nothing | R42 | tests/scenarios/keys.rs::a_switch_that_fails_flashes_its_reason_for_five_seconds_and_visits_nothing | scenario |
 | Fleet keys | Enter with nothing selected | R42 | src/app/state/tests.rs::enter_with_nothing_selected_switches_nothing | unit |
 | Fleet keys | Enter switches a real kitty window | R42 | scripts/live-kitty.sh | real-session |
 | Fleet keys | s opens settings | ADR12 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
@@ -38,8 +41,12 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | q quits from the fleet, screen restored | R60 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
 | Fleet keys | q quits through a real terminal | R60 | scripts/e2e-pty.py::check_main | pty |
 | Fleet keys | Ctrl-C quits from the fleet | R60 | src/app/state/tests.rs::q_and_ctrl_c_quit_outside_the_editor | unit |
+| Fleet keys | q and Ctrl-C quit from the fleet and from a window too small, screen restored | R60 | tests/scenarios/keys.rs::q_and_ctrl_c_quit_from_the_fleet_and_from_a_window_too_small | scenario |
+| Fleet keys | q closes the settings screen without quitting | ADR12 | tests/scenarios/keys.rs::q_in_the_settings_screen_closes_it_without_quitting | scenario |
+| Fleet keys | rename: q is a letter, Esc and Ctrl-C cancel, a second Ctrl-C quits | R43 | tests/scenarios/keys.rs::rename_takes_q_as_a_letter_and_esc_and_ctrl_c_cancel_before_a_second_ctrl_c_quits | scenario |
 | Fleet keys | Ctrl-C quits through a real terminal | R60 | GAP | pty |
 | Fleet keys | q or Ctrl-C from the settings screen | ADR12 | src/app/run/tests/settings.rs::with_the_screen_open_keys_reach_only_the_screen_and_ctrl_c_quits; src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing | unit |
+| Fleet keys | Ctrl-C quits from the settings screen | ADR12, R60 | tests/scenarios/keys.rs::ctrl_c_in_the_settings_screen_quits_and_gives_the_terminal_back | scenario |
 | Fleet keys | q is typed and Ctrl-C cancels inside rename | R43 | src/app/state/tests.rs::q_is_typed_and_ctrl_c_cancels_while_renaming | unit |
 | Fleet keys | s is a letter inside rename | R43 | src/app/run/tests/settings.rs::s_is_a_letter_in_the_rename_editor | unit |
 | Fleet keys | keys while the window is too small | R30 | tests/scenarios/terminal.rs::keys_in_a_window_too_small_are_harmless_and_work_after_it_grows | scenario |
@@ -259,5 +266,5 @@ looks.
 | Animations | ship look changes with the state | R32 | src/ui/ships/tests.rs::done_furls_with_a_gold_lantern_and_a_cable | animation |
 | Animations | ships bob one pixel | R39 | src/world/frost/tests.rs::a_frozen_ship_does_not_bob_and_a_free_one_does | animation |
 | Animations | ambient motion changes few pixels between frames | R60 | src/world/catch/tests.rs::a_heavy_ship_changes_few_pixels_between_frames_and_stays_in_its_box | animation |
-| Animations | every effect on a running app clock, end to end | R39 | GAP: only the effect words and rule 6 are covered (tests/scenarios/effects.rs::effect_words_come_and_go_on_the_apps_clock_within_rule_6); that the effects are drawn is not (task hA7) | scenario |
+| Animations | every effect on a running app clock, end to end | R39 | tests/scenarios/effects.rs::effect_words_come_and_go_on_the_apps_clock_within_rule_6 (words, rule 6); tests/scenarios/drawn.rs::a_subagent_puts_a_dory_on_the_water_and_hauling_it_takes_it_off, an_error_draws_a_flare_then_flames_and_a_new_prompt_clears_them, a_compaction_sweeps_the_gun_ports_dark_and_the_sweep_ends, the_spotlight_glides_to_the_next_waiting_ship_and_rests, a_new_ship_sails_in_and_then_lies_in_its_place, a_ship_that_starts_work_sails_to_the_fishing_grounds_and_settles, a_blocked_ship_sails_to_the_pier_and_the_alarm_lamp_lights, a_plan_limit_freezes_the_ship_over_and_the_ice_settles, a_session_that_ends_sails_off_and_is_gone (drawn) | scenario |
 | Animations | the real picture in kitty | R39 | scripts/live-kitty.sh | real-session |
