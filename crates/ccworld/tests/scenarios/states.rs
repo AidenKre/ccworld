@@ -3,7 +3,7 @@
 
 use ccworld_term::Key;
 
-use super::world::{PANEL_ROW, PID, State, World, sid, start};
+use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
 
 /// Hook payload for `event` with `extra` fields after the common ones.
 fn payload(w: &World, event: &str, extra: &str) -> String {
@@ -235,4 +235,71 @@ fn more_sessions_than_fit_show_a_cap_and_count_the_hidden_anchored() {
     w.advance(10_000);
     w.sees(0, "15 sessions");
     w.sees(0, "+3 anchored");
+}
+
+/// A hook payload of `event` for session `id`, with `extra` fields after the common ones.
+fn hook_for(id: &str, event: &str, extra: &str) -> String {
+    format!(
+        r#"{{"session_id":"{id}","prompt_id":"p-1","transcript_path":"/srv/none.jsonl","cwd":"/srv/x","permission_mode":"default","effort":{{"level":"high"}},"hook_event_name":"{event}"{extra}}}"#
+    )
+}
+
+/// R32, R34: in a crowd where every ship waits on a permission and the selection moves about,
+/// no frame has the selection brackets touching the letters of a label: each blocked label is
+/// read whole, or not drawn.
+#[test]
+fn the_selection_brackets_never_cut_a_blocked_ships_label() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.tick_at(start());
+    w.advance(2_947);
+    let names = ["lantern", "anchorage", "pier", "quay", "cove", "dock"];
+    for (n, name) in (1_u32..).zip(names) {
+        w.other_session(41 + n, &sid(n), name, "idle", w.now.get());
+    }
+    w.event();
+    w.advance(3_000);
+    w.hook(&hook_for(SID, "UserPromptSubmit", r#","prompt":"go""#));
+    for n in 1..=6 {
+        w.hook(&hook_for(&sid(n), "UserPromptSubmit", r#","prompt":"go""#));
+        w.hook(&hook_for(
+            &sid(n),
+            "PermissionRequest",
+            r#","tool_name":"Bash","tool_input":{}"#,
+        ));
+    }
+    // The fleet is large and the selection moves, so the rules' one-ship picture does not apply.
+    w.is_unknown();
+    let mut selected_frames = 0;
+    for n in 0..300_usize {
+        if n % 25 == 0 {
+            w.press(Key::Char(['h', 'j', 'k', 'l'][(n / 25) % 4]));
+        }
+        w.advance(100);
+        for r in 1..PANEL_ROW {
+            let row = w.row(r);
+            selected_frames += usize::from(row.contains('┌'));
+            let rows = [(r, "no bracket beside a letter".to_string(), row.clone())];
+            assert!(
+                !cut_by_brackets(&row),
+                "{}",
+                w.brief("a bracket cuts a label", &rows)
+            );
+        }
+    }
+    assert!(selected_frames > 100, "the selection stays visible");
+}
+
+/// Whether a bracket mark of `row` touches a letter or digit of a label: the cell before a
+/// left mark or after a right mark is part of the text.
+fn cut_by_brackets(row: &str) -> bool {
+    let cells: Vec<char> = row.chars().collect();
+    let text = |at: Option<usize>| {
+        at.and_then(|i| cells.get(i))
+            .is_some_and(char::is_ascii_alphanumeric)
+    };
+    cells.iter().enumerate().any(|(i, c)| match c {
+        '┌' | '└' => text(i.checked_sub(1)) || text(Some(i + 2)),
+        '┐' | '┘' => text(i.checked_sub(2)) || text(Some(i + 1)),
+        _ => false,
+    })
 }
