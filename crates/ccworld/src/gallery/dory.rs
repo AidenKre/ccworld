@@ -35,7 +35,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             then three, twelve, one, none, then three again, and the ship sails off with its \
             dories out.",
         check: &[
-            "there is one dory for each subagent, never more than twelve",
+            "there is one dory for each subagent, never more than six across the fleet",
             "a dory is lowered from the stern side and rows out; when a subagent ends, one rows back and is hauled aboard",
             "the dories fish close round their ship, drift a little, and never sit on land",
             "no dories are drawn while the ship sails",
