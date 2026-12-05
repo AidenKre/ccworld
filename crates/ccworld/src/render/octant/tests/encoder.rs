@@ -217,3 +217,35 @@ fn a_cell_is_redrawn_when_any_one_channel_of_any_one_pixel_changes() {
         }
     }
 }
+
+#[test]
+fn a_pattern_whose_complement_is_swapped_has_one_way_to_draw() {
+    // 0x01 is drawn as its complement 0xFE with the colours exchanged, so 0xFE must be drawn
+    // by its own glyph however well the exchanged colours would match the pen.
+    let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
+    let old = ('x', BLACK, BLACK);
+    assert_eq!(
+        choose((0xFE, hi, lo), Some((lo, hi)), old),
+        (tables::GLYPHS[0xFE], hi, lo)
+    );
+}
+
+#[test]
+fn a_swapped_pattern_is_drawn_as_its_complement_with_the_colours_exchanged() {
+    let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
+    let old = ('x', BLACK, BLACK);
+    assert_eq!(
+        choose((0x01, hi, lo), Some((hi, lo)), old),
+        (tables::GLYPHS[0xFE], lo, hi)
+    );
+}
+
+#[test]
+fn a_pattern_and_complement_both_unswapped_may_swap_to_match_the_pen() {
+    let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
+    let old = ('x', BLACK, BLACK);
+    assert_eq!(
+        choose((0x0F, hi, lo), Some((lo, hi)), old),
+        (tables::GLYPHS[0xF0], lo, hi)
+    );
+}
