@@ -31,7 +31,7 @@ mod term;
 
 #[cfg(test)]
 mod smoke {
-    use super::run::{Options, Report, check_seed, hunt, no_pause};
+    use super::run::{Options, Report, find_seed, hunt, no_pause, reduce_found};
     use super::steps::Profile;
     use std::time::Duration;
 
@@ -94,8 +94,16 @@ mod smoke {
             secs: None,
             threads: 2,
             pause: Duration::ZERO,
+            stop_first: false,
+            shrink: true,
+            shrink_secs: 60,
         };
-        let report = hunt(&opts, &|seed| check_seed(seed, SMALL), &no_pause);
+        let report = hunt(
+            &opts,
+            &|seed| find_seed(seed, SMALL),
+            &reduce_found,
+            &no_pause,
+        );
         assert_eq!(report.cases, SMOKE_CASES);
         let said = report.lines();
         let mut err = std::io::stderr();
@@ -126,7 +134,8 @@ mod smoke {
         };
         let report: Report = hunt(
             &opts,
-            &|seed| check_seed(seed, full),
+            &|seed| find_seed(seed, full),
+            &reduce_found,
             &super::run::others_are_building,
         );
         let said = report.lines();
