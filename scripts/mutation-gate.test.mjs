@@ -348,3 +348,32 @@ test('MUTATION_JOBS caps the jobs cargo-mutants runs and never raises them', () 
   assert.equal(jobsOf({ MUTATION_JOBS: '1' }), '1');
   assert.ok(Number(jobsOf({ MUTATION_JOBS: '99' })) <= 4);
 });
+
+test('a local run with more mutants than the cap exits 3 and runs none', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  // A stand-in cargo: --list prints 151 mutants, and any other call is recorded as a run.
+  writeFileSync(
+    join(bin, 'cargo'),
+    `#!/bin/sh\ncase "$*" in *--list*) node -e 'console.log(JSON.stringify(Array(151).fill({})))';; *) touch "${dir}/ran";; esac\n`,
+    { mode: 0o755 },
+  );
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stdout, /151 mutants, about 16 min/);
+  assert.match(r.stderr, /too big to run locally/);
+  assert.equal(existsSync(join(dir, 'ran')), false);
+});
+
+test('a local run passes its cap to every build and test run', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$CARGO_BUILD_JOBS $RUST_TEST_THREADS" > "${dir}/env"\n`, { mode: 0o755 });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2 2');
+});
