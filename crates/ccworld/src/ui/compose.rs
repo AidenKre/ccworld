@@ -269,10 +269,10 @@ fn label_grid(
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
         .collect();
-    place_labels(&mut grid, boxes, &labels, cell);
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
+    place_labels(&mut grid, boxes, &labels, cell, chosen);
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }

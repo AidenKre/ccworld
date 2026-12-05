@@ -9,6 +9,7 @@ pub mod dory;
 pub mod effects;
 pub mod fixed;
 pub mod fleet_draw;
+pub mod frost;
 pub mod geo;
 pub mod ice;
 pub mod layout;

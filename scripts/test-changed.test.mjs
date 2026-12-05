@@ -27,12 +27,13 @@ const write = (dir, file, text) => {
   writeFileSync(join(dir, file), text);
 };
 
-// Two crates, alpha (with a diff module) and beta, committed as the base.
-const repo = () => {
+// Two crates, alpha (with a diff module) and beta, committed as the base; beta's manifest may
+// carry extra lines such as a dependency on alpha.
+const repo = ({ betaDeps = '' } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'changed-'));
   const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
   write(dir, 'crates/alpha/Cargo.toml', '[package]\nname = "ccw-alpha"\n');
-  write(dir, 'crates/beta/Cargo.toml', '[package]\nname = "ccw-beta"\n');
+  write(dir, 'crates/beta/Cargo.toml', `[package]\nname = "ccw-beta"\n${betaDeps}`);
   for (const f of ['alpha/src/lib.rs', 'alpha/src/diff/mod.rs', 'alpha/src/diff/rows.rs', 'alpha/src/table.rs', 'beta/src/lib.rs']) {
     write(dir, `crates/${f}`, '// base\n');
   }
@@ -154,4 +155,50 @@ test('a failed test listing fails the check before any test runs', () => {
 test('failing integration tests fail the check', () => {
   const r = run(repo(), { failOnCall: 1 });
   assert.equal(r.status, 101);
+});
+
+test("a crate's Cargo.toml runs the whole crate", () => {
+  const dir = repo();
+  write(dir, 'crates/alpha/Cargo.toml', '[package]\nname = "ccw-alpha"\n# changed\n');
+  assert.deepEqual(run(dir).calls, [unitCall('ccw-alpha'), INTEGRATION]);
+});
+
+test('a non-Rust file under src runs the whole crate', () => {
+  const dir = repo();
+  write(dir, 'crates/alpha/src/diff/palette.txt', 'changed\n');
+  assert.deepEqual(run(dir).calls, [unitCall('ccw-alpha'), INTEGRATION]);
+});
+
+test('a non-Rust file outside src does not widen the run', () => {
+  const dir = repo();
+  write(dir, 'crates/alpha/README.md', 'changed\n');
+  assert.deepEqual(run(dir).calls, [INTEGRATION]);
+});
+
+for (const file of ['Cargo.toml', 'Cargo.lock']) test(`a changed root ${file} runs every crate`, () => {
+  const dir = repo();
+  write(dir, file, '# changed\n');
+  assert.deepEqual(run(dir).calls, [unitCall('ccw-alpha'), unitCall('ccw-beta'), INTEGRATION]);
+});
+
+test('a crate that depends on a changed crate runs whole', () => {
+  const dir = repo({ betaDeps: '\n[dependencies]\nccw-alpha.workspace = true\n' });
+  write(dir, 'crates/alpha/src/diff/rows.rs', '// changed\n');
+  const r = run(dir, { list: ['diff::rows::tests::keeps_order'] });
+  assert.deepEqual(r.calls, [listCall('ccw-alpha'), unitCall('ccw-alpha', 'diff::rows::'), unitCall('ccw-beta'), INTEGRATION]);
+});
+
+test('a dependency in a table form also counts, but a longer crate name does not', () => {
+  const dir = repo({ betaDeps: '\n[dependencies]\nccw-alpha = { path = "../alpha" }\nccw-alphabet = "1"\n' });
+  write(dir, 'crates/alpha/src/lib.rs', '// changed\n');
+  assert.deepEqual(run(dir).calls, [unitCall('ccw-alpha'), unitCall('ccw-beta'), INTEGRATION]);
+  const other = repo({ betaDeps: '\n[dependencies]\nccw-alphabet = "1"\n' });
+  write(other, 'crates/alpha/src/lib.rs', '// changed\n');
+  assert.deepEqual(run(other).calls, [unitCall('ccw-alpha'), INTEGRATION]);
+});
+
+test('a crate that is depended on is not rerun when only its dependent changes', () => {
+  const dir = repo({ betaDeps: '\n[dependencies]\nccw-alpha.workspace = true\n' });
+  write(dir, 'crates/beta/src/lib.rs', '// changed\n');
+  assert.deepEqual(run(dir).calls, [unitCall('ccw-beta'), INTEGRATION]);
 });
