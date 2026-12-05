@@ -96,10 +96,27 @@ impl Paths {
         self.config_dir.join("settings.json")
     }
 
-    /// Where `setup` keeps its backups.
+    /// Where `setup` keeps its restore copies for this Claude configuration directory: one
+    /// directory per config dir, so each one's file restores byte for byte on its own.
     pub fn setup_dir(&self) -> PathBuf {
-        self.state_dir.join("setup")
+        // Canonical when it exists, so two spellings of one directory share their copies.
+        let key = self
+            .claude_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.claude_dir.clone());
+        self.state_dir.join("setup").join(format!(
+            "{:016x}",
+            fnv1a(key.as_os_str().as_encoded_bytes())
+        ))
     }
+}
+
+/// FNV-1a, written out because `DefaultHasher` may change between Rust versions and the
+/// name must stay the same for as long as the copies it names exist.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 #[cfg(test)]
@@ -130,7 +147,25 @@ mod tests {
         assert_eq!(p.events_dir(), PathBuf::from(format!("{s}/events")));
         assert_eq!(p.statusline_dir(), PathBuf::from(format!("{s}/statusline")));
         assert_eq!(p.names_file(), PathBuf::from(format!("{s}/names.json")));
-        assert_eq!(p.setup_dir(), PathBuf::from(format!("{s}/setup")));
+        assert_eq!(
+            p.setup_dir(),
+            PathBuf::from(format!("{s}/setup/{:016x}", fnv1a(b"/h/.claude")))
+        );
+    }
+
+    #[test]
+    fn fnv1a_matches_the_published_vectors() {
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(fnv1a(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn setup_dir_differs_per_config_dir() {
+        let a = Paths::from_env(&env(&[("HOME", "/h")])).unwrap();
+        let b = Paths::from_env(&env(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "/b")])).unwrap();
+        assert_ne!(a.setup_dir(), b.setup_dir());
+        assert_eq!(a.setup_dir().parent(), b.setup_dir().parent());
     }
 
     #[test]
