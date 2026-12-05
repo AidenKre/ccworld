@@ -9,16 +9,13 @@
 use ccworld::world::rng::Rng;
 use ccworld_term::Key;
 
-use super::corpus::{
-    CJK_NAMES, HOSTILE_NAMES, NAMES, PLAIN_NAMES, SIZE_EDGES, any_event, any_key, any_line,
-    jump_edges, wait_edges,
-};
+use super::bytes::{self, KINDS as BYTES_KINDS};
+use super::corpus::{any_event, any_fault, any_key, any_line};
+use super::draw::{Draw, WIDEST, span};
+use super::files;
 use super::motif::{self, Motif};
-use super::swarm::{Clock, Config, Names, Sizes};
-use super::{DirMode, Ev, FINAL_WAIT, FileKind, Profile, SIZE, Step, pick};
-
-/// The widest window the generator makes, past the picture's width so that it is centred.
-const WIDEST: u16 = 200;
+use super::swarm::Config;
+use super::{DirMode, Ev, FINAL_WAIT, Fault, FileKind, Profile, SIZE, Step, pick};
 
 /// The kinds of step, in the order of the rows of `ROWS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,10 +46,28 @@ pub(crate) enum Kind {
     Hooks,
     /// `Step::Dir`.
     Dir,
+    /// `Step::Bytes`.
+    Bytes,
+    /// `Step::Storm`.
+    Storm,
+    /// `Step::Fault`.
+    Fault,
+    /// `Step::FocusSession`.
+    FocusSession,
+    /// `Step::Stray`.
+    Stray,
+    /// `Step::Events`.
+    Events,
+    /// `Step::Age`.
+    Age,
+    /// `Step::Snapshot`.
+    Snapshot,
+    /// `Step::Zone`.
+    Zone,
 }
 
 /// How many kinds of step there are.
-pub(crate) const KINDS: usize = 13;
+pub(crate) const KINDS: usize = 22;
 
 impl Kind {
     /// The kind of `step`.
@@ -71,6 +86,15 @@ impl Kind {
             Step::Resize(..) => Kind::Resize,
             Step::Hooks(_) => Kind::Hooks,
             Step::Dir(_) => Kind::Dir,
+            Step::Bytes { .. } => Kind::Bytes,
+            Step::Storm(_) => Kind::Storm,
+            Step::Fault(_) => Kind::Fault,
+            Step::FocusSession(_) => Kind::FocusSession,
+            Step::Stray { .. } => Kind::Stray,
+            Step::Events { .. } => Kind::Events,
+            Step::Age { .. } => Kind::Age,
+            Step::Snapshot { .. } => Kind::Snapshot,
+            Step::Zone(_) => Kind::Zone,
         }
     }
 }
@@ -108,18 +132,6 @@ impl Ctx {
     fn situation(&self) -> usize {
         self.started.iter().filter(|s| **s).count().min(3)
     }
-}
-
-/// What a row's function draws from.
-struct Draw<'a> {
-    /// The seeded stream.
-    r: &'a mut Rng,
-    /// The run so far.
-    ctx: &'a Ctx,
-    /// The swarm.
-    cfg: &'a Config,
-    /// The size of the run.
-    p: Profile,
 }
 
 /// One kind of step: its base weight and how to draw one.
@@ -235,87 +247,64 @@ static ROWS: [Row; KINDS] = [
         weight: 2,
         make: |d| Step::Dir([DirMode::Normal, DirMode::ReadOnly, DirMode::IsFile][pick(d.r, 3)]),
     },
+    Row {
+        kind: Kind::Bytes,
+        weight: 8,
+        make: |d| Step::Bytes {
+            bytes: bytes::make(BYTES_KINDS[pick(d.r, BYTES_KINDS.len())], d.r),
+            cut: d.r.next_u64(),
+        },
+    },
+    Row {
+        kind: Kind::Storm,
+        weight: 2,
+        make: |d| {
+            let (a, b) = (d.size(), d.size());
+            // Half the storms end where they began: the screen was blanked twice meanwhile.
+            let sizes = if d.r.below(2) == 0 {
+                vec![a, b, a]
+            } else {
+                (0..2 + d.r.below(5)).map(|_| d.size()).collect()
+            };
+            Step::Storm(sizes)
+        },
+    },
+    Row {
+        kind: Kind::Fault,
+        weight: 3,
+        make: |d| Step::Fault(any_fault(d.r)),
+    },
+    Row {
+        kind: Kind::FocusSession,
+        weight: 2,
+        make: |d| Step::FocusSession(u8::try_from(d.r.below(4)).unwrap_or(0)),
+    },
+    Row {
+        kind: Kind::Stray,
+        weight: 3,
+        make: files::stray,
+    },
+    Row {
+        kind: Kind::Events,
+        weight: 3,
+        make: files::events,
+    },
+    Row {
+        kind: Kind::Age,
+        weight: 2,
+        make: files::age,
+    },
+    Row {
+        kind: Kind::Snapshot,
+        weight: 3,
+        make: files::snapshot,
+    },
+    Row {
+        kind: Kind::Zone,
+        weight: 1,
+        make: files::zone,
+    },
 ];
-
-impl Draw<'_> {
-    /// The slot a step is about. A start mostly takes one of the three the oracle follows; any
-    /// other step mostly goes to a session that has started, so that it is answered.
-    fn slot(&mut self, starting: bool) -> u8 {
-        let started = &self.ctx.started;
-        let live: Vec<usize> = (0..started.len()).filter(|&i| started[i]).collect();
-        let at = if starting && self.r.below(4) != 0 {
-            pick(self.r, started.len().min(3))
-        } else if !starting && !live.is_empty() && self.r.below(4) != 0 {
-            live[pick(self.r, live.len())]
-        } else {
-            pick(self.r, started.len())
-        };
-        u8::try_from(at).unwrap_or(0)
-    }
-
-    /// The name of a session started in `slot`, from the swarm's theme.
-    fn name(&mut self, slot: u8) -> u8 {
-        let from = |r: &mut Rng, list: &[u8]| list[pick(r, list.len())];
-        match self.cfg.names {
-            Names::Plain if slot < 3 => slot,
-            Names::Plain => from(self.r, &PLAIN_NAMES),
-            Names::Cjk => from(self.r, &CJK_NAMES),
-            Names::Hostile => from(self.r, &HOSTILE_NAMES),
-            Names::Mixed if slot < 3 && self.r.below(4) != 0 => slot,
-            Names::Mixed => u8::try_from(pick(self.r, NAMES.len())).unwrap_or(0),
-        }
-    }
-
-    /// A wait, in milliseconds: half the time an edge of the app's timers that fits the
-    /// profile, otherwise anything up to the profile's longest.
-    fn wait(&mut self) -> u32 {
-        let cap = 200 + self.p.wait;
-        let edges: Vec<u32> = wait_edges().into_iter().filter(|w| *w < cap).collect();
-        if !edges.is_empty() && self.r.below(2) == 0 {
-            edges[pick(self.r, edges.len())]
-        } else {
-            200 + self.r.below(self.p.wait)
-        }
-    }
-
-    /// A clock jump, in seconds: half the time one that lands on a threshold.
-    fn jump(&mut self) -> i32 {
-        let steady = self.cfg.clock == Clock::Steady;
-        if self.r.below(2) == 0 {
-            let edges: Vec<i32> = jump_edges()
-                .into_iter()
-                .filter(|s| !steady || s.abs() <= 61)
-                .collect();
-            edges[pick(self.r, edges.len())]
-        } else if steady {
-            self.r.range(-60, 61)
-        } else {
-            self.r.range(-7_200, 86_400 * 3)
-        }
-    }
-
-    /// A window size from the swarm's theme; half the time an edge where the picture changes.
-    fn size(&mut self) -> (u16, u16) {
-        let r = &mut *self.r;
-        if self.cfg.sizes == Sizes::Fixed {
-            return SIZE;
-        }
-        if self.cfg.sizes == Sizes::Boundary || r.below(2) == 0 {
-            return SIZE_EDGES[pick(r, SIZE_EDGES.len())];
-        }
-        match self.cfg.sizes {
-            Sizes::Odd => (SIZE.0 + 1 + 2 * span(r, 0, 32), span(r, SIZE.1, 70)),
-            Sizes::Fine => (span(r, 240, 300), span(r, 70, 90)),
-            _ if r.below(2) == 0 => (span(r, SIZE.0, WIDEST), span(r, SIZE.1, 70)),
-            _ => (span(r, 10, SIZE.0 + 1), span(r, 5, 70)),
-        }
-    }
-}
-
-/// A number in `[lo, hi)` that fits a terminal's size.
-fn span(r: &mut Rng, lo: u16, hi: u16) -> u16 {
-    u16::try_from(r.range(i32::from(lo), i32::from(hi))).unwrap_or(lo)
-}
 
 /// The online part: draws the steps of a case one at a time.
 pub(crate) struct Generator {
@@ -432,6 +421,9 @@ pub(crate) fn generate(seed: u64, p: Profile) -> Vec<Step> {
             ctx.record(&s);
             steps.push(s);
         }
+    }
+    if g.cfg.text_scale {
+        steps.insert(0, Step::Fault(Fault::TextScale));
     }
     // The last state of the run gets time to show and to be judged.
     steps.push(Step::Wait(FINAL_WAIT + g.r.below(p.wait)));

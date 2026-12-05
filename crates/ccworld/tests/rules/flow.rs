@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 
+use ccworld::app::run::{ASK_DEADLINE_MS, HOLD_MS};
 use ccworld::model::fleet::PENDING_IDS;
 use ccworld::model::notify::KEEP_KEYS;
 use ccworld::world::distress::{FLARE_FALL_MS, FLARE_RISE_MS};
@@ -67,6 +68,28 @@ pub(super) fn one_notice_per_event(sent: &[Notification], reentries: usize) -> R
         ));
     }
     Ok(())
+}
+
+/// The title of the one notice that is about no window, so no focus check can stop it.
+const LIMIT_TITLE: &str = "Plan limit reached";
+
+/// Rule 5 (R50): while the terminal has answered every focus check by naming every window asked
+/// about for `focused_ticks` ticks in a row, which outlasts a check in flight and the hold, no
+/// notice about a session is sent: its window is the focused one. `fresh` are the notices sent
+/// since the last tick.
+pub(super) fn none_while_focused(
+    fresh: &[Notification],
+    focused_ticks: u64,
+    tick_ms: u64,
+) -> Result<(), String> {
+    let quiet = (ASK_DEADLINE_MS + HOLD_MS).div_ceil(tick_ms.max(1)) + 2;
+    match fresh.iter().find(|n| n.title != LIMIT_TITLE) {
+        Some(n) if focused_ticks >= quiet => Err(format!(
+            "rule 5: a notice was sent for a window the terminal said was focused ({:?})",
+            n.title
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Rule 6: once a full window of frames is in, the mean changed cells stay within the budget.
