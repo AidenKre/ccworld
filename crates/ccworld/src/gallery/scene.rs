@@ -75,7 +75,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 one whole eight-second turn of its beam.",
             check: &[
                 "the lamp is warm for the first second, then turns a steady red",
-                "two opposite red shafts sweep round once over the island and the sea",
+                "two opposite red shafts jump round in sixteen steps, one every half second, once over the island and the sea",
                 "everything else, the ships, the spotlight, the sea and the snow, goes on as before",
             ],
             fps: FPS,
