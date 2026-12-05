@@ -25,6 +25,8 @@ mod hud;
 mod ice;
 mod labels;
 mod layout;
+#[cfg(test)]
+mod pins;
 mod raster;
 mod readme;
 mod route;

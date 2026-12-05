@@ -201,40 +201,40 @@ looks.
 
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
-| Animations | gallery: test-pattern | - | src/gallery/samples.rs::the_test_pattern_scrolls_one_column_per_frame_through_a_full_cycle | generator |
-| Animations | gallery: text-raster | R22 | src/gallery/samples.rs::the_text_sample_draws_its_cjk_char_as_a_box | generator |
-| Animations | gallery: sea-aurora | R39 | src/gallery/backdrop.rs::the_sea_entries_show_one_frame_per_four_second_sea_step | generator |
-| Animations | gallery: drift-ice | R39 | src/gallery/backdrop.rs::the_sea_entries_show_one_frame_per_four_second_sea_step | generator |
-| Animations | gallery: ship-rigs | R32 | src/gallery/ship_sprite.rs::the_rigs_entry_has_one_frame_per_sail_state | generator |
-| Animations | gallery: ship-gunports | R32 | src/gallery/ship_sprite.rs::the_gunports_entry_runs_from_dark_to_red | generator |
-| Animations | gallery: labels-overlap | R34 | src/gallery/labels.rs::labels_move_to_free_rows_while_the_ships_overlap | generator |
-| Animations | gallery: selection-corners | R34 | src/gallery/labels.rs::the_selection_brackets_sit_on_one_ship_at_a_time | generator |
-| Animations | gallery: lighthouse-lamp | R33 | src/gallery/things.rs::the_entry_has_a_calm_part_and_a_whole_turn_that_closes | generator |
-| Animations | gallery: layout-slots | R31 | src/gallery/layout.rs::every_arrangement_is_held_for_the_same_frames | generator |
-| Animations | gallery: sea-routes | R39 | src/gallery/route.rs::each_frame_adds_one_route_over_the_bare_harbour | generator |
-| Animations | gallery: hud-events | R36 | src/gallery/hud/tests.rs::the_top_bar_events_show_in_their_colours | generator |
-| Animations | gallery: panel-rename | R43 | src/gallery/hud/tests.rs::the_rename_frames_end_with_the_new_name | generator |
-| Animations | gallery: settings-screen | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
-| Animations | gallery: ship-motion | R39 | src/gallery/fleet_draw.rs::the_bob_cycle_comes_back_to_where_it_began | generator |
-| Animations | gallery: spotlight-beam | R33 | src/gallery/fleet_draw.rs::the_beam_lights_a_ship_and_glides_to_the_next | generator |
-| Animations | gallery: snowfall | R39 | src/gallery/fleet_draw.rs::each_snow_step_is_held_for_a_step_of_frames_and_every_step_differs | generator |
-| Animations | gallery: flare-fire | R32 | src/gallery/distress.rs::the_ship_burns_between_the_error_and_the_return_to_work | generator |
-| Animations | gallery: ship-voyage | R31 | src/gallery/voyage/tests.rs::the_ship_sails_in_small_steps_rests_in_each_slot_and_comes_back_to_where_it_began | generator |
-| Animations | gallery: startup-sail-in | R31 | src/gallery/voyage/tests.rs::at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds | generator |
-| Animations | gallery: sail-off | R16 | src/gallery/voyage/tests.rs::a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put | generator |
-| Animations | gallery: ship-states | R32 | src/gallery/ship_looks.rs::every_state_is_held_and_the_ship_changes_between_states | generator |
-| Animations | gallery: scene-tick | R39 | src/gallery/scene.rs::the_tick_shows_ten_seconds_with_the_sea_stepping_at_four | generator |
-| Animations | gallery: scene-alarm | R36 | src/gallery/scene.rs::the_alarm_starts_after_a_calm_second_and_turns_once | generator |
-| Animations | gallery: scene-vs-reference | - | src/gallery/scene_reference.rs::the_second_frame_is_the_scene_block_by_block; tests/art_scene.rs::the_scene_matches_the_reference | generator |
-| Animations | gallery: frame-states | R36, R37 | src/gallery/compose.rs::the_bar_and_panel_follow_the_session_through_its_states | generator |
-| Animations | gallery: frame-selection | R40 | src/gallery/compose.rs::the_selection_visits_each_ship_for_half_a_hold | generator |
-| Animations | gallery: sea-ice | ADR12 | src/gallery/ice.rs::the_ice_grows_with_each_step_and_thaws_away_after_the_reset | generator |
-| Animations | gallery: ice-follows-setting | ADR12 | src/gallery/ice.rs::the_setting_story_moves_the_ice_with_each_stage | generator |
-| Animations | gallery: freeze-over | R14 | src/gallery/frost.rs::the_ships_freeze_over_hold_and_clear | generator |
-| Animations | gallery: compaction-sweep | R19, R32 | src/gallery/sweep.rs::the_ship_changes_through_the_sweep_and_then_holds_its_new_ports | generator |
-| Animations | gallery: dories | R18 | src/gallery/dory.rs::the_dories_are_drawn_while_moored_and_gone_while_sailing | generator |
-| Animations | gallery: catch-levels | R18 | src/gallery/catch.rs::four_ships_stand_at_levels_zero_to_three_and_one_has_dories | generator |
-| Animations | gallery: harbour-everything | R31, R32 | src/gallery/everything.rs::the_harbour_shows_every_state, eight_seconds_of_fine_frames_that_move | generator |
+| Animations | gallery: test-pattern | - | src/gallery/samples.rs::the_test_pattern_scrolls_one_column_per_frame_through_a_full_cycle; src/gallery/pins.rs::test_pattern | generator |
+| Animations | gallery: text-raster | R22 | src/gallery/samples.rs::the_text_sample_draws_its_cjk_char_as_a_box; src/gallery/pins.rs::text_raster | generator |
+| Animations | gallery: sea-aurora | R39 | src/gallery/backdrop.rs::the_sea_entries_show_one_frame_per_four_second_sea_step; src/gallery/pins.rs::sea_aurora | generator |
+| Animations | gallery: drift-ice | R39 | src/gallery/backdrop.rs::the_sea_entries_show_one_frame_per_four_second_sea_step; src/gallery/pins.rs::drift_ice | generator |
+| Animations | gallery: ship-rigs | R32 | src/gallery/ship_sprite.rs::the_rigs_entry_has_one_frame_per_sail_state; src/gallery/pins.rs::ship_rigs | generator |
+| Animations | gallery: ship-gunports | R32 | src/gallery/ship_sprite.rs::the_gunports_entry_runs_from_dark_to_red; src/gallery/pins.rs::ship_gunports | generator |
+| Animations | gallery: labels-overlap | R34 | src/gallery/labels.rs::labels_move_to_free_rows_while_the_ships_overlap; src/gallery/pins.rs::labels_overlap | generator |
+| Animations | gallery: selection-corners | R34 | src/gallery/labels.rs::the_selection_brackets_sit_on_one_ship_at_a_time; src/gallery/pins.rs::selection_corners | generator |
+| Animations | gallery: lighthouse-lamp | R33 | src/gallery/things.rs::the_entry_has_a_calm_part_and_a_whole_turn_that_closes; src/gallery/pins.rs::lighthouse_lamp | generator |
+| Animations | gallery: layout-slots | R31 | src/gallery/layout.rs::every_arrangement_is_held_for_the_same_frames; src/gallery/pins.rs::layout_slots | generator |
+| Animations | gallery: sea-routes | R39 | src/gallery/route.rs::each_frame_adds_one_route_over_the_bare_harbour; src/gallery/pins.rs::sea_routes | generator |
+| Animations | gallery: hud-events | R36 | src/gallery/hud/tests.rs::the_top_bar_events_show_in_their_colours; src/gallery/pins.rs::hud_events | generator |
+| Animations | gallery: panel-rename | R43 | src/gallery/hud/tests.rs::the_rename_frames_end_with_the_new_name; src/gallery/pins.rs::panel_rename | generator |
+| Animations | gallery: settings-screen | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly; src/gallery/pins.rs::settings_screen | generator |
+| Animations | gallery: ship-motion | R39 | src/gallery/fleet_draw.rs::the_bob_cycle_comes_back_to_where_it_began; src/gallery/pins.rs::ship_motion | generator |
+| Animations | gallery: spotlight-beam | R33 | src/gallery/fleet_draw.rs::the_beam_lights_a_ship_and_glides_to_the_next; src/gallery/pins.rs::spotlight_beam | generator |
+| Animations | gallery: snowfall | R39 | src/gallery/fleet_draw.rs::each_snow_step_is_held_for_a_step_of_frames_and_every_step_differs; src/gallery/pins.rs::snowfall | generator |
+| Animations | gallery: flare-fire | R32 | src/gallery/distress.rs::the_ship_burns_between_the_error_and_the_return_to_work; src/gallery/pins.rs::flare_fire | generator |
+| Animations | gallery: ship-voyage | R31 | src/gallery/voyage/tests.rs::the_ship_sails_in_small_steps_rests_in_each_slot_and_comes_back_to_where_it_began; src/gallery/pins.rs::ship_voyage | generator |
+| Animations | gallery: startup-sail-in | R31 | src/gallery/voyage/tests.rs::at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds; src/gallery/pins.rs::startup_sail_in | generator |
+| Animations | gallery: sail-off | R16 | src/gallery/voyage/tests.rs::a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put; src/gallery/pins.rs::sail_off | generator |
+| Animations | gallery: ship-states | R32 | src/gallery/ship_looks.rs::every_state_is_held_and_the_ship_changes_between_states; src/gallery/pins.rs::ship_states | generator |
+| Animations | gallery: scene-tick | R39 | src/gallery/scene.rs::the_tick_shows_ten_seconds_with_the_sea_stepping_at_four; src/gallery/pins.rs::scene_tick | generator |
+| Animations | gallery: scene-alarm | R36 | src/gallery/scene.rs::the_alarm_starts_after_a_calm_second_and_turns_once; src/gallery/pins.rs::scene_alarm | generator |
+| Animations | gallery: scene-vs-reference | - | src/gallery/scene_reference.rs::the_second_frame_is_the_scene_block_by_block; tests/art_scene.rs::the_scene_matches_the_reference; src/gallery/pins.rs::scene_vs_reference | generator |
+| Animations | gallery: frame-states | R36, R37 | src/gallery/compose.rs::the_bar_and_panel_follow_the_session_through_its_states; src/gallery/pins.rs::frame_states | generator |
+| Animations | gallery: frame-selection | R40 | src/gallery/compose.rs::the_selection_visits_each_ship_for_half_a_hold; src/gallery/pins.rs::frame_selection | generator |
+| Animations | gallery: sea-ice | ADR12 | src/gallery/ice.rs::the_ice_grows_with_each_step_and_thaws_away_after_the_reset; src/gallery/pins.rs::sea_ice | generator |
+| Animations | gallery: ice-follows-setting | ADR12 | src/gallery/ice.rs::the_setting_story_moves_the_ice_with_each_stage; src/gallery/pins.rs::ice_follows_setting | generator |
+| Animations | gallery: freeze-over | R14 | src/gallery/frost.rs::the_ships_freeze_over_hold_and_clear; src/gallery/pins.rs::freeze_over | generator |
+| Animations | gallery: compaction-sweep | R19, R32 | src/gallery/sweep.rs::the_ship_changes_through_the_sweep_and_then_holds_its_new_ports; src/gallery/pins.rs::compaction_sweep | generator |
+| Animations | gallery: dories | R18 | src/gallery/dory.rs::the_dories_are_drawn_while_moored_and_gone_while_sailing; src/gallery/pins.rs::dories | generator |
+| Animations | gallery: catch-levels | R18 | src/gallery/catch.rs::four_ships_stand_at_levels_zero_to_three_and_one_has_dories; src/gallery/pins.rs::catch_levels | generator |
+| Animations | gallery: harbour-everything | R31, R32 | src/gallery/everything.rs::the_harbour_shows_every_state, eight_seconds_of_fine_frames_that_move; src/gallery/pins.rs::harbour_everything | generator |
 | Animations | gallery GIFs are the same every run | - | src/gallery/tests.rs::write_entries_writes_a_gif_per_entry_and_the_page_the_same_every_time | generator |
 | Animations | snow changes every 0.8 s, only on land | R39 | src/world/scene/tests.rs::the_snow_steps_every_0_8_s_a_whole_number_of_times_a_clock_period; src/world/shore/tests.rs::snow_covers_the_land_and_only_the_land | animation |
 | Animations | sea sparkle (aurora glints on the sea) | R39 | src/world/backdrop/tests.rs::painting_is_pure_and_t_moves_only_the_aurora_and_the_swell | animation |
