@@ -332,3 +332,19 @@ test('cargo-mutants builds incrementally at opt-level 1, even where CI switched 
   for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'KEPT=yes']) assert.ok(env.includes(line), line);
   assert.equal(env.filter((l) => l.startsWith('CARGO_INCREMENTAL=')).length, 1);
 });
+
+test('MUTATION_JOBS caps the jobs cargo-mutants runs and never raises them', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  // A stand-in cargo that records its arguments and finds no mutants.
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${dir}/args"\n`, { mode: 0o755 });
+  const jobsOf = (env) => {
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, ...env });
+    assert.equal(r.status, 0, r.stderr);
+    return /--jobs (\d+)/.exec(readFileSync(join(dir, 'args'), 'utf8'))[1];
+  };
+  assert.equal(jobsOf({ MUTATION_JOBS: '1' }), '1');
+  assert.ok(Number(jobsOf({ MUTATION_JOBS: '99' })) <= 4);
+});

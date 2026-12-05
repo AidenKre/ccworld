@@ -202,7 +202,8 @@ writeFileSync('target/mutants.diff', diff);
 // Run one mutant per two cores, at most four. Serially, a 264-mutant change took 15 to over 30
 // minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
 // the tree, so more jobs than half the cores slow the builds down.
-const jobs = String(Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))));
+// MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
+const jobs = String(Math.min(4, Number(process.env.MUTATION_JOBS) || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
 const shardFlags = shardMatch ? ['--shard', shardArg] : [];
 const run = spawnSync(
   'cargo',
