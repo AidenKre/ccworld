@@ -9,6 +9,7 @@ use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::events::EventLine;
 use crate::model::types::{Activity, Snapshot};
 use crate::prefs::PrefsFile;
+use crate::prefs::SeaIce;
 use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
@@ -81,6 +82,7 @@ fn app(names: &Path) -> App {
             now_ms: NOW,
             offset_at: &|_| 0,
             t_ms,
+            sea_ice: SeaIce::Auto,
         };
         app.composer.compose(&input, 136, 40, Caps::default());
     }

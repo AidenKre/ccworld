@@ -25,6 +25,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::compose::entries());
     all.extend(super::ice::entries());
     all.extend(super::frost::entries());
+    all.extend(super::sweep::entries());
     all
 }
 
@@ -66,7 +67,9 @@ mod tests {
                 "frame-states",
                 "frame-selection",
                 "sea-ice",
+                "ice-follows-setting",
                 "freeze-over",
+                "compaction-sweep",
             ]
         );
     }
