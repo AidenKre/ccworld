@@ -1,7 +1,10 @@
 name: ci
 
-# check-full and test-macos are required for merging into main. bar-review is not: it fails
-# when a change moves the quality bar itself, and that failure is the notice to the owner.
+# check-full and test-macos are required for merging into main. bar-review is not: when a
+# change moves the quality bar itself it labels the pull request and writes a job summary,
+# and that label is the notice to the owner. It never fails. Only the owner adds the separate
+# `owner-approved` label (created once by hand), which releases such a pull request to merge;
+# no job here adds or removes it.
 # See "Changing the bar" in CONSTRAINTS.md.
 # The weekly run exists because the advisory database changes while the code stands still.
 
@@ -155,6 +158,10 @@ jobs:
   # Only a pull request is still open to the owner's judgement; on main the change is merged.
   bar-review:
     if: ${{ github.event_name == 'pull_request' }}
+    # Only this job may write, and only to the pull request's labels.
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -168,10 +175,71 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
-      - name: Floor guard, strict
-        run: node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)"
+      # Never red: code violations already fail check-full, and this job only reports the bar.
+      # Only "clean" or a code-violations-only report (notice exit 10) removes the label. Any
+      # other exit, a crash of the guard or of the report check included, says so in the summary
+      # and keeps the label on, because a missed bar change is worse than a spurious notice.
+      - name: Report the bar change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          guard=0
+          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || guard=$?
+          notice=0
+          node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md" || notice=$?
+          if [ "$guard" -eq 2 ]; then notice=3; fi
+          case "$notice" in
+            0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
+            10) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              {
+                echo "## Bar change unknown"
+                echo
+                echo "The floor guard could not run (guard exit $guard, report check exit $notice), so the bar is treated as changed."
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          if [ "$notice" -eq 10 ]; then
+            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
+          else
+            # A fork's token is read-only, so labelling is best effort.
+            gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
+            gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
+          fi
+
+  # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
+  # what `make test` does, so test-macos is skipped for it (a skipped required job counts as
+  # passed). Every other event runs it. macOS runners are scarce and a queue wait of 15 minutes
+  # stops a job, so each run avoided is one fewer chance of that. If this job itself fails, the
+  # macOS job runs anyway: a failed gate must not read as "no change".
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Does the change reach the macOS tests
+        id: paths
+        run: |
+          macos=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
+            git diff --name-only --no-renames -z "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
+            status=0
+            node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
+            if [ "$status" -eq 10 ]; then macos=false; fi
+          fi
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
   test-macos:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
