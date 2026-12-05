@@ -2,7 +2,9 @@ name: ci
 
 # check-full and test-macos are required for merging into main. bar-review is not: when a
 # change moves the quality bar itself it labels the pull request and writes a job summary,
-# and that label is the notice to the owner. It never fails.
+# and that label is the notice to the owner. It never fails. Only the owner adds the separate
+# `owner-approved` label (created once by hand), which releases such a pull request to merge;
+# no job here adds or removes it.
 # See "Changing the bar" in CONSTRAINTS.md.
 # The weekly run exists because the advisory database changes while the code stands still.
 
