@@ -218,6 +218,11 @@ impl World {
         self.size = (cols, rows);
     }
 
+    /// Where ccworld keeps its own settings.
+    pub(super) fn prefs_path(&self) -> PathBuf {
+        self.paths.prefs_file()
+    }
+
     /// The renames on disk now, read as a restart reads them.
     pub(super) fn names_on_disk(&self) -> NamesFile {
         NamesFile::load(self.paths.names_file())

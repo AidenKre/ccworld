@@ -20,6 +20,11 @@ mod rules;
 #[path = "scenarios/screens.rs"]
 mod screens;
 
+/// Stories for the settings screen's saving, hand edits and keys.
+#[cfg(test)]
+#[path = "scenarios/settings.rs"]
+mod settings;
+
 /// Stories for the window and the terminal.
 #[cfg(test)]
 #[path = "scenarios/terminal.rs"]
