@@ -237,7 +237,10 @@ fn a_fish_arcs_up_and_back_into_the_water_with_a_splash_at_each_end() {
         pts.iter().map(|&(x, y)| (x, y, FISH_SILVER, 256)).collect()
     };
     assert_eq!(steps[0], at_step(&[(138, 272), (142, 272)]));
-    assert_eq!(steps[1], at_step(&[(140, 271), (141, 270), (142, 270), (143, 271)]));
+    assert_eq!(
+        steps[1],
+        at_step(&[(140, 271), (141, 270), (142, 270), (143, 271)])
+    );
     assert_eq!(steps[2], at_step(&[(142, 272), (146, 272)]));
     assert_eq!(steps.len(), 3);
 }

@@ -77,6 +77,10 @@ fn the_fleet_cap_goes_to_the_lowest_keys_whatever_the_slice_order() {
     crews.advance(&mut draws, 0);
     let out = |d: &ShipDraw| d.fx.crew.phases.iter().any(|p| *p != DoryPhase::Aboard);
     let keyed: Vec<(u64, bool)> = draws.iter().map(|d| (d.key, out(d))).collect();
-    assert!(keyed.iter().all(|(key, has)| *has == (*key <= FLEET_DORIES as u64)));
+    assert!(
+        keyed
+            .iter()
+            .all(|(key, has)| *has == (*key <= FLEET_DORIES as u64))
+    );
     assert_eq!(keyed.iter().filter(|k| k.1).count(), FLEET_DORIES);
 }
