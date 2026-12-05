@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use super::case::{rule_of, run_case};
+use super::case::{Judged, rule_of, run_case, take_judged};
 use super::shrink::{MAX_REPLAYS, shrink};
 use super::steps::{Profile, Step, generate, simplify};
 
@@ -83,6 +83,8 @@ pub(crate) struct Report {
     pub(crate) cases: u64,
     /// Failures, one per distinct shrunk repro.
     pub(crate) failures: Vec<Found>,
+    /// What the rules judged over all the cases.
+    pub(crate) judged: Judged,
 }
 
 impl Report {
@@ -95,6 +97,13 @@ impl Report {
         );
         for f in &self.failures {
             out.push_str(&f.describe());
+        }
+        if self.judged.tally.ticks > 0 {
+            out.push_str(&self.judged.tally.line());
+            out.push('\n');
+        }
+        for (why, n) in &self.judged.lost {
+            out.extend(format!("oracle lost in {n} runs: {why}\n").chars());
         }
         out
     }
@@ -132,17 +141,18 @@ pub(crate) fn hunt(
     let next = AtomicU64::new(0);
     let done = AtomicU64::new(0);
     let found: Mutex<Vec<Found>> = Mutex::new(Vec::new());
-    let over = |n: u64| {
-        opts.cases.is_some_and(|c| n >= c)
-            || opts
-                .secs
-                .is_some_and(|s| started.elapsed() >= Duration::from_secs(s))
+    let judged = Mutex::new(Judged::default());
+    let late = || {
+        opts.secs
+            .is_some_and(|s| started.elapsed() >= Duration::from_secs(s))
     };
+    let over = |n: u64| opts.cases.is_some_and(|c| n >= c) || late();
     std::thread::scope(|scope| {
         for _ in 0..opts.threads.max(1) {
             scope.spawn(|| {
                 loop {
-                    while busy() {
+                    // The time limit holds while waiting for a compiler too.
+                    while busy() && !late() {
                         std::thread::sleep(opts.pause);
                     }
                     let n = next.fetch_add(1, Ordering::Relaxed);
@@ -150,6 +160,12 @@ pub(crate) fn hunt(
                         break;
                     }
                     let failure = check(opts.seed.wrapping_add(n));
+                    let ran = take_judged();
+                    let mut sum = judged
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    *sum = std::mem::take(&mut *sum).plus(ran);
+                    drop(sum);
                     done.fetch_add(1, Ordering::Relaxed);
                     if let Some(f) = failure {
                         let mut all = found
@@ -170,6 +186,9 @@ pub(crate) fn hunt(
     Report {
         cases: done.load(Ordering::Relaxed),
         failures,
+        judged: judged
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
     }
 }
 
@@ -282,6 +301,7 @@ mod tests {
         let report = Report {
             cases: 5,
             failures: vec![f],
+            judged: Judged::default(),
         };
         assert!(
             report
@@ -323,6 +343,35 @@ mod tests {
         let seeds: Vec<u64> = report.failures.iter().map(|f| f.seed).collect();
         // Seeds 100..109: the first of each distinct repro is kept.
         assert_eq!(seeds, [100, 102]);
+    }
+
+    #[test]
+    fn the_time_limit_holds_while_waiting_for_a_compiler() {
+        let started = Instant::now();
+        let check = |_| panic!("no case should run while waiting");
+        let report = hunt(&opts(None, Some(1), 2), &check, &|| {
+            started.elapsed().as_secs() < 3
+        });
+        assert_eq!(report.cases, 0);
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn what_the_cases_judged_is_summed_and_reported() {
+        let check = |_| {
+            let mut judged = Judged::default();
+            judged.tally.ticks = 10;
+            judged.tally.fleet = 5;
+            judged.lost.insert("because", 1);
+            super::super::case::add_judged(judged);
+            None
+        };
+        let report = hunt(&opts(Some(4), None, 2), &check, &no_pause);
+        assert_eq!(report.judged.tally.ticks, 40);
+        assert_eq!(report.judged.lost.get("because"), Some(&4));
+        let said = report.lines();
+        assert!(said.contains("of 40 ticks"), "{said}");
+        assert!(said.contains("oracle lost in 4 runs: because\n"), "{said}");
     }
 
     #[test]

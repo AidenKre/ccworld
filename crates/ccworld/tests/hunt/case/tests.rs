@@ -128,3 +128,151 @@ fn answering_a_wait_clears_it_whatever_the_tool() {
         assert_eq!(run_case(&steps), None, "{ev:?}");
     }
 }
+
+#[test]
+fn an_answer_carries_the_id_of_its_own_session_question() {
+    // Two sessions ask; the one asked first is answered. The answer must name its own
+    // question, not the latest one asked by anyone, or it clears nothing.
+    let hook = |slot, ev| Step::Hook { slot, ev };
+    let steps = [
+        Step::Start { slot: 1, name: 1 },
+        Step::Start { slot: 2, name: 2 },
+        hook(2, Ev::Prompt),
+        hook(1, Ev::Prompt),
+        hook(2, Ev::Question),
+        hook(1, Ev::Question),
+        hook(2, Ev::Resolve),
+        Step::Wait(1_120),
+        Step::Focus(false),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_question_asked_again_after_its_answer_is_a_new_event() {
+    let ask = |ev| Step::Hook { slot: 0, ev };
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(6_000),
+        ask(Ev::Prompt),
+        ask(Ev::Question),
+        ask(Ev::Resolve),
+        ask(Ev::Question),
+        Step::Wait(3_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_leap_forward_in_the_clock_is_not_held_to_the_frame_budget() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(6_000),
+        Step::Jump(86_400),
+        Step::Wait(30_000),
+        Step::Jump(-3_600),
+        Step::Wait(30_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_window_wider_than_the_picture_and_one_too_small_keep_every_rule() {
+    let _ = take_judged();
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Permission,
+        },
+        Step::Resize(190, 55),
+        Step::Wait(6_000),
+        Step::Resize(100, 30),
+        Step::Wait(1_000),
+        Step::Resize(136, 40),
+        Step::Wait(6_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+    let judged = take_judged();
+    // The blocked ship's label was read in the wide window and again at the picture's size.
+    assert!(judged.tally.judged > 20, "{:?}", judged.tally);
+    assert!(judged.lost.is_empty(), "{:?}", judged.lost);
+}
+
+#[test]
+fn a_run_that_loses_its_oracle_says_why_and_still_counts_its_ticks() {
+    let _ = take_judged();
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Jump(5),
+        Step::Wait(1_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+    let judged = take_judged();
+    assert_eq!(judged.lost.get("the clock jumped"), Some(&1));
+    assert!(judged.tally.ticks >= 5, "{:?}", judged.tally);
+    assert_eq!(take_judged(), Judged::default());
+}
+
+fn hook_step(ev: Ev) -> Step {
+    Step::Hook { slot: 0, ev }
+}
+
+/// Runs `steps` in a real case, then writes `count` identical notices to its terminal as if
+/// the app had sent them, and says what the next tick's rules said. The first of them is
+/// covered by the first entry, so a run of n entries allows n notices that are the same.
+fn rule_5_after(steps: &[Step], count: usize) -> Result<(), String> {
+    let mut case = Case::new();
+    case.tick(start())?;
+    for step in steps {
+        case.apply(step)?;
+    }
+    for i in 0..count {
+        let n = ccworld_term::Notification {
+            id: format!("ccw-{i}"),
+            title: "harbour finished".to_string(),
+            body: "turn done".to_string(),
+        };
+        case.term
+            .writes
+            .push(ccworld_term::notify::notification_bytes(&n).unwrap());
+    }
+    case.tick(case.now + TICK_MS)
+}
+
+#[test]
+fn a_second_stop_on_a_done_session_is_no_new_event_for_rule_5() {
+    let once = [
+        Step::Start { slot: 0, name: 0 },
+        hook_step(Ev::Prompt),
+        hook_step(Ev::Stop),
+    ];
+    let twice = [once.as_slice(), &[hook_step(Ev::Stop)]].concat();
+    // One entry covers one notice; a second Stop on the done session adds no entry, so a
+    // second identical notice for it is a repeat.
+    assert_eq!(rule_5_after(&twice, 1), Ok(()));
+    let err = rule_5_after(&twice, 3).expect_err("a second stop is not a new event");
+    assert!(err.starts_with("rule 5"), "{err}");
+    // A real second turn is one.
+    let again = [
+        once.as_slice(),
+        &[hook_step(Ev::Prompt), hook_step(Ev::Stop)],
+    ]
+    .concat();
+    assert_eq!(rule_5_after(&again, 2), Ok(()));
+}
+
+#[test]
+fn a_lost_oracle_counts_each_step_that_can_notify() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Jump(5),
+        hook_step(Ev::Stop),
+        hook_step(Ev::Stop),
+    ];
+    assert_eq!(rule_5_after(&steps, 2), Ok(()));
+}

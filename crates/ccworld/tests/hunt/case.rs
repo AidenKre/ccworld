@@ -5,7 +5,7 @@
 //! Must not know: how steps are drawn or shrunk, or what the rules mean.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -29,11 +29,12 @@ use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
 use ccworld_term::{Input, Terminal};
 
+use super::entry::note_step;
 use super::oracle::Oracle;
 use super::payload;
 use super::steps::{DirMode, Ev, FileKind, NAMES, SIZE, Step};
 use super::term::HuntTerm;
-use crate::rules::{Tick, Watch};
+use crate::rules::{Tally, Tick, Watch, is_leap};
 
 /// When ccworld starts in every run: 2026-01-02 03:00:00 UTC.
 fn start() -> u64 {
@@ -90,6 +91,8 @@ struct Case {
     tool: Vec<&'static str>,
     /// Questions asked so far, so that each has an id of its own.
     asked: u32,
+    /// The number of the question each session last asked; its answer carries the same id.
+    asking: Vec<u32>,
     ticks: u64,
 }
 
@@ -131,13 +134,14 @@ impl Case {
             app,
             sources,
             term: HuntTerm::new(SIZE.0, SIZE.1),
-            watch: Watch::new(SIZE.0, SIZE.1, TICK_MS),
+            watch: Watch::in_window(SIZE.0, SIZE.1, TICK_MS),
             fed: 0,
             oracle: Oracle::new(SIZE),
             dead,
             names: vec![None; 64],
             tool: vec!["Bash"; 64],
             asked: 0,
+            asking: vec![0; 64],
             ticks: 0,
         };
         case.set_hooks(true);
@@ -208,6 +212,7 @@ impl Case {
 
     /// One tick at `at`: hands the app its inputs, ticks it, keeps the rules.
     fn tick(&mut self, at: u64) -> Result<(), String> {
+        let leapt = is_leap(at.saturating_sub(self.now));
         self.now = at;
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
@@ -219,10 +224,11 @@ impl Case {
         self.oracle.tick();
         self.ticks += 1;
         let known = self.oracle.known();
+        self.watch.settings_open(self.app.settings_open());
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
             known: known.as_deref(),
-            event: false,
+            event: leapt,
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();
@@ -231,7 +237,7 @@ impl Case {
 
     /// Carries out `step`, then one tick unless the step was itself a stretch of ticks.
     fn apply(&mut self, step: &Step) -> Result<(), String> {
-        self.oracle.step(step);
+        note_step(&mut self.oracle, &mut self.watch, step);
         match *step {
             Step::Wait(ms) => {
                 let end = self.now + u64::from(ms);
@@ -288,7 +294,7 @@ impl Case {
             }
             Step::Resize(cols, rows) => {
                 if self.term.resize(cols, rows) {
-                    self.watch = Watch::new(cols, rows, TICK_MS);
+                    self.watch = Watch::in_window(cols, rows, TICK_MS);
                     self.fed = 0;
                 }
             }
@@ -312,6 +318,7 @@ impl Case {
             Ev::Question => {
                 self.tool[usize::from(slot)] = "AskUserQuestion";
                 self.asked += 1;
+                self.asking[usize::from(slot)] = self.asked;
             }
             Ev::Plan => self.tool[usize::from(slot)] = "ExitPlanMode",
             _ => {}
@@ -330,7 +337,7 @@ impl Case {
             &transcript.display().to_string(),
             self.tool[usize::from(slot)],
             self.name_of(slot),
-            &format!("toolu_{slot}_{}", self.asked),
+            &format!("toolu_{slot}_{}", self.asking[usize::from(slot)]),
         );
         self.hook(&bytes);
     }
@@ -380,6 +387,18 @@ impl Case {
         }
     }
 
+    /// Every step, then the terminal given back; the first rule broken is the answer.
+    fn carry_out(&mut self, steps: &[Step]) -> Result<(), String> {
+        self.tick(start())?;
+        for step in steps {
+            self.apply(step)?;
+            if self.app.quit_requested() {
+                break;
+            }
+        }
+        self.finish()
+    }
+
     /// Gives the terminal back and checks it was left as found.
     fn finish(&mut self) -> Result<(), String> {
         self.term.close();
@@ -389,19 +408,66 @@ impl Case {
     }
 }
 
+/// What the rules judged over some runs, and the reasons the oracle gave up in them, with the
+/// number of runs each ended.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Judged {
+    /// Ticks judged by each rule.
+    pub(crate) tally: Tally,
+    /// Runs in which the oracle gave up, by reason.
+    pub(crate) lost: BTreeMap<&'static str, u64>,
+}
+
+impl Judged {
+    /// These runs and `more` together.
+    pub(crate) fn plus(mut self, more: Judged) -> Judged {
+        self.tally = self.tally.plus(more.tally);
+        for (why, n) in more.lost {
+            *self.lost.entry(why).or_insert(0) += n;
+        }
+        self
+    }
+}
+
+thread_local! {
+    /// What the rules judged in the runs this thread made since [`take_judged`].
+    static JUDGED: RefCell<Judged> = RefCell::default();
+}
+
+/// Adds a run's tally, and the reason its oracle gave up if it did, to this thread's.
+fn add_tally(tally: Tally, lost: Option<&'static str>) {
+    let mut run = Judged {
+        tally,
+        lost: BTreeMap::new(),
+    };
+    if let Some(why) = lost {
+        run.lost.insert(why, 1);
+    }
+    add_judged(run);
+}
+
+/// Adds what some runs judged to this thread's.
+pub(crate) fn add_judged(run: Judged) {
+    JUDGED.with(|j| {
+        let before = j.take();
+        *j.borrow_mut() = before.plus(run);
+    });
+}
+
+/// What the rules judged in this thread's runs since the last call. A shrunk failure's
+/// replays count too.
+pub(crate) fn take_judged() -> Judged {
+    JUDGED.with(RefCell::take)
+}
+
 /// Carries out `steps` on a fresh world; the first rule broken, panic or failure is the answer,
 /// as one line starting `rule N:`, `panic:` or `tick:`. A run that quits stops there.
 pub(crate) fn run_case(steps: &[Step]) -> Option<String> {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let mut case = Case::new();
-        case.tick(start())?;
-        for step in steps {
-            case.apply(step)?;
-            if case.app.quit_requested() {
-                break;
-            }
-        }
-        case.finish()
+        let verdict = case.carry_out(steps);
+        add_tally(case.watch.tally(), case.oracle.lost_because());
+        verdict
     }));
     match outcome {
         Ok(Ok(())) => None,
