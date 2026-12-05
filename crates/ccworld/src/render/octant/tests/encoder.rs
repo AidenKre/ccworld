@@ -194,3 +194,26 @@ fn a_rarely_drawn_block_is_never_turned_back_to_its_own_glyph() {
     encode(&c, &mut f, 0, 0);
     assert_eq!(f.get(1, 0), Some(glyph(octant_char(0xFE).0, BLACK, WHITE)));
 }
+
+#[test]
+fn a_cell_is_redrawn_when_any_one_channel_of_any_one_pixel_changes() {
+    let black = canvas(2, 4, |_, _| BLACK);
+    for pixel in 0..8 {
+        for channel in 0..3 {
+            let mut after = black.clone();
+            let mut p = [0u8; 3];
+            p[channel] = 200;
+            after.set(pixel % 2, pixel / 2, Rgb::new(p[0], p[1], p[2]));
+            let mut enc = Encoder::default();
+            let mut f = Frame::new(1, 1, glyph('.', RED, RED));
+            enc.encode(&black, &mut f, 0, 0);
+            enc.encode(&after, &mut f, 0, 0);
+            let mut fresh = Frame::new(1, 1, glyph('.', RED, RED));
+            encode(&after, &mut fresh, 0, 0);
+            assert!(
+                same_picture(&f, &fresh),
+                "pixel {pixel} channel {channel} left a stale cell"
+            );
+        }
+    }
+}
