@@ -4,6 +4,8 @@
 //! Must not know: sessions, files, cells.
 
 #[cfg(test)]
+mod frost_cache_tests;
+#[cfg(test)]
 mod tests;
 
 use ccworld_term::Rgb;
@@ -105,9 +107,29 @@ struct Built {
     lanterns: Vec<(i32, i32)>,
     /// The hull's first and last columns on the sprite.
     hull: (i32, i32),
+    /// The sprite frosted by this share, kept while the share stays the same: frosting copies
+    /// and rewrites every pixel, and a frozen ship's share is the same for most of its life.
+    frosted: Option<(u16, Sprite)>,
 }
 
 impl Built {
+    /// Makes [`Built::sprite_at`] hold the sprite frosted by `share`; nothing at 0.
+    fn frost(&mut self, share: u16) {
+        if share > 0 && self.frosted.as_ref().is_none_or(|(s, _)| *s != share) {
+            let mut sprite = self.sprite.clone();
+            frost_sprite(&mut sprite, share, self.len);
+            self.frosted = Some((share, sprite));
+        }
+    }
+
+    /// The sprite to draw at frost `share`, which [`Built::frost`] must have been given.
+    fn sprite_at(&self, share: u16) -> &Sprite {
+        match &self.frosted {
+            Some((s, frosted)) if share > 0 && *s == share => frosted,
+            _ => &self.sprite,
+        }
+    }
+
     /// Builds the sprite of `draw` with a hull `len` pixels long.
     fn new(len: i32, draw: &ShipDraw) -> Built {
         let (sprite, lanterns) = oriented(ship_sprite(len, &draw.look), draw.mirror);
@@ -125,6 +147,7 @@ impl Built {
             ),
             sprite,
             lanterns,
+            frosted: None,
         }
     }
 }
@@ -191,8 +214,8 @@ pub fn paint_fleet_cached(
     let mut used = Vec::with_capacity(ships.len());
     for i in order {
         let draw = &ships[i];
-        let built = cache.take(view.len(hull_len(draw.look.rig), 9), draw);
-        drawn[i] = Some(ship_on_sea(canvas, view, draw, &built, time));
+        let mut built = cache.take(view.len(hull_len(draw.look.rig), 9), draw);
+        drawn[i] = Some(ship_on_sea(canvas, view, draw, &mut built, time));
         used.push(built);
     }
     cache.kept = used;
@@ -220,19 +243,13 @@ fn ship_on_sea(
     canvas: &mut Canvas,
     view: &View,
     draw: &ShipDraw,
-    built: &Built,
+    built: &mut Built,
     time: Fx,
 ) -> DrawnShip {
     let share = draw.fx.frozen_ms.map_or(0, frost_share);
-    let frosted;
-    let sprite = if share > 0 {
-        let mut s = built.sprite.clone();
-        frost_sprite(&mut s, share, built.len);
-        frosted = s;
-        &frosted
-    } else {
-        &built.sprite
-    };
+    built.frost(share);
+    let built = &*built;
+    let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
     // Locked in the ice, a frozen ship does not rise and fall.
