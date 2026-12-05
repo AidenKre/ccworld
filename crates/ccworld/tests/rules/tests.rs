@@ -10,12 +10,12 @@ use super::{Known, State, Tick, Watch};
 const COLS: u16 = 60;
 const ROWS: u16 = 12;
 /// Milliseconds between ticks, as the app ticks.
-const TICK_MS: u64 = 200;
+pub(super) const TICK_MS: u64 = 200;
 /// The panel's title row on the screen above.
 const PANEL: u16 = ROWS - 3;
 
 /// A pen, so that text may follow.
-const PEN: &str = "\x1b[22;38;2;1;2;3;48;2;4;5;6m";
+pub(super) const PEN: &str = "\x1b[22;38;2;1;2;3;48;2;4;5;6m";
 
 /// Bytes that put each text at the start of its row.
 fn paint(rows: &[(u16, &str)]) -> Vec<u8> {
@@ -26,7 +26,7 @@ fn paint(rows: &[(u16, &str)]) -> Vec<u8> {
     format!("{PEN}{}", moves.concat()).into_bytes()
 }
 
-fn known(state: State) -> Known {
+pub(super) fn known(state: State) -> Known {
     Known {
         name: "harbour".to_string(),
         state,
@@ -68,7 +68,7 @@ fn run(writes: &[Vec<u8>], known: Option<&[Known]>) -> Result<(), String> {
     })
 }
 
-fn fails(result: Result<(), String>, rule: &str) {
+pub(super) fn fails(result: Result<(), String>, rule: &str) {
     let err = result.expect_err("the rule must fail");
     assert!(err.starts_with(rule), "{err}");
 }
@@ -230,7 +230,7 @@ fn rule_4_a_block_glyph_over_panel_text_fails_at_its_column() {
     assert_eq!(run(&[bytes], None), Err(want));
 }
 
-fn notice(id: &str, body: &str) -> Vec<u8> {
+pub(super) fn notice(id: &str, body: &str) -> Vec<u8> {
     let n = Notification {
         id: id.to_string(),
         title: "harbour needs you".to_string(),

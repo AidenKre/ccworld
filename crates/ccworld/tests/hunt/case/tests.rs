@@ -147,3 +147,73 @@ fn an_answer_carries_the_id_of_its_own_session_question() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+#[test]
+fn a_question_asked_again_after_its_answer_is_a_new_event() {
+    let ask = |ev| Step::Hook { slot: 0, ev };
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(6_000),
+        ask(Ev::Prompt),
+        ask(Ev::Question),
+        ask(Ev::Resolve),
+        ask(Ev::Question),
+        Step::Wait(3_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_leap_forward_in_the_clock_is_not_held_to_the_frame_budget() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(6_000),
+        Step::Jump(86_400),
+        Step::Wait(30_000),
+        Step::Jump(-3_600),
+        Step::Wait(30_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_window_wider_than_the_picture_and_one_too_small_keep_every_rule() {
+    let _ = take_judged();
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Permission,
+        },
+        Step::Resize(190, 55),
+        Step::Wait(6_000),
+        Step::Resize(100, 30),
+        Step::Wait(1_000),
+        Step::Resize(136, 40),
+        Step::Wait(6_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+    let judged = take_judged();
+    // The blocked ship's label was read in the wide window and again at the picture's size.
+    assert!(judged.tally.judged > 20, "{:?}", judged.tally);
+    assert!(judged.lost.is_empty(), "{:?}", judged.lost);
+}
+
+#[test]
+fn a_run_that_loses_its_oracle_says_why_and_still_counts_its_ticks() {
+    let _ = take_judged();
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Jump(5),
+        Step::Wait(1_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+    let judged = take_judged();
+    assert_eq!(judged.lost.get("the clock jumped"), Some(&1));
+    assert!(judged.tally.ticks >= 5, "{:?}", judged.tally);
+    assert_eq!(take_judged(), Judged::default());
+}

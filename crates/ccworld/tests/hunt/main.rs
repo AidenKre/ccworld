@@ -40,6 +40,10 @@ mod smoke {
         huge: 16,
     };
 
+    /// The least share of ticks, in percent, that rules 2 and 3 (over ticks that draw a fleet)
+    /// and rule 6 must judge in the smoke run; it measures about 37% and 41%.
+    const FLOOR_PERCENT: u64 = 30;
+
     /// The fixed seeds of the smoke run; each case costs about 0.2 s, 0.17 s of it the app's first
     /// frame, so 60 on two threads fit in the smoke run's 10 s: runs 0 to 59.
     const SMOKE_CASES: u64 = 60;
@@ -55,8 +59,20 @@ mod smoke {
         };
         let report = hunt(&opts, &|seed| check_seed(seed, SMALL), &no_pause);
         assert_eq!(report.cases, SMOKE_CASES);
-        let failures = report.lines();
-        assert!(report.failures.is_empty(), "{failures}");
+        let said = report.lines();
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+        assert!(report.failures.is_empty(), "{said}");
+        // The rules must keep their reach: a good share of the ticks that draw a fleet are held to
+        // the model, and the frame budget is judged on a good share of all ticks.
+        let tally = report.judged.tally;
+        assert!(tally.judged * 100 >= tally.fleet * FLOOR_PERCENT, "{said}");
+        assert!(
+            tally.budgeted * 100 >= tally.ticks * FLOOR_PERCENT,
+            "{said}"
+        );
     }
 
     /// The long run: does nothing unless `HUNT_CASES` or `HUNT_SECS` is set (`make hunt`).

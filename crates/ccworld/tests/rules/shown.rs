@@ -6,6 +6,8 @@
 
 use ccworld_term::testutil::Screen;
 
+use super::place::Rect;
+
 /// What the model says a session is doing, as a person would tell the states apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
@@ -73,32 +75,28 @@ pub(crate) struct Known {
 const ALL_WORDS: [&str; 6] = ["question", "permission", "plan", "done", "error", "limit"];
 
 /// The rows between the top bar and the panel, where ships and labels are.
-fn picture_rows(screen: &Screen, (_, rows): (usize, usize)) -> Vec<String> {
-    (1..rows.saturating_sub(3))
+fn picture_rows(screen: &Screen, at: Rect) -> Vec<String> {
+    (at.row + 1..at.panel())
         .filter_map(|r| u16::try_from(r).ok())
         .map(|r| screen.row_text(r))
         .collect()
 }
 
 /// The panel's title row, which names the selected session and says what it does.
-fn panel_row(screen: &Screen, (_, rows): (usize, usize)) -> String {
-    u16::try_from(rows.saturating_sub(3)).map_or_else(|_| String::new(), |r| screen.row_text(r))
+fn panel_row(screen: &Screen, at: Rect) -> String {
+    u16::try_from(at.panel()).map_or_else(|_| String::new(), |r| screen.row_text(r))
 }
 
 /// Rule 2: a blocked session shows its ship's label with what it waits for and, when selected,
 /// the panel says so.
-pub(crate) fn blocked_shows(
-    screen: &Screen,
-    size: (usize, usize),
-    known: &[Known],
-) -> Result<(), String> {
-    let rows = picture_rows(screen, size);
+pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Result<(), String> {
+    let rows = picture_rows(screen, at);
     for k in known.iter().filter(|k| k.state == State::Blocked) {
         let labelled = rows.iter().any(|r| has_word(r, &k.name, k.state));
         if !labelled {
             return Err(format!("rule 2: blocked {:?} has no blocked label", k.name));
         }
-        if k.selected && !panel_says(&panel_row(screen, size), &k.name, k.state) {
+        if k.selected && !panel_says(&panel_row(screen, at), &k.name, k.state) {
             return Err(format!(
                 "rule 2: the panel does not say {:?} is blocked",
                 k.name
@@ -136,12 +134,8 @@ fn count_before(text: &str, noun: &str) -> Option<usize> {
 
 /// Rule 3: the ship's label, the panel and the top bar tell the same story, and the top bar's
 /// totals are the sessions the model has.
-pub(crate) fn views_agree(
-    screen: &Screen,
-    size: (usize, usize),
-    known: &[Known],
-) -> Result<(), String> {
-    let bar = screen.row_text(0);
+pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<(), String> {
+    let bar = u16::try_from(at.row).map_or_else(|_| String::new(), |r| screen.row_text(r));
     let total = count_before(&bar, " session");
     if total != Some(known.len()) {
         return Err(format!(
@@ -155,7 +149,7 @@ pub(crate) fn views_agree(
             "rule 3: top bar does not say {need} need you: {bar:?}"
         ));
     }
-    let rows = picture_rows(screen, size);
+    let rows = picture_rows(screen, at);
     for k in known {
         if k.state.label_words().is_empty() {
             let wrong = ALL_WORDS.iter().find(|w| {
@@ -174,7 +168,7 @@ pub(crate) fn views_agree(
                 k.name, k.state
             ));
         }
-        if k.selected && !panel_says(&panel_row(screen, size), &k.name, k.state) {
+        if k.selected && !panel_says(&panel_row(screen, at), &k.name, k.state) {
             return Err(format!(
                 "rule 3: the panel does not say {:?} is {:?}",
                 k.name, k.state
@@ -194,9 +188,10 @@ fn is_picture(ch: char) -> bool {
 /// Rule 4, "text stays intact": no HUD character is replaced by the picture. The sea shows
 /// through the blank cells of the top bar, so there a run of fewer than `GAP` backdrop cells
 /// between two text cells is a character that was overwritten (the bar's own gaps are `GAP`
-/// wide or more); the panel's three rows are all text, frame included. A write outside the
+/// wide or more); the panel's three rows are all text, frame included. The screen is `cols`
+/// wide and `at` is the picture's block; columns and rows in the words are counted from its corner. A write outside the
 /// screen is rule 1's, since the strict screen rejects it.
-pub(crate) fn hud_is_clear(screen: &Screen, (cols, rows): (usize, usize)) -> Result<(), String> {
+pub(crate) fn hud_is_clear(screen: &Screen, cols: usize, at: Rect) -> Result<(), String> {
     const GAP: usize = 3;
     let text = |row: usize, col: usize| {
         let cell = screen.cells().get(row * cols + col).copied().flatten();
@@ -204,11 +199,12 @@ pub(crate) fn hud_is_clear(screen: &Screen, (cols, rows): (usize, usize)) -> Res
     };
     let mut run = 0;
     let mut seen_text = false;
-    for col in 0..cols {
-        if text(0, col) {
+    for col in at.col..at.col + at.cols {
+        if text(at.row, col) {
             if seen_text && (1..GAP).contains(&run) {
                 return Err(format!(
-                    "rule 4: the top bar's text is overdrawn before col {col}"
+                    "rule 4: the top bar's text is overdrawn before col {}",
+                    col - at.col
                 ));
             }
             (seen_text, run) = (true, 0);
@@ -216,10 +212,12 @@ pub(crate) fn hud_is_clear(screen: &Screen, (cols, rows): (usize, usize)) -> Res
             run += 1;
         }
     }
-    for row in rows.saturating_sub(3)..rows {
-        if let Some(col) = (0..cols).find(|&c| !text(row, c)) {
+    for row in at.panel()..at.row + at.rows {
+        if let Some(col) = (at.col..at.col + at.cols).find(|&c| !text(row, c)) {
             return Err(format!(
-                "rule 4: the panel is overdrawn at row {row} col {col}"
+                "rule 4: the panel is overdrawn at row {} col {}",
+                row - at.row,
+                col - at.col
             ));
         }
     }

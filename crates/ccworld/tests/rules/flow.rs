@@ -35,6 +35,14 @@ pub(super) fn settle_ms() -> u64 {
     ];
     durations.into_iter().max().unwrap_or(0)
 }
+
+/// Whether a forward clock jump of `ms` is longer than any one-shot lasts (`settle_ms`): real
+/// time passing then starts one-shot motion, so the frames after it are not ambient ones and
+/// rule 6 does not judge them until they settle.
+pub(crate) fn is_leap(ms: u64) -> bool {
+    ms > settle_ms()
+}
+
 /// Changed cells an ambient frame may average, as a share of the screen (CONSTRAINTS.md).
 const BUDGET_PERCENT: usize = 10;
 /// Notices held for a focus answer, and focus checks remembered, never pass this (the app's cap).

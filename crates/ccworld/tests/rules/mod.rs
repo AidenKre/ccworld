@@ -6,14 +6,20 @@
 //! the bytes written, what the model says (`Known`) and the sizes the app reports.
 
 mod flow;
+mod place;
 mod shown;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;
 
 use std::collections::VecDeque;
 
 use ccworld_term::testutil::{Screen, Shown};
 
+use place::{Placed, Rect};
+
+pub(crate) use flow::is_leap;
 pub(crate) use shown::{Known, State};
 
 /// What a run has after one tick.
@@ -25,11 +31,62 @@ pub(crate) struct Tick<'a> {
     pub(crate) known: Option<&'a [Known]>,
     /// Whether a one-shot event (a voyage, flare, freeze-over, thaw, sweep, glide) began at this
     /// tick without the model or a notice showing it. The watch also sees state changes and
-    /// new notices for itself, and the first tick is the start-up sail-in.
+    /// new notices for itself, and the first tick is the start-up sail-in. A run that moves
+    /// the clock forward by more than [`is_leap`] says must set it: real time passing starts
+    /// one-shot motion legitimately, so those frames are measured, not held to the budget.
     pub(crate) event: bool,
     /// The app's bounded structures: live sessions, held notices, focus checks remembered,
     /// ids waiting for a file, notifier keys (`App::sizes`).
     pub(crate) sizes: (usize, usize, usize, usize, usize),
+}
+
+/// How many ticks each rule judged, to show how far the rules reach.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    /// Ticks checked: rules 1, 4, 5, 7 judge all of them.
+    pub(crate) ticks: u64,
+    /// Ticks on which the app held a session and the window drew the picture.
+    pub(crate) fleet: u64,
+    /// Fleet ticks on which the model was known, so rules 2 and 3 judged them.
+    pub(crate) judged: u64,
+    /// Ticks on which rule 6 had a full window of settled frames.
+    pub(crate) budgeted: u64,
+}
+
+impl Tally {
+    /// A tally of nothing.
+    pub(crate) const fn none() -> Tally {
+        Tally {
+            ticks: 0,
+            fleet: 0,
+            judged: 0,
+            budgeted: 0,
+        }
+    }
+
+    /// This tally and `more` together.
+    pub(crate) fn plus(self, more: Tally) -> Tally {
+        Tally {
+            ticks: self.ticks + more.ticks,
+            fleet: self.fleet + more.fleet,
+            judged: self.judged + more.judged,
+            budgeted: self.budgeted + more.budgeted,
+        }
+    }
+
+    /// One line saying what share of ticks each rule judged: rules 1, 4, 5, 7 judge every
+    /// tick and rule 8 every run's end, so the line gives rules 2 and 3 over the ticks that
+    /// draw a fleet, and rule 6 over all ticks.
+    pub(crate) fn line(self) -> String {
+        let share = |n: u64, of: u64| (n * 100).checked_div(of).unwrap_or(0);
+        format!(
+            "judged: rules 1,4,5,7 100% of {} ticks; rules 2,3 {}% of {} fleet ticks; rule 6 {}%",
+            self.ticks,
+            share(self.judged, self.fleet),
+            self.fleet,
+            share(self.budgeted, self.ticks)
+        )
+    }
 }
 
 /// The screen a run leaves and the history the rules over time need. One `Watch` per run.
@@ -56,6 +113,14 @@ pub(crate) struct Watch {
     tick_ms: u64,
     /// Ticks still to pass before the frames are judged again, after a one-shot event.
     unsettled: u64,
+    /// Whether the picture is found by where it is drawn (the app's window) rather than
+    /// being the whole screen (a hand-built one).
+    centred: bool,
+    /// Whether entries into an attention state come from [`Watch::enter`] alone, not from the
+    /// model's changes between the ticks it is known on.
+    by_input: bool,
+    /// What the rules judged so far.
+    tally: Tally,
 }
 
 impl Watch {
@@ -75,26 +140,69 @@ impl Watch {
             noticed: 0,
             tick_ms,
             unsettled: 0,
+            centred: false,
+            by_input: false,
+            tally: Tally::default(),
         }
+    }
+
+    /// A watch over the app's own window of `cols` x `rows`: the picture is where the app
+    /// draws it, centred and of the size it promises, and entries into an attention state are
+    /// those the run reports with [`Watch::enter`], so none is missed between two ticks.
+    pub(crate) fn in_window(cols: u16, rows: u16, tick_ms: u64) -> Watch {
+        Watch {
+            centred: true,
+            by_input: true,
+            ..Watch::new(cols, rows, tick_ms)
+        }
+    }
+
+    /// Notes that an input of the run may have made a session enter an attention state, so
+    /// that a notice for it is a new event (rule 5). Counting too many only lets a repeat
+    /// through; the run counts only the inputs that can send a notice.
+    pub(crate) fn enter(&mut self) {
+        self.reentries += 1;
+    }
+
+    /// What the rules judged so far.
+    pub(crate) fn tally(&self) -> Tally {
+        self.tally
     }
 
     /// Plays the tick's writes and checks rules 1 to 7; the first break is the error.
     pub(crate) fn check(&mut self, tick: &Tick) -> Result<(), String> {
         self.play(tick.writes)?;
         let size = (self.cols, self.rows);
+        let placed = if self.centred {
+            place::locate(&self.screen, size)?
+        } else {
+            Placed::Picture(Rect::whole(size))
+        };
         let notices = self.screen.notices().len();
         let mut event = tick.event || notices > self.noticed || self.ticks == 0;
         self.noticed = notices;
+        self.tally.ticks += 1;
+        let at = match placed {
+            Placed::Picture(at) => Some(at),
+            Placed::Notice => None,
+        };
+        self.tally.fleet += u64::from(at.is_some() && tick.sizes.0 > 0);
         if let Some(known) = tick.known {
-            shown::blocked_shows(&self.screen, size, known)?;
-            shown::views_agree(&self.screen, size, known)?;
+            // A window that shows only its notice has no labels, bar or panel to read.
+            if let Some(at) = at {
+                shown::blocked_shows(&self.screen, at, known)?;
+                shown::views_agree(&self.screen, at, known)?;
+                self.tally.judged += 1;
+            }
             event |= self.count_events(known);
         }
         if event {
             self.unsettled = flow::settle_ms().div_ceil(self.tick_ms.max(1));
             self.changed.clear();
         }
-        shown::hud_is_clear(&self.screen, size)?;
+        if let Some(at) = at {
+            shown::hud_is_clear(&self.screen, self.cols, at)?;
+        }
         flow::one_notice_per_event(self.screen.notices(), self.reentries)?;
         self.frame_budget()?;
         flow::bounded(tick.sizes, tick.known.map(<[Known]>::len))
@@ -134,6 +242,7 @@ impl Watch {
         while self.changed.len() > flow::WINDOW {
             self.changed.pop_front();
         }
+        self.tally.budgeted += u64::from(self.changed.len() >= flow::WINDOW);
         flow::within_budget(&self.changed, now.len())
     }
 
@@ -146,7 +255,7 @@ impl Watch {
                 Some((_, state)) => {
                     if *state != k.state {
                         moved = true;
-                        self.reentries += usize::from(k.state.is_event());
+                        self.reentries += usize::from(k.state.is_event() && !self.by_input);
                     }
                     *state = k.state;
                 }

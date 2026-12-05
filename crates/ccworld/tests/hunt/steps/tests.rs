@@ -19,13 +19,13 @@ fn runs_stay_within_the_profile() {
     for seed in 0..300 {
         let steps = generate(seed, P);
         assert!(
-            (4..=30).contains(&steps.len()),
+            (5..=32).contains(&steps.len()),
             "seed {seed}: {}",
             steps.len()
         );
         for s in &steps {
             if let Step::Wait(ms) = s {
-                assert!((200..5_000).contains(ms), "{ms}");
+                assert!((200..15_000).contains(ms), "{ms}");
             }
         }
     }
@@ -40,10 +40,11 @@ fn tame_runs_hold_only_steps_the_oracle_follows() {
             let ok = match s {
                 Step::Start { slot, name } => slot < 3 && name < 3,
                 Step::Hook { slot, ev } => {
-                    slot < 3 && !matches!(ev, Ev::Stop | Ev::Fail | Ev::End | Ev::Junk(_))
+                    slot < 3 && !matches!(ev, Ev::End | Ev::Junk(_) | Ev::SubStart | Ev::SubStop)
                 }
+                Step::Press(key) => matches!(key, Key::Tab | Key::Up | Key::Left),
                 Step::Wait(_) | Step::Focus(_) => true,
-                Step::Resize(c, r) => c == 136 && r >= 40,
+                Step::Resize(c, r) => (136..200).contains(&c) && (40..70).contains(&r),
                 _ => false,
             };
             assert!(ok, "seed {seed}: {s:?}");
@@ -133,4 +134,78 @@ fn simplifying_lowers_numbers_and_slots() {
         ]
     );
     assert_eq!(simplify(&Step::Focus(true)), []);
+}
+
+#[test]
+fn only_the_steps_that_can_send_a_notice_may_notify() {
+    let hook = |ev| Step::Hook { slot: 0, ev };
+    for ev in [
+        Ev::Permission,
+        Ev::Question,
+        Ev::Plan,
+        Ev::Fail,
+        Ev::Stop,
+        Ev::IdleNote,
+    ] {
+        assert!(may_notify(&hook(ev)), "{ev:?}");
+    }
+    for ev in [
+        Ev::Start,
+        Ev::Prompt,
+        Ev::Resolve,
+        Ev::SubStart,
+        Ev::SubStop,
+        Ev::Compact,
+        Ev::End,
+        Ev::Junk(1),
+    ] {
+        assert!(!may_notify(&hook(ev)), "{ev:?}");
+    }
+    let line = |line| Step::Transcript { slot: 0, line };
+    assert!(may_notify(&line(Line::Error)));
+    assert!(may_notify(&line(Line::Limit)));
+    assert!(!may_notify(&line(Line::Tool)));
+    assert!(!may_notify(&Step::Wait(1_000)));
+    assert!(!may_notify(&Step::Press(Key::Enter)));
+}
+
+#[test]
+fn every_run_ends_with_a_long_wait_and_a_wild_one_starts_a_session_first() {
+    let mut wild = 0;
+    for seed in 0..200 {
+        let steps = generate(seed, P);
+        assert!(
+            matches!(steps.last(), Some(Step::Wait(ms)) if *ms >= FINAL_WAIT),
+            "seed {seed}"
+        );
+        if !is_tame(seed) {
+            wild += 1;
+            let first = steps.iter().find(|s| slot_of(s).is_some());
+            assert!(
+                matches!(first, Some(Step::Start { .. })),
+                "seed {seed}: {first:?}"
+            );
+        }
+    }
+    assert!(wild > 100, "{wild}");
+}
+
+#[test]
+fn a_wild_run_opens_with_a_stretch_of_waiting_and_resizes_past_the_picture() {
+    let (mut waited, mut wild, mut wide) = (0, 0, false);
+    for seed in (0..400).filter(|s| !is_tame(*s)) {
+        let steps = generate(seed, P);
+        wild += 1;
+        let rest = &steps[..steps.len() - 1];
+        waited += usize::from(
+            rest.iter()
+                .any(|s| matches!(s, Step::Wait(ms) if *ms >= FINAL_WAIT)),
+        );
+        wide |= steps
+            .iter()
+            .any(|s| matches!(s, Step::Resize(c, _) if *c > SIZE.0));
+    }
+    // A run with fewer than three steps has no opening.
+    assert!(waited * 10 > wild * 8, "{waited} of {wild}");
+    assert!(wide);
 }
