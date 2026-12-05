@@ -195,8 +195,8 @@ fn text_over_ice_is_shaded_on_exactly_its_own_cells() {
         .filter(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch, .. }) if ch != ' ' && shown(f.get(c, r)).is_none()))
         .count();
     assert!(texts > 10, "{texts}");
-    assert!(shows_ice(&f, 1000, 0, true));
-    assert!(!shows_ice(&f, 1000, 0, false), "the shade is really there");
+    assert!(shows_ice(&f, 1000, T0, true));
+    assert!(!shows_ice(&f, 1000, T0, false), "the shade is really there");
 }
 
 #[test]
