@@ -472,7 +472,7 @@ fn every_registered_entry_renders_the_same_frames_and_a_gif_of_them_every_time()
     for e in registry() {
         let (a, b) = ((e.frames)(), (e.frames)());
         assert_eq!(a, b, "{}: frames differ between renders", e.name);
-        // One frame stands for the entry: the encoder's own determinism is tested above.
+        // One frame stands for the entry; the encoder's determinism is tested in gif/tests.rs.
         let first = [upscale(&a[0], e.scale)];
         let gif = encode_gif(&first, delay_cs(e.fps));
         assert_eq!(gif, encode_gif(&first, delay_cs(e.fps)), "{}", e.name);
@@ -484,7 +484,7 @@ fn every_registered_entry_renders_the_same_frames_and_a_gif_of_them_every_time()
 }
 
 #[test]
-fn run_writes_the_registry_s_entries() {
+fn run_fails_when_the_first_entry_s_gif_cannot_be_written() {
     let dir = TempDir::new("gallery-run");
     let first = registry()[0].name;
     // A directory where the first GIF belongs makes the write fail right after that entry.

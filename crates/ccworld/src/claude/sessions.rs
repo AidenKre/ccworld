@@ -4,7 +4,11 @@
 
 use crate::{events, sys, text};
 use ccworld_json::Value;
+use std::collections::BTreeMap;
+use std::fs::Metadata;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 /// The most bytes read from one session file.
 pub const MAX_FILE: u64 = 64 * 1024;
@@ -80,24 +84,82 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
 /// too large, not a regular file, damaged, or whose `pid` differs from its name is skipped.
 #[must_use]
 pub fn read_sessions(dir: &Path) -> Vec<SessionFile> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut found: Vec<SessionFile> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
+    SessionReader::default().read(dir)
+}
+
+/// How long a file must have sat unchanged before a read of it is trusted again: a rewrite
+/// within the clock's granularity of the last one would otherwise go unseen.
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// What a file looked like when read: modification time, length and inode.
+type Stamp = (Option<SystemTime>, u64, u64);
+
+/// A session file as last read.
+#[derive(Debug)]
+struct Seen {
+    stamp: Stamp,
+    read_at: SystemTime,
+    file: Option<SessionFile>,
+}
+
+impl Seen {
+    /// Whether a file that still looks like `stamp` is surely the one read: its stamp is the
+    /// same and the read came [`SETTLE`] after its last change.
+    fn holds(&self, stamp: Stamp) -> bool {
+        self.stamp == stamp
+            && stamp
+                .0
+                .and_then(|m| self.read_at.duration_since(m).ok())
+                .is_some_and(|age| age >= SETTLE)
+    }
+}
+
+/// Reads the session directory as [`read_sessions`] does, but opens only the files that
+/// changed since the last read: a poll of a quiet directory is one `stat` per file, where
+/// reading is four calls and a parse.
+#[derive(Debug, Default)]
+pub struct SessionReader {
+    seen: BTreeMap<String, Seen>,
+}
+
+impl SessionReader {
+    /// The sessions in `dir` as [`read_sessions`] gives them. A file gone from `dir` is
+    /// forgotten.
+    pub fn read(&mut self, dir: &Path) -> Vec<SessionFile> {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let mut next = BTreeMap::new();
+        let mut found = Vec::new();
+        for entry in entries {
             let name = entry.file_name();
-            let stem = name.to_str()?.strip_suffix(".json")?;
+            let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".json")) else {
+                continue;
+            };
             // Only digits name a pid file; this keeps the `.key` secrets and strays unopened.
             if !stem.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
+                continue;
             }
-            let text = sys::read_capped(&entry.path(), MAX_FILE).ok()??;
-            parse_session(&text).filter(|s| s.pid.to_string() == stem)
-        })
-        .collect();
-    found.sort_by_key(|s| s.pid);
-    found
+            let path = entry.path();
+            let Some(meta) = std::fs::metadata(&path).ok().filter(Metadata::is_file) else {
+                continue;
+            };
+            let stamp = (meta.modified().ok(), meta.len(), meta.ino());
+            let kept = self.seen.remove(stem).filter(|s| s.holds(stamp));
+            let seen = kept.unwrap_or_else(|| Seen {
+                stamp,
+                read_at: SystemTime::now(),
+                file: sys::read_capped(&path, MAX_FILE)
+                    .ok()
+                    .flatten()
+                    .and_then(|text| parse_session(&text))
+                    .filter(|s| s.pid.to_string() == stem),
+            });
+            found.extend(seen.file.clone());
+            next.insert(stem.to_owned(), seen);
+        }
+        self.seen = next;
+        found.sort_by_key(|s| s.pid);
+        found
+    }
 }
 
 /// The two places Claude Code may keep a session's transcript under `projects_dir`.
@@ -242,6 +304,73 @@ mod tests {
         let pids: Vec<u32> = read_sessions(dir.path()).iter().map(|s| s.pid).collect();
         assert_eq!(pids, [4, 30, 200]);
         assert_eq!(read_sessions(&dir.path().join("none")).len(), 0);
+    }
+
+    /// A session file for pid 7 named `name`.
+    fn named(name: &str) -> String {
+        format!(r#"{{"pid":7,"sessionId":"a","cwd":"/s","name":"{name}"}}"#)
+    }
+
+    /// Writes `text` to `7.json` and sets its modification time to `at`.
+    fn write_at(dir: &TempDir, text: &str, at: SystemTime) {
+        dir.write("7.json", text);
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(dir.path().join("7.json"))
+            .unwrap();
+        file.set_modified(at).unwrap();
+    }
+
+    fn name_of(reader: &mut SessionReader, dir: &TempDir) -> Option<String> {
+        reader.read(dir.path()).pop().and_then(|s| s.name)
+    }
+
+    #[test]
+    fn a_file_unchanged_since_a_settled_read_is_not_read_again() {
+        let dir = TempDir::new("sess4");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        write_at(&dir, &named("bb"), old);
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+    }
+
+    #[test]
+    fn a_new_modification_time_or_length_is_read_again() {
+        let dir = TempDir::new("sess5");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        write_at(&dir, &named("bb"), old + Duration::from_secs(1));
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
+        write_at(&dir, &named("ccc"), old + Duration::from_secs(1));
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("ccc"));
+    }
+
+    #[test]
+    fn a_file_changed_a_moment_ago_is_read_every_time() {
+        let dir = TempDir::new("sess6");
+        let now = SystemTime::now();
+        write_at(&dir, &named("aa"), now);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        write_at(&dir, &named("bb"), now);
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
+    }
+
+    #[test]
+    fn a_file_gone_from_the_directory_is_dropped() {
+        let dir = TempDir::new("sess7");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(reader.read(dir.path()).len(), 1);
+        fs::remove_file(dir.path().join("7.json")).unwrap();
+        assert_eq!(reader.read(dir.path()).len(), 0);
+        write_at(&dir, &named("bb"), old);
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
     }
 
     #[test]
