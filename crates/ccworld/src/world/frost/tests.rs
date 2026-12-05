@@ -129,6 +129,57 @@ fn icicles_hang_from_half_frost_and_not_below_it() {
 }
 
 #[test]
+fn icicles_are_pinned_in_number_and_place() {
+    let hung = |rig, len| {
+        let mut s = sprite(rig, len);
+        frost_sprite(&mut s, 256, len);
+        let mut at = Vec::new();
+        for y in 0..s.height() {
+            for x in 0..s.width() {
+                if s.get(x, y) == Some(ICICLE) {
+                    at.push((x, y));
+                }
+            }
+        }
+        at
+    };
+    assert_eq!(
+        hung(Rig::Brig, 40),
+        [
+            (40, 32),
+            (5, 33),
+            (10, 33),
+            (15, 33),
+            (20, 33),
+            (25, 33),
+            (30, 33),
+            (35, 33),
+            (5, 34),
+            (15, 34),
+            (25, 34),
+            (35, 34)
+        ]
+    );
+    assert_eq!(
+        hung(Rig::Brig, 80),
+        [
+            (10, 60),
+            (20, 60),
+            (30, 60),
+            (40, 60),
+            (50, 60),
+            (60, 60),
+            (70, 60),
+            (10, 61),
+            (30, 61),
+            (50, 61),
+            (70, 61)
+        ]
+    );
+    assert_eq!(hung(Rig::Brig, 16), vec![]);
+}
+
+#[test]
 fn a_frozen_ship_does_not_bob_and_a_free_one_does() {
     let view = View::new(2);
     let at = |frozen: Option<u64>, t: Fx| {

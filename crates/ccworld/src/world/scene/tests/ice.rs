@@ -2,7 +2,7 @@
 
 use super::super::super::geo::LandMask;
 use super::super::super::ice::{ICE_FULL, ice_layer};
-use super::super::{Scene, SceneInput};
+use super::super::{Scene, SceneInput, thaw_kept};
 use super::{snow_at, two_ships};
 
 fn iced(t_ms: u64, ice: u16) -> SceneInput<'static> {
@@ -179,4 +179,10 @@ fn a_thaw_strews_floes_that_thin_out_as_it_goes() {
     let (early, late, done) = (differs(400), differs(3_600), differs(4_000));
     assert!(early > late && late > done, "{early} {late} {done}");
     assert_eq!(done, 0, "nothing is left after the thaw");
+}
+
+#[test]
+fn a_thaw_keeps_a_tenth_fewer_floes_each_step() {
+    let kept: Vec<u16> = (0..=11).map(thaw_kept).collect();
+    assert_eq!(kept, [256, 230, 204, 179, 153, 128, 102, 76, 51, 25, 0, 0]);
 }

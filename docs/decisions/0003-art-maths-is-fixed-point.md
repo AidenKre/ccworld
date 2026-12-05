@@ -37,7 +37,8 @@ reference art (Python, floats) are multiplied by 256 by hand, and its `sin`, `**
 `hypot` and `random.Random` cannot be matched bit for bit: one-pixel differences from the
 reference art are accepted. `TAU` is 1608, so `sin` repeats exactly every `TAU` and drifts
 from true radians by under 1/256 within one turn. Scene time reaches the art as seconds
-wrapped every hour (`secs`), so ambient motion jumps once an hour. Revisit if the art needs
+wrapped every `CLOCK_WRAP_MS` (54672 s, about 15 hours; `secs`), a whole number of every
+animation period, so the wrap is an ordinary step. Revisit if the art needs
 precision beyond 1/256 that a wider fixed-point type cannot give.
 
 The outputs of `world::fixed` and `world::rng` are frozen: the sine table, every rounding

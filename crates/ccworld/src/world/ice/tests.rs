@@ -248,3 +248,14 @@ fn the_layer_at_600_is_pinned_at_both_sizes() {
     assert_eq!(at(&layer, &view, px, py), None, "open water by the pier");
     assert_eq!(at(&layer, &view, 16, 81), Some(CRACK), "a crack");
 }
+
+#[test]
+fn the_floes_strewn_by_a_thaw_are_pinned_in_number() {
+    let view = View::new(1);
+    let mask = LandMask::new(&view);
+    let drawn = |kept| {
+        let l = thaw_layer(&view, &mask, 300, 900, kept);
+        l.iter().filter(|p| p.is_some()).count()
+    };
+    assert_eq!([drawn(256), drawn(128), drawn(0)], [8842, 7959, 6929]);
+}
