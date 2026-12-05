@@ -12,7 +12,7 @@ use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::{Caps, Key};
 
 use super::payload::LIMIT_LASTS_MS;
-use super::steps::{DirMode, Ev, FileKind, Line, NAMES, Step};
+use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, NAMES, Step};
 use crate::rules::{Known, State};
 
 /// Sessions the oracle follows, by slot: the plain names are the first of `NAMES`.
@@ -35,8 +35,8 @@ const TRANSCRIPT_TICKS: u32 = 8;
 /// reset with its own clock a few ticks after the line is written, and lifts the limit then.
 const RESET_SLACK_MS: u64 = 2_000;
 
-/// What the run knows about its sessions. It speaks only while the window shows the picture;
-/// a window too small shows only a notice.
+/// What the run knows about its sessions. It speaks only while the window shows the coarse
+/// picture; a window too small shows only a notice.
 pub(crate) struct Oracle {
     /// Why the oracle gave up; permanent.
     lost: Option<&'static str>,
@@ -51,6 +51,8 @@ pub(crate) struct Oracle {
     torn: [bool; SLOTS],
     /// The screen's size.
     size: (u16, u16),
+    /// What the terminal supports, which decides when the picture fits.
+    caps: Caps,
     /// Milliseconds the run's clock has gone on since it started; a jump ends the oracle.
     clock_ms: u64,
 }
@@ -65,8 +67,14 @@ impl Oracle {
             moved: false,
             torn: [false; SLOTS],
             size,
+            caps: Caps::default(),
             clock_ms: 0,
         }
+    }
+
+    /// The terminal supports `caps`.
+    pub(crate) fn set_caps(&mut self, caps: Caps) {
+        self.caps = caps;
     }
 
     /// Why the oracle can no longer say what the sessions are, in one line; `None` while it can.
@@ -110,7 +118,21 @@ impl Oracle {
                     *torn = true;
                 }
             }
-            Step::Wait(_) | Step::Focus(_) | Step::Hooks(_) | Step::Dir(DirMode::Normal) => {}
+            Step::Wait(_)
+            | Step::Focus(_)
+            | Step::Hooks(_)
+            | Step::Dir(DirMode::Normal)
+            | Step::Fault(
+                Fault::SwitchFails(_)
+                | Fault::NotifyFails(_)
+                | Fault::Remote(_)
+                | Fault::PresentFails
+                | Fault::TextScale
+                | Fault::Focus(FocusMode::Empty | FocusMode::Never),
+            ) => {}
+            Step::Fault(Fault::Focus(FocusMode::Own)) => {
+                self.lose("a focus answer may have anchored a finished ship");
+            }
             Step::Dir(_) => self.lose("the state directory could not be written"),
             Step::Press(key) => self.press(key),
             Step::Resize(cols, rows) => {
@@ -134,8 +156,20 @@ impl Oracle {
                 slot,
                 line: Line::User,
             } => self.prompt_line(slot),
+            Step::Transcript {
+                line: Line::Torn(_),
+                ..
+            } => self.lose("a transcript line was torn and the next is glued to it"),
             Step::Transcript { .. } => {}
             Step::Jump(_) => self.lose("the clock jumped"),
+            Step::Bytes { ref bytes, .. } => self.bytes(bytes),
+            Step::Storm(ref sizes) => {
+                if let Some(&size) = sizes.last() {
+                    self.size = size;
+                    self.settle(RESIZE_TICKS);
+                }
+            }
+            Step::FocusSession(_) => self.lose("a click on a notice may have switched windows"),
         }
     }
 
@@ -229,6 +263,16 @@ impl Oracle {
         }
     }
 
+    /// Raw bytes may decode to any keys, so the selection is unknown; a byte that can be a key of
+    /// a dialog, or the click of a notice, ends the oracle's say like the key itself does.
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.moved = true;
+        let dialog = bytes.iter().any(|b| b"qrs\r\n\x03".contains(b));
+        if dialog || bytes.windows(4).any(|w| w == b"]99;") {
+            self.lose("raw bytes may have pressed a dialog key or clicked a notice");
+        }
+    }
+
     /// A key that moves the selection leaves it unknown. The keys that open the rename prompt or
     /// the settings, quit, or go to a window may change what is shown or what the app is
     /// given; the rest do nothing while no prompt is open.
@@ -287,8 +331,10 @@ impl Oracle {
     /// The sessions as the model must have them, once the screen has had time to follow;
     /// `None` when the run cannot say.
     pub(crate) fn known(&self) -> Option<Vec<Known>> {
-        let fits = fit(self.size.0, self.size.1, Caps::default()) != Fit::TooSmall;
-        if self.lost.is_some() || self.wait > 0 || !fits {
+        // The labels and the panel of the fine picture are drawn in enlarged text on rows twice
+        // as far apart, which rules 2 and 3 do not read yet; only the coarse picture is judged.
+        let reads = fit(self.size.0, self.size.1, self.caps) == Fit::Coarse;
+        if self.lost.is_some() || self.wait > 0 || !reads {
             return None;
         }
         let live: Vec<(u8, State)> = self.slots.iter().flatten().copied().collect();
@@ -308,5 +354,7 @@ impl Oracle {
     }
 }
 
+#[cfg(test)]
+mod term_tests;
 #[cfg(test)]
 mod tests;

@@ -52,16 +52,18 @@ pub(crate) enum Placed {
     Notice,
 }
 
-/// What the window of `size` shows, with the settings screen `settings` open or not. The app says whether the picture fits and how big it is;
+/// What the window of `size` shows on a terminal that supports `caps`, with the settings screen
+/// `settings` open or not. The app says whether the picture fits and how big it is;
 /// the cells drawn say where it stands, and it must be centred.
 pub(crate) fn locate(
     screen: &Screen,
     size: (usize, usize),
     settings: bool,
+    caps: Caps,
 ) -> Result<Placed, String> {
     let (cols, rows) = size;
     let wide = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-    let k = match fit(wide(cols), wide(rows), Caps::default()) {
+    let k = match fit(wide(cols), wide(rows), caps) {
         Fit::TooSmall => return notice_only(screen, size, settings).map(|()| Placed::Notice),
         Fit::Coarse => 1,
         Fit::Fine => 2,

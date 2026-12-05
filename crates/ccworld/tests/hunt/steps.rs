@@ -7,7 +7,9 @@
 use ccworld::world::rng::Rng;
 use ccworld_term::Key;
 
+mod bytes;
 mod corpus;
+mod draw;
 mod r#gen;
 mod motif;
 mod swarm;
@@ -93,6 +95,35 @@ pub(crate) enum DirMode {
     IsFile,
 }
 
+/// What the terminal answers when the app asks which windows have focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FocusMode {
+    /// No window of the asked pids has focus.
+    Empty,
+    /// Every asked window has focus.
+    Own,
+    /// No answer ever comes.
+    Never,
+}
+
+/// A way the terminal misbehaves, or a trait it has; each sets a knob that stays until set again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// Whether switching to a window fails.
+    SwitchFails(bool),
+    /// Whether sending a desktop notification fails.
+    NotifyFails(bool),
+    /// The words `remote_status` gives while switching windows does not work; empty when it does.
+    Remote(String),
+    /// How focus checks are answered.
+    Focus(FocusMode),
+    /// The next frame cannot be presented, which ends the run.
+    PresentFails,
+    /// The terminal enlarges text. A property of the terminal for its whole life, so a run has
+    /// it when any step says so, and the step itself changes nothing.
+    TextScale,
+}
+
 /// One step of a run.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Step {
@@ -122,6 +153,21 @@ pub(crate) enum Step {
     Hooks(bool),
     /// The state directory changes.
     Dir(DirMode),
+    /// Raw bytes arrive on the terminal's input, cut into reads at the places `cut` says and
+    /// handed to the app over one poll or several, as the real adapter would.
+    Bytes {
+        /// What the terminal reads.
+        bytes: Vec<u8>,
+        /// Seeds where the bytes are cut and how the pieces are spread over polls.
+        cut: u64,
+    },
+    /// Several resize reports arrive in one poll, in this order.
+    Storm(Vec<(u16, u16)>),
+    /// The terminal's behaviour changes.
+    Fault(Fault),
+    /// A click on a notice the app sent: the one this many places from the first (counting
+    /// round), or one it never sent when none was sent.
+    FocusSession(u8),
 }
 
 /// How much a run does; the smoke run is a small one.

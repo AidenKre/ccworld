@@ -20,7 +20,7 @@ fn runs_stay_within_the_profile() {
     for seed in 0..300 {
         let steps = generate(seed, P);
         assert!(
-            (5..=32).contains(&steps.len()),
+            (5..=33).contains(&steps.len()),
             "seed {seed}: {}",
             steps.len()
         );
@@ -44,7 +44,7 @@ fn tame_runs_hold_only_steps_the_oracle_follows() {
                     slot < 3 && !matches!(ev, Ev::End | Ev::Junk(_) | Ev::SubStart | Ev::SubStop)
                 }
                 Step::Press(key) => matches!(key, Key::Tab | Key::Up | Key::Left),
-                Step::Wait(_) | Step::Focus(_) => true,
+                Step::Wait(_) | Step::Focus(_) | Step::Fault(Fault::TextScale) => true,
                 Step::Resize(c, r) => (136..200).contains(&c) && (40..70).contains(&r),
                 _ => false,
             };
@@ -89,6 +89,10 @@ fn wild_runs_reach_every_kind_of_step() {
         "Resize",
         "Hooks",
         "Dir",
+        "Bytes",
+        "Storm",
+        "Fault",
+        "FocusSession",
         "Junk",
         "Huge",
     ] {
@@ -273,8 +277,8 @@ fn a_kind_not_yet_tried_in_the_situation_is_drawn_about_twice_as_often() {
     let hits = (0..4000)
         .filter(|_| matches!(g.next(&ctx), Step::Press(_)))
         .count();
-    // A press weighs 13 of 100; untried it weighs 26 of 113: about 920 of 4000 against 520.
-    assert!((800..1_050).contains(&hits), "{hits}");
+    // A press weighs 13 of 115; untried it weighs 26 of 128: about 810 of 4000 against 450.
+    assert!((700..950).contains(&hits), "{hits}");
 }
 
 #[test]

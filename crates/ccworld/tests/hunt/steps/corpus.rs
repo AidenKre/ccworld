@@ -7,7 +7,7 @@
 use ccworld::world::rng::Rng;
 use ccworld_term::Key;
 
-use super::{Ev, Line, pick};
+use super::{Ev, Fault, FocusMode, Line, pick};
 use ccworld::app::run::{ASK_DEADLINE_MS, HOLD_MS, TICK_MS};
 use ccworld::app::sources::LIVENESS_MS_PS;
 use ccworld::app::state::FLASH_MS;
@@ -141,6 +141,24 @@ pub(crate) fn any_line(r: &mut Rng, seed: u64, huge: u32) -> Line {
         14..=15 => Line::Torn(seed),
         16..=17 => Line::Garbage(seed),
         _ => Line::Huge(1 + r.below(huge)),
+    }
+}
+
+/// Words a terminal gives for why switching windows does not work.
+const REMOTE_WORDS: [&str; 3] = [
+    "remote control is off in kitty",
+    "no kitty socket",
+    "港 no window to reach",
+];
+
+/// Any change in the terminal's behaviour but its text scaling, which is the swarm's to give.
+pub(crate) fn any_fault(r: &mut Rng) -> Fault {
+    match r.below(16) {
+        0..=2 => Fault::SwitchFails(r.below(2) == 0),
+        3..=5 => Fault::NotifyFails(r.below(2) == 0),
+        6..=8 => Fault::Remote([REMOTE_WORDS[pick(r, 3)], ""][pick(r, 2)].to_string()),
+        9..=14 => Fault::Focus([FocusMode::Empty, FocusMode::Own, FocusMode::Never][pick(r, 3)]),
+        _ => Fault::PresentFails,
     }
 }
 
