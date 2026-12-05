@@ -362,7 +362,7 @@ test('a local run with more mutants than the cap exits 3 and runs none', () => {
   );
   const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
   assert.equal(r.status, 3, r.stderr);
-  assert.match(r.stdout, /151 mutants, about 16 min/);
+  assert.match(r.stdout, /151 mutants, about 19 min/);
   assert.match(r.stderr, /too big to run locally/);
   assert.equal(existsSync(join(dir, 'ran')), false);
 });

@@ -63,6 +63,9 @@ const cargoEnv = {
 // without sampling or skipping any.
 const LOCAL_MAX_MUTANTS = 150;
 const SECONDS_PER_MUTANT = 6;
+// The baseline build and the tree copy that run before the first mutant, measured at 3 minutes;
+// the estimate below is per mutant and leaves them out.
+const BASELINE_MINUTES = 3;
 const TOO_BIG = 3;
 
 const git = (args, { diffExit = false } = {}) => {
@@ -76,6 +79,11 @@ const git = (args, { diffExit = false } = {}) => {
 const top = git(['rev-parse', '--show-toplevel'])?.trim();
 if (!top) bail('not inside a git work tree');
 process.chdir(top);
+// A stale origin/main would make the diff include changes already merged, so fetch first. Offline
+// the local origin/main is used, with a warning.
+if (spawnSync('git', ['fetch', '-q', 'origin', 'main'], { stdio: 'ignore' }).status !== 0) {
+  console.error('mutation-gate: warning: could not fetch origin/main; using the local origin/main');
+}
 const mergeBase = git(['merge-base', base, 'HEAD'])?.trim();
 if (!mergeBase) bail('no merge base against ' + base);
 
@@ -212,7 +220,7 @@ if (diff.trim() === '') {
 
 if (localJobs && !shardMatch) {
   const n = countMutants();
-  console.log(`mutation-gate: ${n} mutants, about ${Math.ceil((n * SECONDS_PER_MUTANT) / 60)} min`);
+  console.log(`mutation-gate: ${n} mutants, about ${Math.ceil((n * SECONDS_PER_MUTANT) / 60) + BASELINE_MINUTES} min`);
   if (n > LOCAL_MAX_MUTANTS) {
     console.error(`mutation-gate: more than ${LOCAL_MAX_MUTANTS} mutants is too big to run locally; split the change or tell the coordinator. Nothing was run or sampled.`);
     process.exit(TOO_BIG);
