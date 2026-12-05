@@ -326,3 +326,99 @@ fn coarse_ambient_changed_cells_are_pinned() {
         "pinned 10.2%, measured {share} per mille"
     );
 }
+
+#[test]
+fn the_full_fleet_carries_its_times_and_numbers() {
+    let view = full_fleet(NOW_MS, true);
+    let at = |i: usize| &view.ships[i];
+    assert_eq!(
+        at(4).activity,
+        Activity::Error {
+            message: "request failed".to_string(),
+            since_ms: NOW_MS - 90_000
+        }
+    );
+    assert_eq!(
+        at(7).activity,
+        Activity::Limited {
+            resets_at_s: NOW_MS / 1000 + 3_600,
+            since_ms: NOW_MS - 120_000
+        }
+    );
+    let blocked = |i: usize| match at(i).activity {
+        Activity::Blocked { since_ms, .. } => since_ms,
+        _ => 0,
+    };
+    assert_eq!(blocked(9), NOW_MS - 39_000);
+    assert_eq!(blocked(11), NOW_MS - 41_000);
+    assert_eq!(at(5).pid, 1005);
+    assert_eq!(at(0).turn_started_ms, Some(NOW_MS - 20_000));
+    let limit = view.plan_limit.clone().unwrap_or_else(|| unreachable!());
+    assert_eq!(limit.resets_at_s, NOW_MS / 1000 + 3_600);
+}
+
+#[test]
+fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
+    let frames = STARTUP_FRAMES + 3;
+    let got = measure_profile(frames, Profile::Full);
+    let view = |arrived| full_fleet(NOW_MS, arrived);
+    let (before, after) = (view(false), view(true));
+    let caps = Caps { text_scale: true };
+    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
+    let mut composer = Composer::new();
+    let mut prev: Option<Frame> = None;
+    for i in 0..frames {
+        let (t_ms, now_ms) = tick_times(i);
+        let input = ComposeInput {
+            view: if i >= STARTUP_FRAMES { &after } else { &before },
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms,
+            offset_at: offset,
+            t_ms,
+            sea_ice: SeaIce::Auto,
+        };
+        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let mut out = Vec::new();
+        let cells = diff(prev.as_ref(), &frame, caps, &mut out) as u64;
+        assert_eq!(
+            (got[i as usize].1, got[i as usize].2),
+            (cells, out.len() as u64),
+            "frame {i}"
+        );
+        prev = Some(frame);
+    }
+}
+
+#[test]
+fn the_full_lines_report_the_recorded_and_the_start_up_frames_apart() {
+    let mut out = Vec::new();
+    assert!(run_bench(3, &mut out).is_ok());
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let all = measure_profile(STARTUP_FRAMES + 3, Profile::Full);
+    let (start, recorded) = all.split_at(STARTUP_FRAMES as usize);
+    let tail = |of: &[Sample], last: fn(&Stats) -> u64, cells: fn(&Stats) -> u64| {
+        let c = stats(&mut of.iter().map(|s| s.1).collect::<Vec<_>>());
+        let b = stats(&mut of.iter().map(|s| s.2).collect::<Vec<_>>());
+        (cells(&c), last(&c), b.mean)
+    };
+    let (mean, p95, bytes) = tail(recorded, |c| c.p95, |c| c.mean);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("full · frames 3"))
+        .unwrap_or("");
+    assert!(
+        line.contains(&format!("changed cells {mean}/{p95} · bytes {bytes}/")),
+        "{line}"
+    );
+    let (mean, max, bytes) = tail(start, |c| c.max, |c| c.mean);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("full · start-up"))
+        .unwrap_or("");
+    assert!(
+        line.contains(&format!("changed cells {mean}/{max} · bytes {bytes}/")),
+        "{line}"
+    );
+}

@@ -112,6 +112,46 @@ mod tests {
     }
 
     #[test]
+    fn the_resting_ships_began_resting_a_minute_and_ten_minutes_ago() {
+        let view = fleet(true);
+        assert_eq!(
+            view.ships[DONE].activity,
+            Activity::Done {
+                since_ms: NOW_MS - 60_000
+            }
+        );
+        assert_eq!(
+            view.ships[ANCHORED].activity,
+            Activity::Anchored {
+                since_ms: NOW_MS - 600_000
+            }
+        );
+    }
+
+    /// FNV-1a 64 of a frame's pixels.
+    fn hash(f: &RgbFrame) -> u64 {
+        f.px.iter()
+            .flat_map(|p| [p.r, p.g, p.b])
+            .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    #[test]
+    fn the_first_middle_and_last_frames_are_pinned() {
+        let all = frames();
+        let got = [hash(&all[0]), hash(&all[20]), hash(&all[39])];
+        assert_eq!(
+            got,
+            [
+                64_977_591_162_687_525,
+                9_257_571_925_909_151_125,
+                943_696_286_433_938_985
+            ]
+        );
+    }
+
+    #[test]
     fn eight_seconds_of_fine_frames_that_move() {
         let all = frames();
         assert_eq!(all.len(), 40);
