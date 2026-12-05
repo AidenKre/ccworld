@@ -2,6 +2,8 @@
 //! switch that fails, and `q` and Ctrl-C from each screen. It must not know how the world is
 //! built.
 
+use ccworld::app::run::TICK_MS;
+use ccworld::app::state::FLASH_MS;
 use ccworld_term::Key;
 use ccworld_term::tty::LEAVE;
 
@@ -55,31 +57,39 @@ fn the_arrows_walk_as_h_j_k_and_l_do() {
     }
 }
 
-/// R40: going right or left visits every ship and wraps, and left undoes right.
-#[test]
-fn going_sideways_visits_every_ship_wraps_and_is_undone_by_the_other_way() {
-    let right = walk(&[Key::Right; 3]);
-    let mut visited = right[..3].to_vec();
-    visited.sort_unstable();
-    let mut all = NAMES.to_vec();
-    all.sort_unstable();
-    assert_eq!(visited, all);
-    assert_eq!(right[3], right[0], "the fourth step wraps to the first");
-    let back = walk(&[Key::Right, Key::Left]);
-    assert_eq!(back[2], back[0]);
-    let left = walk(&[Key::Left; 3]);
-    assert_eq!(left[3], left[0]);
-    assert_eq!(left[1], right[2], "left walks the way right came");
+/// The ship chosen after `key`, from the ship `name`: the walk first goes right until `name`
+/// is chosen.
+fn from(name: &str, key: Key) -> &'static str {
+    let mut w = three();
+    for _ in 0..NAMES.len() {
+        if chosen(&w) == name {
+            break;
+        }
+        w.press(Key::Right);
+        w.advance(400);
+    }
+    assert_eq!(chosen(&w), name);
+    w.press(key);
+    w.advance(400);
+    chosen(&w)
 }
 
-/// R40: up from the top ship and down from the bottom one wrap to another ship; the keys
-/// never leave the selection stuck at an edge.
+/// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
+/// the edges. In this layout `lantern` is top and left, `anchorage` middle and `harbour`
+/// right and low; rows are (from, right, left, up, down).
 #[test]
-fn going_up_from_the_top_or_down_from_the_bottom_wraps_to_another_ship() {
-    let up = walk(&[Key::Up]);
-    assert_ne!(up[1], up[0], "{up:?}");
-    let to_the_end = walk(&[Key::Char('l'), Key::Down]);
-    assert_ne!(to_the_end[2], to_the_end[1], "{to_the_end:?}");
+fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
+    let table = [
+        ("lantern", "anchorage", "harbour", "harbour", "harbour"),
+        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        ("harbour", "lantern", "anchorage", "lantern", "lantern"),
+    ];
+    for (name, right, left, up, down) in table {
+        assert_eq!(from(name, Key::Right), right, "right of {name}");
+        assert_eq!(from(name, Key::Left), left, "left of {name}");
+        assert_eq!(from(name, Key::Up), up, "up from {name}");
+        assert_eq!(from(name, Key::Down), down, "down from {name}");
+    }
 }
 
 /// R40: with one ship the arrows and letters change nothing, and no window is asked for.
@@ -104,6 +114,7 @@ fn with_one_ship_every_direction_key_keeps_it_selected() {
         w.sees(PANEL_ROW, "harbour ── idle");
         assert!(!w.app.quit_requested());
     }
+    assert_eq!(w.term.switches, [], "no window switch was asked for");
 }
 
 /// R40: with no ship the arrows do nothing and the panel goes on saying so.
@@ -138,7 +149,10 @@ fn a_switch_that_fails_flashes_its_reason_for_five_seconds_and_visits_nothing() 
     w.shows("harbour done");
     w.term.switch_error = Some("no window".to_string());
     w.press(Key::Enter);
-    w.advance(1_000);
+    // One tick hands the key over; the terminal's answer reaches the app at the next, which
+    // raises the flash.
+    w.advance(2 * TICK_MS);
+    let raised = w.now.get();
     let words = "could not switch: no window";
     assert!(
         w.term.screen.find(words).is_some(),
@@ -146,9 +160,13 @@ fn a_switch_that_fails_flashes_its_reason_for_five_seconds_and_visits_nothing() 
         w.brief("no flash", &[])
     );
     w.shows("harbour done");
-    w.advance(3_000);
-    assert!(w.term.screen.find(words).is_some());
-    w.advance(3_000);
+    w.advance_to(raised + FLASH_MS - 1);
+    assert!(
+        w.term.screen.find(words).is_some(),
+        "{}",
+        w.brief("flash gone early", &[])
+    );
+    w.advance_to(raised + FLASH_MS + TICK_MS);
     assert!(
         w.term.screen.find(words).is_none(),
         "{}",
@@ -201,6 +219,19 @@ fn q_in_the_settings_screen_closes_it_without_quitting() {
     assert!(!w.app.quit_requested());
     assert!(w.term.screen.find("sea ice follows").is_none());
     w.shows("harbour");
+}
+
+/// R60: Ctrl-C in the settings screen quits and gives the terminal back.
+#[test]
+fn ctrl_c_in_the_settings_screen_quits_and_gives_the_terminal_back() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(2_000);
+    w.press(Key::Char('s'));
+    w.advance(1_000);
+    w.shows("sea ice follows");
+    leaves_by(&mut w, Key::CtrlC);
 }
 
 /// R43: in the rename editor `q` is a letter, Esc cancels it, Ctrl-C cancels it too, and only a
