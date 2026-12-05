@@ -27,6 +27,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::frost::entries());
     all.extend(super::sweep::entries());
     all.extend(super::dory::entries());
+    all.extend(super::catch::entries());
     all
 }
 
@@ -72,6 +73,7 @@ mod tests {
                 "freeze-over",
                 "compaction-sweep",
                 "dories",
+                "catch-levels",
             ]
         );
     }

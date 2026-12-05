@@ -4,6 +4,8 @@
 //! Must not know: sessions, files, cells, where a subagent count comes from.
 
 #[cfg(test)]
+mod fleet_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
@@ -19,6 +21,12 @@ use super::ship::hull_len;
 
 /// The most dories drawn for one ship.
 pub const MAX_DORIES: usize = 12;
+/// The most dories drawn across the whole fleet. Each costs about 55 bytes a frame in the
+/// benchmark, and twelve ships at `MAX_DORIES` each (144 dories) took the frame from 39.9 KB
+/// to 47.7 KB against a 40 KB budget.
+pub const FLEET_DORIES: usize = 6;
+// One ship never gets more than the fleet cap, so its `Crew` always has room.
+const _: () = assert!(FLEET_DORIES <= MAX_DORIES);
 /// How long a dory takes to row between the hull and its fishing spot, in milliseconds.
 pub const ROW_MS: u64 = 2_000;
 
@@ -146,25 +154,55 @@ impl Crews {
     }
 
     /// Moves every crew to `t_ms` and writes it into each draw's `fx.crew`. A ship wants
-    /// one dory per subagent up to `MAX_DORIES`, and none while it is underway: they all
-    /// ride aboard at once. Ships missing from `draws` are forgotten.
+    /// one dory per subagent, and none while it is underway: they all ride aboard at once.
+    /// The fleet's dories go out in the order of the ships' keys, so a ship keeps its dory
+    /// when another appears earlier in `draws`. Ships missing from `draws` are forgotten.
     pub fn advance(&mut self, draws: &mut [ShipDraw], t_ms: u64) {
         let dt = self.last_ms.map_or(0, |last| t_ms.saturating_sub(last));
         self.last_ms = Some(t_ms);
         self.crews
             .retain(|key, _| draws.iter().any(|d| d.key == *key));
-        for d in draws.iter_mut() {
+        let mut order: Vec<usize> = (0..draws.len()).collect();
+        order.sort_by_key(|&i| draws[i].key);
+        let wants: Vec<usize> = order
+            .iter()
+            .map(|&i| {
+                let d = &draws[i];
+                let n = usize::try_from(d.fx.subagents).unwrap_or(usize::MAX);
+                if d.fx.underway { 0 } else { n }
+            })
+            .collect();
+        let mut shares = vec![0; draws.len()];
+        for (&i, share) in order.iter().zip(fair_shares(&wants, FLEET_DORIES)) {
+            shares[i] = share;
+        }
+        for (d, share) in draws.iter_mut().zip(shares) {
             let crew = self.crews.entry(d.key).or_default();
             if d.fx.underway {
                 *crew = Crew::default();
             } else {
-                let wanted = usize::try_from(d.fx.subagents).unwrap_or(MAX_DORIES);
                 crew.step(dt);
-                crew.steer(wanted.min(MAX_DORIES));
+                crew.steer(share);
             }
             d.fx.crew = *crew;
         }
     }
+}
+
+/// How many of `cap` dories each ship gets: one at a time to each ship still wanting more,
+/// in turn, so a busy ship does not leave the others none.
+fn fair_shares(wants: &[usize], cap: usize) -> Vec<usize> {
+    let mut got = vec![0; wants.len()];
+    let mut left = cap;
+    while left > 0 && got.iter().zip(wants).any(|(g, w)| g < w) {
+        for (g, w) in got.iter_mut().zip(wants) {
+            if left > 0 && *g < *w {
+                *g += 1;
+                left -= 1;
+            }
+        }
+    }
+    got
 }
 
 /// The size of a dory at `view`'s zoom: 7, 5 or 3 pixels long.
@@ -228,14 +266,11 @@ pub fn paint_dory(c: &mut Canvas, at: (i32, i32), facing_right: bool, size: i32)
 fn spot(key: u64, j: usize, hull: Fx) -> (Fx, Fx, bool) {
     let h = hash2(key, i32::try_from(j).unwrap_or(0), 0);
     let reach = i32::try_from(h % 35).unwrap_or(0) + 6;
-    let side = if (h >> 16) & 1 == 0 { -1 } else { 1 };
+    let east = (h >> 16) & 1 == 1;
+    let side = if east { 1 } else { -1 };
     let dy = i32::try_from((h >> 8) & 0xff).unwrap_or(0) % 31 - 14;
     let outward = (h >> 17) & 1 == 0;
-    (
-        fx(side * reach) + side * hull / 2,
-        fx(dy),
-        (side > 0) == outward,
-    )
+    (fx(side * reach) + side * hull / 2, fx(dy), east == outward)
 }
 
 /// How far a fishing dory is off its spot, in world units, `ms` into the scene clock.

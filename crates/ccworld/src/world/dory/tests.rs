@@ -7,19 +7,19 @@ use super::super::fleet_draw::{DrawnShip, ShipDraw};
 use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len};
 use super::{
-    BOB_MS, Crew, Crews, DRIFT_STEP_MS, DoryPhase, MAX_DORIES, ROW, ROW_MS, SWAY_MS, dory_size,
-    drift, paint_dories, paint_dory, spot,
+    BOB_MS, Crew, Crews, DRIFT_STEP_MS, DoryPhase, FLEET_DORIES, MAX_DORIES, ROW, ROW_MS, SWAY_MS,
+    dory_size, drift, paint_dories, paint_dory, spot,
 };
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);
 const HULL: Rgb = Rgb::new(128, 90, 56);
-const LOW: DoryPhase = DoryPhase::Lowering { ms: 0 };
+pub(super) const LOW: DoryPhase = DoryPhase::Lowering { ms: 0 };
 
 fn black(view: &View) -> Canvas {
     Canvas::new(view.w, view.h)
 }
 
-fn ship(subagents: u32, key: u64) -> ShipDraw {
+pub(super) fn ship(subagents: u32, key: u64) -> ShipDraw {
     ShipDraw {
         look: ShipLook {
             rig: Rig::Brig,
@@ -48,7 +48,7 @@ fn phases(draws: &[ShipDraw]) -> [DoryPhase; MAX_DORIES] {
     draws[0].fx.crew.phases
 }
 
-fn count(draws: &[ShipDraw], want: DoryPhase) -> usize {
+pub(super) fn count(draws: &[ShipDraw], want: DoryPhase) -> usize {
     phases(draws).iter().filter(|p| **p == want).count()
 }
 
@@ -64,14 +64,14 @@ fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
 }
 
 /// The dories of `s` with every one in `phase`, drawn at scene time `t`.
-fn dories(view: &View, s: &mut ShipDraw, phase: DoryPhase, t: Fx) -> Vec<(i32, i32)> {
+pub(super) fn dories(view: &View, s: &mut ShipDraw, phase: DoryPhase, t: Fx) -> Vec<(i32, i32)> {
     s.fx.crew = Crew {
         phases: [phase; MAX_DORIES],
     };
     paint_dories(&mut black(view), view, s, &drawn_for(view, s), t)
 }
 
-fn at_ms(ms: i32) -> Fx {
+pub(super) fn at_ms(ms: i32) -> Fx {
     ms * 256 / 1000
 }
 
@@ -174,14 +174,14 @@ fn a_finished_subagent_hauls_the_last_dory_aboard_two_seconds_later() {
 }
 
 #[test]
-fn no_more_than_twelve_dories_are_ever_lowered() {
+fn no_more_than_the_fleet_cap_of_dories_are_ever_lowered() {
     let mut crews = Crews::new();
     let mut draws = [ship(30, 1)];
     crews.advance(&mut draws, 0);
-    assert_eq!(count(&draws, DoryPhase::Aboard), 0);
+    assert_eq!(count(&draws, DoryPhase::Aboard), MAX_DORIES - FLEET_DORIES);
     draws[0].fx.subagents = u32::MAX;
     crews.advance(&mut draws, 100);
-    assert_eq!(count(&draws, DoryPhase::Aboard), 0);
+    assert_eq!(count(&draws, DoryPhase::Aboard), MAX_DORIES - FLEET_DORIES);
 }
 
 #[test]

@@ -11,6 +11,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
+use super::catch::paint_catch;
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
@@ -213,6 +214,7 @@ pub fn paint_fleet_cached(
     let mut order: Vec<usize> = (0..ships.len()).collect();
     order.sort_by_key(|&i| ships[i].y);
     let mut drawn = vec![None; ships.len()];
+    let mut dories = vec![Vec::new(); ships.len()];
     let mut used = Vec::with_capacity(ships.len());
     for i in order {
         let draw = &ships[i];
@@ -222,12 +224,13 @@ pub fn paint_fleet_cached(
             swept_look(&draw.look, &draw.fx),
         );
         let d = ship_on_sea(canvas, view, draw, &mut built, time);
-        paint_dories(canvas, view, draw, &d, time);
+        dories[i] = paint_dories(canvas, view, draw, &d, time);
         drawn[i] = Some(d);
         used.push(built);
     }
     cache.kept = used;
     let drawn: Vec<DrawnShip> = drawn.into_iter().flatten().collect();
+    paint_catch(canvas, view, ships, &drawn, &dories, time);
     for (draw, d) in ships.iter().zip(&drawn) {
         if let Some(ms) = draw.fx.error_ms {
             paint_flare(canvas, view, d, ms);
