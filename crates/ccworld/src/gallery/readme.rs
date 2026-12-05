@@ -8,6 +8,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// The manifest's file name in `docs/media/`: what `make readme-media` made, as hashes.
+const MANIFEST: &str = "manifest.txt";
 /// The most one GIF may take, and the most all of them may take together, in bytes: 1.5 MiB
 /// and 8 MiB.
 const BUDGET: (usize, usize) = (1536 * 1024, 8 * 1024 * 1024);
@@ -130,20 +132,45 @@ fn halved(frame: &RgbFrame) -> RgbFrame {
     RgbFrame { width, height, px }
 }
 
-/// The bytes of `media`'s GIF: `entry`'s frames cropped, halved if asked, then scaled, at the
-/// entry's rate.
-fn encode(media: &Media, entry: &Entry) -> Vec<u8> {
+/// The bytes of `media`'s GIF: `frames` cropped, halved if asked, then scaled, at `fps`.
+fn encode(media: &Media, fps: u16, frames: &[RgbFrame]) -> Vec<u8> {
     let shape = |f: &RgbFrame| {
         let f = cropped(f, media.crop);
         upscale(&if media.half { halved(&f) } else { f }, media.scale)
     };
     let every = media.every.max(1);
-    let frames: Vec<RgbFrame> = (entry.frames)()
+    let shaped: Vec<RgbFrame> = frames
         .iter()
         .step_by(usize::from(every))
         .map(shape)
         .collect();
-    encode_gif(&frames, delay_cs(entry.fps).saturating_mul(every))
+    encode_gif(&shaped, delay_cs(fps).saturating_mul(every))
+}
+
+/// FNV-1a over `bytes`: a hash that never changes between Rust versions, unlike `DefaultHasher`.
+fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
+    bytes.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// A hash of every pixel of `frames`, so a changed scene shows without encoding a GIF.
+fn frames_hash(frames: &[RgbFrame]) -> u64 {
+    fnv(frames.iter().flat_map(|f| {
+        let size = [f.width.to_le_bytes(), f.height.to_le_bytes()].concat();
+        let px: Vec<u8> = f.px.iter().flat_map(|c| [c.r, c.g, c.b]).collect();
+        size.into_iter().chain(px)
+    }))
+}
+
+/// The manifest line of one picture: its file stem, the hash of its GIF's bytes and the hash
+/// of the frames it was made from.
+fn manifest_line(file: &str, gif: &[u8], frames: &[RgbFrame]) -> String {
+    format!(
+        "{file} gif={:016x} frames={:016x}\n",
+        fnv(gif.iter().copied()),
+        frames_hash(frames)
+    )
 }
 
 /// Why `sizes` (file stem, bytes) break the budget, or `None` when they fit.
@@ -171,15 +198,19 @@ fn write_media(
 ) -> io::Result<()> {
     fs::create_dir_all(out_dir)?;
     let mut sizes = Vec::new();
+    let mut manifest = String::new();
     for m in media {
         let entry = entries
             .iter()
             .find(|e| e.name == m.entry)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, m.entry))?;
-        let gif = encode(m, entry);
+        let frames = (entry.frames)();
+        let gif = encode(m, entry.fps, &frames);
         fs::write(out_dir.join(format!("{}.gif", m.file)), &gif)?;
+        manifest.push_str(&manifest_line(m.file, &gif, &frames));
         sizes.push((m.file, gif.len()));
     }
+    fs::write(out_dir.join(MANIFEST), manifest)?;
     match over_budget(&sizes, budget) {
         Some(why) => Err(io::Error::other(why)),
         None => Ok(()),
@@ -188,7 +219,10 @@ fn write_media(
 
 #[cfg(test)]
 mod tests {
-    use super::{BUDGET, MEDIA, Media, over_budget, registry, run_readme, write_media};
+    use super::{
+        BUDGET, MANIFEST, MEDIA, Media, manifest_line, over_budget, registry, run_readme,
+        write_media,
+    };
     use crate::gallery::{Entry, Rgb, RgbFrame};
     use crate::testutil::TempDir;
     use std::collections::BTreeSet;
@@ -328,22 +362,34 @@ mod tests {
         }
         assert_eq!(over_budget(&sizes, BUDGET), None);
         let on_disk = fs::read_dir(media_dir()).unwrap().count();
-        assert_eq!(on_disk, MEDIA.len(), "nothing else in docs/media");
+        assert_eq!(
+            on_disk,
+            MEDIA.len() + 1,
+            "only the pictures and the manifest"
+        );
     }
 
     #[test]
-    fn the_committed_pictures_are_what_the_export_writes() {
-        let dir = TempDir::new("readme-export");
-        run_readme(dir.path()).unwrap();
+    fn the_committed_pictures_and_their_frames_match_the_manifest() {
+        let manifest = fs::read_to_string(media_dir().join(MANIFEST)).unwrap();
+        let entries = registry();
+        let mut want = String::new();
         for m in &MEDIA {
-            let name = format!("{}.gif", m.file);
-            let fresh = fs::read(dir.path().join(&name)).unwrap();
-            let committed = fs::read(media_dir().join(&name)).unwrap();
-            assert!(
-                fresh == committed,
-                "{name} is stale: run `make readme-media`"
-            );
+            let gif = fs::read(media_dir().join(format!("{}.gif", m.file))).unwrap();
+            let entry = entries.iter().find(|e| e.name == m.entry).unwrap();
+            want.push_str(&manifest_line(m.file, &gif, &(entry.frames)()));
         }
+        assert!(
+            manifest == want,
+            "docs/media is stale: run `make readme-media`"
+        );
+    }
+
+    #[test]
+    fn run_readme_fails_when_the_directory_cannot_be_made() {
+        let dir = TempDir::new("readme-file");
+        let file = dir.write("file", "x");
+        assert!(run_readme(&file.join("sub")).is_err());
     }
 
     #[test]
