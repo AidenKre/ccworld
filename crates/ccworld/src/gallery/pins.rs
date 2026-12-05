@@ -5,10 +5,11 @@
 //! Must not know: how an entry draws. It sees only the frames an entry returns.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
-use super::{RgbFrame, registry};
+use super::{Rgb, RgbFrame, registry};
 use crate::world::weather::SNOW_STEP_MS;
 
 /// What an entry promises about its ticks.
@@ -80,10 +81,12 @@ fn pin_path(name: &str) -> PathBuf {
 
 /// The pin text for `frames`: one hash per tick.
 fn pin_text(frames: &[RgbFrame]) -> String {
-    frames
-        .iter()
-        .map(|f| format!("{:016x}\n", hash(f)))
-        .collect()
+    let mut out = String::new();
+    for f in frames {
+        // Writing into a String cannot fail.
+        writeln!(out, "{:016x}", hash(f)).ok();
+    }
+    out
 }
 
 /// Compares the frames with the pin file, or rewrites it when `CCWORLD_REPIN` is set (a
@@ -281,7 +284,7 @@ fn the_flicker_budget_is_a_twentieth_of_the_picture() {
     let f = RgbFrame {
         width: 10,
         height: 10,
-        px: vec![Default::default(); 100],
+        px: vec![Rgb::default(); 100],
     };
     assert_eq!(flicker_budget(&f), 5);
     assert_eq!(pin_text(&[f]).len(), 17);
