@@ -11,6 +11,7 @@ mod tests;
 
 use crate::model::types::{Activity, Context, FleetView, Session, Zone};
 use crate::ui::fx::FxClock;
+use crate::world::dory::Crews;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::layout::{Area, Layout};
@@ -92,6 +93,8 @@ pub struct Harbour {
     pub fx: FxClock,
     /// Each ship's voyage between slots.
     pub motion: Motion,
+    /// The dories each ship has out.
+    pub crews: Crews,
 }
 
 /// The ships of one frame.

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::ui::labels::corners;
+use crate::world::dory::DoryPhase;
 use crate::world::fixed::Fx;
 use crate::world::geo::View;
 
@@ -287,4 +288,25 @@ fn only_a_ship_at_least_half_in_gets_a_label_corners_a_position_and_the_spotligh
     let (_, sprites) = sailed(&mut h, &late, 2 * T0);
     let spot = boxes(&sprites, 2 * T0)[0].spot;
     assert_eq!(c.scenes[0].1.beam_end(), Some(spot));
+}
+
+#[test]
+fn a_ghost_sailing_off_carries_no_dories_but_the_ship_in_port_keeps_its_own() {
+    let v = view(vec![session("s1", "api", Activity::Working)]);
+    let mut port = ship_draws(&v, &mut Harbour::default(), 0).placed;
+    port[0].draw.fx.subagents = 2;
+    port[0].draw.fx.underway = false;
+    let mut ghost = port[0].draw.clone();
+    ghost.key += 1;
+    let mut crews = Crews::default();
+    let mut sprites = Vec::new();
+    for t in [0, 1_000, 2_000, 3_000] {
+        sprites = with_crews(&mut crews, &port, vec![ghost.clone()], t);
+    }
+    let out = |d: &ShipDraw| {
+        let out = d.fx.crew.phases.iter().filter(|p| **p == DoryPhase::Out);
+        out.count()
+    };
+    assert_eq!((out(&sprites[0]), out(&sprites[1])), (2, 0));
+    assert!(sprites[1].fx.underway && !sprites[0].fx.underway);
 }
