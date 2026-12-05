@@ -311,6 +311,12 @@ impl Machine {
             a.results.remove(0);
         }
         a.results.push((call, ev.ts));
+        // Events go in time order (R12): a result older than an end of its turn or its agent
+        // cannot undo it, and Done and Error clear only by a visit or new work (R16).
+        let ended = |i: usize| self.answered[i].ended.is_some_and(|e| ev.ts < e);
+        if ended(0) || ended(at(ev.agent)) {
+            return;
+        }
         let resolves = |b: &Block| b.agent == ev.agent && b.since <= ev.ts;
         let own = self
             .blocks
