@@ -18,7 +18,7 @@ use crate::ui::compose::{ComposeInput, Composer};
 
 pub mod live;
 
-mod full;
+pub(crate) mod full;
 
 #[cfg(test)]
 mod tests;
