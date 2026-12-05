@@ -10,6 +10,7 @@
 //! Must not know: files, the app or the screen.
 
 mod machine;
+mod reshape;
 mod slot;
 
 use ccworld::app::run::TICK_MS;
@@ -146,6 +147,11 @@ impl Oracle {
             }
             Step::File { slot, kind } => self.file(slot, kind),
             Step::Transcript { slot, line } => self.transcript(slot, line),
+            Step::Stray { .. }
+            | Step::Events { .. }
+            | Step::Age { .. }
+            | Step::Snapshot { .. }
+            | Step::Zone(_) => self.reshape(step),
         }
     }
 
@@ -193,6 +199,9 @@ impl Oracle {
     /// A transcript line came for `slot`.
     fn transcript(&mut self, slot: u8, line: Line) {
         let now = self.now;
+        if matches!(line, Line::TurnEnd | Line::NoQuota | Line::Model(3)) {
+            return self.lose("a transcript line the state machine may read as a turn's end");
+        }
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
             if matches!(line, Line::Error | Line::Limit) {
                 self.lose("a transcript line came for a session that is not there");
@@ -337,7 +346,13 @@ impl Oracle {
     /// everything it could have changed, bar a rate limit's wait.
     fn hook(&mut self, slot: u8, ev: Ev) {
         let now = self.now;
-        if matches!(ev, Ev::Junk(_)) {
+        let torn = self.slots.get(usize::from(slot)).is_some_and(|s| s.torn);
+        if matches!(ev, Ev::Junk(_) | Ev::Hostile(_)) {
+            // Whether a hostile shape is written at all differs, and so does whether it ends a
+            // tear.
+            if torn && matches!(ev, Ev::Hostile(_)) {
+                self.lose("a hostile payload followed a torn line");
+            }
             return;
         }
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
@@ -477,6 +492,8 @@ impl Oracle {
     }
 }
 
+#[cfg(test)]
+mod files_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
