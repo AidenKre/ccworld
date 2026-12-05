@@ -259,5 +259,5 @@ looks.
 | Animations | ship look changes with the state | R32 | src/ui/ships/tests.rs::done_furls_with_a_gold_lantern_and_a_cable | animation |
 | Animations | ships bob one pixel | R39 | src/world/frost/tests.rs::a_frozen_ship_does_not_bob_and_a_free_one_does | animation |
 | Animations | ambient motion changes few pixels between frames | R60 | src/world/catch/tests.rs::a_heavy_ship_changes_few_pixels_between_frames_and_stays_in_its_box | animation |
-| Animations | every effect on a running app clock, end to end | R39 | tests/scenarios/effects.rs::every_effect_runs_on_the_apps_clock_appears_and_ends | scenario |
+| Animations | every effect on a running app clock, end to end | R39 | GAP: only the effect words and rule 6 are covered (tests/scenarios/effects.rs::effect_words_come_and_go_on_the_apps_clock_within_rule_6); that the effects are drawn is not (task hA7) | scenario |
 | Animations | the real picture in kitty | R39 | scripts/live-kitty.sh | real-session |

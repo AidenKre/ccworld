@@ -1,6 +1,7 @@
 //! One story that runs the app's own clock through the trigger of each visible effect and
-//! checks that it appears, ends, and leaves the frames inside the rule 6 budget once settled.
-//! It must not know how the world is built.
+//! checks the words each one puts up and takes down, and that the frames stay inside the rule 6
+//! budget once settled. It does not check that the effects are drawn. It must not know how the
+//! world is built.
 
 use super::rate_limit_line;
 use super::world::{PANEL_ROW, PID, State, World, start};
@@ -15,12 +16,12 @@ fn picture(w: &World) -> Vec<String> {
     (1..PANEL_ROW).map(|r| w.row(r)).collect()
 }
 
-/// R39: on a running clock each effect's trigger moves the picture and the effect ends: the
-/// start-up sail-in, the voyage to the fishing grounds, the alarm and lamp of a blocked ship,
-/// the dories of a subagent, the flare of an error, the freeze of a plan limit and the sail
-/// off of an ended session. Rule 6 is kept on every settled frame throughout.
+/// R39, the words and rule 6 only: on a running clock each effect's trigger puts up its words
+/// and they go again: a blocked ship's permission, an error, a plan limit and an ended session.
+/// Rule 6 is kept on every settled frame throughout. That the effects are drawn (sail-in,
+/// voyage, alarm and lamp, dories, flare, freeze, sail-off) is not checked here.
 #[test]
-fn every_effect_runs_on_the_apps_clock_appears_and_ends() {
+fn effect_words_come_and_go_on_the_apps_clock_within_rule_6() {
     let mut w = World::new("idle", start() - 5_000, true);
     w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());

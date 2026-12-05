@@ -209,11 +209,11 @@ impl World {
         self.fed = 0;
     }
 
-    /// The window becomes `cols` x `rows`: the terminal reports it, and the rules start over on
-    /// the new, blank screen.
+    /// The window becomes `cols` x `rows`: the terminal reports it, and the rules go on with
+    /// their history over the new, blank screen.
     pub(super) fn resize(&mut self, cols: u16, rows: u16) {
         self.term.resize(cols, rows);
-        self.watch = Watch::new(cols, rows, TICK_MS);
+        self.watch.resize(cols, rows);
         self.fed = self.term.writes.len() - 1;
         self.size = (cols, rows);
     }
