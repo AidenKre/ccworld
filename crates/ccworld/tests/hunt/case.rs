@@ -90,6 +90,8 @@ struct Case {
     tool: Vec<&'static str>,
     /// Questions asked so far, so that each has an id of its own.
     asked: u32,
+    /// The number of the question each session last asked; its answer carries the same id.
+    asking: Vec<u32>,
     ticks: u64,
 }
 
@@ -138,6 +140,7 @@ impl Case {
             names: vec![None; 64],
             tool: vec!["Bash"; 64],
             asked: 0,
+            asking: vec![0; 64],
             ticks: 0,
         };
         case.set_hooks(true);
@@ -312,6 +315,7 @@ impl Case {
             Ev::Question => {
                 self.tool[usize::from(slot)] = "AskUserQuestion";
                 self.asked += 1;
+                self.asking[usize::from(slot)] = self.asked;
             }
             Ev::Plan => self.tool[usize::from(slot)] = "ExitPlanMode",
             _ => {}
@@ -330,7 +334,7 @@ impl Case {
             &transcript.display().to_string(),
             self.tool[usize::from(slot)],
             self.name_of(slot),
-            &format!("toolu_{slot}_{}", self.asked),
+            &format!("toolu_{slot}_{}", self.asking[usize::from(slot)]),
         );
         self.hook(&bytes);
     }

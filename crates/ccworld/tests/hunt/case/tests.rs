@@ -128,3 +128,22 @@ fn answering_a_wait_clears_it_whatever_the_tool() {
         assert_eq!(run_case(&steps), None, "{ev:?}");
     }
 }
+
+#[test]
+fn an_answer_carries_the_id_of_its_own_session_question() {
+    // Two sessions ask; the one asked first is answered. The answer must name its own
+    // question, not the latest one asked by anyone, or it clears nothing.
+    let hook = |slot, ev| Step::Hook { slot, ev };
+    let steps = [
+        Step::Start { slot: 1, name: 1 },
+        Step::Start { slot: 2, name: 2 },
+        hook(2, Ev::Prompt),
+        hook(1, Ev::Prompt),
+        hook(2, Ev::Question),
+        hook(1, Ev::Question),
+        hook(2, Ev::Resolve),
+        Step::Wait(1_120),
+        Step::Focus(false),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
