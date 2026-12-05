@@ -28,6 +28,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::sweep::entries());
     all.extend(super::dory::entries());
     all.extend(super::catch::entries());
+    all.extend(super::everything::entries());
     all
 }
 
@@ -74,6 +75,7 @@ mod tests {
                 "compaction-sweep",
                 "dories",
                 "catch-levels",
+                "harbour-everything",
             ]
         );
     }
