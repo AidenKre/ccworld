@@ -294,7 +294,7 @@ impl Case {
             }
             Step::Resize(cols, rows) => {
                 if self.term.resize(cols, rows) {
-                    self.watch = Watch::in_window(cols, rows, TICK_MS);
+                    self.watch.resize(cols, rows);
                     self.fed = 0;
                 }
             }
