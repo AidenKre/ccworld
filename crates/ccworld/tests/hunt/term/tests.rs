@@ -232,3 +232,28 @@ fn a_click_names_a_sent_notice_counting_round_or_one_never_sent() {
         [Input::NotificationClicked { id: "ccw-2".into() }]
     );
 }
+
+#[test]
+fn a_resize_report_of_the_same_size_makes_the_next_frame_paint_whole() {
+    let style = ccworld_term::Style {
+        fg: ccworld_term::Rgb::default(),
+        bg: ccworld_term::Rgb::default(),
+        bold: false,
+    };
+    let frame = Frame::new(6, 3, ccworld_term::Cell::Glyph { ch: 'x', style });
+    for by_bytes in [false, true] {
+        let mut t = HuntTerm::new(6, 3);
+        t.present(&frame).unwrap();
+        let first = t.writes.len();
+        t.present(&frame).unwrap();
+        assert_eq!(t.writes.len(), first, "an unchanged frame writes nothing");
+        if by_bytes {
+            t.feed(b"\x1b[48;3;6;0;0t", 0);
+        } else {
+            t.resize(6, 3);
+        }
+        let _ = t.poll_input(Duration::ZERO);
+        t.present(&frame).unwrap();
+        assert_eq!(t.writes.len(), first + 1, "bytes={by_bytes}");
+    }
+}
