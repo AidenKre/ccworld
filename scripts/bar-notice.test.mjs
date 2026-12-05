@@ -68,14 +68,14 @@ test('empty input is unrecognised', () => {
 test('clean and code-only reports mean no bar change', () => {
   assert.equal(classify('floor-guard: clean\n'), 'none');
   assert.equal(classify(CODE), 'none');
-  assert.equal(run(CODE).status, 1);
+  assert.equal(run(CODE).status, 10);
 });
 
-test('the command exits 0 with the notice on a bar change and 1 on none', () => {
+test('the command exits 0 with the notice on a bar change and 10 on none', () => {
   const changed = spawnSync('node', [SCRIPT], { input: BAR, encoding: 'utf8' });
   assert.equal(changed.status, 0);
   assert.ok(changed.stdout.startsWith('## Bar change'));
   const clean = spawnSync('node', [SCRIPT], { input: 'floor-guard: clean\n', encoding: 'utf8' });
-  assert.equal(clean.status, 1);
+  assert.equal(clean.status, 10);
   assert.equal(clean.stdout, '');
 });

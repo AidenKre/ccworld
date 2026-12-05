@@ -176,9 +176,9 @@ jobs:
         run: rustup toolchain install
 
       # Never red: code violations already fail check-full, and this job only reports the bar.
-      # Only "clean" or a code-violations-only report (notice exit 1) removes the label. A guard
-      # that crashed, or a report nobody recognises, says so in the summary and keeps the label
-      # on, because a missed bar change is worse than a spurious notice.
+      # Only "clean" or a code-violations-only report (notice exit 10) removes the label. Any
+      # other exit, a crash of the guard or of the report check included, says so in the summary
+      # and keeps the label on, because a missed bar change is worse than a spurious notice.
       - name: Report the bar change
         env:
           GH_TOKEN: ${{ github.token }}
@@ -191,7 +191,7 @@ jobs:
           if [ "$guard" -eq 2 ]; then notice=3; fi
           case "$notice" in
             0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
-            1) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
+            10) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
             *)
               {
                 echo "## Bar change unknown"
@@ -200,18 +200,19 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
               ;;
           esac
-          if [ "$notice" -ne 1 ]; then
+          if [ "$notice" -eq 10 ]; then
+            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
+          else
             # A fork's token is read-only, so labelling is best effort.
             gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
             gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          else
-            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
           fi
 
   # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
   # what `make test` does, so test-macos is skipped for it (a skipped required job counts as
   # passed). Every other event runs it. macOS runners are scarce and a queue wait of 15 minutes
-  # stops a job, so each run avoided is one fewer chance of that.
+  # stops a job, so each run avoided is one fewer chance of that. If this job itself fails, the
+  # macOS job runs anyway: a failed gate must not read as "no change".
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -229,7 +230,7 @@ jobs:
           macos=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
-            git diff --name-only "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
+            git diff --name-only --no-renames -z "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
             status=0
             node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
             if [ "$status" -eq 10 ]; then macos=false; fi
@@ -238,7 +239,7 @@ jobs:
 
   test-macos:
     needs: changes
-    if: ${{ needs.changes.outputs.macos == 'true' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

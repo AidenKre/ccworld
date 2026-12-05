@@ -2,8 +2,9 @@
 // bar-notice.mjs: turns the floor guard's report (on stdin) into the bar-review job summary.
 //
 // Usage: node scripts/floor-guard.mjs ... 2>&1 | node scripts/bar-notice.mjs
-// Prints a markdown notice and exits 0 when the report says the bar changed. Exits 1 when the
-// report says it did not, and 3 when the report is not one the guard prints.
+// Prints a markdown notice and exits 0 when the report says the bar changed. Exits 10 when the
+// report says it did not, and 3 when the report is not one the guard prints. Any other exit
+// (a crash of this script exits 1) must be read as unknown, so 10 is the only "no change".
 // It knows the guard's output format and nothing about git or GitHub.
 import { readFileSync } from 'node:fs';
 
@@ -53,14 +54,15 @@ export function classify(report) {
   return 'unknown';
 }
 
-// Exit 0 with the notice on stdout for a bar change, 1 for none, 3 for an unrecognised report
+// Exit 0 with the notice on stdout for a bar change, 10 for none, 3 for an unrecognised report
 // or any failure of this script, so a guard that could not run is never read as "no change".
+// 10 is not 1 because node exits 1 on an uncaught error, such as a broken import.
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     const report = readFileSync(0, 'utf8');
     const kind = classify(report);
     if (kind === 'bar') process.stdout.write(notice(report));
-    process.exit({ bar: 0, none: 1, unknown: 3 }[kind]);
+    process.exit({ bar: 0, none: 10, unknown: 3 }[kind]);
   } catch {
     process.exit(3);
   }
