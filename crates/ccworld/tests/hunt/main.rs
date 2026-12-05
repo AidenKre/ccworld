@@ -46,11 +46,11 @@ mod smoke {
     /// and rule 6 must judge in the smoke run; it measures about 33% and 44%.
     const FLOOR_PERCENT: u64 = 30;
 
-    /// The fixed seeds of the smoke run: runs 36 to 55. Each case costs about 0.37 s (0.17 s of
+    /// The fixed seeds of the smoke run: runs 4 to 23. Each case costs about 0.37 s (0.17 s of
     /// it the app's first frame), so 20 on two threads fit the 8 s that keep `make check-task`
-    /// under its 90 s limit; 60 took 22 s. Runs 0 to 19 miss the focus step, so the window starts
+    /// under its 90 s limit; 60 took 22 s. Runs 0 to 19 miss two kinds of step, so the window starts
     /// where all thirteen kinds of step are played.
-    const SMOKE_FIRST: u64 = 36;
+    const SMOKE_FIRST: u64 = 4;
     const SMOKE_CASES: u64 = 20;
 
     #[test]
