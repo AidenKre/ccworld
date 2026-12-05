@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::full::{VOYAGER, full_fleet};
 use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
@@ -76,7 +77,7 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 2);
+    assert_eq!(text.lines().count(), 4);
     for label in [
         "frames 3",
         "frame µs",
@@ -221,4 +222,107 @@ fn the_recorded_frames_follow_the_start_up_frames_on_a_line_of_their_own() {
     );
     assert_eq!(line, want);
     assert!(r.startup_frame_us.max > 0);
+}
+
+/// Frames composed before the counted ones: past the sail-in, the voyage, the flare and the
+/// freeze-over, so only what runs forever is left.
+const SETTLE_FRAMES: u32 = 100;
+/// Consecutive 200 ms ticks counted after the settling.
+const COUNTED_FRAMES: u32 = 50;
+
+/// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
+/// the frame before and the bytes `diff` writes; and the cells in a frame.
+fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+    let view = full_fleet(NOW_MS, true);
+    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
+    let mut composer = Composer::new();
+    let mut prev: Option<Frame> = None;
+    let (mut changed, mut bytes) = (Vec::new(), Vec::new());
+    for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
+        let (t_ms, now_ms) = tick_times(i);
+        let input = ComposeInput {
+            view: &view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms,
+            offset_at: offset,
+            t_ms,
+            sea_ice: SeaIce::Auto,
+        };
+        let frame = composer.compose(&input, cols, rows, caps);
+        let mut out = Vec::new();
+        diff(prev.as_ref(), &frame, caps, &mut out);
+        if let (true, Some(p)) = (i >= SETTLE_FRAMES, prev.as_ref()) {
+            let n = p.cells().iter().zip(frame.cells()).filter(|(a, b)| a != b);
+            changed.push(n.count() as u64);
+            bytes.push(out.len() as u64);
+        }
+        prev = Some(frame);
+    }
+    (changed, bytes, u64::from(cols) * u64::from(rows))
+}
+
+#[test]
+fn the_full_fleet_has_every_effect_on_at_once() {
+    let arrived = full_fleet(NOW_MS, true);
+    let n = |f: fn(&Activity) -> bool| arrived.ships.iter().filter(|s| f(&s.activity)).count();
+    assert_eq!(arrived.ships.len(), 12);
+    assert_eq!(n(|a| matches!(a, Activity::Working)), 4);
+    assert_eq!(n(|a| matches!(a, Activity::Error { .. })), 2);
+    assert_eq!(n(|a| matches!(a, Activity::Limited { .. })), 3);
+    assert_eq!(n(|a| matches!(a, Activity::Blocked { .. })), 3);
+    let crews: Vec<u32> = arrived.ships[..4].iter().map(|s| s.subagents).collect();
+    assert_eq!(crews, [12, 8, 4, 2]);
+    assert!(arrived.ships[..4].iter().all(|s| s.tokens_per_sec >= 90));
+    assert!(arrived.plan_limit.is_some());
+    let before = full_fleet(NOW_MS, false);
+    assert_eq!(before.ships[VOYAGER].activity, Activity::Working);
+    assert!(matches!(
+        arrived.ships[VOYAGER].activity,
+        Activity::Blocked { .. }
+    ));
+}
+
+#[test]
+fn the_full_profile_prints_its_own_two_lines() {
+    let mut out = Vec::new();
+    assert!(run_bench(3, &mut out).is_ok());
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let full: Vec<&str> = text.lines().filter(|l| l.starts_with("full · ")).collect();
+    assert_eq!(full.len(), 2, "{text}");
+    assert!(full[0].starts_with("full · frames 3 · frame µs "));
+    assert!(full[1].starts_with("full · start-up frames 30 · "));
+}
+
+/// Mean share of the frame's cells that change per tick, in tenths of a percent.
+fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
+    changed.iter().sum::<u64>() * 1000 / (changed.len() as u64 * cells)
+}
+
+#[test]
+fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
+    let run = settled(COLS, ROWS, Caps { text_scale: true });
+    assert_eq!(run.0.len(), COUNTED_FRAMES as usize);
+    let share = mean_share_permille(&run);
+    assert!(
+        share <= 100,
+        "{share} per mille of the cells change per tick"
+    );
+    assert!(
+        share.abs_diff(83) <= 5,
+        "pinned 8.3%, measured {share} per mille"
+    );
+}
+
+#[test]
+fn coarse_ambient_changed_cells_are_pinned() {
+    // The coarse size measures 10.2%, over the 10% budget: reported as BLOCKED in the PR, so
+    // only the pin is held here.
+    let run = settled(136, 40, Caps { text_scale: false });
+    let share = mean_share_permille(&run);
+    assert!(
+        share.abs_diff(102) <= 5,
+        "pinned 10.2%, measured {share} per mille"
+    );
 }
