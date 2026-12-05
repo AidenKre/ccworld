@@ -60,7 +60,8 @@ fn sail(sp: &mut Sprite, d: &Dims, (mx, yt, yb): (i32, i32, i32), half: i32, ton
 }
 
 /// A fore-and-aft sail hanging aft of a mast: `(mx, y1, y2)` are the mast column, the top and
-/// the foot, `w` how far aft the foot reaches.
+/// the foot, `w` how far aft the foot reaches. Shaded like the square sails: the half by the
+/// mast lit, the leech in shadow, a darker foot; and it hangs from a wooden gaff.
 fn fore_and_aft(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
     let quad = [
         pt(mx - 1, y1),
@@ -68,7 +69,19 @@ fn fore_and_aft(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
         pt(mx - w - 1, y2),
         pt(mx - 1, y2),
     ];
-    sp.polygon(&quad, shade(CANVAS, 215));
+    sp.polygon(&quad, shade(CANVAS, 200));
+    let mid = mx - (w / 2).max(1);
+    let lit = [
+        pt(mx - 1, y1 + 1),
+        pt(mid, y1 + 2),
+        pt(mid, y2),
+        pt(mx - 1, y2),
+    ];
+    sp.polygon(&lit, shade(CANVAS, 240));
+    if y2 > y1 + 2 {
+        sp.line((mx - w - 1, y2), (mx - 1, y2), shade(CANVAS, 176));
+    }
+    sp.line((mx - 1, y1), (mx - w, y1 + 2), WOOD);
 }
 
 /// The sloop's gaff mainsail, set in full, reefed to its lower part or furled on its boom.
@@ -82,6 +95,8 @@ fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
         Sails::Half => fore_and_aft(sp, (m.x, m.top + pct(hgt, 46), foot), w),
         Sails::Furled => sp.line((m.x - w, foot), (m.x - 1, foot), shade(CANVAS, 225)),
     }
+    // The boom, under the foot in every state: without it a furled sail floats over the deck.
+    sp.line((m.x - w - 1, foot + 1), (m.x - 1, foot + 1), WOOD);
 }
 
 /// The closest another mast stands to `m`, in columns; the room its yards must share.
@@ -129,17 +144,18 @@ fn square_sails(sp: &mut Sprite, d: &Dims, i: usize, state: Sails) {
     }
 }
 
-/// Square sails or the gaff mainsail, and the jib unless furled.
+/// Square sails or the gaff mainsail, and the jib unless furled. The jib goes on first, so
+/// the foremast's square sails stand whole in front of it and are not cut off at the mast.
 pub(super) fn sails(sp: &mut Sprite, d: &Dims, state: Sails) {
+    if state != Sails::Furled {
+        jib(sp, d);
+    }
     if d.rig == Rig::Sloop {
         mainsail(sp, d, state);
     } else {
         for i in 0..d.masts.len() {
             square_sails(sp, d, i, state);
         }
-    }
-    if state != Sails::Furled {
-        jib(sp, d);
     }
 }
 
