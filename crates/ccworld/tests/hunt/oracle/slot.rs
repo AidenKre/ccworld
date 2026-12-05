@@ -32,6 +32,8 @@ pub(super) struct Slot {
     pub(super) asked: u32,
     /// The tool the session last waited on, which a plain result answers.
     pub(super) last: Tool,
+    /// Ticks until a line that matters, written last, has surely been read by the app.
+    pub(super) unread: u32,
 }
 
 impl Slot {
@@ -48,6 +50,7 @@ impl Slot {
             glued: false,
             asked: 0,
             last: Tool::Bash,
+            unread: 0,
         }
     }
 

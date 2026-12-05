@@ -371,3 +371,47 @@ fn a_timed_change_is_a_window_that_opens_a_little_early() {
     }
     assert!(entered);
 }
+
+#[test]
+fn a_burst_that_may_hide_an_unread_line_is_not_said_plainly() {
+    let limit = Step::Transcript {
+        slot: 0,
+        line: Line::Limit,
+    };
+    let burst = |kb| Step::Transcript {
+        slot: 0,
+        line: Line::Huge(kb),
+    };
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[start(0), limit.clone(), burst(900)]);
+    assert_eq!(o.lost_because(), None);
+    play(&mut o, &[burst(2_000)]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("burst")));
+    // Once the line has been read, a burst hides nothing.
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[start(0), limit, Step::Wait(2_000), burst(2_000)]);
+    assert_eq!(o.lost_because(), None);
+}
+
+#[test]
+fn an_idle_note_racing_a_reply_that_ends_a_rate_limit_wait_is_not_said_plainly() {
+    let tool = Step::Transcript {
+        slot: 0,
+        line: Line::Tool,
+    };
+    let mut o = Oracle::new((136, 40));
+    let steps = [start(0), ev(Ev::Prompt), ev(Ev::FailRate), tool.clone()];
+    play(&mut o, &steps);
+    assert_eq!(o.lost_because(), None);
+    play(&mut o, &[ev(Ev::IdleNote)]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("raced")));
+    // After the lag the wait is over and the note ends the turn.
+    let steps = [
+        ev(Ev::Prompt),
+        ev(Ev::FailRate),
+        tool,
+        Step::Wait(2_000),
+        ev(Ev::IdleNote),
+    ];
+    assert_eq!(state(&steps), Some(State::Done));
+}

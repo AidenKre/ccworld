@@ -41,6 +41,9 @@ const DAMAGE_TICKS: u32 = 30;
 /// Ticks after an error or limit line is written before the screen is held to the oracle: the
 /// app reads transcripts on the file scan that runs once a second.
 const TRANSCRIPT_TICKS: u32 = 8;
+/// The size, in KiB, of a burst of transcript lines that may outgrow one read (R17 reads
+/// the last 2 MiB of a transcript it finds).
+const BURST_KB: u32 = 1_000;
 /// How close to the plan's reset the oracle stops saying a limit holds: the app compares the
 /// reset with its own clock a few ticks after the line is written, and lifts the limit then.
 const RESET_SLACK_MS: u64 = 2_000;
@@ -214,6 +217,13 @@ impl Oracle {
             }
             return;
         };
+        if matches!(line, Line::Error | Line::Limit | Line::User) {
+            s.unread = TRANSCRIPT_TICKS;
+        }
+        // A burst that outgrows what the app reads at once may hide a line it has not read.
+        if matches!(line, Line::Huge(kb) if kb >= BURST_KB) && s.unread > 0 {
+            return self.lose("a transcript burst may have hidden a line not yet read");
+        }
         let result = match line {
             Line::Error | Line::Limit | Line::User if glued => {
                 Err("a torn transcript line swallowed the next one")
@@ -364,6 +374,9 @@ impl Oracle {
             agent,
             kind,
         });
+        if m.raced() {
+            self.lose("an event raced a transcript line the app had not read yet");
+        }
     }
 
     /// One tick has passed, at `now`. Says whether a session entered an attention state by
@@ -379,6 +392,7 @@ impl Oracle {
         let mut why = None;
         for s in &mut self.slots {
             s.wait = s.wait.saturating_sub(1);
+            s.unread = s.unread.saturating_sub(1);
             if s.wait == 0 {
                 s.seen.clear();
                 s.came = false;

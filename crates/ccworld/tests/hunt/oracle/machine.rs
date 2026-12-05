@@ -11,6 +11,9 @@ use crate::rules::State;
 /// How long a rate limit without a plan quota waits for a newer line before it is an error
 /// (R14).
 const RATE_SILENCE_MS: u64 = 60_000;
+/// How long after a transcript line is written the app has surely read it: the files are
+/// scanned once a second.
+const READ_LAG_MS: u64 = 1_400;
 /// How long a working session whose file says idle waits before it is anchored (R15).
 const IDLE_FALLBACK_MS: u64 = 5_000;
 
@@ -147,6 +150,10 @@ pub(crate) struct Machine {
     answered: [Answers; 2],
     /// A rate limit's time, while it waits for its minute.
     pending_rate: Option<u64>,
+    /// When a transcript line that ends the wait will have been read, and whether an event
+    /// landed meanwhile that its outcome depends on.
+    clear_at: Option<u64>,
+    raced: bool,
     /// Time of the newest hook event, and of the newest busy status written.
     newest: u64,
     last_event: Option<u64>,
@@ -170,6 +177,8 @@ impl Machine {
             blocks: Vec::new(),
             answered: [Answers::default(), Answers::default()],
             pending_rate: None,
+            clear_at: None,
+            raced: false,
             newest: 0,
             last_event: None,
             idle_since: None,
@@ -280,8 +289,12 @@ impl Machine {
                 self.close(ev.ts, |_| true);
                 self.settle(State::Error);
             }
-            Kind::FailRate => self.pending_rate = Some(ev.ts),
+            Kind::FailRate => {
+                self.pending_rate = Some(ev.ts);
+                self.clear_at = None;
+            }
             Kind::Idle => {
+                self.raced |= self.pending_rate.is_some() && self.clear_at.is_some();
                 if self.state == State::Working && self.pending_rate.is_none() {
                     self.settle(State::Done);
                 }
@@ -376,7 +389,7 @@ impl Machine {
             return Err("a prompt line came for a session in an error or a limit");
         }
         if self.pending_rate.is_some_and(|p| ts > p) {
-            self.pending_rate = None;
+            self.clear_at = Some(ts + READ_LAG_MS);
         }
         let before = self.blocks.len();
         self.blocks
@@ -398,15 +411,25 @@ impl Machine {
             if ts + 2_000 >= p + RATE_SILENCE_MS {
                 return Err("a reply came as the rate limit's minute ended");
             }
-            self.pending_rate = None;
+            self.clear_at = Some(ts + READ_LAG_MS);
         }
         Ok(())
+    }
+
+    /// Whether an event landed while a transcript line's effect was still on its way to the
+    /// app, so that what the event did is not said. Reading it clears the mark.
+    pub(crate) fn raced(&mut self) -> bool {
+        std::mem::take(&mut self.raced)
     }
 
     /// What the clocks do by `now` (R14, R15): a rate limit's minute ends in an error, a
     /// working session whose file went idle with no event since is anchored, and a plan limit
     /// lifts at its reset. `Err` when the clock went back past a limit that would hold again.
     pub(crate) fn tick(&mut self, now: u64) -> Result<(), &'static str> {
+        if self.clear_at.is_some_and(|c| now >= c) {
+            self.clear_at = None;
+            self.pending_rate = None;
+        }
         if let Some(p) = self.pending_rate
             && now >= p.saturating_add(RATE_SILENCE_MS)
         {

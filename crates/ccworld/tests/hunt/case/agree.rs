@@ -233,3 +233,24 @@ fn a_compaction_line_in_the_transcript_changes_nothing() {
         Step::Wait(3_000),
     ]);
 }
+
+#[test]
+fn a_limit_followed_by_a_small_burst_of_lines_still_limits_the_session() {
+    agree(&[
+        line(0, Line::Limit),
+        line(0, Line::Huge(900)),
+        Step::Wait(3_000),
+    ]);
+}
+
+#[test]
+fn a_reply_ends_a_rate_limits_wait_and_an_idle_note_after_it_ends_the_turn() {
+    agree(&[
+        hook(0, Ev::Prompt),
+        hook(0, Ev::FailRate),
+        line(0, Line::Tool),
+        Step::Wait(3_000),
+        hook(0, Ev::IdleNote),
+        Step::Wait(3_000),
+    ]);
+}
