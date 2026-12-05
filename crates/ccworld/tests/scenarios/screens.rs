@@ -3,7 +3,7 @@
 
 use ccworld_term::Key;
 
-use super::world::{PANEL_ROW, PID, World, start};
+use super::world::{PANEL_ROW, PID, State, World, start};
 
 /// Session id of an extra session.
 fn sid(n: u32) -> String {
@@ -22,14 +22,24 @@ fn ask_permission(w: &World, id: &str, tool: &str) {
 /// panel names the ship each lands on.
 #[test]
 fn tab_and_back_tab_walk_the_waiting_ships_oldest_first() {
-    let mut w = World::new("busy", start() - 5_000, true);
-    w.other_session(42, &sid(1), "lantern", "busy", start() - 5_000);
-    w.other_session(43, &sid(2), "anchorage", "busy", start() - 5_000);
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.other_session(42, &sid(1), "lantern", "idle", start() - 5_000);
+    w.other_session(43, &sid(2), "anchorage", "idle", start() - 5_000);
+    let fleet = |lantern, anchorage, chosen: &str| {
+        [
+            ("harbour", State::Idle, chosen == "harbour"),
+            ("lantern", lantern, chosen == "lantern"),
+            ("anchorage", anchorage, chosen == "anchorage"),
+        ]
+    };
+    w.know(&fleet(State::Idle, State::Idle, ""));
     w.tick_at(start());
     w.advance(2_000);
     ask_permission(&w, &sid(2), "Bash");
+    w.know_when(0, "1 need you", &fleet(State::Idle, State::Blocked, ""));
     w.advance(5_000);
     ask_permission(&w, &sid(1), "Edit");
+    w.know_when(0, "2 need you", &fleet(State::Blocked, State::Blocked, ""));
     w.advance(3_000);
     w.sees(0, "3 sessions");
     w.sees(0, "2 need you");
@@ -42,6 +52,7 @@ fn tab_and_back_tab_walk_the_waiting_ships_oldest_first() {
         (Key::BackTab, "anchorage"),
     ] {
         w.press(key);
+        w.know(&fleet(State::Blocked, State::Blocked, want));
         w.advance(1_000);
         w.sees(PANEL_ROW, want);
     }
@@ -50,13 +61,25 @@ fn tab_and_back_tab_walk_the_waiting_ships_oldest_first() {
 /// R42: Enter on a waiting ship asks for a switch to its window, and the panel keeps showing it.
 #[test]
 fn enter_on_a_waiting_ship_switches_without_leaving_the_fleet() {
-    let mut w = World::new("busy", start() - 5_000, true);
-    w.other_session(42, &sid(1), "lantern", "busy", start() - 5_000);
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.other_session(42, &sid(1), "lantern", "idle", start() - 5_000);
+    let fleet = |chosen| {
+        [
+            ("harbour", State::Idle, false),
+            ("lantern", State::Blocked, chosen),
+        ]
+    };
+    w.know(&[
+        ("harbour", State::Idle, false),
+        ("lantern", State::Idle, false),
+    ]);
     w.tick_at(start());
     w.advance(2_000);
     ask_permission(&w, &sid(1), "Edit");
+    w.know_when(0, "1 need you", &fleet(false));
     w.advance(3_000);
     w.press(Key::Tab);
+    w.know(&fleet(true));
     w.advance(1_000);
     w.sees(PANEL_ROW, "lantern");
     w.press(Key::Enter);
@@ -70,6 +93,7 @@ fn enter_on_a_waiting_ship_switches_without_leaving_the_fleet() {
 #[test]
 fn a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart() {
     let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());
     w.advance(2_000);
     w.press(Key::Char('r'));
@@ -84,6 +108,7 @@ fn a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart() {
     w.advance(1_000);
     w.sees(PANEL_ROW + 1, "港の船 café");
     w.press(Key::Enter);
+    w.know(&[("港の船 café", State::Idle, true)]);
     w.advance(2_000);
     w.sees(PANEL_ROW, "港の船 café");
     w.shows("港の船 café");
@@ -105,6 +130,7 @@ fn a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart() {
 #[test]
 fn an_untouched_enter_esc_and_ctrl_c_leave_the_name_alone() {
     let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());
     w.advance(2_000);
     for (close, typed) in [(Key::Enter, false), (Key::Esc, true), (Key::CtrlC, true)] {
@@ -129,12 +155,15 @@ fn an_untouched_enter_esc_and_ctrl_c_leave_the_name_alone() {
 #[test]
 fn a_session_that_ends_mid_rename_closes_the_editor_and_saves_nothing() {
     let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());
     w.advance(2_000);
     w.press(Key::Char('r'));
     w.press(Key::Char('z'));
     w.advance(1_000);
     w.remove_session(PID);
+    w.know_when(0, "0 sessions", &[]);
+    w.event();
     w.advance(3_000);
     w.press(Key::Enter);
     w.advance(1_000);
@@ -151,6 +180,7 @@ fn a_session_that_ends_mid_rename_closes_the_editor_and_saves_nothing() {
 #[test]
 fn a_changed_setting_is_saved_and_kept_after_a_restart() {
     let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());
     w.advance(2_000);
     w.press(Key::Char('s'));

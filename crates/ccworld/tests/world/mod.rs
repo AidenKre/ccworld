@@ -115,6 +115,10 @@ pub(super) struct World {
     fed: usize,
     /// What the story knows the session is, when it knows.
     truth: Option<Vec<Known>>,
+    /// Whether a one-shot event begins at the next tick.
+    event_next: bool,
+    /// What the story will know once the top bar says so, and the words it waits for.
+    later: Option<(u16, String, Vec<Known>)>,
 }
 
 impl World {
@@ -141,6 +145,8 @@ impl World {
             watch: Watch::new(COLS, ROWS, TICK_MS),
             fed: 0,
             truth: None,
+            event_next: false,
+            later: None,
         };
         if hooks {
             let edit = install(&ccworld_json::parse("{}").unwrap(), "/opt/ccworld", false);
@@ -180,7 +186,6 @@ impl World {
         self.term = Term::new();
         self.watch = Watch::new(COLS, ROWS, TICK_MS);
         self.fed = 0;
-        self.truth = None;
     }
 
     /// Removes a session's file, as Claude Code does when its process exits.
@@ -244,10 +249,17 @@ impl World {
     /// Fails the story, with the screen's words, when a rule broke at this tick.
     #[track_caller]
     fn keep_rules(&mut self) {
+        if self
+            .later
+            .as_ref()
+            .is_some_and(|(r, w, _)| self.row(*r).contains(w))
+        {
+            self.truth = self.later.take().map(|(_, _, known)| known);
+        }
         let tick = Tick {
             writes: &self.term.writes[self.fed..],
             known: self.truth.as_deref(),
-            event: false,
+            event: std::mem::take(&mut self.event_next),
             sizes: self.app.sizes(),
         };
         let verdict = self.watch.check(&tick);
@@ -265,6 +277,34 @@ impl World {
             selected: true,
         };
         self.truth = Some(vec![known]);
+    }
+
+    /// Like `know`, from the first tick whose `row` holds `words`: the app takes a moment
+    /// to read a file or an event, so until then the rules keep the earlier picture.
+    pub(super) fn know_when(&mut self, row: u16, words: &str, sessions: &[(&str, State, bool)]) {
+        let before = self.truth.take();
+        self.know(sessions);
+        self.later = self
+            .truth
+            .take()
+            .map(|known| (row, words.to_string(), known));
+        self.truth = before;
+    }
+
+    /// Says what every session is from now on, as `(name, state, selected)`; an empty list is
+    /// an empty fleet. The rules compare every view with it.
+    pub(super) fn know(&mut self, sessions: &[(&str, State, bool)]) {
+        let known = |&(name, state, selected): &(&str, State, bool)| Known {
+            name: name.to_string(),
+            state,
+            selected,
+        };
+        self.truth = Some(sessions.iter().map(known).collect());
+    }
+
+    /// A one-shot event (a ship sailing in or off) begins at the next tick.
+    pub(super) fn event(&mut self) {
+        self.event_next = true;
     }
 
     /// The story no longer knows what the session is, as when an event is about to land.
