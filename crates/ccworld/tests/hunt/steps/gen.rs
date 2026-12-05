@@ -12,6 +12,7 @@ use ccworld_term::Key;
 use super::bytes::{self, KINDS as BYTES_KINDS};
 use super::corpus::{any_event, any_fault, any_key, any_line};
 use super::draw::{Draw, WIDEST, span};
+use super::files;
 use super::motif::{self, Motif};
 use super::swarm::Config;
 use super::{DirMode, Ev, FINAL_WAIT, Fault, FileKind, Profile, SIZE, Step, pick};
@@ -53,10 +54,20 @@ pub(crate) enum Kind {
     Fault,
     /// `Step::FocusSession`.
     FocusSession,
+    /// `Step::Stray`.
+    Stray,
+    /// `Step::Events`.
+    Events,
+    /// `Step::Age`.
+    Age,
+    /// `Step::Snapshot`.
+    Snapshot,
+    /// `Step::Zone`.
+    Zone,
 }
 
 /// How many kinds of step there are.
-pub(crate) const KINDS: usize = 17;
+pub(crate) const KINDS: usize = 22;
 
 impl Kind {
     /// The kind of `step`.
@@ -79,6 +90,11 @@ impl Kind {
             Step::Storm(_) => Kind::Storm,
             Step::Fault(_) => Kind::Fault,
             Step::FocusSession(_) => Kind::FocusSession,
+            Step::Stray { .. } => Kind::Stray,
+            Step::Events { .. } => Kind::Events,
+            Step::Age { .. } => Kind::Age,
+            Step::Snapshot { .. } => Kind::Snapshot,
+            Step::Zone(_) => Kind::Zone,
         }
     }
 }
@@ -262,6 +278,31 @@ static ROWS: [Row; KINDS] = [
         kind: Kind::FocusSession,
         weight: 2,
         make: |d| Step::FocusSession(u8::try_from(d.r.below(4)).unwrap_or(0)),
+    },
+    Row {
+        kind: Kind::Stray,
+        weight: 3,
+        make: files::stray,
+    },
+    Row {
+        kind: Kind::Events,
+        weight: 3,
+        make: files::events,
+    },
+    Row {
+        kind: Kind::Age,
+        weight: 2,
+        make: files::age,
+    },
+    Row {
+        kind: Kind::Snapshot,
+        weight: 3,
+        make: files::snapshot,
+    },
+    Row {
+        kind: Kind::Zone,
+        weight: 1,
+        make: files::zone,
     },
 ];
 

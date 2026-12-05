@@ -73,6 +73,19 @@ fn wild_runs_reach_every_kind_of_step() {
             {
                 seen.insert("Huge".to_string());
             }
+            if let Step::Hook {
+                ev: Ev::Hostile(_), ..
+            } = s
+            {
+                seen.insert("Hostile".to_string());
+            }
+            if let Step::Transcript {
+                line: Line::Model(_),
+                ..
+            } = s
+            {
+                seen.insert("Model".to_string());
+            }
         }
     }
     for want in [
@@ -95,6 +108,13 @@ fn wild_runs_reach_every_kind_of_step() {
         "FocusSession",
         "Junk",
         "Huge",
+        "Stray",
+        "Events",
+        "Age",
+        "Snapshot",
+        "Zone",
+        "Hostile",
+        "Model",
     ] {
         assert!(seen.contains(want), "never drew {want}: {seen:?}");
     }

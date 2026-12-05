@@ -10,6 +10,7 @@ use ccworld_term::Key;
 mod bytes;
 mod corpus;
 mod draw;
+mod files;
 mod r#gen;
 mod motif;
 mod swarm;
@@ -48,6 +49,31 @@ pub(crate) enum Ev {
     End,
     /// Bytes that are not a hook payload, drawn from this seed.
     Junk(u64),
+    /// A payload that is hostile as JSON or as input but names no event a state rule answers:
+    /// the shape is the seed modulo the number of shapes.
+    Hostile(u64),
+    /// `PermissionRequest` for a second shell command, a call of its own.
+    PermissionB,
+    /// `PermissionRequest` from the subagent.
+    PermissionSub,
+    /// `PostToolUse` of the second shell command.
+    ResolveB,
+    /// `PostToolUse` from the subagent.
+    ResolveSub,
+    /// `PostToolUseFailure` of whatever the session last waited on.
+    ResolveFail,
+    /// `Stop` while a background task runs.
+    StopBg,
+    /// `StopFailure` for a rate limit.
+    FailRate,
+    /// `Notification` `permission_prompt`.
+    PermNote,
+    /// `SessionStart`, source `resume`.
+    Resume,
+    /// `SessionStart`, source `clear`.
+    Clear,
+    /// `SessionStart`, source `compact`.
+    CompactStart,
 }
 
 /// What is written over a session's file.
@@ -82,6 +108,12 @@ pub(crate) enum Line {
     Garbage(u64),
     /// This many KiB of valid lines.
     Huge(u32),
+    /// An assistant line that names one of the models (an index of `payload::MODELS`).
+    Model(u8),
+    /// A system line that says how long the turn lasted.
+    TurnEnd,
+    /// An assistant line that is a rate limit with no quota in it.
+    NoQuota,
 }
 
 /// What the state directory is like.
@@ -122,6 +154,71 @@ pub(crate) enum Fault {
     /// The terminal enlarges text. A property of the terminal for its whole life, so a run has
     /// it when any step says so, and the step itself changes nothing.
     TextScale,
+}
+
+/// A file or directory laid beside the session files, under a pid of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stray {
+    /// A valid file one byte over the size limit: skipped.
+    Oversize,
+    /// A directory named like a session file: skipped.
+    Dir,
+    /// A valid file nobody may read: skipped.
+    Locked,
+    /// A `<pid>.<tag>.key` file beside where the session file would be: never opened.
+    Key,
+    /// A file whose session id cannot name a file: skipped.
+    BadId,
+    /// A file whose pid is not the one in its name: skipped.
+    Mismatch,
+    /// A valid file of exactly the size limit.
+    Exact,
+    /// A link to a valid file.
+    Link,
+    /// A valid file that claims a slot's session id.
+    Twin,
+    /// A valid file that started ten seconds before its process did.
+    Early10,
+    /// A valid file that started eleven seconds before its process did.
+    Early11,
+}
+
+impl Stray {
+    /// Every kind.
+    pub(crate) const ALL: [Stray; 11] = [
+        Stray::Oversize,
+        Stray::Dir,
+        Stray::Locked,
+        Stray::Key,
+        Stray::BadId,
+        Stray::Mismatch,
+        Stray::Exact,
+        Stray::Link,
+        Stray::Twin,
+        Stray::Early10,
+        Stray::Early11,
+    ];
+
+    /// Whether the app is meant to take the file for a session, so that a ship may appear.
+    pub(crate) fn may_show(self) -> bool {
+        matches!(
+            self,
+            Stray::Exact | Stray::Link | Stray::Twin | Stray::Early10 | Stray::Early11
+        )
+    }
+}
+
+/// What is done to a session's event file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum EvShape {
+    /// The file grows past the size at which the next append renames it.
+    Rotate,
+    /// The file is removed.
+    Delete,
+    /// A whole line of this many bytes (the shortest it can be when 0) that names no event.
+    Line(u16),
+    /// These bytes, ended by a newline.
+    Bytes(Vec<u8>),
 }
 
 /// One step of a run.
@@ -168,6 +265,17 @@ pub(crate) enum Step {
     /// A click on a notice the app sent: the one this many places from the first (counting
     /// round), or one it never sent when none was sent.
     FocusSession(u8),
+    /// A stray file `n` of this kind is laid among the session files.
+    Stray { n: u8, shape: Stray },
+    /// The session's event file is changed.
+    Events { slot: u8, shape: EvShape },
+    /// The modification times of the session's event files and snapshot are set back this many
+    /// seconds from the run's clock.
+    Age { slot: u8, secs: u32 },
+    /// The session's status line snapshot is replaced by this text.
+    Snapshot { slot: u8, text: String },
+    /// The `date` command answers as zone script `n` says.
+    Zone(u8),
 }
 
 /// How much a run does; the smoke run is a small one.
@@ -198,7 +306,17 @@ pub(crate) fn may_notify(step: &Step) -> bool {
     match step {
         Step::Hook { ev, .. } => matches!(
             ev,
-            Ev::Permission | Ev::Question | Ev::Plan | Ev::Fail | Ev::Stop | Ev::IdleNote
+            Ev::Permission
+                | Ev::PermissionB
+                | Ev::PermissionSub
+                | Ev::PermNote
+                | Ev::Question
+                | Ev::Plan
+                | Ev::Fail
+                | Ev::FailRate
+                | Ev::Stop
+                | Ev::StopBg
+                | Ev::IdleNote
         ),
         Step::Transcript { line, .. } => matches!(line, Line::Error | Line::Limit),
         _ => false,
@@ -213,7 +331,10 @@ pub(crate) fn slot_of(step: &Step) -> Option<u8> {
         | Step::File { slot, .. }
         | Step::Transcript { slot, .. }
         | Step::Gone { slot, .. }
-        | Step::Tear { slot } => Some(*slot),
+        | Step::Tear { slot }
+        | Step::Events { slot, .. }
+        | Step::Age { slot, .. }
+        | Step::Snapshot { slot, .. } => Some(*slot),
         _ => None,
     }
 }
@@ -221,5 +342,7 @@ pub(crate) fn slot_of(step: &Step) -> Option<u8> {
 mod simplify;
 pub(crate) use simplify::{rewrites, simplify};
 
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod tests;

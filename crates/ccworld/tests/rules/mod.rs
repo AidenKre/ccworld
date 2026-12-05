@@ -7,6 +7,8 @@
 
 mod flow;
 mod place;
+#[cfg(test)]
+mod set_tests;
 mod shown;
 #[cfg(test)]
 mod tests;
@@ -262,7 +264,7 @@ impl Watch {
         sent.extend_from_slice(self.screen.notices());
         flow::one_notice_per_event(&sent, self.reentries)?;
         self.frame_budget()?;
-        flow::bounded(tick.sizes, tick.known.map(<[Known]>::len))
+        flow::bounded(tick.sizes, tick.known.map(|k| shown::ranges(k).0))
     }
 
     /// Plays the writes that close the terminal (rule 1) and checks rule 8: the alternate
@@ -307,7 +309,7 @@ impl Watch {
     /// any session changed state.
     fn count_events(&mut self, known: &[Known]) -> bool {
         let mut moved = false;
-        for k in known {
+        for k in known.iter().filter(|k| k.firm()) {
             match self.seen.iter_mut().find(|(n, _)| *n == k.name) {
                 Some((_, state)) => {
                     if *state != k.state {

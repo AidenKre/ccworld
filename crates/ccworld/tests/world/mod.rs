@@ -314,12 +314,7 @@ impl World {
 
     /// Says what the session is from now on; the rules compare every view with it.
     pub(super) fn is(&mut self, state: State) {
-        let known = Known {
-            name: "harbour".to_string(),
-            state,
-            selected: true,
-        };
-        self.truth = Some(vec![known]);
+        self.truth = Some(vec![Known::sure("harbour", state, true)]);
     }
 
     /// Like `know`, from the first tick whose `row` holds `words`: the app takes a moment
@@ -337,11 +332,8 @@ impl World {
     /// Says what every session is from now on, as `(name, state, selected)`; an empty list is
     /// an empty fleet. The rules compare every view with it.
     pub(super) fn know(&mut self, sessions: &[(&str, State, bool)]) {
-        let known = |&(name, state, selected): &(&str, State, bool)| Known {
-            name: name.to_string(),
-            state,
-            selected,
-        };
+        let known =
+            |&(name, state, selected): &(&str, State, bool)| Known::sure(name, state, selected);
         self.truth = Some(sessions.iter().map(known).collect());
     }
 

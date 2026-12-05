@@ -110,10 +110,10 @@ pub(super) fn within_budget(changed: &VecDeque<usize>, cells: usize) -> Result<(
 }
 
 /// Rule 7: what the app holds is sized by its live sessions and each structure's own cap.
-/// `known` is the model's session count, when the caller has it.
+/// `known` is the fewest and most sessions the model allows, when the caller has it.
 pub(super) fn bounded(
     (live, held, asked, pending, keys): (usize, usize, usize, usize, usize),
-    known: Option<usize>,
+    known: Option<(usize, usize)>,
 ) -> Result<(), String> {
     let checks = [
         ("held notices", held, HELD_MAX),
@@ -127,8 +127,8 @@ pub(super) fn bounded(
         }
     }
     match known {
-        Some(n) if n != live => Err(format!(
-            "rule 7: the app holds {live} sessions, the model {n}"
+        Some((few, many)) if !(few..=many).contains(&live) => Err(format!(
+            "rule 7: the app holds {live} sessions, the model {few} to {many}"
         )),
         _ => Ok(()),
     }

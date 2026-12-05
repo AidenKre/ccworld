@@ -18,7 +18,7 @@ const PANEL: u16 = ROWS - 3;
 pub(super) const PEN: &str = "\x1b[22;38;2;1;2;3;48;2;4;5;6m";
 
 /// Bytes that put each text at the start of its row.
-fn paint(rows: &[(u16, &str)]) -> Vec<u8> {
+pub(super) fn paint(rows: &[(u16, &str)]) -> Vec<u8> {
     let moves: Vec<String> = rows
         .iter()
         .map(|(row, text)| format!("\x1b[{};1H{text}", row + 1))
@@ -27,11 +27,7 @@ fn paint(rows: &[(u16, &str)]) -> Vec<u8> {
 }
 
 pub(super) fn known(state: State) -> Known {
-    Known {
-        name: "harbour".to_string(),
-        state,
-        selected: true,
-    }
+    Known::sure("harbour", state, true)
 }
 
 /// The panel's three rows, whole: a line across each.
@@ -56,7 +52,7 @@ fn watch() -> Watch {
 
 /// Plays `ENTER`, a whole panel and then `writes` on a fresh watch and checks them against
 /// `known`.
-fn run(writes: &[Vec<u8>], known: Option<&[Known]>) -> Result<(), String> {
+pub(super) fn run(writes: &[Vec<u8>], known: Option<&[Known]>) -> Result<(), String> {
     let mut w = Watch::new(COLS, ROWS, TICK_MS);
     let mut all = vec![ENTER.to_vec(), frame()];
     all.extend_from_slice(writes);
@@ -402,9 +398,14 @@ fn rule_7_every_structure_has_its_cap() {
     fails(bad((3, 0, 65, 0, 0)), "rule 7: 65 focus");
     fails(bad((3, 0, 0, 257, 0)), "rule 7: 257 ids");
     fails(bad((3, 0, 0, 0, 3 + 256 + 3)), "rule 7: 262 notifier");
-    let held = super::flow::bounded((2, 0, 0, 0, 0), Some(3));
+    let held = super::flow::bounded((2, 0, 0, 0, 0), Some((3, 4)));
     fails(held, "rule 7: the app holds 2");
-    assert_eq!(super::flow::bounded((3, 0, 0, 0, 0), Some(3)), Ok(()));
+    assert_eq!(super::flow::bounded((3, 0, 0, 0, 0), Some((3, 3))), Ok(()));
+    assert_eq!(super::flow::bounded((4, 0, 0, 0, 0), Some((3, 4))), Ok(()));
+    fails(
+        super::flow::bounded((5, 0, 0, 0, 0), Some((3, 4))),
+        "rule 7: the app holds 5",
+    );
 }
 
 fn run_sizes(sizes: (usize, usize, usize, usize, usize)) -> Result<(), String> {

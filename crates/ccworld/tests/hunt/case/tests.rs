@@ -209,12 +209,15 @@ fn a_run_that_loses_its_oracle_says_why_and_still_counts_its_ticks() {
     let _ = take_judged();
     let steps = [
         Step::Start { slot: 0, name: 0 },
-        Step::Jump(5),
+        Step::Dir(DirMode::ReadOnly),
         Step::Wait(1_000),
     ];
     assert_eq!(run_case(&steps), None);
     let judged = take_judged();
-    assert_eq!(judged.lost.get("the clock jumped"), Some(&1));
+    assert_eq!(
+        judged.lost.get("the state directory could not be written"),
+        Some(&1)
+    );
     assert!(judged.tally.ticks >= 5, "{:?}", judged.tally);
     assert_eq!(take_judged(), Judged::default());
 }

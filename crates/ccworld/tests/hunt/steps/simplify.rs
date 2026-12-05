@@ -3,7 +3,8 @@
 //! Must not know: how a step is carried out or which rule a failure broke; the shrinker asks
 //! the run whether a simpler list still fails.
 
-use super::{Fault, Line, SIZE, Step, slot_of};
+use super::{Ev, EvShape, Fault, Line, SIZE, Step, slot_of};
+use crate::payload::HOSTILE_SHAPES;
 
 /// Simpler versions of a step: smaller numbers, lower slots, the plainest name and seed, a size
 /// nearer the boundary. Every one differs from the step and is smaller by some count, so
@@ -55,6 +56,45 @@ pub(crate) fn simplify(step: &Step) -> Vec<Step> {
                 .map(|w| Step::Fault(Fault::Remote(w))),
         ),
         Step::FocusSession(n) if *n > 0 => out.push(Step::FocusSession(n / 2)),
+        Step::Events { slot, shape } => out.extend(simpler_events(*slot, shape)),
+        Step::Snapshot { slot, text } => out.extend(
+            few(simpler_text(text), text.len())
+                .into_iter()
+                .map(|text| Step::Snapshot { slot: *slot, text }),
+        ),
+        Step::Age { slot, secs } if *secs > 0 => out.extend(
+            [0, secs / 2]
+                .into_iter()
+                .filter(|s| s != secs)
+                .map(|secs| Step::Age { slot: *slot, secs }),
+        ),
+        Step::Stray { n, shape } if *n > 0 => out.push(Step::Stray {
+            n: 0,
+            shape: *shape,
+        }),
+        Step::Zone(z) if *z > 0 => out.push(Step::Zone(0)),
+        Step::Transcript {
+            slot,
+            line: Line::Model(m),
+        } if *m > 0 => out.push(Step::Transcript {
+            slot: *slot,
+            line: Line::Model(0),
+        }),
+        Step::Hook {
+            slot,
+            ev: Ev::Hostile(seed),
+        } => {
+            // The shape is the seed modulo the number of shapes, so the first keeps it.
+            let kept = seed % HOSTILE_SHAPES;
+            for s in [kept, 0] {
+                if s != *seed {
+                    out.push(Step::Hook {
+                        slot: *slot,
+                        ev: Ev::Hostile(s),
+                    });
+                }
+            }
+        }
         _ => {}
     }
     if let Some(plain) = plain_seed(step) {
@@ -171,10 +211,49 @@ fn with_slot(step: &Step, to: u8) -> Step {
         | Step::File { slot, .. }
         | Step::Transcript { slot, .. }
         | Step::Gone { slot, .. }
-        | Step::Tear { slot } => *slot = to,
+        | Step::Tear { slot }
+        | Step::Events { slot, .. }
+        | Step::Age { slot, .. }
+        | Step::Snapshot { slot, .. } => *slot = to,
         _ => {}
     }
     s
+}
+
+/// The candidates of a payload `len` long, all of them when it is short; for a long one the
+/// first three (the empty one and the halves) and the last (the plainest), because a candidate
+/// per dropped item would cost more to try than the shrink may spend.
+fn few<T>(mut all: Vec<T>, len: usize) -> Vec<T> {
+    const SHORT: usize = 200;
+    if len <= SHORT || all.len() <= 4 {
+        return all;
+    }
+    let last = all.pop();
+    all.truncate(3);
+    all.extend(last);
+    all
+}
+
+/// Simpler versions of a change to an event file: a line of the shortest length or half the
+/// length, and bytes made shorter and plainer.
+fn simpler_events(slot: u8, shape: &EvShape) -> Vec<Step> {
+    let make = |shape| Step::Events { slot, shape };
+    match shape {
+        EvShape::Line(n) if *n > 0 => {
+            let mut lens = vec![0, n / 2];
+            lens.dedup();
+            lens.into_iter()
+                .filter(|l| l != n)
+                .map(|l| make(EvShape::Line(l)))
+                .collect()
+        }
+        EvShape::Bytes(bytes) => few(simpler_bytes(bytes), bytes.len())
+            .into_iter()
+            .map(|b| make(EvShape::Bytes(b)))
+            .collect(),
+        EvShape::Rotate => vec![make(EvShape::Delete)],
+        _ => vec![],
+    }
 }
 
 /// Simpler versions of a whole list: all adjacent waits merged, then each adjacent pair of

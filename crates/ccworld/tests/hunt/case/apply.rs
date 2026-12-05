@@ -91,6 +91,11 @@ impl Case {
             }
             Step::Fault(ref fault) => self.term.fault(fault),
             Step::FocusSession(n) => self.term.click(usize::from(n)),
+            Step::Stray { n, shape } => self.stray(n, shape),
+            Step::Events { slot, ref shape } => self.events(slot, shape),
+            Step::Age { slot, secs } => self.age(slot, secs),
+            Step::Snapshot { slot, ref text } => self.snapshot(slot, text),
+            Step::Zone(n) => self.zone.set(n),
         }
         self.tick(self.now + TICK_MS)
     }

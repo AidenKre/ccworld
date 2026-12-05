@@ -1,6 +1,5 @@
-//! What a row of the generator's table draws from, and the helpers that draw the numbers and
-//! names every kind of step shares: slots, names, waits, clock jumps and window sizes, each
-//! from the swarm's theme and half the time at an edge the app changes behaviour at.
+//! What a row of the generator's table draws from: the seeded stream, the run so far and the
+//! swarm, and the draws every kind shares (a slot, a name, a wait, a clock jump, a window size).
 //!
 //! Must not know: how a step is carried out, or what the rules say.
 

@@ -245,6 +245,9 @@ impl Kitty {
                 }
                 Input::Resize { cols, rows } => {
                     self.size = (cols, rows);
+                    // Kitty blanks or crops the screen on a size change, even one that
+                    // comes back to the old size, so the next frame must repaint it all.
+                    self.prev = None;
                     self.pending.push_back(input);
                 }
                 _ => self.pending.push_back(input),

@@ -1,6 +1,7 @@
 //! Tests of what the oracle does with the terminal's own steps: raw bytes, resize storms,
 //! faults and clicks.
 
+use super::tests::tick;
 use super::*;
 use crate::steps::{Fault, FocusMode};
 
@@ -21,7 +22,7 @@ fn known_after(o: &mut Oracle, steps: &[Step]) -> Option<Vec<(String, State, boo
         o.step(s);
     }
     for _ in 0..VANISH_TICKS {
-        o.tick();
+        tick(o);
     }
     o.known().map(|k| {
         k.into_iter()
@@ -77,7 +78,7 @@ fn a_storm_leaves_the_last_size_and_a_click_ends_the_say() {
     assert!(known_after(&mut o, &[start(0), Step::Storm(vec![(200, 50), (10, 5)])]).is_none());
     o.step(&Step::Storm(vec![(10, 5), (136, 40)]));
     for _ in 0..VANISH_TICKS {
-        o.tick();
+        tick(&mut o);
     }
     assert!(o.known().is_some());
     o.step(&Step::FocusSession(0));
@@ -135,12 +136,18 @@ fn a_focus_answer_naming_every_window_may_anchor_a_finished_ship() {
 }
 
 #[test]
-fn a_torn_transcript_line_glues_the_next_one_to_it() {
+fn an_error_line_after_a_torn_one_is_lost_to_the_glue() {
     let mut o = Oracle::new((136, 40));
     o.step(&start(0));
+    let torn = Line::Torn(0);
     o.step(&Step::Transcript {
         slot: 0,
-        line: Line::Torn(0),
+        line: torn,
+    });
+    assert_eq!(o.lost_because(), None);
+    o.step(&Step::Transcript {
+        slot: 0,
+        line: Line::Error,
     });
     assert!(o.lost_because().is_some_and(|w| w.contains("torn")));
 }
