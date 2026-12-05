@@ -141,7 +141,11 @@ mod tests {
         assert_eq!(frames[0], frames[1], "the calm lamp is steady");
         let first = usize::try_from(CALM_FRAMES).unwrap_or(0);
         assert_ne!(frames[first - 1], frames[first], "the alarm starts");
-        assert_eq!(frames[first], frames[first + 2], "the beam holds half a second");
+        assert_eq!(
+            frames[first],
+            frames[first + 2],
+            "the beam holds half a second"
+        );
         assert_ne!(frames[first], frames[first + 3], "the beam jumps");
         let (mut again, view, lamp) = scene();
         paint_lamp(&mut again, &view, lamp, true, 8 * ONE);
