@@ -9,10 +9,15 @@ use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
 mod ice;
+mod overlap;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 const SCALE: Caps = Caps { text_scale: true };
 const NONE: Caps = Caps { text_scale: false };
+/// The animation clock of most frames here: by then the ships `warmed` saw lie in their slots.
+const T0: u64 = 6_000;
+/// The frames `warmed` composes before `T0`: three routes a call, so nine ships set off.
+const WARM_UP: [u64; 3] = [0, 200, 400];
 
 fn utc(_: u64) -> i32 {
     0
@@ -68,13 +73,30 @@ fn input<'a>(v: &'a FleetView, selected: Option<&'a str>) -> ComposeInput<'a> {
         notices: &[],
         now_ms: NOW_MS,
         offset_at: &utc,
-        t_ms: 0,
+        t_ms: T0,
         sea_ice: SeaIce::Auto,
     }
 }
 
+/// A composer that has drawn `v` at each of `WARM_UP`, so its ships have sailed in by `T0`.
+fn warmed(v: &FleetView) -> Composer {
+    let mut c = Composer::new();
+    for t_ms in WARM_UP {
+        c.compose(
+            &ComposeInput {
+                t_ms,
+                ..input(v, None)
+            },
+            136,
+            40,
+            NONE,
+        );
+    }
+    c
+}
+
 fn draw(v: &FleetView, selected: Option<&str>, size: (u16, u16), caps: Caps) -> Frame {
-    Composer::new().compose(&input(v, selected), size.0, size.1, caps)
+    warmed(v).compose(&input(v, selected), size.0, size.1, caps)
 }
 
 /// The chars of a row, wide chars once.
@@ -91,13 +113,19 @@ fn plain(segs: &[Seg]) -> String {
     segs.iter().map(|(t, _)| t.as_str()).collect()
 }
 
-/// Where the ships of `v` are drawn at k, found by painting them on a scene of their own.
+/// Where the ships of `v` are drawn at k at `T0`, found by painting them on a scene of their
+/// own; a new `harbour` first sees `v` at each of `WARM_UP`, as `warmed` does.
 fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<DrawnShip>) {
-    let placed = ship_draws(v, harbour, 0);
+    if harbour.motion.is_empty() {
+        for t in WARM_UP {
+            ship_draws(v, harbour, t);
+        }
+    }
+    let placed = ship_draws(v, harbour, T0).placed;
     let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
     let drawn = Scene::new(k)
         .paint(&SceneInput {
-            t_ms: 0,
+            t_ms: T0,
             ships: &sprites,
             spotlight: None,
             alarm: false,
@@ -129,7 +157,11 @@ fn label_cells(v: &FleetView, placed: &[Placed], drawn: &[DrawnShip], k: i32) ->
         &boxes,
         &labels,
         (2 * k, 4 * k),
+        None,
     )
+    .into_iter()
+    .map(Option::unwrap_or_default)
+    .collect()
 }
 
 #[test]
@@ -204,7 +236,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
 /// on the picture's text backing.
 fn shows_picture(f: &Frame, placed: &[Placed], spotlight: Option<usize>) -> bool {
     let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
-    shows_scene(f, &sprites, 0, spotlight)
+    shows_scene(f, &sprites, T0, spotlight)
 }
 
 /// `shows_picture` for the ships `sprites` at `t_ms`.
@@ -260,7 +292,7 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
     let mut ships: Vec<Session> = (1..=8)
         .map(|i| session(&format!("s{i}"), &format!("n{i}"), blocked(10 + i)))
         .collect();
-    let mut c = Composer::new();
+    let mut c = warmed(&view(ships.clone()));
     let mut harbour = Harbour::default();
     c.compose(&input(&view(ships.clone()), None), 136, 40, NONE);
     reference(&mut harbour, &view(ships.clone()), 1);
@@ -324,7 +356,7 @@ fn fine_frames_are_centred_in_a_larger_window() {
 fn positions_list_each_ship_once_and_composing_twice_agrees() {
     let v = two();
     let i = input(&v, Some("s1"));
-    let mut c = Composer::new();
+    let mut c = warmed(&v);
     let a = c.compose(&i, 136, 40, NONE);
     let ids: Vec<String> = c.positions().iter().map(|p| p.0.clone()).collect();
     assert_eq!(ids, ["s1", "s2"]);
@@ -360,7 +392,7 @@ fn notices_the_panel_and_the_rename_prompt_reach_the_frame() {
     let notes = vec!["api needs you".to_string()];
     let mut i = input(&v, Some("s2"));
     i.notices = &notes;
-    let f = Composer::new().compose(&i, 136, 40, NONE);
+    let f = warmed(&v).compose(&i, 136, 40, NONE);
     assert!(text(&f, 0).contains("api needs you"), "{}", text(&f, 0));
     assert!(text(&f, 37).contains("web"), "{}", text(&f, 37));
     assert!(
@@ -374,7 +406,7 @@ fn notices_the_panel_and_the_rename_prompt_reach_the_frame() {
     let mut r = RenameState::new("s2", "web");
     r.buffer.push('x');
     i.rename = Some(&r);
-    let f = Composer::new().compose(&i, 136, 40, NONE);
+    let f = warmed(&v).compose(&i, 136, 40, NONE);
     assert!(
         text(&f, 38).contains("rename web: webx"),
         "{}",
@@ -427,60 +459,4 @@ fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
     assert_eq!(fx.error_ms, Some(400));
 }
 
-/// The ships of `v` placed at `t_ms` and moved along their voyages, as the composer does.
-fn sailed(h: &mut Harbour, v: &FleetView, t_ms: u64) -> (Vec<Placed>, Vec<ShipDraw>) {
-    let placed = ship_draws(v, h, t_ms);
-    let mut sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
-    h.motion.advance(&mut sprites, t_ms);
-    (placed, sprites)
-}
-
-#[test]
-fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
-    let calm = view(vec![
-        session("s1", "api", Activity::Working),
-        session("s2", "web", Activity::Working),
-    ]);
-    let v = two();
-    let (mut c, mut h) = (Composer::new(), Harbour::default());
-    let at = |v, t_ms| ComposeInput {
-        t_ms,
-        ..input(v, None)
-    };
-    c.compose(&at(&calm, 0), 136, 40, NONE);
-    sailed(&mut h, &calm, 0);
-    let start = c.positions()[0].clone();
-    c.compose(&at(&v, 200), 136, 40, NONE);
-    sailed(&mut h, &v, 200);
-    let f = c.compose(&at(&v, 1_400), 136, 40, NONE);
-    let (placed, sprites) = sailed(&mut h, &v, 1_400);
-    assert!(sprites[0].fx.underway && !sprites[1].fx.underway);
-    let mid = c.positions()[0].clone();
-    let mut scene = Scene::new(1);
-    let drawn = scene
-        .paint(&SceneInput {
-            t_ms: 1_400,
-            ships: &sprites,
-            spotlight: Some(0),
-            alarm: false,
-            ice: 0,
-        })
-        .1;
-    assert_eq!((mid.1, mid.2), drawn[0].spot);
-    assert_eq!(
-        c.positions()[1],
-        ("s2".into(), drawn[1].spot.0, drawn[1].spot.1)
-    );
-    assert_ne!((mid.1, mid.2), (start.1, start.2));
-    let (col, row) = label_cells(&v, &placed, &drawn, 1)[0];
-    let label = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
-    let got: String = text(&f, row).chars().skip(usize::from(col)).collect();
-    assert!(got.starts_with(&label), "{got:?} at {col},{row}");
-    assert!(shows_scene(&f, &sprites, 1_400, Some(0)));
-    let berth: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
-    assert!(!shows_scene(&f, &berth, 1_400, Some(0)));
-    c.compose(&at(&v, 8_000), 136, 40, NONE);
-    let end = c.positions()[0].clone();
-    assert_ne!((end.1, end.2), (mid.1, mid.2));
-    assert_eq!(c.harbour.motion.underway(), 0);
-}
+mod sailing;

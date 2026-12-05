@@ -27,6 +27,10 @@ const COLS: u16 = 272;
 const ROWS: u16 = 80;
 /// Animation step between frames, matching the 200 ms tick.
 const STEP_MS: u64 = 200;
+/// Frames composed before the recorded ones, while the fleet sails in (6 s: past
+/// `STARTUP_SAIL_MAX_MS` plus the four ticks its routes take). The budgets are for the steady
+/// state; these frames get a line of their own.
+const STARTUP_FRAMES: u32 = 30;
 /// Fixed "now" of the synthetic fleet, in milliseconds since the epoch.
 const NOW_MS: u64 = 1_700_000_000_000;
 /// Size the big JSON line must reach, in bytes.
@@ -64,6 +68,12 @@ pub struct BenchReport {
     pub json_big_us: u64,
     /// Time to parse all small lines, in microseconds.
     pub json_small_us: u64,
+    /// Compose + diff time per start-up frame, in microseconds; not in `frame_us`.
+    pub startup_frame_us: Stats,
+    /// Cells written per start-up frame; not in `changed_cells`.
+    pub startup_cells: Stats,
+    /// Bytes written per start-up frame; not in `bytes`.
+    pub startup_bytes: Stats,
 }
 
 /// Mean and nearest-rank percentiles of `samples` (sorted in place); zeros when empty.
@@ -211,22 +221,28 @@ fn time_us(f: impl FnOnce()) -> u64 {
     u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
-/// Runs the benchmark and writes the one-line report to `out`.
+/// Runs the benchmark and writes the report to `out`: a line for `frames` frames after
+/// `STARTUP_FRAMES` start-up frames, then a line for the start-up frames.
 pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
-    let samples = measure(frames);
-    let series =
-        |pick: fn(&Sample) -> u64| stats(&mut samples.iter().map(pick).collect::<Vec<_>>());
+    let all = measure(STARTUP_FRAMES + frames);
+    let (startup, samples) = all.split_at(STARTUP_FRAMES as usize);
+    let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
+        stats(&mut of.iter().map(pick).collect::<Vec<_>>())
+    };
     let big = big_json_line();
     let json_big_us = time_us(|| drop(ccworld_json::parse(&big)));
     let small = small_json_lines();
     let json_small_us = time_us(|| small.iter().for_each(|l| drop(ccworld_json::parse(l))));
     let report = BenchReport {
         frames,
-        frame_us: series(|s| s.0),
-        changed_cells: series(|s| s.1),
-        bytes: series(|s| s.2),
+        frame_us: series(samples, |s| s.0),
+        changed_cells: series(samples, |s| s.1),
+        bytes: series(samples, |s| s.2),
         json_big_us,
         json_small_us,
+        startup_frame_us: series(startup, |s| s.0),
+        startup_cells: series(startup, |s| s.1),
+        startup_bytes: series(startup, |s| s.2),
     };
     writeln!(
         out,
@@ -241,6 +257,16 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         report.bytes.max,
         report.json_big_us,
         report.json_small_us,
+    )?;
+    writeln!(
+        out,
+        "start-up frames {STARTUP_FRAMES}, not in the line above · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
+        report.startup_frame_us.mean,
+        report.startup_frame_us.max,
+        report.startup_cells.mean,
+        report.startup_cells.max,
+        report.startup_bytes.mean,
+        report.startup_bytes.max,
     )?;
     Ok(report)
 }

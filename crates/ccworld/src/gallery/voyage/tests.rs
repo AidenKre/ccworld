@@ -1,0 +1,154 @@
+use super::*;
+
+#[test]
+fn the_entry_is_registered_as_ship_voyage() {
+    let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
+    assert_eq!(names, ["ship-voyage", "startup-sail-in", "sail-off"]);
+    for name in names {
+        assert!(crate::gallery::registry().iter().any(|e| e.name == name));
+    }
+}
+
+#[test]
+fn the_states_change_after_the_lead_and_each_hold() {
+    let began = |n: u64| NOW_MS + (LEAD + n * HOLD) * 200;
+    let kind = |i: u64| match activity(i) {
+        Activity::Working => "working",
+        Activity::Blocked { since_ms, .. } if since_ms == began(0) => "blocked",
+        Activity::Done { since_ms } if since_ms == began(1) => "done",
+        _ => "other",
+    };
+    let edges = [
+        0,
+        LEAD - 1,
+        LEAD,
+        LEAD + HOLD - 1,
+        LEAD + HOLD,
+        FRAMES - HOLD - 1,
+    ];
+    assert_eq!(
+        edges.map(kind),
+        ["working", "working", "blocked", "blocked", "done", "done"]
+    );
+    assert_eq!(kind(FRAMES - HOLD), "working");
+}
+
+#[test]
+fn the_ship_sails_in_small_steps_rests_in_each_slot_and_comes_back_to_where_it_began() {
+    let mut spots = Vec::new();
+    let mut times = Vec::new();
+    story(|c, input, f| {
+        assert_eq!(input.view.total, 1);
+        assert_eq!(input.t_ms - WARM_MS, input.now_ms - NOW_MS);
+        assert_eq!(input.t_ms % 200, 0);
+        times.push(input.t_ms);
+        assert_eq!((f.cols(), f.rows()), (COLS, ROWS));
+        spots.push((c.positions()[0].1, c.positions()[0].2));
+    });
+    assert_eq!(spots.len(), usize::try_from(FRAMES).unwrap_or(0));
+    let want: Vec<u64> = (0..FRAMES).map(|i| WARM_MS + i * 200).collect();
+    assert_eq!(times, want, "one frame every 200 ms from the warm-up's end");
+    assert_eq!(spots.first(), spots.last(), "back in the same slot");
+    let at = |i: u64| spots[usize::try_from(i).unwrap_or(0)];
+    let mut rests = vec![at(0)];
+    for end in [LEAD + HOLD, LEAD + 2 * HOLD, FRAMES] {
+        // Resting in its slot for the last frames of each state.
+        assert_eq!(at(end - 1), at(end - 3), "rests by frame {end}");
+        rests.push(at(end - 1));
+    }
+    rests.dedup();
+    assert_eq!(rests.len(), 4, "three slots and back: {rests:?}");
+    for w in spots.windows(2) {
+        let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+        assert!(dx.abs() <= 8 && dy.abs() <= 8, "a step of {dx}, {dy}");
+    }
+    let moving = spots.windows(2).filter(|w| w[0] != w[1]).count();
+    assert!(moving >= 30, "{moving} frames under way");
+}
+
+/// Each frame's positions, (id, x, y) in picture pixels, of the story `run`.
+type Positions = Vec<Vec<(String, i32, i32)>>;
+
+/// What a story hands each frame to.
+type Each<'a> = &'a mut dyn FnMut(&Composer, &ComposeInput, &Frame);
+
+/// The positions of every frame of `run`.
+fn positions(run: fn(Each)) -> Positions {
+    let mut out = Vec::new();
+    run(&mut |c, _, _| out.push(c.positions().to_vec()));
+    out
+}
+
+/// Whether picture x `x` is off the coarse picture, 272 pixels wide.
+fn off_picture(x: i32) -> bool {
+    !(0..272).contains(&x)
+}
+
+/// Whether picture x `x` is within a few pixels of a side of the coarse picture: where a
+/// ship sailing in first has half its hull in.
+fn at_an_edge(x: i32) -> bool {
+    x.min(271 - x) < 8
+}
+
+#[test]
+fn at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds() {
+    let all = positions(|each| startup_story(each));
+    assert_eq!(all.len(), 28, "0 to 5.4 s");
+    assert_eq!(all[0], [], "no ship is in the picture at first");
+    let last = &all[27];
+    assert_eq!(last.len(), 12);
+    for end in last {
+        let entered = all
+            .iter()
+            .find_map(|f| f.iter().find(|p| p.0 == end.0))
+            .map_or(i32::MIN, |p| p.1);
+        assert!(at_an_edge(entered), "{} enters at {entered}", end.0);
+        assert_eq!(entered < 136, end.1 < 136, "{} from the nearer edge", end.0);
+        assert!(!off_picture(end.1), "{} ends on the picture", end.0);
+    }
+    // Frame 25 is 5.0 s after the first.
+    for (i, frame) in all.iter().enumerate().skip(25) {
+        assert_eq!(frame, last, "frame {i} still moving");
+    }
+    assert_ne!(&all[10], last, "under way at 2 s");
+}
+
+#[test]
+fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
+    let all = positions(|each| sail_off_story(each));
+    assert_eq!(all.len(), usize::try_from(SAIL_OFF_FRAMES).unwrap_or(0));
+    let ids = |i: u64| -> Vec<String> {
+        let mut ids: Vec<String> = all[usize::try_from(i).unwrap_or(0)]
+            .iter()
+            .map(|p| p.0.clone())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let has = |i: u64, id: &str| ids(i).iter().any(|x| x == id);
+    assert_eq!(ids(0).len(), 12);
+    assert!(has(LEAD - 1, "w3") && !has(LEAD, "w3"), "gone at once");
+    assert_eq!(ids(LEAD).len(), 11);
+    assert!(has(LEAD + HOLD - 1, "a0") && !has(LEAD + HOLD, "a0"));
+    assert!(!has(LEAD + HOLD - 1, "h0") && !has(LEAD + HOLD, "h0"));
+    assert_eq!(ids(SAIL_OFF_FRAMES - 1).len(), 11);
+    let spot = |i: usize, id: &str| all[i].iter().find(|p| p.0 == id).map(|p| (p.1, p.2));
+    let woke = usize::try_from(LEAD + HOLD).unwrap_or(0);
+    let h0 = all
+        .iter()
+        .find_map(|f| f.iter().find(|p| p.0 == "h0"))
+        .map_or((i32::MIN, 0), |p| (p.1, p.2));
+    assert!(at_an_edge(h0.0), "h0 enters at {h0:?}");
+    let end = all.len() - 1;
+    assert_ne!(spot(end, "h0"), Some(h0));
+    // A voyage of at most 5 s from frame `woke` ends by frame `woke + 25`.
+    assert_eq!(spot(end, "h0"), spot(woke + 25, "h0"), "h0 in place");
+    for p in &all[0] {
+        if ["w3", "a0"].contains(&p.0.as_str()) {
+            continue;
+        }
+        for (i, frame) in all.iter().enumerate() {
+            assert!(frame.contains(p), "{} moved at {i}", p.0);
+        }
+    }
+}

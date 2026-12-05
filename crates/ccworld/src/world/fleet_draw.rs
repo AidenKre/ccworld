@@ -12,6 +12,7 @@ use super::canvas::Canvas;
 use super::distress::{paint_fire, paint_flare};
 use super::effects::ShipFx;
 use super::fixed::{Fx, fx, mul, round, sin};
+use super::frost::{frost_share, frost_sprite, paint_ice_collar};
 use super::geo::View;
 use super::ship::{ShipLook, ShipSprite, hull_len, ship_sprite};
 use super::sprite::Sprite;
@@ -222,10 +223,24 @@ fn ship_on_sea(
     built: &Built,
     time: Fx,
 ) -> DrawnShip {
-    let sprite = &built.sprite;
+    let share = draw.fx.frozen_ms.map_or(0, frost_share);
+    let frosted;
+    let sprite = if share > 0 {
+        let mut s = built.sprite.clone();
+        frost_sprite(&mut s, share, built.len);
+        frosted = s;
+        &frosted
+    } else {
+        &built.sprite
+    };
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
-    let bob = round(mul(179 * view.k, sin(mul(time, 538) + draw.phase)));
+    // Locked in the ice, a frozen ship does not rise and fall.
+    let bob = if draw.fx.frozen_ms.is_some() {
+        0
+    } else {
+        round(mul(179 * view.k, sin(mul(time, 538) + draw.phase)))
+    };
     let mid = 3 + built.len / 2;
     let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
     let placed = Placed {
@@ -255,6 +270,7 @@ fn ship_on_sea(
             rest - view.len(fx(5), 1),
         ),
     };
+    paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {
         paint_fire(canvas, view, &drawn, draw.key, ms, time);
     }

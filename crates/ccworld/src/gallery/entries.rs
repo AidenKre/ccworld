@@ -24,6 +24,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::scene_reference::entries());
     all.extend(super::compose::entries());
     all.extend(super::ice::entries());
+    all.extend(super::frost::entries());
     all
 }
 
@@ -56,6 +57,8 @@ mod tests {
                 "snowfall",
                 "flare-fire",
                 "ship-voyage",
+                "startup-sail-in",
+                "sail-off",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",
@@ -63,6 +66,7 @@ mod tests {
                 "frame-states",
                 "frame-selection",
                 "sea-ice",
+                "freeze-over",
                 "ice-follows-setting",
             ]
         );

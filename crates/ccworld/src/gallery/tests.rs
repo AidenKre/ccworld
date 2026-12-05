@@ -4,7 +4,9 @@
 
 use std::fs;
 
-use super::{Entry, Rgb, RgbFrame, delay_cs, encode_gif, readme, registry, run};
+use super::{
+    Entry, Rgb, RgbFrame, delay_cs, encode_gif, readme, registry, run, upscale, write_entries,
+};
 use crate::testutil::TempDir;
 
 /// A GIF read back: the screen, its tables and every frame.
@@ -417,28 +419,77 @@ fn anchors_drop_punctuation_and_keep_hyphens() {
     assert!(page.contains("(#beam-lamp_ok--hud-2)"), "{page}");
 }
 
+/// Three frames, 2 x 2, each a different grey.
+fn tiny_frames() -> Vec<RgbFrame> {
+    (1..=3_u8)
+        .map(|i| RgbFrame {
+            width: 2,
+            height: 2,
+            px: vec![Rgb::new(i * 40, 0, 9); 4],
+        })
+        .collect()
+}
+
+fn tiny_entry(name: &'static str, fps: u16, scale: u16) -> Entry {
+    Entry {
+        fps,
+        scale,
+        frames: tiny_frames,
+        ..entry(name, "Tiny", &["a", "b", "c"])
+    }
+}
+
 #[test]
-fn run_writes_a_gif_per_entry_and_the_page_the_same_every_time() {
+fn write_entries_writes_a_gif_per_entry_and_the_page_the_same_every_time() {
     let dir = TempDir::new("gallery");
     let out = dir.path().join("gallery");
-    run(&out).unwrap();
-    let names: Vec<&str> = registry().iter().map(|e| e.name).collect();
+    let entries = [tiny_entry("one", 10, 1), tiny_entry("two", 5, 3)];
+    write_entries(&out, &entries).unwrap();
     let read = |name: &str| fs::read(out.join(name)).unwrap();
-    let first: Vec<Vec<u8>> = names.iter().map(|n| read(&format!("{n}.gif"))).collect();
+    let first: Vec<Vec<u8>> = ["one.gif", "two.gif"].iter().map(|n| read(n)).collect();
     let page = read("README.md");
-    assert_eq!(page, readme(&registry()).into_bytes());
-    for (gif, e) in first.iter().zip(registry()) {
+    assert_eq!(page, readme(&entries).into_bytes());
+    for ((gif, e), side) in first.iter().zip(&entries).zip([2, 6]) {
         let parsed = parse(gif);
-        let frames = (e.frames)();
-        assert_eq!(parsed.frames.len(), frames.len());
-        assert_eq!(parsed.width, frames[0].width * e.scale);
-        assert_eq!(parsed.delays[0], delay_cs(e.fps));
+        assert_eq!(parsed.frames.len(), 3, "{}", e.name);
+        assert_eq!((parsed.width, parsed.height), (side, side), "{}", e.name);
+        assert_eq!(parsed.delays[0], delay_cs(e.fps), "{}", e.name);
     }
-    run(&out).unwrap();
-    for (n, before) in names.iter().zip(&first) {
-        assert_eq!(&read(&format!("{n}.gif")), before, "{n}.gif changed");
-    }
+    assert_ne!(first[0], first[1], "each entry has its own file");
+    write_entries(&out, &entries).unwrap();
+    assert_eq!(read("one.gif"), first[0]);
+    assert_eq!(read("two.gif"), first[1]);
     assert_eq!(read("README.md"), page);
+    assert_eq!(
+        fs::read_dir(&out).unwrap().count(),
+        3,
+        "nothing else written"
+    );
+}
+
+#[test]
+fn every_registered_entry_renders_the_same_frames_and_a_gif_of_them_every_time() {
+    for e in registry() {
+        let (a, b) = ((e.frames)(), (e.frames)());
+        assert_eq!(a, b, "{}: frames differ between renders", e.name);
+        // One frame stands for the entry: the encoder's own determinism is tested above.
+        let first = [upscale(&a[0], e.scale)];
+        let gif = encode_gif(&first, delay_cs(e.fps));
+        assert_eq!(gif, encode_gif(&first, delay_cs(e.fps)), "{}", e.name);
+        let parsed = parse(&gif);
+        assert_eq!(parsed.frames.len(), 1, "{}", e.name);
+        assert_eq!(parsed.width, a[0].width * e.scale, "{}", e.name);
+        assert_eq!(parsed.delays[0], delay_cs(e.fps), "{}", e.name);
+    }
+}
+
+#[test]
+fn run_writes_the_registry_s_entries() {
+    let dir = TempDir::new("gallery-run");
+    let first = registry()[0].name;
+    // A directory where the first GIF belongs makes the write fail right after that entry.
+    fs::create_dir_all(dir.path().join(format!("{first}.gif"))).unwrap();
+    assert!(run(dir.path()).is_err());
 }
 
 #[test]

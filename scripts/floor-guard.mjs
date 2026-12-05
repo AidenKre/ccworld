@@ -137,6 +137,7 @@ const BAR_FILES = [
   /^scripts\/mutation-gate\.mjs$/,
   /^scripts\/agent-hook\.sh$/,
   /^scripts\/ci-base\.sh$/,
+  /^scripts\/test-changed\.mjs$/,
   /^scripts\/[^/]+\.test\.mjs$/,
 ];
 const isBarFile = (f) => BAR_FILES.some((re) => re.test(f));

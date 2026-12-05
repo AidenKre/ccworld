@@ -1,5 +1,6 @@
-//! Gallery entry for voyages: one ship, with its label, sails from the fishing grounds to a
-//! pier berth, on to the anchorage and back out, on the whole coarse screen.
+//! Gallery entries for voyages on the whole coarse screen: one ship, with its label, sails
+//! from the fishing grounds to a pier berth, on to the anchorage and back out; the fleet sails
+//! in at startup; the ships of sessions that go away sail off.
 //!
 //! Must not know: how a route is found or how long a voyage takes.
 
@@ -18,34 +19,145 @@ const COLS: u16 = 136;
 const ROWS: u16 = 40;
 /// Pixels per cell, across and down, as in the composed-frame entries.
 const CELL: (u16, u16) = (6, 8);
-/// The clock the story starts from, in milliseconds.
+/// The clock at the first recorded frame, in milliseconds.
 const NOW_MS: u64 = 1_700_006_400_000;
+/// The animation clock at the first recorded frame. A story that starts from a fleet in place
+/// composes it every 200 ms from 0 off the record first, so its ships have sailed in.
+const WARM_MS: u64 = 6_000;
 /// Frames at the fishing grounds before the first voyage.
 const LEAD: u64 = 5;
 /// Frames each later state lasts: 5.6 s at 5 fps, past the longest voyage of 5 s.
 const HOLD: u64 = 28;
 /// Frames in the whole story.
 const FRAMES: u64 = LEAD + 3 * HOLD;
+/// Frames of the startup story: 0 to 5.4 s at 5 fps.
+const STARTUP_FRAMES: u64 = 28;
+/// Frames of the sail-off story: the lead, then the end and the wake, each held `HOLD`.
+const SAIL_OFF_FRAMES: u64 = LEAD + 2 * HOLD;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
-    vec![Entry {
-        name: "ship-voyage",
-        title: "Ship voyage",
-        what_it_shows: "The whole screen at the coarse size while one session goes Working, \
-            Blocked, Done and Working again, so its ship sails from the fishing grounds to a \
-            pier berth, on to the anchorage and back to the fishing grounds, label and all.",
-        check: &[
-            "the ship never crosses land, a pier, a wharf or the breakwater",
-            "the new flag, lantern or sails show from the first frame of each voyage",
-            "it faces the way it sails, with a wake, and lies in its slot's own facing once there",
-            "it moves in small steps and each voyage takes a few seconds",
-            "its label goes with it, and it ends in the same fishing slot each time round",
-        ],
-        fps: 5,
-        scale: 1,
-        frames,
-    }]
+    vec![
+        Entry {
+            name: "ship-voyage",
+            title: "Ship voyage",
+            what_it_shows: "The whole screen at the coarse size while one session goes Working, \
+                Blocked, Done and Working again, so its ship sails from the fishing grounds to \
+                a pier berth, on to the anchorage and back to the fishing grounds, label and all.",
+            check: &[
+                "the ship never crosses land, a pier, a wharf or the breakwater",
+                "the new flag, lantern or sails show from the first frame of each voyage",
+                "it faces the way it sails, with a wake, and lies in its slot's own facing once there",
+                "it moves in small steps and each voyage takes a few seconds",
+                "its label goes with it, and it ends in the same fishing slot each time round",
+            ],
+            fps: 5,
+            scale: 1,
+            frames,
+        },
+        Entry {
+            name: "startup-sail-in",
+            title: "Startup sail-in",
+            what_it_shows: "ccworld starting with twelve sessions, 4 working, 3 blocked and 5 \
+                anchored: the sea is empty, then every ship sails in from the side edge nearer \
+                its slot and lies in place before 5 seconds.",
+            check: &[
+                "the first frame shows an empty sea",
+                "every ship is in place before 5 s, and nothing moves after",
+                "ships come from the nearer edge and never cross land",
+                "each label goes with its ship",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: startup_frames,
+        },
+        Entry {
+            name: "sail-off",
+            title: "Sail off",
+            what_it_shows: "A fleet in place: one working session ends and its ship sails off \
+                to the nearer edge; then a hidden session wakes and sails in to the fishing \
+                grounds while the longest-idle anchored ship sails out.",
+            check: &[
+                "a ship that leaves has no label from its first frame out",
+                "it sails off from where it lay, never across land, and nothing lingers",
+                "the woken ship sails in from the nearer edge as the idle one leaves",
+                "the rest of the fleet does not move",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: sail_off_frames,
+        },
+    ]
+}
+
+/// A session `id` named `name`, in `activity`.
+fn session(id: &str, name: &str, activity: Activity) -> Session {
+    Session {
+        id: id.to_string(),
+        pid: 1,
+        cwd: PathBuf::from("work"),
+        name: name.to_string(),
+        activity,
+        model: Some("opus".to_string()),
+        branch: Some("main".to_string()),
+        context: None,
+        tokens_per_sec: 40,
+        subagents: 0,
+        turn_started_ms: None,
+        doing: Some("the tests".to_string()),
+        usage_share_pct: None,
+        hooks_seen: true,
+        compaction: None,
+    }
+}
+
+/// The fleet of `ships`, with `hidden` anchored sessions left out.
+fn fleet_view(ships: Vec<Session>, hidden: usize) -> FleetView {
+    FleetView {
+        total: ships.len() + hidden,
+        hidden_anchored: hidden,
+        ships,
+        ..FleetView::default()
+    }
+}
+
+/// Composes `view_at(i)` for frames `i` of `0..frames`, 200 ms apart from animation clock
+/// `from_ms`, handing each to `each` with the composer and its input. The wall clock is
+/// `NOW_MS` at animation clock `WARM_MS`.
+fn compose_story(
+    composer: &mut Composer,
+    (from_ms, frames): (u64, u64),
+    view_at: impl Fn(u64) -> FleetView,
+    mut each: impl FnMut(&Composer, &ComposeInput, &Frame),
+) {
+    for i in 0..frames {
+        let view = view_at(i);
+        let t_ms = from_ms + i * 200;
+        let input = ComposeInput {
+            view: &view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms: NOW_MS + t_ms - WARM_MS,
+            offset_at: &|_| 0,
+            t_ms,
+            sea_ice: SeaIce::Auto,
+        };
+        let frame = composer.compose(&input, COLS, ROWS, Caps::default());
+        each(composer, &input, &frame);
+    }
+}
+
+/// A composer that has drawn `view` every 200 ms up to `WARM_MS`, so its ships lie in place.
+fn warmed(view: &FleetView) -> Composer {
+    let mut composer = Composer::new();
+    compose_story(
+        &mut composer,
+        (0, WARM_MS / 200),
+        |_| view.clone(),
+        |_, _, _| {},
+    );
+    composer
 }
 
 /// The session's state at frame `i`: fishing, then the pier, the anchorage and fishing again,
@@ -64,46 +176,15 @@ fn activity(i: u64) -> Activity {
     }
 }
 
+/// The voyage story's fleet at frame `i`: the one ship in `activity(i)`.
+fn voyage_view(i: u64) -> FleetView {
+    fleet_view(vec![session("voyager", "api", activity(i))], 0)
+}
+
 /// Composes every frame of the story, handing each to `each` with the composer and its input.
-fn story(mut each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
-    let mut composer = Composer::new();
-    let mut ship = Session {
-        id: "voyager".to_string(),
-        pid: 1,
-        cwd: PathBuf::from("work"),
-        name: "api".to_string(),
-        activity: Activity::Working,
-        model: Some("opus".to_string()),
-        branch: Some("main".to_string()),
-        context: None,
-        tokens_per_sec: 40,
-        subagents: 0,
-        turn_started_ms: None,
-        doing: Some("the tests".to_string()),
-        usage_share_pct: None,
-        hooks_seen: true,
-        compaction: None,
-    };
-    for i in 0..FRAMES {
-        ship.activity = activity(i);
-        let view = FleetView {
-            ships: vec![ship.clone()],
-            total: 1,
-            ..FleetView::default()
-        };
-        let input = ComposeInput {
-            view: &view,
-            selected: None,
-            rename: None,
-            notices: &[],
-            now_ms: NOW_MS + i * 200,
-            offset_at: &|_| 0,
-            t_ms: i * 200,
-            sea_ice: SeaIce::Auto,
-        };
-        let frame = composer.compose(&input, COLS, ROWS, Caps::default());
-        each(&composer, &input, &frame);
-    }
+fn story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+    let mut composer = warmed(&voyage_view(0));
+    compose_story(&mut composer, (WARM_MS, FRAMES), voyage_view, each);
 }
 
 /// The story as gallery frames.
@@ -113,75 +194,81 @@ fn frames() -> Vec<RgbFrame> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_entry_is_registered_as_ship_voyage() {
-        let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
-        assert_eq!(names, ["ship-voyage"]);
-        assert!(
-            crate::gallery::registry()
-                .iter()
-                .any(|e| e.name == "ship-voyage")
-        );
+/// Twelve sessions: 4 working, 3 blocked, then 5 anchored with `a0` idle longest.
+fn twelve() -> Vec<Session> {
+    let mut out: Vec<Session> = (0..)
+        .zip(["api", "web", "cli", "docs"])
+        .map(|(i, n)| session(&format!("w{i}"), n, Activity::Working))
+        .collect();
+    for (i, n) in (1_u64..).zip(["auth", "db", "ci"]) {
+        let reason = BlockReason::Question;
+        let since_ms = NOW_MS - 60_000 * i;
+        out.push(session(
+            &format!("b{i}"),
+            n,
+            Activity::Blocked { reason, since_ms },
+        ));
     }
-
-    #[test]
-    fn the_states_change_after_the_lead_and_each_hold() {
-        let began = |n: u64| NOW_MS + (LEAD + n * HOLD) * 200;
-        let kind = |i: u64| match activity(i) {
-            Activity::Working => "working",
-            Activity::Blocked { since_ms, .. } if since_ms == began(0) => "blocked",
-            Activity::Done { since_ms } if since_ms == began(1) => "done",
-            _ => "other",
-        };
-        let edges = [
-            0,
-            LEAD - 1,
-            LEAD,
-            LEAD + HOLD - 1,
-            LEAD + HOLD,
-            FRAMES - HOLD - 1,
-        ];
-        assert_eq!(
-            edges.map(kind),
-            ["working", "working", "blocked", "blocked", "done", "done"]
-        );
-        assert_eq!(kind(FRAMES - HOLD), "working");
+    for (i, n) in (0_u64..).zip(["ops", "ml", "ios", "infra", "blog"]) {
+        let since_ms = NOW_MS - 3_600_000 * (5 - i);
+        out.push(session(
+            &format!("a{i}"),
+            n,
+            Activity::Anchored { since_ms },
+        ));
     }
-
-    #[test]
-    fn the_ship_sails_in_small_steps_rests_in_each_slot_and_comes_back_to_where_it_began() {
-        let mut spots = Vec::new();
-        let mut times = Vec::new();
-        story(|c, input, f| {
-            assert_eq!(input.view.total, 1);
-            assert_eq!(input.t_ms, input.now_ms - NOW_MS);
-            assert_eq!(input.t_ms % 200, 0);
-            times.push(input.t_ms);
-            assert_eq!((f.cols(), f.rows()), (COLS, ROWS));
-            spots.push((c.positions()[0].1, c.positions()[0].2));
-        });
-        assert_eq!(spots.len(), usize::try_from(FRAMES).unwrap_or(0));
-        let want: Vec<u64> = (0..FRAMES).map(|i| i * 200).collect();
-        assert_eq!(times, want, "one frame every 200 ms from 0");
-        assert_eq!(spots.first(), spots.last(), "back in the same slot");
-        let at = |i: u64| spots[usize::try_from(i).unwrap_or(0)];
-        let mut rests = vec![at(0)];
-        for end in [LEAD + HOLD, LEAD + 2 * HOLD, FRAMES] {
-            // Resting in its slot for the last frames of each state.
-            assert_eq!(at(end - 1), at(end - 3), "rests by frame {end}");
-            rests.push(at(end - 1));
-        }
-        rests.dedup();
-        assert_eq!(rests.len(), 4, "three slots and back: {rests:?}");
-        for w in spots.windows(2) {
-            let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
-            assert!(dx.abs() <= 8 && dy.abs() <= 8, "a step of {dx}, {dy}");
-        }
-        let moving = spots.windows(2).filter(|w| w[0] != w[1]).count();
-        assert!(moving >= 30, "{moving} frames under way");
-    }
+    out
 }
+
+/// The startup story: twelve sessions from the first frame on.
+fn startup_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+    let view = fleet_view(twelve(), 0);
+    compose_story(
+        &mut Composer::new(),
+        (WARM_MS, STARTUP_FRAMES),
+        |_| view.clone(),
+        each,
+    );
+}
+
+/// The startup story as gallery frames.
+fn startup_frames() -> Vec<RgbFrame> {
+    let mut out = Vec::new();
+    startup_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
+    out
+}
+
+/// The sail-off story's fleet at frame `i`: twelve, one more hidden; after the lead `w3`
+/// ends; a hold later the hidden `h0` wakes and `a0`, idle longest, is left out instead.
+fn sail_off_view(i: u64) -> FleetView {
+    let mut ships = twelve();
+    if i >= LEAD {
+        ships.retain(|s| s.id != "w3");
+    }
+    if i >= LEAD + HOLD {
+        ships.retain(|s| s.id != "a0");
+        ships.insert(3, session("h0", "game", Activity::Working));
+    }
+    fleet_view(ships, 1)
+}
+
+/// The sail-off story, from a fleet in place.
+fn sail_off_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+    let mut composer = warmed(&sail_off_view(0));
+    compose_story(
+        &mut composer,
+        (WARM_MS, SAIL_OFF_FRAMES),
+        sail_off_view,
+        each,
+    );
+}
+
+/// The sail-off story as gallery frames.
+fn sail_off_frames() -> Vec<RgbFrame> {
+    let mut out = Vec::new();
+    sail_off_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
+    out
+}
+
+#[cfg(test)]
+mod tests;
