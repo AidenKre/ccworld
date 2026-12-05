@@ -5,6 +5,7 @@
 #
 #   make check-fast   after an edit                floor guard, format                    (seconds)
 #   make check-task   before handing work back     + lint, docs, the change's tests, secrets (under 90 s)
+#   make pre-push     before the first push      + mutation testing of the diff, niced, 2 jobs
 #   make check-full   before a pull request, in CI + the whole suite with coverage, mutation testing,
 #                                                    dependency policy
 
@@ -24,12 +25,22 @@ HERMETIC = rm -rf "$(TEST_HOME)" && mkdir -p "$(TEST_HOME)" && env \
 	CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" \
 	HOME="$(TEST_HOME)"
 
-.PHONY: check-fast check-task check-full guard fmt lint docs test test-changed coverage mutants secrets deps
+.PHONY: check-fast check-task check-full pre-push guard fmt lint docs test test-changed coverage mutants secrets deps
 
 check-fast: guard fmt
 check-task: check-fast lint docs test-changed secrets
 # coverage runs every test test-changed would, so check-full does not run them twice.
 check-full: check-fast lint docs coverage secrets mutants deps
+
+# Before the first push of a pull request: check-task, then mutation testing of the diff alone, at
+# the lowest priority and two jobs so the machine stays usable. Judged by CI's rule and minimum.
+# The mutant copies go to target/mutants-tmp, removed when the run ends or is interrupted. Exit 3
+# means the change has too many mutants to run here: split it.
+pre-push:
+	nice -n 19 env CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 $(MAKE) check-task
+	rm -rf target/mutants-tmp; mkdir -p target/mutants-tmp; \
+	trap 'rm -rf target/mutants-tmp' EXIT INT TERM; \
+	$(HERMETIC) nice -n 19 env TMPDIR="$(CURDIR)/target/mutants-tmp" MUTATION_JOBS=2 node scripts/mutation-gate.mjs --base $(BASE) --min 80
 
 guard:
 	node scripts/floor-guard.mjs --base $(BASE) $(GUARD_FLAGS)
@@ -79,6 +90,12 @@ hunt:
 .PHONY: gallery
 gallery:
 	cargo run --release --features gallery --example gallery -- target/gallery
+
+# Not a check: rewrites the README's pictures in docs/media/ from the code, and fails when
+# one is over the size budget of docs/decisions/0013-readme-media-is-committed.md.
+.PHONY: readme-media
+readme-media:
+	cargo run --release --features gallery --example gallery -- --readme docs/media
 
 deps:
 	cargo deny --all-features check

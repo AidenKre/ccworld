@@ -184,9 +184,11 @@ pub(crate) fn views_agree(
     Ok(())
 }
 
-/// Whether `ch` is a glyph of the picture: octants, sextants or block elements.
+/// Whether `ch` is a glyph of the picture: octants, sextants or block elements. The rename
+/// prompt's cursor `▏` (U+258F) is a block element the picture never draws.
 fn is_picture(ch: char) -> bool {
-    matches!(u32::from(ch), 0x2580..=0x259F | 0x1FB00..=0x1FB3B | 0x1CD00..=0x1CDE5)
+    ch != '\u{258F}'
+        && matches!(u32::from(ch), 0x2580..=0x259F | 0x1FB00..=0x1FB3B | 0x1CD00..=0x1CDE5)
 }
 
 /// Rule 4, "text stays intact": no HUD character is replaced by the picture. The sea shows

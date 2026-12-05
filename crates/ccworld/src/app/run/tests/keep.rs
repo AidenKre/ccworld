@@ -107,3 +107,21 @@ fn the_notifier_is_pruned_once_a_minute() {
     assert!(app.notifier.keys_len() < 300);
     assert_eq!(app.pruned_ms, START + 60_000);
 }
+
+#[test]
+fn an_open_rename_is_dropped_when_its_session_ends_and_kept_while_it_lives() {
+    let r = rig("run-rename-ends");
+    let path = r.paths.names_file();
+    r.session(71, "s1");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    app.handle(&Input::Key(Key::Char('r')), &mut term, START);
+    app.handle(&Input::Key(Key::Char('z')), &mut term, START);
+    app.tick(&mut src, &mut term, START + 1_000).unwrap();
+    assert!(app.rename.is_some(), "a live session keeps its editor");
+    fs::remove_file(r.dir.path().join(".claude/sessions/71.json")).unwrap();
+    app.tick(&mut src, &mut term, START + 2_000).unwrap();
+    assert_eq!(app.rename, None);
+    app.handle(&Input::Key(Key::Enter), &mut term, START + 2_000);
+    assert_eq!(NamesFile::load(path).get("s1"), None);
+}

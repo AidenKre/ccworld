@@ -12,6 +12,7 @@ mod tests;
 
 use std::collections::VecDeque;
 
+use ccworld_term::Notification;
 use ccworld_term::testutil::{Screen, Shown};
 
 pub(crate) use shown::{Known, State};
@@ -48,8 +49,10 @@ pub(crate) struct Watch {
     seen: Vec<(String, State)>,
     /// Entries into an attention state after a session was first seen, for rule 5.
     reentries: usize,
-    /// Notices seen so far, to tell a new one.
+    /// Notices seen so far on the current screen, to tell a new one.
     noticed: usize,
+    /// Notices sent before the last resize, which the new screen no longer holds.
+    earlier: Vec<Notification>,
     /// Ticks checked, for the first-paint exemption of rule 6.
     ticks: u64,
     /// Milliseconds between ticks.
@@ -73,9 +76,25 @@ impl Watch {
             reentries: 0,
             ticks: 0,
             noticed: 0,
+            earlier: Vec::new(),
             tick_ms,
             unsettled: 0,
         }
+    }
+
+    /// The window becomes `cols` x `rows`: the screen is blank again, while the sessions seen,
+    /// the notices sent and the re-entries so far still count for rule 5.
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
+        let mut earlier = std::mem::take(&mut self.earlier);
+        earlier.extend_from_slice(self.screen.notices());
+        let screen = Screen::new(cols, rows);
+        self.before = screen.cells().to_vec();
+        self.screen = screen;
+        self.cols = usize::from(cols);
+        self.rows = usize::from(rows);
+        self.changed.clear();
+        self.noticed = 0;
+        self.earlier = earlier;
     }
 
     /// Plays the tick's writes and checks rules 1 to 7; the first break is the error.
@@ -95,7 +114,9 @@ impl Watch {
             self.changed.clear();
         }
         shown::hud_is_clear(&self.screen, size)?;
-        flow::one_notice_per_event(self.screen.notices(), self.reentries)?;
+        let mut sent = self.earlier.clone();
+        sent.extend_from_slice(self.screen.notices());
+        flow::one_notice_per_event(&sent, self.reentries)?;
         self.frame_budget()?;
         flow::bounded(tick.sizes, tick.known.map(<[Known]>::len))
     }
