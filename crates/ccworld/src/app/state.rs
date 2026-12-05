@@ -310,6 +310,17 @@ impl App {
         }
     }
 
+    /// Closes the rename editor, saving nothing, when its session is no longer live.
+    pub(crate) fn close_ended_rename(&mut self) {
+        let ended = self
+            .rename
+            .as_ref()
+            .is_some_and(|r| !self.fleet.live_ids().contains(&r.id));
+        if ended {
+            self.rename = None;
+        }
+    }
+
     /// Asks `term` to focus `pid`'s window and remembers which session it was for.
     fn switch(&mut self, id: String, pid: u32, term: &mut dyn Terminal) {
         self.pending_switch.insert(pid, id);
