@@ -1,0 +1,162 @@
+//! Adversarial API error lines (spec R14): which lines count as an error, which quotas count
+//! as a plan limit, and what survives of hostile text in them.
+
+use super::*;
+
+const REJECTED: &str = r#""status":"rejected","rateLimitType":"seven_day""#;
+
+/// The error of one line with these `fields`, read at a late time.
+fn err_of(fields: &str) -> Option<ApiError> {
+    run(&[error_line(4, fields)], ms(99)).api_error
+}
+
+/// The quota of a `rate_limit` line whose `quotaLimits` holds `inner`.
+fn quota_of(inner: &str) -> Option<QuotaHit> {
+    err_of(&format!(
+        r#","error":"rate_limit","quotaLimits":{{{inner}}}"#
+    ))?
+    .quota
+}
+
+/// `s` with every `%` turned into a JSON `\u` escape, so the fixture source stays free of
+/// the bidi and invisible characters it feeds the reader.
+fn esc(s: &str) -> String {
+    s.replace('%', &format!("{}u", '\\'))
+}
+
+#[test]
+fn a_subagents_error_is_not_the_sessions() {
+    let side = asst(
+        true,
+        "e3",
+        "<synthetic>",
+        "",
+        4,
+        r#","error":"server_error","isApiErrorMessage":true"#,
+    );
+    assert_eq!(run(&[side], ms(99)).api_error, None);
+}
+
+#[test]
+fn only_a_boolean_true_marks_an_error() {
+    for flag in [r#""true""#, "1", "false", "null", r#"{"v":true}"#] {
+        let line = error_line(4, r#","error":"server_error""#).replace(
+            r#""isApiErrorMessage":true"#,
+            &format!(r#""isApiErrorMessage":{flag}"#),
+        );
+        assert_eq!(run(&[line], ms(99)).api_error, None, "flag {flag}");
+    }
+}
+
+#[test]
+fn a_user_or_system_line_flagged_as_an_error_is_ignored() {
+    let rest = r#","error":"server_error","isApiErrorMessage":true"#;
+    let lines = [prompt(4, rest), system("informational", 4, rest)];
+    for line in lines {
+        assert_eq!(
+            run(std::slice::from_ref(&line), ms(99)).api_error,
+            None,
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_reset_time_that_is_not_a_whole_second_count_is_no_plan_limit() {
+    for reset in [
+        "-5",
+        "1.5",
+        r#""1767400000""#,
+        "1e400",
+        "18446744073709551616",
+        "null",
+    ] {
+        let q = quota_of(&format!(r#"{REJECTED},"resetsAt":{reset}"#));
+        assert_eq!(q, None, "resetsAt {reset}");
+    }
+}
+
+#[test]
+fn the_largest_reset_time_is_kept_whole() {
+    let q = quota_of(&format!(r#"{REJECTED},"resetsAt":18446744073709551615"#));
+    let want = QuotaHit {
+        window: "seven_day".into(),
+        resets_at_s: u64::MAX,
+    };
+    assert_eq!(q, Some(want));
+}
+
+#[test]
+fn only_the_exact_rejected_status_is_a_plan_limit() {
+    for status in [
+        r#""Rejected""#,
+        r#"" rejected""#,
+        r#""rejected ""#,
+        "true",
+        "null",
+    ] {
+        let q = quota_of(&format!(r#""status":{status},"resetsAt":5"#));
+        assert_eq!(q, None, "status {status}");
+    }
+    assert!(quota_of(r#""status":"rejected","resetsAt":5"#).is_some());
+}
+
+#[test]
+fn a_quota_on_a_line_whose_error_is_not_a_string_is_ignored() {
+    let quota = format!(r#","quotaLimits":{{{REJECTED},"resetsAt":5}}"#);
+    for kind in ["7", "null", r#"{"type":"rate_limit"}"#, r#"["rate_limit"]"#] {
+        let e = err_of(&format!(r#","error":{kind}{quota}"#)).unwrap();
+        assert_eq!(
+            (e.kind.as_str(), e.quota),
+            ("unknown", None),
+            "error {kind}"
+        );
+    }
+}
+
+#[test]
+fn hostile_text_in_an_error_is_cleaned() {
+    let fields = esc(
+        r#","error":"over%001b[31mload%202e%200bed%0007%0301","quotaLimits":{"status":"rejected","resetsAt":5}"#,
+    );
+    let e = err_of(&fields).unwrap();
+    assert_eq!(e.kind, "over[31mloaded");
+    assert_eq!(e.quota, None);
+    let window = esc(
+        r#","error":"rate_limit","quotaLimits":{"status":"rejected","rateLimitType":"five%0000_hour%2066%0301%d83d%de00","resetsAt":5}"#,
+    );
+    let q = err_of(&window).unwrap().quota.unwrap();
+    assert_eq!(q.window, "five_hour?");
+}
+
+#[test]
+fn an_error_kind_spelled_with_hidden_characters_is_cleaned_to_its_text() {
+    let e = err_of(&esc(r#","error":"rate%200b_limit""#)).unwrap();
+    assert_eq!(e.kind, "rate_limit");
+    assert_eq!(e.quota, None);
+}
+
+#[test]
+fn an_error_line_past_the_big_line_size_still_counts() {
+    let pad = "x".repeat(BIG_USER_LINE + 10);
+    let fields = format!(r#","pad":"{pad}","error":"server_error""#);
+    let line = error_line(4, &fields);
+    assert!(line.len() > BIG_USER_LINE);
+    let e = run(&[line], ms(99)).api_error.unwrap();
+    assert_eq!((e.kind.as_str(), e.ts_ms), ("server_error", ms(4)));
+}
+
+#[test]
+fn the_last_error_line_read_wins_and_a_later_reply_keeps_it() {
+    let f = run(
+        &[
+            error_line(4, r#","error":"rate_limit""#),
+            error_line(6, r#","error":"overloaded""#),
+            reply("m9", &usage(1, 1, 1, 1), 8),
+        ],
+        ms(99),
+    );
+    let e = f.api_error.unwrap();
+    assert_eq!((e.kind.as_str(), e.ts_ms), ("overloaded", ms(6)));
+    assert_eq!(f.output, vec![(ms(8), 1)]);
+}
