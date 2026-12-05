@@ -3,12 +3,7 @@
 
 use ccworld_term::Key;
 
-use super::world::{PANEL_ROW, PID, State, World, start};
-
-/// Session id of an extra session.
-fn sid(n: u32) -> String {
-    format!("5e55a0a1-0000-4000-8000-0000000{n:05}")
-}
+use super::world::{PANEL_ROW, PID, State, World, sid, start};
 
 /// Hook payload for `event` with `extra` fields after the common ones.
 fn payload(w: &World, event: &str, extra: &str) -> String {
@@ -110,6 +105,7 @@ fn a_failed_turn_shows_the_error_and_sends_one_notice() {
     w.hook(&prompt);
     w.know_when(PANEL_ROW, "working", &[("harbour", State::Working, true)]);
     w.advance(2_000);
+    w.sees(PANEL_ROW, "working");
     let fail = payload(
         &w,
         "StopFailure",

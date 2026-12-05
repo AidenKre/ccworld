@@ -3,12 +3,7 @@
 
 use ccworld_term::Key;
 
-use super::world::{PANEL_ROW, PID, State, World, start};
-
-/// Session id of an extra session.
-fn sid(n: u32) -> String {
-    format!("5e55a0a1-0000-4000-8000-0000000{n:05}")
-}
+use super::world::{PANEL_ROW, PID, State, World, sid, start};
 
 /// A permission request from session `id` for the tool `tool`.
 fn ask_permission(w: &World, id: &str, tool: &str) {
@@ -151,9 +146,9 @@ fn an_untouched_enter_esc_and_ctrl_c_leave_the_name_alone() {
     w.sees(PANEL_ROW, "harbour ── idle");
 }
 
-/// R43: a session that ends while its name is being edited leaves no editor and no saved name.
+/// R43: a session that ends while its name is being edited leaves no editor.
 #[test]
-fn a_session_that_ends_mid_rename_closes_the_editor_and_saves_nothing() {
+fn a_session_that_ends_mid_rename_closes_the_editor() {
     let mut w = World::new("idle", start() - 5_000, true);
     w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());

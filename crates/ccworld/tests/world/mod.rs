@@ -40,6 +40,11 @@ pub(super) fn start() -> u64 {
     parse_iso_ms("2026-01-02T03:00:00.000Z").unwrap()
 }
 
+/// Session id of extra session `n`, for stories that run more than one session.
+pub(super) fn sid(n: u32) -> String {
+    format!("5e55a0a1-0000-4000-8000-0000000{n:05}")
+}
+
 /// `start()` plus `sec` seconds, as a transcript timestamp.
 pub(super) fn iso(sec: u64) -> String {
     format!("2026-01-02T03:{:02}:{:02}.000Z", sec / 60, sec % 60)
@@ -186,6 +191,11 @@ impl World {
         self.term = Term::new();
         self.watch = Watch::new(COLS, ROWS, TICK_MS);
         self.fed = 0;
+    }
+
+    /// The renames on disk now, read as a restart reads them.
+    pub(super) fn names_on_disk(&self) -> NamesFile {
+        NamesFile::load(self.paths.names_file())
     }
 
     /// Removes a session's file, as Claude Code does when its process exits.
