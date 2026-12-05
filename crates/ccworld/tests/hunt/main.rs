@@ -121,6 +121,33 @@ mod smoke {
         );
     }
 
+    /// Replays one seed on the full profile and prints its shrunk repro (`HUNT_REPLAY=<seed>`).
+    #[test]
+    fn replay_from_the_environment() {
+        let get = |k: &str| std::env::var(k).ok();
+        let Some(seed) = super::run::replay_seed(&get) else {
+            return;
+        };
+        let full = Profile {
+            steps: 40,
+            wait: 20_000,
+            huge: 3_072,
+        };
+        let secs = get("HUNT_SHRINK_SECS")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(60);
+        let said = super::run::replay_with(
+            seed,
+            full,
+            &super::case::run_case,
+            Duration::from_secs(secs),
+        );
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+
     /// The long run: does nothing unless `HUNT_CASES` or `HUNT_SECS` is set (`make hunt`).
     #[test]
     fn hunt_from_the_environment() {

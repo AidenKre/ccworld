@@ -103,11 +103,12 @@ fn simplifying_lowers_numbers_and_slots() {
         [Step::Wait(200), Step::Wait(2_000)]
     );
     assert_eq!(simplify(&Step::Wait(200)), []);
-    assert_eq!(simplify(&Step::Jump(-9)), [Step::Jump(-4)]);
+    assert_eq!(simplify(&Step::Jump(-9)), [Step::Jump(-4), Step::Jump(-1)]);
+    assert_eq!(simplify(&Step::Jump(1)), [Step::Jump(0)]);
     assert_eq!(simplify(&Step::Jump(0)), []);
     assert_eq!(
-        simplify(&Step::Resize(10, 5)),
-        [Step::Resize(SIZE.0, SIZE.1)]
+        simplify(&Step::Resize(10, 5))[0],
+        Step::Resize(SIZE.0, SIZE.1)
     );
     assert_eq!(simplify(&Step::Resize(SIZE.0, SIZE.1)), []);
     let t = Step::Transcript {

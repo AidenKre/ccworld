@@ -5,10 +5,12 @@
 //! a list still fails.
 
 /// The shortest, simplest list reached from `steps` for which `fails` still says yes, found
-/// within `budget` replays. `simplify` gives simpler stand-ins for a step.
+/// within `budget` replays. `simplify` gives simpler stand-ins for a step and `rewrites`
+/// simpler versions of the whole list (each shorter than the list, or reached once).
 pub(crate) fn shrink<S: Clone + PartialEq>(
     mut steps: Vec<S>,
     simplify: impl Fn(&S) -> Vec<S>,
+    rewrites: impl Fn(&[S]) -> Vec<Vec<S>>,
     mut fails: impl FnMut(&[S]) -> bool,
     budget: usize,
 ) -> Vec<S> {
@@ -37,6 +39,9 @@ pub(crate) fn shrink<S: Clone + PartialEq>(
             }
             chunk = chunk.div_ceil(2);
         }
+        while let Some(better) = rewrites(&steps).into_iter().find(|list| try_it(list)) {
+            steps = better;
+        }
         for at in 0..steps.len() {
             while let Some(simpler) = simplify(&steps[at]).into_iter().find(|s| {
                 let mut list = steps.clone();
@@ -62,6 +67,7 @@ mod tests {
         let out = shrink(
             steps,
             |_| vec![],
+            |_| vec![],
             |l| l.contains(&7) && l.contains(&31),
             1_000,
         );
@@ -73,6 +79,7 @@ mod tests {
         let out = shrink(
             vec![100, 9],
             |n: &u32| if *n > 1 { vec![n / 2] } else { vec![] },
+            |_| vec![],
             |l| l.iter().sum::<u32>() >= 3 && l.len() == 2,
             1_000,
         );
@@ -85,7 +92,13 @@ mod tests {
 
     #[test]
     fn a_list_that_needs_every_step_is_left_whole() {
-        let out = shrink(vec![1, 2, 3], |_| vec![], |l| l.len() == 3, 1_000);
+        let out = shrink(
+            vec![1, 2, 3],
+            |_| vec![],
+            |_| vec![],
+            |l| l.len() == 3,
+            1_000,
+        );
         assert_eq!(out, [1, 2, 3]);
     }
 
@@ -96,6 +109,7 @@ mod tests {
         let few = shrink(
             steps.clone(),
             |_| vec![],
+            |_| vec![],
             |l| {
                 calls += 1;
                 l.len() >= 3
@@ -104,7 +118,7 @@ mod tests {
         );
         assert_eq!(calls, 5);
         assert!(few.len() > 3, "{few:?}");
-        let many = shrink(steps, |_| vec![], |l| l.len() >= 3, 1_000);
+        let many = shrink(steps, |_| vec![], |_| vec![], |l| l.len() >= 3, 1_000);
         assert_eq!(many.len(), 3);
     }
 }

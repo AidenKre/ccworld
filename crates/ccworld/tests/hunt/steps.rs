@@ -146,38 +146,6 @@ pub(crate) fn pick(r: &mut Rng, n: usize) -> usize {
     usize::try_from(r.below(u32::try_from(n).unwrap_or(u32::MAX))).unwrap_or(0)
 }
 
-/// Simpler versions of a step: smaller numbers, lower slots, the plainest name. Every one
-/// differs from the step and is smaller by some count, so repeated use ends.
-pub(crate) fn simplify(step: &Step) -> Vec<Step> {
-    let mut out = Vec::new();
-    match step {
-        Step::Start { slot, name } if *name > 0 => out.push(Step::Start {
-            slot: *slot,
-            name: 0,
-        }),
-        Step::Wait(ms) if *ms > 200 => {
-            out.push(Step::Wait(200));
-            out.push(Step::Wait(ms / 2));
-        }
-        Step::Jump(s) if *s != 0 => out.push(Step::Jump(s / 2)),
-        Step::Resize(c, r) if (*c, *r) != SIZE => out.push(Step::Resize(SIZE.0, SIZE.1)),
-        Step::Transcript {
-            slot,
-            line: Line::Huge(kb),
-        } if *kb > 1 => {
-            out.push(Step::Transcript {
-                slot: *slot,
-                line: Line::Huge(kb / 2),
-            });
-        }
-        _ => {}
-    }
-    if let Some(slot) = slot_of(step).filter(|s| *s > 0) {
-        out.push(with_slot(step, slot / 2));
-    }
-    out
-}
-
 /// Whether the step may make a session enter an attention state, so that a notice for it is a
 /// new event: a prompt to the person, a failure, a turn's end, an error or a limit line.
 pub(crate) fn may_notify(step: &Step) -> bool {
@@ -204,20 +172,8 @@ pub(crate) fn slot_of(step: &Step) -> Option<u8> {
     }
 }
 
-/// `step` with its slot replaced.
-fn with_slot(step: &Step, to: u8) -> Step {
-    let mut s = step.clone();
-    match &mut s {
-        Step::Start { slot, .. }
-        | Step::Hook { slot, .. }
-        | Step::File { slot, .. }
-        | Step::Transcript { slot, .. }
-        | Step::Gone { slot, .. }
-        | Step::Tear { slot } => *slot = to,
-        _ => {}
-    }
-    s
-}
+mod simplify;
+pub(crate) use simplify::{rewrites, simplify};
 
 #[cfg(test)]
 mod tests;
