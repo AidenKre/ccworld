@@ -25,7 +25,10 @@ mod hud;
 mod ice;
 mod labels;
 mod layout;
+#[cfg(test)]
+mod pins;
 mod raster;
+mod readme;
 mod route;
 mod samples;
 mod scene;
@@ -49,6 +52,7 @@ pub use ccworld_term::Rgb;
 pub use entries::registry;
 pub use gif::encode_gif;
 pub use raster::raster;
+pub use readme::run_readme;
 
 /// One picture of an animation: `width` x `height` pixels, row by row from the top, so
 /// `px.len() == width * height`.
