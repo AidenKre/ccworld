@@ -1,0 +1,50 @@
+//! Tests of a result line that lands a poll after the turn's end it predates: the end stands
+//! (R12, events in time order; R16, Done and Error clear only by visiting or by working).
+
+use super::tests::{W, check_polls, done, quiet};
+use crate::model::types::Activity;
+
+#[test]
+fn a_result_older_than_the_turns_end_leaves_done_alone() {
+    check_polls(
+        "late result",
+        &["300 Stop"],
+        "250 PostToolUse t=Bash",
+        quiet(done(300)),
+    );
+}
+
+#[test]
+fn a_result_older_than_a_failure_leaves_the_error_alone() {
+    let error = Activity::Error {
+        message: "boom".to_owned(),
+        since_ms: 300,
+    };
+    check_polls(
+        "late result",
+        &["300 StopFailure e=boom"],
+        "250 PostToolUse t=Bash",
+        (error, vec![]),
+    );
+}
+
+#[test]
+fn a_result_at_or_after_the_turns_end_works_again() {
+    check_polls(
+        "same time",
+        &["300 Stop"],
+        "300 PostToolUse t=Bash",
+        quiet(W),
+    );
+    check_polls("later", &["300 Stop"], "350 PostToolUse t=Bash", quiet(W));
+}
+
+#[test]
+fn a_subagents_result_older_than_the_turns_end_leaves_done_alone() {
+    check_polls(
+        "late subagent result",
+        &["300 Stop"],
+        "250 PostToolUse t=Bash a=a1",
+        quiet(done(300)),
+    );
+}
