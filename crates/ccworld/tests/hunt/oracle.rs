@@ -12,7 +12,7 @@ use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::{Caps, Key};
 
 use super::payload::LIMIT_LASTS_MS;
-use super::steps::{DirMode, Ev, FileKind, Line, NAMES, Step};
+use super::steps::{DirMode, Ev, EvShape, FileKind, Line, NAMES, Step};
 use crate::rules::{Known, State};
 
 /// Sessions the oracle follows, by slot: the plain names are the first of `NAMES`.
@@ -134,8 +134,33 @@ impl Oracle {
                 slot,
                 line: Line::User,
             } => self.prompt_line(slot),
-            Step::Transcript { .. } => {}
+            Step::Transcript {
+                line: Line::TurnEnd | Line::NoQuota | Line::Model(3),
+                ..
+            } => self.lose("a transcript line the state machine may read as a turn's end"),
             Step::Jump(_) => self.lose("the clock jumped"),
+            Step::Stray { shape, .. } if shape.may_show() => {
+                self.lose("a stray session file may be taken for a session");
+            }
+            Step::Events {
+                shape: EvShape::Rotate | EvShape::Delete,
+                ..
+            } => self.lose("an event file was rotated or removed"),
+            // A whole line or damaged bytes end the line a tear left open, so the tear takes
+            // nothing more with it.
+            Step::Events { slot, .. } => {
+                if let Some(torn) = self.torn.get_mut(usize::from(slot)) {
+                    *torn = false;
+                }
+            }
+            Step::Age { slot, .. } if self.state_of(slot).is_some() => {
+                self.lose("a live session's event file was made older");
+            }
+            Step::Transcript { .. }
+            | Step::Stray { .. }
+            | Step::Age { .. }
+            | Step::Snapshot { .. }
+            | Step::Zone(_) => {}
         }
     }
 
@@ -253,6 +278,14 @@ impl Oracle {
         let Some(Some((name, now))) = self.slots.get(usize::from(slot)).copied() else {
             return self.lose("an event came for a session that is not there");
         };
+        if let Ev::Hostile(_) = ev {
+            // Whether the payload is written at all differs by shape, and so does whether it
+            // ends a torn line.
+            if self.torn[usize::from(slot)] {
+                self.lose("a hostile payload followed a torn line");
+            }
+            return;
+        }
         if std::mem::take(&mut self.torn[usize::from(slot)]) {
             return;
         }
@@ -308,5 +341,7 @@ impl Oracle {
     }
 }
 
+#[cfg(test)]
+mod files_tests;
 #[cfg(test)]
 mod tests;

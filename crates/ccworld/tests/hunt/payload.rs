@@ -8,6 +8,18 @@ use ccworld::world::rng::Rng;
 
 use super::steps::{Ev, Line, pick};
 
+mod events;
+mod hostile;
+mod session;
+mod statusline;
+
+pub(crate) use events::{closed, padded_line};
+pub(crate) use hostile::{FRESH, SHAPES as HOSTILE_SHAPES, hostile};
+pub(crate) use session::{
+    file as stray_file, limit as session_limit, stray_pid, stray_sid, twin_sid,
+};
+pub(crate) use statusline::snapshot;
+
 /// When the plan limit in a `Limit` transcript line lifts, in seconds since the epoch: an hour
 /// after every run starts (2026-01-02 03:00:00 UTC).
 pub(crate) const LIMIT_RESETS_S: u64 = 1_767_326_400;
@@ -108,6 +120,15 @@ const BASH: &str = r#"{"command":"rm -rf /srv/old","description":"Remove"}"#;
 const ASK: &str = r#"{"questions":[{"question":"Paint it?","header":"Hull","options":[{"label":"Red","description":"warm"}],"multiSelect":false}]}"#;
 const PLAN: &str = r#"{"plan":"1. sail","planFilePath":"/srv/plan.md"}"#;
 
+/// The models an assistant line may name: three real ones and the one Claude Code writes for
+/// its own messages.
+pub(crate) const MODELS: [&str; 4] = [
+    "claude-opus-x",
+    "claude-sonnet-x",
+    "claude-haiku-x",
+    "<synthetic>",
+];
+
 /// A hook payload for `ev`, with the fields every event starts with.
 pub(crate) fn hook(
     slot: u8,
@@ -117,8 +138,10 @@ pub(crate) fn hook(
     name: &str,
     id: &str,
 ) -> Vec<u8> {
-    if let Ev::Junk(seed) = ev {
-        return junk(seed);
+    match ev {
+        Ev::Junk(seed) => return junk(seed),
+        Ev::Hostile(seed) => return hostile(slot, seed),
+        _ => {}
     }
     let event = match ev {
         Ev::Start => "SessionStart",
@@ -132,7 +155,7 @@ pub(crate) fn hook(
         Ev::SubStart => "SubagentStart",
         Ev::SubStop => "SubagentStop",
         Ev::Compact => "PreCompact",
-        Ev::End | Ev::Junk(_) => "SessionEnd",
+        Ev::End | Ev::Junk(_) | Ev::Hostile(_) => "SessionEnd",
     };
     let common = format!(
         r#""session_id":"{}","prompt_id":"p-1","transcript_path":"{}","cwd":"{}","permission_mode":"default","effort":{{"level":"high"}},"hook_event_name":"{event}""#,
@@ -162,7 +185,7 @@ pub(crate) fn hook(
         Ev::SubStart => r#","agent_id":"a1","agent_type":"general""#.to_string(),
         Ev::SubStop => r#","agent_id":"a1","agent_type":"general","stop_hook_active":false,"background_tasks":[]"#.to_string(),
         Ev::Compact => r#","trigger":"auto","custom_instructions":"""#.to_string(),
-        Ev::End | Ev::Junk(_) => r#","reason":"other""#.to_string(),
+        Ev::End | Ev::Junk(_) | Ev::Hostile(_) => r#","reason":"other""#.to_string(),
     };
     format!("{{{common}{extra}}}").into_bytes()
 }
@@ -217,6 +240,18 @@ pub(crate) fn transcript(slot: u8, line: Line, stamp: &str, name: &str) -> Vec<u
         ),
         Line::Compact => format!(
             r#"{{"type":"system",{head},"subtype":"compact_boundary","compactMetadata":{{"trigger":"auto","preTokens":967000,"postTokens":20000}}}}"#
+        ),
+        Line::Model(n) => {
+            let model = MODELS[usize::from(n) % MODELS.len()];
+            format!(
+                r#"{{"type":"assistant",{head},"requestId":"req_1","message":{{"id":"msg_m","model":"{model}","role":"assistant","content":[{{"type":"text","text":"ok"}}],"stop_reason":"end_turn",{usage}}}}}"#
+            )
+        }
+        Line::TurnEnd => {
+            format!(r#"{{"type":"system",{head},"subtype":"turn_duration","durationMs":4200}}"#)
+        }
+        Line::NoQuota => format!(
+            r#"{{"type":"assistant",{head},"message":{{"id":"msg_n","model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"limit"}}],{usage}}},"error":"rate_limit","apiErrorStatus":429,"isApiErrorMessage":true}}"#
         ),
         Line::Torn(seed) => {
             let whole = transcript(slot, Line::Tool, stamp, name);

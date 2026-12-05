@@ -1,0 +1,107 @@
+//! Tests of what the oracle says about the steps that reshape the files around a session.
+
+use super::*;
+use crate::steps::{EvShape, Stray};
+
+fn start() -> Step {
+    Step::Start { slot: 0, name: 0 }
+}
+
+fn hook(ev: Ev) -> Step {
+    Step::Hook { slot: 0, ev }
+}
+
+fn oracle_after(steps: &[Step]) -> Oracle {
+    let mut o = Oracle::new((136, 40));
+    for s in [start(), hook(Ev::Prompt)].iter().chain(steps) {
+        o.step(s);
+    }
+    o
+}
+
+fn state_after(steps: &[Step]) -> Option<State> {
+    let mut o = oracle_after(steps);
+    for _ in 0..VANISH_TICKS {
+        o.tick();
+    }
+    o.known().map(|k| k[0].state)
+}
+
+fn events(shape: EvShape) -> Step {
+    Step::Events { slot: 0, shape }
+}
+
+#[test]
+fn strays_the_app_skips_change_nothing_and_valid_ones_end_the_oracle() {
+    for shape in Stray::ALL {
+        let lost = oracle_after(&[Step::Stray { n: 0, shape }]).lost_because();
+        assert_eq!(lost.is_some(), shape.may_show(), "{shape:?}");
+    }
+    let skipped = [Step::Stray {
+        n: 0,
+        shape: Stray::Oversize,
+    }];
+    assert_eq!(state_after(&skipped), Some(State::Working));
+}
+
+#[test]
+fn event_files_rotated_or_removed_end_the_oracle_and_lines_do_not() {
+    for shape in [EvShape::Rotate, EvShape::Delete] {
+        assert!(oracle_after(&[events(shape)]).lost_because().is_some());
+    }
+    for shape in [EvShape::Line(4_096), EvShape::Bytes(vec![1, 2])] {
+        assert_eq!(oracle_after(&[events(shape)]).lost_because(), None);
+    }
+}
+
+#[test]
+fn a_line_ends_a_torn_one_and_a_hostile_payload_after_a_tear_ends_the_oracle() {
+    let tear = Step::Tear { slot: 0 };
+    let healed = [tear.clone(), events(EvShape::Line(0)), hook(Ev::Permission)];
+    assert_eq!(state_after(&healed), Some(State::Blocked));
+    let lost = [tear.clone(), hook(Ev::Permission)];
+    assert_eq!(state_after(&lost), Some(State::Working));
+    assert!(
+        oracle_after(&[tear, hook(Ev::Hostile(3))])
+            .lost_because()
+            .is_some()
+    );
+    assert_eq!(state_after(&[hook(Ev::Hostile(3))]), Some(State::Working));
+}
+
+#[test]
+fn ageing_ends_the_oracle_for_a_live_session_only() {
+    let age = Step::Age { slot: 0, secs: 5 };
+    assert!(
+        oracle_after(std::slice::from_ref(&age))
+            .lost_because()
+            .is_some()
+    );
+    let gone = [
+        Step::Gone {
+            slot: 0,
+            crash: false,
+        },
+        age,
+    ];
+    assert_eq!(oracle_after(&gone).lost_because(), None);
+    let quiet = [
+        Step::Snapshot {
+            slot: 0,
+            text: String::new(),
+        },
+        Step::Zone(2),
+    ];
+    assert_eq!(oracle_after(&quiet).lost_because(), None);
+}
+
+#[test]
+fn transcript_lines_that_may_end_a_turn_end_the_oracle_and_real_models_do_not() {
+    let line = |line| Step::Transcript { slot: 0, line };
+    for l in [Line::TurnEnd, Line::NoQuota, Line::Model(3)] {
+        assert!(oracle_after(&[line(l)]).lost_because().is_some(), "{l:?}");
+    }
+    for m in 0..3 {
+        assert_eq!(oracle_after(&[line(Line::Model(m))]).lost_because(), None);
+    }
+}
