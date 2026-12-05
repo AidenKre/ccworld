@@ -6,8 +6,10 @@ use std::os::unix::fs::MetadataExt;
 use ccworld_term::Cell;
 
 use super::*;
+use crate::claude::statusline_input::StatuslineSnapshot;
 use crate::model::types::{Usage, UsageWindow};
 use crate::prefs::{Prefs, SeaIce};
+use crate::statusline::encode_snapshot;
 
 /// What the screen's first row says, and so whether the box is in the frame.
 const ROW: &str = "sea ice follows";
@@ -275,4 +277,41 @@ fn the_five_hour_hint_needs_known_usage_without_that_window() {
         ..five
     };
     assert_eq!(no_five_hour_hint(&view(Some(weekly)), &auto), None);
+}
+
+#[test]
+fn choosing_the_seven_day_limit_changes_the_next_frames_ice() {
+    let r = rig("set-ice");
+    r.session(11, "a");
+    r.hooks();
+    let snap = StatuslineSnapshot {
+        session_id: "a".into(),
+        ts_ms: START,
+        usage: Usage {
+            five_hour: Some(UsageWindow {
+                used_pct: 23,
+                resets_at_s: START / 1000 + 3_600,
+            }),
+            seven_day: Some(UsageWindow {
+                used_pct: 61,
+                resets_at_s: START / 1000 + 86_400,
+            }),
+        },
+    };
+    r.dir
+        .write("state/statusline/a.json", &encode_snapshot(&snap));
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
+    let ice = |app: &App| app.composer.ice_shown();
+    app.tick(&mut src, &mut term, START).unwrap();
+    let mut now = START;
+    while ice(&app) != 230 && now < START + 10_000 {
+        now += 200;
+        app.tick(&mut src, &mut term, now).unwrap();
+    }
+    assert_eq!(ice(&app), 230);
+    press(&mut app, &mut term, &[Key::Char('s'), Key::Char('h')], now);
+    assert_eq!(app.prefs().sea_ice, SeaIce::SevenDay);
+    app.tick(&mut src, &mut term, now + 200).unwrap();
+    assert_eq!(ice(&app), 610);
 }

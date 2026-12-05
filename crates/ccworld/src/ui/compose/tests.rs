@@ -8,6 +8,9 @@ use crate::ui::labels::TextGrid;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
+mod ice;
+mod overlap;
+
 const NOW_MS: u64 = 1_700_006_400_000;
 const SCALE: Caps = Caps { text_scale: true };
 const NONE: Caps = Caps { text_scale: false };
@@ -71,6 +74,7 @@ fn input<'a>(v: &'a FleetView, selected: Option<&'a str>) -> ComposeInput<'a> {
         now_ms: NOW_MS,
         offset_at: &utc,
         t_ms: T0,
+        sea_ice: SeaIce::Auto,
     }
 }
 
@@ -153,7 +157,11 @@ fn label_cells(v: &FleetView, placed: &[Placed], drawn: &[DrawnShip], k: i32) ->
         &boxes,
         &labels,
         (2 * k, 4 * k),
+        None,
     )
+    .into_iter()
+    .map(Option::unwrap_or_default)
+    .collect()
 }
 
 #[test]

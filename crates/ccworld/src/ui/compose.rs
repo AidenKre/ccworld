@@ -5,7 +5,8 @@
 
 use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 
-use crate::model::types::FleetView;
+use crate::model::types::{FleetView, PlanLimit, Usage};
+use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, draw_hud};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
@@ -14,6 +15,7 @@ use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
+use crate::world::ice::ICE_FULL;
 use crate::world::scene::{Scene, SceneInput};
 
 /// The window background.
@@ -24,6 +26,9 @@ const SHADE: Rgb = Rgb::new(8, 10, 16);
 const BAR_ALPHA: u16 = 184;
 /// Opacity of the shade over the three panel rows.
 const PANEL_ALPHA: u16 = 220;
+/// Opacity of the shade under label text while there is sea ice: over the pale ice the quiet
+/// tone reached only 2.7:1, and this brings the worst case above 4:1.
+const ICE_TEXT_ALPHA: u16 = 96;
 /// Rows of the label grid the panel covers.
 const PANEL_ROWS: i32 = 3;
 
@@ -81,6 +86,27 @@ pub struct ComposeInput<'a> {
     pub offset_at: OffsetAt<'a>,
     /// Animation clock in milliseconds, for the picture.
     pub t_ms: u64,
+    /// Which plan limit the sea ice follows.
+    pub sea_ice: SeaIce,
+}
+
+/// The share of the chosen limit used, 0 to 1000, for the sea ice: full once a plan limit is
+/// hit, nothing while usage is unknown or the chosen window does not exist. `Auto` follows
+/// the 5-hour window and falls back to the 7-day one for plans without it.
+#[must_use]
+pub fn ice_share(usage: Option<&Usage>, plan_limit: Option<&PlanLimit>, choice: SeaIce) -> u16 {
+    if plan_limit.is_some() {
+        return ICE_FULL;
+    }
+    let Some(u) = usage else { return 0 };
+    let window = match choice {
+        SeaIce::Auto => u.five_hour.as_ref().or(u.seven_day.as_ref()),
+        SeaIce::FiveHour => u.five_hour.as_ref(),
+        SeaIce::SevenDay => u.seven_day.as_ref(),
+    };
+    window.map_or(0, |w| {
+        u16::try_from(w.used_pct.min(100) * 10).unwrap_or(ICE_FULL)
+    })
 }
 
 /// Builds frames and remembers where each ship was drawn.
@@ -126,6 +152,12 @@ impl Composer {
         &self.positions
     }
 
+    /// The share of sea ice the last frame drew, for tests of what the app feeds in.
+    #[cfg(test)]
+    pub(crate) fn ice_shown(&self) -> u16 {
+        self.scenes.first().map_or(0, |(_, s)| s.ice_shown())
+    }
+
     /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
@@ -162,14 +194,19 @@ impl Composer {
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, selected, lit)
             .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
-        let (canvas, drawn) = scene.paint(&SceneInput {
-            t_ms: input.t_ms,
-            ships: &sprites,
-            spotlight,
-            alarm: view.plan_limit.is_some(),
-            // The share of the plan limit used comes with task 89.
-            ice: 0,
-        });
+        let share = ice_share(view.usage.as_ref(), view.plan_limit.as_ref(), input.sea_ice);
+        let drawn = scene
+            .paint(&SceneInput {
+                t_ms: input.t_ms,
+                ships: &sprites,
+                spotlight,
+                alarm: view.plan_limit.is_some(),
+                ice: share,
+            })
+            .1;
+        // After the paint, so the shade follows the ice drawn in this frame, not the last one.
+        let iced = scene.ice_shown() > 0;
+        let canvas = scene.frame_mut();
         let (w, h) = (canvas.width(), canvas.height());
         canvas.rect((0, 0), (w - 1, cell.1 - 1), SHADE, BAR_ALPHA);
         canvas.rect(
@@ -206,6 +243,14 @@ impl Composer {
                 bold: tone.is_bold(),
             })
             .collect();
+        if iced {
+            for glyph in cells.iter().filter(|t| t.ch != ' ') {
+                let left = i32::from(glyph.col) * cell.0;
+                let top = i32::from(glyph.row) * cell.1;
+                let corner = (left + cell.0 - 1, top + cell.1 - 1);
+                canvas.rect((left, top), corner, SHADE, ICE_TEXT_ALPHA);
+            }
+        }
         self.encoder.encode(canvas, frame, origin.0, origin.1);
         overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
     }
@@ -252,10 +297,10 @@ fn label_grid(
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
         .collect();
-    place_labels(&mut grid, boxes, &labels, cell);
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
+    place_labels(&mut grid, boxes, &labels, cell, chosen);
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
