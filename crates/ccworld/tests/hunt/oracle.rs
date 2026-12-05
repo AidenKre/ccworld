@@ -7,9 +7,11 @@
 //!
 //! Must not know: files, the app or the screen.
 
+use ccworld::app::run::TICK_MS;
 use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::{Caps, Key};
 
+use super::payload::LIMIT_LASTS_MS;
 use super::steps::{DirMode, Ev, FileKind, Line, NAMES, Step};
 use crate::rules::{Known, State};
 
@@ -26,6 +28,12 @@ const RESIZE_TICKS: u32 = 1;
 /// Ticks after a session vanished before the screen is held to the oracle: the app finds out
 /// from its liveness probe, which looks every ten seconds, then the label follows.
 const VANISH_TICKS: u32 = 58;
+/// Ticks after an error or limit line is written before the screen is held to the oracle: the
+/// app reads transcripts on the file scan that runs once a second.
+const TRANSCRIPT_TICKS: u32 = 8;
+/// How close to the plan's reset the oracle stops saying a limit holds: the app compares the
+/// reset with its own clock a few ticks after the line is written, and lifts the limit then.
+const RESET_SLACK_MS: u64 = 2_000;
 
 /// What the run knows about its sessions. It speaks only while the window shows the picture;
 /// a window too small shows only a notice.
@@ -40,6 +48,8 @@ pub(crate) struct Oracle {
     moved: bool,
     /// The screen's size.
     size: (u16, u16),
+    /// Milliseconds the run's clock has gone on since it started; a jump ends the oracle.
+    clock_ms: u64,
 }
 
 impl Oracle {
@@ -51,6 +61,7 @@ impl Oracle {
             wait: 0,
             moved: false,
             size,
+            clock_ms: 0,
         }
     }
 
@@ -71,6 +82,21 @@ impl Oracle {
 
     /// Notes a step about to be carried out.
     pub(crate) fn step(&mut self, step: &Step) {
+        self.follow(step);
+        // A step carried out takes one tick, a wait as long as it says.
+        let took = match *step {
+            Step::Wait(ms) => u64::from(ms),
+            _ => TICK_MS,
+        };
+        self.clock_ms += took;
+        let limited = self.slots.iter().flatten().any(|(_, s)| *s == State::Limit);
+        if limited && self.clock_ms + RESET_SLACK_MS >= LIMIT_LASTS_MS {
+            self.lose("the plan limit may have lifted");
+        }
+    }
+
+    /// The effect of `step` on what the oracle knows, bar the clock.
+    fn follow(&mut self, step: &Step) {
         match *step {
             Step::Start { slot, name } => self.start(slot, name),
             Step::Hook { slot, ev } => self.hook(slot, ev),
@@ -92,9 +118,13 @@ impl Oracle {
             } => self.lose("a session file's status was rewritten"),
             Step::File { .. } => self.lose("a session file was damaged"),
             Step::Transcript {
-                line: Line::Error | Line::Limit | Line::Compact,
+                slot,
+                line: line @ (Line::Error | Line::Limit),
+            } => self.transcript(slot, line),
+            Step::Transcript {
+                line: Line::Compact,
                 ..
-            } => self.lose("the transcript says an error, a limit or a compaction"),
+            } => self.lose("the transcript says a compaction"),
             Step::Transcript { .. } => {}
             Step::Jump(_) => self.lose("the clock jumped"),
         }
@@ -104,6 +134,29 @@ impl Oracle {
     pub(crate) fn state_of(&self, slot: u8) -> Option<State> {
         let at = self.slots.get(usize::from(slot))?;
         at.map(|(_, state)| state)
+    }
+
+    /// A transcript line that says the session's turn ended in an error, or hit the plan
+    /// limit, as the app's fallback rules read it: the line is newer than anything the session
+    /// did, so a session that is working, resting or done takes the state at once. One that
+    /// waits on a prompt holds the line back, and one already limited keeps its limit.
+    fn transcript(&mut self, slot: u8, line: Line) {
+        let Some(Some((name, now))) = self.slots.get(usize::from(slot)).copied() else {
+            return self.lose("a transcript line came for a session that is not there");
+        };
+        let next = match (line, now) {
+            (Line::Error, State::Idle | State::Working | State::Done | State::Error) => {
+                State::Error
+            }
+            (Line::Limit, State::Idle | State::Working | State::Done | State::Error)
+                if self.clock_ms + RESET_SLACK_MS < LIMIT_LASTS_MS =>
+            {
+                State::Limit
+            }
+            _ => return self.lose("a transcript line the state machine does not answer plainly"),
+        };
+        self.slots[usize::from(slot)] = Some((name, next));
+        self.settle(TRANSCRIPT_TICKS);
     }
 
     /// The session in `slot` is removed or its process dies.
@@ -170,8 +223,7 @@ impl Oracle {
             (Ev::Permission | Ev::Question | Ev::Plan, State::Idle | State::Working) => {
                 State::Blocked
             }
-            (Ev::Stop, State::Idle | State::Working | State::Blocked)
-            | (Ev::Stop, State::Done)
+            (Ev::Stop, State::Idle | State::Working | State::Blocked | State::Done)
             | (Ev::IdleNote, State::Working) => State::Done,
             (Ev::Fail, State::Working | State::Blocked) => State::Error,
             // A subagent coming or going, a compaction or a session ending settles nothing a

@@ -8,6 +8,13 @@ use ccworld::world::rng::Rng;
 
 use super::steps::{Ev, Line, pick};
 
+/// When the plan limit in a `Limit` transcript line lifts, in seconds since the epoch: an hour
+/// after every run starts (2026-01-02 03:00:00 UTC).
+pub(crate) const LIMIT_RESETS_S: u64 = 1_767_326_400;
+
+/// How long after a run starts its plan limit lifts, in milliseconds.
+pub(crate) const LIMIT_LASTS_MS: u64 = (LIMIT_RESETS_S - 1_767_322_800) * 1_000;
+
 /// `s` as the inside of a JSON string.
 pub(crate) fn esc(s: &str) -> String {
     let mut out = String::new();
@@ -206,7 +213,7 @@ pub(crate) fn transcript(slot: u8, line: Line, stamp: &str, name: &str) -> Vec<u
             r#"{{"type":"assistant",{head},"message":{{"id":"msg_e","model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"boom"}}],{usage}}},"error":"server_error","apiErrorStatus":500,"isApiErrorMessage":true}}"#
         ),
         Line::Limit => format!(
-            r#"{{"type":"assistant",{head},"message":{{"id":"msg_l","model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"limit"}}],{usage}}},"error":"rate_limit","apiErrorStatus":429,"quotaLimits":{{"status":"rejected","rateLimitType":"five_hour","resetsAt":1767326400}},"isApiErrorMessage":true}}"#
+            r#"{{"type":"assistant",{head},"message":{{"id":"msg_l","model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"limit"}}],{usage}}},"error":"rate_limit","apiErrorStatus":429,"quotaLimits":{{"status":"rejected","rateLimitType":"five_hour","resetsAt":{LIMIT_RESETS_S}}},"isApiErrorMessage":true}}"#
         ),
         Line::Compact => format!(
             r#"{{"type":"system",{head},"subtype":"compact_boundary","compactMetadata":{{"trigger":"auto","preTokens":967000,"postTokens":20000}}}}"#

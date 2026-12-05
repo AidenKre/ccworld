@@ -207,9 +207,9 @@ fn what_it_cannot_follow_ends_its_say_for_good_and_says_why() {
         (
             Step::Transcript {
                 slot: 0,
-                line: Line::Limit,
+                line: Line::Compact,
             },
-            "an error, a limit",
+            "a compaction",
         ),
     ];
     for (step, why) in lost {
@@ -311,6 +311,80 @@ fn a_hook_the_state_cannot_take_is_not_followed() {
         assert_eq!(after(&mut o, &steps), None, "{steps:?}");
         assert!(o.lost_because().is_some());
     }
+}
+
+fn line(slot: u8, line: Line) -> Step {
+    Step::Transcript { slot, line }
+}
+
+/// The state of session 1 after its turn runs and then `steps`, if known.
+fn running_then(steps: &[Step]) -> Option<State> {
+    let mut all = vec![start(1), hook(1, Ev::Prompt)];
+    all.extend_from_slice(steps);
+    let mut o = Oracle::new((136, 40));
+    after(&mut o, &all).map(|k| k[0].1)
+}
+
+#[test]
+fn a_transcript_error_makes_the_session_an_error() {
+    let error = line(1, Line::Error);
+    let working = running_then(std::slice::from_ref(&error));
+    assert_eq!(working, Some(State::Error), "a working session");
+    let done = [hook(1, Ev::Stop), error.clone()];
+    assert_eq!(running_then(&done), Some(State::Error), "a done session");
+    let again = [error.clone(), error.clone()];
+    assert_eq!(running_then(&again), Some(State::Error), "a second error");
+    let mut o = Oracle::new((136, 40));
+    let idle = after(&mut o, &[start(1), error]);
+    assert_eq!(idle.map(|k| k[0].1), Some(State::Error), "an idle session");
+}
+
+#[test]
+fn the_screen_is_held_to_a_transcript_line_only_after_the_file_scan() {
+    for what in [Line::Error, Line::Limit] {
+        let mut o = Oracle::new((136, 40));
+        let _ = after(&mut o, &[start(1)]);
+        o.step(&line(1, what));
+        for _ in 0..TRANSCRIPT_TICKS - 1 {
+            o.tick();
+        }
+        assert!(o.known().is_none(), "{what:?}");
+        o.tick();
+        assert!(o.known().is_some(), "{what:?}");
+    }
+}
+
+#[test]
+fn a_transcript_error_behind_a_prompt_or_for_no_session_ends_its_say() {
+    for steps in [
+        vec![start(1), hook(1, Ev::Question), line(1, Line::Error)],
+        vec![start(1), line(0, Line::Error)],
+    ] {
+        let mut o = Oracle::new((136, 40));
+        assert_eq!(after(&mut o, &steps), None, "{steps:?}");
+        assert!(o.lost_because().is_some(), "{steps:?}");
+    }
+}
+
+#[test]
+fn a_transcript_limit_makes_the_session_limited_until_the_plan_resets() {
+    let limit = line(1, Line::Limit);
+    let working = running_then(std::slice::from_ref(&limit));
+    assert_eq!(working, Some(State::Limit), "a working session");
+    let done = [hook(1, Ev::Stop), limit.clone()];
+    assert_eq!(running_then(&done), Some(State::Limit), "a done session");
+    // The plan resets an hour into the run; a wait that reaches it, or a limit written too
+    // near it to be sure of, ends the oracle's say.
+    let hour = u32::try_from(LIMIT_LASTS_MS).unwrap();
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[start(1), limit.clone()]).is_some());
+    assert!(after(&mut o, &[Step::Wait(hour / 2)]).is_some());
+    assert_eq!(after(&mut o, &[Step::Wait(hour / 2)]), None);
+    assert!(o.lost_because().is_some());
+    let mut late = Oracle::new((136, 40));
+    let steps = [start(1), Step::Wait(hour - 1_000), limit];
+    assert_eq!(after(&mut late, &steps), None);
+    assert!(late.lost_because().is_some());
 }
 
 #[test]
