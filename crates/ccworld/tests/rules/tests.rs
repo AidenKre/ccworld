@@ -196,6 +196,12 @@ fn rule_4_the_panel_frame_title_and_text_stay_whole() {
             assert_eq!(run(&[bytes], None), Err(want));
         }
     }
+    // The rename prompt's cursor is HUD text, not picture.
+    let prompt = paint(&[(
+        PANEL + 1,
+        &format!("│ rename harbour: \u{258F}{}", " ".repeat(40)),
+    )]);
+    assert_eq!(run(&[prompt], None), Ok(()));
     // A blank cell where the panel's line should be is overdrawn too.
     let mut w = Watch::new(COLS, ROWS, TICK_MS);
     let writes = [paint(&[(PANEL, "x")])];
