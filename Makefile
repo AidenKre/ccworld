@@ -83,8 +83,9 @@ HUNT_SECS ?= 600
 .PHONY: hunt
 hunt:
 	$(HERMETIC) HUNT_SECS=$(HUNT_SECS) HUNT_CASES=$(HUNT_CASES) HUNT_SEED=$(HUNT_SEED) \
-		HUNT_THREADS=$(HUNT_THREADS) nice -n 19 \
-		cargo test -p ccworld --test hunt hunt_from_the_environment -- --nocapture
+		HUNT_THREADS=$(HUNT_THREADS) CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true \
+		CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true nice -n 19 \
+		cargo test --release -p ccworld --test hunt hunt_from_the_environment -- --nocapture
 
 # Not a check: writes the animation gallery to target/gallery/README.md for looking at by eye.
 .PHONY: gallery
