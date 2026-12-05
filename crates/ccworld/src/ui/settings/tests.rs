@@ -295,3 +295,24 @@ fn cells_outside_the_box_are_untouched() {
     }
     assert_ne!(f.get(X, Y), untouched.get(X, Y));
 }
+
+/// A wide char of the picture cut by the box's left edge or right edge leaves no half of itself
+/// behind: its glyph without the cell after it would make the frame diff lose the cursor.
+#[test]
+fn a_wide_char_cut_by_the_box_edge_leaves_no_half_behind() {
+    let (left, right) = (X - 1, X + BOX_W);
+    let style = style_at(&blank(1, 1), 0, 0);
+    let mut f = blank(136, 40);
+    let row = Y + 1;
+    f.set(left, row, Cell::Glyph { ch: '世', style });
+    f.set(left + 1, row, Cell::Covered);
+    f.set(right - 1, row, Cell::Glyph { ch: '界', style });
+    f.set(right, row, Cell::Covered);
+    opened().draw(&mut f, &info("/p", None, &[]));
+    let glyph = |c| match f.get(c, row) {
+        Some(Cell::Glyph { ch, .. }) => ch,
+        other => panic!("not a glyph at {c}: {other:?}"),
+    };
+    assert_eq!(glyph(left), ' ');
+    assert_eq!(glyph(right), ' ');
+}
