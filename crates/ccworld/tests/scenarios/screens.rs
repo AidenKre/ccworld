@@ -3,7 +3,7 @@
 
 use ccworld_term::Key;
 
-use super::world::{PANEL_ROW, PID, State, World, sid, start};
+use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
 
 /// A permission request from session `id` for the tool `tool`.
 fn ask_permission(w: &World, id: &str, tool: &str) {
@@ -107,6 +107,7 @@ fn a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart() {
     w.advance(2_000);
     w.sees(PANEL_ROW, "港の船 café");
     w.shows("港の船 café");
+    assert_eq!(w.names_on_disk().get(SID), Some("港の船 café"));
 
     w.restart();
     w.tick_at(start());
