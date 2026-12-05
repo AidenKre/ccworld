@@ -211,6 +211,15 @@ fn the_beam_repeats_every_eight_seconds_and_moves_between() {
 }
 
 #[test]
+fn the_beam_holds_one_angle_for_half_a_second_then_jumps() {
+    let sum = |t| lit_pair(2, t).0.checksum();
+    assert_eq!(sum(0), sum(127));
+    assert_ne!(sum(127), sum(128));
+    assert_eq!(sum(128), sum(255));
+    assert_ne!(sum(255), sum(256));
+}
+
+#[test]
 fn the_beam_only_adds_light_and_stays_under_a_third_and_a_bit() {
     for k in [1, 2] {
         let (base, view, lamp) = painted(k);
