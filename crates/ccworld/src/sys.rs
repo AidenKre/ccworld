@@ -179,7 +179,7 @@ fn wait_until(child: &mut Child, end: Instant) -> io::Result<ExitStatus> {
 }
 
 /// Creates `path` and its missing parents with mode 0700, then checks that `path` is a real
-/// directory (not a link), owned by `uid` and writable by nobody else, and that every
+/// directory (not a link), owned by `uid` and closed to group and others, and that every
 /// directory above it (after resolving links) belongs to `uid` or root and is writable by
 /// nobody else unless it is sticky, as `/tmp` is.
 ///
@@ -196,8 +196,8 @@ pub fn ensure_private_dir(path: &Path, uid: u32) -> io::Result<()> {
         "is not a directory"
     } else if meta.uid() != uid {
         "belongs to another user"
-    } else if meta.mode() & 0o022 != 0 {
-        "can be written by other users"
+    } else if meta.mode() & 0o077 != 0 {
+        "can be read or written by other users"
     } else {
         return check_ancestors(path, uid);
     };

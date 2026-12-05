@@ -175,7 +175,18 @@ fn ensure_private_dir_creates_0700_and_accepts_dirs_nobody_else_can_write() {
     assert!(state.is_dir());
     assert_eq!(mode_of(&state), 0o700);
     ensure_private_dir(&state, uid).unwrap();
-    ensure_private_dir(&dir_with_mode(&dir, "s", 0o755), uid).unwrap();
+}
+
+#[test]
+fn ensure_private_dir_refuses_a_dir_other_users_can_read_or_enter() {
+    let dir = TempDir::new("readable");
+    let uid = own_uid(&dir);
+    for mode in [0o755, 0o750, 0o705, 0o740, 0o701] {
+        let path = dir_with_mode(&dir, &format!("s{mode:o}"), mode);
+        let err = ensure_private_dir(&path, uid).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "mode {mode:o}");
+    }
+    ensure_private_dir(&dir_with_mode(&dir, "s500", 0o500), uid).unwrap();
 }
 
 #[test]

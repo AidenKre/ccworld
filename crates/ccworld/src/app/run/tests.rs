@@ -114,7 +114,9 @@ struct Rig {
 fn rig(name: &str) -> Rig {
     let dir = TempDir::new(name);
     let home = dir.path().to_path_buf();
-    fs::create_dir_all(home.join("state")).unwrap();
+    std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+        .create(home.join("state"))
+        .unwrap();
     let paths = Paths {
         claude_dir: home.join(".claude"),
         state_dir: home.join("state"),
