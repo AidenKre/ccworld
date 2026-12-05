@@ -149,7 +149,7 @@ fn an_untouched_enter_esc_and_ctrl_c_leave_the_name_alone() {
 
 /// R43: a session that ends while its name is being edited leaves no editor.
 #[test]
-fn a_session_that_ends_mid_rename_closes_the_editor() {
+fn a_session_that_ends_mid_rename_closes_the_editor_and_saves_nothing() {
     let mut w = World::new("idle", start() - 5_000, true);
     w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());
@@ -165,6 +165,11 @@ fn a_session_that_ends_mid_rename_closes_the_editor() {
     w.advance(1_000);
     w.sees(0, "0 sessions");
     w.sees(PANEL_ROW + 1, "no Claude Code sessions running");
+    assert_eq!(
+        w.names_on_disk().get(SID),
+        None,
+        "a name was saved for the ended session"
+    );
     w.restart();
     w.tick_at(start());
     w.advance(2_000);
