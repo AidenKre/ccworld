@@ -30,13 +30,12 @@ pub(crate) const GULL_STEP_TICKS: u64 = 8;
 pub(crate) const FISH_TICKS: u64 = 40;
 /// A fish slot repeats every 4 s at the heaviest level.
 pub(crate) const HEAVY_FISH_TICKS: u64 = 20;
-/// A fish shows for three ticks of its cycle: a ring, the arc, a ring.
-pub(crate) const SHOW_TICKS: u64 = 3;
+/// A fish shows for one tick of its cycle: the flick of its arc.
+pub(crate) const SHOW_TICKS: u64 = 1;
 
-/// The gulls' feathers, drawn at 0.9.
-const GULL: Rgb = Rgb::new(236, 238, 242);
-/// A fish and its splash: bright enough to read against dark water at 3x.
-pub(crate) const FISH_SILVER: Rgb = Rgb::new(236, 246, 255);
+/// The gulls' feathers, drawn at 0.9, and the fish's flick, drawn solid: the fish in
+/// a lighter silver were lost among the floes and the snow.
+pub(crate) const GULL: Rgb = Rgb::new(236, 238, 242);
 /// The scale from which a gull's wings are five pixels wide, 0.7 in 1/256.
 const WIDE_WINGS: Fx = 179;
 
@@ -150,14 +149,6 @@ fn place(view: &View, at: &CatchAt, h: u32) -> (i32, i32) {
     )
 }
 
-/// A splash ring on the water at `at`.
-fn ring(at: (i32, i32), plot: &mut dyn FnMut(i32, i32, Rgb, u16)) {
-    let (x, y) = at;
-    for (dx, dy) in [(-2, 0), (2, 0)] {
-        plot(x + dx, y + dy, FISH_SILVER, 256);
-    }
-}
-
 /// Calls `plot` for each pixel of each fish showing now.
 fn fish(view: &View, at: &CatchAt, t: Fx, plot: &mut dyn FnMut(i32, i32, Rgb, u16)) {
     let cycle = if at.level >= 3 {
@@ -174,17 +165,11 @@ fn fish(view: &View, at: &CatchAt, t: Fx, plot: &mut dyn FnMut(i32, i32, Rgb, u1
         }
         let noise = hash2(at.key, nth, i32::try_from(on / cycle).unwrap_or(0) + 1);
         let (x, y) = place(view, at, noise);
-        if ![x - 2, x, x + 4].iter().all(|&px| open_sea(view, px, y)) {
+        if !(x..=x + 3).all(|px| open_sea(view, px, y)) {
             continue;
         }
-        match step {
-            0 => ring((x, y), plot),
-            1 => {
-                for (dx, dy) in [(0, -1), (1, -2), (2, -2), (3, -1)] {
-                    plot(x + dx, y + dy, FISH_SILVER, 256);
-                }
-            }
-            _ => ring((x + 4, y), plot),
+        for (dx, dy) in [(0, -1), (1, -2), (2, -2), (3, -1)] {
+            plot(x + dx, y + dy, GULL, 256);
         }
     }
 }
