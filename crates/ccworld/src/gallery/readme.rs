@@ -220,8 +220,8 @@ fn write_media(
 #[cfg(test)]
 mod tests {
     use super::{
-        BUDGET, MANIFEST, MEDIA, Media, manifest_line, over_budget, registry, run_readme,
-        write_media,
+        BUDGET, MANIFEST, MEDIA, Media, cropped, halved, manifest_line, over_budget, registry,
+        run_readme, write_media,
     };
     use crate::gallery::{Entry, Rgb, RgbFrame};
     use crate::testutil::TempDir;
@@ -272,6 +272,81 @@ mod tests {
                     .collect(),
             })
             .collect()
+    }
+
+    fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+        Rgb::new(r, g, b)
+    }
+
+    fn channels(frame: &RgbFrame) -> Vec<(u8, u8, u8)> {
+        frame.px.iter().map(|c| (c.r, c.g, c.b)).collect()
+    }
+
+    #[test]
+    fn halved_rounds_each_channel_of_each_two_by_two_block_to_the_nearest_mean() {
+        // Rows are 4 wide; blocks are A B over C D. Each channel's sum differs per block so the
+        // +2 rounding, the divisor and every source pixel's position change a result.
+        let px = vec![
+            rgb(1, 0, 3),
+            rgb(2, 0, 3),
+            rgb(10, 255, 1),
+            rgb(20, 255, 0),
+            rgb(3, 0, 3),
+            rgb(0, 1, 3),
+            rgb(30, 255, 0),
+            rgb(41, 255, 0),
+            rgb(100, 0, 0),
+            rgb(0, 7, 0),
+            rgb(255, 1, 9),
+            rgb(255, 1, 0),
+            rgb(0, 0, 0),
+            rgb(0, 0, 6),
+            rgb(255, 1, 9),
+            rgb(255, 0, 0),
+        ];
+        let out = halved(&RgbFrame {
+            width: 4,
+            height: 4,
+            px,
+        });
+        assert_eq!((out.width, out.height), (2, 2));
+        assert_eq!(
+            channels(&out),
+            vec![(2, 0, 3), (25, 255, 0), (25, 2, 2), (255, 1, 5)]
+        );
+    }
+
+    #[test]
+    fn halved_drops_an_odd_last_column_and_row_and_reads_with_the_source_stride() {
+        let px = (0..3_u8)
+            .flat_map(|y| (0..5_u8).map(move |x| rgb(10 * x + y, 3 * x + 7 * y, 200 + x * y)))
+            .collect();
+        let out = halved(&RgbFrame {
+            width: 5,
+            height: 3,
+            px,
+        });
+        assert_eq!((out.width, out.height), (2, 1));
+        assert_eq!(channels(&out), vec![(6, 5, 200), (26, 11, 201)]);
+    }
+
+    #[test]
+    fn cropped_keeps_every_column_and_the_top_rows_and_drops_only_the_bottom() {
+        let px: Vec<Rgb> = (0..12_u8).map(|i| rgb(i, 100 + i, 200 + i)).collect();
+        let frame = RgbFrame {
+            width: 3,
+            height: 4,
+            px,
+        };
+        let out = cropped(&frame, 1);
+        assert_eq!((out.width, out.height), (3, 3));
+        assert_eq!(channels(&out), channels(&frame)[..9].to_vec());
+        let same = cropped(&frame, 0);
+        assert_eq!((same.width, same.height), (3, 4));
+        assert_eq!(channels(&same), channels(&frame));
+        let none = cropped(&frame, 9);
+        assert_eq!((none.width, none.height), (3, 0));
+        assert_eq!(channels(&none), vec![]);
     }
 
     fn entry(name: &'static str, frames: fn() -> Vec<RgbFrame>) -> Entry {
