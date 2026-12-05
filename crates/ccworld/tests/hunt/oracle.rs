@@ -46,6 +46,9 @@ pub(crate) struct Oracle {
     wait: u32,
     /// Whether a key may have moved the selection.
     moved: bool,
+    /// Slots whose event file ends in a torn line: the next line written is glued onto it and
+    /// the reader skips both, so the next event of the slot is lost.
+    torn: [bool; SLOTS],
     /// The screen's size.
     size: (u16, u16),
     /// Milliseconds the run's clock has gone on since it started; a jump ends the oracle.
@@ -60,6 +63,7 @@ impl Oracle {
             slots: [None; SLOTS],
             wait: 0,
             moved: false,
+            torn: [false; SLOTS],
             size,
             clock_ms: 0,
         }
@@ -101,11 +105,12 @@ impl Oracle {
             Step::Start { slot, name } => self.start(slot, name),
             Step::Hook { slot, ev } => self.hook(slot, ev),
             Step::Gone { slot, .. } => self.vanish(slot),
-            Step::Wait(_)
-            | Step::Focus(_)
-            | Step::Tear { .. }
-            | Step::Hooks(_)
-            | Step::Dir(DirMode::Normal) => {}
+            Step::Tear { slot } => {
+                if let Some(torn) = self.torn.get_mut(usize::from(slot)) {
+                    *torn = true;
+                }
+            }
+            Step::Wait(_) | Step::Focus(_) | Step::Hooks(_) | Step::Dir(DirMode::Normal) => {}
             Step::Dir(_) => self.lose("the state directory could not be written"),
             Step::Press(key) => self.press(key),
             Step::Resize(cols, rows) => {
@@ -125,6 +130,10 @@ impl Oracle {
                 line: Line::Compact,
                 ..
             } => self.lose("the transcript says a compaction"),
+            Step::Transcript {
+                slot,
+                line: Line::User,
+            } => self.prompt_line(slot),
             Step::Transcript { .. } => {}
             Step::Jump(_) => self.lose("the clock jumped"),
         }
@@ -159,6 +168,25 @@ impl Oracle {
         self.settle(TRANSCRIPT_TICKS);
     }
 
+    /// A real prompt line in the transcript of `slot`: it answers an open prompt (decision 10),
+    /// so a blocked session works again. Done, working and idle sessions stay as they are; what
+    /// it does to an error is not said plainly.
+    fn prompt_line(&mut self, slot: u8) {
+        let Some(Some((name, now))) = self.slots.get(usize::from(slot)).copied() else {
+            return;
+        };
+        match now {
+            State::Blocked => {
+                self.slots[usize::from(slot)] = Some((name, State::Working));
+                self.settle(TRANSCRIPT_TICKS);
+            }
+            State::Error | State::Limit => {
+                self.lose("a prompt line came for a session in an error or a limit");
+            }
+            _ => {}
+        }
+    }
+
     /// The session in `slot` is removed or its process dies.
     fn vanish(&mut self, slot: u8) {
         match self.slots.get_mut(usize::from(slot)) {
@@ -181,7 +209,13 @@ impl Oracle {
         let plain = usize::from(name) < SLOTS;
         match self.slots.get_mut(usize::from(slot)) {
             Some(at) if plain && !taken => {
+                // The start event is lost on a torn line; the session file still says idle,
+                // which only matches what a session that had no earlier state shows.
+                let lost = std::mem::take(&mut self.torn[usize::from(slot)]) && at.is_some();
                 *at = Some((name, State::Idle));
+                if lost {
+                    self.lose("a restart's event was lost to a torn line");
+                }
                 self.settle(START_TICKS);
             }
             Some(_) if !plain => self.lose("a session has a name the labels cannot be matched to"),
@@ -214,6 +248,9 @@ impl Oracle {
         let Some(Some((name, now))) = self.slots.get(usize::from(slot)).copied() else {
             return self.lose("an event came for a session that is not there");
         };
+        if std::mem::take(&mut self.torn[usize::from(slot)]) {
+            return;
+        }
         let next = match (ev, now) {
             (Ev::Junk(_), _) => return,
             (Ev::Start, _) => State::Idle,
