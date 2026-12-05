@@ -75,6 +75,17 @@ mutants:
 secrets:
 	gitleaks dir . --redact --no-banner --verbose
 
+# Not a check, and in no stage: the random tester (crates/ccworld/tests/hunt). It draws runs from
+# seeds, holds every tick to the shared rules and prints one `seed=N rule=R steps=K` line plus a
+# shrunk repro per failure. Niced, on two threads, and it waits while another worktree compiles.
+# HUNT_SECS (default 600), HUNT_CASES, HUNT_SEED and HUNT_THREADS set the run.
+HUNT_SECS ?= 600
+.PHONY: hunt
+hunt:
+	$(HERMETIC) HUNT_SECS=$(HUNT_SECS) HUNT_CASES=$(HUNT_CASES) HUNT_SEED=$(HUNT_SEED) \
+		HUNT_THREADS=$(HUNT_THREADS) nice -n 19 \
+		cargo test -p ccworld --test hunt hunt_from_the_environment -- --nocapture
+
 # Not a check: writes the animation gallery to target/gallery/README.md for looking at by eye.
 .PHONY: gallery
 gallery:
