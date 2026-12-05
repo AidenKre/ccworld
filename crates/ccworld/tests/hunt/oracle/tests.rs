@@ -3,22 +3,48 @@
 
 use super::*;
 
-fn start(slot: u8) -> Step {
+pub(super) fn start(slot: u8) -> Step {
     Step::Start { slot, name: slot }
 }
 
-fn hook(slot: u8, ev: Ev) -> Step {
+pub(super) fn hook(slot: u8, ev: Ev) -> Step {
     Step::Hook { slot, ev }
 }
 
-fn after(oracle: &mut Oracle, steps: &[Step]) -> Option<Vec<(String, State, bool)>> {
+/// One tick later.
+pub(super) fn tick(o: &mut Oracle) -> bool {
+    let at = o.now + TICK_MS;
+    o.tick(at)
+}
+
+/// Carries out `steps` as the run does: a step, then its ticks.
+pub(super) fn play(o: &mut Oracle, steps: &[Step]) {
     for s in steps {
-        oracle.step(s);
+        o.step(s);
+        match *s {
+            Step::Wait(ms) => {
+                for _ in 0..ms / 200 {
+                    tick(o);
+                }
+            }
+            Step::Jump(secs) => {
+                let at = u64::try_from(i64::try_from(o.now).unwrap() + i64::from(secs) * 1_000);
+                o.tick(at.unwrap());
+            }
+            _ => {
+                tick(o);
+            }
+        }
     }
+}
+
+/// The sessions after `steps` and enough quiet ticks for every window to close.
+pub(super) fn after(o: &mut Oracle, steps: &[Step]) -> Option<Vec<(String, State, bool)>> {
+    play(o, steps);
     for _ in 0..VANISH_TICKS {
-        oracle.tick();
+        tick(o);
     }
-    oracle.known().map(|k| {
+    o.known().map(|k| {
         k.into_iter()
             .map(|k| (k.name, k.state, k.selected))
             .collect()
@@ -93,8 +119,15 @@ fn a_key_that_does_nothing_leaves_the_selection_known() {
     }
 }
 
+/// The one entry the oracle has for the session in slot 0.
+fn only(o: &Oracle) -> Known {
+    let mut known = o.known().expect("the oracle speaks");
+    assert_eq!(known.len(), 1);
+    known.remove(0)
+}
+
 #[test]
-fn says_nothing_until_the_screen_has_had_time_to_follow() {
+fn a_session_is_not_firm_until_the_screen_has_had_time_to_follow() {
     let mut o = Oracle::new((136, 40));
     for (step, ticks) in [
         (start(0), START_TICKS),
@@ -103,17 +136,33 @@ fn says_nothing_until_the_screen_has_had_time_to_follow() {
     ] {
         o.step(&step);
         for _ in 0..ticks - 1 {
-            o.tick();
+            tick(&mut o);
         }
-        assert!(o.known().is_none(), "{step:?}");
-        o.tick();
-        assert!(o.known().is_some(), "{step:?}");
+        assert!(!only(&o).firm(), "{step:?}");
+        tick(&mut o);
+        assert!(only(&o).firm(), "{step:?}");
     }
 }
 
 #[test]
+fn a_session_on_the_way_may_show_the_state_it_left_and_may_not_be_there_yet() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&start(0));
+    let k = only(&o);
+    assert!(k.maybe && !k.settled);
+    play(&mut o, &[Step::Wait(START_TICKS * 200)]);
+    play(&mut o, &[hook(0, Ev::Prompt)]);
+    let k = only(&o);
+    assert_eq!(
+        (k.state, k.also.clone()),
+        (State::Working, vec![State::Idle])
+    );
+    assert!(!k.maybe && !k.settled);
+    assert_eq!(o.lost_because(), None);
+}
+
+#[test]
 fn the_waits_cover_the_scans_the_app_makes() {
-    use ccworld::app::run::TICK_MS;
     use ccworld::app::sources::{LIVENESS_MS_PROC, LIVENESS_MS_PS};
     use ccworld::world::motion::STARTUP_SAIL_MAX_MS;
     let ticks = |n: u32| u64::from(n) * TICK_MS;
@@ -133,7 +182,7 @@ fn speaks_in_any_window_that_shows_the_picture_and_in_none_that_shows_a_notice()
 }
 
 #[test]
-fn a_vanished_session_leaves_and_the_screen_gets_time_to_follow() {
+fn a_vanished_session_may_stay_a_while_and_then_leaves() {
     let mut o = Oracle::new((136, 40));
     assert!(after(&mut o, &[start(0), start(1)]).is_some());
     o.step(&Step::Gone {
@@ -141,10 +190,12 @@ fn a_vanished_session_leaves_and_the_screen_gets_time_to_follow() {
         crash: true,
     });
     for _ in 0..VANISH_TICKS - 1 {
-        o.tick();
+        tick(&mut o);
     }
-    assert!(o.known().is_none());
-    o.tick();
+    let known = o.known().unwrap();
+    assert_eq!(known.len(), 2);
+    assert!(known[1].maybe && known[1].also.len() == 5);
+    tick(&mut o);
     let got = o.known().unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].name, "harbour");
@@ -170,15 +221,22 @@ fn a_restart_may_take_another_name_but_not_one_in_use() {
 }
 
 #[test]
+fn a_renamed_restart_leaves_the_old_name_on_the_screen_for_a_while() {
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[start(0), Step::Wait(START_TICKS * 200)]);
+    o.step(&Step::Start { slot: 0, name: 1 });
+    let known = o.known().unwrap();
+    let names: Vec<&str> = known.iter().map(|k| k.name.as_str()).collect();
+    assert_eq!(names, ["dockside", "harbour"]);
+    assert!(known[1].maybe);
+}
+
+#[test]
 fn what_it_cannot_follow_ends_its_say_for_good_and_says_why() {
     let lost = [
         (Step::Press(Key::Char('r')), "a key may have opened"),
         (Step::Press(Key::Char('s')), "a key may have opened"),
         (Step::Press(Key::Enter), "a key may have opened"),
-        (hook(0, Ev::Fail), "an event the state machine"),
-        (hook(0, Ev::IdleNote), "an event the state machine"),
-        (hook(2, Ev::Prompt), "an event came for a session"),
-        (Step::Jump(5), "the clock jumped"),
         (Step::Start { slot: 0, name: 4 }, "a name the labels"),
         (Step::Start { slot: 3, name: 0 }, "beyond the plain three"),
         (
@@ -188,29 +246,9 @@ fn what_it_cannot_follow_ends_its_say_for_good_and_says_why() {
             },
             "beyond the plain three",
         ),
+        (hook(9, Ev::Prompt), "not there"),
         (Step::Dir(DirMode::ReadOnly), "could not be written"),
         (Step::Dir(DirMode::IsFile), "could not be written"),
-        (
-            Step::File {
-                slot: 0,
-                kind: FileKind::Busy,
-            },
-            "status was rewritten",
-        ),
-        (
-            Step::File {
-                slot: 0,
-                kind: FileKind::Torn(1),
-            },
-            "was damaged",
-        ),
-        (
-            Step::Transcript {
-                slot: 0,
-                line: Line::Compact,
-            },
-            "a compaction",
-        ),
     ];
     for (step, why) in lost {
         let mut o = Oracle::new((136, 40));
@@ -238,6 +276,12 @@ fn steps_that_change_nothing_it_tracks_are_followed() {
             slot: 0,
             line: Line::Huge(3),
         },
+        Step::Transcript {
+            slot: 0,
+            line: Line::Compact,
+        },
+        Step::Jump(5),
+        Step::Jump(-3),
     ];
     let mut o = Oracle::new((136, 40));
     assert!(after(&mut o, &[start(0)]).is_some());
@@ -255,11 +299,25 @@ fn follows_what_the_app_does_with_events_out_of_turn() {
     assert_eq!(idle(Ev::End), Some(State::Idle));
     assert_eq!(idle(Ev::Question), Some(State::Blocked));
     assert_eq!(idle(Ev::Stop), Some(State::Done));
+    assert_eq!(idle(Ev::Fail), Some(State::Error));
+    assert_eq!(idle(Ev::IdleNote), Some(State::Idle));
     assert_eq!(state_in(&[Ev::Stop], Ev::Stop), Some(State::Done));
+    assert_eq!(state_in(&[Ev::Stop], Ev::SubStart), Some(State::Working));
+    assert_eq!(state_in(&[Ev::Stop], Ev::IdleNote), Some(State::Done));
+    assert_eq!(state_in(&[Ev::Fail], Ev::Resolve), Some(State::Working));
+    assert_eq!(state_in(&[Ev::Fail], Ev::Stop), Some(State::Done));
     let blocked = |ev| state_in(&[Ev::Prompt, Ev::Plan], ev);
-    for stays in [Ev::SubStart, Ev::SubStop, Ev::Compact, Ev::End] {
+    for stays in [
+        Ev::SubStart,
+        Ev::SubStop,
+        Ev::Compact,
+        Ev::End,
+        Ev::IdleNote,
+        Ev::Question,
+    ] {
         assert_eq!(blocked(stays), Some(State::Blocked), "{stays:?}");
     }
+    assert_eq!(blocked(Ev::Prompt), Some(State::Working));
     assert_eq!(state_in(&[Ev::Prompt], Ev::SubStop), Some(State::Working));
 }
 
@@ -275,41 +333,21 @@ fn state_in(before: &[Ev], ev: Ev) -> Option<State> {
 #[test]
 fn a_hook_the_state_cannot_take_is_not_followed() {
     for steps in [
-        vec![start(1), hook(1, Ev::Fail)],
-        vec![
-            start(1),
-            hook(1, Ev::Prompt),
-            hook(1, Ev::Stop),
-            hook(1, Ev::IdleNote),
-        ],
-        vec![
-            start(1),
-            hook(1, Ev::Prompt),
-            hook(1, Ev::Stop),
-            hook(1, Ev::SubStart),
-        ],
-        vec![
-            start(1),
-            hook(1, Ev::Prompt),
-            hook(1, Ev::Fail),
-            hook(1, Ev::Resolve),
-        ],
-        vec![
-            start(1),
-            hook(1, Ev::Prompt),
-            hook(1, Ev::Plan),
-            hook(1, Ev::Prompt),
-        ],
-        vec![
-            start(1),
-            hook(1, Ev::Prompt),
-            hook(1, Ev::Plan),
-            hook(1, Ev::Question),
-        ],
+        vec![start(1), hook(1, Ev::Prompt), hook(1, Ev::Stop)],
+        vec![start(1), hook(1, Ev::Prompt)],
     ] {
         let mut o = Oracle::new((136, 40));
-        assert_eq!(after(&mut o, &steps), None, "{steps:?}");
-        assert!(o.lost_because().is_some());
+        assert!(after(&mut o, &steps).is_some());
+        assert_eq!(o.lost_because(), None);
+    }
+    for ev in [Ev::Prompt, Ev::Stop, Ev::Resume, Ev::Fail, Ev::SubStart] {
+        let mut o = Oracle::new((136, 40));
+        let limit = Step::Transcript {
+            slot: 1,
+            line: Line::Limit,
+        };
+        assert_eq!(after(&mut o, &[start(1), limit, hook(1, ev)]), None);
+        assert!(o.lost_because().is_some(), "{ev:?}");
     }
 }
 
@@ -346,11 +384,12 @@ fn the_screen_is_held_to_a_transcript_line_only_after_the_file_scan() {
         let _ = after(&mut o, &[start(1)]);
         o.step(&line(1, what));
         for _ in 0..TRANSCRIPT_TICKS - 1 {
-            o.tick();
+            tick(&mut o);
         }
-        assert!(o.known().is_none(), "{what:?}");
-        o.tick();
-        assert!(o.known().is_some(), "{what:?}");
+        let k = o.known().unwrap();
+        assert!(!k[0].firm() && k[0].also == [State::Idle], "{what:?}");
+        tick(&mut o);
+        assert!(o.known().unwrap()[0].firm(), "{what:?}");
     }
 }
 
@@ -364,27 +403,6 @@ fn a_transcript_error_behind_a_prompt_or_for_no_session_ends_its_say() {
         assert_eq!(after(&mut o, &steps), None, "{steps:?}");
         assert!(o.lost_because().is_some(), "{steps:?}");
     }
-}
-
-#[test]
-fn a_transcript_limit_makes_the_session_limited_until_the_plan_resets() {
-    let limit = line(1, Line::Limit);
-    let working = running_then(std::slice::from_ref(&limit));
-    assert_eq!(working, Some(State::Limit), "a working session");
-    let done = [hook(1, Ev::Stop), limit.clone()];
-    assert_eq!(running_then(&done), Some(State::Limit), "a done session");
-    // The plan resets an hour into the run; a wait that reaches it, or a limit written too
-    // near it to be sure of, ends the oracle's say.
-    let hour = u32::try_from(LIMIT_LASTS_MS).unwrap();
-    let mut o = Oracle::new((136, 40));
-    assert!(after(&mut o, &[start(1), limit.clone()]).is_some());
-    assert!(after(&mut o, &[Step::Wait(hour / 2)]).is_some());
-    assert_eq!(after(&mut o, &[Step::Wait(hour / 2)]), None);
-    assert!(o.lost_because().is_some());
-    let mut late = Oracle::new((136, 40));
-    let steps = [start(1), Step::Wait(hour - 1_000), limit];
-    assert_eq!(after(&mut late, &steps), None);
-    assert!(late.lost_because().is_some());
 }
 
 #[test]
@@ -455,26 +473,4 @@ fn a_torn_line_before_a_restart_loses_the_oracle_but_not_before_a_first_start() 
     o.step(&Step::Tear { slot: 0 });
     o.step(&start(0));
     assert!(o.lost_because().is_some_and(|w| w.contains("torn line")));
-}
-
-#[test]
-fn a_restart_of_a_limited_session_is_not_said_plainly() {
-    let limit = || Step::Transcript {
-        slot: 0,
-        line: Line::Limit,
-    };
-    let mut o = Oracle::new((136, 40));
-    assert!(after(&mut o, &[start(0), limit()]).is_some());
-    o.step(&start(0));
-    assert!(
-        o.lost_because()
-            .is_some_and(|w| w.contains("limited session"))
-    );
-    let mut o = Oracle::new((136, 40));
-    assert!(after(&mut o, &[start(0), limit()]).is_some());
-    o.step(&hook(0, Ev::Start));
-    assert!(
-        o.lost_because()
-            .is_some_and(|w| w.contains("limited session"))
-    );
 }
