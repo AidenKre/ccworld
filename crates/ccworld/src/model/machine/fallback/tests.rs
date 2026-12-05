@@ -1,3 +1,4 @@
+mod edges;
 mod once;
 
 use std::path::PathBuf;
