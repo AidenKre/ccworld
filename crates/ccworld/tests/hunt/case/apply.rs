@@ -80,6 +80,11 @@ impl Case {
             }
             Step::Hooks(on) => self.set_hooks(on),
             Step::Dir(mode) => self.set_dir(mode),
+            Step::Stray { n, shape } => self.stray(n, shape),
+            Step::Events { slot, ref shape } => self.events(slot, shape),
+            Step::Age { slot, secs } => self.age(slot, secs),
+            Step::Snapshot { slot, ref text } => self.snapshot(slot, text),
+            Step::Zone(n) => self.zone.set(n),
         }
         self.tick(self.now + TICK_MS)
     }
