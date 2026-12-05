@@ -21,9 +21,18 @@ pub const FLARE_FALL_MS: u64 = 2_400;
 /// How long after the error the fire catches, as the flare peaks.
 pub const FIRE_FROM_MS: u64 = 800;
 
-/// The flames change height this often; ten steps are one 4 s cycle, which with the smoke's
-/// cycle divides the scene clock's wrap.
-const STEP_MS: u64 = 400;
+/// The flames take a new shape this often: every tick of the 5 fps clock, so they flicker.
+const STEP_MS: u64 = 200;
+/// Flame shapes before they repeat: 4 s, which with the smoke's cycle divides the scene
+/// clock's wrap.
+const STEPS: u64 = 20;
+/// The firelight changes strength every this many steps: a slow breath, so the wide glows
+/// do not repaint every tick.
+const BREATH_STEPS: i32 = 4;
+/// How long a fire that has just caught takes to reach its full height.
+const CATCH_MS: u64 = 1_600;
+/// A spark's life in steps; it divides `STEPS`, so the sparks loop with the flames.
+const SPARK_STEPS: i32 = 5;
 /// One smoke puff's life.
 const SMOKE_MS: u64 = 4_000;
 /// Flare core, like the alarm lamp.
@@ -32,7 +41,7 @@ const CORE: Rgb = Rgb::new(255, 80, 60);
 const FLARE_GLOW: Rgb = Rgb::new(255, 60, 50);
 /// The flare's trail while it climbs.
 const TRAIL: Rgb = Rgb::new(150, 150, 160);
-/// Flame base, body and tip.
+/// Flame heart, body and edge.
 const FLAME: [Rgb; 3] = [
     Rgb::new(255, 214, 110),
     Rgb::new(255, 140, 40),
@@ -40,8 +49,8 @@ const FLAME: [Rgb; 3] = [
 ];
 /// Smoke.
 const SMOKE: Rgb = Rgb::new(90, 94, 104);
-/// Firelight on the water.
-const WATER_GLOW: Rgb = Rgb::new(255, 120, 40);
+/// Firelight on the water, the hull and the sails.
+const FIRELIGHT: Rgb = Rgb::new(255, 120, 40);
 
 /// Milliseconds on the scene clock for `t`, which is in 1/256 s.
 fn clock_ms(t: Fx) -> u64 {
@@ -59,59 +68,159 @@ fn alpha(a: i32) -> u16 {
     u16::try_from(a.clamp(0, 256)).unwrap_or(0)
 }
 
-/// Draws the flames, smoke and water glow of the burning ship `drawn` for an error first seen
-/// `error_ms` ago, at scene time `t`. Adds to the picture and never removes a sprite pixel,
-/// except where a flame or puff stands. Draws nothing before `FIRE_FROM_MS`.
+/// Draws the fire of the burning ship `drawn` for an error first seen `error_ms` ago, at
+/// scene time `t`: three clusters of flame that flicker every tick, sparks and smoke that
+/// climb from them, and firelight on the ship and the water. The light only adds to the
+/// picture; flames, sparks and smoke cover what stands behind them. Draws nothing before
+/// `FIRE_FROM_MS`, and the fire grows to full height over `CATCH_MS` after it.
 pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, error_ms: u64, t: Fx) {
     if error_ms < FIRE_FROM_MS {
         return;
     }
     let ms = clock_ms(t);
-    let step = i32::try_from(ms / STEP_MS % 10).unwrap_or(0);
-    let base = drawn.waterline - view.len(fx(5), 2);
-    let size = view.k.max(1);
-    for point in 1..=3 {
-        let x = drawn.x0 + (drawn.x1 - drawn.x0) * point / 4;
-        water_glow(c, view, x, drawn.waterline);
-        let tall = 2 + i32::try_from(hash2(key, point, step) % 4).unwrap_or(0);
-        for i in 0..tall {
-            let tier = usize::try_from(i * 3 / tall).unwrap_or(0);
-            c.hline(x, x + size - 1, base - i, FLAME[tier], 256);
+    // To the nearest step: a tick's time is rounded down to 1/256 s on its way here, and
+    // must not fall back into the step before.
+    let step = i32::try_from((ms + STEP_MS / 2) / STEP_MS % STEPS).unwrap_or(0);
+    let caught = (error_ms - FIRE_FROM_MS).min(CATCH_MS);
+    let grown = 96 + i32::try_from(caught * 160 / CATCH_MS).unwrap_or(160);
+    let k = view.k.max(1);
+    let fires: Vec<Fire> = (1..=3)
+        .map(|point| {
+            let roll = hash2(key, point, step);
+            // Half-pixels at k = 1: the main tongue is 2 to 4 rows high there, 4 to 9 at k = 2.
+            let high = 4 + i32::from(point == 2) + i32::try_from(roll % 5).unwrap_or(0);
+            Fire {
+                x: drawn.x0 + (drawn.x1 - drawn.x0) * point / 4,
+                base: drawn.waterline - view.len(fx(5), 2),
+                tall: (k * high * grown / 512).max(2),
+                full: k * (7 + i32::from(point == 2)) * grown / 512,
+                roll,
+                point,
+            }
+        })
+        .collect();
+    for f in &fires {
+        let breath = hash2(key, f.point, -1 - step / BREATH_STEPS) % 3;
+        let light = (72 + 14 * i32::try_from(breath).unwrap_or(0)) * grown / 256;
+        water_glow(c, view, (f.x, drawn.waterline), light, f.roll);
+        // Twice as strong as on the water: the hull and sails stand right beside the flames.
+        let at = (f.x, f.base - f.full / 2);
+        c.glow(at, FIRELIGHT, view.len(fx(9), 4), alpha(2 * light));
+    }
+    for f in &fires {
+        for puff in 0..2 {
+            let life = ms + u64::from(f.point.unsigned_abs()) * 1_000 + puff * SMOKE_MS / 2;
+            smoke(c, view, (f.x, f.base - f.full), life);
         }
-        let life = ms + u64::from(point.unsigned_abs()) * 1_000;
-        smoke(c, view, (x, base - tall), life);
+    }
+    for f in &fires {
+        // A lower tongue beside the main one, on the side `roll` picks, fills the cluster out.
+        let side = if f.roll >> 6 & 1 == 0 { -k - 1 } else { k + 1 };
+        let low = (f.tall / 2).max(1);
+        flame(
+            c,
+            (f.x + side, f.base),
+            ((k + 1) / 2, low),
+            lean(f.roll >> 12, k),
+        );
+        flame(c, (f.x, f.base), (k, f.tall), lean(f.roll >> 8, k));
+        let seed = hash2(key, f.point, i32::MAX);
+        sparks(c, k, (f.x, f.base - f.full), seed, step);
     }
 }
 
-/// Firelight on the water below `x`, a flat ellipse that fades out from the waterline.
-fn water_glow(c: &mut Canvas, view: &View, x: i32, waterline: i32) {
+/// One of the three clusters of flame on a burning ship, this tick.
+struct Fire {
+    /// The column its main tongue stands on.
+    x: i32,
+    /// The row it stands on: the deck.
+    base: i32,
+    /// How many rows high the main tongue is this tick.
+    tall: i32,
+    /// The height the smoke and sparks leave from, the same every tick.
+    full: i32,
+    /// This tick's noise for the cluster.
+    roll: u32,
+    /// Which cluster: 1 at the left end of the box, 3 at the right end.
+    point: i32,
+}
+
+/// How far a tongue's tip leans, in pixels: `k` to the left, not at all, or `k` to the right.
+fn lean(roll: u32, k: i32) -> i32 {
+    (i32::try_from(roll % 3).unwrap_or(1) - 1) * k
+}
+
+/// One tongue of flame standing on `foot`: `size` is how many pixels it reaches to each side
+/// at its foot and how many rows high it is. It narrows to one pixel at its tip, which leans
+/// `lean` pixels aside. Gold at the heart, orange round it, red at the edge and the tip.
+fn flame(c: &mut Canvas, foot: (i32, i32), size: (i32, i32), lean: i32) {
+    let (wide, tall) = size;
+    for i in 0..tall {
+        let half = (2 * wide * (tall - i) + tall) / (2 * tall);
+        let mid = foot.0 + lean * i / tall;
+        for dx in -half..=half {
+            let outer = i32::from(2 * dx.abs() > half);
+            let tier = usize::try_from((i * 3 / tall + outer).min(2)).unwrap_or(2);
+            c.set(mid + dx, foot.1 - i, FLAME[tier]);
+        }
+    }
+}
+
+/// Two sparks that leave `from`, climb `2 * k` pixels a step on the wind and cool from orange
+/// to red before they die. `seed` sets where in its life each one is and how it drifts.
+fn sparks(c: &mut Canvas, k: i32, from: (i32, i32), seed: u32, step: i32) {
+    for n in 0..2 {
+        let offset = i32::try_from(seed >> (4 * n) & 7).unwrap_or(0) + 2 * n;
+        let age = (step + offset) % SPARK_STEPS;
+        let drift = i32::try_from(seed >> (8 + 2 * n) & 3).unwrap_or(0) - 1;
+        let x = from.0 + drift * k + age * k / 2;
+        let y = from.1 - (1 + 2 * age) * k;
+        let colour = FLAME[if age < 2 { 1 } else { 2 }];
+        c.blend(x, y, colour, alpha(240 - 44 * age));
+    }
+}
+
+/// Firelight on the water below `at`, a point on the waterline: a flat ellipse of strength
+/// `light` that fades out from the waterline, and a broken streak of brighter dashes down its
+/// middle that `roll` shifts from tick to tick, so the reflection shimmers.
+fn water_glow(c: &mut Canvas, view: &View, at: (i32, i32), light: i32, roll: u32) {
     let r = view.len(fx(8), 3);
     for dy in 1..=r {
         for dx in -2 * r..=2 * r {
             let d2 = dx * dx / 4 + dy * dy;
             if d2 <= r * r {
-                c.add(
-                    x + dx,
-                    waterline + dy,
-                    WATER_GLOW,
-                    alpha(90 * (r * r - d2) / (r * r)),
-                );
+                let a = alpha(light * (r * r - d2) / (r * r));
+                c.add(at.0 + dx, at.1 + dy, FIRELIGHT, a);
             }
+        }
+    }
+    for dy in (2..r).step_by(2) {
+        let shift = i32::try_from(roll >> (dy & 15) & 3).unwrap_or(0) - 1;
+        let half = (r - dy) / 4;
+        let a = alpha(light * (r - dy) / r);
+        for dx in -half..=half {
+            c.add(at.0 + shift * view.k + dx, at.1 + dy, FLAME[1], a);
         }
     }
 }
 
-/// One puff of smoke that rises from `from` and fades over `SMOKE_MS`, `ms` into its life.
+/// One puff of smoke `ms` into its life: it leaves `from`, rises and drifts downwind over
+/// `SMOKE_MS`, spreading from a dot to a round cloud as it thins to nothing.
 fn smoke(c: &mut Canvas, view: &View, from: (i32, i32), ms: u64) {
-    let u = i32::try_from(ms % SMOKE_MS * 256 / SMOKE_MS).unwrap_or(0);
-    let y = from.1 - view.len(fx(14), 4) * u / 256;
-    let size = view.k.max(1);
-    c.rect(
-        (from.0, y),
-        (from.0 + size - 1, y + size - 1),
-        SMOKE,
-        alpha(120 * (256 - u) / 256),
-    );
+    let age = i32::try_from(ms % SMOKE_MS * 256 / SMOKE_MS).unwrap_or(0);
+    let left = from.0 + view.len(fx(6), 2) * age / 256;
+    let foot = from.1 - view.len(fx(16), 5) * age / 256;
+    let size = view.k.max(1) * (256 + 2 * age) / 256;
+    // In over the first eighth of its life, so a puff does not pop into being.
+    let thick = alpha(130 * (8 * age).min(256) / 256 * (256 - age) / 256);
+    for dy in 0..size {
+        for dx in 0..size {
+            let corner = (dx == 0 || dx == size - 1) && (dy == 0 || dy == size - 1);
+            if size < 3 || !corner {
+                c.blend(left + dx, foot - dy, SMOKE, thick);
+            }
+        }
+    }
 }
 
 /// Draws the flare of the ship `drawn` for an error first seen `error_ms` ago: up from the
