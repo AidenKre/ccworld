@@ -85,7 +85,9 @@ mod world {
         }
     }
 
+    mod report;
     mod term;
+    use report::report;
     pub(super) use term::Term;
 
     /// One story's world: Claude Code's and ccworld's directories in a temp dir, the app, its
@@ -235,21 +237,35 @@ mod world {
             self.term.screen.row_text(row)
         }
 
-        /// Fails unless `row` holds `want`, showing the whole screen.
+        /// Fails unless `row` holds `want`.
         #[track_caller]
         pub(super) fn sees(&self, row: u16, want: &str) {
-            assert!(self.row(row).contains(want), "{want:?}\n{}", self.shown());
+            let got = self.row(row);
+            let rows = [(row, format!("contains {want:?}"), got.clone())];
+            let summary = format!("row {row} lacks {want:?}");
+            assert!(got.contains(want), "{}", self.brief(&summary, &rows));
         }
 
         /// Fails unless a label row of the picture (between the bars) holds `want`.
         #[track_caller]
         pub(super) fn shows(&self, want: &str) {
             let found = (1..ROWS - 3).any(|r| self.row(r).contains(want));
-            assert!(found, "{want:?}\n{}", self.shown());
+            let rows: Vec<_> = (1..ROWS - 3)
+                .map(|r| (r, format!("contains {want:?}"), self.row(r)))
+                .collect();
+            let summary = format!("no label row holds {want:?}");
+            assert!(found, "{}", self.brief(&summary, &rows));
         }
 
-        /// The whole screen, for failure messages.
-        pub(super) fn shown(&self) -> String {
+        /// A failure message for the rows that differ at the current tick.
+        pub(super) fn brief(&self, summary: &str, rows: &[(u16, String, String)]) -> String {
+            let tick = (self.now.get() - start()) / TICK_MS;
+            let verbose = std::env::var("E2E_VERBOSE").is_ok_and(|v| v == "1");
+            report(summary, rows, tick, &self.shown(), verbose)
+        }
+
+        /// The whole screen, for `E2E_VERBOSE=1`.
+        fn shown(&self) -> String {
             (0..ROWS).map(|r| self.row(r) + "\n").collect()
         }
     }
@@ -283,7 +299,11 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
     w.hook(&answer);
     w.advance(1_000);
     w.shows("harbour");
-    assert!(w.term.screen.find("question").is_none(), "{}", w.shown());
+    assert!(
+        w.term.screen.find("question").is_none(),
+        "{}",
+        w.brief("question shown", &[])
+    );
     w.sees(0, "usage unknown · 1 session · 0 t/s · 0 need you");
     assert_eq!(w.term.screen.notices(), notices);
 }
@@ -337,15 +357,29 @@ fn without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it() {
     w.session("idle", w.now.get());
     w.advance(1_000);
     w.shows("harbour done 1s");
-    assert!(w.row(0).contains(" · 1 need you"), "{}", w.shown());
+    let want = vec![(0, "need you 1".to_string(), w.row(0))];
+    assert!(
+        w.row(0).contains(" · 1 need you"),
+        "{}",
+        w.brief("count", &want)
+    );
     w.press(Key::Enter);
     w.advance(TICK_MS);
     w.shows("harbour done 1s");
     w.advance(TICK_MS);
     w.shows("harbour");
-    assert!(w.term.screen.find("done").is_none(), "{}", w.shown());
+    assert!(
+        w.term.screen.find("done").is_none(),
+        "{}",
+        w.brief("done shown", &[])
+    );
     w.sees(PANEL_ROW, "harbour ── idle 0s");
-    assert!(w.row(0).contains(" · 0 need you"), "{}", w.shown());
+    let want = vec![(0, "need you 0".to_string(), w.row(0))];
+    assert!(
+        w.row(0).contains(" · 0 need you"),
+        "{}",
+        w.brief("count", &want)
+    );
 }
 
 /// R15: with hooks, a session the file shows idle with no event since is anchored after
@@ -450,4 +484,14 @@ fn a_termination_signal_ends_the_loop_and_the_screen_is_given_back() {
     w.term.close();
     assert_eq!(w.term.writes[before..], [LEAVE.to_vec()]);
     assert!(!w.term.screen.alt_screen());
+}
+
+/// A miss names its row and tick on a few lines, and the screen stays out of it.
+#[test]
+#[should_panic(
+    expected = "row 0 lacks \"nonsense\" (tick 0, 1 differing rows)\nrow 0 want: contains"
+)]
+fn a_missed_row_check_panics_with_the_short_report() {
+    let w = World::new("busy", start() - 5_000, true);
+    w.sees(0, "nonsense");
 }
