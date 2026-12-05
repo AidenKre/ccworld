@@ -97,16 +97,27 @@ fn pin_text(frames: &[RgbFrame]) -> String {
     out
 }
 
-/// Compares the frames with the pin file, or rewrites it when `CCWORLD_REPIN` is set (a
-/// deliberate act, never the default).
+/// Whether the build's `CCWORLD_REPIN` value asks for the pins to be rewritten. Only the exact
+/// value "1" does: a variable left exported as "0" or empty must not turn every build into a
+/// rewrite that compares nothing.
+fn should_rewrite(repin: Option<&str>) -> bool {
+    repin == Some("1")
+}
+
+/// Compares the frames with the pin file, or rewrites it when `CCWORLD_REPIN=1` was set at
+/// build time (a deliberate act, never the default). A rewrite is an error too, so a re-pin
+/// run never counts as a pass.
 fn check_pin(name: &str, pinned: &str, frames: &[RgbFrame]) -> Result<(), String> {
     let path = pin_path(name);
     let got = pin_text(frames);
     // Read when the test is built, so a re-pin is a rebuild that nobody does by accident.
-    if option_env!("CCWORLD_REPIN").is_some() {
+    if should_rewrite(option_env!("CCWORLD_REPIN")) {
         let dir = path.parent().ok_or("no pin dir")?;
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        return fs::write(&path, got).map_err(|e| e.to_string());
+        fs::write(&path, got).map_err(|e| e.to_string())?;
+        return Err(format!(
+            "pins rewritten for {name}; rebuild without CCWORLD_REPIN to check them"
+        ));
     }
     let (mut w, mut g) = (pinned.lines(), got.lines());
     for tick in 0.. {
@@ -296,6 +307,14 @@ fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
             .unwrap_err()
             .contains("tick 16")
     );
+}
+
+#[test]
+fn only_the_exact_value_one_asks_for_a_rewrite() {
+    assert!(!should_rewrite(None));
+    assert!(!should_rewrite(Some("0")));
+    assert!(!should_rewrite(Some("")));
+    assert!(should_rewrite(Some("1")));
 }
 
 #[test]
