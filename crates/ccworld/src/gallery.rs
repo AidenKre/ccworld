@@ -11,6 +11,7 @@
 //! the only files touched are the ones `run` writes into the directory it is given.
 
 mod backdrop;
+mod catch;
 mod compose;
 mod distress;
 mod dory;
