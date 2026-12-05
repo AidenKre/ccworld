@@ -88,6 +88,66 @@ fn full_frost_makes_every_opaque_pixel_bluer_and_lighter_and_leaves_the_rest_cle
 }
 
 #[test]
+fn a_frozen_hull_reads_as_ice_not_as_beige() {
+    for rig in [Rig::Sloop, Rig::Brig, Rig::Ship] {
+        let before = sprite(rig, 60);
+        let mut after = before.clone();
+        frost_sprite(&mut after, 256, 60);
+        let (mut n, mut r1, mut b1, mut l0, mut l1) = (0i64, 0, 0, 0, 0);
+        for y in 0..before.height() {
+            for x in 0..before.width() {
+                let (Some(b), Some(a)) = (before.get(x, y), after.get(x, y)) else {
+                    continue;
+                };
+                // Wood is the warm pixels: red clearly above blue.
+                if i32::from(b.r) > i32::from(b.b) + 20 {
+                    n += 1;
+                    r1 += i64::from(a.r);
+                    b1 += i64::from(a.b);
+                    l0 += luma(b);
+                    l1 += luma(a);
+                }
+            }
+        }
+        assert!(n >= 20, "{rig:?}: only {n} wood pixels");
+        assert!(
+            b1 >= r1,
+            "{rig:?}: mean red {} over blue {}",
+            r1 / n,
+            b1 / n
+        );
+        assert!(l1 > l0 + n * 20, "{rig:?}: luma {} -> {}", l0 / n, l1 / n);
+    }
+}
+
+#[test]
+fn lit_ports_and_error_colours_stay_warm_while_wood_cools() {
+    // The ship's own colours: a lit port, a red port, the error flag, wale and deck.
+    let amber = Rgb::new(255, 196, 92);
+    let red = Rgb::new(230, 60, 50);
+    let flag = Rgb::new(220, 40, 40);
+    let wale = Rgb::new(176, 132, 72);
+    let deck = Rgb::new(160, 122, 84);
+    for (c, warm) in [
+        (amber, true),
+        (red, true),
+        (flag, true),
+        (wale, false),
+        (deck, false),
+    ] {
+        let mut s = super::Sprite::new(1, 2);
+        s.put(0, 0, c);
+        s.put(0, 1, c);
+        frost_sprite(&mut s, 256, 1);
+        let a = s.get(0, 1).unwrap_or_default();
+        assert_eq!(i32::from(a.r) > i32::from(a.b), warm, "{c:?} -> {a:?}");
+        if warm {
+            assert!(a.r > 150 && a.r - a.b > 60, "{c:?} -> {a:?}");
+        }
+    }
+}
+
+#[test]
 fn no_frost_changes_nothing() {
     let before = sprite(Rig::Ship, 50);
     let mut after = before.clone();
@@ -253,5 +313,5 @@ fn the_freeze_over_grows_frostier_and_the_full_freeze_is_pinned() {
     assert_ne!(sum(None), sum(Some(1_500)));
     assert_ne!(sum(Some(1_500)), sum(Some(3_000)));
     assert_eq!(sum(Some(3_000)), sum(Some(30_000)));
-    assert_eq!(sum(Some(3_000)), 11_989_502_347_592_684_129);
+    assert_eq!(sum(Some(3_000)), 8_616_915_335_689_178_564);
 }
