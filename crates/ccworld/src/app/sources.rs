@@ -4,7 +4,7 @@
 //! Must not know: file formats, escape bytes, focus.
 
 use crate::app::slow::{PointQuery, Slow};
-use crate::claude::sessions::{SessionFile, read_sessions, transcript_candidates};
+use crate::claude::sessions::{SessionFile, SessionReader, transcript_candidates};
 use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
 use crate::events::reader::EventReader;
 use crate::events::valid_session_id;
@@ -64,6 +64,8 @@ pub struct Sources {
     transcripts: BTreeMap<String, TranscriptReader>,
     /// Transcript paths the hooks reported, by session id.
     hook_paths: BTreeMap<String, PathBuf>,
+    /// Reads the session directory, opening only the files that changed.
+    reader: SessionReader,
     /// Session files as last read.
     files: Vec<SessionFile>,
     /// Pids of live processes as last probed.
@@ -99,6 +101,7 @@ impl Sources {
             paths,
             transcripts: BTreeMap::new(),
             hook_paths: BTreeMap::new(),
+            reader: SessionReader::default(),
             files: Vec::new(),
             alive: BTreeSet::new(),
             probe,
@@ -162,7 +165,7 @@ impl Sources {
     /// Reads the session directory; true when a pid appeared that was not there before.
     fn read_files(&mut self) -> bool {
         let before: BTreeSet<u32> = self.files.iter().map(|f| f.pid).collect();
-        self.files = read_sessions(&self.paths.sessions_dir());
+        self.files = self.reader.read(&self.paths.sessions_dir());
         self.files.iter().any(|f| !before.contains(&f.pid))
     }
 
