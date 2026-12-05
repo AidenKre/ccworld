@@ -4,7 +4,7 @@
 //!
 //! Must not know: how steps are drawn or shrunk, or what the rules mean.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
@@ -98,6 +98,10 @@ struct Case {
     cover: Cover,
     /// What the last tick showed, so that a row is counted when it is entered.
     seen: Seen,
+    /// Which script the `date` command follows (`zone.rs`).
+    zone: Rc<Cell<u8>>,
+    /// The run's clock as the `date` script sees it.
+    clock: Rc<Cell<u64>>,
 }
 
 impl Case {
@@ -119,6 +123,11 @@ impl Case {
             let alive = pids.iter().filter(|p| !gone.contains(p));
             alive.map(|&p| (p, born / 1000)).collect()
         });
+        let (zone, clock) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(start())));
+        let date = {
+            let (zone, clock) = (Rc::clone(&zone), Rc::clone(&clock));
+            Box::new(move |args: &[&str]| zone::answer(zone.get(), clock.get(), args))
+        };
         let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
         let names = NamesFile::load(paths.names_file());
         let app = App::new(AppParts {
@@ -126,7 +135,7 @@ impl Case {
             names,
             notifier: Notifier::new(start()),
             started_ms: start(),
-            date: Box::new(|_| None),
+            date,
             prefs: PrefsFile::load(paths.prefs_file()),
             uid: 0,
             home: String::new(),
@@ -149,6 +158,8 @@ impl Case {
             ticks: 0,
             cover: Cover::default(),
             seen: Seen::default(),
+            zone,
+            clock,
         };
         case.set_hooks(true);
         case
@@ -220,6 +231,7 @@ impl Case {
     fn tick(&mut self, at: u64) -> Result<(), String> {
         let leapt = is_leap(at.saturating_sub(self.now));
         self.now = at;
+        self.clock.set(at);
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
@@ -375,6 +387,8 @@ pub(crate) fn rule_of(line: &str) -> &str {
 }
 
 mod apply;
+mod files;
+mod zone;
 
 /// What a failure is, for holding a shrink to the same fault and counting repeats: the rule and
 /// the first four words of its message, which keep one bug's failures apart from another's.
@@ -386,5 +400,7 @@ pub(crate) fn class_of(line: &str) -> String {
 
 #[cfg(test)]
 mod agree;
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod tests;

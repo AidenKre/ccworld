@@ -134,16 +134,16 @@ pub(crate) fn any_event(r: &mut Rng, seed: u64) -> Ev {
         Ev::Clear,
         Ev::CompactStart,
     ];
-    if r.below(12) == 0 {
-        Ev::Junk(seed)
-    } else {
-        ALL[pick(r, ALL.len())]
+    match r.below(12) {
+        0 => Ev::Junk(seed),
+        1 => Ev::Hostile(seed),
+        _ => ALL[pick(r, ALL.len())],
     }
 }
 
 /// Any transcript line, a huge one rarely.
 pub(crate) fn any_line(r: &mut Rng, seed: u64, huge: u32) -> Line {
-    match r.below(20) {
+    match r.below(26) {
         0..=3 => Line::User,
         4..=8 => Line::Tool,
         9..=10 => Line::Error,
@@ -151,6 +151,9 @@ pub(crate) fn any_line(r: &mut Rng, seed: u64, huge: u32) -> Line {
         13 => Line::Compact,
         14..=15 => Line::Torn(seed),
         16..=17 => Line::Garbage(seed),
+        18..=21 => Line::Model(u8::try_from(r.below(4)).unwrap_or(0)),
+        22 => Line::TurnEnd,
+        23 => Line::NoQuota,
         _ => Line::Huge(1 + r.below(huge)),
     }
 }
