@@ -28,6 +28,8 @@ pub(crate) struct Term {
     pub(crate) writes: Vec<Vec<u8>>,
     /// What a termination signal would set; `None` until a story sets it.
     pub(crate) signalled: Option<i32>,
+    /// What a window switch answers with when it fails; `None` answers that it worked.
+    pub(crate) switch_error: Option<String>,
 }
 
 impl Term {
@@ -43,6 +45,7 @@ impl Term {
             keys: VecDeque::new(),
             writes: Vec::new(),
             signalled: None,
+            switch_error: None,
         };
         t.write(ENTER);
         t
@@ -99,7 +102,7 @@ impl Terminal for Term {
     }
 
     fn focus_session(&mut self, pid: u32) {
-        let result = Ok(());
+        let result = self.switch_error.clone().map_or(Ok(()), Err);
         self.replies.push_back(Input::Switched { pid, result });
     }
 
