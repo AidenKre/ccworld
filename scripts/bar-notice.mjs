@@ -2,8 +2,8 @@
 // bar-notice.mjs: turns the floor guard's report (on stdin) into the bar-review job summary.
 //
 // Usage: node scripts/floor-guard.mjs ... 2>&1 | node scripts/bar-notice.mjs
-// Prints a markdown notice and exits 0 when the report says the bar changed. Prints nothing
-// and exits 1 when it does not, so the workflow labels the pull request only on a change.
+// Prints a markdown notice and exits 0 when the report says the bar changed. Exits 1 when the
+// report says it did not, and 3 when the report is not one the guard prints.
 // It knows the guard's output format and nothing about git or GitHub.
 import { readFileSync } from 'node:fs';
 
@@ -39,8 +39,29 @@ export function notice(report) {
   ].join('\n');
 }
 
+/**
+ * What a report says: 'bar' (the bar changed), 'none' (clean, or code violations only, which
+ * check-full fails on its own) or 'unknown' (a crash message, empty input, anything else).
+ */
+export function classify(report) {
+  if (barLines(report).length > 0) return 'bar';
+  const lines = report.split('\n');
+  if (lines.includes('floor-guard: clean')) return 'none';
+  if (lines.some((l) => /^floor-guard: \d+ floor violation\(s\)\. Fix the code:$/.test(l))) {
+    return 'none';
+  }
+  return 'unknown';
+}
+
+// Exit 0 with the notice on stdout for a bar change, 1 for none, 3 for an unrecognised report
+// or any failure of this script, so a guard that could not run is never read as "no change".
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const text = notice(readFileSync(0, 'utf8'));
-  if (text === '') process.exit(1);
-  process.stdout.write(text);
+  try {
+    const report = readFileSync(0, 'utf8');
+    const kind = classify(report);
+    if (kind === 'bar') process.stdout.write(notice(report));
+    process.exit({ bar: 0, none: 1, unknown: 3 }[kind]);
+  } catch {
+    process.exit(3);
+  }
 }

@@ -176,24 +176,69 @@ jobs:
         run: rustup toolchain install
 
       # Never red: code violations already fail check-full, and this job only reports the bar.
-      # The guard's own exit status is ignored; the notice script decides whether to label.
+      # Only "clean" or a code-violations-only report (notice exit 1) removes the label. A guard
+      # that crashed, or a report nobody recognises, says so in the summary and keeps the label
+      # on, because a missed bar change is worse than a spurious notice.
       - name: Report the bar change
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || true
-          if node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md"; then
-            cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY"
+          guard=0
+          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || guard=$?
+          notice=0
+          node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md" || notice=$?
+          if [ "$guard" -eq 2 ]; then notice=3; fi
+          case "$notice" in
+            0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
+            1) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              {
+                echo "## Bar change unknown"
+                echo
+                echo "The floor guard could not run (guard exit $guard, report check exit $notice), so the bar is treated as changed."
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          if [ "$notice" -ne 1 ]; then
             # A fork's token is read-only, so labelling is best effort.
             gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
             gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
           else
-            echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY"
             gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
           fi
 
+  # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
+  # what `make test` does, so test-macos is skipped for it (a skipped required job counts as
+  # passed). Every other event runs it. macOS runners are scarce and a queue wait of 15 minutes
+  # stops a job, so each run avoided is one fewer chance of that.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Does the change reach the macOS tests
+        id: paths
+        run: |
+          macos=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
+            git diff --name-only "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
+            status=0
+            node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
+            if [ "$status" -eq 10 ]; then macos=false; fi
+          fi
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+
   test-macos:
+    needs: changes
+    if: ${{ needs.changes.outputs.macos == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
