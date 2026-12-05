@@ -42,9 +42,9 @@ fn a_lost_name_failing_rule_6_is_the_seed_34_class() {
 
 #[test]
 fn a_stray_file_failing_rule_6_with_a_sure_oracle_is_the_sail_in_class() {
-    let steps = [Step::File {
-        slot: 4,
-        kind: crate::steps::FileKind::Busy,
+    let steps = [Step::Stray {
+        n: 4,
+        shape: crate::steps::Stray::Oversize,
     }];
     let line = "rule 6: ambient frame";
     assert_eq!(label(line, None, &steps), Some("stray-file-sail-in"));

@@ -43,7 +43,7 @@ pub(crate) const CLASSES: [Class; 4] = [
         id: "hunt-bug-5",
         rule: "rule 4",
         lost: Lost::Not,
-        any: &["Resize", "Storm"],
+        any: &["Resize"],
     },
     Class {
         id: "seed-34-names",
@@ -55,7 +55,7 @@ pub(crate) const CLASSES: [Class; 4] = [
         id: "stray-file-sail-in",
         rule: "rule 6",
         lost: Lost::Not,
-        any: &["Stray", "File"],
+        any: &["Stray"],
     },
 ];
 
