@@ -23,6 +23,9 @@ const FROST: Rgb = Rgb::new(214, 228, 246);
 const UP_SHARE: u32 = 154;
 /// Frost on any other pixel, out of 256: 0.3.
 const SIDE_SHARE: u32 = 77;
+/// How far a pixel is pulled to a cool grey of its own brightness, out of 256: 0.75. Warm
+/// browns frosted by a plain mix stay mauve-beige; the cast is what makes a hull read as ice.
+const COOL_SHARE: u32 = 192;
 /// The frost share from which icicles hang.
 const ICICLES_FROM: u16 = 128;
 /// An icicle.
@@ -55,14 +58,29 @@ pub fn frost_sprite(s: &mut Sprite, share: u16, len: i32) {
                 SIDE_SHARE
             };
             let t = Alpha::try_from(share * weight / 256).unwrap_or(256);
-            // Snow is already paler than frost; frost must never darken a pixel.
-            let m = mix(c, FROST, t);
-            s.put(x, y, Rgb::new(m.r.max(c.r), m.g.max(c.g), m.b.max(c.b)));
+            // Only warm pixels (wood, brass) get the cool cast; pale ones are already cold.
+            let cast = if c.r > c.b {
+                Alpha::try_from(share * COOL_SHARE / 256).unwrap_or(256)
+            } else {
+                0
+            };
+            let m = mix(mix(c, cool(c), cast), FROST, t);
+            // Snow is already paler than frost: frost must never darken a pixel. Only the
+            // cast may lower red, which is its point.
+            let red = if cast == 0 { m.r.max(c.r) } else { m.r };
+            s.put(x, y, Rgb::new(red, m.g.max(c.g), m.b.max(c.b)));
         }
     }
     if share >= u32::from(ICICLES_FROM) {
         icicles(s, &before, len);
     }
+}
+
+/// A cool grey of `c`'s own brightness: less red, more blue.
+fn cool(c: Rgb) -> Rgb {
+    let l = (3 * u32::from(c.r) + 6 * u32::from(c.g) + u32::from(c.b)) / 10;
+    let ch = |v: u32| u8::try_from(v.min(255)).unwrap_or(255);
+    Rgb::new(ch(l * 7 / 8), ch(l), ch(l * 9 / 8 + 16))
 }
 
 /// Hangs icicles from the near rail, which sits one hull-side thickness above the keel.

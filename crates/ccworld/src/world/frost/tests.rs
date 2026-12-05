@@ -88,6 +88,39 @@ fn full_frost_makes_every_opaque_pixel_bluer_and_lighter_and_leaves_the_rest_cle
 }
 
 #[test]
+fn a_frozen_hull_reads_as_ice_not_as_beige() {
+    for rig in [Rig::Sloop, Rig::Brig, Rig::Ship] {
+        let before = sprite(rig, 60);
+        let mut after = before.clone();
+        frost_sprite(&mut after, 256, 60);
+        let (mut n, mut r1, mut b1, mut l0, mut l1) = (0i64, 0, 0, 0, 0);
+        for y in 0..before.height() {
+            for x in 0..before.width() {
+                let (Some(b), Some(a)) = (before.get(x, y), after.get(x, y)) else {
+                    continue;
+                };
+                // Wood is the warm pixels: red clearly above blue.
+                if i32::from(b.r) > i32::from(b.b) + 20 {
+                    n += 1;
+                    r1 += i64::from(a.r);
+                    b1 += i64::from(a.b);
+                    l0 += luma(b);
+                    l1 += luma(a);
+                }
+            }
+        }
+        assert!(n >= 20, "{rig:?}: only {n} wood pixels");
+        assert!(
+            b1 >= r1,
+            "{rig:?}: mean red {} over blue {}",
+            r1 / n,
+            b1 / n
+        );
+        assert!(l1 > l0 + n * 20, "{rig:?}: luma {} -> {}", l0 / n, l1 / n);
+    }
+}
+
+#[test]
 fn no_frost_changes_nothing() {
     let before = sprite(Rig::Ship, 50);
     let mut after = before.clone();
@@ -202,5 +235,5 @@ fn the_freeze_over_grows_frostier_and_the_full_freeze_is_pinned() {
     assert_ne!(sum(None), sum(Some(1_500)));
     assert_ne!(sum(Some(1_500)), sum(Some(3_000)));
     assert_eq!(sum(Some(3_000)), sum(Some(30_000)));
-    assert_eq!(sum(Some(3_000)), 11_989_502_347_592_684_129);
+    assert_eq!(sum(Some(3_000)), 4_915_964_060_073_948_566);
 }
