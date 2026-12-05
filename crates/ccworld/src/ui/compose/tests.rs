@@ -135,8 +135,15 @@ fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<
     (placed, drawn)
 }
 
-/// The cell (col, row) each label of `placed` starts at, as `place_labels` puts them at k.
-fn label_cells(v: &FleetView, placed: &[Placed], drawn: &[DrawnShip], k: i32) -> Vec<(u16, u16)> {
+/// The cell (col, row) each label of `placed` starts at, as `place_labels` puts them at k, with
+/// the brackets of ship `selected` (an index of `placed`) already on the grid.
+fn label_cells(
+    v: &FleetView,
+    placed: &[Placed],
+    drawn: &[DrawnShip],
+    k: i32,
+    selected: Option<usize>,
+) -> Vec<(u16, u16)> {
     let boxes: Vec<LabelBox> = placed
         .iter()
         .zip(drawn)
@@ -152,16 +159,14 @@ fn label_cells(v: &FleetView, placed: &[Placed], drawn: &[DrawnShip], k: i32) ->
         .iter()
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
-    place_labels(
-        &mut TextGrid::new(COLS, ROWS),
-        &boxes,
-        &labels,
-        (2 * k, 4 * k),
-        None,
-    )
-    .into_iter()
-    .map(Option::unwrap_or_default)
-    .collect()
+    let mut grid = TextGrid::new(COLS, ROWS);
+    if let Some(b) = selected.and_then(|i| boxes.get(i)) {
+        corners(&mut grid, b, (2 * k, 4 * k));
+    }
+    place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), selected)
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect()
 }
 
 #[test]
@@ -203,7 +208,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     assert_eq!(placed.len(), 2);
     assert!(text(&f, 2).contains("2 sessions"), "{}", text(&f, 2));
     assert!(text(&f, 1).trim().is_empty() && text(&f, 0).trim().is_empty());
-    let cells = label_cells(&v, &placed, &drawn, 1);
+    let cells = label_cells(&v, &placed, &drawn, 1, None);
     for (p, (col, row)) in placed.iter().zip(cells) {
         let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS, &utc));
         let got: String = (7 + col..7 + col + 40)
@@ -309,7 +314,7 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
         assert_eq!(c.positions()[i].2, drawn[i].spot.1);
         assert_eq!(c.positions()[i].0, v.ships[p.ship_idx].id);
     }
-    let cells = label_cells(&v, &placed, &drawn, 1);
+    let cells = label_cells(&v, &placed, &drawn, 1, Some(7));
     for (p, (col, row)) in placed.iter().zip(&cells) {
         let name = &v.ships[p.ship_idx].name;
         assert!(
@@ -332,7 +337,7 @@ fn fine_frames_scale_the_label_chars() {
     let v = two();
     let f = draw(&v, None, (272, 80), SCALE);
     let (placed, drawn) = reference(&mut Harbour::default(), &v, 2);
-    let (col, row) = label_cells(&v, &placed, &drawn, 2)[0];
+    let (col, row) = label_cells(&v, &placed, &drawn, 2, None)[0];
     let first = plain(&ship_label(&v.ships[placed[0].ship_idx], NOW_MS, &utc))
         .chars()
         .next();
