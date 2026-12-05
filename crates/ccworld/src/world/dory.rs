@@ -25,6 +25,8 @@ pub const MAX_DORIES: usize = 12;
 /// benchmark, and twelve ships at `MAX_DORIES` each (144 dories) took the frame from 39.9 KB
 /// to 47.7 KB against a 40 KB budget.
 pub const FLEET_DORIES: usize = 6;
+// One ship never gets more than the fleet cap, so its `Crew` always has room.
+const _: () = assert!(FLEET_DORIES <= MAX_DORIES);
 /// How long a dory takes to row between the hull and its fishing spot, in milliseconds.
 pub const ROW_MS: u64 = 2_000;
 
@@ -152,21 +154,28 @@ impl Crews {
     }
 
     /// Moves every crew to `t_ms` and writes it into each draw's `fx.crew`. A ship wants
-    /// one dory per subagent up to `MAX_DORIES`, and none while it is underway: they all
-    /// ride aboard at once. Ships missing from `draws` are forgotten.
+    /// one dory per subagent, and none while it is underway: they all ride aboard at once.
+    /// The fleet's dories go out in the order of the ships' keys, so a ship keeps its dory
+    /// when another appears earlier in `draws`. Ships missing from `draws` are forgotten.
     pub fn advance(&mut self, draws: &mut [ShipDraw], t_ms: u64) {
         let dt = self.last_ms.map_or(0, |last| t_ms.saturating_sub(last));
         self.last_ms = Some(t_ms);
         self.crews
             .retain(|key, _| draws.iter().any(|d| d.key == *key));
-        let wants: Vec<usize> = draws
+        let mut order: Vec<usize> = (0..draws.len()).collect();
+        order.sort_by_key(|&i| draws[i].key);
+        let wants: Vec<usize> = order
             .iter()
-            .map(|d| {
-                let n = usize::try_from(d.fx.subagents).map_or(MAX_DORIES, |n| n.min(MAX_DORIES));
+            .map(|&i| {
+                let d = &draws[i];
+                let n = usize::try_from(d.fx.subagents).unwrap_or(usize::MAX);
                 if d.fx.underway { 0 } else { n }
             })
             .collect();
-        let shares = fair_shares(&wants, FLEET_DORIES);
+        let mut shares = vec![0; draws.len()];
+        for (&i, share) in order.iter().zip(fair_shares(&wants, FLEET_DORIES)) {
+            shares[i] = share;
+        }
         for (d, share) in draws.iter_mut().zip(shares) {
             let crew = self.crews.entry(d.key).or_default();
             if d.fx.underway {

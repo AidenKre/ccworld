@@ -30,15 +30,13 @@ pub(crate) const GULL_STEP_TICKS: u64 = 8;
 pub(crate) const FISH_TICKS: u64 = 40;
 /// A fish slot repeats every 4 s at the heaviest level.
 pub(crate) const HEAVY_FISH_TICKS: u64 = 20;
-/// A fish shows for four ticks of its cycle.
-pub(crate) const SHOW_TICKS: u64 = 4;
+/// A fish shows for three ticks of its cycle: a ring, the arc, a ring.
+pub(crate) const SHOW_TICKS: u64 = 3;
 
 /// The gulls' feathers, drawn at 0.9.
 const GULL: Rgb = Rgb::new(236, 238, 242);
-/// A fish's silver.
-pub(crate) const FISH_SILVER: Rgb = Rgb::new(200, 214, 230);
-/// Spray round a splash.
-const SPRAY: Rgb = Rgb::new(236, 242, 250);
+/// A fish and its splash: bright enough to read against dark water at 3x.
+pub(crate) const FISH_SILVER: Rgb = Rgb::new(236, 246, 255);
 /// The scale from which a gull's wings are five pixels wide, 0.7 in 1/256.
 const WIDE_WINGS: Fx = 179;
 
@@ -107,12 +105,13 @@ fn gulls(view: &View, at: &CatchAt, t: Fx, plot: &mut dyn FnMut(i32, i32)) {
     let now = tick(t);
     let step = now % TURN_TICKS / GULL_STEP_TICKS;
     let along = i32::try_from(step * GULL_STEP_TICKS).unwrap_or(0);
-    let wings: &[(i32, i32)] = if step % 2 == 1 {
-        &[(-1, 0), (0, 0), (1, 0)]
-    } else if view.s >= WIDE_WINGS {
-        &[(-2, 0), (-1, -1), (0, 0), (1, -1), (2, 0)]
-    } else {
-        &[(-1, -1), (0, 0), (1, -1)]
+    let wide = view.s >= WIDE_WINGS;
+    // The flat pose is as wide as the raised one: a short dash reads as a snowflake.
+    let wings: &[(i32, i32)] = match (step % 2 == 1, wide) {
+        (true, true) => &[(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)],
+        (true, false) => &[(-1, 0), (0, 0), (1, 0)],
+        (false, true) => &[(-2, 0), (-1, -1), (0, 0), (1, -1), (2, 0)],
+        (false, false) => &[(-1, -1), (0, 0), (1, -1)],
     };
     for i in 0..count {
         let nth = i32::try_from(i).unwrap_or(0);
@@ -154,9 +153,9 @@ fn place(view: &View, at: &CatchAt, h: u32) -> (i32, i32) {
 /// A splash ring on the water at `at`.
 fn ring(at: (i32, i32), plot: &mut dyn FnMut(i32, i32, Rgb, u16)) {
     let (x, y) = at;
-    plot(x - 1, y, FISH_SILVER, 256);
-    plot(x + 1, y, FISH_SILVER, 256);
-    plot(x, y + 1, SPRAY, 160);
+    for (dx, dy) in [(-2, 0), (2, 0)] {
+        plot(x + dx, y + dy, FISH_SILVER, 256);
+    }
 }
 
 /// Calls `plot` for each pixel of each fish showing now.
@@ -181,18 +180,11 @@ fn fish(view: &View, at: &CatchAt, t: Fx, plot: &mut dyn FnMut(i32, i32, Rgb, u1
         match step {
             0 => ring((x, y), plot),
             1 => {
-                plot(x, y - 1, FISH_SILVER, 256);
-                plot(x + 1, y - 2, FISH_SILVER, 256);
+                for (dx, dy) in [(0, -1), (1, -2), (2, -2), (3, -1)] {
+                    plot(x + dx, y + dy, FISH_SILVER, 256);
+                }
             }
-            2 => {
-                plot(x + 1, y - 3, FISH_SILVER, 256);
-                plot(x + 2, y - 3, FISH_SILVER, 256);
-                plot(x + 3, y - 2, FISH_SILVER, 256);
-            }
-            _ => {
-                plot(x + 4, y - 1, FISH_SILVER, 256);
-                ring((x + 4, y), plot);
-            }
+            _ => ring((x + 4, y), plot),
         }
     }
 }

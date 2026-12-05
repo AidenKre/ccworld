@@ -10,7 +10,7 @@ use super::super::geo::{View, land};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::{
     CatchAt, FISH, FISH_SILVER, FISH_TICKS, GULL_STEP_TICKS, GULLS, HEAVY_FISH_TICKS, SHOW_TICKS,
-    TURN_TICKS, fish, gulls, paint_catch, paint_fish, paint_gulls, tick,
+    TURN_TICKS, fish, gulls, paint_catch, paint_fish, paint_gulls, place, tick,
 };
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -128,9 +128,9 @@ fn the_gull_flaps_between_the_art_shape_and_a_flat_line() {
     };
     let fine = View::new(2);
     assert_eq!(rows(&fine, 0), (5, 2));
-    assert_eq!(rows(&fine, 1_600), (3, 1));
+    assert_eq!(rows(&fine, 1_600), (5, 1));
     assert_eq!(rows(&fine, 3_200), (5, 2));
-    assert_eq!(rows(&fine, 4_800), (3, 1));
+    assert_eq!(rows(&fine, 4_800), (5, 1));
     assert_eq!(rows(&fine, 6_400), (5, 2));
     let coarse = View::new(1);
     assert_eq!(rows(&coarse, 0), (3, 2));
@@ -187,7 +187,7 @@ fn every_period_divides_the_scene_clock() {
         assert_eq!(CLOCK_WRAP_MS % (ticks * 200), 0, "{ticks}");
     }
     assert_eq!(TURN_TICKS % GULL_STEP_TICKS, 0);
-    assert_eq!(FISH_TICKS % SHOW_TICKS, 0);
+    const { assert!(SHOW_TICKS < HEAVY_FISH_TICKS) };
 }
 
 fn silver(dots: &[Dot]) -> Vec<(i32, i32)> {
@@ -205,15 +205,15 @@ fn silver_per_tick(view: &View, c: &CatchAt, ticks: i32) -> Vec<usize> {
 }
 
 #[test]
-fn each_fish_slot_shows_four_steps_of_ten_silver_pixels_in_one_cycle() {
+fn each_fish_slot_shows_three_steps_of_eight_bright_pixels_in_one_cycle() {
     let view = View::new(2);
     let drawn = at_sea();
     let per_tick = silver_per_tick(&view, &at(&drawn, &[], 2), 40);
-    assert_eq!(per_tick.iter().sum::<usize>(), 3 * 10);
-    assert_eq!(per_tick.iter().filter(|n| **n > 0).count(), 3 * 4);
+    assert_eq!(per_tick.iter().sum::<usize>(), 3 * 8);
+    assert_eq!(per_tick.iter().filter(|n| **n > 0).count(), 3 * 3);
     let one = silver_per_tick(&view, &at(&drawn, &[], 1), 40);
-    assert_eq!(one.iter().sum::<usize>(), 10);
-    assert_eq!(one.iter().filter(|n| **n > 0).count(), 4);
+    assert_eq!(one.iter().sum::<usize>(), 8);
+    assert_eq!(one.iter().filter(|n| **n > 0).count(), 3);
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn the_heaviest_catch_has_six_slots_that_repeat_twice_as_often() {
     let view = View::new(2);
     let drawn = at_sea();
     let per_tick = silver_per_tick(&view, &at(&drawn, &[], 3), 40);
-    assert_eq!(per_tick.iter().sum::<usize>(), 6 * 2 * 10);
+    assert_eq!(per_tick.iter().sum::<usize>(), 6 * 2 * 8);
 }
 
 #[test]
@@ -233,22 +233,55 @@ fn a_fish_arcs_up_and_back_into_the_water_with_a_splash_at_each_end() {
         .map(|n| fish_dots(&view, &c, at_ms(n * 200)))
         .filter(|d| !d.is_empty())
         .collect();
-    assert_eq!(steps.len(), 4);
-    let (ring_in, rise, top, ring_out) = (&steps[0], &steps[1], &steps[2], &steps[3]);
-    let y = ring_in[0].1;
-    assert!(
-        ring_in.iter().all(|d| d.1 >= y),
-        "the ring lies on the water"
+    let at_step = |pts: &[(i32, i32)]| -> Vec<Dot> {
+        pts.iter().map(|&(x, y)| (x, y, FISH_SILVER, 256)).collect()
+    };
+    assert_eq!(steps[0], at_step(&[(138, 272), (142, 272)]));
+    assert_eq!(steps[1], at_step(&[(140, 271), (141, 270), (142, 270), (143, 271)]));
+    assert_eq!(steps[2], at_step(&[(142, 272), (146, 272)]));
+    assert_eq!(steps.len(), 3);
+}
+
+#[test]
+fn a_fish_rises_by_a_dory_at_its_spot_and_on_the_water_otherwise() {
+    let view = View::new(2);
+    let drawn = at_sea();
+    let dories = [(250, 240), (300, 255), (310, 250)];
+    let by = at(&drawn, &dories, 1);
+    let alone = at(&drawn, &[], 1);
+    let spots = |c: &CatchAt| -> Vec<(i32, i32)> {
+        [0, 2, 4, 6, 1, 0x100, 0x1234_5679, 0xfff0_0101, 0x00a0_5001]
+            .iter()
+            .map(|&h| place(&view, c, h))
+            .collect()
+    };
+    assert_eq!(
+        spots(&by),
+        [
+            (249, 246),
+            (299, 261),
+            (309, 256),
+            (249, 246),
+            (129, 271),
+            (309, 256),
+            (144, 277),
+            (130, 271),
+            (156, 281)
+        ]
     );
-    assert_eq!(rise.len(), 2);
-    assert_eq!(top.len(), 3);
-    let height = |d: &[Dot]| d.iter().map(|p| p.1).min().unwrap_or(0);
-    assert!(height(top) < height(rise) && height(rise) < y, "it climbs");
-    assert!(ring_out.iter().any(|d| d.1 >= y), "it splashes back in");
-    assert!(ring_out.iter().any(|d| d.1 < y), "and is still in the air");
-    assert!(
-        ring_in.iter().any(|d| d.2 != FISH_SILVER),
-        "spray round the ring"
+    assert_eq!(
+        spots(&alone),
+        [
+            (129, 271),
+            (129, 271),
+            (129, 271),
+            (129, 271),
+            (129, 271),
+            (130, 271),
+            (144, 277),
+            (130, 271),
+            (156, 281)
+        ]
     );
 }
 

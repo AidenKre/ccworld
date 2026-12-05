@@ -153,6 +153,37 @@ mod tests {
     }
 
     #[test]
+    fn a_two_digit_label_lights_the_pixels_of_each_glyph_at_its_place() {
+        let mut c = Canvas::new(40, 20);
+        label(&mut c, "10", 2, 3);
+        let lit: Vec<(i32, i32)> = (0..20)
+            .flat_map(|y| (0..40).map(move |x| (x, y)))
+            .filter(|&(x, y)| c.get(x, y) == Some(LABEL))
+            .collect();
+        let want = [
+            (4, 3), (9, 3), (10, 3), (11, 3), (3, 4), (4, 4), (8, 4), (12, 4), (4, 5), (8, 5),
+            (11, 5), (12, 5), (4, 6), (8, 6), (10, 6), (12, 6), (4, 7), (8, 7), (9, 7), (12, 7),
+            (4, 8), (8, 8), (12, 8), (3, 9), (4, 9), (5, 9), (9, 9), (10, 9), (11, 9),
+        ];
+        let mut sorted = lit.clone();
+        sorted.sort_by_key(|&(x, y)| (y, x));
+        let mut expect = want.to_vec();
+        expect.sort_by_key(|&(x, y)| (y, x));
+        assert_eq!(sorted, expect);
+    }
+
+    #[test]
+    fn the_crop_starts_and_ends_on_the_sea_at_its_corners() {
+        let all = frames();
+        let px = &all[0].px;
+        assert_eq!(px.len(), 340 * 100);
+        let water = Rgb::new(8, 22, 43);
+        let deep = Rgb::new(5, 15, 33);
+        assert_eq!((px[0], px[339], px[339 * 100], px[340 * 100 - 1]), (water, water, deep, deep));
+        assert_eq!(px[340 * 99], deep);
+    }
+
+    #[test]
     fn a_label_is_drawn_in_the_label_colour() {
         let mut c = Canvas::new(40, 20);
         label(&mut c, "0", 2, 2);
