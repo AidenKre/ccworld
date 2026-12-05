@@ -277,6 +277,39 @@ fn the_kept_label_goes_first_and_is_never_left_out() {
     assert_eq!(text_at(&g, 21, 21, 2), "me");
 }
 
+#[test]
+fn blocked_then_errored_labels_are_placed_right_after_the_kept_one() {
+    let mut g = TextGrid::new(COLS, ROWS);
+    let boxes = [below(40, 80); 8];
+    let labels: Vec<Vec<Seg>> = (0..8)
+        .map(|i| {
+            let tone = match i {
+                7 => Tone::Alert,
+                6 => Tone::Danger,
+                _ => Tone::Quiet,
+            };
+            vec![(format!("s{i}"), Tone::Bright), (" st".to_string(), tone)]
+        })
+        .collect();
+    let at = place_labels(&mut g, &boxes, &labels, (2, 4), Some(0));
+    assert_eq!(at[0], Some((21, 21)));
+    assert_eq!(at[7], Some((21, 22)), "blocked next");
+    assert_eq!(at[6], Some((21, 20)), "error after it");
+    assert_eq!(at[1], Some((21, 23)));
+    assert_eq!(at[5], None, "a plain label is the one cut");
+}
+
+#[test]
+fn a_keep_past_the_last_label_keeps_nothing() {
+    let mut g = TextGrid::new(COLS, ROWS);
+    g.put(0, 21, &[("x".repeat(100), Tone::Dim)]);
+    for r in [22, 20, 23, 19, 24, 18] {
+        g.put(0, r, &[("x".repeat(100), Tone::Dim)]);
+    }
+    let at = place_labels(&mut g, &[below(40, 80)], &[seg("me")], (2, 4), Some(1));
+    assert_eq!(at, vec![None], "no row and nothing to force");
+}
+
 /// A fixed pseudo-random sequence, so the property test is the same on every run.
 fn lcg(state: &mut u64) -> i32 {
     *state = state
