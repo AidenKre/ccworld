@@ -5,7 +5,7 @@
 //! a list still fails.
 
 /// The most replays one shrink may spend; a replay is a whole run.
-pub(crate) const MAX_REPLAYS: usize = 600;
+pub(crate) const MAX_REPLAYS: usize = 120;
 
 /// The shortest, simplest list reached from `steps` for which `fails` still says yes, found
 /// within `budget` replays. `simplify` gives simpler stand-ins for a step.

@@ -96,8 +96,20 @@ pub(crate) fn noise(seed: u64, bytes: usize) -> Vec<u8> {
         .collect()
 }
 
+/// The tool inputs a session waits on, the same in the request and in its answer.
+const BASH: &str = r#"{"command":"rm -rf /srv/old","description":"Remove"}"#;
+const ASK: &str = r#"{"questions":[{"question":"Paint it?","header":"Hull","options":[{"label":"Red","description":"warm"}],"multiSelect":false}]}"#;
+const PLAN: &str = r#"{"plan":"1. sail","planFilePath":"/srv/plan.md"}"#;
+
 /// A hook payload for `ev`, with the fields every event starts with.
-pub(crate) fn hook(slot: u8, ev: Ev, transcript: &str, tool: &str, name: &str) -> Vec<u8> {
+pub(crate) fn hook(
+    slot: u8,
+    ev: Ev,
+    transcript: &str,
+    tool: &str,
+    name: &str,
+    id: &str,
+) -> Vec<u8> {
     if let Ev::Junk(seed) = ev {
         return junk(seed);
     }
@@ -124,18 +136,19 @@ pub(crate) fn hook(slot: u8, ev: Ev, transcript: &str, tool: &str, name: &str) -
     let extra = match ev {
         Ev::Start => r#","source":"startup","model":"claude-x""#.to_string(),
         Ev::Prompt => r#","prompt":"mend the nets""#.to_string(),
-        Ev::Permission => {
-            r#","tool_name":"Bash","tool_input":{"command":"rm -rf /srv/old","description":"Remove"},"permission_suggestions":[]"#.to_string()
+        Ev::Permission => format!(r#","tool_name":"Bash","tool_input":{BASH},"permission_suggestions":[]"#),
+        Ev::Question => format!(r#","tool_name":"AskUserQuestion","tool_input":{ASK},"tool_use_id":"{id}""#),
+        Ev::Plan => format!(r#","tool_name":"ExitPlanMode","tool_input":{PLAN}"#),
+        Ev::Resolve => {
+            let input = match tool {
+                "AskUserQuestion" => ASK,
+                "ExitPlanMode" => PLAN,
+                _ => BASH,
+            };
+            format!(
+                r#","tool_name":"{tool}","tool_input":{input},"tool_response":{{}},"tool_use_id":"{id}","duration_ms":12"#
+            )
         }
-        Ev::Question => {
-            r#","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Paint it?","header":"Hull","options":[{"label":"Red","description":"warm"}],"multiSelect":false}]},"tool_use_id":"toolu_01Q""#.to_string()
-        }
-        Ev::Plan => {
-            r#","tool_name":"ExitPlanMode","tool_input":{"plan":"1. sail","planFilePath":"/srv/plan.md"}"#.to_string()
-        }
-        Ev::Resolve => format!(
-            r#","tool_name":"{tool}","tool_input":{{}},"tool_response":{{}},"tool_use_id":"toolu_01Q","duration_ms":12"#
-        ),
         Ev::Stop => r#","stop_hook_active":false,"last_assistant_message":"done","background_tasks":[]"#.to_string(),
         Ev::Fail => r#","error":"server_error","error_details":"500","last_assistant_message":"boom""#.to_string(),
         Ev::IdleNote => r#","notification_type":"idle_prompt","message":"waiting""#.to_string(),
@@ -287,7 +300,7 @@ mod tests {
             (Ev::End, "SessionEnd"),
         ];
         for (ev, name) in events {
-            let bytes = hook(2, ev, "/t/x.jsonl", "Bash", "dock");
+            let bytes = hook(2, ev, "/t/x.jsonl", "Bash", "dock", "toolu_1");
             let v = ccworld_json::parse(std::str::from_utf8(&bytes).unwrap()).unwrap();
             assert_eq!(
                 v.get("hook_event_name")
@@ -304,7 +317,7 @@ mod tests {
     #[test]
     fn junk_is_never_a_whole_payload_for_the_session() {
         for seed in 0..40 {
-            let bytes = hook(0, Ev::Junk(seed), "/t", "Bash", "dock");
+            let bytes = hook(0, Ev::Junk(seed), "/t", "Bash", "dock", "toolu_1");
             let ok = std::str::from_utf8(&bytes)
                 .ok()
                 .and_then(|t| ccworld_json::parse(t).ok())

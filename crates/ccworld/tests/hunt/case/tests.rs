@@ -108,3 +108,23 @@ fn a_jump_back_never_goes_below_one_second() {
     case.apply(&Step::Jump(i32::MIN)).unwrap();
     assert_eq!(case.now, 1_000);
 }
+
+#[test]
+fn answering_a_wait_clears_it_whatever_the_tool() {
+    for ev in [Ev::Permission, Ev::Question, Ev::Plan] {
+        let steps = [
+            Step::Start { slot: 0, name: 0 },
+            Step::Hook {
+                slot: 0,
+                ev: Ev::Prompt,
+            },
+            Step::Hook { slot: 0, ev },
+            Step::Hook {
+                slot: 0,
+                ev: Ev::Resolve,
+            },
+            Step::Wait(3_000),
+        ];
+        assert_eq!(run_case(&steps), None, "{ev:?}");
+    }
+}

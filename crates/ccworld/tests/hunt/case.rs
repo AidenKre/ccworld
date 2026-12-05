@@ -88,6 +88,8 @@ struct Case {
     names: Vec<Option<u8>>,
     /// What each session last waited on, for the answer.
     tool: Vec<&'static str>,
+    /// Questions asked so far, so that each has an id of its own.
+    asked: u32,
     ticks: u64,
 }
 
@@ -135,6 +137,7 @@ impl Case {
             dead,
             names: vec![None; 64],
             tool: vec!["Bash"; 64],
+            asked: 0,
             ticks: 0,
         };
         case.set_hooks(true);
@@ -306,7 +309,10 @@ impl Case {
     fn hook_event(&mut self, slot: u8, ev: Ev) {
         match ev {
             Ev::Permission => self.tool[usize::from(slot)] = "Bash",
-            Ev::Question => self.tool[usize::from(slot)] = "AskUserQuestion",
+            Ev::Question => {
+                self.tool[usize::from(slot)] = "AskUserQuestion";
+                self.asked += 1;
+            }
             Ev::Plan => self.tool[usize::from(slot)] = "ExitPlanMode",
             _ => {}
         }
@@ -324,6 +330,7 @@ impl Case {
             &transcript.display().to_string(),
             self.tool[usize::from(slot)],
             self.name_of(slot),
+            &format!("toolu_{slot}_{}", self.asked),
         );
         self.hook(&bytes);
     }
