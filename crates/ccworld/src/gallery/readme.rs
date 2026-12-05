@@ -3,7 +3,7 @@
 //!
 //! Must not know: how an entry draws its frames, or the words the README puts beside them.
 
-use super::{Entry, RgbFrame, delay_cs, encode_gif, registry, upscale};
+use super::{Entry, Rgb, RgbFrame, delay_cs, encode_gif, registry, upscale};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -18,7 +18,14 @@ struct Media {
     file: &'static str,
     /// The `name` of the gallery entry whose frames it shows.
     entry: &'static str,
-    /// Each pixel of the entry's frames becomes a `scale` x `scale` block.
+    /// Rows cut from the bottom of each frame, in the entry's pixels, before anything else:
+    /// the empty strip under the sea.
+    crop: u16,
+    /// Whether each 2 x 2 block of pixels is averaged into one, after the crop.
+    half: bool,
+    /// Only every `every`-th frame is kept, each shown `every` times as long, at least 1.
+    every: u16,
+    /// Each pixel of what is left becomes a `scale` x `scale` block.
     scale: u16,
 }
 
@@ -26,48 +33,117 @@ struct Media {
 const MEDIA: [Media; 7] = [
     Media {
         file: "hero",
-        entry: "scene-tick",
-        scale: 2,
+        entry: "harbour-everything",
+        crop: 32,
+        half: true,
+        every: 2,
+        scale: 1,
     },
     Media {
         file: "working",
         entry: "catch-levels",
+        crop: 0,
+        half: false,
+        every: 1,
         scale: 2,
     },
     Media {
         file: "blocked",
         entry: "spotlight-beam",
+        crop: 0,
+        half: false,
+        every: 1,
         scale: 2,
     },
     Media {
         file: "done",
         entry: "ship-states",
+        crop: 0,
+        half: false,
+        every: 1,
         scale: 1,
     },
     Media {
         file: "error",
         entry: "flare-fire",
+        crop: 0,
+        half: false,
+        every: 1,
         scale: 2,
     },
     Media {
         file: "plan-limit",
         entry: "scene-alarm",
+        crop: 16,
+        half: false,
+        every: 1,
         scale: 2,
     },
     Media {
         file: "selection",
         entry: "frame-selection",
+        crop: 0,
+        half: false,
+        every: 1,
         scale: 1,
     },
 ];
 
-/// The bytes of `media`'s GIF, from `entry`'s frames at the media's scale and the entry's rate.
+/// `frame` without its bottom `crop` rows.
+fn cropped(frame: &RgbFrame, crop: u16) -> RgbFrame {
+    let height = frame.height.saturating_sub(crop);
+    let px = frame
+        .px
+        .iter()
+        .take(usize::from(frame.width) * usize::from(height))
+        .copied()
+        .collect();
+    RgbFrame {
+        width: frame.width,
+        height,
+        px,
+    }
+}
+
+/// `frame` at half the width and height, each pixel the mean of a 2 x 2 block; an odd last
+/// column or row is dropped.
+fn halved(frame: &RgbFrame) -> RgbFrame {
+    let (width, height) = (frame.width / 2, frame.height / 2);
+    let src = usize::from(frame.width);
+    let at = |x: usize, y: usize| frame.px.get(y * src + x).copied().unwrap_or_default();
+    let mut px = Vec::with_capacity(usize::from(width) * usize::from(height));
+    for y in 0..usize::from(height) {
+        for x in 0..usize::from(width) {
+            let block = [
+                at(2 * x, 2 * y),
+                at(2 * x + 1, 2 * y),
+                at(2 * x, 2 * y + 1),
+                at(2 * x + 1, 2 * y + 1),
+            ];
+            let mean = |f: fn(&Rgb) -> u8| {
+                let sum: u32 = block.iter().map(|c| u32::from(f(c))).sum();
+                u8::try_from((sum + 2) / 4).unwrap_or(u8::MAX)
+            };
+            px.push(Rgb::new(mean(|c| c.r), mean(|c| c.g), mean(|c| c.b)));
+        }
+    }
+    RgbFrame { width, height, px }
+}
+
+/// The bytes of `media`'s GIF: `entry`'s frames cropped, halved if asked, then scaled, at the
+/// entry's rate.
 fn encode(media: &Media, entry: &Entry) -> Vec<u8> {
+    let shape = |f: &RgbFrame| {
+        let f = cropped(f, media.crop);
+        upscale(&if media.half { halved(&f) } else { f }, media.scale)
+    };
+    let every = media.every.max(1);
     let frames: Vec<RgbFrame> = (entry.frames)()
         .iter()
-        .map(|f| upscale(f, media.scale))
+        .step_by(usize::from(every))
+        .map(shape)
         .collect();
-    encode_gif(&frames, delay_cs(entry.fps))
+    encode_gif(&frames, delay_cs(entry.fps).saturating_mul(every))
 }
 
 /// Why `sizes` (file stem, bytes) break the budget, or `None` when they fit.
@@ -112,7 +188,7 @@ fn write_media(
 
 #[cfg(test)]
 mod tests {
-    use super::{BUDGET, MEDIA, Media, over_budget, registry, write_media};
+    use super::{BUDGET, MEDIA, Media, over_budget, registry, run_readme, write_media};
     use crate::gallery::{Entry, Rgb, RgbFrame};
     use crate::testutil::TempDir;
     use std::collections::BTreeSet;
@@ -183,6 +259,9 @@ mod tests {
         let one = Media {
             file: "pic",
             entry: "tiny",
+            crop: 0,
+            half: false,
+            every: 1,
             scale: 3,
         };
         write_media(dir.path(), &[one], &entries, BUDGET).unwrap();
@@ -192,6 +271,9 @@ mod tests {
         let gone = Media {
             file: "x",
             entry: "absent",
+            crop: 0,
+            half: false,
+            every: 1,
             scale: 1,
         };
         let err = write_media(dir.path(), &[gone], &entries, BUDGET).unwrap_err();
@@ -205,6 +287,9 @@ mod tests {
         let big = Media {
             file: "big",
             entry: "noisy",
+            crop: 0,
+            half: false,
+            every: 1,
             scale: 1,
         };
         let err = write_media(dir.path(), &[big], &entries, (1000, 1_000_000)).unwrap_err();
@@ -244,6 +329,21 @@ mod tests {
         assert_eq!(over_budget(&sizes, BUDGET), None);
         let on_disk = fs::read_dir(media_dir()).unwrap().count();
         assert_eq!(on_disk, MEDIA.len(), "nothing else in docs/media");
+    }
+
+    #[test]
+    fn the_committed_pictures_are_what_the_export_writes() {
+        let dir = TempDir::new("readme-export");
+        run_readme(dir.path()).unwrap();
+        for m in &MEDIA {
+            let name = format!("{}.gif", m.file);
+            let fresh = fs::read(dir.path().join(&name)).unwrap();
+            let committed = fs::read(media_dir().join(&name)).unwrap();
+            assert!(
+                fresh == committed,
+                "{name} is stale: run `make readme-media`"
+            );
+        }
     }
 
     #[test]

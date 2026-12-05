@@ -2,7 +2,7 @@
 
 Your Claude Code sessions as a harbour, in a kitty terminal window. One ship per session, and the one that needs you is lit.
 
-![A snowy harbour at night under an aurora, with ships at sea, at the pier and at anchor, and a lighthouse beam on one of them.](docs/media/hero.gif)
+![A harbour at night under an aurora with sea ice closing in: ships working, blocked, done, on fire and frozen in, and the lighthouse beam resting on a blocked ship at the pier.](docs/media/hero.gif)
 
 Running five sessions means five terminal tabs and no way to see which one stopped to ask you something. ccworld puts them in one window. Each session is a ship, and its sails, flag and place say what it is doing. The lighthouse lamp turns red and its beam finds the ship that is waiting for you. Press Enter on a ship to jump to that session's terminal window.
 
@@ -72,7 +72,7 @@ Other commands: `ccworld help` prints the list, `ccworld --version` the version,
 - kitty, on macOS or Linux. ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
 - Claude Code, with the hooks from `ccworld setup`.
 - A window of at least 136 x 40 cells. Below that ccworld shows a message instead of the harbour.
-- Two picture modes, chosen at start. The fine mode needs 272 x 80 cells and a kitty that supports text sizing (OSC 66, kitty 0.40 or later). It draws labels at twice the size. Otherwise ccworld runs in the coarse mode at 136 x 40 cells, with the same picture and plain labels.
+- Two picture modes, chosen at start. The fine mode needs 272 x 80 cells and a kitty that supports text sizing (OSC 66; ccworld probes for it at start and checks no version). It draws labels at twice the size. Otherwise ccworld runs in the coarse mode at 136 x 40 cells, with the same picture and plain labels.
 
 ## How it works
 
