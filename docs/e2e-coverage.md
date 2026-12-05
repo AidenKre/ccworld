@@ -110,7 +110,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | idle: working then 5 s idle anchors | R15 | tests/scenarios.rs::with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship | scenario |
 | Session states | working: sails, wake, `N t/s` label | R32, R34 | src/ui/ships/tests.rs::working_sets_sails_with_a_wake; src/ui/text/tests.rs::working_label_shows_speed | unit |
 | Session states | working: panel lines one and two | R37 | src/ui/text/tests.rs::line_one_other_states, line_two_joins_known_parts | unit |
-| Session states | working through a story | R12 | tests/scenarios.rs::a_question_is_shown_counted_and_notified_once_until_answered | scenario |
+| Session states | working through a story | R12, R34, R36 | tests/scenarios.rs::a_working_session_shows_as_working_on_every_view | scenario |
 | Session states | blocked on permission: label, pier, flag, panel, notice | R12, R32, R34, R37 | tests/scenarios.rs::a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command | scenario |
 | Session states | blocked on question: label, bar count, notice, cleared by answer | R12, R34, R36 | tests/scenarios.rs::a_question_is_shown_counted_and_notified_once_until_answered | scenario |
 | Session states | blocked on plan: label and panel | R12, R34, R37 | src/ui/text/tests.rs::blocked_labels_name_reason_and_wait, line_one_permission_and_question | unit |
@@ -194,7 +194,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 
 ## Animations and visual events
 
-Every gallery entry is a row (all 36 in `src/gallery/entries.rs`). All of them also run in
+Every gallery entry is a row (all 34 in `src/gallery/entries.rs`). All of them also run in
 `src/gallery/tests.rs::every_registered_entry_renders_the_same_frames_and_a_gif_of_them_every_time`;
 the cell names the entry's own module test. A gallery entry is a generator: it draws, nobody
 looks.

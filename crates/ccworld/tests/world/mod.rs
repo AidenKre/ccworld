@@ -1,0 +1,313 @@
+//! The world each story runs in: Claude Code's and ccworld's directories in a temp dir, the app,
+//! its sources, the terminal, the clock and the rules kept at every tick. It must not know what
+//! any one story says.
+
+use std::cell::Cell;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use ccworld::app::run::{TICK_MS, run};
+use ccworld::app::slow::Slow;
+use ccworld::app::sources::{Probe, Sources};
+use ccworld::app::state::{App, AppParts};
+use ccworld::claude::settings::install;
+use ccworld::clock::parse_iso_ms;
+use ccworld::hook::{HookDirs, run_hook};
+use ccworld::model::fleet::Fleet;
+use ccworld::model::notify::Notifier;
+use ccworld::names_file::NamesFile;
+use ccworld::paths::Paths;
+use ccworld::prefs::PrefsFile;
+use ccworld_term::{Input, Key, Terminal};
+
+pub(super) use super::rules::State;
+use super::rules::{Known, Tick, Watch};
+
+const COLS: u16 = 136;
+const ROWS: u16 = 40;
+/// The panel's top border, which names the selected session and its state.
+pub(super) const PANEL_ROW: u16 = ROWS - 3;
+const PID: u32 = 41;
+pub(super) const SID: &str = "5e55a0a1-7c3b-4d2e-9f00-00000000c0de";
+const CWD: &str = "/srv/harbour";
+
+/// 2026-01-02 03:00:00 UTC, when ccworld starts in every story.
+pub(super) fn start() -> u64 {
+    parse_iso_ms("2026-01-02T03:00:00.000Z").unwrap()
+}
+
+/// `start()` plus `sec` seconds, as a transcript timestamp.
+pub(super) fn iso(sec: u64) -> String {
+    format!("2026-01-02T03:{:02}:{:02}.000Z", sec / 60, sec % 60)
+}
+
+/// Writes `text` to `path`, making its directory first.
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A directory under the system temp dir, removed on drop.
+struct Tmp(PathBuf);
+
+impl Tmp {
+    fn new() -> Tmp {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ccw-scn-{}-{n}", std::process::id()));
+        match fs::remove_dir_all(&path) {
+            Ok(()) | Err(_) => {}
+        }
+        fs::create_dir_all(&path).unwrap();
+        Tmp(path)
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        match fs::remove_dir_all(&self.0) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+}
+
+mod report;
+mod term;
+use report::report;
+pub(super) use term::Term;
+
+/// One story's world: Claude Code's and ccworld's directories in a temp dir, the app, its
+/// sources, the terminal and the clock.
+pub(super) struct World {
+    tmp: Tmp,
+    paths: Paths,
+    pub(super) now: Cell<u64>,
+    pub(super) app: App,
+    sources: Sources,
+    pub(super) term: Term,
+    /// Every tick's bytes and the rules kept over them.
+    watch: Watch,
+    /// How many of the terminal's writes the rules have seen.
+    fed: usize,
+    /// What the story knows the session is, when it knows.
+    truth: Option<Vec<Known>>,
+}
+
+impl World {
+    /// A world at `start()` with one session file, `status` since `updated_ms`, and ccworld's
+    /// hooks in the settings when `hooks` is set. Nothing has ticked yet.
+    pub(super) fn new(status: &str, updated_ms: u64, hooks: bool) -> World {
+        let tmp = Tmp::new();
+        let home = tmp.0.clone();
+        let paths = Paths {
+            claude_dir: home.join(".claude"),
+            state_dir: home.join("state"),
+            config_dir: home.join("config"),
+            home,
+        };
+        fs::create_dir_all(&paths.state_dir).unwrap();
+        let born = start() - 60_000;
+        let probe: Probe =
+            Box::new(move |pids, _| pids.iter().map(|&p| (p, born / 1000)).collect());
+        let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
+        let names = NamesFile::load(paths.names_file());
+        let app = App::new(AppParts {
+            fleet: Fleet::new(names.all(), start()),
+            names,
+            notifier: Notifier::new(start()),
+            started_ms: start(),
+            date: Box::new(|_| None),
+            prefs: PrefsFile::load(paths.prefs_file()),
+            uid: 0,
+            home: String::new(),
+        });
+        let w = World {
+            tmp,
+            paths,
+            now: Cell::new(start()),
+            app,
+            sources,
+            term: Term::new(),
+            watch: Watch::new(COLS, ROWS, TICK_MS),
+            fed: 0,
+            truth: None,
+        };
+        if hooks {
+            let edit = install(&ccworld_json::parse("{}").unwrap(), "/opt/ccworld", false);
+            write(&w.paths.settings_file(), &edit.value.to_pretty());
+        }
+        w.session(status, updated_ms);
+        w
+    }
+
+    /// Writes the session file in Claude Code's key order.
+    pub(super) fn session(&self, status: &str, updated_ms: u64) {
+        let born = start() - 60_000;
+        let text = format!(
+            r#"{{"pid":{PID},"sessionId":"{SID}","cwd":"{CWD}","startedAt":{born},"procStart":"Fri Jan  2 02:59:00 2026","version":"2.1.335","peerProtocol":1,"kind":"interactive","entrypoint":"cli","name":"harbour","nameSource":"derived","nameSince":{born},"status":"{status}","updatedAt":{updated_ms},"statusUpdatedAt":{updated_ms}}}"#
+        );
+        let file = self.paths.sessions_dir().join(format!("{PID}.json"));
+        write(&file, &text);
+    }
+
+    /// The session's transcript path, where Claude Code would keep it.
+    pub(super) fn transcript(&self) -> PathBuf {
+        let file = format!("-srv-harbour/{SID}.jsonl");
+        self.paths.projects_dir().join(file)
+    }
+
+    pub(super) fn append_transcript(&self, line: &str) {
+        let path = self.transcript();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(f, "{line}").unwrap();
+    }
+
+    /// Runs the hook as Claude Code would, now, with `payload` on stdin.
+    pub(super) fn hook(&self, payload: &str) {
+        let (events, statusline) = (self.paths.events_dir(), self.paths.statusline_dir());
+        let uid = fs::metadata(&self.tmp.0).unwrap().uid();
+        let dirs = HookDirs {
+            events: &events,
+            statusline: &statusline,
+            uid,
+        };
+        run_hook(&mut payload.as_bytes(), &dirs, self.now.get());
+    }
+
+    /// The fields every hook payload starts with.
+    pub(super) fn common(&self, event: &str) -> String {
+        let transcript = self.transcript();
+        let transcript = transcript.display();
+        format!(
+            r#""session_id":"{SID}","prompt_id":"p-1","transcript_path":"{transcript}","cwd":"{CWD}","permission_mode":"default","effort":{{"level":"high"}},"hook_event_name":"{event}""#
+        )
+    }
+
+    /// Hands the app what the terminal answered and the keys pressed, then ticks at `at`
+    /// unless the app quit, as the main loop does.
+    pub(super) fn tick_at(&mut self, at: u64) {
+        self.now.set(at);
+        for input in self.term.poll_input(Duration::ZERO) {
+            self.app.handle(&input, &mut self.term, at);
+        }
+        if !self.app.quit_requested() {
+            self.app
+                .tick(&mut self.sources, &mut self.term, at)
+                .unwrap();
+        }
+        self.keep_rules();
+    }
+
+    /// Fails the story, with the screen's words, when a rule broke at this tick.
+    #[track_caller]
+    fn keep_rules(&mut self) {
+        let tick = Tick {
+            writes: &self.term.writes[self.fed..],
+            known: self.truth.as_deref(),
+            event: false,
+            sizes: self.app.sizes(),
+        };
+        let verdict = self.watch.check(&tick);
+        self.fed = self.term.writes.len();
+        if let Err(line) = verdict {
+            panic!("{}", self.brief(&line, &[]));
+        }
+    }
+
+    /// Says what the session is from now on; the rules compare every view with it.
+    pub(super) fn is(&mut self, state: State) {
+        let known = Known {
+            name: "harbour".to_string(),
+            state,
+            selected: true,
+        };
+        self.truth = Some(vec![known]);
+    }
+
+    /// The story no longer knows what the session is, as when an event is about to land.
+    pub(super) fn is_unknown(&mut self) {
+        self.truth = None;
+    }
+
+    /// Gives the terminal back and fails unless the rules say it was left as found.
+    #[track_caller]
+    pub(super) fn close(&mut self) {
+        self.term.close();
+        let verdict = self.watch.finish(&self.term.writes[self.fed..]);
+        self.fed = self.term.writes.len();
+        if let Err(line) = verdict {
+            panic!("{}", self.brief(&line, &[]));
+        }
+    }
+
+    /// Runs the real main loop on a clock frozen at the world's time; it must return itself.
+    pub(super) fn run_loop(&mut self) {
+        let at = self.now.get();
+        let (app, src, term) = (&mut self.app, &mut self.sources, &mut self.term);
+        run(app, src, term, &move || at, Some(1_000)).unwrap();
+    }
+
+    /// Ticks every `TICK_MS` until the clock reads `at`, which is ticked last.
+    pub(super) fn advance_to(&mut self, at: u64) {
+        while self.now.get() + TICK_MS < at {
+            let next = self.now.get() + TICK_MS;
+            self.tick_at(next);
+        }
+        self.tick_at(at);
+    }
+
+    pub(super) fn advance(&mut self, ms: u64) {
+        self.advance_to(self.now.get() + ms);
+    }
+
+    /// Presses `key`; the next tick hands it to the app.
+    pub(super) fn press(&mut self, key: Key) {
+        self.term.keys.push_back(Input::Key(key));
+    }
+
+    pub(super) fn row(&self, row: u16) -> String {
+        self.term.screen.row_text(row)
+    }
+
+    /// Fails unless `row` holds `want`.
+    #[track_caller]
+    pub(super) fn sees(&self, row: u16, want: &str) {
+        let got = self.row(row);
+        let rows = [(row, format!("contains {want:?}"), got.clone())];
+        let summary = format!("row {row} lacks {want:?}");
+        assert!(got.contains(want), "{}", self.brief(&summary, &rows));
+    }
+
+    /// Fails unless a label row of the picture (between the bars) holds `want`.
+    #[track_caller]
+    pub(super) fn shows(&self, want: &str) {
+        let found = (1..ROWS - 3).any(|r| self.row(r).contains(want));
+        let rows: Vec<_> = (1..ROWS - 3)
+            .map(|r| (r, format!("contains {want:?}"), self.row(r)))
+            .filter(|(_, _, got)| !got.is_empty())
+            .collect();
+        let summary = format!("no label row holds {want:?}");
+        assert!(found, "{}", self.brief(&summary, &rows));
+    }
+
+    /// A failure message for the rows that differ at the current tick.
+    pub(super) fn brief(&self, summary: &str, rows: &[(u16, String, String)]) -> String {
+        let tick = (self.now.get() - start()) / TICK_MS;
+        let verbose = std::env::var("E2E_VERBOSE").is_ok_and(|v| v == "1");
+        report(summary, rows, tick, &self.shown(), verbose)
+    }
+
+    /// The whole screen, for `E2E_VERBOSE=1`.
+    fn shown(&self) -> String {
+        (0..ROWS).map(|r| self.row(r) + "\n").collect()
+    }
+}
