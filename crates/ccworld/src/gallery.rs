@@ -32,6 +32,7 @@ mod scene_table;
 mod settings;
 mod ship_looks;
 mod ship_sprite;
+mod sweep;
 #[cfg(test)]
 mod tests;
 mod things;

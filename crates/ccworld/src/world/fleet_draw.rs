@@ -17,6 +17,7 @@ use super::frost::{frost_share, frost_sprite, paint_ice_collar};
 use super::geo::View;
 use super::ship::{ShipLook, ShipSprite, hull_len, ship_sprite};
 use super::sprite::Sprite;
+use super::sweep::swept_look;
 
 /// Shadow under the hull.
 const SHADOW: Rgb = Rgb::new(2, 6, 16);
@@ -80,13 +81,13 @@ pub struct SpriteCache {
 }
 
 impl SpriteCache {
-    /// The sprite of `draw` with a hull `len` pixels long: taken out of the cache if it is
-    /// there, built otherwise.
-    fn take(&mut self, len: i32, draw: &ShipDraw) -> Built {
-        let same = |b: &Built| b.len == len && b.mirror == draw.mirror && b.look == draw.look;
+    /// The sprite of `draw` as `look` with a hull `len` pixels long: taken out of the cache if
+    /// it is there, built otherwise.
+    fn take(&mut self, len: i32, draw: &ShipDraw, look: ShipLook) -> Built {
+        let same = |b: &Built| b.len == len && b.mirror == draw.mirror && b.look == look;
         match self.kept.iter().position(same) {
             Some(at) => self.kept.swap_remove(at),
-            None => Built::new(len, draw),
+            None => Built::new(len, draw.mirror, look),
         }
     }
 }
@@ -109,17 +110,17 @@ struct Built {
 }
 
 impl Built {
-    /// Builds the sprite of `draw` with a hull `len` pixels long.
-    fn new(len: i32, draw: &ShipDraw) -> Built {
-        let (sprite, lanterns) = oriented(ship_sprite(len, &draw.look), draw.mirror);
+    /// Builds the sprite of `look` with a hull `len` pixels long.
+    fn new(len: i32, mirror: bool, look: ShipLook) -> Built {
+        let (sprite, lanterns) = oriented(ship_sprite(len, &look), mirror);
         let (tw, th) = (sprite.width(), sprite.height());
         // The hull is what touches the water: the two bottom rows.
         let solid = |tx: i32| sprite.get(tx, th - 1).or(sprite.get(tx, th - 2)).is_some();
         let hull: Vec<i32> = (0..tw).filter(|&tx| solid(tx)).collect();
         Built {
             len,
-            look: draw.look.clone(),
-            mirror: draw.mirror,
+            look,
+            mirror,
             hull: (
                 hull.first().copied().unwrap_or(0),
                 hull.last().copied().unwrap_or(tw - 1),
@@ -192,7 +193,11 @@ pub fn paint_fleet_cached(
     let mut used = Vec::with_capacity(ships.len());
     for i in order {
         let draw = &ships[i];
-        let built = cache.take(view.len(hull_len(draw.look.rig), 9), draw);
+        let built = cache.take(
+            view.len(hull_len(draw.look.rig), 9),
+            draw,
+            swept_look(&draw.look, &draw.fx),
+        );
         let d = ship_on_sea(canvas, view, draw, &built, time);
         paint_dories(canvas, view, draw, &d, time);
         drawn[i] = Some(d);

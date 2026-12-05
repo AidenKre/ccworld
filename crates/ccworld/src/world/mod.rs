@@ -21,5 +21,6 @@ pub mod ship;
 pub mod shore;
 pub mod spotlight;
 pub mod sprite;
+pub mod sweep;
 pub mod things;
 pub mod weather;

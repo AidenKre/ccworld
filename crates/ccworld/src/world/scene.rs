@@ -12,7 +12,7 @@ use ccworld_term::Rgb;
 
 use super::backdrop::{paint_skerries, paint_sky_and_sea};
 use super::canvas::Canvas;
-use super::fixed::{Fx, floor, fx};
+use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
@@ -21,18 +21,15 @@ use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
 use super::weather::paint_snowfall;
 
-/// The animation clock's period in seconds, about 15 hours: a whole number of every cycle,
-/// so the wrap is an ordinary step. `sin` repeats every 1608 (`TAU`), so the aurora's and
-/// glints' phases (`t / 16`, 38 t, 12 t, 9 t over whole seconds) repeat after 1608 s, the
-/// ship bob (538 t) after 804 s and the alarm beam after 8 s; the swell moves one of the
-/// 272 pixels at k = 1 every 3 s. 54672 = 34 * 1608 = 67 * 816. Only the snowfall jumps,
-/// and a snow step moves every flake anyway.
-const PERIOD_S: u64 = 54_672;
-
 /// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
 /// clock's period. A repaint changes about half the cells of the picture, so at one a second
 /// it alone took ambient churn past 10%.
 pub const SEA_STEP_S: u64 = 4;
+
+/// How many of the floes a thaw has not yet melted at step `n`, out of 256.
+fn thaw_kept(n: u64) -> u16 {
+    u16::try_from(256 * THAW_STEPS.saturating_sub(n) / THAW_STEPS).unwrap_or(0)
+}
 
 /// Steps of a thaw.
 const THAW_STEPS: u64 = THAW_MS / THAW_STEP_MS;
@@ -142,7 +139,8 @@ impl Scene {
     }
 
     /// Where the spotlight's pool was centred in the last `paint`; `None` if it was dark.
-    pub fn beam_end(&self) -> Option<(i32, i32)> {
+    #[cfg(test)]
+    pub(crate) fn beam_end(&self) -> Option<(i32, i32)> {
         self.beam
     }
 
@@ -165,7 +163,8 @@ impl Scene {
 
     /// Moves the ice shown towards `target` at `t_ms` and rebuilds the layer if what it shows
     /// changed; returns whether it did. A fall of `THAW_DROP` or more thaws over `THAW_MS`;
-    /// any other change, and a new target during a thaw that is a rise, snaps.
+    /// any other change snaps. A new target during a thaw ends that thaw: a target still
+    /// `THAW_DROP` or more below the share shown starts a new thaw from there, any other snaps.
     fn step_ice(&mut self, target: u16, t_ms: u64) -> bool {
         let target = target.min(ICE_FULL);
         let shown = self.ice_key.0;
@@ -192,7 +191,7 @@ impl Scene {
         self.ice_key = key;
         self.ice_builds += 1;
         let (shown, from, n) = key;
-        let kept = u16::try_from(256 * (THAW_STEPS - n) / THAW_STEPS).unwrap_or(0);
+        let kept = thaw_kept(n);
         self.ice = if from == 0 {
             Vec::new()
         } else {
@@ -201,11 +200,17 @@ impl Scene {
         true
     }
 
+    /// The canvas the last `paint` drew, to draw on after reading the scene's state: a canvas
+    /// returned by `paint` keeps the scene borrowed.
+    pub fn frame_mut(&mut self) -> &mut Canvas {
+        &mut self.frame
+    }
+
     /// Paints the frame at `input.t_ms` and returns it, with the ships' boxes in input
     /// order. The canvas is the scene's own and is painted over on the next call, so a
     /// caller may draw on it.
     pub fn paint(&mut self, input: &SceneInput) -> (&mut Canvas, Vec<DrawnShip>) {
-        let t = clock(input.t_ms);
+        let t = secs(input.t_ms);
         let whole = u64::try_from(floor(t)).unwrap_or(0);
         let second = whole - whole % SEA_STEP_S;
         let iced = self.step_ice(input.ice, input.t_ms);
@@ -234,9 +239,4 @@ impl Scene {
         paint_snowfall(frame, &self.view, t);
         (frame, drawn)
     }
-}
-
-/// The animation time of `t_ms`, in 1/256 s, wrapped every `PERIOD_S`.
-fn clock(t_ms: u64) -> Fx {
-    Fx::try_from(t_ms % (PERIOD_S * 1000) * 256 / 1000).unwrap_or(0)
 }

@@ -87,13 +87,18 @@ fn ship(i: u64) -> ShipDraw {
     }
 }
 
+/// The animation clock at frame `i`, in milliseconds.
+fn clock(i: u64) -> u64 {
+    i * FRAME_MS
+}
+
 /// The story as frames, cropped to the ship and the sea round it.
 fn frames() -> Vec<RgbFrame> {
     let mut scene = Scene::new(2);
     let mut crews = Crews::new();
     (0..FRAMES)
         .map(|i| {
-            let t_ms = i * FRAME_MS;
+            let t_ms = clock(i);
             let mut draws = [ship(i)];
             crews.advance(&mut draws, t_ms);
             let (canvas, _) = scene.paint(&SceneInput {
@@ -128,6 +133,14 @@ mod tests {
             .map(|i| story(i).0)
             .to_vec();
         assert_eq!(counts, [0, 0, 3, 3, 12, 12, 1, 1, 0, 0, 3, 3]);
+    }
+
+    #[test]
+    fn the_ship_carries_the_story_count_and_the_clock_runs_in_frame_steps() {
+        assert_eq!(ship(5).fx.subagents, 3);
+        assert_eq!(ship(30).fx.subagents, 12);
+        assert_eq!((clock(0), clock(7)), (0, 7 * FRAME_MS));
+        assert_eq!(clock(3), 3 * 200);
     }
 
     #[test]
