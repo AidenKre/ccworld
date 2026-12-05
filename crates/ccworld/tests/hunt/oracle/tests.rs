@@ -393,3 +393,88 @@ fn with_no_session_there_is_nothing_to_say() {
     assert_eq!(after(&mut o, &[Step::Wait(1_000)]), None);
     assert_eq!(o.lost_because(), None);
 }
+
+fn user_line(slot: u8) -> Step {
+    Step::Transcript {
+        slot,
+        line: Line::User,
+    }
+}
+
+#[test]
+fn a_prompt_line_answers_an_open_prompt_and_leaves_other_states_alone() {
+    for ask in [Ev::Permission, Ev::Question, Ev::Plan] {
+        let got = state_after(&[hook(0, ask), user_line(0)]);
+        assert_eq!(got, Some(State::Working), "{ask:?}");
+    }
+    assert_eq!(state_after(&[user_line(0)]), Some(State::Working));
+    let done = [hook(0, Ev::Stop), user_line(0)];
+    assert_eq!(state_after(&done), Some(State::Done));
+}
+
+#[test]
+fn a_prompt_line_for_an_errored_or_limited_session_is_not_said_plainly() {
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[start(0), hook(0, Ev::Prompt), hook(0, Ev::Fail)]).is_some());
+    o.step(&user_line(0));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("error or a limit"))
+    );
+}
+
+#[test]
+fn a_prompt_line_for_a_session_that_is_not_there_changes_nothing() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&user_line(2));
+    assert_eq!(o.lost_because(), None);
+}
+
+#[test]
+fn a_torn_event_line_swallows_the_next_event_of_its_slot_only() {
+    let mut o = Oracle::new((136, 40));
+    let steps = [
+        start(0),
+        start(1),
+        Step::Tear { slot: 0 },
+        hook(0, Ev::Permission),
+        hook(1, Ev::Permission),
+    ];
+    let got = after(&mut o, &steps).unwrap();
+    assert_eq!(got[0].1, State::Idle);
+    assert_eq!(got[1].1, State::Blocked);
+    let got = after(&mut o, &[hook(0, Ev::Permission)]).unwrap();
+    assert_eq!(got[0].1, State::Blocked);
+}
+
+#[test]
+fn a_torn_line_before_a_restart_loses_the_oracle_but_not_before_a_first_start() {
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[Step::Tear { slot: 0 }, start(0)]).is_some());
+    assert_eq!(o.lost_because(), None);
+    o.step(&Step::Tear { slot: 0 });
+    o.step(&start(0));
+    assert!(o.lost_because().is_some_and(|w| w.contains("torn line")));
+}
+
+#[test]
+fn a_restart_of_a_limited_session_is_not_said_plainly() {
+    let limit = || Step::Transcript {
+        slot: 0,
+        line: Line::Limit,
+    };
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[start(0), limit()]).is_some());
+    o.step(&start(0));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("limited session"))
+    );
+    let mut o = Oracle::new((136, 40));
+    assert!(after(&mut o, &[start(0), limit()]).is_some());
+    o.step(&hook(0, Ev::Start));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("limited session"))
+    );
+}

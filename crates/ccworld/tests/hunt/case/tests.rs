@@ -276,3 +276,21 @@ fn a_lost_oracle_counts_each_step_that_can_notify() {
     ];
     assert_eq!(rule_5_after(&steps, 2), Ok(()));
 }
+
+#[test]
+fn a_notice_repeated_across_a_resize_still_breaks_rule_5() {
+    let notice = ccworld_term::notify::notification_bytes(&ccworld_term::Notification {
+        id: "ccw-1".to_string(),
+        title: "harbour needs you".to_string(),
+        body: "question waiting".to_string(),
+    })
+    .unwrap();
+    let mut case = Case::new();
+    case.tick(start()).unwrap();
+    case.term.writes.push(notice.clone());
+    case.tick(start() + 200).unwrap();
+    case.apply(&Step::Resize(60, 20)).unwrap();
+    case.term.writes.push(notice);
+    let err = case.tick(start() + 400).unwrap_err();
+    assert!(err.starts_with("rule 5:"), "{err}");
+}

@@ -195,6 +195,8 @@ impl Watch {
         self.rows = usize::from(rows);
         self.changed.clear();
         self.noticed = 0;
+        // The new screen's first paint covers every cell, as a fresh watch's does.
+        self.ticks = 0;
         self.earlier = earlier;
     }
 

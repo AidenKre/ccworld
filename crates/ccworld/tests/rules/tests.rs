@@ -349,6 +349,32 @@ fn rule_6_frames_inside_a_one_shot_event_are_not_judged() {
 }
 
 #[test]
+fn rule_6_the_first_paint_after_a_resize_is_not_judged() {
+    let settle = usize::try_from(settle_ms().div_ceil(TICK_MS)).unwrap();
+    let mut w = watch();
+    let tick = |w: &mut Watch, writes: &[Vec<u8>]| {
+        w.check(&Tick {
+            writes,
+            known: None,
+            event: false,
+            sizes: (0, 0, 0, 0, 0),
+        })
+    };
+    for _ in 0..settle + WINDOW {
+        assert_eq!(tick(&mut w, &[paint(&[(4, "y")])]), Ok(()));
+    }
+    w.resize(COLS, ROWS);
+    let line = "a".repeat(COLS.into());
+    let rows: Vec<(u16, &str)> = (0..ROWS).map(|row| (row, line.as_str())).collect();
+    let whole = paint(&rows);
+    assert_eq!(tick(&mut w, &[ENTER.to_vec(), whole]), Ok(()));
+    for i in 0..WINDOW {
+        let text = if i % 2 == 0 { "x" } else { "z" }.repeat(60);
+        assert_eq!(tick(&mut w, &[paint(&[(4, &text)])]), Ok(()), "tick {i}");
+    }
+}
+
+#[test]
 fn rule_6_a_quiet_run_and_a_single_repaint_pass() {
     let mut w = watch();
     for i in 0..60 {
