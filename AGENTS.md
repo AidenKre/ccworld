@@ -8,6 +8,9 @@ Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
   `make check-full` runs in CI on every pull request and must pass there before the
   merge; run it locally only where no CI will. Work is not finished while
   `make check-task` or CI's `check-full` fails.
+- Push to a pull request only after `make pre-push` passes: it runs `make check-task`, then
+  mutation testing of your diff alone (niced, two jobs), so the first push is green in CI.
+  Batch all fixes into one push.
 - When a check fails, fix the code. If you think the rule is wrong for this case, stop and
   say so. Do not add a suppression, skip or delete a test, edit a threshold, change a
   checker's configuration or add an exception row yourself.

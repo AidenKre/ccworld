@@ -158,10 +158,19 @@ repository owner, and it is meant to be loud:
   off, new dependency, or edit to a checker's configuration (`Makefile`, `clippy.toml`,
   `deny.toml`, `.gitleaks.toml`, `rust-toolchain.toml`, the CI workflow, and the scripts in
   `scripts/`).
-- In CI that report is its own job, `bar-review`. It fails on the change that moved the bar
-  and is deliberately not required for merging: the red mark on the pull request is the
-  notice to the owner. The coordinating agent merges past it once every required check
-  passes, and names the bar change in its report to the owner.
+- In CI that report is its own job, `bar-review`. It never fails: it writes the finding to
+  the job summary and labels the pull request `bar-change`, and that label is the notice to
+  the owner. It is deliberately not required for merging. The coordinating agent merges once
+  every required check passes, and names the bar change in its report to the owner.
+- A pull request that changes the bar (CONSTRAINTS.md, check targets, CI, test stages) does
+  not merge until the owner approves it by adding the `owner-approved` label. The
+  coordinator's merge script holds such pull requests until then. This is the only
+  exception to the coordinator merging on its own. Nothing automated and no agent ever adds
+  that label.
+- CI mechanics (the workflow, Makefile targets, `scripts/`, test stages) may change freely in
+  our own pull requests when each change makes CI measurably greener or faster. Getting
+  green by deleting, skipping or ignoring a test, weakening an assertion, or lowering the
+  80% coverage or mutation minimum is never allowed; a flaky test is fixed at its root.
 - A change to the bar goes in its own commit, with the reason in the message. It never
   rides along with the feature that was failing.
 - An agent that believes a rule is wrong for a case stops and says so. It does not add the
