@@ -256,34 +256,32 @@ fn drawn_then_settles(base: fn() -> World, trigger: fn(&mut World), effect: Effe
 
 /// R10, R39: a ship that comes while ccworld runs sails in from the edge, and then lies where
 /// the one that was always there lies. It takes 5 s to arrive and the wake and sea take the
-/// rest (measured: gone by 55 s).
+/// rest.
 #[test]
 fn a_new_ship_sails_in_and_then_lies_in_its_place() {
     drawn_then_settles(idle, second_ship, Effect::SailIn, "sail-in");
 }
 
-/// R39: a ship that starts work sails out to the fishing grounds, sails set, and settles
-/// (measured: gone by 35 s).
+/// R39: a ship that starts work sails out to the fishing grounds, sails set, and settles.
 #[test]
 fn a_ship_that_starts_work_sails_to_the_fishing_grounds_and_settles() {
     drawn_then_settles(idle, prompt, Effect::Voyage, "voyage");
 }
 
 /// R33, R39: a permission request sails the ship to the pier and lights the alarm lamp and
-/// flag, and they settle (measured: gone by 60 s).
+/// flag, and they settle.
 #[test]
 fn a_blocked_ship_sails_to_the_pier_and_the_alarm_lamp_lights() {
     drawn_then_settles(idle, ask, Effect::Alarm, "alarm lamp");
 }
 
-/// R39: a plan limit freezes the ship over and the ice spreads on the sea (measured: the
-/// last cell is gone by 110 s).
+/// R39: a plan limit freezes the ship over and the ice spreads on the sea.
 #[test]
 fn a_plan_limit_freezes_the_ship_over_and_the_ice_settles() {
     drawn_then_settles(idle, limit, Effect::Freeze, "freeze");
 }
 
-/// R10, R39: a session that ends sails off as a ghost and is gone (measured: by 25 s).
+/// R10, R39: a session that ends sails off as a ghost and is gone.
 #[test]
 fn a_session_that_ends_sails_off_and_is_gone() {
     drawn_then_settles(idle, leave, Effect::SailOff, "sail-off");
