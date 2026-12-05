@@ -1,7 +1,7 @@
 //! One story that runs the app's own clock through the trigger of each visible effect and
 //! checks the words each one puts up and takes down, and that the frames stay inside the rule 6
-//! budget once settled. It does not check that the effects are drawn. It must not know how the
-//! world is built.
+//! budget once settled. That the effects are drawn is checked in `drawn.rs`. It must not know
+//! how the world is built.
 
 use super::rate_limit_line;
 use super::world::{PANEL_ROW, PID, State, World, start};
@@ -18,8 +18,8 @@ fn picture(w: &World) -> Vec<String> {
 
 /// R39, the words and rule 6 only: on a running clock each effect's trigger puts up its words
 /// and they go again: a blocked ship's permission, an error, a plan limit and an ended session.
-/// Rule 6 is kept on every settled frame throughout. That the effects are drawn (sail-in,
-/// voyage, alarm and lamp, dories, flare, freeze, sail-off) is not checked here.
+/// Rule 6 is kept on every settled frame throughout. The dories, flare, sweep and beam are
+/// shown to be drawn in `drawn.rs`.
 #[test]
 fn effect_words_come_and_go_on_the_apps_clock_within_rule_6() {
     let mut w = World::new("idle", start() - 5_000, true);
