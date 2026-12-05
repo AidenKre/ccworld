@@ -16,6 +16,7 @@ mod compose;
 mod distress;
 mod dory;
 mod entries;
+mod everything;
 mod fleet_draw;
 mod font;
 mod frost;

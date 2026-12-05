@@ -18,6 +18,8 @@ use crate::ui::compose::{ComposeInput, Composer};
 
 pub mod live;
 
+pub(crate) mod full;
+
 #[cfg(test)]
 mod tests;
 
@@ -182,9 +184,31 @@ fn tick_times(i: u32) -> (u64, u64) {
     (t_ms, NOW_MS + t_ms)
 }
 
-/// Paints `frames` frames of the synthetic fleet, timing compose + diff for each.
+/// The fleet a benchmark paints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// The 12 ships of `synthetic_fleet`.
+    Basic,
+    /// Every effect at once: catch, dories, fire, frost, ice, the alarm and a voyage.
+    Full,
+}
+
+/// Paints `frames` frames of the basic fleet.
 fn measure(frames: u32) -> Vec<Sample> {
-    let view = synthetic_fleet(NOW_MS);
+    measure_profile(frames, Profile::Basic)
+}
+
+/// Paints `frames` frames of `profile`'s fleet, timing compose + diff for each. The full
+/// fleet's last ship turns blocked as the recorded frames begin, so it sails to the pier
+/// while they are timed.
+fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
+    let (before, after) = match profile {
+        Profile::Basic => (synthetic_fleet(NOW_MS), synthetic_fleet(NOW_MS)),
+        Profile::Full => (
+            full::full_fleet(NOW_MS, false),
+            full::full_fleet(NOW_MS, true),
+        ),
+    };
     let caps = Caps { text_scale: true };
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
@@ -194,7 +218,7 @@ fn measure(frames: u32) -> Vec<Sample> {
     for i in 0..frames {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
-            view: &view,
+            view: if i < STARTUP_FRAMES { &before } else { &after },
             selected: None,
             rename: None,
             notices: &[],
@@ -268,5 +292,35 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         report.startup_bytes.mean,
         report.startup_bytes.max,
     )?;
+    write_full(frames, out)?;
     Ok(report)
+}
+
+/// Writes the two frame lines of the `full` profile, each starting with `full`.
+fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<()> {
+    let all = measure_profile(STARTUP_FRAMES + frames, Profile::Full);
+    let (startup, samples) = all.split_at(STARTUP_FRAMES as usize);
+    let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
+        stats(&mut of.iter().map(pick).collect::<Vec<_>>())
+    };
+    let (us, cells, bytes) = (
+        series(samples, |s| s.0),
+        series(samples, |s| s.1),
+        series(samples, |s| s.2),
+    );
+    writeln!(
+        out,
+        "full · frames {frames} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{}",
+        us.mean, us.p99, cells.mean, cells.p95, bytes.mean, bytes.p95, bytes.max,
+    )?;
+    let (us, cells, bytes) = (
+        series(startup, |s| s.0),
+        series(startup, |s| s.1),
+        series(startup, |s| s.2),
+    );
+    writeln!(
+        out,
+        "full · start-up frames {STARTUP_FRAMES} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
+        us.mean, us.max, cells.mean, cells.max, bytes.mean, bytes.max,
+    )
 }
