@@ -12,6 +12,7 @@
 mod machine;
 mod reshape;
 mod slot;
+mod term;
 
 use ccworld::app::run::TICK_MS;
 use ccworld::ui::compose::{Fit, fit};
@@ -20,7 +21,7 @@ use ccworld_term::{Caps, Key};
 use self::machine::{Agent, Event, Kind, Machine, Source};
 use self::slot::{Ghost, Life, Slot, event_of};
 use super::payload::{LIMIT_LASTS_MS, LIMIT_RESETS_S};
-use super::steps::{DirMode, Ev, FileKind, Line, NAMES, Step};
+use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, NAMES, Step};
 use crate::rules::{Known, State};
 
 /// Sessions the oracle follows, by slot: the plain names are the first of `NAMES`.
@@ -58,8 +59,8 @@ const ANY: [State; 6] = [
     State::Error,
 ];
 
-/// What the run knows about its sessions. It speaks only while the window shows the picture;
-/// a window too small shows only a notice.
+/// What the run knows about its sessions. It speaks only while the window shows the coarse
+/// picture; a window too small shows only a notice.
 pub(crate) struct Oracle {
     /// Why the oracle gave up; permanent.
     lost: Option<&'static str>,
@@ -71,6 +72,8 @@ pub(crate) struct Oracle {
     moved: bool,
     /// The screen's size.
     size: (u16, u16),
+    /// What the terminal supports, which decides when the picture fits.
+    caps: Caps,
     /// The run's clock: the time of the last tick, which is the time a step is stamped with.
     now: u64,
 }
@@ -90,6 +93,7 @@ impl Oracle {
             wait: 0,
             moved: false,
             size,
+            caps: Caps::default(),
             now: resets_ms() - LIMIT_LASTS_MS,
         }
     }
@@ -134,11 +138,18 @@ impl Oracle {
                     s.torn = true;
                 }
             }
+            Step::Fault(Fault::Focus(FocusMode::Own)) => {
+                self.lose("a focus answer may have anchored a finished ship");
+            }
             Step::Wait(_)
             | Step::Focus(_)
             | Step::Hooks(_)
             | Step::Jump(_)
-            | Step::Dir(DirMode::Normal) => {}
+            | Step::Dir(DirMode::Normal)
+            | Step::Fault(_) => {}
+            Step::Bytes { ref bytes, .. } => self.bytes(bytes),
+            Step::Storm(ref sizes) => self.storm(sizes),
+            Step::FocusSession(_) => self.lose("a click on a notice may have switched windows"),
             Step::Dir(_) => self.lose("the state directory could not be written"),
             Step::Press(key) => self.press(key),
             Step::Resize(cols, rows) => {
@@ -322,25 +333,6 @@ impl Oracle {
         }
     }
 
-    /// A key that moves the selection leaves it unknown. The keys that open the rename prompt or
-    /// the settings, quit, or go to a window may change what is shown or what the app is
-    /// given; the rest do nothing while no prompt is open.
-    fn press(&mut self, key: Key) {
-        match key {
-            Key::Tab
-            | Key::BackTab
-            | Key::Up
-            | Key::Down
-            | Key::Left
-            | Key::Right
-            | Key::Char('h' | 'j' | 'k' | 'l') => self.moved = true,
-            Key::Enter | Key::CtrlC | Key::Char('r' | 's' | 'q') => {
-                self.lose("a key may have opened a dialog or the rename prompt");
-            }
-            Key::Esc | Key::Backspace | Key::Char(_) => {}
-        }
-    }
-
     /// The effect of `ev` on the session in `slot`. An event for a session that is not there
     /// waits in the app's queue and is replayed when the session comes, but a start resets
     /// everything it could have changed, bar a rate limit's wait.
@@ -441,8 +433,8 @@ impl Oracle {
     /// The sessions as the model must have them, with what the screen may show while it
     /// catches up; `None` when the run cannot say.
     pub(crate) fn known(&self) -> Option<Vec<Known>> {
-        let fits = fit(self.size.0, self.size.1, Caps::default()) != Fit::TooSmall;
-        if self.lost.is_some() || !fits {
+        let reads = fit(self.size.0, self.size.1, self.caps) == Fit::Coarse;
+        if self.lost.is_some() || !reads {
             return None;
         }
         let mut out = Vec::new();
@@ -494,6 +486,8 @@ impl Oracle {
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod term_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
