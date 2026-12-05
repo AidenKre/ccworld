@@ -138,16 +138,15 @@ impl Oracle {
                     s.torn = true;
                 }
             }
+            Step::Fault(Fault::Focus(FocusMode::Own)) => {
+                self.lose("a focus answer may have anchored a finished ship");
+            }
             Step::Wait(_)
             | Step::Focus(_)
             | Step::Hooks(_)
             | Step::Jump(_)
             | Step::Dir(DirMode::Normal)
-            | Step::Fault(Fault::Focus(FocusMode::Empty | FocusMode::Never)) => {}
-            Step::Fault(Fault::Focus(FocusMode::Own)) => {
-                self.lose("a focus answer may have anchored a finished ship");
-            }
-            Step::Fault(_) => {}
+            | Step::Fault(_) => {}
             Step::Bytes { ref bytes, .. } => self.bytes(bytes),
             Step::Storm(ref sizes) => self.storm(sizes),
             Step::FocusSession(_) => self.lose("a click on a notice may have switched windows"),
