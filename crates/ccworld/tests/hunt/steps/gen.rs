@@ -9,12 +9,13 @@
 use ccworld::world::rng::Rng;
 use ccworld_term::Key;
 
-use super::corpus::{any_event, any_key, any_line};
+use super::bytes::{self, KINDS as BYTES_KINDS};
+use super::corpus::{any_event, any_fault, any_key, any_line};
 use super::draw::{Draw, WIDEST, span};
 use super::files;
 use super::motif::{self, Motif};
 use super::swarm::Config;
-use super::{DirMode, Ev, FINAL_WAIT, FileKind, Profile, SIZE, Step, pick};
+use super::{DirMode, Ev, FINAL_WAIT, Fault, FileKind, Profile, SIZE, Step, pick};
 
 /// The kinds of step, in the order of the rows of `ROWS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +46,14 @@ pub(crate) enum Kind {
     Hooks,
     /// `Step::Dir`.
     Dir,
+    /// `Step::Bytes`.
+    Bytes,
+    /// `Step::Storm`.
+    Storm,
+    /// `Step::Fault`.
+    Fault,
+    /// `Step::FocusSession`.
+    FocusSession,
     /// `Step::Stray`.
     Stray,
     /// `Step::Events`.
@@ -58,7 +67,7 @@ pub(crate) enum Kind {
 }
 
 /// How many kinds of step there are.
-pub(crate) const KINDS: usize = 18;
+pub(crate) const KINDS: usize = 22;
 
 impl Kind {
     /// The kind of `step`.
@@ -77,6 +86,10 @@ impl Kind {
             Step::Resize(..) => Kind::Resize,
             Step::Hooks(_) => Kind::Hooks,
             Step::Dir(_) => Kind::Dir,
+            Step::Bytes { .. } => Kind::Bytes,
+            Step::Storm(_) => Kind::Storm,
+            Step::Fault(_) => Kind::Fault,
+            Step::FocusSession(_) => Kind::FocusSession,
             Step::Stray { .. } => Kind::Stray,
             Step::Events { .. } => Kind::Events,
             Step::Age { .. } => Kind::Age,
@@ -235,6 +248,38 @@ static ROWS: [Row; KINDS] = [
         make: |d| Step::Dir([DirMode::Normal, DirMode::ReadOnly, DirMode::IsFile][pick(d.r, 3)]),
     },
     Row {
+        kind: Kind::Bytes,
+        weight: 8,
+        make: |d| Step::Bytes {
+            bytes: bytes::make(BYTES_KINDS[pick(d.r, BYTES_KINDS.len())], d.r),
+            cut: d.r.next_u64(),
+        },
+    },
+    Row {
+        kind: Kind::Storm,
+        weight: 2,
+        make: |d| {
+            let (a, b) = (d.size(), d.size());
+            // Half the storms end where they began: the screen was blanked twice meanwhile.
+            let sizes = if d.r.below(2) == 0 {
+                vec![a, b, a]
+            } else {
+                (0..2 + d.r.below(5)).map(|_| d.size()).collect()
+            };
+            Step::Storm(sizes)
+        },
+    },
+    Row {
+        kind: Kind::Fault,
+        weight: 3,
+        make: |d| Step::Fault(any_fault(d.r)),
+    },
+    Row {
+        kind: Kind::FocusSession,
+        weight: 2,
+        make: |d| Step::FocusSession(u8::try_from(d.r.below(4)).unwrap_or(0)),
+    },
+    Row {
         kind: Kind::Stray,
         weight: 3,
         make: files::stray,
@@ -376,6 +421,9 @@ pub(crate) fn generate(seed: u64, p: Profile) -> Vec<Step> {
             ctx.record(&s);
             steps.push(s);
         }
+    }
+    if g.cfg.text_scale {
+        steps.insert(0, Step::Fault(Fault::TextScale));
     }
     // The last state of the run gets time to show and to be judged.
     steps.push(Step::Wait(FINAL_WAIT + g.r.below(p.wait)));

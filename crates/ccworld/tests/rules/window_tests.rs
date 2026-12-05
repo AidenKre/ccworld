@@ -398,3 +398,102 @@ fn a_clock_jump_longer_than_any_one_shot_is_a_leap() {
     assert!(is_leap(settle_ms() + 1));
     assert!(is_leap(86_400_000));
 }
+
+/// The fine picture, 272 x 80: a blank top row and sea glyphs below, from `at`.
+fn fine_picture(at: (usize, usize)) -> Vec<u8> {
+    let mut out = PEN.to_string();
+    for row in 0..80 {
+        let fill = match row {
+            0 => ' ',
+            77..=79 => '─',
+            _ => '\u{2584}',
+        };
+        let to = (at.1 + row + 1, at.0 + 1);
+        out.extend(format!("\x1b[{};{}H{}", to.0, to.1, fill.to_string().repeat(272)).chars());
+    }
+    out.into_bytes()
+}
+
+/// What a watch over a window of `size` on a terminal with `caps` says of `writes`.
+fn with_caps(size: (u16, u16), caps: ccworld_term::Caps, writes: Vec<u8>) -> Result<(), String> {
+    let mut w = Watch::in_window(size.0, size.1, TICK_MS);
+    w.set_caps(caps);
+    w.check(&Tick {
+        writes: &[ENTER.to_vec(), writes],
+        known: None,
+        event: false,
+        sizes: (0, 0, 0, 0, 0),
+    })
+}
+
+#[test]
+fn rule_4_judges_the_fine_picture_only_where_the_terminal_can_scale_text() {
+    let scaled = ccworld_term::Caps { text_scale: true };
+    let plain = ccworld_term::Caps::default();
+    let not_rule_4 = |r: Result<(), String>| {
+        let said = r.err().unwrap_or_default();
+        assert!(!said.starts_with("rule 4"), "{said}");
+    };
+    not_rule_4(with_caps((274, 82), scaled, fine_picture((1, 1))));
+    fails(
+        with_caps((274, 82), plain, fine_picture((1, 1))),
+        "rule 4: the picture is 272 x 80",
+    );
+    fails(
+        with_caps((274, 82), scaled, picture((69, 21), &harbour_working())),
+        "rule 4: the picture is 136 x 40",
+    );
+    fails(
+        with_caps((274, 82), scaled, fine_picture((0, 0))),
+        "rule 4: the picture is 272 x 80 at (0, 0)",
+    );
+    // One row short of the fine size: the coarse picture is drawn, whatever the terminal can do.
+    not_rule_4(with_caps(
+        (271, 79),
+        scaled,
+        picture((67, 19), &harbour_working()),
+    ));
+}
+
+#[test]
+fn rule_5_sends_no_notice_for_a_window_the_terminal_called_focused_for_long_enough() {
+    let quiet = (ccworld::app::run::ASK_DEADLINE_MS + ccworld::app::run::HOLD_MS) / TICK_MS + 3;
+    let tick = |w: &mut Watch, writes: &[Vec<u8>]| {
+        w.check(&Tick {
+            writes,
+            known: None,
+            event: false,
+            sizes: (0, 0, 0, 0, 0),
+        })
+    };
+    let setup = [ENTER.to_vec(), picture((7, 2), &harbour_working())];
+    let mut w = Watch::in_window(150, 45, TICK_MS);
+    w.enter();
+    assert_eq!(tick(&mut w, &setup), Ok(()));
+    for _ in 0..quiet - 1 {
+        w.all_focused(true);
+    }
+    // Not yet long enough: a check may still be in flight.
+    assert_eq!(tick(&mut w, &[notice("ccw-1", "question waiting")]), Ok(()));
+    // A plan limit is about no window.
+    w.all_focused(true);
+    let limit = ccworld_term::Notification {
+        id: "ccw-3".to_string(),
+        title: "Plan limit reached".to_string(),
+        body: "resets 5pm".to_string(),
+    };
+    let bytes = ccworld_term::notify::notification_bytes(&limit).unwrap();
+    assert_eq!(tick(&mut w, &[bytes]), Ok(()));
+    // Any answer that is not "every window" starts the count again.
+    w.all_focused(false);
+    w.enter();
+    assert_eq!(tick(&mut w, &[notice("ccw-4", "question waiting")]), Ok(()));
+    for _ in 0..quiet {
+        w.all_focused(true);
+    }
+    w.enter();
+    fails(
+        tick(&mut w, &[notice("ccw-2", "plan ready for approval")]),
+        "rule 5: a notice was sent for a window the terminal said was focused",
+    );
+}

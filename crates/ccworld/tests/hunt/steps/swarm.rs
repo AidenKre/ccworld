@@ -58,6 +58,8 @@ pub(crate) struct Config {
     pub(crate) sizes: Sizes,
     /// How the clock moves.
     pub(crate) clock: Clock,
+    /// Whether the terminal enlarges text, which the fine picture needs.
+    pub(crate) text_scale: bool,
 }
 
 impl Config {
@@ -89,12 +91,14 @@ impl Config {
         } else {
             Clock::Jumpy
         };
+        let text_scale = sizes == Sizes::Fine || r.below(3) == 0;
         Config {
             on,
             scale,
             names,
             sizes,
             clock,
+            text_scale,
         }
     }
 
