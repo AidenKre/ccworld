@@ -14,7 +14,8 @@
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
-// Exit:  0 the score meets the minimum, the change has nothing to mutate, a shard recorded, or a plan printed
+// Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
+//        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, or a plan printed
 //        1 the score is below the minimum
 //        2 the check could not run, or a shard's record is missing or does not match
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -48,7 +49,24 @@ const MAX_SHARDS = 16;
 // 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
 // instead of 13 s. rust-cache switches incremental builds off for the whole CI job, so it is
 // switched back on here.
-const cargoEnv = { ...process.env, CARGO_INCREMENTAL: '1', CARGO_PROFILE_DEV_OPT_LEVEL: '1' };
+// A local run (MUTATION_JOBS set by `make pre-push`) also caps the cores of every build and test
+// run, because cargo-mutants' --jobs only limits how many mutants run at once.
+const localJobs = Number(process.env.MUTATION_JOBS) || 0;
+const cargoEnv = {
+  ...process.env,
+  CARGO_INCREMENTAL: '1',
+  CARGO_PROFILE_DEV_OPT_LEVEL: '1',
+  ...(localJobs ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs) } : {}),
+};
+// A local run with more mutants than this would run past about 15 minutes at the rate measured
+// on 2026-12-04 (4.7 s a mutant with two jobs, 270 mutants in 21 minutes), so it exits 3
+// without sampling or skipping any.
+const LOCAL_MAX_MUTANTS = 150;
+const SECONDS_PER_MUTANT = 6;
+// The baseline build and the tree copy that run before the first mutant, measured at 3 minutes;
+// the estimate below is per mutant and leaves them out.
+const BASELINE_MINUTES = 3;
+const TOO_BIG = 3;
 
 const git = (args, { diffExit = false } = {}) => {
   try {
@@ -61,6 +79,11 @@ const git = (args, { diffExit = false } = {}) => {
 const top = git(['rev-parse', '--show-toplevel'])?.trim();
 if (!top) bail('not inside a git work tree');
 process.chdir(top);
+// A stale origin/main would make the diff include changes already merged, so fetch first. Offline
+// the local origin/main is used, with a warning.
+if (spawnSync('git', ['fetch', '-q', 'origin', 'main'], { stdio: 'ignore' }).status !== 0) {
+  console.error('mutation-gate: warning: could not fetch origin/main; using the local origin/main');
+}
 const mergeBase = git(['merge-base', base, 'HEAD'])?.trim();
 if (!mergeBase) bail('no merge base against ' + base);
 
@@ -81,29 +104,31 @@ const untracked = untrackedFiles
 const diff = tracked + untracked;
 const diffHash = createHash('sha256').update(diff).digest('hex');
 
-if (plan) {
-  let count = 0;
-  if (diff.trim() !== '') {
-    mkdirSync('target', { recursive: true });
-    writeFileSync('target/mutants.diff', diff);
-    const list = spawnSync('cargo', ['mutants', '--list', '--json', '--in-diff', 'target/mutants.diff', '--all-features'], {
-      env: cargoEnv,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'inherit'],
-      maxBuffer: 256 * 1024 * 1024,
-    });
-    if (list.error) bail('could not start cargo mutants: ' + list.error.message);
-    if (list.status !== 0) bail('cargo mutants --list exited with ' + list.status);
-    let mutants = [];
-    // cargo-mutants prints nothing, and exits 0, when the diff touches no code it can mutate.
-    try {
-      if (list.stdout.trim() !== '') mutants = JSON.parse(list.stdout);
-    } catch (e) {
-      bail('could not read the list of mutants: ' + e.message);
-    }
-    if (!Array.isArray(mutants)) bail('cargo mutants --list did not print a list');
-    count = mutants.length;
+// How many mutants cargo-mutants would test for the diff, which it reads from target/mutants.diff.
+const countMutants = () => {
+  mkdirSync('target', { recursive: true });
+  writeFileSync('target/mutants.diff', diff);
+  const list = spawnSync('cargo', ['mutants', '--list', '--json', '--in-diff', 'target/mutants.diff', '--all-features'], {
+    env: cargoEnv,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (list.error) bail('could not start cargo mutants: ' + list.error.message);
+  if (list.status !== 0) bail('cargo mutants --list exited with ' + list.status);
+  let mutants = [];
+  // cargo-mutants prints nothing, and exits 0, when the diff touches no code it can mutate.
+  try {
+    if (list.stdout.trim() !== '') mutants = JSON.parse(list.stdout);
+  } catch (e) {
+    bail('could not read the list of mutants: ' + e.message);
   }
+  if (!Array.isArray(mutants)) bail('cargo mutants --list did not print a list');
+  return mutants.length;
+};
+
+if (plan) {
+  const count = diff.trim() === '' ? 0 : countMutants();
   const shards = Math.min(MAX_SHARDS, Math.max(1, Math.ceil(count / PER_SHARD)));
   console.error(`mutation-gate: ${count} mutants in the change, so ${shards} shard${shards === 1 ? '' : 's'}`);
   console.log(JSON.stringify([...Array(shards).keys()]));
@@ -193,6 +218,15 @@ if (diff.trim() === '') {
   process.exit(0);
 }
 
+if (localJobs && !shardMatch) {
+  const n = countMutants();
+  console.log(`mutation-gate: ${n} mutants, about ${Math.ceil((n * SECONDS_PER_MUTANT) / 60) + BASELINE_MINUTES} min`);
+  if (n > LOCAL_MAX_MUTANTS) {
+    console.error(`mutation-gate: more than ${LOCAL_MAX_MUTANTS} mutants is too big to run locally; split the change or tell the coordinator. Nothing was run or sampled.`);
+    process.exit(TOO_BIG);
+  }
+}
+
 // A report left by an earlier run must never be read as this run's result.
 const outcomes = 'target/mutants.out/outcomes.json';
 mkdirSync('target', { recursive: true });
@@ -202,7 +236,8 @@ writeFileSync('target/mutants.diff', diff);
 // Run one mutant per two cores, at most four. Serially, a 264-mutant change took 15 to over 30
 // minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
 // the tree, so more jobs than half the cores slow the builds down.
-const jobs = String(Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))));
+// MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
+const jobs = String(Math.min(4, localJobs || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
 const shardFlags = shardMatch ? ['--shard', shardArg] : [];
 const run = spawnSync(
   'cargo',

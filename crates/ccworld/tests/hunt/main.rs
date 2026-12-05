@@ -1,0 +1,143 @@
+//! A seeded random tester: it draws runs of sessions, files, hooks, keys, resizes and clock
+//! jumps from a seed, plays each on the real app in a temp directory, and holds every tick to
+//! the eight shared rules (`tests/rules`) and to not panicking. A failing run is shrunk to the
+//! shortest list of steps that breaks the same rule and printed as one line plus a numbered
+//! repro.
+//!
+//! `cargo test` runs a small fixed-seed smoke run. `make hunt` runs the long one, niced, on
+//! two threads, and waits while other builds are running; see `Options` for its settings.
+//!
+//! Must not know: how the app works inside, or what the rules mean.
+
+#[cfg(test)]
+mod case;
+#[cfg(test)]
+mod entry;
+#[cfg(test)]
+mod oracle;
+#[cfg(test)]
+mod payload;
+#[cfg(test)]
+#[path = "../rules/mod.rs"]
+mod rules;
+#[cfg(test)]
+mod run;
+#[cfg(test)]
+mod shrink;
+#[cfg(test)]
+mod steps;
+#[cfg(test)]
+mod term;
+
+#[cfg(test)]
+mod smoke {
+    use super::run::{Options, Report, check_seed, hunt, no_pause};
+    use super::steps::Profile;
+    use std::time::Duration;
+
+    /// The small profile the smoke run and the unit tests use.
+    const SMALL: Profile = Profile {
+        steps: 8,
+        wait: 600,
+        huge: 16,
+    };
+
+    /// The least share of ticks, in percent, that rules 2 and 3 (over ticks that draw a fleet)
+    /// and rule 6 must judge in the smoke run; it measures about 33% and 44%.
+    const FLOOR_PERCENT: u64 = 30;
+
+    /// The fixed seeds of the smoke run: runs 36 to 55. Each case costs about 0.37 s (0.17 s of
+    /// it the app's first frame), so 20 on two threads fit the 8 s that keep `make check-task`
+    /// under its 90 s limit; 60 took 22 s. Runs 0 to 19 miss the focus step, so the window starts
+    /// where all thirteen kinds of step are played.
+    const SMOKE_FIRST: u64 = 36;
+    const SMOKE_CASES: u64 = 20;
+
+    #[test]
+    fn the_fixed_seeds_play_every_kind_of_step() {
+        let kinds: std::collections::BTreeSet<String> = (SMOKE_FIRST..SMOKE_FIRST + SMOKE_CASES)
+            .flat_map(|seed| super::steps::generate(seed, SMALL))
+            .map(|s| {
+                format!("{s:?}")
+                    .split([' ', '('])
+                    .next()
+                    .unwrap_or("")
+                    .to_owned()
+            })
+            .collect();
+        let kinds: Vec<String> = kinds.into_iter().collect();
+        assert_eq!(
+            kinds,
+            [
+                "Dir",
+                "File",
+                "Focus",
+                "Gone",
+                "Hook",
+                "Hooks",
+                "Jump",
+                "Press",
+                "Resize",
+                "Start",
+                "Tear",
+                "Transcript",
+                "Wait"
+            ]
+        );
+    }
+
+    #[test]
+    fn twenty_fixed_seeds_break_no_rule() {
+        let opts = Options {
+            seed: SMOKE_FIRST,
+            cases: Some(SMOKE_CASES),
+            secs: None,
+            threads: 2,
+            pause: Duration::ZERO,
+        };
+        let report = hunt(&opts, &|seed| check_seed(seed, SMALL), &no_pause);
+        assert_eq!(report.cases, SMOKE_CASES);
+        let said = report.lines();
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+        assert!(report.failures.is_empty(), "{said}");
+        // The rules must keep their reach: a good share of the ticks that draw a fleet are held to
+        // the model, and the frame budget is judged on a good share of all ticks.
+        let tally = report.judged.tally;
+        assert!(tally.judged * 100 >= tally.fleet * FLOOR_PERCENT, "{said}");
+        assert!(
+            tally.budgeted * 100 >= tally.ticks * FLOOR_PERCENT,
+            "{said}"
+        );
+    }
+
+    /// The long run: does nothing unless `HUNT_CASES` or `HUNT_SECS` is set (`make hunt`).
+    #[test]
+    fn hunt_from_the_environment() {
+        let Some(opts) = Options::from_env(&|k| std::env::var(k).ok()) else {
+            return;
+        };
+        let full = Profile {
+            steps: 40,
+            wait: 20_000,
+            huge: 3_072,
+        };
+        let report: Report = hunt(
+            &opts,
+            &|seed| check_seed(seed, full),
+            &super::run::others_are_building,
+        );
+        let said = report.lines();
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+        assert!(
+            report.failures.is_empty(),
+            "{} failures",
+            report.failures.len()
+        );
+    }
+}
