@@ -162,6 +162,11 @@ repository owner, and it is meant to be loud:
   the job summary and labels the pull request `bar-change`, and that label is the notice to
   the owner. It is deliberately not required for merging. The coordinating agent merges once
   every required check passes, and names the bar change in its report to the owner.
+- A pull request that changes the bar (CONSTRAINTS.md, check targets, CI, test stages) does
+  not merge until the owner approves it by adding the `owner-approved` label. The
+  coordinator's merge script holds such pull requests until then. This is the only
+  exception to the coordinator merging on its own. Nothing automated and no agent ever adds
+  that label.
 - CI mechanics (the workflow, Makefile targets, `scripts/`, test stages) may change freely in
   our own pull requests when each change makes CI measurably greener or faster. Getting
   green by deleting, skipping or ignoring a test, weakening an assertion, or lowering the
