@@ -119,6 +119,9 @@ pub(crate) struct Watch {
     /// Whether entries into an attention state come from [`Watch::enter`] alone, not from the
     /// model's changes between the ticks it is known on.
     by_input: bool,
+    /// Whether the app has its settings screen open, as the run reports with
+    /// [`Watch::settings_open`]; the screen is laid over a too-small window's notice.
+    settings: bool,
     /// What the rules judged so far.
     tally: Tally,
 }
@@ -142,6 +145,7 @@ impl Watch {
             unsettled: 0,
             centred: false,
             by_input: false,
+            settings: false,
             tally: Tally::default(),
         }
     }
@@ -164,6 +168,12 @@ impl Watch {
         self.reentries += 1;
     }
 
+    /// Tells the watch whether the app has its settings screen open, as the app itself says.
+    /// Unset, a screen drawn over a too-small window's notice is a break (rule 4).
+    pub(crate) fn settings_open(&mut self, open: bool) {
+        self.settings = open;
+    }
+
     /// What the rules judged so far.
     pub(crate) fn tally(&self) -> Tally {
         self.tally
@@ -174,7 +184,7 @@ impl Watch {
         self.play(tick.writes)?;
         let size = (self.cols, self.rows);
         let placed = if self.centred {
-            place::locate(&self.screen, size)?
+            place::locate(&self.screen, size, self.settings)?
         } else {
             Placed::Picture(Rect::whole(size))
         };

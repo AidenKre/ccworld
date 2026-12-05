@@ -223,6 +223,7 @@ impl Case {
         self.oracle.tick();
         self.ticks += 1;
         let known = self.oracle.known();
+        self.watch.settings_open(self.app.settings_open());
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
             known: known.as_deref(),
