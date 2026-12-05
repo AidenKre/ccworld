@@ -27,9 +27,8 @@ use ccworld::model::notify::Notifier;
 use ccworld::names_file::NamesFile;
 use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
-use ccworld_term::{Input, Terminal};
+use ccworld_term::Terminal;
 
-use super::entry::note_step;
 use super::oracle::Oracle;
 use super::payload;
 use super::steps::{DirMode, Ev, FileKind, NAMES, SIZE, Step};
@@ -235,158 +234,6 @@ impl Case {
         verdict
     }
 
-    /// Carries out `step`, then one tick unless the step was itself a stretch of ticks.
-    fn apply(&mut self, step: &Step) -> Result<(), String> {
-        note_step(&mut self.oracle, &mut self.watch, step);
-        match *step {
-            Step::Wait(ms) => {
-                let end = self.now + u64::from(ms);
-                while self.now + TICK_MS < end {
-                    self.tick(self.now + TICK_MS)?;
-                }
-                return self.tick(end);
-            }
-            Step::Jump(secs) => {
-                let at = i64::try_from(self.now).unwrap_or(0) + i64::from(secs) * 1_000;
-                return self.tick(u64::try_from(at).unwrap_or(0).max(1_000));
-            }
-            Step::Start { slot, name } => self.start_session(slot, name),
-            Step::Hook { slot, ev } => self.hook_event(slot, ev),
-            Step::File { slot, kind } => self.rewrite_file(slot, kind),
-            Step::Transcript { slot, line } => {
-                let path = self
-                    .paths
-                    .projects_dir()
-                    .join(payload::transcript_rel(slot, self.name_of(slot)));
-                let bytes =
-                    payload::transcript(slot, line, &payload::iso(self.now), self.name_of(slot));
-                Case::put(&path, &bytes, true);
-            }
-            Step::Gone { slot, crash } => {
-                if crash {
-                    self.dead.borrow_mut().insert(payload::pid(slot));
-                } else {
-                    match fs::remove_file(self.session_path(slot)) {
-                        Ok(()) | Err(_) => {}
-                    }
-                }
-            }
-            Step::Tear { slot } => {
-                let file = self
-                    .paths
-                    .events_dir()
-                    .join(format!("{}.jsonl", payload::sid(slot)));
-                let torn = format!(
-                    r#"{{"ts":{},"sid":"{}","ev":"Sto"#,
-                    self.now,
-                    payload::sid(slot)
-                );
-                Case::put(&file, torn.as_bytes(), true);
-            }
-            Step::Press(key) => self.term.inputs.push_back(Input::Key(key)),
-            Step::Focus(on) => {
-                let input = if on {
-                    Input::FocusGained
-                } else {
-                    Input::FocusLost
-                };
-                self.term.inputs.push_back(input);
-            }
-            Step::Resize(cols, rows) => {
-                if self.term.resize(cols, rows) {
-                    self.watch.resize(cols, rows);
-                    self.fed = 0;
-                }
-            }
-            Step::Hooks(on) => self.set_hooks(on),
-            Step::Dir(mode) => self.set_dir(mode),
-        }
-        self.tick(self.now + TICK_MS)
-    }
-
-    fn start_session(&mut self, slot: u8, name: u8) {
-        self.names[usize::from(slot)] = Some(name);
-        self.dead.borrow_mut().remove(&payload::pid(slot));
-        let text = self.session_text(slot, "idle", self.now.saturating_sub(5_000));
-        Case::put(&self.session_path(slot), text.as_bytes(), false);
-        self.hook_event(slot, Ev::Start);
-    }
-
-    fn hook_event(&mut self, slot: u8, ev: Ev) {
-        match ev {
-            Ev::Permission => self.tool[usize::from(slot)] = "Bash",
-            Ev::Question => {
-                self.tool[usize::from(slot)] = "AskUserQuestion";
-                self.asked += 1;
-                self.asking[usize::from(slot)] = self.asked;
-            }
-            Ev::Plan => self.tool[usize::from(slot)] = "ExitPlanMode",
-            _ => {}
-        }
-        if ev == Ev::Prompt && self.names[usize::from(slot)].is_some() {
-            let text = self.session_text(slot, "busy", self.now);
-            Case::put(&self.session_path(slot), text.as_bytes(), false);
-        }
-        let transcript = self
-            .paths
-            .projects_dir()
-            .join(payload::transcript_rel(slot, self.name_of(slot)));
-        let bytes = payload::hook(
-            slot,
-            ev,
-            &transcript.display().to_string(),
-            self.tool[usize::from(slot)],
-            self.name_of(slot),
-            &format!("toolu_{slot}_{}", self.asking[usize::from(slot)]),
-        );
-        self.hook(&bytes);
-    }
-
-    fn rewrite_file(&self, slot: u8, kind: FileKind) {
-        let bytes = match kind {
-            FileKind::Busy => self.session_text(slot, "busy", self.now).into_bytes(),
-            FileKind::Idle => self.session_text(slot, "idle", self.now).into_bytes(),
-            FileKind::Torn(seed) => {
-                let text = self.session_text(slot, "busy", self.now);
-                payload::torn(&text, seed).into_bytes()
-            }
-            FileKind::Garbage(seed) => payload::noise(seed, 120),
-        };
-        Case::put(&self.session_path(slot), &bytes, false);
-    }
-
-    fn set_dir(&self, mode: DirMode) {
-        let state = &self.paths.state_dir;
-        if state.is_file() {
-            match fs::remove_file(state) {
-                Ok(()) | Err(_) => {}
-            }
-        }
-        match mode {
-            DirMode::IsFile => {
-                match fs::remove_dir_all(state) {
-                    Ok(()) | Err(_) => {}
-                }
-                match fs::write(state, b"not a directory") {
-                    Ok(()) | Err(_) => {}
-                }
-            }
-            DirMode::Normal | DirMode::ReadOnly => {
-                match fs::create_dir_all(state) {
-                    Ok(()) | Err(_) => {}
-                }
-                let bits = if mode == DirMode::Normal {
-                    0o700
-                } else {
-                    0o500
-                };
-                match fs::set_permissions(state, fs::Permissions::from_mode(bits)) {
-                    Ok(()) | Err(_) => {}
-                }
-            }
-        }
-    }
-
     /// Every step, then the terminal given back; the first rule broken is the answer.
     fn carry_out(&mut self, steps: &[Step]) -> Result<(), String> {
         self.tick(start())?;
@@ -487,6 +334,16 @@ pub(crate) fn run_case(steps: &[Step]) -> Option<String> {
 /// `panic` or `tick`.
 pub(crate) fn rule_of(line: &str) -> &str {
     line.split(':').next().unwrap_or(line)
+}
+
+mod apply;
+
+/// What a failure is, for holding a shrink to the same fault and counting repeats: the rule and
+/// the first four words of its message, which keep one bug's failures apart from another's.
+pub(crate) fn class_of(line: &str) -> String {
+    let (rule, message) = line.split_once(':').unwrap_or((line, ""));
+    let words: Vec<&str> = message.split_whitespace().take(4).collect();
+    format!("{rule}: {}", words.join(" "))
 }
 
 #[cfg(test)]

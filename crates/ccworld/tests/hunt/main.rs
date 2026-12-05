@@ -31,7 +31,7 @@ mod term;
 
 #[cfg(test)]
 mod smoke {
-    use super::run::{Options, Report, check_seed, hunt, no_pause};
+    use super::run::{Options, Report, find_seed, hunt, no_pause, reduce_found};
     use super::steps::Profile;
     use std::time::Duration;
 
@@ -94,8 +94,16 @@ mod smoke {
             secs: None,
             threads: 2,
             pause: Duration::ZERO,
+            stop_first: false,
+            shrink: true,
+            shrink_secs: 60,
         };
-        let report = hunt(&opts, &|seed| check_seed(seed, SMALL), &no_pause);
+        let report = hunt(
+            &opts,
+            &|seed| find_seed(seed, SMALL),
+            &reduce_found,
+            &no_pause,
+        );
         assert_eq!(report.cases, SMOKE_CASES);
         let said = report.lines();
         let mut err = std::io::stderr();
@@ -113,6 +121,33 @@ mod smoke {
         );
     }
 
+    /// Replays one seed on the full profile and prints its shrunk repro (`HUNT_REPLAY=<seed>`).
+    #[test]
+    fn replay_from_the_environment() {
+        let get = |k: &str| std::env::var(k).ok();
+        let Some(seed) = super::run::replay_seed(&get) else {
+            return;
+        };
+        let full = Profile {
+            steps: 40,
+            wait: 20_000,
+            huge: 3_072,
+        };
+        let secs = get("HUNT_SHRINK_SECS")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(60);
+        let said = super::run::replay_with(
+            seed,
+            full,
+            &super::case::run_case,
+            Duration::from_secs(secs),
+        );
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+
     /// The long run: does nothing unless `HUNT_CASES` or `HUNT_SECS` is set (`make hunt`).
     #[test]
     fn hunt_from_the_environment() {
@@ -126,7 +161,8 @@ mod smoke {
         };
         let report: Report = hunt(
             &opts,
-            &|seed| check_seed(seed, full),
+            &|seed| find_seed(seed, full),
+            &reduce_found,
             &super::run::others_are_building,
         );
         let said = report.lines();
