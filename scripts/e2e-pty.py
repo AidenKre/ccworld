@@ -7,6 +7,9 @@ Every case starts a fresh child on a pty this script opens, sends keys, resizes 
 and checks what it draws by playing the captured bytes through the strict Rust `Screen` model
 (examples/screen-check.rs, built here next to the binary). Standard library only.
 Set E2E_VERBOSE=1 to print the whole last screen of a failing case.
+Set E2E_SLOW=<n> (default 1) on a slow machine to stretch every wait by n; values below 1,
+or not a number, leave the waits as they are. The screen model (examples/screen-check.rs)
+has no waits of its own.
 
 Must not touch: the real home directory, the real ~/.claude or the live terminal. Every run
 gets a temporary HOME, CLAUDE_CONFIG_DIR and CCWORLD_STATE_DIR and an environment built from
@@ -38,6 +41,18 @@ CURSOR_ANSWER = b"\x1b[1;1R"
 SYNC_END = b"\x1b[?2026l"
 NAMES = ("smokeship", "northwind")
 VERBOSE = bool(os.environ.get("E2E_VERBOSE"))
+
+
+def slow_factor(text):
+    """The wait multiplier from E2E_SLOW: at least 1, so no wait ever gets shorter."""
+    try:
+        value = float(text or 1)
+    except ValueError:
+        return 1.0
+    return value if value >= 1 else 1.0
+
+
+SLOW = slow_factor(os.environ.get("E2E_SLOW"))
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = {"checker": None}
 KEYS = {"up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C", "left": b"\x1b[D",
@@ -129,7 +144,7 @@ class Run:
 
     def pump(self, seconds, until=None):
         """Reads output (answering cursor reports) until `until()` holds or time is up."""
-        end = time.monotonic() + seconds
+        end = time.monotonic() + seconds * SLOW
         while time.monotonic() < end:
             if until is not None and until():
                 return True
@@ -179,7 +194,7 @@ class Run:
             return last[0][1]
         shot = last[0][1] if last[0] else self.shot()
         words = [r.strip() for r in shot.rows if re.search(r"[A-Za-z]{3,}", r)]
-        raise Fail("%s within %.0f s" % (why, timeout), ["row: " + r[:150] for r in words])
+        raise Fail("%s within %.0f s" % (why, timeout * SLOW), ["row: " + r[:150] for r in words])
 
     def after(self, key):
         """Sends `key`, waits for two whole frames (the first may have been in flight), and
@@ -199,14 +214,14 @@ class Run:
 
     def wait_exit(self, seconds=3):
         """Returns the exit code, or raises Fail when the child outlives `seconds`."""
-        end = time.monotonic() + seconds
+        end = time.monotonic() + seconds * SLOW
         while time.monotonic() < end:
             code = self.child.poll()
             if code is not None:
                 self.pump(0.2)
                 return code
             self.pump(0.05)
-        raise Fail("child still running after %.1f s" % seconds)
+        raise Fail("child still running after %.1f s" % (seconds * SLOW))
 
     def close(self):
         if self.child.poll() is None:
