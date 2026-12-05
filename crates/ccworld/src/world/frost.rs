@@ -26,6 +26,10 @@ const SIDE_SHARE: u32 = 77;
 /// How far a pixel is pulled to a cool grey of its own brightness, out of 256: 0.75. Warm
 /// browns frosted by a plain mix stay mauve-beige; the cast is what makes a hull read as ice.
 const COOL_SHARE: u32 = 192;
+/// The spread (largest minus smallest channel) below which a warm pixel is wood and is cooled.
+/// Hull, deck and wale sit at 28 to 104; lit ports, flags and the pennant at 144 and up, and
+/// they carry information, so they keep their colour.
+const COOL_BELOW_SPREAD: u8 = 120;
 /// The frost share from which icicles hang.
 const ICICLES_FROM: u16 = 128;
 /// An icicle.
@@ -58,8 +62,10 @@ pub fn frost_sprite(s: &mut Sprite, share: u16, len: i32) {
                 SIDE_SHARE
             };
             let t = Alpha::try_from(share * weight / 256).unwrap_or(256);
-            // Only warm pixels (wood, brass) get the cool cast; pale ones are already cold.
-            let cast = if c.r > c.b {
+            // Only dull warm pixels (wood) get the cool cast; pale ones are already cold and
+            // saturated ones (ports, flags) must stay readable.
+            let spread = c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b);
+            let cast = if c.r > c.b && spread < COOL_BELOW_SPREAD {
                 Alpha::try_from(share * COOL_SHARE / 256).unwrap_or(256)
             } else {
                 0

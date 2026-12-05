@@ -121,6 +121,33 @@ fn a_frozen_hull_reads_as_ice_not_as_beige() {
 }
 
 #[test]
+fn lit_ports_and_error_colours_stay_warm_while_wood_cools() {
+    // The ship's own colours: a lit port, a red port, the error flag, wale and deck.
+    let amber = Rgb::new(255, 196, 92);
+    let red = Rgb::new(230, 60, 50);
+    let flag = Rgb::new(220, 40, 40);
+    let wale = Rgb::new(176, 132, 72);
+    let deck = Rgb::new(160, 122, 84);
+    for (c, warm) in [
+        (amber, true),
+        (red, true),
+        (flag, true),
+        (wale, false),
+        (deck, false),
+    ] {
+        let mut s = super::Sprite::new(1, 2);
+        s.put(0, 0, c);
+        s.put(0, 1, c);
+        frost_sprite(&mut s, 256, 1);
+        let a = s.get(0, 1).unwrap_or_default();
+        assert_eq!(i32::from(a.r) > i32::from(a.b), warm, "{c:?} -> {a:?}");
+        if warm {
+            assert!(a.r > 150 && a.r - a.b > 60, "{c:?} -> {a:?}");
+        }
+    }
+}
+
+#[test]
 fn no_frost_changes_nothing() {
     let before = sprite(Rig::Ship, 50);
     let mut after = before.clone();
@@ -286,5 +313,5 @@ fn the_freeze_over_grows_frostier_and_the_full_freeze_is_pinned() {
     assert_ne!(sum(None), sum(Some(1_500)));
     assert_ne!(sum(Some(1_500)), sum(Some(3_000)));
     assert_eq!(sum(Some(3_000)), sum(Some(30_000)));
-    assert_eq!(sum(Some(3_000)), 4_915_964_060_073_948_566);
+    assert_eq!(sum(Some(3_000)), 8_616_915_335_689_178_564);
 }
