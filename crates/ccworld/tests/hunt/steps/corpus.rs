@@ -108,7 +108,7 @@ pub(crate) fn jump_edges() -> Vec<i32> {
 
 /// Any hook event.
 pub(crate) fn any_event(r: &mut Rng, seed: u64) -> Ev {
-    const ALL: [Ev; 13] = [
+    const ALL: [Ev; 24] = [
         Ev::Start,
         Ev::Prompt,
         Ev::Permission,
@@ -122,6 +122,17 @@ pub(crate) fn any_event(r: &mut Rng, seed: u64) -> Ev {
         Ev::SubStop,
         Ev::Compact,
         Ev::End,
+        Ev::PermissionB,
+        Ev::PermissionSub,
+        Ev::ResolveB,
+        Ev::ResolveSub,
+        Ev::ResolveFail,
+        Ev::StopBg,
+        Ev::FailRate,
+        Ev::PermNote,
+        Ev::Resume,
+        Ev::Clear,
+        Ev::CompactStart,
     ];
     if r.below(12) == 0 {
         Ev::Junk(seed)
