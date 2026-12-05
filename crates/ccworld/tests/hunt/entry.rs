@@ -24,7 +24,10 @@ pub(crate) fn note_step(oracle: &mut Oracle, watch: &mut Watch, step: &Step) {
     );
     // With the oracle lost the state is unknown, so the step counts by its kind: that errs
     // towards allowing a notice, which can hide a repeat but never reports one that is not.
-    if oracle.lost_because().is_some() || (attention && after != before) {
+    // An event for a session that is not there waits in the app's queue, and may send a notice
+    // when the session comes.
+    let queued = slot.is_some() && before.is_none() && after.is_none();
+    if oracle.lost_because().is_some() || queued || (attention && after != before) {
         watch.enter();
     }
 }

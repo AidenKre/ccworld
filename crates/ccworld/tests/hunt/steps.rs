@@ -51,6 +51,28 @@ pub(crate) enum Ev {
     /// A payload that is hostile as JSON or as input but names no event a state rule answers:
     /// the shape is the seed modulo the number of shapes.
     Hostile(u64),
+    /// `PermissionRequest` for a second shell command, a call of its own.
+    PermissionB,
+    /// `PermissionRequest` from the subagent.
+    PermissionSub,
+    /// `PostToolUse` of the second shell command.
+    ResolveB,
+    /// `PostToolUse` from the subagent.
+    ResolveSub,
+    /// `PostToolUseFailure` of whatever the session last waited on.
+    ResolveFail,
+    /// `Stop` while a background task runs.
+    StopBg,
+    /// `StopFailure` for a rate limit.
+    FailRate,
+    /// `Notification` `permission_prompt`.
+    PermNote,
+    /// `SessionStart`, source `resume`.
+    Resume,
+    /// `SessionStart`, source `clear`.
+    Clear,
+    /// `SessionStart`, source `compact`.
+    CompactStart,
 }
 
 /// What is written over a session's file.
@@ -239,7 +261,17 @@ pub(crate) fn may_notify(step: &Step) -> bool {
     match step {
         Step::Hook { ev, .. } => matches!(
             ev,
-            Ev::Permission | Ev::Question | Ev::Plan | Ev::Fail | Ev::Stop | Ev::IdleNote
+            Ev::Permission
+                | Ev::PermissionB
+                | Ev::PermissionSub
+                | Ev::PermNote
+                | Ev::Question
+                | Ev::Plan
+                | Ev::Fail
+                | Ev::FailRate
+                | Ev::Stop
+                | Ev::StopBg
+                | Ev::IdleNote
         ),
         Step::Transcript { line, .. } => matches!(line, Line::Error | Line::Limit),
         _ => false,

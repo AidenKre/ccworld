@@ -1,5 +1,6 @@
 //! Tests of what the oracle says about the steps that reshape the files around a session.
 
+use super::tests::tick;
 use super::*;
 use crate::steps::{EvShape, Stray};
 
@@ -22,7 +23,7 @@ fn oracle_after(steps: &[Step]) -> Oracle {
 fn state_after(steps: &[Step]) -> Option<State> {
     let mut o = oracle_after(steps);
     for _ in 0..VANISH_TICKS {
-        o.tick();
+        tick(&mut o);
     }
     o.known().map(|k| k[0].state)
 }

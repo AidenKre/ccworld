@@ -43,8 +43,8 @@ mod smoke {
     };
 
     /// The least share of ticks, in percent, that rules 2 and 3 (over ticks that draw a fleet)
-    /// and rule 6 must judge in the smoke run; it measures about 33% and 44%.
-    const FLOOR_PERCENT: u64 = 30;
+    /// and rule 6 must judge in the smoke run; it measures about 86% and 46%.
+    const FLOOR_PERCENT: u64 = 36;
 
     /// The fixed seeds of the smoke run: runs 188 to 207. Each case costs about 0.37 s (0.17 s of
     /// it the app's first frame), so 20 on two threads fit the 8 s that keep `make check-task`

@@ -232,7 +232,9 @@ impl Case {
             let ticked = self.app.tick(&mut self.sources, &mut self.term, at);
             ticked.map_err(|e| format!("tick: the frame could not be presented: {e}"))?;
         }
-        self.oracle.tick();
+        if self.oracle.tick(at) {
+            self.watch.enter();
+        }
         self.ticks += 1;
         let known = self.oracle.known();
         self.watch.settings_open(self.app.settings_open());
@@ -360,6 +362,8 @@ pub(crate) fn class_of(line: &str) -> String {
     format!("{rule}: {}", words.join(" "))
 }
 
+#[cfg(test)]
+mod agree;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]

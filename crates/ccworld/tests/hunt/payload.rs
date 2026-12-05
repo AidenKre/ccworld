@@ -117,6 +117,8 @@ pub(crate) fn noise(seed: u64, bytes: usize) -> Vec<u8> {
 
 /// The tool inputs a session waits on, the same in the request and in its answer.
 const BASH: &str = r#"{"command":"rm -rf /srv/old","description":"Remove"}"#;
+/// Another command: a second, different call.
+const BASH_B: &str = r#"{"command":"ls /srv/new","description":"List"}"#;
 const ASK: &str = r#"{"questions":[{"question":"Paint it?","header":"Hull","options":[{"label":"Red","description":"warm"}],"multiSelect":false}]}"#;
 const PLAN: &str = r#"{"plan":"1. sail","planFilePath":"/srv/plan.md"}"#;
 
@@ -144,29 +146,54 @@ pub(crate) fn hook(
         _ => {}
     }
     let event = match ev {
-        Ev::Start => "SessionStart",
+        Ev::Start | Ev::Resume | Ev::Clear | Ev::CompactStart => "SessionStart",
         Ev::Prompt => "UserPromptSubmit",
-        Ev::Permission | Ev::Plan => "PermissionRequest",
+        Ev::Permission | Ev::PermissionB | Ev::PermissionSub | Ev::Plan => "PermissionRequest",
+        Ev::ResolveFail => "PostToolUseFailure",
         Ev::Question => "PreToolUse",
-        Ev::Resolve => "PostToolUse",
-        Ev::Stop => "Stop",
-        Ev::Fail => "StopFailure",
-        Ev::IdleNote => "Notification",
+        Ev::Resolve | Ev::ResolveB | Ev::ResolveSub => "PostToolUse",
+        Ev::Stop | Ev::StopBg => "Stop",
+        Ev::Fail | Ev::FailRate => "StopFailure",
+        Ev::IdleNote | Ev::PermNote => "Notification",
         Ev::SubStart => "SubagentStart",
         Ev::SubStop => "SubagentStop",
         Ev::Compact => "PreCompact",
         Ev::End | Ev::Junk(_) | Ev::Hostile(_) => "SessionEnd",
     };
+    let agent = if matches!(ev, Ev::PermissionSub | Ev::ResolveSub) {
+        r#""agent_id":"a1","#
+    } else {
+        ""
+    };
     let common = format!(
-        r#""session_id":"{}","prompt_id":"p-1","transcript_path":"{}","cwd":"{}","permission_mode":"default","effort":{{"level":"high"}},"hook_event_name":"{event}""#,
+        r#""session_id":"{}","prompt_id":"p-1","transcript_path":"{}","cwd":"{}","permission_mode":"default","effort":{{"level":"high"}},{agent}"hook_event_name":"{event}""#,
         sid(slot),
         esc(transcript),
         esc(&cwd(name))
     );
     let extra = match ev {
         Ev::Start => r#","source":"startup","model":"claude-x""#.to_string(),
+        Ev::Resume => r#","source":"resume","model":"claude-x""#.to_string(),
+        Ev::Clear => r#","source":"clear","model":"claude-x""#.to_string(),
+        Ev::CompactStart => r#","source":"compact","model":"claude-x""#.to_string(),
+        Ev::PermissionB => format!(r#","tool_name":"Bash","tool_input":{BASH_B},"permission_suggestions":[]"#),
+        Ev::PermNote => r#","notification_type":"permission_prompt","message":"needs permission""#.to_string(),
+        Ev::StopBg => r#","stop_hook_active":false,"last_assistant_message":"done","background_tasks":[{"id":"b1"}]"#.to_string(),
+        Ev::FailRate => r#","error":"rate_limit","error_details":"429","last_assistant_message":"slow down""#.to_string(),
+        Ev::ResolveB | Ev::ResolveSub | Ev::ResolveFail => {
+            let input = if ev == Ev::ResolveB { BASH_B } else { BASH };
+            let tool = if ev == Ev::ResolveFail { tool } else { "Bash" };
+            let input = match tool {
+                "AskUserQuestion" => ASK,
+                "ExitPlanMode" => PLAN,
+                _ => input,
+            };
+            format!(
+                r#","tool_name":"{tool}","tool_input":{input},"tool_response":{{}},"tool_use_id":"{id}","duration_ms":12"#
+            )
+        }
         Ev::Prompt => r#","prompt":"mend the nets""#.to_string(),
-        Ev::Permission => format!(r#","tool_name":"Bash","tool_input":{BASH},"permission_suggestions":[]"#),
+        Ev::Permission | Ev::PermissionSub => format!(r#","tool_name":"Bash","tool_input":{BASH},"permission_suggestions":[]"#),
         Ev::Question => format!(r#","tool_name":"AskUserQuestion","tool_input":{ASK},"tool_use_id":"{id}""#),
         Ev::Plan => format!(r#","tool_name":"ExitPlanMode","tool_input":{PLAN}"#),
         Ev::Resolve => {
