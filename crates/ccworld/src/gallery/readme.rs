@@ -221,6 +221,9 @@ mod tests {
         let total = over_budget(&[("a", max_total / 6 + 1); 6], BUDGET).unwrap();
         assert!(total.contains("total"), "{total}");
         assert_eq!(over_budget(&[("a", max_total / 6); 6], BUDGET), None);
+        // A total of exactly the limit fits.
+        assert_eq!(over_budget(&[("a", 10), ("b", 10)], (10, 20)), None);
+        assert!(over_budget(&[("a", 10), ("b", 11)], (11, 20)).is_some());
     }
 
     #[test]
