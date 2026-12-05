@@ -44,12 +44,12 @@ VERBOSE = bool(os.environ.get("E2E_VERBOSE"))
 
 
 def slow_factor(text):
-    """The wait multiplier from E2E_SLOW: at least 1, so no wait ever gets shorter."""
+    """The wait multiplier from E2E_SLOW: finite and at least 1, so no wait gets shorter or endless."""
     try:
         value = float(text or 1)
     except ValueError:
         return 1.0
-    return value if value >= 1 else 1.0
+    return value if 1 <= value < float("inf") else 1.0
 
 
 SLOW = slow_factor(os.environ.get("E2E_SLOW"))
