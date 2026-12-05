@@ -299,7 +299,11 @@ fn stop_first_ends_the_run_and_says_how_long_it_took() {
 #[test]
 fn only_two_failures_of_a_class_are_shrunk_and_the_rest_counted() {
     let check = |seed: u64| {
-        let class = if seed % 2 == 0 { "rule 4" } else { "rule 5" };
+        let class = if seed.is_multiple_of(2) {
+            "rule 4"
+        } else {
+            "rule 5"
+        };
         Some(found(
             seed,
             &format!("{class}: text overdrawn at row {seed}"),
