@@ -167,6 +167,18 @@ fn a_freeze_counts_from_when_it_was_seen_and_ends_after_the_reset() {
 }
 
 #[test]
+fn a_new_limit_while_still_limited_restarts_the_freeze() {
+    let mut clock = FxClock::new();
+    clock.observe(&view(Vec::new()), 0);
+    let first = view(vec![session("a", limited(1_500))]);
+    step(&mut clock, &first, 2_000, "a");
+    assert_eq!(step(&mut clock, &first, 2_800, "a").frozen_ms, Some(800));
+    let second = view(vec![session("a", limited(2_900))]);
+    assert_eq!(step(&mut clock, &second, 3_000, "a").frozen_ms, Some(0));
+    assert_eq!(step(&mut clock, &second, 3_400, "a").frozen_ms, Some(400));
+}
+
+#[test]
 fn a_freeze_there_at_the_first_look_is_old() {
     let mut clock = FxClock::new();
     let v = view(vec![session("a", limited(1))]);

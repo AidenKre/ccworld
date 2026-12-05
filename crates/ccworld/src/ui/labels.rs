@@ -184,11 +184,22 @@ fn free_spot(grid: &TextGrid, b: &LabelBox, segs: &[Seg], cell: (i32, i32)) -> O
         .map(|r| (col, r))
 }
 
+/// 0 for a label that ends in the alert tone (blocked), 1 for danger (error), 2 for the rest:
+/// the order in which labels are placed after the kept one, so state text worth reading is
+/// the last to be cut.
+fn urgency(segs: &[Seg]) -> u8 {
+    match segs.last().map(|(_, tone)| *tone) {
+        Some(Tone::Alert) => 0,
+        Some(Tone::Danger) => 1,
+        _ => 2,
+    }
+}
+
 /// Writes one label per box and returns where each went, in input order. A label goes beside
 /// its hull with an empty cell on each side; when that is taken it tries the rows around,
 /// nearest first. When none is free it shows only its first segment (the name), and when that
 /// does not fit either it is left out (`None`). The `keep` label is placed first and is never
-/// left out: with no free row it overwrites the one beside its hull.
+/// left out; then labels ending in the alert tone, then in danger, then the others: with no free row it overwrites the one beside its hull.
 pub fn place_labels(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
@@ -200,10 +211,10 @@ pub fn place_labels(
     let n = boxes.len().min(labels.len());
     let mut out = vec![None; n];
     let first = keep.filter(|&k| k < n);
-    for i in first
-        .into_iter()
-        .chain((0..n).filter(|&i| Some(i) != first))
-    {
+    let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
+    // Stable, so ships of one urgency keep their input order.
+    rest.sort_by_key(|&i| urgency(&labels[i]));
+    for i in first.into_iter().chain(rest) {
         let (b, segs) = (&boxes[i], &labels[i]);
         let shown = [&segs[..], &segs[..segs.len().min(1)]]
             .into_iter()
