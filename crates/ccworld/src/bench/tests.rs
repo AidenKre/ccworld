@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::full::{VOYAGER, full_fleet};
 use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
@@ -76,7 +77,7 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 2);
+    assert_eq!(text.lines().count(), 4);
     for label in [
         "frames 3",
         "frame µs",
@@ -221,4 +222,205 @@ fn the_recorded_frames_follow_the_start_up_frames_on_a_line_of_their_own() {
     );
     assert_eq!(line, want);
     assert!(r.startup_frame_us.max > 0);
+}
+
+/// Frames composed before the counted ones: past the sail-in, the voyage, the flare and the
+/// freeze-over, so only what runs forever is left.
+const SETTLE_FRAMES: u32 = 100;
+/// Consecutive 200 ms ticks counted after the settling.
+const COUNTED_FRAMES: u32 = 50;
+
+/// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
+/// the frame before and the bytes `diff` writes; and the cells in a frame.
+fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+    let view = full_fleet(NOW_MS, true);
+    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
+    let mut composer = Composer::new();
+    let mut prev: Option<Frame> = None;
+    let (mut changed, mut bytes) = (Vec::new(), Vec::new());
+    for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
+        let (t_ms, now_ms) = tick_times(i);
+        let input = ComposeInput {
+            view: &view,
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms,
+            offset_at: offset,
+            t_ms,
+            sea_ice: SeaIce::Auto,
+        };
+        let frame = composer.compose(&input, cols, rows, caps);
+        let mut out = Vec::new();
+        diff(prev.as_ref(), &frame, caps, &mut out);
+        if let (true, Some(p)) = (i >= SETTLE_FRAMES, prev.as_ref()) {
+            let n = p.cells().iter().zip(frame.cells()).filter(|(a, b)| a != b);
+            changed.push(n.count() as u64);
+            bytes.push(out.len() as u64);
+        }
+        prev = Some(frame);
+    }
+    (changed, bytes, u64::from(cols) * u64::from(rows))
+}
+
+#[test]
+fn the_full_fleet_has_every_effect_on_at_once() {
+    let arrived = full_fleet(NOW_MS, true);
+    let n = |f: fn(&Activity) -> bool| arrived.ships.iter().filter(|s| f(&s.activity)).count();
+    assert_eq!(arrived.ships.len(), 12);
+    assert_eq!(n(|a| matches!(a, Activity::Working)), 4);
+    assert_eq!(n(|a| matches!(a, Activity::Error { .. })), 2);
+    assert_eq!(n(|a| matches!(a, Activity::Limited { .. })), 3);
+    assert_eq!(n(|a| matches!(a, Activity::Blocked { .. })), 3);
+    let crews: Vec<u32> = arrived.ships[..4].iter().map(|s| s.subagents).collect();
+    assert_eq!(crews, [12, 8, 4, 2]);
+    assert!(arrived.ships[..4].iter().all(|s| s.tokens_per_sec >= 90));
+    assert!(arrived.plan_limit.is_some());
+    let before = full_fleet(NOW_MS, false);
+    assert_eq!(before.ships[VOYAGER].activity, Activity::Working);
+    assert!(matches!(
+        arrived.ships[VOYAGER].activity,
+        Activity::Blocked { .. }
+    ));
+}
+
+#[test]
+fn the_full_profile_prints_its_own_two_lines() {
+    let mut out = Vec::new();
+    assert!(run_bench(3, &mut out).is_ok());
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let full: Vec<&str> = text.lines().filter(|l| l.starts_with("full · ")).collect();
+    assert_eq!(full.len(), 2, "{text}");
+    assert!(full[0].starts_with("full · frames 3 · frame µs "));
+    assert!(full[1].starts_with("full · start-up frames 30 · "));
+}
+
+/// Mean share of the frame's cells that change per tick, in tenths of a percent.
+fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
+    changed.iter().sum::<u64>() * 1000 / (changed.len() as u64 * cells)
+}
+
+#[test]
+fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
+    let run = settled(COLS, ROWS, Caps { text_scale: true });
+    assert_eq!(run.0.len(), COUNTED_FRAMES as usize);
+    let share = mean_share_permille(&run);
+    assert!(
+        share <= 100,
+        "{share} per mille of the cells change per tick"
+    );
+    assert!(
+        share.abs_diff(83) <= 5,
+        "pinned 8.3%, measured {share} per mille"
+    );
+}
+
+#[test]
+fn coarse_ambient_changed_cells_are_pinned() {
+    // This pins today's measured value, which does NOT meet the 10% budget at the plan limit
+    // (alarm on, sea ice full; 10.24%). The full profile's byte mean there is 50,775 B against
+    // the 40,000 B budget. Follow-up task fu21 (alarm-ice cost) brings both under budget and
+    // adds the budget tests.
+    let run = settled(136, 40, Caps { text_scale: false });
+    let share = mean_share_permille(&run);
+    assert!(
+        share.abs_diff(102) <= 5,
+        "pinned 10.2%, measured {share} per mille"
+    );
+}
+
+#[test]
+fn the_full_fleet_carries_its_times_and_numbers() {
+    let view = full_fleet(NOW_MS, true);
+    let at = |i: usize| &view.ships[i];
+    assert_eq!(
+        at(4).activity,
+        Activity::Error {
+            message: "request failed".to_string(),
+            since_ms: NOW_MS - 90_000
+        }
+    );
+    assert_eq!(
+        at(7).activity,
+        Activity::Limited {
+            resets_at_s: NOW_MS / 1000 + 3_600,
+            since_ms: NOW_MS - 120_000
+        }
+    );
+    let blocked = |i: usize| match at(i).activity {
+        Activity::Blocked { since_ms, .. } => since_ms,
+        _ => 0,
+    };
+    assert_eq!(blocked(9), NOW_MS - 39_000);
+    assert_eq!(blocked(11), NOW_MS - 41_000);
+    assert_eq!(at(5).pid, 1005);
+    assert_eq!(at(0).turn_started_ms, Some(NOW_MS - 20_000));
+    let resets = view.plan_limit.as_ref().map(|l| l.resets_at_s);
+    assert_eq!(resets, Some(NOW_MS / 1000 + 3_600));
+}
+
+#[test]
+fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
+    let frames = STARTUP_FRAMES + 3;
+    let got = measure_profile(frames, Profile::Full);
+    let view = |arrived| full_fleet(NOW_MS, arrived);
+    let (before, after) = (view(false), view(true));
+    let caps = Caps { text_scale: true };
+    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
+    let mut composer = Composer::new();
+    let mut prev: Option<Frame> = None;
+    for i in 0..frames {
+        let (t_ms, now_ms) = tick_times(i);
+        let input = ComposeInput {
+            view: if i >= STARTUP_FRAMES { &after } else { &before },
+            selected: None,
+            rename: None,
+            notices: &[],
+            now_ms,
+            offset_at: offset,
+            t_ms,
+            sea_ice: SeaIce::Auto,
+        };
+        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let mut out = Vec::new();
+        let cells = diff(prev.as_ref(), &frame, caps, &mut out) as u64;
+        assert_eq!(
+            (got[i as usize].1, got[i as usize].2),
+            (cells, out.len() as u64),
+            "frame {i}"
+        );
+        prev = Some(frame);
+    }
+}
+
+#[test]
+fn the_full_lines_report_the_recorded_and_the_start_up_frames_apart() {
+    let mut out = Vec::new();
+    assert!(run_bench(3, &mut out).is_ok());
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let all = measure_profile(STARTUP_FRAMES + 3, Profile::Full);
+    let (start, recorded) = all.split_at(STARTUP_FRAMES as usize);
+    let tail = |of: &[Sample], last: fn(&Stats) -> u64, cells: fn(&Stats) -> u64| {
+        let c = stats(&mut of.iter().map(|s| s.1).collect::<Vec<_>>());
+        let b = stats(&mut of.iter().map(|s| s.2).collect::<Vec<_>>());
+        (cells(&c), last(&c), b.mean)
+    };
+    let (mean, p95, bytes) = tail(recorded, |c| c.p95, |c| c.mean);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("full · frames 3"))
+        .unwrap_or("");
+    assert!(
+        line.contains(&format!("changed cells {mean}/{p95} · bytes {bytes}/")),
+        "{line}"
+    );
+    let (mean, max, bytes) = tail(start, |c| c.max, |c| c.mean);
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("full · start-up"))
+        .unwrap_or("");
+    assert!(
+        line.contains(&format!("changed cells {mean}/{max} · bytes {bytes}/")),
+        "{line}"
+    );
 }
