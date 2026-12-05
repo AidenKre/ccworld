@@ -12,6 +12,8 @@
 #[cfg(test)]
 mod case;
 #[cfg(test)]
+mod entry;
+#[cfg(test)]
 mod oracle;
 #[cfg(test)]
 mod payload;

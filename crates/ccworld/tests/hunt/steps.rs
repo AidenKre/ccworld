@@ -410,7 +410,7 @@ pub(crate) fn may_notify(step: &Step) -> bool {
 }
 
 /// The session slot a step names, when it names one.
-fn slot_of(step: &Step) -> Option<u8> {
+pub(crate) fn slot_of(step: &Step) -> Option<u8> {
     match step {
         Step::Start { slot, .. }
         | Step::Hook { slot, .. }

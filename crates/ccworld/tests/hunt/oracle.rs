@@ -100,6 +100,12 @@ impl Oracle {
         }
     }
 
+    /// The state the oracle has for the session in `slot`, if it has started and is not gone.
+    pub(crate) fn state_of(&self, slot: u8) -> Option<State> {
+        let at = self.slots.get(usize::from(slot))?;
+        at.map(|(_, state)| state)
+    }
+
     /// The session in `slot` is removed or its process dies.
     fn vanish(&mut self, slot: u8) {
         match self.slots.get_mut(usize::from(slot)) {
@@ -165,6 +171,7 @@ impl Oracle {
                 State::Blocked
             }
             (Ev::Stop, State::Idle | State::Working | State::Blocked)
+            | (Ev::Stop, State::Done)
             | (Ev::IdleNote, State::Working) => State::Done,
             (Ev::Fail, State::Working | State::Blocked) => State::Error,
             // A subagent coming or going, a compaction or a session ending settles nothing a

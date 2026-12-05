@@ -29,9 +29,10 @@ use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
 use ccworld_term::{Input, Terminal};
 
+use super::entry::note_step;
 use super::oracle::Oracle;
 use super::payload;
-use super::steps::{DirMode, Ev, FileKind, NAMES, SIZE, Step, may_notify};
+use super::steps::{DirMode, Ev, FileKind, NAMES, SIZE, Step};
 use super::term::HuntTerm;
 use crate::rules::{Tally, Tick, Watch, is_leap};
 
@@ -236,10 +237,7 @@ impl Case {
 
     /// Carries out `step`, then one tick unless the step was itself a stretch of ticks.
     fn apply(&mut self, step: &Step) -> Result<(), String> {
-        self.oracle.step(step);
-        if may_notify(step) {
-            self.watch.enter();
-        }
+        note_step(&mut self.oracle, &mut self.watch, step);
         match *step {
             Step::Wait(ms) => {
                 let end = self.now + u64::from(ms);

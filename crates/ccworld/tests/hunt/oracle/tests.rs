@@ -255,6 +255,7 @@ fn follows_what_the_app_does_with_events_out_of_turn() {
     assert_eq!(idle(Ev::End), Some(State::Idle));
     assert_eq!(idle(Ev::Question), Some(State::Blocked));
     assert_eq!(idle(Ev::Stop), Some(State::Done));
+    assert_eq!(state_in(&[Ev::Stop], Ev::Stop), Some(State::Done));
     let blocked = |ev| state_in(&[Ev::Prompt, Ev::Plan], ev);
     for stays in [Ev::SubStart, Ev::SubStop, Ev::Compact, Ev::End] {
         assert_eq!(blocked(stays), Some(State::Blocked), "{stays:?}");
@@ -279,7 +280,7 @@ fn a_hook_the_state_cannot_take_is_not_followed() {
             start(1),
             hook(1, Ev::Prompt),
             hook(1, Ev::Stop),
-            hook(1, Ev::Stop),
+            hook(1, Ev::IdleNote),
         ],
         vec![
             start(1),
