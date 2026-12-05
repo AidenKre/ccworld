@@ -184,8 +184,8 @@ pub(crate) fn views_agree(
     Ok(())
 }
 
-/// Whether `ch` is a glyph of the picture: octants, sextants or block elements, but not `▏`
-/// (U+258F), the rename prompt's cursor, which is HUD text.
+/// Whether `ch` is a glyph of the picture: octants, sextants or block elements. The rename
+/// prompt's cursor `▏` (U+258F) is a block element the picture never draws.
 fn is_picture(ch: char) -> bool {
     ch != '\u{258F}'
         && matches!(u32::from(ch), 0x2580..=0x259F | 0x1FB00..=0x1FB3B | 0x1CD00..=0x1CDE5)

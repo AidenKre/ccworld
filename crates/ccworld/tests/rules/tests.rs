@@ -215,6 +215,21 @@ fn rule_4_the_panel_frame_title_and_text_stay_whole() {
     assert_eq!(w.check(&tick), Err(want));
 }
 
+#[test]
+fn rule_4_the_rename_cursor_is_not_a_picture_glyph() {
+    let field = paint(&[(PANEL + 1, "rename harbour: a\u{258F}b")]);
+    assert_eq!(run(&[field], None), Ok(()));
+}
+
+#[test]
+fn rule_4_a_block_glyph_over_panel_text_fails_at_its_column() {
+    let mut bytes = paint(&[(PANEL, "╭─ harbour")]);
+    // Column 4 (1-based) holds the `h` of harbour; the lower half block lands on it.
+    bytes.extend(format!("\x1b[{};4H\u{2584}", PANEL + 1).into_bytes());
+    let want = format!("rule 4: the panel is overdrawn at row {PANEL} col 3");
+    assert_eq!(run(&[bytes], None), Err(want));
+}
+
 fn notice(id: &str, body: &str) -> Vec<u8> {
     let n = Notification {
         id: id.to_string(),
