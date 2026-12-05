@@ -59,8 +59,7 @@ fn main() -> io::Result<()> {
         .collect();
     let rows: Vec<u16> = args
         .get(split + 1)
-        .map(|r| r.split(',').filter_map(|n| n.parse().ok()).collect())
-        .unwrap_or_default();
+        .map_or_default(|r| r.split(',').filter_map(|n| n.parse().ok()).collect());
     let starts: Vec<usize> = sizes.iter().map(|s| next_clear(&bytes, s.2)).collect();
     let mut screen = Screen::new(1, 1);
     let mut verdict = String::from("ok");
