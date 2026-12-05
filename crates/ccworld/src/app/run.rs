@@ -57,6 +57,7 @@ impl App {
         term: &mut dyn Terminal,
         now_ms: u64,
     ) -> io::Result<()> {
+        let t_ms = self.animation_ms(now_ms);
         let mut snap = sources.poll(now_ms);
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
@@ -108,7 +109,7 @@ impl App {
             notices: &words,
             now_ms,
             offset_at: &offset_at,
-            t_ms: now_ms.saturating_sub(self.started_ms),
+            t_ms,
             sea_ice: self.prefs.sea_ice,
         };
         let (cols, rows) = term.size();
@@ -129,6 +130,20 @@ impl App {
     }
 
     /// Picks up a hand edit of the settings file, looking at most every [`PREFS_CHECK_MS`].
+    /// The animation's time at `now_ms`.
+    ///
+    /// The wall clock can step back (NTP, a manual change). Every time-driven layer is a
+    /// function of this time, so a step back would move the whole sea phase in one frame, over
+    /// the per-frame cell budget. The animation therefore advances by forward steps only: a
+    /// backward step of any size is dropped and the animation carries on from the new reading
+    /// at the normal rate, so it neither jumps nor waits for the clock to catch up.
+    fn animation_ms(&mut self, now_ms: u64) -> u64 {
+        let from = self.anim_at_ms.unwrap_or(self.started_ms);
+        self.anim_ms += now_ms.saturating_sub(from);
+        self.anim_at_ms = Some(now_ms);
+        self.anim_ms
+    }
+
     fn reload_prefs(&mut self, now_ms: u64) {
         if now_ms.saturating_sub(self.prefs_checked_ms) < PREFS_CHECK_MS {
             return;
