@@ -41,17 +41,53 @@ mod smoke {
     };
 
     /// The least share of ticks, in percent, that rules 2 and 3 (over ticks that draw a fleet)
-    /// and rule 6 must judge in the smoke run; it measures about 37% and 41%.
+    /// and rule 6 must judge in the smoke run; it measures about 33% and 44%.
     const FLOOR_PERCENT: u64 = 30;
 
-    /// The fixed seeds of the smoke run; each case costs about 0.2 s, 0.17 s of it the app's first
-    /// frame, so 60 on two threads fit in the smoke run's 10 s: runs 0 to 59.
-    const SMOKE_CASES: u64 = 60;
+    /// The fixed seeds of the smoke run: runs 36 to 55. Each case costs about 0.37 s (0.17 s of
+    /// it the app's first frame), so 20 on two threads fit the 8 s that keep `make check-task`
+    /// under its 90 s limit; 60 took 22 s. Runs 0 to 19 miss the focus step, so the window starts
+    /// where all thirteen kinds of step are played.
+    const SMOKE_FIRST: u64 = 36;
+    const SMOKE_CASES: u64 = 20;
 
     #[test]
-    fn sixty_fixed_seeds_break_no_rule() {
+    fn the_fixed_seeds_play_every_kind_of_step() {
+        let kinds: std::collections::BTreeSet<String> = (SMOKE_FIRST..SMOKE_FIRST + SMOKE_CASES)
+            .flat_map(|seed| super::steps::generate(seed, SMALL))
+            .map(|s| {
+                format!("{s:?}")
+                    .split([' ', '('])
+                    .next()
+                    .unwrap_or("")
+                    .to_owned()
+            })
+            .collect();
+        let kinds: Vec<String> = kinds.into_iter().collect();
+        assert_eq!(
+            kinds,
+            [
+                "Dir",
+                "File",
+                "Focus",
+                "Gone",
+                "Hook",
+                "Hooks",
+                "Jump",
+                "Press",
+                "Resize",
+                "Start",
+                "Tear",
+                "Transcript",
+                "Wait"
+            ]
+        );
+    }
+
+    #[test]
+    fn twenty_fixed_seeds_break_no_rule() {
         let opts = Options {
-            seed: 0,
+            seed: SMOKE_FIRST,
             cases: Some(SMOKE_CASES),
             secs: None,
             threads: 2,
