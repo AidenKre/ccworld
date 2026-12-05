@@ -65,6 +65,10 @@ pub struct App {
     pub(crate) date: Box<DateFn>,
     /// When ccworld started, in milliseconds since the epoch.
     pub(crate) started_ms: u64,
+    /// Milliseconds the animation has run: the wall clock's forward steps only.
+    pub(crate) anim_ms: u64,
+    /// The wall-clock reading `anim_ms` was last advanced to; none before the first tick.
+    pub(crate) anim_at_ms: Option<u64>,
     /// Set once the person asked to quit.
     pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
@@ -126,6 +130,8 @@ impl App {
             offsets: Offsets::new(),
             date: parts.date,
             started_ms: parts.started_ms,
+            anim_ms: 0,
+            anim_at_ms: None,
             quit: false,
             flash: None,
             pending_switch: BTreeMap::new(),

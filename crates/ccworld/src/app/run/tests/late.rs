@@ -112,3 +112,52 @@ fn an_answer_after_the_give_up_is_not_credited_to_the_newer_checks_pids() {
     app.tick(&mut src, &mut term, late + 200).unwrap();
     assert_eq!(term.fake.notes.len(), 1);
 }
+
+/// Cells that differ between the last two frames the terminal was given.
+fn changed_last(term: &Term) -> usize {
+    let [.., a, b] = term.fake.frames.as_slice() else {
+        panic!("fewer than two frames");
+    };
+    a.cells()
+        .iter()
+        .zip(b.cells())
+        .filter(|(x, y)| x != y)
+        .count()
+}
+
+/// Ticks to a settled frame a minute in, steps the clock back by `back_ms`, then ticks on for
+/// six seconds. Returns the cells the step changed and the most any later tick changed.
+fn step_back(back_ms: u64) -> (usize, usize) {
+    let r = rig("run-sea-back");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    let base = START + 60_000;
+    for k in 0..8 {
+        app.tick(&mut src, &mut term, base + k * 200).unwrap();
+    }
+    let back = base + 8 * 200 - back_ms;
+    app.tick(&mut src, &mut term, back).unwrap();
+    let stepped = changed_last(&term);
+    let mut later = 0;
+    for k in 1..30 {
+        app.tick(&mut src, &mut term, back + k * 200).unwrap();
+        later = later.max(changed_last(&term));
+    }
+    (stepped, later)
+}
+
+#[test]
+fn a_backward_clock_step_does_not_repaint_the_sea() {
+    // CONSTRAINTS rule 6: at most 10% of the 200 x 40 cells per ambient frame.
+    for back_ms in [3, 40, 6_000, 8_000, 44_000] {
+        let (stepped, _) = step_back(back_ms);
+        assert!(stepped <= 800, "back {back_ms} ms: {stepped} cells changed");
+    }
+}
+
+#[test]
+fn a_backward_step_of_hours_neither_repaints_nor_freezes_the_sea() {
+    let (stepped, later) = step_back(5 * 3_600_000);
+    assert!(stepped <= 800, "{stepped} cells changed");
+    // The sea moves on within one step of the sea's own clock.
+    assert!(later > 0, "the sea froze");
+}
