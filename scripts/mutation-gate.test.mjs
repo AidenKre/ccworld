@@ -332,3 +332,48 @@ test('cargo-mutants builds incrementally at opt-level 1, even where CI switched 
   for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'KEPT=yes']) assert.ok(env.includes(line), line);
   assert.equal(env.filter((l) => l.startsWith('CARGO_INCREMENTAL=')).length, 1);
 });
+
+test('MUTATION_JOBS caps the jobs cargo-mutants runs and never raises them', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  // A stand-in cargo that records its arguments and finds no mutants.
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${dir}/args"\n`, { mode: 0o755 });
+  const jobsOf = (env) => {
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, ...env });
+    assert.equal(r.status, 0, r.stderr);
+    return /--jobs (\d+)/.exec(readFileSync(join(dir, 'args'), 'utf8'))[1];
+  };
+  assert.equal(jobsOf({ MUTATION_JOBS: '1' }), '1');
+  assert.ok(Number(jobsOf({ MUTATION_JOBS: '99' })) <= 4);
+});
+
+test('a local run with more mutants than the cap exits 3 and runs none', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  // A stand-in cargo: --list prints 151 mutants, and any other call is recorded as a run.
+  writeFileSync(
+    join(bin, 'cargo'),
+    `#!/bin/sh\ncase "$*" in *--list*) node -e 'console.log(JSON.stringify(Array(151).fill({})))';; *) touch "${dir}/ran";; esac\n`,
+    { mode: 0o755 },
+  );
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stdout, /151 mutants, about 19 min/);
+  assert.match(r.stderr, /too big to run locally/);
+  assert.equal(existsSync(join(dir, 'ran')), false);
+});
+
+test('a local run passes its cap to every build and test run', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$CARGO_BUILD_JOBS $RUST_TEST_THREADS" > "${dir}/env"\n`, { mode: 0o755 });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2 2');
+});
