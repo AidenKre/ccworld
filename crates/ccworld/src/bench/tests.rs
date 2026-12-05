@@ -317,8 +317,10 @@ fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
 
 #[test]
 fn coarse_ambient_changed_cells_are_pinned() {
-    // The coarse size measures 10.2%, over the 10% budget: reported as BLOCKED in the PR, so
-    // only the pin is held here.
+    // This pins today's measured value, which does NOT meet the 10% budget at the plan limit
+    // (alarm on, sea ice full; 10.24%). The full profile's byte mean there is 50,775 B against
+    // the 40,000 B budget. Follow-up task fu21 (alarm-ice cost) brings both under budget and
+    // adds the budget tests.
     let run = settled(136, 40, Caps { text_scale: false });
     let share = mean_share_permille(&run);
     assert!(
