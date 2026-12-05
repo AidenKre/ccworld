@@ -38,12 +38,13 @@ pub(crate) fn entries() -> Vec<Entry> {
         title: "Catch levels",
         what_it_shows: "Four working ships side by side at 0, 20, 60 and 120 tokens per \
             second, each labelled: none, a slow catch, a steady catch and a heavy catch. Fish \
-            splash round each ship (and round the dories of the third) and gulls wheel \
-            over the masts. Eight seconds, one turn of a gull.",
+            flick up as a short white arc on the water round each ship (and round the \
+            dories of the third) and gulls wheel over the masts. Eight seconds, one turn of a gull.",
         check: &[
             "more fish and gulls mean more tokens per second",
             "the three levels are easy to tell apart, with one, two and four gulls",
-            "fish splash round each ship and round its dories",
+            "a fish flicks up as a four-pixel white arc, the same white as the gulls, for one frame",
+            "fish flick round each ship and round its dories, and more often at higher levels",
             "gulls circle over the masts and flap their wings",
             "a ship at 0 tokens per second has no fish and no gulls",
         ],
