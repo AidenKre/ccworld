@@ -42,7 +42,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | q or Ctrl-C from the settings screen | ADR12 | src/app/run/tests/settings.rs::with_the_screen_open_keys_reach_only_the_screen_and_ctrl_c_quits; src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing | unit |
 | Fleet keys | q is typed and Ctrl-C cancels inside rename | R43 | src/app/state/tests.rs::q_is_typed_and_ctrl_c_cancels_while_renaming | unit |
 | Fleet keys | s is a letter inside rename | R43 | src/app/run/tests/settings.rs::s_is_a_letter_in_the_rename_editor | unit |
-| Fleet keys | keys while the window is too small | R30 | GAP | scenario |
+| Fleet keys | keys while the window is too small | R30 | tests/scenarios/terminal.rs::keys_in_a_window_too_small_are_harmless_and_work_after_it_grows | scenario |
 | Fleet keys | a late switch answer for an unasked pid | R42 | src/app/state/tests.rs::a_late_answer_for_an_unasked_pid_visits_nothing | unit |
 
 ## Settings
@@ -51,18 +51,18 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 |---|---|---|---|---|
 | Settings | screen opens, shows its box and rows | ADR12 | src/ui/settings/tests.rs::the_box_is_centred_with_its_rows_readable | unit |
 | Settings | the selected row is marked | ADR12 | src/ui/settings/tests.rs::the_selected_row_is_marked_bold_and_values_are_alert | unit |
-| Settings | j and k wrap between the rows | ADR12 | src/ui/settings/tests.rs::k_from_the_first_row_wraps_to_the_last_and_j_wraps_back | unit |
+| Settings | j and k wrap between the rows | ADR12 | src/ui/settings/tests.rs::k_from_the_first_row_wraps_to_the_last_and_j_wraps_back; tests/scenarios/settings.rs::the_settings_keys_wrap_and_every_close_key_closes | unit, scenario |
 | Settings | sea-ice limit: l forward, h backward | ADR12 | src/ui/settings/tests.rs::l_cycles_sea_ice_forward_and_h_backward | unit |
 | Settings | Enter, space and the arrows act like l and h | ADR12 | src/ui/settings/tests.rs::enter_space_right_and_left_act_like_l_and_h | unit |
 | Settings | notifications toggle leaves sea ice alone | ADR12 | src/ui/settings/tests.rs::notifications_toggle_and_leave_sea_ice_alone | unit |
-| Settings | Esc, s and q close it | ADR12 | src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing | unit |
+| Settings | Esc, s and q close it | ADR12 | src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing; tests/scenarios/settings.rs::the_settings_keys_wrap_and_every_close_key_closes | unit, scenario |
 | Settings | closing returns to the fleet frame | ADR12 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
 | Settings | a change is saved before the next tick | ADR12 | src/app/run/tests/settings.rs::a_change_is_in_the_file_before_the_next_tick_returns | unit |
 | Settings | a change keeps the file's order and other keys | ADR12 | src/prefs/tests.rs::set_keeps_order_and_unknown_keys | unit |
 | Settings | kept after a restart | ADR12 | tests/scenarios/screens.rs::a_changed_setting_is_saved_and_kept_after_a_restart | scenario |
-| Settings | save failure flashes and the value holds for the run | ADR12 | src/app/run/tests/settings.rs::a_failed_save_flashes_and_the_value_stays_for_this_run | unit |
+| Settings | save failure flashes and the value holds for the run | ADR12 | src/app/run/tests/settings.rs::a_failed_save_flashes_and_the_value_stays_for_this_run; tests/scenarios/settings.rs::a_setting_that_cannot_be_saved_applies_and_flashes | unit, scenario |
 | Settings | a damaged file shows its problem and refuses writes | ADR12 | src/ui/settings/tests.rs::a_problem_shows_in_danger_under_the_file_line_and_none_leaves_it_blank; src/prefs/tests.rs::a_file_that_is_not_json_refuses_writes | unit |
-| Settings | hand edits picked up on the five second check | ADR12 | src/app/run/tests/settings.rs::a_hand_edit_is_picked_up_on_the_five_second_check_and_shown | unit |
+| Settings | hand edits picked up on the five second check | ADR12 | src/app/run/tests/settings.rs::a_hand_edit_is_picked_up_on_the_five_second_check_and_shown; tests/scenarios/settings.rs::a_hand_edit_of_the_settings_file_reaches_the_open_screen | unit, scenario |
 | Settings | the file path under the home shows a tilde, long ones are cut | ADR12 | src/app/run/tests/settings.rs::the_path_under_the_home_directory_is_shown_with_a_tilde; src/ui/settings/tests.rs::a_long_path_is_cut_from_the_left | unit |
 | Settings | the hint beside a value, cut to the box | ADR12 | src/ui/settings/tests.rs::a_hint_sits_beside_its_value_in_quiet, a_hint_too_long_for_the_box_is_cut_inside_it | unit |
 | Settings | the five-hour hint needs known usage | ADR12 | src/app/run/tests/settings.rs::the_five_hour_hint_needs_known_usage_without_that_window | unit |
@@ -71,7 +71,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Settings | focus polling is unchanged with notifications off | ADR12 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
 | Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_gets_only_the_notice_centred, a_frame_narrower_than_the_notice_cuts_it | unit |
 | Settings | screen gallery story | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
-| Settings | screen at 272x80 with text sizing | ADR12 | GAP | scenario |
+| Settings | screen at 272x80 with text sizing | ADR12 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
 
 ## Rename
 
@@ -166,16 +166,16 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
 | Terminal | focus in parsed | R50 | term/input/tests.rs::cursor_report_and_focus | unit |
-| Terminal | focus in changes what the app shows | R16 | GAP | scenario |
+| Terminal | focus in changes what the app shows | R16 | tests/scenarios/terminal.rs::focus_in_on_a_done_ships_window_anchors_it | scenario |
 | Terminal | focus out parsed, and the app ignores it | R50 | term/input/tests.rs::cursor_report_and_focus; src/app/state/tests.rs::focus_answers_are_kept_until_the_next_tick_takes_them | unit |
 | Terminal | 136x40 (the story size) | R30 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
 | Terminal | 136x40 coarse frame layout | R30 | src/ui/compose/tests.rs::coarse_frame_puts_the_picture_labels_and_bars_where_they_belong | unit |
 | Terminal | 272x80 with text sizing: labels at scale 2 | R30 | src/ui/compose/tests.rs::fit_picks_fine_only_with_room_and_text_scaling, fine_frames_scale_the_label_chars | unit |
 | Terminal | a larger window is centred | R30 | src/ui/compose/tests.rs::fine_frames_are_centred_in_a_larger_window | unit |
-| Terminal | 272x80 through the app loop | R30 | GAP | scenario |
+| Terminal | 272x80 through the app loop | R30 | tests/scenarios/terminal.rs::a_272_by_80_window_with_text_sizing_shows_the_fleet_and_takes_keys | scenario |
 | Terminal | too small: one centred line, rest black | R30 | src/ui/compose/tests.rs::too_small_is_black_with_one_centred_message | unit |
-| Terminal | too small through the app loop | R30 | GAP | scenario |
-| Terminal | back from too small to a full picture | R30 | GAP | scenario |
+| Terminal | too small through the app loop | R30 | tests/scenarios/terminal.rs::a_window_too_small_shows_only_the_size_message | scenario |
+| Terminal | back from too small to a full picture | R30 | tests/scenarios/terminal.rs::growing_from_too_small_to_full_size_redraws_the_whole_picture | scenario |
 | Terminal | a mid-run resize redraws | R30 | scripts/e2e-pty.py::check_resize; term/kitty/tests.rs::poll_input_decodes_keys_split_resizes_and_passes_replies_through | pty |
 | Terminal | resize wins over the startup size probe | R30 | term/kitty/tests.rs::a_resize_during_the_probe_wins_over_stty_size | unit |
 | Terminal | no text sizing falls back to coarse | R30 | term/kitty/tests.rs::no_probe_reply_means_no_text_scale_after_the_probe_timeout | unit |
@@ -186,8 +186,8 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Terminal | closed stdin ends the program | R60 | scripts/e2e-pty.py::check_closed_stdin; term/tty/tests.rs::spawn_reader_stops_on_a_read_error | pty |
 | Terminal | q restores terminal modes | R60 | scripts/e2e-pty.py::check_main | pty |
 | Terminal | exit after a present error restores the terminal | R60 | src/app/run/tests.rs::a_frame_that_cannot_be_presented_ends_the_loop_with_the_error; term/kitty/tests.rs::drop_writes_leave_and_restores_the_saved_mode | unit |
-| Terminal | exit from the settings screen restores the terminal | R60 | GAP | scenario |
-| Terminal | exit from inside rename restores the terminal | R60 | GAP | scenario |
+| Terminal | exit from the settings screen restores the terminal | R60 | tests/scenarios/terminal.rs::leaving_from_the_settings_screen_restores_the_terminal | scenario |
+| Terminal | exit from inside rename restores the terminal | R60 | tests/scenarios/terminal.rs::leaving_from_inside_rename_restores_the_terminal | scenario |
 | Terminal | exit after a resize restores the terminal | R60 | scripts/e2e-pty.py::check_resize | pty |
 | Terminal | control characters never reach the terminal | R61 | src/ui/compose/tests.rs::no_control_char_reaches_the_frame_even_for_a_wide_name | unit |
 | Terminal | only changed cells are written | R39 | src/world/scene/tests.rs::a_held_beam_adds_no_changed_cells_while_idle | unit |
@@ -259,5 +259,5 @@ looks.
 | Animations | ship look changes with the state | R32 | src/ui/ships/tests.rs::done_furls_with_a_gold_lantern_and_a_cable | animation |
 | Animations | ships bob one pixel | R39 | src/world/frost/tests.rs::a_frozen_ship_does_not_bob_and_a_free_one_does | animation |
 | Animations | ambient motion changes few pixels between frames | R60 | src/world/catch/tests.rs::a_heavy_ship_changes_few_pixels_between_frames_and_stays_in_its_box | animation |
-| Animations | every effect on a running app clock, end to end | R39 | GAP | scenario |
+| Animations | every effect on a running app clock, end to end | R39 | GAP: only the effect words and rule 6 are covered (tests/scenarios/effects.rs::effect_words_come_and_go_on_the_apps_clock_within_rule_6); that the effects are drawn is not (task hA7) | scenario |
 | Animations | the real picture in kitty | R39 | scripts/live-kitty.sh | real-session |

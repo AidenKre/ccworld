@@ -11,13 +11,16 @@ use ccworld_term::testutil::Screen;
 use ccworld_term::tty::{ENTER, LEAVE};
 use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
 
-use super::{COLS, ROWS};
-
 /// The terminal as ccworld drives it, with a screen behind it: frames are diffed against the
 /// last one and played, notices are played as their OSC 99 bytes, and switches and focus
-/// checks are answered (switched, nothing focused) by the next poll.
+/// checks are answered (switched, and focused as the story says) by the next poll.
 pub(crate) struct Term {
     pub(crate) screen: Screen,
+    /// The window size the app is told, and whether the terminal can scale text.
+    window: (u16, u16),
+    caps: Caps,
+    /// Pids whose windows have focus, as a focus check answers.
+    pub(crate) focused: Vec<u32>,
     shown: Option<Frame>,
     replies: VecDeque<Input>,
     pub(crate) keys: VecDeque<Input>,
@@ -29,9 +32,12 @@ pub(crate) struct Term {
 
 impl Term {
     /// Opens the screen the way the real adapter does: `ENTER` first.
-    pub(crate) fn new() -> Term {
+    pub(crate) fn new(cols: u16, rows: u16, text_scale: bool) -> Term {
         let mut t = Term {
-            screen: Screen::new(COLS, ROWS),
+            screen: Screen::new(cols, rows),
+            window: (cols, rows),
+            caps: Caps { text_scale },
+            focused: Vec::new(),
             shown: None,
             replies: VecDeque::new(),
             keys: VecDeque::new(),
@@ -40,6 +46,16 @@ impl Term {
         };
         t.write(ENTER);
         t
+    }
+
+    /// The window becomes `cols` x `rows` and the terminal reports it, as mode 2048 does. The
+    /// screen starts again blank at the new size, as a resized terminal's does, and the next
+    /// frame is painted whole.
+    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
+        self.window = (cols, rows);
+        self.screen = Screen::new(cols, rows);
+        self.write(ENTER);
+        self.keys.push_back(Input::Resize { cols, rows });
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
@@ -55,11 +71,11 @@ impl Term {
 
 impl Terminal for Term {
     fn size(&self) -> (u16, u16) {
-        (COLS, ROWS)
+        self.window
     }
 
     fn caps(&self) -> Caps {
-        Caps::default()
+        self.caps
     }
 
     fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {
@@ -87,8 +103,13 @@ impl Terminal for Term {
         self.replies.push_back(Input::Switched { pid, result });
     }
 
-    fn request_focused(&mut self, _pids: &[u32]) {
-        self.replies.push_back(Input::Focused { pids: Vec::new() });
+    fn request_focused(&mut self, pids: &[u32]) {
+        let pids = pids
+            .iter()
+            .copied()
+            .filter(|p| self.focused.contains(p))
+            .collect();
+        self.replies.push_back(Input::Focused { pids });
     }
 
     fn remote_status(&self) -> Option<String> {

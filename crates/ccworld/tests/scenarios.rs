@@ -20,6 +20,21 @@ mod rules;
 #[path = "scenarios/screens.rs"]
 mod screens;
 
+/// One story through every visible effect on the app's own clock.
+#[cfg(test)]
+#[path = "scenarios/effects.rs"]
+mod effects;
+
+/// Stories for the settings screen's saving, hand edits and keys.
+#[cfg(test)]
+#[path = "scenarios/settings.rs"]
+mod settings;
+
+/// Stories for the window and the terminal.
+#[cfg(test)]
+#[path = "scenarios/terminal.rs"]
+mod terminal;
+
 /// Stories for the states a fleet can be in.
 #[cfg(test)]
 #[path = "scenarios/states.rs"]
