@@ -373,3 +373,40 @@ fn a_shrink_stays_in_its_class_and_stops_at_its_time_limit() {
     let late = reduce_with(start.clone(), &fake, Duration::ZERO);
     assert_eq!(late.steps, start.steps);
 }
+
+#[test]
+fn a_replay_names_the_seed_and_prints_the_shrunk_steps_and_ten_lines_of_message() {
+    let profile = Profile {
+        steps: 30,
+        wait: 4_000,
+        huge: 8,
+    };
+    let long = (1..=15)
+        .map(|i| format!("row {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let fake = |steps: &[Step]| {
+        steps
+            .iter()
+            .any(|s| matches!(s, Step::Wait(_)))
+            .then(|| format!("rule 4: text overdrawn here\n{long}"))
+    };
+    let said = replay_with(5, profile, &fake, Duration::from_secs(60));
+    assert!(
+        said.starts_with("replay: seed=5 rule=rule 4 steps=1\n"),
+        "{said}"
+    );
+    assert!(said.contains("  1. Wait(200)\n"), "{said}");
+    assert!(said.contains("row 9") && !said.contains("row 10"), "{said}");
+    assert_eq!(
+        replay_with(5, profile, &|_| None, Duration::ZERO),
+        "replay: seed=5 breaks no rule\n"
+    );
+}
+
+#[test]
+fn the_replay_seed_comes_from_the_environment() {
+    assert_eq!(replay_seed(&env(&[("HUNT_REPLAY", " 42 ")])), Some(42));
+    assert_eq!(replay_seed(&env(&[("HUNT_REPLAY", "x")])), None);
+    assert_eq!(replay_seed(&env(&[])), None);
+}

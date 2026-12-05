@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::case::{Judged, class_of, rule_of, run_case, take_judged};
 use super::shrink::shrink;
-use super::steps::{Profile, Step, generate, simplify};
+use super::steps::{Profile, Step, generate, rewrites, simplify};
 
 /// What a hunt is told, by `HUNT_*` variables (`make hunt` sets them).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,10 +174,36 @@ pub(crate) fn reduce_with(
     let same = |list: &[Step]| {
         Instant::now() < deadline && run(list).is_some_and(|l| class_of(&l) == class)
     };
-    let steps = shrink(steps, simplify, same, usize::MAX);
+    let steps = shrink(steps, simplify, rewrites, same, usize::MAX);
     let line = run(&steps).unwrap_or(line);
     Found { seed, line, steps }
 }
+
+/// The seed `HUNT_REPLAY` names (`get` is an environment), when it names one.
+pub(crate) fn replay_seed(get: &dyn Fn(&str) -> Option<String>) -> Option<u64> {
+    get("HUNT_REPLAY").and_then(|v| v.trim().parse().ok())
+}
+
+/// What replaying the run `seed` draws says: the shrunk steps of the failure it ends in, at
+/// most `limit` spent shrinking, with at most ten lines of the failure's own message; or that
+/// it breaks nothing.
+pub(crate) fn replay_with(
+    seed: u64,
+    profile: Profile,
+    run: &dyn Fn(&[Step]) -> Option<String>,
+    limit: Duration,
+) -> String {
+    let Some(found) = find_with(seed, profile, run) else {
+        return format!("replay: seed={seed} breaks no rule\n");
+    };
+    let mut found = reduce_with(found, run, limit);
+    let message: Vec<&str> = found.line.lines().take(REPLAY_LINES).collect();
+    found.line = message.join("\n  ");
+    format!("replay: {}", found.describe())
+}
+
+/// The most lines of a failure's message a replay prints.
+const REPLAY_LINES: usize = 10;
 
 /// Runs cases `opts.seed`, `opts.seed + 1`, ... on `opts.threads` threads until `opts.cases`
 /// have run or `opts.secs` have passed (or, with `opts.stop_first`, a failure was found),
