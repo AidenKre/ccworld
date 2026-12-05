@@ -27,11 +27,11 @@ use ccworld::model::notify::Notifier;
 use ccworld::names_file::NamesFile;
 use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
-use ccworld_term::Terminal;
+use ccworld_term::{Caps, Terminal};
 
 use super::oracle::Oracle;
 use super::payload;
-use super::steps::{DirMode, Ev, FileKind, NAMES, SIZE, Step};
+use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, NAMES, SIZE, Step};
 use super::term::HuntTerm;
 use crate::rules::{Tally, Tick, Watch, is_leap};
 
@@ -93,10 +93,17 @@ struct Case {
     /// The number of the question each session last asked; its answer carries the same id.
     asking: Vec<u32>,
     ticks: u64,
+    /// Whether the run is over because the terminal refused a frame.
+    over: bool,
 }
 
 impl Case {
     fn new() -> Case {
+        Case::with_caps(Caps::default())
+    }
+
+    /// A world whose terminal reports `caps`.
+    fn with_caps(caps: Caps) -> Case {
         let tmp = Tmp::new();
         let home = tmp.0.clone();
         let paths = Paths {
@@ -126,22 +133,29 @@ impl Case {
             uid: 0,
             home: String::new(),
         });
+        let mut term = HuntTerm::new(SIZE.0, SIZE.1);
+        term.set_caps(caps);
+        let mut watch = Watch::in_window(SIZE.0, SIZE.1, TICK_MS);
+        watch.set_caps(caps);
+        let mut oracle = Oracle::new(SIZE);
+        oracle.set_caps(caps);
         let case = Case {
             tmp,
             paths,
             now: start(),
             app,
             sources,
-            term: HuntTerm::new(SIZE.0, SIZE.1),
-            watch: Watch::in_window(SIZE.0, SIZE.1, TICK_MS),
+            term,
+            watch,
             fed: 0,
-            oracle: Oracle::new(SIZE),
+            oracle,
             dead,
             names: vec![None; 64],
             tool: vec!["Bash"; 64],
             asked: 0,
             asking: vec![0; 64],
             ticks: 0,
+            over: false,
         };
         case.set_hooks(true);
         case
@@ -216,14 +230,24 @@ impl Case {
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
-        if !self.app.quit_requested() {
-            let ticked = self.app.tick(&mut self.sources, &mut self.term, at);
-            ticked.map_err(|e| format!("tick: the frame could not be presented: {e}"))?;
+        if self.app.quit_requested() {
+            // The app has ended and paints no more: what a resize in the same poll blanked is
+            // never redrawn, and the run's end checks the terminal was given back.
+            self.over = true;
+            return Ok(());
         }
+        let ticked = self.app.tick(&mut self.sources, &mut self.term, at);
+        if self.term.refused() {
+            // The terminal refused the frame on purpose: the app ends, and gives the terminal back.
+            self.over = true;
+            return Ok(());
+        }
+        ticked.map_err(|e| format!("tick: the frame could not be presented: {e}"))?;
         self.oracle.tick();
         self.ticks += 1;
         let known = self.oracle.known();
         self.watch.settings_open(self.app.settings_open());
+        self.watch.all_focused(self.term.focus == FocusMode::Own);
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
             known: known.as_deref(),
@@ -239,7 +263,7 @@ impl Case {
         self.tick(start())?;
         for step in steps {
             self.apply(step)?;
-            if self.app.quit_requested() {
+            if self.app.quit_requested() || self.over {
                 break;
             }
         }
@@ -310,8 +334,10 @@ pub(crate) fn take_judged() -> Judged {
 /// Carries out `steps` on a fresh world; the first rule broken, panic or failure is the answer,
 /// as one line starting `rule N:`, `panic:` or `tick:`. A run that quits stops there.
 pub(crate) fn run_case(steps: &[Step]) -> Option<String> {
+    let scaled = steps.contains(&Step::Fault(Fault::TextScale));
+    let caps = Caps { text_scale: scaled };
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        let mut case = Case::new();
+        let mut case = Case::with_caps(caps);
         let verdict = case.carry_out(steps);
         add_tally(case.watch.tally(), case.oracle.lost_because());
         verdict

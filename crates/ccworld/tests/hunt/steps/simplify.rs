@@ -3,7 +3,7 @@
 //! Must not know: how a step is carried out or which rule a failure broke; the shrinker asks
 //! the run whether a simpler list still fails.
 
-use super::{Line, SIZE, Step, slot_of};
+use super::{Fault, Line, SIZE, Step, slot_of};
 
 /// Simpler versions of a step: smaller numbers, lower slots, the plainest name and seed, a size
 /// nearer the boundary. Every one differs from the step and is smaller by some count, so
@@ -35,6 +35,26 @@ pub(crate) fn simplify(step: &Step) -> Vec<Step> {
                 line: Line::Huge(kb / 2),
             });
         }
+        Step::Bytes { bytes, cut } => {
+            out.extend(
+                smaller_bytes(bytes)
+                    .into_iter()
+                    .map(|bytes| Step::Bytes { bytes, cut: *cut }),
+            );
+            if *cut != 0 {
+                out.push(Step::Bytes {
+                    bytes: bytes.clone(),
+                    cut: 0,
+                });
+            }
+        }
+        Step::Storm(sizes) => out.extend(smaller_storms(sizes).into_iter().map(Step::Storm)),
+        Step::Fault(Fault::Remote(words)) => out.extend(
+            simpler_text(words)
+                .into_iter()
+                .map(|w| Step::Fault(Fault::Remote(w))),
+        ),
+        Step::FocusSession(n) if *n > 0 => out.push(Step::FocusSession(n / 2)),
         _ => {}
     }
     if let Some(plain) = plain_seed(step) {
@@ -42,6 +62,38 @@ pub(crate) fn simplify(step: &Step) -> Vec<Step> {
     }
     if let Some(slot) = slot_of(step).filter(|s| *s > 0) {
         out.push(with_slot(step, slot / 2));
+    }
+    out
+}
+
+/// The largest payload whose every one-byte cut is tried; bigger ones are only halved, because
+/// there are as many cuts as bytes and each is as long as the payload.
+const CUT_EACH_UP_TO: usize = 512;
+
+/// Simpler byte payloads: all of `simpler_bytes` for a short one, only the empty payload and the
+/// two halves for a long one.
+fn smaller_bytes(bytes: &[u8]) -> Vec<Vec<u8>> {
+    if bytes.len() <= CUT_EACH_UP_TO {
+        return simpler_bytes(bytes);
+    }
+    let mid = bytes.len() / 2;
+    vec![Vec::new(), bytes[mid..].to_vec(), bytes[..mid].to_vec()]
+}
+
+/// Simpler storms: each size dropped, then each size made simpler as a resize is.
+fn smaller_storms(sizes: &[(u16, u16)]) -> Vec<Vec<(u16, u16)>> {
+    let mut out = Vec::new();
+    for at in 0..sizes.len() {
+        let mut dropped = sizes.to_vec();
+        dropped.remove(at);
+        out.push(dropped);
+    }
+    for (at, &(c, r)) in sizes.iter().enumerate() {
+        for size in smaller_sizes(c, r) {
+            let mut list = sizes.to_vec();
+            list[at] = size;
+            out.push(list);
+        }
     }
     out
 }

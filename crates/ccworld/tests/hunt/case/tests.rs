@@ -2,6 +2,7 @@
 //! panic is reported.
 
 use super::*;
+use crate::steps::{Fault, FocusMode};
 
 fn busy_with_a_question() -> Vec<Step> {
     vec![
@@ -293,4 +294,154 @@ fn a_notice_repeated_across_a_resize_still_breaks_rule_5() {
     case.term.writes.push(notice);
     let err = case.tick(start() + 400).unwrap_err();
     assert!(err.starts_with("rule 5:"), "{err}");
+}
+
+fn started_and_idle() -> Case {
+    let mut case = Case::new();
+    case.tick(start()).unwrap();
+    case.apply(&Step::Start { slot: 0, name: 0 }).unwrap();
+    case.apply(&Step::Wait(8_000)).unwrap();
+    case
+}
+
+#[test]
+fn a_failed_switch_shows_its_reason_in_a_flash() {
+    let mut case = started_and_idle();
+    case.apply(&Step::Fault(Fault::SwitchFails(true))).unwrap();
+    case.apply(&Step::Press(ccworld_term::Key::Enter)).unwrap();
+    case.apply(&Step::Wait(400)).unwrap();
+    assert!(
+        case.term
+            .screen
+            .find("could not switch: no window answers")
+            .is_some(),
+        "{:?}",
+        case.term.screen.find("could not switch")
+    );
+}
+
+#[test]
+fn a_switch_that_works_leaves_no_flash() {
+    let mut case = started_and_idle();
+    case.apply(&Step::Press(ccworld_term::Key::Enter)).unwrap();
+    case.apply(&Step::Wait(400)).unwrap();
+    assert!(case.term.screen.find("could not switch").is_none());
+}
+
+#[test]
+fn a_click_on_a_notice_that_was_never_sent_changes_nothing_on_screen() {
+    let mut case = started_and_idle();
+    case.apply(&Step::FocusSession(2)).unwrap();
+    case.apply(&Step::Wait(400)).unwrap();
+    assert!(case.term.screen.find("harbour").is_some());
+    assert!(case.term.screen.find("could not switch").is_none());
+}
+
+#[test]
+fn the_remote_words_a_terminal_gives_are_shown() {
+    let mut case = started_and_idle();
+    let words = "no kitty socket";
+    case.apply(&Step::Fault(Fault::Remote(words.into())))
+        .unwrap();
+    case.apply(&Step::Wait(400)).unwrap();
+    assert!(case.term.screen.find(words).is_some());
+}
+
+#[test]
+fn a_refused_frame_ends_the_run_and_the_terminal_is_given_back() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Fault(Fault::PresentFails),
+        Step::Wait(1_000),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+    ];
+    let mut case = Case::new();
+    assert_eq!(case.carry_out(&steps), Ok(()));
+    assert!(case.over);
+    assert!(!case.term.screen.alt_screen());
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_terminal_that_scales_text_keeps_every_rule_in_a_fine_window() {
+    let steps = [
+        Step::Fault(Fault::TextScale),
+        Step::Start { slot: 0, name: 0 },
+        Step::Resize(272, 80),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Permission,
+        },
+        Step::Wait(8_000),
+        Step::Resize(273, 81),
+        Step::Wait(1_000),
+        Step::Resize(271, 79),
+        Step::Wait(1_000),
+    ];
+    let _ = take_judged();
+    assert_eq!(run_case(&steps), None);
+    // The fine picture is found and held to rule 4 on every tick; the model is read again once the
+    // window is back to the coarse picture.
+    let tally = take_judged().tally;
+    assert!(tally.fleet > 40 && tally.judged >= 1, "{tally:?}");
+    assert!(tally.judged * 3 < tally.fleet, "{tally:?}");
+}
+
+#[test]
+fn bytes_in_cuts_a_storm_and_every_fault_keep_every_rule() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Bytes {
+            bytes: b"\x1b[A\x1bx\xe6\xb8\xafjk\xff\x9b2J".to_vec(),
+            cut: 5,
+        },
+        Step::Storm(vec![(150, 45), (100, 30), (150, 45)]),
+        Step::Wait(600),
+        Step::Storm(vec![(136, 40), (140, 41), (136, 40)]),
+        Step::Fault(Fault::Focus(FocusMode::Own)),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Permission,
+        },
+        Step::Wait(2_000),
+        Step::Fault(Fault::Focus(FocusMode::Never)),
+        Step::Fault(Fault::NotifyFails(true)),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Stop,
+        },
+        Step::FocusSession(0),
+        Step::Wait(8_000),
+        Step::Bytes {
+            bytes: b"\x1b".to_vec(),
+            cut: 1,
+        },
+        Step::Wait(1_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_paste_that_quits_ends_the_run_with_the_terminal_given_back() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Bytes {
+            bytes: b"jjjq".to_vec(),
+            cut: 3,
+        },
+        Step::Wait(2_000),
+        Step::Resize(150, 45),
+    ];
+    assert_eq!(run_case(&steps), None);
 }
