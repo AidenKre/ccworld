@@ -15,6 +15,16 @@ use world::{PANEL_ROW, SID, State, World, iso, start};
 #[cfg(test)]
 mod rules;
 
+/// Stories for the keys: Tab, rename and settings.
+#[cfg(test)]
+#[path = "scenarios/screens.rs"]
+mod screens;
+
+/// Stories for the states a fleet can be in.
+#[cfg(test)]
+#[path = "scenarios/states.rs"]
+mod states;
+
 /// The world each story runs in. `cfg(test)` marks it as test support, where the bar lets an
 /// unwrap fail a story as it would fail a test.
 #[cfg(test)]

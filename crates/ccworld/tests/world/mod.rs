@@ -31,7 +31,7 @@ const COLS: u16 = 136;
 const ROWS: u16 = 40;
 /// The panel's top border, which names the selected session and its state.
 pub(super) const PANEL_ROW: u16 = ROWS - 3;
-const PID: u32 = 41;
+pub(super) const PID: u32 = 41;
 pub(super) const SID: &str = "5e55a0a1-7c3b-4d2e-9f00-00000000c0de";
 const CWD: &str = "/srv/harbour";
 
@@ -75,6 +75,26 @@ impl Drop for Tmp {
     }
 }
 
+/// The app and its sources as ccworld starts them over `paths`, reading what is on disk.
+fn launch(paths: &Paths) -> (App, Sources) {
+    let born = start() - 60_000;
+    let probe: Probe = Box::new(move |pids, _| pids.iter().map(|&p| (p, born / 1000)).collect());
+    let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
+    let names = NamesFile::load(paths.names_file());
+    let app = App::new(AppParts {
+        fleet: Fleet::new(names.all(), start()),
+        names,
+        notifier: Notifier::new(start()),
+        started_ms: start(),
+        date: Box::new(|_| None),
+        prefs: PrefsFile::load(paths.prefs_file()),
+        // The owner of what the world wrote, as the settings file's owner check expects.
+        uid: fs::metadata(&paths.home).unwrap().uid(),
+        home: String::new(),
+    });
+    (app, sources)
+}
+
 mod report;
 mod term;
 use report::report;
@@ -110,21 +130,7 @@ impl World {
             home,
         };
         fs::create_dir_all(&paths.state_dir).unwrap();
-        let born = start() - 60_000;
-        let probe: Probe =
-            Box::new(move |pids, _| pids.iter().map(|&p| (p, born / 1000)).collect());
-        let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
-        let names = NamesFile::load(paths.names_file());
-        let app = App::new(AppParts {
-            fleet: Fleet::new(names.all(), start()),
-            names,
-            notifier: Notifier::new(start()),
-            started_ms: start(),
-            date: Box::new(|_| None),
-            prefs: PrefsFile::load(paths.prefs_file()),
-            uid: 0,
-            home: String::new(),
-        });
+        let (app, sources) = launch(&paths);
         let w = World {
             tmp,
             paths,
@@ -146,12 +152,40 @@ impl World {
 
     /// Writes the session file in Claude Code's key order.
     pub(super) fn session(&self, status: &str, updated_ms: u64) {
+        self.other_session(PID, SID, "harbour", status, updated_ms);
+    }
+
+    /// Writes the session file of session `id` (process `pid`), as `session` does for the first.
+    pub(super) fn other_session(
+        &self,
+        pid: u32,
+        id: &str,
+        name: &str,
+        status: &str,
+        updated_ms: u64,
+    ) {
         let born = start() - 60_000;
         let text = format!(
-            r#"{{"pid":{PID},"sessionId":"{SID}","cwd":"{CWD}","startedAt":{born},"procStart":"Fri Jan  2 02:59:00 2026","version":"2.1.335","peerProtocol":1,"kind":"interactive","entrypoint":"cli","name":"harbour","nameSource":"derived","nameSince":{born},"status":"{status}","updatedAt":{updated_ms},"statusUpdatedAt":{updated_ms}}}"#
+            r#"{{"pid":{pid},"sessionId":"{id}","cwd":"/srv/{name}","startedAt":{born},"procStart":"Fri Jan  2 02:59:00 2026","version":"2.1.335","peerProtocol":1,"kind":"interactive","entrypoint":"cli","name":"{name}","nameSource":"derived","nameSince":{born},"status":"{status}","updatedAt":{updated_ms},"statusUpdatedAt":{updated_ms}}}"#
         );
-        let file = self.paths.sessions_dir().join(format!("{PID}.json"));
+        let file = self.paths.sessions_dir().join(format!("{pid}.json"));
         write(&file, &text);
+    }
+
+    /// Quits and starts ccworld again over the same directories at the world's time, with a
+    /// fresh terminal and watch; what it kept on disk is all it knows.
+    pub(super) fn restart(&mut self) {
+        self.close();
+        (self.app, self.sources) = launch(&self.paths);
+        self.term = Term::new();
+        self.watch = Watch::new(COLS, ROWS, TICK_MS);
+        self.fed = 0;
+        self.truth = None;
+    }
+
+    /// Removes a session's file, as Claude Code does when its process exits.
+    pub(super) fn remove_session(&self, pid: u32) {
+        fs::remove_file(self.paths.sessions_dir().join(format!("{pid}.json"))).unwrap();
     }
 
     /// The session's transcript path, where Claude Code would keep it.
