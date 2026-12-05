@@ -13,6 +13,7 @@ use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
+use crate::world::dory::Crews;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
@@ -124,6 +125,27 @@ pub struct Composer {
     encoder: Encoder,
 }
 
+/// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
+/// last, so the boxes the scene returns start with `placed`'s, in order. A ghost is marked
+/// underway first, as it is sailing: that stows its dories instead of letting it keep a crew.
+fn with_crews(
+    crews: &mut Crews,
+    placed: &[Placed],
+    ghosts: Vec<ShipDraw>,
+    t_ms: u64,
+) -> Vec<ShipDraw> {
+    let mut sprites: Vec<_> = placed
+        .iter()
+        .map(|p| p.draw.clone())
+        .chain(ghosts.into_iter().map(|mut g| {
+            g.fx.underway = true;
+            g
+        }))
+        .collect();
+    crews.advance(&mut sprites, t_ms);
+    sprites
+}
+
 impl Composer {
     /// A composer that has drawn nothing yet.
     #[must_use]
@@ -162,12 +184,7 @@ impl Composer {
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
         let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
-        // Ghosts go last, so the boxes the scene returns start with `placed`'s, in order.
-        let sprites: Vec<_> = placed
-            .iter()
-            .map(|p| p.draw.clone())
-            .chain(ghosts)
-            .collect();
+        let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let scene = scene_for(&mut self.scenes, i32::from(k));
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed

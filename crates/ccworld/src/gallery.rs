@@ -13,6 +13,7 @@
 mod backdrop;
 mod compose;
 mod distress;
+mod dory;
 mod entries;
 mod fleet_draw;
 mod font;

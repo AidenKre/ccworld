@@ -105,6 +105,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_crop_shows_the_sea_gradient_from_the_row_below_the_horizon() {
+        let px = &frames()[0].px;
+        assert_eq!(px[0], Rgb::new(15, 30, 57));
+        assert_eq!(px[59 * 70], Rgb::new(13, 26, 51));
+    }
+
+    #[test]
     fn the_ship_changes_through_the_sweep_and_then_holds_its_new_ports() {
         let all = frames();
         assert_eq!(all.len(), 10);

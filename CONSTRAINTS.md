@@ -126,7 +126,7 @@ under `/usr/bin/time -l`; `ccworld hook` with HOME in a temporary directory.
 | Changed cells per frame | mean 1,362 (6.3% of 21,760), p95 2,507 (budget: mean at most 10%) | must not grow |
 | Output bytes per frame (bench) | mean 39,139, p95 80,112, max 357,574 (budget: mean under 40 KB = 40,000 B; met) | must not grow |
 | Output bytes per frame (live, 20 sessions) | mean 39,927 to 39,964, p95 86,907, p99 239,972, max 359,514 over 3 runs | must not grow |
-| Process CPU, live bench 60 s | 1.14 to 1.30 s of CPU in 59.9 s = 1.90% to 2.17% of a core, mean 2.05%, over 3 runs (budget: under 2%; OVER in 2 of 3; the run includes the 100-frame bench and reading the 20 x 2 MiB transcripts at start; `main` before task fu11 measured 2.25 to 2.29 s = 3.8% alongside) | must not grow |
+| Process CPU, live bench 60 s | 1.02 to 1.26 s of CPU in 60 s = 1.7% to 2.1% of a core, mean 1.93%, over 3 interleaved runs of task fu12 (main alongside: 1.25 to 1.35 s, mean 2.18%; budget: under 2%; OVER in 1 of 3; load average about 3; the session cache took 11%, and what is left is compose, `Encoder::encode` about a fifth of the busy samples; task fu11 had measured 1.90% to 2.17%; the run includes the 100-frame bench and reading the 20 x 2 MiB transcripts at start; `main` before task fu11 measured 2.25 to 2.29 s = 3.8% alongside) | must not grow |
 | Peak RSS, live bench 60 s | 26.5 to 26.9 MB over 3 runs (sampled 17.7 to 25.2 MB while running; flat) | must not grow |
 | First frame, 20 x 2 MiB transcripts | 141 to 147 ms (budget: at most 500 ms) | must not grow |
 | `ccworld hook`, 5 MB payload | median 8.3 ms, max 10.9 ms over 10 runs (budget: at most 50 ms) | must not grow |
