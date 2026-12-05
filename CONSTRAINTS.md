@@ -133,7 +133,7 @@ under `/usr/bin/time -l`; `ccworld hook` with HOME in a temporary directory.
 | `ccworld hook`, 20 calls/s for 60 s (1,200 calls of 1.7 KB, 4 sessions) | per call mean 8.61 ms, p99 12.45 ms, max 13.32 ms; 6.35 s CPU in all; 175,800 bytes written; 1,200 of 1,200 lines intact | must not grow |
 | JSON, one 4 MiB string-heavy line | 3,051 to 3,110 us (budget: at most 40 ms) | must not grow |
 | JSON, 10,000 lines of 320 B | 5,129 to 5,393 us (budget: at most 20 ms) | must not grow |
-| `make check-task` wall time | 22 s (first run in a new worktree), 9 s and 9 s through the shared queue, load average about 2, for a one-file change to `model::notify` (budget: under 90 s; met). A change to a crate root or to `gallery` also runs `gallery::tests::run_writes_a_gif_per_entry_and_the_page_the_same_every_time`, which alone took 399 s of the lib suite's 402 s on the same machine (OVER) | must stay under 90 s |
+| `make check-task` wall time | 69 s through the shared queue (queued 0 s, load average about 3.2) for a one-line change to `model::notify`, measured 2026-12-05 on the tree of PR 51 (budget: under 90 s; met). The lib suite alone, from CI's logs of that tree: 75.6 s in test-macos and 138.5 s in check-full (which runs it under coverage). The earlier "399 s OVER" for the gallery test was before PR 44 and no longer holds | must stay under 90 s |
 
 ## Not applicable
 
