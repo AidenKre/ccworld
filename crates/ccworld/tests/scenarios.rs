@@ -20,6 +20,11 @@ mod rules;
 #[path = "scenarios/screens.rs"]
 mod screens;
 
+/// Stories for the window and the terminal.
+#[cfg(test)]
+#[path = "scenarios/terminal.rs"]
+mod terminal;
+
 /// Stories for the states a fleet can be in.
 #[cfg(test)]
 #[path = "scenarios/states.rs"]

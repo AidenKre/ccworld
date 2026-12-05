@@ -116,6 +116,9 @@ pub(super) struct World {
     pub(super) term: Term,
     /// Every tick's bytes and the rules kept over them.
     watch: Watch,
+    /// The size of the screen and whether text can be scaled, kept for a restart.
+    size: (u16, u16),
+    text_scale: bool,
     /// How many of the terminal's writes the rules have seen.
     fed: usize,
     /// What the story knows the session is, when it knows.
@@ -130,6 +133,17 @@ impl World {
     /// A world at `start()` with one session file, `status` since `updated_ms`, and ccworld's
     /// hooks in the settings when `hooks` is set. Nothing has ticked yet.
     pub(super) fn new(status: &str, updated_ms: u64, hooks: bool) -> World {
+        World::sized(status, updated_ms, hooks, (COLS, ROWS), false)
+    }
+
+    /// Like `new` in a window of `size` (columns, rows), with text sizing when `text_scale`.
+    pub(super) fn sized(
+        status: &str,
+        updated_ms: u64,
+        hooks: bool,
+        size: (u16, u16),
+        text_scale: bool,
+    ) -> World {
         let tmp = Tmp::new();
         let home = tmp.0.clone();
         let paths = Paths {
@@ -146,8 +160,10 @@ impl World {
             now: Cell::new(start()),
             app,
             sources,
-            term: Term::new(),
-            watch: Watch::new(COLS, ROWS, TICK_MS),
+            term: Term::new(size.0, size.1, text_scale),
+            watch: Watch::new(size.0, size.1, TICK_MS),
+            size,
+            text_scale,
             fed: 0,
             truth: None,
             event_next: false,
@@ -188,9 +204,18 @@ impl World {
     pub(super) fn restart(&mut self) {
         self.close();
         (self.app, self.sources) = launch(&self.paths);
-        self.term = Term::new();
-        self.watch = Watch::new(COLS, ROWS, TICK_MS);
+        self.term = Term::new(self.size.0, self.size.1, self.text_scale);
+        self.watch = Watch::new(self.size.0, self.size.1, TICK_MS);
         self.fed = 0;
+    }
+
+    /// The window becomes `cols` x `rows`: the terminal reports it, and the rules start over on
+    /// the new, blank screen.
+    pub(super) fn resize(&mut self, cols: u16, rows: u16) {
+        self.term.resize(cols, rows);
+        self.watch = Watch::new(cols, rows, TICK_MS);
+        self.fed = self.term.writes.len() - 1;
+        self.size = (cols, rows);
     }
 
     /// The renames on disk now, read as a restart reads them.
@@ -392,6 +417,6 @@ impl World {
 
     /// The whole screen, for `E2E_VERBOSE=1`.
     fn shown(&self) -> String {
-        (0..ROWS).map(|r| self.row(r) + "\n").collect()
+        (0..self.size.1).map(|r| self.row(r) + "\n").collect()
     }
 }
