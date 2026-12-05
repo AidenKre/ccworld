@@ -135,7 +135,7 @@ pub struct Encoder {
 impl Encoder {
     /// Writes the canvas as [`encode`] describes. A cell shows its pixels as [`two_colours`]
     /// splits them. A cell whose pixels are those it had when last encoded keeps its glyph and
-    /// colours, and so does one whose new split draws exactly as before. Otherwise of the two
+    /// colours, and so does one whose new split draws as before to within 2 in each channel. Otherwise of the two
     /// ways to draw a split, the glyph and its complement's with the colours exchanged, the one
     /// sharing more colours with the cell worked out before it is taken (the glyph's own on a
     /// tie), and a space takes that cell's foreground, so the terminal changes colour less
@@ -202,8 +202,21 @@ fn pack(two: [Rgb; 2]) -> u64 {
     })
 }
 
+/// Most a channel may differ for two colours to count as the same: under 1% of the range, which
+/// no eye tells apart, while a slow shimmer of the sea or sky moves cells by this much every
+/// frame and each such cell costs about 30 bytes to redraw.
+const NEAR: u8 = 2;
+
+/// Whether drawings `a` and `b` have one glyph and colours within [`NEAR`] of each other.
+fn near(a: Drawing, b: Drawing) -> bool {
+    let close = |x: Rgb, y: Rgb| {
+        x.r.abs_diff(y.r) <= NEAR && x.g.abs_diff(y.g) <= NEAR && x.b.abs_diff(y.b) <= NEAR
+    };
+    a.0 == b.0 && close(a.1, b.1) && close(a.2, b.2)
+}
+
 /// The drawing of the split `(pattern, hi, lo)`: `old` when it is one of the two ways to draw
-/// it, else the way sharing more of the colours `pen` holds, with a space in `pen`'s
+/// it, give or take [`NEAR`] in each channel, else the way sharing more of the colours `pen` holds, with a space in `pen`'s
 /// foreground.
 fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawing {
     let (pattern, hi, lo) = split;
@@ -227,10 +240,11 @@ fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawi
         (shared, (ch, fg, bg))
     };
     let mut best = score(first);
-    for way in std::iter::once(first).chain(second) {
-        if old == way {
-            return way;
-        }
+    if std::iter::once(first)
+        .chain(second)
+        .any(|way| near(old, way))
+    {
+        return old;
     }
     if let Some(way) = second {
         let (shared, drawing) = score(way);

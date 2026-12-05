@@ -195,6 +195,41 @@ fn a_rarely_drawn_block_is_never_turned_back_to_its_own_glyph() {
     assert_eq!(f.get(1, 0), Some(glyph(octant_char(0xFE).0, BLACK, WHITE)));
 }
 
+/// Encodes a 2 x 4 canvas of the left half `a`, right half `b`, then the same with `a2`, `b2`,
+/// and gives the cell the second time.
+fn recoloured(first: (Rgb, Rgb), second: (Rgb, Rgb)) -> Cell {
+    let half = |(a, b): (Rgb, Rgb)| canvas(2, 4, move |x, _| if x == 0 { a } else { b });
+    let mut enc = Encoder::default();
+    let mut f = Frame::new(1, 1, glyph('.', RED, RED));
+    enc.encode(&half(first), &mut f, 0, 0);
+    enc.encode(&half(second), &mut f, 0, 0);
+    f.get(0, 0).unwrap()
+}
+
+#[test]
+fn a_shimmer_of_two_in_a_channel_leaves_the_cell_as_it_was() {
+    let (a, b) = (Rgb::new(100, 100, 100), Rgb::new(10, 10, 10));
+    for (dr, dg, db) in [(2, 0, 0), (0, 2, 0), (0, 0, 2)] {
+        let (da, db_) = (Rgb::new(100 + dr, 100 + dg, 100 + db), Rgb::new(10, 10, 10));
+        assert_eq!(recoloured((a, b), (da, db_)), glyph('▌', a, b));
+        let (da, db_) = (Rgb::new(100, 100, 100), Rgb::new(10 + dr, 10 + dg, 10 + db));
+        assert_eq!(recoloured((a, b), (da, db_)), glyph('▌', a, b));
+        let (da, db_) = (Rgb::new(100 - dr, 100 - dg, 100 - db), Rgb::new(10, 10, 10));
+        assert_eq!(recoloured((a, b), (da, db_)), glyph('▌', a, b));
+    }
+}
+
+#[test]
+fn a_change_of_three_in_a_channel_is_drawn() {
+    let (a, b) = (Rgb::new(100, 100, 100), Rgb::new(10, 10, 10));
+    for (dr, dg, db) in [(3, 0, 0), (0, 3, 0), (0, 0, 3)] {
+        let moved = Rgb::new(100 + dr, 100 + dg, 100 + db);
+        assert_eq!(recoloured((a, b), (moved, b)), glyph('▌', moved, b));
+        let moved = Rgb::new(10 + dr, 10 + dg, 10 + db);
+        assert_eq!(recoloured((a, b), (a, moved)), glyph('▌', a, moved));
+    }
+}
+
 #[test]
 fn a_cell_is_redrawn_when_any_one_channel_of_any_one_pixel_changes() {
     let black = canvas(2, 4, |_, _| BLACK);
