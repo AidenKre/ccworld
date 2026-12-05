@@ -1,0 +1,227 @@
+//! The rules about what a person reads on the screen: a blocked session shows as blocked,
+//! the views of a session agree, and the picture stays off the HUD (rules 2 to 4). They read
+//! words, so they hold for any run that has a screen.
+//!
+//! Must not know: how the screen was written, or the app's types.
+
+use ccworld_term::testutil::Screen;
+
+/// What the model says a session is doing, as a person would tell the states apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+    /// At sea.
+    Working,
+    /// Resting at anchor, unvisited or visited.
+    Idle,
+    /// Waiting for a permission, an answer or a plan's approval.
+    Blocked,
+    /// A turn finished and not yet looked at.
+    Done,
+    /// The plan's limit was hit.
+    Limit,
+    /// The turn ended in an error.
+    Error,
+}
+
+impl State {
+    /// Whether the person is being asked to act, as the top bar counts "need you".
+    fn needs_you(self) -> bool {
+        matches!(self, State::Blocked | State::Done | State::Error)
+    }
+
+    /// Whether entering the state is an event that may send a notice.
+    pub(crate) fn is_event(self) -> bool {
+        self.needs_you() || self == State::Limit
+    }
+
+    /// The words that follow the name under the ship; none for the quiet states.
+    fn label_words(self) -> &'static [&'static str] {
+        match self {
+            State::Working | State::Idle => &[],
+            State::Blocked => &["question", "permission", "plan"],
+            State::Done => &["done"],
+            State::Limit => &["limit"],
+            State::Error => &["error"],
+        }
+    }
+
+    /// The words the panel's first line starts with.
+    fn panel_words(self) -> &'static [&'static str] {
+        match self {
+            State::Working => &["working"],
+            State::Idle => &["idle"],
+            State::Blocked => &["wants", "asks", "plan ready"],
+            State::Done => &["finished"],
+            State::Limit => &["limit"],
+            State::Error => &["error"],
+        }
+    }
+}
+
+/// One session as the model has it.
+#[derive(Clone, Debug)]
+pub(crate) struct Known {
+    /// The name shown under the ship and on the panel.
+    pub(crate) name: String,
+    /// What it is doing.
+    pub(crate) state: State,
+    /// Whether the panel describes it.
+    pub(crate) selected: bool,
+}
+
+/// Every state word a label can carry, to find one that must not be there.
+const ALL_WORDS: [&str; 6] = ["question", "permission", "plan", "done", "error", "limit"];
+
+/// The rows between the top bar and the panel, where ships and labels are.
+fn picture_rows(screen: &Screen, (_, rows): (usize, usize)) -> Vec<String> {
+    (1..rows.saturating_sub(3))
+        .filter_map(|r| u16::try_from(r).ok())
+        .map(|r| screen.row_text(r))
+        .collect()
+}
+
+/// The panel's title row, which names the selected session and says what it does.
+fn panel_row(screen: &Screen, (_, rows): (usize, usize)) -> String {
+    u16::try_from(rows.saturating_sub(3)).map_or_else(|_| String::new(), |r| screen.row_text(r))
+}
+
+/// Rule 2: a blocked session shows its ship's label with what it waits for and, when selected,
+/// the panel says so.
+pub(crate) fn blocked_shows(
+    screen: &Screen,
+    size: (usize, usize),
+    known: &[Known],
+) -> Result<(), String> {
+    let rows = picture_rows(screen, size);
+    for k in known.iter().filter(|k| k.state == State::Blocked) {
+        let labelled = rows.iter().any(|r| has_word(r, &k.name, k.state));
+        if !labelled {
+            return Err(format!("rule 2: blocked {:?} has no blocked label", k.name));
+        }
+        if k.selected && !panel_says(&panel_row(screen, size), &k.name, k.state) {
+            return Err(format!(
+                "rule 2: the panel does not say {:?} is blocked",
+                k.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `row` holds `name` followed by one of the state's label words.
+fn has_word(row: &str, name: &str, state: State) -> bool {
+    state
+        .label_words()
+        .iter()
+        .any(|w| row.contains(&format!("{name} {w}")))
+}
+
+/// Whether the panel row names the session and then one of the state's panel words.
+fn panel_says(row: &str, name: &str, state: State) -> bool {
+    state
+        .panel_words()
+        .iter()
+        .any(|w| row.contains(&format!("{name} ── {w}")))
+}
+
+/// The count written before `noun` in `text`, as in `3 sessions`.
+fn count_before(text: &str, noun: &str) -> Option<usize> {
+    let head = text.split(noun).next().filter(|h| h.len() < text.len())?;
+    head.rsplit(|c: char| !c.is_ascii_digit() && c != ' ')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Rule 3: the ship's label, the panel and the top bar tell the same story, and the top bar's
+/// totals are the sessions the model has.
+pub(crate) fn views_agree(
+    screen: &Screen,
+    size: (usize, usize),
+    known: &[Known],
+) -> Result<(), String> {
+    let bar = screen.row_text(0);
+    let total = count_before(&bar, " session");
+    if total != Some(known.len()) {
+        return Err(format!(
+            "rule 3: top bar counts {total:?} sessions, the model has {}",
+            known.len()
+        ));
+    }
+    let need = known.iter().filter(|k| k.state.needs_you()).count();
+    if count_before(&bar, " need you") != Some(need) {
+        return Err(format!(
+            "rule 3: top bar does not say {need} need you: {bar:?}"
+        ));
+    }
+    let rows = picture_rows(screen, size);
+    for k in known {
+        if k.state.label_words().is_empty() {
+            let wrong = ALL_WORDS.iter().find(|w| {
+                let said = format!("{} {w}", k.name);
+                rows.iter().any(|r| r.contains(&said))
+            });
+            if let Some(w) = wrong {
+                return Err(format!(
+                    "rule 3: {:?} is {:?} but its label says {w}",
+                    k.name, k.state
+                ));
+            }
+        } else if k.state != State::Blocked && !rows.iter().any(|r| has_word(r, &k.name, k.state)) {
+            return Err(format!(
+                "rule 3: {:?} is {:?} but no label says so",
+                k.name, k.state
+            ));
+        }
+        if k.selected && !panel_says(&panel_row(screen, size), &k.name, k.state) {
+            return Err(format!(
+                "rule 3: the panel does not say {:?} is {:?}",
+                k.name, k.state
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `ch` is a glyph of the picture: octants, sextants or block elements. The rename
+/// prompt's cursor `▏` (U+258F) is a block element the picture never draws.
+fn is_picture(ch: char) -> bool {
+    ch != '\u{258F}'
+        && matches!(u32::from(ch), 0x2580..=0x259F | 0x1FB00..=0x1FB3B | 0x1CD00..=0x1CDE5)
+}
+
+/// Rule 4, "text stays intact": no HUD character is replaced by the picture. The sea shows
+/// through the blank cells of the top bar, so there a run of fewer than `GAP` backdrop cells
+/// between two text cells is a character that was overwritten (the bar's own gaps are `GAP`
+/// wide or more); the panel's three rows are all text, frame included. A write outside the
+/// screen is rule 1's, since the strict screen rejects it.
+pub(crate) fn hud_is_clear(screen: &Screen, (cols, rows): (usize, usize)) -> Result<(), String> {
+    const GAP: usize = 3;
+    let text = |row: usize, col: usize| {
+        let cell = screen.cells().get(row * cols + col).copied().flatten();
+        cell.is_some_and(|(ch, ..)| !is_picture(ch))
+    };
+    let mut run = 0;
+    let mut seen_text = false;
+    for col in 0..cols {
+        if text(0, col) {
+            if seen_text && (1..GAP).contains(&run) {
+                return Err(format!(
+                    "rule 4: the top bar's text is overdrawn before col {col}"
+                ));
+            }
+            (seen_text, run) = (true, 0);
+        } else {
+            run += 1;
+        }
+    }
+    for row in rows.saturating_sub(3)..rows {
+        if let Some(col) = (0..cols).find(|&c| !text(row, c)) {
+            return Err(format!(
+                "rule 4: the panel is overdrawn at row {row} col {col}"
+            ));
+        }
+    }
+    Ok(())
+}
