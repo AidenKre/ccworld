@@ -29,6 +29,7 @@ use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
 use ccworld_term::Terminal;
 
+use super::cover::{Cover, Seen};
 use super::oracle::Oracle;
 use super::payload;
 use super::steps::{DirMode, Ev, FileKind, NAMES, SIZE, Step};
@@ -93,6 +94,10 @@ struct Case {
     /// The number of the question each session last asked; its answer carries the same id.
     asking: Vec<u32>,
     ticks: u64,
+    /// What the run reached, for the hunt's coverage report.
+    cover: Cover,
+    /// What the last tick showed, so that a row is counted when it is entered.
+    seen: Seen,
 }
 
 impl Case {
@@ -142,6 +147,8 @@ impl Case {
             asked: 0,
             asking: vec![0; 64],
             ticks: 0,
+            cover: Cover::default(),
+            seen: Seen::default(),
         };
         case.set_hooks(true);
         case
@@ -224,6 +231,7 @@ impl Case {
             self.watch.enter();
         }
         self.ticks += 1;
+        self.observe(at);
         let known = self.oracle.known();
         self.watch.settings_open(self.app.settings_open());
         let verdict = self.watch.check(&Tick {
@@ -234,6 +242,14 @@ impl Case {
         });
         self.fed = self.term.writes.len();
         verdict
+    }
+
+    /// Counts what this tick entered, for the coverage report.
+    fn observe(&mut self, at: u64) {
+        let states: Vec<_> = (0..64).map(|slot| self.oracle.state_of(slot)).collect();
+        let overlays = (self.app.settings_open(), self.app.flash(at).is_some());
+        let size = Terminal::size(&self.term);
+        self.seen.observe(&mut self.cover, &states, overlays, size);
     }
 
     /// Every step, then the terminal given back; the first rule broken is the answer.
@@ -265,12 +281,15 @@ pub(crate) struct Judged {
     pub(crate) tally: Tally,
     /// Runs in which the oracle gave up, by reason.
     pub(crate) lost: BTreeMap<&'static str, u64>,
+    /// What the runs reached.
+    pub(crate) cover: Cover,
 }
 
 impl Judged {
     /// These runs and `more` together.
     pub(crate) fn plus(mut self, more: Judged) -> Judged {
         self.tally = self.tally.plus(more.tally);
+        self.cover = self.cover.plus(more.cover);
         for (why, n) in more.lost {
             *self.lost.entry(why).or_insert(0) += n;
         }
@@ -284,10 +303,11 @@ thread_local! {
 }
 
 /// Adds a run's tally, and the reason its oracle gave up if it did, to this thread's.
-fn add_tally(tally: Tally, lost: Option<&'static str>) {
+fn add_tally(tally: Tally, lost: Option<&'static str>, cover: Cover) {
     let mut run = Judged {
         tally,
         lost: BTreeMap::new(),
+        cover,
     };
     if let Some(why) = lost {
         run.lost.insert(why, 1);
@@ -303,6 +323,16 @@ pub(crate) fn add_judged(run: Judged) {
     });
 }
 
+thread_local! {
+    /// Why the oracle of this thread's last run gave up, if it did.
+    static LOST: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Why the oracle of this thread's last run gave up, if it did.
+pub(crate) fn last_lost() -> Option<&'static str> {
+    LOST.with(std::cell::Cell::get)
+}
+
 /// What the rules judged in this thread's runs since the last call. A shrunk failure's
 /// replays count too.
 pub(crate) fn take_judged() -> Judged {
@@ -312,10 +342,16 @@ pub(crate) fn take_judged() -> Judged {
 /// Carries out `steps` on a fresh world; the first rule broken, panic or failure is the answer,
 /// as one line starting `rule N:`, `panic:` or `tick:`. A run that quits stops there.
 pub(crate) fn run_case(steps: &[Step]) -> Option<String> {
+    LOST.with(|l| l.set(None));
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let mut case = Case::new();
         let verdict = case.carry_out(steps);
-        add_tally(case.watch.tally(), case.oracle.lost_because());
+        LOST.with(|l| l.set(case.oracle.lost_because()));
+        add_tally(
+            case.watch.tally(),
+            case.oracle.lost_because(),
+            std::mem::take(&mut case.cover),
+        );
         verdict
     }));
     match outcome {
