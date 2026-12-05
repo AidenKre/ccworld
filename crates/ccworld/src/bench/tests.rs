@@ -300,6 +300,20 @@ fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
     changed.iter().sum::<u64>() * 1000 / (changed.len() as u64 * cells)
 }
 
+/// Pinned means, in tenths of a percent of the cells, of the settled full fleet.
+const PIN_FINE: u64 = 63;
+/// As `PIN_FINE`, for the coarse size.
+const PIN_COARSE: u64 = 78;
+
+#[test]
+fn the_full_fleet_at_the_plan_limit_writes_under_forty_thousand_bytes_a_frame() {
+    for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
+        let (_, bytes, _) = settled(cols, rows, Caps { text_scale });
+        let mean = bytes.iter().sum::<u64>() / bytes.len() as u64;
+        assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
+    }
+}
+
 #[test]
 fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
     let run = settled(COLS, ROWS, Caps { text_scale: true });
@@ -310,20 +324,22 @@ fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
         "{share} per mille of the cells change per tick"
     );
     assert!(
-        share.abs_diff(83) <= 5,
-        "pinned 8.3%, measured {share} per mille"
+        share.abs_diff(PIN_FINE) <= 5,
+        "pinned {PIN_FINE} per mille, measured {share}"
     );
 }
 
 #[test]
 fn coarse_ambient_changed_cells_are_pinned() {
-    // The coarse size measures 10.2%, over the 10% budget: reported as BLOCKED in the PR, so
-    // only the pin is held here.
     let run = settled(136, 40, Caps { text_scale: false });
     let share = mean_share_permille(&run);
     assert!(
-        share.abs_diff(102) <= 5,
-        "pinned 10.2%, measured {share} per mille"
+        share <= 100,
+        "{share} per mille of the cells change per tick"
+    );
+    assert!(
+        share.abs_diff(PIN_COARSE) <= 5,
+        "pinned {PIN_COARSE} per mille, measured {share}"
     );
 }
 
