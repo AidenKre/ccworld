@@ -20,48 +20,57 @@ struct Spec {
     held: bool,
     /// The last frame is the first again: the cycle leaves nothing behind.
     closes: bool,
+    /// The pin file's text, read when the test is built.
+    pinned: &'static str,
 }
 
-const fn spec(name: &'static str, held: bool, closes: bool) -> Spec {
-    Spec { name, held, closes }
+macro_rules! spec {
+    ($name:literal, $held:expr, $closes:expr) => {
+        Spec {
+            name: $name,
+            held: $held,
+            closes: $closes,
+            pinned: include_str!(concat!("../../tests/data/anim/", $name, ".txt")),
+        }
+    };
 }
 
 /// One row per registry entry, in page order.
 const SPECS: [Spec; 34] = [
-    spec("test-pattern", false, false),
-    spec("text-raster", false, false),
-    spec("sea-aurora", false, false),
-    spec("drift-ice", false, false),
-    spec("ship-rigs", false, false),
-    spec("ship-gunports", true, false),
-    spec("labels-overlap", true, false),
-    spec("selection-corners", true, false),
-    spec("lighthouse-lamp", true, false),
-    spec("layout-slots", true, true),
-    spec("sea-routes", true, false),
-    spec("hud-events", false, false),
-    spec("panel-rename", false, false),
-    spec("settings-screen", false, true),
-    spec("ship-motion", true, true),
-    spec("spotlight-beam", true, false),
-    spec("snowfall", true, false),
-    spec("flare-fire", true, true),
-    spec("ship-voyage", true, false),
-    spec("startup-sail-in", false, false),
-    spec("sail-off", false, false),
-    spec("ship-states", true, false),
-    spec("scene-tick", false, false),
-    spec("scene-alarm", false, false),
-    spec("scene-vs-reference", false, false),
-    spec("frame-states", true, false),
-    spec("frame-selection", false, false),
-    spec("sea-ice", false, false),
-    spec("ice-follows-setting", true, false),
-    spec("freeze-over", true, false),
-    spec("compaction-sweep", true, false),
-    spec("dories", true, false),
-    spec("catch-levels", true, false),
-    spec("harbour-everything", false, false),
+    spec!("test-pattern", false, false),
+    spec!("text-raster", false, false),
+    spec!("sea-aurora", false, false),
+    spec!("drift-ice", false, false),
+    spec!("ship-rigs", false, false),
+    spec!("ship-gunports", true, false),
+    spec!("labels-overlap", true, false),
+    spec!("selection-corners", true, false),
+    spec!("lighthouse-lamp", true, false),
+    spec!("layout-slots", true, true),
+    spec!("sea-routes", true, false),
+    spec!("hud-events", false, false),
+    spec!("panel-rename", false, false),
+    spec!("settings-screen", false, true),
+    spec!("ship-motion", true, true),
+    spec!("spotlight-beam", true, false),
+    spec!("snowfall", true, false),
+    spec!("flare-fire", true, true),
+    spec!("ship-voyage", true, false),
+    spec!("startup-sail-in", false, false),
+    spec!("sail-off", false, false),
+    spec!("ship-states", true, false),
+    spec!("scene-tick", false, false),
+    spec!("scene-alarm", false, false),
+    spec!("scene-vs-reference", false, false),
+    spec!("frame-states", true, false),
+    spec!("frame-selection", false, false),
+    spec!("sea-ice", false, false),
+    spec!("ice-follows-setting", true, false),
+    spec!("freeze-over", true, false),
+    spec!("compaction-sweep", true, false),
+    spec!("dories", true, false),
+    spec!("catch-levels", true, false),
+    spec!("harbour-everything", false, false),
 ];
 
 /// FNV-1a 64 over the red, green and blue of each pixel, row-major.
@@ -91,16 +100,16 @@ fn pin_text(frames: &[RgbFrame]) -> String {
 
 /// Compares the frames with the pin file, or rewrites it when `CCWORLD_REPIN` is set (a
 /// deliberate act, never the default).
-fn check_pin(name: &str, frames: &[RgbFrame]) -> Result<(), String> {
+fn check_pin(name: &str, pinned: &str, frames: &[RgbFrame]) -> Result<(), String> {
     let path = pin_path(name);
     let got = pin_text(frames);
-    if std::env::var_os("CCWORLD_REPIN").is_some() {
+    // Read when the test is built, so a re-pin is a rebuild that nobody does by accident.
+    if option_env!("CCWORLD_REPIN").is_some() {
         let dir = path.parent().ok_or("no pin dir")?;
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         return fs::write(&path, got).map_err(|e| e.to_string());
     }
-    let want = fs::read_to_string(&path).unwrap_or_default();
-    let (mut w, mut g) = (want.lines(), got.lines());
+    let (mut w, mut g) = (pinned.lines(), got.lines());
     for tick in 0.. {
         let (a, b) = (w.next(), g.next());
         if a != b {
@@ -144,7 +153,7 @@ fn check(name: &str) {
         assert!(colours.len() > 1, "{name}: tick {tick} is blank");
     }
     assert_eq!(frames, (entry.frames)(), "{name}: not the same twice");
-    check_pin(name, &frames).unwrap();
+    check_pin(name, spec.pinned, &frames).unwrap();
     for (tick, w) in frames.windows(3).enumerate() {
         let back = (0..w[0].px.len())
             .filter(|&k| w[1].px[k] != w[0].px[k] && w[2].px[k] == w[0].px[k])
@@ -261,10 +270,15 @@ fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
         .into_iter()
         .find(|e| e.name == "ship-gunports")
         .unwrap();
+    let pinned = SPECS
+        .iter()
+        .find(|s| s.name == "ship-gunports")
+        .unwrap()
+        .pinned;
     let mut frames = (entry.frames)();
-    assert!(check_pin("ship-gunports", &frames).is_ok());
+    assert!(check_pin("ship-gunports", pinned, &frames).is_ok());
     frames[3].px[0].r ^= 1;
-    let err = check_pin("ship-gunports", &frames).unwrap_err();
+    let err = check_pin("ship-gunports", pinned, &frames).unwrap_err();
     assert!(
         err.starts_with("ship-gunports: first differing tick 3 "),
         "{err}"
@@ -273,7 +287,7 @@ fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
     let mut frames = (entry.frames)();
     frames.pop();
     assert!(
-        check_pin("ship-gunports", &frames)
+        check_pin("ship-gunports", pinned, &frames)
             .unwrap_err()
             .contains("tick 16")
     );
