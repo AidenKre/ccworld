@@ -317,10 +317,12 @@ fn label_grid(
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    place_labels(&mut grid, boxes, &labels, cell, chosen);
+    // The brackets go down first so every label treats their cells as taken and keeps clear of
+    // them: a label a person has to read wins over no mark, and the selection stays visible.
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
+    place_labels(&mut grid, boxes, &labels, cell, chosen);
     grid
 }
 

@@ -61,6 +61,7 @@ impl App {
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
         let transitions = self.fleet.update(&snap);
+        self.close_ended_rename();
         self.keep_names(now_ms);
         let view = self.fleet.view(now_ms);
         self.selection.ensure(&view);
