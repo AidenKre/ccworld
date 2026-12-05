@@ -17,6 +17,8 @@ use crate::steps::{DirMode, Ev, FileKind, Step};
 impl Case {
     /// Carries out `step`, then one tick unless the step was itself a stretch of ticks.
     pub(super) fn apply(&mut self, step: &Step) -> Result<(), String> {
+        self.sailing |= self.oracle.moves_ships(step);
+        self.expect_quit = self.oracle.expects_quit(step);
         note_step(&mut self.oracle, &mut self.watch, step);
         match *step {
             Step::Wait(ms) => {

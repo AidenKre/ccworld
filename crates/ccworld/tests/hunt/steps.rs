@@ -16,6 +16,7 @@ mod motif;
 mod swarm;
 
 pub(crate) use corpus::NAMES;
+pub(crate) use files::STRAYS;
 pub(crate) use r#gen::{generate, is_tame};
 
 /// A hook event as Claude Code sends it (`.notes/build/facts-claude.md`, section 1).

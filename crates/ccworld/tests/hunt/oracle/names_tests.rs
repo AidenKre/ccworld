@@ -1,0 +1,158 @@
+//! Tests of what the oracle says about names, crowds and stray session files.
+
+use super::tests::{hook, play, start};
+use super::*;
+use crate::rules::{Known, State};
+use crate::steps::{Ev, Line, Stray};
+
+#[test]
+fn a_clash_after_a_transcript_line_is_not_held_to_a_label() {
+    let mut o = Oracle::new((136, 40));
+    let twin = Step::Start { slot: 1, name: 0 };
+    let line = Step::Transcript {
+        slot: 0,
+        line: Line::Tool,
+    };
+    play(&mut o, &[start(0), twin, line, Step::Wait(60_000)]);
+    let known = o.known().unwrap();
+    assert!(known.iter().all(|k| k.name == "harbour" && !k.firm()));
+}
+
+#[test]
+fn odd_names_are_held_to_the_label_the_spec_gives() {
+    let mut o = Oracle::new((136, 40));
+    let steps = [
+        Step::Start { slot: 0, name: 12 },
+        Step::Start { slot: 1, name: 4 },
+        Step::Start { slot: 2, name: 3 },
+        Step::Wait(60_000),
+    ];
+    play(&mut o, &steps);
+    let names: Vec<String> = o.known().unwrap().into_iter().map(|k| k.name).collect();
+    assert_eq!(names, ["abcdefghijklmnopqrstuvw…", "?", "srv"]);
+    assert_eq!(o.lost_because(), None);
+}
+
+#[test]
+fn more_ships_than_the_picture_draws_are_counted_but_not_labelled() {
+    let mut o = Oracle::new((136, 40));
+    let mut steps: Vec<Step> = (0..13).map(start).collect();
+    steps.push(Step::Wait(60_000));
+    play(&mut o, &steps);
+    let known = o.known().unwrap();
+    assert_eq!(known.len(), 13);
+    assert!(known.iter().all(|k| !k.firm() && !k.maybe));
+    assert_eq!(o.lost_because(), None);
+}
+
+#[test]
+fn nine_blocked_sessions_leave_one_without_a_berth() {
+    let mut o = Oracle::new((136, 40));
+    let mut steps: Vec<Step> = (0..9).map(start).collect();
+    steps.extend((0..9).flat_map(|i| [hook(i, Ev::Prompt), hook(i, Ev::Permission)]));
+    steps.push(Step::Wait(60_000));
+    play(&mut o, &steps);
+    let known = o.known().unwrap();
+    assert!(known.iter().all(|k| k.state == State::Blocked && !k.firm()));
+    steps = vec![hook(8, Ev::Resolve), Step::Wait(60_000)];
+    play(&mut o, &steps);
+    assert!(o.known().unwrap().iter().any(Known::firm));
+}
+
+/// An oracle after `steps` and a long wait.
+fn settled(steps: &[Step]) -> Oracle {
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, steps);
+    play(&mut o, &[Step::Wait(60_000)]);
+    o
+}
+
+fn stray(n: u8, shape: Stray) -> Step {
+    Step::Stray { n, shape }
+}
+
+#[test]
+fn a_whole_stray_file_is_a_ship_called_after_its_folder_and_a_skipped_one_is_not() {
+    for shape in Stray::ALL {
+        let o = settled(&[stray(1, shape)]);
+        let known = o.known();
+        let shows = matches!(shape, Stray::Exact | Stray::Link | Stray::Early10);
+        if shape == Stray::Twin {
+            assert!(o.lost_because().is_some());
+        } else if shows {
+            let known = known.unwrap();
+            assert_eq!(known.len(), 1, "{shape:?}");
+            assert_eq!(known[0].name, "stray1");
+            assert_eq!(known[0].state, State::Idle);
+            assert!(known[0].firm());
+        } else {
+            assert!(known.is_none(), "{shape:?}");
+            assert_eq!(o.lost_because(), None);
+        }
+    }
+}
+
+#[test]
+fn a_stray_ship_is_not_firm_until_the_app_has_found_it_and_leaves_when_its_file_is_replaced() {
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[stray(0, Stray::Exact)]);
+    assert!(o.known().unwrap()[0].maybe);
+    play(&mut o, &[Step::Wait(60_000), stray(0, Stray::Dir)]);
+    let known = o.known().unwrap();
+    assert!(known[0].maybe && known[0].also.len() == 5);
+    play(&mut o, &[Step::Wait(60_000)]);
+    assert!(o.known().is_none());
+}
+
+#[test]
+fn strays_count_with_the_slots_toward_a_crowd() {
+    let mut steps: Vec<Step> = (0..10).map(start).collect();
+    steps.extend([
+        stray(0, Stray::Exact),
+        stray(1, Stray::Link),
+        stray(2, Stray::Exact),
+    ]);
+    let o = settled(&steps);
+    assert_eq!(o.known().unwrap().len(), 13);
+    assert!(o.known().unwrap().iter().all(|k| !k.firm()));
+}
+
+#[test]
+fn a_start_is_the_arrival_of_a_ship_only_when_nobody_was_there() {
+    let mut o = Oracle::new((136, 40));
+    assert!(o.moves_ships(&start(0)));
+    play(&mut o, &[start(0)]);
+    assert!(!o.moves_ships(&start(0)));
+    assert!(o.moves_ships(&Step::Gone {
+        slot: 0,
+        crash: false
+    }));
+    assert!(!o.moves_ships(&Step::Gone {
+        slot: 1,
+        crash: false
+    }));
+    assert!(o.moves_ships(&stray(0, Stray::Exact)));
+    assert!(!o.moves_ships(&stray(0, Stray::Dir)));
+    assert!(!o.moves_ships(&Step::Wait(100)));
+}
+
+#[test]
+fn an_event_queued_before_a_step_back_in_time_outlives_the_start_that_follows() {
+    let queued = hook(0, Ev::PermissionB);
+    let o = settled(&[queued.clone(), Step::Jump(-1), start(0)]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("queued")));
+    let o = settled(&[queued, Step::Wait(1_000), start(0)]);
+    assert_eq!(o.lost_because(), None);
+}
+
+#[test]
+fn a_transcript_the_app_cannot_find_changes_nothing() {
+    let error = Step::Transcript {
+        slot: 0,
+        line: Line::Error,
+    };
+    let o = settled(&[Step::Start { slot: 0, name: 19 }, error.clone()]);
+    assert_eq!(o.known().unwrap()[0].state, State::Idle);
+    let o = settled(&[start(0), error]);
+    assert_eq!(o.known().unwrap()[0].state, State::Error);
+}
