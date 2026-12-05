@@ -231,6 +231,16 @@ fn a_pattern_whose_complement_is_swapped_has_one_way_to_draw() {
 }
 
 #[test]
+fn a_swapped_pattern_is_drawn_as_its_complement_with_the_colours_exchanged() {
+    let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
+    let old = ('x', BLACK, BLACK);
+    assert_eq!(
+        choose((0x01, hi, lo), Some((hi, lo)), old),
+        (tables::GLYPHS[0xFE], lo, hi)
+    );
+}
+
+#[test]
 fn a_pattern_and_complement_both_unswapped_may_swap_to_match_the_pen() {
     let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
     let old = ('x', BLACK, BLACK);
