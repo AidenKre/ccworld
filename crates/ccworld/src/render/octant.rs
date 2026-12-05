@@ -207,26 +207,38 @@ fn pack(two: [Rgb; 2]) -> u64 {
 /// foreground.
 fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawing {
     let (pattern, hi, lo) = split;
-    let ways = [(pattern, hi, lo), (!pattern, lo, hi)]
-        .into_iter()
-        .filter(|(p, _, _)| !tables::SWAPPED.contains(p))
-        .map(|(p, fg, bg)| (tables::GLYPHS[usize::from(p)], fg, bg));
-    let mut best: Option<(u8, Drawing)> = None;
-    for way in ways {
-        if old == way {
-            return way;
-        }
-        let (ch, fg, bg) = way;
+    let swapped = |p: u8| tables::SWAPPED.contains(&p);
+    let glyph = |p: u8, fg, bg| (tables::GLYPHS[usize::from(p)], fg, bg);
+    // Of a pattern and its complement at most one is swapped, so there is always a first way.
+    let (first, second) = if swapped(pattern) {
+        (glyph(!pattern, lo, hi), None)
+    } else {
+        (
+            glyph(pattern, hi, lo),
+            (!swapped(!pattern)).then(|| glyph(!pattern, lo, hi)),
+        )
+    };
+    let score = |(ch, fg, bg): Drawing| {
         let fg = match pen {
             Some((pen_fg, _)) if ch == ' ' => pen_fg,
             _ => fg,
         };
         let shared = pen.map_or(0, |(f, b)| u8::from(fg == f) + u8::from(bg == b));
-        if best.is_none_or(|(s, _)| shared > s) {
-            best = Some((shared, (ch, fg, bg)));
+        (shared, (ch, fg, bg))
+    };
+    let mut best = score(first);
+    for way in std::iter::once(first).chain(second) {
+        if old == way {
+            return way;
         }
     }
-    best.map_or((' ', lo, lo), |(_, d)| d)
+    if let Some(way) = second {
+        let (shared, drawing) = score(way);
+        if shared > best.0 {
+            best = (shared, drawing);
+        }
+    }
+    best.1
 }
 
 /// The colour behind label cell (`col`, `row`) at scale `k`: the mean of the 2k x 4k pixels
