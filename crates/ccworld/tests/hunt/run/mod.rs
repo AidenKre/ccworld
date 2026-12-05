@@ -95,6 +95,9 @@ impl Found {
         if let Some(id) = known::label(&self.line, self.lost, &self.steps) {
             out = out.replacen('\n', &format!("\n  known: {id}\n"), 1);
         }
+        if let Some(why) = self.lost {
+            out.extend(format!("  oracle lost: {why}\n").chars());
+        }
         for (i, step) in self.steps.iter().enumerate() {
             out.extend(format!("  {}. {step:?}\n", i + 1).chars());
         }

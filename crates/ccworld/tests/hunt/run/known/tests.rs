@@ -37,7 +37,34 @@ fn a_lost_name_failing_rule_6_is_the_seed_34_class() {
     assert_eq!(label(line, Some(NAMES_LOST), &steps), Some("seed-34-names"));
     // A sure oracle makes the same steps no such class, and another reason is another class.
     assert_eq!(label(line, None, &steps), None);
-    assert_eq!(label(line, Some("two sessions share a name"), &steps), None);
+    assert_eq!(
+        label(line, Some("a vanished session came back"), &steps),
+        None
+    );
+}
+
+#[test]
+fn two_sessions_with_one_name_failing_rule_6_is_the_shared_name_class() {
+    let steps = [Step::Start { slot: 0, name: 0 }];
+    let line = "rule 6: ambient frame";
+    let said = Some("two sessions share a name");
+    assert_eq!(label(line, said, &steps), Some("seed-34-shared-name"));
+    assert_eq!(label(line, None, &steps), None);
+}
+
+#[test]
+fn the_reason_the_oracle_gave_up_is_printed() {
+    let found = Found {
+        seed: 1,
+        line: "rule 3: x".to_owned(),
+        steps: waits(),
+        lost: Some("two sessions share a name"),
+    };
+    assert!(
+        found
+            .describe()
+            .contains("\n  oracle lost: two sessions share a name\n")
+    );
 }
 
 #[test]

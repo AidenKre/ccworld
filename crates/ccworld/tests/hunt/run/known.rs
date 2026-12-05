@@ -32,7 +32,7 @@ pub(crate) struct Class {
 
 /// The classes, the first match winning. Add a row only after triaging the class; rows for
 /// fixed bugs stay, so that a hunt on a build before the fix is still read at once.
-pub(crate) const CLASSES: [Class; 4] = [
+pub(crate) const CLASSES: [Class; 5] = [
     Class {
         id: "hunt-bug-4",
         rule: "rule 6",
@@ -49,6 +49,12 @@ pub(crate) const CLASSES: [Class; 4] = [
         id: "seed-34-names",
         rule: "rule 6",
         lost: Lost::Because("a session has a name the labels cannot be matched to"),
+        any: &["Start"],
+    },
+    Class {
+        id: "seed-34-shared-name",
+        rule: "rule 6",
+        lost: Lost::Because("two sessions share a name"),
         any: &["Start"],
     },
     Class {
