@@ -220,7 +220,8 @@ fn left_truncate(s: &str, max: usize) -> String {
     kept.iter().rev().collect()
 }
 
-/// Writes `text` from (`col`, `row`), a wide char taking its cell and the one after.
+/// Writes `text` from (`col`, `row`), a wide char taking its cell and the one after. A wide
+/// char of the frame that the text cuts in two loses both halves.
 fn put(frame: &mut Frame, col: u16, row: u16, text: &str, tone: Tone) {
     let style = Style {
         fg: tone_rgb(tone),
@@ -229,13 +230,32 @@ fn put(frame: &mut Frame, col: u16, row: u16, text: &str, tone: Tone) {
     };
     let mut c = col;
     for ch in text.chars() {
-        frame.set(c, row, Cell::Glyph { ch, style });
+        lay(frame, c, row, Cell::Glyph { ch, style });
         c += 1;
         if width(ch.encode_utf8(&mut [0; 4])) == 2 {
-            frame.set(c, row, Cell::Covered);
+            lay(frame, c, row, Cell::Covered);
             c += 1;
         }
     }
+}
+
+/// Sets the cell at (`col`, `row`) to `cell`, turning the other half of a wide char it breaks
+/// into a space: a wide glyph with no `Covered` after it, or a `Covered` with no glyph before
+/// it, makes the frame diff lose track of the cursor and shift the rest of the row.
+fn lay(frame: &mut Frame, col: u16, row: u16, cell: Cell) {
+    let blank = |style| Cell::Glyph { ch: ' ', style };
+    if let (Some(Cell::Covered), Some(before)) = (frame.get(col, row), col.checked_sub(1))
+        && let Some(Cell::Glyph { style, .. }) = frame.get(before, row)
+    {
+        frame.set(before, row, blank(style));
+    }
+    if let Cell::Glyph { style, .. } = cell
+        && matches!(frame.get(col, row), Some(Cell::Glyph { .. }))
+        && frame.get(col.saturating_add(1), row) == Some(Cell::Covered)
+    {
+        frame.set(col + 1, row, blank(style));
+    }
+    frame.set(col, row, cell);
 }
 
 /// Fills the box and draws its border.
