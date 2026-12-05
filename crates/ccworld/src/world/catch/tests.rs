@@ -9,7 +9,7 @@ use super::super::fleet_draw::{DrawnShip, ShipDraw};
 use super::super::geo::{View, land};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::{
-    CatchAt, FISH, FISH_SILVER, FISH_TICKS, GULL_STEP_TICKS, GULLS, HEAVY_FISH_TICKS, SHOW_TICKS,
+    CatchAt, FISH, FISH_TICKS, GULL, GULL_STEP_TICKS, GULLS, HEAVY_FISH_TICKS, SHOW_TICKS,
     TURN_TICKS, fish, gulls, paint_catch, paint_fish, paint_gulls, place, tick,
 };
 
@@ -159,6 +159,17 @@ fn a_gull_starts_on_its_circle_right_of_the_mast_and_turns_to_the_lower_right() 
 }
 
 #[test]
+fn a_gull_is_left_of_the_mast_and_below_its_circle_centre_at_four_seconds() {
+    let view = View::new(2);
+    let drawn = at_sea();
+    let dots = gull_dots(&view, &at(&drawn, &[], 1), at_ms(4_000));
+    assert_eq!(
+        dots,
+        [(150, 226), (151, 225), (152, 226), (153, 225), (154, 226)]
+    );
+}
+
+#[test]
 fn several_gulls_are_spread_round_the_circle_with_wider_rings() {
     let view = View::new(2);
     let drawn = at_sea();
@@ -192,7 +203,7 @@ fn every_period_divides_the_scene_clock() {
 
 fn silver(dots: &[Dot]) -> Vec<(i32, i32)> {
     dots.iter()
-        .filter(|d| d.2 == FISH_SILVER && d.3 == 256)
+        .filter(|d| d.2 == GULL && d.3 == 256)
         .map(|d| (d.0, d.1))
         .collect()
 }
@@ -205,15 +216,15 @@ fn silver_per_tick(view: &View, c: &CatchAt, ticks: i32) -> Vec<usize> {
 }
 
 #[test]
-fn each_fish_slot_shows_three_steps_of_eight_bright_pixels_in_one_cycle() {
+fn each_fish_slot_shows_one_flick_of_four_bright_pixels_in_one_cycle() {
     let view = View::new(2);
     let drawn = at_sea();
     let per_tick = silver_per_tick(&view, &at(&drawn, &[], 2), 40);
-    assert_eq!(per_tick.iter().sum::<usize>(), 3 * 8);
-    assert_eq!(per_tick.iter().filter(|n| **n > 0).count(), 3 * 3);
+    assert_eq!(per_tick.iter().sum::<usize>(), 3 * 4);
+    assert_eq!(per_tick.iter().filter(|n| **n > 0).count(), 3);
     let one = silver_per_tick(&view, &at(&drawn, &[], 1), 40);
-    assert_eq!(one.iter().sum::<usize>(), 8);
-    assert_eq!(one.iter().filter(|n| **n > 0).count(), 3);
+    assert_eq!(one.iter().sum::<usize>(), 4);
+    assert_eq!(one.iter().filter(|n| **n > 0).count(), 1);
 }
 
 #[test]
@@ -221,11 +232,11 @@ fn the_heaviest_catch_has_six_slots_that_repeat_twice_as_often() {
     let view = View::new(2);
     let drawn = at_sea();
     let per_tick = silver_per_tick(&view, &at(&drawn, &[], 3), 40);
-    assert_eq!(per_tick.iter().sum::<usize>(), 6 * 2 * 8);
+    assert_eq!(per_tick.iter().sum::<usize>(), 6 * 2 * 4);
 }
 
 #[test]
-fn a_fish_arcs_up_and_back_into_the_water_with_a_splash_at_each_end() {
+fn a_fish_flicks_up_and_back_into_the_water_in_the_gull_white() {
     let view = View::new(2);
     let drawn = at_sea();
     let c = at(&drawn, &[], 1);
@@ -233,16 +244,28 @@ fn a_fish_arcs_up_and_back_into_the_water_with_a_splash_at_each_end() {
         .map(|n| fish_dots(&view, &c, at_ms(n * 200)))
         .filter(|d| !d.is_empty())
         .collect();
-    let at_step = |pts: &[(i32, i32)]| -> Vec<Dot> {
-        pts.iter().map(|&(x, y)| (x, y, FISH_SILVER, 256)).collect()
-    };
-    assert_eq!(steps[0], at_step(&[(138, 272), (142, 272)]));
-    assert_eq!(
-        steps[1],
-        at_step(&[(140, 271), (141, 270), (142, 270), (143, 271)])
-    );
-    assert_eq!(steps[2], at_step(&[(142, 272), (146, 272)]));
-    assert_eq!(steps.len(), 3);
+    let arc = [(140, 271), (141, 270), (142, 270), (143, 271)];
+    let want: Vec<Dot> = arc.iter().map(|&(x, y)| (x, y, GULL, 256)).collect();
+    assert_eq!(steps, [want]);
+    assert_eq!(GULL, Rgb::new(236, 238, 242));
+}
+
+#[test]
+fn paint_fish_lights_the_arc_on_the_canvas_and_nothing_else() {
+    let view = View::new(2);
+    let drawn = at_sea();
+    let c = at(&drawn, &[], 1);
+    let shown = (0..40)
+        .map(|n| at_ms(n * 200))
+        .find(|&t| !fish_dots(&view, &c, t).is_empty());
+    let mut canvas = canvas(&view);
+    paint_fish(&mut canvas, &view, &c, shown.unwrap_or_default());
+    let lit: Vec<(i32, i32)> = (0..view.h)
+        .flat_map(|y| (0..view.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| canvas.get(x, y) == Some(GULL))
+        .collect();
+    assert_eq!(lit, [(141, 270), (142, 270), (140, 271), (143, 271)]);
+    assert_eq!(clusters(&canvas), 1);
 }
 
 #[test]
