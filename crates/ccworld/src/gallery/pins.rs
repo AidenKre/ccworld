@@ -1,0 +1,288 @@
+//! Frame-by-frame checks of every gallery entry: each tick's picture is pinned by a hash in
+//! `tests/data/anim/<name>.txt`, and the frames must move, hold, close and stay free of
+//! flicker the way the entry promises.
+//!
+//! Must not know: how an entry draws. It sees only the frames an entry returns.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+
+use super::{RgbFrame, registry};
+use crate::world::weather::SNOW_STEP_MS;
+
+/// What an entry promises about its ticks.
+struct Spec {
+    /// The entry's name in the registry.
+    name: &'static str,
+    /// Some tick shows exactly the picture of the tick before it (a calm or held part).
+    held: bool,
+    /// The last frame is the first again: the cycle leaves nothing behind.
+    closes: bool,
+}
+
+const fn spec(name: &'static str, held: bool, closes: bool) -> Spec {
+    Spec { name, held, closes }
+}
+
+/// One row per registry entry, in page order.
+const SPECS: [Spec; 34] = [
+    spec("test-pattern", false, false),
+    spec("text-raster", false, false),
+    spec("sea-aurora", false, false),
+    spec("drift-ice", false, false),
+    spec("ship-rigs", false, false),
+    spec("ship-gunports", true, false),
+    spec("labels-overlap", true, false),
+    spec("selection-corners", true, false),
+    spec("lighthouse-lamp", true, false),
+    spec("layout-slots", true, true),
+    spec("sea-routes", true, false),
+    spec("hud-events", false, false),
+    spec("panel-rename", false, false),
+    spec("settings-screen", false, true),
+    spec("ship-motion", true, true),
+    spec("spotlight-beam", true, false),
+    spec("snowfall", true, false),
+    spec("flare-fire", true, true),
+    spec("ship-voyage", true, false),
+    spec("startup-sail-in", false, false),
+    spec("sail-off", false, false),
+    spec("ship-states", true, false),
+    spec("scene-tick", false, false),
+    spec("scene-alarm", false, false),
+    spec("scene-vs-reference", false, false),
+    spec("frame-states", true, false),
+    spec("frame-selection", false, false),
+    spec("sea-ice", false, false),
+    spec("ice-follows-setting", true, false),
+    spec("freeze-over", true, false),
+    spec("compaction-sweep", true, false),
+    spec("dories", true, false),
+    spec("catch-levels", true, false),
+    spec("harbour-everything", false, false),
+];
+
+/// FNV-1a 64 over the red, green and blue of each pixel, row-major.
+fn hash(f: &RgbFrame) -> u64 {
+    f.px.iter()
+        .flat_map(|p| [p.r, p.g, p.b])
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+/// Where an entry's pins live.
+fn pin_path(name: &str) -> PathBuf {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    PathBuf::from(dir).join(format!("tests/data/anim/{name}.txt"))
+}
+
+/// The pin text for `frames`: one hash per tick.
+fn pin_text(frames: &[RgbFrame]) -> String {
+    frames
+        .iter()
+        .map(|f| format!("{:016x}\n", hash(f)))
+        .collect()
+}
+
+/// Compares the frames with the pin file, or rewrites it when `CCWORLD_REPIN` is set (a
+/// deliberate act, never the default).
+fn check_pin(name: &str, frames: &[RgbFrame]) -> Result<(), String> {
+    let path = pin_path(name);
+    let got = pin_text(frames);
+    if std::env::var_os("CCWORLD_REPIN").is_some() {
+        let dir = path.parent().ok_or("no pin dir")?;
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        return fs::write(&path, got).map_err(|e| e.to_string());
+    }
+    let want = fs::read_to_string(&path).unwrap_or_default();
+    let (mut w, mut g) = (want.lines(), got.lines());
+    for tick in 0.. {
+        let (a, b) = (w.next(), g.next());
+        if a != b {
+            return Err(format!(
+                "{name}: first differing tick {tick} (pinned {a:?}, got {b:?}); \
+                 re-pin deliberately with CCWORLD_REPIN=1 cargo test -p ccworld --lib gallery::pins"
+            ));
+        }
+        if a.is_none() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The number of pixels that differ between two frames.
+fn changed(a: &RgbFrame, b: &RgbFrame) -> usize {
+    a.px.iter().zip(&b.px).filter(|(x, y)| x != y).count()
+}
+
+/// The most pixels that may flip away and back within one tick: one in twenty. Ambient glints
+/// do this on a few pixels; a frame that flickers would do it to many more.
+fn flicker_budget(f: &RgbFrame) -> usize {
+    f.px.len() / 20
+}
+
+/// The checks every entry meets, then its own promises.
+fn check(name: &str) {
+    let entry = registry().into_iter().find(|e| e.name == name).unwrap();
+    let spec = SPECS.iter().find(|s| s.name == name).unwrap();
+    let frames = (entry.frames)();
+    assert!(!frames.is_empty(), "{name}: no frames");
+    let size = (frames[0].width, frames[0].height);
+    for (tick, f) in frames.iter().enumerate() {
+        assert_eq!(
+            (f.width, f.height),
+            size,
+            "{name}: tick {tick} changes size"
+        );
+        let colours: HashSet<_> = f.px.iter().collect();
+        assert!(colours.len() > 1, "{name}: tick {tick} is blank");
+    }
+    assert_eq!(frames, (entry.frames)(), "{name}: not the same twice");
+    check_pin(name, &frames).unwrap();
+    for (tick, w) in frames.windows(3).enumerate() {
+        let back = (0..w[0].px.len())
+            .filter(|&k| w[1].px[k] != w[0].px[k] && w[2].px[k] == w[0].px[k])
+            .count();
+        assert!(
+            back <= flicker_budget(&w[0]),
+            "{name}: tick {} flickers",
+            tick + 1
+        );
+    }
+    let steps: Vec<usize> = frames.windows(2).map(|w| changed(&w[0], &w[1])).collect();
+    assert_eq!(
+        steps.contains(&0),
+        spec.held,
+        "{name}: a held tick is {} (ticks that change nothing: {:?})",
+        if spec.held {
+            "expected"
+        } else {
+            "not expected"
+        },
+        steps
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c == 0)
+            .map(|(i, _)| i + 1)
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        frames.len() == 1 || steps.iter().any(|&c| c > 0),
+        "{name}: never moves"
+    );
+    assert_eq!(
+        frames.first() == frames.last() && frames.len() > 1,
+        spec.closes,
+        "{name}: closing"
+    );
+}
+
+macro_rules! entry_tests {
+    ($($test:ident: $name:literal,)*) => {
+        $(#[test]
+        fn $test() {
+            check($name);
+        })*
+    };
+}
+
+entry_tests! {
+    test_pattern: "test-pattern",
+    text_raster: "text-raster",
+    sea_aurora: "sea-aurora",
+    drift_ice: "drift-ice",
+    ship_rigs: "ship-rigs",
+    ship_gunports: "ship-gunports",
+    labels_overlap: "labels-overlap",
+    selection_corners: "selection-corners",
+    lighthouse_lamp: "lighthouse-lamp",
+    layout_slots: "layout-slots",
+    sea_routes: "sea-routes",
+    hud_events: "hud-events",
+    panel_rename: "panel-rename",
+    settings_screen: "settings-screen",
+    ship_motion: "ship-motion",
+    spotlight_beam: "spotlight-beam",
+    snowfall: "snowfall",
+    flare_fire: "flare-fire",
+    ship_voyage: "ship-voyage",
+    startup_sail_in: "startup-sail-in",
+    sail_off: "sail-off",
+    ship_states: "ship-states",
+    scene_tick: "scene-tick",
+    scene_alarm: "scene-alarm",
+    scene_vs_reference: "scene-vs-reference",
+    frame_states: "frame-states",
+    frame_selection: "frame-selection",
+    sea_ice: "sea-ice",
+    ice_follows_setting: "ice-follows-setting",
+    freeze_over: "freeze-over",
+    compaction_sweep: "compaction-sweep",
+    dories: "dories",
+    catch_levels: "catch-levels",
+    harbour_everything: "harbour-everything",
+}
+
+#[test]
+fn every_registered_entry_has_a_spec_and_a_test_in_page_order() {
+    let names: Vec<&str> = registry().iter().map(|e| e.name).collect();
+    let specs: Vec<&str> = SPECS.iter().map(|s| s.name).collect();
+    assert_eq!(names, specs);
+}
+
+#[test]
+fn the_snow_changes_only_every_snow_step() {
+    let entry = registry()
+        .into_iter()
+        .find(|e| e.name == "snowfall")
+        .unwrap();
+    let hold = usize::try_from(SNOW_STEP_MS * i64::from(entry.fps) / 1000).unwrap();
+    let frames = (entry.frames)();
+    for (i, w) in frames.windows(2).enumerate() {
+        let moved = w[0] != w[1];
+        assert_eq!(
+            moved,
+            (i + 1) % hold == 0,
+            "snowfall: tick {} (hold {hold})",
+            i + 1
+        );
+    }
+}
+
+#[test]
+fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
+    let entry = registry()
+        .into_iter()
+        .find(|e| e.name == "ship-gunports")
+        .unwrap();
+    let mut frames = (entry.frames)();
+    assert!(check_pin("ship-gunports", &frames).is_ok());
+    frames[3].px[0].r ^= 1;
+    let err = check_pin("ship-gunports", &frames).unwrap_err();
+    assert!(
+        err.starts_with("ship-gunports: first differing tick 3 "),
+        "{err}"
+    );
+    assert!(err.contains("CCWORLD_REPIN=1"), "{err}");
+    let mut frames = (entry.frames)();
+    frames.pop();
+    assert!(
+        check_pin("ship-gunports", &frames)
+            .unwrap_err()
+            .contains("tick 16")
+    );
+}
+
+#[test]
+fn the_flicker_budget_is_a_twentieth_of_the_picture() {
+    let f = RgbFrame {
+        width: 10,
+        height: 10,
+        px: vec![Default::default(); 100],
+    };
+    assert_eq!(flicker_budget(&f), 5);
+    assert_eq!(pin_text(&[f]).len(), 17);
+}
