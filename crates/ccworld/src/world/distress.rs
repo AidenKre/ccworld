@@ -91,7 +91,8 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
             let high = 4 + i32::from(point == 2) + i32::try_from(roll % 5).unwrap_or(0);
             Fire {
                 x: drawn.x0 + (drawn.x1 - drawn.x0) * point / 4,
-                base: drawn.waterline - view.len(fx(5), 2),
+                // The deck: 6 to 8 rows above the waterline at k = 2, 4 to 6 at k = 1.
+                base: drawn.waterline - view.len(fx(7), 3),
                 tall: (k * high * grown / 512).max(2),
                 full: k * (7 + i32::from(point == 2)) * grown / 512,
                 roll,

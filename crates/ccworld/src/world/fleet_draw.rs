@@ -393,7 +393,12 @@ fn ship_on_sea(
     };
     paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {
-        paint_fire(canvas, view, &drawn, draw.key, ms, time);
+        // On the waterline of this frame, so the fire rises and falls with the hull.
+        let afloat = DrawnShip {
+            waterline: placed.wl,
+            ..drawn
+        };
+        paint_fire(canvas, view, &afloat, draw.key, ms, time);
     }
     glow(canvas, view, &placed, &built.lanterns);
     drawn
