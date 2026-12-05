@@ -353,8 +353,8 @@ fn the_full_fleet_carries_its_times_and_numbers() {
     assert_eq!(blocked(11), NOW_MS - 41_000);
     assert_eq!(at(5).pid, 1005);
     assert_eq!(at(0).turn_started_ms, Some(NOW_MS - 20_000));
-    let limit = view.plan_limit.clone().unwrap_or_else(|| unreachable!());
-    assert_eq!(limit.resets_at_s, NOW_MS / 1000 + 3_600);
+    let resets = view.plan_limit.as_ref().map(|l| l.resets_at_s);
+    assert_eq!(resets, Some(NOW_MS / 1000 + 3_600));
 }
 
 #[test]
