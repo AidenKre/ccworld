@@ -300,7 +300,7 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
     });
     // Every synthetic pid is alive and started when its file says.
     let start_s = start_second(started);
-    let probe: Probe = Box::new(move |pids, _| pids.iter().map(|&p| (p, start_s)).collect());
+    let probe: Probe = Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, start_s)).collect()));
     let mut sources = Sources::new(paths.clone(), probe, true, Slow::new(paths));
     let mut term = NullTerminal::new(COLS, ROWS);
     let ticks = ticks_for(spec.secs);
