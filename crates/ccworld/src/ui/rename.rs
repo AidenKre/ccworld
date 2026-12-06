@@ -247,7 +247,8 @@ mod tests {
         let text = "港🚢e\u{301}日".repeat(20);
         let mut pasted = RenameState::new("s1", "");
         pasted.paste(&text);
-        assert_eq!(pasted.buffer, "港🚢e日港🚢e日港🚢e日");
+        // The ship is not in the width tables, so it is shown as `?`, one cell.
+        assert_eq!(pasted.buffer, "港?e日".repeat(4));
         assert_eq!(width(&pasted.buffer), 24);
         let mut typed = RenameState::new("s1", "");
         for c in text.chars() {
