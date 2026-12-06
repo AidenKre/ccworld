@@ -431,7 +431,7 @@ fn backslashes_in_double_quotes_escape_only_four_characters() {
         ("\"a\\`b\"", Some("a`b")),
         (r#""a\nb""#, Some(r"a\nb")),
         (r#"'a"b'"#, Some(r#"a"b"#)),
-        (r#"'a\nb'"#, Some(r"a\nb")),
+        (r"'a\nb'", Some(r"a\nb")),
         (r#""open"#, None),
     ];
     for (text, want) in cases {
