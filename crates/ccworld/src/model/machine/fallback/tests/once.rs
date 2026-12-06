@@ -313,6 +313,21 @@ fn a_hooked_quota_stays_limited_after_a_stop_without_a_prompt() {
 }
 
 #[test]
+fn a_hooked_rate_limit_over_an_open_subagent_prompt_errs_after_its_minute() {
+    let polls = [
+        "1000 busy - | 100 PermissionRequest t=Bash a=a1, 300 StopFailure e=rate_limit",
+        "61000 busy -",
+    ];
+    check(
+        "open prompt",
+        &polls,
+        "error:rate_limit:300",
+        "blocked:Bash:100 errored:rate_limit:300",
+        false,
+    );
+}
+
+#[test]
 fn a_hooked_quota_seen_after_its_stop_is_limited() {
     let polls = [
         "5000 busy - | 5000 StopFailure e=rate_limit",
