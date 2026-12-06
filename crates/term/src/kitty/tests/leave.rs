@@ -64,3 +64,32 @@ fn input_queued_at_exit_is_read_out_before_the_settings_are_restored() {
     sender.join().unwrap();
     assert_eq!(*log.lock().unwrap(), ["read out first"]);
 }
+
+#[test]
+fn a_held_key_cannot_keep_the_exit_waiting_past_the_wait_limit() {
+    let (tx, incoming) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let sender = thread::spawn(move || {
+        while !flag.load(Ordering::SeqCst) && tx.send(Incoming::Bytes(b"k".to_vec())).is_ok() {
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let begun = Instant::now();
+    crate::kitty::read_out(&incoming);
+    let took = begun.elapsed();
+    stop.store(true, Ordering::SeqCst);
+    sender.join().unwrap();
+    assert!(took >= Duration::from_millis(200), "{took:?}");
+    assert!(took < Duration::from_millis(1000), "{took:?}");
+}
+
+#[test]
+fn quiet_input_lets_the_exit_go_on_at_once() {
+    let (_tx, incoming) = mpsc::channel::<Incoming>();
+    let begun = Instant::now();
+    crate::kitty::read_out(&incoming);
+    let took = begun.elapsed();
+    assert!(took >= Duration::from_millis(20), "{took:?}");
+    assert!(took < Duration::from_millis(150), "{took:?}");
+}
