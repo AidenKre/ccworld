@@ -8,6 +8,8 @@ mod hooks;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_clear;
+#[cfg(test)]
 mod tests_late;
 #[cfg(test)]
 mod tests_parallel;
@@ -142,6 +144,9 @@ pub struct Tracker {
     last_event_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
     pending_rate_limit: Option<u64>,
+    /// The pending rate limit came from a `StopFailure` hook, which (unlike a transcript
+    /// error) ends the turn and so clears open prompts when its minute passes.
+    rate_limit_hooked: bool,
     /// Newest status change time of the session file the no-hook rules have read; a busy
     /// status no newer than this is a turn already accounted for.
     status_seen_ms: Option<u64>,
@@ -172,6 +177,7 @@ impl Tracker {
             last_event_ms: None,
             plan_limit: None,
             pending_rate_limit: None,
+            rate_limit_hooked: false,
             status_seen_ms: None,
             error_handled_ms: None,
         }

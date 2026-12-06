@@ -69,6 +69,7 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
         Some(quota) => hit_limit(t, quota, err.ts_ms, s.now_ms, out),
         None if err.kind == RATE_LIMIT => {
             t.pending_rate_limit = Some(err.ts_ms);
+            t.rate_limit_hooked = false;
         }
         None => {
             let next = Activity::Error {
@@ -157,6 +158,9 @@ fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>
         t.pending_rate_limit = None;
     } else if s.now_ms >= ts_ms.saturating_add(RATE_LIMIT_SILENCE_MS) {
         t.pending_rate_limit = None;
+        if t.rate_limit_hooked {
+            t.close_blocks(ts_ms, |_| true);
+        }
         let next = Activity::Error {
             message: RATE_LIMIT.to_owned(),
             since_ms: ts_ms,
