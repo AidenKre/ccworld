@@ -81,7 +81,8 @@ fn from(name: &str, key: Key) -> &'static str {
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
         ("lantern", "anchorage", "harbour", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        // Left wraps to the ship nearest in row (harbour), not the farthest along (lantern).
+        ("anchorage", "harbour", "harbour", "lantern", "harbour"),
         ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
