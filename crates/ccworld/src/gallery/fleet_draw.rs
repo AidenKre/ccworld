@@ -20,7 +20,7 @@ const BOB_FRAMES: i32 = BOB_PERIOD * 8 / ONE;
 /// Snowfall steps shown, 0.8 s each: ten of them are eight seconds.
 const SNOW_STEPS: i32 = 10;
 /// Frames each snow step is held for at the main loop's five frames a second.
-const SNOW_HOLD: i32 = 4;
+pub(super) const SNOW_HOLD: i32 = 4;
 
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -161,7 +161,7 @@ fn motion() -> Vec<RgbFrame> {
 const BEAM_MS: u64 = 200;
 /// Frames of the beam story: the lamp alone, the beam on the first ship, a second ship blocks
 /// and the beam glides over, the first is answered, and the second sails.
-const BEAM_FRAMES: [i32; 5] = [2, 4, 8, 4, 8];
+pub(super) const BEAM_FRAMES: [i32; 5] = [2, 4, 8, 4, 8];
 
 /// The beam lighting one blocked ship, gliding to a second that blocks, staying when the first
 /// is answered, and following the second as it sails.
