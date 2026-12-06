@@ -8,7 +8,7 @@ use crate::diff::diff;
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
-use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size};
+use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, Terminal};
 use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
@@ -175,8 +175,7 @@ impl Kitty {
         if let Some(size) = size(kitty.runner.as_ref()) {
             kitty.size = size;
         }
-        kitty.out.write_all(&[ENTER, PROBE].concat())?;
-        kitty.out.flush()?;
+        write_all_blocking(&mut kitty.out, &[ENTER, PROBE].concat())?;
         let cols = kitty.probe(parts.probe_timeout);
         kitty.caps.text_scale = scale_supported(&cols);
         Ok(kitty)
@@ -311,10 +310,7 @@ impl Terminal for Kitty {
         if self.buf.is_empty() {
             return Ok(());
         }
-        let written = self
-            .out
-            .write_all(&self.buf)
-            .and_then(|()| self.out.flush());
+        let written = write_all_blocking(&mut self.out, &self.buf);
         match (&written, &mut self.prev) {
             // A failed write leaves the screen unknown, so the next frame repaints it all.
             (Err(_), _) => self.prev = None,
@@ -326,8 +322,7 @@ impl Terminal for Kitty {
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         let bytes = notification_bytes(n)?;
-        self.out.write_all(&bytes)?;
-        self.out.flush()
+        write_all_blocking(&mut self.out, &bytes)
     }
 
     fn focus_session(&mut self, pid: u32) {
@@ -366,7 +361,7 @@ impl Drop for Kitty {
 /// Writes `LEAVE` to `out`, then restores `saved` with `runner` when there is one. Failures
 /// are passed over: nothing can be done about them, and the restore must still be tried.
 pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
-    match out.write_all(LEAVE).and_then(|()| out.flush()) {
+    match write_all_blocking(out, LEAVE) {
         Ok(()) | Err(_) => {}
     }
     if let Some(saved) = saved {
