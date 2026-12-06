@@ -205,8 +205,8 @@ fn install_event(
             return true;
         };
         if !right {
-            // A handler under another matcher never sees the events it needs, and the
-            // matcher belongs to the user's other handlers in that group, so ours moves out.
+            // A handler under another matcher would miss the events it needs or receive ones it
+            // does not, and the matcher belongs to the user's other handlers there, so ours moves out.
             let before = handlers.len();
             handlers.retain(|h| !is_ours(h));
             let taken = handlers.len() != before;
@@ -221,6 +221,11 @@ fn install_event(
         }
         true
     });
+    if found && moved {
+        log.changes.push(format!(
+            "remove hook {event}: {cmd} (a copy under another matcher)"
+        ));
+    }
     if !found {
         groups.push(new_group(matcher, cmd));
         let verb = if moved { "move" } else { "add" };
@@ -441,11 +446,11 @@ pub fn remove(settings: &Value) -> Edit {
     }
 }
 
-fn event_has_ours(settings: &Value, event: &str) -> bool {
+fn event_has_ours(settings: &Value, (event, matcher): (&str, Option<&str>)) -> bool {
     let event = settings.get("hooks").and_then(|h| h.get(event));
     let groups = event.and_then(Value::as_array);
     groups.is_some_and(|groups| {
-        groups.iter().any(|g| {
+        groups.iter().filter(|g| matcher_fits(g, matcher)).any(|g| {
             let handlers = g.get("hooks").and_then(Value::as_array);
             handlers.is_some_and(|hs| hs.iter().any(is_ours))
         })
@@ -456,7 +461,7 @@ fn event_has_ours(settings: &Value, event: &str) -> bool {
 pub fn hooks_installed(settings: &Value) -> bool {
     HOOK_EVENTS
         .iter()
-        .all(|(event, _)| event_has_ours(settings, event))
+        .all(|&entry| event_has_ours(settings, entry))
 }
 
 /// [`hooks_installed`] for the file at `path`; false if it is missing, too big, not a regular
