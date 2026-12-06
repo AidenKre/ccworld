@@ -2,11 +2,9 @@
 //!
 //! Must not know: files, terminal bytes.
 
-use crate::text::clean;
+use crate::model::names::MAX_NAME;
+use crate::text::{clean, width};
 use ccworld_term::Key;
-
-/// Most characters a name may hold while typing.
-const MAX_CHARS: usize = 24;
 
 /// The inline editor's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,12 +31,17 @@ pub enum RenameOutcome {
     Cancel,
 }
 
-/// The editor's first text: the cleaned name minus the `…` a cut name ends in, so the editor
-/// is not full on opening.
+/// The editor's first text: `current` cleaned and cut to [`MAX_NAME`] cells, so that what it
+/// opens with is what a save keeps. The caller passes the name before any cut for the screen.
 fn start_text(current: &str) -> String {
-    let cleaned = clean(current);
-    let whole = cleaned.strip_suffix('…').unwrap_or(&cleaned);
-    whole.chars().take(MAX_CHARS).collect()
+    let mut used = 0;
+    clean(current)
+        .chars()
+        .take_while(|c| {
+            used += width(c.encode_utf8(&mut [0; 4]));
+            used <= MAX_NAME
+        })
+        .collect()
 }
 
 impl RenameState {
@@ -54,9 +57,10 @@ impl RenameState {
     pub fn key(&mut self, key: Key) -> RenameOutcome {
         match key {
             Key::Char(c) if !c.is_control() => {
-                // The buffer holds only what is drawn, so the cap and Backspace match the screen.
+                // The buffer holds only what is drawn, and is capped in cells as a saved name is,
+                // so what is typed, shown and saved agree.
                 let shown = clean(c.encode_utf8(&mut [0; 4]));
-                if self.buffer.chars().count() + shown.chars().count() <= MAX_CHARS {
+                if width(&self.buffer) + width(&shown) <= MAX_NAME {
                     self.buffer.push_str(&shown);
                 }
                 RenameOutcome::Editing
@@ -126,11 +130,20 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_name_opens_without_its_ellipsis_and_accepts_typing() {
-        let mut r = RenameState::new("s", &format!("{}…", "a".repeat(23)));
-        assert_eq!(r.buffer, "a".repeat(23));
-        r.key(Key::Char('x'));
-        assert!(r.buffer.ends_with('x'));
+    fn a_name_with_a_real_ellipsis_keeps_it() {
+        let mut r = RenameState::new("s", "Loading…");
+        assert_eq!(r.buffer, "Loading…");
+        r.key(Key::Char('!'));
+        assert_eq!(r.buffer, "Loading…!");
+    }
+
+    #[test]
+    fn wide_characters_are_capped_by_cells() {
+        let mut r = RenameState::new("s", "");
+        type_all(&mut r, &"日".repeat(13));
+        assert_eq!(r.buffer, "日".repeat(12));
+        let r = RenameState::new("s", &"日".repeat(20));
+        assert_eq!(r.buffer, "日".repeat(12));
     }
 
     #[test]

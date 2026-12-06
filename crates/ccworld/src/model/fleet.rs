@@ -18,7 +18,7 @@ use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
 use crate::events::EventLine;
 use crate::model::machine::{Step, Tracker};
-use crate::model::names::{NameInput, display_names};
+use crate::model::names::{NameInput, base_name, display_names};
 use crate::model::types::{
     Activity, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
@@ -226,6 +226,14 @@ impl Fleet {
         self.names().remove(id)
     }
 
+    /// The name the rename editor starts from for live session `id`: its rename, else Claude's
+    /// name, else its folder, before clashes are told apart and before any cut for the screen.
+    #[must_use]
+    pub fn edit_name_of(&self, id: &str) -> Option<String> {
+        let (id, f) = self.files.get_key_value(id)?;
+        Some(base_name(&self.name_input(id, f)))
+    }
+
     /// How many unknown ids have events waiting for a session file, for the soak test.
     #[must_use]
     pub fn pending_ids(&self) -> usize {
@@ -337,20 +345,25 @@ impl Fleet {
         }
     }
 
+    /// What the naming rules need to know about live session `id`, whose file is `f`.
+    fn name_input<'a>(&'a self, id: &'a str, f: &'a SessionFile) -> NameInput<'a> {
+        NameInput {
+            id,
+            cwd: &f.cwd,
+            claude_name: f.name.as_deref(),
+            name_source: f.name_source.as_deref(),
+            branch: self.facts.get(id).and_then(|x| x.branch.as_deref()),
+            custom: self.custom.get(id).map(String::as_str),
+            started_ms: f.started_at_ms.unwrap_or(u64::MAX),
+        }
+    }
+
     /// Display names of the live sessions, by id.
     fn names(&self) -> BTreeMap<String, String> {
         let inputs: Vec<NameInput> = self
             .files
             .iter()
-            .map(|(id, f)| NameInput {
-                id,
-                cwd: &f.cwd,
-                claude_name: f.name.as_deref(),
-                name_source: f.name_source.as_deref(),
-                branch: self.facts.get(id).and_then(|x| x.branch.as_deref()),
-                custom: self.custom.get(id).map(String::as_str),
-                started_ms: f.started_at_ms.unwrap_or(u64::MAX),
-            })
+            .map(|(id, f)| self.name_input(id, f))
             .collect();
         display_names(&inputs)
     }
