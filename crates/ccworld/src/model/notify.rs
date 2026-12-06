@@ -20,7 +20,9 @@ pub enum NoticeKind {
 /// One notification to send, without its words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
-    /// Notification id, `ccw-<n>` with n counting from 1.
+    /// Notification id, `ccw-<start>-<n>`: the run's start time in milliseconds, then n
+    /// counting from 1. The start time stops a click on an earlier run's notification
+    /// from matching this run's.
     pub id: String,
     /// What happened.
     pub kind: NoticeKind,
@@ -109,7 +111,7 @@ impl Notifier {
             };
             self.sent.insert(key.clone());
             self.order.push_back(key);
-            let id = format!("ccw-{}", self.next);
+            let id = format!("ccw-{}-{}", self.started_ms, self.next);
             self.next += 1;
             if let (Some(sid), Some(pid)) = (session_id, pid) {
                 self.targets.push_back((id.clone(), sid.clone(), pid));
