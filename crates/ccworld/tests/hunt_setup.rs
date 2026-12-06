@@ -25,8 +25,18 @@ impl Home {
         self.0.join(".claude/settings.json")
     }
 
+    /// The one per-config-dir restore directory setup made, or the parent when none exists yet.
     fn setup_dir(&self) -> PathBuf {
-        self.0.join(".local/state/ccworld/setup")
+        let parent = self.0.join(".local/state/ccworld/setup");
+        let mut dirs = fs::read_dir(&parent)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path());
+        match (dirs.next(), dirs.next()) {
+            (Some(only), None) => only,
+            _ => parent,
+        }
     }
 
     /// Runs `ccworld setup <args>` as `exe`, answering with `answers`; exit code and stdout.
