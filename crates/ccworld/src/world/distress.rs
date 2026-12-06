@@ -105,7 +105,9 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
         .collect();
     let light = LIGHT * grown / 256;
     for f in &fires {
-        water_glow(c, view, (f.x, drawn.waterline), light, f.roll);
+        // The streak on the water shifts on every fourth tick: water glints slower than flame.
+        let glint = hash2(key, f.point, -1 - step / 4);
+        water_glow(c, view, (f.x, drawn.waterline), light, glint);
         firelight(c, (f.x, f.base - f.full / 2), view.len(fx(7), 3), light);
     }
     for f in &fires {
