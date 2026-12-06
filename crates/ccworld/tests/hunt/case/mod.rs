@@ -140,7 +140,7 @@ impl Case {
         let probe: Probe = Box::new(move |pids, _| {
             let gone = gone.borrow();
             let alive = pids.iter().filter(|p| !gone.contains(p));
-            alive.map(|&p| (p, born / 1000)).collect()
+            Some(alive.map(|&p| (p, born / 1000)).collect())
         });
         let (zone, clock) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(start())));
         let date = {
