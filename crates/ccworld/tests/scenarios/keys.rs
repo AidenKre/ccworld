@@ -5,6 +5,7 @@
 use ccworld::app::run::TICK_MS;
 use ccworld::app::state::FLASH_MS;
 use ccworld_term::Key;
+use ccworld_term::input::Decoder;
 use ccworld_term::tty::LEAVE;
 
 use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
@@ -263,10 +264,105 @@ fn rename_takes_q_as_a_letter_and_esc_and_ctrl_c_cancel_before_a_second_ctrl_c_q
     leaves_by(&mut w, Key::CtrlC);
 }
 
-/// R43, R35: when the ship being renamed is dropped from the crowd by the 12-ship cap, the
-/// editor closes; it never names one ship while Enter saves the text against another.
+/// What a terminal in bracketed paste mode sends for the text `api\nquux` followed by the keys
+/// that act on the map, the settings screen and the editor.
+const PASTED: &[u8] = b"api\nquux q\r s r \x03 q";
+
+/// Reads `chunks` through the real decoder, one read each, and queues what it gives.
+fn read(w: &mut World, d: &mut Decoder, chunks: &[&[u8]]) {
+    for chunk in chunks {
+        w.term.keys.extend(d.feed(chunk));
+    }
+}
+
+/// The paste bytes of `PASTED` cut into reads at every offset in `cuts`.
+fn pasted_in_reads(cuts: &[usize]) -> Vec<Vec<u8>> {
+    let all = [b"\x1b[200~", PASTED, b"\x1b[201~"].concat();
+    let mut at = 0;
+    let mut reads = Vec::new();
+    for &cut in cuts.iter().chain(&[all.len()]) {
+        let cut = cut.min(all.len());
+        reads.push(all[at..cut].to_vec());
+        at = cut;
+    }
+    reads
+}
+
+/// R44: text pasted on the map does nothing: no quit, no settings, no editor, no selection.
 #[test]
-fn a_rename_of_a_ship_the_cap_drops_closes_and_saves_nothing() {
+fn pasted_text_on_the_map_changes_nothing() {
+    for cuts in [vec![], vec![3, 12, 30], (1..40).collect()] {
+        let mut w = three();
+        let before = chosen(&w);
+        let mut d = Decoder::new();
+        let reads = pasted_in_reads(&cuts);
+        let reads: Vec<&[u8]> = reads.iter().map(Vec::as_slice).collect();
+        read(&mut w, &mut d, &reads);
+        w.advance(1_000);
+        assert!(!w.app.quit_requested(), "{cuts:?}");
+        assert!(w.term.screen.find("sea ice follows").is_none());
+        assert!(w.term.screen.find("Enter save").is_none());
+        assert_eq!(chosen(&w), before);
+        w.press(Key::Char('s'));
+        w.advance(1_000);
+        w.shows("sea ice follows");
+    }
+}
+
+/// R44: text pasted in the settings screen does nothing: it stays open and the app runs on.
+#[test]
+fn pasted_text_in_the_settings_screen_changes_nothing() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(2_000);
+    w.press(Key::Char('s'));
+    w.advance(1_000);
+    let mut d = Decoder::new();
+    let reads = pasted_in_reads(&[]);
+    read(&mut w, &mut d, &[&reads[0]]);
+    w.advance(1_000);
+    w.shows("sea ice follows");
+    assert!(!w.app.quit_requested());
+    // The paste's `q` did not close the screen; a typed one does.
+    w.press(Key::Char('q'));
+    w.advance(1_000);
+    assert!(w.term.screen.find("sea ice follows").is_none());
+    assert!(!w.app.quit_requested());
+}
+
+/// R44: text pasted in the rename editor is not typed and does not save, cancel or quit; the
+/// editor holds what it held, even when the paste arrives in pieces.
+#[test]
+fn pasted_text_in_the_rename_editor_changes_nothing() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(2_000);
+    w.press(Key::Char('r'));
+    w.press(Key::Char('x'));
+    w.advance(1_000);
+    let editor = w.row(PANEL_ROW + 1);
+    assert!(editor.contains("rename harbour: harbourx"), "{editor}");
+    let mut d = Decoder::new();
+    let reads = pasted_in_reads(&[5, 9, 31]);
+    for read_bytes in &reads {
+        read(&mut w, &mut d, &[read_bytes]);
+        w.advance(100);
+    }
+    w.advance(1_000);
+    assert_eq!(w.row(PANEL_ROW + 1), editor);
+    assert!(!w.app.quit_requested());
+    assert_eq!(w.names_on_disk().get(SID), None);
+    w.press(Key::Esc);
+    w.advance(1_000);
+    assert_eq!(w.names_on_disk().get(SID), None);
+}
+
+/// R43, R35: the 12-ship cap leaves out another ship, not the one being renamed, so the editor
+/// stays open and Enter saves the text against the ship it names.
+#[test]
+fn a_rename_of_a_ship_the_cap_would_drop_keeps_it_in_view() {
     let mut w = World::new("idle", start() - 60_000, true);
     let names: Vec<String> = (1..12).map(|n| format!("pier{n:02}")).collect();
     for (n, name) in (1_u32..).zip(&names) {
@@ -277,8 +373,8 @@ fn a_rename_of_a_ship_the_cap_drops_closes_and_saves_nothing() {
     w.know(&fleet);
     w.tick_at(start());
     w.advance(10_000);
-    // Ships first seen together tie on idle time, so the cap drops the first in the list; the
-    // selection starts there too.
+    // Ships first seen together tie on idle time, so the cap would drop the first in the list;
+    // the selection starts there too.
     w.press(Key::Char('r'));
     w.advance(1_000);
     w.sees(PANEL_ROW + 1, "rename pier01: ");
@@ -289,17 +385,8 @@ fn a_rename_of_a_ship_the_cap_drops_closes_and_saves_nothing() {
     w.event();
     w.advance(10_000);
     w.sees(0, "13 sessions");
-    let panel = w.row(PANEL_ROW + 1);
-    assert!(
-        !panel.contains("rename"),
-        "{}",
-        w.brief(
-            "the editor is still open",
-            &[(PANEL_ROW + 1, panel.clone(), String::new())]
-        )
-    );
+    w.sees(PANEL_ROW + 1, "rename pier01: pier01x");
     w.press(Key::Enter);
     w.advance(1_000);
-    assert_eq!(w.names_on_disk().get(&sid(1)), None);
-    assert_eq!(w.names_on_disk().get(SID), None);
+    assert_eq!(w.names_on_disk().get(&sid(1)).map(String::as_str), Some("pier01x"));
 }

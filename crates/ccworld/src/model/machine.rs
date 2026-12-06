@@ -8,6 +8,8 @@ mod hooks;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_late;
+#[cfg(test)]
 mod tests_parallel;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

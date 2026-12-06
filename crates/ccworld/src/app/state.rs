@@ -327,18 +327,6 @@ impl App {
         }
     }
 
-    /// Closes the rename editor, saving nothing, when the selection is no longer its ship: the
-    /// panel shows the selected ship, so an editor for another would save to one not shown.
-    pub(crate) fn close_unselected_rename(&mut self) {
-        if self
-            .rename
-            .as_ref()
-            .is_some_and(|r| self.selection.get() != Some(r.id.as_str()))
-        {
-            self.rename = None;
-        }
-    }
-
     /// Asks `term` to focus `pid`'s window and remembers which session it was for.
     fn switch(&mut self, id: String, pid: u32, term: &mut dyn Terminal) {
         self.pending_switch.insert(pid, id);

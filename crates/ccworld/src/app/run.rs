@@ -64,9 +64,9 @@ impl App {
         let transitions = self.fleet.update(&snap);
         self.close_ended_rename();
         self.keep_names(now_ms);
-        let view = self.fleet.view(now_ms);
+        let keep = self.rename.as_ref().map(|r| r.id.as_str());
+        let view = self.fleet.view_keeping(now_ms, keep);
         self.selection.ensure(&view);
-        self.close_unselected_rename();
         self.reload_prefs(now_ms);
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);

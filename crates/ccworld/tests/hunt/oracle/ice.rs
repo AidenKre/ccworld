@@ -29,6 +29,11 @@ pub(super) struct Ice {
 }
 
 impl Ice {
+    /// A new app has looked at nothing yet.
+    pub(super) fn forget(&mut self) {
+        self.shown = None;
+    }
+
     /// The snapshot file of `slot` is replaced by `text`; a file the app cannot read is not used.
     pub(super) fn write(&mut self, slot: u8, text: &str) {
         let read = u64::try_from(text.len()).is_ok_and(|n| n <= MAX_SNAPSHOT);
