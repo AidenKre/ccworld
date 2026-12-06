@@ -341,7 +341,11 @@ fn statusline_with_pipes_and_quotes_round_trips() {
     assert_eq!(original_statusline("echo hi"), None);
     assert_eq!(original_statusline("/o/ccworld statusline extra"), None);
     assert_eq!(original_statusline("/o/ccworld hook"), None);
-    assert_eq!(original_statusline("/o/ccworld statusline -- a b"), None);
+    assert_eq!(
+        original_statusline("/o/ccworld statusline -- a b"),
+        Some(Some("a b".to_string()))
+    );
+    assert_eq!(original_statusline("/o/ccworld statusline --"), Some(None));
     assert_eq!(original_statusline("/o/ccworld statusline x y"), None);
 }
 
@@ -370,4 +374,39 @@ fn read_hooks_installed_reads_the_file_within_the_cap() {
     };
     assert!(read_hooks_installed(&dir.write("exact.json", &pad(0))));
     assert!(!read_hooks_installed(&dir.write("over.json", &pad(1))));
+}
+
+#[test]
+fn double_quoted_and_unquoted_wrappers_are_read_like_the_cli_reads_them() {
+    let cases = [
+        r#""/opt/ccworld" statusline -- "my-sl --short""#,
+        "/opt/ccworld statusline -- my-sl --short",
+    ];
+    for cmd in cases {
+        let mut before = json(r#"{"statusLine":{"type":"command"}}"#);
+        if let Some(line) = before.get_mut("statusLine") {
+            line.set("command", cmd.into());
+        }
+        let once = inst(&before, EXE, true).0;
+        assert_eq!(
+            command_at(&once),
+            Some("'/opt/ccworld' statusline -- 'my-sl --short'"),
+            "{cmd}"
+        );
+        let back = rem(&once).0;
+        assert_eq!(command_at(&back), Some("my-sl --short"), "{cmd}");
+    }
+}
+
+#[test]
+fn double_quoted_hook_is_ours_so_install_adds_none_and_remove_takes_it() {
+    let text = installed("{}", false).to_pretty();
+    let hand = text.replace("'/opt/ccworld' hook", r#"\"/opt/ccworld\" hook"#);
+    let before = json(&hand);
+    assert!(hooks_installed(&before));
+    let (out, log) = inst(&before, EXE, false);
+    assert_eq!(log.len(), 14, "each entry is only re-quoted");
+    let stop = out.get("hooks").and_then(|h| h.get("Stop"));
+    assert_eq!(stop.and_then(Value::as_array).map(<[Value]>::len), Some(1));
+    assert!(rem(&before).0.get("hooks").is_none());
 }
