@@ -35,6 +35,11 @@ mod keys;
 #[path = "scenarios/ambient.rs"]
 mod ambient;
 
+/// Edge cases for the selection, queue and rename pieces the map keys use.
+#[cfg(test)]
+#[path = "scenarios/key_edges.rs"]
+mod key_edges;
+
 /// Stories that check each effect is drawn.
 #[cfg(test)]
 #[path = "scenarios/drawn.rs"]
