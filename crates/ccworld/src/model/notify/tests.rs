@@ -190,7 +190,7 @@ fn prune_bounds_a_live_sessions_keys_to_its_newest() {
     assert_eq!(n.decide(&[blocked("live", 300)], &v).len(), 0);
     assert_eq!(n.decide(&[blocked("live", 301)], &v).len(), 1);
     n.prune(&[]);
-    assert_eq!(n.keys_len(), 3);
+    assert_eq!(n.keys_len(), KEEP_LIVE_KEYS + 1);
 }
 
 #[test]
