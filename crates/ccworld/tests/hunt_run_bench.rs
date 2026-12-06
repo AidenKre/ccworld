@@ -227,6 +227,7 @@ fn without_terminals_usage_wins_over_a_missing_home_and_a_hostile_state_dir() {
 #[derive(Clone, Default)]
 struct Out(Arc<Mutex<Vec<u8>>>);
 
+#[cfg(test)]
 impl Write for Out {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(buf);
@@ -244,6 +245,7 @@ struct Stty(Arc<Mutex<Vec<String>>>);
 
 const SAVED: &str = "500:5:bf:8a3b";
 
+#[cfg(test)]
 impl Runner for Stty {
     fn run(&self, args: &[&str]) -> io::Result<String> {
         let call = args.join(" ");
@@ -257,6 +259,7 @@ impl Runner for Stty {
 }
 
 /// The real terminal, started on fakes that record what it writes and runs.
+#[cfg(test)]
 fn real_terminal(out: &Out, stty: &Stty) -> (Kitty, Sender<Incoming>) {
     let (tx, incoming) = mpsc::channel();
     let parts = Parts {
