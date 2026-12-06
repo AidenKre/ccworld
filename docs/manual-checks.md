@@ -30,6 +30,8 @@ Rules for every check:
    Look for: yes or no per tool. Depends on: `model::machine::hooks` (`permission_request`).
    Fallback: `PreToolUse` for the same tools and the transcript fallback in
    `model::machine::fallback`; the ship shows blocked later, not never.
+   Answered (Claude Code 2.1.337): yes for both tools. `PermissionRequest` carries `tool_name`
+   `AskUserQuestion` and `ExitPlanMode`, and each also fires `PreToolUse`, before the request.
 
 3. How Esc and a denial show in the transcript.
    Steps: trigger a permission prompt and answer No; trigger another and press Esc. Read the
@@ -38,6 +40,9 @@ Rules for every check:
    whether Esc writes an interrupt line (note only its field names, not its text).
    Depends on: `claude::transcript` (`toolDenialKind`, interrupt detection). Fallback: the
    next hook event or a changed `sessions/<pid>.json` status clears the blocked state.
+   Answered (2.1.337): a denial writes `toolDenialKind` = `user-rejected` and a
+   `permissionDecision` object with `decision` and `source` (an approval writes `decision` =
+   `accept`); Esc writes an interrupt line.
 
 4. StopFailure under auto-continue.
    Steps: set `autoContinueAtUsageLimit` in the isolated settings, run a session into a limit
@@ -58,6 +63,11 @@ Rules for every check:
    `shell` and `waiting` mean (which action produces each). If it changes on approval, the
    "approved but still Blocked" limit can end. Depends on: `claude::sessions` (status mapping,
    `waiting` maps to `Other`). Fallback: the next `PreToolUse`/`PostToolUse` clears blocked.
+   Answered (2.1.337): the status goes `idle`, `busy`, `waiting` (prompt open), `busy`, `idle`
+   around an approval, so it does change on approval. `shell` was not observed. Fields of the
+   file: `asksForConvertedSkills`, `cwd`, `entrypoint`, `kind`, `messagingSocketPath`, `name`,
+   `nameSince`, `nameSource`, `peerFeatures`, `peerProtocol`, `pid`, `pidDomain`, `procStart`,
+   `sessionId`, `startedAt`, `status`, `statusUpdatedAt`, `updatedAt`, `version`.
 
 7. The shell behind `statusLine.command`.
    Steps: after setup, put `echo "$0 $SHELL"` wrapped as a second status-line command
@@ -75,6 +85,8 @@ Rules for every check:
    Steps: run any tool; read the `PreToolUse` line in `<state>/events/` and check for the key.
    Depends on: `claude::hook_input` (`tool_use_id`), `model::machine` (pairing a tool's start
    and end). Fallback: pair by tool name and order.
+   Answered (2.1.337): yes, `PreToolUse` carries `tool_use_id` (stored as `tuid`);
+   `PermissionRequest` does not.
 
 10. Linux `CLK_TCK` = 100 (only if a Linux box is at hand).
     Steps: `getconf CLK_TCK`. Depends on: `procs` (`CLK_TCK` constant). Fallback: none; a
