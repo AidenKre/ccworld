@@ -83,6 +83,17 @@ fn alt_plus_an_ascii_key_is_no_input() {
 }
 
 #[test]
+fn escape_then_escape_or_a_wide_character_keeps_the_escape() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(b"\x1b\x1b"), vec![k(Key::Esc)]);
+    assert_eq!(d.flush(), vec![k(Key::Esc)]);
+    assert_eq!(
+        keys("\x1b\u{e9}".as_bytes()),
+        vec![k(Key::Esc), k(Key::Char('\u{e9}'))]
+    );
+}
+
+#[test]
 fn escape_then_escape_is_still_two_escapes_after_a_flush() {
     let mut d = Decoder::new();
     assert_eq!(d.feed(b"\x1b"), vec![]);
