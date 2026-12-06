@@ -441,3 +441,51 @@ fn rule_8_quitting_gives_the_terminal_back() {
     fails(closed(b"\x1b[?2048h", b""), "rule 8: mode 2048");
     fails(closed(b"", b"\x1b[99z"), "rule 1");
 }
+
+/// Thirteen settled sessions: five working and eight at anchor.
+fn thirteen() -> Vec<Known> {
+    (0..13)
+        .map(|i| {
+            let state = if i < 5 { State::Working } else { State::Idle };
+            Known::sure(&format!("ship{i}"), state, false)
+        })
+        .collect()
+}
+
+#[test]
+fn rule_3_the_ships_past_twelve_are_counted_as_anchored() {
+    let bar = |extra: &str| format!("13 sessions · 0 need you{extra}");
+    let k = thirteen();
+    let said = |text: &str| run(&[paint(&[(0, text)])], Some(&k));
+    assert_eq!(said(&bar(" · +1 anchored")), Ok(()));
+    fails(said(&bar("")), "rule 3: top bar says 0 anchored");
+    fails(
+        said(&bar(" · +3 anchored")),
+        "rule 3: top bar says 3 anchored",
+    );
+    // Twelve ships or fewer drop none, and an unsettled one makes the count unsure.
+    let few = [known(State::Working)];
+    let text = "1 session · 0 need you · +1 anchored";
+    fails(
+        run(&[paint(&[(0, text), (4, "harbour")])], Some(&few)),
+        "rule 3: top bar says 1 anchored",
+    );
+    let mut loose = thirteen();
+    loose[7].settled = false;
+    let text = bar("");
+    assert_eq!(run(&[paint(&[(0, &text)])], Some(&loose)), Ok(()));
+}
+
+#[test]
+fn rule_3_a_full_zone_or_an_error_leaves_the_anchored_count_unjudged() {
+    let mut k = thirteen();
+    k[0].state = State::Error;
+    let text = "13 sessions · 1 need you";
+    let rows = [(0, text), (4, "ship0 error")];
+    assert_eq!(run(&[paint(&rows)], Some(&k)), Ok(()));
+    let all: Vec<Known> = (0..13)
+        .map(|i| Known::sure(&format!("ship{i}"), State::Idle, false))
+        .collect();
+    let text = "13 sessions · 0 need you";
+    assert_eq!(run(&[paint(&[(0, text)])], Some(&all)), Ok(()));
+}

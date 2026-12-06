@@ -57,6 +57,28 @@ pub(super) fn quits_agree(expected: Option<bool>, quit: bool) -> Result<(), Stri
     }
 }
 
+/// Rule 7 on what `Sources` holds: event tails, transcript readers, hook paths and compaction
+/// points are each bounded by the live sessions, with the room the soak test allows (a tail is
+/// kept a moment past its session, a point is recomputed before the session that ends is dropped).
+pub(super) fn sources_bounded(
+    live: usize,
+    (tails, readers): (usize, usize),
+    (hook_paths, points): (usize, usize),
+) -> Result<(), String> {
+    let checks = [
+        ("event tails", tails, live + 3),
+        ("transcript readers", readers, live),
+        ("hook paths", hook_paths, live),
+        ("compaction points", points, live + 1),
+    ];
+    match checks.iter().find(|(_, size, cap)| size > cap) {
+        Some((what, size, cap)) => Err(format!(
+            "rule 7: {size} {what} held for {live} live sessions, the cap is {cap}"
+        )),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +124,22 @@ mod tests {
         for (want, quit) in [(true, false), (false, true)] {
             let got = quits_agree(Some(want), quit);
             assert!(got.unwrap_err().starts_with("rule 10:"));
+        }
+    }
+
+    #[test]
+    fn what_the_sources_hold_is_bounded_by_the_live_sessions() {
+        assert_eq!(sources_bounded(2, (5, 2), (2, 3)), Ok(()));
+        assert_eq!(sources_bounded(0, (3, 0), (0, 1)), Ok(()));
+        for (tails, readers, paths, points, what) in [
+            (6, 2, 2, 3, "event tails"),
+            (5, 3, 2, 3, "transcript readers"),
+            (5, 2, 3, 3, "hook paths"),
+            (5, 2, 2, 4, "compaction points"),
+        ] {
+            let got = sources_bounded(2, (tails, readers), (paths, points));
+            let err = got.unwrap_err();
+            assert!(err.starts_with("rule 7:") && err.contains(what), "{err}");
         }
     }
 }

@@ -268,7 +268,16 @@ impl Case {
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();
-        verdict.and_then(|()| self.kept())
+        verdict
+            .and_then(|()| self.kept())
+            .and_then(|()| self.bounded())
+    }
+
+    /// Rule 7 on what the sources hold, which the shared rules do not see.
+    fn bounded(&self) -> Result<(), String> {
+        let (live, ..) = self.app.sizes();
+        let (sizes, caches) = (self.sources.sizes(), self.sources.cache_sizes());
+        persist::sources_bounded(live, sizes, caches)
     }
 
     /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
