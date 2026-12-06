@@ -356,6 +356,7 @@ fn every_kept_string_is_cleaned() {
         note: Some("n".to_string()),
         error: Some("e".to_string()),
         source: Some("s".to_string()),
+        transcript_path: None,
         ..base("Stop")
     };
     assert_eq!(got, want);
