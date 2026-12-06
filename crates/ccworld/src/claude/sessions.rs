@@ -147,13 +147,19 @@ impl SessionReader {
             let (seen, last) = match before {
                 Some(s) if s.holds(stamp) => (s, None),
                 other => {
-                    let last = other.and_then(|s| s.file);
-                    // An open or read error says nothing about the file's content, so it is
-                    // not remembered and the next read tries again.
+                    // An open or read error says nothing about the file's content: the last good
+                    // read keeps standing in for as long as the errors last, under a stamp no
+                    // file has, so the next read tries again (R10: a session shows while its
+                    // file exists).
                     let Ok(text) = sys::read_capped(&path, MAX_FILE) else {
-                        found.extend(last);
+                        if let Some(mut old) = other {
+                            found.extend(old.file.clone());
+                            old.stamp = (None, u64::MAX, 0);
+                            next.insert(stem.to_owned(), old);
+                        }
                         continue;
                     };
+                    let last = other.and_then(|s| s.file);
                     let file = text
                         .and_then(|text| parse_session(&text))
                         .filter(|s| s.pid.to_string() == stem);
@@ -361,13 +367,33 @@ mod tests {
         write_at(&dir, &named("aa"), old);
         let path = dir.path().join("7.json");
         let mut reader = SessionReader::default();
-        // A mode change leaves modification time, length and inode as they were.
+        // A mode change leaves modification time, length and inode as they were. Root opens a
+        // mode 0o000 file anyway, so this test needs an unprivileged user, as CI runs it.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
         let locked = reader.read(dir.path()).len();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(locked, 0);
         let pids: Vec<u32> = reader.read(dir.path()).iter().map(|s| s.pid).collect();
         assert_eq!(pids, [7], "a passing open error must not hide the session");
+    }
+
+    #[test]
+    fn a_session_read_before_stays_listed_through_repeated_open_errors() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("sess11");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let path = dir.path().join("7.json");
+        let mut reader = SessionReader::default();
+        assert_eq!(reader.read(dir.path()).len(), 1);
+        // A new length changes the stamp, so the next read opens the file and fails.
+        write_at(&dir, &named("bbb"), old + Duration::from_secs(1));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        for _ in 0..3 {
+            assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bbb"));
     }
 
     #[test]
