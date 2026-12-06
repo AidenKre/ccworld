@@ -2,6 +2,7 @@
 //! scripted by each test for its input, and a fake `Runner` for `stty`.
 
 mod drain;
+mod leave;
 mod resize;
 mod signals;
 
