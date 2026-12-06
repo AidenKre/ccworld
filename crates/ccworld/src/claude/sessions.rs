@@ -20,6 +20,8 @@ pub enum SessionStatus {
     Busy,
     /// Waiting for input.
     Idle,
+    /// Waiting on the person, as Claude Code writes it around an approval.
+    Waiting,
     /// Any other value.
     Other,
 }
@@ -64,6 +66,7 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
     let status = v.get("status").and_then(Value::as_str).map(|s| match s {
         "busy" => SessionStatus::Busy,
         "idle" => SessionStatus::Idle,
+        "waiting" => SessionStatus::Waiting,
         _ => SessionStatus::Other,
     });
     Some(SessionFile {
@@ -100,6 +103,8 @@ struct Seen {
     stamp: Stamp,
     read_at: SystemTime,
     file: Option<SessionFile>,
+    /// The file was read whole and its text did not parse, as a rewrite caught half way does.
+    damaged: bool,
 }
 
 impl Seen {
@@ -123,8 +128,10 @@ pub struct SessionReader {
 }
 
 impl SessionReader {
-    /// The sessions in `dir` as [`read_sessions`] gives them. A file gone from `dir` is
-    /// forgotten.
+    /// The sessions in `dir` as [`read_sessions`] gives them, except that a file whose text
+    /// fails to parse, or is cut inside a character, shows its last good content once more.
+    /// A file over the size cap, or naming another pid, is skipped at once. A file gone from
+    /// `dir` is forgotten.
     pub fn read(&mut self, dir: &Path) -> Vec<SessionFile> {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
         let mut next = BTreeMap::new();
@@ -147,17 +154,21 @@ impl SessionReader {
             let (seen, last) = match before {
                 Some(s) if s.holds(stamp) => (s, None),
                 other => {
-                    let file = sys::read_capped(&path, MAX_FILE)
-                        .ok()
-                        .flatten()
-                        .and_then(|text| parse_session(&text))
-                        .filter(|s| s.pid.to_string() == stem);
+                    // Bytes that are not UTF-8 are a rewrite cut inside a character: as damaged
+                    // as text that fails to parse.
+                    let bytes = sys::read_capped_bytes(&path, MAX_FILE).ok().flatten();
+                    let parsed = bytes
+                        .as_deref()
+                        .map(|b| std::str::from_utf8(b).ok().and_then(parse_session));
+                    let damaged = parsed.as_ref().is_some_and(Option::is_none);
+                    let file = parsed.flatten().filter(|s| s.pid.to_string() == stem);
                     let last = other.and_then(|s| s.file);
                     (
                         Seen {
                             stamp,
                             read_at: SystemTime::now(),
                             file,
+                            damaged,
                         },
                         last,
                     )
@@ -165,8 +176,11 @@ impl SessionReader {
             };
             // A file caught mid-rewrite fails to parse; its last good content stands in for
             // this one read so the session's trackers are not dropped. The failed read is what
-            // is remembered, so a file that stays damaged is dropped at the next read.
-            found.extend(seen.file.clone().or(last));
+            // is remembered, so a file that stays damaged is dropped at the next read. Only a
+            // parse failure earns this: a file past the size cap or naming another pid is
+            // skipped at once, as R10 says (docs/decisions/0015).
+            let stand_in = if seen.damaged { last } else { None };
+            found.extend(seen.file.clone().or(stand_in));
             next.insert(stem.to_owned(), seen);
         }
         self.seen = next;
@@ -239,7 +253,8 @@ mod tests {
         };
         assert_eq!(with("idle"), Some(SessionStatus::Idle));
         assert_eq!(with("busy"), Some(SessionStatus::Busy));
-        assert_eq!(with("waiting"), Some(SessionStatus::Other));
+        assert_eq!(with("waiting"), Some(SessionStatus::Waiting));
+        assert_eq!(with("starting"), Some(SessionStatus::Other));
     }
 
     #[test]
@@ -385,6 +400,41 @@ mod tests {
         assert_eq!(reader.read(dir.path()).len(), 0, "still damaged");
         write_at(&dir, &named("bb"), old + Duration::from_secs(2));
         assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
+    }
+
+    #[test]
+    fn a_file_cut_inside_a_multibyte_character_keeps_its_last_content_for_one_read() {
+        let dir = TempDir::new("sess10");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aö"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aö"));
+        let mut cut = named("aö").into_bytes();
+        let end = cut.iter().position(|&b| b == 0xC3).unwrap() + 1;
+        cut.truncate(end);
+        fs::write(dir.path().join("7.json"), &cut).unwrap();
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(dir.path().join("7.json"))
+            .unwrap();
+        file.set_modified(old + Duration::from_secs(1)).unwrap();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aö"));
+        assert_eq!(reader.read(dir.path()).len(), 0, "still damaged");
+    }
+
+    #[test]
+    fn a_file_that_grows_past_the_cap_or_changes_its_pid_is_skipped_at_once() {
+        let dir = TempDir::new("sess9");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        write_at(&dir, &padded(7, 65_537), old + Duration::from_secs(1));
+        assert_eq!(reader.read(dir.path()).len(), 0, "over the cap");
+        write_at(&dir, &named("aa"), old + Duration::from_secs(2));
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        write_at(&dir, &padded(8, 100), old + Duration::from_secs(3));
+        assert_eq!(reader.read(dir.path()).len(), 0, "another pid");
     }
 
     #[test]

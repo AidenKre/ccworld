@@ -206,18 +206,49 @@ fn install_event(
     log: &mut Log,
 ) {
     let mut found = false;
-    for handler in groups.iter_mut().filter_map(handlers_mut).flatten() {
-        if is_ours(handler) {
+    let mut moved = false;
+    groups.retain_mut(|group| {
+        let right = matcher_fits(group, matcher);
+        let Some(handlers) = handlers_mut(group) else {
+            return true;
+        };
+        if !right {
+            // A handler under another matcher would miss the events it needs or receive ones it
+            // does not, and the matcher belongs to the user's other handlers there, so ours moves out.
+            let before = handlers.len();
+            handlers.retain(|h| !is_ours(h));
+            let taken = handlers.len() != before;
+            moved |= taken;
+            return !(taken && handlers.is_empty());
+        }
+        for handler in handlers.iter_mut().filter(|h| is_ours(h)) {
             found = true;
             if refresh(handler, cmd) {
                 log.changes.push(format!("update hook {event}: {cmd}"));
             }
         }
+        true
+    });
+    if found && moved {
+        log.changes.push(format!(
+            "remove hook {event}: {cmd} (a copy under another matcher)"
+        ));
     }
     if !found {
         groups.push(new_group(matcher, cmd));
-        let note = format!("add hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)");
+        let verb = if moved { "move" } else { "add" };
+        let note = format!("{verb} hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)");
         log.changes.push(note);
+    }
+}
+
+/// True if `group` selects exactly the events `wanted` asks for; Claude Code reads a missing
+/// matcher, `""` and `"*"` alike as "all".
+fn matcher_fits(group: &Value, wanted: Option<&str>) -> bool {
+    let have = group.get("matcher").and_then(Value::as_str);
+    match wanted {
+        Some(_) => have == wanted,
+        None => matches!(have, None | Some("" | "*")),
     }
 }
 
@@ -423,11 +454,11 @@ pub fn remove(settings: &Value) -> Edit {
     }
 }
 
-fn event_has_ours(settings: &Value, event: &str) -> bool {
+fn event_has_ours(settings: &Value, (event, matcher): (&str, Option<&str>)) -> bool {
     let event = settings.get("hooks").and_then(|h| h.get(event));
     let groups = event.and_then(Value::as_array);
     groups.is_some_and(|groups| {
-        groups.iter().any(|g| {
+        groups.iter().filter(|g| matcher_fits(g, matcher)).any(|g| {
             let handlers = g.get("hooks").and_then(Value::as_array);
             handlers.is_some_and(|hs| hs.iter().any(is_ours))
         })
@@ -438,7 +469,7 @@ fn event_has_ours(settings: &Value, event: &str) -> bool {
 pub fn hooks_installed(settings: &Value) -> bool {
     HOOK_EVENTS
         .iter()
-        .all(|(event, _)| event_has_ours(settings, event))
+        .all(|&entry| event_has_ours(settings, entry))
 }
 
 /// [`hooks_installed`] for the file at `path`; false if it is missing, too big, not a regular
