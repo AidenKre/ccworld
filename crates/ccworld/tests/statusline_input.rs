@@ -67,7 +67,10 @@ fn statusline_pipes_a_two_mib_payload_to_the_original_whole_and_saves_its_snapsh
     let (out, sent) = run(&dir, &["statusline", "--", "cat"], body.clone());
     assert_eq!(sent, body.len());
     assert_eq!(out.status.code(), Some(0));
-    assert!(out.stdout == body, "the original did not get the same bytes");
+    assert!(
+        out.stdout == body,
+        "the original did not get the same bytes"
+    );
     let saved = dir.0.join(".local/state/ccworld/statusline/sess-sl.json");
     assert!(fs::read_to_string(saved).unwrap().contains("sess-sl"));
 }
