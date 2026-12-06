@@ -430,11 +430,10 @@ fn a_status_line_that_cannot_be_wrapped_raises_no_question() {
 }
 
 #[test]
-fn a_status_line_without_a_type_is_not_asked_about_because_it_is_not_wrapped() {
+fn a_status_line_without_a_type_but_with_a_command_is_still_asked_about() {
     let f = Fixture::with_settings("{\"statusLine\":{\"command\":\"x\"}}");
-    let (_, out) = f.run(SetupArgs::default(), "y\ny\n");
-    assert!(!out.contains("Also wrap"), "{out}");
-    assert!(f.text().contains("\"command\": \"x\""), "{}", f.text());
+    let (_, out) = f.run(SetupArgs::default(), "n\nn\n");
+    assert!(out.contains("Also wrap"));
 }
 
 #[test]
