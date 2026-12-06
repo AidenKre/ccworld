@@ -1,5 +1,6 @@
 //! Tests of the oracle's state machine and its clock: the spec's R12 to R15 line by line.
 
+use super::machine::{Call, Tool};
 use super::tests::{after, hook, play, start, tick};
 use super::*;
 
@@ -16,7 +17,7 @@ fn a_junk_payload_leaves_a_torn_line_for_the_next_real_event() {
 }
 
 #[test]
-fn a_restart_of_a_limited_session_is_not_said_plainly() {
+fn a_restart_of_a_limited_session_leaves_it_limited() {
     let limit = || Step::Transcript {
         slot: 0,
         line: Line::Limit,
@@ -24,17 +25,11 @@ fn a_restart_of_a_limited_session_is_not_said_plainly() {
     let mut o = Oracle::new((136, 40));
     assert!(after(&mut o, &[start(0), limit()]).is_some());
     o.step(&start(0));
-    assert!(
-        o.lost_because()
-            .is_some_and(|w| w.contains("limited session"))
-    );
+    assert_eq!(o.state_of(0), Some(State::Limit));
     let mut o = Oracle::new((136, 40));
     assert!(after(&mut o, &[start(0), limit()]).is_some());
     o.step(&hook(0, Ev::Start));
-    assert!(
-        o.lost_because()
-            .is_some_and(|w| w.contains("limited session"))
-    );
+    assert_eq!(o.state_of(0), Some(State::Limit));
 }
 
 /// The state of session 0 after it has started and `steps` were played and the screen had a
@@ -414,4 +409,77 @@ fn an_idle_note_racing_a_reply_that_ends_a_rate_limit_wait_is_not_said_plainly()
         ev(Ev::IdleNote),
     ];
     assert_eq!(state(&steps), Some(State::Done));
+}
+
+#[test]
+fn a_result_older_than_the_turns_end_leaves_done_and_error_alone() {
+    let post = |ts, agent| Event {
+        ts,
+        agent,
+        kind: Kind::Post(Call {
+            tool: Some(Tool::Bash),
+            detail: 0,
+            id: None,
+        }),
+    };
+    let stop = |kind| Event {
+        ts: 300,
+        agent: Agent::Main,
+        kind,
+    };
+    for (end, state) in [(Kind::Stop(false), State::Done), (Kind::Fail, State::Error)] {
+        for agent in [Agent::Main, Agent::Sub] {
+            let mut m = Machine::fresh();
+            m.apply(stop(end));
+            m.apply(post(250, agent));
+            assert_eq!(m.state, state, "{end:?} {agent:?}");
+        }
+        let mut m = Machine::fresh();
+        m.apply(stop(end));
+        m.apply(post(300, Agent::Main));
+        assert_eq!(m.state, State::Working, "{end:?} at the same time");
+    }
+}
+
+#[test]
+fn a_late_answer_after_a_stop_with_background_tasks_still_clears_a_subagents_prompt() {
+    let call = Call {
+        tool: Some(Tool::Bash),
+        detail: 0,
+        id: None,
+    };
+    let ev = |ts, agent, kind| Event { ts, agent, kind };
+    let mut m = Machine::fresh();
+    m.apply(ev(200, Agent::Sub, Kind::Block(call)));
+    m.apply(ev(300, Agent::Main, Kind::Stop(true)));
+    assert_eq!(m.state, State::Blocked);
+    m.apply(ev(250, Agent::Sub, Kind::Post(call)));
+    assert_eq!(m.state, State::Working);
+}
+
+#[test]
+fn a_result_older_than_an_idle_note_leaves_done_alone() {
+    let call = Call {
+        tool: Some(Tool::Bash),
+        detail: 0,
+        id: None,
+    };
+    let mut m = Machine::fresh();
+    m.apply(Event {
+        ts: 100,
+        agent: Agent::Main,
+        kind: Kind::Prompt,
+    });
+    m.apply(Event {
+        ts: 300,
+        agent: Agent::Main,
+        kind: Kind::Idle,
+    });
+    assert_eq!(m.state, State::Done);
+    m.apply(Event {
+        ts: 250,
+        agent: Agent::Main,
+        kind: Kind::Post(call),
+    });
+    assert_eq!(m.state, State::Done);
 }

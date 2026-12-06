@@ -161,7 +161,7 @@ fn wrap_choice(
     };
     let command = line.get("command").and_then(Value::as_str);
     let kind = line.get("type").and_then(Value::as_str);
-    let Some(command) = command.filter(|_| kind.is_none_or(|k| k == "command")) else {
+    let Some(command) = command.filter(|_| kind == Some("command")) else {
         return Ok(false);
     };
     if args.yes || settings::original_statusline(command, exe).is_some() {
