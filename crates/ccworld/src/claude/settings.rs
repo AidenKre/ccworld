@@ -481,4 +481,6 @@ pub fn read_hooks_installed(path: &Path) -> bool {
 }
 
 #[cfg(test)]
+mod quote_tests;
+#[cfg(test)]
 mod tests;
