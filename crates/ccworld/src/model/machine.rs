@@ -363,5 +363,6 @@ fn blocked_doing(reason: &BlockReason, detail: Option<&str>) -> Option<String> {
             None => tool.clone(),
         }),
         BlockReason::Question | BlockReason::Plan => detail.map(str::to_owned),
+        BlockReason::Waiting => None,
     }
 }

@@ -186,6 +186,7 @@ pub fn block_word(r: &BlockReason) -> &'static str {
         BlockReason::Permission { .. } => "permission",
         BlockReason::Question => "question",
         BlockReason::Plan => "plan",
+        BlockReason::Waiting => "waiting",
     }
 }
 
@@ -208,6 +209,7 @@ fn line_one(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
                 Tone::Alert,
             ),
             BlockReason::Plan => ("plan ready for approval".to_string(), Tone::Alert),
+            BlockReason::Waiting => ("waiting for you".to_string(), Tone::Alert),
         },
         Activity::Done { since_ms } => (format!("finished {} ago", age(*since_ms)), Tone::Good),
         Activity::Anchored { since_ms } => (format!("idle {}", age(*since_ms)), Tone::Quiet),
@@ -302,6 +304,7 @@ pub fn notice_text(
                 BlockReason::Permission { tool } => format!("permission: {}", tidy(tool)),
                 BlockReason::Question => "question waiting".to_string(),
                 BlockReason::Plan => "plan ready for approval".to_string(),
+                BlockReason::Waiting => "waiting for you".to_string(),
             };
             (format!("{name} needs you"), body)
         }

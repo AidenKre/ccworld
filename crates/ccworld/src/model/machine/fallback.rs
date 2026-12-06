@@ -17,7 +17,7 @@ mod tests;
 use super::{Step, Tracker};
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
-use crate::model::types::{Activity, PlanLimit, Transition};
+use crate::model::types::{Activity, BlockReason, PlanLimit, Transition};
 
 /// How long a rate limit without a plan quota waits for a newer reply or prompt before it
 /// counts as an error: Claude Code retries a plain rate limit by itself.
@@ -166,9 +166,11 @@ fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>
 }
 
 /// Spec R13, for a session that has sent no hook event: the session file's status and the
-/// transcript's turn ends drive it. It is never `Blocked`, since nothing says so.
+/// transcript's turn ends drive it. It is `Blocked` only while the file says `waiting`, and
+/// then of unknown kind, since nothing else says what it waits for.
 fn apply_no_hooks(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     let updated = s.file.status_updated_at_ms;
+    apply_waiting(t, s, out);
     if s.file.status == Some(SessionStatus::Busy)
         && t.activity != Activity::Working
         && updated.is_some_and(|u| is_new_busy(t, u))
@@ -194,6 +196,45 @@ fn apply_no_hooks(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     } else if s.file.status == Some(SessionStatus::Idle) {
         let since_ms = updated.unwrap_or(s.now_ms);
         t.settle(Activity::Done { since_ms }, out);
+    }
+}
+
+/// The `waiting` status opens a block of unknown kind; the next busy status ends it as a new
+/// turn and the next idle status as a finished one. An error or a plan limit is not replaced.
+fn apply_waiting(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let updated = s.file.status_updated_at_ms;
+    let blocked = matches!(
+        t.activity,
+        Activity::Blocked {
+            reason: BlockReason::Waiting,
+            ..
+        }
+    );
+    match s.file.status {
+        Some(SessionStatus::Waiting)
+            if matches!(
+                t.activity,
+                Activity::Working | Activity::Anchored { .. } | Activity::Done { .. }
+            ) =>
+        {
+            let since_ms = updated.unwrap_or(s.now_ms);
+            t.doing = None;
+            t.activity = Activity::Blocked {
+                reason: BlockReason::Waiting,
+                since_ms,
+            };
+            out.push(Transition::Blocked {
+                id: t.id.clone(),
+                reason: BlockReason::Waiting,
+                since_ms,
+            });
+        }
+        Some(SessionStatus::Busy) if blocked => t.activity = Activity::Working,
+        Some(SessionStatus::Idle) if blocked => {
+            let since_ms = updated.unwrap_or(s.now_ms);
+            t.settle(Activity::Done { since_ms }, out);
+        }
+        _ => {}
     }
 }
 

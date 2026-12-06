@@ -20,6 +20,8 @@ pub enum SessionStatus {
     Busy,
     /// Waiting for input.
     Idle,
+    /// Waiting on the person, as Claude Code writes it around an approval.
+    Waiting,
     /// Any other value.
     Other,
 }
@@ -64,6 +66,7 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
     let status = v.get("status").and_then(Value::as_str).map(|s| match s {
         "busy" => SessionStatus::Busy,
         "idle" => SessionStatus::Idle,
+        "waiting" => SessionStatus::Waiting,
         _ => SessionStatus::Other,
     });
     Some(SessionFile {
@@ -226,7 +229,8 @@ mod tests {
         };
         assert_eq!(with("idle"), Some(SessionStatus::Idle));
         assert_eq!(with("busy"), Some(SessionStatus::Busy));
-        assert_eq!(with("waiting"), Some(SessionStatus::Other));
+        assert_eq!(with("waiting"), Some(SessionStatus::Waiting));
+        assert_eq!(with("starting"), Some(SessionStatus::Other));
     }
 
     #[test]

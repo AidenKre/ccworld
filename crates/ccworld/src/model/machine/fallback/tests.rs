@@ -1,4 +1,5 @@
 mod once;
+mod waiting;
 
 use std::path::PathBuf;
 
@@ -21,6 +22,7 @@ fn status(s: &str) -> Option<SessionStatus> {
     match s {
         "busy" => Some(SessionStatus::Busy),
         "idle" => Some(SessionStatus::Idle),
+        "waiting" => Some(SessionStatus::Waiting),
         "-" => None,
         _ => panic!("unknown status {s}"),
     }
@@ -136,6 +138,7 @@ fn run(start: &str, polls: &[&str]) -> (Tracker, Vec<Transition>) {
 fn reason(s: &str) -> BlockReason {
     match s {
         "question" => BlockReason::Question,
+        "waiting" => BlockReason::Waiting,
         tool => BlockReason::Permission {
             tool: tool.to_owned(),
         },
@@ -429,6 +432,17 @@ busy: idle fallback leaves Done alone
 busy: idle fallback waits out a pending rate limit
   1000 busy - | 1000 StopFailure e=rate_limit
   8000 idle 1000
+  => working | | -
+busy: no hooks, a waiting status is Blocked of unknown kind
+  2000 waiting 1500
+  => blocked:waiting:1500 | blocked:waiting:1500 | -
+busy: no hooks, busy after waiting is Working
+  2000 waiting 1500
+  3000 busy 2500
+  => working | blocked:waiting:1500 | -
+busy: with hooks, a waiting status does not block
+  1000 busy - | 1000 UserPromptSubmit
+  3000 waiting 2000
   => working | | -
 busy: with hooks, busy to idle is not Done
   1000 busy - | 1000 UserPromptSubmit

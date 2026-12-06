@@ -69,6 +69,19 @@ fn blocked_once_then_new_block_gets_next_id() {
 }
 
 #[test]
+fn a_waiting_block_notifies_like_any_other() {
+    let mut n = Notifier::new(100);
+    let t = Transition::Blocked {
+        id: "a".into(),
+        reason: BlockReason::Waiting,
+        since_ms: 200,
+    };
+    let out = n.decide(&[t], &view(&[("a", 7)]));
+    assert_eq!(out[0].kind, NoticeKind::Blocked(BlockReason::Waiting));
+    assert_eq!(out[0].pid, Some(7));
+}
+
+#[test]
 fn replay_before_start_is_dropped_for_good() {
     let mut n = Notifier::new(100);
     let v = view(&[("a", 7)]);
