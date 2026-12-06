@@ -383,7 +383,7 @@ fn pasted_text_in_the_rename_editor_is_inserted_without_control_characters() {
     }
 }
 
-/// R44: a paste longer than the room left in the editor fills it to 24 characters and the rest is
+/// R44: a paste longer than the room left in the editor fills it to its 24-cell cap and the rest is
 /// dropped, not typed afterwards and not kept for the next key.
 #[test]
 fn a_paste_longer_than_the_editor_fills_it_to_the_cap_and_drops_the_rest() {

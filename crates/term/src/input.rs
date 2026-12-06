@@ -30,7 +30,7 @@ const PASTE_END: &[u8] = b"\x1b[201~";
 const PASTE_LIMIT: usize = 1 << 20;
 
 /// The most characters of one paste that `Input::Paste` carries. The longest text field of the
-/// app holds 24 characters; the rest of a longer paste is read to its end marker and dropped, so
+/// app holds 24 cells; the rest of a longer paste is read to its end marker and dropped, so
 /// a paste of any size never holds more than a few hundred bytes.
 pub const PASTE_KEEP: usize = 256;
 
