@@ -142,7 +142,9 @@ pub(super) fn terminal_restored(screen: &Screen) -> Result<(), String> {
     if !screen.cursor_visible() {
         return Err("rule 8: the cursor was left hidden".to_string());
     }
-    let left_on = [1004, 2026, 2048].into_iter().find(|&m| screen.mode(m));
+    let left_on = [1004, 2004, 2026, 2048]
+        .into_iter()
+        .find(|&m| screen.mode(m));
     match left_on {
         Some(m) => Err(format!("rule 8: mode {m} was left on")),
         None => Ok(()),
