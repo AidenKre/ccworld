@@ -109,11 +109,12 @@ pub fn alive(wanted: &[(u32, Option<u64>)], starts: &BTreeMap<u32, u64>) -> BTre
 }
 
 /// Start times of those of `pids` that exist: from `/proc` when `proc_exists`, else from one
-/// `ps` call. Any failure yields fewer entries, never an error.
+/// `ps` call. `None` when the probe could not run (no `/proc/stat`, `ps` failed to start or
+/// timed out): that says nothing about any pid, unlike an empty map, which says none exists.
 #[must_use]
-pub fn probe_starts(pids: &[u32], now_s: u64, proc_exists: bool) -> BTreeMap<u32, u64> {
+pub fn probe_starts(pids: &[u32], now_s: u64, proc_exists: bool) -> Option<BTreeMap<u32, u64>> {
     if pids.is_empty() {
-        BTreeMap::new()
+        Some(BTreeMap::new())
     } else if proc_exists {
         probe_proc(Path::new("/proc"), pids)
     } else {
@@ -122,33 +123,30 @@ pub fn probe_starts(pids: &[u32], now_s: u64, proc_exists: bool) -> BTreeMap<u32
 }
 
 /// [`probe_starts`] reading a `/proc`-shaped tree at `root`.
-fn probe_proc(root: &Path, pids: &[u32]) -> BTreeMap<u32, u64> {
-    let Some(btime) = sys::read_capped(&root.join("stat"), MAX_PROC_STAT)
+fn probe_proc(root: &Path, pids: &[u32]) -> Option<BTreeMap<u32, u64>> {
+    let btime = sys::read_capped(&root.join("stat"), MAX_PROC_STAT)
         .ok()
         .flatten()
-        .and_then(|t| parse_btime(&t))
-    else {
-        return BTreeMap::new();
-    };
-    pids.iter()
-        .filter_map(|&pid| {
-            let path = root.join(pid.to_string()).join("stat");
-            let text = sys::read_capped(&path, MAX_PID_STAT).ok()??;
-            Some((pid, parse_proc_start(&text, btime)?))
-        })
-        .collect()
+        .and_then(|t| parse_btime(&t))?;
+    Some(
+        pids.iter()
+            .filter_map(|&pid| {
+                let path = root.join(pid.to_string()).join("stat");
+                let text = sys::read_capped(&path, MAX_PID_STAT).ok()??;
+                Some((pid, parse_proc_start(&text, btime)?))
+            })
+            .collect(),
+    )
 }
 
 /// [`probe_starts`] asking `ps` once about all of `pids`.
-fn probe_ps(pids: &[u32], now_s: u64) -> BTreeMap<u32, u64> {
+fn probe_ps(pids: &[u32], now_s: u64) -> Option<BTreeMap<u32, u64>> {
     let list: Vec<String> = pids.iter().map(u32::to_string).collect();
     let list = list.join(",");
     // `ps` exits non-zero when any pid is gone, yet still prints the others.
     sys::run_with_deadline("ps", &["-o", "pid=,etime=", "-p", &list], None, PS_DEADLINE)
-        .map_or_else(
-            |_| BTreeMap::new(),
-            |out| parse_ps_starts(&String::from_utf8_lossy(&out.stdout), now_s),
-        )
+        .ok()
+        .map(|out| parse_ps_starts(&String::from_utf8_lossy(&out.stdout), now_s))
 }
 
 #[cfg(test)]
