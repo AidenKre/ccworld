@@ -95,9 +95,11 @@ impl World {
         let seen = Rc::clone(&alive);
         let probe: Probe = Box::new(move |pids, _| {
             let alive = seen.borrow();
-            pids.iter()
-                .filter_map(|p| alive.get(p).map(|s| (*p, *s)))
-                .collect()
+            Some(
+                pids.iter()
+                    .filter_map(|p| alive.get(p).map(|s| (*p, *s)))
+                    .collect(),
+            )
         });
         let names = NamesFile::load(paths.names_file());
         let app = App::new(AppParts {

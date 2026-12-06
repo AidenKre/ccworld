@@ -24,11 +24,11 @@ const NOW_MS: u64 = 1_700_006_400_000;
 /// record first, so its ships have sailed in and lie in their slots.
 const WARM_MS: u64 = 6_000;
 /// Frames per second: the main loop's rate.
-const FPS: u64 = 5;
+pub(super) const FPS: u64 = 5;
 /// Frames each selection lasts.
 const HOLD: u64 = 8;
 /// Frames each state of the api story lasts: 5.6 s at 5 fps, past the longest voyage of 5 s.
-const STATE_HOLD: u64 = 28;
+pub(super) const STATE_HOLD: u64 = 28;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {

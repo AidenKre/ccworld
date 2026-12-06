@@ -8,7 +8,11 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
-use super::{Rgb, RgbFrame, registry};
+use super::{
+    Rgb, RgbFrame, compose, fleet_draw, frost, labels, layout, registry, route, sweep, things,
+};
+use crate::world::motion::VOYAGE_MAX_MS;
+use crate::world::sweep::{SWEEP_HOLD_MS, SWEEP_MS};
 use crate::world::weather::SNOW_STEP_MS;
 
 /// What an entry promises about its ticks.
@@ -42,17 +46,17 @@ const SPECS: [Spec; 34] = [
     spec!("drift-ice", false, false),
     spec!("ship-rigs", false, false),
     spec!("ship-gunports", true, false),
-    spec!("labels-overlap", true, false),
-    spec!("selection-corners", true, false),
-    spec!("lighthouse-lamp", true, false),
-    spec!("layout-slots", true, true),
-    spec!("sea-routes", true, false),
+    spec!("labels-overlap", labels::LIMIT_FRAMES > 1, false),
+    spec!("selection-corners", labels::SELECTION_HOLD > 1, false),
+    spec!("lighthouse-lamp", things::CALM_FRAMES > 1, false),
+    spec!("layout-slots", layout::HOLD > 1, true),
+    spec!("sea-routes", route::HOLD > 1, false),
     spec!("hud-events", false, false),
     spec!("panel-rename", false, false),
     spec!("settings-screen", false, true),
     spec!("ship-motion", true, true),
-    spec!("spotlight-beam", true, false),
-    spec!("snowfall", true, false),
+    spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
+    spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
     spec!("flare-fire", true, true),
     spec!("ship-voyage", true, false),
     spec!("startup-sail-in", false, false),
@@ -61,12 +65,20 @@ const SPECS: [Spec; 34] = [
     spec!("scene-tick", false, false),
     spec!("scene-alarm", false, false),
     spec!("scene-vs-reference", false, false),
-    spec!("frame-states", true, false),
+    spec!(
+        "frame-states",
+        compose::STATE_HOLD * 1000 / compose::FPS > VOYAGE_MAX_MS,
+        false
+    ),
     spec!("frame-selection", false, false),
     spec!("sea-ice", false, false),
     spec!("ice-follows-setting", true, false),
-    spec!("freeze-over", true, false),
-    spec!("compaction-sweep", true, false),
+    spec!("freeze-over", frost::HOLD > 1, false),
+    spec!(
+        "compaction-sweep",
+        (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
+        false
+    ),
     spec!("dories", true, false),
     spec!("catch-levels", true, false),
     spec!("harbour-everything", false, false),
