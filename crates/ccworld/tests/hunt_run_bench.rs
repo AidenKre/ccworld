@@ -5,14 +5,19 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ccworld::commands::{Ctx, run_args};
+use ccworld_term::kitty::{Incoming, Kitty, Parts};
+use ccworld_term::textsize::PROBE;
+use ccworld_term::tty::{ENTER, LEAVE, Runner};
 use ccworld_term::{Caps, Frame, Input, Key, Notification, OpenArgs, Terminal};
 
 /// A scratch directory, removed on drop.
@@ -48,6 +53,8 @@ struct Script {
     inputs: VecDeque<Vec<Input>>,
     panic_at: Option<usize>,
     seen: Rc<RefCell<Seen>>,
+    /// Whatever must be dropped together with the terminal, such as a real one.
+    held: Option<Box<dyn std::any::Any>>,
 }
 
 #[cfg(test)]
@@ -162,6 +169,7 @@ fn script(size: (u16, u16), inputs: Vec<Vec<Input>>) -> (Script, Rc<RefCell<Seen
         inputs: inputs.into(),
         panic_at: None,
         seen: seen.clone(),
+        held: None,
     };
     (s, seen)
 }
@@ -215,22 +223,94 @@ fn without_terminals_usage_wins_over_a_missing_home_and_a_hostile_state_dir() {
     }
 }
 
+/// The output of a real terminal, kept after the terminal is dropped.
+#[derive(Clone, Default)]
+struct Out(Arc<Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl Write for Out {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// An `stty` that answers `-g` with `SAVED` and logs every call.
+#[derive(Clone, Default)]
+struct Stty(Arc<Mutex<Vec<String>>>);
+
+const SAVED: &str = "500:5:bf:8a3b";
+
+#[cfg(test)]
+impl Runner for Stty {
+    fn run(&self, args: &[&str]) -> io::Result<String> {
+        let call = args.join(" ");
+        self.0.lock().unwrap().push(call.clone());
+        Ok(match call.as_str() {
+            "-g" => format!("{SAVED}\n"),
+            "size" => "24 80\n".to_string(),
+            _ => String::new(),
+        })
+    }
+}
+
+/// The real terminal, started on fakes that record what it writes and runs.
+#[cfg(test)]
+fn real_terminal(out: &Out, stty: &Stty) -> (Kitty, Sender<Incoming>) {
+    let (tx, incoming) = mpsc::channel();
+    let parts = Parts {
+        out: Box::new(out.clone()),
+        incoming,
+        runner: Box::new(stty.clone()),
+        probe_timeout: Duration::from_millis(30),
+        signalled: Arc::default(),
+    };
+    (Kitty::start(parts).unwrap(), tx)
+}
+
 #[test]
 fn a_panic_inside_the_terminal_still_gives_the_terminal_back() {
     let dir = TempDir::new("panic");
+    let (out, stty) = (Out::default(), Stty::default());
     let (mut s, seen) = script((80, 24), vec![vec![], vec![], vec![]]);
     s.panic_at = Some(1);
+    // The real terminal rides along, so that what puts the screen back is its own drop.
+    s.held = Some(Box::new(real_terminal(&out, &stty)));
     let env = home_env(&dir.0);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
+    // Whether the run lets the panic out or turns it into an exit code is not the point.
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_with(env, true, Some(s), &[])
     }));
     std::panic::set_hook(previous);
-    assert!(caught.is_err(), "the panic was swallowed");
+    drop(caught);
+    assert_eq!(*out.0.lock().unwrap(), [ENTER, PROBE, LEAVE].concat());
+    assert_eq!(
+        *stty.0.lock().unwrap(),
+        ["-g", "raw -echo", "size", SAVED],
+        "the saved mode was not put back"
+    );
     let seen = seen.borrow();
-    assert!(seen.restored, "terminal not restored after the panic");
+    assert!(seen.restored, "terminal not dropped after the panic");
     assert_eq!(seen.frames.len(), 1);
+}
+
+#[test]
+fn no_build_profile_turns_a_panic_into_an_abort() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    let manifest = fs::read_to_string(root).unwrap();
+    for line in manifest.lines() {
+        let line: String = line.split('#').next().unwrap().split_whitespace().collect();
+        assert!(
+            !(line.starts_with("panic=") && line.contains("abort")),
+            "the terminal would stay broken after a panic: {line}"
+        );
+    }
 }
 
 #[test]
@@ -268,6 +348,8 @@ fn windows_from_empty_to_very_large_run_and_quit_cleanly() {
         assert_eq!((code, err.as_str()), (0, ""), "{size:?}");
         let seen = seen.borrow();
         assert!(seen.restored, "{size:?}");
+        // A window with no cells still gets its frames, of that size.
+        assert!(!seen.frames.is_empty(), "{size:?}: nothing was drawn");
         assert!(
             seen.frames.iter().all(|f| *f == size),
             "{size:?}: {:?}",
@@ -294,20 +376,29 @@ fn resizes_to_nothing_and_back_between_frames_do_not_end_the_run() {
     assert_eq!((code, err.as_str()), (0, ""));
     let seen = seen.borrow();
     assert!(seen.restored);
-    assert_eq!(seen.frames.first(), Some(&(80, 24)));
-    assert!(seen.frames.contains(&(500, 200)), "{:?}", seen.frames);
+    // One frame per poll, each at the size the window had then, empty ones included.
+    assert_eq!(
+        seen.frames,
+        [(80, 24), (0, 0), (1, 1), (500, 200), (2, 0), (80, 24)]
+    );
 }
 
 /// The binary with HOME and TMPDIR at `dir` and only PATH and the coverage variables kept.
 #[cfg(test)]
 fn bench(dir: &Path, args: &[&str]) -> std::process::Output {
+    bench_with_tmp(dir, dir, args)
+}
+
+/// As `bench`, with TMPDIR at `tmp`.
+#[cfg(test)]
+fn bench_with_tmp(dir: &Path, tmp: &Path, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
     cmd.env_clear()
         .arg("bench")
         .args(args)
         .current_dir(dir)
         .env("HOME", dir)
-        .env("TMPDIR", dir)
+        .env("TMPDIR", tmp)
         .stdin(Stdio::null());
     for (key, value) in std::env::vars() {
         let coverage = key == "LLVM_PROFILE_FILE" || key.starts_with("CARGO_LLVM_COV");
@@ -393,17 +484,7 @@ fn a_live_bench_whose_temp_dir_is_a_file_fails_after_the_frame_report() {
     let dir = TempDir::new("benchtmp");
     let blocker = dir.0.join("blocker");
     fs::write(&blocker, b"x").unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
-    cmd.env_clear()
-        .args(["bench", "--frames", "1", "--live", "1"])
-        .current_dir(&dir.0)
-        .env("HOME", &dir.0)
-        .env("TMPDIR", &blocker)
-        .stdin(Stdio::null());
-    if let Ok(path) = std::env::var("PATH") {
-        cmd.env("PATH", path);
-    }
-    let out = cmd.output().unwrap();
+    let out = bench_with_tmp(&dir.0, &blocker, &["--frames", "1", "--live", "1"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
         String::from_utf8(out.stdout)

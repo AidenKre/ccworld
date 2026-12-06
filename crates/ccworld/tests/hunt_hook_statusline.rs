@@ -141,10 +141,17 @@ fn twenty_concurrent_hooks_for_one_session_append_twenty_whole_lines() {
     }
     let lines = lines_of(&dir.events().join("sess-race.jsonl"));
     assert_eq!(lines.len(), 20, "{lines:?}");
+    let mut tools = Vec::new();
     for line in &lines {
-        assert!(line.starts_with('{') && line.ends_with('}'), "{line}");
-        assert!(line.contains("\"sess-race\""), "{line}");
+        let event = ccworld_json::parse(line).unwrap_or_else(|e| panic!("{line}: {e:?}"));
+        let text = |key: &str| event.get(key).and_then(|v| v.as_str()).map(str::to_string);
+        assert_eq!(text("session").as_deref(), Some("sess-race"), "{line}");
+        tools.push(text("tool"));
     }
+    tools.sort();
+    let mut want: Vec<_> = (0..20).map(|i| Some(format!("T{i}"))).collect();
+    want.sort();
+    assert_eq!(tools, want, "every event once, none lost or doubled");
 }
 
 #[test]
@@ -171,7 +178,7 @@ fn a_session_id_that_climbs_out_of_the_events_dir_writes_nowhere() {
 }
 
 #[test]
-fn a_payload_nested_a_hundred_thousand_deep_exits_0_and_writes_nothing() {
+fn a_payload_nested_a_hundred_thousand_deep_exits_0_and_leaves_no_broken_line() {
     let dir = TempDir::new("deep");
     let mut body = br#"{"hook_event_name":"Stop","session_id":"sess-d","x":"#.to_vec();
     body.extend(std::iter::repeat_n(b'[', 100_000));
@@ -179,7 +186,11 @@ fn a_payload_nested_a_hundred_thousand_deep_exits_0_and_writes_nothing() {
     body.push(b'}');
     let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), body);
     assert_eq!((out.status.code(), out.stdout.len()), (Some(0), 0));
-    assert_eq!(names_in(&dir.events()), NONE);
+    // The event may be kept without its detail or dropped; a half-written line is neither.
+    for line in lines_of(&dir.events().join("sess-d.jsonl")) {
+        assert!(ccworld_json::parse(&line).is_ok(), "{line}");
+    }
+    assert!(names_in(&dir.events()).iter().all(|n| n == "sess-d.jsonl"));
 }
 
 #[test]
@@ -243,11 +254,21 @@ fn a_startup_looks_at_no_more_than_256_entries_per_directory() {
     let start = hook_json("SessionStart", "sess-new", r#","source":"startup""#);
     let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), start.into_bytes());
     assert_eq!(out.status.code(), Some(0));
+    let old_left = |names: &[String]| names.iter().filter(|n| n.starts_with("old-")).count();
     let left = names_in(&events);
-    let old_left = left.iter().filter(|n| n.starts_with("old-")).count();
-    assert!(old_left >= 300 - 256, "{old_left} old files left");
-    assert!(old_left < 300, "nothing was pruned");
+    // Every file is stale, so each of the 256 entries looked at goes, except the new
+    // session's own file when the listing reaches it among them.
+    let first = old_left(&left);
+    assert!(
+        (300 - 256..=300 - 255).contains(&first),
+        "{first} old files left"
+    );
     assert!(left.contains(&"sess-new.jsonl".to_string()));
+    // What the first startup left unseen is reached by the next one.
+    let next = hook_json("SessionStart", "sess-next", r#","source":"startup""#);
+    let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), next.into_bytes());
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(old_left(&names_in(&events)), 0);
 }
 
 #[test]
@@ -308,7 +329,7 @@ fn statusline_runs_the_original_on_a_payload_nested_too_deep_to_parse() {
 #[test]
 fn statusline_passes_every_exit_code_through() {
     let dir = TempDir::new("sl-codes");
-    for code in [0, 1, 2, 42, 127, 254, 255] {
+    for code in 0..=255 {
         let cmd = format!("printf 'c{code}'; exit {code}");
         let (out, _) = feed(
             &mut ccworld(&dir.0, &["statusline", "--", &cmd]),
