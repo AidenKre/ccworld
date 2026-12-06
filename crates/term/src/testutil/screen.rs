@@ -16,8 +16,8 @@ use crate::frame::{Rgb, Style};
 pub type Shown = Option<(char, Style, usize)>;
 
 /// The DEC private modes ccworld sets: cursor shown (25), focus reports (1004), the alternate
-/// screen (1049), synchronized update (2026) and resize reports (2048).
-const MODES: [u16; 5] = [25, 1004, 1049, 2026, 2048];
+/// screen (1049), bracketed paste (2004), synchronized update (2026) and resize reports (2048).
+const MODES: [u16; 6] = [25, 1004, 1049, 2004, 2026, 2048];
 /// The OSC 99 keys `notify::notification_bytes` writes: id, chunk done, payload kind,
 /// actions, occasion and sound.
 const NOTICE_KEYS: [&str; 6] = ["i", "d", "p", "a", "o", "s"];

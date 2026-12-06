@@ -69,6 +69,16 @@ fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 
 fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.answers(&ev.agent_id).add_result(ev);
+    // A result stamped before the Done or Error it lands after landed a poll late; in time
+    // order it came first, and Done and Error clear only by a visit or by new work (R12,
+    // R16). Only the state is asked: a Stop with background tasks ends no turn, so an
+    // answer to a prompt it left open must still clear it.
+    if matches!(
+        &t.activity,
+        Activity::Done { since_ms } | Activity::Error { since_ms, .. } if ev.ts_ms < *since_ms
+    ) {
+        return;
+    }
     // A notice block names no tool, so any result of its agent resolves it; the call's own
     // block comes first, or that block would wait on a result already spent.
     let own = |b: &super::Block| b.call.tool.is_some() && b.resolved_by(ev);
@@ -137,6 +147,13 @@ fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     if ev.event == "StopFailure" && ev.error.as_deref() == Some("rate_limit") {
         t.pending_rate_limit = Some(ev.ts_ms);
+        t.rate_limit_hooked = true;
+        return;
+    }
+    // The poll's transcript rules put the plan limit back at once only while the session is
+    // Limited; after a newer turn the quota is old and a real error must show. An error here
+    // would be notified (R50) for a state that is never shown.
+    if ev.event == "StopFailure" && matches!(t.activity(), Activity::Limited { .. }) {
         return;
     }
     t.answers(&None).end(ev.ts_ms);
