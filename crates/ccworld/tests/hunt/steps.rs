@@ -16,6 +16,7 @@ mod motif;
 mod swarm;
 
 pub(crate) use corpus::NAMES;
+pub(crate) use files::STRAYS;
 pub(crate) use r#gen::{drawn, generate, is_tame};
 pub(crate) use motif::MOTIFS;
 

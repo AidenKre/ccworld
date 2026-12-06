@@ -33,10 +33,10 @@ fn events(shape: EvShape) -> Step {
 }
 
 #[test]
-fn strays_the_app_skips_change_nothing_and_valid_ones_end_the_oracle() {
+fn only_a_stray_that_claims_a_slots_id_ends_the_oracle() {
     for shape in Stray::ALL {
         let lost = oracle_after(&[Step::Stray { n: 0, shape }]).lost_because();
-        assert_eq!(lost.is_some(), shape.may_show(), "{shape:?}");
+        assert_eq!(lost.is_some(), shape == Stray::Twin, "{shape:?}");
     }
     let skipped = [Step::Stray {
         n: 0,
