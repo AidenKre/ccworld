@@ -130,7 +130,7 @@ fn the_main_tongue_is_as_high_as_the_written_rule_says() {
                 let c = fire(k, error_ms, at_ms(n * 200));
                 for (i, x) in flame_xs().into_iter().enumerate() {
                     let point = i32::try_from(i).unwrap_or(0) + 1;
-                    let roll = hash2(7, point, n);
+                    let roll = hash2(7, point, i32::midpoint(n, point % 2));
                     let mid = i32::from(point == 2);
                     let rolled = i32::try_from(roll % 5).unwrap_or(0);
                     let tall = (k * (4 + mid + rolled) * grown / 512).max(2);
@@ -168,30 +168,28 @@ fn a_fire_that_has_just_caught_is_small_and_grows_for_a_second_and_a_half() {
 }
 
 #[test]
-fn firelight_falls_on_what_stands_round_a_flame_and_breathes_slowly() {
+fn firelight_falls_on_what_stands_round_a_flame_and_is_steady() {
     let view = View::new(2);
     let base = deck(&view);
     let c = fire(2, 5_000, 0);
     let beside = c.get(140 + 5, base - 3).unwrap_or_default();
     assert!(beside.r > 15 && beside.r > 2 * beside.b, "{beside:?}");
-    let reach = view.len(fx(9), 4);
+    let reach = view.len(fx(7), 3);
     assert_eq!(
         c.get(140, base - 3 - reach - 12),
         Some(BLACK),
         "no light far above"
     );
-    // The light at a point no flame, spark or puff crosses: the same within a breath of four
-    // steps, and not the same for ever.
+    // The light at a point no flame, spark or puff crosses is the same at every tick: only
+    // the flames move, so the cells round them are not rewritten.
     let light = |ms: i32| {
         fire(2, 5_000, at_ms(ms))
             .get(140 - 3, base + 2)
             .unwrap_or_default()
     };
-    assert_eq!(light(0), light(600));
-    assert_eq!(light(800), light(1_400));
-    let levels: Vec<Rgb> = (0..5).map(|n| light(n * 800)).collect();
-    assert!(levels.iter().any(|l| *l != levels[0]), "{levels:?}");
-    assert!(levels.iter().all(|l| l.r > 0 && l.r < 110), "{levels:?}");
+    let levels: Vec<Rgb> = (0..10).map(|n| light(n * 200)).collect();
+    assert!(levels.iter().all(|l| *l == levels[0]), "{levels:?}");
+    assert!(levels[0].r > 0 && levels[0].r < 110, "{levels:?}");
 }
 
 /// The pixels a puff of smoke `ms` into its life lights on black, scanned row by row, and the
@@ -252,35 +250,41 @@ fn a_puff_of_smoke_rises_drifts_downwind_spreads_and_thins() {
 }
 
 #[test]
-fn sparks_climb_from_the_flame_and_cool_as_they_go() {
+fn a_spark_climbs_from_the_flame_and_cools_as_it_goes() {
     let view = View::new(2);
-    let spark = |step: i32| {
+    let spark_at = |step: i32, seed: u32| {
         let mut c = canvas(&view, BLACK);
-        sparks(&mut c, 2, (100, 100), 0, step);
+        spark(&mut c, 2, (100, 100), seed, step);
         let at: Vec<(i32, i32)> = (0..view.h)
             .flat_map(|y| (0..view.w).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) != Some(BLACK))
             .collect();
-        let colours: Vec<Rgb> = at
-            .iter()
-            .map(|&(x, y)| c.get(x, y).unwrap_or_default())
-            .collect();
-        (at, colours)
+        let colour = at.first().map(|&(x, y)| c.get(x, y).unwrap_or_default());
+        (at, colour.unwrap_or_default())
     };
-    // Seed 0: both sparks drift one step left; the second is two steps of life ahead.
-    let (at, colours) = spark(0);
-    assert_eq!(at, [(100, 90), (98, 98)]);
+    // Seed 0: it drifts one step left and begins its life at age 0.
+    let (at, young) = spark_at(0, 0);
+    assert_eq!(at, [(98, 98)]);
+    assert_eq!(spark_at(1, 0).0, [(99, 94)]);
+    assert_eq!(spark_at(2, 0).0, [(100, 90)]);
+    let (at, old) = spark_at(4, 0);
+    assert_eq!(at, [(102, 82)]);
     assert!(
-        colours[0].g < colours[1].g,
-        "the older spark is red, the young one orange"
+        old.g < young.g,
+        "the old spark is red, the young one orange"
     );
-    assert!(sum(colours[1]) > sum(colours[0]));
-    let (at, _) = spark(1);
-    assert_eq!(at, [(101, 86), (99, 94)]);
-    let (at, _) = spark(4);
-    assert_eq!(at, [(102, 82), (99, 94)]);
-    assert!(spark(5) == spark(0), "a spark's life is five steps");
+    assert!(sum(young) > sum(old));
+    assert_eq!(
+        spark_at(5, 0),
+        spark_at(0, 0),
+        "a spark's life is five steps"
+    );
+    assert_eq!(
+        spark_at(0, 3).0,
+        spark_at(3, 0).0,
+        "the seed sets where in its life it is"
+    );
     let mut other = canvas(&view, BLACK);
-    sparks(&mut other, 1, (100, 100), 0x300, 0);
+    spark(&mut other, 1, (100, 100), 0x300, 0);
     assert_ne!(other.get(102, 99), Some(BLACK), "the seed sets the drift");
 }

@@ -365,10 +365,7 @@ fn the_three_ship_scene_is_pinned() {
             paint(&view, &three(), 300).0.checksum()
         })
         .collect();
-    assert_eq!(
-        sums,
-        [13_328_169_664_463_694_729, 16_538_870_050_138_347_121]
-    );
+    assert_eq!(sums, [3_372_954_289_600_157_339, 8_935_649_667_432_120_652]);
 }
 
 #[test]
@@ -385,7 +382,7 @@ fn a_mirrored_anchored_ship_with_its_cable_is_pinned() {
         .collect();
     assert_eq!(
         sums,
-        [12_022_252_278_940_922_853, 6_542_796_045_384_944_369]
+        [12_022_252_278_940_922_853, 6_653_724_200_771_513_585]
     );
 }
 

@@ -9,7 +9,7 @@ use super::super::rng::hash2;
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::{
     CATCH_MS, FIRE_FROM_MS, FLAME, FLARE_FALL_MS, FLARE_RISE_MS, SMOKE_MS, STEP_MS, STEPS, flame,
-    lean, paint_fire, paint_flare, smoke, sparks,
+    lean, paint_fire, paint_flare, smoke, spark,
 };
 use crate::model::types::{Activity, FleetView, Session};
 use crate::ui::compose::{ComposeInput, Composer};

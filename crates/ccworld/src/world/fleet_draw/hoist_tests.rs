@@ -5,7 +5,7 @@ use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
 use super::super::effects::ShipFx;
-use super::super::fixed::{Fx, ONE, fx, mul, round, sin};
+use super::super::fixed::{Fx, ONE, fx};
 use super::super::geo::{CX, CY, View};
 use super::super::ship::{FLAG_BLOCKED, FLAG_ERROR, Rig, Sails, ShipLook, flag};
 use super::{
@@ -180,21 +180,22 @@ fn a_ship_that_shows_a_new_flag_hoists_it_and_every_other_case_is_at_the_top() {
 }
 
 #[test]
-fn the_flag_ripples_a_pose_every_400_ms_and_each_ship_starts_in_its_own() {
+fn the_flag_ripples_a_pose_every_600_ms_and_each_ship_starts_in_its_own() {
     let at = |ms: i32| ms * 256 / 1000;
     assert_eq!(flag_pose(0, 0), 0);
     assert_eq!(flag_pose(0, 1), 1);
     assert_eq!(flag_pose(0, 7), 3);
     assert_eq!(flag_pose(0, 4), 0);
     // A time just short of a pose is that pose: ticks are rounded down on the way here.
-    assert_eq!(flag_pose(at(300), 0), 0);
-    assert_eq!(flag_pose(at(310), 0), 1);
-    assert_eq!(flag_pose(at(398), 0), 1);
-    assert_eq!(flag_pose(at(1_400), 0), 3);
-    assert_eq!(flag_pose(at(1_597), 0), 0, "1.6 s round");
-    assert_eq!(flag_pose(at(1_597), 3), 3);
-    assert_eq!(flag_pose(at(1_150), 3), 2);
-    assert_eq!(i64::from(flag::POSES) * 400, 1_600);
+    assert_eq!(flag_pose(at(440), 0), 0);
+    assert_eq!(flag_pose(at(460), 0), 1);
+    assert_eq!(flag_pose(at(590), 0), 1);
+    assert_eq!(flag_pose(at(1_100), 0), 2);
+    assert_eq!(flag_pose(at(2_100), 0), 3);
+    assert_eq!(flag_pose(at(2_380), 0), 0, "2.4 s round");
+    assert_eq!(flag_pose(at(2_380), 3), 3);
+    assert_eq!(flag_pose(at(1_100), 3), 1);
+    assert_eq!(i64::from(flag::POSES) * 600, 2_400);
 }
 
 #[test]
@@ -298,27 +299,23 @@ fn a_flag_flies_towards_the_bow_and_a_mirrored_ship_flies_it_to_the_left() {
 }
 
 #[test]
-fn a_burning_ship_carries_its_flames_up_and_down_with_the_hull() {
+fn a_burning_ships_flames_stand_on_the_deck_at_rest_while_the_hull_bobs() {
     for k in [1, 2] {
         let view = View::new(k);
         let mut burning = flown(None);
         burning.fx.error_ms = Some(5_000);
         burning.phase = 300;
-        let mut feet = Vec::new();
         for t in [0, 120, 240, 360, 480, 600] {
             let mut c = canvas(&view);
             let drawn = paint_fleet(&mut c, &view, std::slice::from_ref(&burning), t)[0];
-            let bob = round(mul(179 * k, sin(mul(t, 538) + burning.phase)));
             let x = drawn.x0 + (drawn.x1 - drawn.x0) * 2 / 4;
-            let want = drawn.waterline + bob - view.len(fx(7), 3);
             let heart = Rgb::new(255, 214, 110);
             let foot = (0..view.h).rev().find(|&y| c.get(x, y) == Some(heart));
-            assert_eq!(foot, Some(want), "k={k} t={t}");
-            feet.push(want);
+            assert_eq!(
+                foot,
+                Some(drawn.waterline - view.len(fx(7), 3)),
+                "k={k} t={t}"
+            );
         }
-        assert!(
-            feet.iter().min() < feet.iter().max(),
-            "k={k}: the hull moves {feet:?}"
-        );
     }
 }
