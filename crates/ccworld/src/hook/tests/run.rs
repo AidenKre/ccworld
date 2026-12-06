@@ -86,7 +86,9 @@ impl Read for Lazy {
 /// A file at `path`, last modified `age_ms` before [`NOW`].
 fn aged(path: &Path, age_ms: u64) {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
+        std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+            .create(parent)
+            .unwrap();
     }
     let file = File::create(path).unwrap();
     file.set_modified(UNIX_EPOCH + Duration::from_millis(NOW - age_ms))

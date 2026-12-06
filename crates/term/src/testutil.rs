@@ -21,9 +21,24 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(test)]
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// A fresh directory under `std::env::temp_dir()`, removed with everything in it on drop.
-/// It is named `ccw-<pid>-<n>`, so a socket path inside it stays under the 100-byte limit
-/// for unix sockets.
+/// The longest base directory that leaves room for `ccw-<pid>-<n>/kitty-<pid>` below it; a
+/// build tree's own temp dir (cargo-mutants sets `TMPDIR` inside the tree) can be longer.
+#[cfg(test)]
+const MAX_BASE: usize = 60;
+
+/// `dir` when a socket can be bound below it, else `/tmp`.
+#[cfg(test)]
+fn short_base(dir: &Path) -> PathBuf {
+    if dir.as_os_str().len() <= MAX_BASE {
+        dir.to_path_buf()
+    } else {
+        PathBuf::from("/tmp")
+    }
+}
+
+/// A fresh directory under `std::env::temp_dir()`, or under `/tmp` when that is too long to
+/// leave room for a socket name, removed with everything in it on drop. It is named
+/// `ccw-<pid>-<n>`, so a socket path inside it stays under the 100-byte limit for unix sockets.
 #[cfg(test)]
 pub struct TempDir {
     path: PathBuf,
@@ -37,8 +52,17 @@ impl TempDir {
     ///
     /// If the directory cannot be made; the message names `tag`.
     pub fn new(tag: &str) -> TempDir {
+        TempDir::under(&std::env::temp_dir(), tag)
+    }
+
+    /// [`TempDir::new`] with `base` in place of the system's temp directory.
+    ///
+    /// # Panics
+    ///
+    /// If the directory cannot be made; the message names `tag`.
+    pub fn under(base: &Path, tag: &str) -> TempDir {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("ccw-{}-{n}", std::process::id()));
+        let path = short_base(base).join(format!("ccw-{}-{n}", std::process::id()));
         // A directory of this name can only be left over from an earlier process with our pid.
         match fs::remove_dir_all(&path) {
             Ok(()) | Err(_) => {}
@@ -76,6 +100,20 @@ impl Drop for TempDir {
             Ok(()) | Err(_) => {}
         }
     }
+}
+
+#[test]
+fn a_long_base_directory_still_holds_a_bindable_socket() {
+    let long = PathBuf::from(format!("/var/{}", "x".repeat(150)));
+    let dir = TempDir::under(&long, "long");
+    assert_eq!(dir.path().parent(), Some(Path::new("/tmp")));
+    assert!(std::os::unix::net::UnixListener::bind(dir.path().join("kitty-123456")).is_ok());
+    let at_limit = PathBuf::from("a".repeat(MAX_BASE));
+    assert_eq!(short_base(&at_limit), at_limit);
+    assert_eq!(
+        short_base(&PathBuf::from("a".repeat(MAX_BASE + 1))),
+        PathBuf::from("/tmp")
+    );
 }
 
 #[test]
