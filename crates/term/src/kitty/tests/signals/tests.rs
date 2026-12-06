@@ -100,10 +100,26 @@ fn a_second_signal_ends_a_process_whose_loop_hangs() {
     wait_for(&mut lines, "ready");
     signal(&child, "TERM");
     wait_for(&mut lines, &format!("signalled {SIGTERM}"));
-    signal(&child, "HUP");
+    signal(&child, "TERM");
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(1));
     assert!(begun.elapsed() < Duration::from_secs(15));
+}
+
+#[test]
+fn a_second_signal_of_another_kind_leaves_the_loop_to_restore_the_terminal() {
+    let (mut child, mut lines) = spawn("hang");
+    wait_for(&mut lines, "ready");
+    signal(&child, "TERM");
+    wait_for(&mut lines, &format!("signalled {SIGTERM}"));
+    signal(&child, "HUP");
+    std::thread::sleep(Duration::from_millis(300));
+    let alive = child.try_wait().unwrap().is_none();
+    // Only a repeat of the same kind may end it; this also stops the child at the end.
+    signal(&child, "TERM");
+    let status = child.wait().unwrap();
+    assert!(alive, "a different signal ended the process: {status:?}");
+    assert_eq!(status.code(), Some(1));
 }
 
 #[test]
