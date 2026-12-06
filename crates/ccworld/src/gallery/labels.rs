@@ -24,7 +24,9 @@ const HULL_TOP: i32 = 12;
 /// Hull height in rows; the waterline is the row after.
 const HULL_H: i32 = 3;
 /// Frames the plan-limit fleet is held for.
-const LIMIT_FRAMES: usize = 12;
+pub(super) const LIMIT_FRAMES: usize = 12;
+/// Frames the selection stays on each ship.
+pub(super) const SELECTION_HOLD: usize = 4;
 
 /// The colour of each tone, standing in for the real palette.
 fn tone_rgb(t: Tone) -> Rgb {
@@ -197,11 +199,11 @@ fn selection_frames() -> Vec<RgbFrame> {
         label("beta", "done 3m"),
         label("gamma", "idle"),
     ];
-    (0..cols.len() * 4)
+    (0..cols.len() * SELECTION_HOLD)
         .map(|i| {
             let mut grid = TextGrid::new(COLS, ROWS);
             place_labels(&mut grid, &boxes, &labels, CELL, None);
-            corners(&mut grid, &boxes[i / 4], CELL);
+            corners(&mut grid, &boxes[i / SELECTION_HOLD], CELL);
             picture(&grid, &cols)
         })
         .collect()
