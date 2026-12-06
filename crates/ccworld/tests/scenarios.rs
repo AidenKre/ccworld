@@ -30,6 +30,11 @@ mod effects;
 #[path = "scenarios/keys.rs"]
 mod keys;
 
+/// Stories for ambient motion and what its frames write.
+#[cfg(test)]
+#[path = "scenarios/ambient.rs"]
+mod ambient;
+
 /// Stories that check each effect is drawn.
 #[cfg(test)]
 #[path = "scenarios/drawn.rs"]
