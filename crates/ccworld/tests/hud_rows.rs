@@ -32,6 +32,11 @@ mod cap;
 #[path = "hud_rows/top_bar.rs"]
 mod top_bar;
 
+/// R37: the detail panel's two lines.
+#[cfg(test)]
+#[path = "hud_rows/panel.rs"]
+mod panel;
+
 /// 2023-11-15 00:00:00 UTC, a Wednesday.
 const DAY0: u64 = 1_700_006_400;
 const NOW_S: u64 = DAY0 + 10 * 3600;
