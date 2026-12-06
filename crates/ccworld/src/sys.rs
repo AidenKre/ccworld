@@ -195,7 +195,7 @@ fn wait_until(child: &mut Child, end: Instant) -> io::Result<ExitStatus> {
 }
 
 /// Creates `path` and its missing parents with mode 0700, then checks that `path` is a real
-/// directory (not a link), owned by `uid` and writable by nobody else, and that every
+/// directory (not a link), owned by `uid` and closed to group and others, and that every
 /// directory above it (after resolving links) belongs to `uid` or root and is writable by
 /// nobody else unless it is sticky, as `/tmp` is.
 ///
@@ -209,15 +209,20 @@ pub fn ensure_private_dir(path: &Path, uid: u32) -> io::Result<()> {
         .create(path)?;
     let meta = fs::symlink_metadata(path)?;
     let problem = if !meta.file_type().is_dir() {
-        "is not a directory"
+        "is not a directory".to_string()
     } else if meta.uid() != uid {
-        "belongs to another user"
-    } else if meta.mode() & 0o022 != 0 {
-        "can be written by other users"
+        "belongs to another user".to_string()
+    } else if meta.mode() & 0o077 != 0 {
+        // The user can fix this one themselves, and the hook and status line paths show
+        // nothing of the error, so say how.
+        format!(
+            "can be read or written by other users (chmod 700 {})",
+            path.display()
+        )
     } else {
         return check_ancestors(path, uid);
     };
-    Err(denied(path, problem))
+    Err(denied(path, &problem))
 }
 
 /// Checks every directory above `path`, so that nobody else can move `path` away and put a
