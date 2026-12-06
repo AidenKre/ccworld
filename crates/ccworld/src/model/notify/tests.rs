@@ -162,6 +162,23 @@ fn prune_caps_dead_keys_and_keeps_live() {
 }
 
 #[test]
+fn prune_keeps_the_newest_key_of_each_live_session_apart() {
+    let mut n = Notifier::new(0);
+    let v = view(&[("a", 1), ("b", 2)]);
+    let sent = [
+        blocked("a", 1),
+        blocked("b", 1),
+        blocked("a", 2),
+        blocked("b", 2),
+    ];
+    n.decide(&sent, &v);
+    n.prune(&["a".to_string(), "b".to_string()]);
+    assert_eq!(n.keys_len(), 2 * KEEP_LIVE_KEYS);
+    assert_eq!(n.decide(&[blocked("a", 2), blocked("b", 2)], &v).len(), 0);
+    assert_eq!(n.decide(&[blocked("a", 1)], &v).len(), 1);
+}
+
+#[test]
 fn prune_bounds_a_live_sessions_keys_to_its_newest() {
     let mut n = Notifier::new(0);
     let v = view(&[("live", 1)]);

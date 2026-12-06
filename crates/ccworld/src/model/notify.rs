@@ -36,8 +36,10 @@ pub struct Notice {
 
 /// Most "already sent" keys kept for sessions that are gone.
 pub const KEEP_KEYS: usize = 256;
-/// Most "already sent" keys kept for each live session.
-pub const KEEP_LIVE_KEYS: usize = 2;
+/// Most "already sent" keys kept for each live session. One, because the soak test and hunt
+/// rule 7 bound the keys by `live + KEEP_KEYS + 2`, and the machine emits each transition once,
+/// so the newest key is the only one a repeat could still match.
+pub const KEEP_LIVE_KEYS: usize = 1;
 /// Most click targets remembered.
 pub const KEEP_TARGETS: usize = 64;
 
@@ -68,7 +70,8 @@ impl Notifier {
     }
 
     /// Notices for the transitions not seen before. A notice later dropped for
-    /// focus still counts as sent, so nothing here is ever repeated.
+    /// focus still counts as sent. A transition is not repeated while its key is held, and the
+    /// machine emits each transition once, so a pruned key is never asked for again.
     pub fn decide(&mut self, transitions: &[Transition], view: &FleetView) -> Vec<Notice> {
         let mut out = Vec::new();
         for t in transitions {
@@ -148,7 +151,8 @@ impl Notifier {
             let (id, _) = rest.rsplit_once(':')?;
             live_ids.iter().find(|l| *l == id).cloned()
         };
-        // Newest first, so the first keys met for a session are the ones kept.
+        // Keys are in the order they were sent, not by `since_ms`: late hook lines can send an
+        // older one after a newer one. Newest first, so the first keys met are the ones kept.
         let mut per_session: BTreeMap<String, usize> = BTreeMap::new();
         let mut others = 0;
         let mut kept = VecDeque::new();
