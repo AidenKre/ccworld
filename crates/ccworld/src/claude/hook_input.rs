@@ -49,8 +49,17 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         error: s("error"),
         source: s("source").or_else(|| s("reason")).or_else(|| s("trigger")),
         background_tasks: bg,
-        transcript_path: s("transcript_path"),
+        transcript_path: root
+            .get("transcript_path")
+            .and_then(Value::as_str)
+            .map(without_controls),
     })
+}
+
+/// `path` without control characters. A path names a file that is opened, never drawn, so
+/// the display cleaner's `?` for emoji and its dropped combining marks would name another file.
+fn without_controls(path: &str) -> String {
+    path.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// One short cleaned line saying what a call of `tool` with `input` does, or `None` for a
