@@ -426,10 +426,14 @@ fn event_has_ours(settings: &Value, event: &str) -> bool {
     })
 }
 
-/// True if every event of [`HOOK_EVENTS`] has a ccworld hook and `disableAllHooks` is not
-/// true, since Claude Code runs no hook then.
+/// True if `disableAllHooks` is true, so Claude Code runs no hook whatever the file lists.
+pub fn hooks_disabled(settings: &Value) -> bool {
+    settings.get("disableAllHooks").and_then(Value::as_bool) == Some(true)
+}
+
+/// True if every event of [`HOOK_EVENTS`] has a ccworld hook and hooks are not disabled.
 pub fn hooks_installed(settings: &Value) -> bool {
-    settings.get("disableAllHooks").and_then(Value::as_bool) != Some(true)
+    !hooks_disabled(settings)
         && HOOK_EVENTS
             .iter()
             .all(|(event, _)| event_has_ours(settings, event))

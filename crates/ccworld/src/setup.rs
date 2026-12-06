@@ -191,8 +191,18 @@ fn install_flow(
     let wrap = wrap_choice(args, &value, input, out)?;
     let edit = settings::install(&value, exe, wrap);
     print_edit(out, &edit)?;
+    let disabled = settings::hooks_disabled(&value);
+    if disabled {
+        writeln!(
+            out,
+            "Claude Code runs no hooks while `disableAllHooks` is true; setup does not change \
+             that key, so remove it from the settings yourself."
+        )?;
+    }
     if edit.changes.is_empty() {
-        writeln!(out, "ccworld is already set up in {}", path.display())?;
+        if !disabled {
+            writeln!(out, "ccworld is already set up in {}", path.display())?;
+        }
         return Ok(0);
     }
     let question = format!("Apply these changes to {}?", path.display());
