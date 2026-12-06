@@ -100,6 +100,37 @@ fn hook_and_statusline_survive_text_that_is_not_utf8() {
     assert!(line.stdout.starts_with(b"hi "));
 }
 
+/// Feeds `body` to the child's stdin until it stops reading; returns its output and the bytes sent.
+fn feed(cmd: &mut Command, body: Vec<u8>) -> std::io::Result<(Output, usize)> {
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    let mut stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
+    let writer = std::thread::spawn(move || {
+        let mut sent = 0;
+        for chunk in body.chunks(64 * 1024) {
+            if stdin.write_all(chunk).is_err() {
+                break;
+            }
+            sent += chunk.len();
+        }
+        sent
+    });
+    let out = child.wait_with_output()?;
+    let sent = writer.join().map_err(|_| std::io::ErrorKind::Other)?;
+    Ok((out, sent))
+}
+
+#[test]
+fn an_input_past_the_drain_cap_is_read_to_64_mib_and_no_further() {
+    let dir = TempDir::new("drain").unwrap();
+    let mut body = br#"{"hook_event_name":"Stop","session_id":"sess-big","pad":""#.to_vec();
+    body.resize(70 << 20, b'a');
+    let mut cmd = ccworld(&dir.0, &["hook"]);
+    let (out, sent) = feed(cmd.env("HOME", &dir.0), body).unwrap();
+    assert_eq!((out.status.code(), out.stdout.len()), (Some(0), 0));
+    assert!(sent >= 64 << 20, "only {sent} bytes were read");
+    assert!(sent < 70 << 20, "all {sent} bytes were read");
+}
+
 /// A terminal that shows nothing and waits for a signal; it lives only in the signal child.
 struct Waiting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
