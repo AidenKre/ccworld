@@ -169,6 +169,24 @@ mod tests {
     }
 
     #[test]
+    fn setup_dir_is_shared_by_two_spellings_of_one_directory() {
+        let tmp = crate::testutil::TempDir::new("spellings");
+        let real = tmp.path().join("real");
+        let link = tmp.path().join("link");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let home = tmp.path().to_str().unwrap();
+        let via = |dir: &PathBuf| {
+            let dir = dir.to_str().unwrap();
+            Paths::from_env(&env(&[("HOME", home), ("CLAUDE_CONFIG_DIR", dir)])).unwrap()
+        };
+        assert_eq!(via(&real).setup_dir(), via(&link).setup_dir());
+        let other = tmp.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        assert_ne!(via(&real).setup_dir(), via(&other).setup_dir());
+    }
+
+    #[test]
     fn overrides_apply_with_state_dir_beating_xdg() {
         let p = Paths::from_env(&env(&[
             ("HOME", "/h"),
