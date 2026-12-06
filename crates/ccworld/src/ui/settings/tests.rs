@@ -387,3 +387,38 @@ fn a_label_block_cut_by_the_box_sides_is_removed_whole() {
     opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
     assert!(blocks_are_whole(&f));
 }
+
+/// A 2x2 block is removed exactly when its cells touch the box rectangle: tried at every origin
+/// in a ring around the box, so each edge is tested one cell inside and one cell outside.
+#[test]
+fn a_block_is_cleared_exactly_when_it_touches_the_box() {
+    let h = ROW_COUNT + BOX_EXTRA;
+    let style = style_at(&blank(1, 1), 0, 0);
+    for r in Y - 3..Y + h + 2 {
+        for c in X - 3..X + BOX_W + 2 {
+            let mut f = blank(136, 40);
+            enlarged(&mut f, c, r, 'Q');
+            opened().draw(&mut f, &info("/p", None, &[]));
+            let touches = c + 2 > X && c < X + BOX_W && r + 2 > Y && r < Y + h;
+            let kept = matches!(f.get(c, r), Some(Cell::Scaled { ch: 'Q', .. }));
+            assert_eq!(kept, !touches, "block at ({c},{r})");
+            assert!(blocks_are_whole(&f), "block at ({c},{r})");
+            for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let (cc, rr) = (c + dc, r + dr);
+                let inside = (X..X + BOX_W).contains(&cc) && (Y..Y + h).contains(&rr);
+                if touches && !inside {
+                    let blanked = Some(Cell::Glyph { ch: ' ', style });
+                    assert_eq!(f.get(cc, rr), blanked, "cell ({cc},{rr}) of block ({c},{r})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_block_at_the_frame_corner_is_cleared_without_touching_a_small_frame() {
+    let mut f = blank(136, 40);
+    enlarged(&mut f, 134, 38, 'Z');
+    opened().draw(&mut f, &info("/p", None, &[]));
+    assert!(matches!(f.get(134, 38), Some(Cell::Scaled { ch: 'Z', .. })));
+}
