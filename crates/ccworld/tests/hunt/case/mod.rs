@@ -70,6 +70,12 @@ impl Drop for Tmp {
     }
 }
 
+/// Ticks over which ships made to sail count as one crowd: ten seconds.
+const CROWD_TICKS: u32 = 50;
+/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one or
+/// two fit the frame budget by themselves.
+const CROWD: u32 = 3;
+
 /// One run's world.
 struct Case {
     tmp: Tmp,
@@ -95,9 +101,10 @@ struct Case {
     ticks: u64,
     /// Whether the run is over because the terminal refused a frame.
     over: bool,
-    /// Whether a step since the last tick made a ship sail in or out, which is an event for
-    /// the rule on changed cells.
+    /// Whether a crowd of ships sails at once, which is an event for the rule on changed cells.
     sailing: bool,
+    /// Ships made to sail by steps in the last [`CROWD_TICKS`] ticks, and ticks left of that window.
+    moves: (u32, u32),
     /// What the key of the step in hand must do to the app, as the model says (rule 10).
     expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
@@ -171,6 +178,7 @@ impl Case {
             ticks: 0,
             over: false,
             sailing: false,
+            moves: (0, 0),
             expect_quit: None,
             zone,
             clock,
@@ -249,6 +257,7 @@ impl Case {
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
+        self.moves.1 = self.moves.1.saturating_sub(1);
         persist::quits_agree(self.expect_quit.take(), self.app.quit_requested())?;
         if self.app.quit_requested() {
             // The app has ended and paints no more: what a resize in the same poll blanked is

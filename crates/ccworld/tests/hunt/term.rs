@@ -217,9 +217,6 @@ impl Terminal for HuntTerm {
             // The real adapter gives up on a half-read sequence when a wait ends with nothing new.
             None => out.extend(self.decoder.flush()),
         }
-        if out.iter().any(|i| matches!(i, Input::Resize { .. })) {
-            self.shown = None;
-        }
         out
     }
 
