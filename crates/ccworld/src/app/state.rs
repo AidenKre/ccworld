@@ -171,6 +171,13 @@ impl App {
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
+            // Only the rename editor takes pasted text; anywhere else it is dropped so that a
+            // paste can never act as keys.
+            Input::Paste(text) => {
+                if let Some(rename) = self.rename.as_mut() {
+                    rename.paste(text);
+                }
+            }
             Input::Switched { pid, result } => {
                 let id = self.pending_switch.remove(pid);
                 match (result, id) {
