@@ -28,9 +28,9 @@ use super::sweep::swept_look;
 
 /// How long a signal flag takes to run up its halyard when a ship first shows it.
 pub const HOIST_MS: i64 = 1_400;
-/// The fold in a flag's cloth moves on one pose this often; the four poses make 1.6 s, which
+/// The fold in a flag's cloth moves on one pose this often; the four poses make 2.4 s, which
 /// divides the scene clock's wrap.
-const RIPPLE_MS: i64 = 400;
+const RIPPLE_MS: i64 = 600;
 
 /// Shadow under the hull.
 const SHADOW: Rgb = Rgb::new(2, 6, 16);
@@ -363,7 +363,8 @@ fn ship_on_sea(
     let bob = if draw.fx.frozen_ms.is_some() {
         0
     } else {
-        round(mul(179 * view.k, sin(mul(time, 538) + draw.phase)))
+        // 402 is one turn (1608) every 4 s: a slow swell, which divides the scene clock's wrap.
+        round(mul(179 * view.k, sin(mul(time, 402) + draw.phase)))
     };
     let mid = 3 + built.len / 2;
     let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
@@ -378,7 +379,9 @@ fn ship_on_sea(
     shadow(canvas, view, &placed);
     reflection(canvas, view, &placed);
     if draw.wake {
-        wake(canvas, view, &placed);
+        // On the water at rest: foam lies on the sea and does not rise and fall with the hull.
+        let level = Placed { wl: rest, ..placed };
+        wake(canvas, view, &level);
     }
     if draw.cable {
         cable(canvas, view, &placed);
@@ -397,12 +400,7 @@ fn ship_on_sea(
     };
     paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {
-        // On the waterline of this frame, so the fire rises and falls with the hull.
-        let afloat = DrawnShip {
-            waterline: placed.wl,
-            ..drawn
-        };
-        paint_fire(canvas, view, &afloat, draw.key, ms, time);
+        paint_fire(canvas, view, &drawn, draw.key, ms, time);
     }
     glow(canvas, view, &placed, &built.lanterns);
     drawn

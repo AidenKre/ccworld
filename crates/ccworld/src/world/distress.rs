@@ -21,14 +21,13 @@ pub const FLARE_FALL_MS: u64 = 2_400;
 /// How long after the error the fire catches, as the flare peaks.
 pub const FIRE_FROM_MS: u64 = 800;
 
-/// The flames take a new shape this often: every tick of the 5 fps clock, so they flicker.
+/// One tick of the 5 fps clock: the time between two steps of the fire.
 const STEP_MS: u64 = 200;
-/// Flame shapes before they repeat: 4 s, which with the smoke's cycle divides the scene
+/// Steps before the fire repeats: 4 s, which with the smoke's cycle divides the scene
 /// clock's wrap.
 const STEPS: u64 = 20;
-/// The firelight changes strength every this many steps: a slow breath, so the wide glows
-/// do not repaint every tick.
-const BREATH_STEPS: i32 = 4;
+/// The strength of the firelight on the water; beside a flame the hull gets half as much again.
+const LIGHT: i32 = 86;
 /// How long a fire that has just caught takes to reach its full height.
 const CATCH_MS: u64 = 1_600;
 /// A spark's life in steps; it divides `STEPS`, so the sparks loop with the flames.
@@ -69,10 +68,14 @@ fn alpha(a: i32) -> u16 {
 }
 
 /// Draws the fire of the burning ship `drawn` for an error first seen `error_ms` ago, at
-/// scene time `t`: three clusters of flame that flicker every tick, sparks and smoke that
-/// climb from them, and firelight on the ship and the water. The light only adds to the
+/// scene time `t`: three clusters of flame that flicker, a spark and a puff of smoke that
+/// climb from each, and firelight on the ship and the water. The light only adds to the
 /// picture; flames, sparks and smoke cover what stands behind them. Draws nothing before
 /// `FIRE_FROM_MS`, and the fire grows to full height over `CATCH_MS` after it.
+///
+/// What changes from tick to tick is kept small, because every changed cell is written to
+/// the terminal: the firelight is steady, and each cluster takes a new shape on every second
+/// tick, the middle one on the ticks between the outer two, so some flame moves every tick.
 pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, error_ms: u64, t: Fx) {
     if error_ms < FIRE_FROM_MS {
         return;
@@ -86,7 +89,7 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
     let k = view.k.max(1);
     let fires: Vec<Fire> = (1..=3)
         .map(|point| {
-            let roll = hash2(key, point, step);
+            let roll = hash2(key, point, i32::midpoint(step, point % 2));
             // Half-pixels at k = 1: the main tongue is 2 to 4 rows high there, 4 to 9 at k = 2.
             let high = 4 + i32::from(point == 2) + i32::try_from(roll % 5).unwrap_or(0);
             Fire {
@@ -100,23 +103,22 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
             }
         })
         .collect();
+    let light = LIGHT * grown / 256;
     for f in &fires {
-        let breath = hash2(key, f.point, -1 - step / BREATH_STEPS) % 3;
-        let light = (72 + 14 * i32::try_from(breath).unwrap_or(0)) * grown / 256;
-        water_glow(c, view, (f.x, drawn.waterline), light, f.roll);
-        // Twice as strong as on the water: the hull and sails stand right beside the flames.
-        let at = (f.x, f.base - f.full / 2);
-        c.glow(at, FIRELIGHT, view.len(fx(9), 4), alpha(2 * light));
+        // The streak on the water shifts on every fourth tick: water glints slower than flame.
+        let glint = hash2(key, f.point, -1 - step / 4);
+        water_glow(c, view, (f.x, drawn.waterline), light, glint);
+        firelight(c, (f.x, f.base - f.full / 2), view.len(fx(7), 3), light);
     }
     for f in &fires {
-        for puff in 0..2 {
-            let life = ms + u64::from(f.point.unsigned_abs()) * 1_000 + puff * SMOKE_MS / 2;
-            smoke(c, view, (f.x, f.base - f.full), life);
-        }
+        // A puff moves on every second tick, each fire's on its own tick, a second apart.
+        let lag = u64::from(f.point.unsigned_abs());
+        let beat = (ms + STEP_MS / 2 + lag * STEP_MS) / (2 * STEP_MS) * 2 * STEP_MS;
+        smoke(c, view, (f.x, f.base - f.full), beat + lag * 1_000);
     }
     for f in &fires {
-        // A lower tongue beside the main one, on the side `roll` picks, fills the cluster out.
-        let side = if f.roll >> 6 & 1 == 0 { -k - 1 } else { k + 1 };
+        // A lower tongue beside the main one fills the cluster out.
+        let side = if f.point == 2 { -k - 1 } else { k + 1 };
         let low = (f.tall / 2).max(1);
         flame(
             c,
@@ -126,7 +128,23 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
         );
         flame(c, (f.x, f.base), (k, f.tall), lean(f.roll >> 8, k));
         let seed = hash2(key, f.point, i32::MAX);
-        sparks(c, k, (f.x, f.base - f.full), seed, step);
+        spark(c, k, (f.x, f.base - f.full), seed, step);
+    }
+}
+
+/// Firelight on what stands within `r` pixels of `at`, a flame's middle: a bright disc of
+/// half that radius inside a dim one. The two are flat, not a smooth fall-off, so that the
+/// cells round a flame share their colours and cost little to write when the ship bobs.
+fn firelight(c: &mut Canvas, at: (i32, i32), r: i32, light: i32) {
+    for dy in -r..=r {
+        for dx in -r..=r {
+            let d2 = dx * dx + dy * dy;
+            if d2 <= r * r {
+                let near = 4 * d2 <= r * r;
+                let a = if near { light * 3 / 2 } else { light / 2 };
+                c.add(at.0 + dx, at.1 + dy, FIRELIGHT, alpha(a));
+            }
+        }
     }
 }
 
@@ -167,18 +185,15 @@ fn flame(c: &mut Canvas, foot: (i32, i32), size: (i32, i32), lean: i32) {
     }
 }
 
-/// Two sparks that leave `from`, climb `2 * k` pixels a step on the wind and cool from orange
-/// to red before they die. `seed` sets where in its life each one is and how it drifts.
-fn sparks(c: &mut Canvas, k: i32, from: (i32, i32), seed: u32, step: i32) {
-    for n in 0..2 {
-        let offset = i32::try_from(seed >> (4 * n) & 7).unwrap_or(0) + 2 * n;
-        let age = (step + offset) % SPARK_STEPS;
-        let drift = i32::try_from(seed >> (8 + 2 * n) & 3).unwrap_or(0) - 1;
-        let x = from.0 + drift * k + age * k / 2;
-        let y = from.1 - (1 + 2 * age) * k;
-        let colour = FLAME[if age < 2 { 1 } else { 2 }];
-        c.blend(x, y, colour, alpha(240 - 44 * age));
-    }
+/// A spark that leaves `from`, climbs `2 * k` pixels a step on the wind and cools from orange
+/// to red before it dies. `seed` sets where in its life it is and how it drifts.
+fn spark(c: &mut Canvas, k: i32, from: (i32, i32), seed: u32, step: i32) {
+    let age = (step + i32::try_from(seed & 7).unwrap_or(0)) % SPARK_STEPS;
+    let drift = i32::try_from(seed >> 8 & 3).unwrap_or(0) - 1;
+    let x = from.0 + drift * k + age * k / 2;
+    let y = from.1 - (1 + 2 * age) * k;
+    let colour = FLAME[if age < 2 { 1 } else { 2 }];
+    c.blend(x, y, colour, alpha(240 - 44 * age));
 }
 
 /// Firelight on the water below `at`, a point on the waterline: a flat ellipse of strength
