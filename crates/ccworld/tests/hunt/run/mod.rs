@@ -9,9 +9,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use super::case::{Judged, class_of, rule_of, run_case, take_judged};
+use super::case::{Judged, add_judged, class_of, last_lost, rule_of, run_case, take_judged};
+use super::cover::{Cover, step_kind};
 use super::shrink::shrink;
-use super::steps::{Profile, Step, generate, rewrites, simplify};
+use super::steps::{Profile, Step, drawn, rewrites, simplify};
 
 /// What a hunt is told, by `HUNT_*` variables (`make hunt` sets them).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +78,8 @@ pub(crate) struct Found {
     pub(crate) line: String,
     /// The shortest steps that still break the same rule.
     pub(crate) steps: Vec<Step>,
+    /// Why the oracle had given up when the run ended, if it had.
+    pub(crate) lost: Option<&'static str>,
 }
 
 impl Found {
@@ -89,6 +92,12 @@ impl Found {
             self.steps.len(),
             self.line
         );
+        if let Some(id) = known::label(&self.line, self.lost, &self.steps) {
+            out = out.replacen('\n', &format!("\n  known: {id}\n"), 1);
+        }
+        if let Some(why) = self.lost {
+            out.extend(format!("  oracle lost: {why}\n").chars());
+        }
         for (i, step) in self.steps.iter().enumerate() {
             out.extend(format!("  {}. {step:?}\n", i + 1).chars());
         }
@@ -135,6 +144,7 @@ impl Report {
         for (why, n) in &self.judged.lost {
             out.extend(format!("oracle lost in {n} runs: {why}\n").chars());
         }
+        out.push_str(&self.judged.cover.lines());
         out
     }
 }
@@ -150,9 +160,26 @@ pub(crate) fn find_with(
     profile: Profile,
     run: &dyn Fn(&[Step]) -> Option<String>,
 ) -> Option<Found> {
-    let steps = generate(seed, profile);
+    let (steps, motif) = drawn(seed, profile);
+    let mut cover = Cover::default();
+    for step in &steps {
+        cover.hit("step", step_kind(step));
+    }
+    if let Some(m) = motif {
+        cover.hit("motif", &format!("{m:?}"));
+    }
+    add_judged(Judged {
+        cover,
+        ..Judged::default()
+    });
     let line = run(&steps)?;
-    Some(Found { seed, line, steps })
+    let lost = last_lost();
+    Some(Found {
+        seed,
+        line,
+        steps,
+        lost,
+    })
 }
 
 /// [`reduce_with`] on the real app.
@@ -168,7 +195,9 @@ pub(crate) fn reduce_with(
     run: &dyn Fn(&[Step]) -> Option<String>,
     limit: Duration,
 ) -> Found {
-    let Found { seed, line, steps } = found;
+    let Found {
+        seed, line, steps, ..
+    } = found;
     let class = class_of(&line);
     let deadline = Instant::now() + limit;
     let same = |list: &[Step]| {
@@ -176,7 +205,13 @@ pub(crate) fn reduce_with(
     };
     let steps = shrink(steps, simplify, rewrites, same, usize::MAX);
     let line = run(&steps).unwrap_or(line);
-    Found { seed, line, steps }
+    let lost = last_lost();
+    Found {
+        seed,
+        line,
+        steps,
+        lost,
+    }
 }
 
 /// The seed `HUNT_REPLAY` names (`get` is an environment), when it names one.
@@ -200,6 +235,11 @@ pub(crate) fn replay_with(
     let message: Vec<&str> = found.line.lines().take(REPLAY_LINES).collect();
     found.line = message.join("\n  ");
     format!("replay: {}", found.describe())
+}
+
+/// Whether what [`replay_with`] said is a failure.
+pub(crate) fn replay_broke(said: &str) -> bool {
+    !said.ends_with(" breaks no rule\n")
 }
 
 /// The most lines of a failure's message a replay prints.
@@ -336,6 +376,8 @@ pub(crate) fn others_are_building() -> bool {
         .output();
     listing.is_ok_and(|o| compilers_running(&String::from_utf8_lossy(&o.stdout)))
 }
+
+mod known;
 
 #[cfg(test)]
 mod tests;

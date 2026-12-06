@@ -3,18 +3,49 @@
 //!
 //! Must not know: files, the app or the screen.
 
-use super::Oracle;
-use crate::steps::{EvShape, Step};
+use super::names::STRAY_NAME;
+use super::slot::Ghost;
+use super::{DAMAGE_TICKS, Oracle, SLOTS, START_TICKS};
+use crate::steps::{EvShape, Step, Stray as Shape};
 
 impl Oracle {
-    /// Notes one of the steps that reshape files. A stray the app may take for a session, a
-    /// rotated or removed event file and an aged live session end the oracle; a whole line or
-    /// damaged bytes end the line a tear left open; the rest change nothing it knows.
+    /// Stray file `n` of `shape` replaces what was there. A whole file of a live process makes a
+    /// ship the app finds on its next scan, idle at anchor; any other shape leaves the app with
+    /// no session from it, and a ship that was there goes. A file that claims a slot's session
+    /// id may take its place, which is not said.
+    fn stray(&mut self, n: usize, shape: Shape) {
+        let was = self.strays.get(n).is_some_and(|s| s.there);
+        let now = match shape {
+            Shape::Exact | Shape::Link | Shape::Early10 => true,
+            Shape::Twin => return self.lose("a stray file claims a slot's session id"),
+            _ => false,
+        };
+        let Some(s) = self.strays.get_mut(n) else {
+            return;
+        };
+        s.there = now;
+        match (was, now) {
+            (false, true) => s.wait = START_TICKS,
+            (true, false) => {
+                s.wait = 0;
+                self.ended(SLOTS + n, DAMAGE_TICKS);
+                self.ghosts.push(Ghost {
+                    slot: SLOTS + n,
+                    name: STRAY_NAME + u8::try_from(n).unwrap_or(0),
+                    ticks: DAMAGE_TICKS,
+                    inherits: false,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Notes one of the other steps that reshape files. A rotated or removed event file and an
+    /// aged live session end the oracle; a whole line or damaged bytes end the line a tear left
+    /// open; the rest change nothing it knows.
     pub(super) fn reshape(&mut self, step: &Step) {
         match step {
-            Step::Stray { shape, .. } if shape.may_show() => {
-                self.lose("a stray session file may be taken for a session");
-            }
+            Step::Stray { n, shape } => self.stray(usize::from(*n), *shape),
             Step::Events {
                 shape: EvShape::Rotate | EvShape::Delete,
                 ..
