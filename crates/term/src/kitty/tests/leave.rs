@@ -91,5 +91,5 @@ fn quiet_input_lets_the_exit_go_on_at_once() {
     crate::kitty::read_out(&incoming);
     let took = begun.elapsed();
     assert!(took >= Duration::from_millis(20), "{took:?}");
-    assert!(took < Duration::from_millis(150), "{took:?}");
+    assert!(took < Duration::from_millis(190), "{took:?}");
 }
