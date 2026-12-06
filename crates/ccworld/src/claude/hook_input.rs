@@ -1,4 +1,5 @@
-//! Reads the JSON a Claude Code hook receives and keeps small cleaned fields.
+//! Reads the JSON a Claude Code hook receives and keeps small cleaned fields,
+//! and the transcript path exactly as sent.
 //!
 //! Must not know: state rules, pixels.
 
@@ -21,7 +22,9 @@ pub fn is_json(text: &str) -> bool {
 /// once cleaned and a `session_id` that passes [`valid_session_id`]. Large bodies (the
 /// prompt, `tool_input`, `last_assistant_message`, `compact_summary`) are never kept: only
 /// [`summarize_tool`]'s line, or a notification's `message`, or a failure's
-/// `error_details`, becomes `detail`. Every string kept has been through [`clean`].
+/// `error_details`, becomes `detail`. Every string kept has been through [`clean`] except
+/// `transcript_path`, which is kept exactly as sent (emoji and combining marks included) or
+/// dropped when it holds a control character; it names a file and must never be drawn.
 #[must_use]
 pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
     let root = parse(text).ok()?;
@@ -55,7 +58,11 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         error: s("error"),
         source: s("source").or_else(|| s("reason")).or_else(|| s("trigger")),
         background_tasks: bg,
-        transcript_path: s("transcript_path"),
+        transcript_path: root
+            .get("transcript_path")
+            .and_then(Value::as_str)
+            .filter(|path| !path.chars().any(char::is_control))
+            .map(str::to_string),
     })
 }
 
