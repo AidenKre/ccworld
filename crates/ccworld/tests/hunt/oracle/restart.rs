@@ -62,10 +62,8 @@ impl Oracle {
             return self.lose("a session beyond the sixteen was cleared");
         };
         match (s.life, s.m.is_some()) {
-            // Nothing was started there, so there is no session to clear.
-            (Life::Never, _) => return,
-            // Its process is dead: a new file for it makes no ship.
-            (Life::Dead, _) => return,
+            // Nothing was started there, or its process is dead, so a new file for it makes no ship.
+            (Life::Never | Life::Dead, _) => return,
             (Life::Started, false) => return self.lose("a vanished session came back"),
             (Life::Started, true) => {}
         }
