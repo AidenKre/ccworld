@@ -191,8 +191,17 @@ fn install_flow(
     let wrap = wrap_choice(args, &value, input, out)?;
     let edit = settings::install(&value, exe, wrap);
     print_edit(out, &edit)?;
+    // A skipped hook means ccworld is not set up; a skipped status line leaves the hooks working.
+    let hooks_skipped = edit.notes.iter().any(|n| n.starts_with("leave hook"));
     if edit.changes.is_empty() {
-        // A note with no change means parts of the file were skipped, not that setup is done.
+        if hooks_skipped {
+            let message = format!(
+                "ccworld is not set up in {}: its hooks were skipped (see above); fix them and \
+                 run setup again",
+                path.display()
+            );
+            return refuse(out, &message);
+        }
         if edit.notes.is_empty() {
             writeln!(out, "ccworld is already set up in {}", path.display())?;
         } else {
@@ -225,6 +234,13 @@ fn install_flow(
             path.display()
         );
         return refuse(out, &message);
+    }
+    if hooks_skipped {
+        writeln!(
+            out,
+            "Done, but some hooks were skipped (see above), so ccworld is only partly set up."
+        )?;
+        return Ok(1);
     }
     writeln!(
         out,
