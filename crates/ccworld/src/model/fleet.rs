@@ -15,13 +15,12 @@ mod tests_view;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 
-use crate::text;
-
 use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
 use crate::events::EventLine;
 use crate::model::machine::{Step, Tracker};
 use crate::model::names::{NameInput, display_names};
+use crate::text;
 use crate::model::types::{
     Activity, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
@@ -403,12 +402,12 @@ impl Fleet {
     }
 }
 
-/// When a transition happened, for ordering those of several sessions.
 /// The session's working directory as it may be stored and drawn (R22).
 fn display_cwd(file: &SessionFile) -> PathBuf {
     PathBuf::from(text::clean(&file.cwd.to_string_lossy()))
 }
 
+/// When a transition happened, for ordering those of several sessions.
 fn since_ms(t: &Transition) -> u64 {
     match t {
         Transition::Blocked { since_ms, .. }
