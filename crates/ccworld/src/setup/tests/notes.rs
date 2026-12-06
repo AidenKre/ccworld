@@ -23,3 +23,16 @@ fn one_skipped_event_installs_the_rest_and_does_not_claim_success() {
     assert!(!out.contains("Done. New"), "{out}");
     assert!(f.text().contains("SessionStart"));
 }
+
+#[test]
+fn a_skipped_status_line_does_not_make_a_set_up_install_a_failure() {
+    let f = Fixture::with_settings("{\"statusLine\":{\"command\":\"x\"}}");
+    let first = f.install();
+    assert!(first.contains("leave status line alone"), "{first}");
+    assert!(first.contains("Done. New"), "{first}");
+    let (code, out) = f.run(SetupArgs::default(), "y\n");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("leave status line alone"), "{out}");
+    assert!(out.contains("Nothing was changed"), "{out}");
+    assert!(!out.contains("not set up"), "{out}");
+}
