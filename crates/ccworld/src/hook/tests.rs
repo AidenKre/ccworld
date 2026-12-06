@@ -398,3 +398,11 @@ fn a_non_array_background_tasks_counts_as_none() {
 
 mod run;
 mod summaries;
+
+#[test]
+fn is_json_tells_a_parser_refusal_from_a_valid_document() {
+    assert!(is_json(r#"{"session_id":"../x"}"#));
+    assert!(!is_json("{"));
+    let deep = format!("{}0{}", "[".repeat(200), "]".repeat(200));
+    assert!(!is_json(&deep));
+}

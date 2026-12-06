@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::path::Path;
 
-use crate::claude::hook_input::{event_from_hook_json, scan_agent_id, scan_header};
+use crate::claude::hook_input::{event_from_hook_json, is_json, scan_agent_id, scan_header};
 use crate::events::reader::prune_dir;
 use crate::events::{self, EventLine};
 use crate::sys;
@@ -25,7 +25,8 @@ pub const PRUNE_AGE_MS: u64 = 7 * 24 * 3600 * 1000;
 /// The most directory entries one prune looks at, per directory.
 pub const PRUNE_MAX_ENTRIES: usize = 256;
 
-/// How much of an oversized payload is scanned for its header.
+/// How much of a payload the parser cannot read (oversized, or nested too deep) is scanned for
+/// its header.
 const HEADER_SCAN: usize = 64 * 1024;
 
 /// Where the hook writes, and the user that must own those directories.
@@ -43,9 +44,10 @@ pub struct HookDirs<'a> {
 ///
 /// Never fails and never prints: a payload that cannot be read or parsed, or has no valid
 /// session id, writes nothing, and a write error is dropped. Stdin is read to its end, up to
-/// [`MAX_DRAIN`] bytes. A payload over [`MAX_INPUT`] is written without detail when its
-/// first 64 KiB name the event and session ([`scan_header`]), keeping its agent id
-/// ([`scan_agent_id`]). A `SessionStart` from
+/// [`MAX_DRAIN`] bytes. A payload over [`MAX_INPUT`], or one at most that long which is not
+/// parseable JSON, is written without detail when its first 64 KiB name the event and session
+/// ([`scan_header`]), keeping its agent id ([`scan_agent_id`]). Valid JSON that fails
+/// validation writes nothing. A `SessionStart` from
 /// `startup` first prunes `dirs.events` and `dirs.statusline` of other sessions' files older
 /// than [`PRUNE_AGE_MS`], looking at most at [`PRUNE_MAX_ENTRIES`] entries in each.
 pub fn run_hook(stdin: &mut dyn Read, dirs: &HookDirs, now_ms: u64) {
@@ -68,20 +70,34 @@ fn read_event(stdin: &mut dyn Read, now_ms: u64) -> Option<EventLine> {
     let read = stdin.take(MAX_INPUT + 1).read_to_end(&mut buf);
     if buf.len() as u64 <= MAX_INPUT {
         read.ok()?;
-        return event_from_hook_json(&String::from_utf8_lossy(&buf), now_ms);
+        // A body the parser refuses (nested past its depth limit, say) still names its event;
+        // dropping it would lose a PostToolUse that clears a block.
+        let text = String::from_utf8_lossy(&buf);
+        // Only a parser refusal falls back: valid JSON the validation rejected must write
+        // nothing, or a nested `session_id` could stand in for the refused top-level one.
+        return if is_json(&text) {
+            event_from_hook_json(&text, now_ms)
+        } else {
+            header_event(&buf, now_ms)
+        };
     }
     let rest = MAX_DRAIN - buf.len() as u64;
     // Only the drain matters here, not how many bytes it threw away or why it stopped.
     match io::copy(&mut stdin.take(rest), &mut io::sink()) {
         Ok(_) | Err(_) => {}
     }
-    buf.truncate(HEADER_SCAN);
-    let (event, session_id) = scan_header(&buf)?;
+    header_event(&buf, now_ms)
+}
+
+/// An event line holding only what the first [`HEADER_SCAN`] bytes of `buf` name.
+fn header_event(buf: &[u8], now_ms: u64) -> Option<EventLine> {
+    let buf = buf.get(..HEADER_SCAN.min(buf.len()))?;
+    let (event, session_id) = scan_header(buf)?;
     Some(EventLine {
         ts_ms: now_ms,
         event,
         session_id,
-        agent_id: scan_agent_id(&buf),
+        agent_id: scan_agent_id(buf),
         ..EventLine::default()
     })
 }
