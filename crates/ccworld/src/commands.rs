@@ -123,11 +123,28 @@ fn fail(ctx: &mut Ctx, message: &str) -> u8 {
     1
 }
 
-/// Reads standard input to its end (up to [`MAX_DRAIN`]) and drops it, so the writer never
+/// Reads standard input to its end, up to `limit` bytes, and drops it, so the writer never
 /// meets a broken pipe.
-fn drain(stdin: &mut dyn Read) {
-    match io::copy(&mut stdin.take(MAX_DRAIN), &mut io::sink()) {
+fn drain(stdin: &mut dyn Read, limit: u64) {
+    match io::copy(&mut stdin.take(limit), &mut io::sink()) {
         Ok(_) | Err(_) => {}
+    }
+}
+
+/// A reader that counts the bytes taken from it, so the hook's drain cap covers the step's
+/// reads and the final drain together.
+struct Counted<'a> {
+    /// The reader being counted.
+    inner: &'a mut dyn Read,
+    /// Bytes returned so far.
+    taken: u64,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.taken += n as u64;
+        Ok(n)
     }
 }
 
@@ -198,11 +215,15 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
     let now_ms = (ctx.now_ms)();
     let previous = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
+    let mut stdin = Counted {
+        inner: &mut *ctx.stdin,
+        taken: 0,
+    };
     let caught = panic::catch_unwind(AssertUnwindSafe(|| {
         let ready =
             Paths::from_env(&ctx.env).filter(|p| ensure_private_dir(&p.state_dir, ctx.uid).is_ok());
         let Some(paths) = ready else {
-            drain(ctx.stdin);
+            drain(&mut stdin, MAX_DRAIN);
             return;
         };
         let (events, statusline) = (paths.events_dir(), paths.statusline_dir());
@@ -211,12 +232,13 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
             statusline: &statusline,
             uid: ctx.uid,
         };
-        step(ctx.stdin, &dirs, now_ms);
+        step(&mut stdin, &dirs, now_ms);
     }));
     panic::set_hook(previous);
     caught.ok();
     // After a panic the payload may be unread; Claude Code must not meet a broken pipe.
-    drain(ctx.stdin);
+    let left = MAX_DRAIN.saturating_sub(stdin.taken);
+    drain(&mut stdin, left);
     0
 }
 
