@@ -265,7 +265,7 @@ impl App {
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('r') => {
                 if let Some(id) = selected
-                    && let Some(name) = self.fleet.name_of(&id)
+                    && let Some(name) = self.fleet.edit_name_of(&id)
                 {
                     self.rename = Some(RenameState::new(&id, &name));
                 }
@@ -297,7 +297,7 @@ impl App {
     fn handle_rename(&mut self, outcome: RenameOutcome, now_ms: u64) {
         // What Enter on the untouched editor gives: saving it would pin a derived name.
         let untouched = self.rename.as_ref().and_then(|r| {
-            let name = self.fleet.name_of(&r.id)?;
+            let name = self.fleet.edit_name_of(&r.id)?;
             Some(RenameState::new(&r.id, &name).key(Key::Enter))
         });
         let outcome = if untouched.as_ref() == Some(&outcome) {
