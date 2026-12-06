@@ -47,7 +47,10 @@ fn a_probe_that_keeps_failing_stops_showing_sessions_but_spares_their_events() {
     }
     // Two failures keep the last answer; the third gives it up.
     assert_eq!(shown, [1, 1, 0]);
-    assert!(events.exists(), "a session's file is on disk, so its events stay");
+    assert!(
+        events.exists(),
+        "a session's file is on disk, so its events stay"
+    );
     // One good answer ends the failing streak.
     r.failing.set(false);
     assert_eq!(s.poll(NOW + 600_000).alive, BTreeSet::from([11]));

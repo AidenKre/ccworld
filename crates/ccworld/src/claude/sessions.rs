@@ -126,8 +126,9 @@ pub struct SessionReader {
 
 impl SessionReader {
     /// The sessions in `dir` as [`read_sessions`] gives them, except that a file whose text
-    /// fails to parse, or is cut inside a character, shows its last good content once more. A file over the size cap, or
-    /// naming another pid, is skipped at once. A file gone from `dir` is forgotten.
+    /// fails to parse, or is cut inside a character, shows its last good content once more.
+    /// A file over the size cap, or naming another pid, is skipped at once. A file gone from
+    /// `dir` is forgotten.
     pub fn read(&mut self, dir: &Path) -> Vec<SessionFile> {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
         let mut next = BTreeMap::new();
