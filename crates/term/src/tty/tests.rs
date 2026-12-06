@@ -2,6 +2,7 @@
 
 use super::{
     ENTER, LEAVE, Runner, SttyRunner, restore, run_with_deadline, save_and_raw, size, spawn_reader,
+    write_all_blocking,
 };
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -341,4 +342,115 @@ fn spawn_reader_stops_rather_than_send_an_impossible_chunk() {
     let (tx, rx) = mpsc::channel();
     spawn_reader(Liar, move |b| tx.send(b).is_ok()).unwrap();
     assert_eq!(collect(&rx), Vec::<Vec<u8>>::new());
+}
+
+/// Reports that no byte is ready once, as a tty another program left non-blocking does,
+/// then gives `q`.
+struct NotReadyOnce {
+    reads: u8,
+}
+
+impl Read for NotReadyOnce {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.reads += 1;
+        match (self.reads, buf.first_mut()) {
+            (1, _) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            (2, Some(first)) => {
+                *first = b'q';
+                Ok(1)
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
+#[test]
+fn spawn_reader_waits_out_a_read_that_would_block() {
+    let (tx, rx) = mpsc::channel();
+    spawn_reader(NotReadyOnce { reads: 0 }, move |b| tx.send(b).is_ok()).unwrap();
+    assert_eq!(collect(&rx), vec![b"q".to_vec()]);
+}
+
+/// Takes at most two bytes on every second call, and says `WouldBlock` on the calls between;
+/// the first flush says it too.
+struct Choked {
+    got: Vec<u8>,
+    calls: u32,
+    flushes: u32,
+}
+
+impl io::Write for Choked {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.calls += 1;
+        if self.calls % 2 == 1 {
+            return Err(io::Error::from(io::ErrorKind::WouldBlock));
+        }
+        let n = buf.len().min(2);
+        self.got.extend_from_slice(buf.get(..n).unwrap_or_default());
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.flushes += 1;
+        if self.flushes == 1 {
+            return Err(io::Error::from(io::ErrorKind::WouldBlock));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn write_all_blocking_finishes_a_write_that_would_block() {
+    let mut out = Choked {
+        got: Vec::new(),
+        calls: 0,
+        flushes: 0,
+    };
+    write_all_blocking(&mut out, b"abcde").unwrap();
+    assert_eq!(out.got, b"abcde");
+    assert_eq!(out.flushes, 2);
+}
+
+/// Fails every write with `kind`.
+struct Refuses(io::ErrorKind);
+
+impl io::Write for Refuses {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Err(io::Error::from(self.0))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn write_all_blocking_reports_other_errors_at_once() {
+    let err = write_all_blocking(&mut Refuses(io::ErrorKind::BrokenPipe), b"x").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn write_all_blocking_gives_up_on_a_write_that_never_unblocks() {
+    let err = write_all_blocking(&mut Refuses(io::ErrorKind::WouldBlock), b"x").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
+}
+
+/// Takes no byte and reports none refused.
+struct Zero;
+
+impl io::Write for Zero {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Ok(0)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn write_all_blocking_fails_on_a_write_of_zero_bytes() {
+    let err = write_all_blocking(&mut Zero, b"x").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::WriteZero);
 }
