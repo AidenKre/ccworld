@@ -2,7 +2,9 @@
 //!
 //! Must not know: the hull or the deck, beyond where the masts stand.
 
-use super::{CANVAS, Dims, PENNANT, ROPE, Rig, SNOW, Sails, ShipLook, WOOD, pct, pt};
+use super::{
+    CANVAS, Dims, Halyard, PENNANT, ROPE, Rig, SNOW, Sails, ShipLook, WOOD, flag, pct, pt,
+};
 use crate::world::canvas::shade;
 use crate::world::fixed::{Fx, ONE, div, mul, pow_unit, sin};
 use crate::world::sprite::Sprite;
@@ -58,7 +60,8 @@ fn sail(sp: &mut Sprite, d: &Dims, (mx, yt, yb): (i32, i32, i32), half: i32, ton
 }
 
 /// A fore-and-aft sail hanging aft of a mast: `(mx, y1, y2)` are the mast column, the top and
-/// the foot, `w` how far aft the foot reaches.
+/// the foot, `w` how far aft the foot reaches. Shaded like the square sails: the half by the
+/// mast lit, the leech in shadow, a darker foot; and it hangs from a wooden gaff.
 fn fore_and_aft(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
     let quad = [
         pt(mx - 1, y1),
@@ -66,7 +69,19 @@ fn fore_and_aft(sp: &mut Sprite, (mx, y1, y2): (i32, i32, i32), w: i32) {
         pt(mx - w - 1, y2),
         pt(mx - 1, y2),
     ];
-    sp.polygon(&quad, shade(CANVAS, 215));
+    sp.polygon(&quad, shade(CANVAS, 200));
+    let mid = mx - (w / 2).max(1);
+    let lit = [
+        pt(mx - 1, y1 + 1),
+        pt(mid, y1 + 2),
+        pt(mid, y2),
+        pt(mx - 1, y2),
+    ];
+    sp.polygon(&lit, shade(CANVAS, 240));
+    if y2 > y1 + 2 {
+        sp.line((mx - w - 1, y2), (mx - 1, y2), shade(CANVAS, 176));
+    }
+    sp.line((mx - 1, y1), (mx - w, y1 + 2), WOOD);
 }
 
 /// The sloop's gaff mainsail, set in full, reefed to its lower part or furled on its boom.
@@ -80,6 +95,8 @@ fn mainsail(sp: &mut Sprite, d: &Dims, state: Sails) {
         Sails::Half => fore_and_aft(sp, (m.x, m.top + pct(hgt, 46), foot), w),
         Sails::Furled => sp.line((m.x - w, foot), (m.x - 1, foot), shade(CANVAS, 225)),
     }
+    // The boom, under the foot in every state: without it a furled sail floats over the deck.
+    sp.line((m.x - w - 1, foot + 1), (m.x - 1, foot + 1), WOOD);
 }
 
 /// The closest another mast stands to `m`, in columns; the room its yards must share.
@@ -127,17 +144,18 @@ fn square_sails(sp: &mut Sprite, d: &Dims, i: usize, state: Sails) {
     }
 }
 
-/// Square sails or the gaff mainsail, and the jib unless furled.
+/// Square sails or the gaff mainsail, and the jib unless furled. The jib goes on first, so
+/// the foremast's square sails stand whole in front of it and are not cut off at the mast.
 pub(super) fn sails(sp: &mut Sprite, d: &Dims, state: Sails) {
+    if state != Sails::Furled {
+        jib(sp, d);
+    }
     if d.rig == Rig::Sloop {
         mainsail(sp, d, state);
     } else {
         for i in 0..d.masts.len() {
             square_sails(sp, d, i, state);
         }
-    }
-    if state != Sails::Furled {
-        jib(sp, d);
     }
 }
 
@@ -158,26 +176,35 @@ fn jib(sp: &mut Sprite, d: &Dims) {
     }
 }
 
-/// The pennant, the signal flag and the masthead lantern; returns the lantern's point. The
-/// lantern is 2 by 2 on long hulls so it reads as a light and not as the stern lantern.
-pub(super) fn flags(sp: &mut Sprite, d: &Dims, look: &ShipLook) -> Option<(i32, i32)> {
-    let tall = d.tallest();
-    for k in 1..(d.l / 7).max(3) {
-        sp.put(tall.x + k, tall.top + (k / 2) % 2, PENNANT);
+/// Where the signal flag runs: up the foremast from the deck to a staff above the masthead.
+/// The staff is as long as the room above the mast allows, less a row for the cloth's swing.
+pub(super) fn halyard(d: &Dims) -> Halyard {
+    let fore = d.masts.last().unwrap_or(&d.masts[0]);
+    let (_, high) = flag::size(d.l);
+    Halyard {
+        x: fore.x,
+        mast_top: fore.top,
+        top: (fore.top - high).max(1),
+        deck: fore.base - high,
     }
-    if let (Some(c), Some(fore)) = (look.flag, d.masts.last()) {
-        let (fw, fh) = if d.l >= 26 {
-            (5, 4)
-        } else if d.l >= 18 {
-            (4, 3)
-        } else {
-            (3, 2)
-        };
-        for yy in 0..fh {
-            for xx in 1..=fw {
-                sp.put(fore.x + xx, fore.top + yy, c);
-            }
+}
+
+/// The pennant, the signal flag at the top of its halyard when `flown`, and the masthead
+/// lantern; returns the lantern's point. The lantern is 2 by 2 on long hulls so it reads as a
+/// light and not as the stern lantern. A ship whose only mast carries the signal flag strikes
+/// its pennant, flown or not: the two would lie on each other.
+pub(super) fn flags(sp: &mut Sprite, d: &Dims, look: &ShipLook, flown: bool) -> Option<(i32, i32)> {
+    let tall = d.tallest();
+    let run = halyard(d);
+    if look.flag.is_none() || run.x != tall.x {
+        for k in 1..(d.l / 7).max(3) {
+            sp.put(tall.x + k, tall.top + (k / 2) % 2, PENNANT);
         }
+    }
+    if let Some(c) = look.flag.filter(|_| flown) {
+        let put = &mut |x, y, c| sp.put(x, y, c);
+        flag::staff(put, run.x, run.top, run.mast_top);
+        flag::cloth(put, (run.x, run.top), 1, d.l, c, 0);
     }
     let c = look.masthead?;
     let big = i32::from(d.l >= 28);

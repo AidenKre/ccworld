@@ -8,7 +8,7 @@ use crate::model::types::{Activity, BlockReason, Context, FleetView, Session};
 use crate::ui::ships::{Harbour, ship_draws, spotlight_target};
 use crate::world::canvas::Canvas;
 use crate::world::fixed::{Fx, ONE};
-use crate::world::fleet_draw::paint_fleet;
+use crate::world::fleet_draw::{SpriteCache, paint_fleet_cached};
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::spotlight::paint_spotlight;
 use crate::world::things::{paint_lamp, paint_things};
@@ -131,6 +131,8 @@ fn frames() -> Vec<RgbFrame> {
     let view = View::new(2);
     let (base, lamp) = backdrop(&view);
     let mut harbour = Harbour::default();
+    // Kept across the frames, as the scene keeps it, so a flag is seen running up.
+    let mut sprites = SpriteCache::default();
     let mut out = Vec::new();
     for (n, (name, activity)) in (0..).zip(states()) {
         let fleet = FleetView {
@@ -148,7 +150,7 @@ fn frames() -> Vec<RgbFrame> {
             // 250 ms is 64 in 1/256 s; the frames stay inside one second and a half.
             let t = 64 * Fx::try_from(i).unwrap_or(0);
             let mut canvas = base.clone();
-            let boxes = paint_fleet(&mut canvas, &view, &draws, t);
+            let boxes = paint_fleet_cached(&mut canvas, &view, &draws, t, &mut sprites);
             let lit = spotlight_target(&fleet, None, |_| true);
             paint_lamp(&mut canvas, &view, lamp, lit.is_some(), ONE);
             if let Some(b) = lit.and_then(|n| boxes.get(n)) {

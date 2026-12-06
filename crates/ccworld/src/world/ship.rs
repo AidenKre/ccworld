@@ -3,6 +3,7 @@
 //!
 //! Must not know: sessions, files, cells, the sea it floats on.
 
+pub mod flag;
 mod rig;
 #[cfg(test)]
 mod tests;
@@ -63,6 +64,23 @@ pub struct ShipSprite {
     pub lanterns: Vec<(i32, i32)>,
     /// The hull length used, in pixels.
     pub len: i32,
+    /// Where the signal flag runs, whether or not one is flown.
+    pub halyard: Halyard,
+}
+
+/// The run of a ship's signal flag in sprite pixels: the flag is hoisted from the deck up the
+/// foremast to a staff above the masthead, and flies towards the bow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Halyard {
+    /// The foremast's column; the cloth's hoist edge is the column on its bow side.
+    pub x: i32,
+    /// The cloth's top row when the flag is fully hoisted; at least 1, so a fold that lifts
+    /// the cloth a pixel stays on the sprite.
+    pub top: i32,
+    /// The cloth's top row as the hoist begins, the cloth lying just above the deck.
+    pub deck: i32,
+    /// The foremast's top row, which the staff stands on.
+    pub mast_top: i32,
 }
 
 /// Flag colour of a blocked ship.
@@ -312,8 +330,20 @@ fn deck_and_ports(sp: &mut Sprite, d: &Dims, ports: &[(i32, i32)], look: &ShipLo
     }
 }
 
-/// The ship of `look.rig` with a hull `len` pixels long (at least 9).
+/// The ship of `look.rig` with a hull `len` pixels long (at least 9), its signal flag, if it
+/// has one, at the top of its halyard with the cloth at rest.
 pub fn ship_sprite(len: i32, look: &ShipLook) -> ShipSprite {
+    build(len, look, true)
+}
+
+/// `ship_sprite` without the signal flag's cloth and staff, for a caller that flies the flag
+/// itself, in motion, on `ShipSprite::halyard`. Everything else is the same picture.
+pub fn ship_sprite_unflagged(len: i32, look: &ShipLook) -> ShipSprite {
+    build(len, look, false)
+}
+
+/// The ship of `look`, with its signal flag drawn when `flown`.
+fn build(len: i32, look: &ShipLook, flown: bool) -> ShipSprite {
     let l = len.max(9);
     let d = Dims::new(l, look.rig);
     let mut sp = Sprite::new(d.tw, d.th);
@@ -325,10 +355,11 @@ pub fn ship_sprite(len: i32, look: &ShipLook) -> ShipSprite {
     // Last, so no sail or rope hides the lantern.
     sp.put(d.sx, lanterns[0].1 + 1, WOOD);
     sp.put(d.sx, lanterns[0].1, GOLD);
-    lanterns.extend(rig::flags(&mut sp, &d, look));
+    lanterns.extend(rig::flags(&mut sp, &d, look, flown));
     ShipSprite {
         sprite: sp,
         lanterns,
         len: l,
+        halyard: rig::halyard(&d),
     }
 }
