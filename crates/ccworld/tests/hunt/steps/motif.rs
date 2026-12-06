@@ -49,8 +49,8 @@ pub(crate) const SHARE: u32 = 15;
 pub(crate) fn plan(r: &mut Rng, room: usize) -> Option<(usize, Motif)> {
     let wanted = r.below(100) < SHARE;
     let at = pick(r, room.max(1));
-    // The walk covers the most transitions, so it is drawn a third of the time.
-    let motif = if r.below(3) == 0 {
+    // The walk covers the most transitions, so it is drawn half of the time.
+    let motif = if r.below(2) == 0 {
         Motif::Walk
     } else {
         MOTIFS[pick(r, MOTIFS.len())]
@@ -186,9 +186,10 @@ fn moves(at: At, lifted: bool, slot: u8, r: &mut Rng) -> Vec<(Vec<Step>, At)> {
             let mut out = vec![
                 (hook(Ev::Resolve), after(At::Working)),
                 (stop, after(At::Done)),
-                (fail, after(At::Error)),
                 (prompt, At::Working),
             ];
+            // A failure notifies an error that a limited session never shows (hunt-bug-7).
+            out.extend((!held).then_some((fail, At::Error)));
             out.extend(limit.map(|l| (l, At::Blocked(true))));
             out
         }
@@ -204,14 +205,17 @@ fn moves(at: At, lifted: bool, slot: u8, r: &mut Rng) -> Vec<(Vec<Step>, At)> {
             (ask, At::Blocked(false)),
         ],
         At::Limit => {
-            let mut out = vec![
+            // The moves that leave the limit are listed twice, so the walk leaves it more often
+            // than it stays; a failure is left out, since it notifies an error the screen never
+            // shows (hunt-bug-7).
+            let leave = [
                 (prompt, At::Working),
-                (stop, At::Limit),
-                (fail, At::Limit),
-                (hook(Ev::Resume), At::Limit),
                 (ask, At::Blocked(true)),
                 (error, At::Error),
             ];
+            let mut out = vec![(stop, At::Limit), (hook(Ev::Resume), At::Limit)];
+            out.extend(leave.iter().cloned());
+            out.extend(leave);
             if !lifted {
                 out.push((vec![Step::Jump(PAST_RESET), Step::Wait(1_000)], At::Idle));
             }
@@ -224,13 +228,13 @@ fn moves(at: At, lifted: bool, slot: u8, r: &mut Rng) -> Vec<(Vec<Step>, At)> {
     out
 }
 
-/// A session started and walked six to nine times between states, each move drawn from those
+/// A session started and walked eight to twelve times between states, each move drawn from those
 /// the state allows.
 fn walk(r: &mut Rng) -> Vec<Step> {
     let slot = u8::try_from(pick(r, 3)).unwrap_or(0);
     let mut steps = vec![Step::Start { slot, name: slot }];
     let (mut at, mut lifted) = (At::Idle, false);
-    for _ in 0..6 + pick(r, 4) {
+    for _ in 0..8 + pick(r, 5) {
         let mut options = moves(at, lifted, slot, r);
         let chosen = pick(r, options.len());
         let (played, to) = options.swap_remove(chosen);

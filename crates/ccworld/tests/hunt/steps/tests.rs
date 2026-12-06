@@ -388,7 +388,7 @@ fn every_motif_expands_to_plain_steps_of_its_shape() {
             }
             motif::Motif::Walk => {
                 let moved = steps.iter().filter(|s| !matches!(s, Step::Wait(_))).count();
-                assert!((7..=10).contains(&moved), "{moved}");
+                assert!((9..=13).contains(&moved), "{moved}");
             }
         }
     }
