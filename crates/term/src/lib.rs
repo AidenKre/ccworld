@@ -19,7 +19,7 @@ pub mod textsize;
 pub mod tty;
 pub mod worker;
 
-pub use frame::{Cell, Frame, Rgb, Style};
+pub use frame::{Cell, Frame, MAX_SCALE, Rgb, Style};
 pub use kitty::end_by_signal;
 
 use std::collections::BTreeMap;

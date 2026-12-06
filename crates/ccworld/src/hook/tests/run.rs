@@ -86,7 +86,9 @@ impl Read for Lazy {
 /// A file at `path`, last modified `age_ms` before [`NOW`].
 fn aged(path: &Path, age_ms: u64) {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
+        std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+            .create(parent)
+            .unwrap();
     }
     let file = File::create(path).unwrap();
     file.set_modified(UNIX_EPOCH + Duration::from_millis(NOW - age_ms))
@@ -126,6 +128,37 @@ fn a_payload_appends_one_line_to_its_sessions_file() {
     };
     assert_eq!(st.lines("s1"), vec![want]);
     assert_eq!(st.event_files(), vec!["s1.jsonl".to_string()]);
+}
+
+#[test]
+fn a_payload_nested_past_the_json_depth_still_appends_its_header() {
+    let st = State::new();
+    let depth = 200;
+    let text = format!(
+        r#"{{"agent_id":"a1","session_id":"s1","hook_event_name":"PostToolUse","tool_response":{}0{}}}"#,
+        "[".repeat(depth),
+        "]".repeat(depth)
+    );
+    assert!(parse(&text).is_err());
+    st.run_text(&text);
+    let want = EventLine {
+        ts_ms: NOW,
+        event: "PostToolUse".to_string(),
+        session_id: "s1".to_string(),
+        agent_id: Some("a1".to_string()),
+        ..EventLine::default()
+    };
+    assert_eq!(st.lines("s1"), vec![want]);
+}
+
+#[test]
+fn valid_json_refused_for_its_own_fields_does_not_fall_back_to_a_nested_header() {
+    let st = State::new();
+    let text = r#"{"tool_input":{"session_id":"s2"},"session_id":"../x","hook_event_name":"Stop"}"#;
+    assert!(parse(text).is_ok());
+    st.run_text(text);
+    st.run_text(r#"{"tool_input":{"session_id":"s2"},"session_id":"s1"}"#);
+    assert_eq!(st.event_files(), Vec::<String>::new());
 }
 
 #[test]

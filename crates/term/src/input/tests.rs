@@ -151,7 +151,7 @@ fn cursor_report_and_focus() {
 #[test]
 fn unknown_sequences_are_consumed() {
     let a = vec![k(Key::Char('a'))];
-    assert_eq!(keys(b"\x1b[200~a"), a);
+    assert_eq!(keys(b"\x1b[199~a"), a);
     assert_eq!(keys(b"\x1b[?25ha"), a);
     assert_eq!(keys(b"\x1b[1\x01a"), a);
 }
