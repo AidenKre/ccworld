@@ -29,9 +29,9 @@ fn strays_the_app_must_skip_never_show_and_the_valid_ones_do() {
         case.apply(&Step::Wait(12_000)).unwrap();
         let shown = case.term.screen.find("stray0").is_some();
         match shape {
-            Stray::Exact | Stray::Link => assert!(shown, "{shape:?}"),
-            // Whether these take a ship is for the oracle to leave open.
-            Stray::Twin | Stray::Early10 | Stray::Early11 => {}
+            Stray::Exact | Stray::Link | Stray::Early10 => assert!(shown, "{shape:?}"),
+            // Whether it takes a ship is for the oracle to leave open.
+            Stray::Twin => {}
             _ => assert!(!shown, "{shape:?}"),
         }
     }
