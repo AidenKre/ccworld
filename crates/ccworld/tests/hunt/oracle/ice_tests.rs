@@ -6,11 +6,11 @@ use super::super::payload::LIMIT_RESETS_S;
 use super::tests::play;
 use super::*;
 
-/// A snapshot of slot 0's session stamped `ts`, with a five-hour window of `pct` percent that
-/// resets at `resets` seconds.
 /// Seconds the run's clock reads long after the tests end.
 const LATER: u64 = LIMIT_RESETS_S + 100_000;
 
+/// A snapshot of slot 0's session stamped `ts`, with a five-hour window of `pct` percent that
+/// resets at `resets` seconds.
 fn snap(ts: u64, pct: u32, resets: u64) -> Step {
     Step::Snapshot {
         slot: 0,

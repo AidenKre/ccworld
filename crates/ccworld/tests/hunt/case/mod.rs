@@ -316,7 +316,7 @@ impl Case {
 
     /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
     fn kept(&self) -> Result<(), String> {
-        let Some((sea_ice, notifications, renames)) = self.oracle.persisted() else {
+        let Some((sea_ice, notifications)) = self.oracle.persisted() else {
             return Ok(());
         };
         let names = NamesFile::load(self.paths.names_file()).all();
@@ -324,7 +324,6 @@ impl Case {
         let want = persist::Expected {
             sea_ice,
             notifications,
-            renames,
         };
         persist::kept(&names, prefs.sea_ice, prefs.notifications, want)
     }

@@ -49,7 +49,7 @@ pub(super) fn world(
     let probe: Probe = Box::new(move |pids, _| {
         let gone = gone.borrow();
         let alive = pids.iter().filter(|p| !gone.contains(p));
-        alive.map(|&p| (p, born / 1000)).collect()
+        Some(alive.map(|&p| (p, born / 1000)).collect())
     });
     let date = {
         let (zone, clock) = (Rc::clone(&shared.zone), Rc::clone(&shared.clock));

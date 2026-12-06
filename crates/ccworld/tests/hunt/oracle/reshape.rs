@@ -42,8 +42,9 @@ impl Oracle {
         }
     }
 
-    /// Notes one of the other steps that reshape files. A rotated or removed event file and an aged live session end the oracle; a whole line or
-    /// damaged bytes end the line a tear left open; the rest change nothing it knows.
+    /// Notes one of the other steps that reshape files. A rotated or removed event file and an
+    /// aged live session end the oracle; a whole line or damaged bytes end the line a tear left
+    /// open; the rest change nothing it knows.
     pub(super) fn reshape(&mut self, step: &Step) {
         match step {
             Step::Stray { n, shape } => self.stray(usize::from(*n), *shape),

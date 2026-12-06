@@ -83,7 +83,8 @@ impl Drop for Tmp {
 /// The app and its sources as ccworld starts them over `paths`, reading what is on disk.
 fn launch(paths: &Paths) -> (App, Sources) {
     let born = start() - 60_000;
-    let probe: Probe = Box::new(move |pids, _| pids.iter().map(|&p| (p, born / 1000)).collect());
+    let probe: Probe =
+        Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, born / 1000)).collect()));
     let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
     let names = NamesFile::load(paths.names_file());
     let app = App::new(AppParts {
