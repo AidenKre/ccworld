@@ -69,15 +69,14 @@ fn notification(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 
 fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.answers(&ev.agent_id).add_result(ev);
-    // A result stamped before the turn's (or its agent's) end landed a poll late; the end
-    // stands, because Done and Error clear only by a visit or by new work (R12, R16).
-    let ended = |agent: &Option<String>| {
-        t.answered
-            .get(agent)
-            .and_then(|a| a.ended_ms)
-            .is_some_and(|end| ev.ts_ms < end)
-    };
-    if ended(&None) || ended(&ev.agent_id) {
+    // A result stamped before the Done or Error it lands after landed a poll late; in time
+    // order it came first, and Done and Error clear only by a visit or by new work (R12,
+    // R16). Only the state is asked: a Stop with background tasks ends no turn, so an
+    // answer to a prompt it left open must still clear it.
+    if matches!(
+        &t.activity,
+        Activity::Done { since_ms } | Activity::Error { since_ms, .. } if ev.ts_ms < *since_ms
+    ) {
         return;
     }
     // A notice block names no tool, so any result of its agent resolves it; the call's own

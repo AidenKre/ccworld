@@ -446,3 +446,46 @@ fn a_result_older_than_the_turns_end_leaves_done_and_error_alone() {
         assert_eq!(m.state, State::Working, "{end:?} at the same time");
     }
 }
+
+#[test]
+fn a_late_answer_after_a_stop_with_background_tasks_still_clears_a_subagents_prompt() {
+    let call = Call {
+        tool: Some(Tool::Bash),
+        detail: 0,
+        id: None,
+    };
+    let ev = |ts, agent, kind| Event { ts, agent, kind };
+    let mut m = Machine::fresh();
+    m.apply(ev(200, Agent::Sub, Kind::Block(call)));
+    m.apply(ev(300, Agent::Main, Kind::Stop(true)));
+    assert_eq!(m.state, State::Blocked);
+    m.apply(ev(250, Agent::Sub, Kind::Post(call)));
+    assert_eq!(m.state, State::Working);
+}
+
+#[test]
+fn a_result_older_than_an_idle_note_leaves_done_alone() {
+    let call = Call {
+        tool: Some(Tool::Bash),
+        detail: 0,
+        id: None,
+    };
+    let mut m = Machine::fresh();
+    m.apply(Event {
+        ts: 100,
+        agent: Agent::Main,
+        kind: Kind::Prompt,
+    });
+    m.apply(Event {
+        ts: 300,
+        agent: Agent::Main,
+        kind: Kind::Idle,
+    });
+    assert_eq!(m.state, State::Done);
+    m.apply(Event {
+        ts: 250,
+        agent: Agent::Main,
+        kind: Kind::Post(call),
+    });
+    assert_eq!(m.state, State::Done);
+}

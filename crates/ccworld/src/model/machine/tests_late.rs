@@ -48,3 +48,23 @@ fn a_subagents_result_older_than_the_turns_end_leaves_done_alone() {
         quiet(done(300)),
     );
 }
+
+#[test]
+fn a_late_answer_to_a_subagents_prompt_still_clears_it_after_a_stop_with_background_tasks() {
+    check_polls(
+        "answer in time order",
+        &["200 PermissionRequest t=Bash a=a1", "300 Stop bg=1"],
+        "250 PostToolUse t=Bash a=a1",
+        quiet(W),
+    );
+}
+
+#[test]
+fn a_result_older_than_an_idle_note_leaves_done_alone() {
+    check_polls(
+        "late result",
+        &["300 Notification n=idle_prompt"],
+        "250 PostToolUse t=Bash",
+        quiet(done(300)),
+    );
+}

@@ -157,6 +157,8 @@ pub(crate) struct Machine {
     /// Time of the newest hook event, and of the newest busy status written.
     newest: u64,
     last_event: Option<u64>,
+    /// When the Done or Error the state shows began.
+    since: u64,
     /// When the session file was last written as idle by a step, if it still says so.
     idle_since: Option<u64>,
     /// When the plan limit lifts, while the session is held by it, and whether one was met.
@@ -181,6 +183,7 @@ impl Machine {
             raced: false,
             newest: 0,
             last_event: None,
+            since: 0,
             idle_since: None,
             limit_until: None,
             limit_met: false,
@@ -279,6 +282,7 @@ impl Machine {
                 } else {
                     self.close(ev.ts, |_| true);
                     if self.settle(State::Done) {
+                        self.since = ev.ts;
                         self.answered = [Answers::default(), Answers::default()];
                         self.answered[0].ended = Some(ev.ts);
                     }
@@ -287,7 +291,9 @@ impl Machine {
             Kind::Fail => {
                 self.answered[0].ended = Some(self.answered[0].ended.unwrap_or(0).max(ev.ts));
                 self.close(ev.ts, |_| true);
-                self.settle(State::Error);
+                if self.settle(State::Error) {
+                    self.since = ev.ts;
+                }
             }
             Kind::FailRate => {
                 self.pending_rate = Some(ev.ts);
@@ -295,8 +301,11 @@ impl Machine {
             }
             Kind::Idle => {
                 self.raced |= self.pending_rate.is_some() && self.clear_at.is_some();
-                if self.state == State::Working && self.pending_rate.is_none() {
-                    self.settle(State::Done);
+                if self.state == State::Working
+                    && self.pending_rate.is_none()
+                    && self.settle(State::Done)
+                {
+                    self.since = ev.ts;
                 }
             }
             Kind::Nop => {}
@@ -311,10 +320,9 @@ impl Machine {
             a.results.remove(0);
         }
         a.results.push((call, ev.ts));
-        // Events go in time order (R12): a result older than an end of its turn or its agent
-        // cannot undo it, and Done and Error clear only by a visit or new work (R16).
-        let ended = |i: usize| self.answered[i].ended.is_some_and(|e| ev.ts < e);
-        if ended(0) || ended(at(ev.agent)) {
+        // Events go in time order (R12): a result older than the Done or Error it lands
+        // after cannot undo it, which clears only by a visit or new work (R16).
+        if matches!(self.state, State::Done | State::Error) && ev.ts < self.since {
             return;
         }
         let resolves = |b: &Block| b.agent == ev.agent && b.since <= ev.ts;
