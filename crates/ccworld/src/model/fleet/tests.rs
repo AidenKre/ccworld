@@ -378,3 +378,38 @@ fn a_thousand_sessions_leave_nothing_behind() {
     assert!(f.facts.is_empty() && f.points.is_empty() && f.pending.is_empty());
     assert!(f.files.len() == 1 && f.previous.is_empty());
 }
+
+#[test]
+fn a_session_whose_pid_dies_leaves_in_that_same_update() {
+    let mut f = fleet();
+    let files = [file("a", 1, true, 1), file("b", 2, true, 2)];
+    f.update(&snap(START, &files, vec![]));
+    let mut s = snap(START + 1, &files, vec![]);
+    s.alive.remove(&1);
+    f.update(&s);
+    assert_eq!(f.live_ids(), ["b"]);
+    let v = f.view(START + 1);
+    assert_eq!(v.total, 1);
+    assert!(v.ships.iter().all(|ship| ship.id != "a"));
+    assert_eq!(f.pid_of("a"), None);
+}
+
+#[test]
+fn focus_and_visit_leave_an_errored_session_errored() {
+    let mut f = fleet();
+    let a = file("a", 1, true, 1);
+    let failed = EventLine {
+        error: Some("overloaded".to_owned()),
+        ..ev("a", START + 1, "StopFailure")
+    };
+    f.update(&snap(START + 2, std::slice::from_ref(&a), vec![failed]));
+    let mut s = snap(START + 3, std::slice::from_ref(&a), vec![]);
+    s.focused.insert(1);
+    f.update(&s);
+    f.visit("a", START + 4);
+    let want = Activity::Error {
+        message: "overloaded".to_owned(),
+        since_ms: START + 1,
+    };
+    assert_eq!(activity(&f, "a", START + 5), want);
+}

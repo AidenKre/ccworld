@@ -109,7 +109,7 @@ pub(super) fn blk(reason: BlockReason, since_ms: u64) -> Transition {
     }
 }
 
-fn error(message: &str, since_ms: u64) -> Activity {
+pub(super) fn error(message: &str, since_ms: u64) -> Activity {
     Activity::Error {
         message: message.to_owned(),
         since_ms,
