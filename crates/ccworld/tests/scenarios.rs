@@ -40,6 +40,11 @@ mod ambient;
 #[path = "scenarios/key_edges.rs"]
 mod key_edges;
 
+/// Stories where the map keys meet odd orderings of keys and session events.
+#[cfg(test)]
+#[path = "scenarios/key_races.rs"]
+mod key_races;
+
 /// Stories that check each effect is drawn.
 #[cfg(test)]
 #[path = "scenarios/drawn.rs"]
