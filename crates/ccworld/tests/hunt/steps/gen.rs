@@ -64,10 +64,14 @@ pub(crate) enum Kind {
     Snapshot,
     /// `Step::Zone`.
     Zone,
+    /// `Step::Restart`.
+    Restart,
+    /// `Step::Clear`.
+    Clear,
 }
 
 /// How many kinds of step there are.
-pub(crate) const KINDS: usize = 22;
+pub(crate) const KINDS: usize = 24;
 
 impl Kind {
     /// The kind of `step`.
@@ -95,6 +99,8 @@ impl Kind {
             Step::Age { .. } => Kind::Age,
             Step::Snapshot { .. } => Kind::Snapshot,
             Step::Zone(_) => Kind::Zone,
+            Step::Restart => Kind::Restart,
+            Step::Clear { .. } => Kind::Clear,
         }
     }
 }
@@ -304,6 +310,18 @@ static ROWS: [Row; KINDS] = [
         weight: 1,
         make: files::zone,
     },
+    Row {
+        kind: Kind::Restart,
+        weight: 1,
+        make: |_| Step::Restart,
+    },
+    Row {
+        kind: Kind::Clear,
+        weight: 2,
+        make: |d| Step::Clear {
+            slot: d.slot(false),
+        },
+    },
 ];
 
 /// The online part: draws the steps of a case one at a time.
@@ -417,8 +435,9 @@ pub(crate) fn drawn(seed: u64, p: Profile) -> (Vec<Step>, Option<Motif>) {
         let mut batch = vec![];
         if let Some((_, m)) = motif.filter(|(at, _)| *at == played) {
             motif = None;
-            batch = expand_within(m, &mut g.r, room - played);
-            played_motif = (!batch.is_empty()).then_some(m);
+            // A motif is played whole, so a run that plays one may be longer than its profile.
+            batch = m.expand(&mut g.r);
+            played_motif = Some(m);
         }
         if batch.is_empty() {
             batch.push(g.next(&ctx));
@@ -435,12 +454,6 @@ pub(crate) fn drawn(seed: u64, p: Profile) -> (Vec<Step>, Option<Motif>) {
     // The last state of the run gets time to show and to be judged.
     steps.push(Step::Wait(FINAL_WAIT + g.r.below(p.wait)));
     (steps, played_motif)
-}
-
-/// The steps of `motif`, or none when they do not fit in `room` steps.
-fn expand_within(motif: Motif, r: &mut Rng, room: usize) -> Vec<Step> {
-    let steps = motif.expand(r);
-    if steps.len() <= room { steps } else { vec![] }
 }
 
 /// A step the oracle can follow: sessions start, are prompted, wait on the person, go on and
