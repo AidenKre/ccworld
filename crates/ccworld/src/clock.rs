@@ -171,8 +171,10 @@ impl Offsets {
         let boundary = (now_s / BOUNDARY_S + 1) * BOUNDARY_S;
         let ttl = if read.is_some() { NOW_TTL_S } else { RETRY_S };
         let offset = read.or(self.now.map(|(o, _)| o)).unwrap_or(0);
-        // A new zone makes every cached instant wrong, as does a fallback cached while `date` failed.
-        if read.is_some() && self.now.is_some_and(|(o, _)| o != offset) {
+        // A new offset makes every cached instant wrong, and so is a 0 cached before any good
+        // read. A zone change to one with the same offset now goes unseen: its cached instants
+        // stay until newer ones push them out.
+        if self.now.is_some_and(|(o, _)| o != offset) {
             self.at.clear();
             self.order.clear();
         }
