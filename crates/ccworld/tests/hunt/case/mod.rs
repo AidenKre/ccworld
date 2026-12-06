@@ -16,14 +16,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use ccworld::app::run::TICK_MS;
-use ccworld::app::slow::Slow;
-use ccworld::app::sources::{Probe, Sources};
-use ccworld::app::state::{App, AppParts};
+use ccworld::app::sources::{FILES_MS, LIVENESS_MS_PROC, SLOW_MS, Sources};
+use ccworld::app::state::App;
 use ccworld::claude::settings::install;
 use ccworld::clock::parse_iso_ms;
 use ccworld::hook::{HookDirs, run_hook};
-use ccworld::model::fleet::Fleet;
-use ccworld::model::notify::Notifier;
 use ccworld::names_file::NamesFile;
 use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
@@ -71,11 +68,32 @@ impl Drop for Tmp {
     }
 }
 
+/// Ticks the sources may take to let go of what ended: `ms` of the app's own schedule and two
+/// ticks for the model and the screen to follow.
+fn ticks_for(ms: u64) -> usize {
+    usize::try_from(ms.div_ceil(TICK_MS))
+        .unwrap_or(usize::MAX)
+        .saturating_add(2)
+}
+
+/// Readers and hook paths are dropped at the next read of the files after the probe finds the
+/// session gone.
+fn reader_ticks() -> usize {
+    ticks_for(FILES_MS + LIVENESS_MS_PROC)
+}
+
+/// A compaction point is also recomputed on the slow job first.
+fn point_ticks() -> usize {
+    ticks_for(SLOW_MS + FILES_MS + LIVENESS_MS_PROC)
+}
+
 /// One run's world.
 struct Case {
     tmp: Tmp,
     paths: Paths,
     now: u64,
+    /// What the terminal supports, which a restarted terminal supports too.
+    caps: Caps,
     app: App,
     sources: Sources,
     term: HuntTerm,
@@ -102,8 +120,11 @@ struct Case {
     over: bool,
     /// Whether a crowd of ships sails at once, which is an event for the rule on changed cells.
     sailing: bool,
-    /// The steps that made ships sail lately.
-    crowd: crowd::Crowd,
+    /// Ships made to sail by the steps lately.
+    moves: crowd::Sailing,
+    /// How many sessions were live at each of the last ticks, as many as the longest span the
+    /// sources take to let go.
+    lately: std::collections::VecDeque<usize>,
     /// What the key of the step in hand must do to the app, as the model says (rule 10).
     expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
@@ -119,6 +140,7 @@ impl Case {
 
     /// A world whose terminal reports `caps`.
     fn with_caps(caps: Caps) -> Case {
+        payload::reset_ids();
         let tmp = Tmp::new();
         let home = tmp.0.clone();
         let paths = Paths {
@@ -128,41 +150,21 @@ impl Case {
             home,
         };
         fs::create_dir_all(&paths.state_dir).unwrap();
-        let born = start() - 60_000;
         let dead: Rc<RefCell<BTreeSet<u32>>> = Rc::default();
-        let gone = Rc::clone(&dead);
-        let probe: Probe = Box::new(move |pids, _| {
-            let gone = gone.borrow();
-            let alive = pids.iter().filter(|p| !gone.contains(p));
-            Some(alive.map(|&p| (p, born / 1000)).collect())
-        });
         let (zone, clock) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(start())));
-        let date = {
-            let (zone, clock) = (Rc::clone(&zone), Rc::clone(&clock));
-            Box::new(move |args: &[&str]| zone::answer(zone.get(), clock.get(), args))
+        let shared = boot::Shared {
+            dead: Rc::clone(&dead),
+            zone: Rc::clone(&zone),
+            clock: Rc::clone(&clock),
         };
-        let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
-        let names = NamesFile::load(paths.names_file());
-        let app = App::new(AppParts {
-            fleet: Fleet::new(names.all(), start()),
-            names,
-            notifier: Notifier::new(start()),
-            started_ms: start(),
-            date,
-            prefs: PrefsFile::load(paths.prefs_file()),
-            uid: fs::metadata(&tmp.0).map_or(0, |m| m.uid()),
-            home: String::new(),
-        });
-        let mut term = HuntTerm::new(SIZE.0, SIZE.1);
-        term.set_caps(caps);
-        let mut watch = Watch::in_window(SIZE.0, SIZE.1, TICK_MS);
-        watch.set_caps(caps);
+        let (sources, app, term, watch) = boot::world(&paths, &shared, caps, SIZE, start());
         let mut oracle = Oracle::new(SIZE);
         oracle.set_caps(caps);
         let case = Case {
             tmp,
             paths,
             now: start(),
+            caps,
             app,
             sources,
             term,
@@ -179,7 +181,8 @@ impl Case {
             seen: Seen::default(),
             over: false,
             sailing: false,
-            crowd: crowd::Crowd::default(),
+            moves: crowd::Sailing::default(),
+            lately: std::collections::VecDeque::new(),
             expect_quit: None,
             zone,
             clock,
@@ -288,7 +291,27 @@ impl Case {
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();
-        verdict.and_then(|()| self.kept())
+        verdict
+            .and_then(|()| self.kept())
+            .and_then(|()| self.bounded())
+    }
+
+    /// Rule 7 on what the sources hold, which the shared rules do not see.
+    fn bounded(&mut self) -> Result<(), String> {
+        let (live, ..) = self.app.sizes();
+        self.lately.push_back(live);
+        if self.lately.len() > point_ticks() {
+            self.lately.pop_front();
+        }
+        // What ended a moment ago may still be held until the sources next look, so each bound
+        // is the most sessions live over the span that structure takes to let go.
+        let over = |ticks: usize| self.lately.iter().rev().take(ticks).copied().max();
+        let most = persist::Most {
+            readers: over(reader_ticks()).unwrap_or(live),
+            points: over(point_ticks()).unwrap_or(live),
+        };
+        let (sizes, caches) = (self.sources.sizes(), self.sources.cache_sizes());
+        persist::sources_bounded(most, sizes, caches)
     }
 
     /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
@@ -438,6 +461,7 @@ pub(crate) fn rule_of(line: &str) -> &str {
 }
 
 mod apply;
+mod boot;
 mod crowd;
 mod files;
 mod persist;
@@ -457,5 +481,7 @@ mod agree;
 mod agree_names;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod seeds;
 #[cfg(test)]
 mod tests;
