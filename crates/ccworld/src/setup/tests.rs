@@ -265,6 +265,17 @@ fn a_second_install_with_nothing_to_change_says_so_without_asking() {
 }
 
 #[test]
+fn hooks_that_cannot_be_edited_are_not_reported_as_already_set_up() {
+    let f = Fixture::with_settings("{\"hooks\": 5}");
+    let (code, out) = f.run(SetupArgs::default(), "y\n");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"hooks\" is not an object"), "{out}");
+    assert!(!out.contains("already set up"), "{out}");
+    assert!(out.contains("Nothing was changed"), "{out}");
+    assert_eq!(f.text(), "{\"hooks\": 5}");
+}
+
+#[test]
 fn removing_when_nothing_is_installed_says_so_and_touches_nothing() {
     let f = Fixture::with_settings("{ \"a\": 1 }");
     let (code, out) = f.run(REMOVE, "y\n");

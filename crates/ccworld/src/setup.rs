@@ -192,7 +192,12 @@ fn install_flow(
     let edit = settings::install(&value, exe, wrap);
     print_edit(out, &edit)?;
     if edit.changes.is_empty() {
-        writeln!(out, "ccworld is already set up in {}", path.display())?;
+        // A note with no change means parts of the file were skipped, not that setup is done.
+        if edit.notes.is_empty() {
+            writeln!(out, "ccworld is already set up in {}", path.display())?;
+        } else {
+            writeln!(out, "Nothing was changed in {}.", path.display())?;
+        }
         return Ok(0);
     }
     let question = format!("Apply these changes to {}?", path.display());
