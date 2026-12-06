@@ -34,6 +34,12 @@ pub(super) struct Slot {
     pub(super) last: Tool,
     /// Ticks until a line that matters, written last, has surely been read by the app.
     pub(super) unread: u32,
+    /// Transcript lines written for the slot: any may tell the app its branch, and a branch
+    /// changes how clashing names are told apart.
+    pub(super) lines: u32,
+    /// When the last event came for the slot while no session was there, for the queue the
+    /// app keeps; 0 when none waits.
+    pub(super) queued: u64,
 }
 
 impl Slot {
@@ -51,6 +57,8 @@ impl Slot {
             asked: 0,
             last: Tool::Bash,
             unread: 0,
+            lines: 0,
+            queued: 0,
         }
     }
 
@@ -151,4 +159,13 @@ pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
         Ev::Compact => plain(Kind::Compact),
         Ev::End | Ev::Junk(_) | Ev::Hostile(_) => plain(Kind::Nop),
     }
+}
+
+/// A stray session file's ship: whether the app has it, and ticks the screen still needs.
+#[derive(Clone, Copy, Default)]
+pub(super) struct StrayShip {
+    /// Whether the file makes a session.
+    pub(super) there: bool,
+    /// Ticks the screen still needs to follow the file.
+    pub(super) wait: u32,
 }
