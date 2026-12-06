@@ -4,7 +4,11 @@
 //! Must not know: sessions, files, cells.
 
 #[cfg(test)]
+mod cache_tests;
+#[cfg(test)]
 mod frost_cache_tests;
+#[cfg(test)]
+mod hoist_tests;
 #[cfg(test)]
 mod tests;
 

@@ -8,7 +8,8 @@ use super::super::geo::{CX, CY, View};
 use super::super::rng::hash2;
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::{
-    FIRE_FROM_MS, FLAME, FLARE_FALL_MS, FLARE_RISE_MS, SMOKE_MS, STEP_MS, paint_fire, paint_flare,
+    CATCH_MS, FIRE_FROM_MS, FLAME, FLARE_FALL_MS, FLARE_RISE_MS, SMOKE_MS, STEP_MS, STEPS, flame,
+    lean, paint_fire, paint_flare, smoke, sparks,
 };
 use crate::model::types::{Activity, FleetView, Session};
 use crate::ui::compose::{ComposeInput, Composer};
@@ -146,75 +147,6 @@ fn there_is_no_fire_before_800_ms_and_flames_at_800() {
     assert!(lit(&fire(2, OLD_MS, 0)) > 0);
 }
 
-fn flame_xs() -> [i32; 3] {
-    [120, 140, 160]
-}
-
-/// How many pixels of the column at `x` just above the flame base are flame-coloured.
-fn flame_height(c: &Canvas, x: i32, base: i32) -> i32 {
-    let warm = |p: Rgb| p.r > 150 && p.b < 120;
-    (base - 8..=base)
-        .filter(|&y| warm(c.get(x, y).unwrap_or_default()))
-        .count()
-        .try_into()
-        .unwrap_or(0)
-}
-
-#[test]
-fn three_flames_stand_a_quarter_a_half_and_three_quarters_along_the_box() {
-    for k in [1, 2] {
-        let view = View::new(k);
-        let base = 150 - view.len(fx(5), 2);
-        let c = fire(k, 5_000, 0);
-        for x in flame_xs() {
-            assert_eq!(c.get(x, base), Some(FLAME[0]), "k={k} x={x}");
-            assert_eq!(c.get(x, base + 1).map(|p| p.r < 150), Some(true));
-        }
-        assert_eq!(c.get(130, base), Some(BLACK));
-    }
-}
-
-#[test]
-fn the_flames_change_every_step_and_repeat_every_four_seconds() {
-    let base = 150 - View::new(2).len(fx(5), 2);
-    let heights = |t: Fx| -> Vec<i32> {
-        let c = fire(2, 5_000, t);
-        flame_xs().map(|x| flame_height(&c, x, base)).to_vec()
-    };
-    let now = heights(0);
-    assert!(now.iter().all(|h| (2..=5).contains(h)), "{now:?}");
-    let steps: Vec<Vec<i32>> = (0..10).map(|n| heights(at_ms(n * 400 + 10))).collect();
-    assert!(steps.windows(2).all(|w| w[0] != w[1]), "{steps:?}");
-    assert!(steps.iter().flatten().all(|h| (2..=5).contains(h)));
-    assert_eq!(heights(at_ms(10)), heights(at_ms(4_010)));
-    assert_eq!(fire(2, 5_000, at_ms(10)), fire(2, 5_000, at_ms(4_010)));
-    assert_eq!(fire(2, 5_000, 0), fire(2, 5_000, at_ms(4_000)));
-}
-
-#[test]
-fn smoke_rises_over_its_cycle() {
-    let view = View::new(2);
-    let centroid = |t: Fx| {
-        let c = fire(2, 5_000, t);
-        let (mut sum_y, mut n) = (0, 0);
-        for y in 0..150 {
-            for x in 0..c.width() {
-                let p = c.get(x, y).unwrap_or_default();
-                if p != BLACK && p.b >= p.r {
-                    sum_y += y;
-                    n += 1;
-                }
-            }
-        }
-        assert!(n > 0, "some smoke at {t}");
-        sum_y * 100 / n
-    };
-    let (early, later) = (centroid(0), centroid(at_ms(500)));
-    assert!(later < early, "{later} < {early}");
-    let reach = view.len(fx(14), 4);
-    assert!(early > (150 - view.len(fx(5), 2) - 5 - reach) * 100);
-}
-
 #[test]
 fn the_water_below_the_middle_flame_glows() {
     let view = View::new(2);
@@ -228,9 +160,11 @@ fn the_water_below_the_middle_flame_glows() {
 
 #[test]
 fn the_periods_divide_the_scene_clock() {
-    for period in [STEP_MS, 10 * STEP_MS, SMOKE_MS] {
+    for period in [STEP_MS * STEPS, SMOKE_MS] {
         assert_eq!(CLOCK_WRAP_MS % period, 0, "{period}");
     }
+    assert_eq!(STEPS % 5, 0, "a spark's five steps");
+    assert_eq!(STEPS % 4, 0, "a breath of four steps");
 }
 
 #[test]
@@ -318,28 +252,30 @@ fn paint(view: &View, error_ms: Option<u64>, t: Fx) -> (Canvas, DrawnShip) {
 }
 
 #[test]
-fn a_burning_ship_keeps_every_sprite_pixel_outside_the_flame_and_smoke_columns() {
+fn a_burning_ship_keeps_its_shape_under_the_firelight() {
     for k in [1, 2] {
         let view = View::new(k);
         for n in 0..10 {
             let t = at_ms(n * 1_370 + 50);
             let (calm, b) = paint(&view, None, t);
             let (burning, _) = paint(&view, Some(OLD_MS), t);
-            let cols: Vec<i32> = (1..=3).map(|p| b.x0 + (b.x1 - b.x0) * p / 4).collect();
-            let mut changed = 0;
+            let (mut lit, mut covered, mut all) = (0, 0, 0);
             for y in b.top..=b.waterline {
                 for x in b.x0..=b.x1 {
-                    if cols.iter().any(|&c| (c..c + k).contains(&x)) {
-                        continue;
+                    let was = calm.get(x, y).unwrap_or_default();
+                    let is = burning.get(x, y).unwrap_or_default();
+                    all += 1;
+                    if is.r >= was.r && is.g >= was.g && is.b >= was.b {
+                        lit += i32::from(is != was);
+                    } else {
+                        covered += 1;
                     }
-                    assert_eq!(calm.get(x, y), burning.get(x, y), "k={k} t={t} ({x},{y})");
                 }
-                changed += cols
-                    .iter()
-                    .filter(|&&c| calm.get(c, y) != burning.get(c, y))
-                    .count();
             }
-            assert!(changed > 0, "the fire shows at t={t}");
+            assert!(lit > 30 * k, "k={k} t={t}: firelight on {lit} pixels");
+            // Smoke and flame over pale sails are all that darken a pixel: a small part of
+            // the ship, so its hull, masts and sails still show.
+            assert!(covered * 8 < all, "k={k} t={t}: {covered} of {all} covered");
         }
     }
 }
@@ -367,3 +303,4 @@ fn a_fresh_error_draws_the_flare_above_the_ship_and_an_old_one_does_not() {
 }
 
 mod exact;
+mod fire;

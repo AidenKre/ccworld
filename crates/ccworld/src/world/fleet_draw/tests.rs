@@ -6,9 +6,8 @@ use super::super::fixed::{Fx, ONE, fx};
 use super::super::geo::{CX, CY, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len, ship_sprite};
 use super::super::spotlight::paint_spotlight;
-use super::super::sprite::Sprite;
 use super::super::weather::{FLAKES_PER_K2, paint_snowfall};
-use super::{DrawnShip, ShipDraw, SpriteCache, paint_fleet, paint_fleet_cached};
+use super::{DrawnShip, ShipDraw, paint_fleet};
 
 const SEA: Rgb = Rgb::new(10, 20, 40);
 
@@ -24,7 +23,7 @@ fn look(rig: Rig, seed: u64) -> ShipLook {
     }
 }
 
-fn ship(rig: Rig, x: Fx, y: Fx) -> ShipDraw {
+pub(super) fn ship(rig: Rig, x: Fx, y: Fx) -> ShipDraw {
     ShipDraw {
         look: look(rig, 3),
         x,
@@ -38,13 +37,13 @@ fn ship(rig: Rig, x: Fx, y: Fx) -> ShipDraw {
     }
 }
 
-fn canvas(view: &View, fill: Rgb) -> Canvas {
+pub(super) fn canvas(view: &View, fill: Rgb) -> Canvas {
     let mut c = Canvas::new(view.w, view.h);
     c.rect((0, 0), (view.w - 1, view.h - 1), fill, 256);
     c
 }
 
-fn paint(view: &View, ships: &[ShipDraw], t: Fx) -> (Canvas, Vec<DrawnShip>) {
+pub(super) fn paint(view: &View, ships: &[ShipDraw], t: Fx) -> (Canvas, Vec<DrawnShip>) {
     let mut c = canvas(view, SEA);
     let boxes = paint_fleet(&mut c, view, ships, t);
     (c, boxes)
@@ -67,7 +66,7 @@ fn mean_luma(c: &Canvas, xs: std::ops::Range<i32>, ys: std::ops::RangeInclusive<
     sum / n
 }
 
-fn len_of(view: &View, rig: Rig) -> i32 {
+pub(super) fn len_of(view: &View, rig: Rig) -> i32 {
     view.len(hull_len(rig), 9)
 }
 
@@ -366,7 +365,10 @@ fn the_three_ship_scene_is_pinned() {
             paint(&view, &three(), 300).0.checksum()
         })
         .collect();
-    assert_eq!(sums, [799_046_401_306_338_260, 1_467_166_937_070_874_268]);
+    assert_eq!(
+        sums,
+        [13_328_169_664_463_694_729, 16_538_870_050_138_347_121]
+    );
 }
 
 #[test]
@@ -383,7 +385,7 @@ fn a_mirrored_anchored_ship_with_its_cable_is_pinned() {
         .collect();
     assert_eq!(
         sums,
-        [14_006_706_149_146_850_249, 1_390_367_332_062_357_464]
+        [12_022_252_278_940_922_853, 6_542_796_045_384_944_369]
     );
 }
 
@@ -418,83 +420,5 @@ fn the_spotlight_scene_is_pinned() {
     assert_eq!(
         sums,
         [17_148_102_912_807_203_064, 16_116_826_466_232_559_508]
-    );
-}
-
-/// Paints `ships` at `t` over the sea through `cache`.
-fn paint_cached(
-    view: &View,
-    ships: &[ShipDraw],
-    t: Fx,
-    cache: &mut SpriteCache,
-) -> (Canvas, Vec<DrawnShip>) {
-    let mut c = canvas(view, SEA);
-    let boxes = paint_fleet_cached(&mut c, view, ships, t, cache);
-    (c, boxes)
-}
-
-#[test]
-fn a_cached_fleet_paints_what_a_fresh_one_paints_while_looks_change() {
-    let view = View::new(2);
-    let a = ship(Rig::Ship, CX - fx(30), CY);
-    let b = ship(Rig::Brig, CX + fx(30), CY + fx(10));
-    let mut furled = a.clone();
-    furled.look.sails = Sails::Furled;
-    let mut turned = b.clone();
-    turned.mirror = true;
-    let mut rerigged = ship(Rig::Sloop, CX, CY + fx(20));
-    rerigged.look.rig = Rig::Brig;
-    let twin = ship(Rig::Brig, CX - fx(60), CY + fx(10));
-    let frames = [
-        vec![a.clone(), b.clone()],
-        vec![a.clone(), b.clone()],
-        vec![furled, turned.clone()],
-        vec![rerigged, turned, b.clone(), twin],
-        vec![a, b],
-    ];
-    let mut cache = SpriteCache::default();
-    for (n, ships) in frames.iter().enumerate() {
-        let t = 100 * i32::try_from(n).unwrap_or(0);
-        let cached = paint_cached(&view, ships, t, &mut cache);
-        assert!(cached == paint(&view, ships, t), "frame {n}");
-        assert_eq!(cache.kept.len(), ships.len(), "frame {n}");
-    }
-}
-
-#[test]
-fn the_cache_keeps_only_what_the_last_frame_used() {
-    let view = View::new(1);
-    let ships = [
-        ship(Rig::Ship, CX, CY),
-        ship(Rig::Brig, CX + fx(30), CY),
-        ship(Rig::Sloop, CX - fx(30), CY),
-    ];
-    let mut cache = SpriteCache::default();
-    paint_cached(&view, &ships, 0, &mut cache);
-    assert_eq!(cache.kept.len(), 3);
-    paint_cached(&view, &ships[1..2], 0, &mut cache);
-    assert_eq!(cache.kept.len(), 1);
-    assert_eq!(cache.kept[0].look.rig, Rig::Brig);
-    paint_cached(&view, &[], 0, &mut cache);
-    assert!(cache.kept.is_empty());
-}
-
-#[test]
-fn a_ship_that_looks_the_same_reuses_its_sprite() {
-    let view = View::new(1);
-    let one = [ship(Rig::Ship, CX, CY)];
-    let mut cache = SpriteCache::default();
-    let fresh = paint_cached(&view, &one, 0, &mut cache);
-    assert_eq!(cache.kept[0].len, len_of(&view, Rig::Ship));
-    // A blank sprite in its place shows whether the next frame takes it from the cache.
-    cache.kept[0].sprite = Sprite::new(cache.kept[0].sprite.width(), 4);
-    let reused = paint_cached(&view, &one, 0, &mut cache);
-    assert!(reused.0 != fresh.0, "the blank sprite was used");
-    let mut other = one[0].clone();
-    other.look.seed = 4;
-    let rebuilt = paint_cached(&view, std::slice::from_ref(&other), 0, &mut cache);
-    assert!(
-        rebuilt == paint(&view, &[other], 0),
-        "a new look is built afresh"
     );
 }

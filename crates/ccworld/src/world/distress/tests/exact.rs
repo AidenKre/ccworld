@@ -13,62 +13,62 @@ fn wide() -> DrawnShip {
     }
 }
 
-const SMOKE_RGB: Rgb = Rgb::new(90, 94, 104);
-
-/// What `paint_fire` must draw for `wide()` on black, worked out here from the written rules:
-/// glow and flames per point, one puff per flame. `t` is the scene time in 1/256 s.
-fn expected_fire(view: &View, key: u64, t: Fx) -> Canvas {
-    let mut canvas = canvas(view, BLACK);
-    let ship = wide();
-    let ms = t * 1000 / 256;
-    let step = ms / 400 % 10;
-    let base = ship.waterline - view.len(fx(5), 2);
-    let radius = view.len(fx(8), 3);
-    for point in 1..=3_i32 {
-        let col = ship.x0 + (ship.x1 - ship.x0) * point / 4;
-        for dy in 1..=radius {
-            for dx in -2 * radius..=2 * radius {
-                let d2 = dx * dx / 4 + dy * dy;
-                if d2 <= radius * radius {
-                    let power = 90 * (radius * radius - d2) / (radius * radius);
-                    let power = u16::try_from(power).unwrap_or(0);
-                    canvas.add(col + dx, ship.waterline + dy, Rgb::new(255, 120, 40), power);
-                }
-            }
-        }
-        let tall = 2 + i32::try_from(hash2(key, point, step) % 4).unwrap_or(0);
-        for row in 0..tall {
-            let tier = usize::try_from(row * 3 / tall).unwrap_or(0);
-            canvas.hline(col, col + view.k - 1, base - row, FLAME[tier], 256);
-        }
-        let life = ms + point * 1_000;
-        let age = life % 4_000 * 256 / 4_000;
-        let top = base - tall - view.len(fx(14), 4) * age / 256;
-        let power = u16::try_from(120 * (256 - age) / 256).unwrap_or(0);
-        let corner = (col + view.k - 1, top + view.k - 1);
-        canvas.rect((col, top), corner, SMOKE_RGB, power);
-    }
-    canvas
+/// The fire of `wide()` on black, for an error `error_ms` old, `ms` into the scene clock.
+fn wide_fire(k: i32, error_ms: u64, ms: i32) -> Canvas {
+    let view = View::new(k);
+    let mut c = canvas(&view, BLACK);
+    paint_fire(&mut c, &view, &wide(), 7, error_ms, at_ms(ms));
+    c
 }
+
+/// (error age, scene ms) of the fires pinned below: the first flames, growth, a full fire at
+/// many points of the 4 s cycle, and a time a whole cycle on.
+const PINNED: [(u64, i32); 9] = [
+    (800, 0),
+    (1_500, 130),
+    (2_400, 1_000),
+    (5_000, 1_650),
+    (5_000, 2_900),
+    (5_000, 3_999),
+    (5_000, 4_000),
+    (5_000, 7_300),
+    (60_000, 9_990),
+];
 
 #[test]
-fn the_fire_is_exactly_the_written_flames_smoke_and_glow_at_many_times() {
+fn the_fire_is_pinned_at_many_ages_and_times() {
+    let sums: Vec<u64> = [1, 2]
+        .into_iter()
+        .flat_map(|k| PINNED.map(|(error, ms)| wide_fire(k, error, ms).checksum()))
+        .collect();
+    assert_eq!(sums, PINS);
+    // A whole cycle on is the same picture; so is any later time that falls on it.
     for k in [1, 2] {
-        let view = View::new(k);
-        for ms in [0, 130, 400, 1_000, 1_650, 2_900, 3_999, 4_000, 7_300, 9_990] {
-            let t = at_ms(ms);
-            let mut got = canvas(&view, BLACK);
-            paint_fire(&mut got, &view, &wide(), 7, 5_000, t);
-            let want = expected_fire(&view, 7, t);
-            let bad: Vec<_> = (0..got.pixels().len())
-                .map(|i| (i, got.pixels()[i], want.pixels()[i]))
-                .filter(|(_, g, w)| g != w)
-                .take(3)
-                .collect();
-            assert!(bad.is_empty(), "k={k} ms={ms}: {bad:?}");
-        }
+        assert_eq!(wide_fire(k, 5_000, 0), wide_fire(k, 5_000, 4_000));
+        assert_eq!(wide_fire(k, 5_000, 1_000), wide_fire(k, 5_000, 5_000));
     }
 }
+
+const PINS: [u64; 18] = [
+    2_759_458_313_836_109_821,
+    14_329_394_727_870_664_000,
+    3_314_396_381_539_958_721,
+    13_036_906_480_742_929_175,
+    13_528_174_194_706_210_189,
+    6_163_801_340_448_986_575,
+    16_593_220_093_794_066_197,
+    11_107_641_670_678_677_250,
+    3_786_987_022_422_789_901,
+    3_922_792_566_562_919_258,
+    9_963_717_859_483_590_369,
+    5_554_541_179_070_340_095,
+    14_686_644_010_586_211_440,
+    17_967_091_364_892_729_290,
+    12_841_387_608_399_262_728,
+    11_850_420_261_080_011_293,
+    356_631_300_016_366_171,
+    10_578_588_701_814_016_877,
+];
 
 /// The flare of the written rules with its centre row `row` and strength `fade`.
 fn expected_flare(view: &View, row: i32, fade: i32, rising: bool) -> Canvas {

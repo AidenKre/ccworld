@@ -246,7 +246,29 @@ fn shows_picture(f: &Frame, placed: &[Placed], spotlight: Option<usize>) -> bool
 
 /// `shows_picture` for the ships `sprites` at `t_ms`.
 fn shows_scene(f: &Frame, sprites: &[ShipDraw], t_ms: u64, spotlight: Option<usize>) -> bool {
+    shows_scene_after(&[], f, sprites, t_ms, spotlight)
+}
+
+/// `shows_scene` for a scene that has painted the frames of `history` first, each a list of
+/// ships and a time: a flag that appeared on a ship in the picture is still running up its
+/// halyard, and only a scene that saw the ship without it draws that.
+fn shows_scene_after(
+    history: &[(&[ShipDraw], u64)],
+    f: &Frame,
+    sprites: &[ShipDraw],
+    t_ms: u64,
+    spotlight: Option<usize>,
+) -> bool {
     let mut scene = Scene::new(1);
+    for &(ships, t_ms) in history {
+        scene.paint(&SceneInput {
+            t_ms,
+            ships,
+            spotlight,
+            alarm: false,
+            ice: 0,
+        });
+    }
     let (canvas, _) = scene.paint(&SceneInput {
         t_ms,
         ships: sprites,
