@@ -178,6 +178,30 @@ fn current_keeps_the_last_good_offset_when_a_read_fails() {
 }
 
 #[test]
+fn at_follows_a_zone_change_seen_by_current() {
+    let zone = Rc::new(RefCell::new("+0100"));
+    let z = zone.clone();
+    let (date, _) = recorder(move |_| Some((*z.borrow()).to_string()));
+    let mut o = Offsets::new();
+    o.current(0, &*date);
+    assert_eq!(o.at(5000, 0, &*date), 3600);
+    *zone.borrow_mut() = "-0500";
+    assert_eq!(o.current(600, &*date), -18_000);
+    assert_eq!(o.at(5000, 600, &*date), -18_000);
+}
+
+#[test]
+fn at_keeps_its_cache_when_current_reads_the_same_zone() {
+    let (date, log) = recorder(|_| Some("+0100".into()));
+    let mut o = Offsets::new();
+    o.at(5000, 0, &*date);
+    o.current(600, &*date);
+    let before = log.borrow().len();
+    o.at(5000, 600, &*date);
+    assert_eq!(log.borrow().len(), before);
+}
+
+#[test]
 fn at_evicts_the_oldest_after_sixteen() {
     let (date, log) = recorder(|_| Some("+0100".into()));
     let mut o = Offsets::new();
