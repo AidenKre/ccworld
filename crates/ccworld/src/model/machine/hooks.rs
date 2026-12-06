@@ -150,6 +150,12 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         t.rate_limit_hooked = true;
         return;
     }
+    // The poll's transcript rules put the plan limit back at once only while the session is
+    // Limited; after a newer turn the quota is old and a real error must show. An error here
+    // would be notified (R50) for a state that is never shown.
+    if ev.event == "StopFailure" && matches!(t.activity(), Activity::Limited { .. }) {
+        return;
+    }
     t.answers(&None).end(ev.ts_ms);
     if ev.event == "StopFailure" {
         let message = ev
