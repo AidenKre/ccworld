@@ -9,6 +9,7 @@ mod hooks;
 mod tests;
 #[cfg(test)]
 mod tests_error;
+#[cfg(test)]
 mod tests_clear;
 #[cfg(test)]
 mod tests_late;
