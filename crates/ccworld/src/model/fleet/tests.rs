@@ -282,6 +282,16 @@ fn clear_carries_a_rename_to_the_new_id() {
 }
 
 #[test]
+fn a_process_taking_a_new_id_is_reported_once_with_or_without_a_rename() {
+    let mut f = Fleet::new(BTreeMap::new(), START);
+    f.update(&snap(START, &[file("A", 7, false, 1)], vec![]));
+    assert_eq!(f.take_restarted(), []);
+    f.update(&snap(START + 1, &[file("B", 7, false, 1)], vec![]));
+    assert_eq!(f.take_restarted(), [("A".to_owned(), "B".to_owned())]);
+    assert_eq!(f.take_restarted(), []);
+}
+
+#[test]
 fn a_resume_seen_before_the_new_file_still_carries() {
     let custom = BTreeMap::from([("A".to_owned(), "mine".to_owned())]);
     let mut f = Fleet::new(custom, START);
