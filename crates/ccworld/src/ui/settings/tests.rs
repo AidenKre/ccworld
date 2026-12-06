@@ -408,7 +408,11 @@ fn a_block_is_cleared_exactly_when_it_touches_the_box() {
                 let inside = (X..X + BOX_W).contains(&cc) && (Y..Y + h).contains(&rr);
                 if touches && !inside {
                     let blanked = Some(Cell::Glyph { ch: ' ', style });
-                    assert_eq!(f.get(cc, rr), blanked, "cell ({cc},{rr}) of block ({c},{r})");
+                    assert_eq!(
+                        f.get(cc, rr),
+                        blanked,
+                        "cell ({cc},{rr}) of block ({c},{r})"
+                    );
                 }
             }
         }
