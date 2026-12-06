@@ -380,6 +380,11 @@ pub(crate) fn is_tame(seed: u64) -> bool {
 /// for a third of its steps and a stretch of waiting, so that the screen is held to what the
 /// run knows before the damage starts.
 pub(crate) fn generate(seed: u64, p: Profile) -> Vec<Step> {
+    drawn(seed, p).0
+}
+
+/// [`generate`], and the motif the run plays, if any.
+pub(crate) fn drawn(seed: u64, p: Profile) -> (Vec<Step>, Option<Motif>) {
     let mut r = Rng::new(seed);
     let tame = r.below(4) == 0;
     let slots = if tame {
@@ -407,11 +412,13 @@ pub(crate) fn generate(seed: u64, p: Profile) -> Vec<Step> {
     let room = usize::try_from(count - opening).unwrap_or(0);
     let mut motif = motif::plan(&mut g.r, room);
     let mut played = 0;
+    let mut played_motif = None;
     while played < room {
         let mut batch = vec![];
         if let Some((_, m)) = motif.filter(|(at, _)| *at == played) {
             motif = None;
             batch = expand_within(m, &mut g.r, room - played);
+            played_motif = (!batch.is_empty()).then_some(m);
         }
         if batch.is_empty() {
             batch.push(g.next(&ctx));
@@ -427,7 +434,7 @@ pub(crate) fn generate(seed: u64, p: Profile) -> Vec<Step> {
     }
     // The last state of the run gets time to show and to be judged.
     steps.push(Step::Wait(FINAL_WAIT + g.r.below(p.wait)));
-    steps
+    (steps, played_motif)
 }
 
 /// The steps of `motif`, or none when they do not fit in `room` steps.
