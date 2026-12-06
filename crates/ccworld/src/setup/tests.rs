@@ -115,6 +115,39 @@ fn install_then_remove_restores_four_space_file_without_newline_byte_for_byte() 
 }
 
 #[test]
+fn install_then_remove_restores_the_file_when_the_binary_has_another_name() {
+    for exe in [
+        "/opt/tools/ccw",
+        "/opt/tools/ccworld-0.2",
+        "/opt/tools/CCWorld",
+    ] {
+        let original = "{\"keep\": 1}";
+        let f = Fixture::with_settings(original);
+        assert_eq!(f.run_exe(YES, exe, "").0, 0, "{exe}");
+        let (code, out) = f.run_exe(
+            SetupArgs {
+                remove: true,
+                yes: true,
+            },
+            exe,
+            "",
+        );
+        assert_eq!(code, 0, "{exe}: {out}");
+        assert_eq!(f.text(), original, "{exe}: {out}");
+    }
+}
+
+#[test]
+fn a_second_install_under_another_name_does_not_duplicate_the_hooks() {
+    let f = Fixture::with_settings("{}");
+    f.run_exe(YES, "/opt/tools/ccw", "");
+    let first = f.text();
+    let (_, out) = f.run_exe(YES, "/opt/tools/ccw", "");
+    assert!(out.contains("already set up"), "{out}");
+    assert_eq!(f.text(), first);
+}
+
+#[test]
 fn a_moved_binary_installs_again_and_remove_still_restores_the_original() {
     let original = "{\"model\":\"opus\"}";
     let f = Fixture::with_settings(original);
