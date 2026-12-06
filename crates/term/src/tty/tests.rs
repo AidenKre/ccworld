@@ -252,12 +252,21 @@ fn run_with_deadline_times_out() {
 fn enter_and_leave_are_pinned() {
     assert_eq!(
         ENTER,
-        b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2048h\x1b[H\x1b[2J"
+        b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[H\x1b[2J"
     );
     assert_eq!(
         LEAVE,
-        b"\x1b[?2026l\x1b[?2048l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
+        b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
     );
+}
+
+#[test]
+fn bracketed_paste_is_turned_on_at_enter_and_off_at_leave() {
+    let has = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    assert!(has(ENTER, b"\x1b[?2004h"));
+    assert!(!has(ENTER, b"\x1b[?2004l"));
+    assert!(has(LEAVE, b"\x1b[?2004l"));
+    assert!(!has(LEAVE, b"\x1b[?2004h"));
 }
 
 fn collect(rx: &mpsc::Receiver<Vec<u8>>) -> Vec<Vec<u8>> {

@@ -211,7 +211,7 @@ fn a_notice_decided_while_off_is_never_sent_later() {
     app.handle(&Input::Focused { pids: vec![] }, &mut term, START + 3_100);
     app.tick(&mut src, &mut term, START + 3_200).unwrap();
     let ids: Vec<&str> = term.fake.notes.iter().map(|n| n.id.as_str()).collect();
-    assert_eq!(ids, ["ccw-2"]);
+    assert_eq!(ids, ["ccw-1700000000000-2"]);
 }
 
 #[test]

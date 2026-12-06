@@ -14,8 +14,9 @@ use crate::procs::alive;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-/// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second.
-pub type Probe = Box<dyn FnMut(&[u32], u64) -> BTreeMap<u32, u64>>;
+/// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second, or `None`
+/// when the probe itself failed and so says nothing about any process.
+pub type Probe = Box<dyn FnMut(&[u32], u64) -> Option<BTreeMap<u32, u64>>>;
 
 /// Milliseconds between liveness probes when each costs a `ps`.
 pub const LIVENESS_MS_PS: u64 = 10_000;
@@ -23,9 +24,9 @@ pub const LIVENESS_MS_PS: u64 = 10_000;
 pub const LIVENESS_MS_PROC: u64 = 1_000;
 
 /// Milliseconds between reads of the session directory and the transcripts.
-const FILES_MS: u64 = 1_000;
+pub const FILES_MS: u64 = 1_000;
 /// Milliseconds between the usage, hooks flag and point jobs.
-const SLOW_MS: u64 = 5_000;
+pub const SLOW_MS: u64 = 5_000;
 /// Milliseconds between prunes of old state files.
 const PRUNE_MS: u64 = 60_000;
 /// Bytes of each event file replayed at start.
@@ -72,6 +73,8 @@ pub struct Sources {
     alive: BTreeSet<u32>,
     /// Finds process start times.
     probe: Probe,
+    /// Whether the last probe failed to run.
+    probe_failed: bool,
     /// True when a probe is as cheap as reading `/proc`.
     cheap_probe: bool,
     /// The slow jobs.
@@ -105,6 +108,7 @@ impl Sources {
             files: Vec::new(),
             alive: BTreeSet::new(),
             probe,
+            probe_failed: false,
             cheap_probe,
             slow,
             files_at: None,
@@ -192,6 +196,11 @@ impl Sources {
         self.probe_at = Some(now_ms);
         let pids: Vec<u32> = self.files.iter().map(|f| f.pid).collect();
         let starts = (self.probe)(&pids, now_ms / 1000);
+        self.probe_failed = starts.is_none();
+        // A probe that could not run says nothing about any pid, so the last answer stands.
+        let Some(starts) = starts else {
+            return;
+        };
         let wanted: Vec<(u32, Option<u64>)> = self
             .files
             .iter()
@@ -283,7 +292,9 @@ impl Sources {
                 .collect();
             self.points = self.slow.points(&queries, now_ms);
         }
-        if due(self.prune_at, now_ms, PRUNE_MS) {
+        // After a failed probe `alive` is stale, and pruning by it could delete the events of a
+        // live session; the next tick tries again.
+        if !self.probe_failed && due(self.prune_at, now_ms, PRUNE_MS) {
             self.prune_at = Some(now_ms);
             let keep = self.live_ids();
             self.slow.prune(&keep, now_ms);

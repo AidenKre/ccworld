@@ -139,11 +139,17 @@ fn prune(dir: &Path, keep: &Path, now_ms: u64) {
     }
 }
 
-/// The usage of the snapshot with the newest timestamp in `dir`, with that timestamp; the
-/// greater session id wins a tie.
+/// The usage of the snapshot with the newest timestamp in `dir` that has a rate-limit window,
+/// with that timestamp; the greater session id wins a tie. Limits are account-wide and a
+/// session reports them only after its first reply, so a newer snapshot without windows must
+/// not hide an older one with them. When no snapshot has a window, the newest one is returned.
 ///
 /// Damaged files, files that are not regular and files over [`MAX_SNAPSHOT`] are skipped.
 pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
+    let rank = |s: &StatuslineSnapshot| {
+        let has_window = s.usage.five_hour.is_some() || s.usage.seven_day.is_some();
+        (has_window, s.ts_ms, s.session_id.clone())
+    };
     let mut best: Option<StatuslineSnapshot> = None;
     for entry in fs::read_dir(dir).ok()?.take(MAX_SCAN).flatten() {
         let path = entry.path();
@@ -154,9 +160,7 @@ pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
             continue;
         };
         if let Some(s) = decode_snapshot(&text)
-            && best
-                .as_ref()
-                .is_none_or(|b| (s.ts_ms, &s.session_id) > (b.ts_ms, &b.session_id))
+            && best.as_ref().is_none_or(|b| rank(&s) > rank(b))
         {
             best = Some(s);
         }
