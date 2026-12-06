@@ -202,9 +202,22 @@ impl Offsets {
     }
 }
 
+/// The last second of year 9999: no real reset time is later, so a larger one is junk.
+pub const MAX_EPOCH_S: u64 = 253_402_300_799;
+
+/// `epoch_s` if it is a time a clock could show, else `None`.
+///
+/// For a timestamp read from outside (statusline, transcript): an absurd one is treated as
+/// unknown rather than shown as a wrong countdown.
+pub fn plausible_epoch_s(epoch_s: u64) -> Option<u64> {
+    (epoch_s <= MAX_EPOCH_S).then_some(epoch_s)
+}
+
 /// Local time split into whole days since 1970-01-01 and the second of the day.
 fn local_split(epoch_s: u64, offset_s: i32) -> (i64, i64) {
-    let local = i64::try_from(epoch_s).unwrap_or(i64::MAX) + i64::from(offset_s);
+    let local = i64::try_from(epoch_s)
+        .unwrap_or(i64::MAX)
+        .saturating_add(i64::from(offset_s));
     (local.div_euclid(86_400), local.rem_euclid(86_400))
 }
 

@@ -206,6 +206,27 @@ fn hhmm_formats_and_wraps() {
 }
 
 #[test]
+fn the_largest_timestamp_does_not_overflow_in_any_zone() {
+    for offset in [i32::MIN, -43_200, 0, 3600, 50_400, i32::MAX] {
+        assert_eq!(hhmm(u64::MAX, offset).len(), 5);
+        assert_eq!(weekday(u64::MAX, offset).len(), 3);
+        assert!(same_local_day(u64::MAX, u64::MAX - 1, offset));
+    }
+}
+
+#[test]
+fn only_times_up_to_year_9999_are_plausible() {
+    assert_eq!(plausible_epoch_s(0), Some(0));
+    assert_eq!(plausible_epoch_s(MAX_EPOCH_S), Some(MAX_EPOCH_S));
+    assert_eq!(plausible_epoch_s(MAX_EPOCH_S + 1), None);
+    assert_eq!(plausible_epoch_s(u64::MAX), None);
+    assert_eq!(
+        parse_iso_ms("9999-12-31T23:59:59Z"),
+        Some(MAX_EPOCH_S * 1000)
+    );
+}
+
+#[test]
 fn weekday_cycles_and_follows_offset() {
     assert_eq!(weekday(0, 0), "Thu");
     let names: Vec<_> = (0..8).map(|d| weekday(d * 86_400, 0)).collect();
