@@ -19,6 +19,13 @@ impl Case {
     pub(super) fn apply(&mut self, step: &Step) -> Result<(), String> {
         let ships = self.oracle.ships_moved(step);
         self.sailing |= ships > 0 && self.moves.note(ships, self.ticks);
+        // A lost oracle cannot see a state change, which the watch counts as an event for
+        // itself, so a step that may cause one is taken for one.
+        self.sailing |= self.oracle.lost_because().is_some()
+            && matches!(
+                step,
+                Step::Hook { .. } | Step::Transcript { .. } | Step::File { .. }
+            );
         self.expect_quit = self.oracle.expects_quit(step);
         note_step(&mut self.oracle, &mut self.watch, step);
         match *step {

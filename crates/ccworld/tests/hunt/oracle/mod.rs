@@ -230,6 +230,7 @@ impl Oracle {
     /// The session in `slot` leaves the app, but may stay on the screen for `ticks`.
     fn leave(&mut self, slot: usize, ticks: u32) {
         let s = &mut self.slots[slot];
+        let states = s.shown();
         if let Some(m) = s.m.take() {
             let inherits = m.rate_pending() || m.state == State::Limit;
             self.ghosts.push(Ghost {
@@ -237,6 +238,7 @@ impl Oracle {
                 name: s.name,
                 ticks,
                 inherits,
+                states,
             });
             self.ended(slot, ticks);
         }
@@ -319,6 +321,14 @@ impl Oracle {
             .ghosts
             .iter()
             .any(|g| g.slot == usize::from(slot) && g.inherits);
+        // A ship of the same name still on the screen is the old session's, in any state it was
+        // shown in, until the app next looks at the files.
+        let returning: Vec<State> = self
+            .ghosts
+            .iter()
+            .filter(|g| g.slot == usize::from(slot) && g.name == name)
+            .flat_map(|g| g.states.clone())
+            .collect();
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
             return self.lose("a session started beyond the sixteen");
         };
@@ -338,6 +348,8 @@ impl Oracle {
         // may not hold the limit line.
         let moved = renamed && s.m.as_ref().is_some_and(Machine::held);
         let old = s.name;
+        let old_states = s.shown();
+        s.seen.extend(returning);
         s.life = Life::Started;
         s.name = name;
         s.want = START_TICKS;
@@ -357,6 +369,7 @@ impl Oracle {
                 name: old,
                 ticks: START_TICKS,
                 inherits: false,
+                states: old_states,
             });
         }
         self.ghosts

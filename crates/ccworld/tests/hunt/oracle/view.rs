@@ -55,7 +55,7 @@ impl Oracle {
             };
             // A label that may still be the mate's is told by its state too.
             if churning || branchy || !inside.is_empty() {
-                also.extend(mates.iter().chain(&inside).filter_map(|o| o.state()));
+                also.extend(mates.iter().chain(&inside).flat_map(|o| o.shown()));
                 if ghosted {
                     also.extend(ANY);
                 }

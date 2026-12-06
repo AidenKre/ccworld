@@ -6,6 +6,7 @@
 use super::names::STRAY_NAME;
 use super::slot::Ghost;
 use super::{DAMAGE_TICKS, Oracle, SLOTS, START_TICKS};
+use crate::rules::State;
 use crate::steps::{EvShape, Step, Stray as Shape};
 
 impl Oracle {
@@ -34,6 +35,7 @@ impl Oracle {
                     name: STRAY_NAME + u8::try_from(n).unwrap_or(0),
                     ticks: DAMAGE_TICKS,
                     inherits: false,
+                    states: vec![State::Idle],
                 });
             }
             _ => {}

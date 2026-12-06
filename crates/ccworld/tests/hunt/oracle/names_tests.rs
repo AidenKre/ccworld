@@ -3,7 +3,7 @@
 use super::tests::{hook, play, start};
 use super::*;
 use crate::rules::{Known, State};
-use crate::steps::{Ev, Line, Stray};
+use crate::steps::{Ev, FileKind, Line, Stray};
 
 #[test]
 fn a_clash_after_a_transcript_line_is_not_held_to_a_label() {
@@ -154,4 +154,49 @@ fn a_transcript_the_app_cannot_find_changes_nothing() {
     assert_eq!(o.known().unwrap()[0].state, State::Idle);
     let o = settled(&[start(0), error]);
     assert_eq!(o.known().unwrap()[0].state, State::Error);
+}
+
+#[test]
+fn a_label_a_mate_may_still_wear_is_told_by_the_states_the_mate_has_shown() {
+    let mut o = Oracle::new((136, 40));
+    let mate = |ev| Step::Hook { slot: 0, ev };
+    let steps = [
+        Step::Start { slot: 1, name: 2 },
+        Step::Start { slot: 0, name: 2 },
+        Step::Wait(200),
+        mate(Ev::Stop),
+        Step::Wait(465),
+        Step::Transcript {
+            slot: 0,
+            line: Line::Error,
+        },
+    ];
+    play(&mut o, &steps);
+    let k = o.known().unwrap();
+    assert_eq!(k[1].state, State::Idle);
+    assert!(k[1].also.contains(&State::Done), "{:?}", k[1].also);
+    assert!(k[1].also.contains(&State::Error), "{:?}", k[1].also);
+}
+
+#[test]
+fn a_session_that_starts_again_at_once_may_still_be_shown_as_it_left() {
+    let mut o = Oracle::new((136, 40));
+    let steps = [
+        start(0),
+        Step::Wait(5_000),
+        Step::Transcript {
+            slot: 0,
+            line: Line::Error,
+        },
+        Step::Wait(5_000),
+        Step::File {
+            slot: 0,
+            kind: FileKind::Torn(0),
+        },
+        start(0),
+    ];
+    play(&mut o, &steps);
+    let k = o.known().unwrap();
+    assert_eq!(k[0].state, State::Idle);
+    assert!(k[0].also.contains(&State::Error), "{:?}", k[0].also);
 }
