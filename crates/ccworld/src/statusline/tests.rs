@@ -130,6 +130,21 @@ fn newer_snapshot_without_windows_does_not_hide_older_windows() {
 }
 
 #[test]
+fn a_snapshot_with_one_window_counts_as_having_windows() {
+    let d = TempDir::new("sl-onewin");
+    d.write("a.json", &encode_snapshot(&snap("a", 1000)));
+    let mut b = snap("b", 2000);
+    b.usage.five_hour = None;
+    d.write("b.json", &encode_snapshot(&b));
+    let (usage, ts) = latest_usage(d.path()).unwrap();
+    assert_eq!((usage, ts), (b.usage.clone(), 2000));
+    let mut c = snap("c", 3000);
+    c.usage.seven_day = None;
+    d.write("c.json", &encode_snapshot(&c));
+    assert_eq!(latest_usage(d.path()), Some((c.usage, 3000)));
+}
+
+#[test]
 fn snapshots_without_any_window_still_give_the_newest() {
     let d = TempDir::new("sl-allempty");
     for (id, ts) in [("a", 1000), ("b", 2000)] {
