@@ -55,6 +55,8 @@ pub struct Fleet {
     custom: BTreeMap<String, String>,
     /// Renames moved to a new id since the last `take_carried`.
     carried: Vec<(String, String)>,
+    /// Ids a process took over from its old one since the last `take_restarted`.
+    restarted: Vec<(String, String)>,
     usage: Option<Usage>,
     plan_limit: Option<PlanLimit>,
     hooks: bool,
@@ -148,6 +150,13 @@ impl Fleet {
     /// never left out, so there can be more ships than the cap.
     #[must_use]
     pub fn view(&self, now_ms: u64) -> FleetView {
+        self.view_keeping(now_ms, None)
+    }
+
+    /// [`Self::view`], except that session `keep` is never the one left out for the cap: the
+    /// next longest idle goes instead.
+    #[must_use]
+    pub fn view_keeping(&self, now_ms: u64, keep: Option<&str>) -> FleetView {
         let names = self.names();
         let since = now_ms.saturating_sub(WINDOW_MS);
         let total_out: u64 = self.facts.values().map(|f| output_since(f, since)).sum();
@@ -160,6 +169,7 @@ impl Fleet {
         let mut idle: Vec<(u64, usize)> = ships
             .iter()
             .enumerate()
+            .filter(|(_, s)| Some(s.id.as_str()) != keep)
             .filter_map(|(i, s)| match s.activity {
                 Activity::Anchored { since_ms } | Activity::Limited { since_ms, .. } => {
                     Some((since_ms, i))
@@ -203,6 +213,12 @@ impl Fleet {
     /// first; the caller persists them.
     pub fn take_carried(&mut self) -> Vec<(String, String)> {
         std::mem::take(&mut self.carried)
+    }
+
+    /// The session ids a live process replaced (`/clear`, `/resume`) since the last call, as
+    /// (old id, new id), oldest first; the caller moves what it holds for the old id.
+    pub fn take_restarted(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.restarted)
     }
 
     /// The pid of live session `id`.
@@ -265,6 +281,7 @@ impl Fleet {
         for f in self.files.values() {
             if let Some(was) = old.get(&f.pid).filter(|was| **was != f.session_id) {
                 self.previous.insert(f.pid, was.clone());
+                self.restarted.push((was.clone(), f.session_id.clone()));
             }
         }
         let live = &self.files;
