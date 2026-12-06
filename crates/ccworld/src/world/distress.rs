@@ -68,17 +68,30 @@ fn alpha(a: i32) -> u16 {
 }
 
 /// Draws the fire of the burning ship `drawn` for an error first seen `error_ms` ago, at
-/// scene time `t`: three clusters of tall flame that stand on the deck and climb the sails
-/// to about half their height, a spark and a puff of smoke that rise from each, and firelight
-/// on the ship and the water. The light only adds to the picture; flames, sparks and smoke
-/// cover what stands behind them, and bare sail shows between the clusters. Draws nothing
-/// before `FIRE_FROM_MS`, and the fire grows to full height over `CATCH_MS` after it.
+/// scene time `t`, with the hull `bob` rows off its rest line: three clusters of tall flame
+/// that stand on the deck and climb the sails to about half their height, a spark and a puff
+/// of smoke that rise from each, and firelight on the ship and the water. The light only
+/// adds to the picture; flames, sparks and smoke cover what stands behind them, and bare sail
+/// shows between the clusters. Draws nothing before `FIRE_FROM_MS`, and the fire grows to
+/// full height over `CATCH_MS` after it.
+///
+/// `drawn` is the ship at rest. The flames, sparks, smoke and the light on the hull and sails
+/// ride with the hull, `bob` rows off it; the glow on the water stays on the sea at rest, as
+/// the wake does. A ship frozen into the ice does not bob.
 ///
 /// What changes from tick to tick is kept small, because every changed cell is written to
-/// the terminal: the firelight is steady, the feet of the flames do not move, and each
-/// cluster takes a new shape on every second tick, the middle one on the ticks between the
-/// outer two, so some flame moves every tick.
-pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, error_ms: u64, t: Fx) {
+/// the terminal: the firelight is flat, not a smooth fall-off, the feet of the flames stand
+/// still on the deck, and each cluster takes a new shape on every second tick, the middle one
+/// on the ticks between the outer two, so some flame moves every tick.
+pub fn paint_fire(
+    c: &mut Canvas,
+    view: &View,
+    drawn: &DrawnShip,
+    bob: i32,
+    key: u64,
+    error_ms: u64,
+    t: Fx,
+) {
     if error_ms < FIRE_FROM_MS {
         return;
     }
@@ -90,10 +103,10 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
     let grown = 96 + i32::try_from(caught * 160 / CATCH_MS).unwrap_or(160);
     let k = view.k.max(1);
     // The deck: 6 to 8 rows above the waterline at k = 2, 4 to 6 at k = 1.
-    let base = drawn.waterline - view.len(fx(7), 3);
+    let base = drawn.waterline + bob - view.len(fx(7), 3);
     // From the deck to the top of the sprite: the flames are a share of it, so they climb the
     // sails of a sloop and of a ship alike.
-    let rise = (base - drawn.top).max(4 * k);
+    let rise = (base - (drawn.top + bob)).max(4 * k);
     let fires: Vec<Fire> = (1..=3)
         .map(|point| {
             let roll = hash2(key, point, i32::midpoint(step, point % 2));

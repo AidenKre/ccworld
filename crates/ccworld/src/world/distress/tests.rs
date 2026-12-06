@@ -3,7 +3,7 @@ use ccworld_term::Rgb;
 use super::super::canvas::Canvas;
 use super::super::effects::{OLD_MS, ShipFx};
 use super::super::fixed::{CLOCK_WRAP_MS, Fx, fx};
-use super::super::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
+use super::super::fleet_draw::{BOB_PERIOD, BOB_RATE, DrawnShip, ShipDraw, bob_row, paint_fleet};
 use super::super::geo::{CX, CY, View};
 use super::super::rng::hash2;
 use super::super::ship::{Rig, Sails, ShipLook};
@@ -18,6 +18,7 @@ use std::path::PathBuf;
 
 const SEA: Rgb = Rgb::new(10, 20, 40);
 const BLACK: Rgb = Rgb::new(0, 0, 0);
+const WHITE: Rgb = Rgb::new(255, 255, 255);
 
 fn boxed() -> DrawnShip {
     DrawnShip {
@@ -136,7 +137,7 @@ fn the_flare_leaves_a_grey_trail_below_it_only_while_rising() {
 fn fire(k: i32, ms: u64, t: Fx) -> Canvas {
     let view = View::new(k);
     let mut c = canvas(&view, BLACK);
-    paint_fire(&mut c, &view, &boxed(), 7, ms, t);
+    paint_fire(&mut c, &view, &boxed(), 0, 7, ms, t);
     c
 }
 
@@ -176,7 +177,7 @@ fn the_work_stays_in_the_box_grown_by_the_reach() {
         for (ms, t) in [(0, 0), (1_200, 300), (2_500, 777), (5_000, 1_500)] {
             let mut c = before.clone();
             paint_flare(&mut c, &view, &b, ms);
-            paint_fire(&mut c, &view, &b, 9, ms, t);
+            paint_fire(&mut c, &view, &b, 0, 9, ms, t);
             for y in 0..c.height() {
                 for x in 0..c.width() {
                     if c.get(x, y) != before.get(x, y) {
@@ -211,7 +212,7 @@ fn a_ship_at_the_edge_draws_nothing_outside_the_canvas() {
         for ms in [0, 1_000, 3_000, 9_000] {
             let mut c = canvas(&view, BLACK);
             paint_flare(&mut c, &view, &b, ms);
-            paint_fire(&mut c, &view, &b, 1, ms, at_ms(1_300));
+            paint_fire(&mut c, &view, &b, 0, 1, ms, at_ms(1_300));
             assert_eq!(
                 c.pixels().len(),
                 usize::try_from(view.w * view.h).unwrap_or(0)
@@ -219,6 +220,9 @@ fn a_ship_at_the_edge_draws_nothing_outside_the_canvas() {
         }
     }
 }
+
+/// Where in its bob the ship of `ship()` starts, in radians.
+const PHASE: i32 = 100;
 
 fn ship(error_ms: Option<u64>) -> ShipDraw {
     ShipDraw {
@@ -236,7 +240,7 @@ fn ship(error_ms: Option<u64>) -> ShipDraw {
         mirror: false,
         wake: true,
         cable: false,
-        phase: 100,
+        phase: PHASE,
         key: 3,
         fx: ShipFx {
             error_ms,
@@ -259,6 +263,11 @@ fn a_burning_ship_keeps_its_shape_under_the_firelight() {
             let t = at_ms(n * 1_370 + 50);
             let (calm, b) = paint(&view, None, t);
             let (burning, _) = paint(&view, Some(OLD_MS), t);
+            // Where the fire covers what is under it: it is the only thing that changes a
+            // white pixel, because light added to white stays white.
+            let bob = bob_row(BOB_RATE, k, PHASE, t);
+            let mut white = canvas(&view, WHITE);
+            paint_fire(&mut white, &view, &b, bob, 3, OLD_MS, t);
             let (mut lit, mut covered, mut all) = (0, 0, 0);
             for y in b.top..=b.waterline {
                 for x in b.x0..=b.x1 {
@@ -269,12 +278,15 @@ fn a_burning_ship_keeps_its_shape_under_the_firelight() {
                         lit += i32::from(is != was);
                     } else {
                         covered += 1;
+                        let by = white.get(x, y).unwrap_or_default();
+                        assert_ne!(by, WHITE, "k={k} t={t}: ({x},{y}) {was:?} to {is:?}");
                     }
                 }
             }
             assert!(lit > 30 * k, "k={k} t={t}: firelight on {lit} pixels");
-            // Smoke and flame over pale sails are all that darken a pixel: a small part of
-            // the ship, so its hull, masts and sails still show.
+            // Only flame, sparks and smoke darken a pixel, and over pale sails they are a
+            // small part of the ship, so its hull, masts and sails still show.
+            assert!(covered > 0, "k={k} t={t}: nothing is covered");
             assert!(covered * 8 < all, "k={k} t={t}: {covered} of {all} covered");
         }
     }
@@ -302,5 +314,6 @@ fn a_fresh_error_draws_the_flare_above_the_ship_and_an_old_one_does_not() {
     }
 }
 
+mod bob;
 mod exact;
 mod fire;

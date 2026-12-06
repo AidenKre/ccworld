@@ -410,7 +410,7 @@ fn ship_on_sea(
     };
     paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {
-        paint_fire(canvas, view, &drawn, draw.key, ms, time);
+        paint_fire(canvas, view, &drawn, bob, draw.key, ms, time);
     }
     glow(canvas, view, &placed, &built.lanterns);
     drawn

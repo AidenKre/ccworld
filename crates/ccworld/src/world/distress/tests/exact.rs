@@ -17,7 +17,7 @@ fn wide() -> DrawnShip {
 fn wide_fire(k: i32, error_ms: u64, ms: i32) -> Canvas {
     let view = View::new(k);
     let mut c = canvas(&view, BLACK);
-    paint_fire(&mut c, &view, &wide(), 7, error_ms, at_ms(ms));
+    paint_fire(&mut c, &view, &wide(), 0, 7, error_ms, at_ms(ms));
     c
 }
 
@@ -69,6 +69,151 @@ const PINS: [u64; 18] = [
     9_778_936_133_360_297_261,
     15_120_049_358_242_571_840,
 ];
+
+/// What `paint_fire` must draw for `wide()` with the hull `bob` rows off its rest line, on
+/// black, for an error `error_ms` old, at scene time `t`.
+fn expected_fire(view: &View, bob: i32, error_ms: u64, t: Fx) -> Canvas {
+    let mut canvas = canvas(view, BLACK);
+    let ship = wide();
+    let k = view.k;
+    let ms = i64::from(t) * 1000 / 256;
+    // A step is 200 ms; the nearest one, so a time rounded down to 1/256 s keeps its step.
+    let step = i32::try_from((ms + 100) / 200 % 20).unwrap_or(0);
+    let caught =
+        i32::try_from((error_ms - FIRE_FROM_MS).min(CATCH_MS) * 160 / CATCH_MS).unwrap_or(0);
+    let grown = 96 + caught;
+    let sea = ship.waterline;
+    let deck = sea + bob - view.len(fx(7), 3);
+    let rise = (deck - (ship.top + bob)).max(4 * k);
+    let strength = 86 * grown / 256;
+    let radius = view.len(fx(8), 3);
+    let reach = view.len(fx(7), 3);
+    // The three clusters: where, how tall this tick, how tall at most, and this tick's roll.
+    let clusters: Vec<(i32, i32, i32, u32, i32)> = (1..=3)
+        .map(|point| {
+            let x = ship.x0 + (ship.x1 - ship.x0) * point / 4;
+            let roll = hash2(7, point, i32::midpoint(step, point % 2));
+            let middle = i32::from(point == 2);
+            let per_cent = 40 + 8 * middle + 4 * i32::try_from(roll % 5).unwrap_or(0);
+            let tall = (rise * per_cent * grown / 25_600).max(2);
+            let full = rise * (52 + 8 * middle) * grown / 25_600;
+            (x, tall, full, roll, point)
+        })
+        .collect();
+    for &(x, _, full, _, point) in &clusters {
+        // The glow on the water: an ellipse twice as wide as it is deep, strongest at the
+        // waterline, with dashes down its middle that shift every fourth step.
+        let glint = hash2(7, point, -1 - step / 4);
+        for dy in 1..=radius {
+            for dx in -2 * radius..=2 * radius {
+                let inside = radius * radius - (dx * dx / 4 + dy * dy);
+                if inside >= 0 {
+                    let power = u16::try_from(strength * inside / (radius * radius)).unwrap_or(0);
+                    canvas.add(x + dx, sea + dy, Rgb::new(255, 120, 40), power.min(256));
+                }
+            }
+        }
+        for dy in (2..radius).filter(|dy| dy % 2 == 0) {
+            let aside = i32::try_from(glint >> (dy & 15) & 3).unwrap_or(0) - 1;
+            let power = u16::try_from(strength * (radius - dy) / radius).unwrap_or(0);
+            for dx in -((radius - dy) / 4)..=(radius - dy) / 4 {
+                canvas.add(x + aside * k + dx, sea + dy, FLAME[1], power.min(256));
+            }
+        }
+        // Firelight: two discs on the cluster, a third and two thirds of its way up.
+        for third in 1..=2 {
+            let (cx, cy) = (x, deck - full * third / 3);
+            for y in cy - reach..=cy + reach {
+                for px in cx - reach..=cx + reach {
+                    let d2 = (px - cx) * (px - cx) + (y - cy) * (y - cy);
+                    if d2 > reach * reach {
+                        continue;
+                    }
+                    let light = strength * 3 / 4;
+                    let power = if 4 * d2 <= reach * reach {
+                        light * 3 / 2
+                    } else {
+                        light / 2
+                    };
+                    canvas.add(
+                        px,
+                        y,
+                        Rgb::new(255, 120, 40),
+                        u16::try_from(power.clamp(0, 256)).unwrap_or(0),
+                    );
+                }
+            }
+        }
+    }
+    for &(x, _, full, _, point) in &clusters {
+        // A puff moves on every second tick, each fire's one tick later than the one before,
+        // and is a second further on in its life.
+        let tick = (ms + 100 + 200 * i64::from(point)) / 400 * 400;
+        let life = u64::try_from(tick + 1_000 * i64::from(point)).unwrap_or(0);
+        smoke(&mut canvas, view, (x, deck - full), life);
+    }
+    for &(x, tall, full, roll, point) in &clusters {
+        // Beside the main tongue, a tongue three fifths as high on the side towards the
+        // middle of the box, and one two fifths as high on the other side; the outer pair of
+        // clusters lean in, the middle one out.
+        let towards = if point == 2 { -1 } else { 1 };
+        let bend = k + tall / 12;
+        let lean = |roll: u32| (i32::try_from(roll % 3).unwrap_or(1) - 1) * bend;
+        let low = |share: i32| (tall * share / 5).max(1);
+        flame(
+            &mut canvas,
+            (x - towards * (k + 1), deck),
+            (k / 2, low(2)),
+            lean(roll >> 16),
+        );
+        flame(
+            &mut canvas,
+            (x + towards * (k + 1), deck),
+            (k / 2, low(3)),
+            lean(roll >> 12),
+        );
+        flame(&mut canvas, (x, deck), (k, tall), lean(roll >> 8));
+        spark(
+            &mut canvas,
+            k,
+            (x, deck - full),
+            hash2(7, point, i32::MAX),
+            step,
+        );
+    }
+    canvas
+}
+
+#[test]
+fn the_fire_is_exactly_the_written_rules_at_the_pinned_times() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        for bob in [0, 1, -1] {
+            for (error_ms, ms) in PINNED {
+                let t = at_ms(ms);
+                let mut got = canvas(&view, BLACK);
+                paint_fire(&mut got, &view, &wide(), bob, 7, error_ms, t);
+                let want = expected_fire(&view, bob, error_ms, t);
+                let bad: Vec<_> = (0..got.pixels().len())
+                    .filter(|&i| got.pixels()[i] != want.pixels()[i])
+                    .take(3)
+                    .map(|i| {
+                        (
+                            i % usize::try_from(view.w).unwrap_or(1),
+                            i / usize::try_from(view.w).unwrap_or(1),
+                            got.pixels()[i],
+                            want.pixels()[i],
+                        )
+                    })
+                    .collect();
+                assert!(
+                    bad.is_empty(),
+                    "k={k} bob={bob} age={error_ms} ms={ms}: {bad:?}"
+                );
+            }
+        }
+    }
+}
 
 /// The flare of the written rules with its centre row `row` and strength `fade`.
 fn expected_flare(view: &View, row: i32, fade: i32, rising: bool) -> Canvas {

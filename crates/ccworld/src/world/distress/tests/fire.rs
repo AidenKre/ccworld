@@ -178,14 +178,26 @@ fn the_flames_change_every_step_and_repeat_every_four_seconds() {
     assert_eq!(shape(&fire(2, 5_000, at_ms(310))), shape(&ticks[2]));
     let counts: Vec<usize> = ticks.iter().map(flames).collect();
     assert!(
-        counts.iter().all(|&n| (COUNTS.0..=COUNTS.1).contains(&n)),
+        counts
+            .iter()
+            .all(|&n| (COUNTS[1].0..=COUNTS[1].1).contains(&n)),
         "{counts:?}"
     );
     assert!(counts.iter().min() < counts.iter().max(), "{counts:?}");
+    let fine: Vec<usize> = (0..20)
+        .map(|n| flames(&fire(1, 5_000, at_ms(n * 200))))
+        .collect();
+    assert!(
+        fine.iter()
+            .all(|&n| (COUNTS[0].0..=COUNTS[0].1).contains(&n)),
+        "{fine:?}"
+    );
 }
 
-/// The least and most flame pixels a full fire at k = 2 shows at any tick.
-const COUNTS: (usize, usize) = (0, 1000);
+/// The least and most flame pixels a full fire shows at any of its 20 ticks, at k = 1 and
+/// k = 2: measured at 158 to 200 and 224 to 281, with a margin of about 5 per cent. The least
+/// is far above the six tongues of three clusters, so a cluster that draws nothing fails.
+const COUNTS: [(usize, usize); 2] = [(150, 210), (215, 290)];
 
 /// The topmost row holding a flame pixel within `4 * k` columns of `x`.
 fn flame_top(c: &Canvas, k: i32, x: i32) -> Option<i32> {

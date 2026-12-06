@@ -9,7 +9,8 @@ use super::super::fixed::{Fx, ONE, fx};
 use super::super::geo::{CX, CY, View};
 use super::super::ship::{FLAG_BLOCKED, FLAG_ERROR, Rig, Sails, ShipLook, flag};
 use super::{
-    HOIST_MS, Hoist, ShipDraw, SpriteCache, flag_pose, hoist_ms, paint_fleet, paint_fleet_cached,
+    BOB_RATE, HOIST_MS, Hoist, ShipDraw, SpriteCache, bob_row, flag_pose, hoist_ms, paint_fleet,
+    paint_fleet_cached,
 };
 
 const SEA: Rgb = Rgb::new(10, 20, 40);
@@ -299,23 +300,30 @@ fn a_flag_flies_towards_the_bow_and_a_mirrored_ship_flies_it_to_the_left() {
 }
 
 #[test]
-fn a_burning_ships_flames_stand_on_the_deck_at_rest_while_the_hull_bobs() {
+fn a_burning_ships_flames_stand_on_the_deck_as_the_hull_bobs() {
     for k in [1, 2] {
         let view = View::new(k);
         let mut burning = flown(None);
         burning.fx.error_ms = Some(5_000);
         burning.phase = 300;
+        let mut bobs = Vec::new();
         for t in [0, 120, 240, 360, 480, 600] {
             let mut c = canvas(&view);
             let drawn = paint_fleet(&mut c, &view, std::slice::from_ref(&burning), t)[0];
             let x = drawn.x0 + (drawn.x1 - drawn.x0) * 2 / 4;
             let heart = Rgb::new(255, 214, 110);
             let foot = (0..view.h).rev().find(|&y| c.get(x, y) == Some(heart));
+            let bob = bob_row(BOB_RATE, k, burning.phase, t);
+            bobs.push(bob);
             assert_eq!(
                 foot,
-                Some(drawn.waterline - view.len(fx(7), 3)),
+                Some(drawn.waterline + bob - view.len(fx(7), 3)),
                 "k={k} t={t}"
             );
         }
+        assert!(
+            bobs.iter().min() < bobs.iter().max(),
+            "k={k}: the hull bobs {bobs:?}"
+        );
     }
 }
