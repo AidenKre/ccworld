@@ -112,7 +112,10 @@ pub fn statusline_command(exe: &str, original: Option<&str>) -> String {
 fn words_are_ours(words: &[String], sub: &str, exe: &str) -> bool {
     let named = words
         .first()
-        .is_some_and(|w| w == exe || Path::new(w).file_name().is_some_and(|n| n == "ccworld"));
+        .is_some_and(|w| {
+            (!exe.is_empty() && w == exe)
+                || Path::new(w).file_name().is_some_and(|n| n == "ccworld")
+        });
     named && words.get(1).is_some_and(|w| w == sub)
 }
 
@@ -418,30 +421,31 @@ pub fn remove(settings: &Value, exe: &str) -> Edit {
     }
 }
 
-fn event_has_ours(settings: &Value, event: &str) -> bool {
+fn event_has_ours(settings: &Value, event: &str, exe: &str) -> bool {
     let event = settings.get("hooks").and_then(|h| h.get(event));
     let groups = event.and_then(Value::as_array);
     groups.is_some_and(|groups| {
         groups.iter().any(|g| {
             let handlers = g.get("hooks").and_then(Value::as_array);
-            handlers.is_some_and(|hs| hs.iter().any(|h| is_ours(h, "")))
+            handlers.is_some_and(|hs| hs.iter().any(|h| is_ours(h, exe)))
         })
     })
 }
 
-/// True if every event of [`HOOK_EVENTS`] has a ccworld hook.
-pub fn hooks_installed(settings: &Value) -> bool {
+/// True if every event of [`HOOK_EVENTS`] has a ccworld hook, the binary at `exe` counting
+/// under whatever name it has (see [`is_ccworld_command`]).
+pub fn hooks_installed(settings: &Value, exe: &str) -> bool {
     HOOK_EVENTS
         .iter()
-        .all(|(event, _)| event_has_ours(settings, event))
+        .all(|(event, _)| event_has_ours(settings, event, exe))
 }
 
 /// [`hooks_installed`] for the file at `path`; false if it is missing, too big, not a regular
 /// file or not JSON.
-pub fn read_hooks_installed(path: &Path) -> bool {
+pub fn read_hooks_installed(path: &Path, exe: &str) -> bool {
     let text = crate::sys::read_capped(path, MAX_SETTINGS).ok().flatten();
     text.and_then(|t| ccworld_json::parse(&t).ok())
-        .is_some_and(|value| hooks_installed(&value))
+        .is_some_and(|value| hooks_installed(&value, exe))
 }
 
 #[cfg(test)]

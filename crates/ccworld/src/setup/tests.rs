@@ -140,8 +140,9 @@ fn install_then_remove_restores_the_file_when_the_binary_has_another_name() {
 #[test]
 fn a_second_install_under_another_name_does_not_duplicate_the_hooks() {
     let f = Fixture::with_settings("{}");
-    f.run_exe(YES, "/opt/tools/ccw", "");
+    assert_eq!(f.run_exe(YES, "/opt/tools/ccw", "").0, 0);
     let first = f.text();
+    assert!(first.contains("'/opt/tools/ccw' hook"), "{first}");
     let (_, out) = f.run_exe(YES, "/opt/tools/ccw", "");
     assert!(out.contains("already set up"), "{out}");
     assert_eq!(f.text(), first);

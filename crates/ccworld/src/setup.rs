@@ -259,7 +259,7 @@ fn remove_flow(
     out: &mut dyn Write,
 ) -> io::Result<i32> {
     let path = env.paths.settings_file();
-    let exe = env.exe.to_str().unwrap_or_default();
+    let exe = settings::valid_exe(env.exe).unwrap_or_default();
     let edit = settings::remove(&value, exe);
     print_edit(out, &edit)?;
     if edit.changes.is_empty() {

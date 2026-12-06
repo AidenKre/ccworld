@@ -49,7 +49,7 @@ fn install_into_empty_adds_every_event_async_with_timeout() {
         pre[0].get("matcher").unwrap().as_str(),
         Some("AskUserQuestion|ExitPlanMode")
     );
-    assert!(hooks_installed(&out));
+    assert!(hooks_installed(&out, ""));
 }
 
 #[test]
@@ -327,6 +327,7 @@ fn is_ccworld_command_checks_basename_and_subcommand() {
     assert!(!is_ccworld_command("/opt/ccworld statusline", "hook", ""));
     assert!(!is_ccworld_command("/opt/ccworld", "hook", ""));
     assert!(!is_ccworld_command("", "hook", ""));
+    assert!(!is_ccworld_command("'' hook", "hook", ""));
     assert!(!is_ccworld_command("/opt/ccworld hook 'open", "hook", ""));
 }
 
@@ -385,27 +386,27 @@ fn statusline_with_pipes_and_quotes_round_trips() {
 
 #[test]
 fn hooks_installed_needs_every_event() {
-    assert!(!hooks_installed(&json("{}")));
+    assert!(!hooks_installed(&json("{}"), ""));
     let mut full = installed("{}", false);
-    assert!(hooks_installed(&full));
+    assert!(hooks_installed(&full, ""));
     full.get_mut("hooks").unwrap().remove("PreToolUse");
-    assert!(!hooks_installed(&full));
+    assert!(!hooks_installed(&full, ""));
 }
 
 #[test]
 fn read_hooks_installed_reads_the_file_within_the_cap() {
     let dir = TempDir::new("settings");
     let text = installed("{}", false).to_pretty();
-    assert!(read_hooks_installed(&dir.write("ok.json", &text)));
-    assert!(!read_hooks_installed(&dir.write("bad.json", "{")));
-    assert!(!read_hooks_installed(&dir.path().join("missing.json")));
+    assert!(read_hooks_installed(&dir.write("ok.json", &text), ""));
+    assert!(!read_hooks_installed(&dir.write("bad.json", "{"), ""));
+    assert!(!read_hooks_installed(&dir.path().join("missing.json"), ""));
     let link = dir.path().join("zero.json");
     std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
-    assert!(!read_hooks_installed(&link));
+    assert!(!read_hooks_installed(&link, ""));
     let pad = |extra: usize| {
         let spaces = " ".repeat(usize::try_from(MAX_SETTINGS).unwrap() - text.len() + extra);
         format!("{text}{spaces}")
     };
-    assert!(read_hooks_installed(&dir.write("exact.json", &pad(0))));
-    assert!(!read_hooks_installed(&dir.write("over.json", &pad(1))));
+    assert!(read_hooks_installed(&dir.write("exact.json", &pad(0)), ""));
+    assert!(!read_hooks_installed(&dir.write("over.json", &pad(1)), ""));
 }
