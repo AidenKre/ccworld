@@ -30,6 +30,16 @@ fn the_cap_hides_the_longest_idle_anchored_ships() {
 }
 
 #[test]
+fn the_cap_hides_the_next_longest_idle_ship_instead_of_the_kept_one() {
+    let v = crowd(3, 12).view_keeping(START + 100, Some("z00"));
+    assert_eq!((v.ships.len(), v.hidden_anchored), (MAX_SHIPS, 3));
+    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
+    assert!(shown.contains(&"z00"));
+    assert!(!shown.contains(&"z01") && !shown.contains(&"z02") && !shown.contains(&"z03"));
+    assert!(shown.contains(&"z04"));
+}
+
+#[test]
 fn exactly_twelve_hides_nothing() {
     let v = crowd(2, 10).view(START + 100);
     assert_eq!((v.ships.len(), v.hidden_anchored), (12, 0));

@@ -29,6 +29,9 @@ pub const FILES_MS: u64 = 1_000;
 pub const SLOW_MS: u64 = 5_000;
 /// Milliseconds between prunes of old state files.
 const PRUNE_MS: u64 = 60_000;
+/// Probes in a row that may fail before the last answer is given up on: `ps` that hangs on
+/// every call must not keep a dead session on screen for ever (R10).
+const PROBE_FAILURE_LIMIT: u32 = 3;
 /// Bytes of each event file replayed at start.
 const EVENT_REPLAY: u64 = 1 << 20;
 /// Bytes of each transcript replayed when it is first followed.
@@ -73,8 +76,8 @@ pub struct Sources {
     alive: BTreeSet<u32>,
     /// Finds process start times.
     probe: Probe,
-    /// Whether the last probe failed to run.
-    probe_failed: bool,
+    /// How many probes in a row failed to run.
+    probe_failures: u32,
     /// True when a probe is as cheap as reading `/proc`.
     cheap_probe: bool,
     /// The slow jobs.
@@ -108,7 +111,7 @@ impl Sources {
             files: Vec::new(),
             alive: BTreeSet::new(),
             probe,
-            probe_failed: false,
+            probe_failures: 0,
             cheap_probe,
             slow,
             files_at: None,
@@ -196,11 +199,16 @@ impl Sources {
         self.probe_at = Some(now_ms);
         let pids: Vec<u32> = self.files.iter().map(|f| f.pid).collect();
         let starts = (self.probe)(&pids, now_ms / 1000);
-        self.probe_failed = starts.is_none();
-        // A probe that could not run says nothing about any pid, so the last answer stands.
+        // A probe that could not run says nothing about any pid, so the last answer stands
+        // for a few tries; past the limit nothing is known and no session is shown.
         let Some(starts) = starts else {
+            self.probe_failures = self.probe_failures.saturating_add(1);
+            if self.probe_failures >= PROBE_FAILURE_LIMIT {
+                self.alive.clear();
+            }
             return;
         };
+        self.probe_failures = 0;
         let wanted: Vec<(u32, Option<u64>)> = self
             .files
             .iter()
@@ -292,11 +300,15 @@ impl Sources {
                 .collect();
             self.points = self.slow.points(&queries, now_ms);
         }
-        // After a failed probe `alive` is stale, and pruning by it could delete the events of a
-        // live session; the next tick tries again.
-        if !self.probe_failed && due(self.prune_at, now_ms, PRUNE_MS) {
+        // While a probe is failing, `alive` is stale or dropped, and no answer says a session
+        // is dead: every session whose file is still on disk keeps its events, however old.
+        if due(self.prune_at, now_ms, PRUNE_MS) {
             self.prune_at = Some(now_ms);
-            let keep = self.live_ids();
+            let keep = if self.probe_failures > 0 {
+                self.files.iter().map(|f| f.session_id.clone()).collect()
+            } else {
+                self.live_ids()
+            };
             self.slow.prune(&keep, now_ms);
         }
     }
