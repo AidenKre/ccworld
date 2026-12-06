@@ -1,18 +1,19 @@
-//! Tests for what the exit does with input still on its way.
+//! Tests for what the exit does with input still on its way. None of them depends on a
+//! thread being scheduled within a deadline: the ordering test uses a full channel, and the
+//! timing tests use limits far apart from each other and from what a loaded machine adds.
 
-use crate::kitty::{Incoming, Kitty, Parts};
+use crate::kitty::{Incoming, Kitty, Parts, read_out};
 use crate::tty::Runner;
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// A `stty` that, when asked to restore, waits up to a second for the reader to have
-/// handed its last bytes over, and logs whether it had.
+/// A `stty` that, when asked to restore, logs whether the input channel had room: it does
+/// only if the exit took the message queued there first.
 struct Watching {
-    handed_over: Arc<AtomicBool>,
+    tx: SyncSender<Incoming>,
     log: Arc<Mutex<Vec<&'static str>>>,
 }
 
@@ -22,15 +23,9 @@ impl Runner for Watching {
             return Ok("saved\n".to_string());
         }
         if args == ["saved"] {
-            let end = Instant::now() + Duration::from_secs(1);
-            while !self.handed_over.load(Ordering::SeqCst) && Instant::now() < end {
-                thread::sleep(Duration::from_millis(1));
-            }
-            let seen = self.handed_over.load(Ordering::SeqCst);
-            let line = if seen {
-                "read out first"
-            } else {
-                "restored first"
+            let line = match self.tx.try_send(Incoming::Bytes(Vec::new())) {
+                Ok(()) => "read out first",
+                Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => "restored first",
             };
             self.log.lock().unwrap().push(line);
         }
@@ -40,56 +35,54 @@ impl Runner for Watching {
 
 #[test]
 fn input_queued_at_exit_is_read_out_before_the_settings_are_restored() {
-    // A rendezvous channel: the send completes only when the exit takes the message, which
-    // stands for a focus report that arrives as the person quits.
-    let (tx, incoming) = mpsc::sync_channel(0);
-    let (handed_over, log) = (Arc::new(AtomicBool::new(false)), Arc::default());
+    let (tx, incoming) = mpsc::sync_channel(1);
+    let report = tx.clone();
+    let log = Arc::default();
     let parts = Parts {
         out: Box::new(io::sink()),
         incoming,
         runner: Box::new(Watching {
-            handed_over: Arc::clone(&handed_over),
+            tx,
             log: Arc::clone(&log),
         }),
         probe_timeout: Duration::ZERO,
         signalled: Arc::default(),
     };
     let kitty = Kitty::start(parts).unwrap();
-    let flag = Arc::clone(&handed_over);
-    let sender = thread::spawn(move || {
-        let sent = tx.send(Incoming::Bytes(b"\x1b[O".to_vec())).is_ok();
-        flag.store(sent, Ordering::SeqCst);
-    });
+    // A focus report that arrived as the person quit.
+    report.send(Incoming::Bytes(b"\x1b[O".to_vec())).unwrap();
     drop(kitty);
-    sender.join().unwrap();
     assert_eq!(*log.lock().unwrap(), ["read out first"]);
 }
 
 #[test]
 fn a_held_key_cannot_keep_the_exit_waiting_past_the_wait_limit() {
-    let (tx, incoming) = mpsc::channel();
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
-    let sender = thread::spawn(move || {
-        while !flag.load(Ordering::SeqCst) && tx.send(Incoming::Bytes(b"k".to_vec())).is_ok() {
-            thread::sleep(Duration::from_millis(5));
-        }
-    });
+    // The sender blocks until its message is taken, so input never goes quiet.
+    let (tx, incoming) = mpsc::sync_channel(1);
+    let sender = thread::spawn(move || while tx.send(Incoming::Bytes(b"k".to_vec())).is_ok() {});
     let begun = Instant::now();
-    crate::kitty::read_out(&incoming);
+    read_out(
+        &incoming,
+        Duration::from_millis(500),
+        Duration::from_millis(100),
+    );
     let took = begun.elapsed();
-    stop.store(true, Ordering::SeqCst);
+    drop(incoming);
     sender.join().unwrap();
-    assert!(took >= Duration::from_millis(200), "{took:?}");
-    assert!(took < Duration::from_millis(1000), "{took:?}");
+    assert!(took >= Duration::from_millis(100), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
 }
 
 #[test]
-fn quiet_input_lets_the_exit_go_on_at_once() {
+fn quiet_input_ends_the_wait_after_the_quiet_window() {
     let (_tx, incoming) = mpsc::channel::<Incoming>();
     let begun = Instant::now();
-    crate::kitty::read_out(&incoming);
+    read_out(
+        &incoming,
+        Duration::from_millis(30),
+        Duration::from_secs(30),
+    );
     let took = begun.elapsed();
-    assert!(took >= Duration::from_millis(20), "{took:?}");
-    assert!(took < Duration::from_millis(190), "{took:?}");
+    assert!(took >= Duration::from_millis(30), "{took:?}");
+    assert!(took < Duration::from_secs(10), "{took:?}");
 }

@@ -363,7 +363,7 @@ impl Drop for Kitty {
                 &mut self.out,
                 self.runner.as_ref(),
                 self.saved.as_deref(),
-                || read_out(incoming),
+                || read_out(incoming, EXIT_QUIET, EXIT_WAIT),
             );
         }
     }
@@ -376,12 +376,12 @@ const EXIT_QUIET: Duration = Duration::from_millis(20);
 /// The most the exit waits for input to go quiet, so a held key cannot keep it here.
 const EXIT_WAIT: Duration = Duration::from_millis(200);
 
-/// Throws away what arrives on `incoming` until it has been quiet for `EXIT_QUIET`, or
-/// `EXIT_WAIT` has passed. The reader thread takes it from the tty while raw mode is
-/// still on, so it is neither echoed nor left for the shell.
-fn read_out(incoming: &mpsc::Receiver<Incoming>) {
+/// Throws away what arrives on `incoming` until it has been quiet for `quiet`, or `wait`
+/// has passed. The reader thread takes it from the tty while raw mode is still on, so it is
+/// neither echoed nor left for the shell.
+fn read_out(incoming: &mpsc::Receiver<Incoming>, quiet: Duration, wait: Duration) {
     let begun = Instant::now();
-    while begun.elapsed() < EXIT_WAIT && incoming.recv_timeout(EXIT_QUIET).is_ok() {}
+    while begun.elapsed() < wait && incoming.recv_timeout(quiet).is_ok() {}
 }
 
 /// Writes `LEAVE` to `out`, then restores `saved` with `runner` when there is one. Failures
