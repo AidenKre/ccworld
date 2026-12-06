@@ -1,7 +1,7 @@
 //! Tests of the simplifiers: sizes keep their parity, waits merge, slots close up, and a
 //! string or bytes payload shrinks to the part that matters.
 
-use super::super::{Ev, FileKind, Line, SIZE, Step};
+use super::super::{Ev, Fault, FileKind, Line, SIZE, Step};
 use super::*;
 use crate::shrink::shrink;
 
@@ -183,4 +183,81 @@ fn bytes_shrink_to_the_one_byte_that_matters() {
     );
     assert_eq!(out, [vec![b'a'; 3]]);
     assert_eq!(simpler_bytes(&[]), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_bytes_step_shrinks_to_the_byte_that_matters_and_a_plain_cut() {
+    let step = Step::Bytes {
+        bytes: b"\x1b[1;5A jjq\xff".to_vec(),
+        cut: 99,
+    };
+    let out = shrink(
+        vec![step],
+        simplify,
+        rewrites,
+        |l| {
+            l.iter()
+                .any(|s| matches!(s, Step::Bytes { bytes, .. } if bytes.contains(&b'q')))
+        },
+        10_000,
+    );
+    assert_eq!(
+        out,
+        [Step::Bytes {
+            bytes: b"q".to_vec(),
+            cut: 0
+        }]
+    );
+}
+
+#[test]
+fn a_long_bytes_step_is_only_halved() {
+    let step = Step::Bytes {
+        bytes: vec![b'j'; 2_000],
+        cut: 0,
+    };
+    let lens: Vec<usize> = simplify(&step)
+        .iter()
+        .map(|s| match s {
+            Step::Bytes { bytes, .. } => bytes.len(),
+            _ => usize::MAX,
+        })
+        .collect();
+    assert_eq!(lens, [0, 1_000, 1_000]);
+}
+
+#[test]
+fn a_storm_shrinks_to_the_one_size_that_matters_at_the_boundary() {
+    let storm = Step::Storm(vec![(200, 50), (137, 60), (160, 41), (10, 5)]);
+    let out = shrink(
+        vec![storm],
+        simplify,
+        rewrites,
+        |l| {
+            l.iter().any(|s| match s {
+                Step::Storm(v) => v.iter().any(|&(c, r)| c > SIZE.0 && r == 60),
+                _ => false,
+            })
+        },
+        10_000,
+    );
+    assert_eq!(out, [Step::Storm(vec![(SIZE.0 + 1, 60)])]);
+}
+
+#[test]
+fn remote_words_and_a_click_shrink() {
+    let step = Step::Fault(Fault::Remote("no kitty socket".to_owned()));
+    let out = shrink(
+        vec![step],
+        simplify,
+        rewrites,
+        |l| {
+            l.iter()
+                .any(|s| matches!(s, Step::Fault(Fault::Remote(w)) if w.contains('k')))
+        },
+        10_000,
+    );
+    assert_eq!(out, [Step::Fault(Fault::Remote("k".to_owned()))]);
+    assert_eq!(simplify(&Step::FocusSession(3)), [Step::FocusSession(1)]);
+    assert_eq!(simplify(&Step::FocusSession(0)), []);
 }

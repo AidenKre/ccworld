@@ -80,6 +80,17 @@ impl Case {
             }
             Step::Hooks(on) => self.set_hooks(on),
             Step::Dir(mode) => self.set_dir(mode),
+            Step::Bytes { ref bytes, cut } => self.term.feed(bytes, cut),
+            Step::Storm(ref sizes) => {
+                for &(cols, rows) in sizes {
+                    if self.term.resize(cols, rows) {
+                        self.watch.resize(cols, rows);
+                        self.fed = 0;
+                    }
+                }
+            }
+            Step::Fault(ref fault) => self.term.fault(fault),
+            Step::FocusSession(n) => self.term.click(usize::from(n)),
             Step::Stray { n, shape } => self.stray(n, shape),
             Step::Events { slot, ref shape } => self.events(slot, shape),
             Step::Age { slot, secs } => self.age(slot, secs),

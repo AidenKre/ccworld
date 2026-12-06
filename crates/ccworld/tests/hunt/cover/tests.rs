@@ -1,7 +1,7 @@
 //! Tests of the coverage counts and the rarely-reached list.
 
 use super::*;
-use crate::steps::{DirMode, Ev, EvShape, FileKind, Line, Stray};
+use crate::steps::{DirMode, Ev, EvShape, Fault, FileKind, Line, Stray};
 use ccworld_term::Key;
 
 fn one_of_each() -> Vec<Step> {
@@ -45,6 +45,13 @@ fn one_of_each() -> Vec<Step> {
             text: String::new(),
         },
         Step::Zone(0),
+        Step::Bytes {
+            bytes: Vec::new(),
+            cut: 0,
+        },
+        Step::Storm(Vec::new()),
+        Step::Fault(Fault::PresentFails),
+        Step::FocusSession(0),
     ]
 }
 

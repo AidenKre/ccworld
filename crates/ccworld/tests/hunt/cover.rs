@@ -13,7 +13,7 @@ use crate::steps::{MOTIFS, Step};
 pub(crate) const RARE: u64 = 20;
 
 /// Every kind of step, as [`step_kind`] names it.
-const STEP_KINDS: [&str; 18] = [
+const STEP_KINDS: [&str; 22] = [
     "Start",
     "Hook",
     "File",
@@ -32,6 +32,10 @@ const STEP_KINDS: [&str; 18] = [
     "Age",
     "Snapshot",
     "Zone",
+    "Bytes",
+    "Storm",
+    "Fault",
+    "FocusSession",
 ];
 
 /// Every state a session can be in.
@@ -71,6 +75,10 @@ pub(crate) fn step_kind(step: &Step) -> &'static str {
         Step::Age { .. } => "Age",
         Step::Snapshot { .. } => "Snapshot",
         Step::Zone(_) => "Zone",
+        Step::Bytes { .. } => "Bytes",
+        Step::Storm(_) => "Storm",
+        Step::Fault(_) => "Fault",
+        Step::FocusSession(_) => "FocusSession",
     }
 }
 
