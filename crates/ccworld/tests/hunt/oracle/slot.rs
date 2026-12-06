@@ -149,6 +149,6 @@ pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
         Ev::SubStart => (Agent::Sub, Kind::SubStart),
         Ev::SubStop => (Agent::Sub, Kind::SubStop),
         Ev::Compact => plain(Kind::Compact),
-        Ev::End | Ev::Junk(_) => plain(Kind::Nop),
+        Ev::End | Ev::Junk(_) | Ev::Hostile(_) => plain(Kind::Nop),
     }
 }
