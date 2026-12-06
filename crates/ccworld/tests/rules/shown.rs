@@ -197,6 +197,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
             "rule 3: top bar does not say {need_few} to {need_many} need you: {bar:?}"
         ));
     }
+    anchored_counted(&bar, known)?;
     let rows = picture_rows(screen, at);
     for k in known {
         if !k.firm() {
@@ -238,6 +239,31 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
         }
     }
     Ok(())
+}
+
+/// The most ships the sea shows (R35).
+const MAX_SHIPS: usize = 12;
+
+/// Rule 3, R35: past twelve ships the anchored and limited ones drop, longest idle first, and the
+/// top bar counts them as `+N anchored`. Judged when every session is settled: the bar then says
+/// exactly the ships past twelve, as many as there are anchored or limited ones to drop, and
+/// nothing when there are twelve or fewer. The count does not depend on the zones: a full zone
+/// (R31) changes where ships are drawn, not how many the app drops.
+fn anchored_counted(bar: &str, known: &[Known]) -> Result<(), String> {
+    if !known.iter().all(Known::firm) {
+        return Ok(());
+    }
+    let of = |f: fn(State) -> bool| known.iter().filter(|k| f(k.state)).count();
+    let resting = of(|s| matches!(s, State::Idle | State::Limit));
+    let hidden = known.len().saturating_sub(MAX_SHIPS).min(resting);
+    let said = count_before(bar, " anchored").unwrap_or(0);
+    if said == hidden {
+        return Ok(());
+    }
+    Err(format!(
+        "rule 3: top bar says {said} anchored, the model drops {hidden} of {} ships: {bar:?}",
+        known.len()
+    ))
 }
 
 /// Whether `ch` is a glyph of the picture: octants, sextants or block elements. The rename

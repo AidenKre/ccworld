@@ -16,8 +16,9 @@ mod motif;
 mod swarm;
 
 pub(crate) use corpus::NAMES;
+pub(crate) use files::STRAYS;
 pub(crate) use r#gen::{drawn, generate, is_tame};
-pub(crate) use motif::MOTIFS;
+pub(crate) use motif::{MOTIFS, Motif};
 
 /// A hook event as Claude Code sends it (`.notes/build/facts-claude.md`, section 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,6 +278,11 @@ pub(crate) enum Step {
     Snapshot { slot: u8, text: String },
     /// The `date` command answers as zone script `n` says.
     Zone(u8),
+    /// ccworld is stopped and started again over the same files, mid-run.
+    Restart,
+    /// `/clear` in the session of the slot: the process keeps its pid and the session gets a new
+    /// id, with a fresh `SessionStart`.
+    Clear { slot: u8 },
 }
 
 /// How much a run does; the smoke run is a small one.
@@ -335,7 +341,8 @@ pub(crate) fn slot_of(step: &Step) -> Option<u8> {
         | Step::Tear { slot }
         | Step::Events { slot, .. }
         | Step::Age { slot, .. }
-        | Step::Snapshot { slot, .. } => Some(*slot),
+        | Step::Snapshot { slot, .. }
+        | Step::Clear { slot } => Some(*slot),
         _ => None,
     }
 }
