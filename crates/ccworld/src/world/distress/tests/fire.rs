@@ -21,22 +21,74 @@ fn deck(view: &View) -> i32 {
     150 - view.len(fx(7), 3)
 }
 
+/// How many rows the sprite of `boxed()` stands above its deck: what the flames are a share of.
+fn rise(view: &View) -> i32 {
+    deck(view) - 100
+}
+
 #[test]
 fn three_flames_stand_a_quarter_a_half_and_three_quarters_along_the_box() {
     for k in [1, 2] {
         let view = View::new(k);
         let base = deck(&view);
-        let c = fire(k, 5_000, 0);
-        for x in flame_xs() {
-            assert_eq!(c.get(x, base), Some(FLAME[0]), "k={k} x={x}");
-            assert_eq!(c.get(x, base + 1).map(flaming), Some(false));
+        // A cluster's feet reach `k + 1` to the side, and the tongue there is `k / 2` wide
+        // each way; bent tips add up to `k + tall / 12` more.
+        let foot = k + 1 + k / 2;
+        let bent = foot + k + rise(&view) * 64 / 100 / 12;
+        let mut widest = 0;
+        for ms in [0, 200, 400, 600, 800] {
+            let c = fire(k, 5_000, at_ms(ms));
+            for x in flame_xs() {
+                assert_eq!(c.get(x, base), Some(FLAME[0]), "k={k} x={x}");
+                assert_eq!(c.get(x, base + 1).map(flaming), Some(false));
+                // The feet stand upright: the outermost flame at the deck is `foot` out.
+                assert_eq!(c.get(x + foot, base).map(flaming), Some(true), "k={k}");
+                assert_eq!(c.get(x - foot, base).map(flaming), Some(true), "k={k}");
+                assert_eq!(c.get(x + foot + 1, base).map(flaming), Some(false), "k={k}");
+                assert_eq!(c.get(x - foot - 1, base).map(flaming), Some(false), "k={k}");
+            }
+            assert_eq!(c.get(130, base), Some(BLACK));
+            let near = |x: i32| flame_xs().iter().any(|&f| (x - f).abs() <= bent);
+            for y in 0..150 {
+                for x in 0..150 {
+                    let p = c.get(x, y).unwrap_or_default();
+                    assert!(!flaming(p) || near(x), "k={k}: flame at ({x},{y})");
+                    if flaming(p) {
+                        let off = flame_xs().iter().map(|f| (x - f).abs()).min();
+                        widest = widest.max(off.unwrap_or(0));
+                    }
+                }
+            }
         }
-        assert_eq!(c.get(130, base), Some(BLACK));
-        let near = |x: i32| flame_xs().iter().any(|&f| (x - f).abs() <= 4 * k);
-        for y in 0..150 {
-            for x in 0..150 {
-                let p = c.get(x, y).unwrap_or_default();
-                assert!(!flaming(p) || near(x), "k={k}: flame at ({x},{y})");
+        assert!(widest > foot, "k={k}: the tips bend out past the feet");
+    }
+}
+
+#[test]
+fn the_flames_climb_the_sails_but_leave_bare_sail_between_the_clusters() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        let (base, up) = (deck(&view), rise(&view));
+        for n in 0..20 {
+            let c = fire(k, OLD_MS, at_ms(n * 200));
+            // Every cluster reaches at least a third of the way to the masthead and none
+            // reaches three quarters.
+            for x in flame_xs() {
+                let top = flame_top(&c, k, x).unwrap_or(base);
+                assert!(
+                    top <= base - up * 40 / 100 + 1,
+                    "k={k} n={n} x={x} top {top}"
+                );
+                assert!(top > base - up * 3 / 4, "k={k} n={n} x={x} top {top}");
+            }
+            // Half way up the tallest, the columns between the clusters are free of flame.
+            for y in (base - up / 2)..=(base - up / 4) {
+                for x in [130, 150] {
+                    assert!(
+                        !flaming(c.get(x, y).unwrap_or_default()),
+                        "k={k} n={n} ({x},{y})"
+                    );
+                }
             }
         }
     }
@@ -47,20 +99,20 @@ fn a_tongue_of_flame_is_gold_at_the_heart_and_red_at_the_edge_and_tip() {
     let view = View::new(2);
     let mut c = canvas(&view, BLACK);
     flame(&mut c, (50, 80), (2, 9), 2);
-    // Rows from the foot up: 5 wide for 3 rows, 3 wide for 2, 3 wide leaning right for 2,
-    // then the 1 pixel tip for 2 rows.
+    // Rows from the foot up: 5 wide for 2 rows, 3 wide for 4, then the 1 pixel tip for 3
+    // rows. The lower third stands upright; the tip leans one pixel right.
     let row = |c: &Canvas, y: i32| -> Vec<i32> {
         (40..60).filter(|&x| c.get(x, y) != Some(BLACK)).collect()
     };
-    for y in 78..=80 {
+    for y in 79..=80 {
         assert_eq!(row(&c, y), [48, 49, 50, 51, 52], "y={y}");
     }
-    assert_eq!(row(&c, 77), [49, 50, 51]);
-    assert_eq!(row(&c, 76), [49, 50, 51]);
-    assert_eq!(row(&c, 75), [50, 51, 52]);
-    assert_eq!(row(&c, 74), [50, 51, 52]);
-    assert_eq!(row(&c, 73), [51]);
-    assert_eq!(row(&c, 72), [51]);
+    for y in 75..=78 {
+        assert_eq!(row(&c, y), [49, 50, 51], "y={y}");
+    }
+    for y in 72..=74 {
+        assert_eq!(row(&c, y), [51], "y={y}");
+    }
     assert!(row(&c, 71).is_empty() && row(&c, 81).is_empty());
     assert_eq!(c.get(50, 80), Some(FLAME[0]));
     assert_eq!(
@@ -68,10 +120,13 @@ fn a_tongue_of_flame_is_gold_at_the_heart_and_red_at_the_edge_and_tip() {
         Some(FLAME[1]),
         "the outside is a tier cooler"
     );
+    assert_eq!(c.get(51, 80), Some(FLAME[0]));
+    assert_eq!(c.get(50, 79), Some(FLAME[0]), "gold to the second row");
+    assert_eq!(c.get(50, 78), Some(FLAME[1]));
     assert_eq!(c.get(50, 77), Some(FLAME[1]), "the body");
     assert_eq!(c.get(49, 77), Some(FLAME[2]), "the edge");
-    assert_eq!(c.get(51, 75), Some(FLAME[1]));
-    assert_eq!(c.get(52, 75), Some(FLAME[2]));
+    assert_eq!(c.get(50, 75), Some(FLAME[1]));
+    assert_eq!(c.get(51, 75), Some(FLAME[2]));
     assert_eq!(c.get(51, 72), Some(FLAME[2]), "the tip is red");
     let mut left = canvas(&view, BLACK);
     flame(&mut left, (50, 80), (1, 4), -2);
@@ -80,6 +135,30 @@ fn a_tongue_of_flame_is_gold_at_the_heart_and_red_at_the_edge_and_tip() {
     assert_eq!(lean(0, 2), -2);
     assert_eq!(lean(1, 2), 0);
     assert_eq!(lean(5, 1), 1);
+}
+
+#[test]
+fn a_tall_tongue_narrows_fast_and_trails_off_to_a_thin_tip() {
+    let view = View::new(2);
+    let mut c = canvas(&view, BLACK);
+    flame(&mut c, (50, 80), (3, 20), 0);
+    let width = |y: i32| (30..70).filter(|&x| c.get(x, y) != Some(BLACK)).count();
+    let widths: Vec<usize> = (61..=80).rev().map(width).collect();
+    assert_eq!(
+        widths,
+        [7, 7, 7, 5, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1]
+    );
+    assert_eq!(width(60), 0);
+    // A leaning tongue keeps its lower third where it stands.
+    let mut bent = canvas(&view, BLACK);
+    flame(&mut bent, (50, 80), (3, 20), 3);
+    for y in 74..=80 {
+        for x in 30..70 {
+            assert_eq!(c.get(x, y), bent.get(x, y), "({x},{y})");
+        }
+    }
+    assert_eq!(bent.get(52, 61), Some(FLAME[2]), "the tip is two out");
+    assert_eq!(bent.get(50, 61), Some(BLACK));
 }
 
 #[test]
@@ -133,7 +212,8 @@ fn the_main_tongue_is_as_high_as_the_written_rule_says() {
                     let roll = hash2(7, point, i32::midpoint(n, point % 2));
                     let mid = i32::from(point == 2);
                     let rolled = i32::try_from(roll % 5).unwrap_or(0);
-                    let tall = (k * (4 + mid + rolled) * grown / 512).max(2);
+                    let per_cent = 40 + 8 * mid + 4 * rolled;
+                    let tall = (rise(&view) * per_cent * grown / 25_600).max(2);
                     assert_eq!(
                         flame_top(&c, k, x),
                         Some(base - tall + 1),
@@ -171,25 +251,37 @@ fn a_fire_that_has_just_caught_is_small_and_grows_for_a_second_and_a_half() {
 fn firelight_falls_on_what_stands_round_a_flame_and_is_steady() {
     let view = View::new(2);
     let base = deck(&view);
-    let c = fire(2, 5_000, 0);
-    let beside = c.get(140 + 5, base - 3).unwrap_or_default();
-    assert!(beside.r > 15 && beside.r > 2 * beside.b, "{beside:?}");
+    let ticks: Vec<Canvas> = (0..10).map(|n| fire(2, 5_000, at_ms(n * 200))).collect();
+    // Where no flame, spark or puff ever lands in the ten ticks, a pixel keeps its colour:
+    // the light does not shimmer, so only the flames' own cells are rewritten. The upright
+    // feet of the flames are steady too, and are not light.
+    let mut steady = Vec::new();
+    for y in 0..150 {
+        for x in 0..150 {
+            let first = ticks[0].get(x, y).unwrap_or_default();
+            if first != BLACK && !flaming(first) && ticks.iter().all(|c| c.get(x, y) == Some(first))
+            {
+                steady.push((x, y, first));
+            }
+        }
+    }
+    assert!(steady.len() > 150, "{} steady lit pixels", steady.len());
+    // They are warm, and not bright: a dim orange added to the dark.
+    for &(x, y, p) in &steady {
+        assert!(p.r > p.g && p.g > p.b && p.r < 150, "({x},{y}) {p:?}");
+    }
+    // The light climbs the sails: lit pixels stand well above the deck.
+    assert!(steady.iter().any(|&(_, y, _)| y < base - rise(&view) / 3));
     let reach = view.len(fx(7), 3);
     assert_eq!(
-        c.get(140, base - 3 - reach - 12),
-        Some(BLACK),
-        "no light far above"
+        ticks[0].get(140, 150 - rise(&view) - reach - 40),
+        Some(BLACK)
     );
-    // The light at a point no flame, spark or puff crosses is the same at every tick: only
-    // the flames move, so the cells round them are not rewritten.
-    let light = |ms: i32| {
-        fire(2, 5_000, at_ms(ms))
-            .get(140 - 3, base + 2)
-            .unwrap_or_default()
-    };
-    let levels: Vec<Rgb> = (0..10).map(|n| light(n * 200)).collect();
-    assert!(levels.iter().all(|l| *l == levels[0]), "{levels:?}");
-    assert!(levels[0].r > 0 && levels[0].r < 110, "{levels:?}");
+    assert_eq!(
+        ticks[0].get(250, base - 5),
+        Some(BLACK),
+        "none far to the side"
+    );
 }
 
 /// The pixels a puff of smoke `ms` into its life lights on black, scanned row by row, and the

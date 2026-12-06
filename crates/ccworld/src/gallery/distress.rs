@@ -30,8 +30,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             seconds, until the session works again and the fire goes out.",
         check: &[
             "the flare is obvious and red, and rises well above the masts before it falls",
-            "the ship then burns where it lies, with three flames, rising smoke and a glow on the water",
-            "the ship never burns down or loses its shape: hull, masts and sails stay as they were",
+            "the ship then burns where it lies, with three clusters of flame that climb the sails, rising smoke and a glow on the water",
+            "the ship never burns down or loses its shape: hull, masts and sails stay as they were, with bare sail between the flames",
             "the fire stops when the session works again",
             "no spotlight falls on the burning ship",
         ],

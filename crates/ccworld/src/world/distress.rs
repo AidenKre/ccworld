@@ -26,7 +26,7 @@ const STEP_MS: u64 = 200;
 /// Steps before the fire repeats: 4 s, which with the smoke's cycle divides the scene
 /// clock's wrap.
 const STEPS: u64 = 20;
-/// The strength of the firelight on the water; beside a flame the hull gets half as much again.
+/// The strength of the firelight on the water; beside a flame the hull and sails get half as much again.
 const LIGHT: i32 = 86;
 /// How long a fire that has just caught takes to reach its full height.
 const CATCH_MS: u64 = 1_600;
@@ -68,14 +68,16 @@ fn alpha(a: i32) -> u16 {
 }
 
 /// Draws the fire of the burning ship `drawn` for an error first seen `error_ms` ago, at
-/// scene time `t`: three clusters of flame that flicker, a spark and a puff of smoke that
-/// climb from each, and firelight on the ship and the water. The light only adds to the
-/// picture; flames, sparks and smoke cover what stands behind them. Draws nothing before
-/// `FIRE_FROM_MS`, and the fire grows to full height over `CATCH_MS` after it.
+/// scene time `t`: three clusters of tall flame that stand on the deck and climb the sails
+/// to about half their height, a spark and a puff of smoke that rise from each, and firelight
+/// on the ship and the water. The light only adds to the picture; flames, sparks and smoke
+/// cover what stands behind them, and bare sail shows between the clusters. Draws nothing
+/// before `FIRE_FROM_MS`, and the fire grows to full height over `CATCH_MS` after it.
 ///
 /// What changes from tick to tick is kept small, because every changed cell is written to
-/// the terminal: the firelight is steady, and each cluster takes a new shape on every second
-/// tick, the middle one on the ticks between the outer two, so some flame moves every tick.
+/// the terminal: the firelight is steady, the feet of the flames do not move, and each
+/// cluster takes a new shape on every second tick, the middle one on the ticks between the
+/// outer two, so some flame moves every tick.
 pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, error_ms: u64, t: Fx) {
     if error_ms < FIRE_FROM_MS {
         return;
@@ -87,17 +89,21 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
     let caught = (error_ms - FIRE_FROM_MS).min(CATCH_MS);
     let grown = 96 + i32::try_from(caught * 160 / CATCH_MS).unwrap_or(160);
     let k = view.k.max(1);
+    // The deck: 6 to 8 rows above the waterline at k = 2, 4 to 6 at k = 1.
+    let base = drawn.waterline - view.len(fx(7), 3);
+    // From the deck to the top of the sprite: the flames are a share of it, so they climb the
+    // sails of a sloop and of a ship alike.
+    let rise = (base - drawn.top).max(4 * k);
     let fires: Vec<Fire> = (1..=3)
         .map(|point| {
             let roll = hash2(key, point, i32::midpoint(step, point % 2));
-            // Half-pixels at k = 1: the main tongue is 2 to 4 rows high there, 4 to 9 at k = 2.
-            let high = 4 + i32::from(point == 2) + i32::try_from(roll % 5).unwrap_or(0);
+            // Per cent of the rise: 40 to 56 at the ends of the box, 48 to 64 in the middle.
+            let high = 40 + 8 * i32::from(point == 2) + 4 * i32::try_from(roll % 5).unwrap_or(0);
             Fire {
                 x: drawn.x0 + (drawn.x1 - drawn.x0) * point / 4,
-                // The deck: 6 to 8 rows above the waterline at k = 2, 4 to 6 at k = 1.
-                base: drawn.waterline - view.len(fx(7), 3),
-                tall: (k * high * grown / 512).max(2),
-                full: k * (7 + i32::from(point == 2)) * grown / 512,
+                base,
+                tall: (rise * high * grown / 25_600).max(2),
+                full: rise * (52 + 8 * i32::from(point == 2)) * grown / 25_600,
                 roll,
                 point,
             }
@@ -108,7 +114,12 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
         // The streak on the water shifts on every fourth tick: water glints slower than flame.
         let glint = hash2(key, f.point, -1 - step / 4);
         water_glow(c, view, (f.x, drawn.waterline), light, glint);
-        firelight(c, (f.x, f.base - f.full / 2), view.len(fx(7), 3), light);
+        // Two discs, a third and two thirds of the way up, so the sails above the deck catch
+        // the glow as well as the hull.
+        for third in [1, 2] {
+            let at = (f.x, f.base - f.full * third / 3);
+            firelight(c, at, view.len(fx(7), 3), light * 3 / 4);
+        }
     }
     for f in &fires {
         // A puff moves on every second tick, each fire's on its own tick, a second apart.
@@ -117,16 +128,21 @@ pub fn paint_fire(c: &mut Canvas, view: &View, drawn: &DrawnShip, key: u64, erro
         smoke(c, view, (f.x, f.base - f.full), beat + lag * 1_000);
     }
     for f in &fires {
-        // A lower tongue beside the main one fills the cluster out.
-        let side = if f.point == 2 { -k - 1 } else { k + 1 };
-        let low = (f.tall / 2).max(1);
-        flame(
-            c,
-            (f.x + side, f.base),
-            ((k + 1) / 2, low),
-            lean(f.roll >> 12, k),
-        );
-        flame(c, (f.x, f.base), (k, f.tall), lean(f.roll >> 8, k));
+        // Two lower tongues stand beside the main one, three fifths and two fifths as high, so
+        // a cluster is a ragged crown and not a column: the inner one leans towards the middle
+        // of the ship's box and the other away from it.
+        let side = if f.point == 2 { -1 } else { 1 };
+        let (reach, wide) = (k + 1, k);
+        let (inner, outer) = ((f.tall * 3 / 5).max(1), (f.tall * 2 / 5).max(1));
+        let bend = k + f.tall / 12;
+        let tongues = [
+            (-side * reach, outer, f.roll >> 16, wide / 2),
+            (side * reach, inner, f.roll >> 12, wide / 2),
+            (0, f.tall, f.roll >> 8, wide),
+        ];
+        for (dx, tall, roll, wide) in tongues {
+            flame(c, (f.x + dx, f.base), (wide, tall), lean(roll, bend));
+        }
         let seed = hash2(key, f.point, i32::MAX);
         spark(c, k, (f.x, f.base - f.full), seed, step);
     }
@@ -170,16 +186,23 @@ fn lean(roll: u32, k: i32) -> i32 {
 }
 
 /// One tongue of flame standing on `foot`: `size` is how many pixels it reaches to each side
-/// at its foot and how many rows high it is. It narrows to one pixel at its tip, which leans
-/// `lean` pixels aside. Gold at the heart, orange round it, red at the edge and the tip.
+/// at its foot and how many rows high it is. It narrows quickly at first and then drags out to
+/// one pixel at its tip, which leans `lean` pixels aside: the lower third stands upright and
+/// only the rest bends, so the foot does not need rewriting when the tongue sways. Gold at the
+/// foot, orange above it, red at the edge and the tip.
 fn flame(c: &mut Canvas, foot: (i32, i32), size: (i32, i32), lean: i32) {
     let (wide, tall) = size;
+    let upright = tall / 3;
     for i in 0..tall {
-        let half = (2 * wide * (tall - i) + tall) / (2 * tall);
-        let mid = foot.0 + lean * i / tall;
+        let left = tall - i;
+        let half = (wide * left * (tall + left) + tall * tall) / (2 * tall * tall);
+        let mid = foot.0 + lean * (i - upright).max(0) / (tall - upright);
         for dx in -half..=half {
             let outer = i32::from(2 * dx.abs() > half);
-            let tier = usize::try_from((i * 3 / tall + outer).min(2)).unwrap_or(2);
+            // Gold in the lowest fifth, orange to three fifths, red above.
+            let heat = i * 5 / tall;
+            let cool = i32::from(heat > 0) + i32::from(heat > 2) + outer;
+            let tier = usize::try_from(cool.min(2)).unwrap_or(2);
             c.set(mid + dx, foot.1 - i, FLAME[tier]);
         }
     }
