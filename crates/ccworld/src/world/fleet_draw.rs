@@ -359,7 +359,8 @@ fn ship_on_sea(
     let bob = if draw.fx.frozen_ms.is_some() {
         0
     } else {
-        round(mul(179 * view.k, sin(mul(time, 538) + draw.phase)))
+        // 402 is one turn (1608) every 4 s: a slow swell, which divides the scene clock's wrap.
+        round(mul(179 * view.k, sin(mul(time, 402) + draw.phase)))
     };
     let mid = 3 + built.len / 2;
     let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
