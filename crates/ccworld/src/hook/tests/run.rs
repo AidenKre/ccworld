@@ -152,6 +152,16 @@ fn a_payload_nested_past_the_json_depth_still_appends_its_header() {
 }
 
 #[test]
+fn valid_json_refused_for_its_own_fields_does_not_fall_back_to_a_nested_header() {
+    let st = State::new();
+    let text = r#"{"tool_input":{"session_id":"s2"},"session_id":"../x","hook_event_name":"Stop"}"#;
+    assert!(parse(text).is_ok());
+    st.run_text(text);
+    st.run_text(r#"{"tool_input":{"session_id":"s2"},"session_id":"s1"}"#);
+    assert_eq!(st.event_files(), Vec::<String>::new());
+}
+
+#[test]
 fn garbage_or_an_unsafe_session_writes_nothing() {
     let st = State::new();
     st.run(&mut &b"\xff\x00{{{ not json"[..]);
