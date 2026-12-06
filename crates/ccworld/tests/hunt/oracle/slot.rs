@@ -40,6 +40,8 @@ pub(super) struct Slot {
     /// When the last event came for the slot while no session was there, for the queue the
     /// app keeps; 0 when none waits.
     pub(super) queued: u64,
+    /// When the session last changed state, in milliseconds on the run's clock.
+    pub(super) since: u64,
 }
 
 impl Slot {
@@ -59,12 +61,23 @@ impl Slot {
             unread: 0,
             lines: 0,
             queued: 0,
+            since: 0,
         }
     }
 
     /// The state the session shows, when it is there.
     pub(super) fn state(&self) -> Option<State> {
         self.m.as_ref().map(|m| m.state)
+    }
+
+    /// Every state the session may show another's label with: its own, and while the screen
+    /// still follows it, the ones its window has shown.
+    pub(super) fn shown(&self) -> Vec<State> {
+        let mut all: Vec<State> = self.state().into_iter().collect();
+        if self.wait > 0 {
+            all.extend(&self.seen);
+        }
+        all
     }
 }
 
@@ -86,6 +99,9 @@ pub(super) struct Ghost {
     pub(super) ticks: u32,
     /// Whether the app may keep state that a restart inherits (a rate limit's wait, a limit).
     pub(super) inherits: bool,
+    /// The states the session may have been shown in when it left, which a restart in the same
+    /// slot and name may still find on the screen.
+    pub(super) states: Vec<State>,
 }
 
 /// The agent and kind of event `ev` is, for the session `s`, noting the call it names.
