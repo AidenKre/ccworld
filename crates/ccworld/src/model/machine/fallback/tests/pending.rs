@@ -67,3 +67,40 @@ fn a_stop_older_than_the_pending_rate_limit_does_not_cancel_it() {
         )
     );
 }
+
+#[test]
+fn a_stop_at_the_same_instant_as_the_rate_limit_does_not_cancel_it() {
+    let polls = [
+        "5000 busy - | 5000 StopFailure e=rate_limit",
+        "6000 busy - | 5000 Stop",
+        "65000 busy -",
+    ];
+    assert_eq!(
+        ends(&polls),
+        (
+            activity("error:rate_limit:5000"),
+            transitions("errored:rate_limit:5000")
+        )
+    );
+}
+
+#[test]
+fn a_resumed_session_is_not_replaced_by_an_older_pending_rate_limit() {
+    let polls = [
+        "1000 busy - | 1000 StopFailure e=rate_limit",
+        "10000 busy - | 10000 SessionStart s=resume",
+        "61000 busy -",
+    ];
+    assert_eq!(ends(&polls), (activity("anchored:10000"), vec![]));
+}
+
+#[test]
+fn an_older_transcript_error_does_not_cancel_a_newer_hooked_rate_limit() {
+    let polls = [
+        "3500 busy - | | err=3000:overloaded line=3000",
+        "5000 busy - | 5000 StopFailure e=rate_limit | err=3000:overloaded line=3000",
+        "65000 busy - | | err=3000:overloaded line=3000",
+    ];
+    let (end, _) = ends(&polls);
+    assert_eq!(end, activity("error:rate_limit:5000"));
+}

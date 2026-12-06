@@ -149,10 +149,6 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         t.pending_rate_limit = Some(ev.ts_ms);
         return;
     }
-    // A later turn end settles the session; the older rate limit's minute must not undo it.
-    if t.pending_rate_limit.is_some_and(|p| p <= ev.ts_ms) {
-        t.pending_rate_limit = None;
-    }
     t.answers(&None).end(ev.ts_ms);
     if ev.event == "StopFailure" {
         let message = ev
