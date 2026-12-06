@@ -388,5 +388,5 @@ fn a_rename_of_a_ship_the_cap_would_drop_keeps_it_in_view() {
     w.sees(PANEL_ROW + 1, "rename pier01: pier01x");
     w.press(Key::Enter);
     w.advance(1_000);
-    assert_eq!(w.names_on_disk().get(&sid(1)).map(String::as_str), Some("pier01x"));
+    assert_eq!(w.names_on_disk().get(&sid(1)), Some("pier01x"));
 }
