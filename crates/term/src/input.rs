@@ -177,6 +177,9 @@ fn escape(buf: &[u8]) -> Step {
             Some(&b) if (0x40..=0x7e).contains(&b) => Step::Took(3, arrow(b).map(Input::Key)),
             Some(_) => key(Key::Esc),
         },
+        // Alt+key is ESC and the key in one read; it is neither Esc nor that key. A real Esc
+        // reaches here alone and is flushed after a pause.
+        Some(&b) if b != ESC && b.is_ascii() => Step::Took(2, None),
         Some(_) => key(Key::Esc),
     }
 }
