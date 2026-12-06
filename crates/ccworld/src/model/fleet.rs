@@ -55,6 +55,8 @@ pub struct Fleet {
     custom: BTreeMap<String, String>,
     /// Renames moved to a new id since the last `take_carried`.
     carried: Vec<(String, String)>,
+    /// Ids a process took over from its old one since the last `take_restarted`.
+    restarted: Vec<(String, String)>,
     usage: Option<Usage>,
     plan_limit: Option<PlanLimit>,
     hooks: bool,
@@ -213,6 +215,12 @@ impl Fleet {
         std::mem::take(&mut self.carried)
     }
 
+    /// The session ids a live process replaced (`/clear`, `/resume`) since the last call, as
+    /// (old id, new id), oldest first; the caller moves what it holds for the old id.
+    pub fn take_restarted(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.restarted)
+    }
+
     /// The pid of live session `id`.
     #[must_use]
     pub fn pid_of(&self, id: &str) -> Option<u32> {
@@ -265,6 +273,7 @@ impl Fleet {
         for f in self.files.values() {
             if let Some(was) = old.get(&f.pid).filter(|was| **was != f.session_id) {
                 self.previous.insert(f.pid, was.clone());
+                self.restarted.push((was.clone(), f.session_id.clone()));
             }
         }
         let live = &self.files;
