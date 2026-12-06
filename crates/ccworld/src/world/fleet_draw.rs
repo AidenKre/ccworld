@@ -24,9 +24,9 @@ use super::sweep::swept_look;
 
 /// How long a signal flag takes to run up its halyard when a ship first shows it.
 pub const HOIST_MS: i64 = 1_400;
-/// The fold in a flag's cloth moves on one pose this often; the four poses make 1.6 s, which
+/// The fold in a flag's cloth moves on one pose this often; the four poses make 2.4 s, which
 /// divides the scene clock's wrap.
-const RIPPLE_MS: i64 = 400;
+const RIPPLE_MS: i64 = 600;
 
 /// Shadow under the hull.
 const SHADOW: Rgb = Rgb::new(2, 6, 16);
@@ -393,12 +393,7 @@ fn ship_on_sea(
     };
     paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {
-        // On the waterline of this frame, so the fire rises and falls with the hull.
-        let afloat = DrawnShip {
-            waterline: placed.wl,
-            ..drawn
-        };
-        paint_fire(canvas, view, &afloat, draw.key, ms, time);
+        paint_fire(canvas, view, &drawn, draw.key, ms, time);
     }
     glow(canvas, view, &placed, &built.lanterns);
     drawn
