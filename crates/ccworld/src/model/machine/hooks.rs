@@ -139,6 +139,11 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         t.pending_rate_limit = Some(ev.ts_ms);
         return;
     }
+    // The poll's transcript rules put a held plan limit back at once, so an error here would
+    // be notified (R50) for a state that is never shown.
+    if ev.event == "StopFailure" && t.plan_limit.is_some() {
+        return;
+    }
     t.answers(&None).end(ev.ts_ms);
     if ev.event == "StopFailure" {
         let message = ev
