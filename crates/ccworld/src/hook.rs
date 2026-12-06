@@ -7,9 +7,7 @@ use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::path::Path;
 
-use ccworld_json::parse;
-
-use crate::claude::hook_input::{event_from_hook_json, scan_agent_id, scan_header};
+use crate::claude::hook_input::{event_from_hook_json, is_json, scan_agent_id, scan_header};
 use crate::events::reader::prune_dir;
 use crate::events::{self, EventLine};
 use crate::sys;
@@ -77,9 +75,10 @@ fn read_event(stdin: &mut dyn Read, now_ms: u64) -> Option<EventLine> {
         let text = String::from_utf8_lossy(&buf);
         // Only a parser refusal falls back: valid JSON the validation rejected must write
         // nothing, or a nested `session_id` could stand in for the refused top-level one.
-        return match parse(&text) {
-            Ok(_) => event_from_hook_json(&text, now_ms),
-            Err(_) => header_event(&buf, now_ms),
+        return if is_json(&text) {
+            event_from_hook_json(&text, now_ms)
+        } else {
+            header_event(&buf, now_ms)
         };
     }
     let rest = MAX_DRAIN - buf.len() as u64;
