@@ -31,7 +31,7 @@ pub struct SessionFile {
     pub pid: u32,
     /// Session id.
     pub session_id: String,
-    /// Working directory.
+    /// Working directory as written, for building paths; clean it before drawing it.
     pub cwd: PathBuf,
     /// Name given to the session.
     pub name: Option<String>,
@@ -56,8 +56,10 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
         .ok()
         .filter(|&p| p > 0)?;
     let session_id = v.get("sessionId")?.as_str()?;
-    let cwd = text::clean(v.get("cwd")?.as_str()?);
-    if cwd.is_empty() || !events::valid_session_id(session_id) {
+    // Kept as written: Claude Code derives its project directory and settings paths from the
+    // raw cwd, so a cleaned one points elsewhere. The fleet cleans it for display.
+    let cwd = v.get("cwd")?.as_str()?;
+    if text::clean(cwd).is_empty() || !events::valid_session_id(session_id) {
         return None;
     }
     let text_of = |k: &str| v.get(k).and_then(Value::as_str).map(text::clean);
@@ -294,13 +296,27 @@ mod tests {
     }
 
     #[test]
+    fn cwd_keeps_the_bytes_a_path_lookup_needs() {
+        let dir = TempDir::new("sess-cwd");
+        // A combining accent: display cleaning drops it, but Claude Code's directory name
+        // keeps one `-` for it.
+        let raw = "/w/Cafe\u{301}";
+        let json = format!(r#"{{"pid":7,"sessionId":"a","cwd":"{raw}"}}"#);
+        let s = parse_session(&json).unwrap();
+        assert_eq!(s.cwd, PathBuf::from(raw));
+        dir.write("projects/-w-Cafe-/a.jsonl", "{}");
+        let found = transcript_candidates(&dir.path().join("projects"), &s.cwd, "a");
+        assert!(found.iter().any(|p| p.is_file()), "{found:?}");
+    }
+
+    #[test]
     fn external_text_is_cleaned() {
         let s = parse_session(
             "{\"pid\":7,\"sessionId\":\"a\",\"cwd\":\"/s\\u001b[31mx\\u0007\",\
              \"name\":\"a\\u001b[0mb\\u0000\",\"nameSource\":\"u\\u0007\"}",
         )
         .unwrap();
-        assert_eq!(s.cwd, PathBuf::from("/s[31mx"));
+        assert_eq!(s.cwd, PathBuf::from("/s\u{1b}[31mx\u{7}"));
         assert_eq!(s.name.as_deref(), Some("a[0mb"));
         assert_eq!(s.name_source.as_deref(), Some("u"));
         let empty = r#"{"pid":7,"sessionId":"a","cwd":"\u001b\u0007"}"#;

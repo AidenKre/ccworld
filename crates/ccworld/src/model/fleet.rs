@@ -13,6 +13,9 @@ mod tests;
 mod tests_view;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
+
+use crate::text;
 
 use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
@@ -339,12 +342,17 @@ impl Fleet {
 
     /// Display names of the live sessions, by id.
     fn names(&self) -> BTreeMap<String, String> {
+        let cwds: BTreeMap<&String, PathBuf> = self
+            .files
+            .iter()
+            .map(|(id, f)| (id, display_cwd(f)))
+            .collect();
         let inputs: Vec<NameInput> = self
             .files
             .iter()
             .map(|(id, f)| NameInput {
                 id,
-                cwd: &f.cwd,
+                cwd: &cwds[id],
                 claude_name: f.name.as_deref(),
                 name_source: f.name_source.as_deref(),
                 branch: self.facts.get(id).and_then(|x| x.branch.as_deref()),
@@ -373,7 +381,7 @@ impl Fleet {
         Some(Session {
             id: id.to_owned(),
             pid: file.pid,
-            cwd: file.cwd.clone(),
+            cwd: display_cwd(file),
             name: names.get(id).cloned().unwrap_or_default(),
             activity: tracker.activity().clone(),
             model: facts.and_then(|f| f.model.clone()),
@@ -396,6 +404,11 @@ impl Fleet {
 }
 
 /// When a transition happened, for ordering those of several sessions.
+/// The session's working directory as it may be stored and drawn (R22).
+fn display_cwd(file: &SessionFile) -> PathBuf {
+    PathBuf::from(text::clean(&file.cwd.to_string_lossy()))
+}
+
 fn since_ms(t: &Transition) -> u64 {
     match t {
         Transition::Blocked { since_ms, .. }
