@@ -5,6 +5,8 @@
 //! Must not know: how a run is driven (clock, files, hooks), or the app's types. A rule sees
 //! the bytes written, what the model says (`Known`) and the sizes the app reports.
 
+#[cfg(test)]
+mod anchored_tests;
 mod flow;
 mod place;
 #[cfg(test)]
