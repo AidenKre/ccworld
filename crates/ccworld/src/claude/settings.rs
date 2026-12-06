@@ -198,18 +198,44 @@ fn install_event(
     log: &mut Log,
 ) {
     let mut found = false;
-    for handler in groups.iter_mut().filter_map(handlers_mut).flatten() {
-        if is_ours(handler) {
+    let mut moved = false;
+    groups.retain_mut(|group| {
+        let right = matcher_fits(group, matcher);
+        let Some(handlers) = handlers_mut(group) else {
+            return true;
+        };
+        if !right {
+            // A handler under another matcher never sees the events it needs, and the
+            // matcher belongs to the user's other handlers in that group, so ours moves out.
+            let before = handlers.len();
+            handlers.retain(|h| !is_ours(h));
+            let taken = handlers.len() != before;
+            moved |= taken;
+            return !(taken && handlers.is_empty());
+        }
+        for handler in handlers.iter_mut().filter(|h| is_ours(h)) {
             found = true;
             if refresh(handler, cmd) {
                 log.changes.push(format!("update hook {event}: {cmd}"));
             }
         }
-    }
+        true
+    });
     if !found {
         groups.push(new_group(matcher, cmd));
-        let note = format!("add hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)");
+        let verb = if moved { "move" } else { "add" };
+        let note = format!("{verb} hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)");
         log.changes.push(note);
+    }
+}
+
+/// True if `group` selects exactly the events `wanted` asks for; Claude Code reads a missing
+/// matcher, `""` and `"*"` alike as "all".
+fn matcher_fits(group: &Value, wanted: Option<&str>) -> bool {
+    let have = group.get("matcher").and_then(Value::as_str);
+    match wanted {
+        Some(_) => have == wanted,
+        None => matches!(have, None | Some("" | "*")),
     }
 }
 
