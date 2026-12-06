@@ -229,14 +229,17 @@ fn hook_step(ev: Ev) -> Step {
 }
 
 /// Runs `steps` in a real case, then writes `count` identical notices to its terminal as if
-/// the app had sent them, and says what the next tick's rules said. The first of them is
-/// covered by the first entry, so a run of n entries allows n notices that are the same.
+/// the app had sent them, after the notices the app itself sends for `steps`, and says what the
+/// next tick's rules said. Each notice needs an entry of its own, so a run of n entries allows
+/// n notices in all.
 fn rule_5_after(steps: &[Step], count: usize) -> Result<(), String> {
     let mut case = Case::new();
     case.tick(start())?;
     for step in steps {
         case.apply(step)?;
     }
+    // The held notices of the app itself go out first; they count as entries' notices too.
+    case.apply(&Step::Wait(2_000))?;
     for i in 0..count {
         let n = ccworld_term::Notification {
             id: format!("ccw-{i}"),
@@ -251,36 +254,54 @@ fn rule_5_after(steps: &[Step], count: usize) -> Result<(), String> {
 }
 
 #[test]
-fn a_second_stop_on_a_done_session_is_no_new_event_for_rule_5() {
+fn a_second_request_on_a_blocked_session_is_no_new_event_for_rule_5() {
     let once = [
         Step::Start { slot: 0, name: 0 },
         hook_step(Ev::Prompt),
-        hook_step(Ev::Stop),
+        hook_step(Ev::Permission),
     ];
-    let twice = [once.as_slice(), &[hook_step(Ev::Stop)]].concat();
-    // One entry covers one notice; a second Stop on the done session adds no entry, so a
-    // second identical notice for it is a repeat.
-    assert_eq!(rule_5_after(&twice, 1), Ok(()));
-    let err = rule_5_after(&twice, 3).expect_err("a second stop is not a new event");
+    let twice = [once.as_slice(), &[hook_step(Ev::Permission)]].concat();
+    // One entry covers the one notice the app sends; a second request on the blocked session
+    // adds no entry, so a second notice for it has none.
+    assert_eq!(rule_5_after(&twice, 0), Ok(()));
+    let err = rule_5_after(&twice, 1).expect_err("a second request is not a new event");
     assert!(err.starts_with("rule 5"), "{err}");
-    // A real second turn is one.
+    // A real second block is one.
     let again = [
         once.as_slice(),
-        &[hook_step(Ev::Prompt), hook_step(Ev::Stop)],
+        &[hook_step(Ev::Resolve), hook_step(Ev::Permission)],
     ]
     .concat();
-    assert_eq!(rule_5_after(&again, 2), Ok(()));
+    assert_eq!(rule_5_after(&again, 0), Ok(()));
+    assert!(rule_5_after(&again, 1).is_err());
+}
+
+#[test]
+fn a_finished_turn_sends_no_notice_so_it_allows_no_repeat() {
+    // R50: only Blocked and Error notify, so a second turn's end is no event.
+    let turns = [
+        Step::Start { slot: 0, name: 0 },
+        hook_step(Ev::Prompt),
+        hook_step(Ev::Stop),
+        hook_step(Ev::Prompt),
+        hook_step(Ev::Stop),
+    ];
+    assert_eq!(rule_5_after(&turns, 0), Ok(()));
+    let err = rule_5_after(&turns, 1).expect_err("a finished turn is no event");
+    assert!(err.starts_with("rule 5"), "{err}");
 }
 
 #[test]
 fn a_lost_oracle_counts_each_step_that_can_notify() {
     let steps = [
         Step::Start { slot: 0, name: 0 },
-        Step::Jump(5),
+        Step::Dir(DirMode::ReadOnly),
         hook_step(Ev::Stop),
         hook_step(Ev::Stop),
     ];
     assert_eq!(rule_5_after(&steps, 2), Ok(()));
+    let err = rule_5_after(&steps, 3).expect_err("two steps allow two notices");
+    assert!(err.starts_with("rule 5"), "{err}");
 }
 
 #[test]
@@ -293,6 +314,7 @@ fn a_notice_repeated_across_a_resize_still_breaks_rule_5() {
     .unwrap();
     let mut case = Case::new();
     case.tick(start()).unwrap();
+    case.watch.enter();
     case.term.writes.push(notice.clone());
     case.tick(start() + 200).unwrap();
     case.apply(&Step::Resize(60, 20)).unwrap();

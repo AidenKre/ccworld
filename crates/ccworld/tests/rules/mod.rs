@@ -8,6 +8,8 @@
 #[cfg(test)]
 mod anchored_tests;
 mod flow;
+#[cfg(test)]
+mod notice_tests;
 mod place;
 #[cfg(test)]
 mod set_tests;
@@ -264,7 +266,7 @@ impl Watch {
         }
         let mut sent = self.earlier.clone();
         sent.extend_from_slice(self.screen.notices());
-        flow::one_notice_per_event(&sent, self.reentries)?;
+        flow::one_notice_per_event(&sent, self.reentries, self.by_input)?;
         self.frame_budget()?;
         flow::bounded(tick.sizes, tick.known.map(|k| shown::ranges(k).0))
     }

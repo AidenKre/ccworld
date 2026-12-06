@@ -468,10 +468,7 @@ impl Oracle {
                 s.since = now;
                 s.seen.extend([was, m.state]);
                 s.wait = s.wait.max(HOOK_TICKS);
-                entered |= matches!(
-                    m.state,
-                    State::Blocked | State::Done | State::Error | State::Limit
-                );
+                entered |= m.state.is_event();
             }
         }
         if let Some(why) = why {
