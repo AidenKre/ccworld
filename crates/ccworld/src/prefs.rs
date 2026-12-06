@@ -119,8 +119,15 @@ fn nothing_read(path: &Path) -> Found {
 }
 
 /// Where a write to `path` must go: `path` itself, or the file a link at `path` points to,
-/// even if that file does not exist yet.
+/// even if that file does not exist yet. A link in the directory part is followed too, so a
+/// config directory that is a link to a dotfiles directory is written in the real one.
 fn link_target(path: &Path) -> io::Result<PathBuf> {
+    // A missing directory stays as given: `ensure_private_dir` creates it.
+    let resolved = match (path.parent().map(fs::canonicalize), path.file_name()) {
+        (Some(Ok(dir)), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
+    };
+    let path = resolved.as_path();
     if !fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Ok(path.to_path_buf());
     }
