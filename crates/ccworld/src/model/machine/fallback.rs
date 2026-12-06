@@ -121,10 +121,11 @@ fn hit_limit(
     now_ms: u64,
     out: &mut Vec<Transition>,
 ) {
+    // A lifted limit still explains the StopFailure that is waiting on it.
+    t.pending_rate_limit = None;
     if now_ms >= reset_ms(quota.resets_at_s) {
         return;
     }
-    t.pending_rate_limit = None;
     if t.plan_limit.as_ref().map(|l| l.resets_at_s) != Some(quota.resets_at_s) {
         let limit = PlanLimit {
             window: quota.window.clone(),
