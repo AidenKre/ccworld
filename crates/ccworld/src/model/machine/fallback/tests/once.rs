@@ -336,3 +336,68 @@ fn a_hooked_quota_seen_after_its_stop_is_limited() {
     ];
     check("stop first", &polls, "limited:5000", "limit:5000", true);
 }
+
+#[test]
+fn a_failure_on_a_plan_limited_session_gives_no_errored() {
+    let polls = [
+        "2000 idle 1600 | | quota=1500",
+        "3000 idle 1600 | 3000 StopFailure e=unknown | quota=1500",
+        "3100 idle 1600 | 3100 StopFailure e=unknown | quota=1500",
+    ];
+    check("failure", &polls, "limited:1500", "limit:1500", true);
+}
+
+#[test]
+fn a_failure_after_the_plan_limit_lifted_is_an_error_again() {
+    let polls = [
+        "2000 idle 1600 | | quota=1500",
+        "100000 idle 1600",
+        "100100 idle 1600 | 100100 StopFailure e=unknown",
+    ];
+    check(
+        "lifted",
+        &polls,
+        "error:unknown:100100",
+        "limit:1500 errored:unknown:100100",
+        false,
+    );
+}
+
+#[test]
+fn a_failure_after_a_new_turn_under_a_held_plan_limit_is_an_error() {
+    let polls = [
+        "2000 idle 1600 | | quota=1500",
+        "3000 busy 2500 | 2500 UserPromptSubmit | quota=1500",
+        "4000 busy 2500 | 4000 StopFailure e=authentication_failed | quota=1500",
+    ];
+    check(
+        "new turn",
+        &polls,
+        "error:authentication_failed:4000",
+        "limit:1500 errored:authentication_failed:4000",
+        true,
+    );
+}
+
+#[test]
+fn a_failure_after_a_new_turn_closes_the_open_prompt() {
+    let polls = [
+        "2000 idle 1600 | | quota=1500",
+        "3000 busy 2500 | 2500 UserPromptSubmit | quota=1500",
+        "3500 busy 2500 | 3500 PermissionRequest t=Bash i=u1 | quota=1500",
+        "4000 busy 2500 | 4000 StopFailure e=authentication_failed | quota=1500",
+    ];
+    let (t, _) = run("busy", &polls);
+    assert_eq!(t.activity(), &activity("error:authentication_failed:4000"));
+    assert!(!t.has_block(&None));
+}
+
+#[test]
+fn a_stop_after_a_new_turn_under_a_held_plan_limit_is_done() {
+    let polls = [
+        "2000 idle 1600 | | quota=1500",
+        "3000 busy 2500 | 2500 UserPromptSubmit | quota=1500",
+        "4000 idle 3900 | 4000 Stop | quota=1500",
+    ];
+    check("stop", &polls, "done:4000", "limit:1500", true);
+}
