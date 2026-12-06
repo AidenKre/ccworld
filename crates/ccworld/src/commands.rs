@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, BufReader, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
@@ -299,6 +300,11 @@ fn bench(ctx: &mut Ctx, frames: u32, live_secs: Option<u32>) -> u8 {
         secs,
         ..LiveSpec::default()
     };
+    // `create` fails on a name that exists, so a directory or link another user planted at
+    // the predictable name is never written through nor removed.
+    if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&root) {
+        return fail(ctx, &format!("ccworld: live bench failed: {e}"));
+    }
     let result = run_live(&root, &spec, ctx.stdout);
     remove_all(&root);
     match result {
