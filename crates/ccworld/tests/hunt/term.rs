@@ -179,6 +179,9 @@ impl HuntTerm {
     /// answer is true; the same size changes nothing on the screen.
     pub(crate) fn resize(&mut self, cols: u16, rows: u16) -> bool {
         self.inputs.push_back(Input::Resize { cols, rows });
+        // The real adapter forgets the frame it showed on every resize report, even one that
+        // comes back to the old size, so the next frame is painted whole.
+        self.shown = None;
         if self.size == (cols, rows) {
             return false;
         }

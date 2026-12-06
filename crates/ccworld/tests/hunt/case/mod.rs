@@ -29,6 +29,7 @@ use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
 use ccworld_term::{Caps, Terminal};
 
+use super::cover::{Cover, Seen};
 use super::oracle::Oracle;
 use super::payload;
 use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, NAMES, SIZE, Step};
@@ -93,8 +94,18 @@ struct Case {
     /// The number of the question each session last asked; its answer carries the same id.
     asking: Vec<u32>,
     ticks: u64,
+    /// What the run reached, for the hunt's coverage report.
+    cover: Cover,
+    /// What the last tick showed, so that a row is counted when it is entered.
+    seen: Seen,
     /// Whether the run is over because the terminal refused a frame.
     over: bool,
+    /// Whether a crowd of ships sails at once, which is an event for the rule on changed cells.
+    sailing: bool,
+    /// The steps that made ships sail lately.
+    crowd: crowd::Crowd,
+    /// What the key of the step in hand must do to the app, as the model says (rule 10).
+    expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
     zone: Rc<Cell<u8>>,
     /// The run's clock as the `date` script sees it.
@@ -123,7 +134,7 @@ impl Case {
         let probe: Probe = Box::new(move |pids, _| {
             let gone = gone.borrow();
             let alive = pids.iter().filter(|p| !gone.contains(p));
-            alive.map(|&p| (p, born / 1000)).collect()
+            Some(alive.map(|&p| (p, born / 1000)).collect())
         });
         let (zone, clock) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(start())));
         let date = {
@@ -139,7 +150,7 @@ impl Case {
             started_ms: start(),
             date,
             prefs: PrefsFile::load(paths.prefs_file()),
-            uid: 0,
+            uid: fs::metadata(&tmp.0).map_or(0, |m| m.uid()),
             home: String::new(),
         });
         let mut term = HuntTerm::new(SIZE.0, SIZE.1);
@@ -164,7 +175,12 @@ impl Case {
             asked: 0,
             asking: vec![0; 64],
             ticks: 0,
+            cover: Cover::default(),
+            seen: Seen::default(),
             over: false,
+            sailing: false,
+            crowd: crowd::Crowd::default(),
+            expect_quit: None,
             zone,
             clock,
         };
@@ -242,6 +258,7 @@ impl Case {
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
+        persist::quits_agree(self.expect_quit.take(), self.app.quit_requested())?;
         if self.app.quit_requested() {
             // The app has ended and paints no more: what a resize in the same poll blanked is
             // never redrawn, and the run's end checks the terminal was given back.
@@ -259,17 +276,41 @@ impl Case {
             self.watch.enter();
         }
         self.ticks += 1;
+        self.observe(at);
+        let ice_moved = self.oracle.ice_moved();
         let known = self.oracle.known();
         self.watch.settings_open(self.app.settings_open());
         self.watch.all_focused(self.term.focus == FocusMode::Own);
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
             known: known.as_deref(),
-            event: leapt,
+            event: ice_moved || leapt || std::mem::take(&mut self.sailing),
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();
-        verdict
+        verdict.and_then(|()| self.kept())
+    }
+
+    /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
+    fn kept(&self) -> Result<(), String> {
+        let Some((sea_ice, notifications)) = self.oracle.persisted() else {
+            return Ok(());
+        };
+        let names = NamesFile::load(self.paths.names_file()).all();
+        let prefs = PrefsFile::load(self.paths.prefs_file()).prefs();
+        let want = persist::Expected {
+            sea_ice,
+            notifications,
+        };
+        persist::kept(&names, prefs.sea_ice, prefs.notifications, want)
+    }
+
+    /// Counts what this tick entered, for the coverage report.
+    fn observe(&mut self, at: u64) {
+        let states: Vec<_> = (0..64).map(|slot| self.oracle.state_of(slot)).collect();
+        let overlays = (self.app.settings_open(), self.app.flash(at).is_some());
+        let size = Terminal::size(&self.term);
+        self.seen.observe(&mut self.cover, &states, overlays, size);
     }
 
     /// Every step, then the terminal given back; the first rule broken is the answer.
@@ -301,12 +342,15 @@ pub(crate) struct Judged {
     pub(crate) tally: Tally,
     /// Runs in which the oracle gave up, by reason.
     pub(crate) lost: BTreeMap<&'static str, u64>,
+    /// What the runs reached.
+    pub(crate) cover: Cover,
 }
 
 impl Judged {
     /// These runs and `more` together.
     pub(crate) fn plus(mut self, more: Judged) -> Judged {
         self.tally = self.tally.plus(more.tally);
+        self.cover = self.cover.plus(more.cover);
         for (why, n) in more.lost {
             *self.lost.entry(why).or_insert(0) += n;
         }
@@ -320,10 +364,11 @@ thread_local! {
 }
 
 /// Adds a run's tally, and the reason its oracle gave up if it did, to this thread's.
-fn add_tally(tally: Tally, lost: Option<&'static str>) {
+fn add_tally(tally: Tally, lost: Option<&'static str>, cover: Cover) {
     let mut run = Judged {
         tally,
         lost: BTreeMap::new(),
+        cover,
     };
     if let Some(why) = lost {
         run.lost.insert(why, 1);
@@ -339,6 +384,16 @@ pub(crate) fn add_judged(run: Judged) {
     });
 }
 
+thread_local! {
+    /// Why the oracle of this thread's last run gave up, if it did.
+    static LOST: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Why the oracle of this thread's last run gave up, if it did.
+pub(crate) fn last_lost() -> Option<&'static str> {
+    LOST.with(std::cell::Cell::get)
+}
+
 /// What the rules judged in this thread's runs since the last call. A shrunk failure's
 /// replays count too.
 pub(crate) fn take_judged() -> Judged {
@@ -348,12 +403,18 @@ pub(crate) fn take_judged() -> Judged {
 /// Carries out `steps` on a fresh world; the first rule broken, panic or failure is the answer,
 /// as one line starting `rule N:`, `panic:` or `tick:`. A run that quits stops there.
 pub(crate) fn run_case(steps: &[Step]) -> Option<String> {
+    LOST.with(|l| l.set(None));
     let scaled = steps.contains(&Step::Fault(Fault::TextScale));
     let caps = Caps { text_scale: scaled };
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         let mut case = Case::with_caps(caps);
         let verdict = case.carry_out(steps);
-        add_tally(case.watch.tally(), case.oracle.lost_because());
+        LOST.with(|l| l.set(case.oracle.lost_because()));
+        add_tally(
+            case.watch.tally(),
+            case.oracle.lost_because(),
+            std::mem::take(&mut case.cover),
+        );
         verdict
     }));
     match outcome {
@@ -377,7 +438,9 @@ pub(crate) fn rule_of(line: &str) -> &str {
 }
 
 mod apply;
+mod crowd;
 mod files;
+mod persist;
 mod zone;
 
 /// What a failure is, for holding a shrink to the same fault and counting repeats: the rule and
@@ -390,6 +453,8 @@ pub(crate) fn class_of(line: &str) -> String {
 
 #[cfg(test)]
 mod agree;
+#[cfg(test)]
+mod agree_names;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]

@@ -209,15 +209,17 @@ fn a_vanished_session_may_stay_a_while_and_then_leaves() {
 }
 
 #[test]
-fn a_restart_may_take_another_name_but_not_one_in_use() {
+fn a_restart_may_take_another_name_and_a_shared_name_is_numbered() {
     let mut o = Oracle::new((136, 40));
     let renamed = Step::Start { slot: 0, name: 1 };
     let got = after(&mut o, &[start(0), hook(0, Ev::Prompt), renamed]).unwrap();
     assert_eq!(got, [("dockside".into(), State::Idle, true)]);
     assert_eq!(o.lost_because(), None);
     let clash = Step::Start { slot: 1, name: 1 };
-    assert_eq!(after(&mut o, &[clash]), None);
-    assert_eq!(o.lost_because(), Some("two sessions share a name"));
+    let got = after(&mut o, &[clash]).unwrap();
+    assert_eq!(got[0].0, "dockside");
+    assert_eq!(got[1].0, "dockside 2");
+    assert_eq!(o.lost_because(), None);
 }
 
 #[test]
@@ -235,18 +237,17 @@ fn a_renamed_restart_leaves_the_old_name_on_the_screen_for_a_while() {
 fn what_it_cannot_follow_ends_its_say_for_good_and_says_why() {
     let lost = [
         (Step::Press(Key::Char('r')), "a key may have opened"),
-        (Step::Press(Key::Char('s')), "a key may have opened"),
-        (Step::Press(Key::Enter), "a key may have opened"),
-        (Step::Start { slot: 0, name: 4 }, "a name the labels"),
-        (Step::Start { slot: 3, name: 0 }, "beyond the plain three"),
+        (Step::Press(Key::Enter), "a key switched"),
+        (Step::Start { slot: 0, name: 100 }, "a name the labels"),
+        (Step::Start { slot: 16, name: 0 }, "beyond the sixteen"),
         (
             Step::Gone {
-                slot: 9,
+                slot: 17,
                 crash: false,
             },
-            "beyond the plain three",
+            "beyond the sixteen",
         ),
-        (hook(9, Ev::Prompt), "not there"),
+        (hook(17, Ev::Prompt), "not there"),
         (Step::Dir(DirMode::ReadOnly), "could not be written"),
         (Step::Dir(DirMode::IsFile), "could not be written"),
     ];
