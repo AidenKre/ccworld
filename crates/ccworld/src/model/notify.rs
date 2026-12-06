@@ -2,7 +2,7 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::types::{BlockReason, FleetView, PlanLimit, Transition};
 
@@ -34,6 +34,8 @@ pub struct Notice {
 
 /// Most "already sent" keys kept for sessions that are gone.
 pub const KEEP_KEYS: usize = 256;
+/// Most "already sent" keys kept for each live session.
+pub const KEEP_LIVE_KEYS: usize = 2;
 /// Most click targets remembered.
 pub const KEEP_TARGETS: usize = 64;
 
@@ -136,25 +138,31 @@ impl Notifier {
             .map(|(_, sid, pid)| (sid.clone(), *pid))
     }
 
-    /// Forgets old keys: keeps those of live sessions and the newest
-    /// `KEEP_KEYS` of the rest.
+    /// Forgets old keys: keeps the newest `KEEP_LIVE_KEYS` of each live
+    /// session and the newest `KEEP_KEYS` of the rest.
     pub fn prune(&mut self, live_ids: &[String]) {
-        let live = |key: &String| {
-            key.strip_prefix("b:")
-                .or_else(|| key.strip_prefix("e:"))
-                .and_then(|rest| rest.rsplit_once(':'))
-                .is_some_and(|(id, _)| live_ids.iter().any(|l| l == id))
+        let owner = |key: &str| -> Option<String> {
+            let rest = key.strip_prefix("b:").or_else(|| key.strip_prefix("e:"))?;
+            let (id, _) = rest.rsplit_once(':')?;
+            live_ids.iter().find(|l| *l == id).cloned()
         };
-        let mut others = self.order.iter().filter(|k| !live(k)).count();
+        // Newest first, so the first keys met for a session are the ones kept.
+        let mut per_session: BTreeMap<String, usize> = BTreeMap::new();
+        let mut others = 0;
         let mut kept = VecDeque::new();
-        for key in self.order.drain(..) {
-            if live(&key) {
-                kept.push_back(key);
-            } else if others > KEEP_KEYS {
-                others -= 1;
-                self.sent.remove(&key);
+        for key in self.order.drain(..).rev() {
+            let keep = if let Some(id) = owner(&key) {
+                let n = per_session.entry(id).or_insert(0);
+                *n += 1;
+                *n <= KEEP_LIVE_KEYS
             } else {
-                kept.push_back(key);
+                others += 1;
+                others <= KEEP_KEYS
+            };
+            if keep {
+                kept.push_front(key);
+            } else {
+                self.sent.remove(&key);
             }
         }
         self.order = kept;
