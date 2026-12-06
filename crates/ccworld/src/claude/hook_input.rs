@@ -10,6 +10,12 @@ use ccworld_json::{Value, parse};
 use crate::events::{EventLine, is_token, valid_session_id};
 use crate::text::clean;
 
+/// Whether `text` is JSON the parser accepts, whatever it says.
+#[must_use]
+pub fn is_json(text: &str) -> bool {
+    parse(text).is_ok()
+}
+
 /// Turns one hook payload into the line ccworld stores, stamped `now_ms`.
 ///
 /// `None` if `text` is not a JSON object with a string `hook_event_name` that is not empty
