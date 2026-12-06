@@ -23,7 +23,7 @@ const HULLS: [Rgb; 5] = [
 /// The ships' ids.
 const IDS: [&str; 5] = ["a", "b", "c", "d", "e"];
 /// Frames each arrangement is shown for.
-const HOLD: usize = 5;
+pub(super) const HOLD: usize = 5;
 /// Hull width in pixels.
 const HULL_W: i32 = 9;
 /// Hull height in pixels, above the waterline.

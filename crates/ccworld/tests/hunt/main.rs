@@ -12,6 +12,8 @@
 #[cfg(test)]
 mod case;
 #[cfg(test)]
+mod cover;
+#[cfg(test)]
 mod entry;
 #[cfg(test)]
 mod oracle;
@@ -46,11 +48,11 @@ mod smoke {
     /// and rule 6 must judge in the smoke run; it measures about 86% and 46%.
     const FLOOR_PERCENT: u64 = 36;
 
-    /// The fixed seeds of the smoke run: runs 684 to 703. Each case costs about 0.37 s (0.17 s of
+    /// The fixed seeds of the smoke run: runs 3549 to 3568. Each case costs about 0.37 s (0.17 s of
     /// it the app's first frame), so 20 on two threads fit the 8 s that keep `make check-task`
     /// under its 90 s limit; 60 took 22 s. Most windows of 20 miss a kind of step, so this one starts
-    /// where all twenty-two kinds of step are played.
-    const SMOKE_FIRST: u64 = 684;
+    /// where all twenty-four kinds of step are played.
+    const SMOKE_FIRST: u64 = 3549;
     const SMOKE_CASES: u64 = 20;
 
     #[test]
@@ -71,6 +73,7 @@ mod smoke {
             [
                 "Age",
                 "Bytes",
+                "Clear",
                 "Dir",
                 "Events",
                 "Fault",
@@ -83,6 +86,7 @@ mod smoke {
                 "Jump",
                 "Press",
                 "Resize",
+                "Restart",
                 "Snapshot",
                 "Start",
                 "Storm",
@@ -130,13 +134,21 @@ mod smoke {
         );
     }
 
-    /// Replays one seed on the full profile and prints its shrunk repro (`HUNT_REPLAY=<seed>`).
-    #[test]
-    fn replay_from_the_environment() {
-        let get = |k: &str| std::env::var(k).ok();
-        let Some(seed) = super::run::replay_seed(&get) else {
-            return;
-        };
+    /// Writes `said` to stderr, where `--nocapture` shows it.
+    fn say(said: &str) {
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+
+    /// Replays the seed `get` gives as `HUNT_REPLAY` on the full profile, with `run` for the
+    /// app, and says what it found; `None` when no seed is named.
+    fn replay_from(
+        get: &dyn Fn(&str) -> Option<String>,
+        run: &dyn Fn(&[super::steps::Step]) -> Option<String>,
+    ) -> Option<String> {
+        let seed = super::run::replay_seed(get)?;
         let full = Profile {
             steps: 40,
             wait: 20_000,
@@ -145,21 +157,49 @@ mod smoke {
         let secs = get("HUNT_SHRINK_SECS")
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(60);
-        let said = super::run::replay_with(
+        Some(super::run::replay_with(
             seed,
             full,
-            &super::case::run_case,
+            run,
             Duration::from_secs(secs),
+        ))
+    }
+
+    /// [`replay_from`] on the real environment and app, printed.
+    fn replay_from_env() -> Option<String> {
+        let said = replay_from(&|k| std::env::var(k).ok(), &super::case::run_case)?;
+        say(&said);
+        Some(said)
+    }
+
+    #[test]
+    fn a_seed_in_the_environment_is_replayed_and_none_is_not() {
+        let env = |k: &str| (k == "HUNT_REPLAY").then(|| " 5 ".to_owned());
+        let said = replay_from(&env, &|_| None);
+        assert_eq!(said.as_deref(), Some("replay: seed=5 breaks no rule\n"));
+        let fails = replay_from(&env, &|_| Some("rule 4: blank".to_owned()));
+        let fails = fails.unwrap_or_default();
+        assert!(
+            fails.starts_with("replay: seed=5 rule=rule 4 steps="),
+            "{fails}"
         );
-        let mut err = std::io::stderr();
-        match std::io::Write::write_all(&mut err, said.as_bytes()) {
-            Ok(()) | Err(_) => {}
-        }
+        assert!(super::run::replay_broke(&fails));
+        assert_eq!(replay_from(&|_| None, &|_| None), None);
+    }
+
+    /// `HUNT_REPLAY=<seed>` prints the shrunk repro of one seed.
+    #[test]
+    fn replay_from_the_environment() {
+        replay_from_env();
     }
 
     /// The long run: does nothing unless `HUNT_CASES` or `HUNT_SECS` is set (`make hunt`).
     #[test]
     fn hunt_from_the_environment() {
+        if let Some(said) = replay_from_env() {
+            assert!(!super::run::replay_broke(&said), "the replay failed");
+            return;
+        }
         let Some(opts) = Options::from_env(&|k| std::env::var(k).ok()) else {
             return;
         };

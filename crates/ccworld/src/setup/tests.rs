@@ -430,10 +430,12 @@ fn a_status_line_that_cannot_be_wrapped_raises_no_question() {
 }
 
 #[test]
-fn a_status_line_without_a_type_but_with_a_command_is_still_asked_about() {
+fn a_status_line_without_a_type_is_not_asked_about_because_it_is_not_wrapped() {
     let f = Fixture::with_settings("{\"statusLine\":{\"command\":\"x\"}}");
-    let (_, out) = f.run(SetupArgs::default(), "n\nn\n");
-    assert!(out.contains("Also wrap"));
+    let (_, out) = f.run(SetupArgs::default(), "y\ny\n");
+    assert!(!out.contains("Also wrap"), "{out}");
+    assert!(out.contains("its type is not \"command\""), "{out}");
+    assert!(f.text().contains("\"command\": \"x\""), "{}", f.text());
 }
 
 #[test]
@@ -460,4 +462,27 @@ fn a_failure_to_delete_the_saved_copies_after_the_restore_is_reported_truthfully
     assert!(out.contains("were removed, but the saved copies were not deleted"));
     assert!(!out.contains("nothing was changed"));
     assert!(!f.file().exists());
+}
+
+#[test]
+fn two_config_dirs_sharing_a_state_dir_each_restore_their_own_file_byte_for_byte() {
+    let a_original = "{\n    \"model\": \"opus\"\n}";
+    let a = Fixture::with_settings(a_original);
+    let b_dir = a.dir.path().join("home/other");
+    fs::create_dir_all(&b_dir).unwrap();
+    let b_original = "{\"model\":   \"haiku\"}";
+    fs::write(b_dir.join("settings.json"), b_original).unwrap();
+    let b = Fixture {
+        dir: TempDir::new("setup-b"),
+        paths: Paths {
+            claude_dir: b_dir,
+            ..a.paths.clone()
+        },
+    };
+    a.install();
+    b.install();
+    a.remove();
+    assert_eq!(a.text(), a_original);
+    b.remove();
+    assert_eq!(b.text(), b_original);
 }

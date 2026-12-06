@@ -1,0 +1,137 @@
+//! Tests of the plan limit in the oracle (R14): it holds a session until its reset, a prompt
+//! begins a turn that ends the hold, and walks of a session reach every move the spec allows.
+
+use std::collections::BTreeSet;
+
+use ccworld::world::rng::Rng;
+
+use super::tests::{after, hook, play, start};
+use super::*;
+use crate::steps::{MOTIFS, Motif};
+
+fn limit() -> Step {
+    Step::Transcript {
+        slot: 0,
+        line: Line::Limit,
+    }
+}
+
+/// The state of session 0 after it started, was prompted, hit the plan limit and `steps` ran.
+fn limited_then(steps: &[Step]) -> Option<State> {
+    let mut o = Oracle::new((136, 40));
+    let mut all = vec![start(0), hook(0, Ev::Prompt), limit(), Step::Wait(3_000)];
+    all.extend_from_slice(steps);
+    after(&mut o, &all)?;
+    assert!(o.lost_because().is_none(), "{:?}", o.lost_because());
+    o.state_of(0)
+}
+
+#[test]
+fn a_limit_holds_through_stops_failures_and_restarts() {
+    for ev in [Ev::Stop, Ev::Fail, Ev::Resume, Ev::Start, Ev::Compact] {
+        let steps = [hook(0, ev), Step::Wait(1_000)];
+        assert_eq!(limited_then(&steps), Some(State::Limit), "{ev:?}");
+    }
+}
+
+#[test]
+fn a_prompt_or_a_newer_error_line_ends_the_hold() {
+    let prompt = [hook(0, Ev::Prompt), hook(0, Ev::Stop)];
+    assert_eq!(limited_then(&prompt), Some(State::Done));
+    let error = Step::Transcript {
+        slot: 0,
+        line: Line::Error,
+    };
+    assert_eq!(
+        limited_then(&[error, Step::Wait(3_000)]),
+        Some(State::Error)
+    );
+}
+
+#[test]
+fn a_prompt_open_on_the_person_is_limited_again_when_it_closes() {
+    let asked = [hook(0, Ev::Permission)];
+    assert_eq!(limited_then(&asked), Some(State::Blocked));
+    let answered = [hook(0, Ev::Permission), hook(0, Ev::Resolve)];
+    assert_eq!(limited_then(&answered), Some(State::Limit));
+    let stopped = [hook(0, Ev::Question), hook(0, Ev::Stop)];
+    assert_eq!(limited_then(&stopped), Some(State::Limit));
+    let prompted = [hook(0, Ev::Permission), hook(0, Ev::Prompt)];
+    assert_eq!(limited_then(&prompted), Some(State::Working));
+}
+
+#[test]
+fn a_limit_line_waits_behind_a_prompt_and_the_reset_ends_the_hold() {
+    let mut o = Oracle::new((136, 40));
+    let steps = [
+        start(0),
+        hook(0, Ev::Permission),
+        limit(),
+        Step::Wait(3_000),
+    ];
+    assert_eq!(after(&mut o, &steps).map(|k| k[0].1), Some(State::Blocked));
+    play(&mut o, &[hook(0, Ev::Resolve)]);
+    assert_eq!(o.state_of(0), Some(State::Limit));
+    play(&mut o, &[Step::Jump(3_700)]);
+    assert_eq!(o.state_of(0), Some(State::Idle));
+    assert_eq!(limited_then(&[Step::Jump(3_700)]), Some(State::Idle));
+}
+
+#[test]
+fn a_rate_limit_for_a_limited_session_is_not_said() {
+    let mut o = Oracle::new((136, 40));
+    let steps = [start(0), hook(0, Ev::Prompt), limit(), Step::Wait(3_000)];
+    play(&mut o, &steps);
+    o.step(&hook(0, Ev::FailRate));
+    assert!(o.lost_because().is_some_and(|w| w.contains("rate limit")));
+}
+
+/// The walk motif.
+fn walk() -> Motif {
+    *MOTIFS.iter().find(|m| format!("{m:?}") == "Walk").unwrap()
+}
+
+#[test]
+fn walks_follow_the_oracle_and_reach_each_move_the_spec_allows() {
+    let mut moves = BTreeSet::new();
+    for seed in 0..300 {
+        let steps = walk().expand(&mut Rng::new(seed));
+        let Some(&Step::Start { slot, .. }) = steps.first() else {
+            panic!("a walk starts a session");
+        };
+        let mut o = Oracle::new((136, 40));
+        for step in &steps {
+            let before = o.state_of(slot);
+            play(&mut o, std::slice::from_ref(step));
+            if let (Some(from), Some(to)) = (before, o.state_of(slot)) {
+                moves.insert(format!("{from:?}>{to:?}"));
+            }
+        }
+        assert!(
+            o.lost_because().is_none(),
+            "seed {seed}: {:?}",
+            o.lost_because()
+        );
+    }
+    let wanted = [
+        "Idle>Limit",
+        "Working>Limit",
+        "Done>Limit",
+        "Error>Limit",
+        "Blocked>Limit",
+        "Limit>Working",
+        "Limit>Idle",
+        "Limit>Blocked",
+        "Limit>Error",
+        "Done>Blocked",
+        "Done>Error",
+        "Error>Blocked",
+        "Error>Done",
+        "Blocked>Error",
+    ];
+    for m in wanted {
+        assert!(moves.contains(m), "{m} was never walked: {moves:?}");
+    }
+    // The limit holds through a stop, so a limited session is never finished.
+    assert!(!moves.contains("Limit>Done"), "{moves:?}");
+}
