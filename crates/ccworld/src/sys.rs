@@ -50,10 +50,26 @@ pub fn read_capped_bytes(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
 }
 
 fn read_regular(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+    read_regular_after_stat(path, max, || {})
+}
+
+/// `read_regular`, running `between` after the type check and before the open: the window in
+/// which another user can swap the path for a FIFO.
+fn read_regular_after_stat(
+    path: &Path,
+    max: u64,
+    between: impl FnOnce(),
+) -> io::Result<Option<Vec<u8>>> {
     if !fs::metadata(path)?.is_file() {
         return Ok(None);
     }
-    read_up_to(&mut File::open(path)?, max)
+    between();
+    // The check above can be stale by now, so the open must not block and the type is checked
+    // again on the handle.
+    match open_regular(path)? {
+        Some(mut file) => read_up_to(&mut file, max),
+        None => Ok(None),
+    }
 }
 
 /// `O_NONBLOCK` as `open(2)` takes it: 0o4000 in Linux's `fcntl.h`, 0x4 in macOS's
