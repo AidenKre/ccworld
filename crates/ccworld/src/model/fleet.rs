@@ -150,6 +150,13 @@ impl Fleet {
     /// never left out, so there can be more ships than the cap.
     #[must_use]
     pub fn view(&self, now_ms: u64) -> FleetView {
+        self.view_keeping(now_ms, None)
+    }
+
+    /// [`Self::view`], except that session `keep` is never the one left out for the cap: the
+    /// next longest idle goes instead.
+    #[must_use]
+    pub fn view_keeping(&self, now_ms: u64, keep: Option<&str>) -> FleetView {
         let names = self.names();
         let since = now_ms.saturating_sub(WINDOW_MS);
         let total_out: u64 = self.facts.values().map(|f| output_since(f, since)).sum();
@@ -162,6 +169,7 @@ impl Fleet {
         let mut idle: Vec<(u64, usize)> = ships
             .iter()
             .enumerate()
+            .filter(|(_, s)| Some(s.id.as_str()) != keep)
             .filter_map(|(i, s)| match s.activity {
                 Activity::Anchored { since_ms } | Activity::Limited { since_ms, .. } => {
                     Some((since_ms, i))

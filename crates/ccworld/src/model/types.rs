@@ -21,6 +21,9 @@ pub enum BlockReason {
     Question,
     /// Waiting for approval of a plan.
     Plan,
+    /// Waiting on the person for a reason the session file does not give: only its `waiting`
+    /// status says so.
+    Waiting,
 }
 
 /// What a session is doing now.

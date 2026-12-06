@@ -239,6 +239,16 @@ mod tests {
     }
 
     #[test]
+    fn a_waiting_block_is_in_the_queue_with_the_other_blocks() {
+        let waiting = Activity::Blocked {
+            reason: BlockReason::Waiting,
+            since_ms: 15,
+        };
+        let v = view(vec![ship("b", blocked(20)), ship("w", waiting)]);
+        assert_eq!(attention_queue(&v), vec![1, 0]);
+    }
+
+    #[test]
     fn nearest_from_centre_in_each_direction() {
         assert_eq!(nearest(4, Dir::Right, &GRID), Some(5));
         assert_eq!(nearest(4, Dir::Left, &GRID), Some(3));
