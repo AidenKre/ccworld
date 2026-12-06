@@ -14,11 +14,13 @@ use std::thread;
 /// The hook is process-wide, so tests that replace it take turns.
 static HOOK: Mutex<()> = Mutex::new(());
 
+type Hook = Box<dyn Fn(&panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
+
 /// Stands in for the default hook, which writes the message to standard error, the screen.
 /// It only notes panics carrying `marker`, so a failing test elsewhere cannot confuse it.
 struct Standin {
     seen: Arc<AtomicBool>,
-    original: Option<Box<dyn Fn(&panic::PanicHookInfo<'_>) + Sync + Send + 'static>>,
+    original: Option<Hook>,
     _turn: MutexGuard<'static, ()>,
 }
 
