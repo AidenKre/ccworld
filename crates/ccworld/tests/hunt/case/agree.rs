@@ -378,3 +378,103 @@ fn a_crowd_of_thirteen_is_followed_whatever_state_it_is_given() {
         assert!(judged.tally.judged > 100, "seed {seed}: {:?}", judged.tally);
     }
 }
+
+/// Runs `steps` as they are, then waits; the run must break no rule and the oracle must keep its say.
+fn agree_run(steps: &[Step]) {
+    let _ = take_judged();
+    let mut all = steps.to_vec();
+    all.push(Step::Wait(3_000));
+    assert_eq!(run_case(&all), None);
+    let judged = take_judged();
+    assert!(judged.lost.is_empty(), "{:?}", judged.lost);
+    assert!(judged.tally.judged > 30, "{:?}", judged.tally);
+}
+
+#[test]
+fn a_restart_finds_every_session_in_the_state_it_was_left_in() {
+    agree_run(&[
+        start(0),
+        start(1),
+        start(2),
+        Step::Wait(6_000),
+        hook(0, Ev::Prompt),
+        hook(1, Ev::Permission),
+        hook(2, Ev::Prompt),
+        hook(2, Ev::Stop),
+        Step::Wait(3_000),
+        Step::Restart,
+        Step::Wait(8_000),
+        hook(1, Ev::Resolve),
+        hook(2, Ev::Fail),
+        Step::Wait(3_000),
+    ]);
+}
+
+#[test]
+fn a_restart_finds_a_limited_or_an_errored_session_and_a_session_at_rest() {
+    agree_run(&[
+        start(0),
+        start(1),
+        start(2),
+        Step::Wait(6_000),
+        hook(0, Ev::Prompt),
+        hook(1, Ev::Prompt),
+        line(0, Line::Limit),
+        line(1, Line::Error),
+        Step::Wait(3_000),
+        Step::Restart,
+        Step::Wait(8_000),
+        hook(0, Ev::Prompt),
+        Step::Wait(2_000),
+    ]);
+}
+
+#[test]
+fn a_turn_finished_half_an_hour_before_a_restart_is_at_anchor() {
+    agree_run(&[
+        start(0),
+        hook(0, Ev::Prompt),
+        hook(0, Ev::Stop),
+        Step::Wait(6_000),
+        Step::Jump(1_900),
+        Step::Restart,
+        Step::Wait(8_000),
+    ]);
+}
+
+#[test]
+fn a_cleared_session_is_a_new_session_that_rests() {
+    agree_run(&[
+        start(0),
+        start(1),
+        Step::Wait(6_000),
+        hook(0, Ev::Prompt),
+        hook(1, Ev::Permission),
+        Step::Wait(2_000),
+        Step::Clear { slot: 0 },
+        Step::Clear { slot: 1 },
+        Step::Wait(8_000),
+        hook(0, Ev::Prompt),
+        hook(1, Ev::Permission),
+        Step::Wait(3_000),
+        Step::Clear { slot: 1 },
+        hook(1, Ev::Stop),
+        Step::Wait(3_000),
+    ]);
+}
+
+#[test]
+fn clearing_a_limited_session_lifts_its_limit() {
+    agree_run(&[
+        start(0),
+        Step::Wait(6_000),
+        hook(0, Ev::Prompt),
+        line(0, Line::Limit),
+        Step::Wait(3_000),
+        Step::Clear { slot: 0 },
+        Step::Wait(8_000),
+        Step::Restart,
+        Step::Wait(8_000),
+        Step::Clear { slot: 2 },
+    ]);
+}

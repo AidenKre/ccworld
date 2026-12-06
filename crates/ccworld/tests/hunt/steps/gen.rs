@@ -64,10 +64,14 @@ pub(crate) enum Kind {
     Snapshot,
     /// `Step::Zone`.
     Zone,
+    /// `Step::Restart`.
+    Restart,
+    /// `Step::Clear`.
+    Clear,
 }
 
 /// How many kinds of step there are.
-pub(crate) const KINDS: usize = 22;
+pub(crate) const KINDS: usize = 24;
 
 impl Kind {
     /// The kind of `step`.
@@ -95,6 +99,8 @@ impl Kind {
             Step::Age { .. } => Kind::Age,
             Step::Snapshot { .. } => Kind::Snapshot,
             Step::Zone(_) => Kind::Zone,
+            Step::Restart => Kind::Restart,
+            Step::Clear { .. } => Kind::Clear,
         }
     }
 }
@@ -303,6 +309,18 @@ static ROWS: [Row; KINDS] = [
         kind: Kind::Zone,
         weight: 1,
         make: files::zone,
+    },
+    Row {
+        kind: Kind::Restart,
+        weight: 1,
+        make: |_| Step::Restart,
+    },
+    Row {
+        kind: Kind::Clear,
+        weight: 2,
+        make: |d| Step::Clear {
+            slot: d.slot(false),
+        },
     },
 ];
 

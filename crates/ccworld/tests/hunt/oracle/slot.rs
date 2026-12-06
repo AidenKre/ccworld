@@ -40,6 +40,8 @@ pub(super) struct Slot {
     /// When the last event came for the slot while no session was there, for the queue the
     /// app keeps; 0 when none waits.
     pub(super) queued: u64,
+    /// When the session last changed state, in milliseconds on the run's clock.
+    pub(super) since: u64,
 }
 
 impl Slot {
@@ -59,6 +61,7 @@ impl Slot {
             unread: 0,
             lines: 0,
             queued: 0,
+            since: 0,
         }
     }
 

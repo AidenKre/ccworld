@@ -113,6 +113,8 @@ pub(crate) struct Event {
     pub(crate) kind: Kind,
 }
 
+mod lines;
+
 /// A prompt open on one call.
 #[derive(Clone, Copy, Debug)]
 struct Block {
@@ -188,6 +190,12 @@ impl Machine {
             limit_at: 0,
             limit_met: false,
         }
+    }
+
+    /// The session is found at anchor, as a finished turn is when it is too old to ask for
+    /// attention (R17).
+    pub(crate) fn rest(&mut self) {
+        self.state = State::Idle;
     }
 
     /// Whether a plan limit holds the session.
@@ -353,106 +361,6 @@ impl Machine {
                 self.release();
             }
         }
-    }
-
-    /// Why a transcript line stamped `ts` cannot be followed plainly, if it cannot: an
-    /// event or a busy status newer than the line makes it stale to the app (R14).
-    fn stale(&self, ts: u64) -> Option<&'static str> {
-        (ts <= self.newest).then_some("a transcript line was stamped no later than an event")
-    }
-
-    /// A transcript line that is an API error (R14), stamped `ts`. The line is newer than
-    /// everything the session did, so a session that is working, resting or done takes the
-    /// error at once; one that waits on a prompt holds the line back.
-    pub(crate) fn error_line(&mut self, ts: u64) -> Result<(), &'static str> {
-        if let Some(why) = self.stale(ts) {
-            return Err(why);
-        }
-        match self.state {
-            // The newest error line replaces the limit line, which was the last one read.
-            State::Idle | State::Working | State::Done | State::Error | State::Limit => {
-                self.release();
-                self.state = State::Error;
-                Ok(())
-            }
-            State::Blocked => Err("a transcript line the state machine does not answer plainly"),
-        }
-    }
-
-    /// The plan limit no longer holds the session, which stays as it is: the line is read no
-    /// more, so the clock going back brings nothing back.
-    fn release(&mut self) {
-        self.limit_until = None;
-        self.limit_met = false;
-    }
-
-    /// A transcript line that is a plan-limit rejection resetting at `resets` (R14): the
-    /// session is limited until then. A line near the reset may be read after it.
-    pub(crate) fn limit_line(
-        &mut self,
-        ts: u64,
-        now: u64,
-        resets: u64,
-    ) -> Result<(), &'static str> {
-        if let Some(why) = self.stale(ts) {
-            return Err(why);
-        }
-        if now.saturating_add(super::RESET_SLACK_MS) >= resets {
-            return Err("the plan limit may have lifted");
-        }
-        match self.state {
-            State::Idle | State::Working | State::Done | State::Error | State::Limit => {
-                self.state = State::Limit;
-                self.limit_until = Some(resets);
-                self.limit_at = ts;
-                self.limit_met = true;
-                self.pending_rate = None;
-                Ok(())
-            }
-            // A prompt open on the person is cleared only by evidence that it resolved (R12),
-            // and a limit line is none; the limit takes the session when the prompt closes.
-            State::Blocked => {
-                self.limit_until = Some(resets);
-                self.limit_at = ts;
-                self.limit_met = true;
-                self.pending_rate = None;
-                Ok(())
-            }
-        }
-    }
-
-    /// A real prompt in the transcript, stamped `ts`: it closes the main agent's prompts opened
-    /// before it (R12) and ends a rate limit's wait (R14).
-    pub(crate) fn user_line(&mut self, ts: u64) -> Result<(), &'static str> {
-        if matches!(self.state, State::Error | State::Limit) {
-            return Err("a prompt line came for a session in an error or a limit");
-        }
-        if self.pending_rate.is_some_and(|p| ts > p) {
-            self.clear_at = Some(ts + READ_LAG_MS);
-        }
-        let before = self.blocks.len();
-        self.blocks
-            .retain(|b| b.since >= ts || b.agent != Agent::Main);
-        self.answered[0].ended = Some(self.answered[0].ended.unwrap_or(0).max(ts));
-        if self.blocks.len() < before {
-            self.settle(State::Working);
-        }
-        Ok(())
-    }
-
-    /// An assistant reply in the transcript, stamped `ts`: a rate limit's retry went on.
-    pub(crate) fn reply_line(&mut self, ts: u64) -> Result<(), &'static str> {
-        let Some(p) = self.pending_rate else {
-            return Ok(());
-        };
-        if ts > p {
-            // A reply within a poll of the minute's end may be read after the error fires.
-            if ts + 2_000 >= p + RATE_SILENCE_MS {
-                return Err("a reply came as the rate limit's minute ended");
-            }
-            self.clear_at = Some(ts + READ_LAG_MS);
-        }
-        Ok(())
     }
 
     /// Whether an event landed while a transcript line's effect was still on its way to the

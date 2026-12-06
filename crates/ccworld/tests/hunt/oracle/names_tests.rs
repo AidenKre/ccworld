@@ -119,21 +119,20 @@ fn strays_count_with_the_slots_toward_a_crowd() {
 
 #[test]
 fn a_start_is_the_arrival_of_a_ship_only_when_nobody_was_there() {
+    let gone = |slot| Step::Gone { slot, crash: false };
     let mut o = Oracle::new((136, 40));
-    assert!(o.moves_ships(&start(0)));
+    assert_eq!(o.ships_moved(&start(0)), 1);
     play(&mut o, &[start(0)]);
-    assert!(!o.moves_ships(&start(0)));
-    assert!(o.moves_ships(&Step::Gone {
-        slot: 0,
-        crash: false
-    }));
-    assert!(!o.moves_ships(&Step::Gone {
-        slot: 1,
-        crash: false
-    }));
-    assert!(o.moves_ships(&stray(0, Stray::Exact)));
-    assert!(!o.moves_ships(&stray(0, Stray::Dir)));
-    assert!(!o.moves_ships(&Step::Wait(100)));
+    assert_eq!(o.ships_moved(&start(0)), 0);
+    assert_eq!(o.ships_moved(&gone(0)), 1);
+    assert_eq!(o.ships_moved(&gone(1)), 0);
+    assert_eq!(o.ships_moved(&stray(0, Stray::Exact)), 1);
+    assert_eq!(o.ships_moved(&stray(0, Stray::Dir)), 0);
+    assert_eq!(o.ships_moved(&Step::Wait(100)), 0);
+    // A `/clear` takes one ship away and brings one in, which is two moving at once.
+    assert_eq!(o.ships_moved(&Step::Clear { slot: 0 }), 2);
+    assert_eq!(o.ships_moved(&Step::Clear { slot: 1 }), 0);
+    assert_eq!(o.ships_moved(&Step::Restart), 0);
 }
 
 #[test]

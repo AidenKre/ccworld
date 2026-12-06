@@ -16,14 +16,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use ccworld::app::run::TICK_MS;
-use ccworld::app::slow::Slow;
-use ccworld::app::sources::{Probe, Sources};
-use ccworld::app::state::{App, AppParts};
+use ccworld::app::sources::Sources;
+use ccworld::app::state::App;
 use ccworld::claude::settings::install;
 use ccworld::clock::parse_iso_ms;
 use ccworld::hook::{HookDirs, run_hook};
-use ccworld::model::fleet::Fleet;
-use ccworld::model::notify::Notifier;
 use ccworld::names_file::NamesFile;
 use ccworld::paths::Paths;
 use ccworld::prefs::PrefsFile;
@@ -71,17 +68,13 @@ impl Drop for Tmp {
     }
 }
 
-/// Ticks over which ships made to sail count as one crowd: ten seconds.
-const CROWD_TICKS: u32 = 50;
-/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one or
-/// two fit the frame budget by themselves.
-const CROWD: u32 = 3;
-
 /// One run's world.
 struct Case {
     tmp: Tmp,
     paths: Paths,
     now: u64,
+    /// What the terminal supports, which a restarted terminal supports too.
+    caps: Caps,
     app: App,
     sources: Sources,
     term: HuntTerm,
@@ -108,8 +101,8 @@ struct Case {
     over: bool,
     /// Whether a crowd of ships sails at once, which is an event for the rule on changed cells.
     sailing: bool,
-    /// Ships made to sail by steps in the last [`CROWD_TICKS`] ticks, and ticks left of that window.
-    moves: (u32, u32),
+    /// Ships made to sail by the steps lately.
+    moves: crowd::Sailing,
     /// What the key of the step in hand must do to the app, as the model says (rule 10).
     expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
@@ -125,6 +118,7 @@ impl Case {
 
     /// A world whose terminal reports `caps`.
     fn with_caps(caps: Caps) -> Case {
+        payload::reset_ids();
         let tmp = Tmp::new();
         let home = tmp.0.clone();
         let paths = Paths {
@@ -134,41 +128,21 @@ impl Case {
             home,
         };
         fs::create_dir_all(&paths.state_dir).unwrap();
-        let born = start() - 60_000;
         let dead: Rc<RefCell<BTreeSet<u32>>> = Rc::default();
-        let gone = Rc::clone(&dead);
-        let probe: Probe = Box::new(move |pids, _| {
-            let gone = gone.borrow();
-            let alive = pids.iter().filter(|p| !gone.contains(p));
-            alive.map(|&p| (p, born / 1000)).collect()
-        });
         let (zone, clock) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(start())));
-        let date = {
-            let (zone, clock) = (Rc::clone(&zone), Rc::clone(&clock));
-            Box::new(move |args: &[&str]| zone::answer(zone.get(), clock.get(), args))
+        let shared = boot::Shared {
+            dead: Rc::clone(&dead),
+            zone: Rc::clone(&zone),
+            clock: Rc::clone(&clock),
         };
-        let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
-        let names = NamesFile::load(paths.names_file());
-        let app = App::new(AppParts {
-            fleet: Fleet::new(names.all(), start()),
-            names,
-            notifier: Notifier::new(start()),
-            started_ms: start(),
-            date,
-            prefs: PrefsFile::load(paths.prefs_file()),
-            uid: fs::metadata(&tmp.0).map_or(0, |m| m.uid()),
-            home: String::new(),
-        });
-        let mut term = HuntTerm::new(SIZE.0, SIZE.1);
-        term.set_caps(caps);
-        let mut watch = Watch::in_window(SIZE.0, SIZE.1, TICK_MS);
-        watch.set_caps(caps);
+        let (sources, app, term, watch) = boot::world(&paths, &shared, caps, SIZE, start());
         let mut oracle = Oracle::new(SIZE);
         oracle.set_caps(caps);
         let case = Case {
             tmp,
             paths,
             now: start(),
+            caps,
             app,
             sources,
             term,
@@ -185,7 +159,7 @@ impl Case {
             seen: Seen::default(),
             over: false,
             sailing: false,
-            moves: (0, 0),
+            moves: crowd::Sailing::default(),
             expect_quit: None,
             zone,
             clock,
@@ -264,7 +238,6 @@ impl Case {
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
-        self.moves.1 = self.moves.1.saturating_sub(1);
         persist::quits_agree(self.expect_quit.take(), self.app.quit_requested())?;
         if self.app.quit_requested() {
             // The app has ended and paints no more: what a resize in the same poll blanked is
@@ -446,6 +419,8 @@ pub(crate) fn rule_of(line: &str) -> &str {
 }
 
 mod apply;
+mod boot;
+mod crowd;
 mod files;
 mod persist;
 mod zone;

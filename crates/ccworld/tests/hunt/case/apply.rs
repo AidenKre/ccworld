@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use ccworld::app::run::TICK_MS;
 use ccworld_term::Input;
 
-use super::{CROWD, CROWD_TICKS, Case};
+use super::Case;
 use crate::entry::note_step;
 use crate::payload;
 use crate::steps::{DirMode, Ev, FileKind, Step};
@@ -17,12 +17,8 @@ use crate::steps::{DirMode, Ev, FileKind, Step};
 impl Case {
     /// Carries out `step`, then one tick unless the step was itself a stretch of ticks.
     pub(super) fn apply(&mut self, step: &Step) -> Result<(), String> {
-        if self.oracle.moves_ships(step) {
-            let (count, left) = self.moves;
-            let count = if left > 0 { count + 1 } else { 1 };
-            self.moves = (count, CROWD_TICKS);
-            self.sailing |= count >= CROWD;
-        }
+        let ships = self.oracle.ships_moved(step);
+        self.sailing |= ships > 0 && self.moves.note(ships, self.ticks);
         self.expect_quit = self.oracle.expects_quit(step);
         note_step(&mut self.oracle, &mut self.watch, step);
         match *step {
@@ -103,6 +99,8 @@ impl Case {
             Step::Age { slot, secs } => self.age(slot, secs),
             Step::Snapshot { slot, ref text } => self.snapshot(slot, text),
             Step::Zone(n) => self.zone.set(n),
+            Step::Restart => self.restart()?,
+            Step::Clear { slot } => self.clear_session(slot),
         }
         self.tick(self.now + TICK_MS)
     }
@@ -113,6 +111,18 @@ impl Case {
         let text = self.session_text(slot, "idle", self.now.saturating_sub(5_000));
         Case::put(&self.session_path(slot), text.as_bytes(), false);
         self.hook_event(slot, Ev::Start);
+    }
+
+    /// `/clear` in the session of `slot`: the process stays, its session file takes a new id and
+    /// that session starts with source `clear`. A slot nothing was started in has no session.
+    fn clear_session(&mut self, slot: u8) {
+        if self.names[usize::from(slot)].is_none() {
+            return;
+        }
+        payload::clear_id(slot);
+        let text = self.session_text(slot, "idle", self.now.saturating_sub(5_000));
+        Case::put(&self.session_path(slot), text.as_bytes(), false);
+        self.hook_event(slot, Ev::Clear);
     }
 
     fn hook_event(&mut self, slot: u8, ev: Ev) {

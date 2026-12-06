@@ -14,6 +14,7 @@ mod machine;
 mod names;
 mod overlay;
 mod reshape;
+mod restart;
 mod slot;
 mod term;
 mod view;
@@ -147,6 +148,9 @@ impl Oracle {
         };
         for (slot, was) in self.slots.iter_mut().zip(before) {
             let now = slot.state();
+            if now != was {
+                slot.since = self.now;
+            }
             let ticks = std::mem::take(&mut slot.want).max(if now == was { 0 } else { default });
             if ticks > 0 {
                 slot.seen.extend(was.into_iter().chain(now));
@@ -191,6 +195,8 @@ impl Oracle {
             Step::Stray { .. } | Step::Events { .. } | Step::Age { .. } | Step::Zone(_) => {
                 self.reshape(step);
             }
+            Step::Restart => self.restart(),
+            Step::Clear { slot } => self.clear(slot),
         }
     }
 
@@ -450,6 +456,7 @@ impl Oracle {
                 s.wait = s.wait.max(HOOK_TICKS);
             }
             if m.state != was {
+                s.since = now;
                 s.seen.extend([was, m.state]);
                 s.wait = s.wait.max(HOOK_TICKS);
                 entered |= matches!(
