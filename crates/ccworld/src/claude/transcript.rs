@@ -9,6 +9,7 @@
 //!
 //! Must not know: state rules, pixels.
 
+mod api_error;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +21,7 @@ use ccworld_json::{Value, parse};
 use crate::clock::parse_iso_ms;
 use crate::jsonl::Tail;
 use crate::text::clean;
+use api_error::api_error;
 
 /// How far back output samples are kept, in milliseconds.
 pub const WINDOW_MS: u64 = 5 * 3600 * 1000;
@@ -386,28 +388,6 @@ fn apply_assistant(
     if let Some(ts) = ts {
         push_sample(f, ts, n("output_tokens"), now_ms);
     }
-}
-
-/// The error an `isApiErrorMessage` line names; a plan limit is a `rate_limit` whose
-/// `quotaLimits.status` is `rejected`.
-fn api_error(v: &Value, ts_ms: u64) -> ApiError {
-    let kind = v
-        .get("error")
-        .and_then(Value::as_str)
-        .map_or_else(|| "unknown".to_owned(), clean);
-    let quota = v.get("quotaLimits").filter(|q| {
-        kind == "rate_limit" && q.get("status").and_then(Value::as_str) == Some("rejected")
-    });
-    let quota = quota.and_then(|q| {
-        Some(QuotaHit {
-            window: q
-                .get("rateLimitType")
-                .and_then(Value::as_str)
-                .map_or_else(|| "unknown".to_owned(), clean),
-            resets_at_s: q.get("resetsAt")?.as_u64()?,
-        })
-    });
-    ApiError { ts_ms, kind, quota }
 }
 
 /// Adds a sample, then drops those past the window and the cap.
