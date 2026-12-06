@@ -132,7 +132,8 @@ impl Answers {
 pub struct Tracker {
     id: String,
     activity: Activity,
-    /// Open prompts, one per call; `activity` is `Blocked` exactly while this is non-empty.
+    /// Open prompts, one per call. `activity` is `Blocked` while this is non-empty, and also
+    /// for a `waiting` status read without hooks, the one block that has no entry here.
     blocks: Vec<Block>,
     /// Answered calls by agent, at most `MAX_ANSWERED` agents.
     answered: BTreeMap<Agent, Answers>,
@@ -252,6 +253,21 @@ impl Tracker {
         self.last_event_ms
     }
 
+    /// Blocks on a `waiting` status read without hooks: the kind is unknown and no call is
+    /// recorded, so only a later status clears it.
+    fn enter_waiting(&mut self, since_ms: u64, out: &mut Vec<Transition>) {
+        self.doing = None;
+        self.activity = Activity::Blocked {
+            reason: BlockReason::Waiting,
+            since_ms,
+        };
+        out.push(Transition::Blocked {
+            id: self.id.clone(),
+            reason: BlockReason::Waiting,
+            since_ms,
+        });
+    }
+
     /// Opens a prompt for the event's call; a second line for the same call (`PreToolUse`
     /// then `PermissionRequest`) only fills a missing id.
     fn enter_block(&mut self, reason: BlockReason, ev: &EventLine, out: &mut Vec<Transition>) {
@@ -262,7 +278,8 @@ impl Tracker {
         {
             return;
         }
-        let first = self.blocks.is_empty();
+        // A waiting block already notified, so a prompt that arrives late does not repeat it.
+        let first = !matches!(self.activity, Activity::Blocked { .. });
         let call = Call::of(ev);
         match self
             .blocks
@@ -371,5 +388,6 @@ fn blocked_doing(reason: &BlockReason, detail: Option<&str>) -> Option<String> {
             None => tool.clone(),
         }),
         BlockReason::Question | BlockReason::Plan => detail.map(str::to_owned),
+        BlockReason::Waiting => None,
     }
 }

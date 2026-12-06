@@ -311,6 +311,17 @@ fn the_hook_transcript_path_wins_over_a_derived_one() {
 }
 
 #[test]
+fn a_hook_transcript_path_with_emoji_and_combining_marks_is_read() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let odd = r.paths.projects_dir().join("e\u{301}\u{1F642}/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    r.event("s1", "Start", Some(odd.to_str().unwrap()));
+    let snap = r.sources(false).poll(NOW);
+    assert_eq!(model_of(&snap, "s1").as_deref(), Some("from-hook"));
+}
+
+#[test]
 fn a_hook_path_outside_the_projects_directory_is_ignored() {
     let r = rig();
     r.session(11, "s1", true);
