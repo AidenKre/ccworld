@@ -355,6 +355,11 @@ fn api_errors_and_the_plan_limit() {
             resets_at_s: 5
         })
     );
+    let absurd = format!(
+        r#","error":"rate_limit","quotaLimits":{{"status":"rejected","resetsAt":{}}}"#,
+        u64::MAX
+    );
+    assert_eq!(kind(&absurd), ("rate_limit".into(), None, ms(4)));
     let real = asst(
         false,
         "e2",

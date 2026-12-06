@@ -11,9 +11,9 @@ use crate::world::geo::View;
 use crate::world::ship::{LANTERN_DONE, Rig, Sails, ShipLook};
 
 /// Milliseconds between frames: the main loop's five a second.
-const FRAME_MS: u64 = 200;
+pub(super) const FRAME_MS: u64 = 200;
 /// Frames in the story, 2 s.
-const FRAMES: u64 = 10;
+pub(super) const FRAMES: u64 = 10;
 /// Ports lit before the compaction (95%): red.
 const BEFORE: u16 = 243;
 /// Ports lit after it (20%).

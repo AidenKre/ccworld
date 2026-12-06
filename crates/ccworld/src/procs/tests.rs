@@ -91,7 +91,7 @@ fn probe_ps_finds_our_own_pid() {
     let mut gone = std::process::Command::new("true").spawn().unwrap();
     let gone_pid = gone.id();
     gone.wait().unwrap();
-    let got = probe_starts(&[me, gone_pid], now, false);
+    let got = probe_starts(&[me, gone_pid], now, false).unwrap();
     assert_eq!(got.len(), 1);
     assert!(got[&me] <= now);
     assert!(got[&me] + 3600 > now);
@@ -99,15 +99,15 @@ fn probe_ps_finds_our_own_pid() {
 
 #[test]
 fn probe_with_no_pids_is_empty() {
-    assert!(probe_starts(&[], 0, false).is_empty());
-    assert!(probe_starts(&[], 0, true).is_empty());
+    assert_eq!(probe_starts(&[], 0, false), Some(BTreeMap::new()));
+    assert_eq!(probe_starts(&[], 0, true), Some(BTreeMap::new()));
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn probe_proc_finds_our_own_pid() {
     let me = std::process::id();
-    let got = probe_starts(&[me], 0, true);
+    let got = probe_starts(&[me], 0, true).unwrap();
     assert!(got[&me] > 1_000_000_000);
 }
 
@@ -118,9 +118,9 @@ fn probe_proc_reads_a_proc_shaped_tree() {
     dir.write("42/stat", &stat_line("sh", 700));
     dir.write("43/stat", "garbage");
     let got = probe_proc(dir.path(), &[42, 43, 44]);
-    assert_eq!(got, BTreeMap::from([(42, 1007)]));
+    assert_eq!(got, Some(BTreeMap::from([(42, 1007)])));
     let bare = TempDir::new("proc2");
-    assert!(probe_proc(bare.path(), &[42]).is_empty());
+    assert_eq!(probe_proc(bare.path(), &[42]), None);
 }
 
 #[test]
@@ -133,7 +133,8 @@ fn proc_read_caps_are_inclusive() {
         let pad = "#".repeat(1_048_576 - head.len() + extra);
         dir.write("stat", &format!("{head}{pad}"));
         dir.write("42/stat", &stat_line("sh", 700));
-        assert_eq!(probe_proc(dir.path(), &[42]).len(), found, "stat +{extra}");
+        let got = probe_proc(dir.path(), &[42]);
+        assert_eq!(got.map_or(0, |m| m.len()), found, "stat +{extra}");
     }
     for (extra, found) in [(0, 1), (1, 0)] {
         let dir = TempDir::new("cap2");
@@ -141,6 +142,7 @@ fn proc_read_caps_are_inclusive() {
         let body = stat_line("sh", 700);
         let pad = " ".repeat(4096 - body.len() + extra);
         dir.write("42/stat", &format!("{body}{pad}"));
-        assert_eq!(probe_proc(dir.path(), &[42]).len(), found, "pid +{extra}");
+        let got = probe_proc(dir.path(), &[42]);
+        assert_eq!(got.map_or(0, |m| m.len()), found, "pid +{extra}");
     }
 }

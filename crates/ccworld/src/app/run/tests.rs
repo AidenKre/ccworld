@@ -171,7 +171,8 @@ impl Rig {
     }
 
     fn sources(&self) -> Sources {
-        let probe: Probe = Box::new(|pids, _| pids.iter().map(|&p| (p, BORN / 1000)).collect());
+        let probe: Probe =
+            Box::new(|pids, _| Some(pids.iter().map(|&p| (p, BORN / 1000)).collect()));
         let slow = Slow::new(self.paths.clone());
         Sources::new(self.paths.clone(), probe, true, slow)
     }
