@@ -119,8 +119,8 @@ fn render(value: &Value) -> Vec<u8> {
 }
 
 /// True if `value` holds anything ccworld's install adds.
-fn has_ours(value: &Value) -> bool {
-    !settings::remove(value).changes.is_empty()
+fn has_ours(value: &Value, exe: &str) -> bool {
+    !settings::remove(value, exe).changes.is_empty()
 }
 
 fn print_edit(out: &mut dyn Write, edit: &settings::Edit) -> io::Result<()> {
@@ -152,7 +152,7 @@ fn warn_exe(out: &mut dyn Write, env: &SetupEnv) -> io::Result<()> {
 /// without asking, and none at all is never wrapped.
 fn wrap_choice(
     args: SetupArgs,
-    value: &Value,
+    (value, exe): (&Value, &str),
     input: &mut dyn BufRead,
     out: &mut dyn Write,
 ) -> io::Result<bool> {
@@ -164,7 +164,7 @@ fn wrap_choice(
     let Some(command) = command.filter(|_| kind.is_none_or(|k| k == "command")) else {
         return Ok(false);
     };
-    if args.yes || settings::original_statusline(command).is_some() {
+    if args.yes || settings::original_statusline(command, exe).is_some() {
         return Ok(true);
     }
     writeln!(out, "Your status line runs: {}", text::clean(command))?;
@@ -188,7 +188,7 @@ fn install_flow(
         Err(reason) => return refuse(out, &format!("{reason}; nothing was changed")),
     };
     warn_exe(out, env)?;
-    let wrap = wrap_choice(args, &value, input, out)?;
+    let wrap = wrap_choice(args, (&value, exe), input, out)?;
     let edit = settings::install(&value, exe, wrap);
     print_edit(out, &edit)?;
     if edit.changes.is_empty() {
@@ -202,7 +202,7 @@ fn install_flow(
     }
     let bytes = render(&edit.value);
     let written = Images::open(&env.paths.setup_dir(), env.uid).and_then(|images| {
-        keep_images(&images, &value, current.as_deref())?;
+        keep_images(&images, (&value, exe), current.as_deref())?;
         write_settings(&path, current.as_deref(), &bytes)?;
         Ok(images)
     });
@@ -233,13 +233,17 @@ fn install_flow(
 /// first one is kept while the file is still what ccworld last wrote; otherwise the images
 /// are dropped and, if the file holds none of ours, the file as it is now becomes the
 /// pristine copy.
-fn keep_images(images: &Images, value: &Value, current: Option<&[u8]>) -> io::Result<()> {
+fn keep_images(
+    images: &Images,
+    (value, exe): (&Value, &str),
+    current: Option<&[u8]>,
+) -> io::Result<()> {
     let intact = images.before()?.is_some() && images.after()?.as_deref() == current;
     if intact && current.is_some() {
         return Ok(());
     }
     images.clear()?;
-    if has_ours(value) {
+    if has_ours(value, exe) {
         return Ok(());
     }
     let before = current.map_or(Before::Absent, |bytes| Before::Bytes(bytes.to_vec()));
@@ -255,7 +259,8 @@ fn remove_flow(
     out: &mut dyn Write,
 ) -> io::Result<i32> {
     let path = env.paths.settings_file();
-    let edit = settings::remove(&value);
+    let exe = env.exe.to_str().unwrap_or_default();
+    let edit = settings::remove(&value, exe);
     print_edit(out, &edit)?;
     if edit.changes.is_empty() {
         writeln!(out, "ccworld is not set up in {}", path.display())?;
@@ -267,7 +272,7 @@ fn remove_flow(
         return Ok(0);
     }
     let restored = Images::open(&env.paths.setup_dir(), env.uid).and_then(|images| {
-        let exact = restore_exactly(&images, &path, current.as_deref())?;
+        let exact = restore_exactly(&images, (&path, exe), current.as_deref())?;
         if !exact {
             write_settings(&path, current.as_deref(), &render(&edit.value))?;
         }
@@ -302,7 +307,11 @@ fn remove_flow(
 
 /// Puts the saved `before` image back if the file is still what the last install wrote and
 /// the image holds nothing of ccworld's; `false`, changing nothing, if it cannot.
-fn restore_exactly(images: &Images, path: &Path, current: Option<&[u8]>) -> io::Result<bool> {
+fn restore_exactly(
+    images: &Images,
+    (path, exe): (&Path, &str),
+    current: Option<&[u8]>,
+) -> io::Result<bool> {
     let (Some(before), Some(after)) = (images.before()?, images.after()?) else {
         return Ok(false);
     };
@@ -311,7 +320,7 @@ fn restore_exactly(images: &Images, path: &Path, current: Option<&[u8]>) -> io::
     }
     match before {
         Before::Bytes(bytes) => {
-            let trusted = parse_settings(Some(&bytes)).is_ok_and(|v| !has_ours(&v));
+            let trusted = parse_settings(Some(&bytes)).is_ok_and(|v| !has_ours(&v, exe));
             if trusted {
                 write_settings(path, current, &bytes)?;
             }

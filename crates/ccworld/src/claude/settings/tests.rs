@@ -21,7 +21,7 @@ fn inst(v: &Value, exe: &str, wrap: bool) -> (Value, Vec<String>) {
 }
 
 fn rem(v: &Value) -> (Value, Vec<String>) {
-    let e = remove(v);
+    let e = remove(v, EXE);
     (e.value, e.changes)
 }
 
@@ -164,9 +164,9 @@ fn commands_that_merely_start_with_ours_are_the_users_and_stay_untouched() {
             r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"{cmd}"}}]}}]}},"statusLine":{{"type":"command","command":"{cmd}"}}}}"#
         );
         let before = json(&text);
-        assert!(!is_ccworld_command(cmd, "hook"), "{cmd}");
-        assert_eq!(remove(&before).value.to_pretty(), before.to_pretty());
-        assert_eq!(remove(&before).changes, Vec::<String>::new());
+        assert!(!is_ccworld_command(cmd, "hook", EXE), "{cmd}");
+        assert_eq!(remove(&before, EXE).value.to_pretty(), before.to_pretty());
+        assert_eq!(remove(&before, EXE).changes, Vec::<String>::new());
         let stop = install(&before, EXE, false).value;
         let groups = stop.get("hooks").unwrap().get("Stop").unwrap();
         assert_eq!(groups.as_array().unwrap().len(), 2, "{cmd}");
@@ -187,7 +187,7 @@ fn commands_that_merely_start_with_ours_are_the_users_and_stay_untouched() {
 fn duplicate_keys_make_install_and_remove_refuse() {
     let text = r#"{"hooks":{"Stop":[{"hooks":[{"command":"mine"}]}],"Stop":[{"hooks":[{"command":"/o/ccworld hook"}]}]}}"#;
     let before = json(text);
-    for e in [install(&before, EXE, true), remove(&before)] {
+    for e in [install(&before, EXE, true), remove(&before, EXE)] {
         assert_eq!(e.value, before);
         assert_eq!(e.changes, Vec::<String>::new());
         assert_eq!(e.notes.len(), 1);
@@ -201,7 +201,7 @@ fn remove_leaves_containers_it_did_not_empty() {
         r#"{"hooks":{}}"#,
         r#"{"hooks":{"Stop":[{"matcher":"X","hooks":[]}]}}"#,
     ] {
-        let e = remove(&json(text));
+        let e = remove(&json(text), EXE);
         assert_eq!(e.value, json(text));
         assert_eq!(e.changes, Vec::<String>::new());
     }
@@ -309,14 +309,32 @@ fn shell_quote_and_unquote_round_trip() {
 
 #[test]
 fn is_ccworld_command_checks_basename_and_subcommand() {
-    assert!(is_ccworld_command("'/srv/x/ccworld' hook", "hook"));
-    assert!(is_ccworld_command("/opt/ccworld hook", "hook"));
-    assert!(!is_ccworld_command("ccworld-other hook", "hook"));
-    assert!(!is_ccworld_command("x ccworld hook", "hook"));
-    assert!(!is_ccworld_command("/opt/ccworld statusline", "hook"));
-    assert!(!is_ccworld_command("/opt/ccworld", "hook"));
-    assert!(!is_ccworld_command("", "hook"));
-    assert!(!is_ccworld_command("/opt/ccworld hook 'open", "hook"));
+    assert!(is_ccworld_command("'/srv/x/ccworld' hook", "hook", ""));
+    assert!(is_ccworld_command("/opt/ccworld hook", "hook", ""));
+    assert!(!is_ccworld_command("ccworld-other hook", "hook", ""));
+    assert!(!is_ccworld_command("x ccworld hook", "hook", ""));
+    assert!(!is_ccworld_command("/opt/ccworld statusline", "hook", ""));
+    assert!(!is_ccworld_command("/opt/ccworld", "hook", ""));
+    assert!(!is_ccworld_command("", "hook", ""));
+    assert!(!is_ccworld_command("/opt/ccworld hook 'open", "hook", ""));
+}
+
+#[test]
+fn is_ccworld_command_also_accepts_the_given_binary_under_any_name() {
+    assert!(is_ccworld_command("'/opt/ccw' hook", "hook", "/opt/ccw"));
+    assert!(!is_ccworld_command("'/opt/ccw' hook", "hook", "/opt/other"));
+    assert!(!is_ccworld_command("'/opt/ccw' hook", "hook", ""));
+    assert!(!is_ccworld_command(
+        "'/opt/ccw' hook",
+        "statusline",
+        "/opt/ccw"
+    ));
+    let wrapped = statusline_command("/opt/ccw", Some("echo hi"));
+    assert_eq!(
+        original_statusline(&wrapped, "/opt/ccw"),
+        Some(Some("echo hi".to_string()))
+    );
+    assert_eq!(original_statusline(&wrapped, ""), None);
 }
 
 #[test]
@@ -333,16 +351,25 @@ fn valid_exe_refuses_unsafe_paths() {
 fn statusline_with_pipes_and_quotes_round_trips() {
     let original = r#"echo "a | b" | sed 's/x/y/' ; echo it's"#;
     let cmd = statusline_command(EXE, Some(original));
-    assert_eq!(original_statusline(&cmd), Some(Some(original.to_string())));
     assert_eq!(
-        original_statusline(&statusline_command(EXE, None)),
+        original_statusline(&cmd, EXE),
+        Some(Some(original.to_string()))
+    );
+    assert_eq!(
+        original_statusline(&statusline_command(EXE, None), EXE),
         Some(None)
     );
-    assert_eq!(original_statusline("echo hi"), None);
-    assert_eq!(original_statusline("/o/ccworld statusline extra"), None);
-    assert_eq!(original_statusline("/o/ccworld hook"), None);
-    assert_eq!(original_statusline("/o/ccworld statusline -- a b"), None);
-    assert_eq!(original_statusline("/o/ccworld statusline x y"), None);
+    assert_eq!(original_statusline("echo hi", EXE), None);
+    assert_eq!(
+        original_statusline("/o/ccworld statusline extra", EXE),
+        None
+    );
+    assert_eq!(original_statusline("/o/ccworld hook", EXE), None);
+    assert_eq!(
+        original_statusline("/o/ccworld statusline -- a b", EXE),
+        None
+    );
+    assert_eq!(original_statusline("/o/ccworld statusline x y", EXE), None);
 }
 
 #[test]
