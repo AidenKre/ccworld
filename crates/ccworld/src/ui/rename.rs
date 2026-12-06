@@ -33,12 +33,20 @@ pub enum RenameOutcome {
     Cancel,
 }
 
+/// The editor's first text: the cleaned name minus the `…` a cut name ends in, so the editor
+/// is not full on opening.
+fn start_text(current: &str) -> String {
+    let cleaned = clean(current);
+    let whole = cleaned.strip_suffix('…').unwrap_or(&cleaned);
+    whole.chars().take(MAX_CHARS).collect()
+}
+
 impl RenameState {
     /// Starts editing `id` with `current` as the text.
     pub fn new(id: &str, current: &str) -> RenameState {
         RenameState {
             id: id.to_string(),
-            buffer: current.chars().take(MAX_CHARS).collect(),
+            buffer: start_text(current),
         }
     }
 
@@ -46,8 +54,10 @@ impl RenameState {
     pub fn key(&mut self, key: Key) -> RenameOutcome {
         match key {
             Key::Char(c) if !c.is_control() => {
-                if self.buffer.chars().count() < MAX_CHARS {
-                    self.buffer.push(c);
+                // The buffer holds only what is drawn, so the cap and Backspace match the screen.
+                let shown = clean(c.encode_utf8(&mut [0; 4]));
+                if self.buffer.chars().count() + shown.chars().count() <= MAX_CHARS {
+                    self.buffer.push_str(&shown);
                 }
                 RenameOutcome::Editing
             }
@@ -113,6 +123,23 @@ mod tests {
         r.key(Key::Char('z'));
         assert!(r.buffer.ends_with('y'));
         assert_eq!(r.buffer.chars().count(), 24);
+    }
+
+    #[test]
+    fn a_cut_name_opens_without_its_ellipsis_and_accepts_typing() {
+        let mut r = RenameState::new("s", &format!("{}…", "a".repeat(23)));
+        assert_eq!(r.buffer, "a".repeat(23));
+        r.key(Key::Char('x'));
+        assert!(r.buffer.ends_with('x'));
+    }
+
+    #[test]
+    fn invisible_chars_are_not_stored_so_backspace_changes_the_screen() {
+        let mut r = RenameState::new("s", "");
+        type_all(&mut r, "e\u{301}\u{200d}");
+        assert_eq!(r.buffer, "e");
+        r.key(Key::Backspace);
+        assert_eq!(r.buffer, "");
     }
 
     #[test]
