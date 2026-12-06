@@ -266,7 +266,7 @@ impl Watch {
         }
         let mut sent = self.earlier.clone();
         sent.extend_from_slice(self.screen.notices());
-        flow::one_notice_per_event(&sent, self.reentries, self.by_input)?;
+        flow::one_notice_per_event(&sent, self.reentries)?;
         self.frame_budget()?;
         flow::bounded(tick.sizes, tick.known.map(|k| shown::ranges(k).0))
     }

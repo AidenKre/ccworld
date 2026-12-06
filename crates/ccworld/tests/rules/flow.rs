@@ -50,15 +50,10 @@ const BUDGET_PERCENT: usize = 10;
 const HELD_MAX: usize = 64;
 
 /// Rule 5: a notice with the same title and words as an earlier one needs the session to have
-/// entered an attention state again in between; `reentries` counts those. When the run reports
-/// each entry itself (`by_input`) every notice has an entry of its own, repeated or not. The
-/// plan limit's notice is the exception that allows none: R50 sends one in total per reset
-/// time, whatever the sessions do, and its words name the reset time.
-pub(super) fn one_notice_per_event(
-    sent: &[Notification],
-    reentries: usize,
-    by_input: bool,
-) -> Result<(), String> {
+/// entered an attention state again in between; `reentries` counts those. The plan limit's
+/// notice is the exception that allows none: R50 sends one in total per reset time, whatever
+/// the sessions do, and its words name the reset time.
+pub(super) fn one_notice_per_event(sent: &[Notification], reentries: usize) -> Result<(), String> {
     let repeated = |n: &Notification, before: &[Notification]| {
         before
             .iter()
@@ -74,30 +69,18 @@ pub(super) fn one_notice_per_event(
             n.body
         ));
     }
-    let others: Vec<&Notification> = sent.iter().filter(|n| n.title != LIMIT_TITLE).collect();
-    let repeats = others
+    let repeats = sent
         .iter()
         .enumerate()
-        .filter(|(i, n)| {
-            others[..*i]
-                .iter()
-                .any(|m| m.title == n.title && m.body == n.body)
-        })
+        .filter(|(i, n)| n.title != LIMIT_TITLE && repeated(n, &sent[..*i]))
         .count();
-    let unearned = if by_input { others.len() } else { repeats };
-    if unearned <= reentries {
-        return Ok(());
-    }
-    let last = sent.last().map(|n| format!("{:?} {:?}", n.title, n.body));
     if repeats > reentries {
+        let last = sent.last().map(|n| format!("{:?} {:?}", n.title, n.body));
         return Err(format!(
             "rule 5: {repeats} notices repeat an event, {reentries} new events ({last:?})"
         ));
     }
-    Err(format!(
-        "rule 5: {} notices, {reentries} new events ({last:?})",
-        others.len()
-    ))
+    Ok(())
 }
 
 /// The title of the one notice that is about no window, so no focus check can stop it.

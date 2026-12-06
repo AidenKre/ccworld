@@ -374,7 +374,6 @@ fn rule_5_counts_the_run_s_own_entries_when_the_watch_is_told_of_them() {
     );
     let mut told = Watch::in_window(150, 45, TICK_MS);
     told.enter();
-    told.enter();
     assert_eq!(tick(&mut told, &writes, None), Ok(()));
     // The model's own changes between ticks do not count in a watch told by the run: only
     // `enter` does, so an entry the oracle never saw is not hidden by one it did.

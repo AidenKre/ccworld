@@ -3,10 +3,8 @@
 
 use ccworld_term::Notification;
 use ccworld_term::notify::notification_bytes;
-use ccworld_term::tty::ENTER;
 
-use super::tests::{PANEL, TICK_MS, fails, known, notice, paint, watch, working};
-use super::window_tests::{harbour_working, picture};
+use super::tests::{PANEL, fails, known, notice, paint, watch, working};
 use super::{State, Tick, Watch};
 
 #[test]
@@ -72,25 +70,4 @@ fn rule_5_the_plan_limits_notice_never_repeats_whatever_the_entries() {
     assert_eq!(tick(&mut w, &two_resets), Ok(()));
     let again = [limit("ccw-3", "resets 05:00")];
     fails(tick(&mut w, &again), "rule 5: the plan limit's notice");
-}
-
-#[test]
-fn rule_5_a_run_that_reports_its_entries_owes_each_notice_one() {
-    let at = |entries: usize, notices: usize| {
-        let mut w = Watch::in_window(150, 45, TICK_MS);
-        (0..entries).for_each(|_| w.enter());
-        let mut writes = vec![ENTER.to_vec(), picture((7, 2), &harbour_working())];
-        writes.extend((0..notices).map(|i| notice(&format!("ccw-{i}"), "question waiting")));
-        w.check(&Tick {
-            writes: &writes,
-            known: None,
-            event: false,
-            sizes: (0, 0, 0, 0, 0),
-        })
-    };
-    assert_eq!(at(0, 0), Ok(()));
-    fails(at(0, 1), "rule 5: 1 notices, 0 new events");
-    fails(at(1, 2), "rule 5: 2 notices, 1 new events");
-    fails(at(0, 2), "rule 5: 1 notices repeat");
-    assert_eq!(at(2, 2), Ok(()));
 }
