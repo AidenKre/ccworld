@@ -272,7 +272,7 @@ fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Log) {
             statusline_command(exe, original.as_deref()),
             format!("update status line: {current}"),
         ),
-        None if wrap && !is_command => {
+        None if !is_command => {
             let note = "leave status line alone: its type is not \"command\"";
             log.notes.push(note.to_string());
             return;
