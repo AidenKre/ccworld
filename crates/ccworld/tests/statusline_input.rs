@@ -9,6 +9,7 @@ use std::process::{Command, Output, Stdio};
 /// A scratch directory used as HOME, removed on drop.
 struct TempDir(PathBuf);
 
+#[cfg(test)]
 impl TempDir {
     fn new(tag: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("ccw-sl-{tag}-{}", std::process::id()));
@@ -26,6 +27,7 @@ impl Drop for TempDir {
 
 /// Runs the binary with HOME at `home` and `input` on standard input, fed from a thread;
 /// also returns how many bytes the child accepted.
+#[cfg(test)]
 fn run(home: &TempDir, args: &[&str], input: Vec<u8>) -> (Output, usize) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
     cmd.env_clear()
