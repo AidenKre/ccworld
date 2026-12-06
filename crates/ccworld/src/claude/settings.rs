@@ -110,12 +110,9 @@ pub fn statusline_command(exe: &str, original: Option<&str>) -> String {
 }
 
 fn words_are_ours(words: &[String], sub: &str, exe: &str) -> bool {
-    let named = words
-        .first()
-        .is_some_and(|w| {
-            (!exe.is_empty() && w == exe)
-                || Path::new(w).file_name().is_some_and(|n| n == "ccworld")
-        });
+    let named = words.first().is_some_and(|w| {
+        (!exe.is_empty() && w == exe) || Path::new(w).file_name().is_some_and(|n| n == "ccworld")
+    });
     named && words.get(1).is_some_and(|w| w == sub)
 }
 
