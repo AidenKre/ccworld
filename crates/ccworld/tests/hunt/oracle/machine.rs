@@ -159,8 +159,10 @@ pub(crate) struct Machine {
     last_event: Option<u64>,
     /// When the session file was last written as idle by a step, if it still says so.
     idle_since: Option<u64>,
-    /// When the plan limit lifts, while the session is held by it, and whether one was met.
+    /// When the plan limit lifts, while the session is held by it, when its line was written,
+    /// and whether one was met.
     limit_until: Option<u64>,
+    limit_at: u64,
     limit_met: bool,
 }
 
@@ -183,8 +185,14 @@ impl Machine {
             last_event: None,
             idle_since: None,
             limit_until: None,
+            limit_at: 0,
             limit_met: false,
         }
+    }
+
+    /// Whether a plan limit holds the session.
+    pub(crate) fn held(&self) -> bool {
+        self.limit_until.is_some()
     }
 
     /// Whether a rate limit waits for its minute.
@@ -249,6 +257,10 @@ impl Machine {
                 self.close(ev.ts, |a| a == Agent::Main);
                 if !self.blocks.iter().any(|b| b.agent == Agent::Main) {
                     self.pending_rate = None;
+                    // A turn that began after the limit line ends the hold (R14).
+                    if ev.ts > self.limit_at {
+                        self.release();
+                    }
                     self.settle(State::Working);
                 }
             }
@@ -301,6 +313,11 @@ impl Machine {
             }
             Kind::Nop => {}
         }
+        // A plan limit holds until its reset: the line is read again at every poll and settles the
+        // session back into it, unless a prompt is open on the person (R12, R14).
+        if self.limit_until.is_some() && self.blocks.is_empty() {
+            self.state = State::Limit;
+        }
     }
 
     /// A result closes the prompt of its own call, else a notice's; then the session works
@@ -331,6 +348,10 @@ impl Machine {
         self.idle_since = idle.then_some(now);
         if !idle {
             self.newest = self.newest.max(now);
+            // A busy status newer than the line is a turn begun after it.
+            if now > self.limit_at {
+                self.release();
+            }
         }
     }
 
@@ -348,12 +369,21 @@ impl Machine {
             return Err(why);
         }
         match self.state {
-            State::Idle | State::Working | State::Done | State::Error => {
+            // The newest error line replaces the limit line, which was the last one read.
+            State::Idle | State::Working | State::Done | State::Error | State::Limit => {
+                self.release();
                 self.state = State::Error;
                 Ok(())
             }
-            _ => Err("a transcript line the state machine does not answer plainly"),
+            State::Blocked => Err("a transcript line the state machine does not answer plainly"),
         }
+    }
+
+    /// The plan limit no longer holds the session, which stays as it is: the line is read no
+    /// more, so the clock going back brings nothing back.
+    fn release(&mut self) {
+        self.limit_until = None;
+        self.limit_met = false;
     }
 
     /// A transcript line that is a plan-limit rejection resetting at `resets` (R14): the
@@ -371,14 +401,23 @@ impl Machine {
             return Err("the plan limit may have lifted");
         }
         match self.state {
-            State::Idle | State::Working | State::Done | State::Error => {
+            State::Idle | State::Working | State::Done | State::Error | State::Limit => {
                 self.state = State::Limit;
                 self.limit_until = Some(resets);
+                self.limit_at = ts;
                 self.limit_met = true;
                 self.pending_rate = None;
                 Ok(())
             }
-            _ => Err("a transcript line the state machine does not answer plainly"),
+            // A prompt open on the person is cleared only by evidence that it resolved (R12),
+            // and a limit line is none; the limit takes the session when the prompt closes.
+            State::Blocked => {
+                self.limit_until = Some(resets);
+                self.limit_at = ts;
+                self.limit_met = true;
+                self.pending_rate = None;
+                Ok(())
+            }
         }
     }
 
@@ -445,9 +484,11 @@ impl Machine {
             self.state = State::Idle;
         }
         if let Some(until) = self.limit_until {
-            if self.state == State::Limit && now >= until {
+            if now >= until {
                 self.limit_until = None;
-                self.settle(State::Idle);
+                if self.state == State::Limit {
+                    self.settle(State::Idle);
+                }
             }
         } else if self.limit_met
             && now.saturating_add(super::RESET_SLACK_MS) < LIMIT_RESETS_S * 1_000

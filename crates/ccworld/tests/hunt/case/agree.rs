@@ -4,7 +4,7 @@
 //! model into a false alarm.
 
 use super::*;
-use crate::steps::Line;
+use crate::steps::{Line, Motif};
 
 fn start(slot: u8) -> Step {
     Step::Start { slot, name: slot }
@@ -252,5 +252,116 @@ fn a_reply_ends_a_rate_limits_wait_and_an_idle_note_after_it_ends_the_turn() {
         Step::Wait(3_000),
         hook(0, Ev::IdleNote),
         Step::Wait(3_000),
+    ]);
+}
+
+/// Plays the walk motif drawn from `seed` alone: the oracle must keep its say to the end and the
+/// rules must judge the screen against it.
+fn agree_walk(seed: u64) {
+    let _ = take_judged();
+    let mut steps = Motif::Walk.expand(&mut ccworld::world::rng::Rng::new(seed));
+    steps.push(Step::Wait(3_000));
+    assert_eq!(run_case(&steps), None, "seed {seed}");
+    let judged = take_judged();
+    assert!(judged.lost.is_empty(), "seed {seed}: {:?}", judged.lost);
+    assert!(judged.tally.judged > 20, "seed {seed}: {:?}", judged.tally);
+}
+
+#[test]
+fn a_session_walked_between_states_is_followed_to_the_end() {
+    for seed in 0..6 {
+        agree_walk(seed);
+    }
+}
+
+/// A limited session, then `after` once the limit line has been read.
+fn limited_then(after: &[Step]) {
+    let mut steps = vec![hook(0, Ev::Prompt), line(0, Line::Limit), Step::Wait(3_000)];
+    steps.extend_from_slice(after);
+    steps.push(Step::Wait(3_000));
+    agree(&steps);
+}
+
+#[test]
+fn a_prompt_begins_a_turn_that_ends_a_plan_limits_hold() {
+    limited_then(&[hook(0, Ev::Prompt)]);
+    limited_then(&[hook(0, Ev::Prompt), hook(0, Ev::Stop)]);
+}
+
+#[test]
+fn a_stop_a_failure_a_resume_and_a_restart_leave_a_session_limited() {
+    limited_then(&[hook(0, Ev::Stop)]);
+    limited_then(&[hook(0, Ev::Fail)]);
+    limited_then(&[hook(0, Ev::Resume), start(0)]);
+}
+
+#[test]
+fn a_limited_session_that_asks_is_blocked_and_limited_again_when_answered() {
+    limited_then(&[
+        hook(0, Ev::Permission),
+        Step::Wait(1_500),
+        hook(0, Ev::Resolve),
+        Step::Wait(1_500),
+    ]);
+    limited_then(&[
+        hook(0, Ev::Question),
+        Step::Wait(1_500),
+        hook(0, Ev::Stop),
+        Step::Wait(1_500),
+    ]);
+}
+
+#[test]
+fn a_newer_error_line_takes_a_session_out_of_its_limit() {
+    limited_then(&[line(0, Line::Error), Step::Wait(2_500), hook(0, Ev::Stop)]);
+}
+
+#[test]
+fn a_limit_ends_at_its_reset_and_a_limit_line_waits_behind_a_prompt() {
+    limited_then(&[Step::Jump(3_700), Step::Wait(1_000)]);
+    agree(&[
+        hook(0, Ev::Prompt),
+        hook(0, Ev::Permission),
+        Step::Wait(1_500),
+        line(0, Line::Limit),
+        Step::Wait(3_000),
+        hook(0, Ev::Resolve),
+        Step::Wait(2_000),
+    ]);
+}
+
+#[test]
+fn a_done_or_an_errored_session_can_be_limited() {
+    agree(&[
+        hook(0, Ev::Prompt),
+        hook(0, Ev::Stop),
+        Step::Wait(1_000),
+        line(0, Line::Limit),
+        Step::Wait(3_000),
+        line(0, Line::Error),
+        Step::Wait(3_000),
+        line(0, Line::Limit),
+        Step::Wait(3_000),
+    ]);
+}
+
+#[test]
+fn a_finished_or_errored_session_that_asks_is_blocked_and_one_that_fails_in_error() {
+    agree(&[
+        hook(0, Ev::Prompt),
+        hook(0, Ev::Stop),
+        Step::Wait(1_000),
+        hook(0, Ev::Permission),
+        Step::Wait(1_000),
+        hook(0, Ev::Fail),
+        Step::Wait(1_000),
+        hook(0, Ev::Permission),
+        Step::Wait(1_000),
+        hook(0, Ev::Stop),
+        Step::Wait(1_000),
+        hook(0, Ev::Fail),
+        Step::Wait(1_000),
+        hook(0, Ev::Stop),
+        Step::Wait(1_000),
     ]);
 }

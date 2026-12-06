@@ -327,8 +327,10 @@ impl Oracle {
         // The start event is lost on a torn line; the session file still says idle, which only
         // matches what a session that had no earlier state shows.
         let lost = std::mem::take(&mut s.torn) && s.m.is_some();
-        let limited = s.m.as_ref().is_some_and(|m| m.state == State::Limit);
         let renamed = s.m.is_some() && s.name != name;
+        // A session that starts again in another working directory has another transcript, which
+        // may not hold the limit line.
+        let moved = renamed && s.m.as_ref().is_some_and(Machine::held);
         let old = s.name;
         s.life = Life::Started;
         s.name = name;
@@ -336,7 +338,7 @@ impl Oracle {
         let fresh = s.m.is_none();
         let m = s.m.get_or_insert_with(Machine::fresh);
         m.file(true, now.saturating_sub(5_000));
-        if !lost && !limited {
+        if !lost {
             m.apply(Event {
                 ts: now,
                 agent: Agent::Main,
@@ -353,8 +355,8 @@ impl Oracle {
         }
         self.ghosts
             .retain(|g| g.slot != usize::from(slot) || g.name != name);
-        if limited {
-            self.lose("a limited session restarted");
+        if moved {
+            self.lose("a limited session restarted in another working directory");
         } else if lost {
             self.lose("a restart's event was lost to a torn line");
         } else if fresh && inherits {
@@ -399,12 +401,10 @@ impl Oracle {
         }
         let (agent, kind) = event_of(s, ev);
         let m = s.m.as_mut().expect("the session is there");
-        if m.state == State::Limit && kind != Kind::Nop {
-            return self.lose(if matches!(kind, Kind::Start(_)) {
-                "a limited session restarted"
-            } else {
-                "an event came for a session held by its plan limit"
-            });
+        // The state table (R12) answers every other event on a limited session plainly; only a
+        // rate limit's minute, which R14 does not say how a held session spends, is not said.
+        if m.state == State::Limit && kind == Kind::FailRate {
+            return self.lose("a rate limit came for a session held by its plan limit");
         }
         m.apply(Event {
             ts: now,
@@ -469,6 +469,8 @@ impl Oracle {
 mod files_tests;
 #[cfg(test)]
 mod ice_tests;
+#[cfg(test)]
+mod limit_tests;
 #[cfg(test)]
 mod names_tests;
 #[cfg(test)]

@@ -18,7 +18,7 @@ mod swarm;
 pub(crate) use corpus::NAMES;
 pub(crate) use files::STRAYS;
 pub(crate) use r#gen::{drawn, generate, is_tame};
-pub(crate) use motif::MOTIFS;
+pub(crate) use motif::{MOTIFS, Motif};
 
 /// A hook event as Claude Code sends it (`.notes/build/facts-claude.md`, section 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

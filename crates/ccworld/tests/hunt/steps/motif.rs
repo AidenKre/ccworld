@@ -7,7 +7,7 @@ use ccworld::world::rng::Rng;
 use ccworld_term::Key;
 
 use super::corpus::{SIZE_EDGES, WIDE_NAME};
-use super::{Ev, FINAL_WAIT, SIZE, Step, pick};
+use super::{Ev, FINAL_WAIT, Line, SIZE, Step, pick};
 
 /// A shape worth playing on purpose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,16 +24,20 @@ pub(crate) enum Motif {
     JumpBack,
     /// Nine to thirteen sessions, all blocked.
     Crowd,
+    /// One session is walked through the states the spec lets it move between, plan limit
+    /// included.
+    Walk,
 }
 
 /// Every motif.
-pub(crate) const MOTIFS: [Motif; 6] = [
+pub(crate) const MOTIFS: [Motif; 7] = [
     Motif::Overlay,
     Motif::WideName,
     Motif::Twin,
     Motif::RenameGone,
     Motif::JumpBack,
     Motif::Crowd,
+    Motif::Walk,
 ];
 
 /// The share of runs, in percent, that play one motif.
@@ -44,7 +48,12 @@ pub(crate) const SHARE: u32 = 15;
 pub(crate) fn plan(r: &mut Rng, room: usize) -> Option<(usize, Motif)> {
     let wanted = r.below(100) < SHARE;
     let at = pick(r, room.max(1));
-    let motif = MOTIFS[pick(r, MOTIFS.len())];
+    // The walk covers the most transitions, so it is drawn a third of the time.
+    let motif = if r.below(3) == 0 {
+        Motif::Walk
+    } else {
+        MOTIFS[pick(r, MOTIFS.len())]
+    };
     (wanted && room > 0).then_some((at, motif))
 }
 
@@ -116,6 +125,111 @@ impl Motif {
                 steps.push(Step::Wait(3_000));
                 steps
             }
+            Motif::Walk => walk(r),
         }
     }
+}
+
+/// Where the walk's session is, as the spec's table (R12, R14) has it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    Idle,
+    Working,
+    /// Waiting on the person; true when a plan limit holds the session behind the prompt.
+    Blocked(bool),
+    Done,
+    Error,
+    Limit,
+}
+
+/// How long a run waits, in seconds, to be sure the plan limit has lifted.
+const PAST_RESET: i32 = 3_700;
+
+/// The ways out of `at` that the spec answers plainly, each as the steps it takes and the state
+/// it leads to; `lifted` once the clock has passed the plan's reset. A plan limit holds a session
+/// until its reset (R14): a stop, a failure or a restart leave it limited, a prompt begins a turn
+/// that ends the hold, and a prompt open on the person is cleared only by evidence that it
+/// resolved (R12), so a limit line waits behind it. A limit line is given time to be read before
+/// the next event.
+fn moves(at: At, lifted: bool, slot: u8, r: &mut Rng) -> Vec<(Vec<Step>, At)> {
+    let wait = 200 + r.below(1_200);
+    let hook = |ev| vec![Step::Hook { slot, ev }, Step::Wait(wait)];
+    let line = |line| vec![Step::Transcript { slot, line }, Step::Wait(2_500)];
+    let (prompt, ask, stop) = (hook(Ev::Prompt), hook(Ev::Permission), hook(Ev::Stop));
+    let (fail, error) = (hook(Ev::Fail), line(Line::Error));
+    let limit = (!lifted).then(|| line(Line::Limit));
+    // The moves that bring a plan limit down on a session that is not blocked.
+    let hit = limit.clone().map(|l| (l, At::Limit));
+    let mut out = match at {
+        At::Idle => vec![
+            (prompt, At::Working),
+            (ask, At::Blocked(false)),
+            (stop, At::Done),
+            (fail, At::Error),
+            (error, At::Error),
+        ],
+        At::Working => vec![
+            (ask, At::Blocked(false)),
+            (stop, At::Done),
+            (fail, At::Error),
+            (error, At::Error),
+        ],
+        At::Blocked(held) => {
+            let after = |plain| if held { At::Limit } else { plain };
+            let mut out = vec![
+                (hook(Ev::Resolve), after(At::Working)),
+                (stop, after(At::Done)),
+                (fail, after(At::Error)),
+                (prompt, At::Working),
+            ];
+            out.extend(limit.map(|l| (l, At::Blocked(true))));
+            out
+        }
+        At::Done => vec![
+            (prompt, At::Working),
+            (ask, At::Blocked(false)),
+            (fail, At::Error),
+            (error, At::Error),
+        ],
+        At::Error => vec![
+            (prompt, At::Working),
+            (stop, At::Done),
+            (ask, At::Blocked(false)),
+        ],
+        At::Limit => {
+            let mut out = vec![
+                (prompt, At::Working),
+                (stop, At::Limit),
+                (fail, At::Limit),
+                (hook(Ev::Resume), At::Limit),
+                (ask, At::Blocked(true)),
+                (error, At::Error),
+            ];
+            if !lifted {
+                out.push((vec![Step::Jump(PAST_RESET), Step::Wait(1_000)], At::Idle));
+            }
+            out
+        }
+    };
+    if !matches!(at, At::Blocked(_) | At::Limit) {
+        out.extend(hit);
+    }
+    out
+}
+
+/// A session started and walked six to nine times between states, each move drawn from those
+/// the state allows.
+fn walk(r: &mut Rng) -> Vec<Step> {
+    let slot = u8::try_from(pick(r, 3)).unwrap_or(0);
+    let mut steps = vec![Step::Start { slot, name: slot }];
+    let (mut at, mut lifted) = (At::Idle, false);
+    for _ in 0..6 + pick(r, 4) {
+        let mut options = moves(at, lifted, slot, r);
+        let chosen = pick(r, options.len());
+        let (played, to) = options.swap_remove(chosen);
+        lifted |= played.iter().any(|s| matches!(s, Step::Jump(_)));
+        steps.extend(played);
+        at = to;
+    }
+    steps
 }

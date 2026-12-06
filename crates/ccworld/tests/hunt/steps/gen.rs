@@ -417,8 +417,9 @@ pub(crate) fn drawn(seed: u64, p: Profile) -> (Vec<Step>, Option<Motif>) {
         let mut batch = vec![];
         if let Some((_, m)) = motif.filter(|(at, _)| *at == played) {
             motif = None;
-            batch = expand_within(m, &mut g.r, room - played);
-            played_motif = (!batch.is_empty()).then_some(m);
+            // A motif is played whole, so a run that plays one may be longer than its profile.
+            batch = m.expand(&mut g.r);
+            played_motif = Some(m);
         }
         if batch.is_empty() {
             batch.push(g.next(&ctx));
@@ -435,12 +436,6 @@ pub(crate) fn drawn(seed: u64, p: Profile) -> (Vec<Step>, Option<Motif>) {
     // The last state of the run gets time to show and to be judged.
     steps.push(Step::Wait(FINAL_WAIT + g.r.below(p.wait)));
     (steps, played_motif)
-}
-
-/// The steps of `motif`, or none when they do not fit in `room` steps.
-fn expand_within(motif: Motif, r: &mut Rng, room: usize) -> Vec<Step> {
-    let steps = motif.expand(r);
-    if steps.len() <= room { steps } else { vec![] }
 }
 
 /// A step the oracle can follow: sessions start, are prompted, wait on the person, go on and

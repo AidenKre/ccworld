@@ -18,9 +18,11 @@ fn a_seed_gives_the_same_run_every_time() {
 #[test]
 fn runs_stay_within_the_profile() {
     for seed in 0..300 {
-        let steps = generate(seed, P);
+        let (steps, motif) = drawn(seed, P);
+        // A motif is played whole, and none is longer than thirty steps.
+        let most = if motif.is_some() { 63 } else { 33 };
         assert!(
-            (5..=33).contains(&steps.len()),
+            (5..=most).contains(&steps.len()),
             "seed {seed}: {}",
             steps.len()
         );
@@ -381,6 +383,10 @@ fn every_motif_expands_to_plain_steps_of_its_shape() {
                 let start = |s: &&Step| matches!(s, Step::Start { .. });
                 let starts = steps.iter().filter(start).count();
                 assert!((9..=13).contains(&starts), "{starts}");
+            }
+            motif::Motif::Walk => {
+                let moved = steps.iter().filter(|s| !matches!(s, Step::Wait(_))).count();
+                assert!((7..=10).contains(&moved), "{moved}");
             }
         }
     }
