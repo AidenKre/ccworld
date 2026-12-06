@@ -30,6 +30,16 @@ fn the_cap_hides_the_longest_idle_anchored_ships() {
 }
 
 #[test]
+fn the_cap_hides_the_next_longest_idle_ship_instead_of_the_kept_one() {
+    let v = crowd(3, 12).view_keeping(START + 100, Some("z00"));
+    assert_eq!((v.ships.len(), v.hidden_anchored), (MAX_SHIPS, 3));
+    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
+    assert!(shown.contains(&"z00"));
+    assert!(!shown.contains(&"z01") && !shown.contains(&"z02") && !shown.contains(&"z03"));
+    assert!(shown.contains(&"z04"));
+}
+
+#[test]
 fn exactly_twelve_hides_nothing() {
     let v = crowd(2, 10).view(START + 100);
     assert_eq!((v.ships.len(), v.hidden_anchored), (12, 0));
@@ -186,6 +196,26 @@ fn the_view_carries_the_latest_compaction() {
         })
     );
     assert_eq!(by("b"), None);
+}
+
+#[test]
+fn the_editor_starts_from_the_uncut_name_even_for_a_clashing_long_folder() {
+    let mut f = fleet();
+    let mut a = file("a", 1, false, 1);
+    let mut b = file("b", 2, false, 2);
+    let long = "/srv/my-very-long-project-name-here";
+    a.cwd = long.into();
+    b.cwd = long.into();
+    f.update(&snap(START, &[a, b], vec![]));
+    let shown = f.name_of("b").unwrap();
+    assert!(shown.ends_with(" 2") && shown.contains('…'), "{shown}");
+    assert_eq!(
+        f.edit_name_of("b").as_deref(),
+        Some("my-very-long-project-name-here")
+    );
+    f.set_custom("a", Some("Loading…".to_owned()));
+    assert_eq!(f.edit_name_of("a").as_deref(), Some("Loading…"));
+    assert_eq!(f.edit_name_of("nope"), None);
 }
 
 #[test]
