@@ -1,6 +1,6 @@
 //! Tests for how `settings` reads shell-quoted wrappers and hook commands the way the CLI does.
 
-use super::tests::{command_at, inst, installed, json, rem, EXE};
+use super::tests::{EXE, command_at, inst, installed, json, rem};
 use super::*;
 
 #[test]
