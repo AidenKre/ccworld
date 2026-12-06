@@ -117,6 +117,13 @@ impl Selection {
         self.id = pick.map(|i| view.ships[i].id.clone());
     }
 
+    /// Follows a session whose process took the new id `to` in place of `from`.
+    pub fn follow(&mut self, from: &str, to: &str) {
+        if self.get() == Some(from) {
+            self.id = Some(to.to_owned());
+        }
+    }
+
     /// Moves to the nearest ship in `dir`; `ships` holds (id, x, y) in screen pixels.
     pub fn step_dir(&mut self, dir: Dir, ships: &[(String, i32, i32)]) {
         let points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
@@ -341,6 +348,15 @@ mod tests {
         assert_eq!(nearest(1, Dir::Right, &pts), Some(2));
         assert_eq!(nearest(2, Dir::Right, &pts), Some(0));
         assert_eq!(nearest(1, Dir::Left, &pts), Some(2));
+    }
+
+    #[test]
+    fn follow_moves_only_the_selection_that_was_on_the_old_id() {
+        let mut s = sel("w");
+        s.follow("x", "y");
+        assert_eq!(s.get(), Some("w"));
+        s.follow("w", "y");
+        assert_eq!(s.get(), Some("y"));
     }
 
     #[test]
