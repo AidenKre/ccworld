@@ -72,9 +72,9 @@ impl Drop for Tmp {
 
 /// Ticks over which ships made to sail count as one crowd: ten seconds.
 const CROWD_TICKS: u32 = 50;
-/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one or
-/// two fit the frame budget by themselves.
-const CROWD: u32 = 3;
+/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one
+/// fits the frame budget by itself.
+const CROWD: u32 = 2;
 
 /// One run's world.
 struct Case {

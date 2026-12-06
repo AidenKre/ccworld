@@ -195,7 +195,11 @@ impl Oracle {
             &[]
         };
         let any = self.screen != Some(Screen::Map) && !bytes.is_empty();
-        if any || bytes.iter().any(|b| keys.contains(b)) {
+        // An ESC that starts no sequence is the Esc key, or the Alt of the key after it.
+        let esc = bytes.iter().enumerate().any(|(i, b)| {
+            *b == 0x1b && !matches!(bytes.get(i + 1), Some(b'[' | b'O' | b']' | b'P'))
+        });
+        if any || esc || bytes.iter().any(|b| keys.contains(b)) {
             self.screen = None;
             self.lose("raw bytes may have pressed a dialog key or clicked a notice");
         }

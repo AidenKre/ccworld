@@ -55,6 +55,7 @@ impl Oracle {
                 .iter()
                 .any(|g| g.slot != i && names::base(g.name) == base);
             let branchy = !mates.is_empty() && (s.lines > 0 || mates.iter().any(|o| o.lines > 0));
+            let inside = self.enclosing(i, &labels);
             let churning =
                 ghosted || (!mates.is_empty() && (moving || mates.iter().any(|o| o.wait > 0)));
             let mut also: Vec<State> = if moving {
@@ -63,8 +64,8 @@ impl Oracle {
                 Vec::new()
             };
             // A label that may still be the mate's is told by its state too.
-            if churning || branchy {
-                also.extend(mates.iter().filter_map(|o| o.state()));
+            if churning || branchy || !inside.is_empty() {
+                also.extend(mates.iter().chain(&inside).filter_map(|o| o.state()));
                 if ghosted {
                     also.extend(ANY);
                 }
@@ -78,7 +79,12 @@ impl Oracle {
                 state: m.state,
                 selected: false,
                 also,
-                settled: !moving && self.wait == 0 && !churning && !branchy && !crowded,
+                settled: !moving
+                    && self.wait == 0
+                    && !churning
+                    && !branchy
+                    && !crowded
+                    && inside.is_empty(),
                 maybe: moving && s.came,
             });
         }
@@ -113,6 +119,21 @@ impl Oracle {
             only.selected = true;
         }
         Some(out)
+    }
+
+    /// The sessions whose label ends in this one's, as `e` ends `dockside`: a search for `e error`
+    /// finds the other's state word, so the other's state may be read as this one's.
+    fn enclosing(&self, i: usize, labels: &[Option<String>]) -> Vec<&Slot> {
+        let me = labels[i].as_deref().unwrap_or_default();
+        self.slots
+            .iter()
+            .enumerate()
+            .filter(|(j, o)| {
+                let other = labels[*j].as_deref().unwrap_or_default();
+                *j != i && o.m.is_some() && other != me && other.ends_with(me)
+            })
+            .map(|(_, o)| o)
+            .collect()
     }
 
     /// Whether `step`, taken now, makes a ship sail in or out (a one-shot motion, spec 136):
