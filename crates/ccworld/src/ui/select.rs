@@ -109,14 +109,26 @@ impl Selection {
         self.id = pick.map(|i| view.ships[i].id.clone());
     }
 
-    /// Moves to the nearest ship in `dir`; `ships` holds (id, x, y) in screen pixels.
-    pub fn step_dir(&mut self, dir: Dir, ships: &[(String, i32, i32)]) {
-        let points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
+    /// Moves to the nearest ship in `dir`; `ships` holds (id, x, y) in screen pixels. A selected
+    /// ship with no berth is `unberthed`, with the spot of the last berth of its zone: the walk
+    /// starts there.
+    pub fn step_dir(
+        &mut self,
+        dir: Dir,
+        ships: &[(String, i32, i32)],
+        unberthed: Option<&(String, i32, i32)>,
+    ) {
+        let mut points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
         let from = ships.iter().position(|s| Some(s.0.as_str()) == self.get());
-        let to = match from {
-            Some(f) => nearest(f, dir, &points),
-            None if ships.is_empty() => None,
-            None => Some(0),
+        let ghost = unberthed.filter(|u| Some(u.0.as_str()) == self.get());
+        let to = match (from, ghost) {
+            (Some(f), _) => nearest(f, dir, &points),
+            (None, Some(u)) => {
+                points.push((u.1, u.2));
+                nearest(points.len() - 1, dir, &points)
+            }
+            (None, None) if ships.is_empty() => None,
+            (None, None) => Some(0),
         };
         if let Some(t) = to {
             self.id = Some(ships[t].0.clone());
@@ -359,20 +371,43 @@ mod tests {
             .map(|(i, p)| (format!("s{i}"), p.0, p.1))
             .collect();
         let mut s = sel("s4");
-        s.step_dir(Dir::Right, &ships);
+        s.step_dir(Dir::Right, &ships, None);
         assert_eq!(s.get(), Some("s5"));
-        s.step_dir(Dir::Right, &ships);
+        s.step_dir(Dir::Right, &ships, None);
         assert_eq!(s.get(), Some("s3"));
+    }
+
+    #[test]
+    fn step_dir_from_an_unberthed_ship_starts_at_its_spot() {
+        let ships = vec![
+            ("a".to_string(), 10, 10),
+            ("b".to_string(), 100, 10),
+            ("c".to_string(), 60, 90),
+        ];
+        let ghost = ("g".to_string(), 90, 12);
+        for (dir, want) in [
+            (Dir::Left, "a"),
+            (Dir::Right, "b"),
+            (Dir::Down, "c"),
+            (Dir::Up, "b"),
+        ] {
+            let mut s = sel("g");
+            s.step_dir(dir, &ships, Some(&ghost));
+            assert_eq!(s.get(), Some(want), "{dir:?}");
+        }
+        let mut s = sel("other");
+        s.step_dir(Dir::Right, &ships, Some(&ghost));
+        assert_eq!(s.get(), Some("a"));
     }
 
     #[test]
     fn step_dir_without_a_known_selection_takes_the_first() {
         let ships = vec![("p".to_string(), 1, 1), ("q".to_string(), 2, 2)];
         let mut s = Selection::default();
-        s.step_dir(Dir::Left, &ships);
+        s.step_dir(Dir::Left, &ships, None);
         assert_eq!(s.get(), Some("p"));
         let mut s = Selection::default();
-        s.step_dir(Dir::Left, &[]);
+        s.step_dir(Dir::Left, &[], None);
         assert_eq!(s.get(), None);
     }
 }
