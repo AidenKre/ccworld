@@ -71,12 +71,6 @@ impl Drop for Tmp {
     }
 }
 
-/// Ticks over which ships made to sail count as one crowd: ten seconds.
-const CROWD_TICKS: u32 = 50;
-/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one or
-/// two fit the frame budget by themselves.
-const CROWD: u32 = 3;
-
 /// One run's world.
 struct Case {
     tmp: Tmp,
@@ -108,8 +102,8 @@ struct Case {
     over: bool,
     /// Whether a crowd of ships sails at once, which is an event for the rule on changed cells.
     sailing: bool,
-    /// Ships made to sail by steps in the last [`CROWD_TICKS`] ticks, and ticks left of that window.
-    moves: (u32, u32),
+    /// The steps that made ships sail lately.
+    crowd: crowd::Crowd,
     /// What the key of the step in hand must do to the app, as the model says (rule 10).
     expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
@@ -185,7 +179,7 @@ impl Case {
             seen: Seen::default(),
             over: false,
             sailing: false,
-            moves: (0, 0),
+            crowd: crowd::Crowd::default(),
             expect_quit: None,
             zone,
             clock,
@@ -264,7 +258,6 @@ impl Case {
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
-        self.moves.1 = self.moves.1.saturating_sub(1);
         persist::quits_agree(self.expect_quit.take(), self.app.quit_requested())?;
         if self.app.quit_requested() {
             // The app has ended and paints no more: what a resize in the same poll blanked is
@@ -300,7 +293,7 @@ impl Case {
 
     /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
     fn kept(&self) -> Result<(), String> {
-        let Some((sea_ice, notifications, renames)) = self.oracle.persisted() else {
+        let Some((sea_ice, notifications)) = self.oracle.persisted() else {
             return Ok(());
         };
         let names = NamesFile::load(self.paths.names_file()).all();
@@ -308,7 +301,6 @@ impl Case {
         let want = persist::Expected {
             sea_ice,
             notifications,
-            renames,
         };
         persist::kept(&names, prefs.sea_ice, prefs.notifications, want)
     }
@@ -446,6 +438,7 @@ pub(crate) fn rule_of(line: &str) -> &str {
 }
 
 mod apply;
+mod crowd;
 mod files;
 mod persist;
 mod zone;

@@ -16,21 +16,18 @@ pub(super) struct Expected {
     pub(super) sea_ice: SeaIce,
     /// Whether notifications are sent.
     pub(super) notifications: bool,
-    /// Whether a rename may have been saved; when not, the names file holds none.
-    pub(super) renames: bool,
 }
 
 /// Rule 9: `names` are the renames on disk and `sea_ice` and `notifications` the settings on
-/// disk, as the app reads them back. A rename the model never saved, or a setting that is not
-/// the last the person chose, is a break (a rename saved after its session ended is the first
-/// kind).
+/// disk, as the app reads them back. Any rename on disk, or a setting that is not the last the
+/// person chose, is a break: the model follows the files only until a rename is saved.
 pub(super) fn kept(
     names: &BTreeMap<String, String>,
     sea_ice: SeaIce,
     notifications: bool,
     want: Expected,
 ) -> Result<(), String> {
-    if !want.renames && !names.is_empty() {
+    if !names.is_empty() {
         return Err(format!(
             "rule 9: the names file holds {} rename(s) that were never saved by a key",
             names.len()
@@ -61,22 +58,20 @@ pub(super) fn quits_agree(expected: Option<bool>, quit: bool) -> Result<(), Stri
 mod tests {
     use super::*;
 
-    fn want(renames: bool) -> Expected {
+    fn want() -> Expected {
         Expected {
             sea_ice: SeaIce::FiveHour,
             notifications: false,
-            renames,
         }
     }
 
     #[test]
     fn a_rename_on_disk_that_no_key_saved_breaks_rule_9() {
         let names = BTreeMap::from([("sid".to_string(), "lost".to_string())]);
-        let got = kept(&names, SeaIce::FiveHour, false, want(false));
+        let got = kept(&names, SeaIce::FiveHour, false, want());
         assert!(got.unwrap_err().starts_with("rule 9:"));
-        assert_eq!(kept(&names, SeaIce::FiveHour, false, want(true)), Ok(()));
         assert_eq!(
-            kept(&BTreeMap::new(), SeaIce::FiveHour, false, want(false)),
+            kept(&BTreeMap::new(), SeaIce::FiveHour, false, want()),
             Ok(())
         );
     }
@@ -89,7 +84,7 @@ mod tests {
             (SeaIce::SevenDay, false),
             (SeaIce::FiveHour, true),
         ] {
-            let got = kept(&none, sea, on, want(false));
+            let got = kept(&none, sea, on, want());
             assert!(got.unwrap_err().starts_with("rule 9:"), "{sea:?} {on}");
         }
     }

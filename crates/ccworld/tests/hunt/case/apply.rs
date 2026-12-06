@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use ccworld::app::run::TICK_MS;
 use ccworld_term::Input;
 
-use super::{CROWD, CROWD_TICKS, Case};
+use super::Case;
 use crate::entry::note_step;
 use crate::payload;
 use crate::steps::{DirMode, Ev, FileKind, Step};
@@ -18,10 +18,7 @@ impl Case {
     /// Carries out `step`, then one tick unless the step was itself a stretch of ticks.
     pub(super) fn apply(&mut self, step: &Step) -> Result<(), String> {
         if self.oracle.moves_ships(step) {
-            let (count, left) = self.moves;
-            let count = if left > 0 { count + 1 } else { 1 };
-            self.moves = (count, CROWD_TICKS);
-            self.sailing |= count >= CROWD;
+            self.sailing |= self.crowd.sail(self.ticks);
         }
         self.expect_quit = self.oracle.expects_quit(step);
         note_step(&mut self.oracle, &mut self.watch, step);
