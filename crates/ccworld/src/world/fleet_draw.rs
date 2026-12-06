@@ -374,7 +374,9 @@ fn ship_on_sea(
     shadow(canvas, view, &placed);
     reflection(canvas, view, &placed);
     if draw.wake {
-        wake(canvas, view, &placed);
+        // On the water at rest: foam lies on the sea and does not rise and fall with the hull.
+        let level = Placed { wl: rest, ..placed };
+        wake(canvas, view, &level);
     }
     if draw.cable {
         cable(canvas, view, &placed);
