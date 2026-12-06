@@ -2,6 +2,7 @@
 //!
 //! Must not know: state rules, pixels.
 
+use crate::clock::plausible_epoch_s;
 use crate::events::valid_session_id;
 use crate::model::types::{Usage, UsageWindow};
 use ccworld_json::{Value, parse};
@@ -43,6 +44,6 @@ fn read_window(v: &Value) -> Option<UsageWindow> {
     let pct = v.get("used_percentage")?.as_u64_rounded()?;
     Some(UsageWindow {
         used_pct: u32::try_from(pct).ok()?,
-        resets_at_s: v.get("resets_at")?.as_u64()?,
+        resets_at_s: v.get("resets_at")?.as_u64().and_then(plausible_epoch_s)?,
     })
 }

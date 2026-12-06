@@ -451,6 +451,20 @@ busy: with hooks, busy to idle is not Done
 busy: with hooks, a turn end is not Done
   3000 busy 1000 | 1000 UserPromptSubmit | end=2000
   => working | | -
+busy: a hookless turn stays working while the file says waiting
+  1000 busy 1000
+  2000 waiting 2000
+  => working | | -
+busy: a hookless turn ends Done at the idle that follows a waiting spell
+  1000 busy 1000
+  2000 waiting 2000
+  3000 busy 3000
+  4000 idle 4000
+  => done:4000 | | -
+busy: a real approval order, pre-tool then permission request, blocks as a question
+  1000 busy 1000 | 900 PreToolUse t=AskUserQuestion i=u1, 1000 PermissionRequest t=AskUserQuestion
+  2000 waiting 2000
+  => blocked:question:900 | blocked:question:900 | -
 ";
 
 #[test]
