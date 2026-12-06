@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 
+use ccworld::app::run::{ASK_DEADLINE_MS, HOLD_MS};
 use ccworld::model::fleet::PENDING_IDS;
 use ccworld::model::notify::KEEP_KEYS;
 use ccworld::world::distress::{FLARE_FALL_MS, FLARE_RISE_MS};
@@ -69,6 +70,28 @@ pub(super) fn one_notice_per_event(sent: &[Notification], reentries: usize) -> R
     Ok(())
 }
 
+/// The title of the one notice that is about no window, so no focus check can stop it.
+const LIMIT_TITLE: &str = "Plan limit reached";
+
+/// Rule 5 (R50): while the terminal has answered every focus check by naming every window asked
+/// about for `focused_ticks` ticks in a row, which outlasts a check in flight and the hold, no
+/// notice about a session is sent: its window is the focused one. `fresh` are the notices sent
+/// since the last tick.
+pub(super) fn none_while_focused(
+    fresh: &[Notification],
+    focused_ticks: u64,
+    tick_ms: u64,
+) -> Result<(), String> {
+    let quiet = (ASK_DEADLINE_MS + HOLD_MS).div_ceil(tick_ms.max(1)) + 2;
+    match fresh.iter().find(|n| n.title != LIMIT_TITLE) {
+        Some(n) if focused_ticks >= quiet => Err(format!(
+            "rule 5: a notice was sent for a window the terminal said was focused ({:?})",
+            n.title
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Rule 6: once a full window of frames is in, the mean changed cells stay within the budget.
 pub(super) fn within_budget(changed: &VecDeque<usize>, cells: usize) -> Result<(), String> {
     if changed.len() < WINDOW {
@@ -87,10 +110,10 @@ pub(super) fn within_budget(changed: &VecDeque<usize>, cells: usize) -> Result<(
 }
 
 /// Rule 7: what the app holds is sized by its live sessions and each structure's own cap.
-/// `known` is the model's session count, when the caller has it.
+/// `known` is the fewest and most sessions the model allows, when the caller has it.
 pub(super) fn bounded(
     (live, held, asked, pending, keys): (usize, usize, usize, usize, usize),
-    known: Option<usize>,
+    known: Option<(usize, usize)>,
 ) -> Result<(), String> {
     let checks = [
         ("held notices", held, HELD_MAX),
@@ -104,8 +127,8 @@ pub(super) fn bounded(
         }
     }
     match known {
-        Some(n) if n != live => Err(format!(
-            "rule 7: the app holds {live} sessions, the model {n}"
+        Some((few, many)) if !(few..=many).contains(&live) => Err(format!(
+            "rule 7: the app holds {live} sessions, the model {few} to {many}"
         )),
         _ => Ok(()),
     }

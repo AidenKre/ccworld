@@ -31,7 +31,7 @@ mod term;
 
 #[cfg(test)]
 mod smoke {
-    use super::run::{Options, Report, check_seed, hunt, no_pause};
+    use super::run::{Options, Report, find_seed, hunt, no_pause, reduce_found};
     use super::steps::Profile;
     use std::time::Duration;
 
@@ -43,14 +43,14 @@ mod smoke {
     };
 
     /// The least share of ticks, in percent, that rules 2 and 3 (over ticks that draw a fleet)
-    /// and rule 6 must judge in the smoke run; it measures about 33% and 44%.
-    const FLOOR_PERCENT: u64 = 30;
+    /// and rule 6 must judge in the smoke run; it measures about 86% and 46%.
+    const FLOOR_PERCENT: u64 = 36;
 
-    /// The fixed seeds of the smoke run: runs 36 to 55. Each case costs about 0.37 s (0.17 s of
+    /// The fixed seeds of the smoke run: runs 684 to 703. Each case costs about 0.37 s (0.17 s of
     /// it the app's first frame), so 20 on two threads fit the 8 s that keep `make check-task`
-    /// under its 90 s limit; 60 took 22 s. Runs 0 to 19 miss the focus step, so the window starts
-    /// where all thirteen kinds of step are played.
-    const SMOKE_FIRST: u64 = 36;
+    /// under its 90 s limit; 60 took 22 s. Most windows of 20 miss a kind of step, so this one starts
+    /// where all twenty-two kinds of step are played.
+    const SMOKE_FIRST: u64 = 684;
     const SMOKE_CASES: u64 = 20;
 
     #[test]
@@ -69,19 +69,28 @@ mod smoke {
         assert_eq!(
             kinds,
             [
+                "Age",
+                "Bytes",
                 "Dir",
+                "Events",
+                "Fault",
                 "File",
                 "Focus",
+                "FocusSession",
                 "Gone",
                 "Hook",
                 "Hooks",
                 "Jump",
                 "Press",
                 "Resize",
+                "Snapshot",
                 "Start",
+                "Storm",
+                "Stray",
                 "Tear",
                 "Transcript",
-                "Wait"
+                "Wait",
+                "Zone"
             ]
         );
     }
@@ -94,8 +103,16 @@ mod smoke {
             secs: None,
             threads: 2,
             pause: Duration::ZERO,
+            stop_first: false,
+            shrink: true,
+            shrink_secs: 60,
         };
-        let report = hunt(&opts, &|seed| check_seed(seed, SMALL), &no_pause);
+        let report = hunt(
+            &opts,
+            &|seed| find_seed(seed, SMALL),
+            &reduce_found,
+            &no_pause,
+        );
         assert_eq!(report.cases, SMOKE_CASES);
         let said = report.lines();
         let mut err = std::io::stderr();
@@ -113,6 +130,33 @@ mod smoke {
         );
     }
 
+    /// Replays one seed on the full profile and prints its shrunk repro (`HUNT_REPLAY=<seed>`).
+    #[test]
+    fn replay_from_the_environment() {
+        let get = |k: &str| std::env::var(k).ok();
+        let Some(seed) = super::run::replay_seed(&get) else {
+            return;
+        };
+        let full = Profile {
+            steps: 40,
+            wait: 20_000,
+            huge: 3_072,
+        };
+        let secs = get("HUNT_SHRINK_SECS")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(60);
+        let said = super::run::replay_with(
+            seed,
+            full,
+            &super::case::run_case,
+            Duration::from_secs(secs),
+        );
+        let mut err = std::io::stderr();
+        match std::io::Write::write_all(&mut err, said.as_bytes()) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+
     /// The long run: does nothing unless `HUNT_CASES` or `HUNT_SECS` is set (`make hunt`).
     #[test]
     fn hunt_from_the_environment() {
@@ -126,7 +170,8 @@ mod smoke {
         };
         let report: Report = hunt(
             &opts,
-            &|seed| check_seed(seed, full),
+            &|seed| find_seed(seed, full),
+            &reduce_found,
             &super::run::others_are_building,
         );
         let said = report.lines();

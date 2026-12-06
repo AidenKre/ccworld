@@ -7,6 +7,8 @@
 
 mod flow;
 mod place;
+#[cfg(test)]
+mod set_tests;
 mod shown;
 #[cfg(test)]
 mod tests;
@@ -15,8 +17,8 @@ mod window_tests;
 
 use std::collections::VecDeque;
 
-use ccworld_term::Notification;
 use ccworld_term::testutil::{Screen, Shown};
+use ccworld_term::{Caps, Notification};
 
 use place::{Placed, Rect};
 
@@ -125,6 +127,10 @@ pub(crate) struct Watch {
     /// Whether the app has its settings screen open, as the run reports with
     /// [`Watch::settings_open`]; the screen is laid over a too-small window's notice.
     settings: bool,
+    /// What the terminal supports, which decides the size the picture is promised at.
+    caps: Caps,
+    /// How many ticks in a row the terminal answered every focus check with every window asked.
+    focused_ticks: u64,
     /// What the rules judged so far.
     tally: Tally,
 }
@@ -150,6 +156,8 @@ impl Watch {
             centred: false,
             by_input: false,
             settings: false,
+            caps: Caps::default(),
+            focused_ticks: 0,
             tally: Tally::default(),
         }
     }
@@ -176,6 +184,18 @@ impl Watch {
     /// Unset, a screen drawn over a too-small window's notice is a break (rule 4).
     pub(crate) fn settings_open(&mut self, open: bool) {
         self.settings = open;
+    }
+
+    /// Tells the watch what the terminal supports (default: no text scaling).
+    pub(crate) fn set_caps(&mut self, caps: Caps) {
+        self.caps = caps;
+    }
+
+    /// Tells the watch, once per tick, whether the terminal now answers every focus check by
+    /// naming every window asked about. After a long enough stretch of that (rule 5) no notice
+    /// for a session is sent.
+    pub(crate) fn all_focused(&mut self, on: bool) {
+        self.focused_ticks = if on { self.focused_ticks + 1 } else { 0 };
     }
 
     /// What the rules judged so far.
@@ -205,11 +225,17 @@ impl Watch {
         self.play(tick.writes)?;
         let size = (self.cols, self.rows);
         let placed = if self.centred {
-            place::locate(&self.screen, size, self.settings)?
+            place::locate(&self.screen, size, self.settings, self.caps)?
         } else {
             Placed::Picture(Rect::whole(size))
         };
         let notices = self.screen.notices().len();
+        let fresh = self
+            .screen
+            .notices()
+            .get(self.noticed..)
+            .unwrap_or_default();
+        flow::none_while_focused(fresh, self.focused_ticks, self.tick_ms)?;
         let mut event = tick.event || notices > self.noticed || self.ticks == 0;
         self.noticed = notices;
         self.tally.ticks += 1;
@@ -238,7 +264,7 @@ impl Watch {
         sent.extend_from_slice(self.screen.notices());
         flow::one_notice_per_event(&sent, self.reentries)?;
         self.frame_budget()?;
-        flow::bounded(tick.sizes, tick.known.map(<[Known]>::len))
+        flow::bounded(tick.sizes, tick.known.map(|k| shown::ranges(k).0))
     }
 
     /// Plays the writes that close the terminal (rule 1) and checks rule 8: the alternate
@@ -283,7 +309,7 @@ impl Watch {
     /// any session changed state.
     fn count_events(&mut self, known: &[Known]) -> bool {
         let mut moved = false;
-        for k in known {
+        for k in known.iter().filter(|k| k.firm()) {
             match self.seen.iter_mut().find(|(n, _)| *n == k.name) {
                 Some((_, state)) => {
                     if *state != k.state {

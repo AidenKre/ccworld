@@ -69,6 +69,51 @@ pub(crate) struct Known {
     pub(crate) state: State,
     /// Whether the panel describes it.
     pub(crate) selected: bool,
+    /// Other states it may show while the picture lags the events (spec R12); empty once
+    /// settled.
+    pub(crate) also: Vec<State>,
+    /// Whether the picture has caught up, so that its label must be there.
+    pub(crate) settled: bool,
+    /// Whether the session may not be in the app yet, or no longer.
+    pub(crate) maybe: bool,
+}
+
+impl Known {
+    /// A session that has settled in `state`.
+    pub(crate) fn sure(name: &str, state: State, selected: bool) -> Known {
+        Known {
+            name: name.to_string(),
+            state,
+            selected,
+            also: Vec::new(),
+            settled: true,
+            maybe: false,
+        }
+    }
+
+    /// Whether the screen must show exactly `state`: settled, there and with no other choice.
+    pub(crate) fn firm(&self) -> bool {
+        self.settled && !self.maybe && self.also.is_empty()
+    }
+
+    /// Every state the session may show.
+    fn states(&self) -> impl Iterator<Item = State> + '_ {
+        std::iter::once(self.state).chain(self.also.iter().copied())
+    }
+}
+
+/// The fewest and most sessions the app may hold, and the fewest and most that need the person.
+pub(crate) fn ranges(known: &[Known]) -> ((usize, usize), (usize, usize)) {
+    let sessions = (known.iter().filter(|k| !k.maybe).count(), known.len());
+    let least = known
+        .iter()
+        .filter(|k| !k.maybe && k.states().all(State::needs_you))
+        .count();
+    let most = known
+        .iter()
+        .filter(|k| k.states().any(State::needs_you))
+        .count();
+    (sessions, (least, most))
 }
 
 /// Every state word a label can carry, to find one that must not be there.
@@ -91,7 +136,10 @@ fn panel_row(screen: &Screen, at: Rect) -> String {
 /// the panel says so.
 pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Result<(), String> {
     let rows = picture_rows(screen, at);
-    for k in known.iter().filter(|k| k.state == State::Blocked) {
+    for k in known
+        .iter()
+        .filter(|k| k.firm() && k.state == State::Blocked)
+    {
         let labelled = rows.iter().any(|r| has_word(r, &k.name, k.state));
         if !labelled {
             return Err(format!("rule 2: blocked {:?} has no blocked label", k.name));
@@ -136,21 +184,35 @@ fn count_before(text: &str, noun: &str) -> Option<usize> {
 /// totals are the sessions the model has.
 pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<(), String> {
     let bar = u16::try_from(at.row).map_or_else(|_| String::new(), |r| screen.row_text(r));
+    let ((few, many), (need_few, need_many)) = ranges(known);
     let total = count_before(&bar, " session");
-    if total != Some(known.len()) {
+    if !total.map_or(few == 0, |t| (few..=many).contains(&t)) {
         return Err(format!(
-            "rule 3: top bar counts {total:?} sessions, the model has {}",
-            known.len()
+            "rule 3: top bar counts {total:?} sessions, the model has {few} to {many}"
         ));
     }
-    let need = known.iter().filter(|k| k.state.needs_you()).count();
-    if count_before(&bar, " need you") != Some(need) {
+    let need = count_before(&bar, " need you");
+    if !need.map_or(need_few == 0, |n| (need_few..=need_many).contains(&n)) {
         return Err(format!(
-            "rule 3: top bar does not say {need} need you: {bar:?}"
+            "rule 3: top bar does not say {need_few} to {need_many} need you: {bar:?}"
         ));
     }
     let rows = picture_rows(screen, at);
     for k in known {
+        if !k.firm() {
+            let wrong = ALL_WORDS.iter().find(|w| {
+                let said = format!("{} {w}", k.name);
+                let allowed = k.states().any(|s| s.label_words().contains(w));
+                !allowed && rows.iter().any(|r| r.contains(&said))
+            });
+            if let Some(w) = wrong {
+                return Err(format!(
+                    "rule 3: {:?} is {:?} or {:?} but its label says {w}",
+                    k.name, k.state, k.also
+                ));
+            }
+            continue;
+        }
         if k.state.label_words().is_empty() {
             let wrong = ALL_WORDS.iter().find(|w| {
                 let said = format!("{} {w}", k.name);
