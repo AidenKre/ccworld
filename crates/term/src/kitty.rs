@@ -358,17 +358,49 @@ impl Terminal for Kitty {
 impl Drop for Kitty {
     fn drop(&mut self) {
         if !self.restored.swap(true, Ordering::SeqCst) {
-            put_back(&mut self.out, self.runner.as_ref(), self.saved.as_deref());
+            let incoming = &self.incoming;
+            put_back_after(
+                &mut self.out,
+                self.runner.as_ref(),
+                self.saved.as_deref(),
+                || read_out(incoming),
+            );
         }
     }
+}
+
+/// How long standard input must stay quiet before the exit goes on: a report the terminal
+/// had already sent when `LEAVE` switched them off arrives within this.
+const EXIT_QUIET: Duration = Duration::from_millis(20);
+
+/// The most the exit waits for input to go quiet, so a held key cannot keep it here.
+const EXIT_WAIT: Duration = Duration::from_millis(200);
+
+/// Throws away what arrives on `incoming` until it has been quiet for `EXIT_QUIET`, or
+/// `EXIT_WAIT` has passed. The reader thread takes it from the tty while raw mode is
+/// still on, so it is neither echoed nor left for the shell.
+fn read_out(incoming: &mpsc::Receiver<Incoming>) {
+    let begun = Instant::now();
+    while begun.elapsed() < EXIT_WAIT && incoming.recv_timeout(EXIT_QUIET).is_ok() {}
 }
 
 /// Writes `LEAVE` to `out`, then restores `saved` with `runner` when there is one. Failures
 /// are passed over: nothing can be done about them, and the restore must still be tried.
 pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
+    put_back_after(out, runner, saved, || {});
+}
+
+/// `put_back`, running `settle` after `LEAVE` is written and before the settings come back.
+fn put_back_after(
+    out: &mut dyn Write,
+    runner: &dyn Runner,
+    saved: Option<&str>,
+    settle: impl FnOnce(),
+) {
     match out.write_all(LEAVE).and_then(|()| out.flush()) {
         Ok(()) | Err(_) => {}
     }
+    settle();
     if let Some(saved) = saved {
         match restore(runner, saved) {
             Ok(()) | Err(_) => {}
