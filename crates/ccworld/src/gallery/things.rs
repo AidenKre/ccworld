@@ -11,7 +11,7 @@ use crate::world::things::{paint_lamp, paint_things};
 /// Frames per second; eight seconds of alarm is `ALARM_FRAMES` of them.
 const FPS: u16 = 6;
 /// Frames of the calm lamp before the alarm starts.
-const CALM_FRAMES: i32 = 6;
+pub(super) const CALM_FRAMES: i32 = 6;
 /// Frames of one whole eight-second turn of the beam.
 const ALARM_FRAMES: i32 = 48;
 /// The window cropped around the lighthouse, in pixels: rows above and rows below the lamp
