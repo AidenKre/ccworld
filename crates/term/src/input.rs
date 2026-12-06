@@ -17,6 +17,49 @@ const BEL: u8 = 0x07;
 pub struct Decoder {
     pending: Vec<u8>,
     skip: Option<Skip>,
+    paste: Option<Paste>,
+}
+
+/// The sequence that ends a bracketed paste.
+const PASTE_END: &[u8] = b"\x1b[201~";
+
+/// The most bytes of one bracketed paste dropped while waiting for its end marker. A paste is
+/// ignored whole, so this is only the way out when the end marker never arrives (a terminal
+/// that died mid-paste, a lost byte): past it decoding resumes, and the tail of such a paste
+/// would then arrive as keys. A megabyte is far more than anyone pastes into a TUI by hand.
+const PASTE_LIMIT: usize = 1 << 20;
+
+/// A bracketed paste being dropped up to its end marker.
+#[derive(Debug)]
+struct Paste {
+    /// How many bytes of `PASTE_END` the last bytes dropped matched.
+    matched: usize,
+    /// Bytes dropped so far.
+    seen: usize,
+}
+
+impl Paste {
+    /// How many of `bytes` belong to the paste (its end marker included), or `None` if all of
+    /// them do and the end has not come.
+    fn advance(&mut self, bytes: &[u8]) -> Option<usize> {
+        for (i, &b) in bytes.iter().enumerate() {
+            if PASTE_END.get(self.matched) == Some(&b) {
+                self.matched += 1;
+                if self.matched == PASTE_END.len() {
+                    return Some(i + 1);
+                }
+            } else {
+                // The marker starts with ESC and has no other ESC, so a mismatch restarts
+                // at 1 on an ESC and at 0 otherwise.
+                self.matched = usize::from(b == ESC);
+            }
+            if self.seen + i + 1 >= PASTE_LIMIT {
+                return Some(i + 1);
+            }
+        }
+        self.seen += bytes.len();
+        None
+    }
 }
 
 /// The most bytes dropped while looking for the end of an oversized sequence, so that a
@@ -60,6 +103,8 @@ enum Step {
     Wait,
     /// This many bytes were used, giving this input if any.
     Took(usize, Option<Input>),
+    /// A bracketed paste starts after these bytes.
+    Paste(usize),
 }
 
 impl Decoder {
@@ -71,6 +116,9 @@ impl Decoder {
 
     /// Adds `bytes` and returns every input now complete, oldest first. An incomplete
     /// sequence waits for the next call; more than `MAX_PENDING` waiting bytes are discarded.
+    /// Everything between a bracketed paste's start and end markers is dropped, however many
+    /// calls it spans, up to `PASTE_LIMIT` bytes; `flush` does not end a paste, because a
+    /// paste can pause between reads.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Input> {
         let mut bytes = bytes;
         if let Some(skip) = &mut self.skip {
@@ -79,6 +127,13 @@ impl Decoder {
             };
             bytes = bytes.get(n..).unwrap_or_default();
             self.skip = None;
+        }
+        if let Some(paste) = &mut self.paste {
+            let Some(n) = paste.advance(bytes) else {
+                return Vec::new();
+            };
+            bytes = bytes.get(n..).unwrap_or_default();
+            self.paste = None;
         }
         self.pending.extend_from_slice(bytes);
         let mut out = Vec::new();
@@ -89,6 +144,20 @@ impl Decoder {
                 Step::Took(n, input) => {
                     at += n;
                     out.extend(input);
+                }
+                Step::Paste(n) => {
+                    at += n;
+                    let mut paste = Paste {
+                        matched: 0,
+                        seen: 0,
+                    };
+                    let rest = self.pending.get(at..).unwrap_or_default();
+                    if let Some(used) = paste.advance(rest) {
+                        at += used;
+                    } else {
+                        at = self.pending.len();
+                        self.paste = Some(paste);
+                    }
                 }
             }
         }
@@ -200,6 +269,9 @@ fn csi(buf: &[u8]) -> Step {
             0x20..=0x3f => {}
             0x40..=0x7e => {
                 let params = buf.get(2..i).unwrap_or_default();
+                if params == b"200" && b == b'~' {
+                    return Step::Paste(i + 1);
+                }
                 return Step::Took(i + 1, csi_input(params, b));
             }
             // A byte that cannot be in a sequence ends it; it is decoded on its own.
@@ -277,5 +349,7 @@ fn osc_input(buf: &[u8], end: usize) -> Option<Input> {
     valid.then(|| Input::NotificationClicked { id: id.to_string() })
 }
 
+#[cfg(test)]
+mod paste_tests;
 #[cfg(test)]
 mod tests;

@@ -55,7 +55,7 @@ impl Oracle {
             };
             // A label that may still be the mate's is told by its state too.
             if churning || branchy || !inside.is_empty() {
-                also.extend(mates.iter().chain(&inside).filter_map(|o| o.state()));
+                also.extend(mates.iter().chain(&inside).flat_map(|o| o.shown()));
                 if ghosted {
                     also.extend(ANY);
                 }
@@ -143,28 +143,30 @@ impl Oracle {
             .collect()
     }
 
-    /// Whether `step`, taken now, makes a ship sail in or out (a one-shot motion, spec 136):
-    /// a session starting where none was, a session going or its file broken, a stray file
-    /// that makes one or takes one away. An oracle that has lost its say cannot tell, so any
-    /// such step counts.
-    pub(crate) fn moves_ships(&self, step: &Step) -> bool {
+    /// How many ships `step`, taken now, makes sail in or out (a one-shot motion, spec 136): a
+    /// session starting where none was, a session going or its file broken, a stray file that
+    /// makes one or takes one away, a `/clear` that ends a session and starts another. An oracle
+    /// that has lost its say cannot tell, so any such step counts.
+    pub(crate) fn ships_moved(&self, step: &Step) -> u32 {
         let here = |slot: &u8| self.state_of(*slot).is_some();
         let unknown = self.lost.is_some();
         match step {
-            Step::Start { slot, .. } => unknown || !here(slot),
+            Step::Start { slot, .. } => u32::from(unknown || !here(slot)),
             Step::Gone { slot, .. }
             | Step::File {
                 slot,
                 kind: FileKind::Torn(_) | FileKind::Garbage(_),
-            } => unknown || here(slot),
+            } => u32::from(unknown || here(slot)),
+            Step::Clear { slot } => 2 * u32::from(unknown || here(slot)),
             Step::Stray { n, shape } => {
                 let was = self.strays.get(usize::from(*n)).is_some_and(|s| s.there);
-                matches!(
+                let makes = matches!(
                     shape,
                     Stray::Exact | Stray::Link | Stray::Early10 | Stray::Twin
-                ) || was
+                );
+                u32::from(makes || was)
             }
-            _ => false,
+            _ => 0,
         }
     }
 }
