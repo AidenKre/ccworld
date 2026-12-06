@@ -100,6 +100,12 @@ struct Case {
     seen: Seen,
     /// Whether the run is over because the terminal refused a frame.
     over: bool,
+    /// Whether a crowd of ships sails at once, which is an event for the rule on changed cells.
+    sailing: bool,
+    /// The steps that made ships sail lately.
+    crowd: crowd::Crowd,
+    /// What the key of the step in hand must do to the app, as the model says (rule 10).
+    expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
     zone: Rc<Cell<u8>>,
     /// The run's clock as the `date` script sees it.
@@ -128,7 +134,7 @@ impl Case {
         let probe: Probe = Box::new(move |pids, _| {
             let gone = gone.borrow();
             let alive = pids.iter().filter(|p| !gone.contains(p));
-            alive.map(|&p| (p, born / 1000)).collect()
+            Some(alive.map(|&p| (p, born / 1000)).collect())
         });
         let (zone, clock) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(start())));
         let date = {
@@ -144,7 +150,7 @@ impl Case {
             started_ms: start(),
             date,
             prefs: PrefsFile::load(paths.prefs_file()),
-            uid: 0,
+            uid: fs::metadata(&tmp.0).map_or(0, |m| m.uid()),
             home: String::new(),
         });
         let mut term = HuntTerm::new(SIZE.0, SIZE.1);
@@ -172,6 +178,9 @@ impl Case {
             cover: Cover::default(),
             seen: Seen::default(),
             over: false,
+            sailing: false,
+            crowd: crowd::Crowd::default(),
+            expect_quit: None,
             zone,
             clock,
         };
@@ -249,6 +258,7 @@ impl Case {
         for input in self.term.poll_input(Duration::ZERO) {
             self.app.handle(&input, &mut self.term, at);
         }
+        persist::quits_agree(self.expect_quit.take(), self.app.quit_requested())?;
         if self.app.quit_requested() {
             // The app has ended and paints no more: what a resize in the same poll blanked is
             // never redrawn, and the run's end checks the terminal was given back.
@@ -267,17 +277,32 @@ impl Case {
         }
         self.ticks += 1;
         self.observe(at);
+        let ice_moved = self.oracle.ice_moved();
         let known = self.oracle.known();
         self.watch.settings_open(self.app.settings_open());
         self.watch.all_focused(self.term.focus == FocusMode::Own);
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
             known: known.as_deref(),
-            event: leapt,
+            event: ice_moved || leapt || std::mem::take(&mut self.sailing),
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();
-        verdict
+        verdict.and_then(|()| self.kept())
+    }
+
+    /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
+    fn kept(&self) -> Result<(), String> {
+        let Some((sea_ice, notifications)) = self.oracle.persisted() else {
+            return Ok(());
+        };
+        let names = NamesFile::load(self.paths.names_file()).all();
+        let prefs = PrefsFile::load(self.paths.prefs_file()).prefs();
+        let want = persist::Expected {
+            sea_ice,
+            notifications,
+        };
+        persist::kept(&names, prefs.sea_ice, prefs.notifications, want)
     }
 
     /// Counts what this tick entered, for the coverage report.
@@ -413,7 +438,9 @@ pub(crate) fn rule_of(line: &str) -> &str {
 }
 
 mod apply;
+mod crowd;
 mod files;
+mod persist;
 mod zone;
 
 /// What a failure is, for holding a shrink to the same fault and counting repeats: the rule and
@@ -426,6 +453,8 @@ pub(crate) fn class_of(line: &str) -> String {
 
 #[cfg(test)]
 mod agree;
+#[cfg(test)]
+mod agree_names;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
