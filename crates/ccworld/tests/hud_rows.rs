@@ -5,7 +5,11 @@
 
 use std::path::PathBuf;
 
-use ccworld::model::types::{Activity, BlockReason, Session};
+use ccworld::model::types::{
+    Activity, BlockReason, FleetView, PlanLimit, Session, Usage, UsageWindow,
+};
+use ccworld::ui::hud::{Hud, draw_hud};
+use ccworld::ui::labels::{COLS, COVERED, ROWS, TextGrid};
 use ccworld::ui::text::{Seg, Tone, ship_label, top_bar};
 
 /// R34: the label under each ship.
@@ -22,6 +26,11 @@ mod fleet;
 #[cfg(test)]
 #[path = "hud_rows/cap.rs"]
 mod cap;
+
+/// R36: the top bar's usage, resets and counts.
+#[cfg(test)]
+#[path = "hud_rows/top_bar.rs"]
+mod top_bar;
 
 /// 2023-11-15 00:00:00 UTC, a Wednesday.
 const DAY0: u64 = 1_700_006_400;
@@ -66,4 +75,45 @@ fn text(segs: &[Seg]) -> String {
 
 fn label(s: &Session) -> String {
     text(&ship_label(s, NOW_MS, &utc))
+}
+
+fn win(used_pct: u32, resets_at_s: u64) -> UsageWindow {
+    UsageWindow {
+        used_pct,
+        resets_at_s,
+    }
+}
+
+fn view_of(ships: Vec<Session>) -> FleetView {
+    FleetView {
+        total: ships.len(),
+        ships,
+        hooks_installed: true,
+        ..FleetView::default()
+    }
+}
+
+fn draw(view: &FleetView, selected: Option<&Session>, notices: &[String]) -> TextGrid {
+    let mut grid = TextGrid::new(COLS, ROWS);
+    let hud = Hud {
+        view,
+        selected,
+        rename: None,
+        notices,
+        now_ms: NOW_MS,
+        offset_at: &utc,
+    };
+    draw_hud(&mut grid, &hud);
+    grid
+}
+
+/// The row as text, an empty cell as `.`, the cell under a wide char skipped.
+fn row_text(grid: &TextGrid, row: u16) -> String {
+    (0..grid.cols())
+        .filter_map(|c| match grid.get(c, row) {
+            Some((COVERED, _)) => None,
+            Some((ch, _)) => Some(ch),
+            None => Some('.'),
+        })
+        .collect()
 }
