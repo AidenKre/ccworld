@@ -215,27 +215,26 @@ fn apply_waiting(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
             if matches!(
                 t.activity,
                 Activity::Working | Activity::Anchored { .. } | Activity::Done { .. }
-            ) =>
+            ) && is_new_status(t, updated) =>
         {
-            let since_ms = updated.unwrap_or(s.now_ms);
-            t.doing = None;
-            t.activity = Activity::Blocked {
-                reason: BlockReason::Waiting,
-                since_ms,
-            };
-            out.push(Transition::Blocked {
-                id: t.id.clone(),
-                reason: BlockReason::Waiting,
-                since_ms,
-            });
+            t.enter_waiting(updated.unwrap_or(s.now_ms), out);
         }
-        Some(SessionStatus::Busy) if blocked => t.activity = Activity::Working,
+        Some(SessionStatus::Busy) if blocked => {
+            t.settle(Activity::Working, out);
+        }
         Some(SessionStatus::Idle) if blocked => {
             let since_ms = updated.unwrap_or(s.now_ms);
             t.settle(Activity::Done { since_ms }, out);
         }
         _ => {}
     }
+}
+
+/// Whether a status changed at `updated_ms` is newer than the last one read; a status with no
+/// time is taken as new. Without this a wait the person already saw would open again after a
+/// plan limit lifted.
+fn is_new_status(t: &Tracker, updated_ms: Option<u64>) -> bool {
+    updated_ms.is_none_or(|u| t.status_seen_ms.is_none_or(|seen| u > seen))
 }
 
 /// A busy status changed at `updated_ms` starts a new turn when it changed after the status
