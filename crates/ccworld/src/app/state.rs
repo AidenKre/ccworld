@@ -172,9 +172,9 @@ impl App {
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
-            // paste can never act as keys.
+            // paste can never act as keys. A hidden editor (R30) takes none either.
             Input::Paste(text) => {
-                if let Some(rename) = self.rename.as_mut() {
+                if let Some(rename) = self.rename.as_mut().filter(|_| !hidden(term)) {
                     rename.paste(text);
                 }
             }

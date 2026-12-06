@@ -140,3 +140,27 @@ fn ctrl_c_cancels_the_editor_when_seen_and_a_second_one_quits() {
     press(&mut app, &mut term, &[Key::CtrlC]);
     assert!(app.quit_requested());
 }
+
+fn paste(app: &mut App, term: &mut FakeTerminal, text: &str) {
+    app.handle(&Input::Paste(text.to_owned()), term, NOW);
+}
+
+#[test]
+fn a_paste_in_a_window_too_small_does_not_reach_the_editor_but_a_later_one_does() {
+    let dir = TempDir::new("app-hidden-paste");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = term();
+    select(&mut app, "b");
+    press(
+        &mut app,
+        &mut term,
+        &[Key::Char('r'), Key::Backspace, Key::Char('x')],
+    );
+    term.size = SMALL;
+    paste(&mut app, &mut term, "yz");
+    assert_eq!(app.rename.as_ref().map(|r| r.buffer.as_str()), Some("x"));
+    assert!(!app.quit_requested());
+    term.size = (136, 40);
+    paste(&mut app, &mut term, "yz");
+    assert_eq!(app.rename.as_ref().map(|r| r.buffer.as_str()), Some("xyz"));
+}
