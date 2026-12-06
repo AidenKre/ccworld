@@ -90,12 +90,14 @@ impl Parts {
 
 /// Makes SIGTERM, SIGHUP and SIGQUIT store their number in `number` instead of ending the
 /// process, so the loop can return and `Kitty`'s drop can put the terminal back. The handler
-/// does nothing else: restoring from inside it would not be safe. A second signal, arriving
-/// once the first has been stored, ends the process with status 1, so a loop that hangs
+/// does nothing else: restoring from inside it would not be safe. A second signal of the same kind,
+/// arriving once the first has been stored, ends the process with status 1, so a loop that hangs
 /// cannot ignore a kill, and it leaves the first number in place.
 pub fn register_signals(number: &Arc<AtomicUsize>) -> io::Result<()> {
-    let seen = Arc::new(AtomicBool::new(false));
     for signal in [SIGTERM, SIGHUP, SIGQUIT] {
+        // One flag per signal: a different signal arriving before the loop has returned must
+        // not end the process ahead of the restore.
+        let seen = Arc::new(AtomicBool::new(false));
         // Registered before the setters so that the first signal finds `seen` clear.
         signal_hook::flag::register_conditional_shutdown(signal, 1, Arc::clone(&seen))?;
         signal_hook::flag::register_usize(
