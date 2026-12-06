@@ -144,6 +144,50 @@ fn statusline_echoes_through_the_original_and_saves_the_snapshot() {
     assert!(saved.contains("\"pct\":61"), "{saved}");
 }
 
+/// Yields `x` up to `len` bytes without holding them, and counts what was taken.
+struct Endless {
+    len: u64,
+    pos: u64,
+}
+
+impl Read for Endless {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = buf.len().min(usize::try_from(self.len - self.pos).unwrap());
+        buf.iter_mut().take(n).for_each(|b| *b = b'x');
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+#[test]
+fn statusline_cuts_the_original_at_the_input_cap_and_reads_the_rest() {
+    let w = World::new();
+    let mut stdin = Endless {
+        len: MAX_STATUSLINE_INPUT + 5,
+        pos: 0,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let clock = || 5;
+    let mut ctx = Ctx {
+        env: w.env(),
+        stdin: &mut stdin,
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::new(),
+        uid: w.uid,
+        stdin_tty: false,
+        stdout_tty: false,
+        proc_exists: false,
+        open: &no_terminal,
+        end_by_signal: &|_| {},
+    };
+    assert_eq!(statusline(&mut ctx, Some("wc -c")), 0);
+    let counted = String::from_utf8(out).unwrap();
+    assert_eq!(counted.trim(), MAX_STATUSLINE_INPUT.to_string());
+    assert_eq!(stdin.pos, MAX_STATUSLINE_INPUT + 5);
+}
+
 #[test]
 fn statusline_returns_the_originals_exit_status() {
     let w = World::new();
