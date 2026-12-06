@@ -439,5 +439,6 @@ fn rule_8_quitting_gives_the_terminal_back() {
     assert_eq!(closed(ENTER, LEAVE), Ok(()));
     fails(closed(b"\x1b[?25l", b""), "rule 8: the cursor");
     fails(closed(b"\x1b[?2048h", b""), "rule 8: mode 2048");
+    fails(closed(b"\x1b[?2004h", b""), "rule 8: mode 2004");
     fails(closed(b"", b"\x1b[99z"), "rule 1");
 }

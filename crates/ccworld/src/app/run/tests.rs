@@ -114,7 +114,9 @@ struct Rig {
 fn rig(name: &str) -> Rig {
     let dir = TempDir::new(name);
     let home = dir.path().to_path_buf();
-    fs::create_dir_all(home.join("state")).unwrap();
+    std::os::unix::fs::DirBuilderExt::mode(fs::DirBuilder::new().recursive(true), 0o700)
+        .create(home.join("state"))
+        .unwrap();
     let paths = Paths {
         claude_dir: home.join(".claude"),
         state_dir: home.join("state"),
@@ -291,7 +293,7 @@ fn a_notice_whose_window_is_not_focused_is_sent_with_its_words() {
     let (title, body) = notice_text(&notice, &view, (START + 400) / 1000, &|_| 0);
     assert_eq!(body, "permission: Bash");
     let want = Notification {
-        id: "ccw-1".to_owned(),
+        id: "ccw-1700000000000-1".to_owned(),
         title,
         body,
     };
