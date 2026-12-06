@@ -141,6 +141,17 @@ fn a_status_line_without_a_command_or_of_another_type_is_left_alone() {
     assert_eq!(e.value.get("statusLine"), other.get("statusLine"));
     assert_eq!(e.notes.len(), 1);
     assert!(e.changes.iter().all(|c| !c.contains("status line")));
+    // The note does not depend on whether setup was going to wrap: a typeless line gets no
+    // question, and the user still has to be told why it is skipped.
+    let typeless = json(r#"{"statusLine":{"command":"x"}}"#);
+    for wrap in [true, false] {
+        let e = install(&typeless, EXE, wrap);
+        assert_eq!(
+            e.notes,
+            ["leave status line alone: its type is not \"command\""]
+        );
+        assert_eq!(e.value.get("statusLine"), typeless.get("statusLine"));
+    }
 }
 
 #[test]
