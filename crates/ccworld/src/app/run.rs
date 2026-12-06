@@ -62,6 +62,12 @@ impl App {
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
         let transitions = self.fleet.update(&snap);
+        for (from, to) in self.fleet.take_restarted() {
+            self.selection.follow(&from, &to);
+            if let Some(editor) = self.rename.as_mut().filter(|e| e.id == from) {
+                editor.id = to;
+            }
+        }
         self.close_ended_rename();
         self.keep_names(now_ms);
         let view = self.fleet.view(now_ms);

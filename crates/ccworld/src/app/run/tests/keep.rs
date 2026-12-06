@@ -3,16 +3,21 @@
 
 use super::*;
 
-/// Gives pid 71 the new session id `s2` after a `/clear`.
-fn clear_to_s2(r: &Rig) {
-    r.session(71, "s2");
+/// Gives process `pid` the new session id `id` after a `/clear`.
+fn clear_to(r: &Rig, pid: u32, id: &str) {
+    r.session(pid, id);
     r.event(&EventLine {
-        ts_ms: START + 500,
+        ts_ms: START + 1_500,
         event: "SessionStart".to_owned(),
-        session_id: "s2".to_owned(),
+        session_id: id.to_owned(),
         source: Some("clear".to_owned()),
         ..EventLine::default()
     });
+}
+
+/// Gives pid 71 the new session id `s2` after a `/clear`.
+fn clear_to_s2(r: &Rig) {
+    clear_to(r, 71, "s2");
 }
 
 #[test]
@@ -106,6 +111,29 @@ fn the_notifier_is_pruned_once_a_minute() {
     app.tick(&mut src, &mut term, START + 60_000).unwrap();
     assert!(app.notifier.keys_len() < 300);
     assert_eq!(app.pruned_ms, START + 60_000);
+}
+
+#[test]
+fn a_clear_keeps_the_selection_and_the_open_editor_on_the_same_ship() {
+    let r = rig("run-clear-selection");
+    r.session(11, "a");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert_eq!(app.selection.get(), Some("a"));
+    r.session(12, "b");
+    r.ev("b", START + 900, "PermissionRequest");
+    app.tick(&mut src, &mut term, START + 1_000).unwrap();
+    assert_eq!(
+        app.selection.get(),
+        Some("a"),
+        "b is blocked, a stays chosen"
+    );
+    app.handle(&Input::Key(Key::Char('r')), &mut term, START + 1_000);
+    app.handle(&Input::Key(Key::Char('z')), &mut term, START + 1_000);
+    clear_to(&r, 11, "a2");
+    app.tick(&mut src, &mut term, START + 2_000).unwrap();
+    assert_eq!(app.selection.get(), Some("a2"));
+    assert_eq!(app.rename.as_ref().map(|e| e.id.as_str()), Some("a2"));
 }
 
 #[test]
