@@ -15,8 +15,12 @@ remove leaves the file as it was.
 
 **Images.** Install saves the exact bytes of the file before (`before`, or a marker that
 there was no file) and the exact bytes it wrote (`after`), in ccworld's private state
-directory (`setup/`, see `setup::files`). The `before` image is saved before the file is
-written.
+directory (`setup/<id>/`, see `setup::files`). The `before` image is saved before the file is
+written. `<id>` is 16 hex digits of the FNV-1a hash of the canonical Claude config directory,
+so `CLAUDE_CONFIG_DIR` pointing elsewhere keeps its own images and neither directory's
+restore touches the other's. Copies an earlier build kept directly in `setup/` are not read:
+nothing was released with that layout, so `remove` on such an install falls back to the
+structural removal below.
 
 **Remove.** If the file still equals `after`, write `before` back, or delete the file when
 it was absent. Otherwise (the file changed since, a `before` image is missing, or the

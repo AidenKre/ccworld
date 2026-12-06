@@ -3,7 +3,7 @@
 use super::tests::{hook, play, start};
 use super::*;
 use crate::rules::{Known, State};
-use crate::steps::{Ev, Line, Stray};
+use crate::steps::{Ev, FileKind, Line, Stray};
 
 #[test]
 fn a_clash_after_a_transcript_line_is_not_held_to_a_label() {
@@ -119,21 +119,20 @@ fn strays_count_with_the_slots_toward_a_crowd() {
 
 #[test]
 fn a_start_is_the_arrival_of_a_ship_only_when_nobody_was_there() {
+    let gone = |slot| Step::Gone { slot, crash: false };
     let mut o = Oracle::new((136, 40));
-    assert!(o.moves_ships(&start(0)));
+    assert_eq!(o.ships_moved(&start(0)), 1);
     play(&mut o, &[start(0)]);
-    assert!(!o.moves_ships(&start(0)));
-    assert!(o.moves_ships(&Step::Gone {
-        slot: 0,
-        crash: false
-    }));
-    assert!(!o.moves_ships(&Step::Gone {
-        slot: 1,
-        crash: false
-    }));
-    assert!(o.moves_ships(&stray(0, Stray::Exact)));
-    assert!(!o.moves_ships(&stray(0, Stray::Dir)));
-    assert!(!o.moves_ships(&Step::Wait(100)));
+    assert_eq!(o.ships_moved(&start(0)), 0);
+    assert_eq!(o.ships_moved(&gone(0)), 1);
+    assert_eq!(o.ships_moved(&gone(1)), 0);
+    assert_eq!(o.ships_moved(&stray(0, Stray::Exact)), 1);
+    assert_eq!(o.ships_moved(&stray(0, Stray::Dir)), 0);
+    assert_eq!(o.ships_moved(&Step::Wait(100)), 0);
+    // A `/clear` takes one ship away and brings one in, which is two moving at once.
+    assert_eq!(o.ships_moved(&Step::Clear { slot: 0 }), 2);
+    assert_eq!(o.ships_moved(&Step::Clear { slot: 1 }), 0);
+    assert_eq!(o.ships_moved(&Step::Restart), 0);
 }
 
 #[test]
@@ -143,4 +142,48 @@ fn an_event_queued_before_a_step_back_in_time_outlives_the_start_that_follows() 
     assert!(o.lost_because().is_some_and(|w| w.contains("queued")));
     let o = settled(&[queued, Step::Wait(1_000), start(0)]);
     assert_eq!(o.lost_because(), None);
+}
+#[test]
+fn a_label_a_mate_may_still_wear_is_told_by_the_states_the_mate_has_shown() {
+    let mut o = Oracle::new((136, 40));
+    let mate = |ev| Step::Hook { slot: 0, ev };
+    let steps = [
+        Step::Start { slot: 1, name: 2 },
+        Step::Start { slot: 0, name: 2 },
+        Step::Wait(200),
+        mate(Ev::Stop),
+        Step::Wait(465),
+        Step::Transcript {
+            slot: 0,
+            line: Line::Error,
+        },
+    ];
+    play(&mut o, &steps);
+    let k = o.known().unwrap();
+    assert_eq!(k[1].state, State::Idle);
+    assert!(k[1].also.contains(&State::Done), "{:?}", k[1].also);
+    assert!(k[1].also.contains(&State::Error), "{:?}", k[1].also);
+}
+
+#[test]
+fn a_session_that_starts_again_at_once_may_still_be_shown_as_it_left() {
+    let mut o = Oracle::new((136, 40));
+    let steps = [
+        start(0),
+        Step::Wait(5_000),
+        Step::Transcript {
+            slot: 0,
+            line: Line::Error,
+        },
+        Step::Wait(5_000),
+        Step::File {
+            slot: 0,
+            kind: FileKind::Torn(0),
+        },
+        start(0),
+    ];
+    play(&mut o, &steps);
+    let k = o.known().unwrap();
+    assert_eq!(k[0].state, State::Idle);
+    assert!(k[0].also.contains(&State::Error), "{:?}", k[0].also);
 }

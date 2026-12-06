@@ -2,6 +2,8 @@
 //! panic is reported.
 
 use super::*;
+use ccworld_term::Key;
+
 use crate::steps::{Fault, FocusMode};
 
 fn busy_with_a_question() -> Vec<Step> {
@@ -446,5 +448,26 @@ fn a_paste_that_quits_ends_the_run_with_the_terminal_given_back() {
         Step::Wait(2_000),
         Step::Resize(150, 45),
     ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt-bug-1 (fixed in #63), B1 of the benchmark: a rename typed but not saved was written to the
+/// names file when its session ended. Rule 9 reads the file, so with the bug the run fails.
+#[test]
+fn b1_a_rename_typed_and_not_saved_is_not_kept_when_its_session_ends() {
+    let typed = "harbourz".chars().map(|c| Step::Press(Key::Char(c)));
+    let mut steps = vec![
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(6_000),
+        Step::Press(Key::Char('r')),
+    ];
+    steps.extend(typed);
+    steps.extend([
+        Step::Gone {
+            slot: 0,
+            crash: false,
+        },
+        Step::Wait(15_000),
+    ]);
     assert_eq!(run_case(&steps), None);
 }

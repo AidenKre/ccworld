@@ -463,3 +463,26 @@ fn a_failure_to_delete_the_saved_copies_after_the_restore_is_reported_truthfully
     assert!(!out.contains("nothing was changed"));
     assert!(!f.file().exists());
 }
+
+#[test]
+fn two_config_dirs_sharing_a_state_dir_each_restore_their_own_file_byte_for_byte() {
+    let a_original = "{\n    \"model\": \"opus\"\n}";
+    let a = Fixture::with_settings(a_original);
+    let b_dir = a.dir.path().join("home/other");
+    fs::create_dir_all(&b_dir).unwrap();
+    let b_original = "{\"model\":   \"haiku\"}";
+    fs::write(b_dir.join("settings.json"), b_original).unwrap();
+    let b = Fixture {
+        dir: TempDir::new("setup-b"),
+        paths: Paths {
+            claude_dir: b_dir,
+            ..a.paths.clone()
+        },
+    };
+    a.install();
+    b.install();
+    a.remove();
+    assert_eq!(a.text(), a_original);
+    b.remove();
+    assert_eq!(b.text(), b_original);
+}
