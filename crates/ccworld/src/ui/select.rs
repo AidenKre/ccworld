@@ -79,7 +79,9 @@ pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
             let across = if on_line {
                 0
             } else {
-                r.2.saturating_sub(BOB_SLACK)
+                // Signed, so the subtraction must stop at zero: a ship exactly on the row would
+                // otherwise rank ahead of one the slack already puts on the row.
+                (r.2 - BOB_SLACK).max(0)
             };
             (on_line, across, r.1, on_line && r.0 < from, r.0)
         })
