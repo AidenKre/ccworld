@@ -1,4 +1,4 @@
-use super::tests::{START, ev, file, fleet, output, permission, quota, snap};
+use super::tests::{START, ev, file, fleet, output, permission, quota, snap, stop};
 use super::*;
 
 /// Sessions anchored at `START + i` for each `i` in `anchored`, plus `n_busy` working ones.
@@ -186,4 +186,19 @@ fn the_view_carries_the_latest_compaction() {
         })
     );
     assert_eq!(by("b"), None);
+}
+
+#[test]
+fn the_cap_hides_the_session_idle_longest_after_a_replay() {
+    let hour = 3_600_000;
+    let mut f = fleet();
+    let mut files = vec![file("recent", 1, true, 1), file("old", 2, true, 2)];
+    files.extend((0..11).map(|i| file(&format!("w{i:02}"), 200 + i, true, 50)));
+    let evs = vec![stop("recent", START - hour), stop("old", START - 25 * hour)];
+    f.update(&snap(START, &files, evs));
+    let v = f.view(START);
+    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(v.hidden_anchored, 1);
+    assert!(shown.contains(&"recent"), "shown: {shown:?}");
+    assert!(!shown.contains(&"old"), "shown: {shown:?}");
 }
