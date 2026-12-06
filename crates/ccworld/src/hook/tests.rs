@@ -363,6 +363,20 @@ fn every_kept_string_is_cleaned() {
 }
 
 #[test]
+fn the_transcript_path_keeps_emoji_and_combining_marks() {
+    // A path names a file; text cleaning would turn it into one that does not exist.
+    let text = concat!(
+        r#"{"session_id":"s1","transcript_path":"/p/é🙂/é/x.jsonl","#,
+        r#""hook_event_name":"Stop"}"#
+    );
+    let got = read(text);
+    assert_eq!(
+        got.transcript_path.as_deref(),
+        Some("/p/e\u{301}\u{1F642}/\u{e9}/x.jsonl")
+    );
+}
+
+#[test]
 fn a_question_with_an_osc_52_escape_is_stored_without_esc_or_bel() {
     let text = concat!(
         r#"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","#,
