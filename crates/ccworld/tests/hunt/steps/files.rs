@@ -14,7 +14,7 @@ use super::{EvShape, Step, Stray, pick};
 use crate::payload;
 
 /// How many strays a run can have: each gets a pid of its own.
-const STRAYS: usize = 4;
+pub(crate) const STRAYS: usize = 4;
 
 /// How many scripts the `date` command has (`case/zone.rs`).
 pub(crate) const ZONES: u8 = 8;
