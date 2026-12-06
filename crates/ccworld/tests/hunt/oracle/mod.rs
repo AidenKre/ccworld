@@ -9,23 +9,29 @@
 //!
 //! Must not know: files, the app or the screen.
 
+mod ice;
 mod machine;
+mod names;
+mod overlay;
 mod reshape;
 mod slot;
 mod term;
+mod view;
 
 use ccworld::app::run::TICK_MS;
-use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::{Caps, Key};
 
 use self::machine::{Agent, Event, Kind, Machine, Source};
-use self::slot::{Ghost, Life, Slot, event_of};
+use self::overlay::{Prefs, Screen};
+use self::slot::{Ghost, Life, Slot, StrayShip, event_of};
 use super::payload::{LIMIT_LASTS_MS, LIMIT_RESETS_S};
-use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, NAMES, Step};
+use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, STRAYS, Step};
 use crate::rules::{Known, State};
 
-/// Sessions the oracle follows, by slot: the plain names are the first of `NAMES`.
-const SLOTS: usize = 3;
+/// Sessions the oracle follows, by slot.
+const SLOTS: usize = 16;
+/// Berths at the pier for sessions that wait on the person (R31).
+const BERTHS: usize = 8;
 /// Ticks after a session starts before the screen is held to the oracle: the app finds its
 /// file on a scan that runs once a second, then the ship sails in, and a ship less than half
 /// in the picture has no label.
@@ -34,6 +40,9 @@ const START_TICKS: u32 = 27;
 const HOOK_TICKS: u32 = 2;
 /// Ticks after a resize before the screen is held to the oracle.
 const RESIZE_TICKS: u32 = 1;
+/// Ticks over which the reads of one split byte string may still come in: six reads, each maybe
+/// after an empty poll.
+const READS_TICKS: u32 = 12;
 /// Ticks after a session vanished before the screen is held to the oracle: the app finds out
 /// from its liveness probe, which looks every ten seconds, then the label follows.
 const VANISH_TICKS: u32 = 58;
@@ -74,6 +83,18 @@ pub(crate) struct Oracle {
     size: (u16, u16),
     /// What the terminal supports, which decides when the picture fits.
     caps: Caps,
+    /// The stray session files that make a ship: ticks the screen still needs, and whether the
+    /// ship is there.
+    strays: [StrayShip; STRAYS],
+    /// The dialog open, or `None` when the oracle can no longer say.
+    screen: Option<Screen>,
+    /// The settings the person has chosen.
+    prefs: Prefs,
+    /// Ticks the terminal may still be handing over the reads of a split byte string, during which
+    /// a key pressed after it may reach the app first.
+    reading: u32,
+    /// The plan usage the snapshot files hold and the ice last shown.
+    ice: ice::Ice,
     /// The run's clock: the time of the last tick, which is the time a step is stamped with.
     now: u64,
 }
@@ -95,6 +116,11 @@ impl Oracle {
             size,
             caps: Caps::default(),
             now: resets_ms() - LIMIT_LASTS_MS,
+            strays: [StrayShip::default(); STRAYS],
+            screen: Some(Screen::Map),
+            prefs: Prefs::new(),
+            reading: 0,
+            ice: ice::Ice::default(),
         }
     }
 
@@ -158,11 +184,10 @@ impl Oracle {
             }
             Step::File { slot, kind } => self.file(slot, kind),
             Step::Transcript { slot, line } => self.transcript(slot, line),
-            Step::Stray { .. }
-            | Step::Events { .. }
-            | Step::Age { .. }
-            | Step::Snapshot { .. }
-            | Step::Zone(_) => self.reshape(step),
+            Step::Snapshot { slot, ref text } => self.ice.write(slot, text),
+            Step::Stray { .. } | Step::Events { .. } | Step::Age { .. } | Step::Zone(_) => {
+                self.reshape(step);
+            }
         }
     }
 
@@ -177,7 +202,7 @@ impl Oracle {
     fn file(&mut self, slot: u8, kind: FileKind) {
         let now = self.now;
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
-            return self.lose("a session beyond the plain three had its file rewritten");
+            return self.lose("a session beyond the sixteen had its file rewritten");
         };
         match (kind, s.m.as_mut()) {
             (FileKind::Busy | FileKind::Idle, Some(m)) => {
@@ -204,6 +229,7 @@ impl Oracle {
                 ticks,
                 inherits,
             });
+            self.ended(slot, ticks);
         }
     }
 
@@ -219,6 +245,7 @@ impl Oracle {
             }
             return;
         };
+        s.lines += 1;
         match line {
             Line::Torn(_) => {
                 s.glued = true;
@@ -265,7 +292,7 @@ impl Oracle {
     /// The session in `slot` is removed or its process dies.
     fn vanish(&mut self, slot: u8, crash: bool) {
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
-            return self.lose("a session beyond the plain three vanished");
+            return self.lose("a session beyond the sixteen vanished");
         };
         if crash {
             s.life = Life::Dead;
@@ -276,24 +303,22 @@ impl Oracle {
     /// A session starts in `slot` under `name`, or restarts there.
     fn start(&mut self, slot: u8, name: u8) {
         let now = self.now;
-        let taken = self
-            .slots
-            .iter()
-            .enumerate()
-            .any(|(i, s)| i != usize::from(slot) && s.m.is_some() && s.name == name);
-        let plain = usize::from(name) < SLOTS;
         let inherits = self
             .ghosts
             .iter()
             .any(|g| g.slot == usize::from(slot) && g.inherits);
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
-            return self.lose("a session started beyond the plain three");
+            return self.lose("a session started beyond the sixteen");
         };
-        if !plain {
+        if names::stem(name).is_none() {
             return self.lose("a session has a name the labels cannot be matched to");
         }
-        if taken {
-            return self.lose("two sessions share a name");
+        // An event queued for the session replays after its start only if the clock stepped back
+        // between them: the event is then stamped after the start, and R12 orders events by
+        // (ts, append), so the app applies it to the new session. The model does not follow that
+        // replay.
+        if std::mem::take(&mut s.queued) > now {
+            return self.lose("an event queued before the clock stepped back is replayed (R12 order) onto the start; not modelled");
         }
         // The start event is lost on a torn line; the session file still says idle, which only
         // matches what a session that had no earlier state shows.
@@ -354,6 +379,7 @@ impl Oracle {
         let rewrites = ev == Ev::Prompt && s.life != Life::Never;
         let Some(m) = s.m.as_mut() else {
             s.torn = false;
+            s.queued = s.queued.max(now);
             if ev == Ev::FailRate {
                 self.lose("a rate limit came for a session that is not there");
             } else if rewrites && s.life != Life::Dead {
@@ -390,11 +416,15 @@ impl Oracle {
     /// itself, as a rate limit's minute ends in an error.
     pub(crate) fn tick(&mut self, now: u64) -> bool {
         self.now = now;
+        self.age_screen();
         self.wait = self.wait.saturating_sub(1);
         for g in &mut self.ghosts {
             g.ticks = g.ticks.saturating_sub(1);
         }
         self.ghosts.retain(|g| g.ticks > 0);
+        for s in &mut self.strays {
+            s.wait = s.wait.saturating_sub(1);
+        }
         let mut entered = false;
         let mut why = None;
         for s in &mut self.slots {
@@ -429,63 +459,16 @@ impl Oracle {
         }
         entered
     }
-
-    /// The sessions as the model must have them, with what the screen may show while it
-    /// catches up; `None` when the run cannot say.
-    pub(crate) fn known(&self) -> Option<Vec<Known>> {
-        let reads = fit(self.size.0, self.size.1, self.caps) == Fit::Coarse;
-        if self.lost.is_some() || !reads {
-            return None;
-        }
-        let mut out = Vec::new();
-        for (i, s) in self.slots.iter().enumerate() {
-            let Some(m) = &s.m else { continue };
-            let moving = s.wait > 0;
-            let shared = self
-                .ghosts
-                .iter()
-                .any(|g| g.slot != i && NAMES[usize::from(g.name)] == NAMES[usize::from(s.name)]);
-            let mut also: Vec<State> = if moving {
-                s.seen.iter().copied().filter(|x| *x != m.state).collect()
-            } else {
-                Vec::new()
-            };
-            also.sort_by_key(|x| *x as u8);
-            also.dedup();
-            out.push(Known {
-                name: NAMES[usize::from(s.name)].to_string(),
-                state: m.state,
-                selected: false,
-                also,
-                settled: !moving && self.wait == 0 && !shared,
-                maybe: moving && s.came,
-            });
-        }
-        for g in &self.ghosts {
-            out.push(Known {
-                name: NAMES[usize::from(g.name)].to_string(),
-                state: State::Idle,
-                selected: false,
-                also: ANY.iter().copied().filter(|x| *x != State::Idle).collect(),
-                settled: false,
-                maybe: true,
-            });
-        }
-        if out.is_empty() {
-            return None;
-        }
-        if let [only] = out.as_mut_slice()
-            && !self.moved
-            && !only.maybe
-        {
-            only.selected = true;
-        }
-        Some(out)
-    }
 }
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod ice_tests;
+#[cfg(test)]
+mod names_tests;
+#[cfg(test)]
+mod overlay_tests;
 #[cfg(test)]
 mod term_tests;
 #[cfg(test)]
