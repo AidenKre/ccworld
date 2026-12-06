@@ -352,6 +352,17 @@ fn editing() -> World {
     w
 }
 
+/// Presses Enter in the editor; the panel then names the session `name`, which the rules are told.
+fn saves_as(w: &mut World, name: &str) {
+    w.know_when(
+        PANEL_ROW,
+        &format!("{name} ──"),
+        &[(name, State::Idle, true)],
+    );
+    w.press(Key::Enter);
+    w.advance(1_000);
+}
+
 /// R44: text pasted in the rename editor is inserted at the end as typed characters, with the
 /// newlines, Ctrl-C and escape bytes left out; it does not save, cancel or quit, wherever the
 /// reads end.
@@ -363,8 +374,7 @@ fn pasted_text_in_the_rename_editor_is_inserted_without_control_characters() {
         w.sees(PANEL_ROW + 1, "rename harbour: harbourxapiquux [Az q");
         assert!(!w.app.quit_requested(), "{cuts:?}");
         assert_eq!(w.names_on_disk().get(SID), None);
-        w.press(Key::Enter);
-        w.advance(1_000);
+        saves_as(&mut w, "harbourxapiquux [Az q");
         assert_eq!(
             w.names_on_disk().get(SID),
             Some("harbourxapiquux [Az q"),
@@ -387,8 +397,7 @@ fn a_paste_longer_than_the_editor_fills_it_to_the_cap_and_drops_the_rest() {
         w.press(Key::Char('z'));
         w.advance(1_000);
         assert!(w.term.screen.find("harbourxabcdefghijklmnopz").is_none());
-        w.press(Key::Enter);
-        w.advance(1_000);
+        saves_as(&mut w, "harbourxabcdefghijklmnop");
         assert_eq!(
             w.names_on_disk().get(SID),
             Some("harbourxabcdefghijklmnop"),
