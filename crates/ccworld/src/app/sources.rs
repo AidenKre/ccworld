@@ -24,9 +24,9 @@ pub const LIVENESS_MS_PS: u64 = 10_000;
 pub const LIVENESS_MS_PROC: u64 = 1_000;
 
 /// Milliseconds between reads of the session directory and the transcripts.
-const FILES_MS: u64 = 1_000;
+pub const FILES_MS: u64 = 1_000;
 /// Milliseconds between the usage, hooks flag and point jobs.
-const SLOW_MS: u64 = 5_000;
+pub const SLOW_MS: u64 = 5_000;
 /// Milliseconds between prunes of old state files.
 const PRUNE_MS: u64 = 60_000;
 /// Probes in a row that may fail before the last answer is given up on: `ps` that hangs on

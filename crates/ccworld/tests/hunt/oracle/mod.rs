@@ -14,6 +14,7 @@ mod machine;
 mod names;
 mod overlay;
 mod reshape;
+mod restart;
 mod slot;
 mod term;
 mod view;
@@ -144,6 +145,9 @@ impl Oracle {
         };
         for (slot, was) in self.slots.iter_mut().zip(before) {
             let now = slot.state();
+            if now != was {
+                slot.since = self.now;
+            }
             let ticks = std::mem::take(&mut slot.want).max(if now == was { 0 } else { default });
             if ticks > 0 {
                 slot.seen.extend(was.into_iter().chain(now));
@@ -188,6 +192,8 @@ impl Oracle {
             Step::Stray { .. } | Step::Events { .. } | Step::Age { .. } | Step::Zone(_) => {
                 self.reshape(step);
             }
+            Step::Restart => self.restart(),
+            Step::Clear { slot } => self.clear(slot),
         }
     }
 
@@ -221,6 +227,7 @@ impl Oracle {
     /// The session in `slot` leaves the app, but may stay on the screen for `ticks`.
     fn leave(&mut self, slot: usize, ticks: u32) {
         let s = &mut self.slots[slot];
+        let states = s.shown();
         if let Some(m) = s.m.take() {
             let inherits = m.rate_pending() || m.state == State::Limit;
             self.ghosts.push(Ghost {
@@ -228,6 +235,7 @@ impl Oracle {
                 name: s.name,
                 ticks,
                 inherits,
+                states,
             });
             self.ended(slot, ticks);
         }
@@ -307,6 +315,14 @@ impl Oracle {
             .ghosts
             .iter()
             .any(|g| g.slot == usize::from(slot) && g.inherits);
+        // A ship of the same name still on the screen is the old session's, in any state it was
+        // shown in, until the app next looks at the files.
+        let returning: Vec<State> = self
+            .ghosts
+            .iter()
+            .filter(|g| g.slot == usize::from(slot) && g.name == name)
+            .flat_map(|g| g.states.clone())
+            .collect();
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
             return self.lose("a session started beyond the sixteen");
         };
@@ -323,16 +339,20 @@ impl Oracle {
         // The start event is lost on a torn line; the session file still says idle, which only
         // matches what a session that had no earlier state shows.
         let lost = std::mem::take(&mut s.torn) && s.m.is_some();
-        let limited = s.m.as_ref().is_some_and(|m| m.state == State::Limit);
         let renamed = s.m.is_some() && s.name != name;
+        // A session that starts again in another working directory has another transcript, which
+        // may not hold the limit line.
+        let moved = renamed && s.m.as_ref().is_some_and(Machine::held);
         let old = s.name;
+        let old_states = s.shown();
+        s.seen.extend(returning);
         s.life = Life::Started;
         s.name = name;
         s.want = START_TICKS;
         let fresh = s.m.is_none();
         let m = s.m.get_or_insert_with(Machine::fresh);
         m.file(true, now.saturating_sub(5_000));
-        if !lost && !limited {
+        if !lost {
             m.apply(Event {
                 ts: now,
                 agent: Agent::Main,
@@ -345,12 +365,13 @@ impl Oracle {
                 name: old,
                 ticks: START_TICKS,
                 inherits: false,
+                states: old_states,
             });
         }
         self.ghosts
             .retain(|g| g.slot != usize::from(slot) || g.name != name);
-        if limited {
-            self.lose("a limited session restarted");
+        if moved {
+            self.lose("a limited session restarted in another working directory");
         } else if lost {
             self.lose("a restart's event was lost to a torn line");
         } else if fresh && inherits {
@@ -395,12 +416,10 @@ impl Oracle {
         }
         let (agent, kind) = event_of(s, ev);
         let m = s.m.as_mut().expect("the session is there");
-        if m.state == State::Limit && kind != Kind::Nop {
-            return self.lose(if matches!(kind, Kind::Start(_)) {
-                "a limited session restarted"
-            } else {
-                "an event came for a session held by its plan limit"
-            });
+        // The state table (R12) answers every other event on a limited session plainly; only a
+        // rate limit's minute, which R14 does not say how a held session spends, is not said.
+        if m.state == State::Limit && kind == Kind::FailRate {
+            return self.lose("a rate limit came for a session held by its plan limit");
         }
         m.apply(Event {
             ts: now,
@@ -446,6 +465,7 @@ impl Oracle {
                 s.wait = s.wait.max(HOOK_TICKS);
             }
             if m.state != was {
+                s.since = now;
                 s.seen.extend([was, m.state]);
                 s.wait = s.wait.max(HOOK_TICKS);
                 entered |= matches!(
@@ -465,6 +485,8 @@ impl Oracle {
 mod files_tests;
 #[cfg(test)]
 mod ice_tests;
+#[cfg(test)]
+mod limit_tests;
 #[cfg(test)]
 mod names_tests;
 #[cfg(test)]
