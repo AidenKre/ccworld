@@ -17,7 +17,7 @@ fn a_junk_payload_leaves_a_torn_line_for_the_next_real_event() {
 }
 
 #[test]
-fn a_restart_of_a_limited_session_is_not_said_plainly() {
+fn a_restart_of_a_limited_session_leaves_it_limited() {
     let limit = || Step::Transcript {
         slot: 0,
         line: Line::Limit,
@@ -25,17 +25,11 @@ fn a_restart_of_a_limited_session_is_not_said_plainly() {
     let mut o = Oracle::new((136, 40));
     assert!(after(&mut o, &[start(0), limit()]).is_some());
     o.step(&start(0));
-    assert!(
-        o.lost_because()
-            .is_some_and(|w| w.contains("limited session"))
-    );
+    assert_eq!(o.state_of(0), Some(State::Limit));
     let mut o = Oracle::new((136, 40));
     assert!(after(&mut o, &[start(0), limit()]).is_some());
     o.step(&hook(0, Ev::Start));
-    assert!(
-        o.lost_because()
-            .is_some_and(|w| w.contains("limited session"))
-    );
+    assert_eq!(o.state_of(0), Some(State::Limit));
 }
 
 /// The state of session 0 after it has started and `steps` were played and the screen had a

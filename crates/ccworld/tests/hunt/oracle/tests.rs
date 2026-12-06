@@ -332,7 +332,7 @@ fn state_in(before: &[Ev], ev: Ev) -> Option<State> {
 }
 
 #[test]
-fn a_hook_the_state_cannot_take_is_not_followed() {
+fn a_plan_limit_holds_a_session_through_the_hooks_that_leave_it_limited() {
     for steps in [
         vec![start(1), hook(1, Ev::Prompt), hook(1, Ev::Stop)],
         vec![start(1), hook(1, Ev::Prompt)],
@@ -341,14 +341,23 @@ fn a_hook_the_state_cannot_take_is_not_followed() {
         assert!(after(&mut o, &steps).is_some());
         assert_eq!(o.lost_because(), None);
     }
-    for ev in [Ev::Prompt, Ev::Stop, Ev::Resume, Ev::Fail, Ev::SubStart] {
+    // A plan limit holds the session through every one of these but a prompt, whether or not the
+    // app has read the line yet (R14).
+    for (ev, held) in [
+        (Ev::Prompt, State::Working),
+        (Ev::Stop, State::Limit),
+        (Ev::Resume, State::Limit),
+        (Ev::Fail, State::Limit),
+        (Ev::SubStart, State::Limit),
+    ] {
         let mut o = Oracle::new((136, 40));
         let limit = Step::Transcript {
             slot: 1,
             line: Line::Limit,
         };
-        assert_eq!(after(&mut o, &[start(1), limit, hook(1, ev)]), None);
-        assert!(o.lost_because().is_some(), "{ev:?}");
+        let got = after(&mut o, &[start(1), limit, hook(1, ev)]);
+        assert_eq!(got.map(|k| k[0].1), Some(held), "{ev:?}");
+        assert_eq!(o.lost_because(), None, "{ev:?}");
     }
 }
 
