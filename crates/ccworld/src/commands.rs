@@ -33,8 +33,9 @@ use crate::sys::ensure_private_dir;
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
 
-/// The most bytes of a status line payload read from standard input.
-const MAX_STATUSLINE_INPUT: u64 = 1 << 20;
+/// The most bytes of a status line payload read from standard input. The original command is
+/// owed all of them, so the cap is the one for a drained hook input.
+const MAX_STATUSLINE_INPUT: u64 = MAX_DRAIN;
 
 /// Everything a command needs from the real world, gathered by `main.rs`.
 pub struct Ctx<'a> {
