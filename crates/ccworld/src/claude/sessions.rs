@@ -147,12 +147,16 @@ impl SessionReader {
             let (seen, last) = match before {
                 Some(s) if s.holds(stamp) => (s, None),
                 other => {
-                    let file = sys::read_capped(&path, MAX_FILE)
-                        .ok()
-                        .flatten()
+                    let last = other.and_then(|s| s.file);
+                    // An open or read error says nothing about the file's content, so it is
+                    // not remembered and the next read tries again.
+                    let Ok(text) = sys::read_capped(&path, MAX_FILE) else {
+                        found.extend(last);
+                        continue;
+                    };
+                    let file = text
                         .and_then(|text| parse_session(&text))
                         .filter(|s| s.pid.to_string() == stem);
-                    let last = other.and_then(|s| s.file);
                     (
                         Seen {
                             stamp,
@@ -347,6 +351,23 @@ mod tests {
         assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
         write_at(&dir, &named("bb"), old);
         assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_opened_is_read_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("sess8");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let path = dir.path().join("7.json");
+        let mut reader = SessionReader::default();
+        // A mode change leaves modification time, length and inode as they were.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        let locked = reader.read(dir.path()).len();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(locked, 0);
+        let pids: Vec<u32> = reader.read(dir.path()).iter().map(|s| s.pid).collect();
+        assert_eq!(pids, [7], "a passing open error must not hide the session");
     }
 
     #[test]
