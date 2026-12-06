@@ -33,8 +33,9 @@ use crate::sys::ensure_private_dir;
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
 
-/// The most bytes of a status line payload read from standard input. The original command is
-/// owed all of them, so the cap is the one for a drained hook input.
+/// The most bytes of a status line payload read from standard input and handed on. Bytes
+/// past it are read and dropped, so the writer never meets a broken pipe; the original
+/// command gets only the first `MAX_STATUSLINE_INPUT`.
 const MAX_STATUSLINE_INPUT: u64 = MAX_DRAIN;
 
 /// Everything a command needs from the real world, gathered by `main.rs`.
@@ -244,7 +245,8 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
 }
 
 /// Saves the usage in the payload and runs the user's own status line command on it; the
-/// command's exit status is ours, and with no `original` it is 0.
+/// command's exit status is ours, and with no `original` it is 0. A payload over
+/// `MAX_STATUSLINE_INPUT` reaches the command cut there, and what follows is read and dropped.
 fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
     let mut payload = Vec::new();
     // A payload that cannot be read is the same as an empty one to the original command.
@@ -252,6 +254,7 @@ fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
         .take(MAX_STATUSLINE_INPUT)
         .read_to_end(&mut payload)
         .ok();
+    drain(ctx.stdin, MAX_DRAIN);
     let dir = Paths::from_env(&ctx.env).map(|p| p.statusline_dir());
     let original = original.map(|command| Original {
         command,

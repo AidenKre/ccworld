@@ -9,7 +9,6 @@ use std::process::{Command, Output, Stdio};
 /// A scratch directory used as HOME, removed on drop.
 struct TempDir(PathBuf);
 
-#[cfg(test)]
 impl TempDir {
     fn new(tag: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("ccw-sl-{tag}-{}", std::process::id()));
@@ -27,7 +26,6 @@ impl Drop for TempDir {
 
 /// Runs the binary with HOME at `home` and `input` on standard input, fed from a thread;
 /// also returns how many bytes the child accepted.
-#[cfg(test)]
 fn run(home: &TempDir, args: &[&str], input: Vec<u8>) -> (Output, usize) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
     cmd.env_clear()
@@ -61,19 +59,15 @@ fn run(home: &TempDir, args: &[&str], input: Vec<u8>) -> (Output, usize) {
 }
 
 #[test]
-fn statusline_pipes_a_two_mib_payload_to_the_original_whole() {
+fn statusline_pipes_a_two_mib_payload_to_the_original_whole_and_saves_its_snapshot() {
     let dir = TempDir::new("sl-big");
-    let mut body = br#"{"session_id":"sess-sl","pad":""#.to_vec();
+    let mut body = br#"{"session_id":"sess-sl","rate_limits":{"five_hour":{"used_percentage":61,"resets_at":1000}},"pad":""#.to_vec();
     body.resize(2 << 20, b'b');
     body.extend_from_slice(b"\"}");
-    let want = body.len();
-    let (out, sent) = run(&dir, &["statusline", "--", "wc -c"], body);
-    assert_eq!(sent, want);
+    let (out, sent) = run(&dir, &["statusline", "--", "cat"], body.clone());
+    assert_eq!(sent, body.len());
     assert_eq!(out.status.code(), Some(0));
-    let counted: usize = String::from_utf8(out.stdout)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    assert_eq!(counted, want);
+    assert!(out.stdout == body, "the original did not get the same bytes");
+    let saved = dir.0.join(".local/state/ccworld/statusline/sess-sl.json");
+    assert!(fs::read_to_string(saved).unwrap().contains("sess-sl"));
 }
