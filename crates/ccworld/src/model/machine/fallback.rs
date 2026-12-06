@@ -197,16 +197,16 @@ fn apply_no_hooks(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     }
 }
 
-/// A busy status changed at `updated_ms` starts a new turn when it changed after the status
-/// last read, and after the state's own time when that time is evidence (a turn end, an idle
-/// change, an error). An `Anchored` time is a poll or a visit: the person can look between
-/// typing a prompt and the status read that shows it, so it is never compared.
+/// A busy status changed at `updated_ms` starts a new turn when it changed after the state's
+/// own time, if that time is evidence (a turn end, an idle change, an error): a status newer
+/// than that is not the ended turn's own. An `Anchored` time is a poll or a visit, so there
+/// the status must instead be newer than the one last read, since the person can look between
+/// typing a prompt and the status read that shows it.
 fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
-    let after_state = match &t.activity {
-        Activity::Anchored { .. } => true,
+    match &t.activity {
+        Activity::Anchored { .. } => t.status_seen_ms.is_none_or(|seen| updated_ms > seen),
         a => a.since_ms().is_some_and(|since| updated_ms > since),
-    };
-    after_state && t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
+    }
 }
 
 /// Spec R15: with hooks, an interrupt fires no `Stop`, so a session the file has shown idle
