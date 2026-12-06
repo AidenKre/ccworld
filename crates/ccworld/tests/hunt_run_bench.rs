@@ -348,8 +348,7 @@ fn windows_from_empty_to_very_large_run_and_quit_cleanly() {
         assert_eq!((code, err.as_str()), (0, ""), "{size:?}");
         let seen = seen.borrow();
         assert!(seen.restored, "{size:?}");
-        // A window with no cells still gets its frames, of that size: the loop neither skips
-        // nor misreports it.
+        // A window with no cells still gets its frames, of that size.
         assert!(!seen.frames.is_empty(), "{size:?}: nothing was drawn");
         assert!(
             seen.frames.iter().all(|f| *f == size),
