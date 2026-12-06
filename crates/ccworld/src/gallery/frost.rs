@@ -18,7 +18,7 @@ const LEAD: i32 = 5;
 /// Frames freezing over, 3 s.
 const FREEZE: i32 = 15;
 /// Frames held frozen after that, 2 s.
-const HOLD: i32 = 10;
+pub(super) const HOLD: i32 = 10;
 /// Frames after the reset.
 const TAIL: i32 = 10;
 
