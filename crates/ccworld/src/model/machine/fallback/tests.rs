@@ -59,6 +59,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
             "i" => e.tool_use_id = v,
             "a" => e.agent_id = v,
             "e" => e.error = v,
+            "s" => e.source = v,
             _ => panic!("unknown key {k}"),
         }
     }
