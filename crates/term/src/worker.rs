@@ -243,7 +243,10 @@ impl State {
 
     fn switch(&mut self, pid: u32) -> Result<(), String> {
         let end = Instant::now().checked_add(self.parts.switch_deadline);
-        let env = self.env(pid);
+        // Read afresh: a pid that exited may belong to another session now, and no focus
+        // check prunes the cache while no ship is Done.
+        let env = kitty_env(pid, self.parts.procs.as_ref());
+        self.envs.insert(pid, env.clone());
         let (remote, env) = self.route(&env)?;
         let id = if let Some(id) = env.window_id {
             id
