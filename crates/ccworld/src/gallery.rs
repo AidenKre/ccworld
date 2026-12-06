@@ -25,6 +25,7 @@ mod hud;
 mod ice;
 mod labels;
 mod layout;
+mod motion_sheets;
 #[cfg(test)]
 mod pins;
 mod raster;
@@ -35,6 +36,8 @@ mod scene;
 mod scene_reference;
 mod scene_table;
 mod settings;
+mod sheet_sources;
+mod sheets;
 mod ship_looks;
 mod ship_sprite;
 mod sweep;
@@ -53,6 +56,7 @@ pub use entries::registry;
 pub use gif::encode_gif;
 pub use raster::raster;
 pub use readme::run_readme;
+pub use sheets::run_sheets;
 
 /// One picture of an animation: `width` x `height` pixels, row by row from the top, so
 /// `px.len() == width * height`.
