@@ -41,3 +41,18 @@ fn two_sessions_limited_by_one_reset_send_one_notice() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+/// Rule 8 is not vacuous in a run: the screen a run leaves is judged after the terminal is
+/// given back, and without that it still holds the alternate screen.
+#[test]
+fn a_terminal_not_given_back_breaks_rule_8_and_one_given_back_does_not() {
+    let mut case = started_and_idle();
+    let writes = case.term.writes[case.fed..].to_vec();
+    let err = case
+        .watch
+        .finish(&writes)
+        .expect_err("still on the alternate screen");
+    assert!(err.starts_with("rule 8: the alternate screen"), "{err}");
+    let mut case = started_and_idle();
+    assert_eq!(case.finish(), Ok(()));
+}
