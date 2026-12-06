@@ -126,9 +126,6 @@ pub(crate) struct Watch {
     /// Whether entries into an attention state come from [`Watch::enter`] alone, not from the
     /// model's changes between the ticks it is known on.
     by_input: bool,
-    /// Whether the app has its settings screen open, as the run reports with
-    /// [`Watch::settings_open`]; the screen is laid over a too-small window's notice.
-    settings: bool,
     /// What the terminal supports, which decides the size the picture is promised at.
     caps: Caps,
     /// How many ticks in a row the terminal answered every focus check with every window asked.
@@ -157,7 +154,6 @@ impl Watch {
             unsettled: 0,
             centred: false,
             by_input: false,
-            settings: false,
             caps: Caps::default(),
             focused_ticks: 0,
             tally: Tally::default(),
@@ -180,12 +176,6 @@ impl Watch {
     /// through; the run counts only the inputs that can send a notice.
     pub(crate) fn enter(&mut self) {
         self.reentries += 1;
-    }
-
-    /// Tells the watch whether the app has its settings screen open, as the app itself says.
-    /// Unset, a screen drawn over a too-small window's notice is a break (rule 4).
-    pub(crate) fn settings_open(&mut self, open: bool) {
-        self.settings = open;
     }
 
     /// Tells the watch what the terminal supports (default: no text scaling).
@@ -227,7 +217,7 @@ impl Watch {
         self.play(tick.writes)?;
         let size = (self.cols, self.rows);
         let placed = if self.centred {
-            place::locate(&self.screen, size, self.settings, self.caps)?
+            place::locate(&self.screen, size, self.caps)?
         } else {
             Placed::Picture(Rect::whole(size))
         };

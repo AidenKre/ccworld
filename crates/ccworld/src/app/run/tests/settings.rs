@@ -337,3 +337,41 @@ fn a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_
         assert!(!shown.contains(ROW), "{shown}");
     }
 }
+
+#[test]
+fn a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows() {
+    let r = rig("set-hidden");
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
+    let before = app.prefs();
+    press(&mut app, &mut term, &[Key::Char('s')], START);
+    term.fake.size = (100, 30);
+    // Keys that would change a setting and save it, move the row, or close the screen.
+    let keys = [Key::Char('l'), Key::Char('j'), Key::Char(' '), Key::Esc];
+    press(&mut app, &mut term, &keys, START);
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(app.settings_open());
+    assert!(!app.quit_requested());
+    assert_eq!(app.prefs(), before);
+    assert!(!settings_path(&r).exists());
+    term.fake.size = (200, 40);
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    assert!(last(&term).contains(ROW));
+    // The screen is the one that was left: the row is the first and a key now acts.
+    press(&mut app, &mut term, &[Key::Char('l')], START + 200);
+    assert_ne!(app.prefs(), before);
+    assert!(settings_path(&r).exists());
+}
+
+#[test]
+fn q_and_ctrl_c_quit_from_a_hidden_settings_screen() {
+    for key in [Key::Char('q'), Key::CtrlC] {
+        let r = rig("set-hidden-quit");
+        let (mut app, mut term) = (r.app(), r.term());
+        press(&mut app, &mut term, &[Key::Char('s')], START);
+        term.fake.size = (100, 30);
+        press(&mut app, &mut term, &[key], START);
+        assert!(app.quit_requested());
+    }
+}
