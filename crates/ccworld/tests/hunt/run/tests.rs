@@ -130,12 +130,40 @@ fn failures_are_kept_once_each_and_in_seed_order() {
         1 => Some(found(seed, "rule 2: b", 2)),
         _ => None,
     };
-    let report = hunt(&opts(Some(9), None, 2), &check, &keep, &no_pause);
+    // Force the bad interleaving: seed 105 (same repro as 102) is shrunk and recorded before
+    // 102 finishes its shrink, and 103 (same as 100) only starts once 100 holds its rank.
+    let reduced = Mutex::new(Vec::<u64>::new());
+    let wait_for = |seed: u64| {
+        let start = Instant::now();
+        while !reduced.lock().unwrap().contains(&seed) {
+            assert!(start.elapsed() < Duration::from_secs(30), "stuck on {seed}");
+            std::thread::yield_now();
+        }
+    };
+    let gated_check = |seed: u64| {
+        if seed >= 103 {
+            wait_for(100);
+            wait_for(102);
+        }
+        check(seed)
+    };
+    let gated_reduce = |f: Found, _limit: Duration| {
+        reduced.lock().unwrap().push(f.seed);
+        if f.seed == 102 {
+            wait_for(105);
+        }
+        f
+    };
+    let report = hunt(
+        &opts(Some(9), None, 2),
+        &gated_check,
+        &gated_reduce,
+        &no_pause,
+    );
     assert_eq!(report.cases, 9);
     let seeds: Vec<u64> = report.failures.iter().map(|f| f.seed).collect();
-    // Seeds 100..109: one of each distinct repro is kept, whichever thread got there first.
-    assert_eq!(seeds.len(), 2, "{seeds:?}");
-    assert!(seeds[0] < seeds[1]);
+    // Seeds 100..109: each distinct repro is kept once, under its lowest shrunk seed.
+    assert_eq!(seeds, vec![100, 102]);
 }
 
 #[test]

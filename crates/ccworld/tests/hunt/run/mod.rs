@@ -275,8 +275,15 @@ pub(crate) fn hunt(
                     let mut all = found
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if !all.iter().any(|g| g.steps == f.steps && g.line == f.line) {
-                        all.push(f);
+                    // Threads finish in any order; of identical repros the lowest seed is the
+                    // one kept, so a report does not depend on which thread was quicker.
+                    match all
+                        .iter_mut()
+                        .find(|g| g.steps == f.steps && g.line == f.line)
+                    {
+                        Some(g) if f.seed < g.seed => *g = f,
+                        Some(_) => {}
+                        None => all.push(f),
                     }
                 }
             });
