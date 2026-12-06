@@ -220,6 +220,15 @@ fn idle_fallback_ignores_a_late_event_older_than_the_status_change() {
 }
 
 #[test]
+fn idle_fallback_ignores_an_event_stamped_exactly_at_the_status_change() {
+    let polls = [
+        "1000 busy - | 1000 UserPromptSubmit",
+        "7000 idle 2000 | 2000 PostToolUse t=Read",
+    ];
+    assert_eq!(ends(&polls).0, activity("anchored:7000"));
+}
+
+#[test]
 fn idle_fallback_waits_again_after_an_event_a_millisecond_newer() {
     let polls = [
         "1000 busy - | 1000 UserPromptSubmit",

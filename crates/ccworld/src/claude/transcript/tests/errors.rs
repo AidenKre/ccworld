@@ -139,9 +139,13 @@ fn hostile_text_in_an_error_is_cleaned() {
 
 #[test]
 fn an_error_kind_spelled_with_hidden_characters_is_cleaned_to_its_text() {
-    let e = err_of(&esc(r#","error":"rate%200b_limit""#)).unwrap();
+    let e = err_of(&esc(
+        r#","error":"rate%200b_limit","quotaLimits":{"status":"rejected","resetsAt":5}"#,
+    ))
+    .unwrap();
     assert_eq!(e.kind, "rate_limit");
-    assert_eq!(e.quota, None);
+    let hit = e.quota.unwrap();
+    assert_eq!(hit.resets_at_s, 5);
 }
 
 #[test]

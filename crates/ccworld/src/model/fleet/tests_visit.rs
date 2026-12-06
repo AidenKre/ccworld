@@ -85,8 +85,12 @@ fn a_session_whose_pid_dies_leaves_the_view_in_the_same_poll() {
     let ids: Vec<&str> = v.ships.iter().map(|x| x.id.as_str()).collect();
     assert_eq!((ids, v.total), (vec!["b"], 1));
     assert!(!v.ships.iter().any(|x| x.activity.needs_attention()));
+    let b_before = activity(&f, "b", START + 2);
     f.visit("a", START + 3);
     assert_eq!(f.view(START + 3).ships.len(), 1);
+    assert_eq!(f.pid_of("a"), None);
+    assert_eq!(f.pid_of("b"), Some(8));
+    assert_eq!(activity(&f, "b", START + 3), b_before);
 }
 
 #[test]
