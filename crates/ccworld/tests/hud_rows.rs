@@ -6,12 +6,22 @@
 use std::path::PathBuf;
 
 use ccworld::model::types::{Activity, BlockReason, Session};
-use ccworld::ui::text::{Seg, Tone, ship_label};
+use ccworld::ui::text::{Seg, Tone, ship_label, top_bar};
 
 /// R34: the label under each ship.
 #[cfg(test)]
 #[path = "hud_rows/labels.rs"]
 mod labels;
+
+/// A real fleet fed by hand-made session files and events, for the stories below.
+#[cfg(test)]
+#[path = "hud_rows/fleet.rs"]
+mod fleet;
+
+/// R35: the ship cap and its count.
+#[cfg(test)]
+#[path = "hud_rows/cap.rs"]
+mod cap;
 
 /// 2023-11-15 00:00:00 UTC, a Wednesday.
 const DAY0: u64 = 1_700_006_400;
