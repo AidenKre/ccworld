@@ -35,6 +35,11 @@ mod keys;
 #[path = "scenarios/drawn.rs"]
 mod drawn;
 
+/// How long each drawn effect may take to settle.
+#[cfg(test)]
+#[path = "scenarios/settle.rs"]
+mod settle;
+
 /// Stories for the settings screen's saving, hand edits and keys.
 #[cfg(test)]
 #[path = "scenarios/settings.rs"]
