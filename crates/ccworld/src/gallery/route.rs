@@ -19,7 +19,7 @@ const TO_RIGHT: Rgb = Rgb::new(255, 220, 80);
 /// Between two zones.
 const BETWEEN: Rgb = Rgb::new(90, 240, 160);
 /// Frames the finished picture is held for before the loop starts again.
-const HOLD: usize = 6;
+pub(super) const HOLD: usize = 6;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {

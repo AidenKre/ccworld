@@ -67,6 +67,18 @@ fn missing_window_and_missing_limits_are_none() {
 }
 
 #[test]
+fn an_absurd_reset_time_makes_that_window_unknown() {
+    let t = input(&format!(
+        "{{\"five_hour\":{{\"used_percentage\":1,\"resets_at\":{}}},\
+         \"seven_day\":{{\"used_percentage\":5,\"resets_at\":2000}}}}",
+        u64::MAX
+    ));
+    let usage = snapshot_from_json(&t, 0).unwrap().usage;
+    assert_eq!(usage.five_hour, None);
+    assert_eq!(usage.seven_day, Some(win(5, 2000)));
+}
+
+#[test]
 fn bad_input_or_session_id_is_none() {
     assert_eq!(snapshot_from_json("garbage", 0), None);
     assert_eq!(snapshot_from_json("{\"session_id\":\"../x\"}", 0), None);
@@ -116,6 +128,43 @@ fn latest_usage_picks_newest_and_skips_bad_files() {
     let (usage, ts) = latest_usage(d.path()).unwrap();
     assert_eq!(ts, 30);
     assert_eq!(usage.five_hour, Some(win(3, 5)));
+}
+
+#[test]
+fn newer_snapshot_without_windows_does_not_hide_older_windows() {
+    let d = TempDir::new("sl-nowin");
+    d.write("a.json", &encode_snapshot(&snap("a", 1000)));
+    let mut b = snap("b", 2000);
+    b.usage = Usage::default();
+    d.write("b.json", &encode_snapshot(&b));
+    let (usage, ts) = latest_usage(d.path()).unwrap();
+    assert_eq!((usage, ts), (snap("a", 1000).usage, 1000));
+}
+
+#[test]
+fn a_snapshot_with_one_window_counts_as_having_windows() {
+    let d = TempDir::new("sl-onewin");
+    d.write("a.json", &encode_snapshot(&snap("a", 1000)));
+    let mut b = snap("b", 2000);
+    b.usage.five_hour = None;
+    d.write("b.json", &encode_snapshot(&b));
+    let (usage, ts) = latest_usage(d.path()).unwrap();
+    assert_eq!((usage, ts), (b.usage.clone(), 2000));
+    let mut c = snap("c", 3000);
+    c.usage.seven_day = None;
+    d.write("c.json", &encode_snapshot(&c));
+    assert_eq!(latest_usage(d.path()), Some((c.usage, 3000)));
+}
+
+#[test]
+fn snapshots_without_any_window_still_give_the_newest() {
+    let d = TempDir::new("sl-allempty");
+    for (id, ts) in [("a", 1000), ("b", 2000)] {
+        let mut s = snap(id, ts);
+        s.usage = Usage::default();
+        d.write(&format!("{id}.json"), &encode_snapshot(&s));
+    }
+    assert_eq!(latest_usage(d.path()), Some((Usage::default(), 2000)));
 }
 
 #[test]
