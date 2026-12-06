@@ -1,0 +1,134 @@
+//! Which source functions draw each gallery entry, for the index of the art sheets.
+//!
+//! Must not know: how a sheet is laid out; this is only a table from entry name to code.
+
+/// The ship sprite builder.
+const SHIP: &str = "world/ship.rs:ship_sprite";
+/// The fleet painter.
+const FLEET: &str = "world/fleet_draw.rs:paint_fleet";
+/// The sky and sea painter.
+const SKY: &str = "world/backdrop.rs:paint_sky_and_sea";
+/// The screen composer.
+const COMPOSE: &str = "ui/compose.rs:Composer";
+/// The cell rasteriser.
+const RASTER: &str = "gallery/raster.rs:raster";
+
+/// The `file:function` places that draw the entry called `name`, gallery driver first and the
+/// drawing code of the world after it. An unknown name has none.
+pub(super) fn sources(name: &str) -> &'static [&'static str] {
+    match name {
+        "test-pattern" => &["gallery/samples.rs:test_pattern"],
+        "text-raster" => &["gallery/samples.rs:text_raster", RASTER],
+        "sea-aurora" => &["gallery/backdrop.rs:sea_aurora", SKY],
+        "drift-ice" => &[
+            "gallery/backdrop.rs:drift_ice",
+            SKY,
+            "world/backdrop.rs:paint_skerries",
+        ],
+        "ship-rigs" => &["gallery/ship_sprite.rs:rigs", SHIP],
+        "ship-gunports" => &["gallery/ship_sprite.rs:gunports", SHIP],
+        "labels-overlap" => &[
+            "gallery/labels.rs:overlap_frames",
+            RASTER,
+            "ui/labels.rs:place_labels",
+        ],
+        "selection-corners" => &[
+            "gallery/labels.rs:selection_frames",
+            RASTER,
+            "ui/labels.rs:corners",
+        ],
+        "lighthouse-lamp" => &[
+            "gallery/things.rs:lamp_frames",
+            "world/things.rs:paint_things",
+            "world/things.rs:paint_lamp",
+        ],
+        "layout-slots" => &["gallery/layout.rs:frames", "world/layout.rs"],
+        "sea-routes" => &["gallery/route.rs:frames", "world/route.rs"],
+        "hud-events" => &["gallery/hud.rs:event_frames", RASTER, "ui/hud.rs:draw_hud"],
+        "panel-rename" => &["gallery/hud.rs:rename_frames", RASTER, "ui/hud.rs:draw_hud"],
+        "settings-screen" => &["gallery/settings.rs:frames", RASTER, "ui/settings.rs:draw"],
+        "ship-motion" => &["gallery/fleet_draw.rs:motion", FLEET, SHIP],
+        "spotlight-beam" => &[
+            "gallery/fleet_draw.rs:beam",
+            "world/spotlight.rs:paint_spotlight",
+            FLEET,
+        ],
+        "snowfall" => &[
+            "gallery/fleet_draw.rs:snow",
+            "world/weather.rs:paint_snowfall",
+        ],
+        "flare-fire" => &[
+            "gallery/distress.rs:frames",
+            "world/distress.rs:paint_flare",
+            "world/distress.rs:paint_fire",
+            FLEET,
+        ],
+        "ship-voyage" => &["gallery/voyage.rs:frames", FLEET, "world/motion.rs"],
+        "startup-sail-in" => &["gallery/voyage.rs:startup_frames", FLEET, "world/motion.rs"],
+        "sail-off" => &[
+            "gallery/voyage.rs:sail_off_frames",
+            FLEET,
+            "world/motion.rs",
+        ],
+        _ => states_and_after(name),
+    }
+}
+
+/// The entries from `ship-states` on.
+fn states_and_after(name: &str) -> &'static [&'static str] {
+    match name {
+        "ship-states" => &[
+            "gallery/ship_looks.rs:frames",
+            FLEET,
+            SHIP,
+            "world/things.rs:paint_lamp",
+            "world/spotlight.rs:paint_spotlight",
+        ],
+        "scene-tick" => &["gallery/scene.rs:tick", "world/scene.rs:Scene::paint"],
+        "scene-alarm" => &[
+            "gallery/scene.rs:alarm",
+            "world/scene.rs:Scene::paint",
+            "world/things.rs:paint_lamp",
+            "world/frost.rs:paint_ice_collar",
+        ],
+        "scene-vs-reference" => &[
+            "gallery/scene_reference.rs:frames",
+            "world/scene.rs:Scene::paint",
+        ],
+        "frame-states" => &["gallery/compose.rs:states", COMPOSE, RASTER],
+        "frame-selection" => &["gallery/compose.rs:selection", COMPOSE, RASTER],
+        "sea-ice" => &[
+            "gallery/ice.rs:climb_and_thaw",
+            "world/ice.rs",
+            "world/scene.rs:Scene::paint",
+        ],
+        "ice-follows-setting" => &["gallery/ice.rs:follows_setting", "world/ice.rs", COMPOSE],
+        "freeze-over" => &[
+            "gallery/frost.rs:frames",
+            "world/frost.rs:paint_ice_collar",
+            FLEET,
+        ],
+        "compaction-sweep" => &["gallery/sweep.rs:frames", "world/sweep.rs", FLEET],
+        "dories" => &[
+            "gallery/dory.rs:frames",
+            "world/dory.rs:paint_dory",
+            "world/dory.rs:paint_dories",
+        ],
+        "catch-levels" => &[
+            "gallery/catch.rs:frames",
+            "world/catch.rs:paint_catch",
+            "world/catch.rs:paint_fish",
+            "world/catch.rs:paint_gulls",
+        ],
+        "harbour-everything" => &[
+            "gallery/everything.rs:frames",
+            "world/scene.rs:Scene::paint",
+            "world/shore.rs:paint_snow",
+            "world/shore.rs:paint_harbour",
+            "world/things.rs:paint_things",
+            "world/weather.rs:paint_snowfall",
+            COMPOSE,
+        ],
+        _ => &[],
+    }
+}
