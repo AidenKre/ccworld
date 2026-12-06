@@ -300,13 +300,15 @@ impl Sources {
                 .collect();
             self.points = self.slow.points(&queries, now_ms);
         }
-        // After a failed probe `alive` is stale, and pruning by it could delete the events of a
-        // live session; the next tick tries again. Past the limit the answer is dropped, so
-        // pruning by it is as safe as it ever is (only files past the age limit go).
-        let stale = self.probe_failures > 0 && self.probe_failures < PROBE_FAILURE_LIMIT;
-        if !stale && due(self.prune_at, now_ms, PRUNE_MS) {
+        // While a probe is failing, `alive` is stale or dropped, and no answer says a session
+        // is dead: every session whose file is still on disk keeps its events, however old.
+        if due(self.prune_at, now_ms, PRUNE_MS) {
             self.prune_at = Some(now_ms);
-            let keep = self.live_ids();
+            let keep = if self.probe_failures > 0 {
+                self.files.iter().map(|f| f.session_id.clone()).collect()
+            } else {
+                self.live_ids()
+            };
             self.slow.prune(&keep, now_ms);
         }
     }

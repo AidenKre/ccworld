@@ -470,7 +470,7 @@ fn a_probe_that_fails_from_the_first_poll_spares_events_until_one_succeeds() {
 }
 
 #[test]
-fn a_probe_that_keeps_failing_stops_showing_sessions_and_lets_pruning_resume() {
+fn a_probe_that_keeps_failing_stops_showing_sessions_but_spares_their_events() {
     let r = rig();
     r.session(11, "s1", true);
     r.event("s1", "PermissionRequest", None);
@@ -485,8 +485,29 @@ fn a_probe_that_keeps_failing_stops_showing_sessions_and_lets_pruning_resume() {
     }
     // Two failures keep the last answer; the third gives it up.
     assert_eq!(shown, [1, 1, 0]);
-    assert!(!events.exists(), "pruning never resumed");
+    assert!(events.exists(), "a session's file is on disk, so its events stay");
     // One good answer ends the failing streak.
     r.failing.set(false);
     assert_eq!(s.poll(NOW + 600_000).alive, BTreeSet::from([11]));
+}
+
+#[test]
+fn a_failing_probe_still_prunes_events_of_a_session_with_no_file() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.event("s1", "Stop", None);
+    r.event("gone", "Stop", None);
+    let (kept, gone) = (
+        r.paths.events_dir().join("s1.jsonl"),
+        r.paths.events_dir().join("gone.jsonl"),
+    );
+    backdate(&kept);
+    backdate(&gone);
+    r.failing.set(true);
+    let mut s = r.sources(false);
+    for i in 0..=PROBE_FAILURE_LIMIT {
+        s.poll(NOW + u64::from(i) * 60_000);
+    }
+    assert!(kept.exists());
+    assert!(!gone.exists(), "pruning never resumed");
 }

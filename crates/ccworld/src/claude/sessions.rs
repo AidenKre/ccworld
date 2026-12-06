@@ -126,7 +126,7 @@ pub struct SessionReader {
 
 impl SessionReader {
     /// The sessions in `dir` as [`read_sessions`] gives them, except that a file whose text
-    /// fails to parse shows its last good content once more. A file over the size cap, or
+    /// fails to parse, or is cut inside a character, shows its last good content once more. A file over the size cap, or
     /// naming another pid, is skipped at once. A file gone from `dir` is forgotten.
     pub fn read(&mut self, dir: &Path) -> Vec<SessionFile> {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
@@ -150,8 +150,12 @@ impl SessionReader {
             let (seen, last) = match before {
                 Some(s) if s.holds(stamp) => (s, None),
                 other => {
-                    let text = sys::read_capped(&path, MAX_FILE).ok().flatten();
-                    let parsed = text.as_deref().map(parse_session);
+                    // Bytes that are not UTF-8 are a rewrite cut inside a character: as damaged
+                    // as text that fails to parse.
+                    let bytes = sys::read_capped_bytes(&path, MAX_FILE).ok().flatten();
+                    let parsed = bytes
+                        .as_deref()
+                        .map(|b| std::str::from_utf8(b).ok().and_then(parse_session));
                     let damaged = parsed.as_ref().is_some_and(Option::is_none);
                     let file = parsed.flatten().filter(|s| s.pid.to_string() == stem);
                     let last = other.and_then(|s| s.file);
@@ -391,6 +395,26 @@ mod tests {
         assert_eq!(reader.read(dir.path()).len(), 0, "still damaged");
         write_at(&dir, &named("bb"), old + Duration::from_secs(2));
         assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
+    }
+
+    #[test]
+    fn a_file_cut_inside_a_multibyte_character_keeps_its_last_content_for_one_read() {
+        let dir = TempDir::new("sess10");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aö"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aö"));
+        let mut cut = named("aö").into_bytes();
+        let end = cut.iter().position(|&b| b == 0xC3).unwrap() + 1;
+        cut.truncate(end);
+        fs::write(dir.path().join("7.json"), &cut).unwrap();
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(dir.path().join("7.json"))
+            .unwrap();
+        file.set_modified(old + Duration::from_secs(1)).unwrap();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aö"));
+        assert_eq!(reader.read(dir.path()).len(), 0, "still damaged");
     }
 
     #[test]
