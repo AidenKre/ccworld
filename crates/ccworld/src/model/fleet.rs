@@ -11,6 +11,8 @@
 mod tests;
 #[cfg(test)]
 mod tests_view;
+#[cfg(test)]
+mod tests_visit;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
