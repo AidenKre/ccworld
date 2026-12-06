@@ -97,6 +97,9 @@ impl Oracle {
         let Some(screen) = self.screen else {
             return self.lose_dialogs();
         };
+        if self.reading > 0 {
+            return self.lose_dialogs();
+        }
         match screen {
             Screen::Map => self.press_on_map(key),
             Screen::Settings(row) => match key {
@@ -199,7 +202,7 @@ impl Oracle {
         let esc = bytes.iter().enumerate().any(|(i, b)| {
             *b == 0x1b && !matches!(bytes.get(i + 1), Some(b'[' | b'O' | b']' | b'P'))
         });
-        if any || esc || bytes.iter().any(|b| keys.contains(b)) {
+        if any || esc || unfinished(bytes) || bytes.iter().any(|b| keys.contains(b)) {
             self.screen = None;
             self.lose("raw bytes may have pressed a dialog key or clicked a notice");
         }
@@ -207,6 +210,7 @@ impl Oracle {
 
     /// One tick passed: a closing prompt gets closer to closed.
     pub(super) fn age_screen(&mut self) {
+        self.reading = self.reading.saturating_sub(1);
         if let Some(Screen::Closing(n)) = self.screen {
             self.screen = Some(if n <= 1 {
                 Screen::Map
@@ -214,5 +218,19 @@ impl Oracle {
                 Screen::Closing(n - 1)
             });
         }
+    }
+}
+
+/// Whether `bytes` end inside an escape sequence, so that the keys after them are read as part of it
+/// (`ESC [` then `s` is the control sequence "save cursor", not the key `s`).
+fn unfinished(bytes: &[u8]) -> bool {
+    let Some(at) = bytes.iter().rposition(|b| *b == 0x1b) else {
+        return false;
+    };
+    match bytes.get(at + 1..).unwrap_or_default() {
+        [b'[', rest @ ..] => !rest.iter().any(|b| (0x40..=0x7e).contains(b)),
+        [b'O'] => true,
+        [b']' | b'P', rest @ ..] => !rest.iter().any(|b| *b == 0x07 || *b == 0x1b),
+        _ => false,
     }
 }

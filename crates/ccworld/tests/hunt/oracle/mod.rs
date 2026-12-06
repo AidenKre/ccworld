@@ -9,6 +9,7 @@
 //!
 //! Must not know: files, the app or the screen.
 
+mod ice;
 mod machine;
 mod names;
 mod overlay;
@@ -39,6 +40,9 @@ const START_TICKS: u32 = 27;
 const HOOK_TICKS: u32 = 2;
 /// Ticks after a resize before the screen is held to the oracle.
 const RESIZE_TICKS: u32 = 1;
+/// Ticks over which the reads of one split byte string may still come in: six reads, each maybe
+/// after an empty poll.
+const READS_TICKS: u32 = 12;
 /// Ticks after a session vanished before the screen is held to the oracle: the app finds out
 /// from its liveness probe, which looks every ten seconds, then the label follows.
 const VANISH_TICKS: u32 = 58;
@@ -88,6 +92,11 @@ pub(crate) struct Oracle {
     prefs: Prefs,
     /// Whether a rename was saved, which names the files may then hold.
     saved_rename: bool,
+    /// Ticks the terminal may still be handing over the reads of a split byte string, during which
+    /// a key pressed after it may reach the app first.
+    reading: u32,
+    /// The plan usage the snapshot files hold and the ice last shown.
+    ice: ice::Ice,
     /// The run's clock: the time of the last tick, which is the time a step is stamped with.
     now: u64,
 }
@@ -113,6 +122,8 @@ impl Oracle {
             screen: Some(Screen::Map),
             prefs: Prefs::new(),
             saved_rename: false,
+            reading: 0,
+            ice: ice::Ice::default(),
         }
     }
 
@@ -176,11 +187,10 @@ impl Oracle {
             }
             Step::File { slot, kind } => self.file(slot, kind),
             Step::Transcript { slot, line } => self.transcript(slot, line),
-            Step::Stray { .. }
-            | Step::Events { .. }
-            | Step::Age { .. }
-            | Step::Snapshot { .. }
-            | Step::Zone(_) => self.reshape(step),
+            Step::Snapshot { slot, ref text } => self.ice.write(slot, text),
+            Step::Stray { .. } | Step::Events { .. } | Step::Age { .. } | Step::Zone(_) => {
+                self.reshape(step);
+            }
         }
     }
 
@@ -457,6 +467,8 @@ impl Oracle {
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod ice_tests;
 #[cfg(test)]
 mod names_tests;
 #[cfg(test)]

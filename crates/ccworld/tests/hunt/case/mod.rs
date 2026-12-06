@@ -72,9 +72,9 @@ impl Drop for Tmp {
 
 /// Ticks over which ships made to sail count as one crowd: ten seconds.
 const CROWD_TICKS: u32 = 50;
-/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one
-/// fits the frame budget by itself.
-const CROWD: u32 = 2;
+/// Ships sailing in or out within [`CROWD_TICKS`] that make the motion an event for rule 6: one or
+/// two fit the frame budget by themselves.
+const CROWD: u32 = 3;
 
 /// One run's world.
 struct Case {
@@ -276,13 +276,14 @@ impl Case {
             self.watch.enter();
         }
         self.ticks += 1;
+        let ice_moved = self.oracle.ice_moved();
         let known = self.oracle.known();
         self.watch.settings_open(self.app.settings_open());
         self.watch.all_focused(self.term.focus == FocusMode::Own);
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
             known: known.as_deref(),
-            event: leapt || std::mem::take(&mut self.sailing),
+            event: ice_moved || leapt || std::mem::take(&mut self.sailing),
             sizes: self.app.sizes(),
         });
         self.fed = self.term.writes.len();

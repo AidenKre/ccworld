@@ -130,3 +130,56 @@ fn bytes_while_a_dialog_is_open_end_the_say_about_it() {
     }]);
     assert!(o.persisted().is_some());
 }
+
+#[test]
+fn an_unfinished_escape_sequence_takes_the_next_key_for_its_own() {
+    // `ESC [` then `s` is the control sequence "save cursor": the settings do not open.
+    for bytes in [&b"\x1b["[..], b"\x1b[1;", b"\x1bO", b"\x1b]0;title"] {
+        let o = settled(&[
+            Step::Bytes {
+                bytes: bytes.to_vec(),
+                cut: 0,
+            },
+            key('s'),
+            key(' '),
+        ]);
+        assert_eq!(o.persisted(), None, "{bytes:?}");
+    }
+    // A finished sequence leaves the keys after it alone.
+    let o = settled(&[
+        Step::Bytes {
+            bytes: b"\x1b[A".to_vec(),
+            cut: 0,
+        },
+        Step::Bytes {
+            bytes: b"\x1b]0;t\x07".to_vec(),
+            cut: 0,
+        },
+    ]);
+    assert!(o.persisted().is_some());
+}
+
+#[test]
+fn a_key_after_a_split_byte_string_may_come_first() {
+    // The reads of `ESC [ A` may be handed over after the keys that follow it.
+    let o = settled(&[
+        Step::Bytes {
+            bytes: b"\x1b[A".to_vec(),
+            cut: 0,
+        },
+        key('s'),
+        key(' '),
+    ]);
+    assert_eq!(o.persisted(), None);
+    // Once the reads are in, keys are followed again.
+    let o = settled(&[
+        Step::Bytes {
+            bytes: b"\x1b[A".to_vec(),
+            cut: 0,
+        },
+        Step::Wait(10_000),
+        key('s'),
+        key(' '),
+    ]);
+    assert_eq!(o.persisted().map(|p| p.0), Some(SeaIce::FiveHour));
+}

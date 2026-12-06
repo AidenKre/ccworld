@@ -26,17 +26,7 @@ impl Oracle {
             .map(|s| s.m.as_ref().map(|_| s.name))
             .collect();
         let labels = names::labels(&there);
-        // More ships than the picture draws (R35), or more blocked than the pier has berths
-        // for (R31), leave some without a label: those are judged by count alone.
-        let crowded = there.iter().flatten().count()
-            + self.strays.iter().filter(|s| s.there).count()
-            > MAX_SHIPS
-            || self
-                .slots
-                .iter()
-                .filter(|s| s.state() == Some(State::Blocked))
-                .count()
-                > BERTHS;
+        let crowd = self.crowd();
         for (i, s) in self.slots.iter().enumerate() {
             let Some(m) = &s.m else { continue };
             let moving = s.wait > 0;
@@ -83,7 +73,7 @@ impl Oracle {
                     && self.wait == 0
                     && !churning
                     && !branchy
-                    && !crowded
+                    && !crowd.may_drop(m.state)
                     && inside.is_empty(),
                 maybe: moving && s.came,
             });
@@ -95,7 +85,9 @@ impl Oracle {
                 state: State::Idle,
                 selected: false,
                 also: Vec::new(),
-                settled: st.wait == 0 && self.wait == 0 && !crowded,
+                settled: st.wait == 0
+                    && self.wait == 0
+                    && !(crowd.total > MAX_SHIPS || crowd.anchorage > MAX_SHIPS),
                 maybe: st.wait > 0,
             });
         }
@@ -119,6 +111,21 @@ impl Oracle {
             only.selected = true;
         }
         Some(out)
+    }
+
+    /// Where the picture may leave ships out: more than the cap (R35) or more in a zone than it
+    /// has berths (R31). Only a state the spec lets be left out loses its label check; the count
+    /// checks and every other state are still judged.
+    fn crowd(&self) -> Crowd {
+        let strays = self.strays.iter().filter(|s| s.there).count();
+        let states: Vec<State> = self.slots.iter().filter_map(Slot::state).collect();
+        let of = |f: fn(State) -> bool| states.iter().filter(|s| f(**s)).count();
+        Crowd {
+            total: states.len() + strays,
+            working: of(|s| s == State::Working),
+            blocked: of(|s| s == State::Blocked),
+            anchorage: of(|s| matches!(s, State::Idle | State::Done | State::Limit)) + strays,
+        }
     }
 
     /// The sessions whose label ends in this one's, as `e` ends `dockside`: a search for `e error`
@@ -158,6 +165,31 @@ impl Oracle {
                 ) || was
             }
             _ => false,
+        }
+    }
+}
+
+/// How many ships stand in each zone, to tell which may be left out of the picture.
+struct Crowd {
+    total: usize,
+    working: usize,
+    blocked: usize,
+    anchorage: usize,
+}
+
+impl Crowd {
+    /// Whether a ship in `state` may be undrawn: anchored and limited ones drop beyond the cap
+    /// (R35), the rest only when their own zone is full (R31).
+    fn may_drop(&self, state: State) -> bool {
+        let full = self.anchorage > MAX_SHIPS;
+        match state {
+            State::Working => self.working > MAX_SHIPS,
+            State::Blocked => self.blocked > BERTHS,
+            State::Idle | State::Limit => self.total > MAX_SHIPS || full,
+            State::Done => full,
+            State::Error => {
+                self.total > MAX_SHIPS || full || self.working > MAX_SHIPS || self.blocked > BERTHS
+            }
         }
     }
 }

@@ -46,7 +46,9 @@ const STRAY_STEMS: [&str; 4] = ["stray0", "stray1", "stray2", "stray3"];
 /// Whether the app can find the transcript of a session called `name`: Claude Code names the
 /// transcript's folder from the raw working directory, and the app from the cleaned one, so a
 /// name with characters that cleaning drops (controls, zero-width marks, combining marks, joiners
-/// and variation selectors) has a folder the app does not look in. Hand-listed from the corpus.
+/// and variation selectors) has a folder the app does not look in. That is an app defect (the
+/// folder is built from the display-cleaned cwd; a fix is queued), so this list goes when it lands.
+/// Hand-listed from the corpus.
 pub(super) fn transcript_found(name: u8) -> bool {
     !matches!(name, 7 | 9 | 17 | 18 | 19 | 20)
 }

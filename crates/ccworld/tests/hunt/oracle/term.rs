@@ -5,7 +5,7 @@
 
 use ccworld_term::Caps;
 
-use super::{Oracle, RESIZE_TICKS};
+use super::{Oracle, READS_TICKS, RESIZE_TICKS};
 
 impl Oracle {
     /// The terminal supports `caps`.
@@ -26,6 +26,11 @@ impl Oracle {
     pub(super) fn bytes(&mut self, bytes: &[u8]) {
         self.moved = true;
         self.bytes_may_press(bytes);
+        // The terminal hands over a string of more than one byte in up to six reads, each maybe
+        // after an empty poll, while a key step is handed over at once.
+        if bytes.len() > 1 {
+            self.reading = READS_TICKS;
+        }
         if bytes.windows(4).any(|w| w == b"]99;") {
             self.lose("raw bytes may have pressed a dialog key or clicked a notice");
         }
