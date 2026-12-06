@@ -1,6 +1,6 @@
 use super::*;
 use crate::testutil::TempDir;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
 use std::time::Duration;
 
 fn uid(dir: &TempDir) -> u32 {
@@ -259,6 +259,28 @@ fn a_dangling_symlink_is_written_at_its_target() {
     );
     assert!(
         fs::read_to_string(dir.path().join("real.json"))
+            .unwrap()
+            .contains("7d")
+    );
+}
+
+#[test]
+fn a_file_in_a_symlinked_config_directory_is_written_in_the_real_directory() {
+    let dir = TempDir::new("prefs");
+    let real = dir.path().join("real");
+    fs::DirBuilder::new().mode(0o700).create(&real).unwrap();
+    let config = dir.path().join("config");
+    symlink(&real, &config).unwrap();
+    let mut f = PrefsFile::load(config.join("settings.json"));
+    f.set(&seven_day(), uid(&dir)).unwrap();
+    assert!(
+        fs::symlink_metadata(&config)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(real.join("settings.json"))
             .unwrap()
             .contains("7d")
     );
