@@ -74,6 +74,17 @@ fn blocked_labels_name_reason_and_wait() {
         label(&session(blocked(BlockReason::Plan, 5))),
         one("api", " plan 5s", Tone::Alert)
     );
+    let mut w = session(blocked(BlockReason::Waiting, 125));
+    assert_eq!(label(&w), one("api", " waiting 2m", Tone::Alert));
+    w.doing = Some("Bash: ls".into());
+    assert_eq!(line1(&w), vec![("waiting for you".into(), Tone::Alert)]);
+    let n = notice(NoticeKind::Blocked(BlockReason::Waiting), Some("s1"));
+    let v = FleetView {
+        ships: vec![w],
+        ..view()
+    };
+    let want = ("api needs you".to_string(), "waiting for you".to_string());
+    assert_eq!(notice_text(&n, &v, NOW_S, &utc), want);
 }
 
 #[test]
