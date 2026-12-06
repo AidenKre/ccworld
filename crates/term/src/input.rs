@@ -246,9 +246,11 @@ fn escape(buf: &[u8]) -> Step {
             Some(&b) if (0x40..=0x7e).contains(&b) => Step::Took(3, arrow(b).map(Input::Key)),
             Some(_) => key(Key::Esc),
         },
-        // Alt+key is ESC and the key in one read; it is neither Esc nor that key. A real Esc
-        // reaches here alone and is flushed after a pause.
-        Some(&b) if b != ESC && b.is_ascii() => Step::Took(2, None),
+        // ESC and a printable byte both pending before the idle flush is Alt+key, which is
+        // neither Esc nor that key; the decoder cannot tell it from an Esc typed just before
+        // the key. A control byte (Ctrl-C, Enter) is not Alt+key and stays its own key. A real
+        // Esc reaches here alone and is flushed after a pause.
+        Some(0x20..=0x7e) => Step::Took(2, None),
         Some(_) => key(Key::Esc),
     }
 }
