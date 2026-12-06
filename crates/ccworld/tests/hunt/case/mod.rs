@@ -68,6 +68,9 @@ impl Drop for Tmp {
     }
 }
 
+/// Ticks in a minute, over which a session that ended may still be held by the sources.
+const LATELY_TICKS: usize = 300;
+
 /// One run's world.
 struct Case {
     tmp: Tmp,
@@ -103,6 +106,8 @@ struct Case {
     sailing: bool,
     /// Ships made to sail by the steps lately.
     moves: crowd::Sailing,
+    /// How many sessions were live at each of the last [`LATELY_TICKS`] ticks.
+    lately: std::collections::VecDeque<usize>,
     /// What the key of the step in hand must do to the app, as the model says (rule 10).
     expect_quit: Option<bool>,
     /// Which script the `date` command follows (`zone.rs`).
@@ -160,6 +165,7 @@ impl Case {
             over: false,
             sailing: false,
             moves: crowd::Sailing::default(),
+            lately: std::collections::VecDeque::new(),
             expect_quit: None,
             zone,
             clock,
@@ -274,10 +280,17 @@ impl Case {
     }
 
     /// Rule 7 on what the sources hold, which the shared rules do not see.
-    fn bounded(&self) -> Result<(), String> {
+    fn bounded(&mut self) -> Result<(), String> {
         let (live, ..) = self.app.sizes();
+        // Sessions that ended a moment ago may still be held until the sources next look at the
+        // files, so the bound is the most sessions live in the last minute.
+        self.lately.push_back(live);
+        if self.lately.len() > LATELY_TICKS {
+            self.lately.pop_front();
+        }
+        let most = self.lately.iter().copied().max().unwrap_or(live);
         let (sizes, caches) = (self.sources.sizes(), self.sources.cache_sizes());
-        persist::sources_bounded(live, sizes, caches)
+        persist::sources_bounded(most, sizes, caches)
     }
 
     /// Rule 9, when the oracle follows the dialogs: the files hold what the person saved.
