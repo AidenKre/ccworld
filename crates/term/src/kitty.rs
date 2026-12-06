@@ -143,6 +143,9 @@ pub struct Kitty {
     worker: Option<Worker>,
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
+    /// Set by the panic hook when another thread panicked: the screen may hold text the
+    /// diff does not know about.
+    dirty: Arc<AtomicBool>,
     /// Set by a termination signal.
     signalled: Arc<AtomicUsize>,
 }
@@ -167,6 +170,7 @@ impl Kitty {
             last_bytes: Instant::now(),
             worker: None,
             restored: Arc::default(),
+            dirty: Arc::default(),
             signalled: parts.signalled,
         };
         // From here every early return drops `kitty`, which leaves the full screen and
@@ -192,14 +196,21 @@ impl Kitty {
 
     /// Installs a panic hook that, for a panic on the calling thread, puts the terminal back
     /// on standard output with `runner` (once, shared with `drop`) before the hook that was
-    /// there runs, so the panic message lands on the normal screen.
+    /// there runs, so the panic message lands on the normal screen. A panic on another thread
+    /// is kept off the screen, which the loop is still drawing: the hook then only has the
+    /// next `present` repaint everything.
     pub fn install_panic_hook<R: Runner + Sync + 'static>(&self, runner: R) {
         let (saved, done) = (self.saved.clone(), Arc::clone(&self.restored));
+        let dirty = Arc::clone(&self.dirty);
         let owner = thread::current().id();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
-            previous(info);
+            if thread::current().id() == owner {
+                put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
+                previous(info);
+            } else {
+                dirty.store(true, Ordering::SeqCst);
+            }
         }));
     }
 
@@ -306,6 +317,9 @@ impl Terminal for Kitty {
     }
 
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        if self.dirty.swap(false, Ordering::SeqCst) {
+            self.prev = None;
+        }
         self.buf.clear();
         diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
         if self.buf.is_empty() {
