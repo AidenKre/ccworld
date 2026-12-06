@@ -59,7 +59,7 @@ fn app(names: &Path) -> App {
     let mut notifier = Notifier::new(START);
     let notices = notifier.decide(&transitions, &fleet.view(START + 3));
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].id, "ccw-1");
+    assert_eq!(notices[0].id, "ccw-100000000-1");
     let mut app = App::new(AppParts {
         fleet,
         names: NamesFile::load(names.to_path_buf()),
@@ -278,7 +278,7 @@ fn a_click_switches_to_the_window_of_the_notice_target() {
     let click = |id: &str| Input::NotificationClicked { id: id.to_owned() };
     app.handle(&click("ccw-9"), &mut term, NOW);
     assert_eq!(term.switches, Vec::<u32>::new());
-    app.handle(&click("ccw-1"), &mut term, NOW);
+    app.handle(&click("ccw-100000000-1"), &mut term, NOW);
     assert_eq!(term.switches, [13]);
     assert_eq!(app.pending_switch.get(&13).map(String::as_str), Some("c"));
 }
@@ -428,7 +428,7 @@ fn a_click_for_a_session_that_ended_flashes_and_switches_nothing() {
     };
     app.fleet.update(&snap);
     let click = Input::NotificationClicked {
-        id: "ccw-1".to_owned(),
+        id: "ccw-100000000-1".to_owned(),
     };
     app.handle(&click, &mut term, NOW);
     assert_eq!(term.switches, Vec::<u32>::new());
@@ -449,7 +449,7 @@ fn a_click_for_a_session_now_in_another_pid_switches_nothing() {
     };
     app.fleet.update(&snap);
     let click = Input::NotificationClicked {
-        id: "ccw-1".to_owned(),
+        id: "ccw-100000000-1".to_owned(),
     };
     app.handle(&click, &mut term, NOW);
     assert_eq!(term.switches, Vec::<u32>::new());
