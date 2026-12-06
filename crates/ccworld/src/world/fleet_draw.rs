@@ -30,12 +30,18 @@ use super::sweep::swept_look;
 pub const HOIST_MS: i64 = 1_400;
 /// The fold in a flag's cloth moves on one pose this often; the four poses make 2.4 s, which
 /// divides the scene clock's wrap.
-const RIPPLE_MS: i64 = 600;
+pub const RIPPLE_MS: i64 = 600;
 
 /// How fast the hull's bob turns: radians per second, in 1/256, so a turn takes `BOB_PERIOD`.
-const BOB_RATE: Fx = 402;
+pub const BOB_RATE: Fx = 402;
 /// One bob cycle in 1/256 s: 4 s, which divides the scene clock's wrap.
 pub const BOB_PERIOD: Fx = TAU * ONE / BOB_RATE;
+
+/// How many rows a hull stands off its rest line at scene time `time`, for a bob that turns at
+/// `rate`, on a view of scale `k`, for a ship whose bob starts at `phase`.
+pub fn bob_row(rate: Fx, k: i32, phase: i32, time: Fx) -> i32 {
+    round(mul(179 * k, sin(mul(time, rate) + phase)))
+}
 
 /// Shadow under the hull.
 const SHADOW: Rgb = Rgb::new(2, 6, 16);
@@ -368,7 +374,7 @@ fn ship_on_sea(
     let bob = if draw.fx.frozen_ms.is_some() {
         0
     } else {
-        round(mul(179 * view.k, sin(mul(time, BOB_RATE) + draw.phase)))
+        bob_row(BOB_RATE, view.k, draw.phase, time)
     };
     let mid = 3 + built.len / 2;
     let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
