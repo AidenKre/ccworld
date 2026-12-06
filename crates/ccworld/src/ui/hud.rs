@@ -178,7 +178,10 @@ fn body_row(w: usize, hud: &Hud, two: Option<&Vec<Seg>>) -> Vec<Seg> {
     let room = w.saturating_sub(4 + hint_w + usize::from(hint_w > 0));
     let content = if let Some(r) = hud.rename {
         let name = hud
-            .selected
+            .view
+            .ships
+            .iter()
+            .find(|s| s.id == r.id)
             .map_or_else(|| name_of(&r.id), |s| name_of(&s.name));
         let lead = format!("rename {name}: ");
         // The cursor takes one cell; the typed text keeps what is left, from its end.
