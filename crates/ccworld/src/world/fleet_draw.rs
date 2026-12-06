@@ -19,7 +19,7 @@ use super::catch::paint_catch;
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
-use super::fixed::{Fx, ONE, fx, mul, round, sin};
+use super::fixed::{Fx, ONE, TAU, fx, mul, round, sin};
 use super::frost::{frost_share, frost_sprite, paint_ice_collar};
 use super::geo::View;
 use super::ship::{Halyard, ShipLook, ShipSprite, flag, hull_len, ship_sprite_unflagged};
@@ -31,6 +31,11 @@ pub const HOIST_MS: i64 = 1_400;
 /// The fold in a flag's cloth moves on one pose this often; the four poses make 2.4 s, which
 /// divides the scene clock's wrap.
 const RIPPLE_MS: i64 = 600;
+
+/// How fast the hull's bob turns: radians per second, in 1/256, so a turn takes `BOB_PERIOD`.
+const BOB_RATE: Fx = 402;
+/// One bob cycle in 1/256 s: 4 s, which divides the scene clock's wrap.
+pub const BOB_PERIOD: Fx = TAU * ONE / BOB_RATE;
 
 /// Shadow under the hull.
 const SHADOW: Rgb = Rgb::new(2, 6, 16);
@@ -363,8 +368,7 @@ fn ship_on_sea(
     let bob = if draw.fx.frozen_ms.is_some() {
         0
     } else {
-        // 402 is one turn (1608) every 4 s: a slow swell, which divides the scene clock's wrap.
-        round(mul(179 * view.k, sin(mul(time, 402) + draw.phase)))
+        round(mul(179 * view.k, sin(mul(time, BOB_RATE) + draw.phase)))
     };
     let mid = 3 + built.len / 2;
     let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
