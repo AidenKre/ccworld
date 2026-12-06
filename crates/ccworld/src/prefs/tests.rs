@@ -314,6 +314,19 @@ fn the_first_write_makes_a_private_directory_and_file() {
 }
 
 #[test]
+fn set_refuses_a_directory_other_users_can_read() {
+    let dir = TempDir::new("prefs");
+    let cfg = dir.path().join("cfg");
+    fs::create_dir(&cfg).unwrap();
+    fs::set_permissions(&cfg, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = cfg.join("settings.json");
+    let mut f = PrefsFile::load(path.clone());
+    let err = f.set(&seven_day(), uid(&dir)).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    assert!(!path.exists());
+}
+
+#[test]
 fn reload_sees_another_writer_only_when_the_file_changed() {
     let dir = TempDir::new("prefs");
     let path = dir.write("s.json", r#"{"sea_ice":"5h"}"#);
