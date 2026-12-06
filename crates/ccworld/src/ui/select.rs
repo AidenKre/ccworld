@@ -35,6 +35,9 @@ pub fn attention_queue(view: &FleetView) -> Vec<usize> {
     keyed.into_iter().map(|(_, _, i)| i).collect()
 }
 
+/// Cross distance in pixels that a wrap ignores: two bobbing ships differ by up to 2 px.
+const BOB_SLACK: i64 = 2;
+
 /// Splits the offset to a point into (distance along `dir`, distance across it).
 fn axes(dir: Dir, dx: i64, dy: i64) -> (i64, i64) {
     match dir {
@@ -67,15 +70,19 @@ pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
         .iter()
         .filter(|r| r.1 > 0)
         .min_by_key(|r| (r.1 + 2 * r.2, r.0));
-    // When the far side is `from`'s own line, rank by index order after `from` so repeated
-    // presses visit the whole line instead of bouncing between two ships.
+    // Wrapping: the nearest row (column) first, then its far end. When the far side is `from`'s
+    // own line, rank by index order after `from` so repeated presses visit the whole line
+    // instead of bouncing between two ships.
     let pick = ahead.or_else(|| {
         rel.iter().min_by_key(|r| {
-            if r.1 == 0 {
-                (r.1, 0, r.0 < from, r.0)
+            // Each ship bobs 1 px, so ships up to 2 px apart across still share a row.
+            let on_line = r.1 == 0;
+            let across = if on_line {
+                0
             } else {
-                (r.1, r.2, false, r.0)
-            }
+                r.2.saturating_sub(BOB_SLACK)
+            };
+            (on_line, across, r.1, on_line && r.0 < from, r.0)
         })
     });
     pick.map(|r| r.0)
@@ -266,6 +273,29 @@ mod tests {
     }
 
     #[test]
+    fn nearest_wrap_prefers_the_same_row_over_the_nearer_far_ship() {
+        let pts = [(290, 30), (-61, 30), (-62, 150)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        // Same rule for columns.
+        let pts = [(30, 290), (150, -62), (30, -61)];
+        assert_eq!(nearest(0, Dir::Down, &pts), Some(2));
+    }
+
+    #[test]
+    fn nearest_wrap_is_stable_under_the_one_pixel_bob() {
+        for (a, b, c) in [(-1, 0, 1), (1, 0, -1), (1, 1, -1), (-1, 1, 1)] {
+            let pts = [(290, 30 + a), (-61, 30 + b), (-62, 36 + c)];
+            assert_eq!(nearest(0, Dir::Right, &pts), Some(1), "{a} {b} {c}");
+        }
+    }
+
+    #[test]
+    fn nearest_wrap_takes_the_far_end_of_a_shared_row() {
+        let pts = [(100, 0), (-50, 1), (-80, -1)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+    }
+
+    #[test]
     fn nearest_single_point_or_bad_index_is_none() {
         assert_eq!(nearest(0, Dir::Right, &[(0, 0)]), None);
         assert_eq!(nearest(3, Dir::Right, &[(0, 0)]), None);
@@ -339,6 +369,17 @@ mod tests {
         s.step_queue(true, &v);
         assert_eq!(s.get(), Some("b1"));
         let mut s = sel("w");
+        s.step_queue(false, &v);
+        assert_eq!(s.get(), Some("d1"));
+    }
+
+    #[test]
+    fn tab_from_no_selection_enters_at_the_head_and_shift_tab_at_the_tail() {
+        let v = fixture();
+        let mut s = Selection::default();
+        s.step_queue(true, &v);
+        assert_eq!(s.get(), Some("b1"));
+        let mut s = Selection::default();
         s.step_queue(false, &v);
         assert_eq!(s.get(), Some("d1"));
     }
