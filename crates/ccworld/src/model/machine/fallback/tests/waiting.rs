@@ -158,3 +158,13 @@ fn a_done_session_that_waits_is_blocked_and_a_plan_limit_is_left_alone() {
     assert_eq!(t.activity(), &activity("limited:1500"));
     assert_eq!(out, transitions("limit:1500"));
 }
+
+#[test]
+fn a_prompt_hook_arriving_after_the_waiting_block_does_not_notify_twice() {
+    let polls = [
+        "3000 waiting 2500",
+        "4000 waiting 2500 | 3900 PermissionRequest t=Bash i=u1",
+    ];
+    let (_, out) = run("busy", &polls);
+    assert_eq!(out, transitions("blocked:waiting:2500"));
+}
