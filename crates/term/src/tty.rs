@@ -28,13 +28,14 @@ const BIN_STTY: &str = "/bin/stty";
 /// runaway child cannot fill memory before its deadline.
 const MAX_STDOUT: u64 = 1 << 20;
 
-/// Alternate screen, hidden cursor, focus reports, in-band resize reports (mode 2048), then
-/// the cursor home and the screen cleared.
-pub const ENTER: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2048h\x1b[H\x1b[2J";
+/// Alternate screen, hidden cursor, focus reports, bracketed paste (mode 2004, so pasted text
+/// arrives between markers the decoder drops), in-band resize reports (mode 2048), then the
+/// cursor home and the screen cleared.
+pub const ENTER: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[H\x1b[2J";
 
 /// Ends any synchronized update a frame left open, undoes `ENTER` in reverse order and resets
 /// colours, so the shell gets back the screen it had.
-pub const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?2048l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
+pub const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
 
 /// Runs `program` with `args` and returns its standard output once it exits with status 0.
 /// Its standard input is this process's own when `stdin_tty` is true (so `stty` acts on the
