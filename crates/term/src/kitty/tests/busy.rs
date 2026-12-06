@@ -3,8 +3,8 @@
 
 use super::{Out, SAVED, Stty, glyph, parts, scaled_replies};
 use crate::diff::diff;
-use crate::notify::notification_bytes;
 use crate::kitty::{Incoming, Kitty, Parts};
+use crate::notify::notification_bytes;
 use crate::textsize::PROBE;
 use crate::tty::{ENTER, LEAVE};
 use crate::{Frame, Notification, Terminal};
