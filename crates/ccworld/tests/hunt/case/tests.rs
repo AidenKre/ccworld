@@ -323,7 +323,7 @@ fn a_notice_repeated_across_a_resize_still_breaks_rule_5() {
     assert!(err.starts_with("rule 5:"), "{err}");
 }
 
-fn started_and_idle() -> Case {
+pub(super) fn started_and_idle() -> Case {
     let mut case = Case::new();
     case.tick(start()).unwrap();
     case.apply(&Step::Start { slot: 0, name: 0 }).unwrap();
