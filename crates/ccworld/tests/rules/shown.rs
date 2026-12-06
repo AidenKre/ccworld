@@ -243,28 +243,18 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
 
 /// The most ships the sea shows (R35).
 const MAX_SHIPS: usize = 12;
-/// Berths at the pier (R31).
-const BERTHS: usize = 8;
 
 /// Rule 3, R35: past twelve ships the anchored and limited ones drop, longest idle first, and the
-/// top bar counts them as `+N anchored`. Judged when every session is settled and no zone is full
-/// (a full zone drops its own ships, R31, and an error stays in its zone): the bar then says
+/// top bar counts them as `+N anchored`. Judged when every session is settled: the bar then says
 /// exactly the ships past twelve, as many as there are anchored or limited ones to drop, and
-/// nothing when there are twelve or fewer.
+/// nothing when there are twelve or fewer. The count does not depend on the zones: a full zone
+/// (R31) changes where ships are drawn, not how many the app drops.
 fn anchored_counted(bar: &str, known: &[Known]) -> Result<(), String> {
     if !known.iter().all(Known::firm) {
         return Ok(());
     }
     let of = |f: fn(State) -> bool| known.iter().filter(|k| f(k.state)).count();
     let resting = of(|s| matches!(s, State::Idle | State::Limit));
-    let anchorage = resting + of(|s| s == State::Done);
-    let crowded = of(|s| s == State::Error) > 0
-        || of(|s| s == State::Working) > MAX_SHIPS
-        || of(|s| s == State::Blocked) > BERTHS
-        || anchorage > MAX_SHIPS;
-    if known.len() > MAX_SHIPS && crowded {
-        return Ok(());
-    }
     let hidden = known.len().saturating_sub(MAX_SHIPS).min(resting);
     let said = count_before(bar, " anchored").unwrap_or(0);
     if said == hidden {

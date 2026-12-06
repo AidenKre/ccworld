@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use ccworld::app::run::TICK_MS;
-use ccworld::app::sources::Sources;
+use ccworld::app::sources::{FILES_MS, LIVENESS_MS_PROC, SLOW_MS, Sources};
 use ccworld::app::state::App;
 use ccworld::claude::settings::install;
 use ccworld::clock::parse_iso_ms;
@@ -68,8 +68,24 @@ impl Drop for Tmp {
     }
 }
 
-/// Ticks in a minute, over which a session that ended may still be held by the sources.
-const LATELY_TICKS: usize = 300;
+/// Ticks the sources may take to let go of what ended: `ms` of the app's own schedule and two
+/// ticks for the model and the screen to follow.
+fn ticks_for(ms: u64) -> usize {
+    usize::try_from(ms.div_ceil(TICK_MS))
+        .unwrap_or(usize::MAX)
+        .saturating_add(2)
+}
+
+/// Readers and hook paths are dropped at the next read of the files after the probe finds the
+/// session gone.
+fn reader_ticks() -> usize {
+    ticks_for(FILES_MS + LIVENESS_MS_PROC)
+}
+
+/// A compaction point is also recomputed on the slow job first.
+fn point_ticks() -> usize {
+    ticks_for(SLOW_MS + FILES_MS + LIVENESS_MS_PROC)
+}
 
 /// One run's world.
 struct Case {
@@ -106,7 +122,8 @@ struct Case {
     sailing: bool,
     /// Ships made to sail by the steps lately.
     moves: crowd::Sailing,
-    /// How many sessions were live at each of the last [`LATELY_TICKS`] ticks.
+    /// How many sessions were live at each of the last ticks, as many as the longest span the
+    /// sources take to let go.
     lately: std::collections::VecDeque<usize>,
     /// What the key of the step in hand must do to the app, as the model says (rule 10).
     expect_quit: Option<bool>,
@@ -282,13 +299,17 @@ impl Case {
     /// Rule 7 on what the sources hold, which the shared rules do not see.
     fn bounded(&mut self) -> Result<(), String> {
         let (live, ..) = self.app.sizes();
-        // Sessions that ended a moment ago may still be held until the sources next look at the
-        // files, so the bound is the most sessions live in the last minute.
         self.lately.push_back(live);
-        if self.lately.len() > LATELY_TICKS {
+        if self.lately.len() > point_ticks() {
             self.lately.pop_front();
         }
-        let most = self.lately.iter().copied().max().unwrap_or(live);
+        // What ended a moment ago may still be held until the sources next look, so each bound
+        // is the most sessions live over the span that structure takes to let go.
+        let over = |ticks: usize| self.lately.iter().rev().take(ticks).copied().max();
+        let most = persist::Most {
+            readers: over(reader_ticks()).unwrap_or(live),
+            points: over(point_ticks()).unwrap_or(live),
+        };
         let (sizes, caches) = (self.sources.sizes(), self.sources.cache_sizes());
         persist::sources_bounded(most, sizes, caches)
     }
