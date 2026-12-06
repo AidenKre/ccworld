@@ -68,20 +68,28 @@ fn read_event(stdin: &mut dyn Read, now_ms: u64) -> Option<EventLine> {
     let read = stdin.take(MAX_INPUT + 1).read_to_end(&mut buf);
     if buf.len() as u64 <= MAX_INPUT {
         read.ok()?;
-        return event_from_hook_json(&String::from_utf8_lossy(&buf), now_ms);
+        // A body the parser refuses (nested past its depth limit, say) still names its event;
+        // dropping it would lose a PostToolUse that clears a block.
+        return event_from_hook_json(&String::from_utf8_lossy(&buf), now_ms)
+            .or_else(|| header_event(&buf, now_ms));
     }
     let rest = MAX_DRAIN - buf.len() as u64;
     // Only the drain matters here, not how many bytes it threw away or why it stopped.
     match io::copy(&mut stdin.take(rest), &mut io::sink()) {
         Ok(_) | Err(_) => {}
     }
-    buf.truncate(HEADER_SCAN);
-    let (event, session_id) = scan_header(&buf)?;
+    header_event(&buf, now_ms)
+}
+
+/// An event line holding only what the first [`HEADER_SCAN`] bytes of `buf` name.
+fn header_event(buf: &[u8], now_ms: u64) -> Option<EventLine> {
+    let buf = buf.get(..HEADER_SCAN.min(buf.len()))?;
+    let (event, session_id) = scan_header(buf)?;
     Some(EventLine {
         ts_ms: now_ms,
         event,
         session_id,
-        agent_id: scan_agent_id(&buf),
+        agent_id: scan_agent_id(buf),
         ..EventLine::default()
     })
 }
