@@ -64,6 +64,9 @@ impl App {
         let transitions = self.fleet.update(&snap);
         for (from, to) in self.fleet.take_restarted() {
             self.selection.follow(&from, &to);
+            for id in self.pending_switch.values_mut().filter(|id| **id == from) {
+                id.clone_from(&to);
+            }
             if let Some(editor) = self.rename.as_mut().filter(|e| e.id == from) {
                 editor.id = to;
             }
