@@ -4,6 +4,8 @@
 //!
 //! Must not know: where the files go or what the app makes of them.
 
+use std::cell::RefCell;
+
 use ccworld::world::rng::Rng;
 
 use super::steps::{Ev, Line, pick};
@@ -43,9 +45,31 @@ pub(crate) fn esc(s: &str) -> String {
     out
 }
 
-/// The id of the session in `slot`.
+thread_local! {
+    /// How many times `/clear` gave the process in each slot a new session id, in this thread's run.
+    static CLEARS: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Forgets every `/clear` of this thread's run: each slot has its first id again.
+pub(crate) fn reset_ids() {
+    CLEARS.with(|c| c.borrow_mut().clear());
+}
+
+/// `/clear` in `slot`: the process keeps its pid and the session gets a new id.
+pub(crate) fn clear_id(slot: u8) {
+    CLEARS.with(|c| {
+        let mut c = c.borrow_mut();
+        let len = c.len().max(usize::from(slot) + 1);
+        c.resize(len, 0);
+        c[usize::from(slot)] += 1;
+    });
+}
+
+/// The id of the session in `slot`: the first of the run until `/clear` ([`clear_id`]), then a
+/// new one each time.
 pub(crate) fn sid(slot: u8) -> String {
-    format!("5e55a0a1-7c3b-4d2e-9f00-0000000000{slot:02}")
+    let clears = CLEARS.with(|c| c.borrow().get(usize::from(slot)).copied().unwrap_or(0));
+    format!("5e55a0a1-7c3b-4d2e-9f00-{clears:04}000000{slot:02}")
 }
 
 /// The process id of the session in `slot`.

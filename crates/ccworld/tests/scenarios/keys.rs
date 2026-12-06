@@ -5,6 +5,7 @@
 use ccworld::app::run::TICK_MS;
 use ccworld::app::state::FLASH_MS;
 use ccworld_term::Key;
+use ccworld_term::input::Decoder;
 use ccworld_term::tty::LEAVE;
 
 use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
@@ -262,4 +263,99 @@ fn rename_takes_q_as_a_letter_and_esc_and_ctrl_c_cancel_before_a_second_ctrl_c_q
     assert!(!w.app.quit_requested());
     assert_eq!(w.names_on_disk().get(SID), None);
     leaves_by(&mut w, Key::CtrlC);
+}
+
+/// What a terminal in bracketed paste mode sends for the text `api\nquux` followed by the keys
+/// that act on the map, the settings screen and the editor.
+const PASTED: &[u8] = b"api\nquux q\r s r \x03 q";
+
+/// Reads `chunks` through the real decoder, one read each, and queues what it gives.
+fn read(w: &mut World, d: &mut Decoder, chunks: &[&[u8]]) {
+    for chunk in chunks {
+        w.term.keys.extend(d.feed(chunk));
+    }
+}
+
+/// The paste bytes of `PASTED` cut into reads at every offset in `cuts`.
+fn pasted_in_reads(cuts: &[usize]) -> Vec<Vec<u8>> {
+    let all = [b"\x1b[200~", PASTED, b"\x1b[201~"].concat();
+    let mut at = 0;
+    let mut reads = Vec::new();
+    for &cut in cuts.iter().chain(&[all.len()]) {
+        let cut = cut.min(all.len());
+        reads.push(all[at..cut].to_vec());
+        at = cut;
+    }
+    reads
+}
+
+/// R44: text pasted on the map does nothing: no quit, no settings, no editor, no selection.
+#[test]
+fn pasted_text_on_the_map_changes_nothing() {
+    for cuts in [vec![], vec![3, 12, 30], (1..40).collect()] {
+        let mut w = three();
+        let before = chosen(&w);
+        let mut d = Decoder::new();
+        let reads = pasted_in_reads(&cuts);
+        let reads: Vec<&[u8]> = reads.iter().map(Vec::as_slice).collect();
+        read(&mut w, &mut d, &reads);
+        w.advance(1_000);
+        assert!(!w.app.quit_requested(), "{cuts:?}");
+        assert!(w.term.screen.find("sea ice follows").is_none());
+        assert!(w.term.screen.find("Enter save").is_none());
+        assert_eq!(chosen(&w), before);
+        w.press(Key::Char('s'));
+        w.advance(1_000);
+        w.shows("sea ice follows");
+    }
+}
+
+/// R44: text pasted in the settings screen does nothing: it stays open and the app runs on.
+#[test]
+fn pasted_text_in_the_settings_screen_changes_nothing() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(2_000);
+    w.press(Key::Char('s'));
+    w.advance(1_000);
+    let mut d = Decoder::new();
+    let reads = pasted_in_reads(&[]);
+    read(&mut w, &mut d, &[&reads[0]]);
+    w.advance(1_000);
+    w.shows("sea ice follows");
+    assert!(!w.app.quit_requested());
+    // The paste's `q` did not close the screen; a typed one does.
+    w.press(Key::Char('q'));
+    w.advance(1_000);
+    assert!(w.term.screen.find("sea ice follows").is_none());
+    assert!(!w.app.quit_requested());
+}
+
+/// R44: text pasted in the rename editor is not typed and does not save, cancel or quit; the
+/// editor holds what it held, even when the paste arrives in pieces.
+#[test]
+fn pasted_text_in_the_rename_editor_changes_nothing() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(2_000);
+    w.press(Key::Char('r'));
+    w.press(Key::Char('x'));
+    w.advance(1_000);
+    let editor = w.row(PANEL_ROW + 1);
+    assert!(editor.contains("rename harbour: harbourx"), "{editor}");
+    let mut d = Decoder::new();
+    let reads = pasted_in_reads(&[5, 9, 31]);
+    for read_bytes in &reads {
+        read(&mut w, &mut d, &[read_bytes]);
+        w.advance(100);
+    }
+    w.advance(1_000);
+    assert_eq!(w.row(PANEL_ROW + 1), editor);
+    assert!(!w.app.quit_requested());
+    assert_eq!(w.names_on_disk().get(SID), None);
+    w.press(Key::Esc);
+    w.advance(1_000);
+    assert_eq!(w.names_on_disk().get(SID), None);
 }
