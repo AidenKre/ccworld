@@ -77,13 +77,21 @@ fn a_reset_time_that_is_not_a_whole_second_count_is_no_plan_limit() {
 }
 
 #[test]
-fn the_largest_reset_time_is_kept_whole() {
-    let q = quota_of(&format!(r#"{REJECTED},"resetsAt":18446744073709551615"#));
+fn a_reset_time_is_kept_whole_up_to_year_9999_and_unknown_past_it() {
+    let max = crate::clock::MAX_EPOCH_S;
+    let q = quota_of(&format!(r#"{REJECTED},"resetsAt":{max}"#));
     let want = QuotaHit {
         window: "seven_day".into(),
-        resets_at_s: u64::MAX,
+        resets_at_s: max,
     };
     assert_eq!(q, Some(want));
+    for absurd in [max + 1, u64::MAX] {
+        assert_eq!(
+            quota_of(&format!(r#"{REJECTED},"resetsAt":{absurd}"#)),
+            None,
+            "resetsAt {absurd}"
+        );
+    }
 }
 
 #[test]
