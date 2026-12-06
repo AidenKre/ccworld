@@ -37,6 +37,11 @@ mod top_bar;
 #[path = "hud_rows/panel.rs"]
 mod panel;
 
+/// R38: the notices beside the top bar.
+#[cfg(test)]
+#[path = "hud_rows/notices.rs"]
+mod notices;
+
 /// 2023-11-15 00:00:00 UTC, a Wednesday.
 const DAY0: u64 = 1_700_006_400;
 const NOW_S: u64 = DAY0 + 10 * 3600;
