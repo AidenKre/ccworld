@@ -43,16 +43,6 @@ pub(super) const STRAY_NAME: u8 = 200;
 /// The labels of the stray sessions: their working directories are `/srv/stray<n>`.
 const STRAY_STEMS: [&str; 4] = ["stray0", "stray1", "stray2", "stray3"];
 
-/// Whether the app can find the transcript of a session called `name`: Claude Code names the
-/// transcript's folder from the raw working directory, and the app from the cleaned one, so a
-/// name that cleaning changes (it drops controls, zero-width marks, combining marks, joiners and
-/// variation selectors, and turns letters outside its width tables into `?`) has a folder the app
-/// does not look in. That is an app defect (the folder is built from the display-cleaned cwd; a
-/// fix is queued), so this list goes when it lands. Hand-listed from the corpus.
-pub(super) fn transcript_found(name: u8) -> bool {
-    !matches!(name, 7 | 9 | 17 | 18 | 19 | 20 | 21)
-}
-
 /// The stem of the name, or `None` for a name off the table.
 pub(super) fn stem(name: u8) -> Option<&'static str> {
     match name.checked_sub(STRAY_NAME) {

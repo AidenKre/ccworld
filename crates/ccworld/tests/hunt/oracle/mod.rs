@@ -91,8 +91,6 @@ pub(crate) struct Oracle {
     screen: Option<Screen>,
     /// The settings the person has chosen.
     prefs: Prefs,
-    /// Whether a rename was saved, which names the files may then hold.
-    saved_rename: bool,
     /// Ticks the terminal may still be handing over the reads of a split byte string, during which
     /// a key pressed after it may reach the app first.
     reading: u32,
@@ -122,7 +120,6 @@ impl Oracle {
             strays: [StrayShip::default(); STRAYS],
             screen: Some(Screen::Map),
             prefs: Prefs::new(),
-            saved_rename: false,
             reading: 0,
             ice: ice::Ice::default(),
         }
@@ -254,9 +251,6 @@ impl Oracle {
             }
             return;
         };
-        if !names::transcript_found(s.name) {
-            return;
-        }
         s.lines += 1;
         match line {
             Line::Torn(_) => {
@@ -326,9 +320,11 @@ impl Oracle {
             return self.lose("a session has a name the labels cannot be matched to");
         }
         // An event queued for the session replays after its start only if the clock stepped back
-        // between them: the event is then stamped after the start, and the start resets nothing.
+        // between them: the event is then stamped after the start, and R12 orders events by
+        // (ts, append), so the app applies it to the new session. The model does not follow that
+        // replay.
         if std::mem::take(&mut s.queued) > now {
-            return self.lose("an event queued before the clock stepped back outlives the start");
+            return self.lose("an event queued before the clock stepped back is replayed (R12 order) onto the start; not modelled");
         }
         // The start event is lost on a torn line; the session file still says idle, which only
         // matches what a session that had no earlier state shows.

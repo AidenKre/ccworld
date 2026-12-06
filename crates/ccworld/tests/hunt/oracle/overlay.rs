@@ -68,15 +68,12 @@ impl Oracle {
         !matches!(self.screen, Some(Screen::Map))
     }
 
-    /// What the files must hold: the settings chosen, and whether a rename may have been saved;
-    /// `None` when the dialogs are beyond the oracle.
-    pub(crate) fn persisted(&self) -> Option<(SeaIce, bool, bool)> {
+    /// What the files must hold: the settings chosen. No rename may be on disk while this is
+    /// `Some`, since saving one ends the oracle's say on the dialogs; `None` when the dialogs are
+    /// beyond the oracle.
+    pub(crate) fn persisted(&self) -> Option<(SeaIce, bool)> {
         self.screen?;
-        Some((
-            self.prefs.sea_ice,
-            self.prefs.notifications,
-            self.saved_rename,
-        ))
+        Some((self.prefs.sea_ice, self.prefs.notifications))
     }
 
     /// Whether the app must have been asked to quit by `step`, as the keys of the open screen
@@ -112,10 +109,7 @@ impl Oracle {
                 _ => {}
             },
             Screen::Rename { slot, edited } => match key {
-                Key::Enter if edited => {
-                    self.saved_rename = true;
-                    self.lose_dialogs();
-                }
+                Key::Enter if edited => self.lose_dialogs(),
                 Key::Enter | Key::Esc | Key::CtrlC => self.screen = Some(Screen::Map),
                 Key::Backspace => self.screen = Some(Screen::Rename { slot, edited: true }),
                 Key::Char(c) if !c.is_control() => {

@@ -52,16 +52,16 @@ fn the_settings_screen_closes_on_q_and_quits_on_ctrl_c_and_covers_the_picture() 
 fn settings_keys_change_the_rows_and_wrap() {
     let steps = [key('s'), key('l'), key('j'), key(' '), key('j'), key('h')];
     let o = settled(&steps);
-    assert_eq!(o.persisted(), Some((SeaIce::Auto, false, false)));
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, false)));
     let o = settled(&[
         key('s'),
         press(Key::Right),
         press(Key::Right),
         press(Key::Left),
     ]);
-    assert_eq!(o.persisted(), Some((SeaIce::FiveHour, true, false)));
+    assert_eq!(o.persisted(), Some((SeaIce::FiveHour, true)));
     let o = settled(&[key('s'), key('k'), press(Key::Enter), press(Key::Esc)]);
-    assert_eq!(o.persisted(), Some((SeaIce::Auto, false, false)));
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, false)));
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn the_rename_prompt_takes_every_key_and_ends_on_esc_or_an_untouched_enter() {
     assert!(o.known().is_some());
     let o = settled(&[start(0), Step::Wait(10_000), key('r'), press(Key::Enter)]);
     assert!(o.known().is_some());
-    assert_eq!(o.persisted(), Some((SeaIce::Auto, true, false)));
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, true)));
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn a_rename_with_two_sessions_or_none_is_beyond_or_nothing() {
     let o = settled(&[start(0), start(1), key('r')]);
     assert_eq!(o.persisted(), None);
     let o = settled(&[key('r')]);
-    assert_eq!(o.persisted(), Some((SeaIce::Auto, true, false)));
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, true)));
     assert_eq!(o.lost_because(), None);
 }
 

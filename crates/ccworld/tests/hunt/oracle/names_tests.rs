@@ -143,15 +143,3 @@ fn an_event_queued_before_a_step_back_in_time_outlives_the_start_that_follows() 
     let o = settled(&[queued, Step::Wait(1_000), start(0)]);
     assert_eq!(o.lost_because(), None);
 }
-
-#[test]
-fn a_transcript_the_app_cannot_find_changes_nothing() {
-    let error = Step::Transcript {
-        slot: 0,
-        line: Line::Error,
-    };
-    let o = settled(&[Step::Start { slot: 0, name: 19 }, error.clone()]);
-    assert_eq!(o.known().unwrap()[0].state, State::Idle);
-    let o = settled(&[start(0), error]);
-    assert_eq!(o.known().unwrap()[0].state, State::Error);
-}
