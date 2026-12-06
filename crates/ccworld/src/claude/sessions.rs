@@ -146,17 +146,30 @@ impl SessionReader {
                 continue;
             };
             let stamp = (meta.modified().ok(), meta.len(), meta.ino());
-            let kept = self.seen.remove(stem).filter(|s| s.holds(stamp));
-            let seen = kept.unwrap_or_else(|| Seen {
-                stamp,
-                read_at: SystemTime::now(),
-                file: sys::read_capped(&path, MAX_FILE)
-                    .ok()
-                    .flatten()
-                    .and_then(|text| parse_session(&text))
-                    .filter(|s| s.pid.to_string() == stem),
-            });
-            found.extend(seen.file.clone());
+            let before = self.seen.remove(stem);
+            let (seen, last) = match before {
+                Some(s) if s.holds(stamp) => (s, None),
+                other => {
+                    let file = sys::read_capped(&path, MAX_FILE)
+                        .ok()
+                        .flatten()
+                        .and_then(|text| parse_session(&text))
+                        .filter(|s| s.pid.to_string() == stem);
+                    let last = other.and_then(|s| s.file);
+                    (
+                        Seen {
+                            stamp,
+                            read_at: SystemTime::now(),
+                            file,
+                        },
+                        last,
+                    )
+                }
+            };
+            // A file caught mid-rewrite fails to parse; its last good content stands in for
+            // this one read so the session's trackers are not dropped. The failed read is what
+            // is remembered, so a file that stays damaged is dropped at the next read.
+            found.extend(seen.file.clone().or(last));
             next.insert(stem.to_owned(), seen);
         }
         self.seen = next;
@@ -361,6 +374,20 @@ mod tests {
         let mut reader = SessionReader::default();
         assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
         write_at(&dir, &named("bb"), now);
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
+    }
+
+    #[test]
+    fn a_file_caught_mid_rewrite_keeps_its_last_content_for_one_read() {
+        let dir = TempDir::new("sess8");
+        let old = SystemTime::now() - Duration::from_secs(60);
+        write_at(&dir, &named("aa"), old);
+        let mut reader = SessionReader::default();
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        write_at(&dir, "{\"pid\":7,", old + Duration::from_secs(1));
+        assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("aa"));
+        assert_eq!(reader.read(dir.path()).len(), 0, "still damaged");
+        write_at(&dir, &named("bb"), old + Duration::from_secs(2));
         assert_eq!(name_of(&mut reader, &dir).as_deref(), Some("bb"));
     }
 
