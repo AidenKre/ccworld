@@ -71,6 +71,8 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
             t.pending_rate_limit = Some(err.ts_ms);
         }
         None => {
+            // This error is newer than the rate limit (older ones are refused above).
+            t.pending_rate_limit = None;
             let next = Activity::Error {
                 message: err.kind.clone(),
                 since_ms: err.ts_ms,
