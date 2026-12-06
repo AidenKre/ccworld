@@ -434,6 +434,7 @@ fn a_status_line_without_a_type_is_not_asked_about_because_it_is_not_wrapped() {
     let f = Fixture::with_settings("{\"statusLine\":{\"command\":\"x\"}}");
     let (_, out) = f.run(SetupArgs::default(), "y\ny\n");
     assert!(!out.contains("Also wrap"), "{out}");
+    assert!(out.contains("its type is not \"command\""), "{out}");
     assert!(f.text().contains("\"command\": \"x\""), "{}", f.text());
 }
 
