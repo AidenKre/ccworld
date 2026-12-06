@@ -14,9 +14,9 @@ use crate::{Caps, Frame, Input, Notification, Terminal};
 use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
 use std::collections::VecDeque;
 use std::io::{self, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
@@ -146,6 +146,9 @@ pub struct Kitty {
     /// Set by the panic hook when another thread panicked: the screen may hold text the
     /// diff does not know about.
     dirty: Arc<AtomicBool>,
+    /// Messages of panics on other threads while the screen was in use, written out once the
+    /// terminal is put back.
+    held: Arc<Mutex<Vec<String>>>,
     /// Set by a termination signal.
     signalled: Arc<AtomicUsize>,
 }
@@ -171,6 +174,7 @@ impl Kitty {
             worker: None,
             restored: Arc::default(),
             dirty: Arc::default(),
+            held: Arc::default(),
             signalled: parts.signalled,
         };
         // From here every early return drops `kitty`, which leaves the full screen and
@@ -197,18 +201,24 @@ impl Kitty {
     /// Installs a panic hook that, for a panic on the calling thread, puts the terminal back
     /// on standard output with `runner` (once, shared with `drop`) before the hook that was
     /// there runs, so the panic message lands on the normal screen. A panic on another thread
-    /// is kept off the screen, which the loop is still drawing: the hook then only has the
-    /// next `present` repaint everything.
+    /// is kept off the screen while the loop is still drawing: the hook then has the next
+    /// `present` repaint everything and keeps the message for when the terminal is put back.
+    /// Once it is put back, such a panic goes to the hook that was there.
     pub fn install_panic_hook<R: Runner + Sync + 'static>(&self, runner: R) {
         let (saved, done) = (self.saved.clone(), Arc::clone(&self.restored));
-        let dirty = Arc::clone(&self.dirty);
+        let (dirty, held) = (Arc::clone(&self.dirty), Arc::clone(&self.held));
         let owner = thread::current().id();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if thread::current().id() == owner {
                 put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
                 previous(info);
+            } else if done.load(Ordering::SeqCst) {
+                previous(info);
             } else {
+                held.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(info.to_string());
                 dirty.store(true, Ordering::SeqCst);
             }
         }));
@@ -373,6 +383,12 @@ impl Drop for Kitty {
     fn drop(&mut self) {
         if !self.restored.swap(true, Ordering::SeqCst) {
             put_back(&mut self.out, self.runner.as_ref(), self.saved.as_deref());
+        }
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        for message in held.iter() {
+            match writeln!(self.out, "{message}").and_then(|()| self.out.flush()) {
+                Ok(()) | Err(_) => {}
+            }
         }
     }
 }
