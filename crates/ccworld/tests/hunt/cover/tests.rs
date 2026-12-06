@@ -52,6 +52,8 @@ fn one_of_each() -> Vec<Step> {
         Step::Storm(Vec::new()),
         Step::Fault(Fault::PresentFails),
         Step::FocusSession(0),
+        Step::Restart,
+        Step::Clear { slot: 0 },
     ]
 }
 

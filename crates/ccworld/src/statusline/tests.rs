@@ -131,6 +131,43 @@ fn latest_usage_picks_newest_and_skips_bad_files() {
 }
 
 #[test]
+fn newer_snapshot_without_windows_does_not_hide_older_windows() {
+    let d = TempDir::new("sl-nowin");
+    d.write("a.json", &encode_snapshot(&snap("a", 1000)));
+    let mut b = snap("b", 2000);
+    b.usage = Usage::default();
+    d.write("b.json", &encode_snapshot(&b));
+    let (usage, ts) = latest_usage(d.path()).unwrap();
+    assert_eq!((usage, ts), (snap("a", 1000).usage, 1000));
+}
+
+#[test]
+fn a_snapshot_with_one_window_counts_as_having_windows() {
+    let d = TempDir::new("sl-onewin");
+    d.write("a.json", &encode_snapshot(&snap("a", 1000)));
+    let mut b = snap("b", 2000);
+    b.usage.five_hour = None;
+    d.write("b.json", &encode_snapshot(&b));
+    let (usage, ts) = latest_usage(d.path()).unwrap();
+    assert_eq!((usage, ts), (b.usage.clone(), 2000));
+    let mut c = snap("c", 3000);
+    c.usage.seven_day = None;
+    d.write("c.json", &encode_snapshot(&c));
+    assert_eq!(latest_usage(d.path()), Some((c.usage, 3000)));
+}
+
+#[test]
+fn snapshots_without_any_window_still_give_the_newest() {
+    let d = TempDir::new("sl-allempty");
+    for (id, ts) in [("a", 1000), ("b", 2000)] {
+        let mut s = snap(id, ts);
+        s.usage = Usage::default();
+        d.write(&format!("{id}.json"), &encode_snapshot(&s));
+    }
+    assert_eq!(latest_usage(d.path()), Some((Usage::default(), 2000)));
+}
+
+#[test]
 fn write_snapshot_replaces_and_leaves_no_temp() {
     let d = TempDir::new("sl-write");
     let dir = d.path().join("statusline");

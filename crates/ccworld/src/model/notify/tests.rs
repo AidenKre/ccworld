@@ -56,7 +56,7 @@ fn blocked_once_then_new_block_gets_next_id() {
     assert_eq!(
         out,
         vec![Notice {
-            id: "ccw-1".into(),
+            id: "ccw-100-1".into(),
             kind: NoticeKind::Blocked(BlockReason::Question),
             session_id: Some("a".into()),
             pid: Some(7),
@@ -65,7 +65,7 @@ fn blocked_once_then_new_block_gets_next_id() {
     );
     assert_eq!(n.decide(&[blocked("a", 200)], &v).len(), 0);
     let out = n.decide(&[blocked("a", 300)], &v);
-    assert_eq!(out[0].id, "ccw-2");
+    assert_eq!(out[0].id, "ccw-100-2");
 }
 
 #[test]
@@ -140,9 +140,9 @@ fn targets_resolve_and_are_bounded() {
     for i in 0..65 {
         n.decide(&[blocked("a", i + 1)], &v);
     }
-    assert_eq!(n.target("ccw-1"), None);
-    assert_eq!(n.target("ccw-2"), Some(("a".to_string(), 7)));
-    assert_eq!(n.target("ccw-65"), Some(("a".to_string(), 7)));
+    assert_eq!(n.target("ccw-0-1"), None);
+    assert_eq!(n.target("ccw-0-2"), Some(("a".to_string(), 7)));
+    assert_eq!(n.target("ccw-0-65"), Some(("a".to_string(), 7)));
     assert_eq!(n.target("nope"), None);
 }
 
@@ -183,4 +183,12 @@ fn prune_counts_plan_keys_as_dead_and_handles_colon_ids() {
     n.decide(&[blocked("a:b", 1), limit(5, 1)], &v);
     n.prune(&["a:b".to_string()]);
     assert_eq!(n.keys_len(), 2);
+}
+
+#[test]
+fn notice_ids_differ_between_runs_started_at_different_times() {
+    let v = view(&[("a", 7)]);
+    let first = Notifier::new(100).decide(&[blocked("a", 200)], &v);
+    let second = Notifier::new(150).decide(&[blocked("a", 200)], &v);
+    assert_ne!(first[0].id, second[0].id);
 }

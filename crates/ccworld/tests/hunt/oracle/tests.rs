@@ -209,15 +209,17 @@ fn a_vanished_session_may_stay_a_while_and_then_leaves() {
 }
 
 #[test]
-fn a_restart_may_take_another_name_but_not_one_in_use() {
+fn a_restart_may_take_another_name_and_a_shared_name_is_numbered() {
     let mut o = Oracle::new((136, 40));
     let renamed = Step::Start { slot: 0, name: 1 };
     let got = after(&mut o, &[start(0), hook(0, Ev::Prompt), renamed]).unwrap();
     assert_eq!(got, [("dockside".into(), State::Idle, true)]);
     assert_eq!(o.lost_because(), None);
     let clash = Step::Start { slot: 1, name: 1 };
-    assert_eq!(after(&mut o, &[clash]), None);
-    assert_eq!(o.lost_because(), Some("two sessions share a name"));
+    let got = after(&mut o, &[clash]).unwrap();
+    assert_eq!(got[0].0, "dockside");
+    assert_eq!(got[1].0, "dockside 2");
+    assert_eq!(o.lost_because(), None);
 }
 
 #[test]
@@ -235,18 +237,17 @@ fn a_renamed_restart_leaves_the_old_name_on_the_screen_for_a_while() {
 fn what_it_cannot_follow_ends_its_say_for_good_and_says_why() {
     let lost = [
         (Step::Press(Key::Char('r')), "a key may have opened"),
-        (Step::Press(Key::Char('s')), "a key may have opened"),
-        (Step::Press(Key::Enter), "a key may have opened"),
-        (Step::Start { slot: 0, name: 4 }, "a name the labels"),
-        (Step::Start { slot: 3, name: 0 }, "beyond the plain three"),
+        (Step::Press(Key::Enter), "a key switched"),
+        (Step::Start { slot: 0, name: 100 }, "a name the labels"),
+        (Step::Start { slot: 16, name: 0 }, "beyond the sixteen"),
         (
             Step::Gone {
-                slot: 9,
+                slot: 17,
                 crash: false,
             },
-            "beyond the plain three",
+            "beyond the sixteen",
         ),
-        (hook(9, Ev::Prompt), "not there"),
+        (hook(17, Ev::Prompt), "not there"),
         (Step::Dir(DirMode::ReadOnly), "could not be written"),
         (Step::Dir(DirMode::IsFile), "could not be written"),
     ];
@@ -331,7 +332,7 @@ fn state_in(before: &[Ev], ev: Ev) -> Option<State> {
 }
 
 #[test]
-fn a_hook_the_state_cannot_take_is_not_followed() {
+fn a_plan_limit_holds_a_session_through_the_hooks_that_leave_it_limited() {
     for steps in [
         vec![start(1), hook(1, Ev::Prompt), hook(1, Ev::Stop)],
         vec![start(1), hook(1, Ev::Prompt)],
@@ -340,14 +341,23 @@ fn a_hook_the_state_cannot_take_is_not_followed() {
         assert!(after(&mut o, &steps).is_some());
         assert_eq!(o.lost_because(), None);
     }
-    for ev in [Ev::Prompt, Ev::Stop, Ev::Resume, Ev::Fail, Ev::SubStart] {
+    // A plan limit holds the session through every one of these but a prompt, whether or not the
+    // app has read the line yet (R14).
+    for (ev, held) in [
+        (Ev::Prompt, State::Working),
+        (Ev::Stop, State::Limit),
+        (Ev::Resume, State::Limit),
+        (Ev::Fail, State::Limit),
+        (Ev::SubStart, State::Limit),
+    ] {
         let mut o = Oracle::new((136, 40));
         let limit = Step::Transcript {
             slot: 1,
             line: Line::Limit,
         };
-        assert_eq!(after(&mut o, &[start(1), limit, hook(1, ev)]), None);
-        assert!(o.lost_because().is_some(), "{ev:?}");
+        let got = after(&mut o, &[start(1), limit, hook(1, ev)]);
+        assert_eq!(got.map(|k| k[0].1), Some(held), "{ev:?}");
+        assert_eq!(o.lost_because(), None, "{ev:?}");
     }
 }
 
