@@ -35,8 +35,8 @@ fn usable(s: Option<&str>) -> Option<String> {
     (!c.is_empty()).then_some(c)
 }
 
-/// The name before clashes are resolved.
-fn base_name(input: &NameInput) -> String {
+/// The name before clashes are resolved or any cut to [`MAX_NAME`].
+pub fn base_name(input: &NameInput) -> String {
     let claude = match input.name_source {
         Some(src) if src != "derived" => usable(input.claude_name),
         _ => None,

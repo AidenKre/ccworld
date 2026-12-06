@@ -1,5 +1,7 @@
 //! Tests for `tty`. A fake `Runner` stands in for `stty`; no test touches the real terminal.
 
+mod write;
+
 use super::{
     ENTER, LEAVE, Runner, SttyRunner, restore, run_with_deadline, save_and_raw, size, spawn_reader,
 };
@@ -350,4 +352,31 @@ fn spawn_reader_stops_rather_than_send_an_impossible_chunk() {
     let (tx, rx) = mpsc::channel();
     spawn_reader(Liar, move |b| tx.send(b).is_ok()).unwrap();
     assert_eq!(collect(&rx), Vec::<Vec<u8>>::new());
+}
+
+/// Reports that no byte is ready once, as a tty another program left non-blocking does,
+/// then gives `q`.
+struct NotReadyOnce {
+    reads: u8,
+}
+
+impl Read for NotReadyOnce {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.reads += 1;
+        match (self.reads, buf.first_mut()) {
+            (1, _) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            (2, Some(first)) => {
+                *first = b'q';
+                Ok(1)
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
+#[test]
+fn spawn_reader_waits_out_a_read_that_would_block() {
+    let (tx, rx) = mpsc::channel();
+    spawn_reader(NotReadyOnce { reads: 0 }, move |b| tx.send(b).is_ok()).unwrap();
+    assert_eq!(collect(&rx), vec![b"q".to_vec()]);
 }
