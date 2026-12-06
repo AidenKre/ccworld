@@ -316,3 +316,74 @@ fn a_wide_char_cut_by_the_box_edge_leaves_no_half_behind() {
     assert_eq!(glyph(left), ' ');
     assert_eq!(glyph(right), ' ');
 }
+
+fn enlarged(f: &mut Frame, col: u16, row: u16, ch: char) {
+    let style = style_at(f, 0, 0);
+    assert!(f.put_scaled(col, row, ch, 2, style));
+}
+
+/// Every `Scaled` cell of `f` has a whole block of `Covered` cells under it, and every
+/// `Covered` cell belongs to one: otherwise the diff would write into a block and erase it.
+fn blocks_are_whole(f: &Frame) -> bool {
+    let mut owned = vec![false; f.cells().len()];
+    for r in 0..f.rows() {
+        for c in 0..f.cols() {
+            if let Some(Cell::Scaled { scale, .. }) = f.get(c, r) {
+                for (dr, dc) in (0..scale).flat_map(|a| (0..scale).map(move |b| (a, b))) {
+                    let (cc, rr) = (c + u16::from(dc), r + u16::from(dr));
+                    if (dr, dc) != (0, 0) && f.get(cc, rr) != Some(Cell::Covered) {
+                        return false;
+                    }
+                    owned[usize::from(rr) * usize::from(f.cols()) + usize::from(cc)] = true;
+                }
+            }
+        }
+    }
+    f.cells()
+        .iter()
+        .zip(owned)
+        .all(|(cell, own)| own || *cell != Cell::Covered)
+}
+
+fn fine() -> Frame {
+    blank(272, 80)
+}
+
+#[test]
+fn a_label_block_beside_the_box_is_left_whole() {
+    let mut f = fine();
+    enlarged(&mut f, 164, 36, 'A');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert_eq!(f.get(164, 37), Some(Cell::Covered));
+    assert_eq!(f.get(165, 37), Some(Cell::Covered));
+    assert!(matches!(f.get(164, 36), Some(Cell::Scaled { ch: 'A', .. })));
+    assert!(blocks_are_whole(&f));
+}
+
+#[test]
+fn a_label_block_cut_by_the_box_top_is_removed_whole() {
+    let mut f = fine();
+    enlarged(&mut f, 120, 34, 'B');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert!(blocks_are_whole(&f));
+    assert!(!matches!(f.get(120, 34), Some(Cell::Scaled { .. })));
+}
+
+#[test]
+fn a_label_block_cut_by_the_box_bottom_leaves_no_stray_covered_cell() {
+    let mut f = fine();
+    enlarged(&mut f, 120, 43, 'C');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert!(blocks_are_whole(&f));
+    assert_ne!(f.get(120, 44), Some(Cell::Covered));
+}
+
+#[test]
+fn a_label_block_cut_by_the_box_sides_is_removed_whole() {
+    let mut f = fine();
+    enlarged(&mut f, 106, 38, 'D');
+    enlarged(&mut f, 162, 38, 'E');
+    enlarged(&mut f, 163, 40, 'F');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert!(blocks_are_whole(&f));
+}
