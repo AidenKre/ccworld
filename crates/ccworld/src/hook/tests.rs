@@ -356,10 +356,18 @@ fn every_kept_string_is_cleaned() {
         note: Some("n".to_string()),
         error: Some("e".to_string()),
         source: Some("s".to_string()),
-        transcript_path: Some("/srv/[2Ja".to_string()),
         ..base("Stop")
     };
     assert_eq!(got, want);
+}
+
+#[test]
+fn a_transcript_path_with_a_control_character_is_dropped_not_altered() {
+    let text = concat!(
+        r#"{"session_id":"s1","transcript_path":"/p/a\u0001b.jsonl","#,
+        r#""hook_event_name":"Stop"}"#
+    );
+    assert_eq!(read(text).transcript_path, None);
 }
 
 #[test]

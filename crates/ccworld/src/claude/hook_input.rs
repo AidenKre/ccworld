@@ -1,4 +1,5 @@
-//! Reads the JSON a Claude Code hook receives and keeps small cleaned fields.
+//! Reads the JSON a Claude Code hook receives and keeps small cleaned fields,
+//! and the transcript path exactly as sent.
 //!
 //! Must not know: state rules, pixels.
 
@@ -15,7 +16,9 @@ use crate::text::clean;
 /// once cleaned and a `session_id` that passes [`valid_session_id`]. Large bodies (the
 /// prompt, `tool_input`, `last_assistant_message`, `compact_summary`) are never kept: only
 /// [`summarize_tool`]'s line, or a notification's `message`, or a failure's
-/// `error_details`, becomes `detail`. Every string kept has been through [`clean`].
+/// `error_details`, becomes `detail`. Every string kept has been through [`clean`] except `transcript_path`,
+/// which is kept exactly as sent (emoji and combining marks included) or dropped when it holds
+/// a control character; it names a file and must never be drawn.
 #[must_use]
 pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
     let root = parse(text).ok()?;
@@ -52,14 +55,9 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         transcript_path: root
             .get("transcript_path")
             .and_then(Value::as_str)
-            .map(without_controls),
+            .filter(|path| !path.chars().any(char::is_control))
+            .map(str::to_string),
     })
-}
-
-/// `path` without control characters. A path names a file that is opened, never drawn, so
-/// the display cleaner's `?` for emoji and its dropped combining marks would name another file.
-fn without_controls(path: &str) -> String {
-    path.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// One short cleaned line saying what a call of `tool` with `input` does, or `None` for a
