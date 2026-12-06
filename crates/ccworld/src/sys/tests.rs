@@ -59,6 +59,23 @@ fn read_capped_opens_only_regular_files_but_follows_links_to_them() {
 }
 
 #[test]
+fn read_capped_does_not_block_on_a_file_swapped_for_a_fifo_after_the_check() {
+    let dir = TempDir::new("swap");
+    let path = dir.write("settings.json", "{}");
+    let (tx, rx) = mpsc::channel();
+    // On a thread, so that an open which blocks on the FIFO fails the test instead of hanging.
+    thread::spawn(move || {
+        let read = read_regular_after_stat(&path, 10, || {
+            fs::remove_file(&path).unwrap();
+            let made = run_with_deadline("mkfifo", &[path.to_str().unwrap()], None, LONG).unwrap();
+            assert_eq!(made.status, Some(0));
+        });
+        tx.send(read.unwrap()).unwrap();
+    });
+    assert_eq!(rx.recv_timeout(LONG).unwrap(), None);
+}
+
+#[test]
 fn run_with_deadline_returns_stdout_and_exit_code() {
     let ran = run_with_deadline("printf", &["hi"], None, LONG).unwrap();
     assert_eq!((ran.status, ran.stdout), (Some(0), b"hi".to_vec()));
