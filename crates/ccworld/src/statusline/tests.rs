@@ -67,6 +67,18 @@ fn missing_window_and_missing_limits_are_none() {
 }
 
 #[test]
+fn an_absurd_reset_time_makes_that_window_unknown() {
+    let t = input(&format!(
+        "{{\"five_hour\":{{\"used_percentage\":1,\"resets_at\":{}}},\
+         \"seven_day\":{{\"used_percentage\":5,\"resets_at\":2000}}}}",
+        u64::MAX
+    ));
+    let usage = snapshot_from_json(&t, 0).unwrap().usage;
+    assert_eq!(usage.five_hour, None);
+    assert_eq!(usage.seven_day, Some(win(5, 2000)));
+}
+
+#[test]
 fn bad_input_or_session_id_is_none() {
     assert_eq!(snapshot_from_json("garbage", 0), None);
     assert_eq!(snapshot_from_json("{\"session_id\":\"../x\"}", 0), None);
