@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -17,6 +17,34 @@ fn stdin() -> io::Stdin {
     io::stdin()
 }
 
+/// The user id this process runs as, or `u32::MAX` (which owns nothing, so nothing is
+/// written) when it cannot be told.
+///
+/// The standard library has no `getuid` and `unsafe` is forbidden, so the id is the owner of
+/// a file this process has just created. `$HOME`'s owner would be wrong under `sudo -E`.
+fn user_id(env: &BTreeMap<String, String>) -> u32 {
+    let dir = env
+        .get("TMPDIR")
+        .filter(|d| !d.is_empty())
+        .map_or("/tmp", String::as_str);
+    let dir = Path::new(dir);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let probe = dir.join(format!(".ccworld-uid-{}-{nanos}", std::process::id()));
+    // `create_new` refuses an existing path, a planted link included.
+    let owner = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&probe)
+        .and_then(|f| f.metadata())
+        .map(|m| m.uid());
+    // Removal can fail only if the file is already gone; a stray empty file is harmless.
+    std::fs::remove_file(&probe).ok();
+    owner.unwrap_or(u32::MAX)
+}
+
 fn main() -> ExitCode {
     // Not `args()` or `vars()`: those panic on text that is not UTF-8, and the hook and the
     // status line must run whatever the environment holds.
@@ -27,11 +55,7 @@ fn main() -> ExitCode {
     let env: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect();
-    // The home directory's owner is this user; without one nothing is written anyway.
-    let uid = env
-        .get("HOME")
-        .and_then(|h| std::fs::metadata(h).ok())
-        .map_or(u32::MAX, |m| m.uid());
+    let uid = user_id(&env);
     let mut ctx = Ctx {
         env,
         stdin: &mut stdin(),
@@ -54,9 +78,28 @@ mod tests {
     use ccworld::commands::{Ctx, run_args};
     use std::collections::BTreeMap;
     use std::io;
+    use std::os::unix::fs::MetadataExt;
     use std::path::PathBuf;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn the_user_id_is_the_process_s_even_when_home_belongs_to_another_user() {
+        let probe = std::env::temp_dir().join(format!("ccw-uid-{}", std::process::id()));
+        std::fs::write(&probe, "").unwrap();
+        let mine = std::fs::metadata(&probe).unwrap().uid();
+        std::fs::remove_file(&probe).unwrap();
+        // The root directory is owned by root, not by the unprivileged user running tests.
+        let env = BTreeMap::from([("HOME".to_string(), "/".to_string())]);
+        assert_eq!(super::user_id(&env), mine);
+    }
+
+    #[test]
+    fn an_unusable_temp_directory_leaves_the_user_id_unknown() {
+        let missing = std::env::temp_dir().join(format!("ccw-none-{}", std::process::id()));
+        let env = BTreeMap::from([("TMPDIR".to_string(), missing.display().to_string())]);
+        assert_eq!(super::user_id(&env), u32::MAX);
+    }
 
     #[test]
     fn the_input_handed_to_the_commands_does_not_hold_the_stdin_lock() {
