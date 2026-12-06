@@ -190,6 +190,19 @@ fn ensure_private_dir_refuses_a_dir_other_users_can_read_or_enter() {
 }
 
 #[test]
+fn the_refusal_of_a_readable_dir_says_how_to_fix_it() {
+    let dir = TempDir::new("hint");
+    let path = dir_with_mode(&dir, "open", 0o755);
+    let text = ensure_private_dir(&path, own_uid(&dir))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        text.ends_with(&format!("(chmod 700 {})", path.display())),
+        "{text}"
+    );
+}
+
+#[test]
 fn ensure_private_dir_accepts_a_sticky_open_parent_and_refuses_an_open_one() {
     let dir = TempDir::new("parents");
     let uid = own_uid(&dir);
