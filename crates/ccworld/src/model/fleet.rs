@@ -20,10 +20,10 @@ use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens
 use crate::events::EventLine;
 use crate::model::machine::{Step, Tracker};
 use crate::model::names::{NameInput, display_names};
-use crate::text;
 use crate::model::types::{
     Activity, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
+use crate::text;
 
 /// The most ships drawn; anchored and limited ones beyond it are left out.
 pub const MAX_SHIPS: usize = 12;
