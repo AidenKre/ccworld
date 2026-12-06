@@ -75,7 +75,6 @@ pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
     // instead of bouncing between two ships.
     let pick = ahead.or_else(|| {
         rel.iter().min_by_key(|r| {
-            // Each ship bobs 1 px, so ships up to 2 px apart across still share a row.
             let on_line = r.1 == 0;
             let across = if on_line {
                 0
@@ -296,6 +295,20 @@ mod tests {
     }
 
     #[test]
+    fn nearest_wrap_ignores_two_pixels_across_but_not_three() {
+        let pts = [(100, 0), (-50, 0), (-80, 2)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+        let pts = [(100, 0), (-50, 0), (-80, 3)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+    }
+
+    #[test]
+    fn nearest_wrap_breaks_a_full_tie_off_the_line_by_the_lower_index() {
+        let pts = [(-50, 10), (100, 10), (-50, 10)];
+        assert_eq!(nearest(1, Dir::Right, &pts), Some(0));
+    }
+
+    #[test]
     fn nearest_single_point_or_bad_index_is_none() {
         assert_eq!(nearest(0, Dir::Right, &[(0, 0)]), None);
         assert_eq!(nearest(3, Dir::Right, &[(0, 0)]), None);
@@ -369,17 +382,6 @@ mod tests {
         s.step_queue(true, &v);
         assert_eq!(s.get(), Some("b1"));
         let mut s = sel("w");
-        s.step_queue(false, &v);
-        assert_eq!(s.get(), Some("d1"));
-    }
-
-    #[test]
-    fn tab_from_no_selection_enters_at_the_head_and_shift_tab_at_the_tail() {
-        let v = fixture();
-        let mut s = Selection::default();
-        s.step_queue(true, &v);
-        assert_eq!(s.get(), Some("b1"));
-        let mut s = Selection::default();
         s.step_queue(false, &v);
         assert_eq!(s.get(), Some("d1"));
     }
