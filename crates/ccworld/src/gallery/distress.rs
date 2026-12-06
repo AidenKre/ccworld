@@ -26,12 +26,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         name: "flare-fire",
         title: "Flare and fire",
         what_it_shows: "A working ship errors: it fires a red flare that rises, falls and fades, \
-            then burns where it lies with flames, smoke and a glow on the water for eight \
-            seconds, until the session works again and the fire goes out.",
+            then burns where it lies for eight seconds, until the session works again and the fire \
+            goes out: three clusters of flame, two tongues each, that stand on the deck and \
+            rise and fall with the hull, with sparks and smoke above them, firelight on the \
+            hull and sails, and a shimmering glow on the water.",
         check: &[
             "the flare is obvious and red, and rises well above the masts before it falls",
-            "the ship then burns where it lies, with three clusters of flame that climb the sails, rising smoke and a glow on the water",
-            "the ship never burns down or loses its shape: hull, masts and sails stay as they were, with bare sail between the flames",
+            "the ship then burns where it lies, with three clusters of two tongues each, gold at the heart and red at the edge, that climb the sails and reshape every 400 ms, with a spark and a puff of smoke rising from each",
+            "the flames stand on the deck and rise and fall with the hull as it bobs, while the shimmering glow stays on the water; a warm firelight tints the hull and sails, and bare sail shows between the clusters",
+            "the ship never burns down or loses its shape: hull, masts and sails stay as they were, only lit",
             "the fire stops when the session works again",
             "no spotlight falls on the burning ship",
         ],

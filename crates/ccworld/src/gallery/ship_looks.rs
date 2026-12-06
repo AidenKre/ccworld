@@ -25,13 +25,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         title: "Ship states",
         what_it_shows: "One ship, one session, going through Working, Blocked, Done, Anchored, \
             Error and Limited in turn. Its sails, flag, lantern and cable change, it moves to \
-            the area of its state, and the lighthouse beam picks it out while it is blocked.",
+            the area of its state, and the lighthouse beam picks it out while it is blocked. \
+            The sprites are kept from frame to frame, as in the program, so a flag that \
+            appears is seen running up its mast.",
         check: &[
             "working: every sail set, white foam behind the stern, out at sea away from the island",
-            "blocked: half sails and a yellow flag at the pier, with the lamp turned red and its beam resting on the ship",
+            "blocked: half sails at the pier, with a yellow swallow-tailed flag that runs up the foremast in about 1.4 s and then ripples, with the lamp turned red and its beam resting on the ship",
             "done: furled sails, a gold lantern at the masthead and a cable, near the island",
             "anchored: furled sails and a cable, no lantern, no flag, in the same place as done",
-            "error: half sails and a red flag, and the ship stays where it was",
+            "error: half sails and a red flag that runs up the foremast and ripples, with flames on its deck, and the ship stays where it was",
             "limited: furled sails and a cable, no flag: it looks calm, not alarming",
         ],
         fps: 4,
