@@ -22,7 +22,8 @@ pub(crate) enum Motif {
     RenameGone,
     /// A session blocks, the clock goes back, and the answer is stamped before the block.
     JumpBack,
-    /// Nine to thirteen sessions, all blocked.
+    /// Thirteen sessions start together, nine or more of them are given the same
+    /// state, and some end together.
     Crowd,
     /// One session is walked through the states the spec lets it move between, plan limit
     /// included.
@@ -119,9 +120,15 @@ impl Motif {
                 Step::Wait(2_000),
             ],
             Motif::Crowd => {
-                let n = u8::try_from(9 + r.below(5)).unwrap_or(9);
+                let n = 13;
                 let mut steps: Vec<Step> = (0..n).map(start).collect();
-                steps.extend((0..n).map(|slot| hook(slot, Ev::Permission)));
+                // More than eight blocked fill the pier, more than twelve working fill the
+                // fishing grounds, and the thirteenth ship is more than the sea holds (R31, R35).
+                let (ev, skipped) =
+                    [(Ev::Permission, 0), (Ev::Prompt, 0), (Ev::Stop, 4)][pick(r, 3)];
+                steps.extend((skipped..n).map(|slot| hook(slot, ev)));
+                let gone = u8::try_from(2 + r.below(2)).unwrap_or(2);
+                steps.extend((0..gone).map(|slot| Step::Gone { slot, crash: false }));
                 steps.push(Step::Wait(3_000));
                 steps
             }

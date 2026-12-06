@@ -365,3 +365,16 @@ fn a_finished_or_errored_session_that_asks_is_blocked_and_one_that_fails_in_erro
         Step::Wait(1_000),
     ]);
 }
+
+#[test]
+fn a_crowd_of_thirteen_is_followed_whatever_state_it_is_given() {
+    for seed in 0..6 {
+        let _ = take_judged();
+        let mut steps = Motif::Crowd.expand(&mut ccworld::world::rng::Rng::new(seed));
+        steps.push(Step::Wait(20_000));
+        assert_eq!(run_case(&steps), None, "seed {seed}");
+        let judged = take_judged();
+        assert!(judged.lost.is_empty(), "seed {seed}: {:?}", judged.lost);
+        assert!(judged.tally.judged > 100, "seed {seed}: {:?}", judged.tally);
+    }
+}
