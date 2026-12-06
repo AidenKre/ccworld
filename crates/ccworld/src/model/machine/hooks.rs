@@ -147,6 +147,7 @@ fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     if ev.event == "StopFailure" && ev.error.as_deref() == Some("rate_limit") {
         t.pending_rate_limit = Some(ev.ts_ms);
+        t.rate_limit_hooked = true;
         return;
     }
     t.answers(&None).end(ev.ts_ms);
