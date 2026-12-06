@@ -205,37 +205,52 @@ pub fn size(r: &dyn Runner) -> Option<(u16, u16)> {
 /// How long to wait before trying again when the terminal says it is not ready.
 const NOT_READY_WAIT: Duration = Duration::from_millis(5);
 
-/// How long a write may keep hearing "not ready" before it is given up on.
+/// How long a write may go without taking a byte, hearing "not ready", before it is given up
+/// on.
 const WRITE_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Writes all of `bytes` to `out` and flushes it, waiting while `out` says it is not ready
-/// (a tty another program left non-blocking), for at most `WRITE_DEADLINE` in all. Any
-/// other error ends it at once.
+/// (a tty another program left non-blocking), for at most `WRITE_DEADLINE` without progress.
+/// Any other error ends it at once.
 pub fn write_all_blocking(out: &mut dyn Write, bytes: &[u8]) -> io::Result<()> {
-    let give_up = Instant::now() + WRITE_DEADLINE;
+    write_all_within(out, bytes, WRITE_DEADLINE, NOT_READY_WAIT)
+}
+
+/// `write_all_blocking` with the no-progress limit `deadline` and the pause `wait` between
+/// tries. Every byte taken, and a flush, starts the limit over.
+fn write_all_within(
+    out: &mut dyn Write,
+    bytes: &[u8],
+    deadline: Duration,
+    wait: Duration,
+) -> io::Result<()> {
+    let mut give_up = Instant::now() + deadline;
     let mut rest = bytes;
     while !rest.is_empty() {
         match out.write(rest) {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(n) => rest = rest.get(n..).unwrap_or_default(),
-            Err(e) => retry_or_fail(e, give_up)?,
+            Ok(n) => {
+                rest = rest.get(n..).unwrap_or_default();
+                give_up = Instant::now() + deadline;
+            }
+            Err(e) => retry_or_fail(e, give_up, wait)?,
         }
     }
     loop {
         match out.flush() {
             Ok(()) => return Ok(()),
-            Err(e) => retry_or_fail(e, give_up)?,
+            Err(e) => retry_or_fail(e, give_up, wait)?,
         }
     }
 }
 
-/// Sleeps and returns `Ok` for an interruption or a "not ready" before `give_up`; any
+/// Sleeps `wait` and returns `Ok` for an interruption or a "not ready" before `give_up`; any
 /// other error, or a "not ready" after it, comes back as the error.
-fn retry_or_fail(e: io::Error, give_up: Instant) -> io::Result<()> {
+fn retry_or_fail(e: io::Error, give_up: Instant, wait: Duration) -> io::Result<()> {
     match e.kind() {
         io::ErrorKind::Interrupted => Ok(()),
         io::ErrorKind::WouldBlock if Instant::now() < give_up => {
-            thread::sleep(NOT_READY_WAIT);
+            thread::sleep(wait);
             Ok(())
         }
         _ => Err(e),

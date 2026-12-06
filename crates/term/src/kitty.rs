@@ -175,8 +175,7 @@ impl Kitty {
         if let Some(size) = size(kitty.runner.as_ref()) {
             kitty.size = size;
         }
-        kitty.out.write_all(&[ENTER, PROBE].concat())?;
-        kitty.out.flush()?;
+        write_all_blocking(&mut kitty.out, &[ENTER, PROBE].concat())?;
         let cols = kitty.probe(parts.probe_timeout);
         kitty.caps.text_scale = scale_supported(&cols);
         Ok(kitty)
@@ -323,8 +322,7 @@ impl Terminal for Kitty {
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         let bytes = notification_bytes(n)?;
-        self.out.write_all(&bytes)?;
-        self.out.flush()
+        write_all_blocking(&mut self.out, &bytes)
     }
 
     fn focus_session(&mut self, pid: u32) {
