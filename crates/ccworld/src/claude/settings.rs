@@ -61,19 +61,26 @@ fn next_word(s: &str) -> Option<(String, &str)> {
     if s.is_empty() {
         return None;
     }
-    let (mut word, mut quoted, mut escaped) = (String::new(), false, false);
+    // Double quotes are read because a hand-edited command may use them and the shell runs it.
+    let (mut word, mut quote, mut escaped) = (String::new(), None, false);
     for (i, c) in s.char_indices() {
         if escaped {
+            // Inside double quotes a backslash only escapes these; elsewhere it keeps itself.
+            if quote == Some('"') && !matches!(c, '\\' | '"' | '$' | '`') {
+                word.push('\\');
+            }
             word.push(c);
             escaped = false;
-        } else if quoted {
-            if c == '\'' {
-                quoted = false;
+        } else if quote.is_some() {
+            if quote == Some(c) {
+                quote = None;
+            } else if c == '\\' && quote == Some('"') {
+                escaped = true;
             } else {
                 word.push(c);
             }
-        } else if c == '\'' {
-            quoted = true;
+        } else if c == '\'' || c == '"' {
+            quote = Some(c);
         } else if c == '\\' {
             escaped = true;
         } else if c.is_whitespace() {
@@ -82,7 +89,7 @@ fn next_word(s: &str) -> Option<(String, &str)> {
             word.push(c);
         }
     }
-    (!quoted && !escaped).then_some((word, ""))
+    (quote.is_none() && !escaped).then_some((word, ""))
 }
 
 fn split_words(cmd: &str) -> Option<Vec<String>> {
@@ -128,9 +135,10 @@ pub fn original_statusline(cmd: &str) -> Option<Option<String>> {
     if !words_are_ours(&words, "statusline") {
         return None;
     }
+    // The CLI joins every word after `--` with single spaces, so this does too.
     match &words[2..] {
         [] => Some(None),
-        [dashes, original] if dashes == "--" => Some(Some(original.clone())),
+        [dashes, rest @ ..] if dashes == "--" => Some((!rest.is_empty()).then(|| rest.join(" "))),
         _ => None,
     }
 }
