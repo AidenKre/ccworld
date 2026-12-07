@@ -251,6 +251,18 @@ pub enum Transition {
     },
 }
 
+impl Transition {
+    /// When the transition happened, in milliseconds.
+    #[must_use]
+    pub fn since_ms(&self) -> u64 {
+        match self {
+            Transition::Blocked { since_ms, .. }
+            | Transition::Errored { since_ms, .. }
+            | Transition::PlanLimitHit { since_ms, .. } => *since_ms,
+        }
+    }
+}
+
 /// Everything read from outside in one poll.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Snapshot {

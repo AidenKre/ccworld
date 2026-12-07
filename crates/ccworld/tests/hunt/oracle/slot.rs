@@ -107,6 +107,9 @@ pub(super) struct Ghost {
     pub(super) states: Vec<State>,
 }
 
+/// The id of a result that names a call of its own, which no question's id equals.
+const OWN_CALL: u32 = u32::MAX;
+
 /// The agent and kind of event `ev` is, for the session `s`, noting the call it names.
 pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
     let bash = |detail| Call {
@@ -115,8 +118,14 @@ pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
         id: None,
     };
     let plain = |kind| (Agent::Main, kind);
+    // Only a question's answer names the question; any other tool's result has a call of its
+    // own, which can never answer an open question (R12, decision 10).
     let result = |call: Call| Call {
-        id: Some(s.asked),
+        id: Some(if call.tool == Some(Tool::Ask) {
+            s.asked
+        } else {
+            OWN_CALL
+        }),
         ..call
     };
     match ev {

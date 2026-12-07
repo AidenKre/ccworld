@@ -31,9 +31,11 @@ impl State {
         matches!(self, State::Blocked | State::Done | State::Error)
     }
 
-    /// Whether entering the state is an event that may send a notice.
+    /// Whether entering the state may send a notice: R50 names Blocked and Error only. A
+    /// finished turn sends none, and the plan limit's one notice per reset time is held to
+    /// that count by rule 5 itself, not by entries.
     pub(crate) fn is_event(self) -> bool {
-        self.needs_you() || self == State::Limit
+        matches!(self, State::Blocked | State::Error)
     }
 
     /// The words that follow the name under the ship; none for the quiet states.
