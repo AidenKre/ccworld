@@ -331,6 +331,46 @@ fn stop_first_ends_the_run_and_says_how_long_it_took() {
 }
 
 #[test]
+fn the_lowest_seeds_of_a_class_are_reported_whichever_check_ends_first() {
+    // One class, each seed its own repro; 100's check ends only once 101 and 102 are shrunk.
+    let check = |seed: u64| {
+        Some(found(
+            seed,
+            "rule 7: a",
+            usize::try_from(seed - 99).unwrap(),
+        ))
+    };
+    let reduced = Mutex::new(Vec::<u64>::new());
+    let wait_for = |seed: u64| {
+        let start = Instant::now();
+        while !reduced.lock().unwrap().contains(&seed) {
+            assert!(start.elapsed() < Duration::from_secs(10), "stuck on {seed}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let gated_check = |seed: u64| {
+        if seed == 100 {
+            wait_for(101);
+            wait_for(102);
+        }
+        check(seed)
+    };
+    let gated_reduce = |f: Found, _limit: Duration| {
+        reduced.lock().unwrap().push(f.seed);
+        f
+    };
+    let report = hunt(
+        &opts(Some(5), None, 2),
+        &gated_check,
+        &gated_reduce,
+        &no_pause,
+    );
+    let seeds: Vec<u64> = report.failures.iter().map(|f| f.seed).collect();
+    assert_eq!(seeds, vec![100, 101]);
+    assert_eq!(report.more.values().copied().collect::<Vec<_>>(), vec![3]);
+}
+
+#[test]
 fn only_two_failures_of_a_class_are_shrunk_and_the_rest_counted() {
     let check = |seed: u64| {
         let class = if seed.is_multiple_of(2) {

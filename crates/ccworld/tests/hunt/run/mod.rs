@@ -114,7 +114,7 @@ pub(crate) struct Report {
     pub(crate) failures: Vec<Found>,
     /// What the rules judged over all the cases.
     pub(crate) judged: Judged,
-    /// How many more failures than were shrunk each failure class had, by class.
+    /// How many more failures each failure class had than the ones it reports, by class.
     pub(crate) more: BTreeMap<String, u64>,
     /// Cases begun, and seconds, when the first failure was found.
     pub(crate) first: Option<(u64, f64)>,
@@ -247,8 +247,10 @@ const REPLAY_LINES: usize = 10;
 
 /// Runs cases `opts.seed`, `opts.seed + 1`, ... on `opts.threads` threads until `opts.cases`
 /// have run or `opts.secs` have passed (or, with `opts.stop_first`, a failure was found),
-/// calling `check` for each. Of each failure class the first two are handed to `reduce`, with
-/// `opts.shrink_secs` to spend; the rest are only counted. Before each case it waits, a few
+/// calling `check` for each. Of each failure class the two lowest seeds are handed to `reduce`,
+/// with `opts.shrink_secs` to spend, and reported; the rest are only counted. A seed that fails
+/// after higher ones were shrunk is shrunk too and displaces them, so the report does not
+/// depend on which thread was quicker. Before each case it waits, a few
 /// seconds at a time, while `busy` says other work should come first.
 pub(crate) fn hunt(
     opts: &Options,
@@ -263,7 +265,8 @@ pub(crate) fn hunt(
     let judged = Mutex::new(Judged::default());
     let stop = AtomicBool::new(false);
     let first: Mutex<Option<(u64, f64)>> = Mutex::new(None);
-    let classes: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+    // Per class: failures found, and the lowest seeds so far, which are the ones shrunk.
+    let classes: Mutex<BTreeMap<String, (u64, Vec<u64>)>> = Mutex::new(BTreeMap::new());
     let late = || {
         opts.secs
             .is_some_and(|s| started.elapsed() >= Duration::from_secs(s))
@@ -300,11 +303,11 @@ pub(crate) fn hunt(
                     let mut seen = classes
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let count = seen.entry(class).or_insert(0);
+                    let (count, lowest) = seen.entry(class).or_default();
                     *count += 1;
-                    let rank = *count;
+                    let shrunk = among_lowest(lowest, f.seed);
                     drop(seen);
-                    if rank > MAX_SHRUNK_PER_CLASS {
+                    if !shrunk {
                         continue;
                     }
                     let f = if opts.shrink {
@@ -312,33 +315,27 @@ pub(crate) fn hunt(
                     } else {
                         f
                     };
-                    let mut all = found
+                    found
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    // Threads finish in any order; of identical repros the lowest seed is the
-                    // one kept, so a report does not depend on which thread was quicker.
-                    match all
-                        .iter_mut()
-                        .find(|g| g.steps == f.steps && g.line == f.line)
-                    {
-                        Some(g) if f.seed < g.seed => *g = f,
-                        Some(_) => {}
-                        None => all.push(f),
-                    }
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(f);
                 }
             });
         }
     });
-    let mut failures = found
+    let classes = classes
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    failures.sort_by_key(|f| f.seed);
+    let failures = lowest_of_each(
+        found
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        &classes,
+    );
     let more = classes
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .into_iter()
-        .filter(|(_, n)| *n > MAX_SHRUNK_PER_CLASS)
-        .map(|(c, n)| (c, n - MAX_SHRUNK_PER_CLASS))
+        .filter(|(_, (n, _))| *n > MAX_SHRUNK_PER_CLASS)
+        .map(|(c, (n, _))| (c, n - MAX_SHRUNK_PER_CLASS))
         .collect();
     Report {
         more,
@@ -353,9 +350,39 @@ pub(crate) fn hunt(
     }
 }
 
-/// How many failures of one class are shrunk and printed; one mutant makes dozens, and each
-/// shrink costs more than the finding.
+/// How many failures of one class are printed; one mutant makes dozens, and each shrink costs
+/// more than the finding.
 const MAX_SHRUNK_PER_CLASS: u64 = 2;
+
+/// Puts `seed` into `lowest`, a class's lowest seeds so far (at most `MAX_SHRUNK_PER_CLASS`,
+/// in order), and says whether it is one of them. A seed whose check ended late can still
+/// take a slot from a higher one, so the slots go by seed, not by which thread was quicker.
+fn among_lowest(lowest: &mut Vec<u64>, seed: u64) -> bool {
+    let cap = usize::try_from(MAX_SHRUNK_PER_CLASS).unwrap_or(usize::MAX);
+    let at = lowest.partition_point(|&s| s < seed);
+    if at >= cap {
+        return false;
+    }
+    lowest.insert(at, seed);
+    lowest.truncate(cap);
+    true
+}
+
+/// Of the shrunk failures, those whose seeds are still among their class's lowest, in seed
+/// order, each distinct repro once under its lowest seed. Threads finish in any order, so a
+/// report then depends only on which seeds failed.
+fn lowest_of_each(mut all: Vec<Found>, classes: &BTreeMap<String, (u64, Vec<u64>)>) -> Vec<Found> {
+    let kept = |seed: u64| classes.values().any(|(_, lowest)| lowest.contains(&seed));
+    all.retain(|f| kept(f.seed));
+    all.sort_by_key(|f| f.seed);
+    let mut out: Vec<Found> = Vec::new();
+    for f in all {
+        if !out.iter().any(|g| g.steps == f.steps && g.line == f.line) {
+            out.push(f);
+        }
+    }
+    out
+}
 
 /// How long a long run waits between looks at whether other builds are running.
 const PAUSE: Duration = Duration::from_secs(5);
