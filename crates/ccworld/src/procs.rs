@@ -143,7 +143,8 @@ fn probe_proc(root: &Path, pids: &[u32]) -> Option<BTreeMap<u32, u64>> {
 fn probe_ps(pids: &[u32], now_s: u64) -> Option<BTreeMap<u32, u64>> {
     let list: Vec<String> = pids.iter().map(u32::to_string).collect();
     let list = list.join(",");
-    // `ps` exits non-zero when any pid is gone, yet still prints the others.
+    // The exit status is not read: measured on macOS, `ps` exits 0 while any pid exists and
+    // 1, printing nothing, when none does, and that empty answer means none is alive.
     sys::run_with_deadline("ps", &["-o", "pid=,etime=", "-p", &list], None, PS_DEADLINE)
         .ok()
         .map(|out| parse_ps_starts(&String::from_utf8_lossy(&out.stdout), now_s))
