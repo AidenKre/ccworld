@@ -12,6 +12,8 @@ mod tests_clear;
 #[cfg(test)]
 mod tests_edges;
 #[cfg(test)]
+mod tests_error;
+#[cfg(test)]
 mod tests_late;
 #[cfg(test)]
 mod tests_parallel;
