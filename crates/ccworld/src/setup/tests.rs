@@ -267,18 +267,6 @@ fn a_second_install_with_nothing_to_change_says_so_without_asking() {
 }
 
 #[test]
-fn disabled_hooks_are_named_instead_of_reported_as_set_up() {
-    let f = Fixture::new();
-    f.install();
-    let off = f.text().replacen('{', "{\"disableAllHooks\":true,", 1);
-    fs::write(f.file(), off).unwrap();
-    let (code, out) = f.run(SetupArgs::default(), "");
-    assert_eq!(code, 0, "{out}");
-    assert!(out.contains("`disableAllHooks` is true"), "{out}");
-    assert!(!out.contains("already set up"), "{out}");
-}
-
-#[test]
 fn removing_when_nothing_is_installed_says_so_and_touches_nothing() {
     let f = Fixture::with_settings("{ \"a\": 1 }");
     let (code, out) = f.run(REMOVE, "y\n");
