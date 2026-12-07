@@ -35,10 +35,11 @@ message approved first. Observed on Claude Code 2.1.337, in throwaway sessions:
 
 ## Decision
 
-The keeper is a real Claude Code session in a terminal tab, launched with `--setting-sources ""`,
-a `--settings` file ccworld generates and `--tools SendMessage,ListAgents`. "Don't ask again"
-works, covers every send with no limit, and lasts only while ccworld is running: while safety
-(0026) is on, the ask rule is always present and the hook is what honours the choice.
+The keeper is a real Claude Code session in a terminal tab, launched with a `--settings` file
+ccworld generates and, while safety is on, the flags 0026 lists, `--setting-sources ""` and
+`--tools SendMessage,ListAgents` among them. "Don't ask again" works, covers every send with no
+limit, and lasts only while ccworld is running: while safety is on, the ask rule is always
+present and the hook is what honours the choice.
 
 ## Alternatives
 

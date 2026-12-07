@@ -12,16 +12,22 @@ only messaging tools cannot read the part that was cut off.
 
 ## Decision
 
-`ccworld status --json` gives, for each session, these fields and no others:
+`ccworld status --json` prints this shape, with no other fields:
 
-- the session id;
-- the name Claude Code lists for it;
-- the basename of its folder, not the path;
-- its state, one of `working`, `waiting`, `idle`, `unknown`;
-- the seconds since the last change.
+```json
+{"sessions":[{"id":"","name":"","folder":"","state":"idle","since_s":0}],"truncated":false}
+```
+
+- `id`: the session id;
+- `name`: the name Claude Code lists for it;
+- `folder`: the basename of its folder, not the path;
+- `state`: one of `working`, `waiting`, `idle`, `unknown`;
+- `since_s`: the seconds since the last change;
+- `truncated`: always present, true when any session was left out.
 
 No session text is allowed: no titles, no questions, no transcript lines. The rendered status
-is at most 8,000 characters.
+is at most 8,000 characters. To fit, drop the `idle` sessions that changed longest ago first;
+if only others remain and it is still over, drop those that changed longest ago.
 
 ## Alternatives
 
@@ -34,7 +40,7 @@ is at most 8,000 characters.
 
 A briefing can say who is waiting but not what for; the owner opens that session to find out.
 The name is free text all the same. It is kept because a message is addressed by it and the
-keeper already sees it in its session list; the approval prompt is the defence (0025). Anything
-rendering the status has to stay under the ceiling however many sessions there are and however
-long their names. Revisit if the keeper cannot do its job without more, in which case a new
-field must be one a session cannot write freely.
+keeper already sees it in its session list; the approval prompt is the defence (0025). With many
+sessions or long names some are missing, and `truncated` is the only sign of it. Revisit if the
+keeper cannot do its job without more, in which case a new field must be one a session cannot
+write freely.
