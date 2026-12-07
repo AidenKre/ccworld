@@ -168,6 +168,20 @@ fn rule_3_the_views_and_the_top_bar_agree() {
 }
 
 #[test]
+fn rule_3_the_tail_of_a_longer_name_is_not_the_name() {
+    // `bour question` is inside `harbour question`: another ship's label, not this one's.
+    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let idle = [Known::sure("bour", State::Idle, false)];
+    let rows = [(0, top), (4, "harbour question 3s")];
+    assert_eq!(run(&[paint(&rows)], Some(&idle)), Ok(()));
+    let rows = [(0, top), (4, "bour question 3s")];
+    fails(
+        run(&[paint(&rows)], Some(&idle)),
+        "rule 3: \"bour\" is Idle",
+    );
+}
+
+#[test]
 fn rule_4_a_picture_glyph_may_not_replace_hud_text() {
     let top = "usage unknown · 1 session · 0 t/s · 0 need you";
     // The sea shows through the blank cells around the bar and beside a notice.
