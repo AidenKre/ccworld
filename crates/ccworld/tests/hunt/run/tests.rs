@@ -1,6 +1,7 @@
 //! Tests of the hunt loop: options, dedupe by failure class, shrink caps, waiting.
 
 use super::*;
+use crate::steps::generate;
 use std::sync::atomic::AtomicUsize;
 
 fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -32,6 +33,7 @@ fn keep(f: Found, _limit: Duration) -> Found {
 
 fn found(seed: u64, line: &str, n: usize) -> Found {
     Found {
+        lost: None,
         seed,
         line: line.to_string(),
         steps: vec![Step::Wait(200); n],
@@ -385,6 +387,7 @@ fn a_shrink_stays_in_its_class_and_stops_at_its_time_limit() {
         }
     };
     let start = Found {
+        lost: None,
         seed: 1,
         line: "rule 4: text overdrawn at row 3".to_string(),
         steps: vec![

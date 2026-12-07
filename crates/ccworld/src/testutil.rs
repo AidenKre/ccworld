@@ -4,6 +4,7 @@
 //! Must not know: any other module of this crate.
 
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -29,7 +30,11 @@ impl TempDir {
         match fs::remove_dir_all(&path) {
             Ok(()) | Err(_) => {}
         }
-        fs::create_dir(&path).unwrap_or_else(|e| panic!("TempDir for {tag}: {e}"));
+        // Mode 0700, as a state directory must be, so a test can use the directory itself.
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .unwrap_or_else(|e| panic!("TempDir for {tag}: {e}"));
         TempDir { path }
     }
 
@@ -47,7 +52,11 @@ impl TempDir {
     pub fn write(&self, rel: &str, text: &str) -> PathBuf {
         let file = self.path.join(rel);
         if let Some(parent) = file.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)
+                .unwrap();
         }
         fs::write(&file, text).unwrap();
         file

@@ -8,15 +8,15 @@ use crate::diff::diff;
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
-use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size};
+use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, Terminal};
 use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
 use std::collections::VecDeque;
 use std::io::{self, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
@@ -143,6 +143,12 @@ pub struct Kitty {
     worker: Option<Worker>,
     /// Set once the terminal has been put back, by `drop` or the panic hook.
     restored: Arc<AtomicBool>,
+    /// Set by the panic hook when another thread panicked: the screen may hold text the
+    /// diff does not know about.
+    dirty: Arc<AtomicBool>,
+    /// Messages of panics on other threads while the screen was in use, written out once the
+    /// terminal is put back.
+    held: Arc<Mutex<Vec<String>>>,
     /// Set by a termination signal.
     signalled: Arc<AtomicUsize>,
 }
@@ -167,6 +173,8 @@ impl Kitty {
             last_bytes: Instant::now(),
             worker: None,
             restored: Arc::default(),
+            dirty: Arc::default(),
+            held: Arc::default(),
             signalled: parts.signalled,
         };
         // From here every early return drops `kitty`, which leaves the full screen and
@@ -175,8 +183,7 @@ impl Kitty {
         if let Some(size) = size(kitty.runner.as_ref()) {
             kitty.size = size;
         }
-        kitty.out.write_all(&[ENTER, PROBE].concat())?;
-        kitty.out.flush()?;
+        write_all_blocking(&mut kitty.out, &[ENTER, PROBE].concat())?;
         let cols = kitty.probe(parts.probe_timeout);
         kitty.caps.text_scale = scale_supported(&cols);
         Ok(kitty)
@@ -192,14 +199,27 @@ impl Kitty {
 
     /// Installs a panic hook that, for a panic on the calling thread, puts the terminal back
     /// on standard output with `runner` (once, shared with `drop`) before the hook that was
-    /// there runs, so the panic message lands on the normal screen.
+    /// there runs, so the panic message lands on the normal screen. A panic on another thread
+    /// is kept off the screen while the loop is still drawing: the hook then has the next
+    /// `present` repaint everything and keeps the message for when the terminal is put back.
+    /// Once it is put back, such a panic goes to the hook that was there.
     pub fn install_panic_hook<R: Runner + Sync + 'static>(&self, runner: R) {
         let (saved, done) = (self.saved.clone(), Arc::clone(&self.restored));
+        let (dirty, held) = (Arc::clone(&self.dirty), Arc::clone(&self.held));
         let owner = thread::current().id();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
-            previous(info);
+            if thread::current().id() == owner {
+                put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
+                previous(info);
+            } else if done.load(Ordering::SeqCst) {
+                previous(info);
+            } else {
+                held.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(info.to_string());
+                dirty.store(true, Ordering::SeqCst);
+            }
         }));
     }
 
@@ -306,15 +326,15 @@ impl Terminal for Kitty {
     }
 
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        if self.dirty.swap(false, Ordering::SeqCst) {
+            self.prev = None;
+        }
         self.buf.clear();
         diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
         if self.buf.is_empty() {
             return Ok(());
         }
-        let written = self
-            .out
-            .write_all(&self.buf)
-            .and_then(|()| self.out.flush());
+        let written = write_all_blocking(&mut self.out, &self.buf);
         match (&written, &mut self.prev) {
             // A failed write leaves the screen unknown, so the next frame repaints it all.
             (Err(_), _) => self.prev = None,
@@ -326,8 +346,7 @@ impl Terminal for Kitty {
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         let bytes = notification_bytes(n)?;
-        self.out.write_all(&bytes)?;
-        self.out.flush()
+        write_all_blocking(&mut self.out, &bytes)
     }
 
     fn focus_session(&mut self, pid: u32) {
@@ -358,17 +377,55 @@ impl Terminal for Kitty {
 impl Drop for Kitty {
     fn drop(&mut self) {
         if !self.restored.swap(true, Ordering::SeqCst) {
-            put_back(&mut self.out, self.runner.as_ref(), self.saved.as_deref());
+            let incoming = &self.incoming;
+            put_back_after(
+                &mut self.out,
+                self.runner.as_ref(),
+                self.saved.as_deref(),
+                || read_out(incoming, EXIT_QUIET, EXIT_WAIT),
+            );
+        }
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        for message in held.iter() {
+            match writeln!(self.out, "{message}").and_then(|()| self.out.flush()) {
+                Ok(()) | Err(_) => {}
+            }
         }
     }
+}
+
+/// How long standard input must stay quiet before the exit goes on: a report the terminal
+/// had already sent when `LEAVE` switched them off arrives within this.
+const EXIT_QUIET: Duration = Duration::from_millis(20);
+
+/// The most the exit waits for input to go quiet, so a held key cannot keep it here.
+const EXIT_WAIT: Duration = Duration::from_millis(200);
+
+/// Throws away what arrives on `incoming` until it has been quiet for `quiet`, or `wait`
+/// has passed. The reader thread takes it from the tty while raw mode is still on, so it is
+/// neither echoed nor left for the shell.
+fn read_out(incoming: &mpsc::Receiver<Incoming>, quiet: Duration, wait: Duration) {
+    let begun = Instant::now();
+    while begun.elapsed() < wait && incoming.recv_timeout(quiet).is_ok() {}
 }
 
 /// Writes `LEAVE` to `out`, then restores `saved` with `runner` when there is one. Failures
 /// are passed over: nothing can be done about them, and the restore must still be tried.
 pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
-    match out.write_all(LEAVE).and_then(|()| out.flush()) {
+    put_back_after(out, runner, saved, || {});
+}
+
+/// `put_back`, running `settle` after `LEAVE` is written and before the settings come back.
+fn put_back_after(
+    out: &mut dyn Write,
+    runner: &dyn Runner,
+    saved: Option<&str>,
+    settle: impl FnOnce(),
+) {
+    match write_all_blocking(out, LEAVE) {
         Ok(()) | Err(_) => {}
     }
+    settle();
     if let Some(saved) = saved {
         match restore(runner, saved) {
             Ok(()) | Err(_) => {}

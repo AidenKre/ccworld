@@ -59,6 +59,23 @@ fn read_capped_opens_only_regular_files_but_follows_links_to_them() {
 }
 
 #[test]
+fn read_capped_does_not_block_on_a_file_swapped_for_a_fifo_after_the_check() {
+    let dir = TempDir::new("swap");
+    let path = dir.write("settings.json", "{}");
+    let (tx, rx) = mpsc::channel();
+    // On a thread, so that an open which blocks on the FIFO fails the test instead of hanging.
+    thread::spawn(move || {
+        let read = read_regular_after_stat(&path, 10, || {
+            fs::remove_file(&path).unwrap();
+            let made = run_with_deadline("mkfifo", &[path.to_str().unwrap()], None, LONG).unwrap();
+            assert_eq!(made.status, Some(0));
+        });
+        tx.send(read.unwrap()).unwrap();
+    });
+    assert_eq!(rx.recv_timeout(LONG).unwrap(), None);
+}
+
+#[test]
 fn run_with_deadline_returns_stdout_and_exit_code() {
     let ran = run_with_deadline("printf", &["hi"], None, LONG).unwrap();
     assert_eq!((ran.status, ran.stdout), (Some(0), b"hi".to_vec()));
@@ -175,7 +192,31 @@ fn ensure_private_dir_creates_0700_and_accepts_dirs_nobody_else_can_write() {
     assert!(state.is_dir());
     assert_eq!(mode_of(&state), 0o700);
     ensure_private_dir(&state, uid).unwrap();
-    ensure_private_dir(&dir_with_mode(&dir, "s", 0o755), uid).unwrap();
+}
+
+#[test]
+fn ensure_private_dir_refuses_a_dir_other_users_can_read_or_enter() {
+    let dir = TempDir::new("readable");
+    let uid = own_uid(&dir);
+    for mode in [0o755, 0o750, 0o705, 0o740, 0o701] {
+        let path = dir_with_mode(&dir, &format!("s{mode:o}"), mode);
+        let err = ensure_private_dir(&path, uid).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "mode {mode:o}");
+    }
+    ensure_private_dir(&dir_with_mode(&dir, "s500", 0o500), uid).unwrap();
+}
+
+#[test]
+fn the_refusal_of_a_readable_dir_says_how_to_fix_it() {
+    let dir = TempDir::new("hint");
+    let path = dir_with_mode(&dir, "open", 0o755);
+    let text = ensure_private_dir(&path, own_uid(&dir))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        text.ends_with(&format!("(chmod 700 {})", path.display())),
+        "{text}"
+    );
 }
 
 #[test]

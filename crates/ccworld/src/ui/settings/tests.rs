@@ -251,32 +251,31 @@ fn a_wide_char_in_the_path_covers_the_next_cell() {
     assert_eq!(f.get(X + 2 + 6 + 4, Y + 5), Some(Cell::Covered));
 }
 
-#[test]
-fn a_frame_too_small_gets_only_the_notice_centred() {
-    let s = opened();
-    let mut f = blank(50, 10);
-    s.draw(&mut f, &info("p", None, &[]));
-    let col = (50 - 26) / 2;
-    assert_eq!(line(&f, col, 5, 26), TOO_SMALL);
-    assert_eq!(line(&f, 0, 5, col), ".".repeat(usize::from(col)));
-    assert_eq!(line(&f, 0, 4, 50), ".".repeat(50));
-    assert_eq!(line(&f, 0, 6, 50), ".".repeat(50));
-    let mut f = blank(55, 40);
-    s.draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, (55 - 26) / 2, 20, 26), TOO_SMALL);
-    let mut f = blank(136, 8);
-    s.draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, (136 - 26) / 2, 4, 26), TOO_SMALL);
-    let mut f = blank(56, 9);
-    s.draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, 0, 0, 1), "┌");
+/// What the screen leaves of a blank frame of the size.
+fn drawn_in(cols: u16, rows: u16) -> Frame {
+    let mut f = blank(cols, rows);
+    opened().draw(&mut f, &info("p", None, &[]));
+    f
 }
 
 #[test]
-fn a_frame_narrower_than_the_notice_cuts_it() {
-    let mut f = blank(10, 3);
-    opened().draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, 0, 1, 10), "settings:…");
+fn a_frame_too_small_for_the_box_is_left_untouched() {
+    assert_eq!(drawn_in(50, 10), blank(50, 10));
+    assert_eq!(drawn_in(55, 40), blank(55, 40));
+    assert_eq!(drawn_in(136, 8), blank(136, 8));
+    assert_eq!(drawn_in(10, 3), blank(10, 3));
+    // One column or one row short of the box.
+    assert_eq!(drawn_in(55, 9), blank(55, 9));
+    assert_eq!(drawn_in(56, 8), blank(56, 8));
+}
+
+#[test]
+fn a_frame_just_big_enough_for_the_box_gets_all_four_corners() {
+    let f = drawn_in(56, 9);
+    assert_eq!(line(&f, 0, 0, 1), "┌");
+    assert_eq!(line(&f, 55, 0, 1), "┐");
+    assert_eq!(line(&f, 0, 8, 1), "└");
+    assert_eq!(line(&f, 55, 8, 1), "┘");
 }
 
 #[test]
@@ -315,4 +314,114 @@ fn a_wide_char_cut_by_the_box_edge_leaves_no_half_behind() {
     };
     assert_eq!(glyph(left), ' ');
     assert_eq!(glyph(right), ' ');
+}
+
+fn enlarged(f: &mut Frame, col: u16, row: u16, ch: char) {
+    let style = style_at(f, 0, 0);
+    assert!(f.put_scaled(col, row, ch, 2, style));
+}
+
+/// Every `Scaled` cell of `f` has a whole block of `Covered` cells under it, and every
+/// `Covered` cell belongs to one: otherwise the diff would write into a block and erase it.
+fn blocks_are_whole(f: &Frame) -> bool {
+    let mut owned = vec![false; f.cells().len()];
+    for r in 0..f.rows() {
+        for c in 0..f.cols() {
+            if let Some(Cell::Scaled { scale, .. }) = f.get(c, r) {
+                for (dr, dc) in (0..scale).flat_map(|a| (0..scale).map(move |b| (a, b))) {
+                    let (cc, rr) = (c + u16::from(dc), r + u16::from(dr));
+                    if (dr, dc) != (0, 0) && f.get(cc, rr) != Some(Cell::Covered) {
+                        return false;
+                    }
+                    owned[usize::from(rr) * usize::from(f.cols()) + usize::from(cc)] = true;
+                }
+            }
+        }
+    }
+    f.cells()
+        .iter()
+        .zip(owned)
+        .all(|(cell, own)| own || *cell != Cell::Covered)
+}
+
+fn fine() -> Frame {
+    blank(272, 80)
+}
+
+#[test]
+fn a_label_block_beside_the_box_is_left_whole() {
+    let mut f = fine();
+    enlarged(&mut f, 164, 36, 'A');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert_eq!(f.get(164, 37), Some(Cell::Covered));
+    assert_eq!(f.get(165, 37), Some(Cell::Covered));
+    assert!(matches!(f.get(164, 36), Some(Cell::Scaled { ch: 'A', .. })));
+    assert!(blocks_are_whole(&f));
+}
+
+#[test]
+fn a_label_block_cut_by_the_box_top_is_removed_whole() {
+    let mut f = fine();
+    enlarged(&mut f, 120, 34, 'B');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert!(blocks_are_whole(&f));
+    assert!(!matches!(f.get(120, 34), Some(Cell::Scaled { .. })));
+}
+
+#[test]
+fn a_label_block_cut_by_the_box_bottom_leaves_no_stray_covered_cell() {
+    let mut f = fine();
+    enlarged(&mut f, 120, 43, 'C');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert!(blocks_are_whole(&f));
+    assert_ne!(f.get(120, 44), Some(Cell::Covered));
+}
+
+#[test]
+fn a_label_block_cut_by_the_box_sides_is_removed_whole() {
+    let mut f = fine();
+    enlarged(&mut f, 106, 38, 'D');
+    enlarged(&mut f, 162, 38, 'E');
+    enlarged(&mut f, 163, 40, 'F');
+    opened().draw(&mut f, &info("/srv/h/s.json", None, &[]));
+    assert!(blocks_are_whole(&f));
+}
+
+/// A 2x2 block is removed exactly when its cells touch the box rectangle: tried at every origin
+/// in a ring around the box, so each edge is tested one cell inside and one cell outside.
+#[test]
+fn a_block_is_cleared_exactly_when_it_touches_the_box() {
+    let h = ROW_COUNT + BOX_EXTRA;
+    let style = style_at(&blank(1, 1), 0, 0);
+    for r in Y - 3..Y + h + 2 {
+        for c in X - 3..X + BOX_W + 2 {
+            let mut f = blank(136, 40);
+            enlarged(&mut f, c, r, 'Q');
+            opened().draw(&mut f, &info("/p", None, &[]));
+            let touches = c + 2 > X && c < X + BOX_W && r + 2 > Y && r < Y + h;
+            let kept = matches!(f.get(c, r), Some(Cell::Scaled { ch: 'Q', .. }));
+            assert_eq!(kept, !touches, "block at ({c},{r})");
+            assert!(blocks_are_whole(&f), "block at ({c},{r})");
+            for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let (cc, rr) = (c + dc, r + dr);
+                let inside = (X..X + BOX_W).contains(&cc) && (Y..Y + h).contains(&rr);
+                if touches && !inside {
+                    let blanked = Some(Cell::Glyph { ch: ' ', style });
+                    assert_eq!(
+                        f.get(cc, rr),
+                        blanked,
+                        "cell ({cc},{rr}) of block ({c},{r})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_block_at_the_frame_corner_is_cleared_without_touching_a_small_frame() {
+    let mut f = blank(136, 40);
+    enlarged(&mut f, 134, 38, 'Z');
+    opened().draw(&mut f, &info("/p", None, &[]));
+    assert!(matches!(f.get(134, 38), Some(Cell::Scaled { ch: 'Z', .. })));
 }

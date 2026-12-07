@@ -211,7 +211,7 @@ fn a_notice_decided_while_off_is_never_sent_later() {
     app.handle(&Input::Focused { pids: vec![] }, &mut term, START + 3_100);
     app.tick(&mut src, &mut term, START + 3_200).unwrap();
     let ids: Vec<&str> = term.fake.notes.iter().map(|n| n.id.as_str()).collect();
-    assert_eq!(ids, ["ccw-2"]);
+    assert_eq!(ids, ["ccw-1700000000000-2"]);
 }
 
 #[test]
@@ -314,4 +314,64 @@ fn choosing_the_seven_day_limit_changes_the_next_frames_ice() {
     assert_eq!(app.prefs().sea_ice, SeaIce::SevenDay);
     app.tick(&mut src, &mut term, now + 200).unwrap();
     assert_eq!(ice(&app), 610);
+}
+
+#[test]
+fn a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open() {
+    for size in [(50, 20), (100, 30)] {
+        let r = rig("set-small");
+        r.hooks();
+        let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+        term.fake.size = size;
+        press(&mut app, &mut term, &[Key::Char('s')], START);
+        assert!(app.settings_open());
+        app.tick(&mut src, &mut term, START).unwrap();
+        let shown = last(&term);
+        let want = format!(
+            "window too small: need 136 x 40, have {} x {}",
+            size.0, size.1
+        );
+        let line = shown.lines().nth(usize::from(size.1 / 2)).unwrap();
+        assert_eq!(line.trim(), want);
+        assert!(!shown.contains("settings"), "{shown}");
+        assert!(!shown.contains(ROW), "{shown}");
+    }
+}
+
+#[test]
+fn a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows() {
+    let r = rig("set-hidden");
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
+    let before = app.prefs();
+    press(&mut app, &mut term, &[Key::Char('s')], START);
+    term.fake.size = (100, 30);
+    // Keys that would change a setting and save it, move the row, or close the screen.
+    let keys = [Key::Char('l'), Key::Char('j'), Key::Char(' '), Key::Esc];
+    press(&mut app, &mut term, &keys, START);
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(app.settings_open());
+    assert!(!app.quit_requested());
+    assert_eq!(app.prefs(), before);
+    assert!(!settings_path(&r).exists());
+    term.fake.size = (200, 40);
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    assert!(last(&term).contains(ROW));
+    // The screen is the one that was left: the row is the first and a key now acts.
+    press(&mut app, &mut term, &[Key::Char('l')], START + 200);
+    assert_ne!(app.prefs(), before);
+    assert!(settings_path(&r).exists());
+}
+
+#[test]
+fn q_and_ctrl_c_quit_from_a_hidden_settings_screen() {
+    for key in [Key::Char('q'), Key::CtrlC] {
+        let r = rig("set-hidden-quit");
+        let (mut app, mut term) = (r.app(), r.term());
+        press(&mut app, &mut term, &[Key::Char('s')], START);
+        term.fake.size = (100, 30);
+        press(&mut app, &mut term, &[key], START);
+        assert!(app.quit_requested());
+    }
 }

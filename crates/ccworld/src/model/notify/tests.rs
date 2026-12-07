@@ -56,7 +56,7 @@ fn blocked_once_then_new_block_gets_next_id() {
     assert_eq!(
         out,
         vec![Notice {
-            id: "ccw-1".into(),
+            id: "ccw-100-1".into(),
             kind: NoticeKind::Blocked(BlockReason::Question),
             session_id: Some("a".into()),
             pid: Some(7),
@@ -65,7 +65,20 @@ fn blocked_once_then_new_block_gets_next_id() {
     );
     assert_eq!(n.decide(&[blocked("a", 200)], &v).len(), 0);
     let out = n.decide(&[blocked("a", 300)], &v);
-    assert_eq!(out[0].id, "ccw-2");
+    assert_eq!(out[0].id, "ccw-100-2");
+}
+
+#[test]
+fn a_waiting_block_notifies_like_any_other() {
+    let mut n = Notifier::new(100);
+    let t = Transition::Blocked {
+        id: "a".into(),
+        reason: BlockReason::Waiting,
+        since_ms: 200,
+    };
+    let out = n.decide(&[t], &view(&[("a", 7)]));
+    assert_eq!(out[0].kind, NoticeKind::Blocked(BlockReason::Waiting));
+    assert_eq!(out[0].pid, Some(7));
 }
 
 #[test]
@@ -140,9 +153,9 @@ fn targets_resolve_and_are_bounded() {
     for i in 0..65 {
         n.decide(&[blocked("a", i + 1)], &v);
     }
-    assert_eq!(n.target("ccw-1"), None);
-    assert_eq!(n.target("ccw-2"), Some(("a".to_string(), 7)));
-    assert_eq!(n.target("ccw-65"), Some(("a".to_string(), 7)));
+    assert_eq!(n.target("ccw-0-1"), None);
+    assert_eq!(n.target("ccw-0-2"), Some(("a".to_string(), 7)));
+    assert_eq!(n.target("ccw-0-65"), Some(("a".to_string(), 7)));
     assert_eq!(n.target("nope"), None);
 }
 
@@ -162,15 +175,35 @@ fn prune_caps_dead_keys_and_keeps_live() {
 }
 
 #[test]
-fn prune_never_drops_live_keys_beyond_cap() {
+fn prune_keeps_the_newest_key_of_each_live_session_apart() {
+    let mut n = Notifier::new(0);
+    let v = view(&[("a", 1), ("b", 2)]);
+    let sent = [
+        blocked("a", 1),
+        blocked("b", 1),
+        blocked("a", 2),
+        blocked("b", 2),
+    ];
+    n.decide(&sent, &v);
+    n.prune(&["a".to_string(), "b".to_string()]);
+    assert_eq!(n.keys_len(), 2 * KEEP_LIVE_KEYS);
+    assert_eq!(n.decide(&[blocked("a", 2), blocked("b", 2)], &v).len(), 0);
+    assert_eq!(n.decide(&[blocked("a", 1)], &v).len(), 1);
+}
+
+#[test]
+fn prune_bounds_a_live_sessions_keys_to_its_newest() {
     let mut n = Notifier::new(0);
     let v = view(&[("live", 1)]);
     let ts: Vec<Transition> = (1..=300).map(|i| blocked("live", i)).collect();
     n.decide(&ts, &v);
     n.prune(&["live".to_string()]);
-    assert_eq!(n.keys_len(), 300);
+    assert_eq!(n.keys_len(), KEEP_LIVE_KEYS);
+    // The newest key survives, so a repeat of it is still not sent.
+    assert_eq!(n.decide(&[blocked("live", 300)], &v).len(), 0);
+    assert_eq!(n.decide(&[blocked("live", 301)], &v).len(), 1);
     n.prune(&[]);
-    assert_eq!(n.keys_len(), KEEP_KEYS);
+    assert_eq!(n.keys_len(), KEEP_LIVE_KEYS + 1);
 }
 
 #[test]
@@ -180,4 +213,12 @@ fn prune_counts_plan_keys_as_dead_and_handles_colon_ids() {
     n.decide(&[blocked("a:b", 1), limit(5, 1)], &v);
     n.prune(&["a:b".to_string()]);
     assert_eq!(n.keys_len(), 2);
+}
+
+#[test]
+fn notice_ids_differ_between_runs_started_at_different_times() {
+    let v = view(&[("a", 7)]);
+    let first = Notifier::new(100).decide(&[blocked("a", 200)], &v);
+    let second = Notifier::new(150).decide(&[blocked("a", 200)], &v);
+    assert_ne!(first[0].id, second[0].id);
 }
