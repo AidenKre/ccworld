@@ -22,8 +22,6 @@ const INNER: usize = (BOX_W - 2 * INSET) as usize;
 const LABEL_W: usize = 16;
 /// The box's background.
 const BG: Rgb = Rgb::new(8, 10, 16);
-/// Shown in place of the box when the frame cannot hold it.
-const TOO_SMALL: &str = "settings: window too small";
 /// The key line.
 const KEYS: &str = "j k move · h l change · esc close";
 
@@ -135,13 +133,11 @@ impl SettingsScreen {
         self.prefs = p.clone();
     }
 
-    /// Draws the box centred over `frame`, or only a short notice when it does not fit.
+    /// Draws the box centred over `frame`, or nothing when the frame cannot hold it: the app
+    /// shows only the window's size message then, and the screen gets no keys (R30).
     pub fn draw(&self, frame: &mut Frame, info: &ScreenInfo) {
         let h = ROW_COUNT + BOX_EXTRA;
         if frame.cols() < BOX_W || frame.rows() < h {
-            let text = truncate(TOO_SMALL, usize::from(frame.cols()));
-            let col = (frame.cols() - cells(&text)) / 2;
-            put(frame, col, frame.rows() / 2, &text, Tone::Text);
             return;
         }
         let (x, y) = ((frame.cols() - BOX_W) / 2, (frame.rows() - h) / 2);
