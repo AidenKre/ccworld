@@ -12,6 +12,9 @@ use std::fs;
 use std::io::Write;
 use std::rc::Rc;
 
+mod probe;
+mod shown;
+
 const NOW: u64 = 1_700_000_100_000;
 const STARTED_MS: u64 = 1_700_000_000_000;
 const CWD: &str = "/w/a";
@@ -22,6 +25,8 @@ struct Rig {
     alive: Rc<RefCell<BTreeSet<u32>>>,
     calls: Rc<Cell<u32>>,
     seen_s: Rc<RefCell<Vec<u64>>>,
+    /// While set, the probe fails.
+    failing: Rc<Cell<bool>>,
 }
 
 fn rig() -> Rig {
@@ -39,6 +44,7 @@ fn rig() -> Rig {
         alive: Rc::new(RefCell::new(BTreeSet::new())),
         calls: Rc::new(Cell::new(0)),
         seen_s: Rc::new(RefCell::new(Vec::new())),
+        failing: Rc::new(Cell::new(false)),
     }
 }
 
@@ -47,13 +53,19 @@ impl Rig {
         let alive = Rc::clone(&self.alive);
         let calls = Rc::clone(&self.calls);
         let seen_s = Rc::clone(&self.seen_s);
+        let failing = Rc::clone(&self.failing);
         let probe: Probe = Box::new(move |pids, now_s| {
             calls.set(calls.get() + 1);
             seen_s.borrow_mut().push(now_s);
-            pids.iter()
-                .filter(|p| alive.borrow().contains(p))
-                .map(|&p| (p, STARTED_MS / 1000))
-                .collect()
+            if failing.get() {
+                return None;
+            }
+            Some(
+                pids.iter()
+                    .filter(|p| alive.borrow().contains(p))
+                    .map(|&p| (p, STARTED_MS / 1000))
+                    .collect(),
+            )
         });
         Sources::new(
             self.paths.clone(),
@@ -300,6 +312,47 @@ fn the_hook_transcript_path_wins_over_a_derived_one() {
 }
 
 #[test]
+fn a_hook_transcript_path_with_emoji_and_combining_marks_is_read() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let odd = r.paths.projects_dir().join("e\u{301}\u{1F642}/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    r.event("s1", "Start", Some(odd.to_str().unwrap()));
+    let snap = r.sources(false).poll(NOW);
+    assert_eq!(model_of(&snap, "s1").as_deref(), Some("from-hook"));
+}
+
+#[test]
+fn a_hook_path_for_a_session_that_is_not_live_is_not_held() {
+    let r = rig();
+    r.session(12, "s2", false);
+    let odd = r.paths.projects_dir().join("custom/ghost.jsonl");
+    Rig::reply(&odd, "ghost");
+    r.event("ghost", "Start", None);
+    r.event("s2", "Start", None);
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    // The event files are known by now and the file interval has not passed, so no transcript
+    // pass prunes: only the note itself can keep the path out.
+    r.event("ghost", "Start", Some(odd.to_str().unwrap()));
+    r.event("s2", "Start", Some(odd.to_str().unwrap()));
+    assert_eq!(s.poll(NOW + 10).events.len(), 2);
+    assert_eq!(s.cache_sizes().0, 0);
+}
+
+#[test]
+fn a_hook_path_for_a_live_session_is_held() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let odd = r.paths.projects_dir().join("custom/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    r.event("s1", "Start", Some(odd.to_str().unwrap()));
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    assert_eq!(s.cache_sizes().0, 1);
+}
+
+#[test]
 fn a_hook_path_outside_the_projects_directory_is_ignored() {
     let r = rig();
     r.session(11, "s1", true);
@@ -404,4 +457,29 @@ fn a_symlinked_component_cannot_lead_out_of_the_projects_directory() {
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     r.event("s1", "Start", Some(link.join("s1.jsonl").to_str().unwrap()));
     assert_eq!(r.sources(false).poll(NOW).transcripts.len(), 0);
+}
+
+#[test]
+fn a_failed_probe_keeps_the_live_sessions_and_spares_their_event_files() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.event("s1", "PermissionRequest", None);
+    let events = r.paths.events_dir().join("s1.jsonl");
+    fs::File::options()
+        .write(true)
+        .open(&events)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000))
+        .unwrap();
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    let tracked = s.sizes().0;
+    assert_eq!(tracked, 1);
+    r.failing.set(true);
+    let snap = s.poll(NOW + 60_000);
+    assert_eq!(r.calls.get(), 2, "the probe ran and failed");
+    assert_eq!(snap.alive, BTreeSet::from([11]));
+    assert_eq!(snap.sessions.len(), 1);
+    assert_eq!(s.sizes().0, tracked);
+    assert!(events.exists(), "a live session's events were pruned");
 }

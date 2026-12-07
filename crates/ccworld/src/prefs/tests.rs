@@ -1,6 +1,6 @@
 use super::*;
 use crate::testutil::TempDir;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
 use std::time::Duration;
 
 fn uid(dir: &TempDir) -> u32 {
@@ -265,6 +265,28 @@ fn a_dangling_symlink_is_written_at_its_target() {
 }
 
 #[test]
+fn a_file_in_a_symlinked_config_directory_is_written_in_the_real_directory() {
+    let dir = TempDir::new("prefs");
+    let real = dir.path().join("real");
+    fs::DirBuilder::new().mode(0o700).create(&real).unwrap();
+    let config = dir.path().join("config");
+    symlink(&real, &config).unwrap();
+    let mut f = PrefsFile::load(config.join("settings.json"));
+    f.set(&seven_day(), uid(&dir)).unwrap();
+    assert!(
+        fs::symlink_metadata(&config)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(real.join("settings.json"))
+            .unwrap()
+            .contains("7d")
+    );
+}
+
+#[test]
 fn a_symlink_into_a_missing_directory_is_an_error() {
     let dir = TempDir::new("prefs");
     let link = dir.path().join("settings.json");
@@ -289,6 +311,19 @@ fn the_first_write_makes_a_private_directory_and_file() {
     assert_eq!(mode(&path), 0o600);
     assert_eq!(mode(path.parent().unwrap()), 0o700);
     assert_eq!(PrefsFile::load(path).prefs(), seven_day());
+}
+
+#[test]
+fn set_refuses_a_directory_other_users_can_read() {
+    let dir = TempDir::new("prefs");
+    let cfg = dir.path().join("cfg");
+    fs::create_dir(&cfg).unwrap();
+    fs::set_permissions(&cfg, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = cfg.join("settings.json");
+    let mut f = PrefsFile::load(path.clone());
+    let err = f.set(&seven_day(), uid(&dir)).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    assert!(!path.exists());
 }
 
 #[test]

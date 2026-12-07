@@ -1,7 +1,10 @@
 //! Tests for `kitty`. A shared byte buffer stands in for the terminal's output, a channel
 //! scripted by each test for its input, and a fake `Runner` for `stty`.
 
+mod busy;
 mod drain;
+mod leave;
+mod panic_hook;
 mod resize;
 mod signals;
 

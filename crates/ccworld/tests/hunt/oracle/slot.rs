@@ -19,6 +19,8 @@ pub(super) struct Slot {
     pub(super) wait: u32,
     /// Ticks a step asked the screen to be given, beyond what a change of state needs.
     pub(super) want: u32,
+    /// Ticks the session has been in a picture that draws it, up to the time it needs to sail in.
+    pub(super) drawn: u32,
     /// The states the session showed during the window.
     pub(super) seen: Vec<State>,
     /// Whether the session was not there when the window opened.
@@ -34,6 +36,14 @@ pub(super) struct Slot {
     pub(super) last: Tool,
     /// Ticks until a line that matters, written last, has surely been read by the app.
     pub(super) unread: u32,
+    /// Transcript lines written for the slot: any may tell the app its branch, and a branch
+    /// changes how clashing names are told apart.
+    pub(super) lines: u32,
+    /// When the last event came for the slot while no session was there, for the queue the
+    /// app keeps; 0 when none waits.
+    pub(super) queued: u64,
+    /// When the session last changed state, in milliseconds on the run's clock.
+    pub(super) since: u64,
 }
 
 impl Slot {
@@ -44,6 +54,7 @@ impl Slot {
             m: None,
             wait: 0,
             want: 0,
+            drawn: 0,
             seen: Vec::new(),
             came: false,
             torn: false,
@@ -51,12 +62,25 @@ impl Slot {
             asked: 0,
             last: Tool::Bash,
             unread: 0,
+            lines: 0,
+            queued: 0,
+            since: 0,
         }
     }
 
     /// The state the session shows, when it is there.
     pub(super) fn state(&self) -> Option<State> {
         self.m.as_ref().map(|m| m.state)
+    }
+
+    /// Every state the session may show another's label with: its own, and while the screen
+    /// still follows it, the ones its window has shown.
+    pub(super) fn shown(&self) -> Vec<State> {
+        let mut all: Vec<State> = self.state().into_iter().collect();
+        if self.wait > 0 {
+            all.extend(&self.seen);
+        }
+        all
     }
 }
 
@@ -78,7 +102,13 @@ pub(super) struct Ghost {
     pub(super) ticks: u32,
     /// Whether the app may keep state that a restart inherits (a rate limit's wait, a limit).
     pub(super) inherits: bool,
+    /// The states the session may have been shown in when it left, which a restart in the same
+    /// slot and name may still find on the screen.
+    pub(super) states: Vec<State>,
 }
+
+/// The id of a result that names a call of its own, which no question's id equals.
+const OWN_CALL: u32 = u32::MAX;
 
 /// The agent and kind of event `ev` is, for the session `s`, noting the call it names.
 pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
@@ -88,8 +118,14 @@ pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
         id: None,
     };
     let plain = |kind| (Agent::Main, kind);
+    // Only a question's answer names the question; any other tool's result has a call of its
+    // own, which can never answer an open question (R12, decision 10).
     let result = |call: Call| Call {
-        id: Some(s.asked),
+        id: Some(if call.tool == Some(Tool::Ask) {
+            s.asked
+        } else {
+            OWN_CALL
+        }),
         ..call
     };
     match ev {
@@ -151,4 +187,13 @@ pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
         Ev::Compact => plain(Kind::Compact),
         Ev::End | Ev::Junk(_) | Ev::Hostile(_) => plain(Kind::Nop),
     }
+}
+
+/// A stray session file's ship: whether the app has it, and ticks the screen still needs.
+#[derive(Clone, Copy, Default)]
+pub(super) struct StrayShip {
+    /// Whether the file makes a session.
+    pub(super) there: bool,
+    /// Ticks the screen still needs to follow the file.
+    pub(super) wait: u32,
 }

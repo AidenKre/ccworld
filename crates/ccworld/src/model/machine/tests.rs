@@ -8,9 +8,9 @@ use crate::model::types::{Activity, BlockReason, Transition};
 
 const ID: &str = "s1";
 pub(super) const BUSY: bool = true;
-const IDLE: bool = false;
+pub(super) const IDLE: bool = false;
 pub(super) const Q: BlockReason = BlockReason::Question;
-const PLAN: BlockReason = BlockReason::Plan;
+pub(super) const PLAN: BlockReason = BlockReason::Plan;
 
 fn file(status: Option<SessionStatus>) -> SessionFile {
     SessionFile {
@@ -109,14 +109,14 @@ pub(super) fn blk(reason: BlockReason, since_ms: u64) -> Transition {
     }
 }
 
-fn error(message: &str, since_ms: u64) -> Activity {
+pub(super) fn error(message: &str, since_ms: u64) -> Activity {
     Activity::Error {
         message: message.to_owned(),
         since_ms,
     }
 }
 
-fn errored(message: &str, since_ms: u64) -> Transition {
+pub(super) fn errored(message: &str, since_ms: u64) -> Transition {
     Transition::Errored {
         id: ID.to_owned(),
         message: message.to_owned(),
@@ -124,10 +124,10 @@ fn errored(message: &str, since_ms: u64) -> Transition {
     }
 }
 
-const ASK: &str = "100 PreToolUse t=Ask i=q1 d=which";
+pub(super) const ASK: &str = "100 PreToolUse t=Ask i=q1 d=which";
 const ASK_LATER: &str = "110 PreToolUse t=Ask i=q1 d=which";
-const BASH: &str = "100 PermissionRequest t=Bash d=ls";
-const SUB_BASH: &str = "100 PermissionRequest t=Bash d=ls a=a1";
+pub(super) const BASH: &str = "100 PermissionRequest t=Bash d=ls";
+pub(super) const SUB_BASH: &str = "100 PermissionRequest t=Bash d=ls a=a1";
 pub(super) const W: Activity = Activity::Working;
 
 /// The activity after the events, and the transitions they made.
@@ -142,7 +142,7 @@ pub(super) fn held(reason: BlockReason, since_ms: u64) -> Want {
 }
 
 /// The `BASH` block, still standing.
-fn bash_held() -> Want {
+pub(super) fn bash_held() -> Want {
     held(perm("Bash"), 100)
 }
 
@@ -478,13 +478,13 @@ fn visit_anchors_done_only() {
 fn settle_replayed_anchors_done_before_the_cutoff() {
     let settle = |cutoff: u64| {
         let (mut t, _) = run(BUSY, &["300 Stop"]);
-        t.settle_replayed(cutoff, 900);
+        t.settle_replayed(cutoff);
         t.activity().clone()
     };
-    assert_eq!(settle(301), Activity::Anchored { since_ms: 900 });
+    assert_eq!(settle(301), Activity::Anchored { since_ms: 300 });
     assert_eq!(settle(300), Activity::Done { since_ms: 300 });
     assert_eq!(settle(299), Activity::Done { since_ms: 300 });
     let (mut working, _) = run(BUSY, &[]);
-    working.settle_replayed(u64::MAX, 900);
+    working.settle_replayed(u64::MAX);
     assert_eq!(working.activity(), &Activity::Working);
 }

@@ -5,7 +5,7 @@ file, ADR 0012; `-` has no rule). Paths: `src/` is `crates/ccworld/src/`, `tests
 `crates/ccworld/tests/`, `term/` is `crates/term/src/`. `GAP` means no test or run covers the row
 today; where only one half is covered, the cell says `GAP` first and names the half.
 Kinds: scenario (a story in `tests/scenarios.rs`), unit (a module test), animation (a time-series
-test of the art), pty (`scripts/e2e-pty.py`), real-session (`scripts/live-kitty.sh`, by hand),
+test of the art), pty (`scripts/e2e-pty.py`, `scripts/e2e_pty_cases.py`), real-session (`scripts/live-kitty.sh`, by hand),
 generator (`make gallery` frames).
 
 Failure output of the scenario helpers is short: a summary line with the tick, at most ten
@@ -24,12 +24,12 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | selection moves when its ship vanishes | R40 | src/ui/select.rs::ensure_moves_to_queue_head_when_id_vanished | unit |
 | Fleet keys | the arrows walk as h j k l, and each direction key goes to a named ship, wrapping | R40 | tests/scenarios/keys.rs::the_arrows_walk_as_h_j_k_and_l_do, each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps | scenario |
 | Fleet keys | one ship or none: direction keys change nothing | R40 | tests/scenarios/keys.rs::with_one_ship_every_direction_key_keeps_it_selected, with_no_ship_the_arrows_do_nothing | scenario |
-| Fleet keys | arrow keys through a real terminal | R40 | GAP | pty |
+| Fleet keys | arrow keys through a real terminal | R40 | scripts/e2e_pty_cases.py::case_arrows (CSI and SS3 forms follow the h j k l walk of four sessions); scripts/e2e-pty.py::case_navigation | pty |
 | Fleet keys | Tab walks the attention queue (Blocked, Error, Done, oldest first) | R41 | src/app/state/tests.rs::tab_and_back_tab_walk_the_attention_queue; src/ui/select.rs::queue_orders_blocked_error_done_oldest_first | unit |
 | Fleet keys | Shift-Tab walks it backwards | R41 | src/ui/select.rs::step_queue_cycles_and_wraps, step_queue_enters_at_head_or_tail_from_outside | unit |
 | Fleet keys | Tab with an empty queue changes nothing | R41 | src/ui/select.rs::step_queue_with_an_empty_queue_changes_nothing | unit |
 | Fleet keys | Tab in a story with several ships | R41 | tests/scenarios/screens.rs::tab_and_back_tab_walk_the_waiting_ships_oldest_first | scenario |
-| Fleet keys | Tab through a real terminal | R41 | scripts/e2e-pty.py::check_main | pty |
+| Fleet keys | Tab through a real terminal | R41 | scripts/e2e-pty.py::case_tab | pty |
 | Fleet keys | Enter asks for a switch and visits a Done ship on success | R42 | src/app/state/tests.rs::enter_asks_for_a_switch_and_visits_only_when_it_succeeds | unit |
 | Fleet keys | Enter anchors a Done ship end to end | R16, R42 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
 | Fleet keys | Enter switch error flashes for five seconds | R42 | src/app/state/tests.rs::a_failed_switch_flashes_for_five_seconds_and_visits_nothing | unit |
@@ -39,12 +39,12 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | s opens settings | ADR12 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
 | Fleet keys | r starts a rename | R43 | src/app/state/tests.rs::rename_saves_to_disk_then_shows_the_name | unit |
 | Fleet keys | q quits from the fleet, screen restored | R60 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
-| Fleet keys | q quits through a real terminal | R60 | scripts/e2e-pty.py::check_main | pty |
+| Fleet keys | q quits through a real terminal | R60 | scripts/e2e-pty.py::case_quit_keys | pty |
 | Fleet keys | Ctrl-C quits from the fleet | R60 | src/app/state/tests.rs::q_and_ctrl_c_quit_outside_the_editor | unit |
 | Fleet keys | q and Ctrl-C quit from the fleet and from a window too small, screen restored | R60 | tests/scenarios/keys.rs::q_and_ctrl_c_quit_from_the_fleet_and_from_a_window_too_small | scenario |
 | Fleet keys | q closes the settings screen without quitting | ADR12 | tests/scenarios/keys.rs::q_in_the_settings_screen_closes_it_without_quitting | scenario |
 | Fleet keys | rename: q is a letter, Esc and Ctrl-C cancel, a second Ctrl-C quits | R43 | tests/scenarios/keys.rs::rename_takes_q_as_a_letter_and_esc_and_ctrl_c_cancel_before_a_second_ctrl_c_quits | scenario |
-| Fleet keys | Ctrl-C quits through a real terminal | R60 | GAP | pty |
+| Fleet keys | Ctrl-C quits through a real terminal | R60 | scripts/e2e_pty_cases.py::case_ctrl_c (first Ctrl-C cancels an open rename unsaved, the second ends); scripts/e2e-pty.py::case_quit_keys | pty |
 | Fleet keys | q or Ctrl-C from the settings screen | ADR12 | src/app/run/tests/settings.rs::with_the_screen_open_keys_reach_only_the_screen_and_ctrl_c_quits; src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing | unit |
 | Fleet keys | Ctrl-C quits from the settings screen | ADR12, R60 | tests/scenarios/keys.rs::ctrl_c_in_the_settings_screen_quits_and_gives_the_terminal_back | scenario |
 | Fleet keys | q is typed and Ctrl-C cancels inside rename | R43 | src/app/state/tests.rs::q_is_typed_and_ctrl_c_cancels_while_renaming | unit |
@@ -76,7 +76,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Settings | choosing the seven-day limit moves the ice | ADR12 | src/app/run/tests/settings.rs::choosing_the_seven_day_limit_changes_the_next_frames_ice | unit |
 | Settings | notifications off: held and later notices are dropped | ADR12 | src/app/run/tests/settings.rs::turning_notifications_off_drops_the_notices_being_held, a_notice_decided_while_off_is_never_sent_later | unit |
 | Settings | focus polling is unchanged with notifications off | ADR12 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
-| Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_gets_only_the_notice_centred, a_frame_narrower_than_the_notice_cuts_it | unit |
+| Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_for_the_box_is_left_untouched; src/app/run/tests/settings.rs::a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open, a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows, q_and_ctrl_c_quit_from_a_hidden_settings_screen | unit |
 | Settings | screen gallery story | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
 | Settings | screen at 272x80 with text sizing | ADR12 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
 
@@ -183,19 +183,19 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Terminal | too small: one centred line, rest black | R30 | src/ui/compose/tests.rs::too_small_is_black_with_one_centred_message | unit |
 | Terminal | too small through the app loop | R30 | tests/scenarios/terminal.rs::a_window_too_small_shows_only_the_size_message | scenario |
 | Terminal | back from too small to a full picture | R30 | tests/scenarios/terminal.rs::growing_from_too_small_to_full_size_redraws_the_whole_picture | scenario |
-| Terminal | a mid-run resize redraws | R30 | scripts/e2e-pty.py::check_resize; term/kitty/tests.rs::poll_input_decodes_keys_split_resizes_and_passes_replies_through | pty |
+| Terminal | a mid-run resize redraws | R30 | scripts/e2e-pty.py::case_resize; term/kitty/tests.rs::poll_input_decodes_keys_split_resizes_and_passes_replies_through | pty |
 | Terminal | resize wins over the startup size probe | R30 | term/kitty/tests.rs::a_resize_during_the_probe_wins_over_stty_size | unit |
 | Terminal | no text sizing falls back to coarse | R30 | term/kitty/tests.rs::no_probe_reply_means_no_text_scale_after_the_probe_timeout | unit |
 | Terminal | SIGTERM ends the loop, screen restored | R60 | tests/scenarios.rs::a_termination_signal_ends_the_loop_and_the_screen_is_given_back; term/kitty/tests/signals/tests.rs::each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_normally | scenario |
 | Terminal | the process ends as the signal after restoring | R60 | src/commands/tests.rs::run_ended_by_a_signal_ends_as_that_signal_after_restoring | unit |
-| Terminal | SIGHUP ends it, screen restored | R60 | term/kitty/tests/signals/tests.rs::each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_normally; scripts/e2e-pty.py::check_closed_stdin | pty |
+| Terminal | SIGHUP ends it, screen restored | R60 | term/kitty/tests/signals/tests.rs::each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_normally; scripts/e2e-pty.py::case_closed_stdin | pty |
 | Terminal | a second signal ends a hung loop | R60 | term/kitty/tests/signals/tests.rs::a_second_signal_ends_a_process_whose_loop_hangs | unit |
-| Terminal | closed stdin ends the program | R60 | scripts/e2e-pty.py::check_closed_stdin; term/tty/tests.rs::spawn_reader_stops_on_a_read_error | pty |
-| Terminal | q restores terminal modes | R60 | scripts/e2e-pty.py::check_main | pty |
+| Terminal | closed stdin ends the program | R60 | scripts/e2e-pty.py::case_closed_stdin; term/tty/tests.rs::spawn_reader_stops_on_a_read_error | pty |
+| Terminal | q restores terminal modes | R60 | scripts/e2e-pty.py::case_launch, case_quit_keys | pty |
 | Terminal | exit after a present error restores the terminal | R60 | src/app/run/tests.rs::a_frame_that_cannot_be_presented_ends_the_loop_with_the_error; term/kitty/tests.rs::drop_writes_leave_and_restores_the_saved_mode | unit |
 | Terminal | exit from the settings screen restores the terminal | R60 | tests/scenarios/terminal.rs::leaving_from_the_settings_screen_restores_the_terminal | scenario |
 | Terminal | exit from inside rename restores the terminal | R60 | tests/scenarios/terminal.rs::leaving_from_inside_rename_restores_the_terminal | scenario |
-| Terminal | exit after a resize restores the terminal | R60 | scripts/e2e-pty.py::check_resize | pty |
+| Terminal | exit after a resize restores the terminal | R60 | scripts/e2e-pty.py::case_resize | pty |
 | Terminal | control characters never reach the terminal | R61 | src/ui/compose/tests.rs::no_control_char_reaches_the_frame_even_for_a_wide_name | unit |
 | Terminal | only changed cells are written | R39 | src/world/scene/tests.rs::a_held_beam_adds_no_changed_cells_while_idle | unit |
 

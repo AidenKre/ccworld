@@ -8,6 +8,7 @@ use crate::ui::labels::TextGrid;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
+mod berthless;
 mod ice;
 mod overlap;
 

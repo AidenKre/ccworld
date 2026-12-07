@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, BufReader, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
@@ -33,8 +34,10 @@ use crate::sys::ensure_private_dir;
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
 
-/// The most bytes of a status line payload read from standard input.
-const MAX_STATUSLINE_INPUT: u64 = 1 << 20;
+/// The most bytes of a status line payload read from standard input and handed on. Bytes
+/// past it are read and dropped, so the writer never meets a broken pipe; the original
+/// command gets only the first `MAX_STATUSLINE_INPUT`.
+const MAX_STATUSLINE_INPUT: u64 = MAX_DRAIN;
 
 /// Everything a command needs from the real world, gathered by `main.rs`.
 pub struct Ctx<'a> {
@@ -123,11 +126,28 @@ fn fail(ctx: &mut Ctx, message: &str) -> u8 {
     1
 }
 
-/// Reads standard input to its end (up to [`MAX_DRAIN`]) and drops it, so the writer never
+/// Reads standard input to its end, up to `limit` bytes, and drops it, so the writer never
 /// meets a broken pipe.
-fn drain(stdin: &mut dyn Read) {
-    match io::copy(&mut stdin.take(MAX_DRAIN), &mut io::sink()) {
+fn drain(stdin: &mut dyn Read, limit: u64) {
+    match io::copy(&mut stdin.take(limit), &mut io::sink()) {
         Ok(_) | Err(_) => {}
+    }
+}
+
+/// A reader that counts the bytes taken from it, so the hook's drain cap covers the step's
+/// reads and the final drain together.
+struct Counted<'a> {
+    /// The reader being counted.
+    inner: &'a mut dyn Read,
+    /// Bytes returned so far.
+    taken: u64,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.taken += n as u64;
+        Ok(n)
     }
 }
 
@@ -198,11 +218,15 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
     let now_ms = (ctx.now_ms)();
     let previous = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
+    let mut stdin = Counted {
+        inner: &mut *ctx.stdin,
+        taken: 0,
+    };
     let caught = panic::catch_unwind(AssertUnwindSafe(|| {
         let ready =
             Paths::from_env(&ctx.env).filter(|p| ensure_private_dir(&p.state_dir, ctx.uid).is_ok());
         let Some(paths) = ready else {
-            drain(ctx.stdin);
+            drain(&mut stdin, MAX_DRAIN);
             return;
         };
         let (events, statusline) = (paths.events_dir(), paths.statusline_dir());
@@ -211,17 +235,19 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
             statusline: &statusline,
             uid: ctx.uid,
         };
-        step(ctx.stdin, &dirs, now_ms);
+        step(&mut stdin, &dirs, now_ms);
     }));
     panic::set_hook(previous);
     caught.ok();
     // After a panic the payload may be unread; Claude Code must not meet a broken pipe.
-    drain(ctx.stdin);
+    let left = MAX_DRAIN.saturating_sub(stdin.taken);
+    drain(&mut stdin, left);
     0
 }
 
 /// Saves the usage in the payload and runs the user's own status line command on it; the
-/// command's exit status is ours, and with no `original` it is 0.
+/// command's exit status is ours, and with no `original` it is 0. A payload over
+/// `MAX_STATUSLINE_INPUT` reaches the command cut there, and what follows is read and dropped.
 fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
     let mut payload = Vec::new();
     // A payload that cannot be read is the same as an empty one to the original command.
@@ -229,6 +255,7 @@ fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
         .take(MAX_STATUSLINE_INPUT)
         .read_to_end(&mut payload)
         .ok();
+    drain(ctx.stdin, MAX_DRAIN);
     let dir = Paths::from_env(&ctx.env).map(|p| p.statusline_dir());
     let original = original.map(|command| Original {
         command,
@@ -277,6 +304,11 @@ fn bench(ctx: &mut Ctx, frames: u32, live_secs: Option<u32>) -> u8 {
         secs,
         ..LiveSpec::default()
     };
+    // `create` fails on a name that exists, so a directory or link another user planted at
+    // the predictable name is never written through nor removed.
+    if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&root) {
+        return fail(ctx, &format!("ccworld: live bench failed: {e}"));
+    }
     let result = run_live(&root, &spec, ctx.stdout);
     remove_all(&root);
     match result {

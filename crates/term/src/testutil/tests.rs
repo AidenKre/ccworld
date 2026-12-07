@@ -207,7 +207,7 @@ fn enter_sets_the_alt_screen_and_modes_and_leave_undoes_them() {
     s.play(ENTER);
     assert!(s.alt_screen());
     assert!(!s.cursor_visible());
-    assert!(s.mode(1004) && s.mode(2048));
+    assert!(s.mode(1004) && s.mode(2048) && s.mode(2004));
     assert!(!s.mode(2026));
     assert_eq!(s.row_text(0), "", "entering the alt screen shows it blank");
     s.play(format!("\x1b[?2026h{}hi", pen(B)).as_bytes());
@@ -216,7 +216,7 @@ fn enter_sets_the_alt_screen_and_modes_and_leave_undoes_them() {
     s.play(LEAVE);
     assert!(!s.alt_screen());
     assert!(s.cursor_visible());
-    assert!(!s.mode(1004) && !s.mode(2048) && !s.mode(2026));
+    assert!(!s.mode(1004) && !s.mode(2048) && !s.mode(2026) && !s.mode(2004));
     assert_eq!(s.row_text(0), "", "the shell's screen is not modelled");
 }
 
