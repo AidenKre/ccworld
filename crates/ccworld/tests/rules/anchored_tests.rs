@@ -1,5 +1,5 @@
-//! Rule 3's count of the ships past twelve, as `+N hidden` in the top bar (R35). The file keeps
-//! its first name, from when only anchored ships dropped.
+//! Rule 3's count of the ships past twelve, as `+N hidden` in the top bar (R35), whatever state
+//! they are in, and the labels rules 2 and 3 expect of ships the cap may hide.
 
 use super::tests::{fails, known, paint, run};
 use super::{Known, State};
