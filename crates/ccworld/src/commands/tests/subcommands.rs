@@ -311,6 +311,32 @@ fn bench_live_runs_in_a_directory_that_is_removed_afterwards() {
 }
 
 #[test]
+fn bench_live_refuses_a_directory_somebody_made_first_and_writes_through_no_link() {
+    let w = World::new();
+    let scratch = w.dir.path().join("scratch");
+    let victim = w.dir.path().join("victim.txt");
+    fs::write(&victim, "precious").unwrap();
+    // The directory name is the pid, so another user can make it ahead of time.
+    let planted = scratch.join(format!("ccworld-bench-{}", std::process::id()));
+    fs::create_dir_all(planted.join("state/events")).unwrap();
+    std::os::unix::fs::symlink(&victim, planted.join("state/events/live-000.jsonl")).unwrap();
+    let mut env = w.env();
+    env.insert("TMPDIR".to_string(), scratch.display().to_string());
+    let done = run_with(
+        env,
+        w.uid,
+        &mut io::empty(),
+        false,
+        &no_terminal,
+        &["bench", "--frames", "1", "--live", "1"],
+    );
+    assert_eq!(text_of(&victim), "precious");
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("live bench failed"), "{}", done.err);
+    assert!(fs::symlink_metadata(&planted).is_ok(), "not ours to remove");
+}
+
+#[test]
 fn bench_live_failure_is_reported_on_stderr() {
     let w = World::new();
     let mut env = w.env();

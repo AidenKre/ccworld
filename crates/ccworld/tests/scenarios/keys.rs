@@ -76,13 +76,14 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `lantern` is top and left, `anchorage` middle and `harbour`
-/// right and low; rows are (from, right, left, up, down).
+/// the edges. In this layout `anchorage` is leftmost, `harbour` is in the
+/// middle and low, and `lantern` is rightmost and top; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
         ("lantern", "anchorage", "harbour", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        // Left wraps to the ship nearest in row (harbour), not the farthest along (lantern).
+        ("anchorage", "harbour", "harbour", "lantern", "harbour"),
         ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
