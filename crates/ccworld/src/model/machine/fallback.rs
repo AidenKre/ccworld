@@ -1,6 +1,7 @@
 //! State rules that do not come from hooks: transcript lines that resolve a prompt, API errors
 //! and the plan limit, the rules for a session with no hook events (R13) and the idle fallback
-//! for one with them (R15). They run after the hook rules of each poll.
+//! for one with them (R15), and the file-based approval of a permission prompt (R12: `waiting`
+//! then `busy` clears the earliest one). They run after the hook rules of each poll.
 //!
 //! An API error is stale once the person or the model moved past it: a real prompt after it,
 //! a turn that began after it, or a rest (`Done`, `Anchored`) the session reached after it.
@@ -274,20 +275,19 @@ fn apply_approval(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     if !t.saw_hooks || t.waiting_seen_ms.is_none_or(|w| w > busy_ms) {
         return;
     }
-    let approved = |b: &super::Block| {
-        matches!(b.reason, BlockReason::Permission { .. }) && b.since_ms < busy_ms
-    };
-    let cleared: Vec<super::Block> = t.blocks.iter().filter(|b| approved(b)).cloned().collect();
-    if cleared.is_empty() {
+    // One flip approves one prompt, the one that has waited longest; a second dialog queued
+    // behind it needs its own `waiting` and `busy`, or it would be hidden while it waits.
+    let earliest = (t.blocks.iter().enumerate())
+        .filter(|(_, b)| matches!(b.reason, BlockReason::Permission { .. }) && b.since_ms < busy_ms)
+        .min_by_key(|(_, b)| b.since_ms)
+        .map(|(i, _)| i);
+    let Some(i) = earliest else {
         return;
-    }
-    t.blocks.retain(|b| !approved(b));
-    // One `waiting` is one approval: the next prompt needs its own.
+    };
+    let cleared = t.blocks.remove(i);
     t.waiting_seen_ms = None;
     // The line of a prompt that lands a poll after its approval must not open it again.
-    for b in cleared {
-        t.answers(&b.agent).add_call(b.call, busy_ms);
-    }
+    t.answers(&cleared.agent).add_call(cleared.call, busy_ms);
     t.settle(Activity::Working, out);
 }
 

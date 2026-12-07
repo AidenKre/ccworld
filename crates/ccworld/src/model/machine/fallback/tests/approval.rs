@@ -108,6 +108,35 @@ fn a_question_stays_when_a_permission_beside_it_is_cleared() {
 }
 
 #[test]
+fn one_waiting_to_busy_clears_only_the_earliest_permission() {
+    let both = "1100 waiting 990 | 1000 PermissionRequest t=Bash, 1010 PermissionRequest t=Edit";
+    check(
+        "one flip",
+        &[both, "5000 busy 4000"],
+        "blocked:Edit:1010",
+        "blocked:Bash:1000",
+    );
+    // The file went back to `waiting` for the second dialog, and its own approval ends it.
+    check(
+        "two flips",
+        &[
+            both,
+            "5000 busy 4000",
+            "6000 waiting 5500",
+            "7000 busy 6500",
+        ],
+        "working",
+        "blocked:Bash:1000",
+    );
+    check(
+        "no second flip",
+        &[both, "5000 busy 4000", "9000 busy 4000"],
+        "blocked:Edit:1010",
+        "blocked:Bash:1000",
+    );
+}
+
+#[test]
 fn a_later_permission_request_blocks_again() {
     check(
         "again",

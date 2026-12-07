@@ -6,7 +6,7 @@ Your Claude Code sessions as a harbour, in a kitty terminal window. One ship per
 
 Running five sessions means five terminal tabs and no way to see which one stopped to ask you something. ccworld puts them in one window. Each session is a ship, and its sails, flag and place say what it is doing. A beam from the lighthouse finds the ship that is waiting for you. The lamp itself turns red only when your plan's limit is hit. Press Enter on a ship to jump to that session's terminal window.
 
-The picture is drawn in text cells, so it runs in a terminal and needs no GUI. Its one third-party dependency is `signal-hook`, which brings `signal-hook-registry`, `libc` and `errno` (`Cargo.lock` also lists `errno`'s Windows bindings, which a macOS or Linux build does not use). The rest is the two crates in this repository, and there is no runtime other than the binary.
+The picture is drawn in text cells, so it runs in a terminal and needs no GUI. Its one third-party dependency is `signal-hook`, which brings `signal-hook-registry`, `libc` and `errno` (`Cargo.lock` also lists `errno`'s Windows bindings, which a macOS or Linux build does not use). The rest is the three crates in this repository (`ccworld`, `ccworld-term` and `ccworld-json`), and there is no runtime other than the binary.
 
 ## What you see
 
@@ -71,7 +71,7 @@ Other commands: `ccworld help` prints the list, `ccworld --version` the version,
 
 **`usage unknown`.** The top bar shows plan usage only from a wrapped status line. Claude Code hands the status line its usage numbers; the wrapper saves them and ccworld reads the newest snapshot. The bar says `usage unknown` when no snapshot has a window that has not yet reset, which is the case before a wrapped status line has run in any session, when you have no status line, or when its input carries no `rate_limits`.
 
-**Notifications on macOS.** When a session needs you or fails, ccworld asks kitty for a desktop notification, only while kitty's window is not focused. macOS shows it only if kitty is allowed under System Settings > Notifications, and a Focus mode can hide it. ccworld cannot tell whether macOS showed it, so a missing permission fails silently. The settings screen turns notifications off.
+**Notifications on macOS.** When a session needs you, fails or hits the plan limit, ccworld asks kitty for a desktop notification, unless that session's own window has focus. macOS shows it only if kitty is allowed under System Settings > Notifications, and a Focus mode can hide it. ccworld cannot tell whether macOS showed it, so a missing permission fails silently. The settings screen turns notifications off.
 
 **Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots), `names.json` (your renames) and `setup/` (the copies `ccworld setup --remove` restores from). Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`). Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
 
@@ -84,8 +84,8 @@ Other commands: `ccworld help` prints the list, `ccworld --version` the version,
 | `CCWORLD_STATE_DIR`, `XDG_STATE_HOME` | The state directory above |
 | `CCWORLD_CONFIG_DIR`, `XDG_CONFIG_HOME` | The settings directory above |
 | `CCWORLD_KITTY_SOCKET`, `KITTY_LISTEN_ON`, `KITTY_PID` | Finding kitty's socket, in that order |
-| `TMPDIR` | Where kitty's `kitty-<pid>` socket is looked for when the two above are not set; `/tmp` if unset |
-| `PATH` | Finding `stty` and `ps` |
+| `TMPDIR` | `/tmp` if unset. Where kitty's `kitty-<pid>` socket is looked for when none of the three above is set, where `ccworld bench` writes, and the first place a probe file is made to learn your user id where `/proc` does not exist (macOS). If it cannot be written, ccworld tries `/tmp` and `/var/tmp` next, so the hooks still work |
+| `PATH` | Finding the programs ccworld starts by name: `ps`, `stty` (then `/bin/stty`), `date`, and `sh`, which runs your own status line |
 
 A relative path in any of the directory variables is ignored.
 
