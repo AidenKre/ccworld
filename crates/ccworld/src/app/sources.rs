@@ -148,9 +148,14 @@ impl Sources {
         let events = self.events.poll(now_ms, &live);
         for e in &events {
             force_probe |= e.event == "SessionEnd";
-            self.note_transcript_path(&e.session_id, e.transcript_path.as_deref());
         }
         self.probe_liveness(now_ms, force_probe);
+        // After the probe: before it `alive` can still be empty, and a path held for a session
+        // that is not live would outlive it (R60: structures bounded by live sessions).
+        let live = self.live_ids();
+        for e in events.iter().filter(|e| live.contains(&e.session_id)) {
+            self.note_transcript_path(&e.session_id, e.transcript_path.as_deref());
+        }
         let mut transcripts = BTreeMap::new();
         if files_due || force_probe {
             self.follow_transcripts(now_ms, &mut transcripts);
