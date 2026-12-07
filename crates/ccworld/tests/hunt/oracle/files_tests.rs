@@ -1,7 +1,7 @@
 //! Tests of what the oracle says about the steps that reshape the files around a session.
 
 use super::slot::FIND_TICKS;
-use super::tests::tick;
+use super::tests::{play, tick};
 use super::*;
 use crate::steps::{EvShape, Stray};
 
@@ -148,4 +148,25 @@ fn a_restart_lost_to_a_tear_soon_after_a_crash_ends_the_oracle() {
     late.step(&again);
     assert_eq!(late.lost_because(), None);
     assert_eq!(late.state_of(0), Some(State::Idle));
+}
+
+/// Hunt seed 890219: after the clock stepped back between two events of a session, a restarted
+/// app replays them in stamp order (R12, R17), where the live app took them as they came.
+#[test]
+fn a_restart_after_events_stamped_out_of_order_ends_the_oracle() {
+    let mut o = Oracle::new((136, 40));
+    play(
+        &mut o,
+        &[start(), hook(Ev::Prompt), Step::Jump(-1), start()],
+    );
+    assert_eq!(o.lost_because(), None);
+    o.step(&Step::Restart);
+    assert!(o.lost_because().is_some_and(|w| w.contains("order")));
+    let mut calm = Oracle::new((136, 40));
+    play(
+        &mut calm,
+        &[start(), hook(Ev::Prompt), Step::Jump(1), start()],
+    );
+    calm.step(&Step::Restart);
+    assert_eq!(calm.lost_because(), None);
 }

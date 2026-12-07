@@ -164,3 +164,21 @@ fn a_restart_lost_to_a_torn_line_right_after_a_crash_may_show_the_old_state() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+/// Hunt seed 890219: the clock steps back between a prompt and a restart of the session, then
+/// ccworld restarts and replays the two events in stamp order.
+#[test]
+fn a_restart_after_events_stamped_out_of_order_breaks_no_rule() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Jump(-1),
+        Step::Start { slot: 0, name: 0 },
+        Step::Restart,
+        Step::Wait(10_001),
+    ];
+    assert_eq!(run_case(&steps), None);
+}

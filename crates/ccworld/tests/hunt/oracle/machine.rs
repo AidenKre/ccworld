@@ -156,6 +156,8 @@ pub(crate) struct Machine {
     /// landed meanwhile that its outcome depends on.
     clear_at: Option<u64>,
     raced: bool,
+    /// Whether an event came stamped before one already applied.
+    unordered: bool,
     /// Time of the newest hook event, and of the newest busy status written.
     newest: u64,
     last_event: Option<u64>,
@@ -185,6 +187,7 @@ impl Machine {
             pending_rate: None,
             clear_at: None,
             raced: false,
+            unordered: false,
             newest: 0,
             last_event: None,
             since: 0,
@@ -204,6 +207,12 @@ impl Machine {
     /// Whether a plan limit holds the session.
     pub(crate) fn held(&self) -> bool {
         self.limit_until.is_some()
+    }
+
+    /// Whether an event came stamped before one already applied, as after the clock stepped
+    /// back: a replay at startup (R17) takes them in stamp order (R12), not as they came.
+    pub(crate) fn unordered(&self) -> bool {
+        self.unordered
     }
 
     /// Whether a rate limit waits for its minute.
@@ -249,6 +258,7 @@ impl Machine {
 
     /// Applies one hook event (R12).
     pub(crate) fn apply(&mut self, ev: Event) {
+        self.unordered |= self.last_event.is_some_and(|e| ev.ts < e);
         self.newest = self.newest.max(ev.ts);
         self.last_event = Some(self.last_event.unwrap_or(0).max(ev.ts));
         match ev.kind {

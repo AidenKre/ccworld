@@ -26,6 +26,9 @@ impl Oracle {
                 why = Some("events queued for a session that was not there are read again");
             }
             let Some(m) = s.m.as_mut() else { continue };
+            if m.unordered() {
+                why = Some("events stamped out of order are replayed in stamp order (R12)");
+            }
             if m.rate_pending() {
                 why = Some("a rate limit's minute ran when ccworld restarted");
             }
