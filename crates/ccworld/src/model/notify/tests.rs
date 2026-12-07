@@ -175,15 +175,35 @@ fn prune_caps_dead_keys_and_keeps_live() {
 }
 
 #[test]
-fn prune_never_drops_live_keys_beyond_cap() {
+fn prune_keeps_the_newest_key_of_each_live_session_apart() {
+    let mut n = Notifier::new(0);
+    let v = view(&[("a", 1), ("b", 2)]);
+    let sent = [
+        blocked("a", 1),
+        blocked("b", 1),
+        blocked("a", 2),
+        blocked("b", 2),
+    ];
+    n.decide(&sent, &v);
+    n.prune(&["a".to_string(), "b".to_string()]);
+    assert_eq!(n.keys_len(), 2 * KEEP_LIVE_KEYS);
+    assert_eq!(n.decide(&[blocked("a", 2), blocked("b", 2)], &v).len(), 0);
+    assert_eq!(n.decide(&[blocked("a", 1)], &v).len(), 1);
+}
+
+#[test]
+fn prune_bounds_a_live_sessions_keys_to_its_newest() {
     let mut n = Notifier::new(0);
     let v = view(&[("live", 1)]);
     let ts: Vec<Transition> = (1..=300).map(|i| blocked("live", i)).collect();
     n.decide(&ts, &v);
     n.prune(&["live".to_string()]);
-    assert_eq!(n.keys_len(), 300);
+    assert_eq!(n.keys_len(), KEEP_LIVE_KEYS);
+    // The newest key survives, so a repeat of it is still not sent.
+    assert_eq!(n.decide(&[blocked("live", 300)], &v).len(), 0);
+    assert_eq!(n.decide(&[blocked("live", 301)], &v).len(), 1);
     n.prune(&[]);
-    assert_eq!(n.keys_len(), KEEP_KEYS);
+    assert_eq!(n.keys_len(), KEEP_LIVE_KEYS + 1);
 }
 
 #[test]

@@ -122,10 +122,11 @@ fn hit_limit(
     now_ms: u64,
     out: &mut Vec<Transition>,
 ) {
+    // A lifted limit still explains the StopFailure that is waiting on it.
+    t.pending_rate_limit = None;
     if now_ms >= reset_ms(quota.resets_at_s) {
         return;
     }
-    t.pending_rate_limit = None;
     if t.plan_limit.as_ref().map(|l| l.resets_at_s) != Some(quota.resets_at_s) {
         let limit = PlanLimit {
             window: quota.window.clone(),
@@ -154,7 +155,10 @@ fn apply_pending_rate_limit(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>
         let reply = f.output.last().is_some_and(|(ts, _)| *ts > ts_ms);
         reply || f.last_unblock_ms.is_some_and(|u| u > ts_ms)
     });
-    if moved_on || matches!(t.activity, Activity::Limited { .. }) {
+    // Any state that began after the rate limit and is not Working (a turn end, a newer error,
+    // a restarted session) means the person or the session moved on.
+    let settled = t.activity.since_ms().is_some_and(|since| since > ts_ms);
+    if moved_on || settled || matches!(t.activity, Activity::Limited { .. }) {
         t.pending_rate_limit = None;
     } else if s.now_ms >= ts_ms.saturating_add(RATE_LIMIT_SILENCE_MS) {
         t.pending_rate_limit = None;

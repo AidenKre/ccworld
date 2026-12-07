@@ -10,6 +10,8 @@ mod tests;
 #[cfg(test)]
 mod tests_clear;
 #[cfg(test)]
+mod tests_edges;
+#[cfg(test)]
 mod tests_late;
 #[cfg(test)]
 mod tests_parallel;
@@ -210,10 +212,13 @@ impl Tracker {
     }
 
     /// After replaying old events on startup: a `Done` that began before `cutoff_ms` becomes
-    /// `Anchored` from `now_ms`, so old turns do not ask for attention again.
-    pub fn settle_replayed(&mut self, cutoff_ms: u64, now_ms: u64) {
-        if matches!(self.activity, Activity::Done { since_ms } if since_ms < cutoff_ms) {
-            self.activity = Activity::Anchored { since_ms: now_ms };
+    /// `Anchored` from the time the turn ended, so old turns do not ask for attention again
+    /// and the ship cap still sees how long each has been idle.
+    pub fn settle_replayed(&mut self, cutoff_ms: u64) {
+        if let Activity::Done { since_ms } = self.activity
+            && since_ms < cutoff_ms
+        {
+            self.activity = Activity::Anchored { since_ms };
         }
     }
 
