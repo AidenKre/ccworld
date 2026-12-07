@@ -8,11 +8,13 @@ use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
 use std::ffi::OsString;
 use std::hash::{BuildHasher, Hasher};
+use std::path::Path;
 
 use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
 
 use crate::claude::settings_gen::run_record::prepare;
-use crate::claude::settings_gen::{HookCommands, Profile, generate};
+use crate::claude::settings_gen::{Profile, generate};
+use crate::hook;
 use crate::paths::Paths;
 use crate::procs::probe_starts;
 use crate::sys::{ensure_private_dir, write_atomic};
@@ -26,19 +28,23 @@ const MARK: &str = "ccworld_keeper";
 /// The settings file the keeper is started with, in the state directory.
 const SETTINGS: &str = "keeper-settings.json";
 
-/// The variables of ccworld's own environment the keeper's tab is given, since a new tab
-/// has the terminal's: where programs are, and where Claude Code and ccworld keep files.
-const PASSED_ON: [&str; 6] = [
+/// The variables of ccworld's own environment the keeper's tab is given as they are, since a
+/// new tab has the terminal's: where programs are, and where Claude Code and ccworld keep
+/// their configuration.
+const PASSED_ON: [&str; 4] = [
     "PATH",
     "CLAUDE_CONFIG_DIR",
-    "CCWORLD_STATE_DIR",
     "CCWORLD_CONFIG_DIR",
-    "XDG_STATE_HOME",
     "XDG_CONFIG_HOME",
 ];
 
+/// Where the keeper's hooks look for ccworld's state. The tab is given the directory this
+/// ccworld resolved, however it did: a hook that looked elsewhere would find no record of
+/// this run and honour no saved approval.
+const STATE_DIR: &str = "CCWORLD_STATE_DIR";
+
 /// The profile used for each field the settings file does not give: its directory is
-/// `keeper` in ccworld's configuration directory (docs/decisions/0032).
+/// `keeper` in ccworld's configuration directory (docs/decisions/0034).
 pub fn builtin_profile(paths: &Paths) -> Profile {
     Profile::new(paths.config_dir.join("keeper"))
 }
@@ -59,8 +65,8 @@ pub struct Keeper<'a> {
     pub uid: u32,
     /// Whether `/proc` answers process questions.
     pub proc_exists: bool,
-    /// The commands of the keeper's hooks.
-    pub hooks: &'a HookCommands,
+    /// The running ccworld, which the keeper's hooks run.
+    pub exe: &'a Path,
     /// Focuses or opens the tab.
     pub open_tab: OpenTab<'a>,
 }
@@ -102,7 +108,8 @@ impl Keeper<'_> {
             let shown = directory.display();
             return Err(format!("the keeper's directory does not exist: {shown}"));
         }
-        let launch = generate(profile, self.hooks).map_err(|refused| refused.to_string())?;
+        let hooks = hook::keeper::commands(self.exe, directory)?;
+        let launch = generate(profile, &hooks).map_err(|refused| refused.to_string())?;
         let (state_dir, ps) = (&self.paths.state_dir, program("ps"));
         let probe =
             |pids: &[u32], now_s| probe_starts(pids, now_s, self.proc_exists, ps.as_deref());
@@ -123,10 +130,14 @@ impl Keeper<'_> {
         let mut args = launch.command_args(&settings);
         // Ahead of the profile's extra arguments, after which `--` would make it text.
         args.splice(2..2, ["--session-id", &session].map(OsString::from));
-        let env = PASSED_ON
+        let mut env: Vec<(String, String)> = PASSED_ON
             .iter()
             .filter_map(|&name| Some((name.to_string(), self.env.get(name)?.clone())))
             .collect();
+        let state = state_dir
+            .to_str()
+            .ok_or("the state directory's path is not UTF-8")?;
+        env.push((STATE_DIR.to_string(), state.to_string()));
         Ok(TabProgram {
             session,
             program: claude,

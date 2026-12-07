@@ -1,4 +1,4 @@
-# 0032. The keeper's tab is found by a window variable and a record of what was launched
+# 0033. The keeper's tab is found by a window variable and a record of what was launched
 
 Date: 2026-12-07
 Status: accepted
@@ -8,8 +8,7 @@ Status: accepted
 Pressing the key twice must not start two keepers, and a leftover window must not count as a
 live one (0025). A window's title is set by the program in it. Claude Code's session file
 appears some time after the program starts and takes a new session id on `/clear`, so it does
-not say reliably whether a tab is the keeper's. The built-in profile's directory was open
-(0031).
+not say reliably whether a tab is the keeper's.
 
 ## Decision
 
@@ -22,9 +21,6 @@ A tab is live when its variable holds the recorded id, its process is the record
 that process still runs. A live tab is focused. With none, a recorded process that still runs
 elsewhere stops the launch; otherwise every window carrying the variable is closed and a new
 tab is opened. Only the kitty ccworld runs in is asked.
-
-The built-in profile's directory is `keeper` in ccworld's configuration directory, made on the
-first launch. A directory the user named is never made.
 
 ## Alternatives
 
@@ -39,5 +35,5 @@ first launch. A directory the user named is never made.
 
 The record needs no reading of Claude Code's files and works through a restart of ccworld. If
 it is lost while a keeper runs, the next press closes that keeper's window and opens another.
-Two ccworlds with different state directories do the same to each other. Another terminal
-needs its own way to mark a tab.
+Two ccworlds with different state directories do not see each other's keeper, and each closes
+the other's window. Another terminal needs its own way to mark a tab.

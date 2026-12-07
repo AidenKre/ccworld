@@ -1,6 +1,6 @@
 //! One marked tab, opened once and focused after that. The window is marked with a user
 //! variable holding its session's id, and a record in a state directory says which process
-//! was started for that session (docs/decisions/0032).
+//! was started for that session (docs/decisions/0033).
 //!
 //! Must not know: the app's types, or what the program in the tab is.
 
@@ -103,7 +103,8 @@ impl fmt::Display for Reason {
 /// `plan` is called only when a tab is to be opened, and its error is [`Reason::Refused`] with
 /// nothing closed or opened. An exclusive lock in `state_dir` is held from the check to the
 /// launch, across processes, so two quick calls open one tab; a second call waits for the
-/// first. Nothing is done or written for a terminal that cannot be commanded.
+/// first. Nothing is done or written for a terminal that cannot be commanded. It waits for
+/// several remote calls, so it does not belong on the frame path.
 pub fn open_or_focus(
     request: &TabRequest,
     plan: &mut dyn FnMut() -> Result<TabProgram, String>,

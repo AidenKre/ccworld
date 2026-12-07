@@ -9,13 +9,14 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 const ALLOW: &str = r#"{"permissions":{"allow":["SendMessage","Read"]}}"#;
+const NOW: u64 = 1_700_000_000_000;
 
 struct World {
     tmp: TempDir,
     paths: Paths,
     env: BTreeMap<String, String>,
     uid: u32,
-    hooks: HookCommands,
+    exe: PathBuf,
 }
 
 fn text(path: &Path) -> String {
@@ -37,17 +38,12 @@ impl World {
         ]);
         let paths = Paths::from_env(&env).unwrap();
         let uid = fs::metadata(tmp.path()).unwrap().uid();
-        let hooks = HookCommands {
-            approval: "approve".to_string(),
-            status: "status".to_string(),
-            send_record: "record".to_string(),
-        };
         World {
             tmp,
             paths,
             env,
             uid,
-            hooks,
+            exe: PathBuf::from("/opt/tools/ccworld"),
         }
     }
 
@@ -64,7 +60,7 @@ impl World {
             env: &self.env,
             uid: self.uid,
             proc_exists: false,
-            hooks: &self.hooks,
+            exe: &self.exe,
             open_tab,
         }
     }
@@ -81,7 +77,7 @@ impl World {
                 *asked.borrow_mut() = Some(plan().map_err(Reason::Refused)?);
                 Ok(Outcome::Opened)
             };
-        let result = self.keeper(&open_tab).open_or_focus(profile, 1_000);
+        let result = self.keeper(&open_tab).open_or_focus(profile, NOW);
         (result, asked.into_inner())
     }
 
@@ -110,7 +106,8 @@ fn claude_is_started_by_absolute_path_with_the_generated_arguments() {
     let program = program.unwrap();
     assert_eq!(program.program, w.tmp.path().join("bin/claude"));
     assert_eq!(program.directory, profile.directory);
-    let launch = generate(&profile, &w.hooks).unwrap();
+    let hooks = hook::keeper::commands(&w.exe, &profile.directory).unwrap();
+    let launch = generate(&profile, &hooks).unwrap();
     let mut want = launch.command_args(&w.settings());
     want.insert(2, "--session-id".into());
     want.insert(3, program.session.as_str().into());
@@ -132,6 +129,68 @@ fn a_users_double_dash_does_not_swallow_the_session_id() {
 }
 
 #[test]
+fn every_launch_is_given_ccworlds_own_hooks_for_its_directory() {
+    let w = World::new();
+    let mut profile = w.profile();
+    for safety in [true, false] {
+        profile.safety = safety;
+        w.open(&profile).1.unwrap();
+        let settings = fs::read_to_string(w.settings()).unwrap();
+        let directory = profile.directory.display();
+        let approval = format!("'/opt/tools/ccworld' keeper-hook approval '{directory}'");
+        assert_eq!(settings.contains(&approval), safety, "{settings}");
+        for which in ["status", "sent"] {
+            let command = format!("'/opt/tools/ccworld' keeper-hook {which}");
+            assert!(settings.contains(&command), "{settings}");
+        }
+    }
+}
+
+#[test]
+fn a_ccworld_whose_path_cannot_go_into_a_hook_launches_nothing() {
+    let mut w = World::new();
+    w.exe = PathBuf::from("/opt/it's/ccworld");
+    assert_eq!(
+        w.refusal(&w.profile()),
+        "the path of ccworld holds a quote or a control character"
+    );
+}
+
+#[test]
+fn the_keepers_hooks_find_the_state_and_honour_an_approval_saved_there() {
+    let mut w = World::new();
+    let state_home = text(&w.tmp.path().join("xdg"));
+    w.env.insert("XDG_STATE_HOME".to_string(), state_home);
+    // The real `ps` is wanted: the record of this run is written only if it can be asked.
+    let path = format!("{}:/bin:/usr/bin", text(&w.tmp.path().join("bin")));
+    w.env.insert("PATH".to_string(), path);
+    w.paths = Paths::from_env(&w.env).unwrap();
+    let profile = w.profile();
+    let program = w.open(&profile).1.unwrap();
+
+    // The tab's environment is the terminal's, which knows nothing of `XDG_STATE_HOME`.
+    let mut tab: BTreeMap<String, String> = program.env.into_iter().collect();
+    tab.insert("HOME".to_string(), w.env["HOME"].clone());
+    let hooks_see = Paths::from_env(&tab).unwrap().state_dir;
+    assert_eq!(hooks_see, w.tmp.path().join("xdg/ccworld"));
+
+    // "Don't ask again", chosen after the launch.
+    w.tmp.write("work/.claude/settings.local.json", ALLOW);
+    let ps = find_program("ps", Some("/bin:/usr/bin"), &|p| p.is_file());
+    let probe = |pids: &[u32], now_s| probe_starts(pids, now_s, false, ps.as_deref());
+    let mut send: &[u8] = br#"{"tool_name":"SendMessage"}"#;
+    let answer = hook::keeper::approval(
+        &mut send,
+        &hooks_see,
+        w.uid,
+        &profile.directory,
+        NOW,
+        &probe,
+    );
+    assert!(answer.is_some());
+}
+
+#[test]
 fn the_tab_is_given_the_path_and_the_directories_but_nothing_else() {
     let mut w = World::new();
     w.env
@@ -141,6 +200,7 @@ fn the_tab_is_given_the_path_and_the_directories_but_nothing_else() {
     let want = vec![
         ("PATH".to_string(), w.env["PATH"].clone()),
         ("CLAUDE_CONFIG_DIR".to_string(), "/srv/claude".to_string()),
+        ("CCWORLD_STATE_DIR".to_string(), text(&w.paths.state_dir)),
     ];
     assert_eq!(program.env, want);
 }
