@@ -280,6 +280,38 @@ fn run_ended_by_a_signal_ends_as_that_signal_after_restoring() {
 }
 
 #[test]
+fn run_takes_over_a_stale_run_record_and_removes_it_before_ending() {
+    for signo in [None, Some(15)] {
+        let w = World::new();
+        ensure_private_dir(&w.state(), w.uid).unwrap();
+        let record = w.state().join("keeper-run.json");
+        fs::write(&record, r#"{"pid":999999,"start_s":1,"written_ms":1}"#).unwrap();
+        let shared = script(quit_after_one_tick());
+        shared.term.borrow_mut().signalled = signo;
+        let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(shared.clone())) };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let left_at_signal = Cell::new(None);
+        let mut ctx = Ctx {
+            env: w.env(),
+            stdin: &mut io::empty(),
+            stdout: &mut out,
+            stderr: &mut err,
+            now_ms: &|| 1_700_000_000_000,
+            exe: PathBuf::new(),
+            uid: w.uid,
+            stdin_tty: true,
+            stdout_tty: true,
+            proc_exists: false,
+            open: &open,
+            end_by_signal: &|_| left_at_signal.set(Some(record.exists())),
+        };
+        run_args(&[], &mut ctx);
+        assert!(!record.exists(), "{signo:?}");
+        assert_eq!(left_at_signal.get(), signo.map(|_| false));
+    }
+}
+
+#[test]
 fn run_not_ended_by_a_signal_does_not_end_the_process() {
     let w = World::new();
     let done = run_on_terminal(&w, &script(quit_after_one_tick()));

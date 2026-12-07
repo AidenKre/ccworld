@@ -19,6 +19,7 @@ use crate::app::state::{App, AppParts};
 use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
+use crate::claude::settings_gen::run_record::{prepare, quit, this_process};
 use crate::cli::{Command, USAGE, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, run_hook};
@@ -192,6 +193,15 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     };
     let started = (ctx.now_ms)();
     let (date, ps) = (program(&ctx.env, "date"), program(&ctx.env, "ps"));
+    let proc_exists = ctx.proc_exists;
+    let own_ps = ps.clone();
+    let starts =
+        move |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, own_ps.as_deref());
+    // Approvals the keeper saved count only while this record names a live ccworld. No keeper
+    // profile can be configured yet, so there is no directory whose rule file to expire.
+    let (state_dir, keepers) = (paths.state_dir.clone(), Vec::new());
+    let me = this_process(std::process::id(), started, &starts);
+    prepare(&state_dir, me, &keepers, started, &starts);
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
@@ -203,7 +213,6 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
-    let proc_exists = ctx.proc_exists;
     let probe: Probe =
         Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
@@ -214,6 +223,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     // The terminal goes back to the person before anything is written to standard error. The
     // signal handlers stay registered, so a second signal still ends the process.
     drop(term);
+    // Before a signal is passed on, which ends the process.
+    if let Some(me) = me {
+        quit(&state_dir, me, &keepers);
+    }
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),
         Ok(()) => signalled.map_or(0, |signo| {
