@@ -25,6 +25,9 @@ pub(super) struct Slot {
     pub(super) want: u32,
     /// Ticks the session has been in a picture that draws it, up to the time it needs to sail in.
     pub(super) drawn: u32,
+    /// Ticks the session has been there, up to [`FIND_TICKS`]: until then the app may not have
+    /// found it, so a picture drawn meanwhile may not have had its ship.
+    pub(super) found: u32,
     /// The states the session showed during the window.
     pub(super) seen: Vec<State>,
     /// Whether the session was not there when the window opened.
@@ -59,6 +62,7 @@ impl Slot {
             wait: 0,
             want: 0,
             drawn: 0,
+            found: 0,
             seen: Vec::new(),
             came: false,
             torn: false,
