@@ -94,15 +94,53 @@ fn a_question_or_a_plan_is_never_cleared_by_the_file() {
     );
 }
 
+const BOTH: &str =
+    "1100 waiting 990 | 900 PreToolUse t=AskUserQuestion i=q1, 1000 PermissionRequest t=Bash";
+
 #[test]
-fn a_question_stays_when_a_permission_beside_it_is_cleared() {
+fn a_flip_behind_an_open_question_clears_no_permission_beside_it() {
+    // The `waiting` was the question's, which no flip answers: the permission still waits.
     check(
         "both",
-        &[
-            "1100 waiting 990 | 900 PreToolUse t=AskUserQuestion i=q1, 1000 PermissionRequest t=Bash",
-            "5000 busy 4000",
-        ],
+        &[BOTH, "5000 busy 4000"],
         "blocked:question:900",
+        "blocked:question:900",
+    );
+    check(
+        "answered",
+        &[
+            BOTH,
+            "5000 busy 4000",
+            "6000 busy 4000 | 5500 PostToolUse t=AskUserQuestion i=q1",
+        ],
+        "blocked:Bash:1000",
+        "blocked:question:900",
+    );
+}
+
+#[test]
+fn a_busy_status_spends_the_waiting_even_when_it_clears_nothing() {
+    check(
+        "spent",
+        &[
+            BOTH,
+            "5000 busy 4000",
+            "6000 busy 4000 | 5500 PostToolUse t=AskUserQuestion i=q1",
+            "8000 busy 7000",
+        ],
+        "blocked:Bash:1000",
+        "blocked:question:900",
+    );
+    check(
+        "its own flip",
+        &[
+            BOTH,
+            "5000 busy 4000",
+            "6000 busy 4000 | 5500 PostToolUse t=AskUserQuestion i=q1",
+            "7000 waiting 6500",
+            "8000 busy 7500",
+        ],
+        "working",
         "blocked:question:900",
     );
 }
