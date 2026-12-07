@@ -90,7 +90,10 @@ fn a_notice_never_overwrites_the_bar() {
 fn a_notice_with_too_little_room_is_dropped_whole() {
     let v = widest_bar();
     let bar = text(&top_bar(&v, NOW_MS, &utc));
-    let cols = u16::try_from(bar.chars().count()).unwrap() + 2 + 3 + MIN_NOTICE_COLS - 1;
+    // The bar starts at column 1 and the panel's border takes the last column (2 in all); the
+    // notice keeps 3 blank columns from the bar, then needs MIN_NOTICE_COLS.
+    let (padding, gap) = (2, 3);
+    let cols = u16::try_from(bar.chars().count()).unwrap() + padding + gap + MIN_NOTICE_COLS - 1;
     let row = row_of(&v, cols, ROWS, &[NO_HOOKS.to_string()]);
     assert!(row.starts_with(&format!(".{bar}")), "{row}");
     assert!(!row.contains("no hooks"), "{row}");
