@@ -1,5 +1,5 @@
 //! The approval Claude Code saves when "don't ask again" is chosen on a keeper's send: where
-//! that file is, and how an entry from an earlier run is taken out of it.
+//! that file is, whether it holds the approval, and how it is taken out.
 //!
 //! Must not know: which processes are running, or how the keeper is started.
 
@@ -16,17 +16,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// The most bytes read of a `.git` or `commondir` file, which hold one path.
 const MAX_POINTER: u64 = 64 << 10;
 
-/// What [`expire`] did with a rule file.
+/// What was done with a rule file this run had not yet cleared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cleanup {
     /// There is no file.
     Absent,
     /// The file holds no `SendMessage` allow rule.
     Unchanged,
-    /// The rule is there and was left: the file was modified after the cutoff.
-    Newer,
     /// The rule was taken out.
     Removed,
+    /// This run had cleared the file before, so it was not looked at.
+    Kept,
 }
 
 /// The file Claude Code saves a keeper's approval in, for a session started in `directory`:
@@ -80,25 +80,43 @@ fn pointer(path: &Path) -> Option<String> {
     Some(text.trim_end_matches(['\r', '\n']).to_string())
 }
 
-/// Takes every allow entry equal to `SendMessage` out of the rule file at `path`.
+/// Takes every allow entry equal to `SendMessage` out of the rule file at `path`, however old.
 ///
-/// With `written_ms`, only from a file not modified since then (milliseconds since the epoch);
-/// with `None`, whatever its age. The file is rewritten only when an entry is removed, then
-/// pretty-printed with every other rule and key kept (docs/decisions/0007).
+/// The file is rewritten only when an entry is removed, then pretty-printed with every other
+/// rule and key kept (docs/decisions/0007). Never returns [`Cleanup::Kept`].
 ///
 /// `Err`, writing nothing, when the file cannot be read, is not a JSON object, has a key twice
 /// in one object, or cannot be replaced.
-pub fn expire(path: &Path, written_ms: Option<u64>) -> io::Result<Cleanup> {
-    // Looked at before the read, so a write between the two makes the file look older than it
-    // is and the rule goes: the user is asked again.
-    let modified = fs::metadata(path).and_then(|meta| meta.modified());
+pub fn expire(path: &Path) -> io::Result<Cleanup> {
+    let Some((bytes, mut value)) = read_rules(path)? else {
+        return Ok(Cleanup::Absent);
+    };
+    if !remove_rule(&mut value) {
+        return Ok(Cleanup::Unchanged);
+    }
+    let mut text = value.to_pretty();
+    text.push('\n');
+    write_settings(path, Some(&bytes), text.as_bytes())?;
+    Ok(Cleanup::Removed)
+}
+
+/// When the rule file at `path` was last modified, in milliseconds since the epoch, if it
+/// holds the allow rule. `None` also when anything about it cannot be read.
+pub(super) fn allowed_since(path: &Path) -> Option<u64> {
+    let modified = fs::metadata(path).and_then(|meta| meta.modified()).ok()?;
+    let (_, mut value) = read_rules(path).ok()??;
+    remove_rule(&mut value).then(|| millis(modified))
+}
+
+/// The bytes and value of the rule file at `path`; `None` if there is none.
+fn read_rules(path: &Path) -> io::Result<Option<(Vec<u8>, Value)>> {
     let Some(bytes) = read_capped_bytes(path, MAX_SETTINGS)? else {
         if fs::symlink_metadata(path).is_ok() {
             return Err(invalid("it is too large or not a regular file"));
         }
-        return Ok(Cleanup::Absent);
+        return Ok(None);
     };
-    let mut value = std::str::from_utf8(&bytes)
+    let value = std::str::from_utf8(&bytes)
         .ok()
         .and_then(|text| ccworld_json::parse(text).ok())
         .filter(|value| value.as_object().is_some())
@@ -106,18 +124,7 @@ pub fn expire(path: &Path, written_ms: Option<u64>) -> io::Result<Cleanup> {
     if value.duplicate_keys() {
         return Err(invalid("it has the same key twice in one object"));
     }
-    if !remove_rule(&mut value) {
-        return Ok(Cleanup::Unchanged);
-    }
-    if let Some(cutoff) = written_ms
-        && millis(modified?) > cutoff
-    {
-        return Ok(Cleanup::Newer);
-    }
-    let mut text = value.to_pretty();
-    text.push('\n');
-    write_settings(path, Some(&bytes), text.as_bytes())?;
-    Ok(Cleanup::Removed)
+    Ok(Some((bytes, value)))
 }
 
 fn invalid(reason: &str) -> io::Error {

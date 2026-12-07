@@ -16,6 +16,8 @@ struct Shared {
     term: Rc<RefCell<FakeTerminal>>,
     log: Rc<RefCell<Vec<&'static str>>>,
     live: Rc<()>,
+    /// A file written when a frame is shown, for another process to see.
+    shown: Option<PathBuf>,
 }
 
 impl Terminal for Shared {
@@ -31,6 +33,9 @@ impl Terminal for Shared {
     fn present(&mut self, f: &Frame) -> io::Result<()> {
         if self.term.borrow().remote.as_deref() == Some("break") {
             return Err(io::Error::other("screen gone"));
+        }
+        if let Some(shown) = &self.shown {
+            fs::write(shown, "")?;
         }
         self.term.borrow_mut().present(f)
     }
@@ -168,6 +173,7 @@ fn script(inputs: Vec<Vec<Input>>) -> Shared {
         })),
         log: Rc::default(),
         live: Rc::default(),
+        shown: None,
     }
 }
 
@@ -285,7 +291,7 @@ fn run_takes_over_a_stale_run_record_and_removes_it_before_ending() {
         let w = World::new();
         ensure_private_dir(&w.state(), w.uid).unwrap();
         let record = w.state().join("keeper-run.json");
-        fs::write(&record, r#"{"pid":999999,"start_s":1,"written_ms":1}"#).unwrap();
+        fs::write(&record, r#"{"pid":99999,"start_s":1,"written_ms":1}"#).unwrap();
         let shared = script(quit_after_one_tick());
         shared.term.borrow_mut().signalled = signo;
         let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(shared.clone())) };
@@ -308,6 +314,58 @@ fn run_takes_over_a_stale_run_record_and_removes_it_before_ending() {
         run_args(&[], &mut ctx);
         assert!(!record.exists(), "{signo:?}");
         assert_eq!(left_at_signal.get(), signo.map(|_| false));
+    }
+}
+
+const STALE: &str = r#"{"pid":99999,"start_s":1,"written_ms":1}"#;
+
+/// A `ps` that notes each call in `calls`, then runs `body` with `$d` the world's directory.
+fn stand_in_ps(w: &World, body: &str) -> BTreeMap<String, String> {
+    let d = w.dir.path().display();
+    let script = format!("#!/bin/sh\nd='{d}'\necho \"$@\" >> \"$d/calls\"\n{body}\n");
+    let ps = w.dir.write("bin/ps", &script);
+    fs::set_permissions(&ps, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut env = w.env();
+    env.insert("PATH".to_string(), format!("{d}/bin"));
+    env
+}
+
+#[test]
+fn the_first_frame_does_not_wait_for_ps_which_is_asked_once() {
+    let w = World::new();
+    // Answers only once a frame is on screen: a probe made before it runs into its deadline.
+    let env = stand_in_ps(
+        &w,
+        r#"while [ ! -e "$d/frame" ]; do /bin/sleep 0.01; done
+echo "${4%%,*} 00:05""#,
+    );
+    ensure_private_dir(&w.state(), w.uid).unwrap();
+    let record = w.state().join("keeper-run.json");
+    fs::write(&record, STALE).unwrap();
+    let mut shared = script(quit_after_one_tick());
+    shared.shown = Some(w.dir.path().join("frame"));
+    let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(shared.clone())) };
+    run_with(env, w.uid, &mut io::empty(), true, &open, &[]);
+    // Taken over and then removed on the way out, so `ps` did answer: after the frame.
+    assert!(!record.exists());
+    let calls = crate::sys::read_capped(&w.dir.path().join("calls"), 4096);
+    let want = format!("-o pid=,etime= -p {},99999\n", std::process::id());
+    assert_eq!(calls.unwrap().unwrap(), want);
+}
+
+#[test]
+fn a_failed_or_slow_probe_leaves_an_existing_record_alone() {
+    for body in ["exit 1", "exec /bin/sleep 5"] {
+        let w = World::new();
+        let env = stand_in_ps(&w, body);
+        ensure_private_dir(&w.state(), w.uid).unwrap();
+        let record = w.state().join("keeper-run.json");
+        fs::write(&record, STALE).unwrap();
+        let shared = script(quit_after_one_tick());
+        let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(shared.clone())) };
+        run_with(env, w.uid, &mut io::empty(), true, &open, &[]);
+        let left = crate::sys::read_capped(&record, 4096).unwrap();
+        assert_eq!(left.as_deref(), Some(STALE), "{body}");
     }
 }
 

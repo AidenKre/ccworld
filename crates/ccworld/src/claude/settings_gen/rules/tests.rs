@@ -162,28 +162,13 @@ const CLEANED: &str = r#"{
 "#;
 
 #[test]
-fn an_older_rule_is_removed_and_everything_else_kept() {
+fn the_rule_is_removed_however_new_and_everything_else_kept() {
     let (dir, _) = scratch();
     let path = rule_at(&dir, MIXED, 4_999);
-    assert_eq!(expire(&path, Some(5_000)).unwrap(), Cleanup::Removed);
+    assert_eq!(allowed_since(&path), Some(4_999));
+    assert_eq!(expire(&path).unwrap(), Cleanup::Removed);
     assert_eq!(text(&path), CLEANED);
-}
-
-#[test]
-fn a_file_modified_in_the_same_millisecond_loses_the_rule() {
-    let (dir, _) = scratch();
-    let path = rule_at(&dir, MIXED, 5_000);
-    assert_eq!(expire(&path, Some(5_000)).unwrap(), Cleanup::Removed);
-}
-
-#[test]
-fn a_newer_rule_survives_unless_there_is_no_cutoff() {
-    let (dir, _) = scratch();
-    let path = rule_at(&dir, MIXED, 5_001);
-    assert_eq!(expire(&path, Some(5_000)).unwrap(), Cleanup::Newer);
-    assert_eq!(text(&path), MIXED);
-    assert_eq!(expire(&path, None).unwrap(), Cleanup::Removed);
-    assert_eq!(text(&path), CLEANED);
+    assert_eq!(allowed_since(&path), None);
 }
 
 #[test]
@@ -196,10 +181,8 @@ fn a_file_with_no_stale_rule_is_unchanged_byte_for_byte() {
         "{}",
     ] {
         let path = rule_at(&dir, odd, 1);
-        for cutoff in [Some(5_000), None] {
-            assert_eq!(expire(&path, cutoff).unwrap(), Cleanup::Unchanged);
-            assert_eq!(text(&path), odd);
-        }
+        assert_eq!(expire(&path).unwrap(), Cleanup::Unchanged);
+        assert_eq!(text(&path), odd);
     }
 }
 
@@ -207,7 +190,7 @@ fn a_file_with_no_stale_rule_is_unchanged_byte_for_byte() {
 fn an_absent_file_is_not_created() {
     let (dir, _) = scratch();
     let path = dir.path().join(RULE);
-    assert_eq!(expire(&path, None).unwrap(), Cleanup::Absent);
+    assert_eq!(expire(&path).unwrap(), Cleanup::Absent);
     assert!(!dir.path().join(".claude").exists());
 }
 
@@ -221,7 +204,7 @@ fn a_file_that_is_not_a_json_object_is_reported_and_left() {
         "{\"permissions\":{\"allow\":[]},\"permissions\":{\"allow\":[\"SendMessage\"]}}",
     ] {
         let path = rule_at(&dir, bad, 1);
-        let error = expire(&path, None).unwrap_err();
+        let error = expire(&path).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidData, "{bad:?}");
         assert_eq!(text(&path), bad);
     }
@@ -232,12 +215,12 @@ fn an_unreadable_file_is_reported() {
     let (dir, _) = scratch();
     let path = dir.path().join(RULE);
     fs::create_dir_all(&path).unwrap();
-    let error = expire(&path, None).unwrap_err();
+    let error = expire(&path).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidData);
 
     let looped = dir.path().join("looped.json");
     symlink(&looped, &looped).unwrap();
-    assert!(expire(&looped, None).is_err());
+    assert!(expire(&looped).is_err());
 }
 
 #[test]
@@ -245,7 +228,7 @@ fn a_file_that_cannot_be_replaced_is_reported_and_left() {
     let (dir, _) = scratch();
     let path = rule_at(&dir, MIXED, 1);
     fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
-    let error = expire(&path, None).unwrap_err();
+    let error = expire(&path).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     assert_eq!(text(&path), MIXED);
 }

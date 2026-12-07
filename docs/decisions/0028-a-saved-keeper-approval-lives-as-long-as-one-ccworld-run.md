@@ -14,14 +14,14 @@ saved rules belong to the ccworld now running.
 `keeper-run.json` in the state directory, mode 0600:
 
 ```json
-{"pid":0,"start_s":0,"written_ms":0}
+{"pid":0,"start_s":0,"written_ms":0,"cleared":[""]}
 ```
 
 `pid` and `start_s` name the ccworld that wrote it; it is live only while `procs::alive`
-accepts the pair. `written_ms` is when it was written, in milliseconds since the epoch. A live
-record is never rewritten. A rule file not modified since `written_ms` is from before the run,
-and its `SendMessage` allow is removed at start and before the keeper is launched. The owner
-removes the allow and the record when it quits. Whatever honours a rule needs a live record.
+accepts the pair. `written_ms` is when it was written, in milliseconds since the epoch.
+`cleared` lists the rule files this run has cleared (0030). A live record keeps its owner and
+time. The owner removes the record when it quits, and the `SendMessage` allow from every
+cleared file. A rule is honoured only with a live record, as 0030 says.
 
 ## Alternatives
 
@@ -32,4 +32,4 @@ removes the allow and the record when it quits. Whatever honours a rule needs a 
 
 A crash leaves a record that is not live, so nothing is honoured until a ccworld starts again.
 When the owning window quits, the others have no record until one of them launches the keeper,
-so until then every send is asked about. The age test is the whole file's, not the rule's.
+so until then every send is asked about.
