@@ -472,6 +472,7 @@ impl Oracle {
                 entered |= m.state.is_event();
             }
         }
+        self.count_capped();
         if let Some(why) = why {
             self.lose(why);
         }

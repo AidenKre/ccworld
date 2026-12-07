@@ -1,9 +1,9 @@
 //! Tests of what the oracle does with the terminal's own steps: raw bytes, resize storms,
-//! faults and clicks.
+//! faults and clicks, and of the time it gives a ship to sail in.
 
 use super::tests::tick;
 use super::*;
-use crate::steps::{Fault, FocusMode};
+use crate::steps::{Ev, Fault, FocusMode};
 
 fn start(slot: u8) -> Step {
     Step::Start { slot, name: slot }
@@ -219,4 +219,25 @@ fn a_window_that_stays_too_small_never_speaks() {
     o.step(&Step::Resize(60, 20));
     o.step(&Step::Resize(100, 30));
     assert!(o.known().is_none());
+}
+
+#[test]
+fn a_ship_the_cap_may_have_hidden_is_given_the_time_to_sail_in() {
+    // `n` sessions at anchor, then the first goes to work: with thirteen it was one the cap of
+    // twelve may have hidden, and working it surely has a place, so it sails in.
+    let settles_after = |n: u8| {
+        let mut o = Oracle::new((136, 40));
+        let starts: Vec<Step> = (0..n).map(start).collect();
+        known_after(&mut o, &starts);
+        o.step(&Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        });
+        (1..60).find(|_| {
+            tick(&mut o);
+            o.known().is_some_and(|k| k[0].settled)
+        })
+    };
+    assert_eq!(settles_after(12), Some(HOOK_TICKS));
+    assert_eq!(settles_after(13), Some(HOOK_TICKS + SAIL_TICKS));
 }

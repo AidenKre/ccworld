@@ -13,7 +13,7 @@ mod notice_tests;
 mod place;
 #[cfg(test)]
 mod set_tests;
-mod shown;
+pub(crate) mod shown;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

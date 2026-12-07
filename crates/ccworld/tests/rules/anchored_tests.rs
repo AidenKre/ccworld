@@ -72,24 +72,70 @@ fn twelve_and(state: State) -> Vec<Known> {
 
 #[test]
 fn rule_3_a_ship_past_twelve_is_counted_in_any_state() {
-    // The ship that goes is a working one if the thirteenth is finished, or the thirteenth if it
-    // is limited; either way the bar counts one.
+    // A finished or limited thirteenth ranks below twelve working ships, so it is the one
+    // hidden: the bar counts it and no label may name it.
     for (state, word) in [(State::Limit, "limit"), (State::Done, "done")] {
         let k = twelve_and(state);
-        let ship = format!("ship12 {word}");
         let need = u8::from(state == State::Done);
         let counted = format!("13 sessions · {need} need you · +1 hidden");
-        let rows = [(0, counted.as_str()), (4, ship.as_str())];
-        assert_eq!(run(&[paint(&rows)], Some(&k)), Ok(()), "{state:?}");
+        let bar = [(0, counted.as_str())];
+        assert_eq!(run(&[paint(&bar)], Some(&k)), Ok(()), "{state:?}");
         let silent = format!("13 sessions · {need} need you");
-        let rows = [(0, silent.as_str()), (4, ship.as_str())];
         fails(
-            run(&[paint(&rows)], Some(&k)),
+            run(&[paint(&[(0, silent.as_str())])], Some(&k)),
             "rule 3: top bar says 0 hidden",
         );
+        let ship = format!("ship12 {word}");
+        fails(
+            run(&[paint(&[bar[0], (4, ship.as_str())])], Some(&k)),
+            "rule 3: \"ship12\" is hidden past twelve but its label says",
+        );
     }
-    // A label may be missing for a ship that is not drawn, so none is demanded past twelve.
-    let k = twelve_and(State::Done);
+}
+
+#[test]
+fn rule_3_a_ship_the_cap_surely_draws_keeps_its_label_past_twelve() {
+    // One finished ship and twelve at anchor: the cut falls among the anchored ones.
+    let mut k: Vec<Known> = (0..13)
+        .map(|i| Known::sure(&format!("ship{i}"), State::Idle, false))
+        .collect();
+    k[0].state = State::Done;
     let bar = "13 sessions · 1 need you · +1 hidden";
+    assert_eq!(
+        run(&[paint(&[(0, bar), (4, "ship0 done")])], Some(&k)),
+        Ok(())
+    );
+    fails(
+        run(&[paint(&[(0, bar)])], Some(&k)),
+        "rule 3: \"ship0\" is Done but no label says so",
+    );
+    // Eleven working and two finished: either finished ship may be the hidden one, so neither
+    // label is demanded.
+    let mut k = twelve_and(State::Done);
+    k[11].state = State::Done;
+    let bar = "13 sessions · 2 need you · +1 hidden";
+    assert_eq!(
+        run(&[paint(&[(0, bar), (4, "ship11 done")])], Some(&k)),
+        Ok(())
+    );
+}
+
+#[test]
+fn rule_2_a_blocked_ship_the_cap_may_hide_needs_no_label() {
+    // Eight blocked and five in error rank alike, so any of them may be the one hidden.
+    let mut k: Vec<Known> = (0..13)
+        .map(|i| Known::sure(&format!("ship{i}"), State::Blocked, false))
+        .collect();
+    for s in &mut k[8..] {
+        s.state = State::Error;
+    }
+    let bar = "13 sessions · 13 need you · +1 hidden";
     assert_eq!(run(&[paint(&[(0, bar)])], Some(&k)), Ok(()));
+    // With an idle thirteenth instead, every blocked ship is drawn and keeps its label.
+    k[12].state = State::Idle;
+    let bar = "13 sessions · 12 need you · +1 hidden";
+    fails(
+        run(&[paint(&[(0, bar)])], Some(&k)),
+        "rule 2: blocked \"ship0\" has no blocked label",
+    );
 }

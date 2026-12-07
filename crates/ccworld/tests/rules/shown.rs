@@ -134,14 +134,14 @@ fn panel_row(screen: &Screen, at: Rect) -> String {
     u16::try_from(at.panel()).map_or_else(|_| String::new(), |r| screen.row_text(r))
 }
 
-/// Rule 2: a blocked session shows its ship's label with what it waits for and, when selected,
-/// the panel says so.
+/// Rule 2: a blocked session the cap surely draws shows its ship's label with what it waits for
+/// and, when selected, the panel says so.
 pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Result<(), String> {
     let rows = picture_rows(screen, at);
-    for k in known
-        .iter()
-        .filter(|k| k.firm() && k.state == State::Blocked)
-    {
+    for (i, k) in known.iter().enumerate() {
+        if !k.firm() || k.state != State::Blocked || cap_draws(i, known) != Some(true) {
+            continue;
+        }
         let labelled = rows.iter().any(|r| has_word(r, &k.name, k.state));
         if !labelled {
             return Err(format!("rule 2: blocked {:?} has no blocked label", k.name));
@@ -183,7 +183,8 @@ fn count_before(text: &str, noun: &str) -> Option<usize> {
 }
 
 /// Rule 3: the ship's label, the panel and the top bar tell the same story, and the top bar's
-/// totals are the sessions the model has.
+/// totals are the sessions the model has. Past twelve, a label is demanded only of a ship the
+/// cap surely draws, and a ship it surely hides must have none.
 pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<(), String> {
     let bar = u16::try_from(at.row).map_or_else(|_| String::new(), |r| screen.row_text(r));
     let ((few, many), (need_few, need_many)) = ranges(known);
@@ -201,7 +202,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
     }
     hidden_counted(&bar, known)?;
     let rows = picture_rows(screen, at);
-    for k in known {
+    for (i, k) in known.iter().enumerate() {
         if !k.firm() {
             let wrong = ALL_WORDS.iter().find(|w| {
                 let said = format!("{} {w}", k.name);
@@ -216,19 +217,25 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
             }
             continue;
         }
-        if k.state.label_words().is_empty() {
+        let drawn = cap_draws(i, known);
+        if k.state.label_words().is_empty() || drawn == Some(false) {
             let wrong = ALL_WORDS.iter().find(|w| {
                 let said = format!("{} {w}", k.name);
                 rows.iter().any(|r| r.contains(&said))
             });
             if let Some(w) = wrong {
+                let is = if drawn == Some(false) {
+                    "hidden past twelve".to_string()
+                } else {
+                    format!("{:?}", k.state)
+                };
                 return Err(format!(
-                    "rule 3: {:?} is {:?} but its label says {w}",
-                    k.name, k.state
+                    "rule 3: {:?} is {is} but its label says {w}",
+                    k.name
                 ));
             }
         } else if k.state != State::Blocked
-            && known.len() <= MAX_SHIPS
+            && drawn == Some(true)
             && !rows.iter().any(|r| has_word(r, &k.name, k.state))
         {
             return Err(format!(
@@ -249,12 +256,60 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
 /// The most ships the sea shows (R35).
 const MAX_SHIPS: usize = 12;
 
+/// How the cap keeps a state, as the app ranks it (R35): Blocked and Error are kept first, then
+/// Working, then Done, then Idle and Limit. The cap hides the ships of the highest rank.
+fn keep_rank(state: State) -> u8 {
+    match state {
+        State::Blocked | State::Error => 0,
+        State::Working => 1,
+        State::Done => 2,
+        State::Idle | State::Limit => 3,
+    }
+}
+
+/// Whether the cap of twelve (R35), if `known[i]` is there, surely draws it (`Some(true)`),
+/// surely hides it (`Some(false)`), or cannot be told from the states alone (`None`): within a
+/// rank the app hides the longest idle first, which the rules do not see. A ship is hidden when
+/// fewer ships than the cap leaves out rank below it, so the count is bounded over every state
+/// each session may be in and over the sessions that may not be there.
+pub(crate) fn cap_draws(i: usize, known: &[Known]) -> Option<bool> {
+    let k = &known[i];
+    let most_out = known.len().saturating_sub(MAX_SHIPS);
+    let least_out = known
+        .iter()
+        .filter(|o| !o.maybe)
+        .count()
+        .saturating_sub(MAX_SHIPS);
+    let ranks = |o: &Known| o.states().map(keep_rank).collect::<Vec<u8>>();
+    let mine = ranks(k);
+    let (best, worst) = (mine.iter().min()?, mine.iter().max()?);
+    let others = || {
+        known
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .map(|(_, o)| o)
+    };
+    let surely_below = others()
+        .filter(|o| !o.maybe && ranks(o).iter().all(|r| r > worst))
+        .count();
+    let maybe_below = others()
+        .filter(|o| ranks(o).iter().any(|r| r >= best))
+        .count();
+    if surely_below >= most_out {
+        Some(true)
+    } else if maybe_below < least_out {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// Rule 3, R35: past twelve ships the rest are not drawn, and the top bar counts them as
 /// `+N hidden`. Judged when every session is settled: the bar then says exactly the ships past
 /// twelve, whatever state they are in, and nothing when there are twelve or fewer. The count does
 /// not depend on the zones: a full zone (R31) changes where ships are drawn, not how many the
-/// cap leaves out. With more than twelve ships a label may be missing, so only a label that
-/// says the wrong thing is judged.
+/// cap leaves out. Which ships go is judged by `cap_draws`.
 fn hidden_counted(bar: &str, known: &[Known]) -> Result<(), String> {
     if !known.iter().all(Known::firm) {
         return Ok(());

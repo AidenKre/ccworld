@@ -21,6 +21,8 @@ pub(super) struct Slot {
     pub(super) want: u32,
     /// Ticks the session has been in a picture that draws it, up to the time it needs to sail in.
     pub(super) drawn: u32,
+    /// What the cap of twelve (R35) did with the ship at the last tick.
+    pub(super) cap: Cap,
     /// The states the session showed during the window.
     pub(super) seen: Vec<State>,
     /// Whether the session was not there when the window opened.
@@ -55,6 +57,7 @@ impl Slot {
             wait: 0,
             want: 0,
             drawn: 0,
+            cap: Cap::Draws,
             seen: Vec::new(),
             came: false,
             torn: false,
@@ -82,6 +85,15 @@ impl Slot {
         }
         all
     }
+}
+
+/// What the cap of twelve (R35) does with a slot's ship.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Cap {
+    /// The ship surely has a place, or there is none.
+    Draws,
+    /// The ship may be one the cap leaves out.
+    MayHide,
 }
 
 /// Whether a slot ever had a session, and whether its process lives.
