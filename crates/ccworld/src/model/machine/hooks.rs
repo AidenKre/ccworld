@@ -2,6 +2,7 @@
 //!
 //! Prompts are held per agent, and one closes only on evidence that it resolved: the blocked
 //! call's own result, its agent stopping, a new prompt, the end of the turn or a new session.
+//! The session file turning `busy` after `waiting` also closes a permission prompt, in `fallback`.
 //! Events that merely show the session is busy (a subagent starting, a compaction) leave a
 //! prompt open, because a parallel subagent can be busy while another waits.
 //!
