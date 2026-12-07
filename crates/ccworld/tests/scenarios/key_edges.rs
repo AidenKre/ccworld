@@ -219,12 +219,12 @@ fn a_name_of_only_blank_or_invisible_characters_clears_the_rename() {
     }
 }
 
-/// R43: the 24-character limit counts characters, not bytes or cells, and bidi controls typed
-/// into a name are dropped from what is saved.
+/// R43: the 24-cell limit counts cells, not bytes or characters, and bidi controls typed into a
+/// name are dropped from what is saved.
 #[test]
 fn the_limit_counts_characters_and_controls_are_not_saved() {
     let wide = "港".repeat(30);
-    assert_eq!(saved(&wide), Some("港".repeat(24)));
+    assert_eq!(saved(&wide), Some("港".repeat(12)));
     let emoji = "🚢".repeat(30);
     assert_eq!(saved(&emoji).map(|n| n.chars().count()), Some(24));
     assert_eq!(saved("a\u{202e}b\u{1b}c"), Some("abc".to_string()));
