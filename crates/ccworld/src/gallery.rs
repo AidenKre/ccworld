@@ -21,6 +21,8 @@ mod fleet_draw;
 mod font;
 mod frost;
 mod gif;
+#[cfg(test)]
+mod holds;
 mod hud;
 mod ice;
 mod labels;

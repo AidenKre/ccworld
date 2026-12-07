@@ -134,31 +134,6 @@ fn fewer_sails_show_less_canvas() {
 }
 
 #[test]
-fn a_flag_adds_pixels_of_its_colour_and_none_adds_none() {
-    for rig in RIGS {
-        let plain = ship_sprite(30, &look(rig));
-        let flagged = ShipLook {
-            flag: Some(FLAG_BLOCKED),
-            ..look(rig)
-        };
-        assert_eq!(count(&plain, FLAG_BLOCKED), 0);
-        assert_eq!(
-            count(&ship_sprite(30, &flagged), FLAG_BLOCKED),
-            20,
-            "5 by 4"
-        );
-        let small = ShipLook {
-            flag: Some(FLAG_ERROR),
-            ..look(rig)
-        };
-        assert_eq!(count(&ship_sprite(12, &small), FLAG_ERROR), 6, "3 by 2");
-        assert_eq!(count(&ship_sprite(20, &small), FLAG_ERROR), 12, "4 by 3");
-    }
-    assert_ne!(FLAG_BLOCKED, FLAG_ERROR);
-    assert_eq!(FLAG_ERROR, Rgb::new(220, 40, 40));
-}
-
-#[test]
 fn the_masthead_lantern_sits_above_every_hull_pixel() {
     for rig in RIGS {
         let plain = ship_sprite(30, &look(rig));
@@ -226,7 +201,7 @@ fn pinned(rig: Rig) -> ShipSprite {
 #[test]
 fn the_ship_rig_at_length_30_is_pinned() {
     let s = pinned(Rig::Ship);
-    assert_eq!(s.sprite.checksum(), 14_669_300_150_590_086_184);
+    assert_eq!(s.sprite.checksum(), 18_387_544_953_691_824_392);
     assert_eq!(s.sprite.get(18, 33), Some(Rgb::new(55, 34, 24)), "keel");
     assert_eq!(
         s.sprite.get(25, 26),
@@ -243,7 +218,7 @@ fn the_ship_rig_at_length_30_is_pinned() {
 #[test]
 fn the_brig_rig_at_length_30_is_pinned() {
     let s = pinned(Rig::Brig);
-    assert_eq!(s.sprite.checksum(), 6_554_264_560_849_078_465);
+    assert_eq!(s.sprite.checksum(), 14_569_670_136_679_481_146);
     assert_eq!(s.sprite.get(18, 30), Some(Rgb::new(55, 34, 24)), "keel");
     assert_eq!(
         s.sprite.get(23, 23),
@@ -260,7 +235,7 @@ fn the_brig_rig_at_length_30_is_pinned() {
 #[test]
 fn the_sloop_rig_at_length_30_is_pinned() {
     let s = pinned(Rig::Sloop);
-    assert_eq!(s.sprite.checksum(), 3_336_819_796_856_991_638);
+    assert_eq!(s.sprite.checksum(), 14_167_440_515_103_983_177);
     assert_eq!(s.sprite.get(18, 32), Some(Rgb::new(55, 34, 24)), "keel");
     assert_eq!(
         s.sprite.get(18, 25),
@@ -323,9 +298,26 @@ fn the_sloop_flies_a_mainsail_aft_of_its_mast_and_no_yards() {
         s.sprite.get(m.x - 3, row).is_some_and(cloth_px),
         "mainsail aft"
     );
-    let yard =
-        (m.x - 4..m.x + 5).filter(|&x| s.sprite.get(x, m.top + 2) == Some(Rgb::new(58, 40, 30)));
-    assert_eq!(yard.count(), 1, "only the mast is wood there");
+    let wood = Some(Rgb::new(58, 40, 30));
+    // The gaff is wood on a diagonal that runs aft from the mast over three rows; the bow
+    // side of the mast has no yard on those rows.
+    let w = pct(d.l, 34).max(3);
+    let y1 = m.top + pct(m.base - m.top, 14);
+    let gaff = |xs: std::ops::Range<i32>| {
+        (y1..=y1 + 2)
+            .flat_map(|y| xs.clone().map(move |x| (x, y)))
+            .filter(|&(x, y)| s.sprite.get(x, y) == wood)
+            .count()
+    };
+    assert_eq!(s.sprite.get(m.x - 1, y1), wood, "the gaff's throat");
+    assert_eq!(s.sprite.get(m.x - w, y1 + 2), wood, "the gaff's peak");
+    assert_eq!(gaff(m.x - w..m.x), usize::try_from(w).unwrap_or(0));
+    assert_eq!(gaff(m.x + 1..m.x + 6), 0, "no yard on the bow side");
+    assert_eq!(gaff(m.x..m.x + 1), 3, "only the mast");
+    // The boom lies under the foot.
+    let foot = d.far_at(m.x) - 2;
+    let boom = (m.x - w - 1..m.x).filter(|&x| s.sprite.get(x, foot + 1) == wood);
+    assert_eq!(boom.count(), usize::try_from(w + 1).unwrap_or(0));
 }
 
 #[test]
@@ -350,9 +342,9 @@ fn every_length_18_ship_is_pinned() {
     assert_eq!(
         sums,
         [
-            7_106_961_183_064_456_499,
-            16_116_163_627_062_194_011,
-            927_256_400_946_198_667
+            11_566_253_057_699_990_758,
+            17_582_105_395_208_568_585,
+            17_702_107_692_573_652_114
         ]
     );
 }
@@ -362,3 +354,5 @@ fn the_gallery_entries_are_registered() {
     let names: Vec<&str> = crate::gallery::registry().iter().map(|e| e.name).collect();
     assert!(names.contains(&"ship-rigs") && names.contains(&"ship-gunports"));
 }
+
+mod flags;
