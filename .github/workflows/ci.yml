@@ -84,10 +84,17 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
 
+      # Cargo starts every test binary through prlimit, which caps its address space (and that
+      # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its
+      # own allocation and aborts, so cargo-mutants counts it caught and goes on. Without the cap
+      # such a mutant filled the 16 GB runner, twice, and the runner stopped answering. No core
+      # dump: writing one kept a 4 GiB process alive past the test timeout. The largest test
+      # binary measured 2 GiB; the compiler and cargo-mutants are not capped. docs/decisions/0025.
       - name: make mutants, one shard
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
