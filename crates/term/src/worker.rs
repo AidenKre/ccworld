@@ -1,6 +1,7 @@
 //! Runs kitty remote calls on a worker thread, so a frame never waits on a socket: window
-//! switches and the focused-window check, each under one overall deadline, with every pid's
-//! kitty environment read once and kept while the pid is asked about.
+//! switches and the focused-window check, each under one overall deadline. A focus check
+//! reads each pid's kitty environment once and keeps it while the pid is asked about; a
+//! switch always reads it again and stores what it read.
 //!
 //! Every session is reached through its own kitty instance (`locate::instance_socket`), and
 //! through the main socket only when its own cannot be used. A failed focus check silences
@@ -177,7 +178,8 @@ struct State {
     status: Arc<Mutex<Option<String>>>,
     /// Shared with `Worker::ask_focused`.
     in_flight: Arc<AtomicBool>,
-    /// Each pid's kitty environment, kept while the pid is in every focus check.
+    /// Each pid's kitty environment, written by a focus check or a switch and kept while the pid
+    /// is in every focus check.
     envs: HashMap<u32, KittyEnv>,
     /// How long the next failed focus check silences focus checks.
     backoff: Duration,
@@ -219,7 +221,8 @@ impl State {
         }
     }
 
-    /// `pid`'s kitty environment, read on first use only.
+    /// `pid`'s kitty environment for a focus check: the one kept by an earlier check or switch,
+    /// else read now.
     fn env(&mut self, pid: u32) -> KittyEnv {
         let procs = self.parts.procs.as_ref();
         self.envs
