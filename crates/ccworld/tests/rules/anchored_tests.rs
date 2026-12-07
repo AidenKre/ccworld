@@ -77,7 +77,7 @@ fn rule_3_a_ship_past_twelve_is_counted_in_any_state() {
     for (state, word) in [(State::Limit, "limit"), (State::Done, "done")] {
         let k = twelve_and(state);
         let ship = format!("ship12 {word}");
-        let need = if state == State::Done { 1 } else { 0 };
+        let need = u8::from(state == State::Done);
         let counted = format!("13 sessions · {need} need you · +1 hidden");
         let rows = [(0, counted.as_str()), (4, ship.as_str())];
         assert_eq!(run(&[paint(&rows)], Some(&k)), Ok(()), "{state:?}");
