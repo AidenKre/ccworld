@@ -231,6 +231,14 @@ impl Machine {
         }
     }
 
+    /// A state that began at `ts`, after a rate limit, ends the limit's wait: the session
+    /// moved on (R14).
+    fn moved_on(&mut self, ts: u64) {
+        if self.pending_rate.is_some_and(|p| ts > p) {
+            self.pending_rate = None;
+        }
+    }
+
     /// Closes the prompts of the agents `pick` selects, but not those opened after `ts`: an
     /// event stamped before a prompt never clears it (R12).
     fn close(&mut self, ts: u64, pick: impl Fn(Agent) -> bool) {
@@ -241,6 +249,7 @@ impl Machine {
         if self.answered[at(agent)].covers(call, ts) {
             return;
         }
+        let first = self.blocks.is_empty();
         match self
             .blocks
             .iter_mut()
@@ -252,6 +261,12 @@ impl Machine {
                 since: ts,
                 call,
             }),
+        }
+        // A prompt the main agent opens on its own is a state that began after the limit; one
+        // that joins older prompts shows the earliest, which the limit's minute then closes (see
+        // `tick`). A subagent's prompt is not said (the hook refuses it while a minute runs).
+        if first && agent == Agent::Main {
+            self.moved_on(ts);
         }
         self.state = State::Blocked;
     }
@@ -302,6 +317,7 @@ impl Machine {
                 self.close(ev.ts, |_| true);
                 if self.settle(State::Idle) {
                     self.answered = [Answers::default(), Answers::default()];
+                    self.moved_on(ev.ts);
                 }
             }
             Kind::Stop(background) => {
@@ -312,6 +328,7 @@ impl Machine {
                 } else {
                     self.close(ev.ts, |_| true);
                     if self.settle(State::Done) {
+                        self.moved_on(ev.ts);
                         self.since = ev.ts;
                         self.answered = [Answers::default(), Answers::default()];
                         self.answered[0].ended = Some(ev.ts);
@@ -322,6 +339,7 @@ impl Machine {
                 self.answered[0].ended = Some(self.answered[0].ended.unwrap_or(0).max(ev.ts));
                 self.close(ev.ts, |_| true);
                 if self.settle(State::Error) {
+                    self.moved_on(ev.ts);
                     self.since = ev.ts;
                 }
             }
@@ -405,6 +423,9 @@ impl Machine {
             && now >= p.saturating_add(RATE_SILENCE_MS)
         {
             self.pending_rate = None;
+            // The hook's StopFailure clears the prompts older than itself, as it does at once
+            // when no rate limit is involved (R12).
+            self.close(p, |_| true);
             self.settle(State::Error);
         }
         if self.state == State::Working

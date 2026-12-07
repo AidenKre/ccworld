@@ -9,6 +9,7 @@
 //!
 //! Must not know: files, the app or the screen.
 
+mod files;
 mod ice;
 mod machine;
 mod names;
@@ -202,45 +203,6 @@ impl Oracle {
         self.slots.get(usize::from(slot))?.state()
     }
 
-    /// A session file written by a step: a status, or damage. A damaged file leaves the
-    /// session out of the next scan; a good one for a slot with no session brings one back,
-    /// with what the app makes of a file and the events queued for it, which is not said.
-    fn file(&mut self, slot: u8, kind: FileKind) {
-        let now = self.now;
-        let Some(s) = self.slots.get_mut(usize::from(slot)) else {
-            return self.lose("a session beyond the sixteen had its file rewritten");
-        };
-        match (kind, s.m.as_mut()) {
-            (FileKind::Busy | FileKind::Idle, Some(m)) => {
-                m.file(kind == FileKind::Idle, now);
-            }
-            (FileKind::Busy | FileKind::Idle, None) if s.life != Life::Dead => {
-                self.lose("a vanished session came back");
-            }
-            (FileKind::Torn(_) | FileKind::Garbage(_), Some(_)) => {
-                self.leave(usize::from(slot), DAMAGE_TICKS);
-            }
-            _ => {}
-        }
-    }
-
-    /// The session in `slot` leaves the app, but may stay on the screen for `ticks`.
-    fn leave(&mut self, slot: usize, ticks: u32) {
-        let s = &mut self.slots[slot];
-        let states = s.shown();
-        if let Some(m) = s.m.take() {
-            let inherits = m.rate_pending() || m.state == State::Limit;
-            self.ghosts.push(Ghost {
-                slot,
-                name: s.name,
-                ticks,
-                inherits,
-                states,
-            });
-            self.ended(slot, ticks);
-        }
-    }
-
     /// A transcript line came for `slot`.
     fn transcript(&mut self, slot: u8, line: Line) {
         let now = self.now;
@@ -332,12 +294,21 @@ impl Oracle {
         // between them: the event is then stamped after the start, and R12 orders events by
         // (ts, append), so the app applies it to the new session. The model does not follow that
         // replay.
-        if std::mem::take(&mut s.queued) > now {
+        let queued = std::mem::take(&mut s.queued);
+        if queued > now {
             return self.lose("an event queued before the clock stepped back is replayed (R12 order) onto the start; not modelled");
         }
         // The start event is lost on a torn line; the session file still says idle, which only
         // matches what a session that had no earlier state shows.
-        let lost = std::mem::take(&mut s.torn) && s.m.is_some();
+        let torn = std::mem::take(&mut s.torn);
+        // Events queued before the session was there are read once it is, and it is the start
+        // event that would have closed what they opened; with it lost they stand.
+        if torn && s.m.is_none() && queued > 0 {
+            return self.lose(
+                "an event queued before the start is read after a start lost to a torn line",
+            );
+        }
+        let lost = torn && s.m.is_some();
         let renamed = s.m.is_some() && s.name != name;
         // A session that starts again in another working directory has another transcript, which
         // may not hold the limit line.
@@ -421,6 +392,11 @@ impl Oracle {
         if m.state == State::Limit && kind == Kind::FailRate {
             return self.lose("a rate limit came for a session held by its plan limit");
         }
+        // R14 names a newer line in the main transcript, and a subagent's prompt writes none.
+        if m.rate_pending() && agent != Agent::Main && matches!(kind, Kind::Block(_)) {
+            return self
+                .lose("R14 does not say whether a subagent's prompt ends a rate limit's minute");
+        }
         m.apply(Event {
             ts: now,
             agent,
@@ -489,6 +465,8 @@ mod limit_tests;
 mod names_tests;
 #[cfg(test)]
 mod overlay_tests;
+#[cfg(test)]
+mod rate_tests;
 #[cfg(test)]
 mod term_tests;
 #[cfg(test)]
