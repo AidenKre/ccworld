@@ -1,5 +1,5 @@
 //! Reads the JSON a Claude Code hook receives and keeps small cleaned fields,
-//! and the transcript path exactly as sent.
+//! and the transcript path exactly as sent or not at all.
 //!
 //! Must not know: state rules, pixels.
 
@@ -7,7 +7,7 @@ use std::path::Path;
 
 use ccworld_json::{Value, parse};
 
-use crate::events::{EventLine, is_token, valid_session_id};
+use crate::events::{EventLine, MAX_TRANSCRIPT, is_token, valid_session_id};
 use crate::text::clean;
 
 /// Whether `text` is JSON the parser accepts, whatever it says.
@@ -24,7 +24,8 @@ pub fn is_json(text: &str) -> bool {
 /// [`summarize_tool`]'s line, or a notification's `message`, or a failure's
 /// `error_details`, becomes `detail`. Every string kept has been through [`clean`] except
 /// `transcript_path`, which is kept exactly as sent (emoji and combining marks included) or
-/// dropped when it holds a control character; it names a file and must never be drawn.
+/// dropped when it holds a control character or has more than [`MAX_TRANSCRIPT`] chars; it
+/// names a file, so it is never altered or cut, and never drawn.
 #[must_use]
 pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
     let root = parse(text).ok()?;
@@ -61,7 +62,9 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         transcript_path: root
             .get("transcript_path")
             .and_then(Value::as_str)
-            .filter(|path| !path.chars().any(char::is_control))
+            .filter(|path| {
+                path.chars().count() <= MAX_TRANSCRIPT && !path.chars().any(char::is_control)
+            })
             .map(str::to_string),
     })
 }

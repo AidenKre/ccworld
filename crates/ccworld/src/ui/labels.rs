@@ -160,11 +160,11 @@ fn to_u16(v: i32) -> u16 {
 /// The column a label of `len` cells starts at beside its hull, and the row it would like.
 fn anchor(b: &LabelBox, len: u16, cell: (i32, i32)) -> (u16, i32) {
     let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
-    let col = to_u16((b.x0 / cell.0 + 1).clamp(0, max_col));
+    let col = to_u16((b.x0 / cell.0).saturating_add(1).clamp(0, max_col));
     let base = if b.above {
-        b.top / cell.1 - 1
+        (b.top / cell.1).saturating_sub(1)
     } else {
-        b.waterline / cell.1 + 1
+        (b.waterline / cell.1).saturating_add(1)
     }
     .clamp(FIRST_ROW, LAST_ROW);
     (col, base)
@@ -235,8 +235,8 @@ pub fn place_labels(
 /// Draws the selection brackets around a ship's box in the `Alert` tone.
 pub fn corners(grid: &mut TextGrid, b: &LabelBox, cell: (i32, i32)) {
     let (cw, ch) = (cell.0.max(1), cell.1.max(1));
-    let c0 = to_u16(b.x0 / cw - 1);
-    let c1 = to_u16((b.x1 / cw + 1).min(i32::from(COLS) - 1) - 1);
+    let c0 = to_u16((b.x0 / cw).saturating_sub(1));
+    let c1 = to_u16((b.x1 / cw).saturating_add(1).min(i32::from(COLS) - 1) - 1);
     let r0 = to_u16((b.top / ch).max(FIRST_ROW));
     let r1 = to_u16(b.waterline / ch);
     let mut mark = |col: u16, row: u16, s: &str| {
@@ -250,3 +250,6 @@ pub fn corners(grid: &mut TextGrid, b: &LabelBox, cell: (i32, i32)) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod extreme_tests;
