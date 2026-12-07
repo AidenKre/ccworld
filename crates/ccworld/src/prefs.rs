@@ -77,6 +77,7 @@ impl Prefs {
     /// and `seen` the file as it read when the choice was made: `self`, with the sea ice and
     /// notifications that `chosen` changed laid over it. The keeper's fields stay the file's,
     /// because the keeper is launched from the file.
+    #[must_use]
     pub fn with_unsaved(mut self, seen: &Prefs, chosen: &Prefs) -> Prefs {
         if chosen.sea_ice != seen.sea_ice {
             self.sea_ice = chosen.sea_ice;
