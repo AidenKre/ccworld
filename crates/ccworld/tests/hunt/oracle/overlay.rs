@@ -82,9 +82,14 @@ impl Oracle {
     /// step is no key.
     pub(crate) fn expects_quit(&self, step: &Step) -> Option<bool> {
         let Step::Press(key) = step else { return None };
-        Some(match self.screen? {
+        let screen = self.screen?;
+        // Whatever is open is not drawn in a window too small, so only `q` and Ctrl-C act (R30).
+        if self.hidden() {
+            return Some(matches!(key, Key::Char('q') | Key::CtrlC));
+        }
+        Some(match screen {
             Screen::Map => matches!(key, Key::Char('q') | Key::CtrlC),
-            Screen::Settings(_) => *key == Key::CtrlC || (self.hidden() && *key == Key::Char('q')),
+            Screen::Settings(_) => *key == Key::CtrlC,
             Screen::Rename { .. } => false,
             Screen::Closing(_) => return None,
         })
@@ -103,10 +108,13 @@ impl Oracle {
         if self.reading > 0 {
             return self.lose_dialogs();
         }
+        // Nothing is drawn but the size message in a window too small, so no key reaches the
+        // picture or a dialog, and a dialog keeps its state (R30).
+        if self.hidden() {
+            return;
+        }
         match screen {
             Screen::Map => self.press_on_map(key),
-            // Not drawn in a window too small, so no key reaches it (R30).
-            Screen::Settings(_) if self.hidden() => {}
             Screen::Settings(row) => match key {
                 Key::Esc | Key::Char('s' | 'q') => self.screen = Some(Screen::Map),
                 Key::Char('j' | 'k') | Key::Down | Key::Up => {

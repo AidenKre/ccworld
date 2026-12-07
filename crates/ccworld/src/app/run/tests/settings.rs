@@ -322,9 +322,9 @@ fn a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_
         let r = rig("set-small");
         r.hooks();
         let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
-        term.fake.size = size;
         press(&mut app, &mut term, &[Key::Char('s')], START);
         assert!(app.settings_open());
+        term.fake.size = size;
         app.tick(&mut src, &mut term, START).unwrap();
         let shown = last(&term);
         let want = format!(
@@ -374,4 +374,31 @@ fn q_and_ctrl_c_quit_from_a_hidden_settings_screen() {
         press(&mut app, &mut term, &[key], START);
         assert!(app.quit_requested());
     }
+}
+
+#[test]
+fn s_in_a_window_too_small_opens_no_screen_and_saves_nothing_when_the_window_grows() {
+    let r = rig("set-small-s");
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
+    let before = app.prefs();
+    term.fake.size = (100, 30);
+    press(&mut app, &mut term, &[Key::Char('s')], START);
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(!app.settings_open());
+    assert!(last(&term).contains("window too small"));
+    press(&mut app, &mut term, &[Key::Char('x'), Key::Enter], START);
+    term.fake.size = (200, 40);
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    assert!(!last(&term).contains(ROW));
+    // Nothing is open, so keys that would change a setting only move the selection.
+    press(
+        &mut app,
+        &mut term,
+        &[Key::Char('l'), Key::Enter],
+        START + 200,
+    );
+    assert_eq!(app.prefs(), before);
+    assert!(!settings_path(&r).exists());
 }
