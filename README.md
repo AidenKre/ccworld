@@ -63,7 +63,9 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 | `s` | Open the settings screen |
 | `q` or `Ctrl-C` | Quit |
 
-The settings screen has two rows: which limit the sea ice follows (auto, 5-hour or 7-day), and whether notifications are sent. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
+The settings screen has three rows: which limit the sea ice follows (auto, 5-hour or 7-day), whether notifications are sent, and the keeper's safety. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
+
+The screen also shows the keeper's launch profile, which you change in that file: `"keeper": {"dir": "/absolute/path", "model": "sonnet", "name": "keeper", "args": [], "safety": true}`. Every field is optional. While `safety` is on, `args` may hold only `--effort`, `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--verbose` and `--debug`.
 
 Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw.
 

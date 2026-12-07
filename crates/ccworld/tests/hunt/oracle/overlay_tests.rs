@@ -50,9 +50,19 @@ fn the_settings_screen_closes_on_q_and_quits_on_ctrl_c_and_covers_the_picture() 
 
 #[test]
 fn settings_keys_change_the_rows_and_wrap() {
-    let steps = [key('s'), key('l'), key('j'), key(' '), key('j'), key('h')];
+    let steps = [
+        key('s'),
+        key('l'),
+        key('j'),
+        key(' '),
+        key('j'),
+        key('l'),
+        key('j'),
+        key('h'),
+    ];
     let o = settled(&steps);
     assert_eq!(o.persisted(), Some((SeaIce::Auto, false)));
+    assert!(!o.persisted_safety());
     let o = settled(&[
         key('s'),
         press(Key::Right),
@@ -60,8 +70,16 @@ fn settings_keys_change_the_rows_and_wrap() {
         press(Key::Left),
     ]);
     assert_eq!(o.persisted(), Some((SeaIce::FiveHour, true)));
-    let o = settled(&[key('s'), key('k'), press(Key::Enter), press(Key::Esc)]);
+    let up_twice = [
+        key('s'),
+        key('k'),
+        key('k'),
+        press(Key::Enter),
+        press(Key::Esc),
+    ];
+    let o = settled(&up_twice);
     assert_eq!(o.persisted(), Some((SeaIce::Auto, false)));
+    assert!(o.persisted_safety());
 }
 
 #[test]

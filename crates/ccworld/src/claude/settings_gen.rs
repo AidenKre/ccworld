@@ -144,10 +144,7 @@ pub fn generate(profile: &Profile, hooks: &HookCommands) -> Result<Launch, Refus
     let mut members = Vec::new();
     let mut events = Vec::new();
     if profile.safety {
-        let flag_like = [&profile.name, &profile.model]
-            .into_iter()
-            .find(|value| value.starts_with('-'));
-        if let Some(arg) = flag_like.or_else(|| first_not_allowed(&profile.extra_args)) {
+        if let Some(arg) = refused_argument(profile) {
             return Err(Refused::Argument(arg.clone()));
         }
         let mut permissions = vec![("ask", Value::Array(vec![SEND_TOOL.into()]))];
@@ -183,6 +180,19 @@ pub fn generate(profile: &Profile, hooks: &HookCommands) -> Result<Launch, Refus
         args,
         safety_off: !profile.safety,
     })
+}
+
+/// The first argument of `profile` that a safe keeper is not given (docs/decisions/0030): a name
+/// or model that starts with `-`, else an extra argument that is not an allowed flag or its
+/// value. `None` with safety off. [`generate`] refuses a profile for this one.
+pub fn refused_argument(profile: &Profile) -> Option<&String> {
+    if !profile.safety {
+        return None;
+    }
+    [&profile.name, &profile.model]
+        .into_iter()
+        .find(|value| value.starts_with('-'))
+        .or_else(|| first_not_allowed(&profile.extra_args))
 }
 
 /// The first of `args` that is neither an allowed flag nor the value of one. A flag that must
