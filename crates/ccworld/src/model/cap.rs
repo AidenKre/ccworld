@@ -38,7 +38,7 @@ fn idle_since(s: &Session) -> u64 {
 }
 
 /// The ids of the ships beyond [`MAX_SHIPS`] that are not drawn. The ships dropped are those
-/// with the highest [`keep_rank`], the longest idle first within a rank; a tie drops the one
+/// with the highest `keep_rank`, the longest idle first within a rank; a tie drops the one
 /// earlier in `ships`.
 #[must_use]
 pub fn hidden_ids(ships: &[Session]) -> BTreeSet<String> {
