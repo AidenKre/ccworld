@@ -1,4 +1,4 @@
-# 0012. ccworld's settings live in one JSON file, edited key by key
+# 0019. ccworld's settings live in one JSON file, edited key by key
 
 Date: 2026-12-03
 Status: accepted

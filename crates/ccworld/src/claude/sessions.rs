@@ -189,7 +189,7 @@ impl SessionReader {
             // this one read so the session's trackers are not dropped. The failed read is what
             // is remembered, so a file that stays damaged is dropped at the next read. Only a
             // parse failure earns this: a file past the size cap or naming another pid is
-            // skipped at once, as R10 says (docs/decisions/0015).
+            // skipped at once, as R10 says (docs/decisions/0021).
             let stand_in = if seen.damaged { last } else { None };
             found.extend(seen.file.clone().or(stand_in));
             next.insert(stem.to_owned(), seen);
