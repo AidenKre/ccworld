@@ -183,9 +183,8 @@ fn a_window_too_small_shows_its_notice_and_nothing_else() {
     }
 }
 
-/// The bytes of the settings screen drawn over a `cols` x `rows` window by the app's own code,
-/// leaving out the cell at `without` if given.
-fn settings_over(cols: u16, rows: u16, without: Option<(u16, u16)>) -> Vec<u8> {
+/// The bytes of the settings screen drawn over a `cols` x `rows` window by the app's own code.
+fn settings_over(cols: u16, rows: u16) -> Vec<u8> {
     let frame_style = Style {
         fg: Rgb::new(1, 2, 3),
         bg: Rgb::new(0, 0, 0),
@@ -210,7 +209,6 @@ fn settings_over(cols: u16, rows: u16, without: Option<(u16, u16)>) -> Vec<u8> {
     for row in 0..rows {
         for col in 0..cols {
             if let Some(Cell::Glyph { ch, style }) = frame.get(col, row)
-                && Some((col, row)) != without
                 && (ch != ' ' || style.bg != Rgb::new(0, 0, 0))
             {
                 let (f, b) = (style.fg, style.bg);
@@ -231,59 +229,31 @@ fn settings_over(cols: u16, rows: u16, without: Option<(u16, u16)>) -> Vec<u8> {
     out.concat().into_bytes()
 }
 
-/// What a watch of `size` says of `writes` with the settings screen reported open or closed.
-fn with_settings(size: (u16, u16), writes: &[Vec<u8>], open: bool) -> Result<(), String> {
-    let mut w = Watch::in_window(size.0, size.1, TICK_MS);
-    w.settings_open(open);
-    let mut all = vec![ENTER.to_vec()];
-    all.extend_from_slice(writes);
-    w.check(&Tick {
-        writes: &all,
-        known: None,
-        event: false,
-        sizes: (0, 0, 0, 0, 0),
-    })
-}
-
 #[test]
-fn the_settings_box_over_a_too_small_notice_passes_only_while_the_settings_are_open() {
+fn the_settings_box_over_a_too_small_notice_is_a_break() {
     let said = "window too small: need 136 x 40, have 119 x 28";
     let notice = too_small_notice(119, 28, said);
-    let both = [notice.clone(), settings_over(119, 28, None)];
-    assert_eq!(with_settings((119, 28), &both, true), Ok(()));
-    // The same frame with the settings closed is more than the notice.
+    assert_eq!(
+        in_window((119, 28), std::slice::from_ref(&notice), None).1,
+        Ok(())
+    );
+    // The window's notice alone is right even with the settings open; a box drawn over it
+    // is more than the notice.
+    let both = [notice, settings_over(119, 28)];
     fails(
-        with_settings((119, 28), &both, false),
+        in_window((119, 28), &both, None).1,
         "rule 4: a too-small window draws more",
-    );
-    // A cell of the box's frame missing, or anything drawn beside the box, still fails.
-    let broken = [notice.clone(), settings_over(119, 28, Some((31, 9)))];
-    fails(
-        with_settings((119, 28), &broken, true),
-        "rule 4: the settings screen is open",
-    );
-    let mut stray = both.to_vec();
-    stray.push(b"\x1b[4;1Hx".to_vec());
-    fails(
-        with_settings((119, 28), &stray, true),
-        "rule 4: a too-small window draws more",
-    );
-    // No box at all while the settings are open is also a break.
-    fails(
-        with_settings((119, 28), &[notice], true),
-        "rule 4: the settings screen is open",
     );
 }
 
 #[test]
-fn the_settings_notice_over_a_window_narrower_than_the_box_passes_only_while_open() {
+fn the_size_message_alone_is_right_in_a_window_narrower_than_the_settings_box() {
     let said = "window too small: need 136 x 40, have 50 x 30";
-    let both = [too_small_notice(50, 30, said), settings_over(50, 30, None)];
-    assert_eq!(with_settings((50, 30), &both, true), Ok(()));
-    fails(
-        with_settings((50, 30), &both, false),
-        "rule 4: a too-small window does not say so",
-    );
+    let notice = too_small_notice(50, 30, said);
+    let both = [notice, settings_over(50, 30)];
+    assert_eq!(in_window((50, 30), &both[..1], None).1, Ok(()));
+    // The screen draws nothing in a frame it does not fit, so the notice stays whole.
+    assert_eq!(in_window((50, 30), &both, None).1, Ok(()));
 }
 
 #[test]

@@ -191,6 +191,14 @@ fn install_flow(
     let wrap = wrap_choice(args, &value, input, out)?;
     let edit = settings::install(&value, exe, wrap);
     print_edit(out, &edit)?;
+    let disabled = settings::hooks_disabled(&value);
+    if disabled {
+        writeln!(
+            out,
+            "Claude Code runs no hooks while `disableAllHooks` is true; setup does not change \
+             that key, so remove it from the settings yourself."
+        )?;
+    }
     // A skipped hook means ccworld is not set up; a skipped status line leaves the hooks working.
     let hooks_skipped = edit.notes.iter().any(|n| n.starts_with("leave hook"));
     if edit.changes.is_empty() {
@@ -202,9 +210,10 @@ fn install_flow(
             );
             return refuse(out, &message);
         }
-        if edit.notes.is_empty() {
+        // With hooks disabled the note above already says why ccworld is not working.
+        if !disabled && edit.notes.is_empty() {
             writeln!(out, "ccworld is already set up in {}", path.display())?;
-        } else {
+        } else if !disabled {
             writeln!(out, "Nothing was changed in {}.", path.display())?;
         }
         return Ok(0);

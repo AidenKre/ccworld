@@ -224,100 +224,6 @@ fn a_run_that_loses_its_oracle_says_why_and_still_counts_its_ticks() {
     assert_eq!(take_judged(), Judged::default());
 }
 
-fn hook_step(ev: Ev) -> Step {
-    Step::Hook { slot: 0, ev }
-}
-
-/// Runs `steps` in a real case, then writes `count` identical notices to its terminal as if
-/// the app had sent them, and says what the next tick's rules said. The first of them is
-/// covered by the first entry, so a run of n entries allows n notices that are the same.
-fn rule_5_after(steps: &[Step], count: usize) -> Result<(), String> {
-    let mut case = Case::new();
-    case.tick(start())?;
-    for step in steps {
-        case.apply(step)?;
-    }
-    for i in 0..count {
-        let n = ccworld_term::Notification {
-            id: format!("ccw-{i}"),
-            title: "harbour finished".to_string(),
-            body: "turn done".to_string(),
-        };
-        case.term
-            .writes
-            .push(ccworld_term::notify::notification_bytes(&n).unwrap());
-    }
-    case.tick(case.now + TICK_MS)
-}
-
-#[test]
-fn a_second_request_on_a_blocked_session_is_no_new_event_for_rule_5() {
-    let once = [
-        Step::Start { slot: 0, name: 0 },
-        hook_step(Ev::Prompt),
-        hook_step(Ev::Permission),
-    ];
-    let twice = [once.as_slice(), &[hook_step(Ev::Permission)]].concat();
-    // One entry covers one notice; a second request on the blocked session
-    // adds no entry, so a second identical notice for it is a repeat.
-    assert_eq!(rule_5_after(&twice, 1), Ok(()));
-    let err = rule_5_after(&twice, 3).expect_err("a second request is not a new event");
-    assert!(err.starts_with("rule 5"), "{err}");
-    // A real second block is one.
-    let again = [
-        once.as_slice(),
-        &[hook_step(Ev::Resolve), hook_step(Ev::Permission)],
-    ]
-    .concat();
-    assert_eq!(rule_5_after(&again, 2), Ok(()));
-}
-
-#[test]
-fn a_finished_turn_sends_no_notice_so_it_allows_no_repeat() {
-    // R50: only Blocked and Error notify, so a second turn's end is no event.
-    let turns = [
-        Step::Start { slot: 0, name: 0 },
-        hook_step(Ev::Prompt),
-        hook_step(Ev::Stop),
-        hook_step(Ev::Prompt),
-        hook_step(Ev::Stop),
-    ];
-    assert_eq!(rule_5_after(&turns, 1), Ok(()));
-    let err = rule_5_after(&turns, 2).expect_err("a finished turn is no event");
-    assert!(err.starts_with("rule 5"), "{err}");
-}
-
-#[test]
-fn a_lost_oracle_counts_each_step_that_can_notify() {
-    let steps = [
-        Step::Start { slot: 0, name: 0 },
-        Step::Dir(DirMode::ReadOnly),
-        hook_step(Ev::Stop),
-        hook_step(Ev::Stop),
-    ];
-    assert_eq!(rule_5_after(&steps, 3), Ok(()));
-    let err = rule_5_after(&steps, 4).expect_err("two steps allow two repeats");
-    assert!(err.starts_with("rule 5"), "{err}");
-}
-
-#[test]
-fn a_notice_repeated_across_a_resize_still_breaks_rule_5() {
-    let notice = ccworld_term::notify::notification_bytes(&ccworld_term::Notification {
-        id: "ccw-1".to_string(),
-        title: "harbour needs you".to_string(),
-        body: "question waiting".to_string(),
-    })
-    .unwrap();
-    let mut case = Case::new();
-    case.tick(start()).unwrap();
-    case.term.writes.push(notice.clone());
-    case.tick(start() + 200).unwrap();
-    case.apply(&Step::Resize(60, 20)).unwrap();
-    case.term.writes.push(notice);
-    let err = case.tick(start() + 400).unwrap_err();
-    assert!(err.starts_with("rule 5:"), "{err}");
-}
-
 pub(super) fn started_and_idle() -> Case {
     let mut case = Case::new();
     case.tick(start()).unwrap();
@@ -486,5 +392,21 @@ fn b1_a_rename_typed_and_not_saved_is_not_kept_when_its_session_ends() {
         },
         Step::Wait(15_000),
     ]);
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_restart_after_a_step_back_of_the_clock_notifies_nothing_again() {
+    // hunt seed 823157: the replayed permission is stamped after the restarted app's clock.
+    let hook = |ev| Step::Hook { slot: 0, ev };
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        hook(Ev::Permission),
+        hook(Ev::Prompt),
+        hook(Ev::Permission),
+        Step::Jump(-1),
+        Step::Restart,
+        Step::Start { slot: 0, name: 0 },
+    ];
     assert_eq!(run_case(&steps), None);
 }

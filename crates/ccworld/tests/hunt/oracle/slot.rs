@@ -19,6 +19,8 @@ pub(super) struct Slot {
     pub(super) wait: u32,
     /// Ticks a step asked the screen to be given, beyond what a change of state needs.
     pub(super) want: u32,
+    /// Ticks the session has been in a picture that draws it, up to the time it needs to sail in.
+    pub(super) drawn: u32,
     /// The states the session showed during the window.
     pub(super) seen: Vec<State>,
     /// Whether the session was not there when the window opened.
@@ -52,6 +54,7 @@ impl Slot {
             m: None,
             wait: 0,
             want: 0,
+            drawn: 0,
             seen: Vec::new(),
             came: false,
             torn: false,

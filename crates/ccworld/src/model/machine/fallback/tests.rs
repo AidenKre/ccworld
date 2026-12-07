@@ -1,5 +1,8 @@
+mod lifted;
 mod once;
+mod pending;
 mod waiting;
+mod waits;
 
 use std::path::PathBuf;
 
@@ -59,6 +62,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
             "i" => e.tool_use_id = v,
             "a" => e.agent_id = v,
             "e" => e.error = v,
+            "s" => e.source = v,
             _ => panic!("unknown key {k}"),
         }
     }
@@ -490,10 +494,4 @@ fn a_busy_turn_without_hooks_starts_at_the_status_change() {
     assert_eq!(t.turn_started_ms(), Some(1500));
     let (t, _) = run("busy", &["2000 busy -"]);
     assert_eq!(t.turn_started_ms(), Some(2000));
-}
-
-#[test]
-fn the_waits_are_a_minute_and_five_seconds() {
-    assert_eq!(RATE_LIMIT_SILENCE_MS, 60_000);
-    assert_eq!(IDLE_FALLBACK_MS, 5_000);
 }
