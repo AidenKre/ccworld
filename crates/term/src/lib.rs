@@ -66,6 +66,11 @@ pub enum Key {
 pub enum Input {
     /// A key was pressed.
     Key(Key),
+    /// Text was pasted. Control characters (newlines, tabs, escapes) are already left out and
+    /// no more than `input::PASTE_KEEP` characters are kept: the rest of a longer paste was
+    /// read and thrown away. Never empty, and never given for a paste whose end did not
+    /// arrive.
+    Paste(String),
     /// The window now has this many cells.
     Resize {
         /// Width in cells.

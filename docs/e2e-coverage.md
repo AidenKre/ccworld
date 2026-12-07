@@ -50,6 +50,9 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | q is typed and Ctrl-C cancels inside rename | R43 | src/app/state/tests.rs::q_is_typed_and_ctrl_c_cancels_while_renaming | unit |
 | Fleet keys | s is a letter inside rename | R43 | src/app/run/tests/settings.rs::s_is_a_letter_in_the_rename_editor | unit |
 | Fleet keys | keys while the window is too small | R30 | tests/scenarios/terminal.rs::keys_in_a_window_too_small_are_harmless_and_work_after_it_grows | scenario |
+| Fleet keys | in a window too small the map ignores every key but q and Ctrl-C; `s` opens no settings and saves nothing | R30 | src/app/state/tests/hidden.rs::in_a_window_too_small_the_map_ignores_every_key_but_q_and_ctrl_c, s_in_a_window_too_small_opens_nothing_and_a_later_key_saves_no_setting; src/app/run/tests/settings.rs::s_in_a_window_too_small_opens_no_screen_and_saves_nothing_when_the_window_grows | unit |
+| Rename | a rename editor in a window too small gets no key, saves nothing and keeps its text; q and Ctrl-C quit | R30, R43 | src/app/state/tests/hidden.rs::a_hidden_rename_editor_takes_no_key_saves_nothing_and_keeps_its_text, q_and_ctrl_c_quit_from_a_window_too_small_with_or_without_the_editor, ctrl_c_cancels_the_editor_when_seen_and_a_second_one_quits | unit |
+| Rename | a paste in a window too small is not inserted; a later one is | R30, R43 | src/app/state/tests/hidden.rs::a_paste_in_a_window_too_small_does_not_reach_the_editor_but_a_later_one_does | unit |
 | Fleet keys | a late switch answer for an unasked pid | R42 | src/app/state/tests.rs::a_late_answer_for_an_unasked_pid_visits_nothing | unit |
 
 ## Settings
@@ -76,7 +79,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Settings | choosing the seven-day limit moves the ice | ADR12 | src/app/run/tests/settings.rs::choosing_the_seven_day_limit_changes_the_next_frames_ice | unit |
 | Settings | notifications off: held and later notices are dropped | ADR12 | src/app/run/tests/settings.rs::turning_notifications_off_drops_the_notices_being_held, a_notice_decided_while_off_is_never_sent_later | unit |
 | Settings | focus polling is unchanged with notifications off | ADR12 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
-| Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_gets_only_the_notice_centred, a_frame_narrower_than_the_notice_cuts_it | unit |
+| Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_for_the_box_is_left_untouched; src/app/run/tests/settings.rs::a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open, a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows, q_and_ctrl_c_quit_from_a_hidden_settings_screen | unit |
 | Settings | screen gallery story | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
 | Settings | screen at 272x80 with text sizing | ADR12 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
 

@@ -6,6 +6,7 @@
 //! the oracle says nothing about the ships until it closes.
 
 use ccworld::prefs::SeaIce;
+use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::Key;
 
 use super::{Oracle, SLOTS};
@@ -81,12 +82,22 @@ impl Oracle {
     /// step is no key.
     pub(crate) fn expects_quit(&self, step: &Step) -> Option<bool> {
         let Step::Press(key) = step else { return None };
-        Some(match self.screen? {
+        let screen = self.screen?;
+        // Whatever is open is not drawn in a window too small, so only `q` and Ctrl-C act (R30).
+        if self.hidden() {
+            return Some(matches!(key, Key::Char('q') | Key::CtrlC));
+        }
+        Some(match screen {
             Screen::Map => matches!(key, Key::Char('q') | Key::CtrlC),
             Screen::Settings(_) => *key == Key::CtrlC,
             Screen::Rename { .. } => false,
             Screen::Closing(_) => return None,
         })
+    }
+
+    /// Whether the window is too small for the picture, so that only the size message is drawn.
+    fn hidden(&self) -> bool {
+        fit(self.size.0, self.size.1, self.caps) == Fit::TooSmall
     }
 
     /// A key was pressed. It moves the selection, opens a dialog, edits one or closes one.
@@ -96,6 +107,11 @@ impl Oracle {
         };
         if self.reading > 0 {
             return self.lose_dialogs();
+        }
+        // Nothing is drawn but the size message in a window too small, so no key reaches the
+        // picture or a dialog, and a dialog keeps its state (R30).
+        if self.hidden() {
+            return;
         }
         match screen {
             Screen::Map => self.press_on_map(key),

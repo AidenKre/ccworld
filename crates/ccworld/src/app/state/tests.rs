@@ -13,6 +13,8 @@ use crate::prefs::SeaIce;
 use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
+mod hidden;
+
 const START: u64 = 100_000_000;
 const NOW: u64 = START + 10;
 
@@ -90,6 +92,14 @@ fn app(names: &Path) -> App {
     app
 }
 
+/// A window big enough for the picture, so that keys reach the app (R30).
+fn term() -> FakeTerminal {
+    FakeTerminal {
+        size: (136, 40),
+        ..FakeTerminal::default()
+    }
+}
+
 fn press(app: &mut App, term: &mut FakeTerminal, keys: &[Key]) {
     for key in keys {
         app.handle(&Input::Key(*key), term, NOW);
@@ -98,7 +108,7 @@ fn press(app: &mut App, term: &mut FakeTerminal, keys: &[Key]) {
 
 fn select(app: &mut App, id: &str) {
     let view = app.fleet.view(NOW);
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     for _ in 0..view.ships.len() {
         if app.selection.get() == Some(id) {
             return;
@@ -146,7 +156,7 @@ fn map_keys_and_arrows_name_the_four_directions() {
 fn j_k_and_arrows_move_by_drawn_position() {
     let dir = TempDir::new("app-move");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
@@ -173,7 +183,7 @@ fn j_k_and_arrows_move_by_drawn_position() {
 fn tab_and_back_tab_walk_the_attention_queue() {
     let dir = TempDir::new("app-tab");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "a");
     press(&mut app, &mut term, &[Key::Tab]);
     assert_eq!(app.selection.get(), Some("c"));
@@ -192,7 +202,7 @@ fn tab_and_back_tab_walk_the_attention_queue() {
 fn enter_asks_for_a_switch_and_visits_only_when_it_succeeds() {
     let dir = TempDir::new("app-enter");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Enter]);
     assert_eq!(term.switches, [12]);
@@ -218,7 +228,7 @@ fn a_failed_switch_flashes_for_five_seconds_and_visits_nothing() {
     let mut app = app(&dir.path().join("names.json"));
     let mut term = FakeTerminal {
         remote: Some("no remote control".to_owned()),
-        ..FakeTerminal::default()
+        ..term()
     };
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Enter]);
@@ -243,7 +253,7 @@ fn a_failed_switch_flashes_for_five_seconds_and_visits_nothing() {
 fn a_late_answer_for_an_unasked_pid_visits_nothing() {
     let dir = TempDir::new("app-late");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     let ok = Input::Switched {
         pid: 12,
         result: Ok(()),
@@ -260,7 +270,7 @@ fn a_late_answer_for_an_unasked_pid_visits_nothing() {
 fn enter_with_nothing_selected_switches_nothing() {
     let dir = TempDir::new("app-none");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     press(&mut app, &mut term, &[Key::Enter, Key::Char('r'), Key::Esc]);
     press(&mut app, &mut term, &[Key::Char('x'), Key::Backspace]);
     assert_eq!(app.selection.get(), None);
@@ -274,7 +284,7 @@ fn enter_with_nothing_selected_switches_nothing() {
 fn a_click_switches_to_the_window_of_the_notice_target() {
     let dir = TempDir::new("app-click");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     let click = |id: &str| Input::NotificationClicked { id: id.to_owned() };
     app.handle(&click("ccw-9"), &mut term, NOW);
     assert_eq!(term.switches, Vec::<u32>::new());
@@ -288,7 +298,7 @@ fn rename_saves_to_disk_then_shows_the_name() {
     let dir = TempDir::new("app-rename");
     let path = dir.path().join("names.json");
     let mut app = app(&path);
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     assert_eq!(ship_name(&app, "b"), "b");
     press(&mut app, &mut term, &[Key::Char('r')]);
@@ -309,7 +319,7 @@ fn clearing_a_rename_removes_it_from_disk_and_screen() {
     let dir = TempDir::new("app-clear");
     let path = dir.path().join("names.json");
     let mut app = app(&path);
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     press(
         &mut app,
@@ -329,7 +339,7 @@ fn escape_closes_the_editor_and_writes_nothing() {
     let dir = TempDir::new("app-esc");
     let path = dir.path().join("names.json");
     let mut app = app(&path);
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     press(
         &mut app,
@@ -348,7 +358,7 @@ fn a_failed_save_flashes_and_keeps_the_old_name() {
     let dir = TempDir::new("app-nosave");
     let blocker = dir.write("blocker", "a regular file");
     let mut app = app(&blocker.join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     press(
         &mut app,
@@ -367,7 +377,7 @@ fn q_and_ctrl_c_quit_outside_the_editor() {
     let dir = TempDir::new("app-quit");
     for key in [Key::Char('q'), Key::CtrlC] {
         let mut app = app(&dir.path().join("names.json"));
-        let mut term = FakeTerminal::default();
+        let mut term = term();
         assert!(!app.quit_requested());
         press(&mut app, &mut term, &[key]);
         assert!(app.quit_requested(), "{key:?}");
@@ -378,7 +388,7 @@ fn q_and_ctrl_c_quit_outside_the_editor() {
 fn q_is_typed_and_ctrl_c_cancels_while_renaming() {
     let dir = TempDir::new("app-qtype");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Char('r'), Key::Char('q')]);
     assert_eq!(app.rename.as_ref().map(|r| r.buffer.as_str()), Some("bq"));
@@ -392,7 +402,7 @@ fn q_is_typed_and_ctrl_c_cancels_while_renaming() {
 fn focus_answers_are_kept_until_the_next_tick_takes_them() {
     let dir = TempDir::new("app-focus");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     app.handle(&Input::Focused { pids: vec![11, 12] }, &mut term, NOW);
     app.handle(&Input::Focused { pids: vec![13] }, &mut term, NOW);
     app.handle(&Input::FocusLost, &mut term, NOW);
@@ -419,7 +429,7 @@ fn a_new_app_starts_with_nothing_pending() {
 fn a_click_for_a_session_that_ended_flashes_and_switches_nothing() {
     let dir = TempDir::new("app-gone");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     let snap = Snapshot {
         now_ms: NOW,
         sessions: vec![file("a", 11, 1), file("b", 12, 2)],
@@ -440,7 +450,7 @@ fn a_click_for_a_session_that_ended_flashes_and_switches_nothing() {
 fn a_click_for_a_session_now_in_another_pid_switches_nothing() {
     let dir = TempDir::new("app-reused");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     let snap = Snapshot {
         now_ms: NOW,
         sessions: vec![file("a", 11, 1), file("b", 12, 2), file("c", 14, 3)],
@@ -460,7 +470,7 @@ fn a_click_for_a_session_now_in_another_pid_switches_nothing() {
 fn a_focus_answer_marks_the_pids_of_the_check_in_flight_answered() {
     let dir = TempDir::new("app-answer");
     let mut app = app(&dir.path().join("names.json"));
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     app.asked = VecDeque::from([(vec![11, 13], NOW)]);
     app.handle(&Input::Focused { pids: vec![13] }, &mut term, NOW);
     assert_eq!(app.asked, VecDeque::new());
@@ -475,7 +485,7 @@ fn enter_on_an_unchanged_rename_cancels_and_pins_nothing() {
     let dir = TempDir::new("app-same");
     let path = dir.path().join("names.json");
     let mut app = app(&path);
-    let mut term = FakeTerminal::default();
+    let mut term = term();
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Char('r'), Key::Enter]);
     assert_eq!(app.rename, None);

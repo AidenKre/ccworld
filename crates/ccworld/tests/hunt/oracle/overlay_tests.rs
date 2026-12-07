@@ -183,3 +183,66 @@ fn a_key_after_a_split_byte_string_may_come_first() {
     ]);
     assert_eq!(o.persisted().map(|p| p.0), Some(SeaIce::FiveHour));
 }
+
+#[test]
+fn a_settings_screen_in_a_window_too_small_gets_no_keys_but_q_and_ctrl_c_quit() {
+    let mut o = settled(&[start(0), key('s')]);
+    play(&mut o, &[Step::Resize(100, 30)]);
+    assert_eq!(o.expects_quit(&key('q')), Some(true));
+    assert_eq!(o.expects_quit(&press(Key::CtrlC)), Some(true));
+    assert_eq!(o.expects_quit(&key('l')), Some(false));
+    // Keys that would change a setting or close the screen do nothing while it is hidden.
+    play(&mut o, &[key('l'), key('j'), key(' '), press(Key::Esc)]);
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, true)));
+    play(&mut o, &[Step::Resize(136, 40)]);
+    assert_eq!(o.expects_quit(&key('q')), Some(false));
+    play(&mut o, &[key('l')]);
+    assert_eq!(o.persisted(), Some((SeaIce::FiveHour, true)));
+}
+
+#[test]
+fn a_window_too_small_is_deaf_to_every_key_but_q_and_ctrl_c() {
+    let mut o = settled(&[start(0), Step::Wait(10_000), Step::Resize(100, 30)]);
+    assert_eq!(o.expects_quit(&key('q')), Some(true));
+    assert_eq!(o.expects_quit(&press(Key::CtrlC)), Some(true));
+    for k in [
+        Key::Char('s'),
+        Key::Char('r'),
+        Key::Tab,
+        Key::Enter,
+        Key::Esc,
+    ] {
+        assert_eq!(o.expects_quit(&press(k)), Some(false), "{k:?}");
+    }
+    // `s` and `r` open nothing, and Tab and Enter move and switch nothing.
+    play(
+        &mut o,
+        &[key('s'), key('r'), press(Key::Tab), press(Key::Enter)],
+    );
+    assert!(!o.moved);
+    assert_eq!(o.lost_because(), None);
+    play(&mut o, &[Step::Resize(136, 40), Step::Wait(10_000)]);
+    assert_eq!(o.expects_quit(&key('x')), Some(false));
+    assert_eq!(o.screen, Some(Screen::Map));
+    play(&mut o, &[key('s')]);
+    assert_eq!(o.screen, Some(Screen::Settings(0)));
+}
+
+#[test]
+fn a_rename_prompt_in_a_window_too_small_gets_no_keys_and_is_still_open_when_it_grows() {
+    let mut o = settled(&[start(0), Step::Wait(10_000), key('r'), key('x')]);
+    play(&mut o, &[Step::Resize(100, 30)]);
+    assert_eq!(o.expects_quit(&key('q')), Some(true));
+    assert_eq!(o.expects_quit(&press(Key::CtrlC)), Some(true));
+    assert_eq!(o.expects_quit(&press(Key::Enter)), Some(false));
+    // Neither Esc nor an edited Enter does anything: the prompt is still open and saves nothing.
+    play(&mut o, &[press(Key::Esc), press(Key::Enter), key('y')]);
+    assert_eq!(o.lost_because(), None);
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, true)));
+    play(&mut o, &[Step::Resize(136, 40)]);
+    assert!(matches!(
+        o.screen,
+        Some(Screen::Rename { edited: true, .. })
+    ));
+    assert_eq!(o.expects_quit(&press(Key::CtrlC)), Some(false));
+}
