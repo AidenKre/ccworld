@@ -99,6 +99,16 @@ fn slots(area: Area) -> &'static [Slot] {
     }
 }
 
+/// The last berth of `area`, where a ship of that area with no berth is taken to stand.
+#[must_use]
+pub fn last_slot(area: Area) -> Slot {
+    match area {
+        Area::Fishing => FISHING[FISHING.len() - 1],
+        Area::Anchorage => ANCHORAGE[ANCHORAGE.len() - 1],
+        Area::Pier => PIER[PIER.len() - 1],
+    }
+}
+
 /// FNV-1a over the bytes of an id: the same id starts its search at the same slot on every run.
 fn fnv1a(id: &str) -> u64 {
     id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
