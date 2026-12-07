@@ -15,6 +15,8 @@ mod place;
 mod set_tests;
 pub(crate) mod shown;
 #[cfg(test)]
+mod step_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod window_tests;
@@ -122,6 +124,9 @@ pub(crate) struct Watch {
     tick_ms: u64,
     /// Ticks still to pass before the frames are judged again, after a one-shot event.
     unsettled: u64,
+    /// Whether the wall clock stepped forward just before the next check, which leaves that
+    /// one frame out of rule 6.
+    stepped: bool,
     /// Whether the picture is found by where it is drawn (the app's window) rather than
     /// being the whole screen (a hand-built one).
     centred: bool,
@@ -154,6 +159,7 @@ impl Watch {
             earlier: Vec::new(),
             tick_ms,
             unsettled: 0,
+            stepped: false,
             centred: false,
             by_input: false,
             caps: Caps::default(),
@@ -178,6 +184,14 @@ impl Watch {
     /// through; the run counts only the inputs that can send a notice.
     pub(crate) fn enter(&mut self) {
         self.reentries += 1;
+    }
+
+    /// Tells the watch that the wall clock stepped forward by more than a tick just before the
+    /// next check. The animation follows a forward step at once (ADR 0014), so the one frame
+    /// that catches up may repaint much of the sea: rule 6 measures it and does not hold it to
+    /// the budget. The frames after it are judged as usual.
+    pub(crate) fn clock_stepped(&mut self) {
+        self.stepped = true;
     }
 
     /// Tells the watch what the terminal supports (default: no text scaling).
@@ -285,11 +299,12 @@ impl Watch {
         let changed = now.iter().zip(&self.before).filter(|(a, b)| a != b).count();
         self.before = now.to_vec();
         self.ticks += 1;
-        // The first frame paints everything, and a one-shot event is measured, not held to the
-        // budget: only settled frames are judged.
+        // The first frame paints everything, and a one-shot event and the frame of a forward
+        // clock step are measured, not held to the budget: only settled frames are judged.
+        let stepped = std::mem::take(&mut self.stepped);
         if self.unsettled > 0 {
             self.unsettled -= 1;
-        } else {
+        } else if !stepped {
             self.changed.push_back(changed);
         }
         while self.changed.len() > flow::WINDOW {
