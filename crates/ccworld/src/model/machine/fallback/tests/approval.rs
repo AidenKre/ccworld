@@ -146,6 +146,32 @@ fn a_busy_status_spends_the_waiting_even_when_it_clears_nothing() {
 }
 
 #[test]
+fn a_busy_status_older_than_the_waiting_leaves_the_block() {
+    check(
+        "busy before waiting",
+        &[
+            "3100 waiting 3000 | 1000 PermissionRequest t=Bash",
+            "5000 busy 2000",
+        ],
+        "blocked:Bash:1000",
+        "blocked:Bash:1000",
+    );
+}
+
+#[test]
+fn a_busy_status_as_old_as_the_waiting_clears_the_block() {
+    check(
+        "same time",
+        &[
+            "2100 waiting 2000 | 1000 PermissionRequest t=Bash",
+            "5000 busy 2000",
+        ],
+        "working",
+        "blocked:Bash:1000",
+    );
+}
+
+#[test]
 fn one_waiting_to_busy_clears_only_the_earliest_permission() {
     let both = "1100 waiting 990 | 1000 PermissionRequest t=Bash, 1010 PermissionRequest t=Edit";
     check(
