@@ -73,3 +73,39 @@ fn only_a_key_for_an_open_editor_polls() {
     assert!(app.polled.is_none());
     assert_eq!(app.sizes().0, 2);
 }
+
+/// The notifications sent after one read holding a key for the open editor and the answer that
+/// window 11 is focused, in the order `key_first` says, with a notice for window 11 held and
+/// its check asked.
+fn notes_after(name: &str, key_first: bool) -> Vec<Notification> {
+    let r = rig(name);
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    editing(&r, &mut app, &mut src, &mut term);
+    app.held = vec![held(Some(11), 1, START)];
+    app.asked.push_back((vec![11], START));
+    let at = START + 200;
+    let key = Input::Key(Key::Char('x'));
+    let answer = Input::Focused { pids: vec![11] };
+    let order = if key_first {
+        [key, answer]
+    } else {
+        [answer, key]
+    };
+    for input in &order {
+        app.handle_polled(input, &mut src, &mut term, at);
+    }
+    app.tick(&mut src, &mut term, at).unwrap();
+    term.fake.notes
+}
+
+/// R50: a notice for a focused window is dropped, whichever of the key and the focus answer
+/// comes first in the read.
+#[test]
+fn a_focus_answer_after_a_key_in_the_editor_still_drops_the_held_notice() {
+    assert_eq!(notes_after("run-polled-focus-a", true), []);
+}
+
+#[test]
+fn a_focus_answer_before_a_key_in_the_editor_drops_the_held_notice() {
+    assert_eq!(notes_after("run-polled-focus-b", false), []);
+}

@@ -99,10 +99,13 @@ impl App {
         now_ms: u64,
     ) -> io::Result<()> {
         let t_ms = self.animation_ms(now_ms);
-        let (transitions, focused) = match self.polled.take() {
+        let (transitions, mut focused) = match self.polled.take() {
             Some(polled) => polled,
             None => self.poll_sessions(sources, now_ms),
         };
+        // An answer that came after the early poll is held for the next poll's visits, but a
+        // notice for that window must be dropped now (R50).
+        focused.extend(self.focused.iter().copied());
         self.keep_names(now_ms);
         let keep = self.rename.as_ref().map(|r| r.id.as_str());
         let view = self.fleet.view_keeping(now_ms, keep);
