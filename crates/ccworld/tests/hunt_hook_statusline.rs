@@ -207,6 +207,21 @@ fn a_state_dir_others_can_write_gets_nothing_and_the_hook_still_exits_0() {
 }
 
 #[test]
+fn a_temp_dir_that_cannot_be_written_does_not_stop_the_hook_writing() {
+    let dir = TempDir::new("ro-tmp");
+    let tmp = dir.0.join("read-only-tmp");
+    fs::create_dir(&tmp).unwrap();
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o500)).unwrap();
+    let mut cmd = ccworld(&dir.0, &["hook"]);
+    cmd.env("TMPDIR", &tmp);
+    let (out, _) = feed(&mut cmd, hook_json("Stop", "s-tmp", "").into_bytes());
+    assert_eq!((out.status.code(), out.stdout.len()), (Some(0), 0));
+    let lines = lines_of(&dir.events().join("s-tmp.jsonl"));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(names_in(&tmp), NONE);
+}
+
+#[test]
 fn a_state_dir_that_is_a_file_is_left_alone_and_the_hook_exits_0() {
     let dir = TempDir::new("file");
     let state = dir.0.join("state-file");

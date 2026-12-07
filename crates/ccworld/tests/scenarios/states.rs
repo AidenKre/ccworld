@@ -303,3 +303,60 @@ fn cut_by_brackets(row: &str) -> bool {
         _ => false,
     })
 }
+
+/// R12 (owner-delegated default of 2026-12-06): with hooks, the session file going from
+/// `waiting` to `busy` after a permission prompt opened means it was approved, so a long tool
+/// does not keep a stale `permission` label until its result; a second prompt blocks again.
+#[test]
+fn approving_a_permission_prompt_clears_the_ship_when_the_file_turns_busy() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(1_000);
+    let ask = |w: &World, tool: &str| {
+        let extra = format!(r#","tool_name":"{tool}","tool_input":{{}}"#);
+        payload(w, "PermissionRequest", &extra)
+    };
+    w.session("waiting", w.now.get());
+    let first = ask(&w, "Bash");
+    w.hook(&first);
+    w.know_when(0, "1 need you", &[("harbour", State::Blocked, true)]);
+    w.advance(3_000);
+    w.sees(PANEL_ROW, "wants Bash");
+
+    w.session("busy", w.now.get());
+    w.know_when(0, "0 need you", &[("harbour", State::Working, true)]);
+    w.advance(3_000);
+    w.sees(PANEL_ROW, "working");
+    w.sees(0, "0 need you");
+
+    w.advance(1_000);
+    w.session("waiting", w.now.get());
+    let second = ask(&w, "Edit");
+    w.hook(&second);
+    w.know_when(0, "1 need you", &[("harbour", State::Blocked, true)]);
+    w.advance(3_000);
+    w.sees(PANEL_ROW, "wants Edit");
+}
+
+/// R12: the same file change never clears a question; only its answer does.
+#[test]
+fn a_busy_file_does_not_clear_a_waiting_question() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    w.advance(1_000);
+    w.session("waiting", w.now.get());
+    let ask = payload(
+        &w,
+        "PermissionRequest",
+        r#","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"which?"}]}"#,
+    );
+    w.hook(&ask);
+    w.know_when(0, "1 need you", &[("harbour", State::Blocked, true)]);
+    w.advance(3_000);
+    w.session("busy", w.now.get());
+    w.advance(5_000);
+    w.sees(0, "1 need you");
+    w.sees(PANEL_ROW, "asks: which?");
+}
