@@ -151,3 +151,72 @@ fn an_error_line_after_a_torn_one_is_lost_to_the_glue() {
     });
     assert!(o.lost_because().is_some_and(|w| w.contains("torn")));
 }
+
+/// Ticks after `step` until the only session is firm, up to `limit`; `None` if it never is.
+fn ticks_until_firm(o: &mut Oracle, step: &Step, limit: u32) -> Option<u32> {
+    o.step(step);
+    (1..=limit).find(|_| {
+        tick(o);
+        o.known().is_some_and(|k| k.iter().all(Known::firm))
+    })
+}
+
+fn quiet(o: &mut Oracle, ticks: u32) {
+    for _ in 0..ticks {
+        tick(o);
+    }
+}
+
+#[test]
+fn a_ship_first_seen_in_a_window_too_small_has_time_to_sail_in_when_it_grows() {
+    let mut o = Oracle::new((60, 20));
+    o.step(&start(0));
+    quiet(&mut o, START_TICKS + 5);
+    let grow = Step::Resize(136, 40);
+    assert_eq!(ticks_until_firm(&mut o, &grow, 40), Some(SAIL_TICKS));
+    quiet(&mut o, 200);
+    assert!(o.known().is_some_and(|k| k.iter().all(Known::firm)));
+}
+
+#[test]
+fn a_ship_drawn_before_gets_only_the_resize_tick_when_the_window_grows_back() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&start(0));
+    quiet(&mut o, START_TICKS + SAIL_TICKS);
+    o.step(&Step::Resize(60, 20));
+    quiet(&mut o, 50);
+    let grow = Step::Resize(136, 40);
+    assert_eq!(ticks_until_firm(&mut o, &grow, 40), Some(RESIZE_TICKS));
+}
+
+#[test]
+fn a_ship_drawn_for_a_few_ticks_only_has_the_rest_of_its_sail_in() {
+    let mut o = Oracle::new((60, 20));
+    o.step(&start(0));
+    quiet(&mut o, START_TICKS + 5);
+    o.step(&Step::Resize(136, 40));
+    quiet(&mut o, 3);
+    o.step(&Step::Resize(60, 20));
+    quiet(&mut o, 50);
+    let grow = Step::Resize(136, 40);
+    assert_eq!(ticks_until_firm(&mut o, &grow, 40), Some(SAIL_TICKS - 3));
+}
+
+#[test]
+fn a_storm_that_ends_in_a_fitting_window_gives_the_same_time_to_sail_in() {
+    let mut o = Oracle::new((60, 20));
+    o.step(&start(0));
+    quiet(&mut o, START_TICKS + 5);
+    let storm = Step::Storm(vec![(80, 30), (136, 40)]);
+    assert_eq!(ticks_until_firm(&mut o, &storm, 40), Some(SAIL_TICKS));
+}
+
+#[test]
+fn a_window_that_stays_too_small_never_speaks() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&start(0));
+    quiet(&mut o, START_TICKS + SAIL_TICKS);
+    o.step(&Step::Resize(60, 20));
+    o.step(&Step::Resize(100, 30));
+    assert!(o.known().is_none());
+}
