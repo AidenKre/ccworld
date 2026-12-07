@@ -13,12 +13,12 @@ use std::collections::BTreeSet;
 use std::io;
 use std::time::Duration;
 
-use ccworld_term::{Notification, Terminal};
+use ccworld_term::{Input, Notification, Terminal};
 
 use crate::app::sources::Sources;
 use crate::app::state::App;
 use crate::model::notify::Notice;
-use crate::model::types::{Activity, FleetView};
+use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
 use crate::ui::compose::{ComposeInput, Fit, fit};
 use crate::ui::settings::ScreenInfo;
@@ -45,19 +45,16 @@ const PRUNE_MS: u64 = 60_000;
 /// Most notices held at once; past it the oldest is sent without waiting.
 const HELD_MAX: usize = 64;
 /// Shown when Claude Code runs no ccworld hooks, so blocked sessions go unseen.
-pub const NO_HOOKS: &str = "no hooks: run ccworld setup to see blocked sessions";
+pub const NO_HOOKS: &str = "no hooks: run ccworld setup";
 
 impl App {
-    /// One tick at `now_ms`: polls `sources`, advances the fleet, holds new notices until a
-    /// focus answer or [`HOLD_MS`] and sends those whose window is not focused, then presents a
-    /// frame. Fails only when the frame cannot be presented, which ends the app.
-    pub fn tick(
+    /// Polls `sources`, advances the fleet and closes a rename editor whose session ended.
+    /// Returns the transitions and the pids found focused.
+    fn poll_sessions(
         &mut self,
         sources: &mut Sources,
-        term: &mut dyn Terminal,
         now_ms: u64,
-    ) -> io::Result<()> {
-        let t_ms = self.animation_ms(now_ms);
+    ) -> (Vec<Transition>, BTreeSet<u32>) {
         let mut snap = sources.poll(now_ms);
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
@@ -76,6 +73,43 @@ impl App {
             }
         }
         self.close_ended_rename();
+        (transitions, focused)
+    }
+
+    /// Applies `input` as [`App::handle`] does, but a key for an open rename editor first
+    /// polls the sessions, once per tick, so an Enter in the tick that sees the editor's
+    /// session end finds the editor closed and saves nothing (R43). The next tick takes
+    /// that poll instead of making its own.
+    pub fn handle_polled(
+        &mut self,
+        input: &Input,
+        sources: &mut Sources,
+        term: &mut dyn Terminal,
+        now_ms: u64,
+    ) {
+        if matches!(input, Input::Key(_)) && self.rename.is_some() && self.polled.is_none() {
+            self.polled = Some(self.poll_sessions(sources, now_ms));
+        }
+        self.handle(input, term, now_ms);
+    }
+
+    /// One tick at `now_ms`: polls `sources`, advances the fleet, holds new notices until a
+    /// focus answer or [`HOLD_MS`] and sends those whose window is not focused, then presents a
+    /// frame. Fails only when the frame cannot be presented, which ends the app.
+    pub fn tick(
+        &mut self,
+        sources: &mut Sources,
+        term: &mut dyn Terminal,
+        now_ms: u64,
+    ) -> io::Result<()> {
+        let t_ms = self.animation_ms(now_ms);
+        let (transitions, mut focused) = match self.polled.take() {
+            Some(polled) => polled,
+            None => self.poll_sessions(sources, now_ms),
+        };
+        // An answer that came after the early poll is held for the next poll's visits, but a
+        // notice for that window must be dropped now (R50).
+        focused.extend(self.focused.iter().copied());
         self.keep_names(now_ms);
         let keep = self.rename.as_ref().map(|r| r.id.as_str());
         let view = self.fleet.view_keeping(now_ms, keep);
@@ -289,7 +323,7 @@ pub fn run(
         }
         let wait = next.saturating_sub(now);
         for input in term.poll_input(Duration::from_millis(wait)) {
-            app.handle(&input, term, clock());
+            app.handle_polled(&input, sources, term, clock());
         }
         if app.quit_requested() || term.signalled().is_some() {
             return Ok(());
