@@ -77,8 +77,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             title: "Sail off",
             what_it_shows: "A fleet in place: one working session ends and its ship sails off \
                 to the nearer edge; then two new sessions start and sail in to the fishing \
-                grounds, and the longest-idle anchored ship, past the cap of twelve, sails \
-                out.",
+                grounds, which makes thirteen, so the cap of twelve hides the longest-idle \
+                anchored ship: it sails out and the top bar says +1 hidden.",
             check: &[
                 "a ship that leaves has no label from its first frame out",
                 "it sails off from where it lay, never across land, and nothing lingers",
@@ -241,14 +241,14 @@ fn startup_frames() -> Vec<RgbFrame> {
 }
 
 /// The sail-off story's fleet at frame `i`: twelve; after the lead `w3` ends; a hold later `h0`
-/// and `h1` start working, which makes thirteen, so `a0`, idle longest, is left out.
+/// and `h1` start working, which makes thirteen, so the cap hides `a0`, the anchored ship idle
+/// longest, and it sails off.
 fn sail_off_view(i: u64) -> FleetView {
     let mut ships = twelve();
     if i >= LEAD {
         ships.retain(|s| s.id != "w3");
     }
     if i >= LEAD + HOLD {
-        ships.retain(|s| s.id != "a0");
         ships.insert(3, session("h0", "game", Activity::Working));
         ships.insert(4, session("h1", "chat", Activity::Working));
     }

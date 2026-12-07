@@ -155,3 +155,23 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
         }
     }
 }
+
+#[test]
+fn the_cap_hides_the_longest_idle_anchored_ship_once_there_are_thirteen() {
+    assert!(sail_off_view(LEAD + HOLD - 1).hidden.is_empty());
+    let view = sail_off_view(LEAD + HOLD);
+    assert_eq!(view.ships.len(), 13);
+    assert_eq!(
+        view.hidden,
+        std::collections::BTreeSet::from(["a0".to_owned()])
+    );
+    let utc = |_: u64| 0;
+    let bar: String = crate::ui::text::top_bar(&view, NOW_MS, &utc)
+        .iter()
+        .map(|(t, _)| t.as_str())
+        .collect();
+    assert!(
+        bar.contains("13 sessions") && bar.contains("+1 hidden"),
+        "{bar}"
+    );
+}
