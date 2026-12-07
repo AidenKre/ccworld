@@ -1,0 +1,89 @@
+name: Task
+description: A unit of work an agent can finish from this issue alone
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The issue body is the whole spec. An agent with no memory of the project must be able to finish it from this text, `AGENTS.md` and `CONSTRAINTS.md`. Write nothing private: the repository is public. Keep it to 900 words, not counting the merge criteria. `scripts/lint-issue.mjs` checks the body when the issue is opened or edited.
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs to happen
+      description: One paragraph, in plain words, of the change and its observable result.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem or constraint behind it, with facts or measurements, not opinions.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where
+      description: Crates, modules or files to change, and what must not be touched. Name the existing code to reuse.
+    validations:
+      required: true
+  - type: textarea
+    id: out
+    attributes:
+      label: Out of scope
+      description: What a reasonable agent might add but must not.
+    validations:
+      required: true
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Requirements
+      description: A numbered list. Each one is a statement a test or a command can decide.
+      value: "1. "
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: A checkbox list. Each item names the backticked command or path, the test or the CI job that decides it. "Works" and "clean" are not criteria.
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests to write
+      description: The behaviours to assert, including the failure and edge cases. A bug fix starts with a test that fails because of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: merge
+    attributes:
+      label: Merge criteria
+      description: Keep every line as it is, including the angle-bracket placeholders. Add lines of your own below them.
+      value: |
+        - [ ] `make pre-push` passed locally before the first push (it runs `make check-task`, then mutation testing of the diff, niced, two jobs).
+        - [ ] CI `check-full` and `test-macos` are green on the pull request; changed lines are at least 80% covered and at least 80% of mutants in them are caught.
+        - [ ] One pull request from branch `keeper/<issue>-<slug>`, body contains `Closes #<issue>`; commit subjects are imperative, at most 72 characters, and the body says why.
+        - [ ] No new suppression, skipped or deleted test, edited threshold, changed checker configuration or exception row. A new dependency is named in the commit message with what was considered instead.
+        - [ ] Every new module starts with a `//!` comment (what it is for, what it must not know about) and every item another module can see has a `///` comment.
+        - [ ] No real session data, user paths, names or transcripts anywhere in code, fixtures, records or comments (the repository is public).
+        - [ ] If something here cannot be met, the agent stops and comments on the issue; it does not weaken a check.
+    validations:
+      required: true
+  - type: textarea
+    id: blocked
+    attributes:
+      label: Blocked by / blocks
+      description: Issue numbers, or "none". Also set the GitHub "blocked by" link.
+      value: "Blocked by: none. Blocks: none."
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: If stuck
+      description: What the agent does when it cannot finish.
+      value: Stop, comment on this issue with what you tried and what blocked you, and leave the label and assignee for the coordinator. Do not widen the scope or weaken a check to finish.
+    validations:
+      required: true
