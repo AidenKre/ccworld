@@ -21,10 +21,7 @@ fn rule_3_the_ships_past_twelve_are_counted_as_hidden() {
     let said = |text: &str| run(&[paint(&[(0, text)])], Some(&k));
     assert_eq!(said(&bar(" · +1 hidden")), Ok(()));
     fails(said(&bar("")), "rule 3: top bar says 0 hidden");
-    fails(
-        said(&bar(" · +3 hidden")),
-        "rule 3: top bar says 3 hidden",
-    );
+    fails(said(&bar(" · +3 hidden")), "rule 3: top bar says 3 hidden");
     // Twelve ships or fewer hide none, and an unsettled one makes the count unsure.
     let few = [known(State::Working)];
     let text = "1 session · 0 need you · +1 hidden";

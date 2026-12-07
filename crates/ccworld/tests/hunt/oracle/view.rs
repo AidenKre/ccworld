@@ -85,9 +85,7 @@ impl Oracle {
                 state: State::Idle,
                 selected: false,
                 also: Vec::new(),
-                settled: st.wait == 0
-                    && self.wait == 0
-                    && crowd.anchorage <= MAX_SHIPS,
+                settled: st.wait == 0 && self.wait == 0 && crowd.anchorage <= MAX_SHIPS,
                 maybe: st.wait > 0,
             });
         }

@@ -213,10 +213,7 @@ fn top_bar_plan_limit_and_hidden_count() {
         ("plan limit · resets 13:05".to_string(), Tone::Danger)
     );
     assert!(!texts(&bar).contains(&"usage unknown"));
-    assert_eq!(
-        bar.last().unwrap(),
-        &("+3 hidden".to_string(), Tone::Quiet)
-    );
+    assert_eq!(bar.last().unwrap(), &("+3 hidden".to_string(), Tone::Quiet));
     v.hidden.clear();
     let t = texts(&top_bar(&v, NOW_MS, &utc)).concat();
     assert!(!t.contains("hidden") && !t.contains('+'));
