@@ -33,7 +33,7 @@ pub struct SessionFile {
     pub pid: u32,
     /// Session id.
     pub session_id: String,
-    /// Working directory.
+    /// Working directory as written, for building paths; clean it before drawing it.
     pub cwd: PathBuf,
     /// Name given to the session.
     pub name: Option<String>,
@@ -58,8 +58,10 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
         .ok()
         .filter(|&p| p > 0)?;
     let session_id = v.get("sessionId")?.as_str()?;
-    let cwd = text::clean(v.get("cwd")?.as_str()?);
-    if cwd.is_empty() || !events::valid_session_id(session_id) {
+    // Kept as written: Claude Code derives its project directory and settings paths from the
+    // raw cwd, so a cleaned one points elsewhere. The fleet cleans it for display.
+    let cwd = v.get("cwd")?.as_str()?;
+    if text::clean(cwd).is_empty() || !events::valid_session_id(session_id) {
         return None;
     }
     let text_of = |k: &str| v.get(k).and_then(Value::as_str).map(text::clean);

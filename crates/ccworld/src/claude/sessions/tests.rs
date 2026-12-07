@@ -98,13 +98,27 @@ fn size_limit_is_64_kib_inclusive() {
 }
 
 #[test]
+fn cwd_keeps_the_bytes_a_path_lookup_needs() {
+    let dir = TempDir::new("sess-cwd");
+    // A combining accent: display cleaning drops it, but Claude Code's directory name
+    // keeps one `-` for it.
+    let raw = "/w/Cafe\u{301}";
+    let json = format!(r#"{{"pid":7,"sessionId":"a","cwd":"{raw}"}}"#);
+    let s = parse_session(&json).unwrap();
+    assert_eq!(s.cwd, PathBuf::from(raw));
+    dir.write("projects/-w-Cafe-/a.jsonl", "{}");
+    let found = transcript_candidates(&dir.path().join("projects"), &s.cwd, "a");
+    assert!(found.iter().any(|p| p.is_file()), "{found:?}");
+}
+
+#[test]
 fn external_text_is_cleaned() {
     let s = parse_session(
         "{\"pid\":7,\"sessionId\":\"a\",\"cwd\":\"/s\\u001b[31mx\\u0007\",\
          \"name\":\"a\\u001b[0mb\\u0000\",\"nameSource\":\"u\\u0007\"}",
     )
     .unwrap();
-    assert_eq!(s.cwd, PathBuf::from("/s[31mx"));
+    assert_eq!(s.cwd, PathBuf::from("/s\u{1b}[31mx\u{7}"));
     assert_eq!(s.name.as_deref(), Some("a[0mb"));
     assert_eq!(s.name_source.as_deref(), Some("u"));
     let empty = r#"{"pid":7,"sessionId":"a","cwd":"\u001b\u0007"}"#;
