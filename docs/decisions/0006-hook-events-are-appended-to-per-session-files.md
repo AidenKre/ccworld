@@ -33,9 +33,12 @@ tool call id), `detail`, `note` (a notification's kind, verbatim), `error`, `sou
 assigns it. `agent`, `tool` and `tuid` must be tokens (`[A-Za-z0-9_-]{1,128}`, the shape
 of real ids and tool names) and are left out, never cut, when they are not; a `session`
 that is not a token is written as `""`. The free text is cut by chars, with `…` last:
-`detail` 200, `transcript` 1024, `event`, `note`, `error` and `source` 128. A line is
-always under 4 KiB: if it would not be, `detail` is dropped, then `transcript`. Without
-both, the widest line possible is 3722 bytes (the largest `ts` and `bg`, 128-byte tokens,
+`detail` 200, `event`, `note`, `error` and `source` 128. The `transcript` path names a
+file, so it is never cut: it is written whole, or left out when it has more than 4096
+chars. A line is always under 4 KiB: if it would not be, `detail` is dropped, then
+`transcript` (so a path survives only while the whole line fits, a little under 4096
+bytes of path, and is dropped, never cut, past that). Without both, the widest line
+possible is 3722 bytes (the largest `ts` and `bg`, 128-byte tokens,
 and every free-text char a control char escaped to six bytes), so nothing else is ever
 dropped; a test pins that number.
 
