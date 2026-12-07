@@ -18,7 +18,8 @@ pub fn zeros(n: usize) -> Vec<u64> {
 /// A 12 KiB page of ones.
 #[must_use]
 pub fn page() -> Vec<u8> {
-    vec![1; 3 << 22 >> 10]
+    let n = 3 << 22 >> 10;
+    vec![1; n]
 }
 
 #[cfg(test)]

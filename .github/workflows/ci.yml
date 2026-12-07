@@ -91,11 +91,11 @@ jobs:
       # cargo-mutants are not capped. docs/decisions/0019.
       - name: "THROWAWAY: peak memory of the plain test suite under the cap"
         env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_OPT_LEVEL: "1"
         run: |
-          cat /proc/sys/vm/overcommit_memory; free -m; nproc; node --version; uname -r
+          cat /proc/sys/kernel/core_pattern; ulimit -c; cat /proc/sys/vm/overcommit_memory; free -m; nproc; node --version; uname -r
           ( set +e; while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-plain.txt" &
           sampler=$!
           make test
@@ -116,7 +116,7 @@ jobs:
           exit $status
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - name: "THROWAWAY: what became of each mutant"
         if: always()
