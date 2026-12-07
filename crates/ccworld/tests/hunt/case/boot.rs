@@ -55,7 +55,8 @@ pub(super) fn world(
         let (zone, clock) = (Rc::clone(&shared.zone), Rc::clone(&shared.clock));
         Box::new(move |args: &[&str]| zone::answer(zone.get(), clock.get(), args))
     };
-    let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
+    let uid = fs::metadata(&paths.home).map_or(0, |m| m.uid());
+    let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone(), uid));
     let names = NamesFile::load(paths.names_file());
     let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), now),
@@ -64,7 +65,7 @@ pub(super) fn world(
         started_ms: now,
         date,
         prefs: PrefsFile::load(paths.prefs_file()),
-        uid: fs::metadata(&paths.home).map_or(0, |m| m.uid()),
+        uid,
         home: String::new(),
     });
     let mut term = HuntTerm::new(size.0, size.1);

@@ -85,7 +85,8 @@ fn launch(paths: &Paths) -> (App, Sources) {
     let born = start() - 60_000;
     let probe: Probe =
         Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, born / 1000)).collect()));
-    let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone()));
+    let uid = fs::metadata(&paths.home).unwrap().uid();
+    let sources = Sources::new(paths.clone(), probe, true, Slow::new(paths.clone(), uid));
     let names = NamesFile::load(paths.names_file());
     let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), start()),
@@ -95,7 +96,7 @@ fn launch(paths: &Paths) -> (App, Sources) {
         date: Box::new(|_| None),
         prefs: PrefsFile::load(paths.prefs_file()),
         // The owner of what the world wrote, as the settings file's owner check expects.
-        uid: fs::metadata(&paths.home).unwrap().uid(),
+        uid,
         home: String::new(),
     });
     (app, sources)

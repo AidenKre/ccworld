@@ -207,7 +207,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let probe: Probe =
         Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
-    let slow = Slow::new(paths.clone()).with_exe(exe);
+    let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
     let mut sources = Sources::new(paths, probe, proc_exists, slow);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
     let signalled = term.signalled();

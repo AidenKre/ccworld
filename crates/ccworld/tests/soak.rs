@@ -113,7 +113,7 @@ impl World {
             home: String::new(),
         });
         Ok(World {
-            sources: Sources::new(paths.clone(), probe, true, Slow::new(paths.clone())),
+            sources: Sources::new(paths.clone(), probe, true, Slow::new(paths.clone(), uid)),
             renames: NamesFile::load(paths.names_file()),
             app,
             term: NullTerminal::new(40, 12),

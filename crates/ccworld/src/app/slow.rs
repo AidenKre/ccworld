@@ -12,6 +12,7 @@ use crate::events::reader::{PruneRule, prune_dir};
 use crate::model::types::{Usage, UsageWindow};
 use crate::paths::Paths;
 use crate::statusline::latest_usage;
+use crate::sys::ensure_private_dir;
 use ccworld_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -59,6 +60,8 @@ struct PointKey {
 pub struct Slow {
     /// Where the files are.
     paths: Paths,
+    /// The user that must own a state directory before it is pruned.
+    uid: u32,
     /// The running binary, whose hooks count as ccworld's under any name; empty when unknown.
     exe: String,
     /// Parsed settings files by path with the stamp they were read at.
@@ -93,10 +96,12 @@ fn drop_stale(w: &mut Option<UsageWindow>, now_ms: u64) {
 }
 
 impl Slow {
-    /// A job runner for the files under `paths`, with empty caches.
-    pub fn new(paths: Paths) -> Slow {
+    /// A job runner for the files under `paths`, with empty caches, pruning only directories
+    /// private to `uid`.
+    pub fn new(paths: Paths, uid: u32) -> Slow {
         Slow {
             paths,
+            uid,
             exe: String::new(),
             files: BTreeMap::new(),
             hooks: None,
@@ -230,8 +235,15 @@ impl Slow {
     }
 
     /// Deletes the event and statusline files of sessions not in `keep` untouched for
-    /// [`PRUNE_AGE_MS`]; returns how many went.
+    /// [`PRUNE_AGE_MS`]; returns how many went. Deletes nothing while `<claude>/sessions`
+    /// cannot be read, and skips a directory that is missing or fails [`ensure_private_dir`]
+    /// for the runner's uid, such as a link.
     pub fn prune(&mut self, keep: &BTreeSet<String>, now_ms: u64) -> usize {
+        // Without the session files no pid is probed, so `keep` comes out empty and a running
+        // session's files would go like an ended one's.
+        if fs::read_dir(self.paths.sessions_dir()).is_err() {
+            return 0;
+        }
         let rule = PruneRule {
             keep,
             max_age_ms: PRUNE_AGE_MS,
@@ -240,8 +252,12 @@ impl Slow {
             max_entries: PRUNE_ENTRIES,
         };
         // The clock as the offset moves each prune on to files the last one did not reach.
+        // A missing directory has nothing to prune, so it is not made here.
         [self.paths.events_dir(), self.paths.statusline_dir()]
             .iter()
+            .filter(|dir| {
+                fs::symlink_metadata(dir).is_ok() && ensure_private_dir(dir, self.uid).is_ok()
+            })
             .map(|dir| prune_dir(dir, &rule, now_ms, now_ms).unwrap_or(0))
             .sum()
     }

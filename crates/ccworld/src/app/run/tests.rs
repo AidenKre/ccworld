@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -174,7 +175,8 @@ impl Rig {
     fn sources(&self) -> Sources {
         let probe: Probe =
             Box::new(|pids, _| Some(pids.iter().map(|&p| (p, BORN / 1000)).collect()));
-        let slow = Slow::new(self.paths.clone());
+        let uid = fs::metadata(&self.paths.home).unwrap().uid();
+        let slow = Slow::new(self.paths.clone(), uid);
         Sources::new(self.paths.clone(), probe, true, slow)
     }
 

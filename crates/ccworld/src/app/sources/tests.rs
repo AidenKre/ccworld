@@ -10,6 +10,7 @@ use crate::testutil::TempDir;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::rc::Rc;
 
 mod hook_paths;
@@ -50,6 +51,11 @@ fn rig() -> Rig {
 }
 
 impl Rig {
+    /// The uid that owns the rig's directory, as the state directory's owner must be.
+    fn uid(&self) -> u32 {
+        fs::metadata(self.dir.path()).unwrap().uid()
+    }
+
     fn sources(&self, cheap: bool) -> Sources {
         let alive = Rc::clone(&self.alive);
         let calls = Rc::clone(&self.calls);
@@ -72,7 +78,7 @@ impl Rig {
             self.paths.clone(),
             probe,
             cheap,
-            Slow::new(self.paths.clone()),
+            Slow::new(self.paths.clone(), self.uid()),
         )
     }
 
@@ -97,7 +103,12 @@ impl Rig {
     }
 
     fn append(path: &Path, line: &str) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Private, as ccworld makes its state directories: the prune skips any other.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path.parent().unwrap())
+            .unwrap();
         let mut f = fs::OpenOptions::new()
             .create(true)
             .append(true)

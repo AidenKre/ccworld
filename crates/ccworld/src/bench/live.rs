@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -287,6 +288,7 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
     let started = now_ms();
     build_state(root, spec, started)?;
     let paths = paths_of(root);
+    let uid = fs::metadata(root)?.uid();
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
@@ -301,7 +303,7 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
     // Every synthetic pid is alive and started when its file says.
     let start_s = start_second(started);
     let probe: Probe = Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, start_s)).collect()));
-    let mut sources = Sources::new(paths.clone(), probe, true, Slow::new(paths));
+    let mut sources = Sources::new(paths.clone(), probe, true, Slow::new(paths, uid));
     let mut term = NullTerminal::new(COLS, ROWS);
     let ticks = ticks_for(spec.secs);
     run(&mut app, &mut sources, &mut term, &now_ms, Some(ticks))?;
