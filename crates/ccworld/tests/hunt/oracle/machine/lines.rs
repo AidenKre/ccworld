@@ -25,6 +25,7 @@ impl Machine {
             State::Idle | State::Working | State::Done | State::Error | State::Limit => {
                 self.release();
                 self.state = State::Error;
+                self.error_line_at = Some(ts);
                 Ok(())
             }
             State::Blocked => Err("a transcript line the state machine does not answer plainly"),

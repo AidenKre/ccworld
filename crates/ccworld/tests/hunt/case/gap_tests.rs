@@ -1,7 +1,9 @@
 //! Tests of runs that once broke a rule because the oracle, not the app, was wrong: a rate
-//! limit that a session moves on from, one on a prompt, and a start lost to a torn line.
+//! limit that a session moves on from, one on a prompt, a start lost to a torn line, and a
+//! subagent's result just after an error line.
 
 use super::*;
+use crate::steps::Line;
 
 #[test]
 fn a_session_that_moves_on_after_a_rate_limit_keeps_every_rule() {
@@ -59,6 +61,25 @@ fn a_start_lost_to_a_torn_line_keeps_every_rule() {
         Step::Tear { slot: 0 },
         Step::Start { slot: 0, name: 0 },
         Step::Wait(501),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+#[test]
+fn a_subagent_result_just_after_an_error_line_keeps_every_rule() {
+    // hunt seed 8237419067478: read with the line, the subagent's own result leaves the error
+    // (R16); the oracle cannot tell whether the app read the line first.
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Transcript {
+            slot: 0,
+            line: Line::Error,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::ResolveSub,
+        },
+        Step::Wait(6_103),
     ];
     assert_eq!(run_case(&steps), None);
 }
