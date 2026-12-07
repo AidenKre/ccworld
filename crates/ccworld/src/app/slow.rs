@@ -59,6 +59,8 @@ struct PointKey {
 pub struct Slow {
     /// Where the files are.
     paths: Paths,
+    /// The running binary, whose hooks count as ccworld's under any name; empty when unknown.
+    exe: String,
     /// Parsed settings files by path with the stamp they were read at.
     files: BTreeMap<PathBuf, (SystemTime, u64, Option<Value>)>,
     /// The hooks flag with the stamp of the file it was read from.
@@ -95,6 +97,7 @@ impl Slow {
     pub fn new(paths: Paths) -> Slow {
         Slow {
             paths,
+            exe: String::new(),
             files: BTreeMap::new(),
             hooks: None,
             catalog: BTreeMap::new(),
@@ -103,6 +106,13 @@ impl Slow {
             usage: None,
             scans: 0,
         }
+    }
+
+    /// This runner with `exe`, the running binary, also recognised as ccworld in the hooks.
+    #[must_use]
+    pub fn with_exe(mut self, exe: &str) -> Slow {
+        self.exe = exe.to_string();
+        self
     }
 
     /// The newest plan usage from the statusline snapshots, without windows that reset at or
@@ -142,7 +152,7 @@ impl Slow {
             return flag;
         }
         self.parses += 1;
-        let flag = read_hooks_installed(&path);
+        let flag = read_hooks_installed(&path, &self.exe);
         self.hooks = Some((now, flag));
         flag
     }

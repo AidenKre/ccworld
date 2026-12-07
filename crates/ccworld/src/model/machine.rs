@@ -120,10 +120,14 @@ impl Answers {
     }
 
     fn add_result(&mut self, ev: &EventLine) {
+        self.add_call(Call::of(ev), ev.ts_ms);
+    }
+
+    fn add_call(&mut self, call: Call, ts_ms: u64) {
         if self.results.len() == REMEMBERED_RESULTS {
             self.results.pop_front();
         }
-        self.results.push_back((Call::of(ev), ev.ts_ms));
+        self.results.push_back((call, ts_ms));
     }
 
     fn end(&mut self, ts_ms: u64) {
@@ -151,9 +155,12 @@ pub struct Tracker {
     /// The pending rate limit came from a `StopFailure` hook, which (unlike a transcript
     /// error) ends the turn and so clears open prompts when its minute passes.
     rate_limit_hooked: bool,
-    /// Newest status change time of the session file the no-hook rules have read; a busy
-    /// status no newer than this is a turn already accounted for.
+    /// Newest status change time of the session file the no-hook rules have read; for an
+    /// `Anchored` session a busy status no newer than this is a turn already accounted for.
     status_seen_ms: Option<u64>,
+    /// Newest change time of a `waiting` status read from the session file, with hooks or
+    /// without; a prompt is taken as approved only after this was seen.
+    waiting_seen_ms: Option<u64>,
     /// Time of the newest API error the transcript rules have applied or found past; an error
     /// no newer is never applied again, since the transcript's facts come back every poll.
     error_handled_ms: Option<u64>,
@@ -183,6 +190,7 @@ impl Tracker {
             pending_rate_limit: None,
             rate_limit_hooked: false,
             status_seen_ms: None,
+            waiting_seen_ms: None,
             error_handled_ms: None,
         }
     }

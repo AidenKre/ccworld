@@ -223,7 +223,8 @@ impl Sources {
     }
 
     /// Remembers the transcript path a hook named for `id` when it lies under the projects
-    /// directory.
+    /// directory. A path that does not exist yet drops the one held: the session has moved on
+    /// to another transcript, and the derived ones find it once it is written.
     fn note_transcript_path(&mut self, id: &str, path: Option<&str>) {
         let Some(path) = path else {
             return;
@@ -233,10 +234,11 @@ impl Sources {
             return;
         }
         // Symlinks are resolved so that no component can lead out of the projects directory.
-        let (Ok(real), Ok(root)) = (
-            clean(path).canonicalize(),
-            self.paths.projects_dir().canonicalize(),
-        ) else {
+        let Ok(real) = clean(path).canonicalize() else {
+            self.hook_paths.remove(id);
+            return;
+        };
+        let Ok(root) = self.paths.projects_dir().canonicalize() else {
             return;
         };
         if real.starts_with(root) {

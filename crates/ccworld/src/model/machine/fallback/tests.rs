@@ -1,4 +1,7 @@
+mod approval;
+mod busy;
 mod edges;
+mod grouping;
 mod lifted;
 mod once;
 mod pending;
@@ -8,8 +11,6 @@ mod waiting;
 mod waits;
 
 use std::path::PathBuf;
-
-use super::{IDLE_FALLBACK_MS, RATE_LIMIT_SILENCE_MS};
 
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
@@ -146,6 +147,7 @@ fn run(start: &str, polls: &[&str]) -> (Tracker, Vec<Transition>) {
 fn reason(s: &str) -> BlockReason {
     match s {
         "question" => BlockReason::Question,
+        "plan" => BlockReason::Plan,
         "waiting" => BlockReason::Waiting,
         tool => BlockReason::Permission {
             tool: tool.to_owned(),

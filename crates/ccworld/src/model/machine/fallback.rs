@@ -1,6 +1,7 @@
 //! State rules that do not come from hooks: transcript lines that resolve a prompt, API errors
 //! and the plan limit, the rules for a session with no hook events (R13) and the idle fallback
-//! for one with them (R15). They run after the hook rules of each poll.
+//! for one with them (R15), and the file-based approval of a permission prompt (R12: `waiting`
+//! then `busy` clears the earliest one). They run after the hook rules of each poll.
 //!
 //! An API error is stale once the person or the model moved past it: a real prompt after it,
 //! a turn that began after it, or a rest (`Done`, `Anchored`) the session reached after it.
@@ -39,6 +40,7 @@ pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     if !t.saw_hooks {
         apply_no_hooks(t, s, out);
     }
+    apply_approval(t, s, out);
     apply_idle_fallback(t, s, out);
     apply_limit_expiry(t, s.now_ms, out);
 }
@@ -89,7 +91,8 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
 
 /// Nothing newer than the error moved the session on: no real prompt, no turn begun (by hook
 /// or by a busy status), and no `Done` or `Anchored` the session reached after it. A plan
-/// limit holds until its reset however the session rested, so neither ends one.
+/// limit holds until its reset however the session rested or what the status says, so none
+/// of those ends one.
 fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &ApiError) -> bool {
     let after = |ms: u64| ms > err.ts_ms;
     let busy_since = file
@@ -110,7 +113,9 @@ fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &Ap
     !rested
         && !facts.last_unblock_ms.is_some_and(after)
         && !t.turn_start.is_some_and(after)
-        && !busy_since.is_some_and(after)
+        // Without hooks the busy status still starts a turn after the limit (R13), in the same
+        // poll or a later one alike.
+        && (err.quota.is_some() || !busy_since.is_some_and(after))
 }
 
 /// Decision 11: a plan limit is `Limited`, not an error, and is reported once per reset time.
@@ -245,16 +250,48 @@ fn is_new_status(t: &Tracker, updated_ms: Option<u64>) -> bool {
     updated_ms.is_none_or(|u| t.status_seen_ms.is_none_or(|seen| u > seen))
 }
 
-/// A busy status changed at `updated_ms` starts a new turn when it changed after the status
-/// last read, and after the state's own time when that time is evidence (a turn end, an idle
-/// change, an error). An `Anchored` time is a poll or a visit: the person can look between
-/// typing a prompt and the status read that shows it, so it is never compared.
+/// A busy status changed at `updated_ms` starts a new turn when it changed after the state's
+/// own time, if that time is evidence (a turn end, an idle change, an error): a status newer
+/// than that is not the ended turn's own. An `Anchored` time is a poll or a visit, so there
+/// the status must instead be newer than the one last read, since the person can look between
+/// typing a prompt and the status read that shows it.
 fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
-    let after_state = match &t.activity {
-        Activity::Anchored { .. } => true,
+    match &t.activity {
+        Activity::Anchored { .. } => t.status_seen_ms.is_none_or(|seen| updated_ms > seen),
         a => a.since_ms().is_some_and(|since| updated_ms > since),
+    }
+}
+
+/// Spec R12, owner-delegated default of 2026-12-06: with hooks, the file going from `waiting`
+/// to `busy` after a permission prompt opened is Claude Code's own sign that it was approved,
+/// and a long tool would otherwise show as blocked until its `PostToolUse`. A `waiting` must
+/// have been read first, so a busy status that merely moves on while the hook line waits to
+/// be read clears nothing. Questions and plans wait for an answer, not an approval.
+fn apply_approval(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let updated = s.file.status_updated_at_ms;
+    if s.file.status == Some(SessionStatus::Waiting) {
+        t.waiting_seen_ms = t.waiting_seen_ms.max(updated);
+    }
+    let Some(busy_ms) = updated.filter(|_| s.file.status == Some(SessionStatus::Busy)) else {
+        return;
     };
-    after_state && t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
+    if !t.saw_hooks || t.waiting_seen_ms.is_none_or(|w| w > busy_ms) {
+        return;
+    }
+    // One flip approves one prompt, the one that has waited longest; a second dialog queued
+    // behind it needs its own `waiting` and `busy`, or it would be hidden while it waits.
+    let earliest = (t.blocks.iter().enumerate())
+        .filter(|(_, b)| matches!(b.reason, BlockReason::Permission { .. }) && b.since_ms < busy_ms)
+        .min_by_key(|(_, b)| b.since_ms)
+        .map(|(i, _)| i);
+    let Some(i) = earliest else {
+        return;
+    };
+    let cleared = t.blocks.remove(i);
+    t.waiting_seen_ms = None;
+    // The line of a prompt that lands a poll after its approval must not open it again.
+    t.answers(&cleared.agent).add_call(cleared.call, busy_ms);
+    t.settle(Activity::Working, out);
 }
 
 /// Spec R15: with hooks, an interrupt fires no `Stop`, so a session the file has shown idle

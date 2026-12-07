@@ -17,17 +17,43 @@ fn stdin() -> io::Stdin {
     io::stdin()
 }
 
+/// The directories tried, in order, for a probe file.
+const PROBE_DIRS: [&str; 2] = ["/tmp", "/var/tmp"];
+
 /// The user id this process runs as, or `u32::MAX` (which owns nothing, so nothing is
 /// written) when it cannot be told.
 ///
-/// The standard library has no `getuid` and `unsafe` is forbidden, so the id is the owner of
-/// a file this process has just created. `$HOME`'s owner would be wrong under `sudo -E`.
+/// The standard library has no `getuid` and `unsafe` is forbidden. On Linux `/proc/self` is
+/// owned by the process's own user and reading its metadata writes nothing. Elsewhere the id
+/// is the owner of a file this process has just created, in `$TMPDIR` and then in the
+/// fixed temp directories, because one unwritable `$TMPDIR` must not leave every hook
+/// without a state directory it may use. `$HOME`'s owner is the last resort only, since it
+/// would be wrong under `sudo -E`.
 fn user_id(env: &BTreeMap<String, String>) -> u32 {
-    let dir = env
-        .get("TMPDIR")
-        .filter(|d| !d.is_empty())
-        .map_or("/tmp", String::as_str);
-    let dir = Path::new(dir);
+    let temp = env.get("TMPDIR").filter(|d| !d.is_empty());
+    let dirs: Vec<&Path> = temp
+        .map(String::as_str)
+        .into_iter()
+        .chain(PROBE_DIRS)
+        .map(Path::new)
+        .collect();
+    let home = env.get("HOME").filter(|h| !h.is_empty());
+    find_user_id(Path::new("/proc/self"), &dirs, home.map(Path::new))
+}
+
+/// The owner of `proc_self`, else of a probe file made in the first of `dirs` that takes
+/// one, else of `home`.
+fn find_user_id(proc_self: &Path, dirs: &[&Path], home: Option<&Path>) -> u32 {
+    std::fs::metadata(proc_self)
+        .map(|m| m.uid())
+        .ok()
+        .or_else(|| dirs.iter().find_map(|d| probe_owner(d)))
+        .or_else(|| home.and_then(|h| std::fs::metadata(h).map(|m| m.uid()).ok()))
+        .unwrap_or(u32::MAX)
+}
+
+/// The owner of a file created and removed again in `dir`.
+fn probe_owner(dir: &Path) -> Option<u32> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
@@ -42,7 +68,7 @@ fn user_id(env: &BTreeMap<String, String>) -> u32 {
         .map(|m| m.uid());
     // Removal can fail only if the file is already gone; a stray empty file is harmless.
     std::fs::remove_file(&probe).ok();
-    owner.unwrap_or(u32::MAX)
+    owner.ok()
 }
 
 fn main() -> ExitCode {
@@ -79,7 +105,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::io;
     use std::os::unix::fs::MetadataExt;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -94,11 +120,53 @@ mod tests {
         assert_eq!(super::user_id(&env), mine);
     }
 
+    /// A directory made for one test, with the owner of the files made in it.
+    fn scratch(tag: &str) -> (PathBuf, u32) {
+        let dir = std::env::temp_dir().join(format!("ccw-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let owner = std::fs::metadata(&dir).unwrap().uid();
+        (dir, owner)
+    }
+
     #[test]
-    fn an_unusable_temp_directory_leaves_the_user_id_unknown() {
-        let missing = std::env::temp_dir().join(format!("ccw-none-{}", std::process::id()));
+    fn an_unusable_temp_directory_does_not_hide_the_user_id() {
+        let (dir, mine) = scratch("uid-none");
+        let missing = dir.join("missing");
         let env = BTreeMap::from([("TMPDIR".to_string(), missing.display().to_string())]);
-        assert_eq!(super::user_id(&env), u32::MAX);
+        assert_eq!(super::user_id(&env), mine);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_user_id_comes_from_the_first_place_that_answers() {
+        let (dir, mine) = scratch("uid-order");
+        let missing = dir.join("missing");
+        let gone: &[&Path] = &[&missing];
+        // The process directory first, whatever the rest says.
+        assert_eq!(super::find_user_id(&dir, gone, None), mine);
+        // Then the first directory that takes a probe file, skipping one that does not.
+        let dirs: &[&Path] = &[&missing, &dir];
+        assert_eq!(super::find_user_id(&missing, dirs, None), mine);
+        // Then the home directory, and when nothing answers, nobody.
+        assert_eq!(
+            super::find_user_id(&missing, gone, Some(dir.as_path())),
+            mine
+        );
+        assert_eq!(
+            super::find_user_id(&missing, gone, Some(missing.as_path())),
+            u32::MAX
+        );
+        assert_eq!(super::find_user_id(&missing, &[], None), u32::MAX);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_probe_file_leaves_nothing_behind() {
+        let (dir, mine) = scratch("uid-probe");
+        assert_eq!(super::probe_owner(&dir), Some(mine));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        assert_eq!(super::probe_owner(&dir.join("missing")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

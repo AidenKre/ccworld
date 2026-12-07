@@ -18,6 +18,7 @@ use crate::app::sources::{Probe, Sources};
 use crate::app::state::{App, AppParts};
 use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
+use crate::claude::settings::valid_exe;
 use crate::cli::{Command, USAGE, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, run_hook};
@@ -205,7 +206,9 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let proc_exists = ctx.proc_exists;
     let probe: Probe =
         Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
-    let mut sources = Sources::new(paths.clone(), probe, proc_exists, Slow::new(paths));
+    let exe = valid_exe(&ctx.exe).unwrap_or_default();
+    let slow = Slow::new(paths.clone()).with_exe(exe);
+    let mut sources = Sources::new(paths, probe, proc_exists, slow);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
     let signalled = term.signalled();
     // The terminal goes back to the person before anything is written to standard error. The

@@ -273,3 +273,15 @@ fn unchanged_snapshot_directory_is_not_scanned_again() {
     assert_eq!(got.resets_at_s, NOW / 1000 + 900);
     assert_eq!(s.scans(), 2);
 }
+
+#[test]
+fn hooks_of_a_renamed_binary_count_once_slow_knows_its_path() {
+    let dir = TempDir::new("hooks-renamed");
+    let text = install(&ccworld_json::parse("{}").unwrap(), "/opt/tools/ccw", false)
+        .value
+        .to_pretty();
+    dir.write(".claude/settings.json", &text);
+    assert!(!slow(&dir).hooks_installed());
+    assert!(slow(&dir).with_exe("/opt/tools/ccw").hooks_installed());
+    assert!(!slow(&dir).with_exe("/opt/other/ccw").hooks_installed());
+}
