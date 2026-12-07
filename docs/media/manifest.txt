@@ -1,7 +1,7 @@
-hero gif=7300b6a2cd8885cf frames=7733308890744ee1
-working gif=1a6fd152c3fabdc5 frames=915cf4587c7200ef
-blocked gif=351efc3e0cfdd0cc frames=807047d1eeec96c1
-done gif=7a310c210d8baca3 frames=050bfe95fec8962f
-error gif=52cb0917110ab83d frames=8b5d21fcb740b4be
-plan-limit gif=e5f0479c77ddca26 frames=eaf8c918e83c7c68
-selection gif=32f30d7280b6c9aa frames=3b5fa52b34f47f38
+hero gif=24ef0e56856c5a35 frames=1661df99363faaad
+working gif=cc5d416b2bb372ec frames=47aee7260c67a808
+blocked gif=f9f15c29c80a8140 frames=a4274cd8e42f7c6f
+done gif=79037e0db8b24033 frames=eddd69fcf0a70c2e
+error gif=a19eff9c1ff28716 frames=8eb20553e5e5739e
+plan-limit gif=c2e5d27005d00d2f frames=1f5a49f2a60affd3
+selection gif=0602209b57645bff frames=aae18326435ef7ea
