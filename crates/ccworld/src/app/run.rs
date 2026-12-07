@@ -45,7 +45,7 @@ const PRUNE_MS: u64 = 60_000;
 /// Most notices held at once; past it the oldest is sent without waiting.
 const HELD_MAX: usize = 64;
 /// Shown when Claude Code runs no ccworld hooks, so blocked sessions go unseen.
-pub const NO_HOOKS: &str = "no hooks: run ccworld setup to see blocked sessions";
+pub const NO_HOOKS: &str = "no hooks: run ccworld setup";
 
 impl App {
     /// Polls `sources`, advances the fleet and closes a rename editor whose session ended.
