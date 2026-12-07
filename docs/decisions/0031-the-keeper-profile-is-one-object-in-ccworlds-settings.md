@@ -23,7 +23,9 @@ built-in value and stays in the file. A `dir` from the file drops the built-in n
 is not a setting. Members are written one by one, as 0019 does for keys.
 
 A save writes what differs from what the program last read, not from what the file holds at
-that moment, so a hand edit it has not seen, `safety` among them, is not undone.
+that moment, so a hand edit it has not seen, `safety` among them, is not undone. When a save
+fails, sea ice and notifications stay as chosen until the file is next read, but the keeper's
+fields show the file, because that is what is launched.
 
 The settings screen shows every field and switches `safety`; the others are changed in the file.
 
