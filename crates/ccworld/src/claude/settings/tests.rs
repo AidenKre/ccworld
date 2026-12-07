@@ -5,27 +5,27 @@ use crate::testutil::TempDir;
 use ccworld_json::parse;
 use std::os::unix::ffi::OsStrExt;
 
-const EXE: &str = "/opt/ccworld";
+pub(super) const EXE: &str = "/opt/ccworld";
 
-fn json(text: &str) -> Value {
+pub(super) fn json(text: &str) -> Value {
     parse(text).unwrap()
 }
 
-fn installed(text: &str, wrap: bool) -> Value {
+pub(super) fn installed(text: &str, wrap: bool) -> Value {
     inst(&json(text), EXE, wrap).0
 }
 
-fn inst(v: &Value, exe: &str, wrap: bool) -> (Value, Vec<String>) {
+pub(super) fn inst(v: &Value, exe: &str, wrap: bool) -> (Value, Vec<String>) {
     let e = install(v, exe, wrap);
     (e.value, e.changes)
 }
 
-fn rem(v: &Value) -> (Value, Vec<String>) {
+pub(super) fn rem(v: &Value) -> (Value, Vec<String>) {
     let e = remove(v);
     (e.value, e.changes)
 }
 
-fn command_at(v: &Value) -> Option<&str> {
+pub(super) fn command_at(v: &Value) -> Option<&str> {
     v.get("statusLine")?.get("command")?.as_str()
 }
 
@@ -341,6 +341,15 @@ fn valid_exe_refuses_unsafe_paths() {
 }
 
 #[test]
+fn a_command_splits_into_all_its_words_however_short() {
+    let words = split_words(" a b  'c d' e ").unwrap();
+    assert_eq!(words, ["a", "b", "c d", "e"]);
+    assert_eq!(split_words("x"), Some(vec!["x".to_string()]));
+    assert_eq!(split_words("  "), Some(vec![]));
+    assert_eq!(split_words("a 'open"), None);
+}
+
+#[test]
 fn statusline_with_pipes_and_quotes_round_trips() {
     let original = r#"echo "a | b" | sed 's/x/y/' ; echo it's"#;
     let cmd = statusline_command(EXE, Some(original));
@@ -352,7 +361,11 @@ fn statusline_with_pipes_and_quotes_round_trips() {
     assert_eq!(original_statusline("echo hi"), None);
     assert_eq!(original_statusline("/o/ccworld statusline extra"), None);
     assert_eq!(original_statusline("/o/ccworld hook"), None);
-    assert_eq!(original_statusline("/o/ccworld statusline -- a b"), None);
+    assert_eq!(
+        original_statusline("/o/ccworld statusline -- a b"),
+        Some(Some("a b".to_string()))
+    );
+    assert_eq!(original_statusline("/o/ccworld statusline --"), Some(None));
     assert_eq!(original_statusline("/o/ccworld statusline x y"), None);
 }
 
@@ -363,6 +376,20 @@ fn hooks_installed_needs_every_event() {
     assert!(hooks_installed(&full));
     full.get_mut("hooks").unwrap().remove("PreToolUse");
     assert!(!hooks_installed(&full));
+}
+
+#[test]
+fn disable_all_hooks_means_hooks_are_not_installed() {
+    let mut full = installed("{}", false);
+    assert!(hooks_installed(&full));
+    assert!(full.set("disableAllHooks", Value::Bool(false)));
+    assert!(hooks_installed(&full));
+    assert!(full.set("disableAllHooks", Value::Bool(true)));
+    assert!(!hooks_installed(&full));
+    let dir = TempDir::new("settings");
+    assert!(!read_hooks_installed(
+        &dir.write("off.json", &full.to_pretty())
+    ));
 }
 
 #[test]
