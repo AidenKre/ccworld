@@ -375,6 +375,29 @@ fn hook_events_decide_the_state_and_old_event_files_survive_the_read() {
 }
 
 #[test]
+fn a_live_session_blocked_for_a_quarter_hour_is_still_waiting() {
+    let home = Home::new();
+    home.session(1, "asks", r#","status":"busy","statusUpdatedAt":1000"#);
+    let line = r#"{"v":1,"ts":999100000,"event":"PermissionRequest","session":"asks"}"#;
+    let path = home.dir.write(
+        ".local/state/ccworld/events/asks.jsonl",
+        &format!("{line}\n"),
+    );
+    // Quiet for longer than a file of a session not known to be live is read for.
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_millis(NOW - 900_000))
+        .unwrap();
+    let state_dir = home.paths().state_dir;
+    fs::set_permissions(state_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let line = home.report().unwrap();
+    assert_eq!(column(&line, "state"), ["waiting"]);
+    assert_eq!(column(&line, "since_s"), ["900"]);
+}
+
+#[test]
 fn a_state_directory_others_can_write_is_refused() {
     let home = Home::new();
     let state_dir = home.paths().state_dir;

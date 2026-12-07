@@ -143,9 +143,15 @@ impl Sources {
         self.snapshot(now_ms, events, transcripts)
     }
 
-    /// The sessions as [`Sources::poll`] finds them, without the slow jobs: no usage, hooks
-    /// flag or points, and nothing is pruned, so no file is written or removed.
+    /// The sessions for a reader that looks once: as [`Sources::poll`] finds them, but with
+    /// liveness probed before the events are read, so every live session's events are in this
+    /// one answer. The slow jobs do not run: no usage, hooks flag or points, and nothing is
+    /// pruned, so no file is written or removed.
     pub fn glance(&mut self, now_ms: u64) -> Snapshot {
+        // The event reader skips a quiet file unless its session is known to be live, and one
+        // look gets no later poll to read it in.
+        self.read_files();
+        self.probe_liveness(now_ms, true);
         let (events, transcripts) = self.read(now_ms);
         self.snapshot(now_ms, events, transcripts)
     }
