@@ -261,6 +261,7 @@ fn a_startup_looks_at_no_more_than_256_entries_per_directory() {
     ] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
+    fs::create_dir_all(dir.0.join(".claude/sessions")).unwrap();
     for i in 0..300 {
         let path = events.join(format!("old-{i:03}.jsonl"));
         fs::write(&path, b"{}\n").unwrap();
@@ -271,13 +272,9 @@ fn a_startup_looks_at_no_more_than_256_entries_per_directory() {
     assert_eq!(out.status.code(), Some(0));
     let old_left = |names: &[String]| names.iter().filter(|n| n.starts_with("old-")).count();
     let left = names_in(&events);
-    // Every file is stale, so each of the 256 entries looked at goes, except the new
-    // session's own file when the listing reaches it among them.
-    let first = old_left(&left);
-    assert!(
-        (300 - 256..=300 - 255).contains(&first),
-        "{first} old files left"
-    );
+    // Every file is stale and the new session's own file is never among the entries looked
+    // at, so exactly 256 go.
+    assert_eq!(old_left(&left), 300 - 256);
     assert!(left.contains(&"sess-new.jsonl".to_string()));
     // What the first startup left unseen is reached by the next one.
     let next = hook_json("SessionStart", "sess-next", r#","source":"startup""#);
@@ -299,6 +296,8 @@ fn a_resumed_session_start_prunes_nothing_even_when_files_are_months_old() {
     ] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
+    // Readable, so a prune would go ahead: only the source can stop it.
+    fs::create_dir_all(dir.0.join(".claude/sessions")).unwrap();
     let old = events.join("ancient.jsonl");
     fs::write(&old, b"{}\n").unwrap();
     age(&old, 90);
@@ -311,131 +310,66 @@ fn a_resumed_session_start_prunes_nothing_even_when_files_are_months_old() {
     }
 }
 
-#[test]
-fn statusline_passes_bytes_that_are_not_utf8_through_unchanged() {
-    let dir = TempDir::new("sl-bytes");
-    let body: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
-    let (out, _) = feed(
-        &mut ccworld(&dir.0, &["statusline", "--", "cat"]),
-        body.clone(),
-    );
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(out.stdout, body);
-    assert_eq!(names_in(&dir.state().join("statusline")), NONE);
-}
-
-#[test]
-fn statusline_runs_the_original_on_a_payload_nested_too_deep_to_parse() {
-    let dir = TempDir::new("sl-deep");
-    let mut body = br#"{"session_id":"sess-d","x":"#.to_vec();
-    body.extend(std::iter::repeat_n(b'{', 50_000));
-    let want = body.len();
-    let (out, _) = feed(&mut ccworld(&dir.0, &["statusline", "--", "wc -c"]), body);
-    assert_eq!(out.status.code(), Some(0));
-    let counted: usize = String::from_utf8(out.stdout)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    assert_eq!(counted, want);
-    assert_eq!(names_in(&dir.state().join("statusline")), NONE);
-}
-
-#[test]
-fn statusline_passes_every_exit_code_through() {
-    let dir = TempDir::new("sl-codes");
-    for code in 0..=255 {
-        let cmd = format!("printf 'c{code}'; exit {code}");
-        let (out, _) = feed(
-            &mut ccworld(&dir.0, &["statusline", "--", &cmd]),
-            b"{}".to_vec(),
-        );
-        assert_eq!(out.status.code(), Some(code), "{code}");
-        assert_eq!(out.stdout, format!("c{code}").as_bytes());
-    }
-}
-
-#[test]
-fn statusline_output_larger_than_a_pipe_while_input_is_unread_does_not_hang() {
-    let dir = TempDir::new("sl-pipe");
-    let mut body = br#"{"session_id":"sess-p","pad":""#.to_vec();
-    body.resize(512 << 10, b'c');
-    body.extend_from_slice(b"\"}");
-    let original = "head -c 300000 /dev/zero | tr '\\0' z";
-    let (out, _) = feed(&mut ccworld(&dir.0, &["statusline", "--", original]), body);
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(out.stdout.len(), 300_000);
-    assert!(out.stdout.iter().all(|b| *b == b'z'));
-}
-
-#[test]
-fn statusline_with_a_broken_state_dir_still_runs_the_original() {
-    let dir = TempDir::new("sl-broken");
-    let state = dir.0.join("not-a-dir");
-    fs::write(&state, b"x").unwrap();
-    let body = br#"{"session_id":"sess-b","rate_limits":{}}"#.to_vec();
-    let mut cmd = ccworld(&dir.0, &["statusline", "--", "printf ok; cat >/dev/null"]);
-    cmd.env("CCWORLD_STATE_DIR", &state);
-    let (out, _) = feed(&mut cmd, body);
-    assert_eq!(
-        (out.status.code(), out.stdout.as_slice()),
-        (Some(0), &b"ok"[..])
-    );
-    assert_eq!(fs::read(&state).unwrap(), b"x");
-}
-
-#[test]
-fn statusline_without_an_original_prints_nothing_even_for_garbage() {
-    let dir = TempDir::new("sl-none");
-    for body in [
-        &b""[..],
-        b"\xff\xfe",
-        b"{",
-        b"[]",
-        b"{\"session_id\":\"../x\"}",
+/// The events directory under `dir`'s state, made with every level private.
+#[cfg(test)]
+fn private_events(dir: &TempDir) -> PathBuf {
+    let events = dir.events();
+    fs::create_dir_all(&events).unwrap();
+    for d in [
+        &dir.0.join(".local"),
+        &dir.0.join(".local/state"),
+        &dir.state(),
+        &events,
     ] {
-        let (out, _) = feed(&mut ccworld(&dir.0, &["statusline"]), body.to_vec());
-        assert_eq!(
-            (out.status.code(), out.stdout.len()),
-            (Some(0), 0),
-            "{body:?}"
-        );
+        fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    assert!(!dir.0.join("x").exists() && !dir.state().join("x").exists());
+    events
+}
+
+/// Writes an event file for `id` in `events`, last changed `days` ago.
+#[cfg(test)]
+fn old_events(events: &Path, id: &str, days: u64) -> PathBuf {
+    let path = events.join(format!("{id}.jsonl"));
+    fs::write(&path, b"{}\n").unwrap();
+    age(&path, days);
+    path
 }
 
 #[test]
-fn twenty_concurrent_statuslines_leave_one_whole_snapshot_and_no_temp() {
-    let dir = TempDir::new("sl-race");
-    let body = |pct: u32| {
-        format!(
-            r#"{{"session_id":"sess-c","rate_limits":{{"five_hour":{{"used_percentage":{pct},"resets_at":1900000000}}}}}}"#
-        )
-    };
-    let children: Vec<_> = (0..20)
-        .map(|i| {
-            let mut child = ccworld(&dir.0, &["statusline"])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(body(i).as_bytes())
-                .unwrap();
-            child
-        })
-        .collect();
-    for child in children {
-        let out = child.wait_with_output().unwrap();
-        assert_eq!((out.status.code(), out.stdout.len()), (Some(0), 0));
+fn a_startup_keeps_a_live_sessions_files_for_up_to_30_days() {
+    let dir = TempDir::new("live");
+    let events = private_events(&dir);
+    let sessions = dir.0.join(".claude/sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    for (pid, id) in [(4242, "sess-live"), (4343, "sess-long")] {
+        let file = format!(r#"{{"pid":{pid},"sessionId":"{id}","cwd":"/w"}}"#);
+        fs::write(sessions.join(format!("{pid}.json")), file).unwrap();
     }
-    let snaps = dir.state().join("statusline");
-    assert_eq!(names_in(&snaps), ["sess-c.json"]);
-    let text = fs::read_to_string(snaps.join("sess-c.json")).unwrap();
-    let snap = ccworld::statusline::decode_snapshot(&text).expect(&text);
-    let pct = snap.usage.five_hour.unwrap().used_pct;
-    assert!(pct < 20, "{text}");
+    let live = old_events(&events, "sess-live", 8);
+    let long = old_events(&events, "sess-long", 31);
+    let gone = old_events(&events, "sess-gone", 8);
+    let start = hook_json("SessionStart", "sess-new", r#","source":"startup""#);
+    let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), start.into_bytes());
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        (live.exists(), long.exists(), gone.exists()),
+        (true, false, false)
+    );
 }
+
+#[test]
+fn a_startup_deletes_nothing_when_the_sessions_directory_cannot_be_read() {
+    let dir = TempDir::new("no-sessions");
+    let events = private_events(&dir);
+    let old = old_events(&events, "sess-old", 8);
+    let start = hook_json("SessionStart", "sess-new", r#","source":"startup""#);
+    let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), start.into_bytes());
+    assert_eq!(out.status.code(), Some(0));
+    assert!(old.exists());
+    assert!(events.join("sess-new.jsonl").exists());
+}
+
+/// The status line wrapper's tests: exit codes, bytes and pipes passed through, broken state.
+#[cfg(test)]
+#[path = "hunt_hook_statusline/statusline.rs"]
+mod statusline;

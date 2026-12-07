@@ -1,7 +1,7 @@
 //! Everything terminal-specific: escape sequences, kitty protocols, raw mode, the
 //! remote-control socket, a process's `KITTY_*` environment and the words of terminal notices.
 //! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key`, `Caps`,
-//! `Notification`, `OpenArgs` and `open()`.
+//! `Notification`, `OpenArgs`, `open()` and `find_program()`.
 //!
 //! Must not know: the app's types.
 
@@ -21,6 +21,7 @@ pub mod worker;
 
 pub use frame::{Cell, Frame, MAX_SCALE, Rgb, Style};
 pub use kitty::end_by_signal;
+pub use tty::find_program;
 
 use std::collections::BTreeMap;
 use std::io;

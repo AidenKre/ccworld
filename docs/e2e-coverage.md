@@ -1,7 +1,7 @@
 # What a person can see or do, and what covers it
 
-One row per visible thing or action. `R` is the rule in the build spec (`ADR12` is the settings
-file, ADR 0012; `-` has no rule). Paths: `src/` is `crates/ccworld/src/`, `tests/` is
+One row per visible thing or action. `R` is the rule in the build spec (`ADR19` is the settings
+file, ADR 0019; `-` has no rule). Paths: `src/` is `crates/ccworld/src/`, `tests/` is
 `crates/ccworld/tests/`, `term/` is `crates/term/src/`. `GAP` means no test or run covers the row
 today; where only one half is covered, the cell says `GAP` first and names the half.
 Kinds: scenario (a story in `tests/scenarios.rs`), unit (a module test), animation (a time-series
@@ -36,17 +36,17 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | Enter switch error flashes end to end and visits nothing | R42 | tests/scenarios/keys.rs::a_switch_that_fails_flashes_its_reason_for_five_seconds_and_visits_nothing | scenario |
 | Fleet keys | Enter with nothing selected | R42 | src/app/state/tests.rs::enter_with_nothing_selected_switches_nothing | unit |
 | Fleet keys | Enter switches a real kitty window | R42 | scripts/live-kitty.sh | real-session |
-| Fleet keys | s opens settings | ADR12 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
+| Fleet keys | s opens settings | ADR19 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
 | Fleet keys | r starts a rename | R43 | src/app/state/tests.rs::rename_saves_to_disk_then_shows_the_name | unit |
 | Fleet keys | q quits from the fleet, screen restored | R60 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
 | Fleet keys | q quits through a real terminal | R60 | scripts/e2e-pty.py::case_quit_keys | pty |
 | Fleet keys | Ctrl-C quits from the fleet | R60 | src/app/state/tests.rs::q_and_ctrl_c_quit_outside_the_editor | unit |
 | Fleet keys | q and Ctrl-C quit from the fleet and from a window too small, screen restored | R60 | tests/scenarios/keys.rs::q_and_ctrl_c_quit_from_the_fleet_and_from_a_window_too_small | scenario |
-| Fleet keys | q closes the settings screen without quitting | ADR12 | tests/scenarios/keys.rs::q_in_the_settings_screen_closes_it_without_quitting | scenario |
+| Fleet keys | q closes the settings screen without quitting | ADR19 | tests/scenarios/keys.rs::q_in_the_settings_screen_closes_it_without_quitting | scenario |
 | Fleet keys | rename: q is a letter, Esc and Ctrl-C cancel, a second Ctrl-C quits | R43 | tests/scenarios/keys.rs::rename_takes_q_as_a_letter_and_esc_and_ctrl_c_cancel_before_a_second_ctrl_c_quits | scenario |
 | Fleet keys | Ctrl-C quits through a real terminal | R60 | scripts/e2e_pty_cases.py::case_ctrl_c (first Ctrl-C cancels an open rename unsaved, the second ends); scripts/e2e-pty.py::case_quit_keys | pty |
-| Fleet keys | q or Ctrl-C from the settings screen | ADR12 | src/app/run/tests/settings.rs::with_the_screen_open_keys_reach_only_the_screen_and_ctrl_c_quits; src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing | unit |
-| Fleet keys | Ctrl-C quits from the settings screen | ADR12, R60 | tests/scenarios/keys.rs::ctrl_c_in_the_settings_screen_quits_and_gives_the_terminal_back | scenario |
+| Fleet keys | q or Ctrl-C from the settings screen | ADR19 | src/app/run/tests/settings.rs::with_the_screen_open_keys_reach_only_the_screen_and_ctrl_c_quits; src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing | unit |
+| Fleet keys | Ctrl-C quits from the settings screen | ADR19, R60 | tests/scenarios/keys.rs::ctrl_c_in_the_settings_screen_quits_and_gives_the_terminal_back | scenario |
 | Fleet keys | q is typed and Ctrl-C cancels inside rename | R43 | src/app/state/tests.rs::q_is_typed_and_ctrl_c_cancels_while_renaming | unit |
 | Fleet keys | s is a letter inside rename | R43 | src/app/run/tests/settings.rs::s_is_a_letter_in_the_rename_editor | unit |
 | Fleet keys | keys while the window is too small | R30 | tests/scenarios/terminal.rs::keys_in_a_window_too_small_are_harmless_and_work_after_it_grows | scenario |
@@ -64,29 +64,29 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
-| Settings | screen opens, shows its box and rows | ADR12 | src/ui/settings/tests.rs::the_box_is_centred_with_its_rows_readable | unit |
-| Settings | the selected row is marked | ADR12 | src/ui/settings/tests.rs::the_selected_row_is_marked_bold_and_values_are_alert | unit |
-| Settings | j and k wrap between the rows | ADR12 | src/ui/settings/tests.rs::k_from_the_first_row_wraps_to_the_last_and_j_wraps_back; tests/scenarios/settings.rs::the_settings_keys_wrap_and_every_close_key_closes | unit, scenario |
-| Settings | sea-ice limit: l forward, h backward | ADR12 | src/ui/settings/tests.rs::l_cycles_sea_ice_forward_and_h_backward | unit |
-| Settings | Enter, space and the arrows act like l and h | ADR12 | src/ui/settings/tests.rs::enter_space_right_and_left_act_like_l_and_h | unit |
-| Settings | notifications toggle leaves sea ice alone | ADR12 | src/ui/settings/tests.rs::notifications_toggle_and_leave_sea_ice_alone | unit |
-| Settings | Esc, s and q close it | ADR12 | src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing; tests/scenarios/settings.rs::the_settings_keys_wrap_and_every_close_key_closes | unit, scenario |
-| Settings | closing returns to the fleet frame | ADR12 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
-| Settings | a change is saved before the next tick | ADR12 | src/app/run/tests/settings.rs::a_change_is_in_the_file_before_the_next_tick_returns | unit |
-| Settings | a change keeps the file's order and other keys | ADR12 | src/prefs/tests.rs::set_keeps_order_and_unknown_keys | unit |
-| Settings | kept after a restart | ADR12 | tests/scenarios/screens.rs::a_changed_setting_is_saved_and_kept_after_a_restart | scenario |
-| Settings | save failure flashes and the value holds for the run | ADR12 | src/app/run/tests/settings.rs::a_failed_save_flashes_and_the_value_stays_for_this_run; tests/scenarios/settings.rs::a_setting_that_cannot_be_saved_applies_and_flashes | unit, scenario |
-| Settings | a damaged file shows its problem and refuses writes | ADR12 | src/ui/settings/tests.rs::a_problem_shows_in_danger_under_the_file_line_and_none_leaves_it_blank; src/prefs/tests.rs::a_file_that_is_not_json_refuses_writes | unit |
-| Settings | hand edits picked up on the five second check | ADR12 | src/app/run/tests/settings.rs::a_hand_edit_is_picked_up_on_the_five_second_check_and_shown; tests/scenarios/settings.rs::a_hand_edit_of_the_settings_file_reaches_the_open_screen | unit, scenario |
-| Settings | the file path under the home shows a tilde, long ones are cut | ADR12 | src/app/run/tests/settings.rs::the_path_under_the_home_directory_is_shown_with_a_tilde; src/ui/settings/tests.rs::a_long_path_is_cut_from_the_left | unit |
-| Settings | the hint beside a value, cut to the box | ADR12 | src/ui/settings/tests.rs::a_hint_sits_beside_its_value_in_quiet, a_hint_too_long_for_the_box_is_cut_inside_it | unit |
-| Settings | the five-hour hint needs known usage | ADR12 | src/app/run/tests/settings.rs::the_five_hour_hint_needs_known_usage_without_that_window | unit |
-| Settings | choosing the seven-day limit moves the ice | ADR12 | src/app/run/tests/settings.rs::choosing_the_seven_day_limit_changes_the_next_frames_ice | unit |
-| Settings | notifications off: held and later notices are dropped | ADR12 | src/app/run/tests/settings.rs::turning_notifications_off_drops_the_notices_being_held, a_notice_decided_while_off_is_never_sent_later | unit |
-| Settings | focus polling is unchanged with notifications off | ADR12 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
+| Settings | screen opens, shows its box and rows | ADR19 | src/ui/settings/tests.rs::the_box_is_centred_with_its_rows_readable | unit |
+| Settings | the selected row is marked | ADR19 | src/ui/settings/tests.rs::the_selected_row_is_marked_bold_and_values_are_alert | unit |
+| Settings | j and k wrap between the rows | ADR19 | src/ui/settings/tests.rs::k_from_the_first_row_wraps_to_the_last_and_j_wraps_back; tests/scenarios/settings.rs::the_settings_keys_wrap_and_every_close_key_closes | unit, scenario |
+| Settings | sea-ice limit: l forward, h backward | ADR19 | src/ui/settings/tests.rs::l_cycles_sea_ice_forward_and_h_backward | unit |
+| Settings | Enter, space and the arrows act like l and h | ADR19 | src/ui/settings/tests.rs::enter_space_right_and_left_act_like_l_and_h | unit |
+| Settings | notifications toggle leaves sea ice alone | ADR19 | src/ui/settings/tests.rs::notifications_toggle_and_leave_sea_ice_alone | unit |
+| Settings | Esc, s and q close it | ADR19 | src/ui/settings/tests.rs::esc_s_and_q_close_and_other_keys_do_nothing; tests/scenarios/settings.rs::the_settings_keys_wrap_and_every_close_key_closes | unit, scenario |
+| Settings | closing returns to the fleet frame | ADR19 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
+| Settings | a change is saved before the next tick | ADR19 | src/app/run/tests/settings.rs::a_change_is_in_the_file_before_the_next_tick_returns | unit |
+| Settings | a change keeps the file's order and other keys | ADR19 | src/prefs/tests.rs::set_keeps_order_and_unknown_keys | unit |
+| Settings | kept after a restart | ADR19 | tests/scenarios/screens.rs::a_changed_setting_is_saved_and_kept_after_a_restart | scenario |
+| Settings | save failure flashes and the value holds for the run | ADR19 | src/app/run/tests/settings.rs::a_failed_save_flashes_and_the_value_stays_for_this_run; tests/scenarios/settings.rs::a_setting_that_cannot_be_saved_applies_and_flashes | unit, scenario |
+| Settings | a damaged file shows its problem and refuses writes | ADR19 | src/ui/settings/tests.rs::a_problem_shows_in_danger_under_the_file_line_and_none_leaves_it_blank; src/prefs/tests.rs::a_file_that_is_not_json_refuses_writes | unit |
+| Settings | hand edits picked up on the five second check | ADR19 | src/app/run/tests/settings.rs::a_hand_edit_is_picked_up_on_the_five_second_check_and_shown; tests/scenarios/settings.rs::a_hand_edit_of_the_settings_file_reaches_the_open_screen | unit, scenario |
+| Settings | the file path under the home shows a tilde, long ones are cut | ADR19 | src/app/run/tests/settings.rs::the_path_under_the_home_directory_is_shown_with_a_tilde; src/ui/settings/tests.rs::a_long_path_is_cut_from_the_left | unit |
+| Settings | the hint beside a value, cut to the box | ADR19 | src/ui/settings/tests.rs::a_hint_sits_beside_its_value_in_quiet, a_hint_too_long_for_the_box_is_cut_inside_it | unit |
+| Settings | the five-hour hint needs known usage | ADR19 | src/app/run/tests/settings.rs::the_five_hour_hint_needs_known_usage_without_that_window | unit |
+| Settings | choosing the seven-day limit moves the ice | ADR19 | src/app/run/tests/settings.rs::choosing_the_seven_day_limit_changes_the_next_frames_ice | unit |
+| Settings | notifications off: held and later notices are dropped | ADR19 | src/app/run/tests/settings.rs::turning_notifications_off_drops_the_notices_being_held, a_notice_decided_while_off_is_never_sent_later | unit |
+| Settings | focus polling is unchanged with notifications off | ADR19 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
 | Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_for_the_box_is_left_untouched; src/app/run/tests/settings.rs::a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open, a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows, q_and_ctrl_c_quit_from_a_hidden_settings_screen | unit |
-| Settings | screen gallery story | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
-| Settings | screen at 272x80 with text sizing | ADR12 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
+| Settings | screen gallery story | ADR19 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
+| Settings | screen at 272x80 with text sizing | ADR19 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
 
 ## Rename
 
@@ -231,7 +231,7 @@ looks.
 | Animations | gallery: sea-routes | R39 | src/gallery/route.rs::each_frame_adds_one_route_over_the_bare_harbour; src/gallery/pins.rs::sea_routes | generator |
 | Animations | gallery: hud-events | R36 | src/gallery/hud/tests.rs::the_top_bar_events_show_in_their_colours; src/gallery/pins.rs::hud_events | generator |
 | Animations | gallery: panel-rename | R43 | src/gallery/hud/tests.rs::the_rename_frames_end_with_the_new_name; src/gallery/pins.rs::panel_rename | generator |
-| Animations | gallery: settings-screen | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly; src/gallery/pins.rs::settings_screen | generator |
+| Animations | gallery: settings-screen | ADR19 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly; src/gallery/pins.rs::settings_screen | generator |
 | Animations | gallery: ship-motion | R39 | src/gallery/fleet_draw.rs::the_bob_cycle_comes_back_to_where_it_began; src/gallery/pins.rs::ship_motion | generator |
 | Animations | gallery: spotlight-beam | R33 | src/gallery/fleet_draw.rs::the_beam_lights_a_ship_and_glides_to_the_next; src/gallery/pins.rs::spotlight_beam | generator |
 | Animations | gallery: snowfall | R39 | src/gallery/fleet_draw.rs::each_snow_step_is_held_for_a_step_of_frames_and_every_step_differs; src/gallery/pins.rs::snowfall | generator |
@@ -245,8 +245,8 @@ looks.
 | Animations | gallery: scene-vs-reference | - | src/gallery/scene_reference.rs::the_second_frame_is_the_scene_block_by_block; tests/art_scene.rs::the_scene_matches_the_reference; src/gallery/pins.rs::scene_vs_reference | generator |
 | Animations | gallery: frame-states | R36, R37 | src/gallery/compose.rs::the_bar_and_panel_follow_the_session_through_its_states; src/gallery/pins.rs::frame_states | generator |
 | Animations | gallery: frame-selection | R40 | src/gallery/compose.rs::the_selection_visits_each_ship_for_half_a_hold; src/gallery/pins.rs::frame_selection | generator |
-| Animations | gallery: sea-ice | ADR12 | src/gallery/ice.rs::the_ice_grows_with_each_step_and_thaws_away_after_the_reset; src/gallery/pins.rs::sea_ice | generator |
-| Animations | gallery: ice-follows-setting | ADR12 | src/gallery/ice.rs::the_setting_story_moves_the_ice_with_each_stage; src/gallery/pins.rs::ice_follows_setting | generator |
+| Animations | gallery: sea-ice | ADR19 | src/gallery/ice.rs::the_ice_grows_with_each_step_and_thaws_away_after_the_reset; src/gallery/pins.rs::sea_ice | generator |
+| Animations | gallery: ice-follows-setting | ADR19 | src/gallery/ice.rs::the_setting_story_moves_the_ice_with_each_stage; src/gallery/pins.rs::ice_follows_setting | generator |
 | Animations | gallery: freeze-over | R14 | src/gallery/frost.rs::the_ships_freeze_over_hold_and_clear; src/gallery/pins.rs::freeze_over | generator |
 | Animations | gallery: compaction-sweep | R19, R32 | src/gallery/sweep.rs::the_ship_changes_through_the_sweep_and_then_holds_its_new_ports; src/gallery/pins.rs::compaction_sweep | generator |
 | Animations | gallery: dories | R18 | src/gallery/dory.rs::the_dories_are_drawn_while_moored_and_gone_while_sailing; src/gallery/pins.rs::dories | generator |
@@ -257,8 +257,8 @@ looks.
 | Animations | sea sparkle (aurora glints on the sea) | R39 | src/world/backdrop/tests.rs::painting_is_pure_and_t_moves_only_the_aurora_and_the_swell | animation |
 | Animations | aurora under the top bar | R39 | src/world/backdrop/tests.rs::the_top_of_the_sky_is_the_gradient_and_the_top_bar_rows_hold_no_aurora | animation |
 | Animations | sea steps every four seconds | R39 | src/world/scene/tests.rs::the_sea_steps_every_four_seconds_a_whole_number_of_times_a_clock_period | animation |
-| Animations | sea ice grows, fills, thaws | ADR12 | src/world/ice/tests.rs::full_ice_covers_the_fishing_grounds_and_leaves_the_harbour_open; src/world/scene/tests/ice.rs::a_big_drop_thaws_in_ten_steps_over_four_seconds | animation |
-| Animations | sea ice follows the chosen limit | ADR12 | src/ui/compose/tests/ice.rs::the_ice_follows_the_chosen_window_and_auto_prefers_the_five_hour_one | animation |
+| Animations | sea ice grows, fills, thaws | ADR19 | src/world/ice/tests.rs::full_ice_covers_the_fishing_grounds_and_leaves_the_harbour_open; src/world/scene/tests/ice.rs::a_big_drop_thaws_in_ten_steps_over_four_seconds | animation |
+| Animations | sea ice follows the chosen limit | ADR19 | src/ui/compose/tests/ice.rs::the_ice_follows_the_chosen_window_and_auto_prefers_the_five_hour_one | animation |
 | Animations | frost on a limited ship | R14 | src/world/frost/tests.rs::the_frost_share_climbs_over_three_seconds_and_holds; src/ui/fx/tests.rs::only_a_limited_ship_is_frozen_even_while_the_plan_limit_holds | animation |
 | Animations | compaction sweep over the gun ports | R19 | src/world/sweep/tests.rs::the_lit_share_shrinks_linearly_to_dark_then_holds | animation |
 | Animations | lighthouse beam glides between blocked ships | R33 | src/world/scene/tests.rs::the_beam_glides_from_one_blocked_ship_to_the_next_and_goes_out_with_none | animation |

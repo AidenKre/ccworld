@@ -44,7 +44,12 @@ fn a_pid_taken_by_a_later_process_drops_its_session_at_the_next_probe() {
     let seen = Rc::clone(&start);
     let probe: Probe =
         Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, seen.get())).collect()));
-    let mut s = Sources::new(r.paths.clone(), probe, false, Slow::new(r.paths.clone()));
+    let mut s = Sources::new(
+        r.paths.clone(),
+        probe,
+        false,
+        Slow::new(r.paths.clone(), r.uid()),
+    );
     assert_eq!(s.poll(NOW).alive, BTreeSet::from([11]));
     start.set(STARTED_MS / 1000 + 60);
     let snap = s.poll(NOW + 60_000);

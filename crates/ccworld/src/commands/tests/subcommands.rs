@@ -197,7 +197,7 @@ fn statusline_returns_the_originals_exit_status() {
 #[test]
 fn statusline_without_home_still_runs_the_original() {
     let done = run_with(
-        BTreeMap::new(),
+        BTreeMap::from([("PATH".to_string(), "/bin:/usr/bin".to_string())]),
         1,
         &mut USAGE_JSON.as_bytes(),
         false,

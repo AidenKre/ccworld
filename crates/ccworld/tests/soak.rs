@@ -113,7 +113,7 @@ impl World {
             home: String::new(),
         });
         Ok(World {
-            sources: Sources::new(paths.clone(), probe, true, Slow::new(paths.clone())),
+            sources: Sources::new(paths.clone(), probe, true, Slow::new(paths.clone(), uid)),
             renames: NamesFile::load(paths.names_file()),
             app,
             term: NullTerminal::new(40, 12),
@@ -130,9 +130,11 @@ impl World {
         let json = format!("{{\"session_id\":\"{id}\",\"hook_event_name\":\"{event}\"{extra}}}");
         let events = self.paths.events_dir();
         let statusline = self.paths.statusline_dir();
+        let sessions = self.paths.sessions_dir();
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,
+            sessions: &sessions,
             uid: self.uid,
         };
         run_hook(&mut json.as_bytes(), &dirs, at_ms);

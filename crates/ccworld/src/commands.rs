@@ -10,7 +10,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use ccworld_term::{OpenArgs, Terminal};
+use ccworld_term::{OpenArgs, Terminal, find_program};
 
 use crate::app::run::run;
 use crate::app::slow::Slow;
@@ -157,6 +157,12 @@ fn status(code: i32) -> u8 {
     u8::try_from(code).unwrap_or(1)
 }
 
+/// The absolute path of `name` in the absolute entries of the environment's PATH, found once
+/// when a command starts; `None` means running it fails (docs/decisions/0023).
+fn program(env: &BTreeMap<String, String>, name: &str) -> Option<PathBuf> {
+    find_program(name, env.get("PATH").map(String::as_str), &|p| p.is_file())
+}
+
 /// The system temp directory as the environment names it.
 fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
     env.get("TMPDIR")
@@ -185,21 +191,23 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         Err(e) => return fail(ctx, &format!("ccworld: {e}")),
     };
     let started = (ctx.now_ms)();
+    let (date, ps) = (program(&ctx.env, "date"), program(&ctx.env, "ps"));
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
         notifier: Notifier::new(started),
         started_ms: started,
-        date: Box::new(system_date),
+        date: Box::new(move |args| system_date(date.as_deref(), args)),
         prefs: PrefsFile::load(paths.prefs_file()),
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
     let proc_exists = ctx.proc_exists;
-    let probe: Probe = Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists));
+    let probe: Probe =
+        Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
-    let slow = Slow::new(paths.clone()).with_exe(exe);
+    let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
     let mut sources = Sources::new(paths, probe, proc_exists, slow);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
     let signalled = term.signalled();
@@ -233,9 +241,11 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
             return;
         };
         let (events, statusline) = (paths.events_dir(), paths.statusline_dir());
+        let sessions = paths.sessions_dir();
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,
+            sessions: &sessions,
             uid: ctx.uid,
         };
         step(&mut stdin, &dirs, now_ms);
@@ -260,9 +270,10 @@ fn statusline(ctx: &mut Ctx, original: Option<&str>) -> u8 {
         .ok();
     drain(ctx.stdin, MAX_DRAIN);
     let dir = Paths::from_env(&ctx.env).map(|p| p.statusline_dir());
+    let shell = program(&ctx.env, "sh");
     let original = original.map(|command| Original {
         command,
-        shell: "sh",
+        shell: shell.as_deref(),
     });
     status(run_statusline(
         &payload,

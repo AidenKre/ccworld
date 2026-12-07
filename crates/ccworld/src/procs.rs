@@ -109,16 +109,22 @@ pub fn alive(wanted: &[(u32, Option<u64>)], starts: &BTreeMap<u32, u64>) -> BTre
 }
 
 /// Start times of those of `pids` that exist: from `/proc` when `proc_exists`, else from one
-/// `ps` call. `None` when the probe could not run (no `/proc/stat`, `ps` failed to start or
-/// timed out): that says nothing about any pid, unlike an empty map, which says none exists.
+/// call of `ps`, the absolute path found at start. `None` when the probe could not run (no
+/// `/proc/stat`, no `ps`, or `ps` failed to start or timed out): that says nothing about any
+/// pid, unlike an empty map, which says none exists.
 #[must_use]
-pub fn probe_starts(pids: &[u32], now_s: u64, proc_exists: bool) -> Option<BTreeMap<u32, u64>> {
+pub fn probe_starts(
+    pids: &[u32],
+    now_s: u64,
+    proc_exists: bool,
+    ps: Option<&Path>,
+) -> Option<BTreeMap<u32, u64>> {
     if pids.is_empty() {
         Some(BTreeMap::new())
     } else if proc_exists {
         probe_proc(Path::new("/proc"), pids)
     } else {
-        probe_ps(pids, now_s)
+        probe_ps(ps?, pids, now_s)
     }
 }
 
@@ -140,11 +146,13 @@ fn probe_proc(root: &Path, pids: &[u32]) -> Option<BTreeMap<u32, u64>> {
 }
 
 /// [`probe_starts`] asking `ps` once about all of `pids`.
-fn probe_ps(pids: &[u32], now_s: u64) -> Option<BTreeMap<u32, u64>> {
+fn probe_ps(ps: &Path, pids: &[u32], now_s: u64) -> Option<BTreeMap<u32, u64>> {
     let list: Vec<String> = pids.iter().map(u32::to_string).collect();
     let list = list.join(",");
-    // `ps` exits non-zero when any pid is gone, yet still prints the others.
-    sys::run_with_deadline("ps", &["-o", "pid=,etime=", "-p", &list], None, PS_DEADLINE)
+    // The exit status is not read: measured on macOS, `ps` exits 0 while any pid exists and
+    // 1, printing nothing, when none does, and that empty answer means none is alive.
+    let args = ["-o", "pid=,etime=", "-p", &list];
+    sys::run_with_deadline(&ps.to_string_lossy(), &args, None, PS_DEADLINE)
         .ok()
         .map(|out| parse_ps_starts(&String::from_utf8_lossy(&out.stdout), now_s))
 }

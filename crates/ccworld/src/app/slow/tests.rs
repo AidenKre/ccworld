@@ -6,18 +6,28 @@ use crate::claude::statusline_input::StatuslineSnapshot;
 use crate::statusline::encode_snapshot;
 use crate::testutil::TempDir;
 use std::fs::File;
+use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, UNIX_EPOCH};
 
 const NOW: u64 = 1_700_000_000_000;
 
 fn slow(dir: &TempDir) -> Slow {
     let home = dir.path().to_path_buf();
-    Slow::new(Paths {
-        claude_dir: home.join(".claude"),
-        state_dir: home.join("state"),
-        config_dir: home.join("config"),
-        home,
-    })
+    let uid = fs::metadata(&home).unwrap().uid();
+    Slow::new(
+        Paths {
+            claude_dir: home.join(".claude"),
+            state_dir: home.join("state"),
+            config_dir: home.join("config"),
+            home,
+        },
+        uid,
+    )
+}
+
+/// The sessions directory Claude Code keeps, empty: no session is live.
+fn sessions_dir(dir: &TempDir) {
+    fs::create_dir_all(dir.path().join(".claude/sessions")).unwrap();
 }
 
 fn touch(path: &Path, ms: u64) {
@@ -182,6 +192,7 @@ fn catalog_window_is_cached_for_the_ttl() {
 fn prune_deletes_only_old_files_of_dead_sessions() {
     let dir = TempDir::new("prune");
     let mut s = slow(&dir);
+    sessions_dir(&dir);
     let old = NOW - PRUNE_AGE_MS - 1;
     let edge = NOW - PRUNE_AGE_MS + 1;
     let mut paths = Vec::new();
@@ -204,8 +215,73 @@ fn prune_deletes_only_old_files_of_dead_sessions() {
 }
 
 #[test]
+fn successive_prunes_reach_old_files_behind_a_full_window_of_young_ones() {
+    let dir = TempDir::new("prune-rot");
+    let mut s = slow(&dir);
+    sessions_dir(&dir);
+    let names = PRUNE_ENTRIES as u64 + 10;
+    // A clock at a whole turn of the names puts the first window on the young files alone.
+    let at = NOW - NOW % names;
+    for i in 0..PRUNE_ENTRIES {
+        touch(&dir.write(&format!("state/events/a{i:04}.jsonl"), "x"), at);
+    }
+    let old: Vec<PathBuf> = (0..10)
+        .map(|i| {
+            let p = dir.write(&format!("state/events/b{i}.jsonl"), "x");
+            touch(&p, at - PRUNE_AGE_MS - 1);
+            p
+        })
+        .collect();
+    assert_eq!(s.prune(&BTreeSet::new(), at), 0);
+    assert_eq!(s.prune(&BTreeSet::new(), at + PRUNE_ENTRIES as u64), 10);
+    assert!(old.iter().all(|p| !p.exists()));
+}
+
+#[test]
+fn prune_deletes_nothing_while_the_sessions_directory_cannot_be_read() {
+    let dir = TempDir::new("prune-nosess");
+    let mut s = slow(&dir);
+    let old = NOW - PRUNE_AGE_MS - 1;
+    let files = [
+        dir.write("state/events/dead.jsonl", "x"),
+        dir.write("state/statusline/dead.json", "x"),
+    ];
+    for f in &files {
+        touch(f, old);
+    }
+    assert_eq!(s.prune(&BTreeSet::new(), NOW), 0, "no sessions directory");
+    let sessions = dir.write(".claude/sessions", "not a directory");
+    assert_eq!(s.prune(&BTreeSet::new(), NOW), 0, "sessions is a file");
+    assert!(files.iter().all(|f| f.exists()));
+    fs::remove_file(&sessions).unwrap();
+    sessions_dir(&dir);
+    assert_eq!(s.prune(&BTreeSet::new(), NOW), 2);
+}
+
+#[test]
+fn prune_leaves_a_linked_directory_alone_and_still_prunes_the_other() {
+    let dir = TempDir::new("prune-link");
+    let mut s = slow(&dir);
+    sessions_dir(&dir);
+    let old = NOW - PRUNE_AGE_MS - 1;
+    let target = dir.write("elsewhere/dead.json", "x");
+    let events = dir.write("state/events/dead.jsonl", "x");
+    touch(&target, old);
+    touch(&events, old);
+    std::os::unix::fs::symlink(
+        dir.path().join("elsewhere"),
+        dir.path().join("state/statusline"),
+    )
+    .unwrap();
+    assert_eq!(s.prune(&BTreeSet::new(), NOW), 1);
+    assert!(target.exists(), "a file behind the link was deleted");
+    assert!(!events.exists());
+}
+
+#[test]
 fn prune_without_directories_deletes_nothing() {
     let dir = TempDir::new("noprune");
+    sessions_dir(&dir);
     assert_eq!(slow(&dir).prune(&BTreeSet::new(), NOW), 0);
 }
 
@@ -214,6 +290,7 @@ fn prune_age_is_exactly_24_hours_in_literal_milliseconds() {
     assert_eq!(PRUNE_AGE_MS, 86_400_000);
     let dir = TempDir::new("literal");
     let mut s = slow(&dir);
+    sessions_dir(&dir);
     let mut paths = Vec::new();
     for (id, age) in [
         ("old", 86_400_001),

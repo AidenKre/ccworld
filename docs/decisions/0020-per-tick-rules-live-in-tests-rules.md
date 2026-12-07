@@ -1,4 +1,4 @@
-# 0013. The per-tick rules live in `crates/ccworld/tests/rules`, shared by path
+# 0020. The per-tick rules live in `crates/ccworld/tests/rules`, shared by path
 
 Date: 2026-12-04
 Status: accepted

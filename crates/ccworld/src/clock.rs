@@ -4,6 +4,7 @@
 
 use crate::sys;
 use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Runs `date <args>` and returns its trimmed standard output; tests pass a fake instead.
@@ -21,11 +22,13 @@ const RETRY_S: u64 = 30;
 /// DST changes happen on the hour or half hour, so the offset is re-read at each.
 const BOUNDARY_S: u64 = 1800;
 
-/// Runs `date` with `args` under a 1 s deadline.
+/// Runs `date`, the absolute path found at start, with `args` under a 1 s deadline.
 ///
-/// `None` when it cannot start, times out, exits non-zero or prints nothing.
-pub fn system_date(args: &[&str]) -> Option<String> {
-    let out = sys::run_with_deadline("date", args, None, Duration::from_secs(1)).ok()?;
+/// `None` when there is no `date`, or it cannot start, times out, exits non-zero or prints
+/// nothing.
+pub fn system_date(date: Option<&Path>, args: &[&str]) -> Option<String> {
+    let date = date?.to_string_lossy();
+    let out = sys::run_with_deadline(&date, args, None, Duration::from_secs(1)).ok()?;
     if out.status != Some(0) {
         return None;
     }

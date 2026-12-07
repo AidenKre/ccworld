@@ -15,6 +15,16 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// A fake `ps`: the program and the arguments that go before the ones asked for.
+fn words(w: &[&str]) -> Vec<String> {
+    w.iter().map(ToString::to_string).collect()
+}
+
+/// The machine's `ps`, from the directories every supported system keeps it in.
+fn real_ps() -> Option<PathBuf> {
+    crate::tty::find_program("ps", Some("/bin:/usr/bin"), &|p| p.is_file())
+}
+
 fn uid_of(dir: &TempDir) -> u32 {
     fs::metadata(dir.path()).unwrap().uid()
 }
@@ -109,16 +119,27 @@ fn sun_path_matches_the_platform() {
 
 #[test]
 fn system_processes_pick_proc_only_when_it_exists() {
-    let with = SystemProcesses::new(true);
+    let with = SystemProcesses::new(true, Some(Path::new("/x/ps")));
     assert_eq!(with.proc_root, Some(PathBuf::from("/proc")));
-    assert_eq!(with.ps, &["ps"]);
-    assert_eq!(SystemProcesses::new(false).proc_root, None);
+    assert_eq!(with.ps, ["/x/ps"]);
+    let without = SystemProcesses::new(false, None);
+    assert_eq!(without.proc_root, None);
+    assert_eq!(without.ps, Vec::<String>::new());
+}
+
+#[test]
+fn without_ps_nothing_is_known_about_any_process() {
+    let procs = SystemProcesses::new(false, None);
+    let own = std::process::id();
+    assert_eq!(procs.environ(own), None);
+    assert_eq!(procs.parent(own, later()), None);
+    assert_eq!(procs.started(&[own], later()), HashMap::new());
 }
 
 fn proc_tree(dir: &TempDir) -> SystemProcesses {
     SystemProcesses {
         proc_root: Some(dir.path().to_path_buf()),
-        ps: &["ps"],
+        ps: Vec::new(),
     }
 }
 
@@ -153,12 +174,12 @@ fn ps_reads_all_start_times_in_one_call() {
     // Answers only when asked for exactly pids 10 and 11, in one list.
     let procs = SystemProcesses {
         proc_root: None,
-        ps: &[
+        ps: words(&[
             "/bin/sh",
             "-c",
             r#"[ "$1 $2 $3 $4" = "-o pid=,lstart= -p 10,11" ] && printf ' 10 Sat\n 11 Sun\n'"#,
             "sh",
-        ],
+        ]),
     };
     let got = procs.started(&[10, 11], later());
     let want = HashMap::from([(10, "Sat".to_string()), (11, "Sun".to_string())]);
@@ -170,7 +191,7 @@ fn ps_reads_all_start_times_in_one_call() {
 fn ps_is_not_run_for_no_pids() {
     let procs = SystemProcesses {
         proc_root: None,
-        ps: &["/bin/sh", "-c", "echo 1 Sat", "sh"],
+        ps: words(&["/bin/sh", "-c", "echo 1 Sat", "sh"]),
     };
     assert_eq!(procs.started(&[], later()), HashMap::new());
 }
@@ -179,8 +200,8 @@ fn ps_is_not_run_for_no_pids() {
 fn system_processes_read_this_process_start_time() {
     let own = std::process::id();
     for procs in [
-        SystemProcesses::new(Path::new("/proc/self").exists()),
-        SystemProcesses::new(false),
+        SystemProcesses::new(Path::new("/proc/self").exists(), real_ps().as_deref()),
+        SystemProcesses::new(false, real_ps().as_deref()),
     ] {
         let got = procs.started(&[own], later());
         assert!(got.get(&own).is_some_and(|t| !t.is_empty()), "{got:?}");
@@ -211,7 +232,7 @@ fn a_slow_ps_cannot_stretch_the_walk_past_its_deadline() {
     // Each step answers pid + 1 after 0.3 s, so 32 steps with a second each would take 9.6 s.
     let procs = SystemProcesses {
         proc_root: None,
-        ps: &["/bin/sh", "-c", "sleep 0.3; echo $(($4 + 1))", "sh"],
+        ps: words(&["/bin/sh", "-c", "sleep 0.3; echo $(($4 + 1))", "sh"]),
     };
     let start = Instant::now();
     assert_eq!(window_for(1000, &no_env(), &[], Some(&procs)), None);
@@ -236,7 +257,7 @@ fn value_in(env: &str, name: &str) -> Option<String> {
 
 #[test]
 fn system_processes_read_a_known_variable_of_this_process() {
-    let procs = SystemProcesses::new(Path::new("/proc/self").exists());
+    let procs = SystemProcesses::new(Path::new("/proc/self").exists(), real_ps().as_deref());
     let env = procs.environ(std::process::id());
     let got = env.as_deref().and_then(|e| value_in(e, "CARGO_PKG_NAME"));
     assert_eq!(got.as_deref(), Some(env!("CARGO_PKG_NAME")));
@@ -245,7 +266,7 @@ fn system_processes_read_a_known_variable_of_this_process() {
 #[test]
 fn system_processes_read_this_process_parent() {
     let own = std::process::id();
-    let procs = SystemProcesses::new(Path::new("/proc/self").exists());
+    let procs = SystemProcesses::new(Path::new("/proc/self").exists(), real_ps().as_deref());
     let parent = procs.parent(own, later());
     assert_eq!(parent, Some(std::os::unix::process::parent_id()));
 }
@@ -253,7 +274,7 @@ fn system_processes_read_this_process_parent() {
 #[test]
 fn ps_reads_this_process_parent() {
     let own = std::process::id();
-    let procs = SystemProcesses::new(false);
+    let procs = SystemProcesses::new(false, real_ps().as_deref());
     let parent = procs.parent(own, later());
     assert_eq!(parent, Some(std::os::unix::process::parent_id()));
 }
@@ -262,7 +283,7 @@ fn ps_reads_this_process_parent() {
 fn ps_reads_a_known_variable_of_this_process_on_macos() {
     // Only macOS's ps prints the environment with -E.
     if cfg!(target_os = "macos") {
-        let env = SystemProcesses::new(false).environ(std::process::id());
+        let env = SystemProcesses::new(false, real_ps().as_deref()).environ(std::process::id());
         let got = env
             .as_deref()
             .and_then(|e| parse_ps_env(e, "CARGO_PKG_NAME"));
@@ -272,6 +293,6 @@ fn ps_reads_a_known_variable_of_this_process_on_macos() {
 
 #[test]
 fn ps_of_a_missing_pid_gives_none() {
-    let procs = SystemProcesses::new(false);
+    let procs = SystemProcesses::new(false, real_ps().as_deref());
     assert_eq!(procs.parent(u32::MAX - 1, later()), None);
 }

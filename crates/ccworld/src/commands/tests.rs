@@ -91,6 +91,7 @@ impl World {
         BTreeMap::from([
             ("HOME".to_string(), self.dir.path().display().to_string()),
             ("TMPDIR".to_string(), "/scratch-temp".to_string()),
+            ("PATH".to_string(), "/bin:/usr/bin".to_string()),
         ])
     }
 
@@ -226,7 +227,7 @@ fn run_opens_with_the_tty_facts_and_environment() {
         Err(io::Error::other("stop"))
     };
     run_with(w.env(), w.uid, &mut io::empty(), true, &open, &[]);
-    assert_eq!(*seen.borrow(), Some((w.uid, true, true, 2)));
+    assert_eq!(*seen.borrow(), Some((w.uid, true, true, 3)));
 }
 
 #[test]

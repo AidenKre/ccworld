@@ -10,7 +10,7 @@ use ccworld_term::Key;
 
 use super::world::{State, World, start};
 
-/// ADR12: a change that cannot be saved still applies for this run, says so for a few seconds
+/// ADR19: a change that cannot be saved still applies for this run, says so for a few seconds
 /// and then stops saying it; nothing is written.
 #[test]
 fn a_setting_that_cannot_be_saved_applies_and_flashes() {
@@ -36,7 +36,7 @@ fn a_setting_that_cannot_be_saved_applies_and_flashes() {
     w.shows("5-hour limit");
 }
 
-/// ADR12: a hand edit of the settings file is picked up within the check interval, shown on
+/// ADR19: a hand edit of the settings file is picked up within the check interval, shown on
 /// the open screen and kept when the screen is closed and opened again.
 #[test]
 fn a_hand_edit_of_the_settings_file_reaches_the_open_screen() {
@@ -61,7 +61,7 @@ fn a_hand_edit_of_the_settings_file_reaches_the_open_screen() {
     w.shows("off");
 }
 
-/// ADR12: the rows and the values wrap in both directions, and Esc, s and q each close the
+/// ADR19: the rows and the values wrap in both directions, and Esc, s and q each close the
 /// screen without quitting.
 #[test]
 fn the_settings_keys_wrap_and_every_close_key_closes() {

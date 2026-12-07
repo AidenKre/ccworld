@@ -1,7 +1,7 @@
 # 0006. Hook events are appended to one file per session
 
 Date: 2026-12-03
-Status: accepted
+Status: accepted; the pruning rule is superseded by 0024
 
 ## Context
 

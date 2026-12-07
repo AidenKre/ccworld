@@ -4,8 +4,9 @@
 
 use crate::{events, sys, text};
 use ccworld_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::Metadata;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -90,6 +91,17 @@ pub fn parse_session(text: &str) -> Option<SessionFile> {
 #[must_use]
 pub fn read_sessions(dir: &Path) -> Vec<SessionFile> {
     SessionReader::default().read(dir)
+}
+
+/// The session ids the `<pid>.json` files in `dir` name, read as [`read_sessions`] reads
+/// them (file existence only, no pid check); an error when `dir` cannot be listed, which
+/// says nothing about which sessions are live.
+pub fn session_ids(dir: &Path) -> io::Result<BTreeSet<String>> {
+    std::fs::read_dir(dir)?;
+    Ok(read_sessions(dir)
+        .into_iter()
+        .map(|s| s.session_id)
+        .collect())
 }
 
 /// How long a file must have sat unchanged before a read of it is trusted again: a rewrite
@@ -191,7 +203,7 @@ impl SessionReader {
             // this one read so the session's trackers are not dropped. The failed read is what
             // is remembered, so a file that stays damaged is dropped at the next read. Only a
             // parse failure earns this: a file past the size cap or naming another pid is
-            // skipped at once, as R10 says (docs/decisions/0015).
+            // skipped at once, as R10 says (docs/decisions/0021).
             let stand_in = if seen.damaged { last } else { None };
             found.extend(seen.file.clone().or(stand_in));
             next.insert(stem.to_owned(), seen);

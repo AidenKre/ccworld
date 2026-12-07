@@ -116,7 +116,7 @@ fn a_272_by_80_window_with_text_sizing_shows_the_fleet_and_takes_keys() {
     assert!(found.is_some(), "{}", w.brief("no editor", &[]));
 }
 
-/// ADR12: the settings screen opens and closes in a 272 x 80 window with text sizing.
+/// ADR19: the settings screen opens and closes in a 272 x 80 window with text sizing.
 #[test]
 fn the_settings_screen_opens_and_closes_in_a_272_by_80_window() {
     let mut w = World::sized("idle", start() - 5_000, true, (272, 80), true);

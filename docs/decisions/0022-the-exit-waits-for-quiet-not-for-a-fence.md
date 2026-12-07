@@ -1,4 +1,4 @@
-# 0016. The exit waits for quiet input, and the panic path does not wait
+# 0022. The exit waits for quiet input, and the panic path does not wait
 
 Date: 2026-12-06
 Status: accepted

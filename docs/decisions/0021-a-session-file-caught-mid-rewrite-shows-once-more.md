@@ -1,4 +1,4 @@
-# 0015. A session file caught mid-rewrite shows its last good content once more
+# 0021. A session file caught mid-rewrite shows its last good content once more
 
 Date: 2026-12-05
 Status: accepted

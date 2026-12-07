@@ -3,7 +3,8 @@
 mod write;
 
 use super::{
-    ENTER, LEAVE, Runner, SttyRunner, restore, run_with_deadline, save_and_raw, size, spawn_reader,
+    ENTER, LEAVE, Runner, SttyRunner, find_program, restore, run_with_deadline, save_and_raw, size,
+    spawn_reader,
 };
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -129,6 +130,30 @@ fn size_is_none_for_junk_a_zero_or_a_runner_error() {
 
 fn only(paths: &'static [&'static str]) -> impl Fn(&Path) -> bool {
     move |p: &Path| paths.iter().any(|q| p == Path::new(q))
+}
+
+#[test]
+fn find_program_takes_the_first_absolute_entry_holding_it() {
+    let exists = only(&["/nix/b/ps", "/nix/c/ps", "/bin/ps"]);
+    let got = find_program("ps", Some("/nix/a:/nix/b:/nix/c"), &exists);
+    assert_eq!(got, Some(PathBuf::from("/nix/b/ps")));
+}
+
+#[test]
+fn find_program_never_looks_in_empty_or_relative_entries() {
+    let anywhere = |p: &Path| p.ends_with("sh");
+    for path in ["", ":", "bin", "./bin", "bin::.", ":bin:./x:"] {
+        assert_eq!(find_program("sh", Some(path), &anywhere), None, "{path:?}");
+    }
+    let got = find_program("sh", Some(":bin:./x:/opt/y:/bin"), &anywhere);
+    assert_eq!(got, Some(PathBuf::from("/opt/y/sh")));
+}
+
+#[test]
+fn find_program_without_path_or_a_match_finds_nothing() {
+    assert_eq!(find_program("ps", None, &|_| true), None);
+    assert_eq!(find_program("ps", Some("/bin:/usr/bin"), &only(&[])), None);
+    assert_eq!(find_program("ps", Some("/bin"), &only(&["/bin/sh"])), None);
 }
 
 #[test]

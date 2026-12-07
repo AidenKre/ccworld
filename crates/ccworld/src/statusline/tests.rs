@@ -197,7 +197,7 @@ fn run(stdin: &[u8], cmd: Option<&str>, dir: &Path) -> (String, i32) {
     let mut out = Vec::new();
     let original = cmd.map(|command| Original {
         command,
-        shell: "sh",
+        shell: Some(Path::new("/bin/sh")),
     });
     let code = run_statusline(stdin, original, Some(dir), uid(), 5, &mut out);
     (String::from_utf8(out).unwrap(), code)
@@ -251,11 +251,25 @@ fn unstartable_shell_is_one() {
     let mut out = Vec::new();
     let o = Original {
         command: "true",
-        shell: "/nonexistent/sh",
+        shell: Some(Path::new("/nonexistent/sh")),
     };
     let code = run_statusline(b"{}", Some(o), Some(d.path()), uid(), 1, &mut out);
     assert_eq!(code, 1);
     assert_eq!(out, Vec::<u8>::new());
+}
+
+#[test]
+fn no_shell_found_is_one_and_the_snapshot_is_still_saved() {
+    let d = TempDir::new("sl-noshell");
+    let text = input("{\"five_hour\":{\"used_percentage\":7,\"resets_at\":9}}");
+    let o = Original {
+        command: "echo hi",
+        shell: None,
+    };
+    let mut out = Vec::new();
+    let code = run_statusline(text.as_bytes(), Some(o), Some(d.path()), uid(), 5, &mut out);
+    assert_eq!((code, out.len()), (1, 0));
+    assert_eq!(latest_usage(d.path()).unwrap().1, 5);
 }
 
 #[test]
@@ -279,7 +293,7 @@ fn slow_original_is_cut_off_at_the_deadline() {
     assert_eq!(ORIGINAL_DEADLINE, Duration::from_secs(5));
     let original = Original {
         command: "sleep 30",
-        shell: "sh",
+        shell: Some(Path::new("/bin/sh")),
     };
     let mut out = Vec::new();
     let deadline = Duration::from_millis(50);

@@ -35,8 +35,9 @@ const ORIGINAL_DEADLINE: Duration = Duration::from_secs(5);
 pub struct Original<'a> {
     /// The command text, passed to `<shell> -c`.
     pub command: &'a str,
-    /// The shell, `sh` unless told otherwise.
-    pub shell: &'a str,
+    /// The shell by absolute path, or `None` when none was found, and then the command
+    /// cannot be started.
+    pub shell: Option<&'a Path>,
 }
 
 fn window_json(w: &UsageWindow) -> String {
@@ -205,8 +206,11 @@ fn run_with(
     let Some(original) = original else {
         return 0;
     };
+    let Some(shell) = original.shell else {
+        return 1;
+    };
     let args = ["-c", original.command];
-    match sys::run_with_deadline(original.shell, &args, Some(stdin), deadline) {
+    match sys::run_with_deadline(&shell.to_string_lossy(), &args, Some(stdin), deadline) {
         Ok(done) => {
             out.write_all(&done.stdout).ok();
             done.status.unwrap_or(1)

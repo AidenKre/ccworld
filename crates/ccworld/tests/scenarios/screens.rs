@@ -225,7 +225,7 @@ fn enter_in_a_tick_that_reads_the_files_still_saves_a_live_rename() {
     w.shows("harbourz");
 }
 
-/// ADR12: each settings row can be walked and changed, the change is saved, and a restart
+/// ADR19: each settings row can be walked and changed, the change is saved, and a restart
 /// reads it back.
 #[test]
 fn a_changed_setting_is_saved_and_kept_after_a_restart() {

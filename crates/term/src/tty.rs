@@ -1,5 +1,6 @@
-//! Raw mode through `stty` (from PATH, then /bin/stty), `run_with_deadline`, the stdin thread,
-//! and the bytes that enter and leave the full screen.
+//! Raw mode through `stty` (from PATH, then /bin/stty), finding a program on PATH by absolute
+//! path, `run_with_deadline`, the stdin thread, and the bytes that enter and leave the full
+//! screen.
 //!
 //! Must not know: kitty remote control.
 
@@ -125,6 +126,22 @@ fn wait_until(child: &mut Child, end: Instant) -> io::Result<ExitStatus> {
     }
 }
 
+/// The first `<dir>/<name>` for which `exists` holds, `dir` taken in order from the absolute
+/// entries of `path_var` (a PATH value); `None` when there is none. Empty and relative
+/// entries are skipped: they would resolve against the current directory, where anyone who
+/// can write there could plant the program (docs/decisions/0023).
+pub fn find_program(
+    name: &str,
+    path_var: Option<&str>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    path_var?
+        .split(':')
+        .filter(|dir| dir.starts_with('/'))
+        .map(|dir| Path::new(dir).join(name))
+        .find(|p| exists(p))
+}
+
 /// Runs `stty` with the given arguments and returns its standard output. The real one acts
 /// on the terminal; tests drive the functions below with a fake.
 pub trait Runner: Send {
@@ -140,22 +157,15 @@ pub struct SttyRunner {
 }
 
 impl SttyRunner {
-    /// Finds `stty`: the first absolute directory on `path_var` (the PATH value) holding one,
-    /// else `/bin/stty`. `exists` says whether a file is there, so tests need no real files.
+    /// Finds `stty`: [`find_program`] on `path_var` (the PATH value), else `/bin/stty`.
+    /// `exists` says whether a file is there, so tests need no real files.
     /// Fails with `ErrorKind::NotFound` and words saying stty was not found.
     pub fn locate(
         path_var: Option<&str>,
         exists: &dyn Fn(&Path) -> bool,
     ) -> io::Result<SttyRunner> {
-        // Empty and relative entries would resolve against the current directory.
-        let on_path = path_var
-            .into_iter()
-            .flat_map(|p| p.split(':'))
-            .filter(|dir| dir.starts_with('/'))
-            .map(|dir| Path::new(dir).join("stty"));
-        let program = on_path
-            .chain(std::iter::once(PathBuf::from(BIN_STTY)))
-            .find(|p| exists(p))
+        let program = find_program("stty", path_var, exists)
+            .or_else(|| Some(PathBuf::from(BIN_STTY)).filter(|p| exists(p)))
             .ok_or_else(|| {
                 let words = "stty was not found on PATH or at /bin/stty; ccworld needs it to \
                              put the terminal in raw mode";
