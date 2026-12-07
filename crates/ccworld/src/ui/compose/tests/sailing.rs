@@ -6,6 +6,7 @@ use super::*;
 use crate::world::dory::DoryPhase;
 use crate::world::fixed::Fx;
 use crate::world::geo::View;
+use crate::world::ship::ShipLook;
 
 /// The ships of `v` placed at `t_ms` and moved along their voyages, then the ghosts, as the
 /// composer draws them.
@@ -44,7 +45,20 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
     c.compose(&at(&calm, T0), 136, 40, NONE);
     let start = c.positions()[0].clone();
     c.compose(&at(&v, T0 + 200), 136, 40, NONE);
-    sailed(&mut h, &v, T0 + 200);
+    let (_, first) = sailed(&mut h, &v, T0 + 200);
+    // The composer saw the first ship without its flag, then with it: the flag runs up from
+    // T0 + 200, and still has 200 ms to climb at T0 + 1_400.
+    let unflagged: Vec<ShipDraw> = first
+        .iter()
+        .map(|s| ShipDraw {
+            look: ShipLook {
+                flag: None,
+                ..s.look.clone()
+            },
+            ..s.clone()
+        })
+        .collect();
+    let history: [(&[ShipDraw], u64); 2] = [(&unflagged, T0), (&first, T0 + 200)];
     let f = c.compose(&at(&v, T0 + 1_400), 136, 40, NONE);
     let (placed, sprites) = sailed(&mut h, &v, T0 + 1_400);
     assert!(sprites[0].fx.underway && !sprites[1].fx.underway);
@@ -69,7 +83,17 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
     let label = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
     let got: String = text(&f, row).chars().skip(usize::from(col)).collect();
     assert!(got.starts_with(&label), "{got:?} at {col},{row}");
-    assert!(shows_scene(&f, &sprites, T0 + 1_400, Some(0)));
+    assert!(shows_scene_after(
+        &history,
+        &f,
+        &sprites,
+        T0 + 1_400,
+        Some(0)
+    ));
+    assert!(
+        !shows_scene(&f, &sprites, T0 + 1_400, Some(0)),
+        "a fresh scene has the flag at the top"
+    );
     c.compose(&at(&v, T0 + 8_000), 136, 40, NONE);
     let (berthed, _) = sailed(&mut h, &v, T0 + 8_000);
     let berth: Vec<_> = berthed.iter().map(|p| p.draw.clone()).collect();

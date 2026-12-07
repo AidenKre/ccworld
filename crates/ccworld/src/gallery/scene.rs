@@ -47,6 +47,25 @@ const FLEET: [(i32, i32, Rig, Doing, bool); 10] = [
     (352, 186, Rig::Brig, Doing::Working, true),
 ];
 
+/// Whether some tick of `scene-tick` can show the tick before it: the snow, the sea, the flags'
+/// hoist and ripple and the hulls' bob, at the bob's `rate`, all rest together. The flags are
+/// those of `FLEET`.
+#[cfg(test)]
+pub(super) fn tick_holds(rate: crate::world::fixed::Fx) -> bool {
+    use super::holds::{bobs, has_held_tick, runs_until, steps_every};
+    use crate::world::fleet_draw::{HOIST_MS, RIPPLE_MS};
+    use crate::world::scene::SEA_STEP_S;
+    use crate::world::weather::SNOW_STEP_MS;
+    let ms = 1000 / u64::from(FPS);
+    let phases = fleet().iter().map(|s| s.phase).collect();
+    let snow = steps_every(ms, SNOW_STEP_MS.unsigned_abs(), 0);
+    let sea = steps_every(ms, SEA_STEP_S * 1000, 0);
+    let ripple = steps_every(ms, RIPPLE_MS.unsigned_abs(), RIPPLE_MS.unsigned_abs() / 4);
+    let hoist = runs_until(ms, HOIST_MS.unsigned_abs());
+    let bob = bobs(rate, 1, phases, ms);
+    has_held_tick(TICK_FRAMES, &[&snow, &sea, &ripple, &hoist, &bob])
+}
+
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
     vec![
@@ -163,7 +182,15 @@ fn alarm() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ALARM_FRAMES, CALM_FRAMES, TICK_FRAMES, alarm, tick};
+    use super::{ALARM_FRAMES, CALM_FRAMES, TICK_FRAMES, alarm, tick, tick_holds};
+    use crate::world::fleet_draw::BOB_RATE;
+
+    #[test]
+    fn the_tick_holds_when_the_bob_leaves_a_tick_to_the_slow_layers() {
+        assert!(tick_holds(BOB_RATE));
+        // A bob fast enough to move a hull on every tick leaves no tick held.
+        assert!(!tick_holds(3_000));
+    }
 
     #[test]
     fn the_tick_shows_ten_seconds_with_the_sea_stepping_at_four() {
