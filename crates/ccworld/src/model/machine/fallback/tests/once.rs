@@ -84,17 +84,28 @@ fn a_plain_rate_limit_fed_again_does_not_wait_again() {
 
 #[test]
 fn an_error_held_back_by_an_open_prompt_applies_once_it_closes() {
+    // The error is newer than the result that closes the prompt, which lands a poll later.
     let polls = [
-        "1000 busy - | 1000 PermissionRequest t=Bash i=u1 | err=900:server_error line=900",
-        "2000 busy - | 2000 PostToolUse t=Bash i=u1 | err=900:server_error line=900",
+        "2200 busy - | 1000 PermissionRequest t=Bash i=u1 | err=2100:server_error line=2100",
+        "3000 busy - | 2000 PostToolUse t=Bash i=u1 | err=2100:server_error line=2100",
     ];
     check(
         "blocked",
         &polls,
-        "error:server_error:900",
-        "blocked:Bash:1000 errored:server_error:900",
+        "error:server_error:2100",
+        "blocked:Bash:1000 errored:server_error:2100",
         false,
     );
+}
+
+#[test]
+fn an_error_older_than_the_result_that_closes_its_prompt_is_stale() {
+    // Owner decision 2026-12-07 (hunt seed 850370): in time order the session worked on.
+    let polls = [
+        "1000 busy - | 1000 PermissionRequest t=Bash i=u1 | err=900:server_error line=900",
+        "2000 busy - | 2000 PostToolUse t=Bash i=u1 | err=900:server_error line=900",
+    ];
+    check("blocked", &polls, "working", "blocked:Bash:1000", false);
 }
 
 #[test]
@@ -400,4 +411,53 @@ fn a_stop_after_a_new_turn_under_a_held_plan_limit_is_done() {
         "4000 idle 3900 | 4000 Stop | quota=1500",
     ];
     check("stop", &polls, "done:4000", "limit:1500", true);
+}
+
+#[test]
+fn an_error_older_than_a_work_event_of_the_main_agent_read_with_it_is_stale() {
+    // Hunt seed 850370: the line is read in the same poll as an event that shows the session
+    // working after it, so in time order the session worked on (R16).
+    for event in [
+        "PreCompact",
+        "SessionStart s=compact",
+        "SubagentStart a=g1",
+        "PostToolUse t=Bash i=u1",
+        "PostToolUseFailure t=Bash i=u1",
+    ] {
+        let poll = format!("3000 idle 100 | 2000 {event} | err=1500:server_error line=1500");
+        let (t, out) = run("idle", &[poll.as_str()]);
+        assert_eq!(t.activity(), &activity("working"), "{event}");
+        assert_eq!(out, transitions(""), "{event}");
+    }
+}
+
+#[test]
+fn a_subagent_result_newer_than_an_error_does_not_make_it_stale() {
+    let poll =
+        "3000 idle 100 | 2000 PostToolUse t=Bash i=u1 a=g1 | err=1500:server_error line=1500";
+    let (t, out) = run("idle", &[poll]);
+    assert_eq!(t.activity(), &activity("error:server_error:1500"));
+    assert_eq!(out, transitions("errored:server_error:1500"));
+}
+
+#[test]
+fn an_error_newer_than_a_work_event_still_shows() {
+    for event in ["PreCompact", "PostToolUse t=Bash i=u1"] {
+        let poll = format!("3000 idle 100 | 1000 {event} | err=1500:server_error line=1500");
+        let (t, out) = run("idle", &[poll.as_str()]);
+        assert_eq!(
+            t.activity(),
+            &activity("error:server_error:1500"),
+            "{event}"
+        );
+        assert_eq!(out, transitions("errored:server_error:1500"), "{event}");
+    }
+}
+
+#[test]
+fn a_plan_limit_is_put_back_over_a_work_event_newer_than_it() {
+    let poll = "3000 idle 100 | 2000 PreCompact | quota=1500";
+    let (t, out) = run("idle", &[poll]);
+    assert_eq!(t.activity(), &activity("limited:1500"));
+    assert_eq!(out, transitions("limit:1500"));
 }

@@ -30,3 +30,7 @@ the sea moves on at once after a suspend.
 
 Animation time can lag the wall clock by the sum of all backward steps. Nothing shows
 wall-clock time through it: clock readings, ages and polling intervals still use `now_ms`.
+
+Following a forward step at once means the frame after it may change many cells: the sea
+moves on by the whole step. The owner accepted that one-frame burst on 2026-12-07 (hunt seed
+821412, two 5 s steps in a row); the hunt's rule 6 leaves exactly that frame out of the budget.
