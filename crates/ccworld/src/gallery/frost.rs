@@ -57,6 +57,19 @@ fn clock(i: i32) -> Fx {
     i * FRAME_MS * 256 / 1000
 }
 
+/// Whether the story's last frame can be its first: the cleared ships are back on the rows
+/// they bobbed to at the start, with the bob turning at `rate`. Everything else about the two
+/// frames is the same.
+#[cfg(test)]
+pub(super) fn closes(rate: Fx) -> bool {
+    use crate::world::fleet_draw::bob_row;
+    let view = View::new(2);
+    let last = LEAD + FREEZE + HOLD + TAIL - 1;
+    ships(&view, None).iter().all(|s| {
+        bob_row(rate, view.k, s.phase, clock(0)) == bob_row(rate, view.k, s.phase, clock(last))
+    })
+}
+
 /// The three anchored ships, frozen for `frozen_ms`.
 fn ships(view: &View, frozen_ms: Option<u64>) -> Vec<ShipDraw> {
     [
@@ -147,6 +160,14 @@ mod tests {
         assert!(icy(&all[n(LEAD + FREEZE)]) > icy(&all[n(LEAD + 8)]));
         assert!(icy(&all[n(LEAD + 8)]) > icy(first));
         assert_eq!(all[n(LEAD + FREEZE)], all[n(LEAD + FREEZE + HOLD - 1)]);
+    }
+
+    #[test]
+    fn the_story_closes_when_the_bob_brings_each_hull_back_to_its_row() {
+        use crate::world::fleet_draw::BOB_RATE;
+        assert!(closes(BOB_RATE));
+        // The three-second bob left the last frame on other rows than the first.
+        assert!(!closes(536));
     }
 
     #[test]

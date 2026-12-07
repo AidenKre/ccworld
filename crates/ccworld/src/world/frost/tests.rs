@@ -313,5 +313,5 @@ fn the_freeze_over_grows_frostier_and_the_full_freeze_is_pinned() {
     assert_ne!(sum(None), sum(Some(1_500)));
     assert_ne!(sum(Some(1_500)), sum(Some(3_000)));
     assert_eq!(sum(Some(3_000)), sum(Some(30_000)));
-    assert_eq!(sum(Some(3_000)), 8_616_915_335_689_178_564);
+    assert_eq!(sum(Some(3_000)), 13_388_451_247_723_811_785);
 }
