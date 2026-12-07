@@ -18,6 +18,7 @@ mod reshape;
 mod restart;
 mod slot;
 mod term;
+mod transcript;
 mod view;
 
 use ccworld::app::run::TICK_MS;
@@ -188,7 +189,7 @@ impl Oracle {
             Step::Press(key) => self.press(key),
             Step::Resize(cols, rows) => self.resize((cols, rows)),
             Step::File { slot, kind } => self.file(slot, kind),
-            Step::Transcript { slot, line } => self.transcript(slot, line),
+            Step::Transcript { slot, line } => self.transcript_line(slot, line),
             Step::Snapshot { slot, ref text } => self.ice.write(slot, text),
             Step::Stray { .. } | Step::Events { .. } | Step::Age { .. } | Step::Zone(_) => {
                 self.reshape(step);

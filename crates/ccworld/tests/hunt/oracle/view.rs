@@ -143,6 +143,16 @@ impl Oracle {
             .collect()
     }
 
+    /// The state of each slot's session that is still sailing in after its start, in slot
+    /// order; `None` for the rest. The rules are not sure of such a session, so they do not
+    /// see its state changes.
+    pub(crate) fn arriving(&self) -> Vec<Option<State>> {
+        self.slots
+            .iter()
+            .map(|s| s.state().filter(|_| s.came))
+            .collect()
+    }
+
     /// How many ships `step`, taken now, makes sail in or out (a one-shot motion, spec 136): a
     /// session starting where none was, a session going or its file broken, a stray file that
     /// makes one or takes one away, a `/clear` that ends a session and starts another. An oracle

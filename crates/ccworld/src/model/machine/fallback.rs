@@ -89,7 +89,8 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
 
 /// Nothing newer than the error moved the session on: no real prompt, no turn begun (by hook
 /// or by a busy status), and no `Done` or `Anchored` the session reached after it. A plan
-/// limit holds until its reset however the session rested, so neither ends one.
+/// limit holds until its reset however the session rested or what the status says, so none
+/// of those ends one.
 fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &ApiError) -> bool {
     let after = |ms: u64| ms > err.ts_ms;
     let busy_since = file
@@ -110,7 +111,9 @@ fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &Ap
     !rested
         && !facts.last_unblock_ms.is_some_and(after)
         && !t.turn_start.is_some_and(after)
-        && !busy_since.is_some_and(after)
+        // Without hooks the busy status still starts a turn after the limit (R13), in the same
+        // poll or a later one alike.
+        && (err.quota.is_some() || !busy_since.is_some_and(after))
 }
 
 /// Decision 11: a plan limit is `Limited`, not an error, and is reported once per reset time.

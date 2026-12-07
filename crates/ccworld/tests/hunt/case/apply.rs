@@ -27,7 +27,12 @@ impl Case {
                 Step::Hook { .. } | Step::Transcript { .. } | Step::File { .. }
             );
         self.expect_quit = self.oracle.expects_quit(step);
+        let arriving = self.oracle.arriving();
         note_step(&mut self.oracle, &mut self.watch, step);
+        // The watch takes a state change for a one-shot event only in a session it is sure of;
+        // one still sailing in after its start changes state unseen.
+        self.sailing |= (arriving.iter().zip(self.oracle.arriving()))
+            .any(|(was, now)| was.is_some() && now.is_some() && *was != now);
         match *step {
             Step::Wait(ms) => {
                 let end = self.now + u64::from(ms);
