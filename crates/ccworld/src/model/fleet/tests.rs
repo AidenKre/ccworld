@@ -192,7 +192,7 @@ fn transitions_of_several_sessions_come_in_time_order() {
     f.update(&snap(START, &files, vec![]));
     let evs = vec![permission("b", START + 3), permission("a", START + 7)];
     let out = f.update(&snap(START + 9, &files, evs));
-    let ids: Vec<u64> = out.iter().map(since_ms).collect();
+    let ids: Vec<u64> = out.iter().map(Transition::since_ms).collect();
     assert_eq!(ids, [START + 3, START + 7]);
 }
 
