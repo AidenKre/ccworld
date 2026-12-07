@@ -36,3 +36,25 @@ fn a_plan_limit_notice_names_the_reset_against_the_tick_time() {
     let bodies: Vec<&str> = term.fake.notes.iter().map(|n| n.body.as_str()).collect();
     assert_eq!(bodies, ["resets 23:13"]);
 }
+
+/// A busy session "a" whose permission request is stamped `ahead` ms after the tick that reads it.
+fn asked_ahead_of_the_clock(ahead: u64) -> App {
+    let r = rig("run-ahead");
+    r.session(41, "a");
+    r.ev("a", START + 200 + ahead, "PermissionRequest");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    app
+}
+
+#[test]
+fn an_event_stamped_a_tick_ahead_of_the_clock_still_notifies() {
+    // A hook can write just after the tick read the clock.
+    assert_eq!(asked_ahead_of_the_clock(TICK_MS).held.len(), 1);
+}
+
+#[test]
+fn an_event_stamped_further_ahead_of_the_clock_is_replay_and_notifies_nothing() {
+    // The wall clock stepped back after the hook wrote: the stamp is from before the step.
+    assert_eq!(asked_ahead_of_the_clock(TICK_MS + 1).held, Vec::new());
+}
