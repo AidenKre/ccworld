@@ -277,7 +277,8 @@ impl World {
     pub(super) fn tick_at(&mut self, at: u64) {
         self.now.set(at);
         for input in self.term.poll_input(Duration::ZERO) {
-            self.app.handle(&input, &mut self.term, at);
+            self.app
+                .handle_polled(&input, &mut self.sources, &mut self.term, at);
         }
         if !self.app.quit_requested() {
             self.app
