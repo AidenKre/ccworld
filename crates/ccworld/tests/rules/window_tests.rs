@@ -13,7 +13,7 @@ use super::{Known, State, Tally, Tick, Watch, is_leap};
 
 /// The app's picture, 136 x 40, with `over` written at the start of the rows they name (from
 /// the picture's top), the rest of the bar blank, sea glyphs between and the panel's frame.
-fn picture(at: (usize, usize), over: &[(usize, &str)]) -> Vec<u8> {
+pub(super) fn picture(at: (usize, usize), over: &[(usize, &str)]) -> Vec<u8> {
     let mut out = PEN.to_string();
     for row in 0..40 {
         let fill = match row {
@@ -30,7 +30,7 @@ fn picture(at: (usize, usize), over: &[(usize, &str)]) -> Vec<u8> {
 }
 
 /// One working session called harbour, as the bar, a label and the panel say it.
-fn harbour_working() -> Vec<(usize, &'static str)> {
+pub(super) fn harbour_working() -> Vec<(usize, &'static str)> {
     let top = "usage unknown · 1 session · 0 t/s · 0 need you";
     vec![(0, top), (4, "harbour"), (37, "harbour ── working")]
 }

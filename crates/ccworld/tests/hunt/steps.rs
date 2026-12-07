@@ -201,11 +201,12 @@ impl Stray {
         Stray::Early11,
     ];
 
-    /// Whether the app is meant to take the file for a session, so that a ship may appear.
+    /// Whether the app is meant to take the file for a session, so that a ship may appear. A
+    /// start eleven seconds off is a reused pid (R10), so `Early11` never shows.
     pub(crate) fn may_show(self) -> bool {
         matches!(
             self,
-            Stray::Exact | Stray::Link | Stray::Twin | Stray::Early10 | Stray::Early11
+            Stray::Exact | Stray::Link | Stray::Twin | Stray::Early10
         )
     }
 }
