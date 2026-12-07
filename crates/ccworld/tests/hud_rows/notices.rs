@@ -74,14 +74,14 @@ fn the_no_hooks_notice_is_whole_beside_the_widest_bar() {
 #[test]
 fn a_notice_never_overwrites_the_bar() {
     let mut v = widest_bar();
-    v.hidden_anchored = 28;
+    v.hidden = (0..28).map(|i| format!("h{i}")).collect();
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
     });
     let grid = draw(&v, None, &[NO_HOOKS.to_string()]);
     let row = row_text(&grid, 0);
-    assert!(row.contains("+28 anchored"), "{row}");
+    assert!(row.contains("+28 hidden"), "{row}");
     assert!(!row.contains("no hooks"), "{row}");
 }
 

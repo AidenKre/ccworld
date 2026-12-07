@@ -119,8 +119,8 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | no sessions: bars and empty panel | R36, R37 | src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text; src/ui/text/tests.rs::top_bar_missing_usage | unit |
 | Session states | no sessions in a story | R36 | tests/scenarios/states.rs::an_empty_fleet_says_so_in_the_bar_and_the_panel | scenario |
 | Session states | one session: ship, label, bar, panel | R31, R34, R36, R37 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
-| Session states | more than fit: zone caps, `+N anchored` | R31, R35 | src/model/fleet/tests_view.rs::the_cap_hides_the_longest_idle_anchored_ships; src/ui/ships/tests.rs::a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right | unit |
-| Session states | more than fit: seen on screen | R35 | tests/scenarios/states.rs::more_sessions_than_fit_show_a_cap_and_count_the_hidden_anchored | scenario |
+| Session states | more than fit: the cap of twelve, `+N hidden`, zone berths | R31, R35 | src/model/cap/tests.rs::eight_blocked_and_twelve_working_draw_twelve_and_hide_eight_working; src/model/fleet/tests_view.rs::the_cap_hides_the_longest_idle_anchored_ships_but_keeps_them_in_the_view; src/ui/ships/tests.rs::a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right; tests/hud_rows/cap.rs::twenty_sessions_draw_twelve_and_count_eight_hidden | unit |
+| Session states | more than fit: seen on screen | R35 | tests/scenarios/states.rs::more_sessions_than_fit_show_a_cap_and_count_the_hidden_ships | scenario |
 | Session states | many sessions leave memory flat | R60 | tests/soak.rs::a_thousand_sessions_leave_every_structure_sized_by_the_live_ones | scenario |
 | Session states | idle: working then 5 s idle anchors | R15 | tests/scenarios.rs::with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship | scenario |
 | Session states | working: sails, wake, `N t/s` label | R32, R34 | src/ui/ships/tests.rs::working_sets_sails_with_a_wake; src/ui/text/tests.rs::working_label_shows_speed | unit |

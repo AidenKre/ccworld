@@ -200,26 +200,23 @@ fn top_bar_usage_tone_flips_at_ninety() {
 }
 
 #[test]
-fn top_bar_plan_limit_and_anchored() {
+fn top_bar_plan_limit_and_hidden_count() {
     let mut v = view();
     v.plan_limit = Some(PlanLimit {
         window: "5h".into(),
         resets_at_s: AT_1305,
     });
-    v.hidden_anchored = 3;
+    v.hidden = (0..3).map(|i| format!("h{i}")).collect();
     let bar = top_bar(&v, NOW_MS, &utc);
     assert_eq!(
         bar[0],
         ("plan limit · resets 13:05".to_string(), Tone::Danger)
     );
     assert!(!texts(&bar).contains(&"usage unknown"));
-    assert_eq!(
-        bar.last().unwrap(),
-        &("+3 anchored".to_string(), Tone::Quiet)
-    );
-    v.hidden_anchored = 0;
+    assert_eq!(bar.last().unwrap(), &("+3 hidden".to_string(), Tone::Quiet));
+    v.hidden.clear();
     let t = texts(&top_bar(&v, NOW_MS, &utc)).concat();
-    assert!(!t.contains("anchored"));
+    assert!(!t.contains("hidden") && !t.contains('+'));
 }
 
 #[test]

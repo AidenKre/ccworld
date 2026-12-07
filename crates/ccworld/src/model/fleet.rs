@@ -1,5 +1,5 @@
 //! The fleet: one tracker per live session, each poll's events routed to the right one, display
-//! names, the ship cap, and the `FleetView` drawn from it each tick.
+//! names, and the `FleetView` drawn from it each tick.
 //!
 //! Every per-session structure is bounded by the live sessions; events for an id whose file
 //! has not appeared yet wait in a queue bounded by age, per-id length and id count (decision 9).
@@ -20,15 +20,15 @@ use std::path::{Path, PathBuf};
 use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
 use crate::events::EventLine;
+use crate::model::cap::hidden_ids;
 use crate::model::machine::{Step, Tracker};
 use crate::model::names::{NameInput, base_name, display_names};
 use crate::model::types::{
-    Activity, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
+    Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
 use crate::text;
 
-/// The most ships drawn; anchored and limited ones beyond it are left out.
-pub const MAX_SHIPS: usize = 12;
+pub use crate::model::cap::MAX_SHIPS;
 /// How long events for an unknown id wait for its file, in milliseconds.
 pub const PENDING_MS: u64 = 600_000;
 /// The most events kept waiting for one unknown id; the oldest go first.
@@ -149,48 +149,22 @@ impl Fleet {
         out
     }
 
-    /// The fleet at `now_ms`: ships by start time, with anchored and limited ones beyond
-    /// [`MAX_SHIPS`] left out, longest idle first. Sessions that need attention or work are
-    /// never left out, so there can be more ships than the cap.
+    /// The fleet at `now_ms`: every live ship by start time. The ones beyond [`MAX_SHIPS`] are
+    /// named in `hidden` (see [`hidden_ids`]): they are not drawn but stay in `ships`, so Tab,
+    /// the panel and the notices still reach them.
     #[must_use]
     pub fn view(&self, now_ms: u64) -> FleetView {
-        self.view_keeping(now_ms, None)
-    }
-
-    /// [`Self::view`], except that session `keep` is never the one left out for the cap: the
-    /// next longest idle goes instead.
-    #[must_use]
-    pub fn view_keeping(&self, now_ms: u64, keep: Option<&str>) -> FleetView {
         let names = self.names();
         let since = now_ms.saturating_sub(WINDOW_MS);
         let total_out: u64 = self.facts.values().map(|f| output_since(f, since)).sum();
-        let mut ships: Vec<Session> = self
+        let ships: Vec<Session> = self
             .live_ids()
             .iter()
             .filter_map(|id| self.session(id, &names, now_ms, total_out))
             .collect();
-        let extra = ships.len().saturating_sub(MAX_SHIPS);
-        let mut idle: Vec<(u64, usize)> = ships
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| Some(s.id.as_str()) != keep)
-            .filter_map(|(i, s)| match s.activity {
-                Activity::Anchored { since_ms } | Activity::Limited { since_ms, .. } => {
-                    Some((since_ms, i))
-                }
-                _ => None,
-            })
-            .collect();
-        idle.sort_unstable();
-        let dropped: BTreeSet<usize> = idle.into_iter().take(extra).map(|(_, i)| i).collect();
-        let mut i = 0;
-        ships.retain(|_| {
-            i += 1;
-            !dropped.contains(&(i - 1))
-        });
         FleetView {
+            hidden: hidden_ids(&ships),
             ships,
-            hidden_anchored: dropped.len(),
             total: self.files.len(),
             usage: self.usage.clone(),
             plan_limit: self.plan_limit.clone(),

@@ -193,6 +193,45 @@ fn a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right() {
 }
 
 #[test]
+fn a_ship_past_the_cap_holds_no_slot_and_sails_off_when_it_loses_its_place() {
+    let mut ships: Vec<Session> = (0..4)
+        .map(|i| session(&format!("w{i}"), Activity::Working))
+        .collect();
+    let mut shown = view(ships.clone());
+    let mut harbour = Harbour::default();
+    ship_draws(&shown, &mut harbour, 0);
+    let found = ship_draws(&shown, &mut harbour, SETTLED);
+    assert_eq!((found.placed.len(), found.ghosts.len()), (4, 0));
+    // `w1` goes past the cap: it is still in the view, but nothing is placed for it.
+    shown.hidden.insert("w1".to_owned());
+    let found = ship_draws(&shown, &mut harbour, SETTLED + 200);
+    let idx: Vec<usize> = found.placed.iter().map(|p| p.ship_idx).collect();
+    assert_eq!(idx, [0, 2, 3], "indices still point into view.ships");
+    assert_eq!(found.ghosts.len(), 1, "it sails off like an ended session");
+    // Its berth is free, so a ship that comes in can take it.
+    ships.push(session("w4", Activity::Working));
+    let mut more = view(ships);
+    more.hidden.insert("w1".to_owned());
+    let found = ship_draws(&more, &mut harbour, SETTLED + 400);
+    assert_eq!(found.placed.len(), 4);
+    assert!(found.placed.iter().all(|p| p.ship_idx != 1));
+}
+
+#[test]
+fn hidden_ships_do_not_fill_a_zone() {
+    let ships: Vec<Session> = (0..=PIER.len())
+        .map(|i| session(&format!("s{i}"), blocked(i as u64)))
+        .collect();
+    let mut v = view(ships);
+    v.hidden.insert("s0".to_owned());
+    let mut harbour = Harbour::default();
+    let placed = ship_draws(&v, &mut harbour, 0).placed;
+    // Nine blocked ships, one hidden: all eight berths go to the drawn ones.
+    assert_eq!(placed.len(), PIER.len());
+    assert!(placed.iter().all(|p| p.ship_idx != 0));
+}
+
+#[test]
 fn an_unplaced_ship_does_not_shift_later_indices() {
     let mut ships: Vec<Session> = (0..PIER.len())
         .map(|i| session(&format!("s{i}"), blocked(i as u64)))

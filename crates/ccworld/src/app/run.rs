@@ -111,8 +111,7 @@ impl App {
         // notice for that window must be dropped now (R50).
         focused.extend(self.focused.iter().copied());
         self.keep_names(now_ms);
-        let keep = self.rename.as_ref().map(|r| r.id.as_str());
-        let view = self.fleet.view_keeping(now_ms, keep);
+        let view = self.fleet.view(now_ms);
         self.selection.ensure(&view);
         self.reload_prefs(now_ms);
         // `decide` runs even with notifications off so its once-only memory stays right.

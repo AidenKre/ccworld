@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+pub mod cap;
 pub mod fleet;
 pub mod machine;
 pub mod names;
