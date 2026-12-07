@@ -4,6 +4,7 @@
 //!
 //! Must not know: Claude Code's hook JSON, or where the state directory is.
 
+pub mod ledger;
 pub mod reader;
 
 use std::fs::{self, File, OpenOptions};
@@ -34,14 +35,15 @@ pub struct EventLine {
     pub tool: Option<String>,
     /// Id of the tool call.
     pub tool_use_id: Option<String>,
-    /// Short detail text.
+    /// Short detail text. For a prompt another session sent, that sender's name.
     pub detail: Option<String>,
     /// For a notification, its kind (Claude Code's `notification_type`, such as
     /// `permission_prompt` or `idle_prompt`), verbatim: the state machine reads it from here.
+    /// For a prompt another session sent, that sender's mode.
     pub note: Option<String>,
     /// Error text.
     pub error: Option<String>,
-    /// Source of a session start.
+    /// Source of a session start; `peer` for a prompt another session sent.
     pub source: Option<String>,
     /// Background tasks running.
     pub background_tasks: u32,

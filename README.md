@@ -67,7 +67,7 @@ The settings screen has three rows: which limit the sea ice follows (auto, 5-hou
 
 The screen also shows the keeper's launch profile, which you change in that file: `"keeper": {"dir": "/absolute/path", "model": "sonnet", "name": "keeper", "args": [], "safety": true}`. Every field is optional. While `safety` is on, `args` may hold only `--effort`, `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--verbose` and `--debug`.
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, and `ccworld bench` measures how long a frame takes to draw.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw.
 
 ## Good to know
 

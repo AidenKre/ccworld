@@ -21,9 +21,9 @@ use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
 use crate::claude::settings_gen::run_record::{prepare, quit};
-use crate::cli::{Command, USAGE, parse};
+use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
-use crate::hook::{HookDirs, MAX_DRAIN, run_hook};
+use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::keeper_launch::builtin_profile;
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
@@ -73,11 +73,17 @@ pub struct Ctx<'a> {
 }
 
 /// Parses `args` (without the program name) and runs the command; returns the exit status.
-/// A parse error goes to standard error with the usage text and gives 2. `hook` is the
-/// exception: whatever follows it, it runs and gives 0, because status 2 would block Claude Code.
+/// A parse error goes to standard error with the usage text and gives 2. `hook` and
+/// `keeper-hook` are the exceptions: whatever follows them, they give 0, because status 2
+/// would block Claude Code.
 pub fn run_args(args: &[String], ctx: &mut Ctx) -> u8 {
     if args.first().is_some_and(|a| a == "hook") {
         return run_command(Command::Hook, ctx);
+    }
+    if let Some((first, rest)) = args.split_first()
+        && first == "keeper-hook"
+    {
+        return run_command(Command::KeeperHook(keeper_hook(rest)), ctx);
     }
     match parse(args) {
         Ok(cmd) => run_command(cmd, ctx),
@@ -88,8 +94,9 @@ pub fn run_args(args: &[String], ctx: &mut Ctx) -> u8 {
     }
 }
 
-/// Runs `cmd` against `ctx` and returns the exit status. `Hook` always returns 0; `Run`
-/// ends as the signal that stopped it would, or with 128 plus its number if that fails.
+/// Runs `cmd` against `ctx` and returns the exit status. `Hook` and `KeeperHook` always
+/// return 0; `Run` ends as the signal that stopped it would, or with 128 plus its number if
+/// that fails.
 pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
     match cmd {
         Command::Version => {
@@ -100,8 +107,10 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Run if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
         Command::Run => run_fleet(ctx),
         Command::Hook => hook(ctx, &run_hook),
+        Command::KeeperHook(which) => run_keeper_hook(ctx, &which),
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
+        Command::Status => session_status(ctx),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -219,11 +228,12 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         Err(e) => return fail(ctx, &format!("ccworld: {e}")),
     };
     let started = (ctx.now_ms)();
-    let (date, ps) = (program(&ctx.env, "date"), program(&ctx.env, "ps"));
+    let date = program(&ctx.env, "date");
     let proc_exists = ctx.proc_exists;
     let prefs = PrefsFile::load(paths.prefs_file());
-    let keeper = prefs.keeper(&builtin_profile(&paths)).directory;
-    let marking = mark_running(&paths.state_dir, keeper, proc_exists, ps.clone(), started);
+    let directory = prefs.keeper(&builtin_profile(&paths)).directory;
+    let ps = program(&ctx.env, "ps");
+    let marking = mark_running(&paths.state_dir, directory, proc_exists, ps, started);
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
@@ -236,8 +246,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
-    let probe: Probe =
-        Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
+    let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
     let mut sources = Sources::new(paths, probe, proc_exists, slow);
@@ -259,23 +268,53 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     }
 }
 
+/// Asks `/proc`, or else the `ps` on the environment's PATH, which processes exist.
+fn liveness(ctx: &Ctx) -> Probe {
+    let (proc_exists, ps) = (ctx.proc_exists, program(&ctx.env, "ps"));
+    Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()))
+}
+
+/// Prints the live sessions and their state as one line of JSON.
+fn session_status(ctx: &mut Ctx) -> u8 {
+    let Some(paths) = Paths::from_env(&ctx.env) else {
+        return fail(ctx, "ccworld: HOME is not set to an absolute path");
+    };
+    match crate::status::report(&paths, ctx.uid, liveness(ctx), (ctx.now_ms)()) {
+        Ok(line) => {
+            say(ctx.stdout, &line);
+            0
+        }
+        Err(reason) => fail(ctx, &format!("ccworld: {reason}")),
+    }
+}
+
+/// Runs a hook's `work` so that nothing of it but its answer can reach the Claude session: a
+/// panic is caught and not reported, and what `work` left of standard input is then read, so
+/// that Claude Code does not meet a broken pipe. The answer is `None` after a panic.
+fn silenced(
+    stdin: &mut dyn Read,
+    work: impl FnOnce(&mut dyn Read) -> Option<String>,
+) -> Option<String> {
+    let previous = panic::take_hook();
+    panic::set_hook(Box::new(|_| {}));
+    let mut stdin = Counted {
+        inner: stdin,
+        taken: 0,
+    };
+    let caught = panic::catch_unwind(AssertUnwindSafe(|| work(&mut stdin)));
+    panic::set_hook(previous);
+    let left = MAX_DRAIN.saturating_sub(stdin.taken);
+    drain(&mut stdin, left);
+    caught.ok().flatten()
+}
+
 /// Records one hook event through `step`; always 0, because anything else would show up in
 /// the user's Claude session. A panic in `step` is caught and not reported.
 fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
     let now_ms = (ctx.now_ms)();
-    let previous = panic::take_hook();
-    panic::set_hook(Box::new(|_| {}));
-    let mut stdin = Counted {
-        inner: &mut *ctx.stdin,
-        taken: 0,
-    };
-    let caught = panic::catch_unwind(AssertUnwindSafe(|| {
-        let ready =
-            Paths::from_env(&ctx.env).filter(|p| ensure_private_dir(&p.state_dir, ctx.uid).is_ok());
-        let Some(paths) = ready else {
-            drain(&mut stdin, MAX_DRAIN);
-            return;
-        };
+    silenced(&mut *ctx.stdin, |stdin| {
+        let paths = Paths::from_env(&ctx.env)
+            .filter(|p| ensure_private_dir(&p.state_dir, ctx.uid).is_ok())?;
         let (events, statusline) = (paths.events_dir(), paths.statusline_dir());
         let sessions = paths.sessions_dir();
         let dirs = HookDirs {
@@ -284,13 +323,37 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
             sessions: &sessions,
             uid: ctx.uid,
         };
-        step(&mut stdin, &dirs, now_ms);
-    }));
-    panic::set_hook(previous);
-    caught.ok();
-    // After a panic the payload may be unread; Claude Code must not meet a broken pipe.
-    let left = MAX_DRAIN.saturating_sub(stdin.taken);
-    drain(&mut stdin, left);
+        step(stdin, &dirs, now_ms);
+        None
+    });
+    0
+}
+
+/// Runs one of the keeper's hooks; always 0. Its answer, if it has one, is written once, after
+/// everything that decides it has been done.
+fn run_keeper_hook(ctx: &mut Ctx, which: &KeeperHook) -> u8 {
+    let now_ms = (ctx.now_ms)();
+    let (proc_exists, ps) = (ctx.proc_exists, program(&ctx.env, "ps"));
+    let starts = move |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref());
+    let answer = silenced(&mut *ctx.stdin, |stdin| {
+        let paths = Paths::from_env(&ctx.env)?;
+        let state = &paths.state_dir;
+        match which {
+            KeeperHook::Approval { directory } => {
+                keeper::approval(stdin, state, ctx.uid, directory, now_ms, &starts)
+                    .map(str::to_string)
+            }
+            KeeperHook::Status => Some(keeper::status(&paths, ctx.uid, Box::new(starts), now_ms)),
+            KeeperHook::Sent => {
+                keeper::record_send(stdin, state, ctx.uid, now_ms);
+                None
+            }
+            KeeperHook::Unknown => None,
+        }
+    });
+    if let Some(answer) = answer {
+        say(ctx.stdout, &answer);
+    }
     0
 }
 

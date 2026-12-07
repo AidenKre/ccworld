@@ -2,6 +2,8 @@
 //!
 //! Must not know: rendering.
 
+use std::path::PathBuf;
+
 /// What the command line asked ccworld to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -9,6 +11,8 @@ pub enum Command {
     Run,
     /// Record one Claude hook event from standard input.
     Hook,
+    /// Run one of the keeper's hooks on a payload from standard input.
+    KeeperHook(KeeperHook),
     /// Print the status line, wrapping the original status line command if given.
     Statusline {
         /// The command that was configured before ccworld, if any.
@@ -21,6 +25,8 @@ pub enum Command {
         /// Skip the confirmation question.
         yes: bool,
     },
+    /// Print the live sessions and their state as JSON.
+    Status,
     /// Measure frame cost.
     Bench {
         /// How many frames to draw.
@@ -34,13 +40,44 @@ pub enum Command {
     Help,
 }
 
+/// Which of the keeper's hooks to run (docs/decisions/0032).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeeperHook {
+    /// `PermissionRequest`: allow a send whose approval was saved.
+    Approval {
+        /// Where the keeper was started.
+        directory: PathBuf,
+    },
+    /// `UserPromptSubmit`: give the status of the sessions.
+    Status,
+    /// `PostToolUse`: record what was sent.
+    Sent,
+    /// Arguments that name none of these: nothing is done.
+    Unknown,
+}
+
+/// The hook named by what follows `keeper-hook`. Never an error: the command must exit 0
+/// whatever it is given.
+pub fn keeper_hook(rest: &[String]) -> KeeperHook {
+    match rest {
+        [name, directory] if name == "approval" => KeeperHook::Approval {
+            directory: PathBuf::from(directory),
+        },
+        [name] if name == "status" => KeeperHook::Status,
+        [name] if name == "sent" => KeeperHook::Sent,
+        _ => KeeperHook::Unknown,
+    }
+}
+
 /// One line per command, plain words, at most 100 columns each.
 pub const USAGE: &str = "\
 usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
   ccworld hook                  record a Claude hook event read from standard input
+  ccworld keeper-hook WHICH     run a keeper hook: approval DIR, status or sent
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
+  ccworld status --json         print the live sessions and their state as JSON
   ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
@@ -58,6 +95,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "help" | "-h" | "--help" => no_more(rest, "help").map(|()| Command::Help),
         "statusline" => parse_statusline(rest),
         "setup" => parse_setup(rest),
+        "status" => parse_status(rest),
         "bench" => parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }
@@ -99,6 +137,17 @@ fn parse_setup(rest: &[String]) -> Result<Command, String> {
     Ok(Command::Setup { remove, yes })
 }
 
+/// `--json` is required: it is the only form there is.
+fn parse_status(rest: &[String]) -> Result<Command, String> {
+    match rest.split_first() {
+        Some((flag, more)) if flag == "--json" => {
+            no_more(more, "status --json").map(|()| Command::Status)
+        }
+        Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'status'")),
+        None => Err("'status' needs --json".to_string()),
+    }
+}
+
 /// Reads `--frames N` and `--live SECS`, each with its range checked.
 fn parse_bench(rest: &[String]) -> Result<Command, String> {
     let (mut frames, mut live_secs) = (100, None);
@@ -126,7 +175,8 @@ fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, USAGE, parse};
+    use super::{Command, KeeperHook, USAGE, keeper_hook, parse};
+    use std::path::PathBuf;
 
     fn p(args: &[&str]) -> Result<Command, String> {
         let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
@@ -147,6 +197,32 @@ mod tests {
     }
 
     #[test]
+    fn keeper_hook_names_its_three_hooks_and_nothing_else() {
+        let k = |args: &[&str]| {
+            let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+            keeper_hook(&owned)
+        };
+        let directory = PathBuf::from("/work/keeper");
+        assert_eq!(
+            k(&["approval", "/work/keeper"]),
+            KeeperHook::Approval { directory }
+        );
+        assert_eq!(k(&["status"]), KeeperHook::Status);
+        assert_eq!(k(&["sent"]), KeeperHook::Sent);
+        for bad in [
+            &[][..],
+            &["approval"],
+            &["approval", "/a", "/b"],
+            &["status", "x"],
+            &["sent", "x"],
+            &["other"],
+            &["other", "/a"],
+        ] {
+            assert_eq!(k(bad), KeeperHook::Unknown, "{bad:?}");
+        }
+    }
+
+    #[test]
     fn statusline_original_is_joined_after_double_dash() {
         assert_eq!(p(&["statusline"]), Ok(sl(None)));
         assert_eq!(p(&["statusline", "--", "a | b"]), Ok(sl(Some("a | b"))));
@@ -164,6 +240,18 @@ mod tests {
         assert_eq!(p(&["setup", "--yes", "--remove"]), setup(true, true));
         assert_eq!(p(&["setup", "--remove", "--yes"]), setup(true, true));
         assert!(p(&["setup", "--x"]).unwrap_err().contains("--x"));
+    }
+
+    #[test]
+    fn status_needs_json_and_takes_nothing_else() {
+        assert_eq!(p(&["status", "--json"]), Ok(Command::Status));
+        assert!(p(&["status"]).unwrap_err().contains("--json"));
+        assert!(p(&["status", "--yaml"]).unwrap_err().contains("--yaml"));
+        assert!(
+            p(&["status", "--json", "extra"])
+                .unwrap_err()
+                .contains("extra")
+        );
     }
 
     #[test]
@@ -225,8 +313,10 @@ mod tests {
         for word in [
             "run",
             "hook",
+            "keeper-hook",
             "statusline",
             "setup",
+            "status --json",
             "bench",
             "--version",
             "help",

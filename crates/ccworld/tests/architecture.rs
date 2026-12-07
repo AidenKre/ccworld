@@ -85,6 +85,7 @@ const RULES: &[Rule] = &[
             "crates/ccworld/src/prefs.rs",
             "crates/ccworld/src/prefs/",
             "crates/ccworld/src/statusline.rs",
+            "crates/ccworld/src/status.rs",
             "crates/ccworld/src/setup.rs",
             "crates/ccworld/src/setup/",
             "crates/ccworld/src/bench.rs",
