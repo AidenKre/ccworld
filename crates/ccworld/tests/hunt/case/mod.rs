@@ -326,11 +326,17 @@ impl Case {
         };
         let names = NamesFile::load(self.paths.names_file()).all();
         let prefs = PrefsFile::load(self.paths.prefs_file()).prefs();
+        let disk = persist::Expected {
+            sea_ice: prefs.sea_ice,
+            notifications: prefs.notifications,
+            safety: prefs.keeper.safety,
+        };
         let want = persist::Expected {
             sea_ice,
             notifications,
+            safety: self.oracle.persisted_safety(),
         };
-        persist::kept(&names, prefs.sea_ice, prefs.notifications, want)
+        persist::kept(&names, disk, want)
     }
 
     /// Counts what this tick entered, for the coverage report.

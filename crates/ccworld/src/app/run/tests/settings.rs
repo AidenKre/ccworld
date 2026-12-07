@@ -132,7 +132,7 @@ fn a_change_is_in_the_file_before_the_next_tick_returns() {
     );
     let want = Prefs {
         sea_ice: SeaIce::FiveHour,
-        notifications: true,
+        ..Prefs::default()
     };
     assert_eq!(app.prefs(), want);
     assert_eq!(PrefsFile::load(settings_path(&r)).prefs(), want);
@@ -258,7 +258,7 @@ fn the_five_hour_hint_needs_known_usage_without_that_window() {
     };
     let five = Prefs {
         sea_ice: SeaIce::FiveHour,
-        notifications: true,
+        ..Prefs::default()
     };
     let weekly = Usage {
         five_hour: None,
@@ -401,4 +401,43 @@ fn s_in_a_window_too_small_opens_no_screen_and_saves_nothing_when_the_window_gro
     );
     assert_eq!(app.prefs(), before);
     assert!(!settings_path(&r).exists());
+}
+
+#[test]
+fn a_save_keeps_a_keeper_hand_edit_not_yet_picked_up_and_then_shows_it() {
+    let r = rig("set-keeper-edit");
+    r.hooks();
+    r.dir
+        .write("state/settings.json", r#"{"keeper": {"safety": false}}"#);
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
+    press(&mut app, &mut term, &[Key::Char('s')], START);
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(last(&term).contains("safety off: "));
+    r.dir
+        .write("state/settings.json", r#"{"keeper": {"safety": true}}"#);
+    // The sea ice row changes before the five-second look at the file.
+    press(&mut app, &mut term, &[Key::Char('l')], START + 200);
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    assert!(app.prefs().keeper.safety);
+    assert!(PrefsFile::load(settings_path(&r)).prefs().keeper.safety);
+    assert!(!last(&term).contains("safety off: "));
+}
+
+#[test]
+fn a_hand_edit_of_the_keeper_is_picked_up_and_shown() {
+    let r = rig("set-keeper-reload");
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    press(&mut app, &mut term, &[Key::Char('s')], START);
+    app.tick(&mut src, &mut term, START).unwrap();
+    r.dir.write(
+        "state/settings.json",
+        r#"{"keeper": {"model": "opus", "safety": false}}"#,
+    );
+    app.tick(&mut src, &mut term, START + 5_000).unwrap();
+    assert_eq!(app.prefs().keeper.model, "opus");
+    let shown = last(&term);
+    assert!(shown.contains("safety off: "), "{shown}");
+    assert!(shown.contains("model           opus"), "{shown}");
 }

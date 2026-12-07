@@ -299,12 +299,17 @@ impl App {
         match screen.key(key) {
             ScreenAction::None => {}
             ScreenAction::Close => self.settings = None,
-            ScreenAction::Changed(p) => {
-                if let Err(e) = self.prefs_file.set(&p, self.uid) {
+            ScreenAction::Changed(p) => match self.prefs_file.set(&p, self.uid) {
+                // Saving reads the file first, so it may hold a hand edit not yet shown.
+                Ok(()) => {
+                    self.prefs = self.prefs_file.prefs();
+                    screen.set_prefs(&self.prefs);
+                }
+                Err(e) => {
+                    self.prefs = p;
                     self.raise(format!("could not save settings: {e}"), now_ms);
                 }
-                self.prefs = p;
-            }
+            },
         }
     }
 

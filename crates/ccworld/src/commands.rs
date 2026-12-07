@@ -174,7 +174,8 @@ fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
 /// Records that this ccworld is running, which approvals the keeper saved depend on. On its
 /// own thread, because finding the start time asks `ps` and the first frame must not wait.
 ///
-/// No keeper profile can be configured yet, so there is no directory whose rule file to clear.
+/// No directory is given: an approval in a rule file this run has not cleared is never
+/// honoured (docs/decisions/0030), so a keeper's file can be cleared when it is launched.
 fn mark_running(
     state_dir: &Path,
     proc_exists: bool,
