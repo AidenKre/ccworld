@@ -87,12 +87,15 @@ fn next_word(s: &str) -> Option<(String, &str)> {
 
 fn split_words(cmd: &str) -> Option<Vec<String>> {
     let (mut words, mut rest) = (Vec::new(), cmd);
-    while !rest.trim().is_empty() {
+    // Every word takes at least one byte, so a command has no more words than bytes. The bound
+    // keeps a `next_word` that does not move on (as cargo-mutants' replacements of it returning
+    // a fixed tail do) from pushing words until the memory runs out, which took CI runners down.
+    while !rest.trim().is_empty() && words.len() <= cmd.len() {
         let (word, tail) = next_word(rest)?;
         words.push(word);
         rest = tail;
     }
-    Some(words)
+    rest.trim().is_empty().then_some(words)
 }
 
 /// The command a hook entry runs.
