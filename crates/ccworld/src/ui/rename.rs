@@ -53,6 +53,20 @@ impl RenameState {
         }
     }
 
+    /// Inserts pasted `text` at the end like typed characters: control characters (newlines
+    /// among them) are left out, each character is cleaned and counted in cells as `key` does,
+    /// and the paste ends at the first character that does not fit in [`MAX_NAME`] cells, so
+    /// what is kept is the start of the text, never a gap. Never saves or cancels.
+    pub fn paste(&mut self, text: &str) {
+        for c in text.chars().filter(|c| !c.is_control()) {
+            let shown = clean(c.encode_utf8(&mut [0; 4]));
+            if width(&self.buffer) + width(&shown) > MAX_NAME {
+                break;
+            }
+            self.buffer.push_str(&shown);
+        }
+    }
+
     /// Applies one key.
     pub fn key(&mut self, key: Key) -> RenameOutcome {
         match key {
@@ -199,6 +213,87 @@ mod tests {
         assert_eq!(r.key(Key::CtrlC), RenameOutcome::Cancel);
         assert_eq!(r.key(Key::Tab), RenameOutcome::Editing);
         assert_eq!(r.key(Key::Up), RenameOutcome::Editing);
+        assert_eq!(r.buffer, "a");
+    }
+
+    #[test]
+    fn a_paste_is_appended_without_control_characters() {
+        let mut r = RenameState::new("s1", "ab");
+        r.paste("c\nd\r\te\u{1b}[\u{7}f\u{7f}\u{85}g");
+        assert_eq!(r.buffer, "abcde[fg");
+    }
+
+    #[test]
+    fn a_paste_stops_at_the_cap_and_drops_the_rest() {
+        let mut r = RenameState::new("s1", "abc");
+        r.paste(&"x".repeat(50));
+        assert_eq!(r.buffer, format!("abc{}", "x".repeat(21)));
+        r.paste("more");
+        assert_eq!(r.buffer.chars().count(), 24);
+        assert!(!r.buffer.contains('m'));
+    }
+
+    #[test]
+    fn a_paste_that_just_fits_fills_the_editor_exactly() {
+        let mut r = RenameState::new("s1", "");
+        r.paste(&"y".repeat(24));
+        assert_eq!(r.buffer, "y".repeat(24));
+        r.key(Key::Char('z'));
+        assert_eq!(r.buffer, "y".repeat(24));
+    }
+
+    #[test]
+    fn a_paste_counts_cells_as_typing_does() {
+        let text = "港🚢e\u{301}日".repeat(20);
+        let mut pasted = RenameState::new("s1", "");
+        pasted.paste(&text);
+        // The ship is not in the width tables, so it is shown as `?`, one cell.
+        assert_eq!(pasted.buffer, "港?e日".repeat(4));
+        assert_eq!(width(&pasted.buffer), 24);
+        let mut typed = RenameState::new("s1", "");
+        for c in text.chars() {
+            typed.key(Key::Char(c));
+        }
+        assert_eq!(pasted.buffer, typed.buffer);
+    }
+
+    #[test]
+    fn a_wide_character_that_does_not_fit_is_not_inserted_and_ends_the_paste() {
+        let mut r = RenameState::new("s1", &"x".repeat(23));
+        r.paste("日b");
+        assert_eq!(r.buffer, "x".repeat(23));
+        let mut r = RenameState::new("s1", &"x".repeat(22));
+        r.paste("日b");
+        assert_eq!(r.buffer, format!("{}日", "x".repeat(22)));
+    }
+
+    #[test]
+    fn combining_marks_take_no_room_at_the_cap() {
+        let mut r = RenameState::new("s1", &"x".repeat(23));
+        r.paste("e\u{301}\u{301}");
+        assert_eq!(r.buffer, format!("{}e", "x".repeat(23)));
+        assert_eq!(width(&r.buffer), 24);
+        let mut r = RenameState::new("s1", &"x".repeat(24));
+        r.paste("\u{301}\u{200d}");
+        assert_eq!(r.buffer, "x".repeat(24));
+    }
+
+    #[test]
+    fn a_pasted_tab_or_other_unshown_character_is_cleaned_as_typing_cleans_it() {
+        let mut r = RenameState::new("s1", "");
+        r.paste("a\u{e000}b");
+        let mut typed = RenameState::new("s1", "");
+        type_all(&mut typed, "a\u{e000}b");
+        assert_eq!(r.buffer, typed.buffer);
+        assert_eq!(r.buffer, "a?b");
+    }
+
+    #[test]
+    fn a_paste_of_only_control_characters_changes_nothing() {
+        let mut r = RenameState::new("s1", "a");
+        r.paste("\n\n\r\u{3}\u{1b}");
+        assert_eq!(r.buffer, "a");
+        r.paste("");
         assert_eq!(r.buffer, "a");
     }
 }
