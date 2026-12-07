@@ -3,7 +3,6 @@
 //! half in the picture gets no label, corners, position or spotlight.
 
 use super::*;
-use crate::ui::labels::corners;
 use crate::world::dory::DoryPhase;
 use crate::world::fixed::Fx;
 use crate::world::geo::View;
@@ -98,27 +97,6 @@ fn corner_cells(f: &Frame) -> Vec<(u16, u16)> {
     at
 }
 
-/// The corner glyph cells `corners` puts around ship box `d` at k = 1, by row then column.
-fn corners_of(d: &DrawnShip, above: bool) -> Vec<(u16, u16)> {
-    let mut grid = TextGrid::new(COLS, ROWS);
-    let b = LabelBox {
-        x0: d.x0,
-        top: d.top,
-        x1: d.x1,
-        waterline: d.waterline,
-        above,
-    };
-    corners(&mut grid, &b, View::new(1).label_cell());
-    let mut at: Vec<(u16, u16)> = grid
-        .cells()
-        .into_iter()
-        .filter(|c| CORNER_GLYPHS.contains(c.2))
-        .map(|c| (c.0, c.1))
-        .collect();
-    at.sort_unstable_by_key(|&(col, row)| (row, col));
-    at
-}
-
 /// Whether frame `f` shows a selection corner anywhere.
 fn has_corner(f: &Frame) -> bool {
     (0..f.rows()).any(|row| text(f, row).contains('\u{250c}'))
@@ -149,19 +127,10 @@ fn a_gone_session_sails_off_drawn_but_without_a_label_corners_or_a_position() {
     for row in 0..40 {
         assert!(!text(&f, row).contains("api"), "row {row}");
     }
-    let drawn = Scene::new(1)
-        .paint(&SceneInput {
-            t_ms: T0 + 200,
-            ships: &sprites,
-            spotlight: None,
-            alarm: false,
-            ice: 0,
-        })
-        .1;
     assert_eq!(
         corner_cells(&f),
-        corners_of(&drawn[0], placed[0].label_above),
-        "the selection falls to the ship still there"
+        Vec::new(),
+        "the selected ship has no box, and no other ship takes its brackets"
     );
     let later = c.compose(&at(T0 + 6_000), 136, 40, NONE);
     let (_, sprites) = sailed(&mut h, &left, T0 + 6_000);
@@ -266,19 +235,14 @@ fn only_a_ship_at_least_half_in_gets_a_label_corners_a_position_and_the_spotligh
             let want: Vec<&str> = seen.iter().map(|s| s.id.as_str()).collect();
             assert_eq!(ids, want, "at {t_ms}");
             let held = v.ships.iter().find(|s| s.id == chosen);
-            let shown = seen
-                .iter()
-                .find(|s| s.id == chosen)
-                .or(seen.first())
-                .or(held.as_ref())
-                .map_or("", |s| s.name.as_str());
+            let shown = held.map_or("", |s| s.name.as_str());
             none_in |= seen.is_empty();
             fell |= !want.contains(&chosen) && !seen.is_empty();
             let other = if shown == "api" { "web" } else { "api" };
             let panel = text(&f, 37);
             assert!(panel.contains(shown), "{panel:?} at {t_ms}");
             assert!(!panel.contains(other), "{panel:?} at {t_ms}");
-            assert_eq!(has_corner(&f), !seen.is_empty(), "at {t_ms}");
+            assert_eq!(has_corner(&f), want.contains(&chosen), "at {t_ms}");
             if !want.contains(&"s1") {
                 assert_eq!(c.scenes[0].1.beam_end(), None, "at {t_ms}");
             }

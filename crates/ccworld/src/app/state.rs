@@ -255,7 +255,8 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            self.selection.step_dir(dir, self.composer.positions());
+            self.selection
+                .step_dir(dir, self.composer.positions(), self.composer.unberthed());
             return;
         }
         let selected = self.selection.get().map(str::to_owned);

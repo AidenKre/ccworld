@@ -170,7 +170,11 @@ fn j_k_and_arrows_move_by_drawn_position() {
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
-        expected.step_dir(dir_of(key).unwrap(), app.composer.positions());
+        expected.step_dir(
+            dir_of(key).unwrap(),
+            app.composer.positions(),
+            app.composer.unberthed(),
+        );
         press(&mut app, &mut term, &[key]);
         assert_eq!(app.selection.get(), Some(want), "{key:?}");
         assert_eq!(app.selection, expected, "{key:?}");
