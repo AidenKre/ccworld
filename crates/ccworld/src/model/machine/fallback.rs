@@ -91,7 +91,8 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
 
 /// Nothing newer than the error moved the session on: no real prompt, no turn begun (by hook
 /// or by a busy status), and no `Done` or `Anchored` the session reached after it. A plan
-/// limit holds until its reset however the session rested, so neither ends one.
+/// limit holds until its reset however the session rested or what the status says, so none
+/// of those ends one.
 fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &ApiError) -> bool {
     let after = |ms: u64| ms > err.ts_ms;
     let busy_since = file
@@ -112,7 +113,9 @@ fn is_current(t: &Tracker, file: &SessionFile, facts: &TranscriptFacts, err: &Ap
     !rested
         && !facts.last_unblock_ms.is_some_and(after)
         && !t.turn_start.is_some_and(after)
-        && !busy_since.is_some_and(after)
+        // Without hooks the busy status still starts a turn after the limit (R13), in the same
+        // poll or a later one alike.
+        && (err.quota.is_some() || !busy_since.is_some_and(after))
 }
 
 /// Decision 11: a plan limit is `Limited`, not an error, and is reported once per reset time.
@@ -247,16 +250,16 @@ fn is_new_status(t: &Tracker, updated_ms: Option<u64>) -> bool {
     updated_ms.is_none_or(|u| t.status_seen_ms.is_none_or(|seen| u > seen))
 }
 
-/// A busy status changed at `updated_ms` starts a new turn when it changed after the status
-/// last read, and after the state's own time when that time is evidence (a turn end, an idle
-/// change, an error). An `Anchored` time is a poll or a visit: the person can look between
-/// typing a prompt and the status read that shows it, so it is never compared.
+/// A busy status changed at `updated_ms` starts a new turn when it changed after the state's
+/// own time, if that time is evidence (a turn end, an idle change, an error): a status newer
+/// than that is not the ended turn's own. An `Anchored` time is a poll or a visit, so there
+/// the status must instead be newer than the one last read, since the person can look between
+/// typing a prompt and the status read that shows it.
 fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
-    let after_state = match &t.activity {
-        Activity::Anchored { .. } => true,
+    match &t.activity {
+        Activity::Anchored { .. } => t.status_seen_ms.is_none_or(|seen| updated_ms > seen),
         a => a.since_ms().is_some_and(|since| updated_ms > since),
-    };
-    after_state && t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
+    }
 }
 
 /// Spec R12, owner-delegated default of 2026-12-06: with hooks, the file going from `waiting`

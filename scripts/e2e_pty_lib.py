@@ -28,6 +28,10 @@ ENTER = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[H\x1b[2J"
 CURSOR_ASK = b"\x1b[6n"
 CURSOR_ANSWER = b"\x1b[1;1R"
 SYNC_END = b"\x1b[?2026l"
+PASTE_ON = b"\x1b[?2004h"
+PASTE_OFF = b"\x1b[?2004l"
+PASTE_START = b"\x1b[200~"
+PASTE_END = b"\x1b[201~"
 NAMES = ("smokeship", "northwind")
 VERBOSE = bool(os.environ.get("E2E_VERBOSE"))
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -121,7 +125,10 @@ class Run:
     def send(self, data):
         if isinstance(data, str):
             data = KEYS.get(data) or data.encode()
-        os.write(self.in_master if self.in_master is not None else self.master, data)
+        try:
+            os.write(self.in_master if self.in_master is not None else self.master, data)
+        except OSError as e:
+            raise Fail("cannot write to the terminal, the child is gone: %s" % e)
 
     def pump(self, seconds, until=None):
         """Reads output (answering cursor reports) until `until()` holds or time is up."""

@@ -119,23 +119,25 @@ pub fn statusline_command(exe: &str, original: Option<&str>) -> String {
     }
 }
 
-fn words_are_ours(words: &[String], sub: &str) -> bool {
-    let named = words
-        .first()
-        .is_some_and(|w| Path::new(w).file_name().is_some_and(|n| n == "ccworld"));
+fn words_are_ours(words: &[String], sub: &str, exe: &str) -> bool {
+    let named = words.first().is_some_and(|w| {
+        (!exe.is_empty() && w == exe) || Path::new(w).file_name().is_some_and(|n| n == "ccworld")
+    });
     named && words.get(1).is_some_and(|w| w == sub)
 }
 
-/// True if `cmd` runs a program named `ccworld` with `sub` as its subcommand.
-pub fn is_ccworld_command(cmd: &str, sub: &str) -> bool {
-    split_words(cmd).is_some_and(|words| words.len() == 2 && words_are_ours(&words, sub))
+/// True if `cmd` runs a program named `ccworld`, or the binary at `exe` under whatever name
+/// it has, with `sub` as its subcommand. An empty `exe` matches only the name `ccworld`.
+pub fn is_ccworld_command(cmd: &str, sub: &str, exe: &str) -> bool {
+    split_words(cmd).is_some_and(|words| words.len() == 2 && words_are_ours(&words, sub, exe))
 }
 
 /// For a status-line command: `Some(original)` if it is ccworld's wrapper (`original` is what
-/// it wraps, `None` if it wraps nothing), `None` if the command is not ccworld's.
-pub fn original_statusline(cmd: &str) -> Option<Option<String>> {
+/// it wraps, `None` if it wraps nothing), `None` if the command is not ccworld's (see
+/// [`is_ccworld_command`] for `exe`).
+pub fn original_statusline(cmd: &str, exe: &str) -> Option<Option<String>> {
     let words = split_words(cmd)?;
-    if !words_are_ours(&words, "statusline") {
+    if !words_are_ours(&words, "statusline", exe) {
         return None;
     }
     // The CLI joins every word after `--` with single spaces, so this does too.
@@ -150,8 +152,8 @@ fn command_of(handler: &Value) -> Option<&str> {
     handler.get("command")?.as_str()
 }
 
-fn is_ours(handler: &Value) -> bool {
-    command_of(handler).is_some_and(|c| is_ccworld_command(c, "hook"))
+fn is_ours(handler: &Value, exe: &str) -> bool {
+    command_of(handler).is_some_and(|c| is_ccworld_command(c, "hook", exe))
 }
 
 fn handlers_mut(group: &mut Value) -> Option<&mut Vec<Value>> {
@@ -205,7 +207,7 @@ fn refresh(handler: &mut Value, cmd: &str) -> bool {
 fn install_event(
     groups: &mut Vec<Value>,
     (event, matcher): (&str, Option<&str>),
-    cmd: &str,
+    (cmd, exe): (&str, &str),
     log: &mut Log,
 ) {
     let mut found = false;
@@ -219,12 +221,12 @@ fn install_event(
             // A handler under another matcher would miss the events it needs or receive ones it
             // does not, and the matcher belongs to the user's other handlers there, so ours moves out.
             let before = handlers.len();
-            handlers.retain(|h| !is_ours(h));
+            handlers.retain(|h| !is_ours(h, exe));
             let taken = handlers.len() != before;
             moved |= taken;
             return !(taken && handlers.is_empty());
         }
-        for handler in handlers.iter_mut().filter(|h| is_ours(h)) {
+        for handler in handlers.iter_mut().filter(|h| is_ours(h, exe)) {
             found = true;
             if refresh(handler, cmd) {
                 log.changes.push(format!("update hook {event}: {cmd}"));
@@ -270,7 +272,7 @@ fn install_hooks(out: &mut Value, exe: &str, log: &mut Log) {
             hooks.set(event, Value::Array(Vec::new()));
         }
         match hooks.get_mut(event) {
-            Some(Value::Array(groups)) => install_event(groups, (event, matcher), &cmd, log),
+            Some(Value::Array(groups)) => install_event(groups, (event, matcher), (&cmd, exe), log),
             _ => log
                 .notes
                 .push(format!("leave hook {event} alone: it is not a list")),
@@ -301,7 +303,7 @@ fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Log) {
         }
         return;
     };
-    let (new, entry) = match original_statusline(&current) {
+    let (new, entry) = match original_statusline(&current, exe) {
         Some(original) => (
             statusline_command(exe, original.as_deref()),
             format!("update status line: {current}"),
@@ -379,7 +381,7 @@ pub fn install(settings: &Value, exe: &str, wrap_statusline: bool) -> Edit {
 }
 
 /// Takes ccworld's handlers out of `groups`, and the groups they leave empty; true if any went.
-fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Log) -> bool {
+fn strip_event(groups: &mut Vec<Value>, event: &str, exe: &str, log: &mut Log) -> bool {
     let mut removed_any = false;
     groups.retain_mut(|group| {
         let Some(handlers) = handlers_mut(group) else {
@@ -387,7 +389,7 @@ fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Log) -> bool {
         };
         let before = handlers.len();
         handlers.retain(|h| {
-            let ours = is_ours(h);
+            let ours = is_ours(h, exe);
             if ours {
                 let cmd = command_of(h).unwrap_or_default();
                 log.changes.push(format!("remove hook {event}: {cmd}"));
@@ -401,14 +403,14 @@ fn strip_event(groups: &mut Vec<Value>, event: &str, log: &mut Log) -> bool {
     removed_any
 }
 
-fn remove_hooks(out: &mut Value, log: &mut Log) {
+fn remove_hooks(out: &mut Value, exe: &str, log: &mut Log) {
     let Some(Value::Object(events)) = out.get_mut("hooks") else {
         return;
     };
     let (mut touched, mut emptied) = (false, Vec::new());
     for (event, groups) in events.iter_mut() {
         if let Value::Array(groups) = groups
-            && strip_event(groups, event, log)
+            && strip_event(groups, event, exe, log)
         {
             touched = true;
             if groups.is_empty() {
@@ -422,10 +424,10 @@ fn remove_hooks(out: &mut Value, log: &mut Log) {
     }
 }
 
-fn remove_statusline(out: &mut Value, log: &mut Log) {
+fn remove_statusline(out: &mut Value, exe: &str, log: &mut Log) {
     let line = out.get("statusLine");
     let current = line.and_then(|l| l.get("command")).and_then(Value::as_str);
-    match current.and_then(original_statusline) {
+    match current.and_then(|c| original_statusline(c, exe)) {
         Some(Some(original)) => {
             if let Some(line) = out.get_mut("statusLine") {
                 line.set("command", original.as_str().into());
@@ -441,15 +443,16 @@ fn remove_statusline(out: &mut Value, log: &mut Log) {
     }
 }
 
-/// `settings` without what [`install`] added. Refuses like [`install`] does.
-pub fn remove(settings: &Value) -> Edit {
+/// `settings` without what [`install`] added by a binary at `exe` or named `ccworld`. Refuses
+/// like [`install`] does.
+pub fn remove(settings: &Value, exe: &str) -> Edit {
     if let Some(refused) = refusal(settings) {
         return refused;
     }
     let mut value = settings.clone();
     let mut log = Log::default();
-    remove_hooks(&mut value, &mut log);
-    remove_statusline(&mut value, &mut log);
+    remove_hooks(&mut value, exe, &mut log);
+    remove_statusline(&mut value, exe, &mut log);
     Edit {
         value,
         changes: log.changes,
@@ -457,13 +460,13 @@ pub fn remove(settings: &Value) -> Edit {
     }
 }
 
-fn event_has_ours(settings: &Value, (event, matcher): (&str, Option<&str>)) -> bool {
+fn event_has_ours(settings: &Value, (event, matcher): (&str, Option<&str>), exe: &str) -> bool {
     let event = settings.get("hooks").and_then(|h| h.get(event));
     let groups = event.and_then(Value::as_array);
     groups.is_some_and(|groups| {
         groups.iter().filter(|g| matcher_fits(g, matcher)).any(|g| {
             let handlers = g.get("hooks").and_then(Value::as_array);
-            handlers.is_some_and(|hs| hs.iter().any(is_ours))
+            handlers.is_some_and(|hs| hs.iter().any(|h| is_ours(h, exe)))
         })
     })
 }
@@ -473,20 +476,21 @@ pub fn hooks_disabled(settings: &Value) -> bool {
     settings.get("disableAllHooks").and_then(Value::as_bool) == Some(true)
 }
 
-/// True if every event of [`HOOK_EVENTS`] has a ccworld hook and hooks are not disabled.
-pub fn hooks_installed(settings: &Value) -> bool {
+/// True if every event of [`HOOK_EVENTS`] has a ccworld hook, the binary at `exe` counting
+/// under whatever name it has (see [`is_ccworld_command`]), and hooks are not disabled.
+pub fn hooks_installed(settings: &Value, exe: &str) -> bool {
     !hooks_disabled(settings)
         && HOOK_EVENTS
             .iter()
-            .all(|&entry| event_has_ours(settings, entry))
+            .all(|&entry| event_has_ours(settings, entry, exe))
 }
 
 /// [`hooks_installed`] for the file at `path`; false if it is missing, too big, not a regular
 /// file or not JSON.
-pub fn read_hooks_installed(path: &Path) -> bool {
+pub fn read_hooks_installed(path: &Path, exe: &str) -> bool {
     let text = crate::sys::read_capped(path, MAX_SETTINGS).ok().flatten();
     text.and_then(|t| ccworld_json::parse(&t).ok())
-        .is_some_and(|value| hooks_installed(&value))
+        .is_some_and(|value| hooks_installed(&value, exe))
 }
 
 #[cfg(test)]

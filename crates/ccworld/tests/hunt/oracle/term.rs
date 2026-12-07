@@ -6,6 +6,7 @@
 use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::Caps;
 
+use super::slot::FIND_TICKS;
 use super::{Oracle, READS_TICKS, RESIZE_TICKS, SAIL_TICKS};
 
 impl Oracle {
@@ -22,12 +23,15 @@ impl Oracle {
     }
 
     /// One tick has passed: each session there has been drawn a tick longer if the window fits
-    /// the picture; a session that is not there starts again.
+    /// the picture and the app has surely found it; a session that is not there starts again.
     pub(super) fn count_drawn(&mut self) {
         let draws = fit(self.size.0, self.size.1, self.caps) != Fit::TooSmall;
         for s in &mut self.slots {
             if s.m.is_none() {
                 s.drawn = 0;
+                s.found = 0;
+            } else if s.found < FIND_TICKS {
+                s.found += 1;
             } else if draws {
                 s.drawn = (s.drawn + 1).min(SAIL_TICKS);
             }

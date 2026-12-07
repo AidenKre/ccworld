@@ -2,7 +2,7 @@
 //! they showed are closed.
 
 use super::*;
-use crate::steps::{EvShape, Line};
+use crate::steps::{EvShape, Line, Stray};
 
 /// Hunt seed 1038, shrunk: two sessions with one name, one of which changes state while the
 /// other's label is up; the screen may show either state under the shared label.
@@ -118,6 +118,112 @@ fn a_lost_oracle_still_takes_a_hook_for_a_ship_that_may_sail() {
         hook(1, Ev::Prompt),
         Step::Wait(557),
         Step::Wait(352),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 882226, shrunk: a stray session file the app has read turns unreadable; the last
+/// good read stands in for it, so its ship stays and the top bar still counts it.
+#[test]
+fn a_stray_file_turned_unreadable_still_counts_as_a_session() {
+    let stray = |shape| Step::Stray { n: 3, shape };
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        stray(Stray::Exact),
+        Step::Wait(2_000),
+        stray(Stray::Locked),
+        Step::Wait(8_362),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 880182: a session that finished crashes and starts again under another name before
+/// the app's liveness probe saw it go, and a torn event line swallows the start: to the app it is
+/// still the finished session.
+#[test]
+fn a_restart_lost_to_a_torn_line_right_after_a_crash_may_show_the_old_state() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Wait(5_092),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::IdleNote,
+        },
+        Step::Jump(1),
+        Step::Gone {
+            slot: 0,
+            crash: true,
+        },
+        Step::Tear { slot: 0 },
+        Step::Start { slot: 0, name: 2 },
+        Step::Wait(6_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 890219: the clock steps back between a prompt and a restart of the session, then
+/// ccworld restarts and replays the two events in stamp order.
+#[test]
+fn a_restart_after_events_stamped_out_of_order_breaks_no_rule() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Jump(-1),
+        Step::Start { slot: 0, name: 0 },
+        Step::Restart,
+        Step::Wait(10_001),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 892092: a prompt line written before the session starts, then the clock steps
+/// back and the plan limit line comes, stamped before the prompt line.
+#[test]
+fn a_limit_line_stamped_before_an_earlier_prompt_line_breaks_no_rule() {
+    let steps = [
+        Step::Transcript {
+            slot: 0,
+            line: Line::User,
+        },
+        Step::Jump(-1),
+        Step::Start { slot: 0, name: 0 },
+        Step::Transcript {
+            slot: 0,
+            line: Line::Limit,
+        },
+        Step::Wait(5_621),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 890439: the session finishes its turn right after the plan limit line is written,
+/// before the app has read it: the screen shows the turn done for a moment, then the limit.
+#[test]
+fn a_turn_ending_before_its_limit_line_is_read_breaks_no_rule() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(200),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Wait(6_425),
+        Step::Transcript {
+            slot: 0,
+            line: Line::Limit,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::IdleNote,
+        },
+        Step::Wait(3_000),
     ];
     assert_eq!(run_case(&steps), None);
 }

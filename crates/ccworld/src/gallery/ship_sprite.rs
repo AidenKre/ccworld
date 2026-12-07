@@ -144,7 +144,7 @@ mod tests {
             let n = |c| f.px.iter().filter(|&&p| p == c).count();
             assert_eq!(
                 (n(flag), n(gold)),
-                (20, 5),
+                (15, 5),
                 "flag, stern and masthead lights"
             );
         }

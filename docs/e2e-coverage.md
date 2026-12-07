@@ -53,6 +53,11 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | in a window too small the map ignores every key but q and Ctrl-C; `s` opens no settings and saves nothing | R30 | src/app/state/tests/hidden.rs::in_a_window_too_small_the_map_ignores_every_key_but_q_and_ctrl_c, s_in_a_window_too_small_opens_nothing_and_a_later_key_saves_no_setting; src/app/run/tests/settings.rs::s_in_a_window_too_small_opens_no_screen_and_saves_nothing_when_the_window_grows | unit |
 | Rename | a rename editor in a window too small gets no key, saves nothing and keeps its text; q and Ctrl-C quit | R30, R43 | src/app/state/tests/hidden.rs::a_hidden_rename_editor_takes_no_key_saves_nothing_and_keeps_its_text, q_and_ctrl_c_quit_from_a_window_too_small_with_or_without_the_editor, ctrl_c_cancels_the_editor_when_seen_and_a_second_one_quits | unit |
 | Rename | a paste in a window too small is not inserted; a later one is | R30, R43 | src/app/state/tests/hidden.rs::a_paste_in_a_window_too_small_does_not_reach_the_editor_but_a_later_one_does | unit |
+| Fleet keys | too small through a real terminal: only the size message, s r Tab h j k l Enter ignored, q quits, growing back shows the same selection | R30 | scripts/e2e_pty_cases.py::case_small_map | pty |
+| Settings | settings open in a window too small through a real terminal: keys ignored, unchanged and still open when it grows, Ctrl-C quits | R30 | scripts/e2e_pty_cases.py::case_small_settings | pty |
+| Rename | the editor with typed text in a window too small through a real terminal: keys and a paste ignored, the text is still there when it grows, q quits | R30, R43 | scripts/e2e_pty_cases.py::case_small_rename | pty |
+| Rename | a paste through a real terminal is inserted without its newline, ends at 24 characters and is saved only by Enter | R44, R43 | scripts/e2e_pty_cases.py::case_paste_in_the_editor | pty |
+| Fleet keys | a paste through a real terminal on the map changes nothing and does not quit | R44 | scripts/e2e_pty_cases.py::case_paste_on_the_map | pty |
 | Fleet keys | a late switch answer for an unasked pid | R42 | src/app/state/tests.rs::a_late_answer_for_an_unasked_pid_visits_nothing | unit |
 
 ## Settings
@@ -196,6 +201,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Terminal | a second signal ends a hung loop | R60 | term/kitty/tests/signals/tests.rs::a_second_signal_ends_a_process_whose_loop_hangs | unit |
 | Terminal | closed stdin ends the program | R60 | scripts/e2e-pty.py::case_closed_stdin; term/tty/tests.rs::spawn_reader_stops_on_a_read_error | pty |
 | Terminal | q restores terminal modes | R60 | scripts/e2e-pty.py::case_launch, case_quit_keys | pty |
+| Terminal | bracketed paste (mode 2004) is switched on at start and off at exit | R44, R60 | scripts/e2e_pty_cases.py::case_paste_modes | pty |
 | Terminal | exit after a present error restores the terminal | R60 | src/app/run/tests.rs::a_frame_that_cannot_be_presented_ends_the_loop_with_the_error; term/kitty/tests.rs::drop_writes_leave_and_restores_the_saved_mode | unit |
 | Terminal | exit from the settings screen restores the terminal | R60 | tests/scenarios/terminal.rs::leaving_from_the_settings_screen_restores_the_terminal | scenario |
 | Terminal | exit from inside rename restores the terminal | R60 | tests/scenarios/terminal.rs::leaving_from_inside_rename_restores_the_terminal | scenario |

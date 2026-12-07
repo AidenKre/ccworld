@@ -18,6 +18,7 @@ mod reshape;
 mod restart;
 mod slot;
 mod term;
+mod transcript;
 mod view;
 
 use ccworld::app::run::TICK_MS;
@@ -25,7 +26,7 @@ use ccworld_term::{Caps, Key};
 
 use self::machine::{Agent, Event, Kind, Machine, Source};
 use self::overlay::{Prefs, Screen};
-use self::slot::{Ghost, Life, Slot, StrayShip, event_of};
+use self::slot::{Ghost, Life, Slot, StrayShip, event_of, just_left};
 use super::payload::{LIMIT_LASTS_MS, LIMIT_RESETS_S};
 use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, STRAYS, Step};
 use crate::rules::{Known, State};
@@ -188,7 +189,7 @@ impl Oracle {
             Step::Press(key) => self.press(key),
             Step::Resize(cols, rows) => self.resize((cols, rows)),
             Step::File { slot, kind } => self.file(slot, kind),
-            Step::Transcript { slot, line } => self.transcript(slot, line),
+            Step::Transcript { slot, line } => self.transcript_line(slot, line),
             Step::Snapshot { slot, ref text } => self.ice.write(slot, text),
             Step::Stray { .. } | Step::Events { .. } | Step::Age { .. } | Step::Zone(_) => {
                 self.reshape(step);
@@ -215,17 +216,11 @@ impl Oracle {
             }
             return;
         };
-        s.lines += 1;
-        match line {
-            Line::Torn(_) => {
-                s.glued = true;
-                return;
-            }
-            Line::Garbage(_) => {
-                s.glued = false;
-                return;
-            }
-            _ => {}
+        let behind = s.note_line(now);
+        let before = matches!(line, Line::Limit).then(|| s.m.clone()).flatten();
+        if let Line::Torn(_) | Line::Garbage(_) = line {
+            s.glued = matches!(line, Line::Torn(_));
+            return;
         }
         let glued = std::mem::take(&mut s.glued);
         let Some(m) = s.m.as_mut() else {
@@ -245,6 +240,9 @@ impl Oracle {
             Line::Error | Line::Limit | Line::User if glued => {
                 Err("a torn transcript line swallowed the next one")
             }
+            Line::Error | Line::Limit if behind => {
+                Err("a transcript line was stamped before an earlier line")
+            }
             Line::Error => m.error_line(now),
             Line::Limit => m.limit_line(now, now, resets_ms()),
             Line::User => m.user_line(now),
@@ -254,6 +252,7 @@ impl Oracle {
         if matches!(line, Line::Error | Line::Limit) {
             s.want = TRANSCRIPT_TICKS;
         }
+        s.limit_line_written(line, before);
         if let Err(why) = result {
             self.lose(why);
         }
@@ -290,6 +289,11 @@ impl Oracle {
         };
         if names::stem(name).is_none() {
             return self.lose("a session has a name the labels cannot be matched to");
+        }
+        // The app finds a crash or a removed file only on its next probe or scan, so until then it
+        // still holds the session that left, and a start lost to the tear leaves that one as it was.
+        if s.torn && s.m.is_none() && just_left(&self.ghosts, usize::from(slot)) {
+            return self.lose("a restart's event was lost to a torn line");
         }
         // An event queued for the session replays after its start only if the clock stepped back
         // between them: the event is then stamped after the start, and R12 orders events by
@@ -386,6 +390,12 @@ impl Oracle {
             return;
         }
         let (agent, kind) = event_of(s, ev);
+        let event = Event {
+            ts: now,
+            agent,
+            kind,
+        };
+        s.races_limit_line(event);
         let m = s.m.as_mut().expect("the session is there");
         // The state table (R12) answers every other event on a limited session plainly; only a
         // rate limit's minute, which R14 does not say how a held session spends, is not said.
@@ -397,11 +407,7 @@ impl Oracle {
             return self
                 .lose("R14 does not say whether a subagent's prompt ends a rate limit's minute");
         }
-        m.apply(Event {
-            ts: now,
-            agent,
-            kind,
-        });
+        m.apply(event);
         if m.raced() {
             self.lose("an event raced a transcript line the app had not read yet");
         }
@@ -425,7 +431,7 @@ impl Oracle {
         self.count_drawn();
         for s in &mut self.slots {
             s.wait = s.wait.saturating_sub(1);
-            s.unread = s.unread.saturating_sub(1);
+            s.age_lines();
             if s.wait == 0 {
                 s.seen.clear();
                 s.came = false;

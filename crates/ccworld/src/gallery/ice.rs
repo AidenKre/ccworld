@@ -41,6 +41,37 @@ const FLEET: [(i32, i32, Rig, Sails); 4] = [
     (30, 100, Rig::Brig, Sails::Half),
 ];
 
+/// Whether some tick of `sea-ice` can show the tick before it: the snow, the sea, the flag's
+/// hoist and ripple, the ice's climb and thaw and the hulls' bob, at the bob's `rate`, all rest
+/// together.
+#[cfg(test)]
+pub(super) fn climb_holds(rate: crate::world::fixed::Fx) -> bool {
+    use super::holds::{bobs, has_held_tick, runs_until, steps_every};
+    use crate::world::fleet_draw::{HOIST_MS, RIPPLE_MS};
+    use crate::world::ice::{THAW_MS, THAW_STEP_MS};
+    use crate::world::scene::SEA_STEP_S;
+    use crate::world::weather::SNOW_STEP_MS;
+    let ms = 1000 / u64::from(FPS);
+    let phases = fleet().iter().map(|s| s.phase).collect();
+    let snow = steps_every(ms, SNOW_STEP_MS.unsigned_abs(), 0);
+    let sea = steps_every(ms, SEA_STEP_S * 1000, 0);
+    let ripple = steps_every(ms, RIPPLE_MS.unsigned_abs(), RIPPLE_MS.unsigned_abs() / 4);
+    let hoist = runs_until(ms, HOIST_MS.unsigned_abs());
+    let bob = bobs(rate, 1, phases, ms);
+    // The thaw starts when the share falls, and steps from there until it is done.
+    let thaw_from = STEPS * STEP_FRAMES + HOLD_FRAMES;
+    let ice = |i: u64| {
+        let thawing = i > thaw_from && i * ms <= thaw_from * ms + THAW_MS;
+        share_at(i) != share_at(i - 1)
+            || (thawing
+                && (i - thaw_from) * ms / THAW_STEP_MS != (i - 1 - thaw_from) * ms / THAW_STEP_MS)
+    };
+    has_held_tick(
+        STEPS * STEP_FRAMES + HOLD_FRAMES + THAW_FRAMES,
+        &[&snow, &sea, &ripple, &hoist, &bob, &ice],
+    )
+}
+
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
     vec![
@@ -239,12 +270,20 @@ fn climb_and_thaw() -> Vec<RgbFrame> {
 mod tests {
     use ccworld_term::Rgb;
 
+    use super::climb_holds;
     use super::{
         HOLD_FRAMES, NOW_MS, STAGE_FRAMES, STAGES, STEP_FRAMES, STEPS, THAW_FRAMES, climb_and_thaw,
         follows_setting, setting_story, share_at, stage_view,
     };
     use crate::model::types::Activity;
     use crate::prefs::SeaIce;
+    use crate::world::fleet_draw::BOB_RATE;
+
+    #[test]
+    fn the_climb_holds_when_the_bob_leaves_a_tick_to_the_slow_layers() {
+        assert!(climb_holds(BOB_RATE));
+        assert!(!climb_holds(3_000));
+    }
 
     /// Pixels of the pack's fill colour in a frame.
     fn pack(f: &super::RgbFrame) -> usize {

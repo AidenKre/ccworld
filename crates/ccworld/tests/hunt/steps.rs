@@ -165,7 +165,8 @@ pub(crate) enum Stray {
     Oversize,
     /// A directory named like a session file: skipped.
     Dir,
-    /// A valid file nobody may read: skipped.
+    /// A valid file nobody may read: skipped, unless the app read it before, when its last good
+    /// read stands in.
     Locked,
     /// A `<pid>.<tag>.key` file beside where the session file would be: never opened.
     Key,

@@ -8,7 +8,7 @@ use crate::model::types::{Activity, BlockReason, Context, FleetView, Session};
 use crate::ui::ships::{Harbour, ship_draws, spotlight_target};
 use crate::world::canvas::Canvas;
 use crate::world::fixed::{Fx, ONE};
-use crate::world::fleet_draw::paint_fleet;
+use crate::world::fleet_draw::{SpriteCache, paint_fleet_cached};
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::spotlight::paint_spotlight;
 use crate::world::things::{paint_lamp, paint_things};
@@ -25,13 +25,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         title: "Ship states",
         what_it_shows: "One ship, one session, going through Working, Blocked, Done, Anchored, \
             Error and Limited in turn. Its sails, flag, lantern and cable change, it moves to \
-            the area of its state, and the lighthouse beam picks it out while it is blocked.",
+            the area of its state, and the lighthouse beam picks it out while it is blocked. \
+            The sprites are kept from frame to frame, as in the program, so a flag that \
+            appears is seen running up its mast.",
         check: &[
             "working: every sail set, white foam behind the stern, out at sea away from the island",
-            "blocked: half sails and a yellow flag at the pier, with the lamp turned red and its beam resting on the ship",
+            "blocked: half sails at the pier, with a yellow swallow-tailed flag that runs up the foremast in about 1.4 s and then ripples, with the lamp turned red and its beam resting on the ship",
             "done: furled sails, a gold lantern at the masthead and a cable, near the island",
             "anchored: furled sails and a cable, no lantern, no flag, in the same place as done",
-            "error: half sails and a red flag, and the ship stays where it was",
+            "error: half sails and a red flag that runs up the foremast and ripples, with flames on its deck, and the ship stays where it was",
             "limited: furled sails and a cable, no flag: it looks calm, not alarming",
         ],
         fps: 4,
@@ -131,6 +133,8 @@ fn frames() -> Vec<RgbFrame> {
     let view = View::new(2);
     let (base, lamp) = backdrop(&view);
     let mut harbour = Harbour::default();
+    // Kept across the frames, as the scene keeps it, so a flag is seen running up.
+    let mut sprites = SpriteCache::default();
     let mut out = Vec::new();
     for (n, (name, activity)) in (0..).zip(states()) {
         let fleet = FleetView {
@@ -148,7 +152,7 @@ fn frames() -> Vec<RgbFrame> {
             // 250 ms is 64 in 1/256 s; the frames stay inside one second and a half.
             let t = 64 * Fx::try_from(i).unwrap_or(0);
             let mut canvas = base.clone();
-            let boxes = paint_fleet(&mut canvas, &view, &draws, t);
+            let boxes = paint_fleet_cached(&mut canvas, &view, &draws, t, &mut sprites);
             let lit = spotlight_target(&fleet, None, |_| true);
             paint_lamp(&mut canvas, &view, lamp, lit.is_some(), ONE);
             if let Some(b) = lit.and_then(|n| boxes.get(n)) {

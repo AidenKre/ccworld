@@ -30,7 +30,7 @@ fn double_quoted_hook_is_ours_so_install_adds_none_and_remove_takes_it() {
     let text = installed("{}", false).to_pretty();
     let hand = text.replace("'/opt/ccworld' hook", r#"\"/opt/ccworld\" hook"#);
     let before = json(&hand);
-    assert!(hooks_installed(&before));
+    assert!(hooks_installed(&before, ""));
     let (out, log) = inst(&before, EXE, false);
     assert_eq!(log.len(), 14, "each entry is only re-quoted");
     let stop = out.get("hooks").and_then(|h| h.get("Stop"));

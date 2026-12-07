@@ -1,6 +1,6 @@
 //! The two waits the fallback relies on.
 
-use super::{IDLE_FALLBACK_MS, RATE_LIMIT_SILENCE_MS};
+use super::super::{IDLE_FALLBACK_MS, RATE_LIMIT_SILENCE_MS};
 
 #[test]
 fn the_waits_are_a_minute_and_five_seconds() {
