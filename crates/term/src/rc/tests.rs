@@ -1,4 +1,4 @@
-use super::{MAX_REPLY, Remote, decode_reply, encode_command, tolerate_shut};
+use super::{MAX_REPLY, NewTab, Remote, decode_reply, encode_command, tolerate_shut};
 use crate::ls::{OsWindow, parse_ls};
 use crate::testutil::TempDir;
 use ccworld_json::{Value, parse, write::quote};
@@ -134,7 +134,66 @@ fn fake_kitty(
     (path, rx, handle)
 }
 
+/// A fake kitty that serves one connection after another: `answer` gets each command and
+/// gives the body of the reply to it. Returns the socket; the thread lives as long as the
+/// test process.
+pub(crate) fn serving_kitty(
+    dir: &TempDir,
+    mut answer: impl FnMut(&Value) -> String + Send + 'static,
+) -> PathBuf {
+    let path = dir.path().join("kitty-1");
+    let listener = bind(&path);
+    thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            let sent = read_command(&mut conn);
+            let body = sent.strip_prefix(b"\x1bP@kitty-cmd").unwrap();
+            let body = body.strip_suffix(b"\x1b\\").unwrap();
+            let command = parse(std::str::from_utf8(body).unwrap()).unwrap();
+            conn.write_all(&frame(&answer(&command))).unwrap();
+        }
+    });
+    path
+}
+
 const DEADLINE: Duration = Duration::from_secs(5);
+
+#[test]
+fn close_window_sends_the_expected_frame() {
+    let dir = TempDir::new("close");
+    let (path, rx, h) = fake_kitty(&dir, |c| {
+        c.write_all(&frame(r#"{"ok":true}"#)).unwrap();
+    });
+    assert_eq!(remote_at(path).close_window(8, DEADLINE), Ok(()));
+    let payload = parse(r#"{"match":"id:8","ignore_no_match":true}"#).unwrap();
+    assert_eq!(rx.recv().unwrap(), encode_command("close-window", &payload));
+    h.join().unwrap();
+}
+
+#[test]
+fn launch_tab_sends_the_expected_frame_and_reports_a_refusal() {
+    let dir = TempDir::new("launch");
+    let (path, rx, h) = fake_kitty(&dir, |c| {
+        c.write_all(&frame(r#"{"ok":false,"error":"no"}"#)).unwrap();
+    });
+    let args = ["/bin/agent".to_string(), "--flag".to_string()];
+    let env = ["PATH=/bin".to_string()];
+    let tab = NewTab {
+        args: &args,
+        cwd: "/srv/work",
+        var: "mark=1",
+        env: &env,
+    };
+    let got = remote_at(path).launch_tab(&tab, DEADLINE);
+    assert_eq!(got, Err("kitty refused: no".to_string()));
+    let payload = parse(
+        r#"{"args":["/bin/agent","--flag"],"type":"tab","cwd":"/srv/work",
+            "var":["mark=1"],"env":["PATH=/bin"]}"#,
+    )
+    .unwrap();
+    assert_eq!(rx.recv().unwrap(), encode_command("launch", &payload));
+    h.join().unwrap();
+}
 
 #[test]
 fn focus_window_sends_the_expected_frame() {

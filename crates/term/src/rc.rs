@@ -24,7 +24,7 @@ use crate::ls::{OsWindow, parse_ls};
 #[cfg(test)]
 mod socket_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The largest reply frame accepted, in bytes; `ls` with many windows stays far below it.
 pub const MAX_REPLY: usize = 16 * 1024 * 1024;
@@ -158,6 +158,19 @@ pub fn decode_reply(frame: &[u8]) -> Result<Option<Value>, String> {
     }
 }
 
+/// A program to start in a new tab.
+#[derive(Clone, Copy, Debug)]
+pub struct NewTab<'a> {
+    /// The program, by absolute path, and its arguments.
+    pub args: &'a [String],
+    /// The directory it starts in.
+    pub cwd: &'a str,
+    /// The window's user variable, as `NAME=VALUE`.
+    pub var: &'a str,
+    /// Environment variables, each `NAME=VALUE`, laid over kitty's own.
+    pub env: &'a [String],
+}
+
 /// A connection point to kitty: each call checks the socket with `trusted_socket` (two `stat`
 /// calls), opens it, sends one command and reads one reply.
 #[derive(Clone, Debug)]
@@ -220,6 +233,29 @@ impl Remote {
     pub fn focus_window(&self, id: u64, deadline: Duration) -> Result<(), String> {
         let payload = Value::Object(vec![("match".to_string(), format!("id:{id}").into())]);
         self.call("focus-window", &payload, deadline).map(|_| ())
+    }
+
+    /// Closes the window with kitty id `id`; one that is already gone is not an error.
+    pub fn close_window(&self, id: u64, deadline: Duration) -> Result<(), String> {
+        let payload = Value::Object(vec![
+            ("match".to_string(), format!("id:{id}").into()),
+            ("ignore_no_match".to_string(), true.into()),
+        ]);
+        self.call("close-window", &payload, deadline).map(|_| ())
+    }
+
+    /// Opens `tab` as a new tab, which takes the focus. This is what `kitten @ launch
+    /// --type=tab --var` sends.
+    pub fn launch_tab(&self, tab: &NewTab, deadline: Duration) -> Result<(), String> {
+        let list = |all: &[String]| Value::Array(all.iter().map(|s| s.as_str().into()).collect());
+        let payload = Value::Object(vec![
+            ("args".to_string(), list(tab.args)),
+            ("type".to_string(), "tab".into()),
+            ("cwd".to_string(), tab.cwd.into()),
+            ("var".to_string(), Value::Array(vec![tab.var.into()])),
+            ("env".to_string(), list(tab.env)),
+        ]);
+        self.call("launch", &payload, deadline).map(|_| ())
     }
 }
 

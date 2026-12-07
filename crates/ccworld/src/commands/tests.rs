@@ -436,3 +436,29 @@ fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
         assert_eq!(err, b"");
     }
 }
+
+#[test]
+fn run_clears_the_approval_saved_for_the_keepers_directory_if_it_exists() {
+    let allow = r#"{"permissions":{"allow":["SendMessage"]}}"#;
+    // The built-in directory, one named in the settings file, and one that is not there.
+    let cases = [
+        (None, ".config/ccworld/keeper", true),
+        (Some("work"), "work", true),
+        (Some("work/gone"), "work", false),
+    ];
+    for (named, root, cleared) in cases {
+        let w = World::new();
+        // Each is its own repository, so no rule file outside the test is looked at.
+        w.dir.write(&format!("{root}/.git/HEAD"), "");
+        let rules = format!("{root}/.claude/settings.local.json");
+        let rules = w.dir.write(&rules, allow);
+        if let Some(named) = named {
+            let dir = w.dir.path().join(named);
+            let prefs = format!(r#"{{"keeper":{{"dir":"{}"}}}}"#, dir.display());
+            w.dir.write(".config/ccworld/settings.json", &prefs);
+        }
+        run_on_terminal(&w, &script(quit_after_one_tick()));
+        let left = crate::sys::read_capped(&rules, 4096).unwrap().unwrap();
+        assert_eq!(!left.contains("SendMessage"), cleared, "{named:?}");
+    }
+}

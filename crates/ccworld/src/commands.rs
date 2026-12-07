@@ -24,6 +24,7 @@ use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, USAGE, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, run_hook};
+use crate::keeper_launch::builtin_profile;
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
@@ -174,10 +175,12 @@ fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
 /// Records that this ccworld is running, which approvals the keeper saved depend on. On its
 /// own thread, because finding the start time asks `ps` and the first frame must not wait.
 ///
-/// No directory is given: an approval in a rule file this run has not cleared is never
-/// honoured (docs/decisions/0030), so a keeper's file can be cleared when it is launched.
+/// A saved approval is removed from the rule file of `directory`, the keeper's, if that
+/// exists, and so again when ccworld quits. A directory chosen later is cleared when the
+/// keeper is launched.
 fn mark_running(
     state_dir: &Path,
+    directory: PathBuf,
     proc_exists: bool,
     ps: Option<PathBuf>,
     now_ms: u64,
@@ -185,7 +188,12 @@ fn mark_running(
     let state_dir = state_dir.to_path_buf();
     thread::spawn(move || {
         let probe = |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref());
-        prepare(&state_dir, std::process::id(), &[], now_ms, &probe);
+        // One that does not exist has had no keeper, and looking for its rule file would
+        // climb into whatever holds it.
+        let directories: Vec<PathBuf> =
+            Some(directory).filter(|d| d.is_dir()).into_iter().collect();
+        let pid = std::process::id();
+        prepare(&state_dir, pid, &directories, now_ms, &probe);
     })
 }
 
@@ -213,7 +221,9 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let started = (ctx.now_ms)();
     let (date, ps) = (program(&ctx.env, "date"), program(&ctx.env, "ps"));
     let proc_exists = ctx.proc_exists;
-    let marking = mark_running(&paths.state_dir, proc_exists, ps.clone(), started);
+    let prefs = PrefsFile::load(paths.prefs_file());
+    let keeper = prefs.keeper(&builtin_profile(&paths)).directory;
+    let marking = mark_running(&paths.state_dir, keeper, proc_exists, ps.clone(), started);
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
@@ -222,7 +232,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         notifier: Notifier::new(started),
         started_ms: started,
         date: Box::new(move |args| system_date(date.as_deref(), args)),
-        prefs: PrefsFile::load(paths.prefs_file()),
+        prefs,
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });

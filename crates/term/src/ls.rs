@@ -6,6 +6,7 @@
 //! Must not know: the app's types.
 
 use ccworld_json::{Value, parse};
+use std::collections::BTreeMap;
 
 /// One kitty window: a pane holding one shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub struct Window {
     pub pid: Option<u32>,
     /// The pids of the processes in the window's foreground process group.
     pub foreground_pids: Vec<u32>,
+    /// The user variables set on the window; one whose value is not text is left out.
+    pub user_vars: BTreeMap<String, String>,
 }
 
 /// One tab of an OS window.
@@ -111,6 +114,13 @@ fn window(v: &Value) -> Option<Window> {
         foreground_pids: member_items(v, "foreground_processes")
             .filter_map(pid)
             .collect(),
+        user_vars: v
+            .get("user_vars")
+            .and_then(Value::as_object)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_string())))
+            .collect(),
     })
 }
 
@@ -118,6 +128,7 @@ fn window(v: &Value) -> Option<Window> {
 mod tests {
     use super::{OsWindow, Tab, Window, parse_ls};
     use ccworld_json::{Value, parse, write::quote};
+    use std::collections::BTreeMap;
 
     const TWO: &str = r#"[
       {"id": 1, "is_focused": true, "platform_window_id": 99, "tabs": [
@@ -136,12 +147,14 @@ mod tests {
             is_focused: true,
             pid: Some(100),
             foreground_pids: vec![101, 102],
+            user_vars: BTreeMap::new(),
         };
         let w4 = Window {
             id: 4,
             is_focused: false,
             pid: Some(200),
             foreground_pids: vec![],
+            user_vars: BTreeMap::new(),
         };
         let tab = Tab {
             id: 2,
@@ -191,6 +204,7 @@ mod tests {
             is_focused: false,
             pid: None,
             foreground_pids: vec![],
+            user_vars: BTreeMap::new(),
         };
         let tab = Tab {
             id: 8,
@@ -216,12 +230,14 @@ mod tests {
             is_focused: true,
             pid: None,
             foreground_pids: vec![9],
+            user_vars: BTreeMap::new(),
         };
         let w6 = Window {
             id: 6,
             is_focused: false,
             pid: None,
             foreground_pids: vec![],
+            user_vars: BTreeMap::new(),
         };
         let tab = Tab {
             id: 4,
@@ -241,6 +257,21 @@ mod tests {
             },
         ];
         assert_eq!(parse_ls(&parse(text).unwrap()), want);
+    }
+
+    #[test]
+    fn user_variables_are_read_and_those_without_text_are_left_out() {
+        let text = r#"[{"id": 1, "tabs": [{"id": 2, "windows": [
+            {"id": 3, "user_vars": {"mark": "a-b", "count": 1, "other": ""}},
+            {"id": 4, "user_vars": ["mark"]}]}]}]"#;
+        let got = parse_ls(&parse(text).unwrap());
+        let windows = &got[0].tabs[0].windows;
+        let want = BTreeMap::from([
+            ("mark".to_string(), "a-b".to_string()),
+            ("other".to_string(), String::new()),
+        ]);
+        assert_eq!(windows[0].user_vars, want);
+        assert_eq!(windows[1].user_vars, BTreeMap::new());
     }
 
     #[test]
