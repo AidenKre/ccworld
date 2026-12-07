@@ -257,7 +257,11 @@ impl Case {
 
     /// One tick at `at`: hands the app its inputs, ticks it, keeps the rules.
     fn tick(&mut self, at: u64) -> Result<(), String> {
-        let leapt = is_leap(at.saturating_sub(self.now));
+        let gap = at.saturating_sub(self.now);
+        if gap > TICK_MS {
+            self.watch.clock_stepped();
+        }
+        let leapt = is_leap(gap);
         self.now = at;
         self.clock.set(at);
         for input in self.term.poll_input(Duration::ZERO) {

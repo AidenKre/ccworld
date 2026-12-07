@@ -2,7 +2,7 @@
 //! they showed are closed.
 
 use super::*;
-use crate::steps::{EvShape, Line, Stray};
+use crate::steps::{EvShape, Fault, Line, Stray};
 
 /// Hunt seed 1038, shrunk: two sessions with one name, one of which changes state while the
 /// other's label is up; the screen may show either state under the shared label.
@@ -224,6 +224,26 @@ fn a_turn_ending_before_its_limit_line_is_read_breaks_no_rule() {
             ev: Ev::IdleNote,
         },
         Step::Wait(3_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 821412: two forward clock steps of 5 s in a row, each followed at once by the
+/// animation (ADR 0014), put two catch-up frames in one window of rule 6. Owner decision
+/// 2026-12-07: such a frame is measured, not held to the budget.
+#[test]
+fn two_forward_clock_steps_in_a_row_break_no_rule() {
+    let steps = [
+        Step::Fault(Fault::TextScale),
+        Step::Start { slot: 1, name: 0 },
+        Step::Wait(24_276),
+        Step::Bytes {
+            bytes: vec![],
+            cut: 0,
+        },
+        Step::Jump(5),
+        Step::Jump(5),
+        Step::Wait(1_135),
     ];
     assert_eq!(run_case(&steps), None);
 }
