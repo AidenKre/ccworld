@@ -12,6 +12,7 @@ use std::fs;
 use std::io::Write;
 use std::rc::Rc;
 
+mod hook_paths;
 mod probe;
 mod shown;
 

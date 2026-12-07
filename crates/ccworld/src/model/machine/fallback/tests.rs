@@ -1,4 +1,6 @@
+mod busy;
 mod edges;
+mod grouping;
 mod lifted;
 mod once;
 mod pending;
@@ -8,8 +10,6 @@ mod waiting;
 mod waits;
 
 use std::path::PathBuf;
-
-use super::{IDLE_FALLBACK_MS, RATE_LIMIT_SILENCE_MS};
 
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};

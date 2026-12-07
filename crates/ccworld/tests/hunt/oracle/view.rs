@@ -89,11 +89,11 @@ impl Oracle {
             let inside = self.enclosing(i, &labels);
             let churning =
                 ghosted || (!mates.is_empty() && (moving || mates.iter().any(|o| o.wait > 0)));
-            let mut also: Vec<State> = if moving {
-                s.seen.iter().copied().filter(|x| *x != m.state).collect()
-            } else {
-                Vec::new()
-            };
+            let mut also = s.raced.clone();
+            if moving {
+                also.extend(&s.seen);
+            }
+            also.retain(|x| *x != m.state);
             // A label that may still be the mate's is told by its state too.
             if churning || branchy || !inside.is_empty() {
                 also.extend(mates.iter().chain(&inside).flat_map(|o| o.shown()));
@@ -169,6 +169,16 @@ impl Oracle {
                 *j != i && o.m.is_some() && other != me && other.ends_with(me)
             })
             .map(|(_, o)| o)
+            .collect()
+    }
+
+    /// The state of each slot's session that is still sailing in after its start, in slot
+    /// order; `None` for the rest. The rules are not sure of such a session, so they do not
+    /// see its state changes.
+    pub(crate) fn arriving(&self) -> Vec<Option<State>> {
+        self.slots
+            .iter()
+            .map(|s| s.state().filter(|_| s.came))
             .collect()
     }
 

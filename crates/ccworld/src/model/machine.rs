@@ -151,8 +151,8 @@ pub struct Tracker {
     /// The pending rate limit came from a `StopFailure` hook, which (unlike a transcript
     /// error) ends the turn and so clears open prompts when its minute passes.
     rate_limit_hooked: bool,
-    /// Newest status change time of the session file the no-hook rules have read; a busy
-    /// status no newer than this is a turn already accounted for.
+    /// Newest status change time of the session file the no-hook rules have read; for an
+    /// `Anchored` session a busy status no newer than this is a turn already accounted for.
     status_seen_ms: Option<u64>,
     /// Time of the newest API error the transcript rules have applied or found past; an error
     /// no newer is never applied again, since the transcript's facts come back every poll.

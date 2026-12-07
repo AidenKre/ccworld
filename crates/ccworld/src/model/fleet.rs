@@ -15,6 +15,7 @@ mod tests_view;
 mod tests_visit;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::{Path, PathBuf};
 
 use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
@@ -25,6 +26,7 @@ use crate::model::names::{NameInput, base_name, display_names};
 use crate::model::types::{
     Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
+use crate::text;
 
 pub use crate::model::cap::MAX_SHIPS;
 /// How long events for an unknown id wait for its file, in milliseconds.
@@ -223,7 +225,7 @@ impl Fleet {
     #[must_use]
     pub fn edit_name_of(&self, id: &str) -> Option<String> {
         let (id, f) = self.files.get_key_value(id)?;
-        Some(base_name(&self.name_input(id, f)))
+        Some(base_name(&self.name_input(id, f, &display_cwd(f))))
     }
 
     /// How many unknown ids have events waiting for a session file, for the soak test.
@@ -338,11 +340,12 @@ impl Fleet {
         }
     }
 
-    /// What the naming rules need to know about live session `id`, whose file is `f`.
-    fn name_input<'a>(&'a self, id: &'a str, f: &'a SessionFile) -> NameInput<'a> {
+    /// What the naming rules need to know about live session `id`, whose file is `f` and whose
+    /// working directory cleaned for display is `cwd`.
+    fn name_input<'a>(&'a self, id: &'a str, f: &'a SessionFile, cwd: &'a Path) -> NameInput<'a> {
         NameInput {
             id,
-            cwd: &f.cwd,
+            cwd,
             claude_name: f.name.as_deref(),
             name_source: f.name_source.as_deref(),
             branch: self.facts.get(id).and_then(|x| x.branch.as_deref()),
@@ -353,10 +356,15 @@ impl Fleet {
 
     /// Display names of the live sessions, by id.
     fn names(&self) -> BTreeMap<String, String> {
+        let cwds: BTreeMap<&String, PathBuf> = self
+            .files
+            .iter()
+            .map(|(id, f)| (id, display_cwd(f)))
+            .collect();
         let inputs: Vec<NameInput> = self
             .files
             .iter()
-            .map(|(id, f)| self.name_input(id, f))
+            .map(|(id, f)| self.name_input(id, f, &cwds[id]))
             .collect();
         display_names(&inputs)
     }
@@ -379,7 +387,7 @@ impl Fleet {
         Some(Session {
             id: id.to_owned(),
             pid: file.pid,
-            cwd: file.cwd.clone(),
+            cwd: display_cwd(file),
             name: names.get(id).cloned().unwrap_or_default(),
             activity: tracker.activity().clone(),
             model: facts.and_then(|f| f.model.clone()),
@@ -399,4 +407,9 @@ impl Fleet {
                 .map(|(at_ms, pre_tokens)| Compaction { at_ms, pre_tokens }),
         })
     }
+}
+
+/// The session's working directory as it may be stored and drawn (R22).
+fn display_cwd(file: &SessionFile) -> PathBuf {
+    PathBuf::from(text::clean(&file.cwd.to_string_lossy()))
 }

@@ -50,3 +50,23 @@ fn a_ship_that_sailed_in_after_the_window_grew_is_judged_again_in_ten_seconds() 
     let known = case.oracle.known().expect("the oracle speaks");
     assert!(known.iter().any(|k| k.firm() && k.state == State::Blocked));
 }
+
+/// Hunt seed 881578, shrunk: a session that starts just before the window turns too small is
+/// found by the app while nothing is drawn, so its ship sails in, with no label yet, only once
+/// the window grows back.
+#[test]
+fn a_ship_found_while_the_window_was_too_small_is_given_time_to_sail_in() {
+    let steps = [
+        Step::Start { slot: 3, name: 9 },
+        Step::Wait(600),
+        Step::Resize(60, 20),
+        Step::Wait(5_000),
+        Step::Resize(136, 40),
+        Step::Hook {
+            slot: 3,
+            ev: Ev::Question,
+        },
+        Step::Wait(3_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}

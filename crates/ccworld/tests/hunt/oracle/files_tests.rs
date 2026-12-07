@@ -1,6 +1,7 @@
 //! Tests of what the oracle says about the steps that reshape the files around a session.
 
-use super::tests::tick;
+use super::slot::FIND_TICKS;
+use super::tests::{play, tick};
 use super::*;
 use crate::steps::{EvShape, Stray};
 
@@ -105,4 +106,67 @@ fn transcript_lines_that_may_end_a_turn_end_the_oracle_and_real_models_do_not() 
     for m in 0..3 {
         assert_eq!(oracle_after(&[line(Line::Model(m))]).lost_because(), None);
     }
+}
+
+#[test]
+fn a_stray_made_unreadable_after_the_app_read_it_keeps_its_ship() {
+    let stray = |shape| Step::Stray { n: 0, shape };
+    let mut o = oracle_after(&[stray(Stray::Exact)]);
+    for _ in 0..FIND_TICKS {
+        tick(&mut o);
+    }
+    o.step(&stray(Stray::Locked));
+    for _ in 0..VANISH_TICKS {
+        tick(&mut o);
+    }
+    assert_eq!(o.lost_because(), None);
+    assert_eq!(o.known().map(|k| k.len()), Some(2));
+    let early = oracle_after(&[stray(Stray::Exact), stray(Stray::Locked)]);
+    assert!(early.lost_because().is_some());
+    let never = oracle_after(&[stray(Stray::Locked)]);
+    assert_eq!(never.lost_because(), None);
+}
+
+/// Hunt seed 880182: the app finds a crash only on its next liveness probe, so a restart in the
+/// slot before then is the same session to it, and a start lost to a torn line leaves the old
+/// state standing.
+#[test]
+fn a_restart_lost_to_a_tear_soon_after_a_crash_ends_the_oracle() {
+    let crash = Step::Gone {
+        slot: 0,
+        crash: true,
+    };
+    let tear = Step::Tear { slot: 0 };
+    let again = Step::Start { slot: 0, name: 2 };
+    let soon = oracle_after(&[crash.clone(), tear.clone(), again.clone()]);
+    assert!(soon.lost_because().is_some_and(|w| w.contains("torn")));
+    let mut late = oracle_after(&[crash]);
+    for _ in 0..VANISH_TICKS {
+        tick(&mut late);
+    }
+    late.step(&tear);
+    late.step(&again);
+    assert_eq!(late.lost_because(), None);
+    assert_eq!(late.state_of(0), Some(State::Idle));
+}
+
+/// Hunt seed 890219: after the clock stepped back between two events of a session, a restarted
+/// app replays them in stamp order (R12, R17), where the live app took them as they came.
+#[test]
+fn a_restart_after_events_stamped_out_of_order_ends_the_oracle() {
+    let mut o = Oracle::new((136, 40));
+    play(
+        &mut o,
+        &[start(), hook(Ev::Prompt), Step::Jump(-1), start()],
+    );
+    assert_eq!(o.lost_because(), None);
+    o.step(&Step::Restart);
+    assert!(o.lost_because().is_some_and(|w| w.contains("order")));
+    let mut calm = Oracle::new((136, 40));
+    play(
+        &mut calm,
+        &[start(), hook(Ev::Prompt), Step::Jump(1), start()],
+    );
+    calm.step(&Step::Restart);
+    assert_eq!(calm.lost_because(), None);
 }
