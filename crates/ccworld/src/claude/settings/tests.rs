@@ -366,6 +366,20 @@ fn hooks_installed_needs_every_event() {
 }
 
 #[test]
+fn disable_all_hooks_means_hooks_are_not_installed() {
+    let mut full = installed("{}", false);
+    assert!(hooks_installed(&full));
+    assert!(full.set("disableAllHooks", Value::Bool(false)));
+    assert!(hooks_installed(&full));
+    assert!(full.set("disableAllHooks", Value::Bool(true)));
+    assert!(!hooks_installed(&full));
+    let dir = TempDir::new("settings");
+    assert!(!read_hooks_installed(
+        &dir.write("off.json", &full.to_pretty())
+    ));
+}
+
+#[test]
 fn read_hooks_installed_reads_the_file_within_the_cap() {
     let dir = TempDir::new("settings");
     let text = installed("{}", false).to_pretty();
