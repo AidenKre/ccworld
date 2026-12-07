@@ -1,7 +1,7 @@
 //! Tests for `worker`. Kitty is a fake socket served by a thread in a `TempDir`, other
 //! processes a fake `ProcessInfo` that counts its calls, and the backoff clock a fake one
 //! the test moves by hand. No test reaches a real kitty.
-
+mod reuse;
 mod walk;
 use super::{
     BACKOFF_MAX, BACKOFF_START, FOCUS_DEADLINE, NO_WINDOW, STOPPED, SWITCH_DEADLINE, Worker,

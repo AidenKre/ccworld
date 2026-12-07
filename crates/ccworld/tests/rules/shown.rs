@@ -156,12 +156,19 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
     Ok(())
 }
 
+/// Whether `row` holds a label that says `name` and then `word`. The name starts a word: the
+/// tail of a longer name (`e` in `dockside`) is not the name.
+fn says(row: &str, name: &str, word: &str) -> bool {
+    row.match_indices(&format!("{name} {word}")).any(|(at, _)| {
+        row.get(..at)
+            .and_then(|head| head.chars().next_back())
+            .is_none_or(|before| !before.is_alphanumeric())
+    })
+}
+
 /// Whether `row` holds `name` followed by one of the state's label words.
 fn has_word(row: &str, name: &str, state: State) -> bool {
-    state
-        .label_words()
-        .iter()
-        .any(|w| row.contains(&format!("{name} {w}")))
+    state.label_words().iter().any(|w| says(row, name, w))
 }
 
 /// Whether the panel row names the session and then one of the state's panel words.
@@ -204,9 +211,8 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
     for k in known {
         if !k.firm() {
             let wrong = ALL_WORDS.iter().find(|w| {
-                let said = format!("{} {w}", k.name);
                 let allowed = k.states().any(|s| s.label_words().contains(w));
-                !allowed && rows.iter().any(|r| r.contains(&said))
+                !allowed && rows.iter().any(|r| says(r, &k.name, w))
             });
             if let Some(w) = wrong {
                 return Err(format!(
@@ -217,10 +223,9 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
             continue;
         }
         if k.state.label_words().is_empty() {
-            let wrong = ALL_WORDS.iter().find(|w| {
-                let said = format!("{} {w}", k.name);
-                rows.iter().any(|r| r.contains(&said))
-            });
+            let wrong = ALL_WORDS
+                .iter()
+                .find(|w| rows.iter().any(|r| says(r, &k.name, w)));
             if let Some(w) = wrong {
                 return Err(format!(
                     "rule 3: {:?} is {:?} but its label says {w}",

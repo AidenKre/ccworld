@@ -158,25 +158,28 @@ impl App {
     }
 
     /// Applies one input. Never fails and never quits on its own: a failed switch or save only
-    /// raises a flash. While the window is too small for the picture the settings screen is not
-    /// drawn, so it gets no key: `q` and Ctrl-C quit and the rest are ignored (R30). Window switches are asked of `term` and take effect when their
-    /// `Input::Switched` answer arrives.
+    /// raises a flash. While the window is too small for the picture no key reaches the map, the
+    /// settings screen or the rename editor: `q` and Ctrl-C quit and the rest are ignored (R30).
+    /// Window switches are asked of `term` and take effect when their `Input::Switched` answer
+    /// arrives.
     pub fn handle(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
         match input {
+            // R30: a window too small for the picture draws only the size message, so nothing
+            // else is operable: no key reaches the map, the rename editor or the settings
+            // screen, and nothing is saved. Only `q` and Ctrl-C act.
+            Input::Key(key) if hidden(term) => {
+                self.quit |= matches!(key, Key::Char('q') | Key::CtrlC);
+            }
             Input::Key(key) => match self.rename.as_mut().map(|r| r.key(*key)) {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
                 None if *key == Key::CtrlC => self.quit = true,
-                None if self.settings.is_some() && hidden(term) => {
-                    // R30: a screen nobody can see gets no key and saves nothing.
-                    self.quit |= *key == Key::Char('q');
-                }
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
-            // paste can never act as keys.
+            // paste can never act as keys. A hidden editor (R30) takes none either.
             Input::Paste(text) => {
-                if let Some(rename) = self.rename.as_mut() {
+                if let Some(rename) = self.rename.as_mut().filter(|_| !hidden(term)) {
                     rename.paste(text);
                 }
             }
