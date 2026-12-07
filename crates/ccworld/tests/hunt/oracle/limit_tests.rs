@@ -135,3 +135,20 @@ fn walks_follow_the_oracle_and_reach_each_move_the_spec_allows() {
     // The limit holds through a stop, so a limited session is never finished.
     assert!(!moves.contains("Limit>Done"), "{moves:?}");
 }
+
+/// Hunt seed 892092: a line written before the session started is stamped after the limit line
+/// because the clock stepped back, so to the app it is the newer line.
+#[test]
+fn a_limit_line_stamped_before_an_earlier_line_ends_the_oracle() {
+    let user = Step::Transcript {
+        slot: 0,
+        line: Line::User,
+    };
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[user.clone(), Step::Jump(-1), start(0), limit()]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("earlier line")));
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[user, start(0), limit()]);
+    assert_eq!(o.lost_because(), None);
+    assert_eq!(o.state_of(0), Some(State::Limit));
+}

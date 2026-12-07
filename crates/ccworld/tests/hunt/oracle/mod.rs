@@ -253,17 +253,10 @@ impl Oracle {
             }
             return;
         };
-        s.lines += 1;
-        match line {
-            Line::Torn(_) => {
-                s.glued = true;
-                return;
-            }
-            Line::Garbage(_) => {
-                s.glued = false;
-                return;
-            }
-            _ => {}
+        let behind = s.note_line(now);
+        if let Line::Torn(_) | Line::Garbage(_) = line {
+            s.glued = matches!(line, Line::Torn(_));
+            return;
         }
         let glued = std::mem::take(&mut s.glued);
         let Some(m) = s.m.as_mut() else {
@@ -282,6 +275,9 @@ impl Oracle {
         let result = match line {
             Line::Error | Line::Limit | Line::User if glued => {
                 Err("a torn transcript line swallowed the next one")
+            }
+            Line::Error | Line::Limit if behind => {
+                Err("a transcript line was stamped before an earlier line")
             }
             Line::Error => m.error_line(now),
             Line::Limit => m.limit_line(now, now, resets_ms()),

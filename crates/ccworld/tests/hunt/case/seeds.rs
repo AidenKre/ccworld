@@ -182,3 +182,23 @@ fn a_restart_after_events_stamped_out_of_order_breaks_no_rule() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+/// Hunt seed 892092: a prompt line written before the session starts, then the clock steps
+/// back and the plan limit line comes, stamped before the prompt line.
+#[test]
+fn a_limit_line_stamped_before_an_earlier_prompt_line_breaks_no_rule() {
+    let steps = [
+        Step::Transcript {
+            slot: 0,
+            line: Line::User,
+        },
+        Step::Jump(-1),
+        Step::Start { slot: 0, name: 0 },
+        Step::Transcript {
+            slot: 0,
+            line: Line::Limit,
+        },
+        Step::Wait(5_621),
+    ];
+    assert_eq!(run_case(&steps), None);
+}

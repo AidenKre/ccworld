@@ -46,6 +46,8 @@ pub(super) struct Slot {
     /// Transcript lines written for the slot: any may tell the app its branch, and a branch
     /// changes how clashing names are told apart.
     pub(super) lines: u32,
+    /// The latest stamp of a transcript line written for the slot, 0 before any.
+    pub(super) line_at: u64,
     /// When the last event came for the slot while no session was there, for the queue the
     /// app keeps; 0 when none waits.
     pub(super) queued: u64,
@@ -71,9 +73,19 @@ impl Slot {
             last: Tool::Bash,
             unread: 0,
             lines: 0,
+            line_at: 0,
             queued: 0,
             since: 0,
         }
+    }
+
+    /// Notes a transcript line written at `now`, and says whether a line written before it is
+    /// stamped no earlier, as after the clock stepped back: the app takes that one for the newer.
+    pub(super) fn note_line(&mut self, now: u64) -> bool {
+        self.lines += 1;
+        let behind = now <= self.line_at;
+        self.line_at = self.line_at.max(now);
+        behind
     }
 
     /// The state the session shows, when it is there.
