@@ -309,7 +309,7 @@ fn rule_5_a_second_entry_into_blocked_allows_a_repeat() {
 }
 
 /// Bytes that change most of the picture's cells: `ch` across every row between the bars.
-fn flood(ch: char) -> Vec<u8> {
+pub(super) fn flood(ch: char) -> Vec<u8> {
     let rows: Vec<String> = (1..ROWS - 3)
         .map(|_| ch.to_string().repeat(COLS.into()))
         .collect();
