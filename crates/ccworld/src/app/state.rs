@@ -168,6 +168,13 @@ impl App {
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
+            // Only the rename editor takes pasted text; anywhere else it is dropped so that a
+            // paste can never act as keys.
+            Input::Paste(text) => {
+                if let Some(rename) = self.rename.as_mut() {
+                    rename.paste(text);
+                }
+            }
             Input::Switched { pid, result } => {
                 let id = self.pending_switch.remove(pid);
                 match (result, id) {
@@ -245,7 +252,8 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            self.selection.step_dir(dir, self.composer.positions());
+            self.selection
+                .step_dir(dir, self.composer.positions(), self.composer.unberthed());
             return;
         }
         let selected = self.selection.get().map(str::to_owned);
