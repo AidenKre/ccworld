@@ -471,3 +471,19 @@ fn b1_a_rename_typed_and_not_saved_is_not_kept_when_its_session_ends() {
     ]);
     assert_eq!(run_case(&steps), None);
 }
+
+#[test]
+fn a_restart_after_a_step_back_of_the_clock_notifies_nothing_again() {
+    // hunt seed 823157: the replayed permission is stamped after the restarted app's clock.
+    let hook = |ev| Step::Hook { slot: 0, ev };
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        hook(Ev::Permission),
+        hook(Ev::Prompt),
+        hook(Ev::Permission),
+        Step::Jump(-1),
+        Step::Restart,
+        Step::Start { slot: 0, name: 0 },
+    ];
+    assert_eq!(run_case(&steps), None);
+}

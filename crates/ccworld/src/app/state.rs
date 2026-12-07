@@ -16,7 +16,7 @@ use crate::model::fleet::Fleet;
 use crate::model::notify::{Notice, Notifier};
 use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
-use crate::ui::compose::Composer;
+use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
 use crate::ui::select::{Dir, Selection};
 use crate::ui::settings::{ScreenAction, SettingsScreen};
@@ -153,16 +153,28 @@ impl App {
     }
 
     /// Applies one input. Never fails and never quits on its own: a failed switch or save only
-    /// raises a flash. Window switches are asked of `term` and take effect when their
+    /// raises a flash. While the window is too small for the picture the settings screen is not
+    /// drawn, so it gets no key: `q` and Ctrl-C quit and the rest are ignored (R30). Window switches are asked of `term` and take effect when their
     /// `Input::Switched` answer arrives.
     pub fn handle(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
         match input {
             Input::Key(key) => match self.rename.as_mut().map(|r| r.key(*key)) {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
                 None if *key == Key::CtrlC => self.quit = true,
+                None if self.settings.is_some() && hidden(term) => {
+                    // R30: a screen nobody can see gets no key and saves nothing.
+                    self.quit |= *key == Key::Char('q');
+                }
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
+            // Only the rename editor takes pasted text; anywhere else it is dropped so that a
+            // paste can never act as keys.
+            Input::Paste(text) => {
+                if let Some(rename) = self.rename.as_mut() {
+                    rename.paste(text);
+                }
+            }
             Input::Switched { pid, result } => {
                 let id = self.pending_switch.remove(pid);
                 match (result, id) {
@@ -240,7 +252,8 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            self.selection.step_dir(dir, self.composer.positions());
+            self.selection
+                .step_dir(dir, self.composer.positions(), self.composer.unberthed());
             return;
         }
         let selected = self.selection.get().map(str::to_owned);
@@ -337,4 +350,10 @@ impl App {
     fn raise(&mut self, text: String, now_ms: u64) {
         self.flash = Some((text, now_ms));
     }
+}
+
+/// Whether the window is too small for the picture, so that only the size message is drawn.
+fn hidden(term: &dyn Terminal) -> bool {
+    let (cols, rows) = term.size();
+    fit(cols, rows, term.caps()) == Fit::TooSmall
 }
