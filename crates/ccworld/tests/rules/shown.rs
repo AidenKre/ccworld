@@ -158,9 +158,8 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
 /// tail of a longer name (`e` in `dockside`) is not the name.
 fn says(row: &str, name: &str, word: &str) -> bool {
     row.match_indices(&format!("{name} {word}")).any(|(at, _)| {
-        row[..at]
-            .chars()
-            .next_back()
+        row.get(..at)
+            .and_then(|head| head.chars().next_back())
             .is_none_or(|before| !before.is_alphanumeric())
     })
 }

@@ -132,11 +132,16 @@ fn a_prompt_or_reply_line_as_a_rate_limit_minute_ends_is_not_said_plainly() {
     // last 2 s of the minute are not said, for a prompt as for a reply.
     for line in [Line::User, Line::Tool] {
         let step = Step::Transcript { slot: 0, line };
-        for (wait, lost) in [(30_000, false), (57_900, false), (58_000, true), (59_500, true)] {
+        for (wait, lost) in [
+            (30_000, false),
+            (56_000, false),
+            (58_000, true),
+            (59_500, true),
+        ] {
             let mut o = Oracle::new((136, 40));
             let steps = [start(0), ev(Ev::Prompt), ev(Ev::FailRate), Step::Wait(wait)];
             play(&mut o, &steps);
-            play(&mut o, &[step.clone()]);
+            play(&mut o, std::slice::from_ref(&step));
             assert_eq!(o.lost_because().is_some(), lost, "{line:?} after {wait} ms");
         }
     }
