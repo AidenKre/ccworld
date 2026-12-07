@@ -21,6 +21,8 @@ pub enum Command {
         /// Skip the confirmation question.
         yes: bool,
     },
+    /// Print the live sessions and their state as JSON.
+    Status,
     /// Measure frame cost.
     Bench {
         /// How many frames to draw.
@@ -41,6 +43,7 @@ usage: ccworld [command]
   ccworld hook                  record a Claude hook event read from standard input
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
+  ccworld status --json         print the live sessions and their state as JSON
   ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
@@ -58,6 +61,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "help" | "-h" | "--help" => no_more(rest, "help").map(|()| Command::Help),
         "statusline" => parse_statusline(rest),
         "setup" => parse_setup(rest),
+        "status" => parse_status(rest),
         "bench" => parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }
@@ -97,6 +101,17 @@ fn parse_setup(rest: &[String]) -> Result<Command, String> {
         }
     }
     Ok(Command::Setup { remove, yes })
+}
+
+/// `--json` is required: it is the only form there is.
+fn parse_status(rest: &[String]) -> Result<Command, String> {
+    match rest.split_first() {
+        Some((flag, more)) if flag == "--json" => {
+            no_more(more, "status --json").map(|()| Command::Status)
+        }
+        Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'status'")),
+        None => Err("'status' needs --json".to_string()),
+    }
 }
 
 /// Reads `--frames N` and `--live SECS`, each with its range checked.
@@ -167,6 +182,18 @@ mod tests {
     }
 
     #[test]
+    fn status_needs_json_and_takes_nothing_else() {
+        assert_eq!(p(&["status", "--json"]), Ok(Command::Status));
+        assert!(p(&["status"]).unwrap_err().contains("--json"));
+        assert!(p(&["status", "--yaml"]).unwrap_err().contains("--yaml"));
+        assert!(
+            p(&["status", "--json", "extra"])
+                .unwrap_err()
+                .contains("extra")
+        );
+    }
+
+    #[test]
     fn bench_frames_and_live() {
         let bench = |frames, live_secs| Ok(Command::Bench { frames, live_secs });
         assert_eq!(p(&["bench"]), bench(100, None));
@@ -227,6 +254,7 @@ mod tests {
             "hook",
             "statusline",
             "setup",
+            "status --json",
             "bench",
             "--version",
             "help",
