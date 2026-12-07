@@ -89,7 +89,9 @@ jobs:
       # own allocation and aborts, so cargo-mutants counts it caught and goes on. Without the cap
       # such a mutant filled the 16 GB runner, twice, and the runner stopped answering. No core
       # dump: writing one kept a 4 GiB process alive past the test timeout. The largest test
-      # binary measured 2 GiB; the compiler and cargo-mutants are not capped. docs/decisions/0025.
+      # binary measured 2 GiB; the compiler and cargo-mutants are not capped. Not `ulimit -v`,
+      # which would cap rustc and Node too, nor a cgroup scope, whose OOM kill takes down the
+      # whole shard.
       - name: make mutants, one shard
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
