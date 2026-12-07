@@ -7,6 +7,10 @@ use super::machine::{Agent, Call, Kind, Machine, Source, Tool};
 use crate::rules::State;
 use crate::steps::Ev;
 
+/// Ticks until the app has surely read a file laid among the session files: it scans them once a
+/// second, which is five ticks, and acts on the tick after.
+pub(super) const FIND_TICKS: u32 = 6;
+
 /// One session slot.
 pub(super) struct Slot {
     /// The name (an index of `NAMES`) of the session last started here.

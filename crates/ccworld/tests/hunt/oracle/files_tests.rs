@@ -1,5 +1,6 @@
 //! Tests of what the oracle says about the steps that reshape the files around a session.
 
+use super::slot::FIND_TICKS;
 use super::tests::tick;
 use super::*;
 use crate::steps::{EvShape, Stray};
@@ -105,4 +106,23 @@ fn transcript_lines_that_may_end_a_turn_end_the_oracle_and_real_models_do_not() 
     for m in 0..3 {
         assert_eq!(oracle_after(&[line(Line::Model(m))]).lost_because(), None);
     }
+}
+
+#[test]
+fn a_stray_made_unreadable_after_the_app_read_it_keeps_its_ship() {
+    let stray = |shape| Step::Stray { n: 0, shape };
+    let mut o = oracle_after(&[stray(Stray::Exact)]);
+    for _ in 0..FIND_TICKS {
+        tick(&mut o);
+    }
+    o.step(&stray(Stray::Locked));
+    for _ in 0..VANISH_TICKS {
+        tick(&mut o);
+    }
+    assert_eq!(o.lost_because(), None);
+    assert_eq!(o.known().map(|k| k.len()), Some(2));
+    let early = oracle_after(&[stray(Stray::Exact), stray(Stray::Locked)]);
+    assert!(early.lost_because().is_some());
+    let never = oracle_after(&[stray(Stray::Locked)]);
+    assert_eq!(never.lost_because(), None);
 }

@@ -2,7 +2,7 @@
 //! they showed are closed.
 
 use super::*;
-use crate::steps::{EvShape, Line};
+use crate::steps::{EvShape, Line, Stray};
 
 /// Hunt seed 1038, shrunk: two sessions with one name, one of which changes state while the
 /// other's label is up; the screen may show either state under the shared label.
@@ -118,6 +118,21 @@ fn a_lost_oracle_still_takes_a_hook_for_a_ship_that_may_sail() {
         hook(1, Ev::Prompt),
         Step::Wait(557),
         Step::Wait(352),
+    ];
+    assert_eq!(run_case(&steps), None);
+}
+
+/// Hunt seed 882226, shrunk: a stray session file the app has read turns unreadable; the last
+/// good read stands in for it, so its ship stays and the top bar still counts it.
+#[test]
+fn a_stray_file_turned_unreadable_still_counts_as_a_session() {
+    let stray = |shape| Step::Stray { n: 3, shape };
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        stray(Stray::Exact),
+        Step::Wait(2_000),
+        stray(Stray::Locked),
+        Step::Wait(8_362),
     ];
     assert_eq!(run_case(&steps), None);
 }
