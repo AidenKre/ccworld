@@ -1,6 +1,8 @@
 //! Runs kitty remote calls on a worker thread, so a frame never waits on a socket: window
-//! switches and the focused-window check, each under one overall deadline, with every pid's
-//! kitty environment read once and kept while the pid is asked about.
+//! switches and the focused-window check, each under one overall deadline. A focus check
+//! reads each pid's kitty environment once and keeps it while the pid is asked about and its
+//! process start time stays the same, so a pid reused by another session is read again; a
+//! switch always reads it again and stores what it read.
 //!
 //! Every session is reached through its own kitty instance (`locate::instance_socket`), and
 //! through the main socket only when its own cannot be used. A failed focus check silences
@@ -177,8 +179,9 @@ struct State {
     status: Arc<Mutex<Option<String>>>,
     /// Shared with `Worker::ask_focused`.
     in_flight: Arc<AtomicBool>,
-    /// Each pid's kitty environment, kept while the pid is in every focus check.
-    envs: HashMap<u32, KittyEnv>,
+    /// Each pid's process start time (`None` when unknown) and kitty environment, written by a
+    /// focus check or a switch and kept while the pid is in every focus check.
+    envs: HashMap<u32, (Option<String>, KittyEnv)>,
     /// How long the next failed focus check silences focus checks.
     backoff: Duration,
     /// Focus checks are answered empty without a call until then.
@@ -211,7 +214,7 @@ impl State {
             };
             let p = &self.parts;
             let own = |e: &KittyEnv| instance_socket(e, &p.tmpdir, p.own_uid).is_some();
-            let routed = self.envs.values().any(own);
+            let routed = self.envs.values().any(|(_, e)| own(e));
             set(&self.status, p.remote.clone().err().filter(|_| !routed));
             if self.parts.reply.send(Incoming::Reply(input)).is_err() {
                 return;
@@ -219,13 +222,27 @@ impl State {
         }
     }
 
-    /// `pid`'s kitty environment, read on first use only.
-    fn env(&mut self, pid: u32) -> KittyEnv {
-        let procs = self.parts.procs.as_ref();
-        self.envs
-            .entry(pid)
-            .or_insert_with(|| kitty_env(pid, procs))
-            .clone()
+    /// `pid`'s kitty environment for a focus check: the one kept by an earlier check or switch
+    /// while `started` is the start time kept with it, else read now and kept with `started`.
+    fn env(&mut self, pid: u32, started: Option<String>) -> KittyEnv {
+        match self.envs.get(&pid) {
+            Some((kept, env)) if *kept == started => env.clone(),
+            _ => self.read_env(pid, started),
+        }
+    }
+
+    /// Reads `pid`'s kitty environment and keeps it with `started`, which must be read first:
+    /// a pid reused between the two reads then only costs one more read.
+    fn read_env(&mut self, pid: u32, started: Option<String>) -> KittyEnv {
+        let env = kitty_env(pid, self.parts.procs.as_ref());
+        self.envs.insert(pid, (started, env.clone()));
+        env
+    }
+
+    /// The start times of `pids`, read by `end`.
+    fn started(&self, pids: &[u32], end: Option<Instant>) -> HashMap<u32, String> {
+        let by = end.unwrap_or_else(Instant::now);
+        self.parts.procs.started(pids, by)
     }
 
     /// The socket of `env`'s own kitty with `env` as it is, else the main socket with
@@ -243,7 +260,10 @@ impl State {
 
     fn switch(&mut self, pid: u32) -> Result<(), String> {
         let end = Instant::now().checked_add(self.parts.switch_deadline);
-        let env = self.env(pid);
+        // Read afresh: a pid that exited may belong to another session now, and no focus
+        // check prunes the cache while no ship is Done.
+        let started = self.started(&[pid], end).remove(&pid);
+        let env = self.read_env(pid, started);
         let (remote, env) = self.route(&env)?;
         let id = if let Some(id) = env.window_id {
             id
@@ -272,8 +292,9 @@ impl State {
         let end = Instant::now().checked_add(self.parts.focus_deadline);
         let mut lists: HashMap<PathBuf, Option<Vec<OsWindow>>> = HashMap::new();
         let mut found = Vec::new();
+        let mut started = self.started(pids, end);
         for &pid in pids {
-            let env = self.env(pid);
+            let env = self.env(pid, started.remove(&pid));
             let Ok((remote, env)) = self.route(&env) else {
                 continue;
             };
