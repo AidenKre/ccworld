@@ -1,6 +1,8 @@
 //! Tests for `setup`, each with its own settings file inside a `TempDir`; the real home
 //! directory is never read.
 
+mod exe;
+
 use super::*;
 use crate::claude::settings::HOOK_EVENTS;
 use crate::testutil::TempDir;
@@ -112,19 +114,6 @@ fn install_then_remove_restores_four_space_file_without_newline_byte_for_byte() 
     let f = Fixture::with_settings(original);
     f.install();
     assert_ne!(f.text(), original);
-    f.remove();
-    assert_eq!(f.text(), original);
-}
-
-#[test]
-fn a_moved_binary_installs_again_and_remove_still_restores_the_original() {
-    let original = "{\"model\":\"opus\"}";
-    let f = Fixture::with_settings(original);
-    f.install();
-    let (code, out) = f.run_exe(SetupArgs::default(), "/new/place/ccworld", "y\n");
-    assert_eq!(code, 0);
-    assert!(out.contains("/new/place/ccworld"));
-    assert!(f.text().contains("/new/place/ccworld"));
     f.remove();
     assert_eq!(f.text(), original);
 }

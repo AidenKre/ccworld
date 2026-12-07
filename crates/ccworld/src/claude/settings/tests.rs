@@ -1,5 +1,7 @@
 //! Tests for `settings`: pure edits on parsed values, and the capped read in a `TempDir`.
 
+mod matchers;
+
 use super::*;
 use crate::testutil::TempDir;
 use ccworld_json::parse;
@@ -21,7 +23,7 @@ pub(super) fn inst(v: &Value, exe: &str, wrap: bool) -> (Value, Vec<String>) {
 }
 
 pub(super) fn rem(v: &Value) -> (Value, Vec<String>) {
-    let e = remove(v);
+    let e = remove(v, EXE);
     (e.value, e.changes)
 }
 
@@ -49,7 +51,7 @@ fn install_into_empty_adds_every_event_async_with_timeout() {
         pre[0].get("matcher").unwrap().as_str(),
         Some("AskUserQuestion|ExitPlanMode")
     );
-    assert!(hooks_installed(&out));
+    assert!(hooks_installed(&out, ""));
 }
 
 #[test]
@@ -175,9 +177,9 @@ fn commands_that_merely_start_with_ours_are_the_users_and_stay_untouched() {
             r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"{cmd}"}}]}}]}},"statusLine":{{"type":"command","command":"{cmd}"}}}}"#
         );
         let before = json(&text);
-        assert!(!is_ccworld_command(cmd, "hook"), "{cmd}");
-        assert_eq!(remove(&before).value.to_pretty(), before.to_pretty());
-        assert_eq!(remove(&before).changes, Vec::<String>::new());
+        assert!(!is_ccworld_command(cmd, "hook", EXE), "{cmd}");
+        assert_eq!(remove(&before, EXE).value.to_pretty(), before.to_pretty());
+        assert_eq!(remove(&before, EXE).changes, Vec::<String>::new());
         let stop = install(&before, EXE, false).value;
         let groups = stop.get("hooks").unwrap().get("Stop").unwrap();
         assert_eq!(groups.as_array().unwrap().len(), 2, "{cmd}");
@@ -198,7 +200,7 @@ fn commands_that_merely_start_with_ours_are_the_users_and_stay_untouched() {
 fn duplicate_keys_make_install_and_remove_refuse() {
     let text = r#"{"hooks":{"Stop":[{"hooks":[{"command":"mine"}]}],"Stop":[{"hooks":[{"command":"/o/ccworld hook"}]}]}}"#;
     let before = json(text);
-    for e in [install(&before, EXE, true), remove(&before)] {
+    for e in [install(&before, EXE, true), remove(&before, EXE)] {
         assert_eq!(e.value, before);
         assert_eq!(e.changes, Vec::<String>::new());
         assert_eq!(e.notes.len(), 1);
@@ -212,7 +214,7 @@ fn remove_leaves_containers_it_did_not_empty() {
         r#"{"hooks":{}}"#,
         r#"{"hooks":{"Stop":[{"matcher":"X","hooks":[]}]}}"#,
     ] {
-        let e = remove(&json(text));
+        let e = remove(&json(text), EXE);
         assert_eq!(e.value, json(text));
         assert_eq!(e.changes, Vec::<String>::new());
     }
@@ -320,14 +322,33 @@ fn shell_quote_and_unquote_round_trip() {
 
 #[test]
 fn is_ccworld_command_checks_basename_and_subcommand() {
-    assert!(is_ccworld_command("'/srv/x/ccworld' hook", "hook"));
-    assert!(is_ccworld_command("/opt/ccworld hook", "hook"));
-    assert!(!is_ccworld_command("ccworld-other hook", "hook"));
-    assert!(!is_ccworld_command("x ccworld hook", "hook"));
-    assert!(!is_ccworld_command("/opt/ccworld statusline", "hook"));
-    assert!(!is_ccworld_command("/opt/ccworld", "hook"));
-    assert!(!is_ccworld_command("", "hook"));
-    assert!(!is_ccworld_command("/opt/ccworld hook 'open", "hook"));
+    assert!(is_ccworld_command("'/srv/x/ccworld' hook", "hook", ""));
+    assert!(is_ccworld_command("/opt/ccworld hook", "hook", ""));
+    assert!(!is_ccworld_command("ccworld-other hook", "hook", ""));
+    assert!(!is_ccworld_command("x ccworld hook", "hook", ""));
+    assert!(!is_ccworld_command("/opt/ccworld statusline", "hook", ""));
+    assert!(!is_ccworld_command("/opt/ccworld", "hook", ""));
+    assert!(!is_ccworld_command("", "hook", ""));
+    assert!(!is_ccworld_command("'' hook", "hook", ""));
+    assert!(!is_ccworld_command("/opt/ccworld hook 'open", "hook", ""));
+}
+
+#[test]
+fn is_ccworld_command_also_accepts_the_given_binary_under_any_name() {
+    assert!(is_ccworld_command("'/opt/ccw' hook", "hook", "/opt/ccw"));
+    assert!(!is_ccworld_command("'/opt/ccw' hook", "hook", "/opt/other"));
+    assert!(!is_ccworld_command("'/opt/ccw' hook", "hook", ""));
+    assert!(!is_ccworld_command(
+        "'/opt/ccw' hook",
+        "statusline",
+        "/opt/ccw"
+    ));
+    let wrapped = statusline_command("/opt/ccw", Some("echo hi"));
+    assert_eq!(
+        original_statusline(&wrapped, "/opt/ccw"),
+        Some(Some("echo hi".to_string()))
+    );
+    assert_eq!(original_statusline(&wrapped, ""), None);
 }
 
 #[test]
@@ -353,42 +374,52 @@ fn a_command_splits_into_all_its_words_however_short() {
 fn statusline_with_pipes_and_quotes_round_trips() {
     let original = r#"echo "a | b" | sed 's/x/y/' ; echo it's"#;
     let cmd = statusline_command(EXE, Some(original));
-    assert_eq!(original_statusline(&cmd), Some(Some(original.to_string())));
     assert_eq!(
-        original_statusline(&statusline_command(EXE, None)),
+        original_statusline(&cmd, EXE),
+        Some(Some(original.to_string()))
+    );
+    assert_eq!(
+        original_statusline(&statusline_command(EXE, None), EXE),
         Some(None)
     );
-    assert_eq!(original_statusline("echo hi"), None);
-    assert_eq!(original_statusline("/o/ccworld statusline extra"), None);
-    assert_eq!(original_statusline("/o/ccworld hook"), None);
+    assert_eq!(original_statusline("echo hi", EXE), None);
     assert_eq!(
-        original_statusline("/o/ccworld statusline -- a b"),
+        original_statusline("/o/ccworld statusline extra", EXE),
+        None
+    );
+    assert_eq!(original_statusline("/o/ccworld hook", EXE), None);
+    assert_eq!(
+        original_statusline("/o/ccworld statusline -- a b", EXE),
         Some(Some("a b".to_string()))
     );
-    assert_eq!(original_statusline("/o/ccworld statusline --"), Some(None));
-    assert_eq!(original_statusline("/o/ccworld statusline x y"), None);
+    assert_eq!(
+        original_statusline("/o/ccworld statusline --", EXE),
+        Some(None)
+    );
+    assert_eq!(original_statusline("/o/ccworld statusline x y", EXE), None);
 }
 
 #[test]
 fn hooks_installed_needs_every_event() {
-    assert!(!hooks_installed(&json("{}")));
+    assert!(!hooks_installed(&json("{}"), ""));
     let mut full = installed("{}", false);
-    assert!(hooks_installed(&full));
+    assert!(hooks_installed(&full, ""));
     full.get_mut("hooks").unwrap().remove("PreToolUse");
-    assert!(!hooks_installed(&full));
+    assert!(!hooks_installed(&full, ""));
 }
 
 #[test]
 fn disable_all_hooks_means_hooks_are_not_installed() {
     let mut full = installed("{}", false);
-    assert!(hooks_installed(&full));
+    assert!(hooks_installed(&full, ""));
     assert!(full.set("disableAllHooks", Value::Bool(false)));
-    assert!(hooks_installed(&full));
+    assert!(hooks_installed(&full, ""));
     assert!(full.set("disableAllHooks", Value::Bool(true)));
-    assert!(!hooks_installed(&full));
+    assert!(!hooks_installed(&full, ""));
     let dir = TempDir::new("settings");
     assert!(!read_hooks_installed(
-        &dir.write("off.json", &full.to_pretty())
+        &dir.write("off.json", &full.to_pretty()),
+        ""
     ));
 }
 
@@ -396,94 +427,16 @@ fn disable_all_hooks_means_hooks_are_not_installed() {
 fn read_hooks_installed_reads_the_file_within_the_cap() {
     let dir = TempDir::new("settings");
     let text = installed("{}", false).to_pretty();
-    assert!(read_hooks_installed(&dir.write("ok.json", &text)));
-    assert!(!read_hooks_installed(&dir.write("bad.json", "{")));
-    assert!(!read_hooks_installed(&dir.path().join("missing.json")));
+    assert!(read_hooks_installed(&dir.write("ok.json", &text), ""));
+    assert!(!read_hooks_installed(&dir.write("bad.json", "{"), ""));
+    assert!(!read_hooks_installed(&dir.path().join("missing.json"), ""));
     let link = dir.path().join("zero.json");
     std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
-    assert!(!read_hooks_installed(&link));
+    assert!(!read_hooks_installed(&link, ""));
     let pad = |extra: usize| {
         let spaces = " ".repeat(usize::try_from(MAX_SETTINGS).unwrap() - text.len() + extra);
         format!("{text}{spaces}")
     };
-    assert!(read_hooks_installed(&dir.write("exact.json", &pad(0))));
-    assert!(!read_hooks_installed(&dir.write("over.json", &pad(1))));
-}
-
-/// The matcher of every group of `event` that holds a ccworld hook.
-fn matchers_of_ours(v: &Value, event: &str) -> Vec<Option<String>> {
-    let groups = v.get("hooks").and_then(|h| h.get(event)).unwrap();
-    let ours = |g: &&Value| {
-        let hs = g.get("hooks").and_then(Value::as_array).unwrap();
-        hs.iter().any(is_ours)
-    };
-    let matcher = |g: &Value| g.get("matcher").and_then(Value::as_str).map(str::to_string);
-    let groups = groups.as_array().unwrap();
-    groups.iter().filter(ours).map(matcher).collect()
-}
-
-const OURS: &str =
-    r#"{"type":"command","command":"'/opt/ccworld' hook","async":true,"timeout":10}"#;
-
-#[test]
-fn install_moves_a_handler_out_of_a_group_with_the_wrong_matcher() {
-    let mine = r#"{"type":"command","command":"mine"}"#;
-    let post = format!(r#""PostToolUse":[{{"matcher":"Bash","hooks":[{mine},{OURS}]}}]"#);
-    let pre = format!(r#""PreToolUse":[{{"matcher":"AskUserQuestion","hooks":[{OURS}]}}]"#);
-    let before = format!(r#"{{"hooks":{{{post},{pre}}}}}"#);
-    let (out, log) = inst(&json(&before), EXE, false);
-    let (post_note, pre_note) = (
-        "move hook PostToolUse: '/opt/ccworld' hook (async, 10 s timeout)",
-        "move hook PreToolUse: '/opt/ccworld' hook (async, 10 s timeout)",
-    );
-    let moves: Vec<_> = log.iter().filter(|l| l.starts_with("move")).collect();
-    assert!(moves.contains(&&post_note.to_string()), "{log:?}");
-    assert!(moves.contains(&&pre_note.to_string()), "{log:?}");
-    assert_eq!(moves.len(), 2, "{log:?}");
-    assert_eq!(matchers_of_ours(&out, "PostToolUse"), [None]);
-    let pre = matchers_of_ours(&out, "PreToolUse");
-    assert_eq!(pre, [Some("AskUserQuestion|ExitPlanMode".to_string())]);
-    let post = out.get("hooks").unwrap().get("PostToolUse").unwrap();
-    let first = &post.as_array().unwrap()[0];
-    assert_eq!(first.get("matcher").unwrap().as_str(), Some("Bash"));
-    assert_eq!(first.get("hooks").unwrap().as_array().unwrap().len(), 1);
-    let (again, log) = inst(&out, EXE, false);
-    assert_eq!(again, out);
-    assert_eq!(log, Vec::<String>::new());
-}
-
-#[test]
-fn a_catch_all_matcher_counts_as_no_matcher() {
-    for matcher in [r#""matcher":"","#, r#""matcher":"*","#, ""] {
-        let before = format!(r#"{{"hooks":{{"Stop":[{{{matcher}"hooks":[{OURS}]}}]}}}}"#);
-        let full = inst(&json(&before), EXE, false).0;
-        let (out, log) = inst(&full, EXE, false);
-        assert_eq!(out, full, "{matcher}");
-        assert_eq!(log, Vec::<String>::new(), "{matcher}");
-        let stop = out.get("hooks").unwrap().get("Stop").unwrap();
-        assert_eq!(stop.as_array().unwrap().len(), 1, "{matcher}");
-    }
-}
-
-#[test]
-fn a_copy_under_the_wrong_matcher_beside_a_right_one_is_removed_and_logged() {
-    let mine = r#"{"type":"command","command":"mine"}"#;
-    let wrong = format!(r#"{{"hooks":[{OURS}]}}"#);
-    let right = format!(r#"{{"matcher":"Bash","hooks":[{mine},{OURS}]}}"#);
-    let before = json(&format!(
-        r#"{{"hooks":{{"PostToolUse":[{wrong},{right}]}}}}"#
-    ));
-    let (full, log) = inst(&before, EXE, false);
-    assert_eq!(matchers_of_ours(&full, "PostToolUse").len(), 1);
-    let removed = "remove hook PostToolUse: '/opt/ccworld' hook (a copy under another matcher)";
-    assert!(log.iter().any(|l| l == removed), "{log:?}");
-}
-
-#[test]
-fn hooks_under_the_wrong_matcher_do_not_count_as_installed() {
-    let mut full = installed("{}", false);
-    assert!(hooks_installed(&full));
-    let pre = format!(r#"[{{"matcher":"AskUserQuestion","hooks":[{OURS}]}}]"#);
-    assert!(full.get_mut("hooks").unwrap().set("PreToolUse", json(&pre)));
-    assert!(!hooks_installed(&full));
+    assert!(read_hooks_installed(&dir.write("exact.json", &pad(0)), ""));
+    assert!(!read_hooks_installed(&dir.write("over.json", &pad(1)), ""));
 }
