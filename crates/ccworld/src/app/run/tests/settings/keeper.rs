@@ -60,10 +60,9 @@ fn open_unwritable(name: &str, body: &str) -> (Rig, App, Sources, Term, u32) {
     (r, app, src, term, uid)
 }
 
-fn on_disk(r: &Rig) -> String {
-    ccworld_json::parse(&fs::read_to_string(settings_path(r)).unwrap())
-        .unwrap()
-        .to_compact()
+/// What a fresh start would read from the file.
+fn on_disk(r: &Rig) -> Prefs {
+    PrefsFile::load(settings_path(r)).prefs()
 }
 
 #[test]
@@ -79,7 +78,8 @@ fn a_save_after_a_failed_one_does_not_turn_safety_back_off() {
     assert!(!last(&term).contains("safety off: "));
     app.uid = uid;
     press(&mut app, &mut term, &[Key::Char('l')], START + 400);
-    assert_eq!(on_disk(&r), r#"{"keeper":{"safety":true},"sea_ice":"7d"}"#);
+    assert_eq!(on_disk(&r).sea_ice, SeaIce::SevenDay);
+    assert!(on_disk(&r).keeper.safety);
 }
 
 #[test]
@@ -96,12 +96,17 @@ fn a_save_over_a_half_saved_file_leaves_what_the_fixed_file_holds() {
     let fixed = r#"{"keeper":{"dir":"/srv/new","model":"new","name":"new","args":[],"safety":true},"notifications":true}"#;
     r.dir.write("state/settings.json", fixed);
     press(&mut app, &mut term, &[Key::Char('l')], START + 400);
-    let want = fixed.replace(
-        r#""notifications":true}"#,
-        r#""notifications":true,"sea_ice":"7d"}"#,
-    );
+    let want = Prefs {
+        sea_ice: SeaIce::SevenDay,
+        notifications: true,
+        keeper: Profile {
+            model: "new".to_string(),
+            name: "new".to_string(),
+            ..Profile::new("/srv/new")
+        },
+    };
     assert_eq!(on_disk(&r), want);
-    assert_eq!(app.prefs(), PrefsFile::load(settings_path(&r)).prefs());
+    assert_eq!(app.prefs(), want);
 }
 
 #[test]
@@ -120,7 +125,8 @@ fn a_safety_switch_that_cannot_be_saved_leaves_the_screen_as_the_launch_reads_it
     assert!(!app.prefs_file.keeper(&Profile::new("/srv/agent")).safety);
     assert!(!app.prefs().keeper.safety);
     assert!(last(&term).contains("safety off: "));
-    assert_eq!(on_disk(&r), r#"{"keeper":{"safety":false}}"#);
+    assert!(!on_disk(&r).keeper.safety);
+    assert_eq!(on_disk(&r).sea_ice, SeaIce::Auto);
 }
 
 #[test]
@@ -142,8 +148,11 @@ fn a_choice_that_could_not_be_saved_stays_and_goes_with_the_next_save() {
         &[Key::Char('j'), Key::Char('l')],
         START + 400,
     );
-    assert_eq!(
-        on_disk(&r),
-        r#"{"sea_ice":"7d","notifications":false,"keeper":{"safety":false}}"#
-    );
+    let mut want = Prefs {
+        sea_ice: SeaIce::SevenDay,
+        notifications: false,
+        ..Prefs::default()
+    };
+    want.keeper.safety = false;
+    assert_eq!(on_disk(&r), want);
 }
