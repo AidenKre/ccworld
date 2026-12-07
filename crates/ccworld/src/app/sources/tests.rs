@@ -322,6 +322,36 @@ fn a_hook_transcript_path_with_emoji_and_combining_marks_is_read() {
 }
 
 #[test]
+fn a_hook_path_for_a_session_that_is_not_live_is_not_held() {
+    let r = rig();
+    r.session(12, "s2", false);
+    let odd = r.paths.projects_dir().join("custom/ghost.jsonl");
+    Rig::reply(&odd, "ghost");
+    r.event("ghost", "Start", None);
+    r.event("s2", "Start", None);
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    // The event files are known by now and the file interval has not passed, so no transcript
+    // pass prunes: only the note itself can keep the path out.
+    r.event("ghost", "Start", Some(odd.to_str().unwrap()));
+    r.event("s2", "Start", Some(odd.to_str().unwrap()));
+    assert_eq!(s.poll(NOW + 10).events.len(), 2);
+    assert_eq!(s.cache_sizes().0, 0);
+}
+
+#[test]
+fn a_hook_path_for_a_live_session_is_held() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let odd = r.paths.projects_dir().join("custom/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    r.event("s1", "Start", Some(odd.to_str().unwrap()));
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    assert_eq!(s.cache_sizes().0, 1);
+}
+
+#[test]
 fn a_hook_path_outside_the_projects_directory_is_ignored() {
     let r = rig();
     r.session(11, "s1", true);
