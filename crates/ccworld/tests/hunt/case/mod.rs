@@ -282,7 +282,6 @@ impl Case {
         self.observe(at);
         let ice_moved = self.oracle.ice_moved();
         let known = self.oracle.known();
-        self.watch.settings_open(self.app.settings_open());
         self.watch.all_focused(self.term.focus == FocusMode::Own);
         let verdict = self.watch.check(&Tick {
             writes: &self.term.writes[self.fed..],
@@ -481,6 +480,8 @@ mod agree;
 mod agree_names;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod resize_tests;
 #[cfg(test)]
 mod seeds;
 #[cfg(test)]

@@ -1,5 +1,7 @@
 //! Tests for `settings`: pure edits on parsed values, and the capped read in a `TempDir`.
 
+mod matchers;
+
 use super::*;
 use crate::testutil::TempDir;
 use ccworld_json::parse;
@@ -391,6 +393,21 @@ fn hooks_installed_needs_every_event() {
     assert!(hooks_installed(&full, ""));
     full.get_mut("hooks").unwrap().remove("PreToolUse");
     assert!(!hooks_installed(&full, ""));
+}
+
+#[test]
+fn disable_all_hooks_means_hooks_are_not_installed() {
+    let mut full = installed("{}", false);
+    assert!(hooks_installed(&full, ""));
+    assert!(full.set("disableAllHooks", Value::Bool(false)));
+    assert!(hooks_installed(&full, ""));
+    assert!(full.set("disableAllHooks", Value::Bool(true)));
+    assert!(!hooks_installed(&full, ""));
+    let dir = TempDir::new("settings");
+    assert!(!read_hooks_installed(
+        &dir.write("off.json", &full.to_pretty()),
+        ""
+    ));
 }
 
 #[test]

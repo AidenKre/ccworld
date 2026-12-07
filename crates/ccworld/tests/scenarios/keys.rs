@@ -76,13 +76,14 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `lantern` is top and left, `anchorage` middle and `harbour`
-/// right and low; rows are (from, right, left, up, down).
+/// the edges. In this layout `anchorage` is leftmost, `harbour` is in the
+/// middle and low, and `lantern` is rightmost and top; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
         ("lantern", "anchorage", "harbour", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        // Left wraps to the ship nearest in row (harbour), not the farthest along (lantern).
+        ("anchorage", "harbour", "harbour", "lantern", "harbour"),
         ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
@@ -268,6 +269,10 @@ fn rename_takes_q_as_a_letter_and_esc_and_ctrl_c_cancel_before_a_second_ctrl_c_q
 /// that act on the map, the settings screen and the editor.
 const PASTED: &[u8] = b"api\nquux q\r s r \x03 q";
 
+/// Pasted text for the editor: newlines, Ctrl-C, and escape sequences that would be an arrow and
+/// a lone Esc if they were read as keys.
+const EDITED: &[u8] = b"api\nquux\r\x03 \x1b[Az\x1b q";
+
 /// Reads `chunks` through the real decoder, one read each, and queues what it gives.
 fn read(w: &mut World, d: &mut Decoder, chunks: &[&[u8]]) {
     for chunk in chunks {
@@ -275,9 +280,9 @@ fn read(w: &mut World, d: &mut Decoder, chunks: &[&[u8]]) {
     }
 }
 
-/// The paste bytes of `PASTED` cut into reads at every offset in `cuts`.
-fn pasted_in_reads(cuts: &[usize]) -> Vec<Vec<u8>> {
-    let all = [b"\x1b[200~", PASTED, b"\x1b[201~"].concat();
+/// The paste bytes of `text` cut into reads at every offset in `cuts`.
+fn pasted_in_reads(text: &[u8], cuts: &[usize]) -> Vec<Vec<u8>> {
+    let all = [b"\x1b[200~", text, b"\x1b[201~"].concat();
     let mut at = 0;
     let mut reads = Vec::new();
     for &cut in cuts.iter().chain(&[all.len()]) {
@@ -288,20 +293,27 @@ fn pasted_in_reads(cuts: &[usize]) -> Vec<Vec<u8>> {
     reads
 }
 
+/// Feeds the paste of `text` cut at `cuts` to the app, a tick after each read.
+fn paste(w: &mut World, text: &[u8], cuts: &[usize]) {
+    let mut d = Decoder::new();
+    for bytes in pasted_in_reads(text, cuts) {
+        read(w, &mut d, &[&bytes]);
+        w.advance(100);
+    }
+    w.advance(1_000);
+}
+
 /// R44: text pasted on the map does nothing: no quit, no settings, no editor, no selection.
 #[test]
 fn pasted_text_on_the_map_changes_nothing() {
     for cuts in [vec![], vec![3, 12, 30], (1..40).collect()] {
         let mut w = three();
         let before = chosen(&w);
-        let mut d = Decoder::new();
-        let reads = pasted_in_reads(&cuts);
-        let reads: Vec<&[u8]> = reads.iter().map(Vec::as_slice).collect();
-        read(&mut w, &mut d, &reads);
-        w.advance(1_000);
+        paste(&mut w, PASTED, &cuts);
         assert!(!w.app.quit_requested(), "{cuts:?}");
         assert!(w.term.screen.find("sea ice follows").is_none());
         assert!(w.term.screen.find("Enter save").is_none());
+        assert!(!w.row(PANEL_ROW + 1).contains("rename "));
         assert_eq!(chosen(&w), before);
         w.press(Key::Char('s'));
         w.advance(1_000);
@@ -318,10 +330,7 @@ fn pasted_text_in_the_settings_screen_changes_nothing() {
     w.advance(2_000);
     w.press(Key::Char('s'));
     w.advance(1_000);
-    let mut d = Decoder::new();
-    let reads = pasted_in_reads(&[]);
-    read(&mut w, &mut d, &[&reads[0]]);
-    w.advance(1_000);
+    paste(&mut w, PASTED, &[]);
     w.shows("sea ice follows");
     assert!(!w.app.quit_requested());
     // The paste's `q` did not close the screen; a typed one does.
@@ -331,10 +340,8 @@ fn pasted_text_in_the_settings_screen_changes_nothing() {
     assert!(!w.app.quit_requested());
 }
 
-/// R44: text pasted in the rename editor is not typed and does not save, cancel or quit; the
-/// editor holds what it held, even when the paste arrives in pieces.
-#[test]
-fn pasted_text_in_the_rename_editor_changes_nothing() {
+/// A world with the editor open on `harbour` and `x` typed, which gives `harbourx`.
+fn editing() -> World {
     let mut w = World::new("idle", start() - 5_000, true);
     w.know(&[("harbour", State::Idle, true)]);
     w.tick_at(start());
@@ -342,19 +349,104 @@ fn pasted_text_in_the_rename_editor_changes_nothing() {
     w.press(Key::Char('r'));
     w.press(Key::Char('x'));
     w.advance(1_000);
-    let editor = w.row(PANEL_ROW + 1);
-    assert!(editor.contains("rename harbour: harbourx"), "{editor}");
-    let mut d = Decoder::new();
-    let reads = pasted_in_reads(&[5, 9, 31]);
-    for read_bytes in &reads {
-        read(&mut w, &mut d, &[read_bytes]);
-        w.advance(100);
-    }
+    w.sees(PANEL_ROW + 1, "rename harbour: harbourx");
+    w
+}
+
+/// Presses Enter in the editor; the panel then names the session `name`, which the rules are told.
+fn saves_as(w: &mut World, name: &str) {
+    w.know_when(
+        PANEL_ROW,
+        &format!("{name} ──"),
+        &[(name, State::Idle, true)],
+    );
+    w.press(Key::Enter);
     w.advance(1_000);
-    assert_eq!(w.row(PANEL_ROW + 1), editor);
+}
+
+/// R44: text pasted in the rename editor is inserted at the end as typed characters, with the
+/// newlines, Ctrl-C and escape bytes left out; it does not save, cancel or quit, wherever the
+/// reads end.
+#[test]
+fn pasted_text_in_the_rename_editor_is_inserted_without_control_characters() {
+    for cuts in [vec![], vec![5, 9, 31], (1..40).collect()] {
+        let mut w = editing();
+        paste(&mut w, EDITED, &cuts);
+        w.sees(PANEL_ROW + 1, "rename harbour: harbourxapiquux [Az q");
+        assert!(!w.app.quit_requested(), "{cuts:?}");
+        assert_eq!(w.names_on_disk().get(SID), None);
+        saves_as(&mut w, "harbourxapiquux [Az q");
+        assert_eq!(
+            w.names_on_disk().get(SID),
+            Some("harbourxapiquux [Az q"),
+            "{cuts:?}"
+        );
+    }
+}
+
+/// R44: a paste longer than the room left in the editor fills it to its 24-cell cap and the rest is
+/// dropped, not typed afterwards and not kept for the next key.
+#[test]
+fn a_paste_longer_than_the_editor_fills_it_to_the_cap_and_drops_the_rest() {
+    let long = b"abcdefghijklmnopqrstuvwxyz\nq r s 0123456789";
+    for cuts in [vec![], vec![7, 20], (1..48).collect()] {
+        let mut w = editing();
+        paste(&mut w, long, &cuts);
+        w.sees(PANEL_ROW + 1, "rename harbour: harbourxabcdefghijklmnop");
+        assert!(w.term.screen.find("harbourxabcdefghijklmnopq").is_none());
+        assert!(!w.app.quit_requested(), "{cuts:?}");
+        w.press(Key::Char('z'));
+        w.advance(1_000);
+        assert!(w.term.screen.find("harbourxabcdefghijklmnopz").is_none());
+        saves_as(&mut w, "harbourxabcdefghijklmnop");
+        assert_eq!(
+            w.names_on_disk().get(SID),
+            Some("harbourxabcdefghijklmnop"),
+            "{cuts:?}"
+        );
+    }
+}
+
+/// R44: a paste whose end marker has not come types nothing into the editor yet.
+#[test]
+fn an_unfinished_paste_inserts_nothing_in_the_editor() {
+    let mut w = editing();
+    let mut d = Decoder::new();
+    read(&mut w, &mut d, &[b"\x1b[200~abc def"]);
+    w.advance(1_000);
+    assert!(w.term.screen.find("harbourxabc").is_none());
     assert!(!w.app.quit_requested());
     assert_eq!(w.names_on_disk().get(SID), None);
-    w.press(Key::Esc);
+}
+
+/// R43, R35: the 12-ship cap leaves out another ship, not the one being renamed, so the editor
+/// stays open and Enter saves the text against the ship it names.
+#[test]
+fn a_rename_of_a_ship_the_cap_would_drop_keeps_it_in_view() {
+    let mut w = World::new("idle", start() - 60_000, true);
+    let names: Vec<String> = (1..12).map(|n| format!("pier{n:02}")).collect();
+    for (n, name) in (1_u32..).zip(&names) {
+        w.other_session(100 + n, &sid(n), name, "idle", start() - 5_000);
+    }
+    let mut fleet = vec![("harbour", State::Idle, false)];
+    fleet.extend(names.iter().map(|n| (n.as_str(), State::Idle, false)));
+    w.know(&fleet);
+    w.tick_at(start());
+    w.advance(10_000);
+    // Ships first seen together tie on idle time, so the cap would drop the first in the list;
+    // the selection starts there too.
+    w.press(Key::Char('r'));
     w.advance(1_000);
-    assert_eq!(w.names_on_disk().get(SID), None);
+    w.sees(PANEL_ROW + 1, "rename pier01: ");
+    w.press(Key::Char('x'));
+    w.other_session(200, &sid(50), "newcomer", "idle", w.now.get());
+    fleet.push(("newcomer", State::Idle, false));
+    w.know_when(0, "13 sessions", &fleet);
+    w.event();
+    w.advance(10_000);
+    w.sees(0, "13 sessions");
+    w.sees(PANEL_ROW + 1, "rename pier01: pier01x");
+    w.press(Key::Enter);
+    w.advance(1_000);
+    assert_eq!(w.names_on_disk().get(&sid(1)), Some("pier01x"));
 }

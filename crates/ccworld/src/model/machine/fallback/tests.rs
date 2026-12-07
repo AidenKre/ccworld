@@ -1,4 +1,8 @@
+mod lifted;
 mod once;
+mod pending;
+mod waiting;
+mod waits;
 
 use std::path::PathBuf;
 
@@ -21,7 +25,7 @@ fn status(s: &str) -> Option<SessionStatus> {
     match s {
         "busy" => Some(SessionStatus::Busy),
         "idle" => Some(SessionStatus::Idle),
-        "waiting" => Some(SessionStatus::Other),
+        "waiting" => Some(SessionStatus::Waiting),
         "-" => None,
         _ => panic!("unknown status {s}"),
     }
@@ -58,6 +62,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
             "i" => e.tool_use_id = v,
             "a" => e.agent_id = v,
             "e" => e.error = v,
+            "s" => e.source = v,
             _ => panic!("unknown key {k}"),
         }
     }
@@ -137,6 +142,7 @@ fn run(start: &str, polls: &[&str]) -> (Tracker, Vec<Transition>) {
 fn reason(s: &str) -> BlockReason {
     match s {
         "question" => BlockReason::Question,
+        "waiting" => BlockReason::Waiting,
         tool => BlockReason::Permission {
             tool: tool.to_owned(),
         },
@@ -438,16 +444,16 @@ busy: with hooks, busy to idle is not Done
 busy: with hooks, a turn end is not Done
   3000 busy 1000 | 1000 UserPromptSubmit | end=2000
   => working | | -
-busy: a hookless turn stays working while the file says waiting
+busy: a hookless turn is blocked while the file says waiting
   1000 busy 1000
   2000 waiting 2000
-  => working | | -
+  => blocked:waiting:2000 | blocked:waiting:2000 | -
 busy: a hookless turn ends Done at the idle that follows a waiting spell
   1000 busy 1000
   2000 waiting 2000
   3000 busy 3000
   4000 idle 4000
-  => done:4000 | | -
+  => done:4000 | blocked:waiting:2000 | -
 busy: a real approval order, pre-tool then permission request, blocks as a question
   1000 busy 1000 | 900 PreToolUse t=AskUserQuestion i=u1, 1000 PermissionRequest t=AskUserQuestion
   2000 waiting 2000
@@ -488,10 +494,4 @@ fn a_busy_turn_without_hooks_starts_at_the_status_change() {
     assert_eq!(t.turn_started_ms(), Some(1500));
     let (t, _) = run("busy", &["2000 busy -"]);
     assert_eq!(t.turn_started_ms(), Some(2000));
-}
-
-#[test]
-fn the_waits_are_a_minute_and_five_seconds() {
-    assert_eq!(RATE_LIMIT_SILENCE_MS, 60_000);
-    assert_eq!(IDLE_FALLBACK_MS, 5_000);
 }

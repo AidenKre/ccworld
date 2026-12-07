@@ -9,6 +9,8 @@ use crate::testutil::TempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
+mod notes;
+
 struct Fixture {
     dir: TempDir,
     paths: Paths,
