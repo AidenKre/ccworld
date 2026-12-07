@@ -14,8 +14,9 @@ use crate::procs::alive;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-/// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second.
-pub type Probe = Box<dyn FnMut(&[u32], u64) -> BTreeMap<u32, u64>>;
+/// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second, or `None`
+/// when the probe itself failed and so says nothing about any process.
+pub type Probe = Box<dyn FnMut(&[u32], u64) -> Option<BTreeMap<u32, u64>>>;
 
 /// Milliseconds between liveness probes when each costs a `ps`.
 pub const LIVENESS_MS_PS: u64 = 10_000;
@@ -23,11 +24,14 @@ pub const LIVENESS_MS_PS: u64 = 10_000;
 pub const LIVENESS_MS_PROC: u64 = 1_000;
 
 /// Milliseconds between reads of the session directory and the transcripts.
-const FILES_MS: u64 = 1_000;
+pub const FILES_MS: u64 = 1_000;
 /// Milliseconds between the usage, hooks flag and point jobs.
-const SLOW_MS: u64 = 5_000;
+pub const SLOW_MS: u64 = 5_000;
 /// Milliseconds between prunes of old state files.
 const PRUNE_MS: u64 = 60_000;
+/// Probes in a row that may fail before the last answer is given up on: `ps` that hangs on
+/// every call must not keep a dead session on screen for ever (R10).
+const PROBE_FAILURE_LIMIT: u32 = 3;
 /// Bytes of each event file replayed at start.
 const EVENT_REPLAY: u64 = 1 << 20;
 /// Bytes of each transcript replayed when it is first followed.
@@ -72,6 +76,8 @@ pub struct Sources {
     alive: BTreeSet<u32>,
     /// Finds process start times.
     probe: Probe,
+    /// How many probes in a row failed to run.
+    probe_failures: u32,
     /// True when a probe is as cheap as reading `/proc`.
     cheap_probe: bool,
     /// The slow jobs.
@@ -105,6 +111,7 @@ impl Sources {
             files: Vec::new(),
             alive: BTreeSet::new(),
             probe,
+            probe_failures: 0,
             cheap_probe,
             slow,
             files_at: None,
@@ -141,9 +148,14 @@ impl Sources {
         let events = self.events.poll(now_ms, &live);
         for e in &events {
             force_probe |= e.event == "SessionEnd";
-            self.note_transcript_path(&e.session_id, e.transcript_path.as_deref());
         }
         self.probe_liveness(now_ms, force_probe);
+        // After the probe: before it `alive` can still be empty, and a path held for a session
+        // that is not live would outlive it (R60: structures bounded by live sessions).
+        let live = self.live_ids();
+        for e in events.iter().filter(|e| live.contains(&e.session_id)) {
+            self.note_transcript_path(&e.session_id, e.transcript_path.as_deref());
+        }
         let mut transcripts = BTreeMap::new();
         if files_due || force_probe {
             self.follow_transcripts(now_ms, &mut transcripts);
@@ -192,6 +204,16 @@ impl Sources {
         self.probe_at = Some(now_ms);
         let pids: Vec<u32> = self.files.iter().map(|f| f.pid).collect();
         let starts = (self.probe)(&pids, now_ms / 1000);
+        // A probe that could not run says nothing about any pid, so the last answer stands
+        // for a few tries; past the limit nothing is known and no session is shown.
+        let Some(starts) = starts else {
+            self.probe_failures = self.probe_failures.saturating_add(1);
+            if self.probe_failures >= PROBE_FAILURE_LIMIT {
+                self.alive.clear();
+            }
+            return;
+        };
+        self.probe_failures = 0;
         let wanted: Vec<(u32, Option<u64>)> = self
             .files
             .iter()
@@ -283,9 +305,15 @@ impl Sources {
                 .collect();
             self.points = self.slow.points(&queries, now_ms);
         }
+        // While a probe is failing, `alive` is stale or dropped, and no answer says a session
+        // is dead: every session whose file is still on disk keeps its events, however old.
         if due(self.prune_at, now_ms, PRUNE_MS) {
             self.prune_at = Some(now_ms);
-            let keep = self.live_ids();
+            let keep = if self.probe_failures > 0 {
+                self.files.iter().map(|f| f.session_id.clone()).collect()
+            } else {
+                self.live_ids()
+            };
             self.slow.prune(&keep, now_ms);
         }
     }

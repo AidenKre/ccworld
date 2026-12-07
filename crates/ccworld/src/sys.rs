@@ -50,10 +50,26 @@ pub fn read_capped_bytes(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
 }
 
 fn read_regular(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+    read_regular_after_stat(path, max, || {})
+}
+
+/// `read_regular`, running `between` after the type check and before the open: the window in
+/// which another user can swap the path for a FIFO.
+fn read_regular_after_stat(
+    path: &Path,
+    max: u64,
+    between: impl FnOnce(),
+) -> io::Result<Option<Vec<u8>>> {
     if !fs::metadata(path)?.is_file() {
         return Ok(None);
     }
-    read_up_to(&mut File::open(path)?, max)
+    between();
+    // The check above can be stale by now, so the open must not block and the type is checked
+    // again on the handle.
+    match open_regular(path)? {
+        Some(mut file) => read_up_to(&mut file, max),
+        None => Ok(None),
+    }
 }
 
 /// `O_NONBLOCK` as `open(2)` takes it: 0o4000 in Linux's `fcntl.h`, 0x4 in macOS's
@@ -179,7 +195,7 @@ fn wait_until(child: &mut Child, end: Instant) -> io::Result<ExitStatus> {
 }
 
 /// Creates `path` and its missing parents with mode 0700, then checks that `path` is a real
-/// directory (not a link), owned by `uid` and writable by nobody else, and that every
+/// directory (not a link), owned by `uid` and closed to group and others, and that every
 /// directory above it (after resolving links) belongs to `uid` or root and is writable by
 /// nobody else unless it is sticky, as `/tmp` is.
 ///
@@ -193,15 +209,20 @@ pub fn ensure_private_dir(path: &Path, uid: u32) -> io::Result<()> {
         .create(path)?;
     let meta = fs::symlink_metadata(path)?;
     let problem = if !meta.file_type().is_dir() {
-        "is not a directory"
+        "is not a directory".to_string()
     } else if meta.uid() != uid {
-        "belongs to another user"
-    } else if meta.mode() & 0o022 != 0 {
-        "can be written by other users"
+        "belongs to another user".to_string()
+    } else if meta.mode() & 0o077 != 0 {
+        // The user can fix this one themselves, and the hook and status line paths show
+        // nothing of the error, so say how.
+        format!(
+            "can be read or written by other users (chmod 700 {})",
+            path.display()
+        )
     } else {
         return check_ancestors(path, uid);
     };
-    Err(denied(path, problem))
+    Err(denied(path, &problem))
 }
 
 /// Checks every directory above `path`, so that nobody else can move `path` away and put a

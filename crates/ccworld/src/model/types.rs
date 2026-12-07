@@ -21,6 +21,9 @@ pub enum BlockReason {
     Question,
     /// Waiting for approval of a plan.
     Plan,
+    /// Waiting on the person for a reason the session file does not give: only its `waiting`
+    /// status says so.
+    Waiting,
 }
 
 /// What a session is doing now.
@@ -245,6 +248,18 @@ pub enum Transition {
         /// When, in milliseconds.
         since_ms: u64,
     },
+}
+
+impl Transition {
+    /// When the transition happened, in milliseconds.
+    #[must_use]
+    pub fn since_ms(&self) -> u64 {
+        match self {
+            Transition::Blocked { since_ms, .. }
+            | Transition::Errored { since_ms, .. }
+            | Transition::PlanLimitHit { since_ms, .. } => *since_ms,
+        }
+    }
 }
 
 /// Everything read from outside in one poll.

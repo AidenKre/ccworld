@@ -356,10 +356,57 @@ fn every_kept_string_is_cleaned() {
         note: Some("n".to_string()),
         error: Some("e".to_string()),
         source: Some("s".to_string()),
-        transcript_path: Some("/srv/[2Ja".to_string()),
+        transcript_path: None,
         ..base("Stop")
     };
     assert_eq!(got, want);
+}
+
+#[test]
+fn a_transcript_path_with_a_control_character_is_dropped_not_altered() {
+    let text = concat!(
+        r#"{"session_id":"s1","transcript_path":"/p/a\u0001b.jsonl","#,
+        r#""hook_event_name":"Stop"}"#
+    );
+    assert_eq!(read(text).transcript_path, None);
+}
+
+#[test]
+fn a_1500_char_transcript_path_reaches_the_event_line_intact() {
+    let path = format!("/p/{}.jsonl", "d".repeat(1500 - 9));
+    assert_eq!(path.chars().count(), 1500);
+    let text =
+        format!(r#"{{"session_id":"s1","transcript_path":"{path}","hook_event_name":"Stop"}}"#);
+    let event = read(&text);
+    assert_eq!(event.transcript_path.as_deref(), Some(path.as_str()));
+    let back = decode(&crate::events::encode(&event)).unwrap();
+    assert_eq!(back.transcript_path, Some(path));
+}
+
+#[test]
+fn a_transcript_path_of_4096_chars_is_kept_and_one_of_4097_is_dropped_not_cut() {
+    let with = |n: usize| {
+        let path = "p".repeat(n);
+        let text =
+            format!(r#"{{"session_id":"s1","transcript_path":"{path}","hook_event_name":"Stop"}}"#);
+        read(&text).transcript_path
+    };
+    assert_eq!(with(4096), Some("p".repeat(4096)));
+    assert_eq!(with(4097), None);
+}
+
+#[test]
+fn the_transcript_path_keeps_emoji_and_combining_marks() {
+    // A path names a file; text cleaning would turn it into one that does not exist.
+    let text = concat!(
+        r#"{"session_id":"s1","transcript_path":"/p/é🙂/é/x.jsonl","#,
+        r#""hook_event_name":"Stop"}"#
+    );
+    let got = read(text);
+    assert_eq!(
+        got.transcript_path.as_deref(),
+        Some("/p/e\u{301}\u{1F642}/\u{e9}/x.jsonl")
+    );
 }
 
 #[test]
@@ -398,3 +445,11 @@ fn a_non_array_background_tasks_counts_as_none() {
 
 mod run;
 mod summaries;
+
+#[test]
+fn is_json_tells_a_parser_refusal_from_a_valid_document() {
+    assert!(is_json(r#"{"session_id":"../x"}"#));
+    assert!(!is_json("{"));
+    let deep = format!("{}0{}", "[".repeat(200), "]".repeat(200));
+    assert!(!is_json(&deep));
+}

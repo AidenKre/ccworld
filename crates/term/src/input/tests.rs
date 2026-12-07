@@ -74,8 +74,46 @@ fn back_tab_split_over_feeds() {
 }
 
 #[test]
-fn escape_then_plain_byte_is_two_keys() {
-    assert_eq!(keys(b"\x1bq"), vec![k(Key::Esc), k(Key::Char('q'))]);
+fn alt_plus_an_ascii_key_is_no_input() {
+    // Alt+q arrives as ESC q in one read; it is neither Esc nor q.
+    assert_eq!(keys(b"\x1bq"), vec![]);
+    assert_eq!(keys(b"\x1br"), vec![]);
+    assert_eq!(keys(b"\x1b "), vec![]);
+    assert_eq!(keys(b"\x1b~"), vec![]);
+    assert_eq!(keys(b"\x1bqq"), vec![k(Key::Char('q'))]);
+}
+
+#[test]
+fn a_control_byte_after_escape_is_its_own_key() {
+    assert_eq!(keys(b"\x1b\x03"), vec![k(Key::Esc), k(Key::CtrlC)]);
+    assert_eq!(keys(b"\x1b\r"), vec![k(Key::Esc), k(Key::Enter)]);
+    assert_eq!(keys(b"\x1b\x7f"), vec![k(Key::Esc), k(Key::Backspace)]);
+}
+
+#[test]
+fn escape_then_a_printable_byte_in_separate_feeds_is_still_alt() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(b"\x1b"), vec![]);
+    assert_eq!(d.feed(b"q"), vec![]);
+}
+
+#[test]
+fn escape_then_escape_or_a_wide_character_keeps_the_escape() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(b"\x1b\x1b"), vec![k(Key::Esc)]);
+    assert_eq!(d.flush(), vec![k(Key::Esc)]);
+    assert_eq!(
+        keys("\x1b\u{e9}".as_bytes()),
+        vec![k(Key::Esc), k(Key::Char('\u{e9}'))]
+    );
+}
+
+#[test]
+fn escape_flushed_alone_then_a_key_is_esc_then_the_key() {
+    let mut d = Decoder::new();
+    assert_eq!(d.feed(b"\x1b"), vec![]);
+    assert_eq!(d.flush(), vec![k(Key::Esc)]);
+    assert_eq!(d.feed(b"q"), vec![k(Key::Char('q'))]);
 }
 
 #[test]
@@ -151,7 +189,7 @@ fn cursor_report_and_focus() {
 #[test]
 fn unknown_sequences_are_consumed() {
     let a = vec![k(Key::Char('a'))];
-    assert_eq!(keys(b"\x1b[200~a"), a);
+    assert_eq!(keys(b"\x1b[199~a"), a);
     assert_eq!(keys(b"\x1b[?25ha"), a);
     assert_eq!(keys(b"\x1b[1\x01a"), a);
 }

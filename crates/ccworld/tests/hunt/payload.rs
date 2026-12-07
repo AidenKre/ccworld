@@ -4,6 +4,8 @@
 //!
 //! Must not know: where the files go or what the app makes of them.
 
+use std::cell::RefCell;
+
 use ccworld::world::rng::Rng;
 
 use super::steps::{Ev, Line, pick};
@@ -43,9 +45,31 @@ pub(crate) fn esc(s: &str) -> String {
     out
 }
 
-/// The id of the session in `slot`.
+thread_local! {
+    /// How many times `/clear` gave the process in each slot a new session id, in this thread's run.
+    static CLEARS: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Forgets every `/clear` of this thread's run: each slot has its first id again.
+pub(crate) fn reset_ids() {
+    CLEARS.with(|c| c.borrow_mut().clear());
+}
+
+/// `/clear` in `slot`: the process keeps its pid and the session gets a new id.
+pub(crate) fn clear_id(slot: u8) {
+    CLEARS.with(|c| {
+        let mut c = c.borrow_mut();
+        let len = c.len().max(usize::from(slot) + 1);
+        c.resize(len, 0);
+        c[usize::from(slot)] += 1;
+    });
+}
+
+/// The id of the session in `slot`: the first of the run until `/clear` ([`clear_id`]), then a
+/// new one each time.
 pub(crate) fn sid(slot: u8) -> String {
-    format!("5e55a0a1-7c3b-4d2e-9f00-0000000000{slot:02}")
+    let clears = CLEARS.with(|c| c.borrow().get(usize::from(slot)).copied().unwrap_or(0));
+    format!("5e55a0a1-7c3b-4d2e-9f00-{clears:04}000000{slot:02}")
 }
 
 /// The process id of the session in `slot`.
@@ -122,6 +146,16 @@ const BASH_B: &str = r#"{"command":"ls /srv/new","description":"List"}"#;
 const ASK: &str = r#"{"questions":[{"question":"Paint it?","header":"Hull","options":[{"label":"Red","description":"warm"}],"multiSelect":false}]}"#;
 const PLAN: &str = r#"{"plan":"1. sail","planFilePath":"/srv/plan.md"}"#;
 
+/// The `tool_use_id` of a result: a question's answer names the question, and the result of
+/// any other tool names a call of its own, as Claude Code's do, so it never answers an open
+/// question (R12, decision 10).
+fn result_id(tool: &str, question: &str) -> String {
+    match tool {
+        "AskUserQuestion" => question.to_string(),
+        _ => format!("{question}_call"),
+    }
+}
+
 /// The models an assistant line may name: three real ones and the one Claude Code writes for
 /// its own messages.
 pub(crate) const MODELS: [&str; 4] = [
@@ -188,6 +222,7 @@ pub(crate) fn hook(
                 "ExitPlanMode" => PLAN,
                 _ => input,
             };
+            let id = result_id(tool, id);
             format!(
                 r#","tool_name":"{tool}","tool_input":{input},"tool_response":{{}},"tool_use_id":"{id}","duration_ms":12"#
             )
@@ -202,6 +237,7 @@ pub(crate) fn hook(
                 "ExitPlanMode" => PLAN,
                 _ => BASH,
             };
+            let id = result_id(tool, id);
             format!(
                 r#","tool_name":"{tool}","tool_input":{input},"tool_response":{{}},"tool_use_id":"{id}","duration_ms":12"#
             )
@@ -381,6 +417,25 @@ mod tests {
                 Some(sid(2).as_str())
             );
         }
+    }
+
+    #[test]
+    fn only_a_questions_answer_carries_the_questions_id() {
+        let id_of = |ev, tool| {
+            let bytes = hook(2, ev, "/t/x.jsonl", tool, "dock", "toolu_q");
+            let v = ccworld_json::parse(std::str::from_utf8(&bytes).unwrap()).unwrap();
+            v.get("tool_use_id")
+                .and_then(ccworld_json::Value::as_str)
+                .map(str::to_string)
+        };
+        let asked = id_of(Ev::Question, "AskUserQuestion");
+        assert_eq!(asked.as_deref(), Some("toolu_q"));
+        assert_eq!(id_of(Ev::Resolve, "AskUserQuestion"), asked);
+        for ev in [Ev::Resolve, Ev::ResolveB, Ev::ResolveSub, Ev::ResolveFail] {
+            let own = id_of(ev, "Bash");
+            assert!(own.is_some() && own != asked, "{ev:?}: {own:?}");
+        }
+        assert_ne!(id_of(Ev::Resolve, "ExitPlanMode"), asked);
     }
 
     #[test]

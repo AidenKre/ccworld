@@ -3,7 +3,7 @@
 //!
 //! Must not know: files, usage, how a change is saved or applied, terminal bytes.
 
-use ccworld_term::{Cell, Frame, Key, Rgb, Style};
+use ccworld_term::{Cell, Frame, Key, MAX_SCALE, Rgb, Style};
 
 use crate::prefs::{Prefs, SeaIce};
 use crate::text::{clean, truncate, width};
@@ -22,8 +22,6 @@ const INNER: usize = (BOX_W - 2 * INSET) as usize;
 const LABEL_W: usize = 16;
 /// The box's background.
 const BG: Rgb = Rgb::new(8, 10, 16);
-/// Shown in place of the box when the frame cannot hold it.
-const TOO_SMALL: &str = "settings: window too small";
 /// The key line.
 const KEYS: &str = "j k move · h l change · esc close";
 
@@ -135,16 +133,15 @@ impl SettingsScreen {
         self.prefs = p.clone();
     }
 
-    /// Draws the box centred over `frame`, or only a short notice when it does not fit.
+    /// Draws the box centred over `frame`, or nothing when the frame cannot hold it: the app
+    /// shows only the window's size message then, and the screen gets no keys (R30).
     pub fn draw(&self, frame: &mut Frame, info: &ScreenInfo) {
         let h = ROW_COUNT + BOX_EXTRA;
         if frame.cols() < BOX_W || frame.rows() < h {
-            let text = truncate(TOO_SMALL, usize::from(frame.cols()));
-            let col = (frame.cols() - cells(&text)) / 2;
-            put(frame, col, frame.rows() / 2, &text, Tone::Text);
             return;
         }
         let (x, y) = ((frame.cols() - BOX_W) / 2, (frame.rows() - h) / 2);
+        clear_blocks(frame, (x, y), (BOX_W, h));
         draw_box(frame, x, y, h);
         for i in 0..ROW_COUNT {
             self.draw_row(frame, (x + INSET, y + 2 + i), usize::from(i), info);
@@ -252,10 +249,45 @@ fn lay(frame: &mut Frame, col: u16, row: u16, cell: Cell) {
     if let Cell::Glyph { style, .. } = cell
         && matches!(frame.get(col, row), Some(Cell::Glyph { .. }))
         && frame.get(col.saturating_add(1), row) == Some(Cell::Covered)
+        && !in_block(frame, col.saturating_add(1), row)
     {
         frame.set(col + 1, row, blank(style));
     }
     frame.set(col, row, cell);
+}
+
+/// Whether the `Covered` cell at (`col`, `row`) is inside an enlarged character's block rather
+/// than the right half of a wide char.
+fn in_block(frame: &Frame, col: u16, row: u16) -> bool {
+    (0..MAX_SCALE).any(|dr| {
+        (0..MAX_SCALE).any(|dc| match (col.checked_sub(dc.into()), row.checked_sub(dr.into())) {
+            (Some(c), Some(r)) => {
+                matches!(frame.get(c, r), Some(Cell::Scaled { scale, .. }) if dc < scale && dr < scale)
+            }
+            _ => false,
+        })
+    })
+}
+
+/// Replaces with spaces every enlarged character whose block touches the `(w, h)` rectangle at
+/// `(x, y)`, the whole block, because the terminal erases a block when only part of it is
+/// written and a `Covered` cell left without its origin is never drawn.
+fn clear_blocks(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
+    let reach = u16::from(MAX_SCALE) - 1;
+    for r in y.saturating_sub(reach)..(y + h).min(frame.rows()) {
+        for c in x.saturating_sub(reach)..(x + w).min(frame.cols()) {
+            if let Some(Cell::Scaled { scale, style, .. }) = frame.get(c, r) {
+                let side = u16::from(scale);
+                if c + side > x && r + side > y {
+                    for rr in r..r + side {
+                        for cc in c..c + side {
+                            frame.set(cc, rr, Cell::Glyph { ch: ' ', style });
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Fills the box and draws its border.

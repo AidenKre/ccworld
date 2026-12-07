@@ -11,12 +11,14 @@ use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, draw_hud};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
-use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
+use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
 use crate::world::dory::Crews;
+use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
+use crate::world::layout::{Area, last_slot};
 use crate::world::scene::{Scene, SceneInput};
 
 /// The window background.
@@ -120,6 +122,9 @@ pub struct Composer {
     /// (id, x, y) of the spotlight spot of every placed ship in the picture, in picture
     /// pixels.
     positions: Vec<(String, i32, i32)>,
+    /// (id, x, y) of the selected ship when it has no berth: the spot of the last berth of its
+    /// zone, in picture pixels, from where the walk keys start.
+    unberthed: Option<(String, i32, i32)>,
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
     encoder: Encoder,
@@ -156,6 +161,7 @@ impl Composer {
     /// The frame for `input` in a `cols` x `rows` window.
     pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16, caps: Caps) -> Frame {
         self.positions.clear();
+        self.unberthed = None;
         let k: u16 = match fit(cols, rows, caps) {
             Fit::Fine => 2,
             Fit::Coarse => 1,
@@ -172,6 +178,13 @@ impl Composer {
     #[must_use]
     pub fn positions(&self) -> &[(String, i32, i32)] {
         &self.positions
+    }
+
+    /// The selected ship of the last frame when it had no berth, with the spot of the last berth
+    /// of its zone; `None` when the selected ship was berthed or nothing was selected.
+    #[must_use]
+    pub fn unberthed(&self) -> Option<&(String, i32, i32)> {
+        self.unberthed.as_ref()
     }
 
     /// The share of sea ice the last frame drew, for tests of what the app feeds in.
@@ -192,21 +205,18 @@ impl Composer {
             .map(|p| in_picture(scene.view(), &p.draw))
             .collect();
         let id_of = |p: &Placed| view.ships[p.ship_idx].id.as_str();
-        let mut shown = placed
-            .iter()
-            .zip(&seen)
-            .filter(|(_, s)| **s)
-            .map(|(p, _)| p);
-        // A selection not in the picture falls, for this frame, to the first ship that is. With
-        // none in, it stays for the panel, which would otherwise say no session is running
-        // while the fleet sails in; it gets no corners, as it has no box in the picture.
-        let selected = input.selected.map(|id| {
-            if shown.clone().any(|p| id_of(p) == id) {
-                id
-            } else {
-                shown.next().map_or(id, id_of)
-            }
-        });
+        // A selection that is not in the picture stays selected: the panel names it, and it gets
+        // no corners as it has no box. Moving the marks to another ship would make Enter act on
+        // a ship the screen does not name.
+        let selected = input.selected;
+        self.unberthed = selected
+            .filter(|id| !placed.iter().any(|p| id_of(p) == *id))
+            .and_then(|id| {
+                let s = view.ships.iter().find(|s| s.id == id)?;
+                let slot = last_slot(s.activity.zone().map_or(Area::Anchorage, area_for));
+                let (x, y) = scene.view().to_screen(slot.x, slot.y);
+                Some((id.to_owned(), x, y - scene.view().len(fx(5), 1)))
+            });
         let lit = |i: usize| placed.iter().zip(&seen).any(|(p, s)| *s && p.ship_idx == i);
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, selected, lit)
