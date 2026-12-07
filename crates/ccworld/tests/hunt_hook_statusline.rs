@@ -272,13 +272,9 @@ fn a_startup_looks_at_no_more_than_256_entries_per_directory() {
     assert_eq!(out.status.code(), Some(0));
     let old_left = |names: &[String]| names.iter().filter(|n| n.starts_with("old-")).count();
     let left = names_in(&events);
-    // Every file is stale, so each of the 256 entries looked at goes, except the new
-    // session's own file when the listing reaches it among them.
-    let first = old_left(&left);
-    assert!(
-        (300 - 256..=300 - 255).contains(&first),
-        "{first} old files left"
-    );
+    // Every file is stale and the new session's own file is never among the entries looked
+    // at, so exactly 256 go.
+    assert_eq!(old_left(&left), 300 - 256);
     assert!(left.contains(&"sess-new.jsonl".to_string()));
     // What the first startup left unseen is reached by the next one.
     let next = hook_json("SessionStart", "sess-next", r#","source":"startup""#);
@@ -300,6 +296,8 @@ fn a_resumed_session_start_prunes_nothing_even_when_files_are_months_old() {
     ] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
+    // Readable, so a prune would go ahead: only the source can stop it.
+    fs::create_dir_all(dir.0.join(".claude/sessions")).unwrap();
     let old = events.join("ancient.jsonl");
     fs::write(&old, b"{}\n").unwrap();
     age(&old, 90);
