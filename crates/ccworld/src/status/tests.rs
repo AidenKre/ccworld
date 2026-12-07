@@ -398,6 +398,15 @@ fn a_live_session_blocked_for_a_quarter_hour_is_still_waiting() {
 }
 
 #[test]
+fn a_session_directory_that_cannot_be_listed_is_an_error_not_an_empty_list() {
+    let home = Home::new();
+    // A file where the directory belongs fails to list for every user, root included.
+    home.dir.write(".claude/sessions", "");
+    let reason = home.report().unwrap_err();
+    assert!(reason.contains("cannot list the sessions"), "{reason}");
+}
+
+#[test]
 fn a_state_directory_others_can_write_is_refused() {
     let home = Home::new();
     let state_dir = home.paths().state_dir;

@@ -68,6 +68,22 @@ fn status_of_a_fixture_session_parses_back() {
 }
 
 #[test]
+fn status_that_cannot_list_the_sessions_exits_1_and_prints_nothing() {
+    let home = Home::new("unlistable").unwrap();
+    let sessions = home.0.join(".claude/sessions");
+    fs::remove_dir(&sessions).unwrap();
+    fs::write(&sessions, "").unwrap();
+    let out = home.status(&["--json"]).unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"");
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        said.starts_with("ccworld: cannot list the sessions"),
+        "{said}"
+    );
+}
+
+#[test]
 fn status_without_json_is_a_usage_error() {
     let home = Home::new("usage").unwrap();
     let out = home.status(&[]).unwrap();

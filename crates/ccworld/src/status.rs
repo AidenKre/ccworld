@@ -6,6 +6,7 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 
 use ccworld_json::Value;
 
@@ -62,8 +63,16 @@ struct Entry {
 /// Sessions come most recently changed first, ties by id. When the line would pass
 /// [`MAX_STATUS_CHARS`], the idle sessions that changed longest ago are left out first, then
 /// the oldest of the rest, and `truncated` is true. The error is a plain reason: the state
-/// directory is not private to `uid`, or the processes cannot be listed.
+/// directory is not private to `uid`, the session directory exists but cannot be listed, or
+/// the processes cannot be listed.
 pub fn report(paths: &Paths, uid: u32, probe: Probe, now_ms: u64) -> Result<String, String> {
+    // The session reader takes a directory it cannot list for an empty one. Only a missing
+    // directory means there are no sessions.
+    if let Err(e) = std::fs::read_dir(paths.sessions_dir())
+        && e.kind() != ErrorKind::NotFound
+    {
+        return Err(format!("cannot list the sessions: {e}"));
+    }
     // Only a directory that exists is checked, because the check would make a missing one.
     if std::fs::symlink_metadata(&paths.state_dir).is_ok() {
         ensure_private_dir(&paths.state_dir, uid)
