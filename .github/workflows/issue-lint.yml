@@ -1,0 +1,67 @@
+name: issue-lint
+
+# Judges whether a new or edited issue is a finished spec (scripts/lint-issue.mjs). One that is
+# not gets the `needs-spec` label and one comment. The job stays green: the label is the notice.
+# The body is written by whoever opens the issue, so it is never part of a `run` line or an
+# expression here. It goes from the event file to another file and is read from there.
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+# Two quick edits must not post two comments. A waiting run is replaced by the newest one.
+concurrency:
+  group: issue-lint-${{ github.event.issue.number }}
+
+jobs:
+  lint:
+    # A parent issue has its own shape.
+    if: ${{ !contains(github.event.issue.labels.*.name, 'tracking') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Lint the issue body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          jq -r '.issue.body // ""' "$GITHUB_EVENT_PATH" >"$RUNNER_TEMP/body.md"
+          status=0
+          node scripts/lint-issue.mjs <"$RUNNER_TEMP/body.md" >"$RUNNER_TEMP/problems.txt" || status=$?
+          if [ "$status" -eq 0 ]; then
+            gh issue edit "$ISSUE" --remove-label needs-spec --repo "$GITHUB_REPOSITORY"
+            exit 0
+          fi
+          # Exit 1 with nothing printed is a crash of the script, not a verdict.
+          if [ "$status" -ne 1 ] || [ ! -s "$RUNNER_TEMP/problems.txt" ]; then
+            echo "the issue lint could not run (exit $status)" >&2
+            exit 1
+          fi
+          {
+            echo '<!-- lint-issue -->'
+            echo 'This issue is not a finished spec yet. Edit the body and the check runs again.'
+            echo
+            echo '```'
+            # A comment holds 65,536 characters.
+            head -c 60000 "$RUNNER_TEMP/problems.txt"
+            echo '```'
+          } >"$RUNNER_TEMP/comment.md"
+          gh issue edit "$ISSUE" --add-label needs-spec --repo "$GITHUB_REPOSITORY"
+          # Only the workflow's own comment is replaced: anyone can write the marker.
+          comments="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- lint-issue -->"))) | .id')"
+          comment="${comments%%$'\n'*}"
+          if [ -n "$comment" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi

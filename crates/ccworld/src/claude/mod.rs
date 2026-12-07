@@ -7,5 +7,6 @@ pub mod compact;
 pub mod hook_input;
 pub mod sessions;
 pub mod settings;
+pub mod settings_gen;
 pub mod statusline_input;
 pub mod transcript;
