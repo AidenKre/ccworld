@@ -478,13 +478,13 @@ fn visit_anchors_done_only() {
 fn settle_replayed_anchors_done_before_the_cutoff() {
     let settle = |cutoff: u64| {
         let (mut t, _) = run(BUSY, &["300 Stop"]);
-        t.settle_replayed(cutoff, 900);
+        t.settle_replayed(cutoff);
         t.activity().clone()
     };
-    assert_eq!(settle(301), Activity::Anchored { since_ms: 900 });
+    assert_eq!(settle(301), Activity::Anchored { since_ms: 300 });
     assert_eq!(settle(300), Activity::Done { since_ms: 300 });
     assert_eq!(settle(299), Activity::Done { since_ms: 300 });
     let (mut working, _) = run(BUSY, &[]);
-    working.settle_replayed(u64::MAX, 900);
+    working.settle_replayed(u64::MAX);
     assert_eq!(working.activity(), &Activity::Working);
 }

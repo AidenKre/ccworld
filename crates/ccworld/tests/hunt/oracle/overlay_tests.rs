@@ -183,3 +183,19 @@ fn a_key_after_a_split_byte_string_may_come_first() {
     ]);
     assert_eq!(o.persisted().map(|p| p.0), Some(SeaIce::FiveHour));
 }
+
+#[test]
+fn a_settings_screen_in_a_window_too_small_gets_no_keys_but_q_and_ctrl_c_quit() {
+    let mut o = settled(&[start(0), key('s')]);
+    play(&mut o, &[Step::Resize(100, 30)]);
+    assert_eq!(o.expects_quit(&key('q')), Some(true));
+    assert_eq!(o.expects_quit(&press(Key::CtrlC)), Some(true));
+    assert_eq!(o.expects_quit(&key('l')), Some(false));
+    // Keys that would change a setting or close the screen do nothing while it is hidden.
+    play(&mut o, &[key('l'), key('j'), key(' '), press(Key::Esc)]);
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, true)));
+    play(&mut o, &[Step::Resize(136, 40)]);
+    assert_eq!(o.expects_quit(&key('q')), Some(false));
+    play(&mut o, &[key('l')]);
+    assert_eq!(o.persisted(), Some((SeaIce::FiveHour, true)));
+}

@@ -239,7 +239,12 @@ fn focus_and_visit_anchor_a_done_session() {
 fn replayed_old_turn_ends_do_not_ask_for_attention() {
     let min = 60_000;
     let cases = [
-        (START - 31 * min, Activity::Anchored { since_ms: START }),
+        (
+            START - 31 * min,
+            Activity::Anchored {
+                since_ms: START - 31 * min,
+            },
+        ),
         (
             START - 29 * min,
             Activity::Done {
