@@ -123,6 +123,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | blocked on plan: label and panel | R12, R34, R37 | src/ui/text/tests.rs::blocked_labels_name_reason_and_wait, line_one_permission_and_question | unit |
 | Session states | blocked on plan in a story | R12 | tests/scenarios/states.rs::a_plan_waiting_for_approval_is_shown_counted_and_cleared_by_approval | scenario |
 | Session states | blocked only clears on evidence | R12 | src/model/machine/tests.rs::only_evidence_clears_a_block | unit |
+| Session states | an approved permission clears when the file turns busy; never a question | R12 | tests/scenarios/states.rs::approving_a_permission_prompt_clears_the_ship_when_the_file_turns_busy, a_busy_file_does_not_clear_a_waiting_question; src/model/machine/fallback/tests/approval.rs | scenario |
 | Session states | done, not looked at: `done 5m`, gold lantern, counts as needing you | R32, R34, R36 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it | scenario |
 | Session states | done, looked at: Enter or window focus anchors it | R16 | src/app/run/tests.rs::a_done_ship_is_checked_once_a_second_and_a_focus_answer_anchors_it; src/model/machine/tests.rs::visit_anchors_done_only | unit |
 | Session states | done replayed at startup older than 30 min | R17 | src/model/machine/tests.rs::settle_replayed_anchors_done_before_the_cutoff | unit |

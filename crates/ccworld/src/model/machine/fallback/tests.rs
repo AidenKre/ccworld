@@ -1,3 +1,4 @@
+mod approval;
 mod lifted;
 mod once;
 mod pending;
@@ -142,6 +143,7 @@ fn run(start: &str, polls: &[&str]) -> (Tracker, Vec<Transition>) {
 fn reason(s: &str) -> BlockReason {
     match s {
         "question" => BlockReason::Question,
+        "plan" => BlockReason::Plan,
         "waiting" => BlockReason::Waiting,
         tool => BlockReason::Permission {
             tool: tool.to_owned(),

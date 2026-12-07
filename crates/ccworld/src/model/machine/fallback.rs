@@ -39,6 +39,7 @@ pub(super) fn apply(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
     if !t.saw_hooks {
         apply_no_hooks(t, s, out);
     }
+    apply_approval(t, s, out);
     apply_idle_fallback(t, s, out);
     apply_limit_expiry(t, s.now_ms, out);
 }
@@ -255,6 +256,39 @@ fn is_new_busy(t: &Tracker, updated_ms: u64) -> bool {
         a => a.since_ms().is_some_and(|since| updated_ms > since),
     };
     after_state && t.status_seen_ms.is_none_or(|seen| updated_ms > seen)
+}
+
+/// Spec R12, owner-delegated default of 2026-12-06: with hooks, the file going from `waiting`
+/// to `busy` after a permission prompt opened is Claude Code's own sign that it was approved,
+/// and a long tool would otherwise show as blocked until its `PostToolUse`. A `waiting` must
+/// have been read first, so a busy status that merely moves on while the hook line waits to
+/// be read clears nothing. Questions and plans wait for an answer, not an approval.
+fn apply_approval(t: &mut Tracker, s: &Step, out: &mut Vec<Transition>) {
+    let updated = s.file.status_updated_at_ms;
+    if s.file.status == Some(SessionStatus::Waiting) {
+        t.waiting_seen_ms = t.waiting_seen_ms.max(updated);
+    }
+    let Some(busy_ms) = updated.filter(|_| s.file.status == Some(SessionStatus::Busy)) else {
+        return;
+    };
+    if !t.saw_hooks || t.waiting_seen_ms.is_none_or(|w| w > busy_ms) {
+        return;
+    }
+    let approved = |b: &super::Block| {
+        matches!(b.reason, BlockReason::Permission { .. }) && b.since_ms < busy_ms
+    };
+    let cleared: Vec<super::Block> = t.blocks.iter().filter(|b| approved(b)).cloned().collect();
+    if cleared.is_empty() {
+        return;
+    }
+    t.blocks.retain(|b| !approved(b));
+    // One `waiting` is one approval: the next prompt needs its own.
+    t.waiting_seen_ms = None;
+    // The line of a prompt that lands a poll after its approval must not open it again.
+    for b in cleared {
+        t.answers(&b.agent).add_call(b.call, busy_ms);
+    }
+    t.settle(Activity::Working, out);
 }
 
 /// Spec R15: with hooks, an interrupt fires no `Stop`, so a session the file has shown idle
