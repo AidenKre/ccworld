@@ -1,0 +1,84 @@
+//! What the keeper's hooks read from Claude Code and print back to it: the send a payload
+//! describes, the answer that allows one, and the context given with a prompt.
+//!
+//! Must not know: the state directory, which approvals count, or how a session's state is
+//! found. No message text is returned from anything read here.
+
+use ccworld_json::Value;
+use ccworld_json::write::quote;
+
+use super::settings_gen::SEND_TOOL;
+use crate::events::is_token;
+use crate::status::MAX_STATUS_CHARS;
+use crate::text::{clean, truncate};
+
+/// The answer to a `PermissionRequest` that lets the call run without a prompt.
+pub const ALLOW: &str = r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#;
+
+/// The most characters of context [`prompt_context`] passes on: under 8,000, well inside the
+/// 10,000 or so at which Claude Code cuts (docs/decisions/0025).
+pub const MAX_CONTEXT_CHARS: usize = MAX_STATUS_CHARS - 1;
+
+/// The most cells kept of a target; Claude Code takes no longer one.
+const MAX_TARGET: usize = 300;
+
+/// A message the keeper sent: whom to, and Claude Code's id for it. Never its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Send {
+    /// The address it was sent to, usually a session's name.
+    pub target: String,
+    /// The message's id, if the result named one.
+    pub msg_id: Option<String>,
+}
+
+/// Whether the payload is about a call of `SendMessage`. Anything unreadable is no.
+#[must_use]
+pub fn is_send(payload: &str) -> bool {
+    send_call(payload).is_some()
+}
+
+/// What a `PostToolUse` payload says was sent: `None` unless it is a `SendMessage` with a
+/// target whose result does not say it failed.
+///
+/// The id is looked for as `tool_response.msg_id` and kept only if it is a token
+/// ([`is_token`]), so that no other text can take its place.
+#[must_use]
+pub fn sent(payload: &str) -> Option<Send> {
+    let call = send_call(payload)?;
+    let response = call.get("tool_response");
+    let member = |key: &str| response.and_then(|r| r.get(key));
+    if member("success").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let to = call.get("tool_input")?.get("to")?.as_str()?;
+    let target = truncate(&clean(to), MAX_TARGET);
+    if target.is_empty() {
+        return None;
+    }
+    let msg_id = member("msg_id")
+        .and_then(Value::as_str)
+        .filter(|id| is_token(id))
+        .map(str::to_string);
+    Some(Send { target, msg_id })
+}
+
+/// The answer to a `UserPromptSubmit` that adds `text` to what the model reads, cut to
+/// [`MAX_CONTEXT_CHARS`] characters. One line of JSON, however long `text` was.
+#[must_use]
+pub fn prompt_context(text: &str) -> String {
+    let kept: String = text.chars().take(MAX_CONTEXT_CHARS).collect();
+    format!(
+        r#"{{"hookSpecificOutput":{{"hookEventName":"UserPromptSubmit","additionalContext":{}}}}}"#,
+        quote(&kept)
+    )
+}
+
+/// The payload, if it parses and names `SendMessage` as its tool.
+fn send_call(payload: &str) -> Option<Value> {
+    ccworld_json::parse(payload)
+        .ok()
+        .filter(|root| root.get("tool_name").and_then(Value::as_str) == Some(SEND_TOOL))
+}
+
+#[cfg(test)]
+mod tests;

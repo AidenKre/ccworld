@@ -1,7 +1,10 @@
 //! The `hook` subcommand: turns one Claude Code hook call into one event line, and on a
-//! fresh session start prunes old files so the state directory stays bounded.
+//! fresh session start prunes old files so the state directory stays bounded. [`keeper`] is
+//! what the keeper's own hooks do.
 //!
 //! Must not know: terminal bytes, where the state directory is, the real clock.
+
+pub mod keeper;
 
 use std::collections::BTreeSet;
 use std::io::{self, Read};
