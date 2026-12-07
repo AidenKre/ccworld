@@ -15,6 +15,9 @@ use crate::model::types::{Activity, BlockReason, Transition};
 pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.saw_hooks = true;
     t.last_event_ms = Some(t.last_event_ms.unwrap_or(0).max(ev.ts_ms));
+    if shows_main_working(ev) {
+        t.worked_ms = t.worked_ms.max(Some(ev.ts_ms));
+    }
     match ev.event.as_str() {
         "PermissionRequest" => permission_request(t, ev, out),
         "PreToolUse" => {
@@ -29,6 +32,17 @@ pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) 
         "PreCompact" | "SessionStart" => session(t, ev, out),
         "Stop" | "StopFailure" => stop(t, ev, out),
         _ => {}
+    }
+}
+
+/// Owner decision 2026-12-07 (R16): an event that shows the main agent at work. A subagent's
+/// own results do not: one can run on in the background after the main turn failed.
+fn shows_main_working(ev: &EventLine) -> bool {
+    match ev.event.as_str() {
+        "PostToolUse" | "PostToolUseFailure" => ev.agent_id.is_none(),
+        "SubagentStart" | "PreCompact" => true,
+        "SessionStart" => ev.source.as_deref() == Some("compact"),
+        _ => false,
     }
 }
 

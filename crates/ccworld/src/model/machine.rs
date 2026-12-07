@@ -144,6 +144,9 @@ pub struct Tracker {
     agents: BTreeSet<String>,
     doing: Option<String>,
     turn_start: Option<u64>,
+    /// When the newest event that shows the main agent working came: its own tool result, a
+    /// subagent it started or a compaction. A transcript error older than it is stale (R16).
+    worked_ms: Option<u64>,
     saw_hooks: bool,
     last_event_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
@@ -177,6 +180,7 @@ impl Tracker {
             agents: BTreeSet::new(),
             doing: None,
             turn_start: None,
+            worked_ms: None,
             saw_hooks: false,
             last_event_ms: None,
             plan_limit: None,
