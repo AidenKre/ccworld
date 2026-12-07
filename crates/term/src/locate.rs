@@ -68,22 +68,31 @@ pub trait ProcessInfo: Send {
 pub struct SystemProcesses {
     /// The `/proc` directory to read, or `None` to run `ps`.
     proc_root: Option<PathBuf>,
-    /// The `ps` program and any arguments that go before the ones given.
-    ps: &'static [&'static str],
+    /// The `ps` program and any arguments that go before the ones given; empty when there
+    /// is no `ps`, and then every question it would answer has no answer.
+    ps: Vec<String>,
 }
 
 impl SystemProcesses {
-    /// Reads `/proc` when `proc_exists`, else runs `ps`.
-    pub fn new(proc_exists: bool) -> SystemProcesses {
+    /// Reads `/proc` when `proc_exists`, else runs `ps`, the absolute path
+    /// [`find_program`](crate::tty::find_program) gave, if any.
+    pub fn new(proc_exists: bool, ps: Option<&Path>) -> SystemProcesses {
         SystemProcesses {
             proc_root: proc_exists.then(|| PathBuf::from("/proc")),
-            ps: &["ps"],
+            ps: ps
+                .map(|p| p.to_string_lossy().into_owned())
+                .into_iter()
+                .collect(),
         }
     }
 
     fn ps(&self, args: &[&str], deadline: Duration) -> Option<String> {
         let (program, first) = self.ps.split_first()?;
-        let all = [first, args].concat();
+        let all: Vec<&str> = first
+            .iter()
+            .map(String::as_str)
+            .chain(args.iter().copied())
+            .collect();
         run_with_deadline(program, &all, false, deadline).ok()
     }
 }

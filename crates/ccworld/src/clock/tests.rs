@@ -314,7 +314,10 @@ fn zone_and_offset_bounds_are_inclusive() {
 
 #[test]
 fn wrappers_run_for_real() {
-    assert!(parse_offset(&system_date(&["+%z"]).unwrap()).is_some());
-    assert!(system_date(&["--no-such-option-x"]).is_none());
+    let date = ccworld_term::find_program("date", Some("/bin:/usr/bin"), &|p| p.is_file());
+    let date = date.as_deref();
+    assert!(parse_offset(&system_date(date, &["+%z"]).unwrap()).is_some());
+    assert!(system_date(date, &["--no-such-option-x"]).is_none());
+    assert!(system_date(None, &["+%z"]).is_none());
     assert!(now_ms() > 1_764_547_200_000);
 }

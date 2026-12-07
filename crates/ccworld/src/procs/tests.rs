@@ -91,23 +91,33 @@ fn probe_ps_finds_our_own_pid() {
     let mut gone = std::process::Command::new("true").spawn().unwrap();
     let gone_pid = gone.id();
     gone.wait().unwrap();
-    let got = probe_starts(&[me, gone_pid], now, false).unwrap();
+    let ps = ccworld_term::find_program("ps", Some("/bin:/usr/bin"), &|p| p.is_file());
+    let got = probe_starts(&[me, gone_pid], now, false, ps.as_deref()).unwrap();
     assert_eq!(got.len(), 1);
     assert!(got[&me] <= now);
     assert!(got[&me] + 3600 > now);
+    // Every pid gone is an answer, not a probe that failed to run.
+    let none = probe_starts(&[gone_pid], now, false, ps.as_deref());
+    assert_eq!(none, Some(BTreeMap::new()));
+}
+
+#[test]
+fn probe_without_ps_could_not_run() {
+    let me = std::process::id();
+    assert_eq!(probe_starts(&[me], 0, false, None), None);
 }
 
 #[test]
 fn probe_with_no_pids_is_empty() {
-    assert_eq!(probe_starts(&[], 0, false), Some(BTreeMap::new()));
-    assert_eq!(probe_starts(&[], 0, true), Some(BTreeMap::new()));
+    assert_eq!(probe_starts(&[], 0, false, None), Some(BTreeMap::new()));
+    assert_eq!(probe_starts(&[], 0, true, None), Some(BTreeMap::new()));
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn probe_proc_finds_our_own_pid() {
     let me = std::process::id();
-    let got = probe_starts(&[me], 0, true).unwrap();
+    let got = probe_starts(&[me], 0, true, None).unwrap();
     assert!(got[&me] > 1_000_000_000);
 }
 

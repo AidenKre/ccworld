@@ -25,7 +25,7 @@ use crate::locate::{
 };
 use crate::ls::OsWindow;
 use crate::rc::{Remote, find_socket};
-use crate::tty::run_with_deadline;
+use crate::tty::{find_program, run_with_deadline};
 
 #[cfg(test)]
 mod system_tests;
@@ -349,25 +349,36 @@ impl ProcessInfo for StopAt<'_> {
 }
 
 /// Whether the process `pid` runs: `<proc_root>/<pid>` exists, or without a `/proc`,
-/// `ps -p <pid>` succeeds.
-pub fn kitty_alive(pid: u32, proc_root: Option<&Path>) -> bool {
-    match proc_root {
-        Some(root) => root.join(pid.to_string()).exists(),
-        None => run_with_deadline("ps", &["-p", &pid.to_string()], false, ALIVE_DEADLINE).is_ok(),
+/// `<ps> -p <pid>` succeeds. With neither, no process is known to run.
+pub fn kitty_alive(pid: u32, proc_root: Option<&Path>, ps: Option<&Path>) -> bool {
+    match (proc_root, ps) {
+        (Some(root), _) => root.join(pid.to_string()).exists(),
+        (None, Some(ps)) => {
+            let args = ["-p", &pid.to_string()];
+            run_with_deadline(&ps.to_string_lossy(), &args, false, ALIVE_DEADLINE).is_ok()
+        }
+        (None, None) => false,
     }
+}
+
+/// The `ps` on `env`'s PATH, by absolute path (ADR 0023).
+fn ps_on_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    find_program("ps", env.get("PATH").map(String::as_str), &|p| p.is_file())
 }
 
 /// The parts for the real machine: the main socket (`rc::find_socket`, its error in words fit
 /// for a notice) and `TMPDIR` from `env` (`/tmp` when absent), `/proc` when it exists, else
-/// `ps`, and the real clock.
+/// the `ps` on `env`'s PATH, and the real clock.
 pub fn system_parts(
     env: &BTreeMap<String, String>,
     own_uid: u32,
     reply: Sender<Incoming>,
 ) -> WorkerParts {
     let proc_root = Some(Path::new("/proc")).filter(|p| p.is_dir());
+    let ps = ps_on_path(env);
+    let ps = ps.as_deref();
     let has = |name: &str| env.contains_key(name);
-    let remote = find_socket(env, own_uid, &|pid| kitty_alive(pid, proc_root)).map_err(|e| {
+    let remote = find_socket(env, own_uid, &|pid| kitty_alive(pid, proc_root, ps)).map_err(|e| {
         if has("KITTY_WINDOW_ID") && !has("KITTY_LISTEN_ON") && !has("CCWORLD_KITTY_SOCKET") {
             RESTART.to_string()
         } else {
@@ -379,7 +390,7 @@ pub fn system_parts(
         switch_deadline: SWITCH_DEADLINE,
         remote: remote.map(|path| Remote::new(path, own_uid)),
         tmpdir: PathBuf::from(env.get("TMPDIR").map_or("/tmp", String::as_str)),
-        procs: Box::new(SystemProcesses::new(proc_root.is_some())),
+        procs: Box::new(SystemProcesses::new(proc_root.is_some(), ps)),
         own_uid,
         reply,
         now: Box::new(Instant::now),

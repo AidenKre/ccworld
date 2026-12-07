@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -98,6 +99,31 @@ fn hook_and_statusline_survive_text_that_is_not_utf8() {
     let line = run(ccworld(&dir.0, &["statusline", "--", "echo hi"]).arg(bad)).unwrap();
     assert_eq!(line.status.code(), Some(0));
     assert!(line.stdout.starts_with(b"hi "));
+}
+
+#[test]
+fn statusline_never_takes_its_shell_from_a_relative_path_entry() {
+    let dir = TempDir::new("plant").unwrap();
+    let bin = dir.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    for name in ["sh", "ps", "date"] {
+        let plant = bin.join(name);
+        fs::write(&plant, "#!/bin/sh\necho planted\n").unwrap();
+        fs::set_permissions(&plant, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!(":bin:{}", std::env::var("PATH").unwrap());
+    let mut cmd = ccworld(&dir.0, &["statusline", "--", "echo ours"]);
+    let out = run(cmd.env("PATH", path)).unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "ours\n");
+}
+
+#[test]
+fn statusline_with_no_shell_on_path_fails_without_output() {
+    let dir = TempDir::new("no-sh").unwrap();
+    let mut cmd = ccworld(&dir.0, &["statusline", "--", "echo ours"]);
+    let out = run(cmd.env("PATH", "/nonexistent-ccw")).unwrap();
+    assert_eq!((out.status.code(), out.stdout.len()), (Some(1), 0));
 }
 
 /// Feeds `body` to the child's stdin until it stops reading; returns its output and the bytes sent.

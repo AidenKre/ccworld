@@ -4,13 +4,14 @@
 
 use super::tests::{FakeKitty, LS_A, Procs, WAIT, focused, switched, uid_of};
 use super::{
-    FOCUS_DEADLINE, RESTART, SWITCH_DEADLINE, Worker, WorkerParts, kitty_alive, system_parts,
+    FOCUS_DEADLINE, RESTART, SWITCH_DEADLINE, Worker, WorkerParts, kitty_alive, ps_on_path,
+    system_parts,
 };
 use crate::Terminal;
 use crate::kitty::{Kitty, Parts, put_back, put_back_once};
 use crate::rc::Remote;
 use crate::testutil::TempDir;
-use crate::tty::{LEAVE, Runner};
+use crate::tty::{LEAVE, Runner, find_program};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -69,14 +70,35 @@ fn the_main_socket_asks_for_a_restart_when_ccworlds_own_kitty_does_not_listen() 
 fn kitty_alive_looks_in_proc_when_there_is_one() {
     let dir = TempDir::new("w-proc");
     fs::create_dir(dir.path().join("123")).unwrap();
-    assert!(kitty_alive(123, Some(dir.path())));
-    assert!(!kitty_alive(124, Some(dir.path())));
+    let no_ps = Some(Path::new("/nonexistent-ccw/ps"));
+    assert!(kitty_alive(123, Some(dir.path()), no_ps));
+    assert!(!kitty_alive(124, Some(dir.path()), no_ps));
 }
 
 #[test]
 fn kitty_alive_asks_ps_without_proc() {
-    assert!(kitty_alive(std::process::id(), None));
-    assert!(!kitty_alive(u32::MAX, None));
+    let ps = find_program("ps", Some("/bin:/usr/bin"), &|p| p.is_file());
+    assert!(kitty_alive(std::process::id(), None, ps.as_deref()));
+    assert!(!kitty_alive(u32::MAX, None, ps.as_deref()));
+}
+
+#[test]
+fn without_proc_or_ps_no_kitty_is_alive() {
+    assert!(!kitty_alive(std::process::id(), None, None));
+}
+
+#[test]
+fn ps_is_taken_from_an_absolute_path_entry_only() {
+    let dir = TempDir::new("w-ps");
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(bin.join("ps"), "").unwrap();
+    let rel = env_of(&[("PATH", "bin:.:")]);
+    assert_eq!(ps_on_path(&rel), None);
+    let path = format!("bin:{}:/nonexistent-ccw", bin.display());
+    let abs = env_of(&[("PATH", path.as_str())]);
+    assert_eq!(ps_on_path(&abs), Some(bin.join("ps")));
+    assert_eq!(ps_on_path(&BTreeMap::new()), None);
 }
 
 #[test]
