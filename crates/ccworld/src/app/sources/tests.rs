@@ -12,6 +12,8 @@ use std::fs;
 use std::io::Write;
 use std::rc::Rc;
 
+mod probe;
+
 const NOW: u64 = 1_700_000_100_000;
 const STARTED_MS: u64 = 1_700_000_000_000;
 const CWD: &str = "/w/a";
@@ -302,6 +304,17 @@ fn the_hook_transcript_path_wins_over_a_derived_one() {
     r.session(11, "s1", true);
     Rig::reply(&r.derived_transcript("s1"), "derived");
     let odd = r.paths.projects_dir().join("custom/s1.jsonl");
+    Rig::reply(&odd, "from-hook");
+    r.event("s1", "Start", Some(odd.to_str().unwrap()));
+    let snap = r.sources(false).poll(NOW);
+    assert_eq!(model_of(&snap, "s1").as_deref(), Some("from-hook"));
+}
+
+#[test]
+fn a_hook_transcript_path_with_emoji_and_combining_marks_is_read() {
+    let r = rig();
+    r.session(11, "s1", true);
+    let odd = r.paths.projects_dir().join("e\u{301}\u{1F642}/s1.jsonl");
     Rig::reply(&odd, "from-hook");
     r.event("s1", "Start", Some(odd.to_str().unwrap()));
     let snap = r.sources(false).poll(NOW);
