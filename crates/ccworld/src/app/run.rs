@@ -58,7 +58,11 @@ impl App {
         let mut snap = sources.poll(now_ms);
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
-        let transitions = self.fleet.update(&snap);
+        let mut transitions = self.fleet.update(&snap);
+        // An event stamped later than this tick, beyond a hook that wrote just after the clock was
+        // read, was written before the wall clock stepped back: it is replay, which never
+        // notifies (R17, R50).
+        transitions.retain(|t| t.since_ms() <= now_ms.saturating_add(TICK_MS));
         for (from, to) in self.fleet.take_restarted() {
             self.selection.follow(&from, &to);
             for id in self.pending_switch.values_mut().filter(|id| **id == from) {

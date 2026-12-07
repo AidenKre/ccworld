@@ -2,6 +2,7 @@
 
 use super::*;
 use ccworld_term::Key;
+use ccworld_term::tty::LEAVE;
 
 #[test]
 fn a_resize_gives_a_fresh_screen_and_tells_the_app() {

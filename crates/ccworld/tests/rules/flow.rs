@@ -50,16 +50,29 @@ const BUDGET_PERCENT: usize = 10;
 const HELD_MAX: usize = 64;
 
 /// Rule 5: a notice with the same title and words as an earlier one needs the session to have
-/// entered an attention state again in between; `reentries` counts those.
+/// entered an attention state again in between; `reentries` counts those. The plan limit's
+/// notice is the exception that allows none: R50 sends one in total per reset time, whatever
+/// the sessions do, and its words name the reset time.
 pub(super) fn one_notice_per_event(sent: &[Notification], reentries: usize) -> Result<(), String> {
+    let repeated = |n: &Notification, before: &[Notification]| {
+        before
+            .iter()
+            .any(|m| m.title == n.title && m.body == n.body)
+    };
+    let again = sent
+        .iter()
+        .enumerate()
+        .find(|(i, n)| n.title == LIMIT_TITLE && repeated(n, &sent[..*i]));
+    if let Some((_, n)) = again {
+        return Err(format!(
+            "rule 5: the plan limit's notice was sent again ({:?})",
+            n.body
+        ));
+    }
     let repeats = sent
         .iter()
         .enumerate()
-        .filter(|(i, n)| {
-            sent.iter()
-                .take(*i)
-                .any(|m| m.title == n.title && m.body == n.body)
-        })
+        .filter(|(i, n)| n.title != LIMIT_TITLE && repeated(n, &sent[..*i]))
         .count();
     if repeats > reentries {
         let last = sent.last().map(|n| format!("{:?} {:?}", n.title, n.body));

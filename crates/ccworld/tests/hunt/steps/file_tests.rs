@@ -98,12 +98,6 @@ fn only_the_strays_that_may_be_valid_may_show() {
     let shown: Vec<Stray> = Stray::ALL.into_iter().filter(|s| s.may_show()).collect();
     assert_eq!(
         shown,
-        [
-            Stray::Exact,
-            Stray::Link,
-            Stray::Twin,
-            Stray::Early10,
-            Stray::Early11
-        ]
+        [Stray::Exact, Stray::Link, Stray::Twin, Stray::Early10]
     );
 }
