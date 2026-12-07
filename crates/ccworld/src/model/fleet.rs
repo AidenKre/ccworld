@@ -143,7 +143,7 @@ impl Fleet {
         self.refresh_plan_limit(now);
         self.usage.clone_from(&snap.usage);
         self.hooks = snap.hooks_installed;
-        out.sort_by_key(since_ms);
+        out.sort_by_key(Transition::since_ms);
         out
     }
 
@@ -436,13 +436,4 @@ impl Fleet {
 /// The session's working directory as it may be stored and drawn (R22).
 fn display_cwd(file: &SessionFile) -> PathBuf {
     PathBuf::from(text::clean(&file.cwd.to_string_lossy()))
-}
-
-/// When a transition happened, for ordering those of several sessions.
-fn since_ms(t: &Transition) -> u64 {
-    match t {
-        Transition::Blocked { since_ms, .. }
-        | Transition::Errored { since_ms, .. }
-        | Transition::PlanLimitHit { since_ms, .. } => *since_ms,
-    }
 }
