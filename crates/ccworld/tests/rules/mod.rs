@@ -6,7 +6,7 @@
 //! the bytes written, what the model says (`Known`) and the sizes the app reports.
 
 #[cfg(test)]
-mod hidden_tests;
+mod anchored_tests;
 mod flow;
 mod place;
 #[cfg(test)]

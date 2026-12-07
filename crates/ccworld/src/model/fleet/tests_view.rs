@@ -30,16 +30,29 @@ fn the_cap_hides_the_longest_idle_anchored_ships_but_keeps_them_in_the_view() {
     assert_eq!((v.ships.len(), v.hidden.len(), v.total), (15, 3, 15));
     assert_eq!(hidden(&v), ["z00", "z01", "z02"]);
     assert!(v.ships.iter().any(|s| s.id == "z00"), "still in the view");
+    let out: Vec<&Session> = v
+        .ships
+        .iter()
+        .filter(|s| v.hidden.contains(&s.id))
+        .collect();
+    assert_eq!(out.len(), 3);
+    assert!(
+        out.iter()
+            .all(|s| matches!(s.activity, Activity::Anchored { .. }))
+    );
+    assert!(!v.hidden.contains("w02") && !v.hidden.contains("z03"));
 }
 
 #[test]
 fn exactly_twelve_hides_nothing() {
     let v = crowd(2, 10).view(START + 100);
     assert_eq!((v.ships.len(), v.hidden.len()), (12, 0));
+    assert!(v.hidden.is_empty());
+    assert_eq!(v.total, 12);
 }
 
 #[test]
-fn past_twelve_the_longest_blocked_ships_are_hidden_last_but_still_hidden() {
+fn past_twelve_blocked_ships_hide_the_longest_waiting_but_stay_in_the_view() {
     let mut f = fleet();
     let files: Vec<SessionFile> = (0..14)
         .map(|i| file(&format!("b{i:02}"), i + 1, true, 1))
@@ -53,6 +66,12 @@ fn past_twelve_the_longest_blocked_ships_are_hidden_last_but_still_hidden() {
     let v = f.view(START + 100);
     assert_eq!((v.ships.len(), v.total), (14, 14));
     assert_eq!(hidden(&v), ["b00", "b01"]);
+    assert!(
+        v.ships
+            .iter()
+            .all(|s| matches!(s.activity, Activity::Blocked { .. }))
+    );
+    assert!(v.ships.iter().any(|s| s.id == "b00") && v.ships.iter().any(|s| s.id == "b13"));
 }
 
 #[test]
@@ -292,6 +311,8 @@ fn anchored_goes_before_done_and_error_stays_past_twelve() {
     assert_eq!(v.ships.len(), 14);
     // The anchored ship, then the first of the Done ships that finished together.
     assert_eq!(hidden(&v), ["anc", "d00"]);
+    assert!(!v.hidden.contains("err"));
+    assert!(v.ships.iter().any(|s| s.id == "anc"), "hidden is not gone");
 }
 
 #[test]
