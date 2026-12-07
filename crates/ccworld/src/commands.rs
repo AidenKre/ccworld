@@ -24,6 +24,7 @@ use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
+use crate::keeper_profile::{builtin_profile, install};
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
@@ -226,13 +227,16 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let marking = mark_running(&paths.state_dir, proc_exists, ps, started);
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
+    let prefs = PrefsFile::load(paths.prefs_file()).with_builtin(builtin_profile(&paths));
+    // Nothing can be said about a failure over the fleet, and the fleet needs none of the files.
+    install(&prefs.prefs().keeper, &paths, ctx.uid).ok();
     let mut app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
         notifier: Notifier::new(started),
         started_ms: started,
         date: Box::new(move |args| system_date(date.as_deref(), args)),
-        prefs: PrefsFile::load(paths.prefs_file()),
+        prefs,
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });

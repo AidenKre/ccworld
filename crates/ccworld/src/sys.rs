@@ -1,5 +1,5 @@
 //! System calls the rest goes through: `read_capped` (a regular file, under a size cap),
-//! `run_with_deadline`, `ensure_private_dir`, `write_atomic`. This is the only module of the
+//! `run_with_deadline`, `ensure_private_dir`, `write_atomic`, `create_once`. This is the only module of the
 //! crate that reads a file whole or starts a process, so every such read is capped and every
 //! process has a deadline.
 //!
@@ -288,6 +288,37 @@ fn write_atomic_with(path: &Path, bytes: &[u8], mode: u32, sync: bool) -> io::Re
         fs::remove_file(&tmp).ok();
     }
     written
+}
+
+/// Writes `bytes` to `path` with `mode` only if nothing is there: `false` when something is, a
+/// link or a directory included, and that is left as it is. The file appears whole or not at
+/// all.
+///
+/// The bytes go to a temp file beside `path` as for [`write_atomic`], which is then linked to
+/// `path`, so a file made there meanwhile is never replaced.
+pub fn create_once(path: &Path, bytes: &[u8], mode: u32) -> io::Result<bool> {
+    let Some(name) = path.file_name() else {
+        return Err(ErrorKind::InvalidInput.into());
+    };
+    let (tmp, mut file) = create_temp(path, name, mode, &TEMP_SEQ)?;
+    // The umask may have narrowed the mode given at creation.
+    let linked = file
+        .set_permissions(Permissions::from_mode(mode))
+        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::hard_link(&tmp, path));
+    // A temp file left behind costs nothing worth failing for.
+    fs::remove_file(&tmp).ok();
+    match linked {
+        Ok(()) => {
+            // The file is already in place; a platform that cannot sync a directory loses
+            // nothing.
+            sync_dir(parent_dir(path)).ok();
+            Ok(true)
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The directory a file is renamed into: `path`'s parent, or the current directory for a bare

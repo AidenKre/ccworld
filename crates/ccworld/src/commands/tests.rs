@@ -409,6 +409,7 @@ fn run_drops_the_terminal_before_writing_an_error() {
     );
 }
 
+mod keeper;
 mod subcommands;
 
 #[test]

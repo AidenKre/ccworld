@@ -211,3 +211,27 @@ fn settings_save_leaves_a_keeper_hand_edit_the_caller_has_not_seen() {
         r#"{"keeper":{"safety":true,"model":"opus"},"notifications":false}"#
     );
 }
+
+#[test]
+fn default_profile_stays_under_the_file_and_only_changed_fields_are_saved() {
+    let dir = TempDir::new("keeper-builtin");
+    let damaged = dir.write("damaged.json", "oops");
+    assert_eq!(
+        PrefsFile::load(damaged)
+            .with_builtin(builtin())
+            .prefs()
+            .keeper,
+        builtin()
+    );
+    let path = dir.write("s.json", r#"{"keeper":{"model":"opus"}}"#);
+    let mut file = PrefsFile::load(path.clone()).with_builtin(builtin());
+    let mut prefs = file.prefs();
+    assert_eq!(prefs.keeper, file.keeper(&builtin()));
+    prefs.keeper.safety = false;
+    file.set(&prefs, uid(&dir)).unwrap();
+    assert_eq!(
+        compact(&path),
+        r#"{"keeper":{"model":"opus","safety":false}}"#
+    );
+    assert_eq!(file.prefs(), prefs);
+}
