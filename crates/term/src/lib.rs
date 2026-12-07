@@ -161,9 +161,11 @@ pub trait Terminal {
     /// saying why it does not.
     fn remote_status(&self) -> Option<String>;
 
-    /// The number of the first SIGTERM, SIGHUP or SIGQUIT that arrived, or `None` while none
-    /// has. The app is then to stop and return normally, so that dropping the terminal puts
-    /// it back, and then end the process as the signal asked (`end_by_signal`).
+    /// The number of the first SIGTERM, SIGHUP or SIGQUIT seen, or `None` while none has
+    /// arrived. Once a number has been answered it stays the answer, whatever arrives next;
+    /// when two of different kinds arrive before any call, the later may be answered. The app
+    /// is then to stop and return normally, so that dropping the terminal puts it back, and
+    /// then end the process as the signal asked (`end_by_signal`).
     fn signalled(&self) -> Option<i32>;
 }
 
