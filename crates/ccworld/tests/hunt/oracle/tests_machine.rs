@@ -34,7 +34,7 @@ fn a_restart_of_a_limited_session_leaves_it_limited() {
 
 /// The state of session 0 after it has started and `steps` were played and the screen had a
 /// moment to follow, if the oracle says.
-fn state(steps: &[Step]) -> Option<State> {
+pub(super) fn state(steps: &[Step]) -> Option<State> {
     let mut o = Oracle::new((136, 40));
     let mut all = vec![start(0)];
     all.extend_from_slice(steps);
@@ -42,7 +42,7 @@ fn state(steps: &[Step]) -> Option<State> {
     o.known().map(|k| k[0].state)
 }
 
-fn ev(ev: Ev) -> Step {
+pub(super) fn ev(ev: Ev) -> Step {
     hook(0, ev)
 }
 
@@ -135,47 +135,15 @@ fn session_starts_by_source() {
 }
 
 #[test]
-fn a_rate_limit_is_an_error_only_after_a_silent_minute() {
+fn a_start_lost_to_a_torn_line_leaves_the_events_queued_before_it_unsaid() {
     let mut o = Oracle::new((136, 40));
-    let steps = [
-        start(0),
-        ev(Ev::Prompt),
-        ev(Ev::FailRate),
-        Step::Wait(59_000),
-    ];
-    play(&mut o, &steps);
-    assert_eq!(o.known().unwrap()[0].state, State::Working);
-    play(&mut o, &[Step::Wait(1_000)]);
-    let k = o.known().unwrap();
-    assert_eq!(
-        (k[0].state, k[0].also.clone()),
-        (State::Error, vec![State::Working])
+    o.step(&hook(0, Ev::Question));
+    o.step(&Step::Tear { slot: 0 });
+    o.step(&start(0));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("queued before the start"))
     );
-    // A prompt or a reply after the error began ends the wait.
-    let tool = Step::Transcript {
-        slot: 0,
-        line: Line::Tool,
-    };
-    for ends in [ev(Ev::Prompt), tool] {
-        let steps = [ev(Ev::Prompt), ev(Ev::FailRate), ends, Step::Wait(70_000)];
-        assert_eq!(state(&steps), Some(State::Working));
-    }
-    let steps = [
-        ev(Ev::Prompt),
-        ev(Ev::FailRate),
-        ev(Ev::IdleNote),
-        Step::Wait(70_000),
-    ];
-    assert_eq!(state(&steps), Some(State::Error));
-    let steps = [ev(Ev::Prompt), ev(Ev::FailRate), ev(Ev::IdleNote)];
-    assert_eq!(state(&steps), Some(State::Working));
-}
-
-#[test]
-fn a_rate_limit_for_no_session_is_not_said_plainly() {
-    let mut o = Oracle::new((136, 40));
-    o.step(&ev(Ev::FailRate));
-    assert!(o.lost_because().is_some_and(|w| w.contains("rate limit")));
 }
 
 #[test]
@@ -396,29 +364,6 @@ fn a_burst_that_may_hide_an_unread_line_is_not_said_plainly() {
     let mut o = Oracle::new((136, 40));
     play(&mut o, &[start(0), limit, Step::Wait(2_000), burst(2_000)]);
     assert_eq!(o.lost_because(), None);
-}
-
-#[test]
-fn an_idle_note_racing_a_reply_that_ends_a_rate_limit_wait_is_not_said_plainly() {
-    let tool = Step::Transcript {
-        slot: 0,
-        line: Line::Tool,
-    };
-    let mut o = Oracle::new((136, 40));
-    let steps = [start(0), ev(Ev::Prompt), ev(Ev::FailRate), tool.clone()];
-    play(&mut o, &steps);
-    assert_eq!(o.lost_because(), None);
-    play(&mut o, &[ev(Ev::IdleNote)]);
-    assert!(o.lost_because().is_some_and(|w| w.contains("raced")));
-    // After the lag the wait is over and the note ends the turn.
-    let steps = [
-        ev(Ev::Prompt),
-        ev(Ev::FailRate),
-        tool,
-        Step::Wait(2_000),
-        ev(Ev::IdleNote),
-    ];
-    assert_eq!(state(&steps), Some(State::Done));
 }
 
 #[test]
