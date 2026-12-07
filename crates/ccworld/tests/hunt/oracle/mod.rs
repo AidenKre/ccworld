@@ -392,6 +392,11 @@ impl Oracle {
         if m.state == State::Limit && kind == Kind::FailRate {
             return self.lose("a rate limit came for a session held by its plan limit");
         }
+        // R14 names a newer line in the main transcript, and a subagent's prompt writes none.
+        if m.rate_pending() && agent != Agent::Main && matches!(kind, Kind::Block(_)) {
+            return self
+                .lose("R14 does not say whether a subagent's prompt ends a rate limit's minute");
+        }
         m.apply(Event {
             ts: now,
             agent,

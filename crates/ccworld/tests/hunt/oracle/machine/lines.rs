@@ -101,7 +101,7 @@ impl Machine {
             return Ok(());
         };
         if ts > p {
-            // A line within a poll of the minute's end may be read after the error fires.
+            // A line stamped in the last two scans of the minute may be read after the error fires.
             if ts + 2_000 >= p + super::RATE_SILENCE_MS {
                 return Err("a line came as the rate limit's minute ended");
             }

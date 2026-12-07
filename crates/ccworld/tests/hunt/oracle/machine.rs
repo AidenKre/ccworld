@@ -253,9 +253,10 @@ impl Machine {
                 call,
             }),
         }
-        // A prompt opened on its own is a state that began after the limit; one that joins older
-        // prompts shows the earliest, which the limit's minute then closes (see `tick`).
-        if first {
+        // A prompt the main agent opens on its own is a state that began after the limit; one
+        // that joins older prompts shows the earliest, which the limit's minute then closes (see
+        // `tick`). A subagent's prompt is not said (the hook refuses it while a minute runs).
+        if first && agent == Agent::Main {
             self.moved_on(ts);
         }
         self.state = State::Blocked;

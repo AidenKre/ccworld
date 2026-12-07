@@ -146,3 +146,24 @@ fn a_prompt_or_reply_line_as_a_rate_limit_minute_ends_is_not_said_plainly() {
         }
     }
 }
+
+#[test]
+fn a_subagents_prompt_during_a_rate_limit_minute_is_not_said_plainly() {
+    // R14 names a newer line in the main transcript; a subagent's prompt writes none there.
+    let mut o = Oracle::new((136, 40));
+    let steps = [start(0), ev(Ev::Prompt), ev(Ev::FailRate)];
+    play(&mut o, &steps);
+    assert_eq!(o.lost_because(), None);
+    play(&mut o, &[ev(Ev::PermissionSub)]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("subagent")));
+    // With no minute pending the same prompt is followed, and the minute still ends in an error
+    // when the main agent's own prompt is the only one open.
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[start(0), ev(Ev::Prompt), ev(Ev::PermissionSub)]);
+    assert_eq!(o.lost_because(), None);
+    let steps = [ev(Ev::Prompt), ev(Ev::FailRate), ev(Ev::Permission)];
+    assert_eq!(
+        state(&[steps.as_slice(), &[Step::Wait(70_000)]].concat()),
+        Some(State::Blocked)
+    );
+}
