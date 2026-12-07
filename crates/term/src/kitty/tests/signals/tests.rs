@@ -12,8 +12,9 @@ const THIS_TEST: &str = "kitty::tests::signals::tests::child";
 
 /// Runs only inside a child spawned below, in the mode the environment names. `open` builds
 /// its `Parts` the way `open` does and exits normally once the flag is set; `hang` registers
-/// the signals and keeps looping, so only a second signal can end it. On its own it does
-/// nothing. `die` ends the process through `end_by_signal`, with no handler registered.
+/// the signals and keeps looping, so only a second signal can end it, and prints the number
+/// `first_signal` gives each time it changes. On its own it does nothing. `die` ends the
+/// process through `end_by_signal`, with no handler registered.
 #[test]
 fn child() {
     let Ok(mode) = std::env::var(CHILD) else {
@@ -36,12 +37,19 @@ fn child() {
     };
     println!("ready");
     let begun = Instant::now();
-    let mut said = false;
+    let first = std::sync::OnceLock::new();
+    let mut said = None;
     while begun.elapsed() < Duration::from_secs(20) {
-        let number = flag.load(Ordering::SeqCst);
-        if number != 0 && !said {
-            said = true;
-            println!("signalled {number}");
+        let number = if mode == "open" {
+            i32::try_from(flag.load(Ordering::SeqCst))
+                .ok()
+                .filter(|n| *n != 0)
+        } else {
+            crate::kitty::first_signal(&flag, &first)
+        };
+        if number.is_some() && number != said {
+            said = number;
+            println!("signalled {}", number.unwrap_or(0));
             if mode == "open" {
                 return;
             }
@@ -120,6 +128,10 @@ fn a_second_signal_of_another_kind_leaves_the_loop_to_restore_the_terminal() {
     let status = child.wait().unwrap();
     assert!(alive, "a different signal ended the process: {status:?}");
     assert_eq!(status.code(), Some(1));
+    // The HUP's number, stored over the TERM's, must not become the one reported.
+    let rest: Vec<String> = lines.map(Result::unwrap).collect();
+    let hup = format!("signalled {SIGHUP}");
+    assert!(!rest.iter().any(|l| l.ends_with(&hup)), "{rest:?}");
 }
 
 #[test]
