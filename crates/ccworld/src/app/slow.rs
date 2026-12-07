@@ -128,8 +128,8 @@ impl Slow {
         (usage.five_hour.is_some() || usage.seven_day.is_some()).then_some(usage)
     }
 
-    /// Whether ccworld's hooks are in the user's settings; the file is parsed again only when
-    /// its stamp changed.
+    /// Whether ccworld's hooks are in the user's settings and not switched off by
+    /// `disableAllHooks`; the file is parsed again only when its stamp changed.
     pub fn hooks_installed(&mut self) -> bool {
         let path = self.paths.settings_file();
         let Some(now) = stamp(&path) else {

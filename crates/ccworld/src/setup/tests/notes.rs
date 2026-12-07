@@ -36,3 +36,15 @@ fn a_skipped_status_line_does_not_make_a_set_up_install_a_failure() {
     assert!(out.contains("Nothing was changed"), "{out}");
     assert!(!out.contains("not set up"), "{out}");
 }
+
+#[test]
+fn disabled_hooks_are_named_instead_of_reported_as_set_up() {
+    let f = Fixture::new();
+    f.install();
+    let off = f.text().replacen('{', "{\"disableAllHooks\":true,", 1);
+    fs::write(f.file(), off).unwrap();
+    let (code, out) = f.run(SetupArgs::default(), "");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("`disableAllHooks` is true"), "{out}");
+    assert!(!out.contains("already set up"), "{out}");
+}

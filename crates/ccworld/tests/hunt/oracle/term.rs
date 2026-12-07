@@ -3,9 +3,10 @@
 //!
 //! Must not know: files, the app or the screen.
 
+use ccworld::ui::compose::{Fit, fit};
 use ccworld_term::Caps;
 
-use super::{Oracle, READS_TICKS, RESIZE_TICKS};
+use super::{Oracle, READS_TICKS, RESIZE_TICKS, SAIL_TICKS};
 
 impl Oracle {
     /// The terminal supports `caps`.
@@ -16,8 +17,33 @@ impl Oracle {
     /// A storm of resizes leaves the screen at its last size.
     pub(super) fn storm(&mut self, sizes: &[(u16, u16)]) {
         if let Some(&size) = sizes.last() {
-            self.size = size;
-            self.wait = self.wait.max(RESIZE_TICKS);
+            self.resize(size);
+        }
+    }
+
+    /// One tick has passed: each session there has been drawn a tick longer if the window fits
+    /// the picture; a session that is not there starts again.
+    pub(super) fn count_drawn(&mut self) {
+        let draws = fit(self.size.0, self.size.1, self.caps) != Fit::TooSmall;
+        for s in &mut self.slots {
+            if s.m.is_none() {
+                s.drawn = 0;
+            } else if draws {
+                s.drawn = (s.drawn + 1).min(SAIL_TICKS);
+            }
+        }
+    }
+
+    /// The screen is now `size`. A window that grows out of one too small draws its first
+    /// picture then: the sessions never drawn before sail in, and have no label until they have.
+    pub(super) fn resize(&mut self, size: (u16, u16)) {
+        let was = fit(self.size.0, self.size.1, self.caps);
+        self.size = size;
+        self.wait = self.wait.max(RESIZE_TICKS);
+        if was == Fit::TooSmall && fit(size.0, size.1, self.caps) != Fit::TooSmall {
+            for s in self.slots.iter_mut().filter(|s| s.m.is_some()) {
+                s.want = s.want.max(SAIL_TICKS - s.drawn);
+            }
         }
     }
 

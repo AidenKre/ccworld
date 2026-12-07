@@ -13,6 +13,7 @@ use std::io::Write;
 use std::rc::Rc;
 
 mod probe;
+mod shown;
 
 const NOW: u64 = 1_700_000_100_000;
 const STARTED_MS: u64 = 1_700_000_000_000;
