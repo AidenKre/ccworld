@@ -3,6 +3,7 @@
 
 mod busy;
 mod drain;
+mod leave;
 mod panic_hook;
 mod resize;
 mod signals;
