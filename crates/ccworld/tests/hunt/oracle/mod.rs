@@ -395,6 +395,7 @@ impl Oracle {
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
             return self.lose("an event came for a session that is not there");
         };
+        s.races_unread_line();
         // Hooks write the session file busy when a prompt is submitted.
         let rewrites = ev == Ev::Prompt && s.life != Life::Never;
         let Some(m) = s.m.as_mut() else {

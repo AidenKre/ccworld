@@ -202,3 +202,28 @@ fn a_limit_line_stamped_before_an_earlier_prompt_line_breaks_no_rule() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+/// Hunt seed 890439: the session finishes its turn right after the plan limit line is written,
+/// before the app has read it: the screen shows the turn done for a moment, then the limit.
+#[test]
+fn a_turn_ending_before_its_limit_line_is_read_breaks_no_rule() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(200),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Wait(6_425),
+        Step::Transcript {
+            slot: 0,
+            line: Line::Limit,
+        },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::IdleNote,
+        },
+        Step::Wait(3_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}

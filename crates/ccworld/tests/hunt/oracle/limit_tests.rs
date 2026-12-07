@@ -152,3 +152,19 @@ fn a_limit_line_stamped_before_an_earlier_line_ends_the_oracle() {
     assert_eq!(o.lost_because(), None);
     assert_eq!(o.state_of(0), Some(State::Limit));
 }
+
+/// Hunt seed 890439: an event that comes before the app has read a limit line lands on the
+/// state before the line, so until the line is read the screen may show what it made of that.
+#[test]
+fn an_event_before_a_limit_line_is_read_may_show_its_own_outcome() {
+    let mut o = Oracle::new((136, 40));
+    play(
+        &mut o,
+        &[start(0), hook(0, Ev::Prompt), Step::Wait(1_000), limit()],
+    );
+    o.step(&hook(0, Ev::IdleNote));
+    let known = o.known().unwrap();
+    assert_eq!(known[0].state, State::Limit);
+    assert!(known[0].also.contains(&State::Done));
+    assert_eq!(limited_then(&[hook(0, Ev::IdleNote)]), Some(State::Limit));
+}

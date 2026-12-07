@@ -88,6 +88,16 @@ impl Slot {
         behind
     }
 
+    /// An event came for the session: while a transcript line the app has not read yet stands,
+    /// the app may apply the event to the state before the line, so the screen may show any state
+    /// until the line is read.
+    pub(super) fn races_unread_line(&mut self) {
+        if self.unread > 0 {
+            self.seen.extend(super::ANY);
+            self.want = self.want.max(self.unread);
+        }
+    }
+
     /// The state the session shows, when it is there.
     pub(super) fn state(&self) -> Option<State> {
         self.m.as_ref().map(|m| m.state)
