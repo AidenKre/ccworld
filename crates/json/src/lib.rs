@@ -6,6 +6,7 @@
 //!
 //! Must not know: what any file means.
 
+pub mod memproof;
 pub mod parse;
 pub mod write;
 

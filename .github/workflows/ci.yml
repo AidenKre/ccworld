@@ -89,11 +89,49 @@ jobs:
       # own allocation and aborts, so cargo-mutants counts it caught and goes on; without the cap
       # two such mutants filled the 16 GB runner and it stopped answering. The compiler and
       # cargo-mutants are not capped. docs/decisions/0019.
+      - name: "THROWAWAY: peak memory of the plain test suite under the cap"
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+          CARGO_INCREMENTAL: "1"
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+        run: |
+          cat /proc/sys/vm/overcommit_memory; free -m; nproc; node --version; uname -r
+          ( while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-plain.txt" &
+          sampler=$!
+          make test
+          kill $sampler
+          echo "name maxVmPeakKiB maxVmHWMKiB"
+          awk '{if ($2>v[$1]) v[$1]=$2; if ($3>h[$1]) h[$1]=$3} END{for (n in v) print n, v[n], h[n]}' "$RUNNER_TEMP/vm-plain.txt" | sort -k2 -n | tail -25
+
       - name: make mutants, one shard
-        run: make mutants BASE="$(scripts/ci-base.sh)"
+        run: |
+          ( while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-mutants.txt" &
+          sampler=$!
+          status=0
+          make mutants BASE="$(scripts/ci-base.sh)" || status=$?
+          kill $sampler
+          echo "name maxVmPeakKiB maxVmHWMKiB"
+          awk '{if ($2>v[$1]) v[$1]=$2; if ($3>h[$1]) h[$1]=$3} END{for (n in v) print n, v[n], h[n]}' "$RUNNER_TEMP/vm-mutants.txt" | sort -k2 -n | tail -25
+          free -m
+          exit $status
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --
+
+      - name: "THROWAWAY: what became of each mutant"
+        if: always()
+        run: |
+          for f in caught missed timeout unviable; do echo "== $f"; cat target/mutants.out/$f.txt 2>/dev/null; done
+          node -e '
+            const o = JSON.parse(require("fs").readFileSync("target/mutants.out/outcomes.json", "utf8"));
+            for (const x of o.outcomes) {
+              const name = x.scenario === "Baseline" ? "BASELINE" : x.scenario.Mutant.name ?? JSON.stringify(x.scenario.Mutant);
+              const phases = x.phase_results.map((p) => `${p.phase} ${p.duration.toFixed(1)}s ${JSON.stringify(p.process_status)}`).join("; ");
+              console.log(`${x.summary}\t${name}\t${phases}`);
+            }' || true
+          echo "== logs mentioning a failed allocation"
+          grep -l "memory allocation of" target/mutants.out/log/* || true
+          grep -h -B2 -A3 "memory allocation of" target/mutants.out/log/* | head -60 || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
