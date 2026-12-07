@@ -4,9 +4,9 @@ Your Claude Code sessions as a harbour, in a kitty terminal window. One ship per
 
 ![A harbour at night under an aurora with sea ice closing in: ships working, blocked, done, on fire and frozen in, and the lighthouse beam resting on a blocked ship at the pier.](docs/media/hero.gif)
 
-Running five sessions means five terminal tabs and no way to see which one stopped to ask you something. ccworld puts them in one window. Each session is a ship, and its sails, flag and place say what it is doing. The lighthouse lamp turns red and its beam finds the ship that is waiting for you. Press Enter on a ship to jump to that session's terminal window.
+Running five sessions means five terminal tabs and no way to see which one stopped to ask you something. ccworld puts them in one window. Each session is a ship, and its sails, flag and place say what it is doing. A beam from the lighthouse finds the ship that is waiting for you. The lamp itself turns red only when your plan's limit is hit. Press Enter on a ship to jump to that session's terminal window.
 
-The picture is drawn in text cells, so it runs in a terminal and needs no GUI. It has one dependency, `signal-hook`, and no runtime other than the binary.
+The picture is drawn in text cells, so it runs in a terminal and needs no GUI. Its one third-party dependency is `signal-hook`, which brings `signal-hook-registry`, `libc` and `errno` (`Cargo.lock` also lists `errno`'s Windows bindings, which a macOS or Linux build does not use). The rest is the two crates in this repository, and there is no runtime other than the binary.
 
 ## What you see
 
@@ -40,7 +40,7 @@ This puts `ccworld` in `~/.cargo/bin`. Install it somewhere permanent: the hooks
    listen_on unix:kitty
    ```
 
-   They take effect the next time you start kitty. ccworld never touches a running kitty.
+   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus, and sends a focus command when you press Enter.
 
 2. Run `ccworld setup`. It lists what it will change in Claude Code's `settings.json` and asks before it writes anything. `--yes` skips the question.
    - It adds a hook for 14 events (session start and end, prompts, permission requests, stops, subagents, compaction and tool use). Each runs `ccworld hook` as an async command with a 10 second timeout.
@@ -66,6 +66,36 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 The settings screen has two rows: which limit the sea ice follows (auto, 5-hour or 7-day), and whether notifications are sent. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
 
 Other commands: `ccworld help` prints the list, `ccworld --version` the version, and `ccworld bench` measures how long a frame takes to draw.
+
+## Good to know
+
+**`usage unknown`.** The top bar shows plan usage only from a wrapped status line. Claude Code hands the status line its usage numbers; the wrapper saves them and ccworld reads the newest snapshot. The bar says `usage unknown` when no snapshot has a window that has not yet reset, which is the case before a wrapped status line has run in any session, when you have no status line, or when its input carries no `rate_limits`.
+
+**Notifications on macOS.** When a session needs you or fails, ccworld asks kitty for a desktop notification, only while kitty's window is not focused. macOS shows it only if kitty is allowed under System Settings > Notifications, and a Focus mode can hide it. ccworld cannot tell whether macOS showed it, so a missing permission fails silently. The settings screen turns notifications off.
+
+**Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots), `names.json` (your renames) and `setup/` (the copies `ccworld setup --remove` restores from). Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`). Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
+
+**Environment variables.** ccworld reads these and nothing else from its environment:
+
+| Variable | Used for |
+|---|---|
+| `HOME` | Required, as an absolute path. Everything below defaults to a place under it. |
+| `CLAUDE_CONFIG_DIR` | Claude Code's directory, `~/.claude` by default |
+| `CCWORLD_STATE_DIR`, `XDG_STATE_HOME` | The state directory above |
+| `CCWORLD_CONFIG_DIR`, `XDG_CONFIG_HOME` | The settings directory above |
+| `CCWORLD_KITTY_SOCKET`, `KITTY_LISTEN_ON`, `KITTY_PID` | Finding kitty's socket, in that order |
+| `TMPDIR` | Where kitty's `kitty-<pid>` socket is looked for when the two above are not set; `/tmp` if unset |
+| `PATH` | Finding `stty` and `ps` |
+
+A relative path in any of the directory variables is ignored.
+
+**A terminal left broken.** A normal quit, `Ctrl-C`, SIGTERM, SIGHUP, SIGQUIT and a panic put the terminal back. SIGKILL, a lost ssh connection or a power cut cannot, and leave the alternate screen on, the cursor hidden and the terminal in raw mode. Fix it with:
+
+```
+printf '\033[?1049l\033[?25h\033[?1004l\033[?2004l\033[?2048l'; stty sane
+```
+
+or run `reset`.
 
 ## Requirements
 
