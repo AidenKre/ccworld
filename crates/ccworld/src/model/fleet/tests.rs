@@ -404,3 +404,38 @@ fn a_ships_cwd_and_name_are_cleaned_for_display() {
     assert_eq!(ship.cwd, PathBuf::from("/w/[31mdir"));
     assert_eq!(ship.name, "[31mdir");
 }
+
+#[test]
+fn a_session_whose_pid_dies_leaves_in_that_same_update() {
+    let mut f = fleet();
+    let files = [file("a", 1, true, 1), file("b", 2, true, 2)];
+    f.update(&snap(START, &files, vec![]));
+    let mut s = snap(START + 1, &files, vec![]);
+    s.alive.remove(&1);
+    f.update(&s);
+    assert_eq!(f.live_ids(), ["b"]);
+    let v = f.view(START + 1);
+    assert_eq!(v.total, 1);
+    assert!(v.ships.iter().all(|ship| ship.id != "a"));
+    assert_eq!(f.pid_of("a"), None);
+}
+
+#[test]
+fn focus_and_visit_leave_an_errored_session_errored() {
+    let mut f = fleet();
+    let a = file("a", 1, true, 1);
+    let failed = EventLine {
+        error: Some("overloaded".to_owned()),
+        ..ev("a", START + 1, "StopFailure")
+    };
+    f.update(&snap(START + 2, std::slice::from_ref(&a), vec![failed]));
+    let mut s = snap(START + 3, std::slice::from_ref(&a), vec![]);
+    s.focused.insert(1);
+    f.update(&s);
+    f.visit("a", START + 4);
+    let want = Activity::Error {
+        message: "overloaded".to_owned(),
+        since_ms: START + 1,
+    };
+    assert_eq!(activity(&f, "a", START + 5), want);
+}
