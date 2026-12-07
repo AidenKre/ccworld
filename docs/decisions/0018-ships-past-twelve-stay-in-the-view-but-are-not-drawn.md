@@ -35,4 +35,10 @@ work as they already did for a ship whose zone is full.
 
 Anything that counts `view.ships` counts hidden ships too (the `K need you` count and the
 `t/s` sum do, as R36 defines K by the attention queue). A zone that is full can still leave
-fewer than twelve ships drawn.
+fewer than twelve ships drawn: nine Blocked and four Working sessions draw eight Blocked ships
+on the pier and three Working ones, eleven, while the top bar says `+1 hidden`, since `+N`
+counts only the ships the cap leaves out, not one a full zone leaves out. With thirteen or
+more Blocked sessions the cap hides the one waiting longest, which is the head of the
+attention queue, so the default selection and the first Tab land on a ship that is not drawn;
+the panel still names it. The ship being renamed is not kept drawn: if the cap hides it, the
+open rename editor keeps its text and Enter saves to that session.
