@@ -22,7 +22,7 @@ const SEA: Rgb = Rgb::new(10, 24, 44);
 /// The clock all frames share, in milliseconds.
 const NOW_MS: u64 = 1_700_006_400_000;
 /// The no-hooks notice as the terminal adapter and setup would word it.
-const NOTICE: &str = "no hooks: run ccworld setup to see blocked sessions";
+const NOTICE: &str = "no hooks: run ccworld setup";
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {

@@ -85,6 +85,16 @@ fn a_question_is_answered_by_its_own_id_and_a_later_one_stays_open() {
 }
 
 #[test]
+fn a_result_of_another_tool_never_answers_a_question() {
+    // R12, decision 10: Claude Code gives a Bash result an id of its own.
+    let asked = [ev(Ev::Prompt), ev(Ev::Question)];
+    let bash = [asked.as_slice(), &[ev(Ev::ResolveB)]].concat();
+    assert_eq!(state(&bash), Some(State::Blocked));
+    let answered = [asked.as_slice(), &[ev(Ev::Resolve)]].concat();
+    assert_eq!(state(&answered), Some(State::Working));
+}
+
+#[test]
 fn a_notice_blocks_only_a_session_with_no_prompt_and_any_result_ends_it() {
     assert_eq!(
         state(&[ev(Ev::Prompt), ev(Ev::PermNote)]),

@@ -14,6 +14,7 @@ use ccworld_term::{Input, Key, Terminal};
 use crate::clock::{DateFn, Offsets};
 use crate::model::fleet::Fleet;
 use crate::model::notify::{Notice, Notifier};
+use crate::model::types::Transition;
 use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
 use crate::ui::compose::{Composer, Fit, fit};
@@ -104,6 +105,9 @@ pub struct App {
     pub(crate) settings: Option<SettingsScreen>,
     /// When the settings file was last checked for a hand edit.
     pub(crate) prefs_checked_ms: u64,
+    /// The transitions and focused pids of a poll made for a key ahead of its tick, which the
+    /// tick then takes instead of polling again; none when the tick has to poll itself.
+    pub(crate) polled: Option<(Vec<Transition>, BTreeSet<u32>)>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -149,6 +153,7 @@ impl App {
             home: parts.home,
             settings: None,
             prefs_checked_ms: parts.started_ms,
+            polled: None,
         }
     }
 
@@ -168,6 +173,13 @@ impl App {
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
+            // Only the rename editor takes pasted text; anywhere else it is dropped so that a
+            // paste can never act as keys.
+            Input::Paste(text) => {
+                if let Some(rename) = self.rename.as_mut() {
+                    rename.paste(text);
+                }
+            }
             Input::Switched { pid, result } => {
                 let id = self.pending_switch.remove(pid);
                 match (result, id) {
@@ -245,7 +257,8 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            self.selection.step_dir(dir, self.composer.positions());
+            self.selection
+                .step_dir(dir, self.composer.positions(), self.composer.unberthed());
             return;
         }
         let selected = self.selection.get().map(str::to_owned);

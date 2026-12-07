@@ -19,6 +19,8 @@ pub(super) struct Slot {
     pub(super) wait: u32,
     /// Ticks a step asked the screen to be given, beyond what a change of state needs.
     pub(super) want: u32,
+    /// Ticks the session has been in a picture that draws it, up to the time it needs to sail in.
+    pub(super) drawn: u32,
     /// The states the session showed during the window.
     pub(super) seen: Vec<State>,
     /// Whether the session was not there when the window opened.
@@ -52,6 +54,7 @@ impl Slot {
             m: None,
             wait: 0,
             want: 0,
+            drawn: 0,
             seen: Vec::new(),
             came: false,
             torn: false,
@@ -104,6 +107,9 @@ pub(super) struct Ghost {
     pub(super) states: Vec<State>,
 }
 
+/// The id of a result that names a call of its own, which no question's id equals.
+const OWN_CALL: u32 = u32::MAX;
+
 /// The agent and kind of event `ev` is, for the session `s`, noting the call it names.
 pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
     let bash = |detail| Call {
@@ -112,8 +118,14 @@ pub(super) fn event_of(s: &mut Slot, ev: Ev) -> (Agent, Kind) {
         id: None,
     };
     let plain = |kind| (Agent::Main, kind);
+    // Only a question's answer names the question; any other tool's result has a call of its
+    // own, which can never answer an open question (R12, decision 10).
     let result = |call: Call| Call {
-        id: Some(s.asked),
+        id: Some(if call.tool == Some(Tool::Ask) {
+            s.asked
+        } else {
+            OWN_CALL
+        }),
         ..call
     };
     match ev {

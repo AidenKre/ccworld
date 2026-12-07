@@ -1,10 +1,16 @@
+mod edges;
 mod lifted;
 mod once;
+mod pending;
+mod rules;
+mod visit;
 mod waiting;
+mod waits;
 
 use std::path::PathBuf;
 
 use super::{IDLE_FALLBACK_MS, RATE_LIMIT_SILENCE_MS};
+
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
 use crate::events::EventLine;
@@ -60,6 +66,7 @@ fn ev(spec: &str, seq: usize) -> EventLine {
             "i" => e.tool_use_id = v,
             "a" => e.agent_id = v,
             "e" => e.error = v,
+            "s" => e.source = v,
             _ => panic!("unknown key {k}"),
         }
     }
@@ -477,24 +484,4 @@ fn table() {
         let active = (want[2] == "limit").then(limit);
         assert_eq!(t.plan_limit(), active.as_ref(), "{name}: plan limit");
     }
-}
-
-#[test]
-fn limited_asks_for_no_attention() {
-    let (t, _) = run("busy", &["2000 idle 1600 | | quota=1500"]);
-    assert!(!t.activity().needs_attention());
-}
-
-#[test]
-fn a_busy_turn_without_hooks_starts_at_the_status_change() {
-    let (t, _) = run("idle", &["2000 busy 1500"]);
-    assert_eq!(t.turn_started_ms(), Some(1500));
-    let (t, _) = run("busy", &["2000 busy -"]);
-    assert_eq!(t.turn_started_ms(), Some(2000));
-}
-
-#[test]
-fn the_waits_are_a_minute_and_five_seconds() {
-    assert_eq!(RATE_LIMIT_SILENCE_MS, 60_000);
-    assert_eq!(IDLE_FALLBACK_MS, 5_000);
 }
