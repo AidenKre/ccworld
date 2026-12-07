@@ -23,8 +23,9 @@ pub const MAX_DRAIN: u64 = 64 * 1024 * 1024;
 /// Files in `events/` and `statusline/` untouched for longer than this are pruned.
 pub const PRUNE_AGE_MS: u64 = 7 * 24 * 3600 * 1000;
 
-/// Files of a session that still has a session file are pruned only past this age, so a
-/// crashed session whose file lingers cannot keep them for ever.
+/// The hook prunes the files of a session that still has a session file only past this age,
+/// so a crashed session whose file lingers cannot keep them for ever. A snapshot usually goes
+/// sooner: every status line write deletes snapshots older than 24 hours and keeps at most 256.
 pub const LIVE_PRUNE_AGE_MS: u64 = 30 * 24 * 3600 * 1000;
 
 /// The most files one prune stats or deletes, per directory.
@@ -58,7 +59,8 @@ pub struct HookDirs<'a> {
 /// `startup` first prunes `dirs.events` and `dirs.statusline` of other sessions' files older
 /// than [`PRUNE_AGE_MS`], or [`LIVE_PRUNE_AGE_MS`] for a session `dirs.sessions` still has a
 /// file of, touching at most [`PRUNE_MAX_ENTRIES`] files in each from an offset taken from
-/// `now_ms`. When `dirs.sessions` cannot be read, nothing is pruned.
+/// `now_ms`. When `dirs.sessions` cannot be read, nothing is pruned. The status line deletes
+/// snapshots sooner on its own (see [`crate::statusline`]).
 pub fn run_hook(stdin: &mut dyn Read, dirs: &HookDirs, now_ms: u64) {
     let Some(event) = read_event(stdin, now_ms) else {
         return;

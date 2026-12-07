@@ -22,10 +22,15 @@ wrapping. The hook and the app pass the clock in milliseconds as the offset, so 
 prunes reach every file without any state on disk.
 
 Before pruning, the hook reads `<claude>/sessions/*.json` (`claude::sessions::session_ids`,
-file existence only, no pid check). Files of the sessions named there are kept up to 30
-days, then deleted all the same, so a crashed session whose file lingers cannot keep them
-for ever. If that directory cannot be read the hook deletes nothing. `HookDirs` carries the
-directory, resolved in `commands.rs` from the environment `main.rs` gathered.
+file existence only, no pid check). The hook keeps the files of the sessions named there up
+to 30 days, then deletes them all the same, so a crashed session whose file lingers cannot
+keep them for ever. That bound is what an event file gets. A snapshot usually goes sooner:
+every status line write deletes snapshots older than 24 hours and keeps at most 256, so for
+`statusline/` the 30 days matter only while no status line runs. If that directory cannot
+be read the hook deletes nothing. `HookDirs` carries the directory, resolved in
+`commands.rs` from the environment `main.rs` gathered. The app's own prune (24 hours, once
+a minute) likewise deletes nothing while that directory cannot be read, and, as the hook
+does, skips an events or statusline directory that fails `ensure_private_dir`.
 
 ## Alternatives
 
