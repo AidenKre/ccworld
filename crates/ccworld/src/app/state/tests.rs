@@ -14,6 +14,7 @@ use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
 mod hidden;
+mod rename;
 
 const START: u64 = 100_000_000;
 const NOW: u64 = START + 10;
@@ -298,85 +299,6 @@ fn a_click_switches_to_the_window_of_the_notice_target() {
 }
 
 #[test]
-fn rename_saves_to_disk_then_shows_the_name() {
-    let dir = TempDir::new("app-rename");
-    let path = dir.path().join("names.json");
-    let mut app = app(&path);
-    let mut term = term();
-    select(&mut app, "b");
-    assert_eq!(ship_name(&app, "b"), "b");
-    press(&mut app, &mut term, &[Key::Char('r')]);
-    let editor = app.rename.as_ref().unwrap();
-    assert_eq!((editor.id.as_str(), editor.buffer.as_str()), ("b", "b"));
-    press(&mut app, &mut term, &[Key::Backspace, Key::Char('x')]);
-    assert!(!path.exists());
-    press(&mut app, &mut term, &[Key::Enter]);
-    assert_eq!(app.rename, None);
-    assert_eq!(NamesFile::load(path).get("b"), Some("x"));
-    assert_eq!(ship_name(&app, "b"), "x");
-    assert_eq!(term.switches, Vec::<u32>::new());
-    assert_eq!(app.flash(NOW), None);
-}
-
-#[test]
-fn clearing_a_rename_removes_it_from_disk_and_screen() {
-    let dir = TempDir::new("app-clear");
-    let path = dir.path().join("names.json");
-    let mut app = app(&path);
-    let mut term = term();
-    select(&mut app, "b");
-    press(
-        &mut app,
-        &mut term,
-        &[Key::Char('r'), Key::Char('y'), Key::Enter],
-    );
-    assert_eq!(ship_name(&app, "b"), "by");
-    press(&mut app, &mut term, &[Key::Char('r')]);
-    press(&mut app, &mut term, &[Key::Backspace, Key::Backspace]);
-    press(&mut app, &mut term, &[Key::Enter]);
-    assert_eq!(NamesFile::load(path).get("b"), None);
-    assert_eq!(ship_name(&app, "b"), "b");
-}
-
-#[test]
-fn escape_closes_the_editor_and_writes_nothing() {
-    let dir = TempDir::new("app-esc");
-    let path = dir.path().join("names.json");
-    let mut app = app(&path);
-    let mut term = term();
-    select(&mut app, "b");
-    press(
-        &mut app,
-        &mut term,
-        &[Key::Char('r'), Key::Char('z'), Key::Esc],
-    );
-    assert_eq!(app.rename, None);
-    assert!(!path.exists());
-    assert_eq!(ship_name(&app, "b"), "b");
-    press(&mut app, &mut term, &[Key::Char('j')]);
-    assert_eq!(app.selection.get(), Some("a"));
-}
-
-#[test]
-fn a_failed_save_flashes_and_keeps_the_old_name() {
-    let dir = TempDir::new("app-nosave");
-    let blocker = dir.write("blocker", "a regular file");
-    let mut app = app(&blocker.join("names.json"));
-    let mut term = term();
-    select(&mut app, "b");
-    press(
-        &mut app,
-        &mut term,
-        &[Key::Char('r'), Key::Char('x'), Key::Enter],
-    );
-    assert_eq!(app.rename, None);
-    assert_eq!(ship_name(&app, "b"), "b");
-    let flash = app.flash(NOW).unwrap_or_default();
-    assert!(flash.starts_with("could not save the name: "), "{flash}");
-    assert!(!app.quit_requested());
-}
-
-#[test]
 fn q_and_ctrl_c_quit_outside_the_editor() {
     let dir = TempDir::new("app-quit");
     for key in [Key::Char('q'), Key::CtrlC] {
@@ -386,20 +308,6 @@ fn q_and_ctrl_c_quit_outside_the_editor() {
         press(&mut app, &mut term, &[key]);
         assert!(app.quit_requested(), "{key:?}");
     }
-}
-
-#[test]
-fn q_is_typed_and_ctrl_c_cancels_while_renaming() {
-    let dir = TempDir::new("app-qtype");
-    let mut app = app(&dir.path().join("names.json"));
-    let mut term = term();
-    select(&mut app, "b");
-    press(&mut app, &mut term, &[Key::Char('r'), Key::Char('q')]);
-    assert_eq!(app.rename.as_ref().map(|r| r.buffer.as_str()), Some("bq"));
-    assert!(!app.quit_requested());
-    press(&mut app, &mut term, &[Key::CtrlC]);
-    assert_eq!(app.rename, None);
-    assert!(!app.quit_requested());
 }
 
 #[test]
@@ -482,22 +390,4 @@ fn a_focus_answer_marks_the_pids_of_the_check_in_flight_answered() {
     app.handle(&Input::Focused { pids: vec![12] }, &mut term, NOW);
     assert_eq!(app.answered, BTreeSet::from([11, 13]));
     assert_eq!(app.take_focused(), BTreeSet::from([12, 13]));
-}
-
-#[test]
-fn enter_on_an_unchanged_rename_cancels_and_pins_nothing() {
-    let dir = TempDir::new("app-same");
-    let path = dir.path().join("names.json");
-    let mut app = app(&path);
-    let mut term = term();
-    select(&mut app, "b");
-    press(&mut app, &mut term, &[Key::Char('r'), Key::Enter]);
-    assert_eq!(app.rename, None);
-    assert!(!path.exists());
-    assert_eq!(app.names.get("b"), None);
-    let retyped = [Key::Char('r'), Key::Char('x'), Key::Backspace, Key::Enter];
-    press(&mut app, &mut term, &retyped);
-    assert_eq!(app.rename, None);
-    assert!(!path.exists());
-    assert_eq!(app.flash(NOW), None);
 }
