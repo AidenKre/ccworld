@@ -136,7 +136,7 @@ impl Fleet {
             if snap.focused.contains(&pid) {
                 tracker.visit(now);
             }
-            tracker.settle_replayed(cutoff, now);
+            tracker.settle_replayed(cutoff);
         }
         self.refresh_plan_limit(now);
         self.usage.clone_from(&snap.usage);

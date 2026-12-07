@@ -251,32 +251,31 @@ fn a_wide_char_in_the_path_covers_the_next_cell() {
     assert_eq!(f.get(X + 2 + 6 + 4, Y + 5), Some(Cell::Covered));
 }
 
-#[test]
-fn a_frame_too_small_gets_only_the_notice_centred() {
-    let s = opened();
-    let mut f = blank(50, 10);
-    s.draw(&mut f, &info("p", None, &[]));
-    let col = (50 - 26) / 2;
-    assert_eq!(line(&f, col, 5, 26), TOO_SMALL);
-    assert_eq!(line(&f, 0, 5, col), ".".repeat(usize::from(col)));
-    assert_eq!(line(&f, 0, 4, 50), ".".repeat(50));
-    assert_eq!(line(&f, 0, 6, 50), ".".repeat(50));
-    let mut f = blank(55, 40);
-    s.draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, (55 - 26) / 2, 20, 26), TOO_SMALL);
-    let mut f = blank(136, 8);
-    s.draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, (136 - 26) / 2, 4, 26), TOO_SMALL);
-    let mut f = blank(56, 9);
-    s.draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, 0, 0, 1), "┌");
+/// What the screen leaves of a blank frame of the size.
+fn drawn_in(cols: u16, rows: u16) -> Frame {
+    let mut f = blank(cols, rows);
+    opened().draw(&mut f, &info("p", None, &[]));
+    f
 }
 
 #[test]
-fn a_frame_narrower_than_the_notice_cuts_it() {
-    let mut f = blank(10, 3);
-    opened().draw(&mut f, &info("p", None, &[]));
-    assert_eq!(line(&f, 0, 1, 10), "settings:…");
+fn a_frame_too_small_for_the_box_is_left_untouched() {
+    assert_eq!(drawn_in(50, 10), blank(50, 10));
+    assert_eq!(drawn_in(55, 40), blank(55, 40));
+    assert_eq!(drawn_in(136, 8), blank(136, 8));
+    assert_eq!(drawn_in(10, 3), blank(10, 3));
+    // One column or one row short of the box.
+    assert_eq!(drawn_in(55, 9), blank(55, 9));
+    assert_eq!(drawn_in(56, 8), blank(56, 8));
+}
+
+#[test]
+fn a_frame_just_big_enough_for_the_box_gets_all_four_corners() {
+    let f = drawn_in(56, 9);
+    assert_eq!(line(&f, 0, 0, 1), "┌");
+    assert_eq!(line(&f, 55, 0, 1), "┐");
+    assert_eq!(line(&f, 0, 8, 1), "└");
+    assert_eq!(line(&f, 55, 8, 1), "┘");
 }
 
 #[test]
