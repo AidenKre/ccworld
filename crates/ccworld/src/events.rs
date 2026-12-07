@@ -65,8 +65,9 @@ const MAX_TOKEN: usize = 128;
 /// Chars kept of `detail`.
 const MAX_DETAIL: usize = 200;
 
-/// Chars kept of `transcript`.
-const MAX_TRANSCRIPT: usize = 1024;
+/// The most chars a `transcript` path may have. A longer one is left out whole: a cut path
+/// can name another file.
+pub const MAX_TRANSCRIPT: usize = 4096;
 
 /// Chars kept of `event`, `note`, `error` and `source`.
 const MAX_TEXT: usize = 128;
@@ -102,8 +103,10 @@ pub fn rotated_name(id: &str) -> String {
 /// transcript`; a `None` or a zero `bg` is left out and `seq` is never written. `agent`,
 /// `tool` and `tuid` are written as they are when they pass [`is_token`] and left out when
 /// not; a `session` that fails it is written as `""`. The free text is cut to 200 chars
-/// (`detail`), 1024 (`transcript`) or 128 (`event`, `note`, `error`, `source`), ending in `…`
-/// when cut. A line that would still reach [`MAX_LINE`] gives up `detail`, then `transcript`.
+/// (`detail`) or 128 (`event`, `note`, `error`, `source`), ending in `…` when cut. The
+/// `transcript` path is never cut: it is written whole, or left out when it has more than
+/// [`MAX_TRANSCRIPT`] chars. A line that would still reach [`MAX_LINE`] gives up `detail`,
+/// then `transcript`.
 #[must_use]
 pub fn encode(e: &EventLine) -> String {
     let mut fields = fields(e);
@@ -150,8 +153,12 @@ fn fields(e: &EventLine) -> Vec<(&'static str, String)> {
     if e.background_tasks != 0 {
         out.push(("bg", e.background_tasks.to_string()));
     }
-    if let Some(s) = &e.transcript_path {
-        out.push(("transcript", string(s, MAX_TRANSCRIPT)));
+    if let Some(s) = e
+        .transcript_path
+        .as_ref()
+        .filter(|s| s.chars().count() <= MAX_TRANSCRIPT)
+    {
+        out.push(("transcript", quote(s)));
     }
     out
 }
