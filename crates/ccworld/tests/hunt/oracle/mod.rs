@@ -9,6 +9,7 @@
 //!
 //! Must not know: files, the app or the screen.
 
+mod files;
 mod ice;
 mod machine;
 mod names;
@@ -200,45 +201,6 @@ impl Oracle {
     /// The state the oracle has for the session in `slot`, if it has started and is not gone.
     pub(crate) fn state_of(&self, slot: u8) -> Option<State> {
         self.slots.get(usize::from(slot))?.state()
-    }
-
-    /// A session file written by a step: a status, or damage. A damaged file leaves the
-    /// session out of the next scan; a good one for a slot with no session brings one back,
-    /// with what the app makes of a file and the events queued for it, which is not said.
-    fn file(&mut self, slot: u8, kind: FileKind) {
-        let now = self.now;
-        let Some(s) = self.slots.get_mut(usize::from(slot)) else {
-            return self.lose("a session beyond the sixteen had its file rewritten");
-        };
-        match (kind, s.m.as_mut()) {
-            (FileKind::Busy | FileKind::Idle, Some(m)) => {
-                m.file(kind == FileKind::Idle, now);
-            }
-            (FileKind::Busy | FileKind::Idle, None) if s.life != Life::Dead => {
-                self.lose("a vanished session came back");
-            }
-            (FileKind::Torn(_) | FileKind::Garbage(_), Some(_)) => {
-                self.leave(usize::from(slot), DAMAGE_TICKS);
-            }
-            _ => {}
-        }
-    }
-
-    /// The session in `slot` leaves the app, but may stay on the screen for `ticks`.
-    fn leave(&mut self, slot: usize, ticks: u32) {
-        let s = &mut self.slots[slot];
-        let states = s.shown();
-        if let Some(m) = s.m.take() {
-            let inherits = m.rate_pending() || m.state == State::Limit;
-            self.ghosts.push(Ghost {
-                slot,
-                name: s.name,
-                ticks,
-                inherits,
-                states,
-            });
-            self.ended(slot, ticks);
-        }
     }
 
     /// A transcript line came for `slot`.
@@ -501,6 +463,8 @@ mod limit_tests;
 mod names_tests;
 #[cfg(test)]
 mod overlay_tests;
+#[cfg(test)]
+mod rate_tests;
 #[cfg(test)]
 mod term_tests;
 #[cfg(test)]

@@ -481,6 +481,8 @@ mod agree_names;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
+mod gap_tests;
+#[cfg(test)]
 mod resize_tests;
 #[cfg(test)]
 mod seeds;
