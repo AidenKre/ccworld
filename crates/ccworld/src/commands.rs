@@ -9,6 +9,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
 
 use ccworld_term::{OpenArgs, Terminal, find_program};
 
@@ -19,6 +20,7 @@ use crate::app::state::{App, AppParts};
 use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
+use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, USAGE, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, run_hook};
@@ -169,6 +171,23 @@ fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
         .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
 }
 
+/// Records that this ccworld is running, which approvals the keeper saved depend on. On its
+/// own thread, because finding the start time asks `ps` and the first frame must not wait.
+///
+/// No keeper profile can be configured yet, so there is no directory whose rule file to clear.
+fn mark_running(
+    state_dir: &Path,
+    proc_exists: bool,
+    ps: Option<PathBuf>,
+    now_ms: u64,
+) -> JoinHandle<()> {
+    let state_dir = state_dir.to_path_buf();
+    thread::spawn(move || {
+        let probe = |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref());
+        prepare(&state_dir, std::process::id(), &[], now_ms, &probe);
+    })
+}
+
 /// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown.
 fn run_fleet(ctx: &mut Ctx) -> u8 {
     let Some(paths) = Paths::from_env(&ctx.env) else {
@@ -192,6 +211,9 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     };
     let started = (ctx.now_ms)();
     let (date, ps) = (program(&ctx.env, "date"), program(&ctx.env, "ps"));
+    let proc_exists = ctx.proc_exists;
+    let marking = mark_running(&paths.state_dir, proc_exists, ps.clone(), started);
+    let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
@@ -203,7 +225,6 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
-    let proc_exists = ctx.proc_exists;
     let probe: Probe =
         Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
@@ -214,6 +235,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     // The terminal goes back to the person before anything is written to standard error. The
     // signal handlers stay registered, so a second signal still ends the process.
     drop(term);
+    // Before a signal is passed on, which ends the process. A mark still being made is waited
+    // for, so that it is not left behind.
+    marking.join().ok();
+    quit(&state_dir, std::process::id());
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),
         Ok(()) => signalled.map_or(0, |signo| {
