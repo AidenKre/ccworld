@@ -96,20 +96,20 @@ jobs:
           CARGO_PROFILE_DEV_OPT_LEVEL: "1"
         run: |
           cat /proc/sys/vm/overcommit_memory; free -m; nproc; node --version; uname -r
-          ( while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-plain.txt" &
+          ( set +e; while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-plain.txt" &
           sampler=$!
           make test
-          kill $sampler
+          kill $sampler || true
           echo "name maxVmPeakKiB maxVmHWMKiB"
           awk '{if ($2>v[$1]) v[$1]=$2; if ($3>h[$1]) h[$1]=$3} END{for (n in v) print n, v[n], h[n]}' "$RUNNER_TEMP/vm-plain.txt" | sort -k2 -n | tail -25
 
       - name: make mutants, one shard
         run: |
-          ( while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-mutants.txt" &
+          ( set +e; while :; do for d in /proc/[0-9]*; do awk '/^Name:/{n=$2} /^VmPeak:/{v=$2} /^VmHWM:/{h=$2} END{if (v) print n, v, h}' "$d/status" 2>/dev/null; done; sleep 0.2; done ) > "$RUNNER_TEMP/vm-mutants.txt" &
           sampler=$!
           status=0
           make mutants BASE="$(scripts/ci-base.sh)" || status=$?
-          kill $sampler
+          kill $sampler || true
           echo "name maxVmPeakKiB maxVmHWMKiB"
           awk '{if ($2>v[$1]) v[$1]=$2; if ($3>h[$1]) h[$1]=$3} END{for (n in v) print n, v[n], h[n]}' "$RUNNER_TEMP/vm-mutants.txt" | sort -k2 -n | tail -25
           free -m
@@ -121,7 +121,7 @@ jobs:
       - name: "THROWAWAY: what became of each mutant"
         if: always()
         run: |
-          for f in caught missed timeout unviable; do echo "== $f"; cat target/mutants.out/$f.txt 2>/dev/null; done
+          for f in caught missed timeout unviable; do echo "== $f"; cat target/mutants.out/$f.txt 2>/dev/null || true; done
           node -e '
             const o = JSON.parse(require("fs").readFileSync("target/mutants.out/outcomes.json", "utf8"));
             for (const x of o.outcomes) {
