@@ -289,6 +289,8 @@ impl Oracle {
         if names::stem(name).is_none() {
             return self.lose("a session has a name the labels cannot be matched to");
         }
+        // The app finds a crash or a removed file only on its next probe or scan, so until then it
+        // still holds the session that left, and a start lost to the tear leaves that one as it was.
         if s.torn && s.m.is_none() && just_left(&self.ghosts, usize::from(slot)) {
             return self.lose("a restart's event was lost to a torn line");
         }
