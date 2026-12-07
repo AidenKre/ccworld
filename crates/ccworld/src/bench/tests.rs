@@ -123,7 +123,7 @@ fn stats_rounds_mean_down_and_ranks_up() {
 fn fleet_sessions_carry_their_fields() {
     let now = NOW_MS;
     let fleet = synthetic_fleet(now);
-    assert_eq!((fleet.total, fleet.hidden_anchored), (12, 0));
+    assert_eq!((fleet.total, fleet.hidden.len()), (12, 0));
     for (i, s) in fleet.ships.iter().enumerate() {
         let n = u32::try_from(i).unwrap_or(0);
         assert_eq!(s.pid, 1000 + n);

@@ -6,8 +6,9 @@
 use ccworld::model::fleet::MAX_SHIPS;
 use ccworld::ui::compose::{Fit, fit};
 
-use super::slot::Slot;
-use super::{ANY, BERTHS, Oracle, names};
+use super::slot::{Cap, Slot};
+use super::{ANY, BERTHS, Oracle, SAIL_TICKS, names};
+use crate::rules::shown::cap_draws;
 use crate::rules::{Known, State};
 use crate::steps::{FileKind, Step, Stray};
 
@@ -19,6 +20,46 @@ impl Oracle {
         if self.lost.is_some() || !reads || self.covered() {
             return None;
         }
+        let mut out = self.sessions();
+        if out.is_empty() {
+            return None;
+        }
+        if let [only] = out.as_mut_slice()
+            && !self.moved
+            && !only.maybe
+        {
+            only.selected = true;
+        }
+        Some(out)
+    }
+
+    /// A ship the cap of twelve (R35) may have hidden sails in from the edge once it surely has a
+    /// place, and has no label until it is half in, so it is given the ticks a ship needs to sail
+    /// in.
+    pub(super) fn count_capped(&mut self) {
+        let list = self.sessions();
+        let mut at = 0;
+        for s in &mut self.slots {
+            if s.m.is_none() {
+                s.cap = Cap::Draws;
+                continue;
+            }
+            let cap = if cap_draws(at, &list) == Some(true) {
+                Cap::Draws
+            } else {
+                Cap::MayHide
+            };
+            at += 1;
+            if s.cap == Cap::MayHide && cap == Cap::Draws {
+                s.wait = s.wait.max(SAIL_TICKS);
+            }
+            s.cap = cap;
+        }
+    }
+
+    /// The sessions as the model must have them: first one per slot that has one, in slot
+    /// order, then the strays and the ships still sailing off.
+    fn sessions(&self) -> Vec<Known> {
         let mut out = Vec::new();
         let there: Vec<Option<u8>> = self
             .slots
@@ -85,9 +126,7 @@ impl Oracle {
                 state: State::Idle,
                 selected: false,
                 also: Vec::new(),
-                settled: st.wait == 0
-                    && self.wait == 0
-                    && !(crowd.total > MAX_SHIPS || crowd.anchorage > MAX_SHIPS),
+                settled: st.wait == 0 && self.wait == 0 && crowd.anchorage <= MAX_SHIPS,
                 maybe: st.wait > 0,
             });
         }
@@ -101,27 +140,17 @@ impl Oracle {
                 maybe: true,
             });
         }
-        if out.is_empty() {
-            return None;
-        }
-        if let [only] = out.as_mut_slice()
-            && !self.moved
-            && !only.maybe
-        {
-            only.selected = true;
-        }
-        Some(out)
+        out
     }
 
-    /// Where the picture may leave ships out: more than the cap (R35) or more in a zone than it
-    /// has berths (R31). Only a state the spec lets be left out loses its label check; the count
-    /// checks and every other state are still judged.
+    /// Where the picture may leave ships out for want of berths: more in a zone than it has (R31).
+    /// Only a state the spec lets be left out loses its label check; the count checks and every
+    /// other state are still judged.
     fn crowd(&self) -> Crowd {
         let strays = self.strays.iter().filter(|s| s.there).count();
         let states: Vec<State> = self.slots.iter().filter_map(Slot::state).collect();
         let of = |f: fn(State) -> bool| states.iter().filter(|s| f(**s)).count();
         Crowd {
-            total: states.len() + strays,
             working: of(|s| s == State::Working),
             blocked: of(|s| s == State::Blocked),
             anchorage: of(|s| matches!(s, State::Idle | State::Done | State::Limit)) + strays,
@@ -181,27 +210,24 @@ impl Oracle {
     }
 }
 
-/// How many ships stand in each zone, to tell which may be left out of the picture.
+/// How many ships stand in each zone, to tell which may be left out of the picture because
+/// their zone is full (R31).
 struct Crowd {
-    total: usize,
     working: usize,
     blocked: usize,
     anchorage: usize,
 }
 
 impl Crowd {
-    /// Whether a ship in `state` may be undrawn: anchored and limited ones drop beyond the cap
-    /// (R35), the rest only when their own zone is full (R31).
+    /// Whether a ship in `state` may be undrawn because its zone is full (R31). The cap of
+    /// twelve (R35) is judged apart, by `cap_draws`, which ranks the states as the app does.
     fn may_drop(&self, state: State) -> bool {
         let full = self.anchorage > MAX_SHIPS;
         match state {
             State::Working => self.working > MAX_SHIPS,
             State::Blocked => self.blocked > BERTHS,
-            State::Idle | State::Limit => self.total > MAX_SHIPS || full,
-            State::Done => full,
-            State::Error => {
-                self.total > MAX_SHIPS || full || self.working > MAX_SHIPS || self.blocked > BERTHS
-            }
+            State::Idle | State::Limit | State::Done => full,
+            State::Error => full || self.working > MAX_SHIPS || self.blocked > BERTHS,
         }
     }
 }

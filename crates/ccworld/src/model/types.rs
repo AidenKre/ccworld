@@ -206,10 +206,11 @@ pub struct PlanLimit {
 /// What the UI draws: the fleet at one instant.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct FleetView {
-    /// Ships to draw, in display order.
+    /// Every live ship, in display order.
     pub ships: Vec<Session>,
-    /// Anchored sessions left out for lack of room.
-    pub hidden_anchored: usize,
+    /// Ids of the ships past the cap of twelve (R35): in `ships` but not drawn, and counted in
+    /// the top bar as `+N`.
+    pub hidden: BTreeSet<String>,
     /// All live sessions.
     pub total: usize,
     /// Plan usage, when known.

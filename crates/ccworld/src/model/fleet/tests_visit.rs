@@ -2,7 +2,7 @@
 //! how fast a gone session leaves, and that a plan limit asks for no attention.
 
 use super::tests::{START, activity, file, fleet, quota, snap, stop};
-use super::*;
+use crate::model::types::Activity;
 
 #[test]
 fn a_focus_report_while_working_does_not_anchor_the_next_done() {

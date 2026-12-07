@@ -170,9 +170,9 @@ pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         .count();
     let tone = if need > 0 { Tone::Alert } else { Tone::Text };
     groups.push(vec![seg(format!("{need} need you"), tone)]);
-    if view.hidden_anchored > 0 {
+    if !view.hidden.is_empty() {
         groups.push(vec![seg(
-            format!("+{} anchored", view.hidden_anchored),
+            format!("+{} hidden", view.hidden.len()),
             Tone::Quiet,
         )]);
     }

@@ -5,6 +5,7 @@
 //!
 //! Must not know: terminal bytes beyond their count.
 
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -141,7 +142,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
         .collect();
     FleetView {
         ships,
-        hidden_anchored: 0,
+        hidden: BTreeSet::new(),
         total: 12,
         usage: None,
         plan_limit: None,

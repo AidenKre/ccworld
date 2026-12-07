@@ -107,23 +107,27 @@ pub struct Drawn {
     pub ghosts: Vec<ShipDraw>,
 }
 
-/// The ships that have a slot, in `view.ships` order, with their effects at `t_ms` (the
+/// The drawn ships that have a slot, in `view.ships` order, with their effects at `t_ms` (the
 /// animation clock) and moved along their voyages, and the ghosts sailing off. A ship in
 /// `Error` keeps the area it held.
 pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     harbour.fx.observe(view, t_ms);
-    let wanted: Vec<(&str, Option<Area>)> = view
-        .ships
+    // A ship past the cap (R35) is left out of the call, so it holds no slot and, if it had
+    // one, sails off like a session that ended.
+    let shown: Vec<usize> = (0..view.ships.len())
+        .filter(|&i| !view.hidden.contains(&view.ships[i].id))
+        .collect();
+    let wanted: Vec<(&str, Option<Area>)> = shown
         .iter()
+        .map(|&i| &view.ships[i])
         .map(|s| (s.id.as_str(), s.activity.zone().map(area_for)))
         .collect();
     let slots = harbour.layout.place(&wanted);
-    let mut placed: Vec<Placed> = view
-        .ships
+    let mut placed: Vec<Placed> = shown
         .iter()
         .zip(slots)
-        .enumerate()
-        .filter_map(|(ship_idx, (s, slot))| {
+        .filter_map(|(&ship_idx, slot)| {
+            let s = &view.ships[ship_idx];
             let slot = slot?;
             let look = ship_look(s);
             Some(Placed {

@@ -160,3 +160,31 @@ fn an_open_rename_is_dropped_when_its_session_ends_and_kept_while_it_lives() {
     app.handle(&Input::Key(Key::Enter), &mut term, START + 2_000);
     assert_eq!(NamesFile::load(path).get("s1"), None);
 }
+
+#[test]
+fn an_open_rename_survives_its_ship_being_hidden_by_the_cap_and_saves_to_it() {
+    let r = rig("run-rename-hidden");
+    let path = r.paths.names_file();
+    r.session(71, "s1");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    app.handle(&Input::Key(Key::Char('r')), &mut term, START);
+    app.handle(&Input::Key(Key::Char('z')), &mut term, START);
+    for pid in 72..84 {
+        r.session(pid, &format!("t{pid}"));
+    }
+    app.tick(&mut src, &mut term, START + 1_000).unwrap();
+    let hidden = app.fleet.view(START + 1_000).hidden;
+    assert_eq!(hidden, BTreeSet::from(["s1".to_owned()]));
+    app.tick(&mut src, &mut term, START + 2_000).unwrap();
+    let editor = app.rename.as_ref().unwrap();
+    assert_eq!(editor.id, "s1");
+    assert!(editor.buffer.ends_with('z'), "{:?}", editor.buffer);
+    app.handle(&Input::Key(Key::Enter), &mut term, START + 2_000);
+    assert_eq!(app.rename, None);
+    let saved = NamesFile::load(path);
+    assert!(saved.get("s1").is_some_and(|n| n.ends_with('z')));
+    for pid in 72..84 {
+        assert_eq!(saved.get(&format!("t{pid}")), None);
+    }
+}
