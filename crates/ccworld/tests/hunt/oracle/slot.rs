@@ -3,9 +3,13 @@
 //!
 //! Must not know: files, the app or the screen.
 
-use super::machine::{Agent, Call, Kind, Machine, Source, Tool};
+use super::machine::{Agent, Call, Event, Kind, Machine, Source, Tool};
 use crate::rules::State;
-use crate::steps::Ev;
+use crate::steps::{Ev, Line};
+
+/// Ticks until the app has surely read a file laid among the session files: it scans them once a
+/// second, which is five ticks, and acts on the tick after.
+pub(super) const FIND_TICKS: u32 = 6;
 
 /// One session slot.
 pub(super) struct Slot {
@@ -21,6 +25,9 @@ pub(super) struct Slot {
     pub(super) want: u32,
     /// Ticks the session has been in a picture that draws it, up to the time it needs to sail in.
     pub(super) drawn: u32,
+    /// Ticks the session has been there, up to [`FIND_TICKS`]: until then the app may not have
+    /// found it, so a picture drawn meanwhile may not have had its ship.
+    pub(super) found: u32,
     /// The states the session showed during the window.
     pub(super) seen: Vec<State>,
     /// Whether the session was not there when the window opened.
@@ -36,9 +43,20 @@ pub(super) struct Slot {
     pub(super) last: Tool,
     /// Ticks until a line that matters, written last, has surely been read by the app.
     pub(super) unread: u32,
+    /// The session as it stood before a plan limit line the app has not read yet: an event that
+    /// comes meanwhile lands on this in the app, which reads hooks every tick and transcripts once
+    /// a second.
+    pub(super) pre_limit: Option<Machine>,
+    /// Ticks until that limit line has surely been read.
+    pub(super) limit_unread: u32,
+    /// What events that came before the limit line was read made of the state before it: the
+    /// screen may show these until the line is read.
+    pub(super) raced: Vec<State>,
     /// Transcript lines written for the slot: any may tell the app its branch, and a branch
     /// changes how clashing names are told apart.
     pub(super) lines: u32,
+    /// The latest stamp of a transcript line written for the slot, 0 before any.
+    pub(super) line_at: u64,
     /// When the last event came for the slot while no session was there, for the queue the
     /// app keeps; 0 when none waits.
     pub(super) queued: u64,
@@ -55,6 +73,7 @@ impl Slot {
             wait: 0,
             want: 0,
             drawn: 0,
+            found: 0,
             seen: Vec::new(),
             came: false,
             torn: false,
@@ -62,10 +81,63 @@ impl Slot {
             asked: 0,
             last: Tool::Bash,
             unread: 0,
+            pre_limit: None,
+            limit_unread: 0,
+            raced: Vec::new(),
             lines: 0,
+            line_at: 0,
             queued: 0,
             since: 0,
         }
+    }
+
+    /// Notes a transcript line written at `now`, and says whether a line written before it is
+    /// stamped no earlier, as after the clock stepped back: the app takes that one for the newer.
+    pub(super) fn note_line(&mut self, now: u64) -> bool {
+        self.lines += 1;
+        let behind = now <= self.line_at;
+        self.line_at = self.line_at.max(now);
+        behind
+    }
+
+    /// A transcript `line` was written while the session stood as `before`. A plan limit line
+    /// keeps the state before the first one not yet read, for [`Slot::races_limit_line`], until
+    /// [`TRANSCRIPT_TICKS`](super::TRANSCRIPT_TICKS) have passed; a prompt or error line after
+    /// it is newer, so once the app reads them the state before the limit line is past.
+    pub(super) fn limit_line_written(&mut self, line: Line, before: Option<Machine>) {
+        match (line, before) {
+            (Line::Limit, Some(m)) => {
+                self.pre_limit.get_or_insert(m);
+                self.limit_unread = super::TRANSCRIPT_TICKS;
+            }
+            (Line::Error | Line::User, _) => self.pre_limit = None,
+            _ => {}
+        }
+    }
+
+    /// `ev` came for the session: while a plan limit line stands unread, the app applies it to
+    /// the state before the line, so the screen may show that outcome until the line is read.
+    pub(super) fn races_limit_line(&mut self, ev: Event) {
+        if let Some(m) = self.pre_limit.as_mut() {
+            m.apply(ev);
+            self.raced.push(m.state);
+        }
+    }
+
+    /// One tick passed: lines written are a tick nearer to being read, and once the limit line
+    /// surely is, nothing races it.
+    pub(super) fn age_lines(&mut self) {
+        self.unread = self.unread.saturating_sub(1);
+        self.limit_unread = self.limit_unread.saturating_sub(1);
+        if self.limit_unread == 0 {
+            self.forget_limit_race();
+        }
+    }
+
+    /// The app has read every line, or the session is gone: nothing races a limit line.
+    pub(super) fn forget_limit_race(&mut self) {
+        self.pre_limit = None;
+        self.raced.clear();
     }
 
     /// The state the session shows, when it is there.
@@ -77,6 +149,7 @@ impl Slot {
     /// still follows it, the ones its window has shown.
     pub(super) fn shown(&self) -> Vec<State> {
         let mut all: Vec<State> = self.state().into_iter().collect();
+        all.extend(&self.raced);
         if self.wait > 0 {
             all.extend(&self.seen);
         }
@@ -105,6 +178,13 @@ pub(super) struct Ghost {
     /// The states the session may have been shown in when it left, which a restart in the same
     /// slot and name may still find on the screen.
     pub(super) states: Vec<State>,
+}
+
+/// Whether a session left `slot` so lately that the app may still hold it: it sees a crash on
+/// its next liveness probe and a removed or damaged file on its next scan, and until then a
+/// session that starts there again is the one it has, in the state it had.
+pub(super) fn just_left(ghosts: &[Ghost], slot: usize) -> bool {
+    ghosts.iter().any(|g| g.slot == slot)
 }
 
 /// The id of a result that names a call of its own, which no question's id equals.

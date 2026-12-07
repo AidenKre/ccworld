@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use ccworld::world::rng::Rng;
 
-use super::tests::{after, hook, play, start};
+use super::tests::{after, hook, play, start, tick};
 use super::*;
 use crate::steps::{MOTIFS, Motif};
 
@@ -134,4 +134,103 @@ fn walks_follow_the_oracle_and_reach_each_move_the_spec_allows() {
     }
     // The limit holds through a stop, so a limited session is never finished.
     assert!(!moves.contains("Limit>Done"), "{moves:?}");
+}
+
+/// Hunt seed 892092: a line written before the session started is stamped after the limit line
+/// because the clock stepped back, so to the app it is the newer line.
+#[test]
+fn a_limit_line_stamped_before_an_earlier_line_ends_the_oracle() {
+    let user = Step::Transcript {
+        slot: 0,
+        line: Line::User,
+    };
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[user.clone(), Step::Jump(-1), start(0), limit()]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("earlier line")));
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[user, start(0), limit()]);
+    assert_eq!(o.lost_because(), None);
+    assert_eq!(o.state_of(0), Some(State::Limit));
+}
+
+/// Session 0, prompted, has its limit line written and `ev` come right after it, before the app
+/// can have read the line.
+fn raced(ev: Ev) -> Oracle {
+    let mut o = Oracle::new((136, 40));
+    let steps = [start(0), hook(0, Ev::Prompt), Step::Wait(6_000)];
+    play(&mut o, &steps);
+    play(&mut o, &[limit(), hook(0, ev)]);
+    o
+}
+
+/// The states session 0 may show besides its own.
+fn also(o: &Oracle) -> Vec<State> {
+    o.known().unwrap()[0].also.clone()
+}
+
+/// Hunt seed 890439: an event that comes before the app has read a limit line lands on the
+/// state before the line, so until the line is read the screen may show that event's outcome,
+/// and nothing else the oracle does not hold.
+#[test]
+fn an_event_before_a_limit_line_is_read_may_show_its_own_outcome() {
+    let o = raced(Ev::IdleNote);
+    assert_eq!(o.state_of(0), Some(State::Limit));
+    assert_eq!(also(&o), [State::Working, State::Done]);
+    // A stop-type failure gives Error, which only that event may show.
+    assert_eq!(also(&raced(Ev::Fail)), [State::Working, State::Error]);
+    assert_eq!(also(&raced(Ev::End)), [State::Working]);
+}
+
+#[test]
+fn the_race_ends_when_the_limit_line_is_read_however_long_the_screen_follows() {
+    let mut o = raced(Ev::IdleNote);
+    o.slots[0].wait = 40;
+    // The limit line and the event each took a tick of the window.
+    for _ in 2..TRANSCRIPT_TICKS - 1 {
+        tick(&mut o);
+    }
+    assert!(also(&o).contains(&State::Done));
+    tick(&mut o);
+    assert_eq!(also(&o), [State::Working]);
+}
+
+#[test]
+fn an_event_after_a_limit_line_was_read_shows_no_other_state() {
+    let mut o = raced(Ev::End);
+    play(&mut o, &[Step::Wait(3_000), hook(0, Ev::IdleNote)]);
+    assert_eq!(o.state_of(0), Some(State::Limit));
+    assert_eq!(also(&o), []);
+}
+
+#[test]
+fn an_event_after_a_prompt_or_error_line_races_nothing() {
+    let user = Step::Transcript {
+        slot: 0,
+        line: Line::User,
+    };
+    let error = Step::Transcript {
+        slot: 0,
+        line: Line::Error,
+    };
+    for line in [user, error.clone()] {
+        let mut o = Oracle::new((136, 40));
+        let steps = [start(0), hook(0, Ev::Prompt), Step::Wait(6_000), line];
+        play(&mut o, &steps);
+        play(&mut o, &[hook(0, Ev::IdleNote)]);
+        assert_eq!(also(&o), [State::Working], "{:?}", o.state_of(0));
+    }
+    // An error line after the limit line is the newer one, so the state before the limit line
+    // is no longer what the app holds once it reads them.
+    let mut o = raced(Ev::End);
+    play(&mut o, &[error, hook(0, Ev::IdleNote)]);
+    assert!(!also(&o).contains(&State::Done), "{:?}", also(&o));
+}
+
+#[test]
+fn a_restart_or_a_clear_reads_the_limit_line_at_once() {
+    for step in [Step::Restart, Step::Clear { slot: 0 }] {
+        let mut o = raced(Ev::IdleNote);
+        play(&mut o, std::slice::from_ref(&step));
+        assert!(!also(&o).contains(&State::Done), "{step:?}: {:?}", also(&o));
+    }
 }

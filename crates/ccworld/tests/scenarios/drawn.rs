@@ -2,6 +2,7 @@
 //! clock, one with the effect and one without, and the cells that differ are the effect. It
 //! must not know how the world is built.
 
+use ccworld::render::octant::octant_char;
 use ccworld_term::Key;
 
 use super::settle::{Effect, bound_s};
@@ -50,10 +51,17 @@ fn differing(a: &World, b: &World) -> Vec<(usize, usize)> {
     let (x, y) = (a.term.screen.cells(), b.term.screen.cells());
     let bottom = usize::from(PANEL_ROW) * cols;
     // A blank cell shows only its background, so a differing foreground there is not seen.
+    // A cell drawn by a composer with another history may use the complement glyph with the
+    // two colours exchanged: the same eight pixels, so a glyph is compared by its pixels.
     let look = |c: &Option<(char, _, usize)>| {
         c.as_ref()
             .map(|&(ch, st, _): &(char, ccworld_term::Style, usize)| {
-                (ch, (ch != ' ').then_some(st.fg), st.bg, st.bold)
+                let ink = (0..=255u8).find(|&p| octant_char(p) == (ch, false));
+                let pixels = ink.map(|p| {
+                    std::array::from_fn::<_, 8, _>(|i| if p >> i & 1 == 1 { st.fg } else { st.bg })
+                });
+                let raw = pixels.is_none().then_some((ch, st.fg, st.bg));
+                (raw, pixels, st.bold)
             })
     };
     (cols..bottom)

@@ -9,8 +9,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::{
-    Rgb, RgbFrame, compose, fleet_draw, frost, labels, layout, registry, route, sweep, things,
+    Rgb, RgbFrame, compose, fleet_draw, frost, ice, labels, layout, registry, route, scene, sweep,
+    things,
 };
+use crate::world::fleet_draw::BOB_RATE;
 use crate::world::motion::VOYAGE_MAX_MS;
 use crate::world::sweep::{SWEEP_HOLD_MS, SWEEP_MS};
 use crate::world::weather::SNOW_STEP_MS;
@@ -38,51 +40,54 @@ macro_rules! spec {
     };
 }
 
-/// One row per registry entry, in page order.
-const SPECS: [Spec; 34] = [
-    spec!("test-pattern", false, false),
-    spec!("text-raster", false, false),
-    spec!("sea-aurora", false, false),
-    spec!("drift-ice", false, false),
-    spec!("ship-rigs", false, false),
-    spec!("ship-gunports", true, false),
-    spec!("labels-overlap", labels::LIMIT_FRAMES > 1, false),
-    spec!("selection-corners", labels::SELECTION_HOLD > 1, false),
-    spec!("lighthouse-lamp", things::CALM_FRAMES > 1, false),
-    spec!("layout-slots", layout::HOLD > 1, true),
-    spec!("sea-routes", route::HOLD > 1, false),
-    spec!("hud-events", false, false),
-    spec!("panel-rename", false, false),
-    spec!("settings-screen", false, true),
-    spec!("ship-motion", true, true),
-    spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
-    spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
-    spec!("flare-fire", true, true),
-    spec!("ship-voyage", true, false),
-    spec!("startup-sail-in", false, false),
-    spec!("sail-off", false, false),
-    spec!("ship-states", true, false),
-    spec!("scene-tick", false, false),
-    spec!("scene-alarm", false, false),
-    spec!("scene-vs-reference", false, false),
-    spec!(
-        "frame-states",
-        compose::STATE_HOLD * 1000 / compose::FPS > VOYAGE_MAX_MS,
-        false
-    ),
-    spec!("frame-selection", false, false),
-    spec!("sea-ice", false, false),
-    spec!("ice-follows-setting", true, false),
-    spec!("freeze-over", frost::HOLD > 1, false),
-    spec!(
-        "compaction-sweep",
-        (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
-        false
-    ),
-    spec!("dories", true, false),
-    spec!("catch-levels", true, false),
-    spec!("harbour-everything", false, false),
-];
+/// One row per registry entry, in page order. A function, not a constant: some flags follow
+/// from what an entry's frames are computed from.
+fn specs() -> [Spec; 34] {
+    [
+        spec!("test-pattern", false, false),
+        spec!("text-raster", false, false),
+        spec!("sea-aurora", false, false),
+        spec!("drift-ice", false, false),
+        spec!("ship-rigs", false, false),
+        spec!("ship-gunports", true, false),
+        spec!("labels-overlap", labels::LIMIT_FRAMES > 1, false),
+        spec!("selection-corners", labels::SELECTION_HOLD > 1, false),
+        spec!("lighthouse-lamp", things::CALM_FRAMES > 1, false),
+        spec!("layout-slots", layout::HOLD > 1, true),
+        spec!("sea-routes", route::HOLD > 1, false),
+        spec!("hud-events", false, false),
+        spec!("panel-rename", false, false),
+        spec!("settings-screen", false, true),
+        spec!("ship-motion", true, true),
+        spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
+        spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
+        spec!("flare-fire", true, true),
+        spec!("ship-voyage", true, false),
+        spec!("startup-sail-in", false, false),
+        spec!("sail-off", false, false),
+        spec!("ship-states", true, false),
+        spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
+        spec!("scene-alarm", false, false),
+        spec!("scene-vs-reference", false, false),
+        spec!(
+            "frame-states",
+            compose::STATE_HOLD * 1000 / compose::FPS > VOYAGE_MAX_MS,
+            false
+        ),
+        spec!("frame-selection", false, false),
+        spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
+        spec!("ice-follows-setting", true, false),
+        spec!("freeze-over", frost::HOLD > 1, frost::closes(BOB_RATE)),
+        spec!(
+            "compaction-sweep",
+            (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
+            false
+        ),
+        spec!("dories", true, false),
+        spec!("catch-levels", true, false),
+        spec!("harbour-everything", false, false),
+    ]
+}
 
 /// FNV-1a 64 over the red, green and blue of each pixel, row-major.
 fn hash(f: &RgbFrame) -> u64 {
@@ -161,7 +166,7 @@ fn flicker_budget(f: &RgbFrame) -> usize {
 /// The checks every entry meets, then its own promises.
 fn check(name: &str) {
     let entry = registry().into_iter().find(|e| e.name == name).unwrap();
-    let spec = SPECS.iter().find(|s| s.name == name).unwrap();
+    let spec = specs().into_iter().find(|s| s.name == name).unwrap();
     let frames = (entry.frames)();
     assert!(!frames.is_empty(), "{name}: no frames");
     let size = (frames[0].width, frames[0].height);
@@ -269,7 +274,7 @@ entry_tests! {
 #[test]
 fn every_registered_entry_has_a_spec_and_a_test_in_page_order() {
     let names: Vec<&str> = registry().iter().map(|e| e.name).collect();
-    let specs: Vec<&str> = SPECS.iter().map(|s| s.name).collect();
+    let specs: Vec<&str> = specs().iter().map(|s| s.name).collect();
     assert_eq!(names, specs);
 }
 
@@ -298,7 +303,7 @@ fn a_pin_that_differs_names_the_entry_and_the_first_tick() {
         .into_iter()
         .find(|e| e.name == "ship-gunports")
         .unwrap();
-    let pinned = SPECS
+    let pinned = specs()
         .iter()
         .find(|s| s.name == "ship-gunports")
         .unwrap()

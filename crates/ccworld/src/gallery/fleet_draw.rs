@@ -7,17 +7,19 @@ use super::{Entry, Rgb, RgbFrame};
 use crate::world::canvas::Canvas;
 use crate::world::effects::ShipFx;
 use crate::world::fixed::{Fx, ONE};
-use crate::world::fleet_draw::{ShipDraw, paint_fleet};
+use crate::world::fleet_draw::{BOB_PERIOD, ShipDraw, paint_fleet};
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::ship::{FLAG_BLOCKED, LANTERN_DONE, Rig, Sails, ShipLook};
 use crate::world::spotlight::{Glide, paint_spotlight};
 use crate::world::things::{paint_lamp, paint_things};
 use crate::world::weather::{SNOW_STEP_MS, paint_snowfall};
 
-/// Frames in one bob cycle (the bob's period is 2.99 s, shown at 8 frames per second).
-const BOB_FRAMES: i32 = 24;
-/// One bob cycle, 2 pi over 2.1 radians per second, in 1/256 s.
-const BOB_PERIOD: Fx = 765;
+/// Frames in one bob cycle: the bob's period shown at 8 frames per second.
+// Written out, not computed from `BOB_PERIOD`: cargo-mutants mutates a constant's expression,
+// and `BOB_PERIOD * 8 * ONE` asked `motion` for two million frames, 190 GB, which ran the CI
+// runner out of memory. A test below holds the number to the period.
+const BOB_FRAMES: i32 = 32;
+
 /// Snowfall steps shown, 0.8 s each: ten of them are eight seconds.
 const SNOW_STEPS: i32 = 10;
 /// Frames each snow step is held for at the main loop's five frames a second.
@@ -242,6 +244,13 @@ fn snow() -> Vec<RgbFrame> {
 #[cfg(test)]
 mod tests {
     use super::{BEAM_FRAMES, BOB_FRAMES, SNOW_HOLD, SNOW_STEP_MS, beam, motion, snow};
+    use crate::world::fixed::ONE;
+    use crate::world::fleet_draw::BOB_PERIOD;
+
+    #[test]
+    fn the_bob_cycle_is_its_period_at_eight_frames_a_second() {
+        assert_eq!(BOB_FRAMES * ONE, BOB_PERIOD * 8);
+    }
 
     #[test]
     fn the_bob_cycle_comes_back_to_where_it_began() {
