@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::claude::sessions::SessionStatus;
 use crate::claude::transcript::{ApiError, QuotaHit};
-use crate::model::types::BlockReason;
+use crate::model::types::{Activity, BlockReason};
 
 pub(super) const START: u64 = 100_000_000;
 

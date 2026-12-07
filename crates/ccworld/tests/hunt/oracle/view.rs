@@ -87,7 +87,7 @@ impl Oracle {
                 also: Vec::new(),
                 settled: st.wait == 0
                     && self.wait == 0
-                    && !(crowd.total > MAX_SHIPS || crowd.anchorage > MAX_SHIPS),
+                    && crowd.anchorage <= MAX_SHIPS,
                 maybe: st.wait > 0,
             });
         }
@@ -113,15 +113,14 @@ impl Oracle {
         Some(out)
     }
 
-    /// Where the picture may leave ships out: more than the cap (R35) or more in a zone than it
-    /// has berths (R31). Only a state the spec lets be left out loses its label check; the count
-    /// checks and every other state are still judged.
+    /// Where the picture may leave ships out for want of berths: more in a zone than it has (R31).
+    /// Only a state the spec lets be left out loses its label check; the count checks and every
+    /// other state are still judged.
     fn crowd(&self) -> Crowd {
         let strays = self.strays.iter().filter(|s| s.there).count();
         let states: Vec<State> = self.slots.iter().filter_map(Slot::state).collect();
         let of = |f: fn(State) -> bool| states.iter().filter(|s| f(**s)).count();
         Crowd {
-            total: states.len() + strays,
             working: of(|s| s == State::Working),
             blocked: of(|s| s == State::Blocked),
             anchorage: of(|s| matches!(s, State::Idle | State::Done | State::Limit)) + strays,
@@ -171,27 +170,25 @@ impl Oracle {
     }
 }
 
-/// How many ships stand in each zone, to tell which may be left out of the picture.
+/// How many ships stand in each zone, to tell which may be left out of the picture because
+/// their zone is full (R31).
 struct Crowd {
-    total: usize,
     working: usize,
     blocked: usize,
     anchorage: usize,
 }
 
 impl Crowd {
-    /// Whether a ship in `state` may be undrawn: anchored and limited ones drop beyond the cap
-    /// (R35), the rest only when their own zone is full (R31).
+    /// Whether a ship in `state` may be undrawn because its zone is full (R31). The cap of
+    /// twelve (R35) may leave out a ship of any state, which `views_agree` allows for by asking
+    /// no label of any ship once there are more than twelve; the count it checks is exact.
     fn may_drop(&self, state: State) -> bool {
         let full = self.anchorage > MAX_SHIPS;
         match state {
             State::Working => self.working > MAX_SHIPS,
             State::Blocked => self.blocked > BERTHS,
-            State::Idle | State::Limit => self.total > MAX_SHIPS || full,
-            State::Done => full,
-            State::Error => {
-                self.total > MAX_SHIPS || full || self.working > MAX_SHIPS || self.blocked > BERTHS
-            }
+            State::Idle | State::Limit | State::Done => full,
+            State::Error => full || self.working > MAX_SHIPS || self.blocked > BERTHS,
         }
     }
 }

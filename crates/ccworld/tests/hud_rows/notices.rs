@@ -33,7 +33,7 @@ fn notices_sit_flush_right_cleaned_and_joined() {
 fn a_notice_never_overwrites_the_bar() {
     let mut v = view_of(vec![]);
     v.total = 40;
-    v.hidden_anchored = 28;
+    v.hidden = (0..28).map(|i| format!("h{i}")).collect();
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
@@ -44,6 +44,6 @@ fn a_notice_never_overwrites_the_bar() {
     });
     let grid = draw(&v, None, &[NO_HOOKS.to_string()]);
     let row = row_text(&grid, 0);
-    assert!(row.contains("+28 anchored"), "{row}");
+    assert!(row.contains("+28 hidden"), "{row}");
     assert!(!row.contains("no hooks"), "{row}");
 }

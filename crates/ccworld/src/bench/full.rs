@@ -2,6 +2,7 @@
 //!
 //! Must not know: how frames are timed or reported.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::model::types::{Activity, BlockReason, FleetView, PlanLimit, Session};
@@ -65,7 +66,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
         .collect();
     FleetView {
         ships,
-        hidden_anchored: 0,
+        hidden: BTreeSet::new(),
         total: SHIPS,
         usage: None,
         plan_limit: Some(PlanLimit {

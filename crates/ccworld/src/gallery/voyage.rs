@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use ccworld_term::{Caps, Frame};
 
 use super::{Entry, RgbFrame, raster};
+use crate::model::cap::hidden_ids;
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
@@ -75,12 +76,13 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "sail-off",
             title: "Sail off",
             what_it_shows: "A fleet in place: one working session ends and its ship sails off \
-                to the nearer edge; then a hidden session wakes and sails in to the fishing \
-                grounds while the longest-idle anchored ship sails out.",
+                to the nearer edge; then two new sessions start and sail in to the fishing \
+                grounds, and the longest-idle anchored ship, past the cap of twelve, sails \
+                out.",
             check: &[
                 "a ship that leaves has no label from its first frame out",
                 "it sails off from where it lay, never across land, and nothing lingers",
-                "the woken ship sails in from the nearer edge as the idle one leaves",
+                "the new ships sail in from the nearer edge as the idle one leaves",
                 "the rest of the fleet does not move",
             ],
             fps: 5,
@@ -111,11 +113,11 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
     }
 }
 
-/// The fleet of `ships`, with `hidden` anchored sessions left out.
-fn fleet_view(ships: Vec<Session>, hidden: usize) -> FleetView {
+/// The fleet of `ships`, with the ships past the cap of twelve left out of the picture.
+fn fleet_view(ships: Vec<Session>) -> FleetView {
     FleetView {
-        total: ships.len() + hidden,
-        hidden_anchored: hidden,
+        total: ships.len(),
+        hidden: hidden_ids(&ships),
         ships,
         ..FleetView::default()
     }
@@ -178,7 +180,7 @@ fn activity(i: u64) -> Activity {
 
 /// The voyage story's fleet at frame `i`: the one ship in `activity(i)`.
 fn voyage_view(i: u64) -> FleetView {
-    fleet_view(vec![session("voyager", "api", activity(i))], 0)
+    fleet_view(vec![session("voyager", "api", activity(i))])
 }
 
 /// Composes every frame of the story, handing each to `each` with the composer and its input.
@@ -222,7 +224,7 @@ fn twelve() -> Vec<Session> {
 
 /// The startup story: twelve sessions from the first frame on.
 fn startup_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
-    let view = fleet_view(twelve(), 0);
+    let view = fleet_view(twelve());
     compose_story(
         &mut Composer::new(),
         (WARM_MS, STARTUP_FRAMES),
@@ -238,8 +240,8 @@ fn startup_frames() -> Vec<RgbFrame> {
     out
 }
 
-/// The sail-off story's fleet at frame `i`: twelve, one more hidden; after the lead `w3`
-/// ends; a hold later the hidden `h0` wakes and `a0`, idle longest, is left out instead.
+/// The sail-off story's fleet at frame `i`: twelve; after the lead `w3` ends; a hold later `h0`
+/// and `h1` start working, which makes thirteen, so `a0`, idle longest, is left out.
 fn sail_off_view(i: u64) -> FleetView {
     let mut ships = twelve();
     if i >= LEAD {
@@ -248,8 +250,9 @@ fn sail_off_view(i: u64) -> FleetView {
     if i >= LEAD + HOLD {
         ships.retain(|s| s.id != "a0");
         ships.insert(3, session("h0", "game", Activity::Working));
+        ships.insert(4, session("h1", "chat", Activity::Working));
     }
-    fleet_view(ships, 1)
+    fleet_view(ships)
 }
 
 /// The sail-off story, from a fleet in place.

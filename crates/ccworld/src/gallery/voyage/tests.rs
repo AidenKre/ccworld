@@ -131,18 +131,21 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
     assert_eq!(ids(LEAD).len(), 11);
     assert!(has(LEAD + HOLD - 1, "a0") && !has(LEAD + HOLD, "a0"));
     assert!(!has(LEAD + HOLD - 1, "h0") && !has(LEAD + HOLD, "h0"));
-    assert_eq!(ids(SAIL_OFF_FRAMES - 1).len(), 11);
+    assert!(!has(LEAD + HOLD - 1, "h1") && !has(LEAD + HOLD, "h1"));
+    assert_eq!(ids(SAIL_OFF_FRAMES - 1).len(), 12);
     let spot = |i: usize, id: &str| all[i].iter().find(|p| p.0 == id).map(|p| (p.1, p.2));
     let woke = usize::try_from(LEAD + HOLD).unwrap_or(0);
-    let h0 = all
-        .iter()
-        .find_map(|f| f.iter().find(|p| p.0 == "h0"))
-        .map_or((i32::MIN, 0), |p| (p.1, p.2));
-    assert!(at_an_edge(h0.0), "h0 enters at {h0:?}");
     let end = all.len() - 1;
-    assert_ne!(spot(end, "h0"), Some(h0));
-    // A voyage of at most 5 s from frame `woke` ends by frame `woke + 25`.
-    assert_eq!(spot(end, "h0"), spot(woke + 25, "h0"), "h0 in place");
+    for id in ["h0", "h1"] {
+        let entered = all
+            .iter()
+            .find_map(|f| f.iter().find(|p| p.0 == id))
+            .map_or((i32::MIN, 0), |p| (p.1, p.2));
+        assert!(at_an_edge(entered.0), "{id} enters at {entered:?}");
+        assert_ne!(spot(end, id), Some(entered));
+        // A voyage of at most 5 s from frame `woke` ends by frame `woke + 25`.
+        assert_eq!(spot(end, id), spot(woke + 25, id), "{id} in place");
+    }
     for p in &all[0] {
         if ["w3", "a0"].contains(&p.0.as_str()) {
             continue;

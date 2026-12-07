@@ -219,10 +219,10 @@ fn sessions_starting_and_ending_while_running_change_the_count_and_labels() {
     );
 }
 
-/// R35: more sessions than fit show a capped crowd and say in the top bar how many anchored
-/// ones are out of sight.
+/// R35: more sessions than fit show a capped crowd and say in the top bar how many ships are
+/// out of sight.
 #[test]
-fn more_sessions_than_fit_show_a_cap_and_count_the_hidden_anchored() {
+fn more_sessions_than_fit_show_a_cap_and_count_the_hidden_ships() {
     let mut w = World::new("idle", start() - 5_000, true);
     let names: Vec<String> = (0..14).map(|n| format!("pier{n:02}")).collect();
     for (n, name) in (0_u32..).zip(&names) {
@@ -234,7 +234,7 @@ fn more_sessions_than_fit_show_a_cap_and_count_the_hidden_anchored() {
     w.tick_at(start());
     w.advance(10_000);
     w.sees(0, "15 sessions");
-    w.sees(0, "+3 anchored");
+    w.sees(0, "+3 hidden");
 }
 
 /// A hook payload of `event` for session `id`, with `extra` fields after the common ones.

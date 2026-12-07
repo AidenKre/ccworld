@@ -42,7 +42,7 @@ fn a_reset_before_the_epoch_in_local_time_does_not_break() {
     );
 }
 
-/// R36: a plan limit leads in red and the windows, counts and hidden anchored still follow in
+/// R36: a plan limit leads in red and the windows, counts and hidden ships still follow in
 /// order; `K need you` counts blocked, error and done only, never limited, anchored or working.
 #[test]
 fn the_top_bar_counts_only_the_attention_queue() {
@@ -68,7 +68,7 @@ fn the_top_bar_counts_only_the_attention_queue() {
     ];
     let mut v = view_of(ships);
     v.total = 9;
-    v.hidden_anchored = 3;
+    v.hidden = (0..3).map(|i| format!("h{i}")).collect();
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
@@ -85,13 +85,13 @@ fn the_top_bar_counts_only_the_attention_queue() {
     assert_eq!(
         text(&bar),
         "plan limit · resets 13:05 · 5h 100% · resets 13:05 · 7d 23% · resets Fri 09:00 \
-         · 9 sessions · 0 t/s · 3 need you · +3 anchored"
+         · 9 sessions · 0 t/s · 3 need you · +3 hidden"
     );
 }
 
 /// R36: at the widest the first build can produce on one plan (plan limit, both windows with a
 /// weekday on the 7-day, a crowd with large counts) the whole bar fits on the 136-column row,
-/// so `+N anchored` is never cut.
+/// so `+N hidden` is never cut.
 #[test]
 fn the_widest_realistic_top_bar_fits_whole() {
     let mut ships: Vec<Session> = (0..12)
@@ -102,7 +102,7 @@ fn the_widest_realistic_top_bar_fits_whole() {
     }
     let mut v = view_of(ships);
     v.total = 40;
-    v.hidden_anchored = 28;
+    v.hidden = (0..28).map(|i| format!("h{i}")).collect();
     v.plan_limit = Some(PlanLimit {
         window: "five_hour".into(),
         resets_at_s: AT_1305,
@@ -114,7 +114,7 @@ fn the_widest_realistic_top_bar_fits_whole() {
     let grid = draw(&v, None, &[]);
     let row = row_text(&grid, 0);
     assert!(
-        row.contains("40 sessions · 9996 t/s · 12 need you · +28 anchored"),
+        row.contains("40 sessions · 9996 t/s · 12 need you · +28 hidden"),
         "{row}"
     );
     assert!(!row.contains('…'), "{row}");

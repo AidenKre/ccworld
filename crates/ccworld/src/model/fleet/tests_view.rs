@@ -1,5 +1,6 @@
 use super::tests::{START, ev, file, fleet, output, permission, quota, snap, stop};
 use super::*;
+use crate::model::types::Activity;
 
 /// Sessions anchored at `START + i` for each `i` in `anchored`, plus `n_busy` working ones.
 fn crowd(n_busy: u32, anchored: u32) -> Fleet {
@@ -18,46 +19,87 @@ fn crowd(n_busy: u32, anchored: u32) -> Fleet {
     f
 }
 
-#[test]
-fn the_cap_hides_the_longest_idle_anchored_ships() {
-    let v = crowd(3, 12).view(START + 100);
-    assert_eq!(v.ships.len(), MAX_SHIPS);
-    assert_eq!(v.hidden_anchored, 3);
-    assert_eq!(v.total, 15);
-    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
-    assert!(!shown.contains(&"z00") && !shown.contains(&"z02"));
-    assert!(shown.contains(&"z03") && shown.contains(&"w02"));
+/// The ids the view does not draw, in id order.
+fn hidden(v: &FleetView) -> Vec<&str> {
+    v.hidden.iter().map(String::as_str).collect()
 }
 
 #[test]
-fn the_cap_hides_the_next_longest_idle_ship_instead_of_the_kept_one() {
-    let v = crowd(3, 12).view_keeping(START + 100, Some("z00"));
-    assert_eq!((v.ships.len(), v.hidden_anchored), (MAX_SHIPS, 3));
-    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
-    assert!(shown.contains(&"z00"));
-    assert!(!shown.contains(&"z01") && !shown.contains(&"z02") && !shown.contains(&"z03"));
-    assert!(shown.contains(&"z04"));
+fn the_cap_hides_the_longest_idle_anchored_ships_but_keeps_them_in_the_view() {
+    let v = crowd(3, 12).view(START + 100);
+    assert_eq!((v.ships.len(), v.hidden.len(), v.total), (15, 3, 15));
+    assert_eq!(hidden(&v), ["z00", "z01", "z02"]);
+    assert!(v.ships.iter().any(|s| s.id == "z00"), "still in the view");
 }
 
 #[test]
 fn exactly_twelve_hides_nothing() {
     let v = crowd(2, 10).view(START + 100);
-    assert_eq!((v.ships.len(), v.hidden_anchored), (12, 0));
+    assert_eq!((v.ships.len(), v.hidden.len()), (12, 0));
 }
 
 #[test]
-fn blocked_ships_are_never_hidden() {
+fn past_twelve_the_longest_blocked_ships_are_hidden_last_but_still_hidden() {
     let mut f = fleet();
     let files: Vec<SessionFile> = (0..14)
-        .map(|i| file(&format!("b{i}"), i + 1, true, 1))
+        .map(|i| file(&format!("b{i:02}"), i + 1, true, 1))
         .collect();
     let evs = files
         .iter()
-        .map(|x| permission(&x.session_id, START))
+        .zip(0..)
+        .map(|(x, i)| permission(&x.session_id, START + i))
         .collect();
-    f.update(&snap(START, &files, evs));
-    let v = f.view(START);
-    assert_eq!((v.ships.len(), v.hidden_anchored), (14, 0));
+    f.update(&snap(START + 100, &files, evs));
+    let v = f.view(START + 100);
+    assert_eq!((v.ships.len(), v.total), (14, 14));
+    assert_eq!(hidden(&v), ["b00", "b01"]);
+}
+
+#[test]
+fn twenty_sessions_hide_eight_working_ships_whatever_waits() {
+    let mut f = fleet();
+    let mut files: Vec<SessionFile> = (0..8)
+        .map(|i| file(&format!("b{i}"), 100 + i, true, u64::from(i)))
+        .collect();
+    files.extend((0..12).map(|i| file(&format!("w{i:02}"), 200 + i, true, 50)));
+    let evs = (0..8)
+        .map(|i| permission(&format!("b{i}"), START + i))
+        .collect();
+    f.update(&snap(START + 100, &files, evs));
+    let v = f.view(START + 100);
+    assert_eq!((v.ships.len(), v.hidden.len(), v.total), (20, 8, 20));
+    assert!(
+        v.hidden.iter().all(|id| id.starts_with('w')),
+        "{:?}",
+        v.hidden
+    );
+    let waiting = v
+        .ships
+        .iter()
+        .filter(|s| s.activity.needs_attention())
+        .count();
+    assert_eq!(waiting, 8);
+}
+
+#[test]
+fn an_error_ship_outlasts_working_ships_past_twelve() {
+    let mut f = fleet();
+    let mut files: Vec<SessionFile> = (0..12)
+        .map(|i| file(&format!("w{i:02}"), 200 + i, true, 50))
+        .collect();
+    files.push(file("err", 20, true, 20));
+    let evs = vec![EventLine {
+        error: Some("overloaded".to_owned()),
+        ..ev("err", START + 1, "StopFailure")
+    }];
+    f.update(&snap(START + 2, &files, evs));
+    let v = f.view(START + 2);
+    assert_eq!(hidden(&v).len(), 1);
+    assert!(!v.hidden.contains("err"), "{:?}", v.hidden);
+    assert!(matches!(
+        v.ships.iter().find(|s| s.id == "err").map(|s| &s.activity),
+        Some(Activity::Error { .. })
+    ));
 }
 
 #[test]
@@ -72,7 +114,7 @@ fn limited_ships_are_hidden_like_anchored_ones() {
         .insert("lim".to_owned(), quota(START + 150, 2 * START / 1000));
     f.update(&s);
     let v = f.view(START + 200);
-    assert_eq!((v.ships.len(), v.hidden_anchored), (12, 1));
+    assert_eq!(hidden(&v), ["lim"]);
 }
 
 #[test]
@@ -227,14 +269,11 @@ fn the_cap_hides_the_session_idle_longest_after_a_replay() {
     let evs = vec![stop("recent", START - hour), stop("old", START - 25 * hour)];
     f.update(&snap(START, &files, evs));
     let v = f.view(START);
-    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(v.hidden_anchored, 1);
-    assert!(shown.contains(&"recent"), "shown: {shown:?}");
-    assert!(!shown.contains(&"old"), "shown: {shown:?}");
+    assert_eq!(hidden(&v), ["old"]);
 }
 
 #[test]
-fn done_and_error_ships_are_never_hidden() {
+fn anchored_goes_before_done_and_error_stays_past_twelve() {
     let mut f = fleet();
     let mut files: Vec<SessionFile> = (0..12)
         .map(|i| file(&format!("d{i:02}"), i + 1, true, u64::from(i) + 1))
@@ -250,17 +289,14 @@ fn done_and_error_ships_are_never_hidden() {
     });
     f.update(&snap(START + 2, &files, evs));
     let v = f.view(START + 2);
-    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!((v.ships.len(), v.hidden_anchored), (13, 1));
-    assert!(!shown.contains(&"anc"), "{shown:?}");
-    assert!(
-        shown.contains(&"err") && (0..12).all(|i| shown.contains(&format!("d{i:02}").as_str()))
-    );
+    assert_eq!(v.ships.len(), 14);
+    // The anchored ship, then the first of the Done ships that finished together.
+    assert_eq!(hidden(&v), ["anc", "d00"]);
 }
 
 #[test]
 fn anchored_and_limited_ships_are_ranked_together_by_idle_time() {
-    for (anchored_at, hidden) in [(START + 180, "lim"), (START + 120, "anc")] {
+    for (anchored_at, gone) in [(START + 180, "lim"), (START + 120, "anc")] {
         let mut f = fleet();
         let mut files: Vec<SessionFile> = (0..11)
             .map(|i| file(&format!("w{i:02}"), 200 + i, true, 50))
@@ -276,12 +312,7 @@ fn anchored_and_limited_ships_are_ranked_together_by_idle_time() {
             .insert("lim".to_owned(), quota(START + 150, 2 * START / 1000));
         f.update(&s);
         let v = f.view(START + 200);
-        let shown: Vec<&str> = v.ships.iter().map(|x| x.id.as_str()).collect();
-        assert_eq!((v.ships.len(), v.hidden_anchored), (12, 1));
-        assert!(
-            !shown.contains(&hidden),
-            "anchored at {anchored_at}: {shown:?}"
-        );
+        assert_eq!(hidden(&v), [gone], "anchored at {anchored_at}");
     }
 }
 
@@ -295,10 +326,5 @@ fn a_tie_drops_the_ship_started_first() {
     files.push(file("zeta", 1, false, 30));
     f.update(&snap(START, &files, vec![]));
     let v = f.view(START);
-    let shown: Vec<&str> = v.ships.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(v.hidden_anchored, 1);
-    assert!(
-        shown.contains(&"alpha") && !shown.contains(&"zeta"),
-        "{shown:?}"
-    );
+    assert_eq!(hidden(&v), ["zeta"]);
 }
