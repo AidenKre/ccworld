@@ -162,6 +162,73 @@ fn a_rate_limit_is_an_error_only_after_a_silent_minute() {
 }
 
 #[test]
+fn a_session_that_moves_on_after_a_rate_limit_is_not_an_error() {
+    // R14: the minute is for a session that stays silent; a turn's end or a new session is not.
+    for (ends, then) in [
+        (ev(Ev::Stop), State::Done),
+        (ev(Ev::Clear), State::Idle),
+        (ev(Ev::Fail), State::Error),
+    ] {
+        let steps = [ev(Ev::Prompt), ev(Ev::FailRate), ends, Step::Wait(70_000)];
+        assert_eq!(state(&steps), Some(then));
+    }
+    let steps = [
+        ev(Ev::Prompt),
+        ev(Ev::FailRate),
+        start(0),
+        Step::Wait(70_000),
+    ];
+    assert_eq!(state(&steps), Some(State::Idle));
+}
+
+#[test]
+fn a_prompt_opened_after_a_rate_limit_stands_after_its_minute() {
+    let steps = [
+        ev(Ev::Prompt),
+        ev(Ev::FailRate),
+        ev(Ev::Permission),
+        Step::Wait(70_000),
+    ];
+    assert_eq!(state(&steps), Some(State::Blocked));
+    let steps = [
+        ev(Ev::Prompt),
+        ev(Ev::FailRate),
+        ev(Ev::Permission),
+        ev(Ev::Resolve),
+        Step::Wait(70_000),
+    ];
+    assert_eq!(state(&steps), Some(State::Working));
+}
+
+#[test]
+fn a_rate_limit_clears_the_prompt_older_than_it_after_its_minute() {
+    // R12 (`StopFailure` clears a prompt) with R14 (a rate limit is an error after a minute).
+    for waits in [ev(Ev::Question), ev(Ev::Permission)] {
+        let steps = [
+            ev(Ev::Prompt),
+            waits.clone(),
+            ev(Ev::FailRate),
+            Step::Wait(30_000),
+        ];
+        assert_eq!(state(&steps), Some(State::Blocked));
+        let steps = [ev(Ev::Prompt), waits, ev(Ev::FailRate), Step::Wait(70_000)];
+        assert_eq!(state(&steps), Some(State::Error));
+    }
+}
+
+#[test]
+fn a_start_lost_to_a_torn_line_leaves_the_events_queued_before_it_unsaid() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&hook(0, Ev::Question));
+    o.step(&Step::Tear { slot: 0 });
+    o.step(&start(0));
+    assert!(
+        o.lost_because()
+            .is_some_and(|w| w.contains("queued before the start"))
+    );
+}
+
+#[test]
 fn a_rate_limit_for_no_session_is_not_said_plainly() {
     let mut o = Oracle::new((136, 40));
     o.step(&ev(Ev::FailRate));

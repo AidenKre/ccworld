@@ -333,12 +333,21 @@ impl Oracle {
         // between them: the event is then stamped after the start, and R12 orders events by
         // (ts, append), so the app applies it to the new session. The model does not follow that
         // replay.
-        if std::mem::take(&mut s.queued) > now {
+        let queued = std::mem::take(&mut s.queued);
+        if queued > now {
             return self.lose("an event queued before the clock stepped back is replayed (R12 order) onto the start; not modelled");
         }
         // The start event is lost on a torn line; the session file still says idle, which only
         // matches what a session that had no earlier state shows.
-        let lost = std::mem::take(&mut s.torn) && s.m.is_some();
+        let torn = std::mem::take(&mut s.torn);
+        // Events queued before the session was there are read once it is, and it is the start
+        // event that would have closed what they opened; with it lost they stand.
+        if torn && s.m.is_none() && queued > 0 {
+            return self.lose(
+                "an event queued before the start is read after a start lost to a torn line",
+            );
+        }
+        let lost = torn && s.m.is_some();
         let renamed = s.m.is_some() && s.name != name;
         // A session that starts again in another working directory has another transcript, which
         // may not hold the limit line.
