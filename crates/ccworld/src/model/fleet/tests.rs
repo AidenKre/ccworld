@@ -395,6 +395,17 @@ fn a_thousand_sessions_leave_nothing_behind() {
 }
 
 #[test]
+fn a_ships_cwd_and_name_are_cleaned_for_display() {
+    let mut f = fleet();
+    let mut a = file("a", 1, true, 1);
+    a.cwd = PathBuf::from("/w/\u{1b}[31mdir\u{301}");
+    f.update(&snap(START, &[a], vec![]));
+    let ship = f.view(START).ships.remove(0);
+    assert_eq!(ship.cwd, PathBuf::from("/w/[31mdir"));
+    assert_eq!(ship.name, "[31mdir");
+}
+
+#[test]
 fn a_session_whose_pid_dies_leaves_in_that_same_update() {
     let mut f = fleet();
     let files = [file("a", 1, true, 1), file("b", 2, true, 2)];
