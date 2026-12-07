@@ -407,6 +407,9 @@ impl Oracle {
             return self
                 .lose("R14 does not say whether a subagent's prompt ends a rate limit's minute");
         }
+        if m.sub_result_races_error_line(event) {
+            return self.lose("R16: a subagent's result read with an error line leaves the error, read after it clears it; which came first is not said");
+        }
         m.apply(event);
         if m.raced() {
             self.lose("an event raced a transcript line the app had not read yet");

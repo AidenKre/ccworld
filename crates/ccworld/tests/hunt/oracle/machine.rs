@@ -163,6 +163,8 @@ pub(crate) struct Machine {
     last_event: Option<u64>,
     /// When the Done or Error the state shows began.
     since: u64,
+    /// When the error line the Error shows was written; none for an Error from a hook.
+    error_line_at: Option<u64>,
     /// When the session file was last written as idle by a step, if it still says so.
     idle_since: Option<u64>,
     /// When the plan limit lifts, while the session is held by it, when its line was written,
@@ -191,6 +193,7 @@ impl Machine {
             newest: 0,
             last_event: None,
             since: 0,
+            error_line_at: None,
             idle_since: None,
             limit_until: None,
             limit_at: 0,
@@ -202,6 +205,20 @@ impl Machine {
     /// attention (R17).
     pub(crate) fn rest(&mut self) {
         self.state = State::Idle;
+    }
+
+    /// Whether `ev` is a subagent's result that may reach the app with or before the error line
+    /// the session shows. The app reads hooks every tick and transcripts once a second: read
+    /// with or before the line, the result leaves the error, since a subagent's own result is
+    /// no sign the session works again (R16, owner note 2026-12-07); read after it, the result
+    /// is new work, as for any agent (R12).
+    pub(crate) fn sub_result_races_error_line(&self, ev: Event) -> bool {
+        ev.agent == Agent::Sub
+            && matches!(ev.kind, Kind::Post(_))
+            && self.state == State::Error
+            && self
+                .error_line_at
+                .is_some_and(|at| (at..at.saturating_add(READ_LAG_MS)).contains(&ev.ts))
     }
 
     /// Whether a plan limit holds the session.
@@ -222,6 +239,7 @@ impl Machine {
 
     /// Moves to `next` once no prompt is open; with one open the session stays blocked.
     fn settle(&mut self, next: State) -> bool {
+        self.error_line_at = None;
         if self.blocks.is_empty() {
             self.state = next;
             true

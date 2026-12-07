@@ -247,3 +247,20 @@ fn two_forward_clock_steps_in_a_row_break_no_rule() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+/// Hunt seed 8237419066835, shrunk: the wall clock steps back 45 minutes, then a session starts
+/// and its turn ends. The end is live, not replayed at the start (R17), so it needs the person.
+#[test]
+fn a_turn_that_ends_after_the_clock_stepped_back_needs_the_person() {
+    let steps = [
+        Step::Jump(-2_700),
+        Step::Start { slot: 0, name: 0 },
+        Step::Wait(2_500),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Stop,
+        },
+        Step::Wait(2_500),
+    ];
+    assert_eq!(run_case(&steps), None);
+}

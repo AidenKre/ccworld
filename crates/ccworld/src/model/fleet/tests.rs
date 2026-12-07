@@ -439,3 +439,45 @@ fn focus_and_visit_leave_an_errored_session_errored() {
     };
     assert_eq!(activity(&f, "a", START + 5), want);
 }
+
+#[test]
+fn a_turn_that_ends_after_the_clock_stepped_back_still_asks_for_attention() {
+    // Hunt seed 8237419066835: the wall clock steps back 45 minutes after the start, then a
+    // turn ends. That end is live, not replayed (R17), and a later step forward keeps it.
+    let min = 60_000;
+    let back = START - 45 * min;
+    let a = file("a", 1, true, 1);
+    let mut f = fleet();
+    f.update(&snap(START, std::slice::from_ref(&a), vec![]));
+    f.update(&snap(back, std::slice::from_ref(&a), vec![stop("a", back)]));
+    let done = Activity::Done { since_ms: back };
+    assert_eq!(activity(&f, "a", back), done);
+    f.update(&snap(START + min, &[a], vec![]));
+    assert_eq!(activity(&f, "a", START + min), done);
+}
+
+#[test]
+fn a_session_found_later_settles_only_turns_older_than_the_cutoff() {
+    // R17 for a session whose events are first read after the start: a turn that ended more
+    // than 30 minutes before both the start and now is at anchor, a newer one asks; after the
+    // clock stepped back, "now" is the earlier of the two.
+    let min = 60_000;
+    let cases = [
+        (START + 60 * min, START - 31 * min, false),
+        (START + 60 * min, START, true),
+        (START - 45 * min, START - 76 * min, false),
+        (START - 45 * min, START - 74 * min, true),
+    ];
+    for (now, ts, asks) in cases {
+        let mut f = fleet();
+        f.update(&snap(START, &[], vec![]));
+        let a = file("a", 1, true, 1);
+        f.update(&snap(now, &[a], vec![stop("a", ts)]));
+        let want = if asks {
+            Activity::Done { since_ms: ts }
+        } else {
+            Activity::Anchored { since_ms: ts }
+        };
+        assert_eq!(activity(&f, "a", now), want, "now {now}, stop at {ts}");
+    }
+}

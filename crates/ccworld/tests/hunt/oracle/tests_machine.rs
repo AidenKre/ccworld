@@ -438,3 +438,40 @@ fn a_result_older_than_an_idle_note_leaves_done_alone() {
     });
     assert_eq!(m.state, State::Done);
 }
+
+#[test]
+fn a_subagent_result_that_may_be_read_with_an_error_line_is_not_said() {
+    // R16 (owner note 2026-12-07): read with or before the line, a subagent's own result leaves
+    // the error; read after it, the result is new work. Which comes first is the app's scan.
+    let error = Step::Transcript {
+        slot: 0,
+        line: Line::Error,
+    };
+    let mut o = Oracle::new((136, 40));
+    play(&mut o, &[start(0), error.clone(), ev(Ev::ResolveSub)]);
+    assert!(o.lost_because().is_some_and(|w| w.contains("R16")));
+    // Once the line is surely read, a result of the main agent, or an error from a hook, the
+    // result is new work as before.
+    for steps in [
+        vec![error.clone(), Step::Wait(1_200), ev(Ev::ResolveSub)],
+        vec![error, ev(Ev::Resolve)],
+        vec![ev(Ev::Prompt), ev(Ev::Fail), ev(Ev::ResolveSub)],
+    ] {
+        assert_eq!(state(&steps), Some(State::Working), "{steps:?}");
+    }
+    let mut m = Machine::fresh();
+    let sub = |ts| Event {
+        ts,
+        agent: Agent::Sub,
+        kind: Kind::Post(Call {
+            tool: Some(Tool::Bash),
+            detail: 0,
+            id: None,
+        }),
+    };
+    assert_eq!(m.error_line(1_000), Ok(()));
+    assert!(m.sub_result_races_error_line(sub(1_000)));
+    assert!(m.sub_result_races_error_line(sub(2_399)));
+    assert!(!m.sub_result_races_error_line(sub(999)));
+    assert!(!m.sub_result_races_error_line(sub(2_400)));
+}

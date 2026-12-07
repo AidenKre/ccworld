@@ -36,7 +36,8 @@ pub const PENDING_PER_ID: usize = 200;
 /// The most unknown ids with waiting events; the one quiet longest goes first.
 pub const PENDING_IDS: usize = 256;
 /// A replayed `Done` older than this before ccworld started is settled to `Anchored`, so a
-/// restart does not light every idle session (owner default, R4 MINOR 11).
+/// restart does not light every idle session (owner default, R4 MINOR 11). A `Done` is judged
+/// once, in the poll that reaches it, against the earlier of the start and that poll's clock.
 pub const REPLAY_DONE_CUTOFF_MS: u64 = 1_800_000;
 
 /// Every live session's state, advanced by [`Fleet::update`] once per poll.
@@ -109,7 +110,12 @@ impl Fleet {
             }
         }
         self.prune_pending(now, &known);
-        let cutoff = self.started_ms.saturating_sub(REPLAY_DONE_CUTOFF_MS);
+        // After the wall clock stepped back, a turn that ends now is stamped before the start:
+        // it is live, not replayed, so the cutoff never lies more than 30 minutes before now.
+        let cutoff = self
+            .started_ms
+            .min(now)
+            .saturating_sub(REPLAY_DONE_CUTOFF_MS);
         let mut out = Vec::new();
         let ids: Vec<(String, u32)> = self
             .files
@@ -130,6 +136,7 @@ impl Fleet {
                 .trackers
                 .entry(id.clone())
                 .or_insert_with(|| Tracker::new(file, now));
+            let before = tracker.activity().clone();
             let step = Step {
                 now_ms: now,
                 file,
@@ -140,7 +147,11 @@ impl Fleet {
             if snap.focused.contains(&pid) {
                 tracker.visit(now);
             }
-            tracker.settle_replayed(cutoff);
+            // Judged only when reached: a later poll's cutoff, once the clock moved forward
+            // again, must not settle a turn that ended live.
+            if tracker.activity() != &before {
+                tracker.settle_replayed(cutoff);
+            }
         }
         self.refresh_plan_limit(now);
         self.usage.clone_from(&snap.usage);
