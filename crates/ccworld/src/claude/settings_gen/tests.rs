@@ -158,48 +158,127 @@ fn a_notes_path_that_could_allow_more_than_that_file_is_refused() {
     }
 }
 
+fn with_extra(extra: &[&str]) -> Result<Launch, Refused> {
+    let mut profile = safe_profile();
+    profile.extra_args = strings(extra);
+    generate(&profile, &hooks())
+}
+
 #[test]
-fn every_flag_that_would_undo_safety_is_refused_in_both_forms() {
-    let flags = [
+fn every_allowed_flag_passes_with_its_value_in_either_form() {
+    for flag in [
+        "--effort",
+        "--append-system-prompt",
+        "--system-prompt",
+        "--fallback-model",
+        "--debug",
+    ] {
+        let joined = format!("{flag}=--managed-settings");
+        for extra in [&[flag, "some value"][..], &[joined.as_str()][..]] {
+            let got = with_extra(extra).unwrap();
+            assert_eq!(got.args[11..], strings(extra), "{extra:?}");
+        }
+    }
+    // `--verbose` takes no value, and `--debug` may go without one.
+    for extra in [
+        &["--verbose", "--debug"][..],
+        &["--debug", "--verbose"][..],
+        &["--debug", "api", "--effort", "high"][..],
+    ] {
+        let got = with_extra(extra).unwrap();
+        assert_eq!(got.args[11..], strings(extra), "{extra:?}");
+    }
+}
+
+#[test]
+fn every_other_extra_argument_is_refused() {
+    let alone = [
+        "--managed-settings",
+        "--managed-settings={}",
+        "--plugin-dir-no-mcp",
         "--settings",
-        "--setting-sources",
-        "--tools",
+        "--setting-sources=user",
+        "--tools=Bash",
         "--allowedTools",
         "--allowed-tools",
         "--permission-mode",
         "--dangerously-skip-permissions",
         "--allow-dangerously-skip-permissions",
         "--mcp-config",
+        "--add-dir",
+        "--agents",
+        "--debug-file=x",
+        "--verbose=x",
+        "-p",
+        "-d",
+        "--",
+        "-",
+        "do this first",
+        "",
     ];
-    for flag in flags {
-        for arg in [flag.to_string(), format!("{flag}=x")] {
-            let mut profile = safe_profile();
-            profile.extra_args = vec!["--verbose".to_string(), arg.clone()];
+    for arg in alone {
+        let got = with_extra(&["--verbose", arg]);
+        assert_eq!(got, Err(Refused::Argument(arg.to_string())), "{arg:?}");
+    }
+}
+
+#[test]
+fn a_value_is_taken_only_where_a_flag_takes_one() {
+    let cases: [(&[&str], &str); 6] = [
+        // No value to take.
+        (&["--effort"], "--effort"),
+        // A flag is never taken as the value of the one before it.
+        (&["--effort", "--managed-settings"], "--effort"),
+        (&["--debug", "--tools"], "--tools"),
+        // One value only, and none for `--verbose`.
+        (&["--effort", "high", "more"], "more"),
+        (&["--debug=api", "more"], "more"),
+        (&["--verbose", "more"], "more"),
+    ];
+    for (extra, refused) in cases {
+        let got = with_extra(extra);
+        assert_eq!(
+            got,
+            Err(Refused::Argument(refused.to_string())),
+            "{extra:?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_or_model_that_starts_with_a_dash_is_refused() {
+    for flag in ["--managed-settings", "-p", "-"] {
+        let mut named = safe_profile();
+        named.name = flag.to_string();
+        let mut modelled = safe_profile();
+        modelled.model = flag.to_string();
+        for profile in [named, modelled] {
             let got = generate(&profile, &hooks());
-            assert_eq!(got, Err(Refused::Argument(arg)));
+            assert_eq!(got, Err(Refused::Argument(flag.to_string())));
         }
     }
 }
 
 #[test]
-fn a_flag_given_as_the_name_or_model_is_refused() {
-    let flag = "--dangerously-skip-permissions";
-    let mut named = safe_profile();
-    named.name = flag.to_string();
-    let mut modelled = safe_profile();
-    modelled.model = flag.to_string();
-    for profile in [named, modelled] {
-        let got = generate(&profile, &hooks());
-        assert_eq!(got, Err(Refused::Argument(flag.to_string())));
+fn a_notes_path_that_is_an_existing_directory_is_refused() {
+    // System paths, which are only looked at: a temporary directory can lie under `.claude`,
+    // which is refused for its own reason. `/etc` is a link to a directory on macOS.
+    let mut profile = safe_profile();
+    for path in ["/usr", "/etc"] {
+        profile.notes = Some(PathBuf::from(path));
+        let want = Err(Refused::Notes(PathBuf::from(path)));
+        assert_eq!(generate(&profile, &hooks()), want, "{path}");
     }
+    profile.notes = Some(PathBuf::from("/etc/hosts"));
+    assert!(generate(&profile, &hooks()).is_ok());
 }
 
 #[test]
-fn harmless_extra_arguments_come_last() {
+fn allowed_extra_arguments_come_last() {
     let mut profile = safe_profile();
     profile.name = "watch".to_string();
     profile.model = "opus".to_string();
-    profile.extra_args = strings(&["--verbose", "--toolset=x"]);
+    profile.extra_args = strings(&["--verbose", "--effort=low"]);
     let got = launch(&profile);
     assert_eq!(
         got.args[7..],
@@ -209,7 +288,7 @@ fn harmless_extra_arguments_come_last() {
             "--model",
             "opus",
             "--verbose",
-            "--toolset=x"
+            "--effort=low"
         ])
     );
 }
@@ -217,6 +296,7 @@ fn harmless_extra_arguments_come_last() {
 #[test]
 fn the_settings_file_comes_before_every_other_argument() {
     let mut profile = safe_profile();
+    profile.safety = false;
     profile.extra_args = strings(&["--"]);
     let got = launch(&profile);
     let all = got.command_args(Path::new("/srv/state/keeper settings.json"));

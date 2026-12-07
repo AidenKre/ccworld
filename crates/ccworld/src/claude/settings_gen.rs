@@ -1,6 +1,7 @@
 //! How the keeper's `claude` is started: the `--settings` JSON and command-line arguments of a
-//! keeper profile, with safety on unless the profile opts out. [`rules`] expires the approval
-//! Claude Code saves for it, and [`run_record`] says since when ccworld has been running.
+//! keeper profile, with safety on unless the profile opts out. [`rules`] reads and removes the
+//! approval Claude Code saves for it, and [`run_record`] says which saved approvals belong to
+//! the ccworld now running.
 //!
 //! Must not know: how a process is started, terminal bytes, or what the hook commands do.
 
@@ -22,19 +23,24 @@ const TOOLS: &str = "SendMessage,ListAgents";
 /// The tools a safe keeper has with a notes file.
 const TOOLS_WITH_NOTES: &str = "SendMessage,ListAgents,Read,Edit";
 
-/// The flags that would undo safety (docs/decisions/0026). A Claude Code flag that loosens
-/// permissions or adds tools belongs here.
-const UNDOES_SAFETY: [&str; 9] = [
-    "--settings",
-    "--setting-sources",
-    "--tools",
-    "--allowedTools",
-    "--allowed-tools",
-    "--permission-mode",
-    "--dangerously-skip-permissions",
-    "--allow-dangerously-skip-permissions",
-    "--mcp-config",
+/// The extra arguments a safe keeper may be given, and whether each takes a value
+/// (docs/decisions/0030). Everything else is refused, hidden flags included.
+const ALLOWED: [(&str, Takes); 6] = [
+    ("--effort", Takes::Value),
+    ("--append-system-prompt", Takes::Value),
+    ("--system-prompt", Takes::Value),
+    ("--fallback-model", Takes::Value),
+    ("--verbose", Takes::Nothing),
+    ("--debug", Takes::MaybeValue),
 ];
+
+/// What may follow an allowed flag.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    Nothing,
+    Value,
+    MaybeValue,
+}
 
 /// How the user wants the keeper started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,7 +111,7 @@ impl Launch {
 /// Why a profile is not started as it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// An argument of the profile would undo safety.
+    /// A safe keeper is not given this argument.
     Argument(String),
     /// The notes path cannot be named in a permission rule that covers that one file only.
     Notes(PathBuf),
@@ -129,20 +135,19 @@ impl fmt::Display for Refused {
 
 /// The settings and arguments for `profile`.
 ///
-/// With safety on (docs/decisions/0026), `Err` when the name, the model or an extra argument
-/// is a flag that would undo it, or the notes path could allow more than that one file. With
+/// With safety on (docs/decisions/0030), `Err` when the name or the model starts with `-`, an
+/// extra argument is not one of the allowed flags or its value, or the notes path could allow
+/// more than that one file (an existing directory is looked for; nothing else is read). With
 /// safety off nothing is refused and nothing restricted.
 pub fn generate(profile: &Profile, hooks: &HookCommands) -> Result<Launch, Refused> {
     let mut args = Vec::new();
     let mut members = Vec::new();
     let mut events = Vec::new();
     if profile.safety {
-        let given = [&profile.name, &profile.model];
-        if let Some(arg) = given
+        let flag_like = [&profile.name, &profile.model]
             .into_iter()
-            .chain(&profile.extra_args)
-            .find(|arg| undoes_safety(arg))
-        {
+            .find(|value| value.starts_with('-'));
+        if let Some(arg) = flag_like.or_else(|| first_not_allowed(&profile.extra_args)) {
             return Err(Refused::Argument(arg.clone()));
         }
         let mut permissions = vec![("ask", Value::Array(vec![SEND_TOOL.into()]))];
@@ -180,23 +185,47 @@ pub fn generate(profile: &Profile, hooks: &HookCommands) -> Result<Launch, Refus
     })
 }
 
-/// Whether `arg`, alone or as `--flag=value`, is a flag that would undo safety.
-fn undoes_safety(arg: &str) -> bool {
-    let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
-    UNDOES_SAFETY.contains(&flag)
+/// The first of `args` that is neither an allowed flag nor the value of one. A flag that must
+/// have a value and has none is itself returned.
+///
+/// A following argument that starts with `-` is never taken as a value: Claude Code looks for
+/// some flags anywhere in its arguments.
+fn first_not_allowed(args: &[String]) -> Option<&String> {
+    let mut rest = args.iter().peekable();
+    while let Some(arg) = rest.next() {
+        let (flag, joined) = match arg.split_once('=') {
+            Some((flag, _)) => (flag, true),
+            None => (arg.as_str(), false),
+        };
+        let Some((_, takes)) = ALLOWED.iter().find(|(name, _)| *name == flag) else {
+            return Some(arg);
+        };
+        if joined {
+            if *takes == Takes::Nothing {
+                return Some(arg);
+            }
+        } else if *takes != Takes::Nothing {
+            let value = rest.next_if(|next| !next.starts_with('-'));
+            if value.is_none() && *takes == Takes::Value {
+                return Some(arg);
+            }
+        }
+    }
+    None
 }
 
 /// The rule that allows editing `notes`: `Edit`, because Claude Code rejects a `Write` rule,
 /// and `//`, which is how a rule spells an absolute path.
 ///
-/// `None` unless the rule can cover that one file only: a pattern character or a trailing `/`
-/// would widen it, and a keeper that can edit a file under `.claude` could write its own
-/// approval.
+/// `None` unless the rule can cover that one file only: a pattern character, a trailing `/`
+/// or a directory at the path would widen it, and a keeper that can edit a file under
+/// `.claude` could write its own approval.
 fn edit_rule(notes: &Path) -> Option<String> {
     let text = notes.to_str()?;
     let narrow = notes.is_absolute()
         && !text.contains(|c: char| c.is_control() || "*?[]{}()\\".contains(c))
         && !text.ends_with(|c: char| c == '/' || c.is_whitespace())
+        && !notes.is_dir()
         && !notes.components().any(|part| {
             part == Component::ParentDir || part.as_os_str().eq_ignore_ascii_case(".claude")
         });
