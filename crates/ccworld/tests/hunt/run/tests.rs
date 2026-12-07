@@ -134,25 +134,29 @@ fn failures_are_kept_once_each_and_in_seed_order() {
     };
     // Force the bad interleaving: seed 105 (same repro as 102) is shrunk and recorded before
     // 102 finishes its shrink, and 103 (same as 100) only starts once 100 holds its rank.
+    // 102's shrink waits until seed 106 starts: the other thread only gets to 106 after it
+    // has recorded 105.
     let reduced = Mutex::new(Vec::<u64>::new());
-    let wait_for = |seed: u64| {
+    let checked = Mutex::new(Vec::<u64>::new());
+    let wait_for = |list: &Mutex<Vec<u64>>, seed: u64| {
         let start = Instant::now();
-        while !reduced.lock().unwrap().contains(&seed) {
-            assert!(start.elapsed() < Duration::from_secs(30), "stuck on {seed}");
-            std::thread::yield_now();
+        while !list.lock().unwrap().contains(&seed) {
+            assert!(start.elapsed() < Duration::from_secs(10), "stuck on {seed}");
+            std::thread::sleep(Duration::from_millis(1));
         }
     };
     let gated_check = |seed: u64| {
+        checked.lock().unwrap().push(seed);
         if seed >= 103 {
-            wait_for(100);
-            wait_for(102);
+            wait_for(&reduced, 100);
+            wait_for(&reduced, 102);
         }
         check(seed)
     };
     let gated_reduce = |f: Found, _limit: Duration| {
         reduced.lock().unwrap().push(f.seed);
         if f.seed == 102 {
-            wait_for(105);
+            wait_for(&checked, 106);
         }
         f
     };
