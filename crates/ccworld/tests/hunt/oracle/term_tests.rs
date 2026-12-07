@@ -202,6 +202,19 @@ fn a_ship_drawn_for_a_few_ticks_only_has_the_rest_of_its_sail_in() {
     assert_eq!(ticks_until_firm(&mut o, &grow, 40), Some(SAIL_TICKS - 3));
 }
 
+/// Hunt seed 881578: the app finds a session on a file scan once a second, so ticks just after
+/// the start, before the window shrank, may have drawn nothing of it.
+#[test]
+fn a_ship_the_app_may_not_have_found_before_the_window_shrank_sails_in_whole() {
+    let mut o = Oracle::new((136, 40));
+    o.step(&start(0));
+    quiet(&mut o, 3);
+    o.step(&Step::Resize(60, 20));
+    quiet(&mut o, 50);
+    let grow = Step::Resize(136, 40);
+    assert_eq!(ticks_until_firm(&mut o, &grow, 40), Some(SAIL_TICKS));
+}
+
 #[test]
 fn a_storm_that_ends_in_a_fitting_window_gives_the_same_time_to_sail_in() {
     let mut o = Oracle::new((60, 20));
