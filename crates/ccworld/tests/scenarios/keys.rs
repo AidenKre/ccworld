@@ -76,13 +76,14 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `lantern` is top and left, `anchorage` middle and `harbour`
-/// right and low; rows are (from, right, left, up, down).
+/// the edges. In this layout `anchorage` is leftmost, `harbour` is in the
+/// middle and low, and `lantern` is rightmost and top; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
         ("lantern", "anchorage", "harbour", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        // Left wraps to the ship nearest in row (harbour), not the farthest along (lantern).
+        ("anchorage", "harbour", "harbour", "lantern", "harbour"),
         ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
@@ -357,4 +358,36 @@ fn pasted_text_in_the_rename_editor_changes_nothing() {
     w.press(Key::Esc);
     w.advance(1_000);
     assert_eq!(w.names_on_disk().get(SID), None);
+}
+
+/// R43, R35: the 12-ship cap leaves out another ship, not the one being renamed, so the editor
+/// stays open and Enter saves the text against the ship it names.
+#[test]
+fn a_rename_of_a_ship_the_cap_would_drop_keeps_it_in_view() {
+    let mut w = World::new("idle", start() - 60_000, true);
+    let names: Vec<String> = (1..12).map(|n| format!("pier{n:02}")).collect();
+    for (n, name) in (1_u32..).zip(&names) {
+        w.other_session(100 + n, &sid(n), name, "idle", start() - 5_000);
+    }
+    let mut fleet = vec![("harbour", State::Idle, false)];
+    fleet.extend(names.iter().map(|n| (n.as_str(), State::Idle, false)));
+    w.know(&fleet);
+    w.tick_at(start());
+    w.advance(10_000);
+    // Ships first seen together tie on idle time, so the cap would drop the first in the list;
+    // the selection starts there too.
+    w.press(Key::Char('r'));
+    w.advance(1_000);
+    w.sees(PANEL_ROW + 1, "rename pier01: ");
+    w.press(Key::Char('x'));
+    w.other_session(200, &sid(50), "newcomer", "idle", w.now.get());
+    fleet.push(("newcomer", State::Idle, false));
+    w.know_when(0, "13 sessions", &fleet);
+    w.event();
+    w.advance(10_000);
+    w.sees(0, "13 sessions");
+    w.sees(PANEL_ROW + 1, "rename pier01: pier01x");
+    w.press(Key::Enter);
+    w.advance(1_000);
+    assert_eq!(w.names_on_disk().get(&sid(1)), Some("pier01x"));
 }

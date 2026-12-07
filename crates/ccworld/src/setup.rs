@@ -199,9 +199,22 @@ fn install_flow(
              that key, so remove it from the settings yourself."
         )?;
     }
+    // A skipped hook means ccworld is not set up; a skipped status line leaves the hooks working.
+    let hooks_skipped = edit.notes.iter().any(|n| n.starts_with("leave hook"));
     if edit.changes.is_empty() {
-        if !disabled {
+        if hooks_skipped {
+            let message = format!(
+                "ccworld is not set up in {}: its hooks were skipped (see above); fix them and \
+                 run setup again",
+                path.display()
+            );
+            return refuse(out, &message);
+        }
+        // With hooks disabled the note above already says why ccworld is not working.
+        if !disabled && edit.notes.is_empty() {
             writeln!(out, "ccworld is already set up in {}", path.display())?;
+        } else if !disabled {
+            writeln!(out, "Nothing was changed in {}.", path.display())?;
         }
         return Ok(0);
     }
@@ -230,6 +243,13 @@ fn install_flow(
             path.display()
         );
         return refuse(out, &message);
+    }
+    if hooks_skipped {
+        writeln!(
+            out,
+            "Done, but some hooks were skipped (see above), so ccworld is only partly set up."
+        )?;
+        return Ok(1);
     }
     writeln!(
         out,

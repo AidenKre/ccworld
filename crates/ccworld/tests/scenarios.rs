@@ -30,6 +30,21 @@ mod effects;
 #[path = "scenarios/keys.rs"]
 mod keys;
 
+/// Stories for ambient motion and what its frames write.
+#[cfg(test)]
+#[path = "scenarios/ambient.rs"]
+mod ambient;
+
+/// Edge cases for the selection, queue and rename pieces the map keys use.
+#[cfg(test)]
+#[path = "scenarios/key_edges.rs"]
+mod key_edges;
+
+/// Stories where the map keys meet odd orderings of keys and session events.
+#[cfg(test)]
+#[path = "scenarios/key_races.rs"]
+mod key_races;
+
 /// Stories that check each effect is drawn.
 #[cfg(test)]
 #[path = "scenarios/drawn.rs"]
