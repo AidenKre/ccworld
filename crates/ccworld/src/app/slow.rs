@@ -8,7 +8,7 @@ use crate::claude::compact::{
     PointInputs, catalog_window, compaction_point, read_settings, settings_paths,
 };
 use crate::claude::settings::read_hooks_installed;
-use crate::events::reader::prune_dir;
+use crate::events::reader::{PruneRule, prune_dir};
 use crate::model::types::{Usage, UsageWindow};
 use crate::paths::Paths;
 use crate::statusline::latest_usage;
@@ -222,9 +222,17 @@ impl Slow {
     /// Deletes the event and statusline files of sessions not in `keep` untouched for
     /// [`PRUNE_AGE_MS`]; returns how many went.
     pub fn prune(&mut self, keep: &BTreeSet<String>, now_ms: u64) -> usize {
+        let rule = PruneRule {
+            keep,
+            max_age_ms: PRUNE_AGE_MS,
+            live: &BTreeSet::new(),
+            live_max_age_ms: PRUNE_AGE_MS,
+            max_entries: PRUNE_ENTRIES,
+        };
+        // The clock as the offset moves each prune on to files the last one did not reach.
         [self.paths.events_dir(), self.paths.statusline_dir()]
             .iter()
-            .map(|dir| prune_dir(dir, keep, now_ms, PRUNE_AGE_MS, PRUNE_ENTRIES).unwrap_or(0))
+            .map(|dir| prune_dir(dir, &rule, now_ms, now_ms).unwrap_or(0))
             .sum()
     }
 

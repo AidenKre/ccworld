@@ -243,10 +243,12 @@ impl Case {
     /// Runs the hook as Claude Code would, now, with `bytes` on stdin.
     fn hook(&self, bytes: &[u8]) {
         let (events, statusline) = (self.paths.events_dir(), self.paths.statusline_dir());
+        let sessions = self.paths.sessions_dir();
         let uid = fs::metadata(&self.tmp.0).map_or(0, |m| m.uid());
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,
+            sessions: &sessions,
             uid,
         };
         let mut input = bytes;

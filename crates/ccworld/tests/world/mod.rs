@@ -254,10 +254,12 @@ impl World {
     /// Runs the hook as Claude Code would, now, with `payload` on stdin.
     pub(super) fn hook(&self, payload: &str) {
         let (events, statusline) = (self.paths.events_dir(), self.paths.statusline_dir());
+        let sessions = self.paths.sessions_dir();
         let uid = fs::metadata(&self.tmp.0).unwrap().uid();
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,
+            sessions: &sessions,
             uid,
         };
         run_hook(&mut payload.as_bytes(), &dirs, self.now.get());

@@ -123,6 +123,24 @@ fn read_sessions_sorts_by_pid_and_survives_a_missing_dir() {
     assert_eq!(read_sessions(&dir.path().join("none")).len(), 0);
 }
 
+#[test]
+fn session_ids_are_those_of_whole_files_and_a_missing_dir_is_an_error() {
+    let dir = TempDir::new("sess-ids");
+    dir.write("4.json", r#"{"pid":4,"sessionId":"live-a","cwd":"/s"}"#);
+    dir.write("5.json", r#"{"pid":5,"sessionId":"live-b","cwd":"/s"}"#);
+    dir.write("6.json", "{ damaged");
+    dir.write(
+        "live-c.json",
+        r#"{"pid":7,"sessionId":"live-c","cwd":"/s"}"#,
+    );
+    let got = session_ids(dir.path()).unwrap();
+    let want = BTreeSet::from(["live-a".to_string(), "live-b".to_string()]);
+    assert_eq!(got, want);
+    let empty = TempDir::new("sess-ids-empty");
+    assert_eq!(session_ids(empty.path()).unwrap(), BTreeSet::new());
+    assert!(session_ids(&dir.path().join("none")).is_err());
+}
+
 /// A session file for pid 7 named `name`.
 fn named(name: &str) -> String {
     format!(r#"{{"pid":7,"sessionId":"a","cwd":"/s","name":"{name}"}}"#)

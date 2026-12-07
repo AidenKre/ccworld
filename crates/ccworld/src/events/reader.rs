@@ -169,41 +169,67 @@ fn mtime_ms(meta: &Metadata) -> u64 {
         .unwrap_or(0)
 }
 
+/// What [`prune_dir`] may delete and how much of a directory one call may touch.
+#[derive(Clone, Copy, Debug)]
+pub struct PruneRule<'a> {
+    /// Session ids whose files are never deleted.
+    pub keep: &'a BTreeSet<String>,
+    /// A file untouched for longer than this many milliseconds is deleted.
+    pub max_age_ms: u64,
+    /// Session ids whose files get `live_max_age_ms` in place of `max_age_ms`.
+    pub live: &'a BTreeSet<String>,
+    /// The age past which a file of a `live` session is deleted all the same.
+    pub live_max_age_ms: u64,
+    /// The most files one call stats or deletes.
+    pub max_entries: usize,
+}
+
 /// Deletes the regular files `<id>.jsonl`, `<id>.jsonl.1`, `<id>.json` and `<id>.*.tmp` in
-/// `dir` last modified more than `max_age_ms` before `now_ms`, for valid ids not in `keep`,
-/// and returns how many it deleted.
+/// `dir` last modified more than the rule's age before `now_ms`, for valid ids not in
+/// `rule.keep`, and returns how many it deleted.
 ///
-/// At most `max_entries` directory entries are looked at per call, so a huge directory costs
-/// a bounded amount. The listing order is stable and no cursor is kept between calls, so the
-/// entries past the first `max_entries` are reached only as entries at the front are deleted:
-/// while those are young or kept, the rest wait. Other names, links and directories are never
-/// touched. A file that cannot be deleted is skipped. Only a directory that cannot be listed
-/// is an error.
-pub fn prune_dir(
-    dir: &Path,
-    keep: &BTreeSet<String>,
-    now_ms: u64,
-    max_age_ms: u64,
-    max_entries: usize,
-) -> io::Result<usize> {
+/// Every name is listed, but at most `rule.max_entries` files are stat-ed or deleted per
+/// call: in name order, from position `offset` modulo their count, wrapping. Callers pass a
+/// clock reading as `offset`, so repeated calls reach every file however many young ones
+/// sit in front. Other names, links and directories are never touched. A file that cannot
+/// be deleted is skipped. Only a directory that cannot be listed is an error.
+pub fn prune_dir(dir: &Path, rule: &PruneRule, now_ms: u64, offset: u64) -> io::Result<usize> {
+    let mut names: Vec<(String, String)> = fs::read_dir(dir)?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let id = prunable_id(&name)?.to_owned();
+            (!rule.keep.contains(&id)).then_some((name, id))
+        })
+        .collect();
+    names.sort_unstable();
+    let count = names.len() as u64;
+    let Some(start) = offset.checked_rem(count) else {
+        return Ok(0);
+    };
+    let start = usize::try_from(start).unwrap_or(0);
     let mut removed = 0;
-    for entry in fs::read_dir(dir)?.take(max_entries).flatten() {
-        let name = entry.file_name();
-        let Some(id) = name.to_str().and_then(prunable_id) else {
+    for (name, id) in names
+        .iter()
+        .cycle()
+        .skip(start)
+        .take(rule.max_entries.min(names.len()))
+    {
+        let path = dir.join(name);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
         };
-        if keep.contains(id) {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else {
-            continue;
+        let max_age = if rule.live.contains(id) {
+            rule.live_max_age_ms
+        } else {
+            rule.max_age_ms
         };
-        if !meta.is_file() || now_ms.saturating_sub(mtime_ms(&meta)) <= max_age_ms {
+        if !meta.is_file() || now_ms.saturating_sub(mtime_ms(&meta)) <= max_age {
             continue;
         }
         // A failure means another pruner got there first or the file is not ours to delete;
         // neither should stop the rest.
-        if fs::remove_file(entry.path()).is_ok() {
+        if fs::remove_file(&path).is_ok() {
             removed += 1;
         }
     }

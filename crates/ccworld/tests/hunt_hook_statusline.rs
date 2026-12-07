@@ -246,6 +246,7 @@ fn a_startup_looks_at_no_more_than_256_entries_per_directory() {
     ] {
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
+    fs::create_dir_all(dir.0.join(".claude/sessions")).unwrap();
     for i in 0..300 {
         let path = events.join(format!("old-{i:03}.jsonl"));
         fs::write(&path, b"{}\n").unwrap();
@@ -294,6 +295,65 @@ fn a_resumed_session_start_prunes_nothing_even_when_files_are_months_old() {
         assert_eq!(out.status.code(), Some(0));
         assert!(old.exists(), "pruned on source {source:?}");
     }
+}
+
+/// The events directory under `dir`'s state, made with every level private.
+#[cfg(test)]
+fn private_events(dir: &TempDir) -> PathBuf {
+    let events = dir.events();
+    fs::create_dir_all(&events).unwrap();
+    for d in [
+        &dir.0.join(".local"),
+        &dir.0.join(".local/state"),
+        &dir.state(),
+        &events,
+    ] {
+        fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    events
+}
+
+/// Writes an event file for `id` in `events`, last changed `days` ago.
+#[cfg(test)]
+fn old_events(events: &Path, id: &str, days: u64) -> PathBuf {
+    let path = events.join(format!("{id}.jsonl"));
+    fs::write(&path, b"{}\n").unwrap();
+    age(&path, days);
+    path
+}
+
+#[test]
+fn a_startup_keeps_a_live_sessions_files_for_up_to_30_days() {
+    let dir = TempDir::new("live");
+    let events = private_events(&dir);
+    let sessions = dir.0.join(".claude/sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    for (pid, id) in [(4242, "sess-live"), (4343, "sess-long")] {
+        let file = format!(r#"{{"pid":{pid},"sessionId":"{id}","cwd":"/w"}}"#);
+        fs::write(sessions.join(format!("{pid}.json")), file).unwrap();
+    }
+    let live = old_events(&events, "sess-live", 8);
+    let long = old_events(&events, "sess-long", 31);
+    let gone = old_events(&events, "sess-gone", 8);
+    let start = hook_json("SessionStart", "sess-new", r#","source":"startup""#);
+    let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), start.into_bytes());
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        (live.exists(), long.exists(), gone.exists()),
+        (true, false, false)
+    );
+}
+
+#[test]
+fn a_startup_deletes_nothing_when_the_sessions_directory_cannot_be_read() {
+    let dir = TempDir::new("no-sessions");
+    let events = private_events(&dir);
+    let old = old_events(&events, "sess-old", 8);
+    let start = hook_json("SessionStart", "sess-new", r#","source":"startup""#);
+    let (out, _) = feed(&mut ccworld(&dir.0, &["hook"]), start.into_bytes());
+    assert_eq!(out.status.code(), Some(0));
+    assert!(old.exists());
+    assert!(events.join("sess-new.jsonl").exists());
 }
 
 #[test]

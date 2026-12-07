@@ -238,9 +238,11 @@ fn hook(ctx: &mut Ctx, step: &dyn Fn(&mut dyn Read, &HookDirs, u64)) -> u8 {
             return;
         };
         let (events, statusline) = (paths.events_dir(), paths.statusline_dir());
+        let sessions = paths.sessions_dir();
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,
+            sessions: &sessions,
             uid: ctx.uid,
         };
         step(&mut stdin, &dirs, now_ms);

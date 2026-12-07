@@ -204,6 +204,28 @@ fn prune_deletes_only_old_files_of_dead_sessions() {
 }
 
 #[test]
+fn successive_prunes_reach_old_files_behind_a_full_window_of_young_ones() {
+    let dir = TempDir::new("prune-rot");
+    let mut s = slow(&dir);
+    let names = PRUNE_ENTRIES as u64 + 10;
+    // A clock at a whole turn of the names puts the first window on the young files alone.
+    let at = NOW - NOW % names;
+    for i in 0..PRUNE_ENTRIES {
+        touch(&dir.write(&format!("state/events/a{i:04}.jsonl"), "x"), at);
+    }
+    let old: Vec<PathBuf> = (0..10)
+        .map(|i| {
+            let p = dir.write(&format!("state/events/b{i}.jsonl"), "x");
+            touch(&p, at - PRUNE_AGE_MS - 1);
+            p
+        })
+        .collect();
+    assert_eq!(s.prune(&BTreeSet::new(), at), 0);
+    assert_eq!(s.prune(&BTreeSet::new(), at + PRUNE_ENTRIES as u64), 10);
+    assert!(old.iter().all(|p| !p.exists()));
+}
+
+#[test]
 fn prune_without_directories_deletes_nothing() {
     let dir = TempDir::new("noprune");
     assert_eq!(slow(&dir).prune(&BTreeSet::new(), NOW), 0);

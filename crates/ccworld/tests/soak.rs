@@ -130,9 +130,11 @@ impl World {
         let json = format!("{{\"session_id\":\"{id}\",\"hook_event_name\":\"{event}\"{extra}}}");
         let events = self.paths.events_dir();
         let statusline = self.paths.statusline_dir();
+        let sessions = self.paths.sessions_dir();
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,
+            sessions: &sessions,
             uid: self.uid,
         };
         run_hook(&mut json.as_bytes(), &dirs, at_ms);

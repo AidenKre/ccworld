@@ -8,7 +8,8 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use crate::claude::hook_input::{event_from_hook_json, is_json, scan_agent_id, scan_header};
-use crate::events::reader::prune_dir;
+use crate::claude::sessions::session_ids;
+use crate::events::reader::{PruneRule, prune_dir};
 use crate::events::{self, EventLine};
 use crate::sys;
 
@@ -22,7 +23,11 @@ pub const MAX_DRAIN: u64 = 64 * 1024 * 1024;
 /// Files in `events/` and `statusline/` untouched for longer than this are pruned.
 pub const PRUNE_AGE_MS: u64 = 7 * 24 * 3600 * 1000;
 
-/// The most directory entries one prune looks at, per directory.
+/// Files of a session that still has a session file are pruned only past this age, so a
+/// crashed session whose file lingers cannot keep them for ever.
+pub const LIVE_PRUNE_AGE_MS: u64 = 30 * 24 * 3600 * 1000;
+
+/// The most files one prune stats or deletes, per directory.
 pub const PRUNE_MAX_ENTRIES: usize = 256;
 
 /// How much of a payload the parser cannot read (oversized, or nested too deep) is scanned for
@@ -35,6 +40,8 @@ pub struct HookDirs<'a> {
     pub events: &'a Path,
     /// The status line snapshots' directory, `$STATE/statusline`.
     pub statusline: &'a Path,
+    /// Claude Code's session files' directory, `<claude>/sessions`.
+    pub sessions: &'a Path,
     /// The uid that must own both directories.
     pub uid: u32,
 }
@@ -49,7 +56,9 @@ pub struct HookDirs<'a> {
 /// ([`scan_header`]), keeping its agent id ([`scan_agent_id`]). Valid JSON that fails
 /// validation writes nothing. A `SessionStart` from
 /// `startup` first prunes `dirs.events` and `dirs.statusline` of other sessions' files older
-/// than [`PRUNE_AGE_MS`], looking at most at [`PRUNE_MAX_ENTRIES`] entries in each.
+/// than [`PRUNE_AGE_MS`], or [`LIVE_PRUNE_AGE_MS`] for a session `dirs.sessions` still has a
+/// file of, touching at most [`PRUNE_MAX_ENTRIES`] files in each from an offset taken from
+/// `now_ms`. When `dirs.sessions` cannot be read, nothing is pruned.
 pub fn run_hook(stdin: &mut dyn Read, dirs: &HookDirs, now_ms: u64) {
     let Some(event) = read_event(stdin, now_ms) else {
         return;
@@ -105,11 +114,23 @@ fn header_event(buf: &[u8], now_ms: u64) -> Option<EventLine> {
 /// Deletes old files of sessions other than `own` from both directories, after checking each
 /// is private to `dirs.uid`; a directory that fails is left alone.
 fn prune(dirs: &HookDirs, own: &str, now_ms: u64) {
+    // Without the session files nothing tells a live session's files from a dead one's, and
+    // deleting a blocked session's events would show it in the wrong state.
+    let Ok(live) = session_ids(dirs.sessions) else {
+        return;
+    };
     let keep = BTreeSet::from([own.to_string()]);
+    let rule = PruneRule {
+        keep: &keep,
+        max_age_ms: PRUNE_AGE_MS,
+        live: &live,
+        live_max_age_ms: LIVE_PRUNE_AGE_MS,
+        max_entries: PRUNE_MAX_ENTRIES,
+    };
     for dir in [dirs.events, dirs.statusline] {
         if sys::ensure_private_dir(dir, dirs.uid).is_ok() {
             // A failed listing leaves the files for the next session start.
-            match prune_dir(dir, &keep, now_ms, PRUNE_AGE_MS, PRUNE_MAX_ENTRIES) {
+            match prune_dir(dir, &rule, now_ms, now_ms) {
                 Ok(_) | Err(_) => {}
             }
         }

@@ -8,18 +8,29 @@ struct State {
     tmp: TempDir,
     events: PathBuf,
     statusline: PathBuf,
+    sessions: PathBuf,
 }
 
 impl State {
+    /// A state with an empty, readable sessions directory.
     fn new() -> State {
         let tmp = TempDir::new("hook");
         let events = tmp.path().join("events");
         let statusline = tmp.path().join("statusline");
+        let sessions = tmp.path().join("sessions");
+        fs::create_dir(&sessions).unwrap();
         State {
             tmp,
             events,
             statusline,
+            sessions,
         }
+    }
+
+    /// Writes a session file naming `id`, as a live session of Claude Code has.
+    fn live(&self, pid: u32, id: &str) {
+        let text = format!(r#"{{"pid":{pid},"sessionId":"{id}","cwd":"/srv/a"}}"#);
+        fs::write(self.sessions.join(format!("{pid}.json")), text).unwrap();
     }
 
     fn uid(&self) -> u32 {
@@ -30,6 +41,7 @@ impl State {
         let dirs = HookDirs {
             events: &self.events,
             statusline: &self.statusline,
+            sessions: &self.sessions,
             uid: self.uid(),
         };
         run_hook(stdin, &dirs, NOW);
@@ -113,6 +125,7 @@ fn the_constants_hold_the_specified_values() {
     assert_eq!(MAX_INPUT, 16_777_216);
     assert_eq!(MAX_DRAIN, 67_108_864);
     assert_eq!(PRUNE_AGE_MS, 604_800_000);
+    assert_eq!(LIVE_PRUNE_AGE_MS, 2_592_000_000);
     assert_eq!(PRUNE_MAX_ENTRIES, 256);
 }
 
@@ -187,6 +200,7 @@ fn a_directory_owned_by_someone_else_gets_nothing() {
     let dirs = HookDirs {
         events: &st.events,
         statusline: &st.statusline,
+        sessions: &st.sessions,
         uid: st.uid() + 1,
     };
     run_hook(
@@ -289,6 +303,34 @@ fn a_startup_prunes_old_files_and_keeps_young_ones_and_its_own() {
     assert!(!st.statusline.join("y.json").exists());
     assert!(st.statusline.join("z.json").exists());
     assert_eq!(st.lines("s1")[0].source, Some("startup".to_string()));
+}
+
+#[test]
+fn a_startup_keeps_a_live_sessions_files_until_30_days() {
+    let st = State::new();
+    st.live(41, "live");
+    st.live(42, "long");
+    aged(&st.events.join("live.jsonl"), 30 * DAY_MS);
+    aged(&st.statusline.join("live.json"), 8 * DAY_MS);
+    aged(&st.events.join("long.jsonl"), 30 * DAY_MS + 1);
+    aged(&st.events.join("dead.jsonl"), 7 * DAY_MS + 1);
+    st.run_text(&start("startup"));
+    let mut events = st.event_files();
+    events.sort();
+    assert_eq!(events, vec!["live.jsonl", "s1.jsonl"]);
+    assert!(st.statusline.join("live.json").exists());
+}
+
+#[test]
+fn a_startup_without_a_readable_sessions_directory_prunes_nothing() {
+    let st = State::new();
+    fs::remove_dir(&st.sessions).unwrap();
+    aged(&st.events.join("x.jsonl"), 40 * DAY_MS);
+    aged(&st.statusline.join("y.json"), 40 * DAY_MS);
+    st.run_text(&start("startup"));
+    assert!(st.events.join("x.jsonl").exists());
+    assert!(st.statusline.join("y.json").exists());
+    assert_eq!(st.lines("s1").len(), 1);
 }
 
 #[test]
