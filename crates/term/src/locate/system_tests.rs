@@ -8,6 +8,7 @@ use super::{
     parse_ps_env, window_for,
 };
 use crate::testutil::TempDir;
+use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixListener;
@@ -132,6 +133,59 @@ fn system_processes_read_a_proc_tree() {
     assert_eq!(procs.parent(77, later()), Some(76));
     assert_eq!(procs.environ(78), None);
     assert_eq!(procs.parent(78, later()), None);
+}
+
+#[test]
+fn system_processes_read_start_times_from_a_proc_tree() {
+    let dir = TempDir::new("loc-start");
+    let fields: Vec<String> = (3..=21).map(|n| n.to_string()).collect();
+    dir.write(
+        "77/stat",
+        &format!("77 (a) b) {} 4242 99", fields.join(" ")),
+    );
+    dir.write("78/stat", "78 (sh) S 1");
+    let got = proc_tree(&dir).started(&[77, 78, 79], later());
+    assert_eq!(got, HashMap::from([(77, "4242".to_string())]));
+}
+
+#[test]
+fn ps_reads_all_start_times_in_one_call() {
+    // Answers only when asked for exactly pids 10 and 11, in one list.
+    let procs = SystemProcesses {
+        proc_root: None,
+        ps: &[
+            "/bin/sh",
+            "-c",
+            r#"[ "$1 $2 $3 $4" = "-o pid=,lstart= -p 10,11" ] && printf ' 10 Sat\n 11 Sun\n'"#,
+            "sh",
+        ],
+    };
+    let got = procs.started(&[10, 11], later());
+    let want = HashMap::from([(10, "Sat".to_string()), (11, "Sun".to_string())]);
+    assert_eq!(got, want);
+    assert_eq!(procs.started(&[10], later()), HashMap::new());
+}
+
+#[test]
+fn ps_is_not_run_for_no_pids() {
+    let procs = SystemProcesses {
+        proc_root: None,
+        ps: &["/bin/sh", "-c", "echo 1 Sat", "sh"],
+    };
+    assert_eq!(procs.started(&[], later()), HashMap::new());
+}
+
+#[test]
+fn system_processes_read_this_process_start_time() {
+    let own = std::process::id();
+    for procs in [
+        SystemProcesses::new(Path::new("/proc/self").exists()),
+        SystemProcesses::new(false),
+    ] {
+        let got = procs.started(&[own], later());
+        assert!(got.get(&own).is_some_and(|t| !t.is_empty()), "{got:?}");
+        assert_eq!(procs.started(&[own], later()), got);
+    }
 }
 
 /// An environment of exactly `n` bytes that ends with `KITTY_WINDOW_ID=4`.

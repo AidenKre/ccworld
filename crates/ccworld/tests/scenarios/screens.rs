@@ -176,6 +176,55 @@ fn a_session_that_ends_mid_rename_closes_the_editor_and_saves_nothing() {
     w.sees(0, "0 sessions");
 }
 
+/// R43: Enter pressed in the very tick that first sees the session end saves nothing: the tick
+/// polls the sessions before it handles the keys, so the editor is already closed.
+#[test]
+fn enter_in_the_tick_that_first_sees_the_session_end_saves_nothing() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.know(&[("harbour", State::Idle, true)]);
+    w.tick_at(start());
+    // The session files are read once a second: at start, +1 s and +2 s.
+    w.advance(2_000);
+    w.press(Key::Char('r'));
+    w.press(Key::Char('z'));
+    w.advance(400);
+    w.remove_session(PID);
+    w.know_when(0, "0 sessions", &[]);
+    w.event();
+    // +2.6 s and +2.8 s still hold the session; +3 s is the tick that reads the files again.
+    w.advance(400);
+    w.sees(0, "1 session");
+    w.press(Key::Enter);
+    w.advance(200);
+    w.sees(0, "0 sessions");
+    w.advance(1_000);
+    w.sees(PANEL_ROW + 1, "no Claude Code sessions running");
+    assert_eq!(
+        w.names_on_disk().get(SID),
+        None,
+        "a name was saved for the ended session"
+    );
+}
+
+/// R43: Enter in a tick that reads the session files, with the editor's session still there,
+/// saves the rename: the poll ahead of the key does not close a live editor.
+#[test]
+fn enter_in_a_tick_that_reads_the_files_still_saves_a_live_rename() {
+    let mut w = World::new("idle", start() - 5_000, true);
+    w.tick_at(start());
+    // The session files are read once a second: at start, +1 s and +2 s, and next at +3 s.
+    w.advance(2_000);
+    w.press(Key::Char('r'));
+    w.press(Key::Char('z'));
+    w.advance(800);
+    w.press(Key::Enter);
+    w.advance(200);
+    assert_eq!(w.names_on_disk().get(SID), Some("harbourz"));
+    w.advance(1_000);
+    w.sees(0, "1 session");
+    w.shows("harbourz");
+}
+
 /// ADR12: each settings row can be walked and changed, the change is saved, and a restart
 /// reads it back.
 #[test]

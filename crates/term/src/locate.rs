@@ -3,12 +3,14 @@
 //! The method, cheapest first: `KITTY_WINDOW_ID` from the process's own environment; a
 //! window whose root or foreground processes include the pid; the window whose shell is an
 //! ancestor of the pid. A process's initial environment never changes, so a caller reads it
-//! once per pid (`kitty_env`) and keeps the answer for the pid's life. The ancestor walk
+//! once per pid (`kitty_env`) and keeps the answer while the pid's start time
+//! (`ProcessInfo::started`) stays the same, which tells a reused pid apart. The ancestor walk
 //! spawns a process per step and belongs to an explicit switch only, never to the focus
 //! check. A session inside tmux or screen is not found.
 //!
 //! Must not know: the app's types, how answers are cached, or the socket protocol.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,13 @@ pub trait ProcessInfo: Send {
 
     /// The parent of `pid`, or `None` when it cannot be read by `end`.
     fn parent(&self, pid: u32, end: Instant) -> Option<u32>;
+
+    /// When each of `pids` started, as text that differs between two processes that held the
+    /// same pid one after the other (to the second on macOS). A pid that cannot be read by
+    /// `end` is left out. The default knows none, so a caller cannot tell a reused pid apart.
+    fn started(&self, _pids: &[u32], _end: Instant) -> HashMap<u32, String> {
+        HashMap::new()
+    }
 }
 
 /// The machine's own process table: `/proc` where the system has it, else `ps`. Reads only
@@ -97,6 +106,21 @@ impl ProcessInfo for SystemProcesses {
         let left = end.saturating_duration_since(Instant::now());
         parse_ppid(&self.ps(&["-o", "ppid=", "-p", &pid.to_string()], left)?)
     }
+
+    /// One `/proc/<pid>/stat` read per pid, or one `ps` call for all of them.
+    fn started(&self, pids: &[u32], end: Instant) -> HashMap<u32, String> {
+        if let Some(root) = &self.proc_root {
+            let read = |pid: u32| parse_proc_stat_start(&read_proc(root, pid, "stat")?);
+            return pids.iter().filter_map(|&p| Some((p, read(p)?))).collect();
+        }
+        if pids.is_empty() {
+            return HashMap::new();
+        }
+        let list: Vec<String> = pids.iter().map(u32::to_string).collect();
+        let left = end.saturating_duration_since(Instant::now());
+        self.ps(&["-o", "pid=,lstart=", "-p", &list.join(",")], left)
+            .map_or_else(HashMap::new, |out| parse_ps_started(&out))
+    }
 }
 
 /// `<root>/<pid>/<file>` as text if at most `MAX_PROC_FILE` bytes; the values looked for
@@ -139,6 +163,24 @@ pub fn parse_ppid(ps_out: &str) -> Option<u32> {
 pub fn parse_proc_stat_ppid(stat: &str) -> Option<u32> {
     let (_, rest) = stat.rsplit_once(')')?;
     rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// The start time from `/proc/<pid>/stat`, in clock ticks since boot: field 22, the twentieth
+/// after the command name.
+fn parse_proc_stat_start(stat: &str) -> Option<String> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(19).map(str::to_string)
+}
+
+/// Each pid's start time from `ps -o pid=,lstart=` output, one `<pid> <date>` line each; the
+/// date is kept as text, since it is only compared.
+fn parse_ps_started(out: &str) -> HashMap<u32, String> {
+    out.lines()
+        .filter_map(|line| {
+            let (pid, date) = line.trim().split_once(char::is_whitespace)?;
+            Some((pid.parse().ok()?, date.trim().to_string()))
+        })
+        .collect()
 }
 
 /// What a process's environment says about the kitty it runs in.
