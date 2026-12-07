@@ -84,7 +84,7 @@ Other commands: `ccworld help` prints the list, `ccworld --version` the version,
 | `CCWORLD_STATE_DIR`, `XDG_STATE_HOME` | The state directory above |
 | `CCWORLD_CONFIG_DIR`, `XDG_CONFIG_HOME` | The settings directory above |
 | `CCWORLD_KITTY_SOCKET`, `KITTY_LISTEN_ON`, `KITTY_PID` | Finding kitty's socket, in that order |
-| `TMPDIR` | `/tmp` if unset. Where kitty's `kitty-<pid>` socket is looked for when none of the three above is set, where `ccworld bench` writes, and the first place a probe file is made to learn your user id where `/proc` does not exist (macOS). If it cannot be written, ccworld tries `/tmp` and `/var/tmp` next, so the hooks still work |
+| `TMPDIR` | `/tmp` if unset. Where kitty's `kitty-<pid>` socket is looked for (with `KITTY_PID`, else by scanning) whenever neither `CCWORLD_KITTY_SOCKET` nor `KITTY_LISTEN_ON` is set; where `ccworld bench` writes; what `ccworld setup` treats as a place no installed binary should live; and the first place a probe file is made to learn your user id where `/proc` does not exist (macOS). If it cannot be written, ccworld tries `/tmp` and `/var/tmp` next, so the hooks still work |
 | `PATH` | Finding the programs ccworld starts by name: `ps`, `stty` (then `/bin/stty`), `date`, and `sh`, which runs your own status line |
 
 A relative path in any of the directory variables is ignored.
