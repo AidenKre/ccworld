@@ -3,7 +3,7 @@
 //!
 //! Must not know: kitty remote control.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -202,9 +202,64 @@ pub fn size(r: &dyn Runner) -> Option<(u16, u16)> {
     (rows > 0 && cols > 0).then_some((cols, rows))
 }
 
+/// How long to wait before trying again when the terminal says it is not ready.
+const NOT_READY_WAIT: Duration = Duration::from_millis(5);
+
+/// How long a write may go without taking a byte, hearing "not ready", before it is given up
+/// on.
+const WRITE_DEADLINE: Duration = Duration::from_secs(2);
+
+/// Writes all of `bytes` to `out` and flushes it, waiting while `out` says it is not ready
+/// (a tty another program left non-blocking), for at most `WRITE_DEADLINE` without progress.
+/// Any other error ends it at once.
+pub fn write_all_blocking(out: &mut dyn Write, bytes: &[u8]) -> io::Result<()> {
+    write_all_within(out, bytes, WRITE_DEADLINE, NOT_READY_WAIT)
+}
+
+/// `write_all_blocking` with the no-progress limit `deadline` and the pause `wait` between
+/// tries. Every byte taken, and a flush, starts the limit over.
+fn write_all_within(
+    out: &mut dyn Write,
+    bytes: &[u8],
+    deadline: Duration,
+    wait: Duration,
+) -> io::Result<()> {
+    let mut give_up = Instant::now() + deadline;
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match out.write(rest) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => {
+                rest = rest.get(n..).unwrap_or_default();
+                give_up = Instant::now() + deadline;
+            }
+            Err(e) => retry_or_fail(e, give_up, wait)?,
+        }
+    }
+    loop {
+        match out.flush() {
+            Ok(()) => return Ok(()),
+            Err(e) => retry_or_fail(e, give_up, wait)?,
+        }
+    }
+}
+
+/// Sleeps `wait` and returns `Ok` for an interruption or a "not ready" before `give_up`; any
+/// other error, or a "not ready" after it, comes back as the error.
+fn retry_or_fail(e: io::Error, give_up: Instant, wait: Duration) -> io::Result<()> {
+    match e.kind() {
+        io::ErrorKind::Interrupted => Ok(()),
+        io::ErrorKind::WouldBlock if Instant::now() < give_up => {
+            thread::sleep(wait);
+            Ok(())
+        }
+        _ => Err(e),
+    }
+}
+
 /// Starts a thread that reads `input` in chunks and hands each non-empty chunk to `send`.
-/// The thread ends at end of input, on a read error other than an interruption, or when
-/// `send` returns false. Fails only if the thread cannot be started.
+/// The thread ends at end of input, on a read error other than an interruption or "not
+/// ready", or when `send` returns false. Fails only if the thread cannot be started.
 pub fn spawn_reader<R, F>(mut input: R, mut send: F) -> io::Result<()>
 where
     R: Read + Send + 'static,
@@ -220,6 +275,12 @@ where
                     Ok(0) => return,
                     Ok(n) => n,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    // A tty another program left O_NONBLOCK answers "nothing yet" this way;
+                    // giving up here would end all input for the run.
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(NOT_READY_WAIT);
+                        continue;
+                    }
                     Err(_) => return,
                 };
                 let Some(chunk) = buf.get(..n) else { return };

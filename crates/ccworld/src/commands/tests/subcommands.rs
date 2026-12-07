@@ -144,6 +144,50 @@ fn statusline_echoes_through_the_original_and_saves_the_snapshot() {
     assert!(saved.contains("\"pct\":61"), "{saved}");
 }
 
+/// Yields `x` up to `len` bytes without holding them, and counts what was taken.
+struct Endless {
+    len: u64,
+    pos: u64,
+}
+
+impl Read for Endless {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = buf.len().min(usize::try_from(self.len - self.pos).unwrap());
+        buf.iter_mut().take(n).for_each(|b| *b = b'x');
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+#[test]
+fn statusline_cuts_the_original_at_the_input_cap_and_reads_the_rest() {
+    let w = World::new();
+    let mut stdin = Endless {
+        len: MAX_STATUSLINE_INPUT + 5,
+        pos: 0,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let clock = || 5;
+    let mut ctx = Ctx {
+        env: w.env(),
+        stdin: &mut stdin,
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::new(),
+        uid: w.uid,
+        stdin_tty: false,
+        stdout_tty: false,
+        proc_exists: false,
+        open: &no_terminal,
+        end_by_signal: &|_| {},
+    };
+    assert_eq!(statusline(&mut ctx, Some("wc -c")), 0);
+    let counted = String::from_utf8(out).unwrap();
+    assert_eq!(counted.trim(), MAX_STATUSLINE_INPUT.to_string());
+    assert_eq!(stdin.pos, MAX_STATUSLINE_INPUT + 5);
+}
+
 #[test]
 fn statusline_returns_the_originals_exit_status() {
     let w = World::new();
@@ -264,6 +308,32 @@ fn bench_live_runs_in_a_directory_that_is_removed_afterwards() {
         .unwrap_or(u32::MAX);
     assert!((1..40).contains(&frames), "{}", done.out);
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[test]
+fn bench_live_refuses_a_directory_somebody_made_first_and_writes_through_no_link() {
+    let w = World::new();
+    let scratch = w.dir.path().join("scratch");
+    let victim = w.dir.path().join("victim.txt");
+    fs::write(&victim, "precious").unwrap();
+    // The directory name is the pid, so another user can make it ahead of time.
+    let planted = scratch.join(format!("ccworld-bench-{}", std::process::id()));
+    fs::create_dir_all(planted.join("state/events")).unwrap();
+    std::os::unix::fs::symlink(&victim, planted.join("state/events/live-000.jsonl")).unwrap();
+    let mut env = w.env();
+    env.insert("TMPDIR".to_string(), scratch.display().to_string());
+    let done = run_with(
+        env,
+        w.uid,
+        &mut io::empty(),
+        false,
+        &no_terminal,
+        &["bench", "--frames", "1", "--live", "1"],
+    );
+    assert_eq!(text_of(&victim), "precious");
+    assert_eq!(done.code, 1);
+    assert!(done.err.contains("live bench failed"), "{}", done.err);
+    assert!(fs::symlink_metadata(&planted).is_ok(), "not ours to remove");
 }
 
 #[test]
