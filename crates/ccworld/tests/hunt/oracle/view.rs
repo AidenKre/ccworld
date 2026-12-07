@@ -48,11 +48,11 @@ impl Oracle {
             let inside = self.enclosing(i, &labels);
             let churning =
                 ghosted || (!mates.is_empty() && (moving || mates.iter().any(|o| o.wait > 0)));
-            let mut also: Vec<State> = if moving {
-                s.seen.iter().copied().filter(|x| *x != m.state).collect()
-            } else {
-                Vec::new()
-            };
+            let mut also = s.raced.clone();
+            if moving {
+                also.extend(&s.seen);
+            }
+            also.retain(|x| *x != m.state);
             // A label that may still be the mate's is told by its state too.
             if churning || branchy || !inside.is_empty() {
                 also.extend(mates.iter().chain(&inside).flat_map(|o| o.shown()));

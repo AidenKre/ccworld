@@ -216,6 +216,7 @@ impl Oracle {
             return;
         };
         let behind = s.note_line(now);
+        let before = matches!(line, Line::Limit).then(|| s.m.clone()).flatten();
         if let Line::Torn(_) | Line::Garbage(_) = line {
             s.glued = matches!(line, Line::Torn(_));
             return;
@@ -250,6 +251,7 @@ impl Oracle {
         if matches!(line, Line::Error | Line::Limit) {
             s.want = TRANSCRIPT_TICKS;
         }
+        s.limit_line_written(line, before);
         if let Err(why) = result {
             self.lose(why);
         }
@@ -366,7 +368,6 @@ impl Oracle {
         let Some(s) = self.slots.get_mut(usize::from(slot)) else {
             return self.lose("an event came for a session that is not there");
         };
-        s.races_unread_line();
         // Hooks write the session file busy when a prompt is submitted.
         let rewrites = ev == Ev::Prompt && s.life != Life::Never;
         let Some(m) = s.m.as_mut() else {
@@ -386,6 +387,12 @@ impl Oracle {
             return;
         }
         let (agent, kind) = event_of(s, ev);
+        let event = Event {
+            ts: now,
+            agent,
+            kind,
+        };
+        s.races_limit_line(event);
         let m = s.m.as_mut().expect("the session is there");
         // The state table (R12) answers every other event on a limited session plainly; only a
         // rate limit's minute, which R14 does not say how a held session spends, is not said.
@@ -397,11 +404,7 @@ impl Oracle {
             return self
                 .lose("R14 does not say whether a subagent's prompt ends a rate limit's minute");
         }
-        m.apply(Event {
-            ts: now,
-            agent,
-            kind,
-        });
+        m.apply(event);
         if m.raced() {
             self.lose("an event raced a transcript line the app had not read yet");
         }
@@ -425,7 +428,7 @@ impl Oracle {
         self.count_drawn();
         for s in &mut self.slots {
             s.wait = s.wait.saturating_sub(1);
-            s.unread = s.unread.saturating_sub(1);
+            s.age_lines();
             if s.wait == 0 {
                 s.seen.clear();
                 s.came = false;

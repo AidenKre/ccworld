@@ -36,6 +36,7 @@ impl Oracle {
     pub(super) fn leave(&mut self, slot: usize, ticks: u32) {
         let s = &mut self.slots[slot];
         let states = s.shown();
+        s.forget_limit_race();
         if let Some(m) = s.m.take() {
             let inherits = m.rate_pending() || m.state == State::Limit;
             self.ghosts.push(Ghost {

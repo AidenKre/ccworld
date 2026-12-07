@@ -25,6 +25,7 @@ impl Oracle {
             if s.queued > 0 {
                 why = Some("events queued for a session that was not there are read again");
             }
+            s.forget_limit_race();
             let Some(m) = s.m.as_mut() else { continue };
             if m.unordered() {
                 why = Some("events stamped out of order are replayed in stamp order (R12)");
@@ -82,6 +83,7 @@ impl Oracle {
         s.glued = false;
         s.lines = 0;
         s.unread = 0;
+        s.forget_limit_race();
         s.want = START_TICKS;
         s.came = true;
     }

@@ -3,9 +3,9 @@
 //!
 //! Must not know: files, the app or the screen.
 
-use super::machine::{Agent, Call, Kind, Machine, Source, Tool};
+use super::machine::{Agent, Call, Event, Kind, Machine, Source, Tool};
 use crate::rules::State;
-use crate::steps::Ev;
+use crate::steps::{Ev, Line};
 
 /// Ticks until the app has surely read a file laid among the session files: it scans them once a
 /// second, which is five ticks, and acts on the tick after.
@@ -43,6 +43,15 @@ pub(super) struct Slot {
     pub(super) last: Tool,
     /// Ticks until a line that matters, written last, has surely been read by the app.
     pub(super) unread: u32,
+    /// The session as it stood before a plan limit line the app has not read yet: an event that
+    /// comes meanwhile lands on this in the app, which reads hooks every tick and transcripts once
+    /// a second.
+    pub(super) pre_limit: Option<Machine>,
+    /// Ticks until that limit line has surely been read.
+    pub(super) limit_unread: u32,
+    /// What events that came before the limit line was read made of the state before it: the
+    /// screen may show these until the line is read.
+    pub(super) raced: Vec<State>,
     /// Transcript lines written for the slot: any may tell the app its branch, and a branch
     /// changes how clashing names are told apart.
     pub(super) lines: u32,
@@ -72,6 +81,9 @@ impl Slot {
             asked: 0,
             last: Tool::Bash,
             unread: 0,
+            pre_limit: None,
+            limit_unread: 0,
+            raced: Vec::new(),
             lines: 0,
             line_at: 0,
             queued: 0,
@@ -88,14 +100,44 @@ impl Slot {
         behind
     }
 
-    /// An event came for the session: while a transcript line the app has not read yet stands,
-    /// the app may apply the event to the state before the line, so the screen may show any state
-    /// until the line is read.
-    pub(super) fn races_unread_line(&mut self) {
-        if self.unread > 0 {
-            self.seen.extend(super::ANY);
-            self.want = self.want.max(self.unread);
+    /// A transcript `line` was written while the session stood as `before`. A plan limit line
+    /// keeps the state before the first one not yet read, for [`Slot::races_limit_line`], until
+    /// [`TRANSCRIPT_TICKS`](super::TRANSCRIPT_TICKS) have passed; a prompt or error line after
+    /// it is newer, so once the app reads them the state before the limit line is past.
+    pub(super) fn limit_line_written(&mut self, line: Line, before: Option<Machine>) {
+        match (line, before) {
+            (Line::Limit, Some(m)) => {
+                self.pre_limit.get_or_insert(m);
+                self.limit_unread = super::TRANSCRIPT_TICKS;
+            }
+            (Line::Error | Line::User, _) => self.pre_limit = None,
+            _ => {}
         }
+    }
+
+    /// `ev` came for the session: while a plan limit line stands unread, the app applies it to
+    /// the state before the line, so the screen may show that outcome until the line is read.
+    pub(super) fn races_limit_line(&mut self, ev: Event) {
+        if let Some(m) = self.pre_limit.as_mut() {
+            m.apply(ev);
+            self.raced.push(m.state);
+        }
+    }
+
+    /// One tick passed: lines written are a tick nearer to being read, and once the limit line
+    /// surely is, nothing races it.
+    pub(super) fn age_lines(&mut self) {
+        self.unread = self.unread.saturating_sub(1);
+        self.limit_unread = self.limit_unread.saturating_sub(1);
+        if self.limit_unread == 0 {
+            self.forget_limit_race();
+        }
+    }
+
+    /// The app has read every line, or the session is gone: nothing races a limit line.
+    pub(super) fn forget_limit_race(&mut self) {
+        self.pre_limit = None;
+        self.raced.clear();
     }
 
     /// The state the session shows, when it is there.
@@ -107,6 +149,7 @@ impl Slot {
     /// still follows it, the ones its window has shown.
     pub(super) fn shown(&self) -> Vec<State> {
         let mut all: Vec<State> = self.state().into_iter().collect();
+        all.extend(&self.raced);
         if self.wait > 0 {
             all.extend(&self.seen);
         }
