@@ -12,12 +12,22 @@ use std::time::Duration;
 use ccworld::world::rng::Rng;
 use ccworld_term::diff::diff;
 use ccworld_term::input::Decoder;
+use ccworld_term::kitty::put_back;
 use ccworld_term::notify::notification_bytes;
 use ccworld_term::testutil::Screen;
-use ccworld_term::tty::{ENTER, LEAVE};
+use ccworld_term::tty::{ENTER, Runner};
 use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
 
 use crate::steps::{Fault, FocusMode};
+
+/// A `stty` that is never run: the hunt saves no terminal mode, so `put_back` has none to restore.
+struct NoStty;
+
+impl Runner for NoStty {
+    fn run(&self, _args: &[&str]) -> io::Result<String> {
+        Err(io::Error::other("no stty in a run"))
+    }
+}
 
 /// The id of a notice the app never sent.
 const UNKNOWN_NOTICE: &str = "ccw-999999";
@@ -169,9 +179,12 @@ impl HuntTerm {
         self.writes.push(bytes.to_vec());
     }
 
-    /// Gives the screen back the way the real adapter does: `LEAVE` last.
+    /// Gives the screen back by the adapter's own restore (`put_back`, which `Kitty` runs on
+    /// drop), so that rule 8 judges what the real terminal is given, not a copy of it.
     pub(crate) fn close(&mut self) {
-        self.write(LEAVE);
+        let mut out = Vec::new();
+        put_back(&mut out, &NoStty, None);
+        self.write(&out);
     }
 
     /// The window becomes `cols` x `rows` and the app is told by a resize report. A new size
