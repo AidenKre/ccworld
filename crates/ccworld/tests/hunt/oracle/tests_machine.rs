@@ -479,6 +479,22 @@ fn an_idle_note_racing_a_reply_that_ends_a_rate_limit_wait_is_not_said_plainly()
 }
 
 #[test]
+fn a_prompt_or_reply_line_as_a_rate_limit_minute_ends_is_not_said_plainly() {
+    // R14, hunt seed 831145: the app may read the line before or after the error fires, so the
+    // last 2 s of the minute are not said, for a prompt as for a reply.
+    for line in [Line::User, Line::Tool] {
+        let step = Step::Transcript { slot: 0, line };
+        for (wait, lost) in [(30_000, false), (57_900, false), (58_000, true), (59_500, true)] {
+            let mut o = Oracle::new((136, 40));
+            let steps = [start(0), ev(Ev::Prompt), ev(Ev::FailRate), Step::Wait(wait)];
+            play(&mut o, &steps);
+            play(&mut o, &[step.clone()]);
+            assert_eq!(o.lost_because().is_some(), lost, "{line:?} after {wait} ms");
+        }
+    }
+}
+
+#[test]
 fn a_result_older_than_the_turns_end_leaves_done_and_error_alone() {
     let post = |ts, agent| Event {
         ts,

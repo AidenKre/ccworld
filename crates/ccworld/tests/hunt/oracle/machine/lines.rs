@@ -79,9 +79,7 @@ impl Machine {
         if matches!(self.state, State::Error | State::Limit) {
             return Err("a prompt line came for a session in an error or a limit");
         }
-        if self.pending_rate.is_some_and(|p| ts > p) {
-            self.clear_at = Some(ts + super::READ_LAG_MS);
-        }
+        self.ends_rate_wait(ts)?;
         let before = self.blocks.len();
         self.blocks
             .retain(|b| b.since >= ts || b.agent != Agent::Main);
@@ -94,13 +92,18 @@ impl Machine {
 
     /// An assistant reply in the transcript, stamped `ts`: a rate limit's retry went on.
     pub(crate) fn reply_line(&mut self, ts: u64) -> Result<(), &'static str> {
+        self.ends_rate_wait(ts)
+    }
+
+    /// A line stamped `ts` that ends a rate limit's wait once the app has read it (R14).
+    fn ends_rate_wait(&mut self, ts: u64) -> Result<(), &'static str> {
         let Some(p) = self.pending_rate else {
             return Ok(());
         };
         if ts > p {
-            // A reply within a poll of the minute's end may be read after the error fires.
+            // A line within a poll of the minute's end may be read after the error fires.
             if ts + 2_000 >= p + super::RATE_SILENCE_MS {
-                return Err("a reply came as the rate limit's minute ended");
+                return Err("a line came as the rate limit's minute ended");
             }
             self.clear_at = Some(ts + super::READ_LAG_MS);
         }
