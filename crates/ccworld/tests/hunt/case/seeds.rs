@@ -136,3 +136,31 @@ fn a_stray_file_turned_unreadable_still_counts_as_a_session() {
     ];
     assert_eq!(run_case(&steps), None);
 }
+
+/// Hunt seed 880182: a session that finished crashes and starts again under another name before
+/// the app's liveness probe saw it go, and a torn event line swallows the start: to the app it is
+/// still the finished session.
+#[test]
+fn a_restart_lost_to_a_torn_line_right_after_a_crash_may_show_the_old_state() {
+    let steps = [
+        Step::Start { slot: 0, name: 0 },
+        Step::Hook {
+            slot: 0,
+            ev: Ev::Prompt,
+        },
+        Step::Wait(5_092),
+        Step::Hook {
+            slot: 0,
+            ev: Ev::IdleNote,
+        },
+        Step::Jump(1),
+        Step::Gone {
+            slot: 0,
+            crash: true,
+        },
+        Step::Tear { slot: 0 },
+        Step::Start { slot: 0, name: 2 },
+        Step::Wait(6_000),
+    ];
+    assert_eq!(run_case(&steps), None);
+}

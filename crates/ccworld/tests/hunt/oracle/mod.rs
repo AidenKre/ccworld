@@ -24,7 +24,7 @@ use ccworld_term::{Caps, Key};
 
 use self::machine::{Agent, Event, Kind, Machine, Source};
 use self::overlay::{Prefs, Screen};
-use self::slot::{Ghost, Life, Slot, StrayShip, event_of};
+use self::slot::{Ghost, Life, Slot, StrayShip, event_of, just_left};
 use super::payload::{LIMIT_LASTS_MS, LIMIT_RESETS_S};
 use super::steps::{DirMode, Ev, Fault, FileKind, FocusMode, Line, STRAYS, Step};
 use crate::rules::{Known, State};
@@ -328,6 +328,9 @@ impl Oracle {
         };
         if names::stem(name).is_none() {
             return self.lose("a session has a name the labels cannot be matched to");
+        }
+        if s.torn && s.m.is_none() && just_left(&self.ghosts, usize::from(slot)) {
+            return self.lose("a restart's event was lost to a torn line");
         }
         // An event queued for the session replays after its start only if the clock stepped back
         // between them: the event is then stamped after the start, and R12 orders events by

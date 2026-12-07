@@ -126,3 +126,26 @@ fn a_stray_made_unreadable_after_the_app_read_it_keeps_its_ship() {
     let never = oracle_after(&[stray(Stray::Locked)]);
     assert_eq!(never.lost_because(), None);
 }
+
+/// Hunt seed 880182: the app finds a crash only on its next liveness probe, so a restart in the
+/// slot before then is the same session to it, and a start lost to a torn line leaves the old
+/// state standing.
+#[test]
+fn a_restart_lost_to_a_tear_soon_after_a_crash_ends_the_oracle() {
+    let crash = Step::Gone {
+        slot: 0,
+        crash: true,
+    };
+    let tear = Step::Tear { slot: 0 };
+    let again = Step::Start { slot: 0, name: 2 };
+    let soon = oracle_after(&[crash.clone(), tear.clone(), again.clone()]);
+    assert!(soon.lost_because().is_some_and(|w| w.contains("torn")));
+    let mut late = oracle_after(&[crash]);
+    for _ in 0..VANISH_TICKS {
+        tick(&mut late);
+    }
+    late.step(&tear);
+    late.step(&again);
+    assert_eq!(late.lost_because(), None);
+    assert_eq!(late.state_of(0), Some(State::Idle));
+}

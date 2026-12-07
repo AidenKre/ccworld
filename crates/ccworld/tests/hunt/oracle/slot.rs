@@ -115,6 +115,13 @@ pub(super) struct Ghost {
     pub(super) states: Vec<State>,
 }
 
+/// Whether a session left `slot` so lately that the app may still hold it: it sees a crash on
+/// its next liveness probe and a removed or damaged file on its next scan, and until then a
+/// session that starts there again is the one it has, in the state it had.
+pub(super) fn just_left(ghosts: &[Ghost], slot: usize) -> bool {
+    ghosts.iter().any(|g| g.slot == slot)
+}
+
 /// The id of a result that names a call of its own, which no question's id equals.
 const OWN_CALL: u32 = u32::MAX;
 
