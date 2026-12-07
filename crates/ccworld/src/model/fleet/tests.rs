@@ -239,7 +239,12 @@ fn focus_and_visit_anchor_a_done_session() {
 fn replayed_old_turn_ends_do_not_ask_for_attention() {
     let min = 60_000;
     let cases = [
-        (START - 31 * min, Activity::Anchored { since_ms: START }),
+        (
+            START - 31 * min,
+            Activity::Anchored {
+                since_ms: START - 31 * min,
+            },
+        ),
         (
             START - 29 * min,
             Activity::Done {
@@ -279,6 +284,16 @@ fn clear_carries_a_rename_to_the_new_id() {
     assert_eq!(f.take_carried(), []);
     assert_eq!(f.name_of("B").as_deref(), Some("mine"));
     assert_eq!(f.view(START + 2).ships[0].name, "mine");
+}
+
+#[test]
+fn a_process_taking_a_new_id_is_reported_once_with_or_without_a_rename() {
+    let mut f = Fleet::new(BTreeMap::new(), START);
+    f.update(&snap(START, &[file("A", 7, false, 1)], vec![]));
+    assert_eq!(f.take_restarted(), []);
+    f.update(&snap(START + 1, &[file("B", 7, false, 1)], vec![]));
+    assert_eq!(f.take_restarted(), [("A".to_owned(), "B".to_owned())]);
+    assert_eq!(f.take_restarted(), []);
 }
 
 #[test]

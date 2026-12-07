@@ -76,7 +76,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Settings | choosing the seven-day limit moves the ice | ADR12 | src/app/run/tests/settings.rs::choosing_the_seven_day_limit_changes_the_next_frames_ice | unit |
 | Settings | notifications off: held and later notices are dropped | ADR12 | src/app/run/tests/settings.rs::turning_notifications_off_drops_the_notices_being_held, a_notice_decided_while_off_is_never_sent_later | unit |
 | Settings | focus polling is unchanged with notifications off | ADR12 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
-| Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_gets_only_the_notice_centred, a_frame_narrower_than_the_notice_cuts_it | unit |
+| Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_for_the_box_is_left_untouched; src/app/run/tests/settings.rs::a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open, a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows, q_and_ctrl_c_quit_from_a_hidden_settings_screen | unit |
 | Settings | screen gallery story | ADR12 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
 | Settings | screen at 272x80 with text sizing | ADR12 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
 

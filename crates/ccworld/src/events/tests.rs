@@ -141,17 +141,47 @@ fn detail_keeps_200_chars_and_cuts_201() {
     assert_eq!(at(201), format!("{}…", "d".repeat(199)));
 }
 
-#[test]
-fn transcript_keeps_1024_chars_and_cuts_1025() {
-    let at = |n: usize| {
-        let e = EventLine {
-            transcript_path: Some("t".repeat(n)),
-            ..minimal()
-        };
-        decode(&encode(&e)).unwrap().transcript_path.unwrap()
+/// The `transcript` member `fields` writes for a path of `n` ASCII chars, if it writes one.
+fn transcript_member(n: usize) -> Option<String> {
+    let e = EventLine {
+        transcript_path: Some("t".repeat(n)),
+        ..minimal()
     };
-    assert_eq!(at(1024), "t".repeat(1024));
-    assert_eq!(at(1025), format!("{}…", "t".repeat(1023)));
+    fields(&e)
+        .into_iter()
+        .find(|(key, _)| *key == "transcript")
+        .map(|(_, value)| value)
+}
+
+#[test]
+fn transcript_is_kept_whole_at_4096_chars_and_left_out_at_4097() {
+    assert_eq!(
+        transcript_member(4096),
+        Some(format!("\"{}\"", "t".repeat(4096)))
+    );
+    assert_eq!(transcript_member(4097), None);
+}
+
+#[test]
+fn a_1500_char_transcript_is_neither_cut_nor_lost() {
+    let path = format!("/p/{}.jsonl", "d".repeat(1500 - 9));
+    let e = EventLine {
+        transcript_path: Some(path.clone()),
+        ..minimal()
+    };
+    assert_eq!(decode(&encode(&e)).unwrap().transcript_path, Some(path));
+}
+
+#[test]
+fn a_transcript_too_wide_for_the_line_is_dropped_not_cut() {
+    // 2000 chars of 4 bytes each are within the char limit but not the line's byte limit.
+    let e = EventLine {
+        transcript_path: Some("𝄞".repeat(2000)),
+        ..minimal()
+    };
+    let line = encode(&e);
+    assert!(!line.contains('…'), "{line}");
+    assert_eq!(line, encode(&minimal()));
 }
 
 /// Sets one string field of a line.
@@ -228,7 +258,7 @@ fn worst() -> EventLine {
         error: Some(ctl(128)),
         source: Some(ctl(128)),
         background_tasks: u32::MAX,
-        transcript_path: Some(ctl(1024)),
+        transcript_path: Some(ctl(4096)),
     }
 }
 

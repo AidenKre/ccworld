@@ -20,7 +20,7 @@ use crate::app::state::App;
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::{Prefs, SeaIce};
-use crate::ui::compose::ComposeInput;
+use crate::ui::compose::{ComposeInput, Fit, fit};
 use crate::ui::settings::ScreenInfo;
 use crate::ui::text::notice_text;
 
@@ -62,6 +62,15 @@ impl App {
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
         let transitions = self.fleet.update(&snap);
+        for (from, to) in self.fleet.take_restarted() {
+            self.selection.follow(&from, &to);
+            for id in self.pending_switch.values_mut().filter(|id| **id == from) {
+                id.clone_from(&to);
+            }
+            if let Some(editor) = self.rename.as_mut().filter(|e| e.id == from) {
+                editor.id = to;
+            }
+        }
         self.close_ended_rename();
         self.keep_names(now_ms);
         let keep = self.rename.as_ref().map(|r| r.id.as_str());
@@ -115,7 +124,9 @@ impl App {
         };
         let (cols, rows) = term.size();
         let mut frame = self.composer.compose(&input, cols, rows, term.caps());
-        if let Some(screen) = &self.settings {
+        // R30: below the minimum window only the size message is shown, so no box over it.
+        let room = fit(cols, rows, term.caps()) != Fit::TooSmall;
+        if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(&view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
             let info = ScreenInfo {
