@@ -17,7 +17,8 @@ The decoder in `crates/term` turns everything between the start and end markers 
 them) and bytes that are not UTF-8, keeps at most `PASTE_KEEP` (256) characters, and reads on
 to the end marker so the rest of the paste never becomes keys. A paste whose end marker has
 not come after 1 MiB (`PASTE_LIMIT`) gives no input at all. The app routes the input by
-mode: the rename editor appends it as typed characters up to its 24-character cap; the map,
+mode: the rename editor appends it as typed characters, cleaned and counted in cells as typing is, up to the editor's
+cap (`MAX_NAME`, 24 cells); the paste ends at the first character that does not fit; the map,
 the settings screen and every other time drop it. A paste never saves, cancels, quits or
 opens a screen.
 
@@ -32,5 +33,5 @@ opens a screen.
 ## Consequences
 
 A new text field takes `Input::Paste` the same way the editor does and must state its own
-cap. Nothing outside `crates/term` names the markers. The bound is in the adapter, so no
+cap in the unit it draws in. Nothing outside `crates/term` names the markers. The bound is in the adapter, so no
 field can be made to hold an unbounded string by a paste.

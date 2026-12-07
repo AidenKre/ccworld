@@ -2,11 +2,9 @@
 //!
 //! Must not know: files, terminal bytes.
 
-use crate::text::clean;
+use crate::model::names::MAX_NAME;
+use crate::text::{clean, width};
 use ccworld_term::Key;
-
-/// Most characters a name may hold while typing.
-const MAX_CHARS: usize = 24;
 
 /// The inline editor's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,30 +31,51 @@ pub enum RenameOutcome {
     Cancel,
 }
 
+/// The editor's first text: `current` cleaned and cut to [`MAX_NAME`] cells, so that what it
+/// opens with is what a save keeps. The caller passes the name before any cut for the screen.
+fn start_text(current: &str) -> String {
+    let mut used = 0;
+    clean(current)
+        .chars()
+        .take_while(|c| {
+            used += width(c.encode_utf8(&mut [0; 4]));
+            used <= MAX_NAME
+        })
+        .collect()
+}
+
 impl RenameState {
     /// Starts editing `id` with `current` as the text.
     pub fn new(id: &str, current: &str) -> RenameState {
         RenameState {
             id: id.to_string(),
-            buffer: current.chars().take(MAX_CHARS).collect(),
+            buffer: start_text(current),
         }
     }
 
     /// Inserts pasted `text` at the end like typed characters: control characters (newlines
-    /// among them) are left out, and what does not fit in `MAX_CHARS` characters is dropped.
-    /// Never saves or cancels.
+    /// among them) are left out, each character is cleaned and counted in cells as `key` does,
+    /// and the paste ends at the first character that does not fit in [`MAX_NAME`] cells, so
+    /// what is kept is the start of the text, never a gap. Never saves or cancels.
     pub fn paste(&mut self, text: &str) {
-        let room = MAX_CHARS.saturating_sub(self.buffer.chars().count());
-        self.buffer
-            .extend(text.chars().filter(|c| !c.is_control()).take(room));
+        for c in text.chars().filter(|c| !c.is_control()) {
+            let shown = clean(c.encode_utf8(&mut [0; 4]));
+            if width(&self.buffer) + width(&shown) > MAX_NAME {
+                break;
+            }
+            self.buffer.push_str(&shown);
+        }
     }
 
     /// Applies one key.
     pub fn key(&mut self, key: Key) -> RenameOutcome {
         match key {
             Key::Char(c) if !c.is_control() => {
-                if self.buffer.chars().count() < MAX_CHARS {
-                    self.buffer.push(c);
+                // The buffer holds only what is drawn, and is capped in cells as a saved name is,
+                // so what is typed, shown and saved agree.
+                let shown = clean(c.encode_utf8(&mut [0; 4]));
+                if width(&self.buffer) + width(&shown) <= MAX_NAME {
+                    self.buffer.push_str(&shown);
                 }
                 RenameOutcome::Editing
             }
@@ -122,6 +141,32 @@ mod tests {
         r.key(Key::Char('z'));
         assert!(r.buffer.ends_with('y'));
         assert_eq!(r.buffer.chars().count(), 24);
+    }
+
+    #[test]
+    fn a_name_with_a_real_ellipsis_keeps_it() {
+        let mut r = RenameState::new("s", "Loading…");
+        assert_eq!(r.buffer, "Loading…");
+        r.key(Key::Char('!'));
+        assert_eq!(r.buffer, "Loading…!");
+    }
+
+    #[test]
+    fn wide_characters_are_capped_by_cells() {
+        let mut r = RenameState::new("s", "");
+        type_all(&mut r, &"日".repeat(13));
+        assert_eq!(r.buffer, "日".repeat(12));
+        let r = RenameState::new("s", &"日".repeat(20));
+        assert_eq!(r.buffer, "日".repeat(12));
+    }
+
+    #[test]
+    fn invisible_chars_are_not_stored_so_backspace_changes_the_screen() {
+        let mut r = RenameState::new("s", "");
+        type_all(&mut r, "e\u{301}\u{200d}");
+        assert_eq!(r.buffer, "e");
+        r.key(Key::Backspace);
+        assert_eq!(r.buffer, "");
     }
 
     #[test]
@@ -198,20 +243,49 @@ mod tests {
     }
 
     #[test]
-    fn a_paste_counts_characters_as_typing_does_not_bytes_or_clusters() {
-        let mut r = RenameState::new("s1", "");
-        // Each letter and each combining mark is one character; 12 pairs fill the 24.
-        r.paste(&"e\u{301}".repeat(20));
-        assert_eq!(r.buffer, "e\u{301}".repeat(12));
-        assert_eq!(r.buffer.chars().count(), 24);
-        let mut r = RenameState::new("s1", "");
-        r.paste(&"港🚢".repeat(20));
-        assert_eq!(r.buffer, "港🚢".repeat(12));
+    fn a_paste_counts_cells_as_typing_does() {
+        let text = "港🚢e\u{301}日".repeat(20);
+        let mut pasted = RenameState::new("s1", "");
+        pasted.paste(&text);
+        // The ship is not in the width tables, so it is shown as `?`, one cell.
+        assert_eq!(pasted.buffer, "港?e日".repeat(4));
+        assert_eq!(width(&pasted.buffer), 24);
         let mut typed = RenameState::new("s1", "");
-        for c in "港🚢".repeat(20).chars() {
+        for c in text.chars() {
             typed.key(Key::Char(c));
         }
-        assert_eq!(typed.buffer, r.buffer);
+        assert_eq!(pasted.buffer, typed.buffer);
+    }
+
+    #[test]
+    fn a_wide_character_that_does_not_fit_is_not_inserted_and_ends_the_paste() {
+        let mut r = RenameState::new("s1", &"x".repeat(23));
+        r.paste("日b");
+        assert_eq!(r.buffer, "x".repeat(23));
+        let mut r = RenameState::new("s1", &"x".repeat(22));
+        r.paste("日b");
+        assert_eq!(r.buffer, format!("{}日", "x".repeat(22)));
+    }
+
+    #[test]
+    fn combining_marks_take_no_room_at_the_cap() {
+        let mut r = RenameState::new("s1", &"x".repeat(23));
+        r.paste("e\u{301}\u{301}");
+        assert_eq!(r.buffer, format!("{}e", "x".repeat(23)));
+        assert_eq!(width(&r.buffer), 24);
+        let mut r = RenameState::new("s1", &"x".repeat(24));
+        r.paste("\u{301}\u{200d}");
+        assert_eq!(r.buffer, "x".repeat(24));
+    }
+
+    #[test]
+    fn a_pasted_tab_or_other_unshown_character_is_cleaned_as_typing_cleans_it() {
+        let mut r = RenameState::new("s1", "");
+        r.paste("a\u{e000}b");
+        let mut typed = RenameState::new("s1", "");
+        type_all(&mut typed, "a\u{e000}b");
+        assert_eq!(r.buffer, typed.buffer);
+        assert_eq!(r.buffer, "a?b");
     }
 
     #[test]
