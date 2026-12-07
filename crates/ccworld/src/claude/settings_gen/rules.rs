@@ -48,20 +48,25 @@ fn repository_root(at: &Path) -> Option<PathBuf> {
     if dot_git.is_dir() {
         Some(at.to_path_buf())
     } else if dot_git.is_file() {
-        // A `.git` file that leads to no common directory (a submodule) is its own root.
+        // A `.git` file that is not a linked worktree's (a submodule's) marks its own root.
         Some(main_root(at, &dot_git).unwrap_or_else(|| at.to_path_buf()))
     } else {
         None
     }
 }
 
-/// Follows a linked worktree's `.git` file at `at` to the main repository: its `gitdir:` line,
-/// then that directory's `commondir`. The common directory of a bare repository is the
-/// repository itself.
+/// Follows a linked worktree's `.git` file at `at` to the main repository, as Claude Code
+/// does: only when its `gitdir:` is directly in the common directory's `worktrees` and that
+/// directory's `gitdir` file points back at `at`. The common directory of a bare repository is
+/// the repository itself.
 fn main_root(at: &Path, dot_git: &Path) -> Option<PathBuf> {
-    let git_dir = at.join(pointer(dot_git)?.strip_prefix("gitdir:")?.trim_start());
-    let common = git_dir.join(pointer(&git_dir.join("commondir"))?);
-    let common = fs::canonicalize(common).ok()?;
+    let line = pointer(dot_git)?;
+    let git_dir = fs::canonicalize(at.join(line.strip_prefix("gitdir:")?.trim_start())).ok()?;
+    let common = fs::canonicalize(git_dir.join(pointer(&git_dir.join("commondir"))?)).ok()?;
+    let back = fs::canonicalize(git_dir.join(pointer(&git_dir.join("gitdir"))?)).ok()?;
+    if git_dir.parent()? != common.join("worktrees") || back != dot_git {
+        return None;
+    }
     if common.file_name()? == ".git" {
         common.parent().map(Path::to_path_buf)
     } else {

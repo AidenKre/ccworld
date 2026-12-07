@@ -42,11 +42,22 @@ fn inside_a_repository_the_file_is_at_its_root() {
     assert_eq!(rule_file(&dir.path().join("repo")), want);
 }
 
+/// A linked worktree `side` of the repository whose git directory is `git`, as git lays one
+/// out: its `.git` file, and under `git/worktrees/side` the `commondir` and the link back.
+fn worktree(dir: &TempDir, git: &str) {
+    dir.write(&format!("{git}/worktrees/side/commondir"), "../..\n");
+    let back = fs::canonicalize(dir.path()).unwrap().join("side/.git");
+    dir.write(
+        &format!("{git}/worktrees/side/gitdir"),
+        &format!("{}\n", back.display()),
+    );
+    dir.write("side/.git", &format!("gitdir: ../{git}/worktrees/side\n"));
+}
+
 #[test]
 fn a_linked_worktree_leads_to_the_main_repository() {
     let (dir, real) = scratch();
-    dir.write("main/.git/worktrees/side/commondir", "../..\n");
-    dir.write("side/.git", "gitdir: ../main/.git/worktrees/side\n");
+    worktree(&dir, "main/.git");
     fs::create_dir_all(dir.path().join("side/sub")).unwrap();
     let want = real.join("main").join(RULE);
     assert_eq!(rule_file(&dir.path().join("side/sub")), want);
@@ -54,15 +65,41 @@ fn a_linked_worktree_leads_to_the_main_repository() {
     let absolute = real.join("main/.git/worktrees/side");
     dir.write("side/.git", &format!("gitdir: {}\r\n", absolute.display()));
     assert_eq!(rule_file(&dir.path().join("side")), want);
+
+    // Newer git can write the link back relative to the git directory.
+    dir.write("main/.git/worktrees/side/gitdir", "../../../../side/.git\n");
+    assert_eq!(rule_file(&dir.path().join("side")), want);
 }
 
 #[test]
 fn a_worktree_of_a_bare_repository_uses_the_repository() {
     let (dir, real) = scratch();
-    dir.write("store.git/worktrees/side/commondir", "../..\n");
-    dir.write("side/.git", "gitdir: ../store.git/worktrees/side\n");
+    worktree(&dir, "store.git");
     let want = real.join("store.git").join(RULE);
     assert_eq!(rule_file(&dir.path().join("side")), want);
+}
+
+#[test]
+fn a_worktree_that_is_not_linked_back_is_its_own_root() {
+    let (dir, real) = scratch();
+    let own = real.join("side").join(RULE);
+    let at = dir.path().join("side");
+    let back = "main/.git/worktrees/side/gitdir";
+
+    worktree(&dir, "main/.git");
+    fs::remove_file(dir.path().join(back)).unwrap();
+    assert_eq!(rule_file(&at), own, "no link back");
+
+    dir.write("other/.git", "gitdir: ../main/.git/worktrees/side\n");
+    dir.write(back, &format!("{}\n", real.join("other/.git").display()));
+    assert_eq!(rule_file(&at), own, "linked back to another worktree");
+
+    // A git directory that is not in the common directory's `worktrees`.
+    dir.write("main/.git/elsewhere/side/commondir", "../..\n");
+    let to_side = format!("{}\n", real.join("side/.git").display());
+    dir.write("main/.git/elsewhere/side/gitdir", &to_side);
+    dir.write("side/.git", "gitdir: ../main/.git/elsewhere/side\n");
+    assert_eq!(rule_file(&at), own, "not under worktrees");
 }
 
 #[test]
