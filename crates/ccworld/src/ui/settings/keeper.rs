@@ -8,7 +8,7 @@ use ccworld_term::Frame;
 
 use super::{INNER, LABEL_W, cells, left_truncate, put, shown_path};
 use crate::claude::settings_gen::{Profile, refused_argument};
-use crate::text::{clean, truncate};
+use crate::text::{clean, truncate, width};
 use crate::ui::text::Tone;
 
 /// Rows [`draw`] takes: the note under the safety row, a blank line, the heading and four
@@ -43,10 +43,15 @@ pub(super) fn draw(frame: &mut Frame, (col, row): (u16, u16), profile: &Profile,
         let path = profile.directory.to_string_lossy();
         left_truncate(&clean(&shown_path(&path, home)), room)
     };
-    let args = if profile.extra_args.is_empty() {
-        "none".to_string()
-    } else {
-        profile.extra_args.join(" ")
+    let all = clean(&profile.extra_args.join(" "));
+    let args = match profile.extra_args.len() {
+        0 => "none".to_string(),
+        // A flag cut off the end must not go unnoticed, so the count comes first.
+        count if width(&all) > room => {
+            let noun = if count == 1 { "arg" } else { "args" };
+            format!("{count} {noun}: {all}")
+        }
+        _ => all,
     };
     let fields = [
         ("dir", directory),

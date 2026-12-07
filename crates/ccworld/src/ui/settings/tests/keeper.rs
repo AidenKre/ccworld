@@ -120,3 +120,33 @@ fn long_and_unprintable_values_stay_inside_the_box() {
     assert!(inside(&s, 5).ends_with('…'), "{}", inside(&s, 5));
     assert!(inside(&s, 11).ends_with('…'), "{}", inside(&s, 11));
 }
+
+#[test]
+fn arguments_too_long_for_the_line_say_how_many_there_are() {
+    let args = |all: &[&str]| {
+        let s = showing(Profile {
+            safety: false,
+            extra_args: all.iter().map(ToString::to_string).collect(),
+            ..mine()
+        });
+        inside(&s, 11)
+    };
+    let flags = [
+        "--verbose",
+        "--debug",
+        "api",
+        "--effort",
+        "high",
+        "--dangerously-skip-permissions",
+    ];
+    assert_eq!(
+        args(&flags),
+        "  args            6 args: --verbose --debug api --e…"
+    );
+    let fits = "x".repeat(34);
+    assert_eq!(args(&[&fits]), format!("  args            {fits}"));
+    assert_eq!(
+        args(&[&"x".repeat(35)]),
+        format!("  args            1 arg: {}…", "x".repeat(26))
+    );
+}
