@@ -3,7 +3,7 @@
 
 use super::{
     KittyEnv, MAX_PARENT_STEPS, ProcessInfo, WindowRef, kitty_env, parse_environ, parse_ppid,
-    parse_proc_stat_ppid, parse_ps_env, window_for,
+    parse_proc_stat_ppid, parse_proc_stat_start, parse_ps_env, parse_ps_started, window_for,
 };
 use crate::ls::{OsWindow, Tab, Window};
 use std::cell::{Cell, RefCell};
@@ -165,6 +165,33 @@ fn ppid_from_proc_stat_skips_a_name_holding_parentheses() {
     assert_eq!(parse_proc_stat_ppid("12 (sh) R"), None);
     assert_eq!(parse_proc_stat_ppid("12 sh R 1"), None);
     assert_eq!(parse_proc_stat_ppid("12 (sh) R x"), None);
+}
+
+#[test]
+fn start_from_proc_stat_is_field_22_after_a_name_holding_parentheses() {
+    let fields: Vec<String> = (3..=21).map(|n| n.to_string()).collect();
+    let stat = format!("12 (a) b) {} 4242 99", fields.join(" "));
+    assert_eq!(parse_proc_stat_start(&stat).as_deref(), Some("4242"));
+    assert_eq!(
+        parse_proc_stat_start(&format!("12 (sh) {}", fields.join(" "))),
+        None
+    );
+    assert_eq!(parse_proc_stat_start(&stat.replace(')', " ")), None);
+}
+
+#[test]
+fn start_times_from_ps_keep_each_date_as_text() {
+    let out = "   10 Sat Dec  6 10:00:00 2026  \n 11 Mon Dec  7 01:00:00 2026\nx y\n12\n\n";
+    let want = HashMap::from([
+        (10, "Sat Dec  6 10:00:00 2026".to_string()),
+        (11, "Mon Dec  7 01:00:00 2026".to_string()),
+    ]);
+    assert_eq!(parse_ps_started(out), want);
+}
+
+#[test]
+fn a_process_table_knows_no_start_times_by_default() {
+    assert_eq!(Fake::default().started(&[1], later()), HashMap::new());
 }
 
 #[test]

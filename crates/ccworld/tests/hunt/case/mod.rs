@@ -259,7 +259,8 @@ impl Case {
         self.now = at;
         self.clock.set(at);
         for input in self.term.poll_input(Duration::ZERO) {
-            self.app.handle(&input, &mut self.term, at);
+            self.app
+                .handle_polled(&input, &mut self.sources, &mut self.term, at);
         }
         persist::quits_agree(self.expect_quit.take(), self.app.quit_requested())?;
         if self.app.quit_requested() {
@@ -480,6 +481,10 @@ mod agree;
 mod agree_names;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod gap_tests;
+#[cfg(test)]
+mod oracle_tests;
 #[cfg(test)]
 mod resize_tests;
 #[cfg(test)]

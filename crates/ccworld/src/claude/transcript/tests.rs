@@ -8,6 +8,7 @@
 use super::*;
 use crate::text::clean;
 
+mod errors;
 mod fixtures;
 mod members;
 mod unblock;

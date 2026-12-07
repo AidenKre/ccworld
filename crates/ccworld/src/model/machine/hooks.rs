@@ -99,7 +99,16 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     }
 }
 
+/// R12 orders events by time: a line stamped before the error came before it, so it is no
+/// sign the session works again (R16).
+fn predates_error(t: &Tracker, ev: &EventLine) -> bool {
+    matches!(t.activity, Activity::Error { since_ms, .. } if ev.ts_ms < since_ms)
+}
+
 fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    if predates_error(t, ev) {
+        return;
+    }
     t.close_blocks(ev.ts_ms, Option::is_none);
     if t.has_block(&None) {
         return;
@@ -158,6 +167,9 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         return;
     }
     t.answers(&None).end(ev.ts_ms);
+    if predates_error(t, ev) {
+        return;
+    }
     if ev.event == "StopFailure" {
         let message = ev
             .error

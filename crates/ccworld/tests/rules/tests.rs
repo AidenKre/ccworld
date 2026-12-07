@@ -12,7 +12,7 @@ const ROWS: u16 = 12;
 /// Milliseconds between ticks, as the app ticks.
 pub(super) const TICK_MS: u64 = 200;
 /// The panel's title row on the screen above.
-const PANEL: u16 = ROWS - 3;
+pub(super) const PANEL: u16 = ROWS - 3;
 
 /// A pen, so that text may follow.
 pub(super) const PEN: &str = "\x1b[22;38;2;1;2;3;48;2;4;5;6m";
@@ -37,7 +37,7 @@ fn frame() -> Vec<u8> {
 }
 
 /// A watch that has seen the panel drawn and nothing else.
-fn watch() -> Watch {
+pub(super) fn watch() -> Watch {
     let mut w = Watch::new(COLS, ROWS, TICK_MS);
     let writes = [frame()];
     let tick = Tick {
@@ -70,7 +70,7 @@ pub(super) fn fails(result: Result<(), String>, rule: &str) {
 }
 
 /// A good screen for one working session called harbour.
-fn working() -> Vec<Vec<u8>> {
+pub(super) fn working() -> Vec<Vec<u8>> {
     let top = "usage unknown · 1 session · 0 t/s · 0 need you";
     vec![paint(&[
         (0, top),
@@ -164,6 +164,20 @@ fn rule_3_the_views_and_the_top_bar_agree() {
     fails(
         run(&[paint(&rows)], Some(&errored)),
         "rule 3: \"harbour\" is Error",
+    );
+}
+
+#[test]
+fn rule_3_the_tail_of_a_longer_name_is_not_the_name() {
+    // `bour question` is inside `harbour question`: another ship's label, not this one's.
+    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let idle = [Known::sure("bour", State::Idle, false)];
+    let rows = [(0, top), (4, "harbour question 3s")];
+    assert_eq!(run(&[paint(&rows)], Some(&idle)), Ok(()));
+    let rows = [(0, top), (4, "bour question 3s")];
+    fails(
+        run(&[paint(&rows)], Some(&idle)),
+        "rule 3: \"bour\" is Idle",
     );
 }
 

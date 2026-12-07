@@ -12,16 +12,17 @@ use std::sync::atomic::Ordering;
 mod tests;
 
 #[test]
-fn signalled_follows_the_flag_and_the_terminal_is_still_put_back() {
+fn signalled_keeps_the_first_number_it_read_and_the_terminal_is_still_put_back() {
     let (out, stty) = (Out::default(), Stty::new());
     let (parts, tx) = parts(&out, &stty);
     let flag = Arc::clone(&parts.signalled);
     scaled_replies(&tx);
     let kitty = Kitty::start(parts).unwrap();
     assert_eq!(kitty.signalled(), None);
-    flag.store(1, Ordering::SeqCst);
-    assert_eq!(kitty.signalled(), Some(1));
     flag.store(15, Ordering::SeqCst);
+    assert_eq!(kitty.signalled(), Some(15));
+    // A SIGHUP after the SIGTERM stores its own number over the first.
+    flag.store(1, Ordering::SeqCst);
     assert_eq!(kitty.signalled(), Some(15));
     drop(kitty);
     assert_eq!(out.bytes(), [ENTER, PROBE, LEAVE].concat());

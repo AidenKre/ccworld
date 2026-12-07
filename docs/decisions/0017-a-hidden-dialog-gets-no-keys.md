@@ -31,3 +31,4 @@ the key arrives, so the screen and the keys always agree about the same window.
 - Every new dialog is hidden by a too-small window and must be gated the same way.
 - Rule 4 of the hunt expects the size message alone, whatever is open.
 - The settings screen draws nothing in a frame smaller than its box.
+- A click on a notification can still switch windows while the window is too small: it is not a key and changes no dialog.
