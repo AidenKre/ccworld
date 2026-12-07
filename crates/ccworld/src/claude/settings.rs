@@ -94,12 +94,15 @@ fn next_word(s: &str) -> Option<(String, &str)> {
 
 fn split_words(cmd: &str) -> Option<Vec<String>> {
     let (mut words, mut rest) = (Vec::new(), cmd);
-    while !rest.trim().is_empty() {
+    // Every word takes at least one byte, so a command has no more words than bytes. The bound
+    // keeps a `next_word` that does not move on (as cargo-mutants' replacements of it returning
+    // a fixed tail do) from pushing words until the memory runs out, which took CI runners down.
+    while !rest.trim().is_empty() && words.len() <= cmd.len() {
         let (word, tail) = next_word(rest)?;
         words.push(word);
         rest = tail;
     }
-    Some(words)
+    rest.trim().is_empty().then_some(words)
 }
 
 /// The command a hook entry runs.
@@ -465,11 +468,17 @@ fn event_has_ours(settings: &Value, (event, matcher): (&str, Option<&str>)) -> b
     })
 }
 
-/// True if every event of [`HOOK_EVENTS`] has a ccworld hook.
+/// True if `disableAllHooks` is true, so Claude Code runs no hook whatever the file lists.
+pub fn hooks_disabled(settings: &Value) -> bool {
+    settings.get("disableAllHooks").and_then(Value::as_bool) == Some(true)
+}
+
+/// True if every event of [`HOOK_EVENTS`] has a ccworld hook and hooks are not disabled.
 pub fn hooks_installed(settings: &Value) -> bool {
-    HOOK_EVENTS
-        .iter()
-        .all(|&entry| event_has_ours(settings, entry))
+    !hooks_disabled(settings)
+        && HOOK_EVENTS
+            .iter()
+            .all(|&entry| event_has_ours(settings, entry))
 }
 
 /// [`hooks_installed`] for the file at `path`; false if it is missing, too big, not a regular

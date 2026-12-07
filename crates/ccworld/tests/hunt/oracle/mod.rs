@@ -41,6 +41,9 @@ const START_TICKS: u32 = 27;
 const HOOK_TICKS: u32 = 2;
 /// Ticks after a resize before the screen is held to the oracle.
 const RESIZE_TICKS: u32 = 1;
+/// Ticks a ship needs to sail in from the side once it is first drawn, which a window too small
+/// for the picture holds back: six were needed with six ships, so eight.
+const SAIL_TICKS: u32 = 8;
 /// Ticks over which the reads of one split byte string may still come in: six reads, each maybe
 /// after an empty poll.
 const READS_TICKS: u32 = 12;
@@ -182,10 +185,7 @@ impl Oracle {
             Step::FocusSession(_) => self.lose("a click on a notice may have switched windows"),
             Step::Dir(_) => self.lose("the state directory could not be written"),
             Step::Press(key) => self.press(key),
-            Step::Resize(cols, rows) => {
-                self.size = (cols, rows);
-                self.wait = self.wait.max(RESIZE_TICKS);
-            }
+            Step::Resize(cols, rows) => self.resize((cols, rows)),
             Step::File { slot, kind } => self.file(slot, kind),
             Step::Transcript { slot, line } => self.transcript(slot, line),
             Step::Snapshot { slot, ref text } => self.ice.write(slot, text),
@@ -446,6 +446,7 @@ impl Oracle {
         }
         let mut entered = false;
         let mut why = None;
+        self.count_drawn();
         for s in &mut self.slots {
             s.wait = s.wait.saturating_sub(1);
             s.unread = s.unread.saturating_sub(1);
@@ -468,10 +469,7 @@ impl Oracle {
                 s.since = now;
                 s.seen.extend([was, m.state]);
                 s.wait = s.wait.max(HOOK_TICKS);
-                entered |= matches!(
-                    m.state,
-                    State::Blocked | State::Done | State::Error | State::Limit
-                );
+                entered |= m.state.is_event();
             }
         }
         if let Some(why) = why {

@@ -8,6 +8,8 @@
 #[cfg(test)]
 mod anchored_tests;
 mod flow;
+#[cfg(test)]
+mod notice_tests;
 mod place;
 #[cfg(test)]
 mod set_tests;

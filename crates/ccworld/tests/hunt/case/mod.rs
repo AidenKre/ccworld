@@ -481,6 +481,10 @@ mod agree_names;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
+mod oracle_tests;
+#[cfg(test)]
+mod resize_tests;
+#[cfg(test)]
 mod seeds;
 #[cfg(test)]
 mod tests;

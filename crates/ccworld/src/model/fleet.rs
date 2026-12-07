@@ -11,6 +11,8 @@
 mod tests;
 #[cfg(test)]
 mod tests_view;
+#[cfg(test)]
+mod tests_visit;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -141,7 +143,7 @@ impl Fleet {
         self.refresh_plan_limit(now);
         self.usage.clone_from(&snap.usage);
         self.hooks = snap.hooks_installed;
-        out.sort_by_key(since_ms);
+        out.sort_by_key(Transition::since_ms);
         out
     }
 
@@ -422,14 +424,5 @@ impl Fleet {
                 .and_then(|f| f.last_compact)
                 .map(|(at_ms, pre_tokens)| Compaction { at_ms, pre_tokens }),
         })
-    }
-}
-
-/// When a transition happened, for ordering those of several sessions.
-fn since_ms(t: &Transition) -> u64 {
-    match t {
-        Transition::Blocked { since_ms, .. }
-        | Transition::Errored { since_ms, .. }
-        | Transition::PlanLimitHit { since_ms, .. } => *since_ms,
     }
 }
