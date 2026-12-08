@@ -8,8 +8,8 @@ Status: accepted
 A session's rate left out what its subagents write. Claude Code puts each subagent's replies,
 marked `isSidechain`, in `<transcript without .jsonl>/subagents/agent-*.jsonl`; a workflow's
 are in `subagents/workflows/<run>/`. None of this is documented by Claude Code. The folder is
-never emptied and one session can leave thousands of files. Looking at 3,000 files once took
-about 4 ms.
+never emptied and one session can leave thousands of files. Listing a folder of 3,000 files
+and statting each took about 4 ms on a Mac (a script, not ccworld's own look).
 
 ## Decision
 

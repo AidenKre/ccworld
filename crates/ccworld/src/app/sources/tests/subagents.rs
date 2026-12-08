@@ -67,19 +67,22 @@ fn a_subagent_changes_nothing_but_the_rate() {
     let r = rig();
     quiet_session(&r, 11, "s1", 100);
     quiet_session(&r, 12, "s2", 300);
+    let mut s = r.sources(false);
+    let mut fleet = Fleet::new(BTreeMap::new(), STARTED_MS);
+    fleet.update(&s.poll(NOW - 5_000));
+    let before = ship(&fleet, "s1", NOW - 5_000).activity;
     let file = agent_file(&r, "s1", "agent-a1.jsonl");
     Rig::append(&file, &line(true, "a1", RECENT, "side-model", 7000, 600));
     let error = format!(
         r#"{{"type":"assistant","isSidechain":true,"timestamp":"{RECENT}","isApiErrorMessage":true,"error":"overloaded"}}"#
     );
     Rig::append(&file, &error);
-    let mut s = r.sources(false);
-    let mut fleet = Fleet::new(BTreeMap::new(), STARTED_MS);
     let snap = s.poll(NOW);
     assert_eq!(snap.transcripts["s1"].api_error, None);
     fleet.update(&snap);
     let one = ship(&fleet, "s1", NOW);
     assert_eq!(one.tokens_per_sec, 20);
+    assert_eq!(one.activity, before);
     assert_eq!(one.model.as_deref(), Some("main-model"));
     assert_eq!(one.branch.as_deref(), Some("main-model-branch"));
     assert_eq!(one.context.map(|c| c.used_tokens), Some(5));

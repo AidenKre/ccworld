@@ -73,7 +73,7 @@ impl Rig {
 fn a_session_without_the_folder_has_no_output() {
     let mut r = rig();
     assert!(!r.poll(NOW));
-    assert!(r.output.is_empty());
+    assert_eq!(r.output, []);
 }
 
 #[test]
@@ -178,14 +178,14 @@ fn samples_leave_with_the_rate_span() {
     r.poll(NOW + 19_999);
     assert_eq!(r.total(), 1);
     r.poll(NOW + 20_000);
-    assert!(r.output.is_empty());
+    assert_eq!(r.output, []);
     // One already outside the span when first read is never added.
     r.append(
         "agent-a.jsonl",
         &reply_line("old", "2023-11-14T22:14:00.000Z", 2),
     );
     assert!(!r.poll(NOW + 21_000));
-    assert!(r.output.is_empty());
+    assert_eq!(r.output, []);
 }
 
 #[test]

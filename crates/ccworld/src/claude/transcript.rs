@@ -281,8 +281,10 @@ pub fn output_since(f: &TranscriptFacts, since_ms: u64) -> u64 {
 /// A copy of `f` without its samples, which would be costly to copy for every line.
 fn without_output(f: &mut TranscriptFacts) -> TranscriptFacts {
     let output = mem::take(&mut f.output);
+    let subagent_output = mem::take(&mut f.subagent_output);
     let copy = f.clone();
     f.output = output;
+    f.subagent_output = subagent_output;
     copy
 }
 
