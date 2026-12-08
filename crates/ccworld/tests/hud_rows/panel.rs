@@ -29,6 +29,20 @@ fn line_two_keeps_the_spec_order() {
     );
 }
 
+/// A working session states its rate even at 0; the others name a rate only while there is one.
+#[test]
+fn only_a_working_session_states_a_rate_of_zero() {
+    let two = |activity: Activity, rate: u32| {
+        let mut s = session("a", activity);
+        s.tokens_per_sec = rate;
+        text(&detail_lines(&s, &view_of(vec![]), NOW_MS, &utc).1)
+    };
+    assert_eq!(two(Activity::Working, 0), "0 t/s");
+    assert_eq!(two(Activity::Working, 7), "7 t/s");
+    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 0), "");
+    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 7), "7 t/s");
+}
+
 /// R37: line one for each state, with the exact spec wording.
 #[test]
 fn line_one_reads_each_state_in_the_spec_words() {
