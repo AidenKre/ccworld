@@ -21,6 +21,7 @@ pub mod prefs;
 pub mod procs;
 pub mod render;
 pub mod setup;
+pub mod status;
 pub mod statusline;
 pub mod sys;
 #[cfg(test)]

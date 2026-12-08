@@ -101,6 +101,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Hook => hook(ctx, &run_hook),
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
+        Command::Status => session_status(ctx),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -210,9 +211,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         Err(e) => return fail(ctx, &format!("ccworld: {e}")),
     };
     let started = (ctx.now_ms)();
-    let (date, ps) = (program(&ctx.env, "date"), program(&ctx.env, "ps"));
+    let date = program(&ctx.env, "date");
     let proc_exists = ctx.proc_exists;
-    let marking = mark_running(&paths.state_dir, proc_exists, ps.clone(), started);
+    let ps = program(&ctx.env, "ps");
+    let marking = mark_running(&paths.state_dir, proc_exists, ps, started);
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     let mut app = App::new(AppParts {
@@ -225,8 +227,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
-    let probe: Probe =
-        Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()));
+    let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
     let mut sources = Sources::new(paths, probe, proc_exists, slow);
@@ -245,6 +246,26 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
             (ctx.end_by_signal)(signo);
             status(128 + signo)
         }),
+    }
+}
+
+/// Asks `/proc`, or else the `ps` on the environment's PATH, which processes exist.
+fn liveness(ctx: &Ctx) -> Probe {
+    let (proc_exists, ps) = (ctx.proc_exists, program(&ctx.env, "ps"));
+    Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()))
+}
+
+/// Prints the live sessions and their state as one line of JSON.
+fn session_status(ctx: &mut Ctx) -> u8 {
+    let Some(paths) = Paths::from_env(&ctx.env) else {
+        return fail(ctx, "ccworld: HOME is not set to an absolute path");
+    };
+    match crate::status::report(&paths, ctx.uid, liveness(ctx), (ctx.now_ms)()) {
+        Ok(line) => {
+            say(ctx.stdout, &line);
+            0
+        }
+        Err(reason) => fail(ctx, &format!("ccworld: {reason}")),
     }
 }
 

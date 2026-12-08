@@ -7,7 +7,7 @@ use crate::app::slow::{PointQuery, Slow};
 use crate::claude::sessions::{SessionFile, SessionReader, transcript_candidates};
 use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
 use crate::events::reader::EventReader;
-use crate::events::valid_session_id;
+use crate::events::{EventLine, valid_session_id};
 use crate::model::types::{Snapshot, Usage};
 use crate::paths::Paths;
 use crate::procs::alive;
@@ -138,6 +138,33 @@ impl Sources {
     /// all of them. Only the live sessions are listed, and only transcript facts that changed
     /// are included. `focused` is left empty.
     pub fn poll(&mut self, now_ms: u64) -> Snapshot {
+        let (events, transcripts) = self.read(now_ms);
+        self.run_slow(now_ms);
+        self.snapshot(now_ms, events, transcripts)
+    }
+
+    /// The sessions for a reader that looks once: as [`Sources::poll`] finds them, but with
+    /// liveness probed before the events are read, so every live session's events are in this
+    /// one answer. The slow jobs do not run: no usage, hooks flag or points, and nothing is
+    /// pruned, so no file is written or removed.
+    pub fn glance(&mut self, now_ms: u64) -> Snapshot {
+        // The event reader skips a quiet file unless its session is known to be live, and one
+        // look gets no later poll to read it in.
+        self.read_files();
+        self.probe_liveness(now_ms, true);
+        let (events, transcripts) = self.read(now_ms);
+        self.snapshot(now_ms, events, transcripts)
+    }
+
+    /// True when the last liveness probe could not run, so an empty list of sessions says
+    /// nothing about which are running.
+    pub fn probe_failed(&self) -> bool {
+        self.probe_failures > 0
+    }
+
+    /// Runs the session file, event, liveness and transcript jobs that are due; returns the new
+    /// events and the changed transcript facts.
+    fn read(&mut self, now_ms: u64) -> (Vec<EventLine>, BTreeMap<String, TranscriptFacts>) {
         let files_due = due(self.files_at, now_ms, FILES_MS);
         let mut force_probe = false;
         if files_due {
@@ -160,7 +187,16 @@ impl Sources {
         if files_due || force_probe {
             self.follow_transcripts(now_ms, &mut transcripts);
         }
-        self.run_slow(now_ms);
+        (events, transcripts)
+    }
+
+    /// What is held now, with this poll's `events` and `transcripts`.
+    fn snapshot(
+        &self,
+        now_ms: u64,
+        events: Vec<EventLine>,
+        transcripts: BTreeMap<String, TranscriptFacts>,
+    ) -> Snapshot {
         Snapshot {
             now_ms,
             sessions: self.live_files().cloned().collect(),
