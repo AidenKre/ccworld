@@ -60,9 +60,10 @@ const SKILLS: [&str; 2] = [
 /// The most bytes of one such file: it travels as an argument of the launch.
 const MAX_TEXT: u64 = 32 << 10;
 
-/// The most bytes of the joined addition, flag and all: Linux takes no single argument over
-/// 128 KiB.
-const MAX_APPEND: usize = 120 << 10;
+/// The most bytes of the joined addition, flag and all. A launch reaches the terminal as one
+/// message of limited size, and this leaves room in it for escaping, the other arguments and
+/// the environment.
+const MAX_APPEND: usize = 48 << 10;
 
 /// The flag that adds text to the system prompt.
 const APPEND: &str = "--append-system-prompt";
@@ -176,7 +177,7 @@ impl Keeper<'_> {
 }
 
 /// What a safe keeper started in `directory` is told: its instructions, and for the built-in
-/// one its skills. Instructions that are missing or empty are the shipped ones, and a missing
+/// one its skills. Instructions that are missing or blank are the shipped ones, and a missing
 /// skill is left out. A file that is there and cannot be read is an `Err` in plain words.
 fn instructions(directory: &Path, builtin: bool) -> Result<String, String> {
     let skills: &[&str] = if builtin { &SKILLS } else { &[] };
@@ -189,7 +190,7 @@ fn instructions(directory: &Path, builtin: bool) -> Result<String, String> {
             return Err(unread());
         }
         if *name == INSTRUCTIONS {
-            let own = found.filter(|text| !text.is_empty());
+            let own = found.filter(|text| !text.trim().is_empty());
             texts.push(own.unwrap_or_else(|| SHIPPED_INSTRUCTIONS.to_string()));
         } else {
             texts.extend(found);

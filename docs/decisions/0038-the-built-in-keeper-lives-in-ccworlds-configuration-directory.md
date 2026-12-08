@@ -1,4 +1,4 @@
-# 0034. The built-in keeper lives in ccworld's configuration directory
+# 0038. The built-in keeper lives in ccworld's configuration directory
 
 Date: 2026-12-07
 Status: accepted

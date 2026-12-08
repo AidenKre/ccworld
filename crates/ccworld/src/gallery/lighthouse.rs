@@ -32,7 +32,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             "the corners leave the ship and sit round the lighthouse, tower and lantern inside",
             "the panel then names the lighthouse and says Enter opens the keeper",
             "one ring of light leaves the lamp, widens and fades away",
-            "keeper opened appears at the right of the top row just after the press",
+            "keeper opened appears at the left of a row of its own under the top bar",
         ],
         fps: 5,
         scale: 1,
@@ -62,12 +62,12 @@ fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
     if i == PRESS {
         composer.press_lighthouse(WARM_MS + t);
     }
-    let said = [keeper_line(&Ok(Outcome::Opened))];
+    composer.say_keeper((i >= ANSWER).then(|| keeper_line(&Ok(Outcome::Opened))));
     let input = ComposeInput {
         view,
         selected: (i < SELECT).then_some("api"),
         rename: None,
-        notices: if i >= ANSWER { &said } else { &[] },
+        notices: &[],
         now_ms: NOW_MS + t,
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(corners(at(SELECT)), [(65, 13)]);
         assert!(row(at(SELECT - 1), 38).contains("Enter: switch to it"));
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));
-        assert!(!row(at(ANSWER - 1), 0).contains("keeper opened"));
-        assert!(row(at(ANSWER), 0).contains("keeper opened"));
+        assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
+        assert!(row(at(ANSWER), 1).contains("keeper opened"));
     }
 }

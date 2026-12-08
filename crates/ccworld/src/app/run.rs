@@ -143,9 +143,15 @@ impl App {
                 self.flash = Some((format!("could not send a notification: {e}"), now_ms));
             }
         }
-        let words: Vec<String> = self
+        // The keeper's answer says what to do about a refusal, so it gets rows of its own
+        // rather than the room the top bar leaves the notices.
+        let (said, flashed): (Vec<String>, Vec<String>) = self
             .flash(now_ms)
             .map(str::to_owned)
+            .into_iter()
+            .partition(|text| self.keeper_said.as_ref() == Some(text));
+        self.composer.say_keeper(said.into_iter().next());
+        let words: Vec<String> = flashed
             .into_iter()
             .chain(term.remote_status())
             .chain((!view.hooks_installed).then(|| NO_HOOKS.to_owned()))

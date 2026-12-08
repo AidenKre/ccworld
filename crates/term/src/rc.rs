@@ -171,15 +171,40 @@ pub struct NewTab<'a> {
     pub env: &'a [String],
 }
 
-/// Refuses `args` if one starts with `@`: kitty's `launch` puts something of its own in place
-/// of an argument such as `@selection` or `@active-kitty-window-id`.
-pub(crate) fn refuse_placeholders(args: &[String]) -> Result<(), String> {
-    match args.iter().find(|arg| arg.starts_with('@')) {
-        Some(arg) => Err(format!(
-            "kitty would replace the argument {arg}, which starts with @"
-        )),
-        None => Ok(()),
+impl NewTab<'_> {
+    /// The payload of kitty's `launch` that opens this tab.
+    fn payload(&self) -> Value {
+        let list = |all: &[String]| Value::Array(all.iter().map(|s| s.as_str().into()).collect());
+        Value::Object(vec![
+            ("args".to_string(), list(self.args)),
+            ("type".to_string(), "tab".into()),
+            ("cwd".to_string(), self.cwd.into()),
+            ("var".to_string(), Value::Array(vec![self.var.into()])),
+            ("env".to_string(), list(self.env)),
+        ])
     }
+}
+
+/// The most bytes of an encoded `launch`: kitty drops a remote-control message over 64 KiB,
+/// and the rest is margin.
+const MAX_LAUNCH: usize = 60 << 10;
+
+/// Refuses a tab kitty would not open as asked. One has an argument starting with `@`, in
+/// whose place `launch` puts something of its own, such as `@selection`; the other encodes to
+/// more than [`MAX_LAUNCH`] bytes.
+pub(crate) fn refuse_unsendable(tab: &NewTab) -> Result<(), String> {
+    if let Some(arg) = tab.args.iter().find(|arg| arg.starts_with('@')) {
+        return Err(format!(
+            "kitty would replace the argument {arg}, which starts with @"
+        ));
+    }
+    if encode_command("launch", &tab.payload()).len() > MAX_LAUNCH {
+        let kib = MAX_LAUNCH >> 10;
+        return Err(format!(
+            "the launch is over the {kib} KiB kitty is sent in one command"
+        ));
+    }
+    Ok(())
 }
 
 /// A connection point to kitty: each call checks the socket with `trusted_socket` (two `stat`
@@ -256,18 +281,11 @@ impl Remote {
     }
 
     /// Opens `tab` as a new tab, which takes the focus. This is what `kitten @ launch
-    /// --type=tab --var` sends. An argument starting with `@` is an error and nothing is sent.
+    /// --type=tab --var` sends. An argument starting with `@`, or a command over 60 KiB once
+    /// encoded, is an error and nothing is sent.
     pub fn launch_tab(&self, tab: &NewTab, deadline: Duration) -> Result<(), String> {
-        refuse_placeholders(tab.args)?;
-        let list = |all: &[String]| Value::Array(all.iter().map(|s| s.as_str().into()).collect());
-        let payload = Value::Object(vec![
-            ("args".to_string(), list(tab.args)),
-            ("type".to_string(), "tab".into()),
-            ("cwd".to_string(), tab.cwd.into()),
-            ("var".to_string(), Value::Array(vec![tab.var.into()])),
-            ("env".to_string(), list(tab.env)),
-        ]);
-        self.call("launch", &payload, deadline).map(|_| ())
+        refuse_unsendable(tab)?;
+        self.call("launch", &tab.payload(), deadline).map(|_| ())
     }
 }
 

@@ -2,6 +2,7 @@
 //! cannot be rewritten, a lock that is never let go, and arguments the terminal would change.
 
 use super::*;
+use crate::rc::encode_command;
 use std::io::Cursor;
 
 #[test]
@@ -156,4 +157,43 @@ fn an_argument_the_terminal_would_replace_is_refused_before_anything_is_closed()
     assert!(words.contains("@selection"), "{words}");
     assert_eq!(w.commands(), ["ls"]);
     assert_eq!(w.window_ids(), [7]);
+}
+
+const TOO_LARGE: &str = "the launch is over the 60 KiB kitty is sent in one command";
+
+#[test]
+fn a_launch_too_large_to_send_is_refused_before_anything_is_closed() {
+    let w = World::new(vec![win(7, 50, &[], Some("old"))]);
+    w.set_record("old\n50\nat noon\n");
+    // A quote is two bytes once escaped, so these are under the limit only unencoded.
+    let large = TabProgram {
+        args: vec!["\"".repeat(31 << 10).into()],
+        ..program("new")
+    };
+    let got = run(&w.request(), &Procs::default(), &mut || Ok(large.clone()));
+    assert_eq!(got, Err(Reason::Refused(TOO_LARGE.to_string())));
+    assert_eq!(w.commands(), ["ls"]);
+    assert_eq!(w.window_ids(), [7]);
+    assert_eq!(w.record(), "old\n50\nat noon\n");
+}
+
+#[test]
+fn a_launch_command_may_be_60_kib_and_no_more() {
+    // Nothing is there, so a launch that got as far as the socket says so.
+    let launch = |length: usize| {
+        let args = ["x".repeat(length)];
+        let tab = NewTab {
+            args: &args,
+            cwd: "/",
+            var: "mark=1",
+            env: &[],
+        };
+        let remote = Remote::new(PathBuf::from("/nowhere/socket"), 0);
+        remote.launch_tab(&tab, CALL).unwrap_err()
+    };
+    let empty = r#"{"args":[""],"type":"tab","cwd":"/","var":["mark=1"],"env":[]}"#;
+    let room = (60 << 10) - encode_command("launch", &parse(empty).unwrap()).len();
+    let fits = launch(room);
+    assert!(fits.starts_with("cannot reach kitty"), "{fits}");
+    assert_eq!(launch(room + 1), TOO_LARGE);
 }
