@@ -27,7 +27,8 @@ pub struct Hud<'a> {
 }
 
 /// The keys, shown centred on the panel's bottom border.
-pub const KEYS_HINT: &str = "hjkl move · Tab next · Enter go · r rename · q quit";
+pub const KEYS_HINT: &str =
+    "hjkl move · Tab next · Enter go · r rename · L lighthouse · o keeper · q quit";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
@@ -40,6 +41,12 @@ const SWITCH_HINT: &str = "Enter: switch to it";
 const RENAME_HINT: &str = "Enter save · Esc cancel";
 /// Shown on the panel when no session exists.
 const EMPTY_TEXT: &str = "no Claude Code sessions running";
+/// The panel's title while the lighthouse is selected.
+const LIGHT_NAME: &str = "lighthouse";
+/// The panel's second row while the lighthouse is selected.
+const LIGHT_TEXT: &str = "the keeper: a Claude Code session of its own";
+/// Shown at the right of that row.
+const LIGHT_HINT: &str = "Enter: open the keeper";
 
 /// Cells a run of segments occupies.
 fn cells(segs: &[Seg]) -> usize {
@@ -94,6 +101,18 @@ pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
     grid.put(0, top, &title_row(w, &name, one));
     grid.put(0, top + 1, &body_row(w, hud, lines.as_ref().map(|l| &l.1)));
     grid.put(0, top + 2, &bottom_row(w));
+}
+
+/// Writes the lighthouse's two panel rows over the ones [`draw_hud`] wrote with no session
+/// selected, for when the lighthouse is.
+pub fn draw_lighthouse_panel(grid: &mut TextGrid) {
+    let (w, rows) = (usize::from(grid.cols()), grid.rows());
+    if w < 40 || rows < 5 {
+        return;
+    }
+    grid.put(0, rows - 3, &title_row(w, LIGHT_NAME, None));
+    let content = [(LIGHT_TEXT.to_string(), Tone::Quiet)];
+    grid.put(0, rows - 2, &boxed_row(w, &content, LIGHT_HINT));
 }
 
 /// Row 0: the bar from column 1, the notices flush right.
@@ -174,8 +193,7 @@ fn body_row(w: usize, hud: &Hud, two: Option<&Vec<Seg>>) -> Vec<Seg> {
         (None, Some(_)) => SWITCH_HINT,
         (None, None) => "",
     };
-    let hint_w = width(hint);
-    let room = w.saturating_sub(4 + hint_w + usize::from(hint_w > 0));
+    let room = room_beside(w, hint);
     let content = if let Some(r) = hud.rename {
         let name = hud
             .view
@@ -198,8 +216,20 @@ fn body_row(w: usize, hud: &Hud, two: Option<&Vec<Seg>>) -> Vec<Seg> {
     } else {
         vec![(EMPTY_TEXT.to_string(), Tone::Quiet)]
     };
+    boxed_row(w, &content, hint)
+}
+
+/// Cells left for the content of a panel row that ends in `hint`.
+fn room_beside(w: usize, hint: &str) -> usize {
+    let hint_w = width(hint);
+    w.saturating_sub(4 + hint_w + usize::from(hint_w > 0))
+}
+
+/// A row inside the panel's borders: `content` at the left, cut to leave room for `hint` at
+/// the right.
+fn boxed_row(w: usize, content: &[Seg], hint: &str) -> Vec<Seg> {
     let mut out = vec![dim("│ ", 1)];
-    out.extend(fit(&content, room));
+    out.extend(fit(content, room_beside(w, hint)));
     let tail = vec![(hint.to_string(), Tone::Dim), dim(" │", 1)];
     let gap = w.saturating_sub(cells(&out) + cells(&tail));
     out.push((" ".repeat(gap), Tone::Text));

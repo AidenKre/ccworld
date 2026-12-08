@@ -8,7 +8,7 @@ use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
-use crate::ui::hud::{Hud, draw_hud};
+use crate::ui::hud::{Hud, draw_hud, draw_lighthouse_panel};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
@@ -19,6 +19,7 @@ use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
 use crate::world::layout::{Area, last_slot};
+use crate::world::pulse::{lighthouse_box, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 
 /// The window background.
@@ -128,6 +129,12 @@ pub struct Composer {
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
     encoder: Encoder,
+    /// The lighthouse's lamp in the last frame, in picture pixels; `None` if no picture.
+    lamp: Option<(i32, i32)>,
+    /// Whether the lighthouse is marked as selected.
+    light_selected: bool,
+    /// When the lighthouse was last pressed, on the animation clock.
+    pressed_ms: Option<u64>,
 }
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
@@ -162,6 +169,7 @@ impl Composer {
     pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16, caps: Caps) -> Frame {
         self.positions.clear();
         self.unberthed = None;
+        self.lamp = None;
         let k: u16 = match fit(cols, rows, caps) {
             Fit::Fine => 2,
             Fit::Coarse => 1,
@@ -185,6 +193,24 @@ impl Composer {
     #[must_use]
     pub fn unberthed(&self) -> Option<&(String, i32, i32)> {
         self.unberthed.as_ref()
+    }
+
+    /// The lighthouse's lamp in the last frame, in picture pixels; `None` when that frame had
+    /// no picture.
+    #[must_use]
+    pub fn lighthouse(&self) -> Option<(i32, i32)> {
+        self.lamp
+    }
+
+    /// Marks the lighthouse as selected, or not, from the next frame on: corners round it and
+    /// its own panel. The caller leaves `ComposeInput::selected` empty while it is.
+    pub fn select_lighthouse(&mut self, selected: bool) {
+        self.light_selected = selected;
+    }
+
+    /// Sends a ring of light out from the lamp, starting at `t_ms` on the animation clock.
+    pub fn press_lighthouse(&mut self, t_ms: u64) {
+        self.pressed_ms = Some(t_ms);
     }
 
     /// The share of sea ice the last frame drew, for tests of what the app feeds in.
@@ -233,7 +259,22 @@ impl Composer {
             .1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
+        let (pic, lamp) = (*scene.view(), scene.lamp());
+        self.lamp = Some(lamp);
+        let light = self.light_selected.then(|| {
+            let (x0, top, x1, waterline) = lighthouse_box(&pic, lamp);
+            LabelBox {
+                x0,
+                top,
+                x1,
+                waterline,
+                above: false,
+            }
+        });
         let canvas = scene.frame_mut();
+        if let Some(at) = self.pressed_ms {
+            paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
+        }
         let (w, h) = (canvas.width(), canvas.height());
         canvas.rect((0, 0), (w - 1, cell.1 - 1), SHADE, BAR_ALPHA);
         canvas.rect(
@@ -258,7 +299,7 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        let grid = label_grid(input, selected, &labelled, &boxes, cell);
+        let grid = label_grid(input, selected, &labelled, &boxes, light.as_ref(), cell);
         let cells: Vec<TextCell> = grid
             .cells()
             .into_iter()
@@ -299,12 +340,14 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     &mut scenes[at].1
 }
 
-/// The text layer: top bar and panel, one label per ship of `placed`, corners on `selected`.
+/// The text layer: top bar and panel, one label per ship of `placed`, corners on `selected`
+/// or round `light`, the lighthouse's box while it is selected.
 fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
+    light: Option<&LabelBox>,
     cell: (i32, i32),
 ) -> TextGrid {
     let view = input.view;
@@ -320,6 +363,10 @@ fn label_grid(
             offset_at: input.offset_at,
         },
     );
+    if let Some(b) = light {
+        draw_lighthouse_panel(&mut grid);
+        corners(&mut grid, b, cell);
+    }
     let labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))

@@ -58,7 +58,9 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 |---|---|
 | `h` `j` `k` `l` or the arrow keys | Move the selection to the nearest ship in that direction |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
-| `Enter` | Switch to the selected session's kitty window |
+| `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper |
+| `L` | Select the lighthouse; again to go back to the ship |
+| `o` | Open the keeper in a kitty tab, or focus the tab it is in |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `q` or `Ctrl-C` | Quit |

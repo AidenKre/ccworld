@@ -4,6 +4,8 @@
 
 use crate::model::types::{Activity, FleetView};
 
+mod lighthouse;
+
 /// A direction of travel on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -89,22 +91,27 @@ pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
     pick.map(|r| r.0)
 }
 
-/// The selected ship, kept by session id so it survives reordering.
+/// What is selected: a ship, kept by session id so it survives reordering, or the lighthouse.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     /// Session id of the selected ship.
     id: Option<String>,
+    /// The lighthouse is selected instead; `id` keeps the ship to go back to.
+    lamp: bool,
 }
 
 impl Selection {
-    /// The selected session id.
+    /// The selected session id; `None` while the lighthouse is selected.
     pub fn get(&self) -> Option<&str> {
-        self.id.as_deref()
+        self.id.as_deref().filter(|_| !self.lamp)
     }
 
-    /// Keeps the selection if its ship is still there; else picks the head of the attention
-    /// queue, else the first ship, else nothing.
+    /// Keeps the lighthouse, or the ship if it is still there; else picks the head of the
+    /// attention queue, else the first ship, else nothing.
     pub fn ensure(&mut self, view: &FleetView) {
+        if self.lamp {
+            return;
+        }
         if let Some(id) = &self.id
             && view.ships.iter().any(|s| &s.id == id)
         {
@@ -119,7 +126,7 @@ impl Selection {
 
     /// Follows a session whose process took the new id `to` in place of `from`.
     pub fn follow(&mut self, from: &str, to: &str) {
-        if self.get() == Some(from) {
+        if self.id.as_deref() == Some(from) {
             self.id = Some(to.to_owned());
         }
     }
@@ -146,7 +153,7 @@ impl Selection {
             (None, None) => Some(0),
         };
         if let Some(t) = to {
-            self.id = Some(ships[t].0.clone());
+            self.pick(&ships[t].0);
         }
     }
 
@@ -166,7 +173,7 @@ impl Selection {
             (Some(p), true) => (p + 1) % queue.len(),
             (Some(p), false) => p.checked_sub(1).unwrap_or(last),
         };
-        self.id = Some(view.ships[queue[next]].id.clone());
+        self.pick(&view.ships[queue[next]].id);
     }
 }
 
@@ -249,6 +256,7 @@ mod tests {
     fn sel(id: &str) -> Selection {
         Selection {
             id: Some(id.to_string()),
+            ..Selection::default()
         }
     }
 

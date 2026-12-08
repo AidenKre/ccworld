@@ -78,3 +78,114 @@ fn default_profile_directory_is_what_the_settings_screen_of_a_run_shows() {
     });
     assert!(shown);
 }
+
+/// The scripted terminal, which presses `q` only once a frame says what became of `o`.
+#[derive(Clone)]
+struct Waits {
+    shared: Shared,
+    polls: Rc<Cell<u32>>,
+}
+
+fn shows(frame: &ccworld_term::Frame, want: &str) -> bool {
+    (0..frame.rows()).any(|row| {
+        let line: String = (0..frame.cols())
+            .filter_map(|col| match frame.get(col, row) {
+                Some(ccworld_term::Cell::Glyph { ch, .. }) => Some(ch),
+                _ => None,
+            })
+            .collect();
+        line.contains(want)
+    })
+}
+
+impl Terminal for Waits {
+    fn size(&self) -> (u16, u16) {
+        self.shared.size()
+    }
+
+    fn caps(&self) -> ccworld_term::Caps {
+        self.shared.caps()
+    }
+
+    fn poll_input(&mut self, _: std::time::Duration) -> Vec<Input> {
+        let polls = self.polls.get() + 1;
+        self.polls.set(polls);
+        let want = format!("keeper not opened: {}", ccworld_term::Reason::Unsupported);
+        let answered = self
+            .shared
+            .term
+            .borrow()
+            .frames
+            .last()
+            .is_some_and(|f| shows(f, &want));
+        // The cap ends a run that never answers, and the assertion then fails it.
+        if answered || polls > 5_000 {
+            return vec![Input::Key(Key::Char('q'))];
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        if polls == 2 {
+            vec![Input::Key(Key::Char('o'))]
+        } else {
+            vec![]
+        }
+    }
+
+    fn present(&mut self, frame: &ccworld_term::Frame) -> io::Result<()> {
+        self.shared.present(frame)
+    }
+
+    fn notify(&mut self, n: &ccworld_term::Notification) -> io::Result<()> {
+        self.shared.notify(n)
+    }
+
+    fn focus_session(&mut self, pid: u32) {
+        self.shared.focus_session(pid);
+    }
+
+    fn request_focused(&mut self, pids: &[u32]) {
+        self.shared.request_focused(pids);
+    }
+
+    fn remote_status(&self) -> Option<String> {
+        None
+    }
+
+    fn signalled(&self) -> Option<i32> {
+        None
+    }
+}
+
+#[test]
+fn the_keeper_key_in_a_run_of_the_fleet_says_why_it_cannot_open_a_tab_here() {
+    let w = World::new();
+    let waits = Waits {
+        shared: script(vec![]),
+        polls: Rc::default(),
+    };
+    waits.shared.term.borrow_mut().size = (136, 40);
+    let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(waits.clone())) };
+    // A clock that moves on at every reading, so that ticks keep coming.
+    let time = Cell::new(1_700_000_000_000);
+    let clock = || {
+        time.set(time.get() + 100);
+        time.get()
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut ctx = Ctx {
+        // No terminal to command is named here, so no tab can be opened.
+        env: w.env(),
+        stdin: &mut io::empty(),
+        stdout: &mut out,
+        stderr: &mut err,
+        now_ms: &clock,
+        exe: PathBuf::from("/opt/bin/ccworld"),
+        uid: w.uid,
+        stdin_tty: true,
+        stdout_tty: true,
+        proc_exists: false,
+        open: &open,
+        end_by_signal: &|_| {},
+    };
+    assert_eq!(run_args(&[], &mut ctx), 0);
+    assert!(waits.polls.get() <= 5_000, "no answer was shown");
+}
