@@ -196,7 +196,9 @@ mod tests {
         let yellow = |p: &Rgb| p.r > 200 && p.g > 180 && p.b < 110;
         let red = |p: &Rgb| p.r > 200 && p.g < 60 && p.b < 60;
         let count = |n: usize, f: &dyn Fn(&Rgb) -> bool| {
-            frames[n * HOLD].px.iter().filter(|p| f(p)).count()
+            // The last held frame: the flag has run all the way up by then.
+            let last = n * HOLD + HOLD - 1;
+            frames[last].px.iter().filter(|p| f(p)).count()
         };
         // Lit windows on the island are yellow too, so compare with the working frame.
         assert!(count(1, &yellow) > count(0, &yellow) && count(4, &yellow) <= count(0, &yellow));

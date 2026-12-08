@@ -44,17 +44,18 @@ fn touches_sky(c: &Canvas, view: &View) -> bool {
 
 #[test]
 fn tables_match_the_art_calls() {
-    // outport.py:560-561: wharf(20, 66, 90) and wharf(212, 246, 90).
+    // One wharf on each flank, at the height of the berths 12 units north of it (ADR 0039).
     assert_eq!(
         WHARVES,
-        &[(fx(20), fx(66), fx(90)), (fx(212), fx(246), fx(90)),]
+        &[(fx(34), fx(82), fx(77)), (fx(204), fx(240), fx(77)),]
     );
-    // outport.py:509-512: the mole at i = 0, 9, .. 45 of 46 steps.
+    // The mole at i = 0, 9, .. 45 of 46 steps: the shore, the bend, then east to the tip.
     assert_eq!(BREAKWATER.len(), 6);
     let sampled: Vec<(Fx, Fx)> = (0..6).map(|j| mole_point(9 * j)).collect();
     assert_eq!(BREAKWATER, &sampled[..]);
-    assert_eq!(mole_point(0), (fx(92), fx(115)));
-    assert_eq!(mole_point(45), (fx(128), fx(139)));
+    assert_eq!(mole_point(0), (fx(92), fx(98)));
+    assert_eq!(mole_point(9), (fx(96), fx(131)));
+    assert_eq!(mole_point(45), (fx(244), fx(131)));
 }
 
 #[test]
@@ -158,7 +159,7 @@ fn quay_timber_edges_the_bay_and_cliff_edges_the_rest() {
         }
     }
     assert!(quay > 10, "quay {quay}");
-    assert!(cliff > 100, "cliff {cliff}");
+    assert!(cliff > 75, "cliff {cliff}");
 }
 
 #[test]
@@ -187,12 +188,13 @@ fn harbour_leaves_the_far_sea_alone() {
 #[test]
 fn piers_are_planked_and_wharves_have_a_snow_cap() {
     let (c, view, _) = painted(1, Layer::Harbour);
-    let (x0, ya) = view.to_screen(fx(131), fx(106));
-    let (_, yb) = view.to_screen(fx(131), fx(126));
+    let (px0, py0, py1, _) = PIERS[0];
+    let (x0, ya) = view.to_screen(px0, py0);
+    let (_, yb) = view.to_screen(px0, py1);
     let mid = i32::midpoint(ya, yb);
     let p = px(&c, x0 + 1, mid);
     assert!(p.r > p.b && p.r > 90, "plank {p:?}");
-    let (wx, wy) = view.to_screen(fx(20), fx(90));
+    let (wx, wy) = view.to_screen(WHARVES[0].0, WHARVES[0].2);
     let capped = (wx..wx + 20).any(|x| px(&c, x, wy - 1) == SNOW);
     assert!(capped);
 }
@@ -200,7 +202,7 @@ fn piers_are_planked_and_wharves_have_a_snow_cap() {
 #[test]
 fn the_mole_tip_carries_a_green_light() {
     let (c, view, _) = painted(1, Layer::Harbour);
-    let (gx, gy) = view.to_screen(fx(129), fx(139));
+    let (gx, gy) = view.to_screen(MOLE_TIP.0, MOLE_TIP.1);
     let tip = px(&c, gx, gy - view.len(fx(5), 2) - 1);
     assert!(tip.g > 200 && tip.r < 120, "{tip:?}");
 }
@@ -222,10 +224,10 @@ fn painting_is_pure_and_pinned() {
     assert_eq!(
         sums,
         [
-            15_513_878_478_687_825_835,
-            6_138_089_021_940_097_814,
-            9_678_465_545_799_243_980,
-            627_050_834_779_800_061
+            16_788_085_324_871_959_173,
+            1_088_232_474_008_859_108,
+            10_148_380_930_677_176_922,
+            700_580_649_388_335_517
         ]
     );
 }

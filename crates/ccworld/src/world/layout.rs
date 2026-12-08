@@ -36,6 +36,11 @@ pub struct Slot {
     pub label_above: bool,
 }
 
+/// The world y of every slot's waterline, north to south. A ship and its label below fill 54
+/// units, so ships of one row never stand on the labels of the row above; the north row
+/// carries its labels above, in the sky, and lies 48 units above the next.
+pub const ROWS: [i32; 4] = [17, 65, 119, 173];
+
 /// A slot at whole world units.
 const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
     Slot {
@@ -46,48 +51,49 @@ const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
     }
 }
 
-/// The berths: along the two wharves and the breakwater.
+/// The berths: by the two wharves on the island's flanks and along the breakwater.
 pub const PIER: [Slot; 8] = [
-    slot(30, 100, false, false),
-    slot(32, 79, false, true),
-    slot(246, 100, true, false),
-    slot(250, 80, true, true),
-    slot(80, 120, false, false),
-    slot(116, 118, false, true),
-    slot(105, 134, false, false),
-    slot(141, 141, true, false),
+    slot(34, ROWS[1], false, false),
+    slot(75, ROWS[1], false, false),
+    slot(200, ROWS[1], true, false),
+    slot(240, ROWS[1], true, false),
+    slot(116, ROWS[2], false, false),
+    slot(157, ROWS[2], true, false),
+    slot(198, ROWS[2], true, false),
+    slot(238, ROWS[2], true, false),
 ];
 
-/// The anchorage round the island: one slot for every ship the scene can hold.
+/// The anchorage north and south of the island: one slot for every ship the scene can hold.
 pub const ANCHORAGE: [Slot; 12] = [
-    slot(70, 28, false, false),
-    slot(120, 28, false, false),
-    slot(170, 28, true, false),
-    slot(220, 28, true, false),
-    slot(40, 156, false, false),
-    slot(90, 156, false, false),
-    slot(140, 156, true, false),
-    slot(190, 156, true, false),
-    slot(240, 156, true, false),
-    slot(262, 112, true, false),
-    slot(270, 56, true, false),
-    slot(115, 178, false, true),
+    slot(34, ROWS[0], false, true),
+    slot(75, ROWS[0], false, true),
+    slot(116, ROWS[0], false, true),
+    slot(157, ROWS[0], true, true),
+    slot(198, ROWS[0], true, true),
+    slot(238, ROWS[0], true, true),
+    slot(34, ROWS[3], false, false),
+    slot(75, ROWS[3], false, false),
+    slot(116, ROWS[3], false, false),
+    slot(157, ROWS[3], true, false),
+    slot(198, ROWS[3], true, false),
+    slot(238, ROWS[3], true, false),
 ];
 
-/// The fishing grounds, out at sea on both sides of the island.
+/// The fishing grounds, out at sea on both sides of the island: two columns a side, beyond a
+/// band of open water from every berth and anchorage slot.
 pub const FISHING: [Slot; 12] = [
-    slot(-62, 30, false, false),
-    slot(-62, 56, false, false),
-    slot(-62, 82, false, false),
-    slot(-62, 108, false, false),
-    slot(-12, 44, false, false),
-    slot(-12, 70, false, false),
-    slot(-12, 96, false, false),
-    slot(-12, 122, false, false),
-    slot(290, 30, true, false),
-    slot(290, 52, true, false),
-    slot(290, 112, true, false),
-    slot(290, 138, true, false),
+    slot(-86, ROWS[0], false, true),
+    slot(-36, ROWS[0], false, true),
+    slot(-86, ROWS[1], false, false),
+    slot(-36, ROWS[1], false, false),
+    slot(-86, ROWS[3], false, false),
+    slot(-36, ROWS[3], false, false),
+    slot(308, ROWS[0], true, true),
+    slot(358, ROWS[0], true, true),
+    slot(308, ROWS[1], true, false),
+    slot(358, ROWS[1], true, false),
+    slot(308, ROWS[3], true, false),
+    slot(358, ROWS[3], true, false),
 ];
 
 /// The slots of one area.

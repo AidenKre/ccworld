@@ -22,42 +22,39 @@ fn constants_equal_the_art_times_256() {
     assert_eq!(
         BODY,
         Ellipse {
-            cx: fx(136),
-            cy: fx(86),
-            rx: fx(80),
-            ry: fx(30)
+            cx: fx(137),
+            cy: fx(84),
+            rx: fx(60),
+            ry: fx(23)
         }
     );
     assert_eq!(
         ISLETS[3],
         Ellipse {
-            cx: fx(60),
-            cy: fx(-10),
+            cx: fx(-96),
+            cy: fx(194),
             rx: fx(20),
             ry: fx(7)
         }
     );
-    assert_eq!((LIGHT, CHURCH), ((fx(138), fx(76)), (fx(182), fx(93))));
+    assert_eq!((LIGHT, CHURCH), ((fx(138), fx(76)), (fx(171), fx(89))));
     assert_eq!(
         (SKERRIES[0], SKERRIES[13]),
-        ((fx(240), fx(128), fx(8)), (fx(300), fx(172), fx(8)))
+        ((fx(262), fx(128), fx(8)), (fx(-10), fx(64), fx(8)))
     );
     assert_eq!(
         (ICE[0], ICE[17]),
         ((fx(226), fx(134), fx(10)), (fx(30), fx(10), fx(7)))
     );
     assert_eq!(PINES.len(), 46);
-    assert_eq!(
-        (PINES[0], PINES[45]),
-        ((fx(84), fx(70)), (fx(-38), fx(147)))
-    );
-    assert_eq!((LAMPS[0], LAMPS[8]), ((fx(22), fx(88)), (fx(96), fx(104))));
+    assert_eq!((PINES[0], PINES[45]), ((fx(98), fx(72)), (fx(-56), fx(97))));
+    assert_eq!((LAMPS[0], LAMPS[8]), ((fx(36), fx(75)), (fx(132), fx(98))));
     assert_eq!(PATHS.map(<[_]>::len), [7, 4, 4, 2]);
-    assert_eq!(PATHS[0][6], (fx(70), fx(92)));
+    assert_eq!(PATHS[0][6], (fx(87), fx(88)));
     assert_eq!(
         HOUSES[0],
         House {
-            x: fx(150),
+            x: fx(96),
             y: fx(80),
             w: fx(7),
             wall: WHITE
@@ -66,8 +63,8 @@ fn constants_equal_the_art_times_256() {
     assert_eq!(
         HOUSES[18],
         House {
-            x: fx(362),
-            y: fx(143),
+            x: fx(374),
+            y: fx(195),
             w: fx(7),
             wall: OCHRE
         }
@@ -250,8 +247,8 @@ fn label_cell_is_two_by_four_pixels_per_k() {
 
 #[test]
 fn land_pixel_counts_are_pinned() {
-    assert_eq!(count(&View::new(1)), (2610, 270));
-    assert_eq!(count(&View::new(2)), (10453, 1083));
+    assert_eq!(count(&View::new(1)), (1758, 166));
+    assert_eq!(count(&View::new(2)), (7058, 670));
 }
 
 #[test]
@@ -296,4 +293,34 @@ fn mask_edges_follow_the_first_and_last_row() {
         .collect();
     assert!(rows_with_land.first().is_some_and(|&y| y > v.hz));
     assert!(rows_with_land.last().is_some_and(|&y| y <= v.bottom));
+}
+
+/// Pixels of the home island at k = 1 and k = 2 in the larger island ADR 0039 replaced.
+const OLD_HOME: [(i32, usize); 2] = [(1, 1987), (2, 7966)];
+
+#[test]
+fn the_home_island_is_well_under_its_old_size() {
+    for (k, old) in OLD_HOME {
+        let v = View::new(k);
+        let m = LandMask::new(&v);
+        let home = (0..v.h)
+            .flat_map(|y| (0..v.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| m.landmass(x, y) == Some(0))
+            .count();
+        assert!(home * 10 <= old * 7, "k={k}: {home} of the old {old}");
+    }
+}
+
+#[test]
+fn everything_that_stands_on_land_is_on_land() {
+    let houses = HOUSES.iter().map(|h| (h.x, h.y));
+    let wet: Vec<(Fx, Fx)> = PINES
+        .iter()
+        .copied()
+        .chain(houses)
+        .chain([LIGHT, CHURCH])
+        .filter(|&(x, y)| land(x, y).is_none())
+        .map(|(x, y)| (x / 256, y / 256))
+        .collect();
+    assert_eq!(wet, []);
 }

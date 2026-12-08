@@ -1,4 +1,4 @@
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, Slot, fnv1a};
+use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot, fnv1a};
 use crate::world::fixed::{Fx, fx, hypot};
 use crate::world::geo::{CX, CY, View, land};
 use crate::world::shore::{BREAKWATER, WHARVES};
@@ -85,10 +85,52 @@ fn every_slot_is_in_its_own_part_of_the_sea() {
         assert!(near <= fx(14), "berth {s:?} is {near} from the works");
     }
     for s in &ANCHORAGE {
-        assert!(dist_to_centre(s) <= fx(150), "{s:?}");
+        assert!(dist_to_centre(s) <= fx(140), "{s:?}");
     }
     for s in &FISHING {
-        assert!(dist_to_centre(s) >= fx(140), "{s:?}");
+        assert!(dist_to_centre(s) >= fx(160), "{s:?}");
+    }
+}
+
+/// A hull is up to 34 units long, so a gap of 64 leaves at least 30 units of open water between
+/// a stopped ship and a working one: three times the least gap of the layout ADR 0039 replaced.
+#[test]
+fn every_stopped_slot_lies_a_band_of_open_water_from_every_fishing_slot() {
+    let gap = PIER
+        .iter()
+        .chain(&ANCHORAGE)
+        .flat_map(|s| FISHING.iter().map(move |f| hypot(s.x - f.x, s.y - f.y)))
+        .min()
+        .unwrap_or(0);
+    assert!(gap >= fx(64), "the least gap is {}", gap / 256);
+}
+
+#[test]
+fn every_slot_lies_on_one_of_the_rows() {
+    let rows: Vec<Fx> = ROWS.iter().map(|&y| fx(y)).collect();
+    for (area, s) in all_slots() {
+        assert!(rows.contains(&s.y), "{area:?} slot {s:?} is off the rows");
+    }
+    assert!(ROWS.windows(2).all(|w| w[1] - w[0] >= 48), "{ROWS:?}");
+    for side in [-1, 1] {
+        let mut ys: Vec<Fx> = FISHING
+            .iter()
+            .filter(|f| (f.x - CX).signum() == side)
+            .map(|f| f.y)
+            .collect();
+        ys.dedup();
+        assert_eq!(ys.len(), 3, "side {side}: {ys:?}");
+    }
+}
+
+#[test]
+fn ships_on_one_row_stand_a_hull_apart() {
+    for (i, (_, a)) in all_slots().iter().enumerate() {
+        for (_, b) in &all_slots()[i + 1..] {
+            if a.y == b.y {
+                assert!((a.x - b.x).abs() >= fx(40), "{a:?} and {b:?}");
+            }
+        }
     }
 }
 

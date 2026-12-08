@@ -41,6 +41,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         check: &[
             "every state reads at a glance: working, blocked, done, anchored, burning and frozen",
             "the spotlight is on a blocked ship only",
+            "the island is small, and the stopped ships round it stand well clear of the working ones",
             "catch, dories, fire and ice do not hide labels or the pier",
             "the picture is calm enough to leave on all day",
         ],
@@ -144,9 +145,9 @@ mod tests {
         assert_eq!(
             got,
             [
-                12_246_347_666_759_365_089,
-                6_851_881_633_109_459_209,
-                491_083_649_339_237_929
+                4_076_185_578_498_855_173,
+                1_525_689_891_211_547_281,
+                16_800_551_337_955_692_057
             ]
         );
     }
