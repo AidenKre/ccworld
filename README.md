@@ -40,7 +40,7 @@ This puts `ccworld` in `~/.cargo/bin`. Install it somewhere permanent: the hooks
    listen_on unix:kitty
    ```
 
-   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus, and sends a focus command when you press Enter.
+   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus, and sends a focus command when you press Enter. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
 
 2. Run `ccworld setup`. It lists what it will change in Claude Code's `settings.json` and asks before it writes anything. `--yes` skips the question.
    - It adds a hook for 14 events (session start and end, prompts, permission requests, stops, subagents, compaction and tool use). Each runs `ccworld hook` as an async command with a 10 second timeout.
@@ -93,7 +93,7 @@ The model is `sonnet`. To change it, put `model` in the `keeper` entry of ccworl
 {"keeper": {"model": "haiku"}}
 ```
 
-Each send asks for your approval in Claude Code's own prompt, which shows the target and the full text, until you pick "don't ask again". **That choice covers every session, with no limit on the number of sends, until ccworld closes.** Replies can then keep the keeper going unattended: a reply wakes it, it can send again, and nobody is asked. Its instructions say to send only what you asked for, but ccworld does not enforce that. A session's name is free text that reaches the keeper, and the prompt is your defence against instructions hidden in one. To get the prompts back, quit ccworld; closing the keeper's tab does not do it, because the next keeper of the same run honours the choice. With more than one ccworld window open, the choice ends when the one started first quits, and the others ask again.
+With safety on, as it is by default, each send asks for your approval in Claude Code's own prompt, which shows the target and the full text, until you pick "don't ask again". **That choice covers every session, with no limit on the number of sends, until ccworld closes.** Replies can then keep the keeper going unattended: a reply wakes it, it can send again, and nobody is asked. Its instructions say to send only what you asked for, but ccworld does not enforce that. A session's name is free text that reaches the keeper, and the prompt is your defence against instructions hidden in one. To get the prompts back, quit ccworld; closing the keeper's tab does not do it, because the next keeper of the same run honours the choice. With more than one ccworld window open, the choice ends when the one started first quits, and the others ask again.
 
 To keep the choice from outliving the run, ccworld removes a saved `SendMessage` allow rule from `.claude/settings.local.json` of the profile directory's project when it starts (or first launches the keeper there) and when it quits. Inside a git repository the project is the main repository's root, also from a linked worktree; outside one it is the directory itself. If your ccworld settings directory is in a repository, as with kept dotfiles, that is the repository's root. ccworld removes the rule whoever saved it, you in a session of your own included, and does so with safety off too. A rule left behind by a crash is not honoured.
 
@@ -115,9 +115,9 @@ How the keeper is started is the `keeper` object in `~/.config/ccworld/settings.
 
 A change applies from the keeper's next start. A press while the keeper is running only focuses it, so close its tab first.
 
-With `safety` on, ccworld loads none of your setting sources, limits the tools to `SendMessage` and `ListAgents` (plus `Read` and `Edit` in the built-in directory), allows no MCP servers, sets the default permission mode, turns auto memory off and has every send ask, until you choose "don't ask again". It appends the directory's `CLAUDE.md` to the system prompt (and, in the built-in directory, the two skills), where it shows in the process list. If that file is missing or empty, the built-in instructions are used. A `CLAUDE.md` of your own replaces them, including their rules about instructions found in other sessions' text.
+With `safety` on, ccworld loads none of your setting sources, limits the tools to `SendMessage` and `ListAgents` (plus `Read` and `Edit` in the built-in directory), allows no MCP servers, sets the default permission mode, turns auto memory off and has every send ask, until you choose "don't ask again". It appends the directory's `CLAUDE.md` to the system prompt (and, in the built-in directory, the two skills), where it shows in the process list. If that file is missing, empty or only whitespace, the built-in instructions are used. A `CLAUDE.md` of your own replaces them, including their rules about instructions found in other sessions' text.
 
-**Turning `safety` off removes every restriction ccworld adds, including approval prompts and the tool limit.** The keeper runs with your own tools, settings and permission mode, any `args` are passed on, and in the default permission mode Claude Code sends messages to other sessions without asking. ccworld then adds only the name, the model, a session id and the hooks that give it the status and record its sends.
+**Turning `safety` off removes every restriction ccworld adds, including approval prompts and the tool limit.** The keeper runs with your own tools, settings and permission mode, `args` are passed on without being checked against the accepted list, and in the default permission mode Claude Code sends messages to other sessions without asking. ccworld then adds only the name, the model, a session id and the hooks that give it the status and record its sends.
 
 ### Limits
 
@@ -125,6 +125,8 @@ With `safety` on, ccworld loads none of your setting sources, limits the tools t
 - kitty only, for now: the tab is opened in the kitty that ccworld runs in.
 - A closed tab drops late replies: they were sent to a session that has ended (not observed live).
 - A briefing can say which session is waiting, not what for. With very many sessions some are left out of the status, which says so.
+- With safety on, the keeper is not started if `CLAUDE.md` (or, in the built-in directory, a skill file) is over 32 KiB or is not readable text, or if the instructions and your own `--append-system-prompt` values come to over 48 KiB.
+- With safety on or off, it is not started if an argument starts with `@` or the whole launch is over 60 KiB once encoded for kitty.
 
 ### What was checked
 
@@ -139,7 +141,9 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 
 - A target in bypass-permissions mode. Claude Code's documentation says it holds the message for approval and drops it after five minutes by default.
 - A sender in bypass-permissions mode. The documentation says a target that prompts holds its message unless it is set to accept it.
-- The keys. The keeper was started through ccworld's launch code by a small driver program; `o`, `L` and `Enter` are covered by automated tests only.
+- Pressing `o` or opening it from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
+- The size limits above, and the replacement of a `CLAUDE.md` that is only whitespace.
+- A keeper started with safety off.
 - Linux, a reply arriving after the tab was closed, and whether kitty's own window comes to the front.
 
 ### Known issues
