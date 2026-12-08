@@ -1,5 +1,6 @@
-//! The heads-up display: the top bar with usage, fleet totals and notices, and the boxed
-//! two-line detail panel for the selected session, which also hosts the rename prompt.
+//! The heads-up display: the top bar with usage, fleet totals and notices, the rows under it
+//! for the keeper's answer, and the boxed two-line detail panel for the selected session, which
+//! also hosts the rename prompt.
 //!
 //! Must not know: files, terminal bytes, colours, notice wording (it places the strings it is
 //! given) or where the picture ends.
@@ -113,6 +114,36 @@ pub fn draw_lighthouse_panel(grid: &mut TextGrid) {
     grid.put(0, rows - 3, &title_row(w, LIGHT_NAME, None));
     let content = [(LIGHT_TEXT.to_string(), Tone::Quiet)];
     grid.put(0, rows - 2, &boxed_row(w, &content, LIGHT_HINT));
+}
+
+/// The keeper's answer as the rows it takes under the top bar of a grid `cols` wide: one, or
+/// two when it is longer than a row. An answer longer than both keeps its start and its end, so
+/// the cause at the front and what to do about it at the back are both read.
+#[must_use]
+pub fn answer_lines(answer: &str, cols: u16) -> Vec<String> {
+    let room = usize::from(cols.saturating_sub(2));
+    let text = clean(answer);
+    if width(&text) <= room {
+        return vec![text];
+    }
+    let mut used = 0;
+    let over = text.char_indices().find(|(_, c)| {
+        used += width(c.encode_utf8(&mut [0; 4]));
+        used > room
+    });
+    let full = over.map_or(text.len(), |(at, _)| at);
+    // A space early in the row is not taken: it would leave most of the row empty and cut
+    // that much more out of a long path.
+    let space = text.split_at(full).0.rfind(' ');
+    let (first, rest) = text.split_at(space.filter(|at| *at > full / 2).unwrap_or(full));
+    vec![first.to_string(), tail_of(rest.trim_start(), room)]
+}
+
+/// Writes the rows of [`answer_lines`] from row 1 down, from column 1.
+pub fn draw_answer(grid: &mut TextGrid, lines: &[String]) {
+    for (row, line) in (1..).zip(lines) {
+        grid.put(1, row, &[(line.clone(), Tone::Alert)]);
+    }
 }
 
 /// Row 0: the bar from column 1, the notices flush right.

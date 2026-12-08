@@ -117,6 +117,8 @@ pub struct App {
     pub(crate) keeper_start: StartKeeper,
     /// Where the answer to the attempt under way arrives.
     pub(crate) keeper_wait: Option<Receiver<Answer>>,
+    /// The line the last answer was raised as; a flash that equals it is the keeper's.
+    pub(crate) keeper_said: Option<String>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -165,6 +167,7 @@ impl App {
             polled: None,
             keeper_start: keeper::unavailable(),
             keeper_wait: None,
+            keeper_said: None,
         }
     }
 

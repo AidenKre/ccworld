@@ -66,6 +66,7 @@ impl App {
             Err(TryRecvError::Disconnected) => "keeper not opened: the attempt failed".to_owned(),
         };
         self.keeper_wait = None;
+        self.keeper_said = Some(line.clone());
         self.raise(line, now_ms);
     }
 

@@ -8,7 +8,7 @@ use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
-use crate::ui::hud::{Hud, draw_hud, draw_lighthouse_panel};
+use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
@@ -135,6 +135,8 @@ pub struct Composer {
     light_selected: bool,
     /// When the lighthouse was last pressed, on the animation clock.
     pressed_ms: Option<u64>,
+    /// The keeper's answer while it shows.
+    keeper_answer: Option<String>,
 }
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
@@ -208,6 +210,12 @@ impl Composer {
         self.light_selected = selected;
     }
 
+    /// Shows the keeper's answer, or nothing, from the next frame on: on rows of its own under
+    /// the top bar, where nothing the bar holds can cut it.
+    pub fn say_keeper(&mut self, answer: Option<String>) {
+        self.keeper_answer = answer;
+    }
+
     /// Sends a ring of light out from the lamp, starting at `t_ms` on the animation clock.
     pub fn press_lighthouse(&mut self, t_ms: u64) {
         self.pressed_ms = Some(t_ms);
@@ -276,7 +284,9 @@ impl Composer {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
         }
         let (w, h) = (canvas.width(), canvas.height());
-        canvas.rect((0, 0), (w - 1, cell.1 - 1), SHADE, BAR_ALPHA);
+        let said = answer_rows(self.keeper_answer.as_deref());
+        let bar_rows = 1 + i32::try_from(said.len()).unwrap_or(0);
+        canvas.rect((0, 0), (w - 1, bar_rows * cell.1 - 1), SHADE, BAR_ALPHA);
         canvas.rect(
             (0, h - PANEL_ROWS * cell.1),
             (w - 1, h - 1),
@@ -299,7 +309,9 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        let grid = label_grid(input, selected, &labelled, &boxes, light.as_ref(), cell);
+        let mut grid = label_grid(input, selected, &labelled, &boxes, light.as_ref(), cell);
+        // Last, so that it is whole even where a label or a mark reached these rows.
+        draw_answer(&mut grid, &said);
         let cells: Vec<TextCell> = grid
             .cells()
             .into_iter()
@@ -322,6 +334,11 @@ impl Composer {
         self.encoder.encode(canvas, frame, origin.0, origin.1);
         overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
     }
+}
+
+/// The rows the keeper's answer takes under the top bar; none while there is no answer.
+fn answer_rows(answer: Option<&str>) -> Vec<String> {
+    answer.map_or_else(Vec::new, |answer| answer_lines(answer, COLS))
 }
 
 /// Whether the middle of the hull of `d` is in picture `pic`. A ship less than half in, sailing
