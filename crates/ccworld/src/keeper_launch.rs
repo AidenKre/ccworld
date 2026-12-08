@@ -21,8 +21,11 @@ use crate::paths::Paths;
 use crate::procs::probe_starts;
 use crate::sys::{ensure_private_dir, read_capped, write_atomic};
 
+mod launcher;
 #[cfg(test)]
 mod tests;
+
+pub use launcher::{Launcher, TabFn};
 
 /// The user variable that marks the keeper's tab.
 const MARK: &str = "ccworld_keeper";
@@ -63,6 +66,9 @@ const MAX_APPEND: usize = 120 << 10;
 
 /// The flag that adds text to the system prompt.
 const APPEND: &str = "--append-system-prompt";
+
+/// What an attempt to open the keeper came to.
+pub type Answer = Result<Outcome, Reason>;
 
 /// Focuses or opens a tab; [`ccworld_term::open_or_focus`] is the real one.
 pub type OpenTab<'a> = &'a dyn Fn(

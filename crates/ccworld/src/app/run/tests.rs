@@ -2,6 +2,7 @@
 //! by its timeout, with sessions written by hand inside a `TempDir`.
 
 mod keep;
+mod keeper;
 mod late;
 mod notices;
 mod polled;

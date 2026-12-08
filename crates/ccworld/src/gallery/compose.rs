@@ -13,16 +13,16 @@ use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 /// Window size of every frame, in cells: the coarse picture.
-const COLS: u16 = 136;
+pub(super) const COLS: u16 = 136;
 /// Window height in cells.
-const ROWS: u16 = 40;
+pub(super) const ROWS: u16 = 40;
 /// Pixels per cell, across and down; even and a multiple of four so octants divide evenly.
-const CELL: (u16, u16) = (6, 8);
+pub(super) const CELL: (u16, u16) = (6, 8);
 /// The clock all frames start from, in milliseconds.
-const NOW_MS: u64 = 1_700_006_400_000;
+pub(super) const NOW_MS: u64 = 1_700_006_400_000;
 /// The animation clock of the first frame. The fleet is composed every 200 ms from 0 off the
 /// record first, so its ships have sailed in and lie in their slots.
-const WARM_MS: u64 = 6_000;
+pub(super) const WARM_MS: u64 = 6_000;
 /// Frames per second: the main loop's rate.
 pub(super) const FPS: u64 = 5;
 /// Frames each selection lasts.
@@ -69,7 +69,7 @@ pub(crate) fn entries() -> Vec<Entry> {
 }
 
 /// A session with a model and an activity.
-fn session(id: &str, model: &str, activity: Activity) -> Session {
+pub(super) fn session(id: &str, model: &str, activity: Activity) -> Session {
     Session {
         id: id.to_string(),
         pid: 1,
@@ -107,7 +107,7 @@ fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) ->
 }
 
 /// A composer that has drawn `view` every 200 ms up to `WARM_MS`, so its ships lie in place.
-fn warmed(view: &FleetView) -> Composer {
+pub(super) fn warmed(view: &FleetView) -> Composer {
     let mut composer = Composer::new();
     for t_ms in (0..WARM_MS).step_by(200) {
         let input = ComposeInput {
@@ -126,7 +126,7 @@ fn warmed(view: &FleetView) -> Composer {
 }
 
 /// A fleet of `ships`.
-fn fleet(ships: Vec<Session>) -> FleetView {
+pub(super) fn fleet(ships: Vec<Session>) -> FleetView {
     FleetView {
         total: ships.len(),
         ships,

@@ -24,6 +24,7 @@ use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
+use crate::keeper_launch::Launcher;
 use crate::keeper_profile::{builtin_profile, install};
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
@@ -239,7 +240,15 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
     // and gives the reason.
     install(&profile, &paths, ctx.uid).ok();
-    let mut app = App::new(AppParts {
+    let launcher = Launcher {
+        paths: paths.clone(),
+        env: ctx.env.clone(),
+        uid: ctx.uid,
+        proc_exists,
+        exe: ctx.exe.clone(),
+        open_tab: ccworld_term::open_or_focus,
+    };
+    let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
         notifier: Notifier::new(started),
@@ -249,6 +258,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
+    let mut app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
@@ -261,6 +271,8 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     // Before a signal is passed on, which ends the process. A mark still being made is waited
     // for, so that it is not left behind.
     marking.join().ok();
+    // An attempt to open the keeper records this run too, so it ends before the record goes.
+    app.finish_keeper();
     quit(&state_dir, std::process::id());
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),

@@ -459,3 +459,42 @@ fn the_empty_fleet_row_is_filled_to_the_border() {
     }
     assert_eq!(ch_at(&grid, 135, 38), Some('│'));
 }
+
+#[test]
+fn the_help_line_shows_the_keeper_key() {
+    assert!(
+        KEYS_HINT.contains(" · L lighthouse · o keeper · "),
+        "{KEYS_HINT}"
+    );
+    assert!(row_text(&blocked_grid(), 39).contains("o keeper"));
+}
+
+#[test]
+fn the_lighthouse_panel_replaces_the_two_rows_of_an_empty_panel() {
+    let v = view_of(vec![blocked_session()]);
+    let mut grid = draw(&v, None, None, &[]);
+    let bottom = row_text(&grid, 39);
+    draw_lighthouse_panel(&mut grid);
+    let r37 = row_text(&grid, 37);
+    assert!(r37.starts_with("╭─ lighthouse ─"), "{r37}");
+    assert!(r37.ends_with("─╮"), "{r37}");
+    let r38 = row_text(&grid, 38);
+    assert!(
+        r38.starts_with("│ the keeper: a Claude Code session of its own  "),
+        "{r38}"
+    );
+    assert!(r38.ends_with("  Enter: open the keeper │"), "{r38}");
+    assert!(!r38.contains("no Claude Code sessions"), "{r38}");
+    assert_eq!(r38.chars().count(), 136);
+    assert_eq!(row_text(&grid, 39), bottom);
+}
+
+#[test]
+fn the_lighthouse_panel_needs_the_room_the_hud_needs() {
+    for (cols, rows, drawn) in [(40, 5, true), (39, 5, false), (40, 4, false)] {
+        let mut grid = TextGrid::new(cols, rows);
+        draw_lighthouse_panel(&mut grid);
+        let any = (0..cols).any(|c| (0..rows).any(|r| grid.get(c, r).is_some()));
+        assert_eq!(any, drawn, "{cols} x {rows}");
+    }
+}

@@ -15,6 +15,7 @@ pub mod geo;
 pub mod ice;
 pub mod layout;
 pub mod motion;
+pub mod pulse;
 pub mod rng;
 pub mod route;
 pub mod scene;
