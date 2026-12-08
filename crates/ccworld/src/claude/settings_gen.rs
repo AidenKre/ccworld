@@ -195,6 +195,13 @@ pub fn refused_argument(profile: &Profile) -> Option<&String> {
         .or_else(|| first_not_allowed(&profile.extra_args))
 }
 
+/// The notes file of `profile` that no rule can allow alone, for which [`generate`] refuses the
+/// profile; `None` with safety off. Looks for a directory at the path and reads nothing.
+pub fn refused_notes(profile: &Profile) -> Option<&Path> {
+    let notes = profile.notes.as_deref().filter(|_| profile.safety)?;
+    edit_rule(notes).is_none().then_some(notes)
+}
+
 /// The first of `args` that is neither an allowed flag nor the value of one. A flag that must
 /// have a value and has none is itself returned.
 ///

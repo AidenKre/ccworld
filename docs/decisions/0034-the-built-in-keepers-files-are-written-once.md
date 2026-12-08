@@ -16,7 +16,9 @@ nor its skills, and that a `--tools` list has to name `Skill` for skills to be u
 The built-in profile's directory is `keeper` in ccworld's configuration directory, and its notes
 file is `notes.md` there. ccworld carries `CLAUDE.md`, `notes.md` and the `brief` and `relay`
 skills inside the binary and, when it starts with the keeper in that directory, writes each one
-that has nothing at its path. What is there is never replaced or read. The instructions import no
+that has nothing at its path. What is there is never replaced or read, and a link where one of
+the directories below the keeper's belongs stops the writing. A `dir` in the settings that names
+this directory keeps the notes file, which 0031 drops for any other. The instructions import no
 file, so text the model wrote never becomes part of them (it is told to read the notes).
 
 The settings screen lays the settings file over this profile, so it shows what is launched.

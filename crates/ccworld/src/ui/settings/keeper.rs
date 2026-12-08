@@ -7,7 +7,7 @@
 use ccworld_term::Frame;
 
 use super::{INNER, LABEL_W, cells, left_truncate, put, shown_path};
-use crate::claude::settings_gen::{Profile, refused_argument};
+use crate::claude::settings_gen::{Profile, refused_argument, refused_notes};
 use crate::text::{clean, truncate, width};
 use crate::ui::text::Tone;
 
@@ -19,13 +19,18 @@ pub(super) const LINES: u16 = 7;
 const OFF: &str = "safety off: the keeper's sends are not asked about";
 /// What starts the note on a profile that is not launched while safety is on.
 const REFUSED: &str = "refused while safety is on: ";
+/// What follows [`REFUSED`] when the notes path is why.
+const NOTES: &str = "the notes file's path";
 /// The heading over the fields.
 const HEADING: &str = "keeper profile (change it in the file)";
 
 /// Draws the lines from (`col`, `row`), which is under the safety row.
 pub(super) fn draw(frame: &mut Frame, (col, row): (u16, u16), profile: &Profile, home: &str) {
     let note = if profile.safety {
-        refused_argument(profile).map(|arg| format!("{REFUSED}{}", clean(arg)))
+        refused_argument(profile)
+            .map(|arg| clean(arg))
+            .or_else(|| refused_notes(profile).map(|_| NOTES.to_string()))
+            .map(|why| format!("{REFUSED}{why}"))
     } else {
         Some(OFF.to_string())
     };
