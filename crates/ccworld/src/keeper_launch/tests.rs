@@ -294,7 +294,7 @@ fn a_built_in_directory_that_cannot_be_made_is_the_reason() {
     w.tmp.write("home/.config/ccworld/keeper", "a file");
     let words = w.refusal(&builtin_profile(&w.paths));
     assert!(
-        words.starts_with("cannot make the keeper's directory"),
+        words.starts_with("cannot write the keeper's files"),
         "{words}"
     );
 }

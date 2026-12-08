@@ -89,6 +89,8 @@ impl World {
     fn new() -> World {
         let dir = TempDir::new("commands");
         let uid = fs::metadata(dir.path()).unwrap().uid();
+        // A repository of its own, so that no rule file outside the test is looked at.
+        dir.write(".git/HEAD", "");
         World { dir, uid }
     }
 
@@ -409,6 +411,7 @@ fn run_drops_the_terminal_before_writing_an_error() {
     );
 }
 
+mod keeper;
 mod subcommands;
 
 #[test]

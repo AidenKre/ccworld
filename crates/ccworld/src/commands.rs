@@ -24,7 +24,7 @@ use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
-use crate::keeper_launch::builtin_profile;
+use crate::keeper_profile::{builtin_profile, install};
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
@@ -184,12 +184,12 @@ fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
 /// Records that this ccworld is running, which approvals the keeper saved depend on. On its
 /// own thread, because finding the start time asks `ps` and the first frame must not wait.
 ///
-/// A saved approval is removed from the rule file of `directory`, the keeper's, if that
-/// exists, and so again when ccworld quits. A directory chosen later is cleared when the
-/// keeper is launched.
+/// A saved approval is removed from the rule file of `directory`, the keeper's if that exists,
+/// and so again when ccworld quits. A directory chosen later is cleared when the keeper is
+/// launched.
 fn mark_running(
     state_dir: &Path,
-    directory: PathBuf,
+    directory: Option<PathBuf>,
     proc_exists: bool,
     ps: Option<PathBuf>,
     now_ms: u64,
@@ -197,10 +197,7 @@ fn mark_running(
     let state_dir = state_dir.to_path_buf();
     thread::spawn(move || {
         let probe = |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref());
-        // One that does not exist has had no keeper, and looking for its rule file would
-        // climb into whatever holds it.
-        let directories: Vec<PathBuf> =
-            Some(directory).filter(|d| d.is_dir()).into_iter().collect();
+        let directories: Vec<PathBuf> = directory.into_iter().collect();
         let pid = std::process::id();
         prepare(&state_dir, pid, &directories, now_ms, &probe);
     })
@@ -230,12 +227,18 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let started = (ctx.now_ms)();
     let date = program(&ctx.env, "date");
     let proc_exists = ctx.proc_exists;
-    let prefs = PrefsFile::load(paths.prefs_file());
-    let directory = prefs.keeper(&builtin_profile(&paths)).directory;
+    let prefs = PrefsFile::load(paths.prefs_file()).with_builtin(builtin_profile(&paths));
+    let profile = prefs.prefs().keeper;
+    // Looked for before the files are written: a directory made only now holds no approval,
+    // and looking for its rule file would climb into whatever holds it.
+    let saved_in = Some(profile.directory.clone()).filter(|d| d.is_dir());
     let ps = program(&ctx.env, "ps");
-    let marking = mark_running(&paths.state_dir, directory, proc_exists, ps, started);
+    let marking = mark_running(&paths.state_dir, saved_in, proc_exists, ps, started);
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
+    // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
+    // and gives the reason.
+    install(&profile, &paths, ctx.uid).ok();
     let mut app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,

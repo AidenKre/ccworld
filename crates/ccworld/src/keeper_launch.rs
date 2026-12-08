@@ -15,6 +15,7 @@ use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
 use crate::claude::settings_gen::run_record::prepare;
 use crate::claude::settings_gen::{Profile, generate};
 use crate::hook;
+use crate::keeper_profile::{builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
 use crate::sys::{ensure_private_dir, write_atomic};
@@ -42,12 +43,6 @@ const PASSED_ON: [&str; 4] = [
 /// ccworld resolved, however it did: a hook that looked elsewhere would find no record of
 /// this run and honour no saved approval.
 const STATE_DIR: &str = "CCWORLD_STATE_DIR";
-
-/// The profile used for each field the settings file does not give: its directory is
-/// `keeper` in ccworld's configuration directory (docs/decisions/0034).
-pub fn builtin_profile(paths: &Paths) -> Profile {
-    Profile::new(paths.config_dir.join("keeper"))
-}
 
 /// Focuses or opens a tab; [`ccworld_term::open_or_focus`] is the real one.
 pub type OpenTab<'a> = &'a dyn Fn(
@@ -98,10 +93,8 @@ impl Keeper<'_> {
         let program = |name| find_program(name, path, &|p| p.is_file());
         let claude = program("claude").ok_or("claude was not found on PATH")?;
         let directory = &profile.directory;
-        if *directory == builtin_profile(self.paths).directory {
-            ensure_private_dir(directory, self.uid)
-                .map_err(|e| format!("cannot make the keeper's directory: {e}"))?;
-        }
+        install(profile, self.paths, self.uid)
+            .map_err(|e| format!("cannot write the keeper's files: {e}"))?;
         // The terminal would start the tab somewhere else, and the approval would be saved
         // where nothing looks for it.
         if !(directory.is_absolute() && directory.is_dir()) {

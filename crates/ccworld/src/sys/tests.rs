@@ -423,3 +423,25 @@ fn open_regular_is_an_error_for_a_symlink_loop() {
     symlink(&a, &a).unwrap();
     assert!(open_regular(&a).is_err());
 }
+
+#[test]
+fn default_profile_create_once_never_replaces_what_is_there() {
+    let dir = TempDir::new("create-once");
+    let file = dir.path().join("f");
+    assert!(create_once(&file, b"first", 0o640).unwrap());
+    assert_eq!(fs::read(&file).unwrap(), b"first");
+    let mode = fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    assert!(!create_once(&file, b"second", 0o600).unwrap());
+    assert_eq!(fs::read(&file).unwrap(), b"first");
+    // Neither call leaves its temp file behind.
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn default_profile_create_once_reports_what_it_cannot_write() {
+    let dir = TempDir::new("create-once-err");
+    let missing = dir.path().join("none/f");
+    assert!(create_once(&missing, b"x", 0o600).is_err());
+    assert!(create_once(Path::new("/"), b"x", 0o600).is_err());
+}
