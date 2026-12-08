@@ -5,8 +5,30 @@ use super::*;
 use crate::testutil::TempDir;
 use std::cell::RefCell;
 use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+
+/// A directory directly under `/tmp`, removed on drop. The built-in keeper's notes file may
+/// not lie under `.claude`, and the temp directory of a mutation run does.
+struct Outside(PathBuf);
+
+impl Outside {
+    fn new(tag: &str) -> Outside {
+        let path = PathBuf::from(format!("/tmp/ccw-keeper-{}-{tag}", std::process::id()));
+        fs::remove_dir_all(&path).ok();
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        builder.create(path.join(".git")).unwrap();
+        Outside(path)
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
+}
 
 const ALLOW: &str = r#"{"permissions":{"allow":["SendMessage","Read"]}}"#;
 const NOW: u64 = 1_700_000_000_000;
@@ -83,6 +105,13 @@ impl World {
 
     fn settings(&self) -> PathBuf {
         self.paths.state_dir.join("keeper-settings.json")
+    }
+
+    /// Why `profile` is not launched, after another launch may have left a settings file.
+    fn refusal_words(&self, profile: &Profile) -> String {
+        let (result, program) = self.open(profile);
+        assert_eq!(program, None);
+        result.unwrap_err().to_string()
     }
 
     fn refusal(&self, profile: &Profile) -> String {
@@ -276,20 +305,145 @@ fn what_cannot_be_launched_is_refused_in_words() {
     assert_eq!(w.refusal(&w.profile()), "claude was not found on PATH");
 }
 
-#[test]
-fn the_built_in_directory_is_made_on_the_first_launch() {
-    let w = World::new();
+/// A world whose built-in keeper lies in `outside`.
+fn built_in(outside: &Outside) -> (World, Profile) {
+    let mut w = World::new();
+    w.env
+        .insert("CCWORLD_CONFIG_DIR".to_string(), text(&outside.0));
+    w.paths = Paths::from_env(&w.env).unwrap();
     let profile = builtin_profile(&w.paths);
-    assert_eq!(profile.directory, w.paths.config_dir.join("keeper"));
+    (w, profile)
+}
+
+/// The one system prompt addition among the arguments.
+fn told(program: &TabProgram) -> Option<String> {
+    let all: Vec<&str> = program
+        .args
+        .iter()
+        .filter_map(|a| a.to_str())
+        .filter(|a| a.starts_with("--append-system-prompt"))
+        .collect();
+    assert!(all.len() <= 1, "{all:?}");
+    all.first().map(|a| {
+        a.strip_prefix("--append-system-prompt=")
+            .unwrap()
+            .to_string()
+    })
+}
+
+#[test]
+fn a_safe_built_in_keeper_is_told_its_instructions_and_skills() {
+    let outside = Outside::new("told");
+    let (w, profile) = built_in(&outside);
     assert!(!profile.directory.exists());
     let program = w.open(&profile).1.unwrap();
     assert_eq!(program.directory, profile.directory);
     let mode = fs::metadata(&profile.directory).unwrap().mode();
     assert_eq!(mode & 0o777, 0o700);
+    let read = |name: &str| fs::read_to_string(profile.directory.join(name)).unwrap();
+    let want = [
+        read("CLAUDE.md"),
+        read(".claude/skills/brief/SKILL.md"),
+        read(".claude/skills/relay/SKILL.md"),
+    ]
+    .join("\n\n");
+    assert_eq!(told(&program), Some(want));
+    // No tool or settings source comes with it.
+    let after = |flag: &str| {
+        let at = program.args.iter().position(|a| a == flag).unwrap();
+        program.args[at + 1].clone()
+    };
+    assert_eq!(after("--setting-sources"), "");
+    assert_eq!(after("--tools"), "SendMessage,ListAgents,Read,Edit");
 }
 
 #[test]
-fn a_built_in_directory_that_cannot_be_made_is_the_reason() {
+fn a_missing_skill_is_left_out_but_unreadable_instructions_stop_the_launch() {
+    let outside = Outside::new("unread");
+    let (w, profile) = built_in(&outside);
+    w.open(&profile).1.unwrap();
+    let skills = profile.directory.join(".claude/skills");
+    fs::remove_dir_all(&skills).unwrap();
+    // A file where the skills' directory belongs: they cannot be written again.
+    fs::write(&skills, "").unwrap();
+    assert!(
+        w.open(&profile)
+            .0
+            .unwrap_err()
+            .to_string()
+            .starts_with("cannot write the keeper's files")
+    );
+    fs::remove_file(&skills).unwrap();
+    let claude = profile.directory.join("CLAUDE.md");
+    fs::remove_file(&claude).unwrap();
+    fs::create_dir(&claude).unwrap();
+    let words = w.open(&profile).0.unwrap_err().to_string();
+    assert_eq!(words, format!("cannot read {}", claude.display()));
+    assert_eq!(
+        instructions(&w.tmp.path().join("none"), true),
+        Err(format!(
+            "cannot read {}",
+            w.tmp.path().join("none/CLAUDE.md").display()
+        ))
+    );
+    w.tmp.write("some/CLAUDE.md", "rules");
+    assert_eq!(
+        instructions(&w.tmp.path().join("some"), true),
+        Ok(Some("rules".to_string()))
+    );
+}
+
+#[test]
+fn a_directory_of_the_users_own_gives_its_instructions_if_it_has_any() {
+    let w = World::new();
+    let profile = w.profile();
+    assert_eq!(told(&w.open(&profile).1.unwrap()), None);
+    // Its skills are not the built-in ones and are not handed over.
+    w.tmp.write("work/.claude/skills/brief/SKILL.md", "theirs");
+    w.tmp.write("work/CLAUDE.md", "- be brief");
+    assert_eq!(
+        told(&w.open(&profile).1.unwrap()),
+        Some("- be brief".to_string())
+    );
+    w.tmp.write("work/CLAUDE.md", &"x".repeat(40_000));
+    assert!(w.refusal_words(&profile).starts_with("cannot read "));
+}
+
+#[test]
+fn the_users_own_additions_are_joined_to_the_instructions_not_over_them() {
+    let w = World::new();
+    let mut profile = w.profile();
+    w.tmp.write("work/CLAUDE.md", "rules");
+    profile.extra_args = [
+        "--append-system-prompt",
+        "one",
+        "--verbose",
+        "--append-system-prompt=two",
+    ]
+    .map(String::from)
+    .to_vec();
+    let program = w.open(&profile).1.unwrap();
+    assert_eq!(told(&program), Some("rules\n\none\n\ntwo".to_string()));
+    assert!(program.args.iter().any(|a| a == "--verbose"));
+    assert!(!program.args.iter().any(|a| a == "one"));
+    profile.extra_args = vec!["--append-system-prompt".to_string()];
+    assert_eq!(
+        w.refusal_words(&profile),
+        "--append-system-prompt is not allowed while the keeper's safety is on"
+    );
+}
+
+#[test]
+fn without_safety_nothing_is_added_to_the_prompt() {
+    let w = World::new();
+    let mut profile = w.profile();
+    profile.safety = false;
+    w.tmp.write("work/CLAUDE.md", "rules");
+    assert_eq!(told(&w.open(&profile).1.unwrap()), None);
+}
+
+#[test]
+fn built_in_files_that_cannot_be_written_are_the_reason() {
     let w = World::new();
     w.tmp.write("home/.config/ccworld/keeper", "a file");
     let words = w.refusal(&builtin_profile(&w.paths));

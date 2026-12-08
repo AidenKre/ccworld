@@ -1,5 +1,6 @@
-//! Opening the keeper: the built-in profile's directory, and what is done before a launch,
-//! which is clearing saved approvals, writing the settings file and naming the program.
+//! Opening the keeper: what is done before a launch, which is writing the built-in files,
+//! handing a safe keeper its instructions, clearing saved approvals, writing the settings file
+//! and naming the program.
 //!
 //! Must not know: which terminal this is or how it is commanded, what the hook commands do,
 //! or how the keeper is drawn.
@@ -18,7 +19,7 @@ use crate::hook;
 use crate::keeper_profile::{builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
-use crate::sys::{ensure_private_dir, write_atomic};
+use crate::sys::{ensure_private_dir, read_capped, write_atomic};
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,21 @@ const PASSED_ON: [&str; 4] = [
 /// ccworld resolved, however it did: a hook that looked elsewhere would find no record of
 /// this run and honour no saved approval.
 const STATE_DIR: &str = "CCWORLD_STATE_DIR";
+
+/// The file in the keeper's directory that holds its instructions.
+const INSTRUCTIONS: &str = "CLAUDE.md";
+
+/// The built-in keeper's skills, which a safe launch hands over with its instructions.
+const SKILLS: [&str; 2] = [
+    ".claude/skills/brief/SKILL.md",
+    ".claude/skills/relay/SKILL.md",
+];
+
+/// The most bytes of one such file: it travels as an argument of the launch.
+const MAX_TEXT: u64 = 32 << 10;
+
+/// The flag that adds text to the system prompt.
+const APPEND: &str = "--append-system-prompt";
 
 /// Focuses or opens a tab; [`ccworld_term::open_or_focus`] is the real one.
 pub type OpenTab<'a> = &'a dyn Fn(
@@ -72,8 +88,10 @@ impl Keeper<'_> {
     ///
     /// A launch first removes a saved approval this ccworld run has not cleared; with safety
     /// on, nothing is launched if that fails. Focusing does none of this, so a profile changed
-    /// since the keeper started applies from its next start. `profile` comes from
-    /// [`PrefsFile::keeper`](crate::prefs::PrefsFile::keeper) over [`builtin_profile`].
+    /// since the keeper started applies from its next start. A safe launch gives the
+    /// instructions in the profile's directory as appended system prompt (docs/decisions/0035).
+    /// `profile` comes from [`PrefsFile::keeper`](crate::prefs::PrefsFile::keeper) over
+    /// [`builtin_profile`].
     pub fn open_or_focus(&self, profile: &Profile, now_ms: u64) -> Result<Outcome, Reason> {
         let state_dir = &self.paths.state_dir;
         ensure_private_dir(state_dir, self.uid)
@@ -102,7 +120,14 @@ impl Keeper<'_> {
             return Err(format!("the keeper's directory does not exist: {shown}"));
         }
         let hooks = hook::keeper::commands(self.exe, directory)?;
-        let launch = generate(profile, &hooks).map_err(|refused| refused.to_string())?;
+        let mut told = profile.clone();
+        if profile.safety {
+            let builtin = *directory == builtin_profile(self.paths).directory;
+            if let Some(text) = instructions(directory, builtin)? {
+                told.extra_args = appended(&profile.extra_args, text);
+            }
+        }
+        let launch = generate(&told, &hooks).map_err(|refused| refused.to_string())?;
         let (state_dir, ps) = (&self.paths.state_dir, program("ps"));
         let probe =
             |pids: &[u32], now_s| probe_starts(pids, now_s, self.proc_exists, ps.as_deref());
@@ -139,6 +164,51 @@ impl Keeper<'_> {
             env,
         })
     }
+}
+
+/// What a safe keeper started in `directory` is told: its instructions, and for the built-in
+/// one its skills. A missing file is left out, except the built-in instructions; those, and a
+/// file that is there and cannot be read, are an `Err` in plain words.
+fn instructions(directory: &Path, builtin: bool) -> Result<Option<String>, String> {
+    let skills: &[&str] = if builtin { &SKILLS } else { &[] };
+    let mut texts = Vec::new();
+    for name in std::iter::once(&INSTRUCTIONS).chain(skills) {
+        let file = directory.join(name);
+        let unread = || format!("cannot read {}", file.display());
+        match read_capped(&file, MAX_TEXT).map_err(|_| unread())? {
+            Some(text) => texts.push(text),
+            None if file.symlink_metadata().is_ok() || (builtin && *name == INSTRUCTIONS) => {
+                return Err(unread());
+            }
+            None => {}
+        }
+    }
+    Ok((!texts.is_empty()).then(|| texts.join("\n\n")))
+}
+
+/// `args` with `text` and every system prompt addition of theirs joined into one, at the end:
+/// of two flags Claude Code would keep only the last. A flag without a value stays, to be
+/// refused. The `=` form takes a text that starts with `-`.
+fn appended(args: &[String], mut text: String) -> Vec<String> {
+    let mut kept = Vec::new();
+    let mut rest = args.iter().peekable();
+    while let Some(arg) = rest.next() {
+        let value = if arg == APPEND {
+            rest.next_if(|next| !next.starts_with('-'))
+                .map(String::as_str)
+        } else {
+            arg.strip_prefix(APPEND).and_then(|a| a.strip_prefix('='))
+        };
+        match value {
+            Some(value) => {
+                text.push_str("\n\n");
+                text.push_str(value);
+            }
+            None => kept.push(arg.clone()),
+        }
+    }
+    kept.push(format!("{APPEND}={text}"));
+    kept
 }
 
 /// A session id no other session has: a random UUID.
