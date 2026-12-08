@@ -2,6 +2,8 @@
 //!
 //! Must not know: rendering.
 
+use std::path::PathBuf;
+
 /// What the command line asked ccworld to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -9,6 +11,8 @@ pub enum Command {
     Run,
     /// Record one Claude hook event from standard input.
     Hook,
+    /// Run one of the keeper's hooks on a payload from standard input.
+    KeeperHook(KeeperHook),
     /// Print the status line, wrapping the original status line command if given.
     Statusline {
         /// The command that was configured before ccworld, if any.
@@ -36,11 +40,41 @@ pub enum Command {
     Help,
 }
 
+/// Which of the keeper's hooks to run (docs/decisions/0032).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeeperHook {
+    /// `PermissionRequest`: allow a send whose approval was saved.
+    Approval {
+        /// Where the keeper was started.
+        directory: PathBuf,
+    },
+    /// `UserPromptSubmit`: give the status of the sessions.
+    Status,
+    /// `PostToolUse`: record what was sent.
+    Sent,
+    /// Arguments that name none of these: nothing is done.
+    Unknown,
+}
+
+/// The hook named by what follows `keeper-hook`. Never an error: the command must exit 0
+/// whatever it is given.
+pub fn keeper_hook(rest: &[String]) -> KeeperHook {
+    match rest {
+        [name, directory] if name == "approval" => KeeperHook::Approval {
+            directory: PathBuf::from(directory),
+        },
+        [name] if name == "status" => KeeperHook::Status,
+        [name] if name == "sent" => KeeperHook::Sent,
+        _ => KeeperHook::Unknown,
+    }
+}
+
 /// One line per command, plain words, at most 100 columns each.
 pub const USAGE: &str = "\
 usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
   ccworld hook                  record a Claude hook event read from standard input
+  ccworld keeper-hook WHICH     run a keeper hook: approval DIR, status or sent
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
   ccworld status --json         print the live sessions and their state as JSON
@@ -141,7 +175,8 @@ fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, USAGE, parse};
+    use super::{Command, KeeperHook, USAGE, keeper_hook, parse};
+    use std::path::PathBuf;
 
     fn p(args: &[&str]) -> Result<Command, String> {
         let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
@@ -159,6 +194,32 @@ mod tests {
         assert_eq!(p(&["run"]), Ok(Command::Run));
         assert!(p(&["run", "x"]).is_err());
         assert_eq!(p(&["hook"]), Ok(Command::Hook));
+    }
+
+    #[test]
+    fn keeper_hook_names_its_three_hooks_and_nothing_else() {
+        let k = |args: &[&str]| {
+            let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+            keeper_hook(&owned)
+        };
+        let directory = PathBuf::from("/work/keeper");
+        assert_eq!(
+            k(&["approval", "/work/keeper"]),
+            KeeperHook::Approval { directory }
+        );
+        assert_eq!(k(&["status"]), KeeperHook::Status);
+        assert_eq!(k(&["sent"]), KeeperHook::Sent);
+        for bad in [
+            &[][..],
+            &["approval"],
+            &["approval", "/a", "/b"],
+            &["status", "x"],
+            &["sent", "x"],
+            &["other"],
+            &["other", "/a"],
+        ] {
+            assert_eq!(k(bad), KeeperHook::Unknown, "{bad:?}");
+        }
     }
 
     #[test]
@@ -252,6 +313,7 @@ mod tests {
         for word in [
             "run",
             "hook",
+            "keeper-hook",
             "statusline",
             "setup",
             "status --json",

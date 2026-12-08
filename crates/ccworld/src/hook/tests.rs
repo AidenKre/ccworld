@@ -443,6 +443,7 @@ fn a_non_array_background_tasks_counts_as_none() {
     assert_eq!(read(text).background_tasks, 0);
 }
 
+mod peer;
 mod run;
 mod summaries;
 

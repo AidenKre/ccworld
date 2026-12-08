@@ -5,6 +5,7 @@
 
 pub mod compact;
 pub mod hook_input;
+pub mod keeper_hook;
 pub mod sessions;
 pub mod settings;
 pub mod settings_gen;

@@ -10,6 +10,9 @@ use ccworld_json::{Value, parse};
 use crate::events::{EventLine, MAX_TRANSCRIPT, is_token, valid_session_id};
 use crate::text::clean;
 
+/// The `source` of a prompt that another session sent.
+pub const PEER_SOURCE: &str = "peer";
+
 /// Whether `text` is JSON the parser accepts, whatever it says.
 #[must_use]
 pub fn is_json(text: &str) -> bool {
@@ -22,10 +25,12 @@ pub fn is_json(text: &str) -> bool {
 /// once cleaned and a `session_id` that passes [`valid_session_id`]. Large bodies (the
 /// prompt, `tool_input`, `last_assistant_message`, `compact_summary`) are never kept: only
 /// [`summarize_tool`]'s line, or a notification's `message`, or a failure's
-/// `error_details`, becomes `detail`. Every string kept has been through [`clean`] except
-/// `transcript_path`, which is kept exactly as sent (emoji and combining marks included) or
-/// dropped when it holds a control character or has more than [`MAX_TRANSCRIPT`] chars; it
-/// names a file, so it is never altered or cut, and never drawn.
+/// `error_details`, becomes `detail`. A `UserPromptSubmit` whose prompt is a message from
+/// another session is given `source` [`PEER_SOURCE`], with the sender's name as `detail` and
+/// its mode as `note`; the message itself is not kept. Every string kept has been through
+/// [`clean`] except `transcript_path`, which is kept exactly as sent (emoji and combining marks
+/// included) or dropped when it holds a control character or has more than [`MAX_TRANSCRIPT`]
+/// chars; it names a file, so it is never altered or cut, and never drawn.
 #[must_use]
 pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
     let root = parse(text).ok()?;
@@ -44,7 +49,7 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         .get("background_tasks")
         .and_then(Value::as_array)
         .map_or(0, |tasks| u32::try_from(tasks.len()).unwrap_or(u32::MAX));
-    Some(EventLine {
+    let mut line = EventLine {
         ts_ms: now_ms,
         seq: 0,
         event,
@@ -66,6 +71,49 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
                 path.chars().count() <= MAX_TRANSCRIPT && !path.chars().any(char::is_control)
             })
             .map(str::to_string),
+    };
+    let peer = (line.event == "UserPromptSubmit")
+        .then(|| root.get("prompt").and_then(Value::as_str))
+        .flatten()
+        .and_then(peer_sender);
+    if let Some(sender) = peer {
+        line.source = Some(PEER_SOURCE.to_string());
+        line.detail = sender.name;
+        line.note = sender.mode;
+    }
+    Some(line)
+}
+
+/// Who sent a message that arrived as a prompt.
+struct Sender {
+    name: Option<String>,
+    mode: Option<String>,
+}
+
+/// The sender, if `prompt` is wrapped as Claude Code wraps another session's message:
+/// `<cross-session-message from-name=".." from-mode="..">`, the text, and the closing tag.
+/// A prompt that only mentions the tag is not one.
+fn peer_sender(prompt: &str) -> Option<Sender> {
+    let rest = prompt.strip_prefix("<cross-session-message")?;
+    if !rest.starts_with([' ', '\t', '>'])
+        || !prompt.trim_end().ends_with("</cross-session-message>")
+    {
+        return None;
+    }
+    // No value holds a `>`, so the opening tag ends at the first one and the text, which may
+    // look like attributes, is never searched.
+    let (tag, _) = rest.split_once('>')?;
+    if tag.contains('\n') {
+        return None;
+    }
+    let value = |name: &str| {
+        let (_, after) = tag.split_once(&format!(" {name}=\""))?;
+        let (value, _) = after.split_once('"')?;
+        Some(clean(value)).filter(|value| !value.is_empty())
+    };
+    Some(Sender {
+        name: value("from-name"),
+        mode: value("from-mode"),
     })
 }
 
