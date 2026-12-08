@@ -4,9 +4,9 @@
 //! Must not know: how the keeper is started, the terminal, or ccworld's settings file.
 
 use std::fs;
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::claude::settings_gen::Profile;
 use crate::paths::Paths;
@@ -45,6 +45,8 @@ pub fn builtin_profile(paths: &Paths) -> Profile {
 /// and writes each shipped file that has nothing at its path. Whatever is there already, an
 /// edited file or a link, is left as it is. A directory of the user's own is not touched.
 ///
+/// A link where a directory below the keeper's belongs is an `Err`: the files there would be
+/// wherever it points, among the user's own skills for one.
 /// Returns the files written. `Err` when the directory cannot be used or a file cannot be
 /// written; the files written before that stay.
 pub fn install(profile: &Profile, paths: &Paths, uid: u32) -> io::Result<Vec<PathBuf>> {
@@ -55,22 +57,36 @@ pub fn install(profile: &Profile, paths: &Paths, uid: u32) -> io::Result<Vec<Pat
     }
     ensure_private_dir(&directory, uid)?;
     for (name, text) in FILES {
+        make_parents(&directory, Path::new(name))?;
         let file = directory.join(name);
         // Looked for first, so that a start with every file in place writes and syncs nothing.
         if fs::symlink_metadata(&file).is_ok() {
             continue;
-        }
-        if let Some(parent) = file.parent() {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(parent)?;
         }
         if create_once(&file, text.as_bytes(), 0o600)? {
             written.push(file);
         }
     }
     Ok(written)
+}
+
+/// Makes each directory of `file`'s path below `root`, one at a time so that each is seen to
+/// be a directory and not a link before anything is made or looked for under it.
+fn make_parents(root: &Path, file: &Path) -> io::Result<()> {
+    let mut directory = root.to_path_buf();
+    for part in file.parent().into_iter().flat_map(Path::components) {
+        directory.push(part);
+        match fs::DirBuilder::new().mode(0o700).create(&directory) {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        if !fs::symlink_metadata(&directory)?.is_dir() {
+            let shown = directory.display();
+            let message = format!("{shown} is a link or a file, not a directory");
+            return Err(io::Error::new(ErrorKind::InvalidInput, message));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -225,8 +225,8 @@ impl PrefsFile {
     }
 
     /// The keeper's launch profile: `builtin`, with every field the file's `keeper` object
-    /// gives a usable value for laid over it. A directory from the file drops the notes file
-    /// of `builtin`. A missing or damaged file is `builtin`.
+    /// gives a usable value for laid over it. Another directory from the file drops the notes
+    /// file of `builtin`. A missing or damaged file is `builtin`.
     pub fn keeper(&self, builtin: &Profile) -> Profile {
         keeper::read(self.raw.as_ref(), builtin)
     }

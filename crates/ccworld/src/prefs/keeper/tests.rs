@@ -227,6 +227,11 @@ fn default_profile_stays_under_the_file_and_only_changed_fields_are_saved() {
     let mut file = PrefsFile::load(path.clone()).with_builtin(builtin());
     let mut prefs = file.prefs();
     assert_eq!(prefs.keeper, file.keeper(&builtin()));
+    let opus = Profile {
+        model: "opus".to_string(),
+        ..builtin()
+    };
+    assert_eq!(prefs.keeper, opus);
     prefs.keeper.safety = false;
     file.set(&prefs, uid(&dir)).unwrap();
     assert_eq!(
@@ -234,4 +239,15 @@ fn default_profile_stays_under_the_file_and_only_changed_fields_are_saved() {
         r#"{"keeper":{"model":"opus","safety":false}}"#
     );
     assert_eq!(file.prefs(), prefs);
+}
+
+#[test]
+fn default_profile_keeps_its_notes_when_the_settings_name_its_own_directory() {
+    let dir = TempDir::new("keeper-same-dir");
+    for named in ["/srv/builtin", "/srv/builtin/"] {
+        let path = dir.write("s.json", &format!(r#"{{"keeper":{{"dir":"{named}"}}}}"#));
+        let file = PrefsFile::load(path).with_builtin(builtin());
+        assert_eq!(file.keeper(&builtin()), builtin(), "{named}");
+        assert_eq!(file.prefs().keeper, builtin(), "{named}");
+    }
 }
