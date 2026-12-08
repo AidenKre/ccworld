@@ -1,0 +1,254 @@
+//! Opening the keeper: what is done before a launch, which is writing the built-in files,
+//! handing a safe keeper its instructions, clearing saved approvals, writing the settings file
+//! and naming the program.
+//!
+//! Must not know: which terminal this is or how it is commanded, what the hook commands do,
+//! or how the keeper is drawn.
+
+use std::collections::BTreeMap;
+use std::collections::hash_map::RandomState;
+use std::ffi::OsString;
+use std::hash::{BuildHasher, Hasher};
+use std::path::Path;
+
+use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
+
+use crate::claude::settings_gen::run_record::prepare;
+use crate::claude::settings_gen::{Profile, generate};
+use crate::hook;
+use crate::keeper_profile::{SHIPPED_INSTRUCTIONS, builtin_profile, install};
+use crate::paths::Paths;
+use crate::procs::probe_starts;
+use crate::sys::{ensure_private_dir, read_capped, write_atomic};
+
+mod launcher;
+#[cfg(test)]
+mod tests;
+
+pub use launcher::{Launcher, TabFn};
+
+/// The user variable that marks the keeper's tab.
+const MARK: &str = "ccworld_keeper";
+
+/// The settings file the keeper is started with, in the state directory.
+const SETTINGS: &str = "keeper-settings.json";
+
+/// The variables of ccworld's own environment the keeper's tab is given as they are, since a
+/// new tab has the terminal's: where programs are, and where Claude Code and ccworld keep
+/// their configuration.
+const PASSED_ON: [&str; 4] = [
+    "PATH",
+    "CLAUDE_CONFIG_DIR",
+    "CCWORLD_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+];
+
+/// Where the keeper's hooks look for ccworld's state. The tab is given the directory this
+/// ccworld resolved, however it did: a hook that looked elsewhere would find no record of
+/// this run and honour no saved approval.
+const STATE_DIR: &str = "CCWORLD_STATE_DIR";
+
+/// The file in the keeper's directory that holds its instructions.
+const INSTRUCTIONS: &str = "CLAUDE.md";
+
+/// The built-in keeper's skills, which a safe launch hands over with its instructions.
+const SKILLS: [&str; 2] = [
+    ".claude/skills/brief/SKILL.md",
+    ".claude/skills/relay/SKILL.md",
+];
+
+/// The most bytes of one such file: it travels as an argument of the launch.
+const MAX_TEXT: u64 = 32 << 10;
+
+/// The most bytes of the joined addition, flag and all. A launch reaches the terminal as one
+/// message of limited size, and this leaves room in it for escaping, the other arguments and
+/// the environment.
+const MAX_APPEND: usize = 48 << 10;
+
+/// The flag that adds text to the system prompt.
+const APPEND: &str = "--append-system-prompt";
+
+/// What an attempt to open the keeper came to.
+pub type Answer = Result<Outcome, Reason>;
+
+/// Focuses or opens a tab; [`ccworld_term::open_or_focus`] is the real one.
+pub type OpenTab<'a> = &'a dyn Fn(
+    &TabRequest,
+    &mut dyn FnMut() -> Result<TabProgram, String>,
+) -> Result<Outcome, Reason>;
+
+/// What opening the keeper needs from the running ccworld.
+pub struct Keeper<'a> {
+    /// ccworld's directories.
+    pub paths: &'a Paths,
+    /// The process environment.
+    pub env: &'a BTreeMap<String, String>,
+    /// The user id this process runs as.
+    pub uid: u32,
+    /// Whether `/proc` answers process questions.
+    pub proc_exists: bool,
+    /// The running ccworld, which the keeper's hooks run.
+    pub exe: &'a Path,
+    /// Focuses or opens the tab.
+    pub open_tab: OpenTab<'a>,
+}
+
+impl Keeper<'_> {
+    /// Focuses the keeper's tab if its session is alive, else starts `claude` as `profile`
+    /// says in a new one.
+    ///
+    /// A launch first removes a saved approval this ccworld run has not cleared; with safety
+    /// on, nothing is launched if that fails. Focusing does none of this, so a profile changed
+    /// since the keeper started applies from its next start. A safe launch gives the
+    /// instructions in the profile's directory as appended system prompt (docs/decisions/0035).
+    /// `profile` comes from [`PrefsFile::keeper`](crate::prefs::PrefsFile::keeper) over
+    /// [`builtin_profile`].
+    pub fn open_or_focus(&self, profile: &Profile, now_ms: u64) -> Result<Outcome, Reason> {
+        let state_dir = &self.paths.state_dir;
+        ensure_private_dir(state_dir, self.uid)
+            .map_err(|e| Reason::Refused(format!("will not use the state directory: {e}")))?;
+        let request = TabRequest {
+            env: self.env,
+            own_uid: self.uid,
+            state_dir,
+            mark: MARK,
+        };
+        (self.open_tab)(&request, &mut || self.program(profile, now_ms))
+    }
+
+    /// What to start, with everything a launch needs done; `Err` in plain words.
+    fn program(&self, profile: &Profile, now_ms: u64) -> Result<TabProgram, String> {
+        let path = self.env.get("PATH").map(String::as_str);
+        let program = |name| find_program(name, path, &|p| p.is_file());
+        let claude = program("claude").ok_or("claude was not found on PATH")?;
+        let directory = &profile.directory;
+        install(profile, self.paths, self.uid)
+            .map_err(|e| format!("cannot write the keeper's files: {e}"))?;
+        // The terminal would start the tab somewhere else, and the approval would be saved
+        // where nothing looks for it.
+        if !(directory.is_absolute() && directory.is_dir()) {
+            let shown = directory.display();
+            return Err(format!("the keeper's directory does not exist: {shown}"));
+        }
+        let hooks = hook::keeper::commands(self.exe, directory)?;
+        let mut told = profile.clone();
+        if profile.safety {
+            let builtin = *directory == builtin_profile(self.paths).directory;
+            let text = instructions(directory, builtin)?;
+            told.extra_args = appended(&profile.extra_args, text)?;
+        }
+        let launch = generate(&told, &hooks).map_err(|refused| refused.to_string())?;
+        let (state_dir, ps) = (&self.paths.state_dir, program("ps"));
+        let probe =
+            |pids: &[u32], now_s| probe_starts(pids, now_s, self.proc_exists, ps.as_deref());
+        let directories = std::slice::from_ref(directory);
+        let prepared = prepare(state_dir, std::process::id(), directories, now_ms, &probe);
+        if profile.safety {
+            for rule in prepared.rules {
+                rule.result.map_err(|e| {
+                    let file = rule.file.display();
+                    format!("cannot clear the saved approval in {file}: {e}")
+                })?;
+            }
+        }
+        let settings = state_dir.join(SETTINGS);
+        write_atomic(&settings, launch.settings.as_bytes(), 0o600)
+            .map_err(|e| format!("cannot write the keeper's settings: {e}"))?;
+        let session = new_session_id();
+        let mut args = launch.command_args(&settings);
+        // Ahead of the profile's extra arguments, after which `--` would make it text.
+        args.splice(2..2, ["--session-id", &session].map(OsString::from));
+        let mut env: Vec<(String, String)> = PASSED_ON
+            .iter()
+            .filter_map(|&name| Some((name.to_string(), self.env.get(name)?.clone())))
+            .collect();
+        let state = state_dir
+            .to_str()
+            .ok_or("the state directory's path is not UTF-8")?;
+        env.push((STATE_DIR.to_string(), state.to_string()));
+        Ok(TabProgram {
+            session,
+            program: claude,
+            args,
+            directory: directory.clone(),
+            env,
+        })
+    }
+}
+
+/// What a safe keeper started in `directory` is told: its instructions, and for the built-in
+/// one its skills. Instructions that are missing or blank are the shipped ones, and a missing
+/// skill is left out. A file that is there and cannot be read is an `Err` in plain words.
+fn instructions(directory: &Path, builtin: bool) -> Result<String, String> {
+    let skills: &[&str] = if builtin { &SKILLS } else { &[] };
+    let mut texts = Vec::new();
+    for name in std::iter::once(&INSTRUCTIONS).chain(skills) {
+        let file = directory.join(name);
+        let unread = || format!("cannot read {}", file.display());
+        let found = read_capped(&file, MAX_TEXT).map_err(|_| unread())?;
+        if found.is_none() && file.symlink_metadata().is_ok() {
+            return Err(unread());
+        }
+        if *name == INSTRUCTIONS {
+            let own = found.filter(|text| !text.trim().is_empty());
+            texts.push(own.unwrap_or_else(|| SHIPPED_INSTRUCTIONS.to_string()));
+        } else {
+            texts.extend(found);
+        }
+    }
+    Ok(texts.join("\n\n"))
+}
+
+/// `args` with `text` and every system prompt addition of theirs joined into one, at the end:
+/// of two flags Claude Code would keep only the last. A flag without a value stays, to be
+/// refused. The `=` form takes a text that starts with `-`. `Err` in plain words if the joined
+/// argument is over [`MAX_APPEND`].
+fn appended(args: &[String], mut text: String) -> Result<Vec<String>, String> {
+    let mut kept = Vec::new();
+    let mut rest = args.iter().peekable();
+    while let Some(arg) = rest.next() {
+        let value = if arg == APPEND {
+            rest.next_if(|next| !next.starts_with('-'))
+                .map(String::as_str)
+        } else {
+            arg.strip_prefix(APPEND).and_then(|a| a.strip_prefix('='))
+        };
+        match value {
+            Some(value) => {
+                text.push_str("\n\n");
+                text.push_str(value);
+            }
+            None => kept.push(arg.clone()),
+        }
+    }
+    let joined = format!("{APPEND}={text}");
+    if joined.len() > MAX_APPEND {
+        let kib = MAX_APPEND >> 10;
+        return Err(format!(
+            "the keeper's instructions and {APPEND} come to over {kib} KiB"
+        ));
+    }
+    kept.push(joined);
+    Ok(kept)
+}
+
+/// A session id no other session has: a random UUID.
+fn new_session_id() -> String {
+    // Each `RandomState` has keys of its own, drawn from the system's randomness.
+    let half = || RandomState::new().build_hasher().finish();
+    uuid_v4(half(), half())
+}
+
+/// The version 4 UUID made of the bits of `high` and `low`, less the six that say what it is.
+fn uuid_v4(high: u64, low: u64) -> String {
+    let high = (high & 0xffff_ffff_ffff_0fff) + 0x4000;
+    let low = (low & 0x3fff_ffff_ffff_ffff) + 0x8000_0000_0000_0000;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        high >> 32,
+        (high >> 16) & 0xffff,
+        high & 0xffff,
+        low >> 48,
+        low & 0xffff_ffff_ffff
+    )
+}

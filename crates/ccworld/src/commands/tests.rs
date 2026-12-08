@@ -89,6 +89,8 @@ impl World {
     fn new() -> World {
         let dir = TempDir::new("commands");
         let uid = fs::metadata(dir.path()).unwrap().uid();
+        // A repository of its own, so that no rule file outside the test is looked at.
+        dir.write(".git/HEAD", "");
         World { dir, uid }
     }
 
@@ -334,9 +336,12 @@ fn stand_in_ps(w: &World, body: &str) -> BTreeMap<String, String> {
 fn the_first_frame_does_not_wait_for_ps_which_is_asked_once() {
     let w = World::new();
     // Answers only once a frame is on screen: a probe made before it runs into its deadline.
+    // The deadline is short, so it also notes being asked before the last of the keeper's
+    // files was there: writing them waits for the disk.
     let env = stand_in_ps(
         &w,
-        r#"while [ ! -e "$d/frame" ]; do /bin/sleep 0.01; done
+        r#"[ -e "$d/.config/ccworld/keeper/.claude/skills/relay/SKILL.md" ] || : > "$d/early"
+while [ ! -e "$d/frame" ]; do /bin/sleep 0.01; done
 echo "${4%%,*} 00:05""#,
     );
     ensure_private_dir(&w.state(), w.uid).unwrap();
@@ -351,6 +356,7 @@ echo "${4%%,*} 00:05""#,
     let calls = crate::sys::read_capped(&w.dir.path().join("calls"), 4096);
     let want = format!("-o pid=,etime= -p {},99999\n", std::process::id());
     assert_eq!(calls.unwrap().unwrap(), want);
+    assert!(!w.dir.path().join("early").exists());
 }
 
 #[test]
@@ -409,6 +415,7 @@ fn run_drops_the_terminal_before_writing_an_error() {
     );
 }
 
+mod keeper;
 mod subcommands;
 
 #[test]
@@ -434,5 +441,31 @@ fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
         assert_eq!(run_args(&[], &mut ctx), 0);
         assert!(String::from_utf8(out).unwrap().contains(USAGE));
         assert_eq!(err, b"");
+    }
+}
+
+#[test]
+fn run_clears_the_approval_saved_for_the_keepers_directory_if_it_exists() {
+    let allow = r#"{"permissions":{"allow":["SendMessage"]}}"#;
+    // The built-in directory, one named in the settings file, and one that is not there.
+    let cases = [
+        (None, ".config/ccworld/keeper", true),
+        (Some("work"), "work", true),
+        (Some("work/gone"), "work", false),
+    ];
+    for (named, root, cleared) in cases {
+        let w = World::new();
+        // Each is its own repository, so no rule file outside the test is looked at.
+        w.dir.write(&format!("{root}/.git/HEAD"), "");
+        let rules = format!("{root}/.claude/settings.local.json");
+        let rules = w.dir.write(&rules, allow);
+        if let Some(named) = named {
+            let dir = w.dir.path().join(named);
+            let prefs = format!(r#"{{"keeper":{{"dir":"{}"}}}}"#, dir.display());
+            w.dir.write(".config/ccworld/settings.json", &prefs);
+        }
+        run_on_terminal(&w, &script(quit_after_one_tick()));
+        let left = crate::sys::read_capped(&rules, 4096).unwrap().unwrap();
+        assert_eq!(!left.contains("SendMessage"), cleared, "{named:?}");
     }
 }

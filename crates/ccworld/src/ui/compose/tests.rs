@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 mod berthless;
 mod ice;
+mod lighthouse;
 mod overlap;
 
 const NOW_MS: u64 = 1_700_006_400_000;

@@ -12,6 +12,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(ship_sprite::entries());
     all.extend(labels::entries());
     all.extend(things::entries());
+    all.extend(super::lighthouse::entries());
     all.extend(super::layout::entries());
     all.extend(super::route::entries());
     all.extend(super::hud::entries());
@@ -51,6 +52,7 @@ mod tests {
                 "labels-overlap",
                 "selection-corners",
                 "lighthouse-lamp",
+                "lighthouse-press",
                 "layout-slots",
                 "sea-routes",
                 "hud-events",

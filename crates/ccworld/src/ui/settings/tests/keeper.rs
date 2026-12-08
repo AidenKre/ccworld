@@ -150,3 +150,42 @@ fn arguments_too_long_for_the_line_say_how_many_there_are() {
         format!("  args            1 arg: {}…", "x".repeat(26))
     );
 }
+
+#[test]
+fn default_profile_with_its_own_model_and_arguments_is_shown_as_it_is_launched() {
+    let tmp = crate::testutil::TempDir::new("screen-builtin");
+    let builtin = Profile {
+        directory: PathBuf::from("/srv/h/keeper"),
+        model: "built-model".to_string(),
+        extra_args: vec!["--verbose".to_string()],
+        ..Profile::new("")
+    };
+    let file =
+        crate::prefs::PrefsFile::load(tmp.path().join("none.json")).with_builtin(builtin.clone());
+    assert_eq!(file.prefs().keeper, file.keeper(&builtin));
+    assert_eq!(file.prefs().keeper, builtin);
+    let s = SettingsScreen::open(&file.prefs());
+    assert_eq!(inside(&s, 8), "  dir             ~/keeper");
+    assert_eq!(inside(&s, 9), "  model           built-model");
+    assert_eq!(inside(&s, 11), "  args            --verbose");
+}
+
+#[test]
+fn default_profile_whose_notes_cannot_be_allowed_is_shown_as_refused() {
+    let with = |notes: &str, safety| {
+        showing(Profile {
+            notes: Some(PathBuf::from(notes)),
+            safety,
+            ..mine()
+        })
+    };
+    for notes in ["/srv/h/(x)/notes.md", "/srv/h/.claude/keeper/notes.md"] {
+        assert_eq!(
+            inside(&with(notes, true), 5),
+            "  refused while safety is on: the notes file's path"
+        );
+        let off = inside(&with(notes, false), 5);
+        assert!(off.starts_with("  safety off: "), "{off}");
+    }
+    assert_eq!(inside(&with("/srv/h/keeper/notes.md", true), 5), "");
+}

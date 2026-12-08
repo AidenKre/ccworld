@@ -27,6 +27,7 @@ mod hud;
 mod ice;
 mod labels;
 mod layout;
+mod lighthouse;
 mod motion_sheets;
 #[cfg(test)]
 mod pins;

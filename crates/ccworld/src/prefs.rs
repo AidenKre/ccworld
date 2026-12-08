@@ -57,8 +57,9 @@ pub struct Prefs {
     pub sea_ice: SeaIce,
     /// Whether notifications are sent.
     pub notifications: bool,
-    /// The keeper's launch profile as the file gives it. An empty directory means the
-    /// built-in one; [`PrefsFile::keeper`] gives the profile to launch.
+    /// The keeper's launch profile: the file's fields laid over the built-in one, so what is
+    /// shown is what is launched. Its directory is empty only where no built-in profile was
+    /// given to [`PrefsFile::with_builtin`].
     pub keeper: Profile,
 }
 
@@ -98,6 +99,7 @@ pub struct PrefsFile {
     raw: Option<Value>,
     problem: Option<String>,
     stamp: Stamp,
+    builtin: Profile,
 }
 
 fn stamp(path: &Path) -> Stamp {
@@ -177,9 +179,17 @@ impl PrefsFile {
             raw: None,
             problem: None,
             stamp: None,
+            builtin: Prefs::default().keeper,
         };
         file.read_again();
         file
+    }
+
+    /// The same file with `builtin` as the profile its `keeper` object is laid over.
+    #[must_use]
+    pub fn with_builtin(mut self, builtin: Profile) -> PrefsFile {
+        self.builtin = builtin;
+        self
     }
 
     fn read_again(&mut self) {
@@ -193,7 +203,10 @@ impl PrefsFile {
 
     /// The settings in the file; a missing key or a bad value gives its default.
     pub fn prefs(&self) -> Prefs {
-        let default = Prefs::default();
+        let default = Prefs {
+            keeper: self.builtin.clone(),
+            ..Prefs::default()
+        };
         let Some(raw) = &self.raw else {
             return default;
         };
@@ -212,8 +225,8 @@ impl PrefsFile {
     }
 
     /// The keeper's launch profile: `builtin`, with every field the file's `keeper` object
-    /// gives a usable value for laid over it. A directory from the file drops the notes file
-    /// of `builtin`. A missing or damaged file is `builtin`.
+    /// gives a usable value for laid over it. Another directory from the file drops the notes
+    /// file of `builtin`. A missing or damaged file is `builtin`.
     pub fn keeper(&self, builtin: &Profile) -> Profile {
         keeper::read(self.raw.as_ref(), builtin)
     }

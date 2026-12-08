@@ -4,14 +4,19 @@
 //!
 //! Must not know: file formats, escape bytes.
 
+mod keeper;
 #[cfg(test)]
 mod tests;
 
+pub use keeper::{StartKeeper, keeper_line};
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::mpsc::Receiver;
 
 use ccworld_term::{Input, Key, Terminal};
 
 use crate::clock::{DateFn, Offsets};
+use crate::keeper_launch::Answer;
 use crate::model::fleet::Fleet;
 use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
@@ -56,7 +61,7 @@ pub struct App {
     pub(crate) notifier: Notifier,
     /// Builds frames and knows where each ship was drawn.
     pub(crate) composer: Composer,
-    /// The selected ship.
+    /// The selected ship, or the lighthouse.
     pub(crate) selection: Selection,
     /// The rename editor while one is open; keys go to it instead of the map.
     pub(crate) rename: Option<RenameState>,
@@ -108,6 +113,12 @@ pub struct App {
     /// The transitions and focused pids of a poll made for a key ahead of its tick, which the
     /// tick then takes instead of polling again; none when the tick has to poll itself.
     pub(crate) polled: Option<(Vec<Transition>, BTreeSet<u32>)>,
+    /// Starts an attempt to open the keeper.
+    pub(crate) keeper_start: StartKeeper,
+    /// Where the answer to the attempt under way arrives.
+    pub(crate) keeper_wait: Option<Receiver<Answer>>,
+    /// The line the last answer was raised as; a flash that equals it is the keeper's.
+    pub(crate) keeper_said: Option<String>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -154,6 +165,9 @@ impl App {
             settings: None,
             prefs_checked_ms: parts.started_ms,
             polled: None,
+            keeper_start: keeper::unavailable(),
+            keeper_wait: None,
+            keeper_said: None,
         }
     }
 
@@ -260,8 +274,13 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            self.selection
-                .step_dir(dir, self.composer.positions(), self.composer.unberthed());
+            // No lamp means no frame yet, so there is nothing to walk over.
+            // The walk never reaches the lighthouse, only leaves it.
+            if let Some(lamp) = self.composer.lighthouse() {
+                let ships = self.composer.positions();
+                self.selection
+                    .walk(dir, ships, self.composer.unberthed(), lamp);
+            }
             return;
         }
         let selected = self.selection.get().map(str::to_owned);
@@ -271,6 +290,9 @@ impl App {
                 let view = self.fleet.view(now_ms);
                 self.selection.step_queue(key == Key::Tab, &view);
             }
+            Key::Char('L') => self.selection.toggle_lighthouse(),
+            Key::Char('o') => self.open_keeper(now_ms),
+            Key::Enter if self.selection.on_lighthouse() => self.open_keeper(now_ms),
             Key::Enter => {
                 if let Some(id) = selected
                     && let Some(pid) = self.fleet.pid_of(&id)

@@ -14,6 +14,7 @@ use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
 mod hidden;
+mod keeper;
 mod rename;
 
 const START: u64 = 100_000_000;

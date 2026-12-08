@@ -89,7 +89,14 @@ fn the_selection_brackets_never_cut_another_ships_label() {
             }
         })
         .collect();
-    let g = label_grid(&input(&v, Some("s2")), Some("s2"), &refs, &boxes, cell);
+    let g = label_grid(
+        &input(&v, Some("s2")),
+        Some("s2"),
+        &refs,
+        &boxes,
+        None,
+        cell,
+    );
     let blocked = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
     let whole = (1..ROWS - 3).any(|r| row_text(&g, 0, r, usize::from(COLS)).contains(&blocked));
     assert!(whole, "the blocked label {blocked:?} is cut");

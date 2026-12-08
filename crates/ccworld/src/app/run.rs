@@ -114,6 +114,7 @@ impl App {
         let view = self.fleet.view(now_ms);
         self.selection.ensure(&view);
         self.reload_prefs(now_ms);
+        self.poll_keeper(now_ms);
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);
         if !self.prefs.notifications {
@@ -142,9 +143,15 @@ impl App {
                 self.flash = Some((format!("could not send a notification: {e}"), now_ms));
             }
         }
-        let words: Vec<String> = self
+        // The keeper's answer says what to do about a refusal, so it gets rows of its own
+        // rather than the room the top bar leaves the notices.
+        let (said, flashed): (Vec<String>, Vec<String>) = self
             .flash(now_ms)
             .map(str::to_owned)
+            .into_iter()
+            .partition(|text| self.keeper_said.as_ref() == Some(text));
+        self.composer.say_keeper(said.into_iter().next());
+        let words: Vec<String> = flashed
             .into_iter()
             .chain(term.remote_status())
             .chain((!view.hooks_installed).then(|| NO_HOOKS.to_owned()))
@@ -160,6 +167,8 @@ impl App {
             sea_ice: self.prefs.sea_ice,
         };
         let (cols, rows) = term.size();
+        self.composer
+            .select_lighthouse(self.selection.on_lighthouse());
         let mut frame = self.composer.compose(&input, cols, rows, term.caps());
         // R30: below the minimum window only the size message is shown, so no box over it.
         let room = fit(cols, rows, term.caps()) != Fit::TooSmall;
@@ -178,7 +187,6 @@ impl App {
         term.present(&frame)
     }
 
-    /// Picks up a hand edit of the settings file, looking at most every [`PREFS_CHECK_MS`].
     /// The animation's time at `now_ms`.
     ///
     /// The wall clock can step back (NTP, a manual change). Every time-driven layer is a
@@ -193,11 +201,17 @@ impl App {
         self.anim_ms
     }
 
+    /// Picks up a hand edit of the settings file, looking at most every [`PREFS_CHECK_MS`].
     fn reload_prefs(&mut self, now_ms: u64) {
         if now_ms.saturating_sub(self.prefs_checked_ms) < PREFS_CHECK_MS {
             return;
         }
         self.prefs_checked_ms = now_ms;
+        self.take_prefs_change();
+    }
+
+    /// Reads the settings file again if it changed, whenever it was last looked at.
+    pub(crate) fn take_prefs_change(&mut self) {
         if self.prefs_file.reload_if_changed() {
             self.prefs = self.prefs_file.prefs();
             if let Some(screen) = self.settings.as_mut() {

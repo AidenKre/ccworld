@@ -18,7 +18,7 @@ const KEY: &str = "keeper";
 ///
 /// `dir` must be an absolute path, `model` and `name` non-empty strings, `args` a list holding
 /// only strings and `safety` a boolean; anything else leaves the field of `base`. A usable
-/// `dir` also drops the notes file, which belongs to the directory of `base`.
+/// `dir` that is not the directory of `base` also drops the notes file, which belongs there.
 pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
     let mut profile = base.clone();
     let Some(keeper) = root.and_then(|root| root.get(KEY)) else {
@@ -30,7 +30,8 @@ pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
     };
-    if let Some(dir) = text("dir").map(Path::new).filter(|dir| dir.is_absolute()) {
+    let elsewhere = |dir: &&Path| dir.is_absolute() && *dir != base.directory;
+    if let Some(dir) = text("dir").map(Path::new).filter(elsewhere) {
         profile.directory = dir.to_path_buf();
         profile.notes = None;
     }

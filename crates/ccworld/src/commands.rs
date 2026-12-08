@@ -24,6 +24,8 @@ use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
+use crate::keeper_launch::Launcher;
+use crate::keeper_profile::{builtin_profile, install};
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
@@ -183,10 +185,12 @@ fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
 /// Records that this ccworld is running, which approvals the keeper saved depend on. On its
 /// own thread, because finding the start time asks `ps` and the first frame must not wait.
 ///
-/// No directory is given: an approval in a rule file this run has not cleared is never
-/// honoured (docs/decisions/0030), so a keeper's file can be cleared when it is launched.
+/// A saved approval is removed from the rule file of `directory`, the keeper's if that exists,
+/// and so again when ccworld quits. A directory chosen later is cleared when the keeper is
+/// launched.
 fn mark_running(
     state_dir: &Path,
+    directory: Option<PathBuf>,
     proc_exists: bool,
     ps: Option<PathBuf>,
     now_ms: u64,
@@ -194,7 +198,9 @@ fn mark_running(
     let state_dir = state_dir.to_path_buf();
     thread::spawn(move || {
         let probe = |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref());
-        prepare(&state_dir, std::process::id(), &[], now_ms, &probe);
+        let directories: Vec<PathBuf> = directory.into_iter().collect();
+        let pid = std::process::id();
+        prepare(&state_dir, pid, &directories, now_ms, &probe);
     })
 }
 
@@ -222,24 +228,43 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let started = (ctx.now_ms)();
     let date = program(&ctx.env, "date");
     let proc_exists = ctx.proc_exists;
-    let ps = program(&ctx.env, "ps");
-    let marking = mark_running(&paths.state_dir, proc_exists, ps, started);
+    let prefs = PrefsFile::load(paths.prefs_file()).with_builtin(builtin_profile(&paths));
+    let profile = prefs.prefs().keeper;
+    // Looked for before the files are written: a directory made only now holds no approval,
+    // and looking for its rule file would climb into whatever holds it.
+    let saved_in = Some(profile.directory.clone()).filter(|d| d.is_dir());
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
-    let mut app = App::new(AppParts {
+    // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
+    // and gives the reason.
+    install(&profile, &paths, ctx.uid).ok();
+    let launcher = Launcher {
+        paths: paths.clone(),
+        env: ctx.env.clone(),
+        uid: ctx.uid,
+        proc_exists,
+        exe: ctx.exe.clone(),
+        open_tab: ccworld_term::open_or_focus,
+    };
+    let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
         notifier: Notifier::new(started),
         started_ms: started,
         date: Box::new(move |args| system_date(date.as_deref(), args)),
-        prefs: PrefsFile::load(paths.prefs_file()),
+        prefs,
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
+    let mut app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
     let mut sources = Sources::new(paths, probe, proc_exists, slow);
+    // Started after the keeper's files are written: syncing them can take longer than the
+    // deadline `ps` has, and the first frame is not to be behind them while it runs.
+    let ps = program(&ctx.env, "ps");
+    let marking = mark_running(&state_dir, saved_in, proc_exists, ps, started);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
     let signalled = term.signalled();
     // The terminal goes back to the person before anything is written to standard error. The
@@ -248,6 +273,8 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     // Before a signal is passed on, which ends the process. A mark still being made is waited
     // for, so that it is not left behind.
     marking.join().ok();
+    // An attempt to open the keeper records this run too, so it ends before the record goes.
+    app.finish_keeper();
     quit(&state_dir, std::process::id());
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),

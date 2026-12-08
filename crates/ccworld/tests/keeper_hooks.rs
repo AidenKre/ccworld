@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ccworld::claude::settings_gen::run_record::prepare;
+use ccworld::claude::settings_gen::run_record::{prepare, quit};
 use ccworld::hook::keeper::commands;
 use ccworld::procs::probe_starts;
 
@@ -126,6 +126,92 @@ fn approval_hook_command_allows_a_saved_approval_and_nothing_else() {
 fn owner(path: &Path) -> u32 {
     use std::os::unix::fs::MetadataExt;
     fs::metadata(path).map_or(u32::MAX, |meta| meta.uid())
+}
+
+/// A repository with a subdirectory, and a linked worktree of it, written by hand.
+fn repository_with_worktree(top: &Path) -> std::io::Result<()> {
+    let link = top.join("main/.git/worktrees/wt");
+    fs::create_dir_all(&link)?;
+    fs::create_dir_all(top.join("main/sub"))?;
+    fs::create_dir_all(top.join("wt/sub"))?;
+    fs::write(link.join("commondir"), "../..\n")?;
+    let back = format!("{}\n", top.join("wt/.git").display());
+    fs::write(link.join("gitdir"), back)?;
+    let forth = format!("gitdir: {}\n", link.display());
+    fs::write(top.join("wt/.git"), forth)
+}
+
+/// Records this process as the running ccworld, as of a minute ago, so that a rule saved
+/// afterwards is newer than the record.
+fn start_ccworld(state: &Path, keeper: &Path) {
+    let since_epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let now_ms = u64::try_from(since_epoch.as_millis()).unwrap_or_default();
+    let proc_exists = Path::new("/proc/stat").is_file();
+    let probe = |pids: &[u32], _| {
+        let ps = Path::new("/bin/ps");
+        probe_starts(pids, now_ms / 1000, proc_exists, Some(ps))
+    };
+    let keepers = [keeper.to_path_buf()];
+    let made = prepare(state, std::process::id(), &keepers, now_ms - 60_000, &probe);
+    assert!(made.record.is_some());
+}
+
+#[test]
+fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
+    for started_in in ["main/sub", "wt", "wt/sub"] {
+        let home = Home::new(&format!("gate-{}", started_in.replace('/', "-"))).unwrap();
+        let top = fs::canonicalize(&home.0).unwrap();
+        repository_with_worktree(&top).unwrap();
+        let keeper = top.join(started_in);
+        let hooks = commands(exe(), &keeper).unwrap();
+        let ask = || quiet(&home.shell(&hooks.approval, SEND).unwrap());
+        // Claude Code saves at the main repository's root, wherever the keeper started.
+        let rule = top.join("main/.claude/settings.local.json");
+        let dont_ask_again = || {
+            fs::create_dir_all(top.join("main/.claude")).unwrap();
+            fs::write(&rule, r#"{"permissions":{"allow":["SendMessage"]}}"#).unwrap();
+        };
+        let held = || fs::read_to_string(&rule).unwrap().contains("SendMessage");
+        let state = home.0.join(".local/state/ccworld");
+        ccworld::sys::ensure_private_dir(&state, owner(&home.0)).unwrap();
+
+        start_ccworld(&state, &keeper);
+        assert_eq!(ask(), "", "{started_in}: no rule yet");
+        dont_ask_again();
+        assert_eq!(ask(), ALLOW, "{started_in}");
+
+        quit(&state, std::process::id());
+        assert!(!held(), "{started_in}: quitting takes the rule out");
+        dont_ask_again();
+        assert_eq!(ask(), "", "{started_in}: saved while ccworld is down");
+
+        start_ccworld(&state, &keeper);
+        assert!(!held(), "{started_in}: starting takes the rule out");
+        assert_eq!(ask(), "", "{started_in}: after a restart");
+        dont_ask_again();
+        assert_eq!(ask(), ALLOW, "{started_in}: chosen again");
+    }
+}
+
+#[test]
+fn send_hook_command_records_the_id_and_ref_of_a_full_result() {
+    // The members Claude Code 2.1.339 gives a result, with values written by hand
+    // (docs/decisions/0037).
+    let sent = r#"{"hook_event_name":"PostToolUse","tool_name":"SendMessage","tool_input":{"to":"skiff [0a1b2c]","message":"hello"},"tool_response":{"success":true,"message":"in the inbox","display":"sent","msg_id":"00000000-0000-4000-8000-000000000001"}}"#;
+    let shared_name = r#"{"hook_event_name":"PostToolUse","tool_name":"SendMessage","tool_input":{"to":"skiff","message":"hello"},"tool_response":{"success":false,"message":"2 agents are named 'skiff'","display":"Not sent"}}"#;
+    let home = Home::new("full").unwrap();
+    let hooks = commands(exe(), &home.keeper()).unwrap();
+    for payload in [shared_name, sent] {
+        assert_eq!(quiet(&home.shell(&hooks.send_record, payload).unwrap()), "");
+    }
+    let ledger = home.0.join(".local/state/ccworld/keeper-sent.jsonl");
+    let lines = fs::read_to_string(ledger).unwrap();
+    let id = "00000000-0000-4000-8000-000000000001";
+    let want = format!(r#"{{"target":"skiff [0a1b2c]","msg_id":"{id}","time":"#);
+    assert!(lines.starts_with(&want), "{lines}");
+    assert_eq!(lines.lines().count(), 1, "{lines}");
 }
 
 #[test]

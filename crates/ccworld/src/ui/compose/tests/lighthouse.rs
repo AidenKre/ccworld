@@ -1,0 +1,122 @@
+//! Tests for the lighthouse in the composed frame: where its lamp is, the marks round it when
+//! it is selected, the ring when it is pressed and the rows of the keeper's answer.
+
+use super::*;
+use crate::ui::hud::answer_lines;
+
+fn glyph(f: &Frame, col: u16, row: u16) -> Option<char> {
+    match f.get(col, row) {
+        Some(Cell::Glyph { ch, .. }) => Some(ch),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
+    let v = two();
+    let mut c = Composer::new();
+    assert_eq!(c.lighthouse(), None);
+    c.compose(&input(&v, None), 136, 40, NONE);
+    assert_eq!(c.lighthouse(), Some((137, 60)));
+    c.compose(&input(&v, None), 135, 40, NONE);
+    assert_eq!(c.lighthouse(), None);
+}
+
+#[test]
+fn a_selected_lighthouse_has_corners_round_it_and_a_panel_of_its_own() {
+    let v = two();
+    let mut c = warmed(&v);
+    let corners = [(65, 13, '┌'), (71, 13, '┐'), (65, 20, '└'), (71, 20, '┘')];
+    let plain = c.compose(&input(&v, None), 136, 40, NONE);
+    for (col, row, mark) in corners {
+        assert_ne!(glyph(&plain, col, row), Some(mark), "{col},{row}");
+    }
+    c.select_lighthouse(true);
+    let f = c.compose(&input(&v, None), 136, 40, NONE);
+    for (col, row, mark) in corners {
+        assert_eq!(glyph(&f, col, row), Some(mark), "{col},{row}");
+    }
+    assert!(text(&f, 37).contains("lighthouse"), "{}", text(&f, 37));
+    assert!(text(&f, 38).contains("Enter: open the keeper"));
+    c.select_lighthouse(false);
+    assert_eq!(c.compose(&input(&v, None), 136, 40, NONE), plain);
+}
+
+#[test]
+fn a_press_rings_the_lamp_for_a_while_and_no_longer() {
+    let v = two();
+    let mut c = warmed(&v);
+    let later = |t_ms| ComposeInput {
+        t_ms,
+        ..input(&v, None)
+    };
+    let before = c.compose(&later(T0), 136, 40, NONE);
+    let after = c.compose(&later(T0 + 1_200), 136, 40, NONE);
+    c.press_lighthouse(T0);
+    assert_ne!(c.compose(&later(T0), 136, 40, NONE), before);
+    assert_eq!(c.compose(&later(T0 + 1_200), 136, 40, NONE), after);
+}
+
+#[test]
+fn an_answer_takes_one_row_or_two_and_keeps_its_start_and_end() {
+    // A grid 12 wide leaves 10 cells a row.
+    let lines = |answer: &str| answer_lines(answer, 12);
+    assert_eq!(lines("abcdefghij"), ["abcdefghij"]);
+    assert_eq!(lines("abcdefghijk"), ["abcdefghij", "k"]);
+    assert_eq!(lines("abcdefg hijk"), ["abcdefg", "hijk"]);
+    // A space no further than half way along is passed over.
+    assert_eq!(lines("abcde fghijk"), ["abcde fghi", "jk"]);
+    assert_eq!(lines("abcdef ghijk"), ["abcdef", "ghijk"]);
+    assert_eq!(
+        lines("abcdefghijklmnopqrstuvwxyz"),
+        ["abcdefghij", "…rstuvwxyz"]
+    );
+    // A wide char that would straddle the edge goes down whole.
+    assert_eq!(lines("abcdefghi漢k"), ["abcdefghi", "漢k"]);
+    assert_eq!(lines("ab\ncd"), ["ab cd"]);
+}
+
+#[test]
+fn the_answer_is_drawn_on_shaded_rows_under_the_top_bar() {
+    let v = two();
+    let mut c = warmed(&v);
+    let plain = c.compose(&input(&v, None), 136, 40, NONE);
+    let changed = |f: &Frame| -> Vec<u16> {
+        (0..40)
+            .filter(|&row| (0..136).any(|col| f.get(col, row) != plain.get(col, row)))
+            .collect()
+    };
+    // The far right of a row holds no words, so only the shade can change it.
+    let shaded = |f: &Frame, row| (120..136).any(|col| f.get(col, row) != plain.get(col, row));
+    c.say_keeper(Some("keeper opened".to_owned()));
+    let one = c.compose(&input(&v, None), 136, 40, NONE);
+    assert_eq!(changed(&one), [1]);
+    assert!(shaded(&one, 1));
+    assert!(text(&one, 1).contains("keeper opened"), "{}", text(&one, 1));
+    c.say_keeper(Some(format!("{} the end", "word ".repeat(30))));
+    let two_rows = c.compose(&input(&v, None), 136, 40, NONE);
+    assert_eq!(changed(&two_rows), [1, 2]);
+    assert!(shaded(&two_rows, 2));
+    assert!(text(&two_rows, 2).contains("the end"));
+    c.say_keeper(None);
+    let gone = c.compose(&input(&v, None), 136, 40, NONE);
+    assert!(!text(&gone, 1).contains("word"), "{}", text(&gone, 1));
+    assert!(!text(&gone, 2).contains("the end"), "{}", text(&gone, 2));
+    // No shade stays. The encoder remembers which of a cell's two colours was the foreground,
+    // so a cell may come back as the inverse glyph with the colours swapped.
+    let colours = |f: &Frame, col, row| match f.get(col, row) {
+        Some(Cell::Glyph { style, .. }) => {
+            let mut two = [style.fg, style.bg].map(|c| (c.r, c.g, c.b));
+            two.sort_unstable();
+            Some(two)
+        }
+        _ => None,
+    };
+    for (col, row) in (0..40).flat_map(|row| (0..136).map(move |col| (col, row))) {
+        assert_eq!(
+            colours(&gone, col, row),
+            colours(&plain, col, row),
+            "{col},{row}"
+        );
+    }
+}

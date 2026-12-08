@@ -24,7 +24,7 @@ use crate::ls::{OsWindow, parse_ls};
 #[cfg(test)]
 mod socket_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The largest reply frame accepted, in bytes; `ls` with many windows stays far below it.
 pub const MAX_REPLY: usize = 16 * 1024 * 1024;
@@ -158,6 +158,55 @@ pub fn decode_reply(frame: &[u8]) -> Result<Option<Value>, String> {
     }
 }
 
+/// A program to start in a new tab.
+#[derive(Clone, Copy, Debug)]
+pub struct NewTab<'a> {
+    /// The program, by absolute path, and its arguments.
+    pub args: &'a [String],
+    /// The directory it starts in.
+    pub cwd: &'a str,
+    /// The window's user variable, as `NAME=VALUE`.
+    pub var: &'a str,
+    /// Environment variables, each `NAME=VALUE`, laid over kitty's own.
+    pub env: &'a [String],
+}
+
+impl NewTab<'_> {
+    /// The payload of kitty's `launch` that opens this tab.
+    fn payload(&self) -> Value {
+        let list = |all: &[String]| Value::Array(all.iter().map(|s| s.as_str().into()).collect());
+        Value::Object(vec![
+            ("args".to_string(), list(self.args)),
+            ("type".to_string(), "tab".into()),
+            ("cwd".to_string(), self.cwd.into()),
+            ("var".to_string(), Value::Array(vec![self.var.into()])),
+            ("env".to_string(), list(self.env)),
+        ])
+    }
+}
+
+/// The most bytes of an encoded `launch`: kitty drops a remote-control message over 64 KiB,
+/// and the rest is margin.
+const MAX_LAUNCH: usize = 60 << 10;
+
+/// Refuses a tab kitty would not open as asked. One has an argument starting with `@`, in
+/// whose place `launch` puts something of its own, such as `@selection`; the other encodes to
+/// more than [`MAX_LAUNCH`] bytes.
+pub(crate) fn refuse_unsendable(tab: &NewTab) -> Result<(), String> {
+    if let Some(arg) = tab.args.iter().find(|arg| arg.starts_with('@')) {
+        return Err(format!(
+            "kitty would replace the argument {arg}, which starts with @"
+        ));
+    }
+    if encode_command("launch", &tab.payload()).len() > MAX_LAUNCH {
+        let kib = MAX_LAUNCH >> 10;
+        return Err(format!(
+            "the launch is over the {kib} KiB kitty is sent in one command"
+        ));
+    }
+    Ok(())
+}
+
 /// A connection point to kitty: each call checks the socket with `trusted_socket` (two `stat`
 /// calls), opens it, sends one command and reads one reply.
 #[derive(Clone, Debug)]
@@ -220,6 +269,23 @@ impl Remote {
     pub fn focus_window(&self, id: u64, deadline: Duration) -> Result<(), String> {
         let payload = Value::Object(vec![("match".to_string(), format!("id:{id}").into())]);
         self.call("focus-window", &payload, deadline).map(|_| ())
+    }
+
+    /// Closes the window with kitty id `id`; one that is already gone is not an error.
+    pub fn close_window(&self, id: u64, deadline: Duration) -> Result<(), String> {
+        let payload = Value::Object(vec![
+            ("match".to_string(), format!("id:{id}").into()),
+            ("ignore_no_match".to_string(), true.into()),
+        ]);
+        self.call("close-window", &payload, deadline).map(|_| ())
+    }
+
+    /// Opens `tab` as a new tab, which takes the focus. This is what `kitten @ launch
+    /// --type=tab --var` sends. An argument starting with `@`, or a command over 60 KiB once
+    /// encoded, is an error and nothing is sent.
+    pub fn launch_tab(&self, tab: &NewTab, deadline: Duration) -> Result<(), String> {
+        refuse_unsendable(tab)?;
+        self.call("launch", &tab.payload(), deadline).map(|_| ())
     }
 }
 
