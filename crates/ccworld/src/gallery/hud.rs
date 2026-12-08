@@ -38,7 +38,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the notice sits at the right end of the top row, in the alert colour",
                 "the notice is gone in the next frame and leaves nothing behind",
                 "the plan limit shows in red with its reset time",
-                "the panel below stays whole in every frame",
+                "the panel below stays whole, with s settings among the keys on its bottom border",
             ],
             fps: 2,
             scale: 1,
