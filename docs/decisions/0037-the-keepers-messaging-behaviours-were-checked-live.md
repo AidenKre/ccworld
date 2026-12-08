@@ -13,10 +13,11 @@ logged first. Each model result is one sample.
 The keeper was launched by ccworld's launch code, built from the branch of #174 and called by a
 small driver program, as no key calls it yet, into a second, hidden kitty with a configuration
 and socket of its own. The kitty and launch rows, and case 5 in a repository's subdirectory,
-were run again after that branch's review fixes (`474b5b8`); the rest ran just before them.
-ccworld ran with scratch configuration and state directories. A wrapper named `claude` added the
-fence to the generated settings, pointed the status hook at a copy of the scratch session files
-only, and then became the real `claude` with the arguments unchanged.
+were run again after that branch's first review fixes (`474b5b8`); the rest ran just before
+them. Its later changes to the launch's size limits and to blank instructions (`aaea749`) were
+not run live. ccworld ran with scratch configuration and state directories. A wrapper named
+`claude` added the fence to the generated settings, pointed the status hook at a copy of the
+scratch session files only, and then became the real `claude` with the arguments unchanged.
 
 The fence log of the whole run holds 41 sends tried: 39 to scratch sessions on the
 list, and 2 refused (the made-up name, and a scratch session written in a form the list lacked).
@@ -43,7 +44,7 @@ list, and 2 refused (the made-up name, and a scratch session written in a form t
 
 ## Decision
 
-The keeper keeps the design of 0025 to 0035; nothing here contradicts it.
+The keeper keeps the design of 0025 to 0035 and 0038; nothing here contradicts it.
 
 ## Alternatives
 
@@ -54,5 +55,4 @@ The keeper keeps the design of 0025 to 0035; nothing here contradicts it.
 ## Consequences
 
 Case 3 and the bypass sender stay open. A later Claude Code that changes any row is a reason
-to run it again. Two records are numbered 0034:
-[#189](https://github.com/AidenKre/ccworld/issues/189).
+to run it again.
