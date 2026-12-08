@@ -171,6 +171,17 @@ pub struct NewTab<'a> {
     pub env: &'a [String],
 }
 
+/// Refuses `args` if one starts with `@`: kitty's `launch` puts something of its own in place
+/// of an argument such as `@selection` or `@active-kitty-window-id`.
+pub(crate) fn refuse_placeholders(args: &[String]) -> Result<(), String> {
+    match args.iter().find(|arg| arg.starts_with('@')) {
+        Some(arg) => Err(format!(
+            "kitty would replace the argument {arg}, which starts with @"
+        )),
+        None => Ok(()),
+    }
+}
+
 /// A connection point to kitty: each call checks the socket with `trusted_socket` (two `stat`
 /// calls), opens it, sends one command and reads one reply.
 #[derive(Clone, Debug)]
@@ -245,8 +256,9 @@ impl Remote {
     }
 
     /// Opens `tab` as a new tab, which takes the focus. This is what `kitten @ launch
-    /// --type=tab --var` sends.
+    /// --type=tab --var` sends. An argument starting with `@` is an error and nothing is sent.
     pub fn launch_tab(&self, tab: &NewTab, deadline: Duration) -> Result<(), String> {
+        refuse_placeholders(tab.args)?;
         let list = |all: &[String]| Value::Array(all.iter().map(|s| s.as_str().into()).collect());
         let payload = Value::Object(vec![
             ("args".to_string(), list(tab.args)),

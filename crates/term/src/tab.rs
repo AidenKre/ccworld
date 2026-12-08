@@ -7,15 +7,16 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::locate::{ProcessInfo, SystemProcesses};
 use crate::ls::{OsWindow, Window};
-use crate::rc::{NewTab, Remote, find_socket};
+use crate::rc::{NewTab, Remote, find_socket, refuse_placeholders};
 use crate::tty::find_program;
 
 #[cfg(test)]
@@ -75,6 +76,8 @@ pub enum Reason {
     RemoteOff(String),
     /// The tab's process still runs, but in no window that can be reached from here.
     Elsewhere,
+    /// A window carrying the mark may still be running something, and is not the one on record.
+    Unrecorded,
     /// A remote command or the record failed.
     Failed(String),
     /// The caller would not give a program to start.
@@ -92,18 +95,22 @@ impl fmt::Display for Reason {
             Reason::Elsewhere => {
                 f.write_str("it is already running in a window that cannot be reached from here")
             }
+            Reason::Unrecorded => f.write_str(
+                "a marked window that is not the one on record is still open: close it first",
+            ),
             Reason::Failed(why) | Reason::Refused(why) => f.write_str(why),
         }
     }
 }
 
 /// Focuses the marked tab if its session is alive; otherwise closes any dead window carrying
-/// the mark and opens a new tab running what `plan` gives.
+/// the mark and opens a new tab running what `plan` gives. A marked window that is not on
+/// record and cannot be shown to be dead is [`Reason::Unrecorded`], with nothing closed.
 ///
 /// `plan` is called only when a tab is to be opened, and its error is [`Reason::Refused`] with
 /// nothing closed or opened. An exclusive lock in `state_dir` is held from the check to the
 /// launch, across processes, so two quick calls open one tab; a second call waits for the
-/// first. Nothing is done or written for a terminal that cannot be commanded. It waits for
+/// first, and after 30 seconds gives up as [`Reason::Failed`]. Nothing is done or written for a terminal that cannot be commanded. It waits for
 /// several remote calls, so it does not belong on the frame path.
 pub fn open_or_focus(
     request: &TabRequest,
@@ -125,8 +132,33 @@ fn run(
     let path = request.state_dir.join(format!("{}.tab", request.mark));
     let failed = |e: io::Error| Reason::Failed(format!("cannot use {}: {e}", path.display()));
     // Unlocked when it is dropped.
-    let mut file = locked(&path).map_err(failed)?;
-    let record = Record::read(&mut file).map_err(failed)?;
+    let mut file = locked(&path, LOCK_WAIT).map_err(failed)?;
+    held(request, &remote, procs, plan, &mut file)
+}
+
+/// The record's file, as far as this module uses one.
+trait Store: Read + Write + Seek {
+    /// Cuts the contents off after `len` bytes.
+    fn set_len(&mut self, len: u64) -> io::Result<()>;
+}
+
+impl Store for File {
+    fn set_len(&mut self, len: u64) -> io::Result<()> {
+        File::set_len(self, len)
+    }
+}
+
+/// [`run`] once the lock on the record in `file` is held.
+fn held(
+    request: &TabRequest,
+    remote: &Remote,
+    procs: &dyn ProcessInfo,
+    plan: &mut dyn FnMut() -> Result<TabProgram, String>,
+    file: &mut dyn Store,
+) -> Result<Outcome, Reason> {
+    let path = request.state_dir.join(format!("{}.tab", request.mark));
+    let failed = |e: io::Error| Reason::Failed(format!("cannot use {}: {e}", path.display()));
+    let record = Record::read(file).map_err(failed)?;
     let windows = remote.ls(CALL).map_err(Reason::Failed)?;
     let marked = marked(&windows, request.mark);
     if let Some(record) = record {
@@ -143,11 +175,17 @@ fn run(
             return Err(Reason::Elsewhere);
         }
     }
+    // It may be another ccworld's, or one whose record was lost, with work in it.
+    if !marked.iter().all(|window| dead(window, procs)) {
+        return Err(Reason::Unrecorded);
+    }
     let program = plan().map_err(Reason::Refused)?;
     let args = std::iter::once(program.program.into_os_string())
         .chain(program.args)
         .map(text)
         .collect::<Result<Vec<_>, _>>()?;
+    // Asked again by the launch itself; here it is before anything is closed.
+    refuse_placeholders(&args).map_err(Reason::Refused)?;
     let cwd = text(program.directory.into_os_string())?;
     for window in marked {
         remote
@@ -160,7 +198,7 @@ fn run(
         pid: None,
         started: None,
     };
-    record.write(&mut file).map_err(failed)?;
+    record.write(file).map_err(failed)?;
     let var = format!("{}={}", request.mark, record.session);
     let env: Vec<String> = program
         .env
@@ -181,7 +219,8 @@ fn run(
             .find(|window| record.holds(window, request.mark))
             .and_then(|window| window.pid);
         record.started = record.pid.and_then(|pid| start_of(pid, procs));
-        record.write(&mut file).map_err(failed)?;
+        // A failure leaves the session written before the launch, which is enough.
+        record.write(file).ok();
     }
     Ok(Outcome::Opened)
 }
@@ -201,8 +240,25 @@ fn reach(env: &BTreeMap<String, String>, own_uid: u32) -> Result<Remote, Reason>
         .map_err(Reason::RemoteOff)
 }
 
+/// How long a call waits for another's lock: longer than the holder's remote calls, of
+/// [`CALL`] each, take together when every one is slow.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+
+/// Whether the process kitty started in `window` is known to be over: it is not in the
+/// foreground, and a process table that could be read does not list it.
+fn dead(window: &Window, procs: &dyn ProcessInfo) -> bool {
+    let Some((pid, end)) = window.pid.zip(Instant::now().checked_add(PROCESS)) else {
+        return false;
+    };
+    // A table that does not list this very process was not read, and says nothing.
+    let own = std::process::id();
+    let listed = procs.started(&[pid, own], end);
+    !own_in_front(window) && listed.contains_key(&own) && !listed.contains_key(&pid)
+}
+
 /// The file at `path`, created if need be, under an exclusive lock held until it is dropped.
-fn locked(path: &Path) -> io::Result<File> {
+/// Gives up once another holder has kept it for `wait`.
+fn locked(path: &Path, wait: Duration) -> io::Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -210,8 +266,19 @@ fn locked(path: &Path) -> io::Result<File> {
         .truncate(false)
         .mode(0o600)
         .open(path)?;
-    file.lock()?;
-    Ok(file)
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if start.elapsed() < wait => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(io::Error::other("another call has held the lock too long"));
+            }
+            Err(TryLockError::Error(e)) => return Err(e),
+        }
+    }
 }
 
 /// Every window carrying the user variable `mark`, whatever its value.
@@ -252,7 +319,7 @@ struct Record {
 
 impl Record {
     /// The record in `file`; `None` for an empty file or one that is not UTF-8.
-    fn read(file: &mut File) -> io::Result<Option<Record>> {
+    fn read(file: &mut dyn Store) -> io::Result<Option<Record>> {
         let mut bytes = Vec::new();
         // A record is under 200 bytes; the cap bounds a file that is not one.
         file.take(4096).read_to_end(&mut bytes)?;
@@ -269,12 +336,14 @@ impl Record {
         }))
     }
 
-    fn write(&self, file: &mut File) -> io::Result<()> {
+    fn write(&self, file: &mut dyn Store) -> io::Result<()> {
         let pid = self.pid.map_or_else(String::new, |pid| pid.to_string());
         let started = self.started.as_deref().unwrap_or_default();
-        file.set_len(0)?;
+        let text = format!("{}\n{pid}\n{started}\n", self.session);
+        // Cut only afterwards, so that a failed write does not leave the file empty.
         file.rewind()?;
-        file.write_all(format!("{}\n{pid}\n{started}\n", self.session).as_bytes())
+        file.write_all(text.as_bytes())?;
+        file.set_len(text.len() as u64)
     }
 
     /// Whether `window` is the one launched for this session: it carries the session in

@@ -14,6 +14,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+mod more;
+
 const MARK: &str = "mark";
 /// The pid the fake gives the program it starts. It is above any pid a system hands out.
 const NEW_PID: u32 = 4_000_000_000;
@@ -105,7 +107,10 @@ impl ProcessInfo for Procs {
         None
     }
     fn started(&self, pids: &[u32], _end: Instant) -> HashMap<u32, String> {
-        let known = |pid: &u32| Some((*pid, self.0.get(pid)?.clone()));
+        // A table that can be read lists the process asking.
+        let own = std::process::id();
+        let since = |pid: &u32| self.0.get(pid).cloned();
+        let known = |pid: &u32| Some((*pid, since(pid).or((*pid == own).then(String::new))?));
         pids.iter().filter_map(known).collect()
     }
 }
@@ -274,11 +279,11 @@ fn a_dead_window_that_still_carries_the_mark_is_replaced() {
         // The process is gone and the window stayed.
         (win(7, 50, &[], Some("old")), "old\n50\nat noon\n"),
         // The window carries a session that is not the recorded one.
-        (win(7, 50, &[50], Some("stray")), "old\n50\nat noon\n"),
-        // The window was started as another process: a shell brought back with the mark.
-        (win(7, 60, &[60], Some("old")), "old\n50\nat noon\n"),
+        (win(7, 50, &[], Some("stray")), "old\n50\nat noon\n"),
+        // The window was started as another process.
+        (win(7, 60, &[], Some("old")), "old\n50\nat noon\n"),
         // Nothing says what was launched.
-        (win(7, 50, &[50], Some("old")), ""),
+        (win(7, 50, &[], Some("old")), ""),
     ];
     for (window, record) in dead {
         let w = World::new(vec![window, win(8, 40, &[40], None)]);
@@ -310,7 +315,7 @@ fn a_call_waits_for_the_one_holding_the_lock_and_opens_no_second_tab() {
     let (done, result) = mpsc::channel();
     thread::scope(|scope| {
         // Held inside the scope, so that a failed assertion lets go before the join.
-        let first = locked(&w.dir.path().join("mark.tab")).unwrap();
+        let first = locked(&w.dir.path().join("mark.tab"), LOCK_WAIT).unwrap();
         scope.spawn(|| done.send(w.ask(&Procs::default())).unwrap());
         assert!(result.recv_timeout(Duration::from_millis(300)).is_err());
         assert_eq!(w.commands(), Vec::<String>::new());
@@ -374,7 +379,13 @@ fn a_refused_command_is_the_reason() {
         ("launch", ""),
     ];
     for (refused, record) in cases {
-        let w = World::new(vec![win(7, 50, &[50], Some("old"))]);
+        // Only a dead window gets as far as being closed or replaced.
+        let front: &[u32] = if matches!(refused, "close-window" | "launch") {
+            &[]
+        } else {
+            &[50]
+        };
+        let w = World::new(vec![win(7, 50, front, Some("old"))]);
         w.set_record(record);
         w.fake.lock().unwrap().refuse = Some(refused);
         let want = Err(Reason::Failed("kitty refused: no".to_string()));

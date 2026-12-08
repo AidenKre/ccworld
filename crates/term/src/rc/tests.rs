@@ -467,3 +467,18 @@ fn a_full_cap_without_a_terminator_fails_at_once_not_at_the_deadline() {
     assert!(took < Duration::from_secs(3), "{took:?}");
     h.join().unwrap();
 }
+
+#[test]
+fn launch_tab_sends_no_argument_that_kitty_would_replace() {
+    let args = ["/bin/true", "@active-kitty-window-id"].map(String::from);
+    let tab = NewTab {
+        args: &args,
+        cwd: "/",
+        var: "mark=x",
+        env: &[],
+    };
+    // Nothing is there, so a call that got as far as the socket would say so.
+    let got = Remote::new(PathBuf::from("/nowhere/socket"), 0).launch_tab(&tab, DEADLINE);
+    let want = "kitty would replace the argument @active-kitty-window-id, which starts with @";
+    assert_eq!(got, Err(want.to_string()));
+}
