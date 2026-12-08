@@ -3,6 +3,8 @@
 //!
 //! Must not know: the settings screen, the terminal or Claude Code's files.
 
+mod keeper;
+
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -10,6 +12,7 @@ use std::time::SystemTime;
 
 use ccworld_json::{Value, parse};
 
+use crate::claude::settings_gen::Profile;
 use crate::sys::{ensure_private_dir, read_capped, write_atomic};
 use crate::text::{clean, truncate};
 
@@ -54,6 +57,9 @@ pub struct Prefs {
     pub sea_ice: SeaIce,
     /// Whether notifications are sent.
     pub notifications: bool,
+    /// The keeper's launch profile as the file gives it. An empty directory means the
+    /// built-in one; [`PrefsFile::keeper`] gives the profile to launch.
+    pub keeper: Profile,
 }
 
 impl Default for Prefs {
@@ -61,7 +67,25 @@ impl Default for Prefs {
         Prefs {
             sea_ice: SeaIce::Auto,
             notifications: true,
+            keeper: Profile::new(PathBuf::new()),
         }
+    }
+}
+
+impl Prefs {
+    /// What is in force after saving `chosen` failed, where `self` is the file as it now reads
+    /// and `seen` the file as it read when the choice was made: `self`, with the sea ice and
+    /// notifications that `chosen` changed laid over it. The keeper's fields stay the file's,
+    /// because the keeper is launched from the file.
+    #[must_use]
+    pub fn with_unsaved(mut self, seen: &Prefs, chosen: &Prefs) -> Prefs {
+        if chosen.sea_ice != seen.sea_ice {
+            self.sea_ice = chosen.sea_ice;
+        }
+        if chosen.notifications != seen.notifications {
+            self.notifications = chosen.notifications;
+        }
+        self
     }
 }
 
@@ -183,7 +207,15 @@ impl PrefsFile {
                 .get("notifications")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.notifications),
+            keeper: keeper::read(Some(raw), &default.keeper),
         }
+    }
+
+    /// The keeper's launch profile: `builtin`, with every field the file's `keeper` object
+    /// gives a usable value for laid over it. A directory from the file drops the notes file
+    /// of `builtin`. A missing or damaged file is `builtin`.
+    pub fn keeper(&self, builtin: &Profile) -> Profile {
+        keeper::read(self.raw.as_ref(), builtin)
     }
 
     /// Why the file could not be read, in plain words of at most 60 cells.
@@ -196,12 +228,16 @@ impl PrefsFile {
         &self.path
     }
 
-    /// Saves `p`, writing only the keys that differ from [`prefs`](Self::prefs) and keeping
-    /// every other key as it is; nothing is written when nothing differs. A damaged file is
-    /// never overwritten. A symlink is written at its target.
+    /// Saves `p`, writing only the keys, also those inside `keeper`, that differ from what
+    /// [`prefs`](Self::prefs) gave before the call, and keeping every other key as the file
+    /// now has it; nothing is written when nothing differs. A damaged file is never
+    /// overwritten. A symlink is written at its target.
     pub fn set(&mut self, p: &Prefs, uid: u32) -> io::Result<()> {
-        // A hand edit since the last read must survive; a same-size edit within one
-        // timestamp tick would slip past `reload_if_changed`, so read unconditionally.
+        // Compared with what the caller last saw, so that a key it never touched is not
+        // written back over a hand edit made since, `keeper.safety` among them.
+        let seen = self.prefs();
+        // A same-size edit within one timestamp tick would slip past `reload_if_changed`, so
+        // read unconditionally.
         self.read_again();
         let Some(raw) = &self.raw else {
             return Err(io::Error::new(
@@ -209,14 +245,14 @@ impl PrefsFile {
                 "the settings file could not be read",
             ));
         };
-        let now = self.prefs();
         let mut next = raw.clone();
-        if p.sea_ice != now.sea_ice {
+        if p.sea_ice != seen.sea_ice {
             next.set("sea_ice", Value::from(p.sea_ice.text()));
         }
-        if p.notifications != now.notifications {
+        if p.notifications != seen.notifications {
             next.set("notifications", Value::Bool(p.notifications));
         }
+        keeper::write(&mut next, &seen.keeper, &p.keeper)?;
         if next == *raw {
             return Ok(());
         }

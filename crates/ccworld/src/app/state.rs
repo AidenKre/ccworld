@@ -290,8 +290,9 @@ impl App {
         }
     }
 
-    /// A key while the settings screen is open. A change is applied at once and saved; when the
-    /// save fails it stays applied for this run and is reported.
+    /// A key while the settings screen is open. A change is applied at once and saved. A save
+    /// that fails is reported; sea ice and notifications stay as chosen until the file is next
+    /// read, and the keeper's fields show what the file says.
     fn handle_settings(&mut self, key: Key, now_ms: u64) {
         let Some(screen) = self.settings.as_mut() else {
             return;
@@ -300,10 +301,20 @@ impl App {
             ScreenAction::None => {}
             ScreenAction::Close => self.settings = None,
             ScreenAction::Changed(p) => {
-                if let Err(e) = self.prefs_file.set(&p, self.uid) {
+                let seen = self.prefs_file.prefs();
+                // Saving reads the file first, so afterwards, saved or not, the screen is
+                // rebuilt on what the file holds: a value left over from before would be
+                // written back by the next save as if the user had chosen it.
+                let saved = self.prefs_file.set(&p, self.uid);
+                let read = self.prefs_file.prefs();
+                self.prefs = match &saved {
+                    Ok(()) => read,
+                    Err(_) => read.with_unsaved(&seen, &p),
+                };
+                screen.set_prefs(&self.prefs);
+                if let Err(e) = saved {
                     self.raise(format!("could not save settings: {e}"), now_ms);
                 }
-                self.prefs = p;
             }
         }
     }

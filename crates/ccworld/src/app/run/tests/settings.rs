@@ -11,6 +11,8 @@ use crate::model::types::{Usage, UsageWindow};
 use crate::prefs::{Prefs, SeaIce};
 use crate::statusline::encode_snapshot;
 
+mod keeper;
+
 /// What the screen's first row says, and so whether the box is in the frame.
 const ROW: &str = "sea ice follows";
 
@@ -132,7 +134,7 @@ fn a_change_is_in_the_file_before_the_next_tick_returns() {
     );
     let want = Prefs {
         sea_ice: SeaIce::FiveHour,
-        notifications: true,
+        ..Prefs::default()
     };
     assert_eq!(app.prefs(), want);
     assert_eq!(PrefsFile::load(settings_path(&r)).prefs(), want);
@@ -258,7 +260,7 @@ fn the_five_hour_hint_needs_known_usage_without_that_window() {
     };
     let five = Prefs {
         sea_ice: SeaIce::FiveHour,
-        notifications: true,
+        ..Prefs::default()
     };
     let weekly = Usage {
         five_hour: None,

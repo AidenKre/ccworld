@@ -16,15 +16,16 @@ pub(super) struct Expected {
     pub(super) sea_ice: SeaIce,
     /// Whether notifications are sent.
     pub(super) notifications: bool,
+    /// Whether the keeper's safety is on.
+    pub(super) safety: bool,
 }
 
-/// Rule 9: `names` are the renames on disk and `sea_ice` and `notifications` the settings on
-/// disk, as the app reads them back. Any rename on disk, or a setting that is not the last the
+/// Rule 9: `names` are the renames on disk and `disk` the settings on disk, as the app reads
+/// them back. Any rename on disk, or a setting that is not the last the
 /// person chose, is a break: the model follows the files only until a rename is saved.
 pub(super) fn kept(
     names: &BTreeMap<String, String>,
-    sea_ice: SeaIce,
-    notifications: bool,
+    disk: Expected,
     want: Expected,
 ) -> Result<(), String> {
     if !names.is_empty() {
@@ -33,10 +34,9 @@ pub(super) fn kept(
             names.len()
         ));
     }
-    if (sea_ice, notifications) != (want.sea_ice, want.notifications) {
+    if disk != want {
         return Err(format!(
-            "rule 9: the settings file says {sea_ice:?}, notifications {notifications}; the person chose {:?}, {}",
-            want.sea_ice, want.notifications
+            "rule 9: the settings file says {disk:?}; the person chose {want:?}"
         ));
     }
     Ok(())
@@ -96,30 +96,34 @@ mod tests {
         Expected {
             sea_ice: SeaIce::FiveHour,
             notifications: false,
+            safety: true,
         }
     }
 
     #[test]
     fn a_rename_on_disk_that_no_key_saved_breaks_rule_9() {
         let names = BTreeMap::from([("sid".to_string(), "lost".to_string())]);
-        let got = kept(&names, SeaIce::FiveHour, false, want());
+        let got = kept(&names, want(), want());
         assert!(got.unwrap_err().starts_with("rule 9:"));
-        assert_eq!(
-            kept(&BTreeMap::new(), SeaIce::FiveHour, false, want()),
-            Ok(())
-        );
+        assert_eq!(kept(&BTreeMap::new(), want(), want()), Ok(()));
     }
 
     #[test]
     fn a_setting_that_is_not_the_last_chosen_breaks_rule_9() {
         let none = BTreeMap::new();
-        for (sea, on) in [
-            (SeaIce::Auto, false),
-            (SeaIce::SevenDay, false),
-            (SeaIce::FiveHour, true),
+        for (sea_ice, notifications, safety) in [
+            (SeaIce::Auto, false, true),
+            (SeaIce::SevenDay, false, true),
+            (SeaIce::FiveHour, true, true),
+            (SeaIce::FiveHour, false, false),
         ] {
-            let got = kept(&none, sea, on, want());
-            assert!(got.unwrap_err().starts_with("rule 9:"), "{sea:?} {on}");
+            let disk = Expected {
+                sea_ice,
+                notifications,
+                safety,
+            };
+            let got = kept(&none, disk, want());
+            assert!(got.unwrap_err().starts_with("rule 9:"), "{disk:?}");
         }
     }
 

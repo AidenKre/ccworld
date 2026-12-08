@@ -313,3 +313,33 @@ fn a_refusal_names_what_was_refused() {
     let notes = Refused::Notes(PathBuf::from("rel.md")).to_string();
     assert!(notes.starts_with("rel.md cannot be"), "{notes}");
 }
+
+#[test]
+fn the_refused_argument_is_the_one_generate_refuses_and_none_with_safety_off() {
+    let allowed = [
+        "--effort=high",
+        "--append-system-prompt=a",
+        "--system-prompt=a",
+        "--fallback-model=a",
+        "--verbose",
+        "--debug",
+    ];
+    for flag in allowed {
+        let mut profile = safe_profile();
+        profile.extra_args = strings(&[flag]);
+        assert_eq!(refused_argument(&profile), None, "{flag}");
+    }
+    for other in ["--tools", "--plugin-dir", "do this"] {
+        let mut profile = safe_profile();
+        profile.extra_args = strings(&["--verbose", other]);
+        let other = other.to_string();
+        assert_eq!(refused_argument(&profile), Some(&other));
+        assert_eq!(
+            generate(&profile, &hooks()),
+            Err(Refused::Argument(other.clone()))
+        );
+        profile.safety = false;
+        assert_eq!(refused_argument(&profile), None);
+        assert_eq!(launch(&profile).args.last(), Some(&other));
+    }
+}

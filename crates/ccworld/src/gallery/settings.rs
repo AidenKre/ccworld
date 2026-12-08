@@ -1,5 +1,5 @@
 //! The gallery entry for the settings screen: it opens over a coarse frame, the selection
-//! moves, the values change and it closes.
+//! moves, the values change, the keeper's safety goes off and it closes.
 //!
 //! Must not know: how the frames become a GIF, where settings are stored.
 
@@ -10,7 +10,7 @@ use crate::prefs::Prefs;
 use crate::ui::settings::{ScreenInfo, SettingsScreen};
 
 /// Window size of every frame, in cells.
-const SIZE: (u16, u16) = (80, 16);
+const SIZE: (u16, u16) = (80, 20);
 /// Pixels per cell, across and down.
 const CELL: (u16, u16) = (6, 9);
 /// The coarse picture's sea.
@@ -24,13 +24,14 @@ pub(crate) fn entries() -> Vec<Entry> {
         name: "settings-screen",
         title: "Settings screen",
         what_it_shows: "The settings screen opening over a frame, the selection moving, sea \
-            ice cycling through its three values, notifications turning off and the screen \
-            closing.",
+            ice cycling through its three values, notifications turning off, the keeper's safety \
+            turning off and the screen closing.",
         check: &[
             "the words are plain, with no harbour vocabulary",
             "the selected row is obvious: a marker, and brighter bold text",
             "the file path is shown under the rows, with the home folder as a tilde",
             "values change in place, on the same row, without the box moving",
+            "turning keeper safety off shows a one-line warning under it",
             "after closing, nothing behind the box is damaged",
         ],
         fps: 1,
@@ -80,13 +81,16 @@ fn shot(screen: Option<&SettingsScreen>) -> RgbFrame {
     raster(&f, CELL.0, CELL.1)
 }
 
-/// Before, open, selection moved, sea ice through its values, notifications off, closed.
+/// Before, open, selection moved, sea ice through its values, notifications off, keeper
+/// safety off, closed.
 fn frames() -> Vec<RgbFrame> {
     let mut s = SettingsScreen::open(&Prefs::default());
     let mut out = vec![shot(None), shot(Some(&s))];
     for key in [
         Key::Char('l'),
         Key::Char('l'),
+        Key::Char('l'),
+        Key::Char('j'),
         Key::Char('l'),
         Key::Char('j'),
         Key::Char('l'),
@@ -106,10 +110,10 @@ mod tests {
     #[test]
     fn the_frames_open_change_and_close_cleanly() {
         let f = frames();
-        assert_eq!(f.len(), 8);
-        assert_eq!(f[0], f[7], "closing leaves the picture as it was");
+        assert_eq!(f.len(), 10);
+        assert_eq!(f[0], f[9], "closing leaves the picture as it was");
         assert_ne!(f[0], f[1]);
-        for pair in f[1..7].windows(2) {
+        for pair in f[1..9].windows(2) {
             assert_ne!(pair[0], pair[1], "every step changes the picture");
         }
         assert!(f.iter().all(|x| x.width == SIZE.0 * CELL.0));

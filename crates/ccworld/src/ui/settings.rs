@@ -1,7 +1,9 @@
 //! The settings screen: which row is selected, what each key does to the values, and the box
-//! drawn over an already composed frame.
+//! drawn over an already composed frame, the keeper's launch profile included.
 //!
 //! Must not know: files, usage, how a change is saved or applied, terminal bytes.
+
+mod keeper;
 
 use ccworld_term::{Cell, Frame, Key, MAX_SCALE, Rgb, Style};
 
@@ -12,8 +14,9 @@ use crate::ui::text::Tone;
 
 /// Box width in cells.
 const BOX_W: u16 = 56;
-/// Cells of box that are not rows: borders, blank lines, file, problem and key lines.
-const BOX_EXTRA: u16 = 7;
+/// Cells of box that are not rows: borders, blank lines, the keeper's lines, and the file,
+/// problem and key lines.
+const BOX_EXTRA: u16 = 7 + keeper::LINES;
 /// Left edge of the text inside the box, from the box's left edge.
 const INSET: u16 = 2;
 /// Cells a line of text may take inside the box.
@@ -33,7 +36,7 @@ struct Row {
 }
 
 /// How many rows there are.
-const ROW_COUNT: u16 = 2;
+const ROW_COUNT: u16 = 3;
 
 /// `s` in cells, as a column offset; cleaned text never comes near the limit.
 fn cells(s: &str) -> u16 {
@@ -61,6 +64,11 @@ const ROWS: [Row; ROW_COUNT as usize] = [
         label: "notifications",
         value: |p| if p.notifications { "on" } else { "off" },
         change: |p, _| p.notifications = !p.notifications,
+    },
+    Row {
+        label: "keeper safety",
+        value: |p| if p.keeper.safety { "on" } else { "off" },
+        change: |p, _| p.keeper.safety = !p.keeper.safety,
     },
 ];
 
@@ -146,7 +154,9 @@ impl SettingsScreen {
         for i in 0..ROW_COUNT {
             self.draw_row(frame, (x + INSET, y + 2 + i), usize::from(i), info);
         }
-        let below = y + 2 + ROW_COUNT;
+        let under_rows = (x + INSET, y + 2 + ROW_COUNT);
+        keeper::draw(frame, under_rows, &self.prefs.keeper, info.home);
+        let below = y + 2 + ROW_COUNT + keeper::LINES;
         let path = left_truncate(&clean(&shown_path(info.path, info.home)), INNER - 6);
         put(
             frame,

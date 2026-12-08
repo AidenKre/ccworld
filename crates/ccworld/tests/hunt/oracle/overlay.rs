@@ -34,6 +34,8 @@ pub(super) struct Prefs {
     pub(super) sea_ice: SeaIce,
     /// Whether notifications are sent.
     pub(super) notifications: bool,
+    /// Whether the keeper's safety is on.
+    pub(super) safety: bool,
 }
 
 impl Prefs {
@@ -42,26 +44,29 @@ impl Prefs {
         Prefs {
             sea_ice: SeaIce::Auto,
             notifications: true,
+            safety: true,
         }
     }
 
     /// The settings screen's row `row` changed forward or back (spec R43: sea ice cycles
-    /// auto, 5-hour, 7-day; notifications flip).
+    /// auto, 5-hour, 7-day; notifications and the keeper's safety flip).
     fn change(&mut self, row: u8, forward: bool) {
-        if row == 0 {
-            self.sea_ice = match (self.sea_ice, forward) {
-                (SeaIce::Auto, true) | (SeaIce::SevenDay, false) => SeaIce::FiveHour,
-                (SeaIce::FiveHour, true) | (SeaIce::Auto, false) => SeaIce::SevenDay,
-                (SeaIce::SevenDay, true) | (SeaIce::FiveHour, false) => SeaIce::Auto,
-            };
-        } else {
-            self.notifications = !self.notifications;
+        match row {
+            0 => {
+                self.sea_ice = match (self.sea_ice, forward) {
+                    (SeaIce::Auto, true) | (SeaIce::SevenDay, false) => SeaIce::FiveHour,
+                    (SeaIce::FiveHour, true) | (SeaIce::Auto, false) => SeaIce::SevenDay,
+                    (SeaIce::SevenDay, true) | (SeaIce::FiveHour, false) => SeaIce::Auto,
+                };
+            }
+            1 => self.notifications = !self.notifications,
+            _ => self.safety = !self.safety,
         }
     }
 }
 
 /// Rows on the settings screen.
-const ROWS: u8 = 2;
+const ROWS: u8 = 3;
 
 impl Oracle {
     /// Whether a dialog covers the picture, so that the screen shows no labels.
@@ -75,6 +80,12 @@ impl Oracle {
     pub(crate) fn persisted(&self) -> Option<(SeaIce, bool)> {
         self.screen?;
         Some((self.prefs.sea_ice, self.prefs.notifications))
+    }
+
+    /// Whether the settings file must have the keeper's safety on, while [`Self::persisted`]
+    /// speaks for the files.
+    pub(crate) fn persisted_safety(&self) -> bool {
+        self.prefs.safety
     }
 
     /// Whether the app must have been asked to quit by `step`, as the keys of the open screen
@@ -117,8 +128,11 @@ impl Oracle {
             Screen::Map => self.press_on_map(key),
             Screen::Settings(row) => match key {
                 Key::Esc | Key::Char('s' | 'q') => self.screen = Some(Screen::Map),
-                Key::Char('j' | 'k') | Key::Down | Key::Up => {
+                Key::Char('j') | Key::Down => {
                     self.screen = Some(Screen::Settings((row + 1) % ROWS));
+                }
+                Key::Char('k') | Key::Up => {
+                    self.screen = Some(Screen::Settings((row + ROWS - 1) % ROWS));
                 }
                 Key::Char('h') | Key::Left => self.prefs.change(row, false),
                 Key::Char('l' | ' ') | Key::Right | Key::Enter => self.prefs.change(row, true),
