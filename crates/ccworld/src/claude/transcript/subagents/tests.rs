@@ -1,0 +1,200 @@
+//! Tests for the following of subagent transcripts, each inside its own `TempDir`.
+
+use super::*;
+use crate::testutil::TempDir;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::symlink;
+use std::time::Duration;
+
+/// 2023-11-14T22:15:00Z.
+const NOW: u64 = 1_700_000_100_000;
+/// Ten seconds before `NOW`.
+const RECENT: &str = "2023-11-14T22:14:50.000Z";
+
+struct Rig {
+    dir: TempDir,
+    subagents: Subagents,
+    output: Vec<(u64, u64)>,
+}
+
+fn rig() -> Rig {
+    let dir = TempDir::new("subagents");
+    let subagents = Subagents::beside(&dir.path().join("s1.jsonl"));
+    Rig {
+        dir,
+        subagents,
+        output: Vec::new(),
+    }
+}
+
+fn reply_line(id: &str, ts: &str, tokens: u64) -> String {
+    format!(
+        r#"{{"type":"assistant","isSidechain":true,"timestamp":"{ts}","message":{{"id":"{id}","usage":{{"output_tokens":{tokens}}}}}}}"#
+    )
+}
+
+/// Sets the modification time of `path` to `ms` after the epoch.
+fn written_at(path: &Path, ms: u64) {
+    let at = UNIX_EPOCH + Duration::from_millis(ms);
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+impl Rig {
+    /// Appends `line` to `name` under the subagent folder, as written at `NOW`.
+    fn append(&self, name: &str, line: &str) -> PathBuf {
+        let path = self.dir.path().join("s1/subagents").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(file, "{line}").unwrap();
+        written_at(&path, NOW);
+        path
+    }
+
+    fn poll(&mut self, now_ms: u64) -> bool {
+        self.subagents.poll(now_ms, &mut self.output)
+    }
+
+    fn total(&self) -> u64 {
+        self.output.iter().map(|(_, n)| n).sum()
+    }
+}
+
+#[test]
+fn a_session_without_the_folder_has_no_output() {
+    let mut r = rig();
+    assert!(!r.poll(NOW));
+    assert!(r.output.is_empty());
+}
+
+#[test]
+fn only_agent_transcripts_are_read_at_the_depths_claude_code_uses() {
+    let mut r = rig();
+    r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    r.append("workflows/wf/agent-b.jsonl", &reply_line("b", RECENT, 2));
+    r.append(
+        "workflows/wf/more/agent-c.jsonl",
+        &reply_line("c", RECENT, 4),
+    );
+    r.append("journal.jsonl", &reply_line("d", RECENT, 8));
+    r.append("agent-e.meta.json", &reply_line("e", RECENT, 16));
+    r.append("other-f.jsonl", &reply_line("f", RECENT, 32));
+    let outside = r.append("../agent-g.jsonl", &reply_line("g", RECENT, 64));
+    symlink(outside, r.dir.path().join("s1/subagents/agent-g.jsonl")).unwrap();
+    assert!(r.poll(NOW));
+    assert_eq!(r.total(), 3);
+}
+
+#[test]
+fn damaged_lines_and_files_add_nothing() {
+    let mut r = rig();
+    for line in [
+        "not json",
+        r#"{"type":"assistant","#,
+        r#"{"type":"assistant","timestamp":"2023-11-14T22:14:50.000Z","message":{"usage":{"output_tokens":1}}}"#,
+        r#"{"type":"assistant","timestamp":"2023-11-14T22:14:50.000Z","message":{"id":"x"}}"#,
+        r#"{"type":"assistant","message":{"id":"y","usage":{"output_tokens":2}}}"#,
+        r#"{"type":"user","timestamp":"2023-11-14T22:14:50.000Z","message":{"id":"z","usage":{"output_tokens":4}}}"#,
+    ] {
+        r.append("agent-a.jsonl", line);
+    }
+    fs::create_dir_all(r.dir.path().join("s1/subagents/agent-folder.jsonl")).unwrap();
+    assert!(!r.poll(NOW));
+    r.append("agent-a.jsonl", &reply_line("good", RECENT, 8));
+    assert!(r.poll(NOW + 1_000));
+    assert_eq!(r.total(), 8);
+}
+
+#[test]
+fn the_folder_is_looked_through_every_five_seconds() {
+    let mut r = rig();
+    r.poll(NOW);
+    r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    assert!(!r.poll(NOW + 4_999));
+    assert!(r.poll(NOW + 5_000));
+    // A clock set back does not stop the looks.
+    r.append("agent-b.jsonl", &reply_line("b", RECENT, 2));
+    assert!(r.poll(NOW));
+    assert_eq!(r.total(), 3);
+}
+
+#[test]
+fn only_files_written_in_the_last_minute_are_followed() {
+    let mut r = rig();
+    let fresh = r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    let stale = r.append("agent-b.jsonl", &reply_line("b", RECENT, 2));
+    written_at(&fresh, NOW - 60_000);
+    written_at(&stale, NOW - 60_001);
+    r.poll(NOW);
+    assert_eq!(r.subagents.files.keys().collect::<Vec<_>>(), [&fresh]);
+    assert_eq!(r.total(), 1);
+}
+
+#[test]
+fn the_latest_written_files_are_followed_up_to_the_cap() {
+    let mut r = rig();
+    for i in 0..33 {
+        let path = r.append(
+            &format!("agent-{i:02}.jsonl"),
+            &reply_line(&format!("m{i}"), RECENT, 1),
+        );
+        written_at(&path, NOW - 3_300 + i * 100);
+    }
+    r.poll(NOW);
+    assert_eq!(r.subagents.files.len(), 32);
+    assert_eq!(r.total(), 32);
+    let oldest = r.dir.path().join("s1/subagents/agent-00.jsonl");
+    assert!(!r.subagents.files.contains_key(&oldest));
+}
+
+#[test]
+fn a_file_followed_again_does_not_count_its_replies_twice() {
+    let mut r = rig();
+    let path = r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    r.poll(NOW);
+    written_at(&path, NOW - 100_000);
+    r.poll(NOW + 5_000);
+    assert!(r.subagents.files.is_empty());
+    written_at(&path, NOW);
+    assert!(!r.poll(NOW + 10_000));
+    assert_eq!(r.subagents.files.len(), 1);
+    assert_eq!(r.total(), 1);
+}
+
+#[test]
+fn samples_leave_with_the_rate_span() {
+    let mut r = rig();
+    r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    r.poll(NOW);
+    r.poll(NOW + 19_999);
+    assert_eq!(r.total(), 1);
+    r.poll(NOW + 20_000);
+    assert!(r.output.is_empty());
+    // One already outside the span when first read is never added.
+    r.append(
+        "agent-a.jsonl",
+        &reply_line("old", "2023-11-14T22:14:00.000Z", 2),
+    );
+    assert!(!r.poll(NOW + 21_000));
+    assert!(r.output.is_empty());
+}
+
+#[test]
+fn a_counted_reply_is_remembered_for_ten_minutes() {
+    let mut r = rig();
+    r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    r.poll(NOW);
+    r.poll(NOW + 589_999);
+    assert_eq!(r.subagents.counted.len(), 1);
+    r.poll(NOW + 590_000);
+    assert!(r.subagents.counted.is_empty());
+}

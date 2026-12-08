@@ -1,6 +1,7 @@
 //! Reads Claude Code's session transcripts: tails a transcript by byte offset and keeps the
 //! few facts ccworld shows or reasons with (model, branch, context, output over time, the last
-//! line where a person answered, turn ends, API errors, the last auto-compaction).
+//! line where a person answered, turn ends, API errors, the last auto-compaction). Of its
+//! subagents' transcripts only the recent output is kept.
 //!
 //! Lines are found by their top-level `type`, which is not the first key: `message` holds a
 //! nested `type` on nearly every `assistant` line, so only a depth-aware scan finds the real
@@ -10,18 +11,19 @@
 //! Must not know: state rules, pixels.
 
 mod api_error;
+mod reader;
+mod subagents;
 #[cfg(test)]
 mod tests;
 
 use std::mem;
-use std::path::PathBuf;
 
 use ccworld_json::{Value, parse};
 
 use crate::clock::parse_iso_ms;
-use crate::jsonl::Tail;
 use crate::text::clean;
 use api_error::api_error;
+pub use reader::TranscriptReader;
 
 /// How far back output samples are kept, in milliseconds.
 pub const WINDOW_MS: u64 = 5 * 3600 * 1000;
@@ -71,6 +73,9 @@ pub struct TranscriptFacts {
     pub context_tokens: Option<u64>,
     /// (`ts_ms`, output tokens) per reply, newest last.
     pub output: Vec<(u64, u64)>,
+    /// (`ts_ms`, output tokens) per recent reply of the session's subagents, in no order.
+    /// Only the rate counts them.
+    pub subagent_output: Vec<(u64, u64)>,
     /// Newest main-chain real prompt, or denial or interrupt tool result, in milliseconds.
     pub last_unblock_ms: Option<u64>,
     /// End of the last turn in milliseconds.
@@ -250,12 +255,14 @@ pub fn apply_line(
     before != (without_output(f), ends(&f.output))
 }
 
-/// Output tokens per second over the 30 s ending at `now_ms` (start excluded, end included).
+/// Output tokens per second of the session and its subagents over the 30 s ending at
+/// `now_ms` (start excluded, end included).
 pub fn tokens_per_sec(f: &TranscriptFacts, now_ms: u64) -> u32 {
     let from = now_ms.saturating_sub(RATE_SPAN_MS);
     let sum: u64 = f
         .output
         .iter()
+        .chain(&f.subagent_output)
         .filter(|(ts, _)| *ts > from && *ts <= now_ms)
         .map(|(_, n)| n)
         .sum();
@@ -269,43 +276,6 @@ pub fn output_since(f: &TranscriptFacts, since_ms: u64) -> u64 {
         .filter(|(ts, _)| *ts >= since_ms)
         .map(|(_, n)| n)
         .sum()
-}
-
-/// Follows one transcript and keeps its facts.
-pub struct TranscriptReader {
-    /// The file, tailed by offset.
-    tail: Tail,
-    /// What the lines read so far say.
-    facts: TranscriptFacts,
-    /// `message.id` of the last reply counted.
-    last_id: Option<String>,
-}
-
-impl TranscriptReader {
-    /// Follows the transcript at `path`, starting `replay_bytes` before its end.
-    pub fn open(path: PathBuf, replay_bytes: u64) -> TranscriptReader {
-        TranscriptReader {
-            tail: Tail::from_end(path, replay_bytes),
-            facts: TranscriptFacts::default(),
-            last_id: None,
-        }
-    }
-
-    /// Reads at most 4 MiB of new lines; true when the facts changed. A read error reads
-    /// nothing.
-    pub fn poll(&mut self, now_ms: u64) -> bool {
-        let lines = self.tail.read_lines(READ_BUDGET).unwrap_or_default();
-        let mut changed = false;
-        for line in &lines {
-            changed |= apply_line(&mut self.facts, line, now_ms, &mut self.last_id);
-        }
-        changed
-    }
-
-    /// What the transcript says so far.
-    pub fn facts(&self) -> &TranscriptFacts {
-        &self.facts
-    }
 }
 
 /// A copy of `f` without its samples, which would be costly to copy for every line.
