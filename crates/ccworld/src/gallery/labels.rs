@@ -240,8 +240,9 @@ mod tests {
         assert_eq!(text_rows(&frames[0]), vec![16]);
         // Ships stacked on the middle one: three labels in three different rows.
         let rows = text_rows(&frames[20]);
-        assert_eq!(rows, vec![15, 16, 17]);
-        assert_eq!(rows.iter().copied().min(), Some(15));
+        // None goes above: that row lies on the ships.
+        assert_eq!(rows, vec![16, 17, 18]);
+        assert_eq!(rows.iter().copied().min(), Some(16));
         assert!(rows.iter().all(|&r| (1..=36).contains(&r)));
     }
 

@@ -170,18 +170,45 @@ fn anchor(b: &LabelBox, len: u16, cell: (i32, i32)) -> (u16, i32) {
     (col, base)
 }
 
-/// The nearest row to the wished one where `segs` fits with an empty cell on each side, as
-/// (col, row), or `None` when every row around is taken.
-fn free_spot(grid: &TextGrid, b: &LabelBox, segs: &[Seg], cell: (i32, i32)) -> Option<(u16, u16)> {
+/// Whether `len` cells from (`col`, `row`) cover no pixel of any box in `ships`.
+fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i32)) -> bool {
+    let x0 = i32::from(col) * cell.0;
+    let x1 = (i32::from(col) + i32::from(len)) * cell.0 - 1;
+    let y0 = i32::from(row) * cell.1;
+    let y1 = y0 + cell.1 - 1;
+    !ships
+        .iter()
+        .any(|s| x0 <= s.x1 && s.x0 <= x1 && y0 <= s.waterline && s.top <= y1)
+}
+
+/// The nearest row to the wished one where `segs` fits with an empty cell on each side and
+/// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
+/// Within a row the label may start up to `slide` columns right or left of its usual one.
+fn free_spot(
+    grid: &TextGrid,
+    b: &LabelBox,
+    segs: &[Seg],
+    cell: (i32, i32),
+    (avoid, slide): (&[LabelBox], i32),
+) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let (col, base) = anchor(b, len, cell);
+    let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
+    let cols = move || {
+        std::iter::once(0)
+            .chain((1..=slide).flat_map(|d| [d, -d]))
+            .map(move |d| to_u16((i32::from(col) + d).min(max_col)))
+    };
     [0, 1, -1, 2, -2, 3, -3]
         .into_iter()
         .map(|d| base + d)
         .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
         .map(to_u16)
-        .find(|&r| grid.is_free(col.saturating_sub(1), r, len.saturating_add(2)))
-        .map(|r| (col, r))
+        .flat_map(|r| cols().map(move |c| (c, r)))
+        .find(|&(c, r)| {
+            grid.is_free(c.saturating_sub(1), r, len.saturating_add(2))
+                && clear_of(avoid, (c, r), len, cell)
+        })
 }
 
 /// 0 for a label that ends in the alert tone (blocked), 1 for danger (error), 2 for the rest:
@@ -198,8 +225,12 @@ fn urgency(segs: &[Seg]) -> u8 {
 /// Writes one label per box and returns where each went, in input order. A label goes beside
 /// its hull with an empty cell on each side; when that is taken it tries the rows around,
 /// nearest first. When none is free it shows only its first segment (the name), and when that
-/// does not fit either it is left out (`None`). The `keep` label is placed first and is never
-/// left out; then labels ending in the alert tone, then in danger, then the others: with no free row it overwrites the one beside its hull.
+/// does not fit either it is left out (`None`). A row clear of every ship's box is preferred:
+/// a label gives up all but its name before it covers a ship. One ending in the alert or danger
+/// tone instead slides along its hull to stay clear, and covers a ship before it gives up what
+/// it says. The `keep` label is placed first and is never left out; then labels ending in the
+/// alert tone, then in danger (each from the middle of the screen outward), then the others in
+/// input order. With no free row the kept one overwrites the one beside its hull.
 pub fn place_labels(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
@@ -212,13 +243,37 @@ pub fn place_labels(
     let mut out = vec![None; n];
     let first = keep.filter(|&k| k < n);
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
-    // Stable, so ships of one urgency keep their input order.
-    rest.sort_by_key(|&i| urgency(&labels[i]));
+    // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
+    // each outer one then has open sea to slide into. Stable, so the rest keep input order.
+    let from_middle = |b: &LabelBox| ((b.x0 + b.x1) / cell.0 - i32::from(COLS)).abs();
+    rest.sort_by_key(|&i| {
+        let u = urgency(&labels[i]);
+        (u, if u < 2 { from_middle(&boxes[i]) } else { 0 })
+    });
     for i in first.into_iter().chain(rest) {
         let (b, segs) = (&boxes[i], &labels[i]);
-        let shown = [&segs[..], &segs[..segs.len().min(1)]]
-            .into_iter()
-            .find_map(|s| free_spot(grid, b, s, cell).map(|at| (at, s)));
+        let (whole, name) = (&segs[..], &segs[..segs.len().min(1)]);
+        let usual = [
+            (whole, (boxes, 0)),
+            (name, (boxes, 0)),
+            (whole, (&[][..], 0)),
+            (name, (&[][..], 0)),
+        ];
+        let urgent = [
+            (whole, (boxes, 0)),
+            (whole, (boxes, (b.x1 - b.x0).max(0) / cell.0)),
+            (whole, (&[][..], 0)),
+            (name, (boxes, 0)),
+            (name, (&[][..], 0)),
+        ];
+        let tries = if urgency(segs) < 2 {
+            &urgent[..]
+        } else {
+            &usual[..]
+        };
+        let shown = tries
+            .iter()
+            .find_map(|&(s, how)| free_spot(grid, b, s, cell, how).map(|at| (at, s)));
         let forced = || {
             let len = segs.iter().map(|(t, _)| width(t)).sum::<usize>();
             let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), cell);
@@ -253,3 +308,6 @@ mod tests;
 
 #[cfg(test)]
 mod extreme_tests;
+
+#[cfg(test)]
+mod avoid_tests;
