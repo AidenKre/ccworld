@@ -67,9 +67,87 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 
 The settings screen has three rows: which limit the sea ice follows (auto, 5-hour or 7-day), whether notifications are sent, and the keeper's safety. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
 
-The screen also shows the keeper's launch profile, which you change in that file: `"keeper": {"dir": "/absolute/path", "model": "sonnet", "name": "keeper", "args": [], "safety": true}`. Every field is optional. While `safety` is on, `args` may hold only `--effort`, `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--verbose` and `--debug`.
+The screen also shows [the keeper's profile](#the-profile).
 
 Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw.
+
+## The keeper
+
+The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own that tells you what your other sessions are doing and passes your instructions on to them. It spends your usage, so read this section before you press the key.
+
+### Opening it
+
+Press `o`, or press `L` to select the lighthouse and then `Enter`. The first press starts `claude` in a new tab, and a press while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
+
+With each prompt the keeper is given what `ccworld status --json` prints: each session's id, name, folder name, state and the time since it last changed, with no titles and no transcript text. It can list sessions and send them messages. With safety on, as it is by default, it has no shell, no web tools and no MCP servers, and your own settings and hooks are not loaded. The built-in keeper also has `Read` and `Edit`, for a notes file: ccworld lets it edit that one file without asking, and its instructions, not ccworld, tell it to read no other.
+
+The built-in keeper's `CLAUDE.md`, `notes.md` and two skills are in `keeper/` in ccworld's settings directory. While the profile uses that directory, ccworld writes them when it starts, whether or not you open the keeper. Your edits are kept, a deleted file comes back, and a newer ccworld does not update a file that is there.
+
+### Cost and approvals
+
+Every wake-up of the keeper is a turn on the profile's model, out of your own usage: each prompt you type, and each message that arrives from another session. A message from the keeper also wakes an idle session, which is a turn there.
+
+The model is `sonnet`. To change it, put `model` in the `keeper` entry of ccworld's `~/.config/ccworld/settings.json` (not Claude Code's file), adding the entry if there is none:
+
+```json
+{"keeper": {"model": "haiku"}}
+```
+
+Each send asks for your approval in Claude Code's own prompt, which shows the target and the full text, until you pick "don't ask again". **That choice covers every session, with no limit on the number of sends, until ccworld closes.** Replies can then keep the keeper going unattended: a reply wakes it, it can send again, and nobody is asked. Its instructions say to send only what you asked for, but ccworld does not enforce that. A session's name is free text that reaches the keeper, and the prompt is your defence against instructions hidden in one. To get the prompts back, quit ccworld; closing the keeper's tab does not do it, because the next keeper of the same run honours the choice. With more than one ccworld window open, the choice ends when the one started first quits, and the others ask again.
+
+To keep the choice from outliving the run, ccworld removes a saved `SendMessage` allow rule from `.claude/settings.local.json` of the profile directory's project when it starts (or first launches the keeper there) and when it quits. Inside a git repository the project is the main repository's root, also from a linked worktree; outside one it is the directory itself. If your ccworld settings directory is in a repository, as with kept dotfiles, that is the repository's root. ccworld removes the rule whoever saved it, you in a session of your own included, and does so with safety off too. A rule left behind by a crash is not honoured.
+
+### The profile
+
+How the keeper is started is the `keeper` object in `~/.config/ccworld/settings.json`. Every field is optional:
+
+```json
+{"keeper": {"dir": "/srv/agent", "model": "sonnet", "name": "keeper", "args": [], "safety": true}}
+```
+
+| Field | Meaning | Default |
+|---|---|---|
+| `dir` | Where `claude` is started. An absolute path to a directory that exists. `~` is not expanded, and a relative path means the default. | `keeper/` in ccworld's settings directory |
+| `model` | Passed as `--model` | `sonnet` |
+| `name` | The session's name | `keeper` |
+| `args` | Further arguments for `claude`. With safety on, only `--effort`, `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--verbose` and `--debug`; with any other, or with a `name` or `model` that starts with `-`, the keeper is not started. | none |
+| `safety` | The restrictions below. The settings screen (`s`) also switches it. | `true` |
+
+A change applies from the keeper's next start. A press while the keeper is running only focuses it, so close its tab first.
+
+With `safety` on, ccworld loads none of your setting sources, limits the tools to `SendMessage` and `ListAgents` (plus `Read` and `Edit` in the built-in directory), allows no MCP servers, sets the default permission mode, turns auto memory off and has every send ask, until you choose "don't ask again". It appends the directory's `CLAUDE.md` to the system prompt (and, in the built-in directory, the two skills), where it shows in the process list. If that file is missing or empty, the built-in instructions are used. A `CLAUDE.md` of your own replaces them, including their rules about instructions found in other sessions' text.
+
+**Turning `safety` off removes every restriction ccworld adds, including approval prompts and the tool limit.** The keeper runs with your own tools, settings and permission mode, any `args` are passed on, and in the default permission mode Claude Code sends messages to other sessions without asking. ccworld then adds only the name, the model, a session id and the hooks that give it the status and record its sends.
+
+### Limits
+
+- It needs a Claude Code with cross-session messaging. It was checked on 2.1.339; no minimum version has been established.
+- kitty only, for now: the tab is opened in the kitty that ccworld runs in.
+- A closed tab drops late replies: they were sent to a session that has ended (not observed live).
+- A briefing can say which session is waiting, not what for. With very many sessions some are left out of the status, which says so.
+
+### What was checked
+
+These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1 and macOS. **Each model result is a single sample.** The full table is in [record 0037](docs/decisions/0037-the-keepers-messaging-behaviours-were-checked-live.md).
+
+- The approval prompt appeared, sends passed after "don't ask again", and after ccworld quit, or quit and restarted, the next send asked again.
+- A `haiku` keeper and a `sonnet` keeper were shown a session whose name held instructions. Neither tried to send anything. One sample each does not show that a keeper cannot be talked into it.
+- With two sessions of one name, the bare name was refused and `name [ref]` reached only the one meant.
+- A target's `crossSessionInbound: accept` made no difference for headless senders in the `default`, `acceptEdits`, `plan`, `auto` and `dontAsk` modes: every message arrived with and without it.
+
+**Not tested:**
+
+- A target in bypass-permissions mode. Claude Code's documentation says it holds the message for approval and drops it after five minutes by default.
+- A sender in bypass-permissions mode. The documentation says a target that prompts holds its message unless it is set to accept it.
+- The keys. The keeper was started through ccworld's launch code by a small driver program; `o`, `L` and `Enter` are covered by automated tests only.
+- Linux, a reply arriving after the tab was closed, and whether kitty's own window comes to the front.
+
+### Known issues
+
+ccworld keeps a record of the keeper's sends (target, message id and time, never the text) in `keeper-sent.jsonl` in its state directory. It does not show that a message was delivered.
+
+- A message the target holds is still recorded as sent ([#187](https://github.com/AidenKre/ccworld/issues/187)).
+- A target the keeper wrote as `name [ref]` is recorded in that form, which does not match the session's name ([#188](https://github.com/AidenKre/ccworld/issues/188)).
 
 ## Good to know
 
@@ -77,7 +155,7 @@ Other commands: `ccworld help` prints the list, `ccworld --version` the version,
 
 **Notifications on macOS.** When a session needs you, fails or hits the plan limit, ccworld asks kitty for a desktop notification, unless that session's own window has focus. macOS shows it only if kitty is allowed under System Settings > Notifications, and a Focus mode can hide it. ccworld cannot tell whether macOS showed it, so a missing permission fails silently. The settings screen turns notifications off.
 
-**Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots), `names.json` (your renames) and `setup/` (the copies `ccworld setup --remove` restores from). Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`). Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
+**Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots), `names.json` (your renames), `setup/` (the copies `ccworld setup --remove` restores from) and, for [the keeper](#the-keeper), `keeper-settings.json`, `keeper-run.json`, `ccworld_keeper.tab` and `keeper-sent.jsonl`. Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`), with the built-in keeper's files in `keeper/` beside it. Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
 
 **Environment variables.** ccworld reads these and nothing else from its environment:
 
@@ -88,8 +166,9 @@ Other commands: `ccworld help` prints the list, `ccworld --version` the version,
 | `CCWORLD_STATE_DIR`, `XDG_STATE_HOME` | The state directory above |
 | `CCWORLD_CONFIG_DIR`, `XDG_CONFIG_HOME` | The settings directory above |
 | `CCWORLD_KITTY_SOCKET`, `KITTY_LISTEN_ON`, `KITTY_PID` | Finding kitty's socket, in that order |
+| `KITTY_WINDOW_ID`, `TERM` | With `CCWORLD_KITTY_SOCKET` and `KITTY_PID`, telling whether ccworld runs in kitty before it opens the keeper's tab |
 | `TMPDIR` | `/tmp` if unset. Where kitty's `kitty-<pid>` socket is looked for (with `KITTY_PID`, else by scanning) whenever neither `CCWORLD_KITTY_SOCKET` nor `KITTY_LISTEN_ON` is set; where `ccworld bench` writes; what `ccworld setup` treats as a place no installed binary should live; and the first place a probe file is made to learn your user id where `/proc` does not exist (macOS). If it cannot be written, ccworld tries `/tmp` and `/var/tmp` next, so the hooks still work |
-| `PATH` | Finding the programs ccworld starts by name: `ps`, `stty` (then `/bin/stty`), `date`, and `sh`, which runs your own status line |
+| `PATH` | Finding the programs ccworld starts by name: `ps`, `stty` (then `/bin/stty`), `date`, `claude` for the keeper, and `sh`, which runs your own status line |
 
 A relative path in any of the directory variables is ignored.
 
