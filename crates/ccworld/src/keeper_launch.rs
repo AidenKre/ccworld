@@ -16,7 +16,7 @@ use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
 use crate::claude::settings_gen::run_record::prepare;
 use crate::claude::settings_gen::{Profile, generate};
 use crate::hook;
-use crate::keeper_profile::{builtin_profile, install};
+use crate::keeper_profile::{SHIPPED_INSTRUCTIONS, builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
 use crate::sys::{ensure_private_dir, read_capped, write_atomic};
@@ -56,6 +56,10 @@ const SKILLS: [&str; 2] = [
 
 /// The most bytes of one such file: it travels as an argument of the launch.
 const MAX_TEXT: u64 = 32 << 10;
+
+/// The most bytes of the joined addition, flag and all: Linux takes no single argument over
+/// 128 KiB.
+const MAX_APPEND: usize = 120 << 10;
 
 /// The flag that adds text to the system prompt.
 const APPEND: &str = "--append-system-prompt";
@@ -123,9 +127,8 @@ impl Keeper<'_> {
         let mut told = profile.clone();
         if profile.safety {
             let builtin = *directory == builtin_profile(self.paths).directory;
-            if let Some(text) = instructions(directory, builtin)? {
-                told.extra_args = appended(&profile.extra_args, text);
-            }
+            let text = instructions(directory, builtin)?;
+            told.extra_args = appended(&profile.extra_args, text)?;
         }
         let launch = generate(&told, &hooks).map_err(|refused| refused.to_string())?;
         let (state_dir, ps) = (&self.paths.state_dir, program("ps"));
@@ -167,29 +170,33 @@ impl Keeper<'_> {
 }
 
 /// What a safe keeper started in `directory` is told: its instructions, and for the built-in
-/// one its skills. A missing file is left out, except the built-in instructions; those, and a
-/// file that is there and cannot be read, are an `Err` in plain words.
-fn instructions(directory: &Path, builtin: bool) -> Result<Option<String>, String> {
+/// one its skills. Instructions that are missing or empty are the shipped ones, and a missing
+/// skill is left out. A file that is there and cannot be read is an `Err` in plain words.
+fn instructions(directory: &Path, builtin: bool) -> Result<String, String> {
     let skills: &[&str] = if builtin { &SKILLS } else { &[] };
     let mut texts = Vec::new();
     for name in std::iter::once(&INSTRUCTIONS).chain(skills) {
         let file = directory.join(name);
         let unread = || format!("cannot read {}", file.display());
-        match read_capped(&file, MAX_TEXT).map_err(|_| unread())? {
-            Some(text) => texts.push(text),
-            None if file.symlink_metadata().is_ok() || (builtin && *name == INSTRUCTIONS) => {
-                return Err(unread());
-            }
-            None => {}
+        let found = read_capped(&file, MAX_TEXT).map_err(|_| unread())?;
+        if found.is_none() && file.symlink_metadata().is_ok() {
+            return Err(unread());
+        }
+        if *name == INSTRUCTIONS {
+            let own = found.filter(|text| !text.is_empty());
+            texts.push(own.unwrap_or_else(|| SHIPPED_INSTRUCTIONS.to_string()));
+        } else {
+            texts.extend(found);
         }
     }
-    Ok((!texts.is_empty()).then(|| texts.join("\n\n")))
+    Ok(texts.join("\n\n"))
 }
 
 /// `args` with `text` and every system prompt addition of theirs joined into one, at the end:
 /// of two flags Claude Code would keep only the last. A flag without a value stays, to be
-/// refused. The `=` form takes a text that starts with `-`.
-fn appended(args: &[String], mut text: String) -> Vec<String> {
+/// refused. The `=` form takes a text that starts with `-`. `Err` in plain words if the joined
+/// argument is over [`MAX_APPEND`].
+fn appended(args: &[String], mut text: String) -> Result<Vec<String>, String> {
     let mut kept = Vec::new();
     let mut rest = args.iter().peekable();
     while let Some(arg) = rest.next() {
@@ -207,8 +214,15 @@ fn appended(args: &[String], mut text: String) -> Vec<String> {
             None => kept.push(arg.clone()),
         }
     }
-    kept.push(format!("{APPEND}={text}"));
-    kept
+    let joined = format!("{APPEND}={text}");
+    if joined.len() > MAX_APPEND {
+        let kib = MAX_APPEND >> 10;
+        return Err(format!(
+            "the keeper's instructions and {APPEND} come to over {kib} KiB"
+        ));
+    }
+    kept.push(joined);
+    Ok(kept)
 }
 
 /// A session id no other session has: a random UUID.

@@ -15,10 +15,14 @@ use crate::sys::{create_once, ensure_private_dir};
 /// The notes file, the one file a safe built-in keeper may edit.
 const NOTES: &str = "notes.md";
 
+/// The instructions shipped for the keeper, which hold its defence against instructions found
+/// in other sessions' text.
+pub const SHIPPED_INSTRUCTIONS: &str = include_str!("keeper_profile/instructions.md");
+
 /// What is written, by path inside the keeper's directory. The sources have other names, so
 /// that Claude Code working on this repository does not take them for its own instructions.
 const FILES: [(&str, &str); 4] = [
-    ("CLAUDE.md", include_str!("keeper_profile/instructions.md")),
+    ("CLAUDE.md", SHIPPED_INSTRUCTIONS),
     (NOTES, include_str!("keeper_profile/notes.md")),
     (
         ".claude/skills/brief/SKILL.md",

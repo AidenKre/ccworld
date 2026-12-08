@@ -9,6 +9,8 @@ use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+mod more;
+
 /// A directory directly under `/tmp`, removed on drop. The built-in keeper's notes file may
 /// not lie under `.claude`, and the temp directory of a mutation run does.
 struct Outside(PathBuf);
@@ -32,6 +34,7 @@ impl Drop for Outside {
 
 const ALLOW: &str = r#"{"permissions":{"allow":["SendMessage","Read"]}}"#;
 const NOW: u64 = 1_700_000_000_000;
+const SHIPPED: &str = include_str!("../keeper_profile/instructions.md");
 
 struct World {
     tmp: TempDir,
@@ -136,12 +139,14 @@ fn claude_is_started_by_absolute_path_with_the_generated_arguments() {
     assert_eq!(program.program, w.tmp.path().join("bin/claude"));
     assert_eq!(program.directory, profile.directory);
     let hooks = hook::keeper::commands(&w.exe, &profile.directory).unwrap();
-    let launch = generate(&profile, &hooks).unwrap();
+    let mut told = profile.clone();
+    told.extra_args = appended(&profile.extra_args, SHIPPED.to_string()).unwrap();
+    let launch = generate(&told, &hooks).unwrap();
     let mut want = launch.command_args(&w.settings());
     want.insert(2, "--session-id".into());
     want.insert(3, program.session.as_str().into());
     assert_eq!(program.args, want);
-    assert_eq!(program.args.last().unwrap(), "--verbose");
+    assert_eq!(program.args[program.args.len() - 2], "--verbose");
     assert_eq!(fs::read_to_string(w.settings()).unwrap(), launch.settings);
     assert_eq!(fs::metadata(w.settings()).unwrap().mode() & 0o777, 0o600);
 }
@@ -381,23 +386,21 @@ fn a_missing_skill_is_left_out_but_unreadable_instructions_stop_the_launch() {
     assert_eq!(words, format!("cannot read {}", claude.display()));
     assert_eq!(
         instructions(&w.tmp.path().join("none"), true),
-        Err(format!(
-            "cannot read {}",
-            w.tmp.path().join("none/CLAUDE.md").display()
-        ))
+        Ok(SHIPPED.to_string())
     );
     w.tmp.write("some/CLAUDE.md", "rules");
     assert_eq!(
         instructions(&w.tmp.path().join("some"), true),
-        Ok(Some("rules".to_string()))
+        Ok("rules".to_string())
     );
 }
 
 #[test]
-fn a_directory_of_the_users_own_gives_its_instructions_if_it_has_any() {
+fn a_directory_of_the_users_own_gives_its_instructions_or_the_shipped_ones() {
     let w = World::new();
     let profile = w.profile();
-    assert_eq!(told(&w.open(&profile).1.unwrap()), None);
+    let first = told(&w.open(&profile).1.unwrap());
+    assert_eq!(first, Some(SHIPPED.to_string()));
     // Its skills are not the built-in ones and are not handed over.
     w.tmp.write("work/.claude/skills/brief/SKILL.md", "theirs");
     w.tmp.write("work/CLAUDE.md", "- be brief");
