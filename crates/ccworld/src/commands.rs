@@ -232,8 +232,6 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     // Looked for before the files are written: a directory made only now holds no approval,
     // and looking for its rule file would climb into whatever holds it.
     let saved_in = Some(profile.directory.clone()).filter(|d| d.is_dir());
-    let ps = program(&ctx.env, "ps");
-    let marking = mark_running(&paths.state_dir, saved_in, proc_exists, ps, started);
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
@@ -253,6 +251,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
     let mut sources = Sources::new(paths, probe, proc_exists, slow);
+    // Started after the keeper's files are written: syncing them can take longer than the
+    // deadline `ps` has, and the first frame is not to be behind them while it runs.
+    let ps = program(&ctx.env, "ps");
+    let marking = mark_running(&state_dir, saved_in, proc_exists, ps, started);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
     let signalled = term.signalled();
     // The terminal goes back to the person before anything is written to standard error. The

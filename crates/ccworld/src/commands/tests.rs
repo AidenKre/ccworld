@@ -336,9 +336,12 @@ fn stand_in_ps(w: &World, body: &str) -> BTreeMap<String, String> {
 fn the_first_frame_does_not_wait_for_ps_which_is_asked_once() {
     let w = World::new();
     // Answers only once a frame is on screen: a probe made before it runs into its deadline.
+    // The deadline is short, so it also notes being asked before the last of the keeper's
+    // files was there: writing them waits for the disk.
     let env = stand_in_ps(
         &w,
-        r#"while [ ! -e "$d/frame" ]; do /bin/sleep 0.01; done
+        r#"[ -e "$d/.config/ccworld/keeper/.claude/skills/relay/SKILL.md" ] || : > "$d/early"
+while [ ! -e "$d/frame" ]; do /bin/sleep 0.01; done
 echo "${4%%,*} 00:05""#,
     );
     ensure_private_dir(&w.state(), w.uid).unwrap();
@@ -353,6 +356,7 @@ echo "${4%%,*} 00:05""#,
     let calls = crate::sys::read_capped(&w.dir.path().join("calls"), 4096);
     let want = format!("-o pid=,etime= -p {},99999\n", std::process::id());
     assert_eq!(calls.unwrap().unwrap(), want);
+    assert!(!w.dir.path().join("early").exists());
 }
 
 #[test]

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use crate::locate::{ProcessInfo, SystemProcesses};
 use crate::ls::{OsWindow, Window};
-use crate::rc::{NewTab, Remote, find_socket, refuse_placeholders};
+use crate::rc::{NewTab, Remote, find_socket, refuse_unsendable};
 use crate::tty::find_program;
 
 #[cfg(test)]
@@ -80,7 +80,7 @@ pub enum Reason {
     Unrecorded,
     /// A remote command or the record failed.
     Failed(String),
-    /// The caller would not give a program to start.
+    /// The caller would not give a program to start, or gave one the terminal cannot take.
     Refused(String),
 }
 
@@ -108,7 +108,7 @@ impl fmt::Display for Reason {
 /// record and cannot be shown to be dead is [`Reason::Unrecorded`], with nothing closed.
 ///
 /// `plan` is called only when a tab is to be opened, and its error is [`Reason::Refused`] with
-/// nothing closed or opened. An exclusive lock in `state_dir` is held from the check to the
+/// nothing closed or opened, as is a program the terminal would not start as given. An exclusive lock in `state_dir` is held from the check to the
 /// launch, across processes, so two quick calls open one tab; a second call waits for the
 /// first, and after 30 seconds gives up as [`Reason::Failed`]. Nothing is done or written for a terminal that cannot be commanded. It waits for
 /// several remote calls, so it does not belong on the frame path.
@@ -184,21 +184,12 @@ fn held(
         .chain(program.args)
         .map(text)
         .collect::<Result<Vec<_>, _>>()?;
-    // Asked again by the launch itself; here it is before anything is closed.
-    refuse_placeholders(&args).map_err(Reason::Refused)?;
     let cwd = text(program.directory.into_os_string())?;
-    for window in marked {
-        remote
-            .close_window(window.id, CALL)
-            .map_err(Reason::Failed)?;
-    }
-    // Before the launch: if its reply is lost, the next call still knows the session.
     let mut record = Record {
         session: program.session,
         pid: None,
         started: None,
     };
-    record.write(file).map_err(failed)?;
     let var = format!("{}={}", request.mark, record.session);
     let env: Vec<String> = program
         .env
@@ -211,6 +202,15 @@ fn held(
         var: &var,
         env: &env,
     };
+    // Asked again by the launch itself; here it is before anything is closed or written.
+    refuse_unsendable(&tab).map_err(Reason::Refused)?;
+    for window in marked {
+        remote
+            .close_window(window.id, CALL)
+            .map_err(Reason::Failed)?;
+    }
+    // Before the launch: if its reply is lost, the next call still knows the session.
+    record.write(file).map_err(failed)?;
     remote.launch_tab(&tab, CALL).map_err(Reason::Failed)?;
     // The tab is open whatever happens now; without the pid the record matches by the mark.
     if let Ok(windows) = remote.ls(CALL) {
