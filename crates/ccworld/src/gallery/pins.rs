@@ -261,6 +261,7 @@ entry_tests! {
     ship_voyage: "ship-voyage",
     startup_sail_in: "startup-sail-in",
     sail_off: "sail-off",
+    gap_fills: "gap-fills",
     ship_states: "ship-states",
     scene_tick: "scene-tick",
     scene_alarm: "scene-alarm",

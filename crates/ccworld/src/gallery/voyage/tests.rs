@@ -157,7 +157,7 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
         assert_eq!(spot(end, id), spot(woke + 25, id), "{id} in place");
     }
     for p in &all[0] {
-        if p.0 == "w3" || p.0.starts_with('a') {
+        if ["w3", "a0", "a4"].contains(&p.0.as_str()) {
             continue;
         }
         for (i, frame) in all.iter().enumerate() {

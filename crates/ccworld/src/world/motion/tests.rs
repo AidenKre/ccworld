@@ -326,7 +326,7 @@ fn at_startup_the_fleet_sails_in_from_the_nearer_edges_and_is_in_place_within_fi
 #[test]
 fn a_ship_that_comes_later_sails_in_with_the_normal_clamp() {
     let mut m = settled(&fleet(&FISHING[..1]));
-    let late = vec![at(0, FISHING[11]), at(1, PIER[0])];
+    let late = vec![at(0, FISHING[0]), at(1, PIER[0])];
     let route = SeaGrid::new().route((SAIL_EDGE_LEFT, PIER[0].y), (PIER[0].x, PIER[0].y));
     let dur = duration_ms(route.len_units());
     assert!(dur > STARTUP_SAIL_MAX_MS + 200, "{dur}");
@@ -436,7 +436,7 @@ fn a_ship_removed_mid_voyage_stays_underway_while_its_ghost_waits_for_a_route() 
 fn one_ship_sails_off_and_one_sails_in_in_the_same_tick() {
     let mut m = settled(&fleet(&ANCHORAGE));
     let mut swapped = fleet(&ANCHORAGE);
-    swapped[0] = at(12, ANCHORAGE[8]);
+    swapped[0] = at(12, ANCHORAGE[0]);
     let ghosts = m.advance(&mut swapped, T0 + 200);
     assert_eq!(ghosts.len(), 1);
     assert_eq!(ghosts[0].key, 0);
