@@ -171,3 +171,28 @@ fn the_periods_add_up_to_the_sessions_row_of_the_table() {
         assert_eq!(sum, row.tally, "{label}");
     }
 }
+
+#[test]
+fn a_clock_change_inside_a_week_asks_the_zone_a_few_times_not_once_per_hour() {
+    let mut h = History::default();
+    for back in 0..168 {
+        hour(&mut h, "a", H - back * 3600, 1);
+    }
+    // The clocks went forward at H - 80 h.
+    let change = |s: u64| if s < H - 80 * 3600 { 0 } else { 3600 };
+    let asked = Cell::new(0u32);
+    let counting = |s: u64| {
+        asked.set(asked.get() + 1);
+        change(s)
+    };
+    let got = breakdown(&h, "a", range("7d"), NOW, &counting);
+    assert_eq!(got.len(), 168);
+    assert!(asked.get() <= 10, "{} questions", asked.get());
+    for (back, period) in got.iter().enumerate() {
+        let want = change(H - u64::try_from(back).unwrap() * 3600);
+        let When::Hour { offset_s, .. } = period.when else {
+            panic!("not an hour");
+        };
+        assert_eq!(offset_s, want, "{back} hours back");
+    }
+}

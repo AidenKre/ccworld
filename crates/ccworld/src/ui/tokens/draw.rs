@@ -110,7 +110,15 @@ impl TokensScreen {
         }
         self.top = self.top.min(n.saturating_sub(visible));
         self.draw_title(frame, (x, g.y + 1), g.inner(), view);
-        self.draw_line(frame, (x, g.y + 2), g.session_w(), &Line::Header("Session"));
+        self.draw_line(
+            frame,
+            (x, g.y + 2),
+            g.session_w(),
+            &Line::Header {
+                first: "Session",
+                periods: false,
+            },
+        );
         let rule = "─".repeat(g.inner());
         put(frame, x, g.y + 3, &rule, Tone::Dim);
         let rows_y = g.y + 4;
@@ -172,7 +180,7 @@ impl TokensScreen {
     /// One line of the table: the session cell, then the columns.
     fn draw_line(&self, frame: &mut Frame, (x, y): (u16, u16), session_w: usize, line: &Line) {
         let (lead, first, tone) = match line {
-            Line::Header(first) => (" ", (*first).to_owned(), Tone::Quiet),
+            Line::Header { first, .. } => (" ", (*first).to_owned(), Tone::Quiet),
             Line::Period(_, when) => (" ", when.clone(), Tone::Text),
             Line::Total(_) => (" ", "Total".to_owned(), Tone::Quiet),
             Line::Row(row, true) => ("›", session_text(row, session_w - MARK_W), Tone::Bright),
@@ -185,9 +193,9 @@ impl TokensScreen {
             at += cells(GAP);
             let sorted = col.sort == Some(self.sort);
             let (text, plain) = match line {
-                Line::Header(first) => {
+                Line::Header { periods, .. } => {
                     // A period has no state: its column has no title either.
-                    let none = col.title == "State" && *first == "Period";
+                    let none = col.title == "State" && *periods;
                     (
                         if none {
                             String::new()
@@ -215,8 +223,9 @@ impl TokensScreen {
 
 /// What a line of the table shows.
 enum Line<'a> {
-    /// The column titles, with the word over the first column.
-    Header(&'a str),
+    /// The column titles, with the word over the first column; `periods` when the rows are
+    /// periods of one session, which have no state.
+    Header { first: &'a str, periods: bool },
     /// A period of one session, written out.
     Period(&'a Row, String),
     /// A session, and whether it is the chosen one.

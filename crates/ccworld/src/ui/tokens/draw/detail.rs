@@ -16,10 +16,16 @@ use crate::ui::text::Tone;
 /// The key line while periods are shown.
 const KEYS: &str = "[ ] range · j k scroll · d/Esc back · u close";
 
-/// How a period is called: the weekday and the hour for an hour, the weekday and the date for
-/// a day.
-fn period_text(when: When) -> String {
+/// How a period is called: the weekday and the hour for an hour, with the date when the range
+/// holds an hour of the day twice, and the weekday and the date for a day.
+fn period_text(when: When, dated: bool) -> String {
     match when {
+        When::Hour { start_s, offset_s } if dated => format!(
+            "{} {} {}",
+            weekday(start_s, offset_s),
+            day_month(start_s, offset_s),
+            hhmm(start_s, offset_s)
+        ),
         When::Hour { start_s, offset_s } => {
             format!("{} {}", weekday(start_s, offset_s), hhmm(start_s, offset_s))
         }
@@ -52,8 +58,18 @@ impl TokensScreen {
             detail.top = detail.top.min(n.saturating_sub(visible));
         }
         let top = self.detail.as_ref().map_or(0, |d| d.top);
+        // From 24 hours back the range has 25 hours, so a time of day can come twice.
+        let dated = self.range.hours_back().is_some_and(|n| n >= 24);
         self.draw_title(frame, (x, g.y + 1), g.inner(), view);
-        self.draw_line(frame, (x, g.y + 2), g.session_w(), &Line::Header("Period"));
+        self.draw_line(
+            frame,
+            (x, g.y + 2),
+            g.session_w(),
+            &Line::Header {
+                first: "Period",
+                periods: true,
+            },
+        );
         let rule = "─".repeat(g.inner());
         put(frame, x, g.y + 3, &rule, Tone::Dim);
         let rows_y = g.y + 4;
@@ -64,7 +80,7 @@ impl TokensScreen {
             .collect();
         for (line, period) in view.periods.iter().enumerate().skip(top).take(visible) {
             let at = (x, rows_y + cells(line - top));
-            let shown = Line::Period(&rows[line], period_text(period.when));
+            let shown = Line::Period(&rows[line], period_text(period.when, dated));
             self.draw_line(frame, at, g.session_w(), &shown);
         }
         if n == 0 {

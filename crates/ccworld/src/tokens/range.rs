@@ -99,6 +99,15 @@ impl Range {
         Range(self.0.saturating_sub(1))
     }
 
+    /// How many hours before the current one it reaches, for a range summed from hours; its
+    /// hours then number one more than this.
+    pub fn hours_back(self) -> Option<u64> {
+        match STEPS[self.0].0 {
+            Span::Hours(n) => Some(n),
+            _ => None,
+        }
+    }
+
     /// Whether it is summed from hourly totals, as every range up to 7 days is.
     pub fn hourly(self) -> bool {
         matches!(STEPS[self.0].0, Span::Hours(_))

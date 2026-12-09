@@ -176,3 +176,41 @@ fn a_long_list_scrolls_and_stops_at_the_last_period() {
     }
     assert_eq!(line(&shown(&mut s, &t, &periods), 6), before);
 }
+
+#[test]
+fn hours_carry_their_date_once_the_range_is_long_enough_to_repeat_an_hour() {
+    let t = three();
+    let hour = When::Hour {
+        start_s: TUESDAY_TEN,
+        offset_s: 0,
+    };
+    // 15 hours and under show one hour of day once; 24 hours and over show it twice.
+    for (presses, dated) in [(9, false), (11, true), (12, true)] {
+        let mut s = TokensScreen::open();
+        s.key(Key::Char('d'), &t);
+        for _ in 0..presses {
+            s.key(Key::Char(']'), &t);
+        }
+        let first = line(&shown(&mut s, &t, &[period(hour, 5)]), 6);
+        assert_eq!(
+            first.contains("Tue 20 Jan 10:00"),
+            dated,
+            "{presses}: {first}"
+        );
+        assert!(first.contains("Tue "), "{first}");
+    }
+}
+
+#[test]
+fn only_the_periods_header_leaves_the_state_column_untitled() {
+    let t = three();
+    let mut s = TokensScreen::open();
+    let table = line(&shown(&mut s, &t, &[]), 4);
+    assert!(table.contains("State"), "{table}");
+    s.key(Key::Char('d'), &t);
+    let detail = line(&shown(&mut s, &t, &[]), 4);
+    assert!(
+        !detail.contains("State") && detail.contains("Period"),
+        "{detail}"
+    );
+}

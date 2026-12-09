@@ -39,25 +39,55 @@ pub struct Period {
     pub cold_permille: Option<u16>,
 }
 
-/// The offsets for the hours of one range: one answer for all of them when the zone's offset
-/// is the same at the first hour and now, else one for each, so that a week with a clock
-/// change is still right.
-struct Zone<'a> {
-    shared: Option<i32>,
-    offset_at: OffsetAt<'a>,
+/// The offsets for the hours of one range, found with a handful of questions to the zone
+/// however many hours there are: asked at the first hour and the last, and, if they differ, by
+/// halving between them for the hour the offset changed at. One clock change in a range is
+/// assumed, as a week or a year holds at most one in a stretch this short.
+struct Zone {
+    /// The offset before `change_s`, and for every hour when there is no change.
+    before: i32,
+    /// The offset from `change_s` on.
+    after: i32,
+    /// The first hour that has the later offset; `None` when the offset never changed.
+    change_s: Option<u64>,
 }
 
-impl<'a> Zone<'a> {
-    fn of(first_s: Option<u64>, now_s: u64, offset_at: OffsetAt<'a>) -> Zone<'a> {
-        let shared = first_s.and_then(|first| {
-            let (then, now) = (offset_at(first), offset_at(now_s));
-            (then == now).then_some(now)
-        });
-        Zone { shared, offset_at }
+impl Zone {
+    fn of(starts: &[u64], offset_at: OffsetAt) -> Zone {
+        let (Some(&first), Some(&last)) = (starts.first(), starts.last()) else {
+            return Zone {
+                before: 0,
+                after: 0,
+                change_s: None,
+            };
+        };
+        let (before, after) = (offset_at(first), offset_at(last));
+        let mut change_s = None;
+        if before != after {
+            // The offset at `low` is the earlier one, at `high` the later.
+            let (mut low, mut high) = (0, starts.len() - 1);
+            while high - low > 1 {
+                let middle = low + (high - low) / 2;
+                if offset_at(starts[middle]) == before {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            change_s = Some(starts[high]);
+        }
+        Zone {
+            before,
+            after,
+            change_s,
+        }
     }
 
     fn at(&self, s: u64) -> i32 {
-        self.shared.unwrap_or_else(|| (self.offset_at)(s))
+        match self.change_s {
+            Some(change) if s >= change => self.after,
+            _ => self.before,
+        }
     }
 }
 
@@ -88,7 +118,8 @@ pub fn breakdown(
         .range(window.hours_from_s..)
         .map(|(start, tally)| (*start, tally))
         .collect();
-    let zone = Zone::of(hours.first().map(|h| h.0), now_s, offset_at);
+    let starts: Vec<u64> = hours.iter().map(|h| h.0).collect();
+    let zone = Zone::of(&starts, offset_at);
     let mut periods: Vec<(When, Tally)> = if range.hourly() {
         let hour = |&(start_s, tally): &(u64, &Tally)| {
             let offset_s = zone.at(start_s);
