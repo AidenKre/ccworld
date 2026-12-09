@@ -157,7 +157,6 @@ fn a_sample_carries_the_frames_the_phases_the_terminal_and_the_workflow() {
     let context = Context {
         ships: 7,
         keeper: true,
-        selected: 1,
         cols: 272,
         rows: 80,
         zoom: 2,
@@ -204,8 +203,8 @@ fn a_sample_carries_the_frames_the_phases_the_terminal_and_the_workflow() {
         (Some(30), Some(40))
     );
     assert_eq!(
-        (n("ships"), n("selected"), n("working"), n("waiting")),
-        (Some(7), Some(1), Some(4), Some(2))
+        (n("ships"), n("working"), n("waiting")),
+        (Some(7), Some(4), Some(2))
     );
     assert_eq!(
         (n("cols"), n("rows"), n("zoom")),

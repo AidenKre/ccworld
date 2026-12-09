@@ -39,7 +39,6 @@ fn each_tick_adds_a_frame_with_its_phases_the_terminals_writing_and_the_workflow
     let ctx = got.context;
     assert_eq!((ctx.ships, ctx.working, ctx.waiting), (1, 1, 0));
     assert_eq!((ctx.cols, ctx.rows, ctx.zoom), (200, 40, 1));
-    assert_eq!(ctx.selected, 1);
     assert!(!ctx.keeper);
 }
 

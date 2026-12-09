@@ -19,8 +19,6 @@ pub struct Context {
     pub ships: u64,
     /// Whether the keeper's session is up.
     pub keeper: bool,
-    /// Ships selected: 1 while a ship is, 0 while the lighthouse or nothing is.
-    pub selected: u64,
     /// Window columns.
     pub cols: u64,
     /// Window rows.
@@ -29,7 +27,9 @@ pub struct Context {
     pub zoom: u64,
     /// Ships that are working.
     pub working: u64,
-    /// Ships waiting for the person: blocked on a question, or done.
+    /// Ships waiting for the person: blocked for any reason (a permission, a question, a plan,
+    /// or an unstated one), or done with a turn the person has not looked at. Anchored,
+    /// limited and failed ships are not counted.
     pub waiting: u64,
 }
 
@@ -78,8 +78,6 @@ pub struct Counters {
     ships: AtomicU64,
     /// The keeper is up.
     keeper: AtomicBool,
-    /// 1 while a ship is selected.
-    selected: AtomicU64,
     /// Window columns.
     cols: AtomicU64,
     /// Window rows.
@@ -88,7 +86,7 @@ pub struct Counters {
     zoom: AtomicU64,
     /// Working ships.
     working: AtomicU64,
-    /// Ships waiting for the person.
+    /// Ships waiting for the person, as [`Context::waiting`] counts them.
     waiting: AtomicU64,
     /// The token table is open.
     token_table: AtomicBool,
@@ -115,7 +113,6 @@ impl Counters {
             frame_buckets: (0..BUCKETS).map(|_| AtomicU64::new(0)).collect(),
             ships: AtomicU64::new(0),
             keeper: AtomicBool::new(false),
-            selected: AtomicU64::new(0),
             cols: AtomicU64::new(0),
             rows: AtomicU64::new(0),
             zoom: AtomicU64::new(0),
@@ -143,7 +140,6 @@ impl Counters {
         self.frame_buckets[bucket(total)].fetch_add(1, relaxed);
         self.ships.store(context.ships, relaxed);
         self.keeper.store(context.keeper, relaxed);
-        self.selected.store(context.selected, relaxed);
         self.cols.store(context.cols, relaxed);
         self.rows.store(context.rows, relaxed);
         self.zoom.store(context.zoom, relaxed);
@@ -181,7 +177,6 @@ impl Counters {
             context: Context {
                 ships: self.ships.load(relaxed),
                 keeper: self.keeper.load(relaxed),
-                selected: self.selected.load(relaxed),
                 cols: self.cols.load(relaxed),
                 rows: self.rows.load(relaxed),
                 zoom: self.zoom.load(relaxed),
@@ -208,7 +203,6 @@ mod tests {
         Context {
             ships: 5,
             keeper: true,
-            selected: 1,
             cols: 272,
             rows: 80,
             zoom: 2,

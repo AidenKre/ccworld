@@ -9,15 +9,10 @@ use crate::model::types::{Activity, FleetView};
 use crate::profile::Context;
 use crate::ui::compose::{Fit, fit};
 
-/// The workflow as `view` and the window show it. `selected` says a ship, not the lighthouse,
-/// is selected. A ship is waiting when it is blocked on the person or done with a turn the
-/// person has not looked at.
-pub(super) fn context(
-    view: &FleetView,
-    selected: bool,
-    (cols, rows): (u16, u16),
-    caps: Caps,
-) -> Context {
+/// The workflow as `view` and the window show it. A ship is waiting when its activity is
+/// `Blocked`, whatever it waits for, or `Done`, a turn the person has not looked at; `Anchored`
+/// (seen), `Limited` and `Error` are not.
+pub(super) fn context(view: &FleetView, (cols, rows): (u16, u16), caps: Caps) -> Context {
     let count = |wanted: fn(&Activity) -> bool| {
         view.ships.iter().filter(|s| wanted(&s.activity)).count() as u64
     };
@@ -29,7 +24,6 @@ pub(super) fn context(
     Context {
         ships: view.ships.len() as u64,
         keeper: view.keeper.is_some(),
-        selected: u64::from(selected),
         cols: u64::from(cols),
         rows: u64::from(rows),
         zoom,
@@ -55,51 +49,71 @@ mod tests {
     fn view() -> FleetView {
         let mut view = synthetic_fleet(1_700_000_000_000);
         let base = view.ships[0].clone();
-        let blocked = Activity::Blocked {
-            reason: BlockReason::Question,
+        let blocked = |reason| Activity::Blocked {
+            reason,
             since_ms: 1,
+        };
+        let tool = || BlockReason::Permission {
+            tool: "Bash".to_string(),
         };
         view.ships = vec![
             ship(&base, "a", Activity::Working),
             ship(&base, "b", Activity::Working),
-            ship(&base, "c", blocked),
+            ship(&base, "c", blocked(BlockReason::Question)),
             ship(&base, "d", Activity::Done { since_ms: 1 }),
             ship(&base, "e", Activity::Anchored { since_ms: 1 }),
+            ship(&base, "f", blocked(tool())),
+            ship(&base, "g", blocked(BlockReason::Plan)),
+            ship(&base, "h", blocked(BlockReason::Waiting)),
+            ship(
+                &base,
+                "i",
+                Activity::Limited {
+                    resets_at_s: 1,
+                    since_ms: 1,
+                },
+            ),
+            ship(
+                &base,
+                "j",
+                Activity::Error {
+                    message: "x".to_string(),
+                    since_ms: 1,
+                },
+            ),
         ];
         view.keeper = None;
         view
     }
 
     #[test]
-    fn ships_working_and_waiting_are_counted_and_the_rest_are_neither() {
-        let got = context(&view(), true, (272, 80), Caps { text_scale: true });
-        assert_eq!((got.ships, got.working, got.waiting), (5, 2, 2));
-        assert_eq!(got.selected, 1);
+    fn waiting_is_every_blocked_ship_and_every_done_one_and_no_other() {
+        let got = context(&view(), (272, 80), Caps { text_scale: true });
+        // Blocked on a question, a permission, a plan and an unstated reason, and done: five.
+        // Anchored, limited and failed ships wait for nobody.
+        assert_eq!((got.ships, got.working, got.waiting), (10, 2, 5));
         assert!(!got.keeper);
     }
 
     #[test]
-    fn the_keeper_and_the_selection_are_told_apart() {
+    fn the_keeper_is_not_a_ship_and_is_in_none_of_the_counts() {
         let mut v = view();
         v.keeper = Some(v.ships[0].clone());
-        let got = context(&v, false, (136, 40), Caps::default());
+        let got = context(&v, (136, 40), Caps::default());
         assert!(got.keeper);
-        assert_eq!(got.selected, 0);
-        // The keeper is not a ship: it is in none of the counts.
-        assert_eq!(got.ships, 5);
+        assert_eq!((got.ships, got.working, got.waiting), (10, 2, 5));
     }
 
     #[test]
     fn the_zoom_is_the_size_of_the_picture_the_window_holds() {
-        let zoom = |cols, rows, scale| {
-            context(&view(), false, (cols, rows), Caps { text_scale: scale }).zoom
-        };
+        let zoom =
+            |cols, rows, scale| context(&view(), (cols, rows), Caps { text_scale: scale }).zoom;
         assert_eq!(zoom(272, 80, true), 2);
         assert_eq!(zoom(272, 80, false), 1);
         assert_eq!(zoom(136, 40, true), 1);
         assert_eq!(zoom(135, 40, true), 0);
         assert_eq!(zoom(136, 39, true), 0);
-        let got = context(&view(), false, (136, 40), Caps::default());
+        let got = context(&view(), (136, 40), Caps::default());
         assert_eq!((got.cols, got.rows), (136, 40));
     }
 }

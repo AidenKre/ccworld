@@ -216,7 +216,6 @@ impl Sampler {
         line = line
             .num("ships", ctx.ships)
             .flag("keeper", ctx.keeper)
-            .num("selected", ctx.selected)
             .num("cols", ctx.cols)
             .num("rows", ctx.rows)
             .num("zoom", ctx.zoom)
