@@ -1,6 +1,8 @@
 //! Tests of the backdrop: where the sky ends, that the sea is blue, that the swell drifts east
 //! by the amount promised, and that every painter is a pure function of its inputs.
 
+use std::collections::BTreeSet;
+
 use ccworld_term::Rgb;
 
 use super::*;
@@ -358,9 +360,20 @@ fn past_the_full_density_area_the_far_streaks_are_thinned_and_the_near_ones_are_
 }
 
 #[test]
-fn the_same_streaks_are_thinned_whatever_the_drift() {
+fn a_streak_outside_the_box_is_thinned_by_its_number_whatever_the_drift() {
     let v = View::sized(800, 240);
-    let rows = |drift| streaks(&v, drift).map(|s| s.at.1).collect::<Vec<_>>();
-    let (a, b) = (rows(0).len(), rows(77).len());
-    assert!(a > 1000 && a.abs_diff(b) * 20 < a, "{a} streaks, then {b}");
+    let (x0, y0, x1, y1) = full_density_box(&v).unwrap_or_default();
+    let outside = |x: i32, y: i32| !((x0..x1).contains(&x) && (y0..y1).contains(&y));
+    let kept = |drift| streaks(&v, drift).map(|s| s.index).collect::<BTreeSet<_>>();
+    let (a, b) = (kept(0), kept(77));
+    let mut compared = 0;
+    for (i, (left, row)) in all_streaks(&v).into_iter().enumerate() {
+        let i = u32::try_from(i).unwrap_or(0);
+        if outside(left, row) && outside((left + 77).rem_euclid(v.w), row) {
+            compared += 1;
+            assert_eq!(a.contains(&i), b.contains(&i), "streak {i}");
+        }
+    }
+    assert!(compared > 1000, "{compared} streaks compared");
+    assert_ne!(a, b, "streaks crossing the box change");
 }

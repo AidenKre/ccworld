@@ -34,7 +34,7 @@ const AURORA_SLOW: Fx = 4;
 const SWELL_AT_272_BY_122: u64 = 600;
 /// Streaks of a fine picture (k = 2), which only the gallery paints.
 const SWELL_FINE: u32 = 1580;
-/// Stars at 272 pixels across, per pixel multiplier squared.
+/// Stars in a sky 272 pixels across.
 const STARS_AT_272: u64 = 60;
 /// The largest picture, in cells, whose swell has full density: 540 x 160, the largest window
 /// measured with a bench mean under 90,000 bytes a frame (80,536; record 0063). Past it a
@@ -101,7 +101,7 @@ fn stars(c: &mut Canvas, v: &View) {
 }
 
 /// Stars of `v`: 60 at 272 pixels across, in proportion to the width, so a wider sky is as
-/// thick with them; a fine picture (k = 2) has them times k again, as it always had.
+/// thick with them; a fine picture (k = 2) has them times k again.
 pub fn star_count(v: &View) -> u32 {
     let n = STARS_AT_272 * u64::try_from(v.w * v.k).unwrap_or(0) / 272;
     u32::try_from(n).unwrap_or(u32::MAX)
@@ -242,6 +242,8 @@ fn streak_kept(v: &View, full: Option<(i32, i32, i32, i32)>, i: u32, at: (i32, i
 
 /// One swell streak: its left end, its length and whether it is a dark one.
 struct Streak {
+    /// Its number among the streaks, which decides whether it is thinned.
+    index: u32,
     /// Left end (x) and row (y), in pixels.
     at: (i32, i32),
     /// Length in pixels.
@@ -260,6 +262,7 @@ fn streaks(v: &View, drift: i32) -> impl Iterator<Item = Streak> + '_ {
         let len = round(mul(fx(rng.range(3, 9)), v.s)).max(2);
         let dark = rng.below(100) >= 72;
         streak_kept(v, full, i, (left, row)).then_some(Streak {
+            index: i,
             at: (left, row),
             len,
             dark,
@@ -274,6 +277,7 @@ fn swell(c: &mut Canvas, v: &View, t: Fx) {
         at: (left, row),
         len,
         dark,
+        ..
     } in streaks(v, drift)
     {
         let col = if dark {
