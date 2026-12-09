@@ -9,10 +9,10 @@ use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels_under_way};
+use crate::ui::labels::{COLS, LabelBox, Marks, ROWS, TextGrid, corners, place_labels_marked};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
-use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
+use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
 use crate::world::dory::Crews;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
@@ -269,16 +269,7 @@ impl Composer {
         let iced = scene.ice_shown() > 0;
         let (pic, lamp) = (*scene.view(), scene.lamp());
         self.lamp = Some(lamp);
-        let light = self.light_selected.then(|| {
-            let (x0, top, x1, waterline) = lighthouse_box(&pic, lamp);
-            LabelBox {
-                x0,
-                top,
-                x1,
-                waterline,
-                above: false,
-            }
-        });
+        let light = light_box(&pic, lamp);
         let canvas = scene.frame_mut();
         if let Some(at) = self.pressed_ms {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
@@ -309,7 +300,8 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        let mut grid = label_grid(input, selected, &labelled, &boxes, light.as_ref(), cell);
+        let on_light = (&light, self.light_selected);
+        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, cell);
         // Last, so that it is whole even where a label or a mark reached these rows.
         draw_answer(&mut grid, &said);
         let cells: Vec<TextCell> = grid
@@ -336,6 +328,19 @@ impl Composer {
     }
 }
 
+/// The box of the lighthouse whose lamp is at `lamp`, with the keeper's label above it: the
+/// rows under the island are the berths', and a full harbour leaves the words no room there.
+fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
+    let (x0, top, x1, waterline) = lighthouse_box(pic, lamp);
+    LabelBox {
+        x0,
+        top,
+        x1,
+        waterline,
+        above: true,
+    }
+}
+
 /// The rows the keeper's answer takes under the top bar; none while there is no answer.
 fn answer_rows(answer: Option<&str>) -> Vec<String> {
     answer.map_or_else(Vec::new, |answer| answer_lines(answer, COLS))
@@ -357,14 +362,15 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     &mut scenes[at].1
 }
 
-/// The text layer: top bar and panel, one label per ship of `placed`, corners on `selected`
-/// or round `light`, the lighthouse's box while it is selected.
+/// The text layer: top bar and panel, one label per ship of `placed`, the keeper's by the
+/// lighthouse at `light.0` while it runs, and corners on `selected`, or round the lighthouse
+/// with its panel while `light.1` says it is selected.
 fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
-    light: Option<&LabelBox>,
+    light: (&LabelBox, bool),
     cell: (i32, i32),
 ) -> TextGrid {
     let view = input.view;
@@ -380,11 +386,16 @@ fn label_grid(
             offset_at: input.offset_at,
         },
     );
-    if let Some(b) = light {
-        draw_lighthouse_panel(&mut grid);
-        corners(&mut grid, b, cell);
+    let (now_ms, offset_at) = (input.now_ms, input.offset_at);
+    if light.1 {
+        let doing = view
+            .keeper
+            .as_ref()
+            .map(|k| detail_lines(k, view, now_ms, offset_at).0);
+        draw_lighthouse_panel(&mut grid, doing.as_deref());
+        corners(&mut grid, light.0, cell);
     }
-    let labels: Vec<Vec<Seg>> = placed
+    let mut labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
         .collect();
@@ -397,7 +408,18 @@ fn label_grid(
         corners(&mut grid, b, cell);
     }
     let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
-    place_labels_under_way(&mut grid, boxes, &labels, cell, chosen, &sailing);
+    let mut boxes = boxes.to_vec();
+    let lamp = view.keeper.as_ref().map(|k| {
+        boxes.push(*light.0);
+        labels.push(keeper_label(k, now_ms, offset_at));
+        boxes.len() - 1
+    });
+    let marks = Marks {
+        keep: chosen,
+        narrow: lamp,
+        sailing: &sailing,
+    };
+    place_labels_marked(&mut grid, &boxes, &labels, cell, marks);
     grid
 }
 

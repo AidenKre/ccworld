@@ -53,6 +53,7 @@ mod tests {
                 "selection-corners",
                 "lighthouse-lamp",
                 "lighthouse-press",
+                "lighthouse-keeper",
                 "layout-slots",
                 "sea-routes",
                 "hud-events",

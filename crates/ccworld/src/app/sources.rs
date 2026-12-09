@@ -8,11 +8,16 @@ use crate::claude::sessions::{SessionFile, SessionReader, transcript_candidates}
 use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
 use crate::events::reader::EventReader;
 use crate::events::{EventLine, valid_session_id};
+use crate::keeper_launch::MARK;
 use crate::model::types::{Snapshot, Usage};
 use crate::paths::Paths;
 use crate::procs::alive;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
+
+use ccworld_term::tab::{Launched, last_launch};
+
+mod keeper;
 
 /// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second, or `None`
 /// when the probe itself failed and so says nothing about any process.
@@ -74,6 +79,10 @@ pub struct Sources {
     files: Vec<SessionFile>,
     /// Pids of live processes as last probed.
     alive: BTreeSet<u32>,
+    /// When each probed process started, in seconds, as last probed.
+    starts: BTreeMap<u32, u64>,
+    /// The keeper's last launch, as read with the session directory.
+    launch: Option<Launched>,
     /// Finds process start times.
     probe: Probe,
     /// How many probes in a row failed to run.
@@ -110,6 +119,8 @@ impl Sources {
             reader: SessionReader::default(),
             files: Vec::new(),
             alive: BTreeSet::new(),
+            starts: BTreeMap::new(),
+            launch: None,
             probe,
             probe_failures: 0,
             cheap_probe,
@@ -197,9 +208,11 @@ impl Sources {
         events: Vec<EventLine>,
         transcripts: BTreeMap<String, TranscriptFacts>,
     ) -> Snapshot {
+        let sessions: Vec<SessionFile> = self.live_files().cloned().collect();
         Snapshot {
             now_ms,
-            sessions: self.live_files().cloned().collect(),
+            keeper: keeper::keeper_pid(self.launch.as_ref(), &sessions, &self.starts),
+            sessions,
             events,
             transcripts,
             alive: self.alive.clone(),
@@ -214,6 +227,7 @@ impl Sources {
     fn read_files(&mut self) -> bool {
         let before: BTreeSet<u32> = self.files.iter().map(|f| f.pid).collect();
         self.files = self.reader.read(&self.paths.sessions_dir());
+        self.launch = last_launch(&self.paths.state_dir, MARK);
         self.files.iter().any(|f| !before.contains(&f.pid))
     }
 
@@ -256,6 +270,7 @@ impl Sources {
             .map(|f| (f.pid, f.started_at_ms.map(|ms| ms / 1000)))
             .collect();
         self.alive = alive(&wanted, &starts);
+        self.starts = starts;
     }
 
     /// Remembers the transcript path a hook named for `id` when it lies under the projects

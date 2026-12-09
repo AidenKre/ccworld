@@ -47,6 +47,11 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
             COMPOSE,
             "world/pulse.rs:paint_pulse",
         ],
+        "lighthouse-keeper" => &[
+            "gallery/lighthouse.rs:keeper_frames",
+            COMPOSE,
+            "ui/text.rs:keeper_label",
+        ],
         "layout-slots" => &["gallery/layout.rs:frames", "world/layout.rs"],
         "sea-routes" => &["gallery/route.rs:frames", "world/route.rs"],
         "hud-events" => &["gallery/hud.rs:event_frames", RASTER, "ui/hud.rs:draw_hud"],

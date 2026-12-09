@@ -242,6 +242,8 @@ struct Fleet<'a> {
     keep: Option<usize>,
     /// Which ships are under way; a ship past the end is not.
     sailing: &'a [bool],
+    /// The label of a box much narrower than a hull.
+    narrow: Option<usize>,
 }
 
 impl Fleet<'_> {
@@ -257,10 +259,14 @@ impl Fleet<'_> {
             let full = if whole[i] { &segs[..] } else { core };
             let name = &core[..core.len().min(1)];
             let clear = (self.boxes, 0);
+            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0);
+            // Only a narrow box needs this: every row above or below it can run into a ship.
+            let aside = if self.narrow == Some(i) { slid } else { clear };
             let over = (&[][..], 0);
             let usual = [
                 (full, clear),
                 (core, clear),
+                (core, aside),
                 (name, clear),
                 (core, over),
                 (name, over),
@@ -268,7 +274,7 @@ impl Fleet<'_> {
             let urgent = [
                 (full, clear),
                 (core, clear),
-                (core, (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0)),
+                (core, slid),
                 (core, over),
                 (name, clear),
                 (name, over),
@@ -322,21 +328,41 @@ pub fn place_labels(
     cell: (i32, i32),
     keep: Option<usize>,
 ) -> Vec<Option<(u16, u16)>> {
-    place_labels_under_way(grid, boxes, labels, cell, keep, &[])
+    place_labels_marked(
+        grid,
+        boxes,
+        labels,
+        cell,
+        Marks {
+            keep,
+            ..Marks::default()
+        },
+    )
 }
 
-/// [`place_labels`] for a fleet in which the ships `sailing` marks are under way.
-pub fn place_labels_under_way(
+/// The labels of a fleet that are placed by more than their own wording.
+#[derive(Clone, Copy, Default)]
+pub struct Marks<'a> {
+    /// The selected label, as `keep` of [`place_labels`].
+    pub keep: Option<usize>,
+    /// The label of a box much narrower than a hull, as the lighthouse is: it also slides to
+    /// either side to stay clear of the ships before it gives up what it says.
+    pub narrow: Option<usize>,
+    /// Which ships are under way; a ship past the end is not.
+    pub sailing: &'a [bool],
+}
+
+/// [`place_labels`] for a fleet with the [`Marks`] given.
+pub fn place_labels_marked(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
     labels: &[Vec<Seg>],
     cell: (i32, i32),
-    keep: Option<usize>,
-    sailing: &[bool],
+    marks: Marks,
 ) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
-    let first = keep.filter(|&k| k < n);
+    let first = marks.keep.filter(|&k| k < n);
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
     // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
     // each outer one then has open sea to slide into. Stable, so the rest keep input order.
@@ -351,7 +377,8 @@ pub fn place_labels_under_way(
         cell,
         order: first.into_iter().chain(rest).collect(),
         keep: first,
-        sailing,
+        sailing: marks.sailing,
+        narrow: marks.narrow,
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];

@@ -123,6 +123,20 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     out
 }
 
+/// The label by the lighthouse while the keeper runs: what [`ship_label`] says of its session,
+/// whose name is `keeper`, with `working` for the rate of a working one and `idle` for an
+/// anchored one, so the label always says what it is doing.
+#[must_use]
+pub fn keeper_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+    let mut out = ship_label(s, now_ms, offset_at);
+    match s.activity {
+        Activity::Working => out[1] = seg(" working", Tone::Text),
+        Activity::Anchored { .. } => out.insert(1, seg(" idle", Tone::Quiet)),
+        _ => {}
+    }
+    out
+}
+
 /// `5h 61% · resets 13:05` as segments; the figure turns alert from 90%.
 fn window(label: &str, w: &UsageWindow, now_s: u64, offset_at: OffsetAt) -> Vec<Seg> {
     let tone = if w.used_pct >= 90 {
@@ -167,11 +181,11 @@ pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         "sessions"
     };
     groups.push(vec![seg(format!("{} {noun}", view.total), Tone::Text)]);
-    let tps: u64 = view.ships.iter().map(|s| u64::from(s.tokens_per_sec)).sum();
+    // The keeper's session is not a ship, but its work and its questions count.
+    let tps: u64 = view.sessions().map(|s| u64::from(s.tokens_per_sec)).sum();
     groups.push(vec![seg(format!("{tps} t/s"), Tone::Text)]);
     let need = view
-        .ships
-        .iter()
+        .sessions()
         .filter(|s| s.activity.needs_attention())
         .count();
     let tone = if need > 0 { Tone::Alert } else { Tone::Text };
@@ -303,7 +317,7 @@ pub fn notice_text(
     let name = n
         .session_id
         .as_ref()
-        .and_then(|id| view.ships.iter().find(|s| &s.id == id))
+        .and_then(|id| view.session(id))
         .map_or_else(|| "a session".to_string(), |s| tidy(&s.name));
     match &n.kind {
         NoticeKind::Blocked(reason) => {
@@ -328,3 +342,5 @@ pub fn notice_text(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_keeper;

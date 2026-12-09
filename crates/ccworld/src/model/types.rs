@@ -211,14 +211,30 @@ pub struct FleetView {
     /// Ids of the ships past the cap of twelve (R35): in `ships` but not drawn, and counted in
     /// the top bar as `+N`.
     pub hidden: BTreeSet<String>,
-    /// All live sessions.
+    /// All live sessions but the keeper's.
     pub total: usize,
+    /// The keeper's session while it runs: the lighthouse stands for it, so it is not in
+    /// `ships` (docs/decisions/0043).
+    pub keeper: Option<Session>,
     /// Plan usage, when known.
     pub usage: Option<Usage>,
     /// A plan limit in force, when any.
     pub plan_limit: Option<PlanLimit>,
     /// True when ccworld's hooks are installed.
     pub hooks_installed: bool,
+}
+
+impl FleetView {
+    /// Every live session: the ships, then the keeper's.
+    pub fn sessions(&self) -> impl Iterator<Item = &Session> {
+        self.ships.iter().chain(&self.keeper)
+    }
+
+    /// The live session `id`, a ship or the keeper's.
+    #[must_use]
+    pub fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions().find(|s| s.id == id)
+    }
 }
 
 /// A change worth telling the person about.
@@ -284,6 +300,8 @@ pub struct Snapshot {
     pub points: BTreeMap<String, u64>,
     /// Pids the terminal reported focused since the last update.
     pub focused: BTreeSet<u32>,
+    /// The pid of the keeper's session, when one of `sessions` is the keeper.
+    pub keeper: Option<u32>,
 }
 
 #[cfg(test)]

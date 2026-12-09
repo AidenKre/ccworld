@@ -225,7 +225,11 @@ fn the_label_of_a_ship_under_way_slides_before_it_gives_up_what_it_says() {
     for (sailing, col, said) in [(true, 30, "lantern limit"), (false, 36, "lantern......")] {
         let mut g = TextGrid::new(COLS, ROWS);
         let labels = std::slice::from_ref(&segs);
-        let at = place_labels_under_way(&mut g, &[own, other], labels, (2, 4), None, &[sailing]);
+        let marks = Marks {
+            sailing: &[sailing],
+            ..Marks::default()
+        };
+        let at = place_labels_marked(&mut g, &[own, other], labels, (2, 4), marks);
         assert_eq!(at, [Some((col, 12))], "{sailing}");
         assert_eq!(text_at(&g, col, 12, 13), said, "{sailing}");
     }
