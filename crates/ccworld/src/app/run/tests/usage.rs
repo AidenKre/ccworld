@@ -283,3 +283,50 @@ fn in_a_window_too_small_u_opens_nothing_and_no_box_is_drawn_when_it_shrinks() {
     assert!(!last(&term).contains("Token usage"));
     assert!(app.usage_open(), "it is still open when the window grows");
 }
+
+#[test]
+fn d_shows_the_chosen_sessions_hours_which_follow_new_totals_and_esc_goes_back() {
+    let (r, mut app, send) = fixture("use-hours");
+    let (mut src, mut term) = (r.sources(), r.term());
+    send.send(snapshot(
+        history(&[("a", "api", 5_000), ("gone", "old", 700)]),
+        Progress::Ready,
+    ))
+    .unwrap();
+    app.tick(&mut src, &mut term, START).unwrap();
+    press(&mut app, &mut term, &[Key::Char('u'), Key::Char('d')]);
+    app.tick(&mut src, &mut term, START).unwrap();
+    let shown = last(&term);
+    assert!(
+        shown.contains("Token usage · a · work · last 5h · by hour"),
+        "{shown}"
+    );
+    assert!(shown.contains("Period"), "{shown}");
+    assert!(
+        !shown.contains("old · work"),
+        "only the chosen session: {shown}"
+    );
+    let rows: Vec<&str> = shown.lines().filter(|l| l.contains("5.0k")).collect();
+    assert_eq!(rows.len(), 2, "its one hour and the total: {shown}");
+    send.send(snapshot(
+        history(&[("a", "api", 9_000), ("gone", "old", 700)]),
+        Progress::Ready,
+    ))
+    .unwrap();
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(last(&term).contains("9.0k"), "{}", last(&term));
+    press(&mut app, &mut term, &[Key::Char(']')]);
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(last(&term).contains("last 6h · by hour"), "{}", last(&term));
+    press(&mut app, &mut term, &[Key::Esc]);
+    app.tick(&mut src, &mut term, START).unwrap();
+    let back = last(&term);
+    assert!(
+        back.contains("last 6h") && !back.contains("by hour"),
+        "{back}"
+    );
+    assert!(
+        back.contains("› a · work") && back.contains("Session"),
+        "{back}"
+    );
+}

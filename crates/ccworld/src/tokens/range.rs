@@ -10,6 +10,10 @@
 
 use std::collections::BTreeSet;
 
+mod breakdown;
+
+pub use breakdown::{Period, When, breakdown};
+
 use super::{History, Label, OffsetAt, Tally, day_start, local_day};
 
 /// A span of time, as the table counts it.
@@ -225,7 +229,7 @@ pub fn query(
 }
 
 /// `part` of `whole` in thousandths, rounded to the nearest; `None` when `whole` is 0.
-fn permille(part: u64, whole: u64) -> Option<u16> {
+pub(crate) fn permille(part: u64, whole: u64) -> Option<u16> {
     if whole == 0 {
         return None;
     }

@@ -64,6 +64,7 @@ mod tests {
                 "tokens-table",
                 "tokens-empty",
                 "tokens-reading",
+                "tokens-hours",
                 "ship-motion",
                 "spotlight-beam",
                 "snowfall",
