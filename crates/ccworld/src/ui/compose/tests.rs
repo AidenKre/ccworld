@@ -4,7 +4,7 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::TextGrid;
+use crate::ui::labels::{TextGrid, place_labels};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 

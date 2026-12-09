@@ -47,7 +47,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             then waits for an approval, then Tab selects the lighthouse.",
             check: &[
                 "three ships and no fourth: the keeper has no ship, berth or ship label",
-                "keeper working sits beside the lighthouse, in the style of a ship label",
+                "keeper working sits just above the lighthouse, in the style of a ship label",
                 "it turns to keeper permission 2m in the alert colour and 1 need you lights up",
                 "the top bar says 3 sessions throughout, and its t/s includes the keeper's",
                 "corners then sit round the lighthouse and the panel says what the keeper waits for",

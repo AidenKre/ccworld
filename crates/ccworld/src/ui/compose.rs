@@ -9,7 +9,7 @@ use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
+use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels_with_narrow};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
@@ -269,14 +269,7 @@ impl Composer {
         let iced = scene.ice_shown() > 0;
         let (pic, lamp) = (*scene.view(), scene.lamp());
         self.lamp = Some(lamp);
-        let (x0, top, x1, waterline) = lighthouse_box(&pic, lamp);
-        let light = LabelBox {
-            x0,
-            top,
-            x1,
-            waterline,
-            above: false,
-        };
+        let light = light_box(&pic, lamp);
         let canvas = scene.frame_mut();
         if let Some(at) = self.pressed_ms {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
@@ -332,6 +325,19 @@ impl Composer {
         }
         self.encoder.encode(canvas, frame, origin.0, origin.1);
         overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
+    }
+}
+
+/// The box of the lighthouse whose lamp is at `lamp`, with the keeper's label above it: the
+/// rows under the island are the berths', and a full harbour leaves the words no room there.
+fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
+    let (x0, top, x1, waterline) = lighthouse_box(pic, lamp);
+    LabelBox {
+        x0,
+        top,
+        x1,
+        waterline,
+        above: true,
     }
 }
 
@@ -402,11 +408,12 @@ fn label_grid(
         corners(&mut grid, b, cell);
     }
     let mut boxes = boxes.to_vec();
-    if let Some(k) = &view.keeper {
+    let lamp = view.keeper.as_ref().map(|k| {
         boxes.push(*light.0);
         labels.push(keeper_label(k, now_ms, offset_at));
-    }
-    place_labels(&mut grid, &boxes, &labels, cell, chosen);
+        boxes.len() - 1
+    });
+    place_labels_with_narrow(&mut grid, &boxes, &labels, cell, (chosen, lamp));
     grid
 }
 
