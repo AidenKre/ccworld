@@ -1,4 +1,4 @@
-//! Tests for a selected ship that has no berth: the panel names it, no brackets are drawn,
+//! Tests for a selected ship that has no berth: the panel names it, no marker is drawn,
 //! and the walk keys start from the last berth of its zone.
 
 use super::*;
@@ -16,16 +16,14 @@ fn full_pier() -> (Composer, FleetView) {
 }
 
 #[test]
-fn a_selected_ship_with_no_berth_is_named_and_no_other_ship_is_bracketed() {
+fn a_selected_ship_with_no_berth_is_named_and_no_other_ship_is_marked() {
     let (mut c, v) = full_pier();
     let f = c.compose(&input(&v, Some("s0")), 136, 40, NONE);
     assert!(text(&f, 37).contains("n0"), "{}", text(&f, 37));
-    assert_eq!(frame_cells(&f), []);
-    assert_eq!(c.frame_ring(), None);
+    assert_eq!(c.marker(), None);
     let g = c.compose(&input(&v, Some("s3")), 136, 40, NONE);
     assert!(text(&g, 37).contains("n3"), "{}", text(&g, 37));
-    assert_ne!(frame_cells(&g), []);
-    assert!(c.frame_ring().is_some());
+    assert!(c.marker().is_some());
 }
 
 #[test]

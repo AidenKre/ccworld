@@ -65,7 +65,7 @@ fn limited_ships_in_the_anchorage_keep_their_labels_apart() {
 }
 
 #[test]
-fn the_selection_frame_never_cuts_another_ships_label() {
+fn the_selection_marker_never_cuts_another_ships_label() {
     let v = two();
     let (placed, _) = reference(&mut Harbour::default(), &v, 1);
     let refs: Vec<&Placed> = placed.iter().collect();
@@ -89,33 +89,32 @@ fn the_selection_frame_never_cuts_another_ships_label() {
             }
         })
         .collect();
-    let ring = Ring::round(
-        Rect {
-            x0: 100,
-            y0: 40,
-            x1: 160,
-            y1: 80,
-        },
-        cell,
-        (1, 36),
-    );
+    let selected = &boxes[placed
+        .iter()
+        .position(|p| v.ships[p.ship_idx].id == "s2")
+        .unwrap_or(0)];
+    let body = Rect {
+        x0: selected.x0,
+        y0: selected.top,
+        x1: selected.x1,
+        y1: selected.waterline,
+    };
+    let marker = Marker::round(body, 1, (cell.1, 36 * cell.1));
     let g = label_grid(
         &input(&v, Some("s2")),
         Some("s2"),
         &refs,
         &boxes,
         (&boxes[0], false),
-        Some(ring),
+        Some(marker),
         cell,
     );
     let blocked = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
     let whole = (1..ROWS - 3).any(|r| row_text(&g, 0, r, usize::from(COLS)).contains(&blocked));
     assert!(whole, "the blocked label {blocked:?} is cut");
-    let corner = g.get(ring.col0, ring.row0).map(|c| c.0);
-    assert_eq!(corner, Some(RESERVED), "the selection frame stays");
-    assert!(
-        ring.cells()
-            .iter()
-            .all(|&(c, r)| g.get(c, r).map(|x| x.0) == Some(RESERVED))
-    );
+    let reserved = marker.cells(cell);
+    assert!(reserved.len() >= 8, "{reserved:?}");
+    for (col, row) in reserved {
+        assert_eq!(g.get(col, row).map(|c| c.0), Some(RESERVED), "{col},{row}");
+    }
 }

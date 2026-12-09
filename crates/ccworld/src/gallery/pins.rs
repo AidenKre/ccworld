@@ -53,7 +53,7 @@ fn specs() -> [Spec; 38] {
         spec!("labels-overlap", labels::LIMIT_FRAMES > 1, false),
         spec!("selection-clearance", labels::SELECTION_HOLD > 1, false),
         spec!("lighthouse-lamp", things::CALM_FRAMES > 1, false),
-        spec!("lighthouse-press", true, false),
+        spec!("lighthouse-press", false, false),
         spec!("lighthouse-keeper", true, false),
         spec!("layout-slots", layout::HOLD > 1, true),
         spec!("sea-routes", route::HOLD > 1, false),
@@ -77,7 +77,7 @@ fn specs() -> [Spec; 38] {
             compose::STATE_HOLD * 1000 / compose::FPS > VOYAGE_MAX_MS,
             false
         ),
-        spec!("frame-selection", true, false),
+        spec!("frame-selection", false, false),
         spec!("grid-walk", false, false),
         spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
         spec!("ice-follows-setting", true, false),

@@ -1,5 +1,5 @@
 //! Tests for the art composer: the fit rule, the too-small message, where the picture, labels,
-//! corners and bars land, and the index mapping when a ship has no slot.
+//! marker and bars land, and the index mapping when a ship has no slot.
 
 use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
@@ -7,6 +7,7 @@ use crate::render::octant::{encode, octant_char, text_backing};
 use crate::ui::labels::{TextGrid, place_labels};
 use crate::ui::text::{Seg, keeper_label, ship_label};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
+use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 use std::path::PathBuf;
 
 mod berthless;
@@ -14,6 +15,7 @@ mod gap;
 mod ice;
 mod lighthouse;
 mod overlap;
+mod picture;
 mod spacing;
 
 const NOW_MS: u64 = 1_700_006_400_000;
@@ -140,8 +142,22 @@ fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<
     (placed, drawn)
 }
 
+/// The pixel rows the marker keeps between at k: under the top bar, above the panel.
+fn marker_rows(k: i32) -> (i32, i32) {
+    (4 * k, 4 * k * (i32::from(ROWS) - 3) - 1)
+}
+
+/// The doubled difference between the middles of `a` and `b`, along x and y: at most 2 when
+/// they are within a pixel of each other.
+fn centre_gap(a: Rect, b: Rect) -> (i32, i32) {
+    (
+        ((a.x0 + a.x1) - (b.x0 + b.x1)).abs(),
+        ((a.y0 + a.y1) - (b.y0 + b.y1)).abs(),
+    )
+}
+
 /// The cell (col, row) each label of `placed` starts at, as `place_labels` puts them at k, with
-/// the brackets of ship `selected` (an index of `placed`) already on the grid.
+/// the cells of the marker of ship `selected` (an index of `placed`) already reserved.
 fn label_cells(
     v: &FleetView,
     placed: &[Placed],
@@ -165,9 +181,8 @@ fn label_cells(
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
     let mut grid = TextGrid::new(COLS, ROWS);
-    if let Some(i) = selected.filter(|&i| i < boxes.len()) {
-        let reach = ship_reach(&View::new(k), &placed[i].draw, &drawn[i], &[]);
-        Ring::round(reach, (2 * k, 4 * k), (1, 36)).reserve(&mut grid);
+    if let Some(d) = selected.and_then(|i| drawn.get(i)) {
+        Marker::round(d.body, k, marker_rows(k)).reserve(&mut grid, (2 * k, 4 * k));
     }
     place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), selected)
         .into_iter()
@@ -226,84 +241,23 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
             .collect();
         assert_eq!(got, want);
     }
-    let mine = frame_cells(&f);
-    assert_ne!(mine, []);
-    let d = drawn[0];
-    assert!(spans(&mine, d.x0 / 2 + 7, d.x1 / 2));
-    let other = draw(&v, Some("s2"), (150, 45), NONE);
-    assert_ne!(frame_cells(&other), mine);
-}
-
-/// Whether every cell of the 136 x 40 frame `f` is the picture of a scene painted with
-/// `spotlight`, the bar and the panel darkened: a cell is that picture's cell, or a text cell
-/// on the picture's text backing.
-fn shows_picture(f: &Frame, placed: &[Placed], spotlight: Option<usize>) -> bool {
-    let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
-    shows_scene(f, &sprites, T0, spotlight)
-}
-
-/// `shows_picture` for the ships `sprites` at `t_ms`.
-fn shows_scene(f: &Frame, sprites: &[ShipDraw], t_ms: u64, spotlight: Option<usize>) -> bool {
-    shows_scene_after(&[], f, sprites, t_ms, spotlight)
-}
-
-/// `shows_scene` for a scene that has painted the frames of `history` first, each a list of
-/// ships and a time: a flag that appeared on a ship in the picture is still running up its
-/// halyard, and only a scene that saw the ship without it draws that.
-fn shows_scene_after(
-    history: &[(&[ShipDraw], u64)],
-    f: &Frame,
-    sprites: &[ShipDraw],
-    t_ms: u64,
-    spotlight: Option<usize>,
-) -> bool {
-    let mut scene = Scene::new(1);
-    for &(ships, t_ms) in history {
-        scene.paint(&SceneInput {
-            t_ms,
-            ships,
-            spotlight,
-            alarm: false,
-            ice: 0,
-        });
-    }
-    let (canvas, _) = scene.paint(&SceneInput {
-        t_ms,
-        ships: sprites,
-        spotlight,
-        alarm: false,
-        ice: 0,
-    });
-    let shade = Rgb::new(8, 10, 16);
-    canvas.rect((0, 0), (271, 3), shade, 184);
-    canvas.rect((0, 148), (271, 159), shade, 220);
-    let mut expect = blank(136, 40);
-    encode(canvas, &mut expect, 0, 0);
-    (0..40).all(|row| {
-        (0..136).all(|col| {
-            let got = f.get(col, row);
-            shown(got) == shown(expect.get(col, row))
-                || matches!(got, Some(Cell::Glyph { style, .. })
-                    if style.bg == text_backing(canvas, col, row, 1))
-        })
-    })
-}
-
-/// The 8 colours an octant cell shows, `None` for any other cell. A composer that drew
-/// earlier frames may draw a cell as its glyph's complement with the colours exchanged, or a
-/// space in another foreground: the same picture as a fresh encode.
-fn shown(cell: Option<Cell>) -> Option<[Rgb; 8]> {
-    let Some(Cell::Glyph { ch, style }) = cell else {
-        return None;
-    };
-    let ink = (0..=255u8).find(|&p| octant_char(p) == (ch, false))?;
-    Some(std::array::from_fn(|i| {
-        if ink >> i & 1 == 1 {
-            style.fg
-        } else {
-            style.bg
-        }
-    }))
+    // The marker is round the first ship, centred on it, and painted: the cells it lies on
+    // differ from those of a frame with nothing selected.
+    let mut composer = warmed(&v);
+    composer.compose(&input(&v, Some("s1")), 150, 45, NONE);
+    let marker = composer.marker().expect("a marker round s1");
+    assert_eq!(marker, Marker::round(drawn[0].body, 1, marker_rows(1)));
+    assert!(centre_gap(marker.outer, drawn[0].body) <= (0, 0));
+    let (c0, r0) = marker.cells((2, 4))[0];
+    let bare = draw(&v, None, (150, 45), NONE);
+    assert_ne!(f.get(7 + c0, 2 + r0), bare.get(7 + c0, 2 + r0));
+    let mut other = warmed(&v);
+    other.compose(&input(&v, Some("s2")), 150, 45, NONE);
+    assert_eq!(
+        other.marker(),
+        Some(Marker::round(drawn[1].body, 1, marker_rows(1)))
+    );
+    assert_ne!(other.marker(), composer.marker());
 }
 
 #[test]
@@ -348,13 +302,14 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
             "{name} at {col},{row}"
         );
     }
-    // Without the selection frame, which the picture of a bare scene does not have.
-    let bare = c.compose(&input(&v, None), 136, 40, NONE);
-    assert!(shows_picture(&bare, &placed, Some(7)));
-    assert!(!shows_picture(&bare, &placed, Some(6)));
-    let d = drawn[7];
-    let mine = frame_cells(&f);
-    assert!(spans(&mine, d.x0 / 2, d.x1 / 2));
+    let marker = c.marker().expect("a marker round s8");
+    assert!(shows_marked(&f, &placed, Some(7), marker));
+    assert!(!shows_marked(&f, &placed, Some(6), marker));
+    assert!(!shows_picture(&f, &placed, Some(7)));
+    assert_eq!(
+        c.marker(),
+        Some(Marker::round(drawn[7].body, 1, marker_rows(1)))
+    );
 }
 
 #[test]
@@ -489,6 +444,4 @@ fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
     assert_eq!(fx.error_ms, Some(400));
 }
 
-mod frame;
-use frame::{frame_cells, spans};
 mod sailing;

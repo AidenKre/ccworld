@@ -35,7 +35,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         "selection-clearance" => &[
             "gallery/labels.rs:selection_frames",
             RASTER,
-            "ui/frame.rs:Ring::reserve",
+            "ui/marker.rs:Marker::reserve",
         ],
         "lighthouse-lamp" => &[
             "gallery/things.rs:lamp_frames",

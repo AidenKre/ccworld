@@ -1,7 +1,7 @@
 //! Stories for the states a fleet can be in: none, many, a plan waiting, an error, ended, and
 //! sessions that start and end while ccworld runs. It must not know how the world is built.
 
-use ccworld::ui::frame::LEVELS;
+use ccworld::ui::marker::{DIM, LIT};
 use ccworld_term::{Key, Style};
 
 use super::world::{COLS, PANEL_ROW, PID, SID, State, World, sid, start};
@@ -246,10 +246,10 @@ fn hook_for(id: &str, event: &str, extra: &str) -> String {
 }
 
 /// R32, R34: in a crowd where every ship waits on a permission and the selection moves about,
-/// no frame has the selection frame touching the letters of a label: each blocked label is
+/// no frame has the selection marker touching the letters of a label: each blocked label is
 /// read whole, or not drawn.
 #[test]
-fn the_selection_frame_never_cuts_a_blocked_ships_label() {
+fn the_selection_marker_never_cuts_a_blocked_ships_label() {
     let mut w = World::new("idle", start() - 5_000, true);
     w.tick_at(start());
     w.advance(2_947);
@@ -280,14 +280,14 @@ fn the_selection_frame_never_cuts_a_blocked_ships_label() {
         let cells = w.term.screen.cells();
         let (frame, cut) = frame_beside_text(cells, usize::from(COLS), usize::from(PANEL_ROW));
         selected_frames += usize::from(frame);
-        assert!(!cut, "{}", w.brief("the frame touches a label", &[]));
+        assert!(!cut, "{}", w.brief("the marker touches a label", &[]));
     }
     assert!(selected_frames > 100, "the selection stays visible");
 }
 
 /// Whether any cell above row `limit` of `cells` (`cols` wide) is drawn in a colour of the
-/// selection frame's line, and whether such a cell has a letter or digit of a label in the cell
-/// beside it. The ring keeps a free cell between itself and every label.
+/// selection marker's brackets, and whether such a cell has a letter or digit of a label in the
+/// cell beside it. The marker keeps a free cell between itself and every label.
 fn frame_beside_text(
     cells: &[Option<(char, Style, usize)>],
     cols: usize,
@@ -295,7 +295,7 @@ fn frame_beside_text(
 ) -> (bool, bool) {
     let line = |at: Option<usize>| {
         matches!(at.and_then(|i| cells.get(i)), Some(Some((_, st, _)))
-            if LEVELS.contains(&st.fg) || LEVELS.contains(&st.bg))
+            if [LIT, DIM].contains(&st.fg) || [LIT, DIM].contains(&st.bg))
     };
     let text = |at: Option<usize>| matches!(at.and_then(|i| cells.get(i)), Some(Some((ch, _, _))) if ch.is_ascii_alphanumeric());
     let mut seen = false;

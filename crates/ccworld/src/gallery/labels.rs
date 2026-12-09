@@ -1,13 +1,13 @@
 //! Gallery entries for the label grid: ship labels finding free rows, and the selection
-//! frame cells following the selection.
+//! marker's cells following the selection.
 //!
 //! Must not know: sessions or the real ship art; ships here are plain blocks.
 
 use ccworld_term::{Cell, Frame, Style};
 
 use super::{Entry, Rgb, RgbFrame, raster};
-use crate::ui::frame::{LEVELS, Ring};
 use crate::ui::labels::{COLS, COVERED, LabelBox, RESERVED, ROWS, TextGrid, place_labels};
+use crate::ui::marker::{LIT, Marker};
 use crate::ui::text::{Seg, Tone};
 use crate::world::extent::Rect;
 
@@ -42,7 +42,6 @@ fn tone_rgb(t: Tone) -> Rgb {
         Tone::Alert => Rgb::new(255, 200, 60),
         Tone::Danger => Rgb::new(255, 90, 90),
         Tone::Good => Rgb::new(110, 220, 130),
-        Tone::Pick => Rgb::new(255, 232, 150),
     }
 }
 
@@ -79,14 +78,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         },
         Entry {
             name: "selection-clearance",
-            title: "Labels keep clear of the selection frame",
-            what_it_shows: "Three ships side by side with their labels; the cells of the \
-                selection frame, drawn as solid blocks, move from one ship to the next.",
+            title: "Labels keep clear of the selection marker",
+            what_it_shows: "Three ships side by side with their labels; the cells the \
+                selection marker's four brackets lie on, drawn as solid blocks, move from one \
+                ship to the next.",
             check: &[
-                "exactly one ship has a ring of solid blocks round it in every frame",
-                "the ring lies outside the hull on every side, and no label, its own or a neighbour's, has a letter on a block",
-                "the labels move off the ring to the nearest free row instead of being cut",
-                "the ring jumps straight to the next ship, with no trail left behind",
+                "exactly one ship has four groups of blocks, one at each corner of its hull, in every frame",
+                "the groups sit just outside the hull, at its top and waterline",
+                "no label, its own or a neighbour's, has a letter on a block",
+                "the blocks jump straight to the next ship, with no trail left behind",
             ],
             fps: 4,
             scale: 1,
@@ -143,10 +143,10 @@ fn picture(grid: &TextGrid, hulls: &[i32]) -> RgbFrame {
         let cell = if ch == COVERED {
             Cell::Covered
         } else if ch == RESERVED {
-            // The cells of the selection frame, as solid blocks: no label may touch them.
+            // The cells of the selection marker, as solid blocks: no label may touch them.
             let solid = Style {
-                fg: LEVELS[2],
-                bg: LEVELS[2],
+                fg: LIT,
+                bg: LIT,
                 bold: false,
             };
             Cell::Glyph {
@@ -250,13 +250,13 @@ fn selection_frames() -> Vec<RgbFrame> {
             let mut grid = TextGrid::new(COLS, ROWS);
             place_labels(&mut grid, &boxes, &labels, CELL, None);
             let b = &boxes[i / SELECTION_HOLD];
-            let reach = Rect {
+            let body = Rect {
                 x0: b.x0,
                 y0: b.top,
                 x1: b.x1,
                 y1: b.waterline,
             };
-            Ring::round(reach, CELL, (1, 36)).reserve(&mut grid);
+            Marker::round(body, 1, (CELL.1, 36 * CELL.1)).reserve(&mut grid, CELL);
             picture(&grid, &cols)
         })
         .collect()
@@ -269,7 +269,7 @@ mod tests {
         COLS, HULL, ROWS, SEA, TextGrid, entries, overlap_frames, picture, selection_frames,
         tone_rgb,
     };
-    use crate::ui::frame::LEVELS;
+    use crate::ui::marker::LIT;
     use crate::ui::text::Tone;
 
     fn at(f: &RgbFrame, x: u16, y: u16) -> Rgb {
@@ -340,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn the_selection_frame_sits_on_one_ship_at_a_time() {
+    fn the_selection_marker_sits_on_one_ship_at_a_time() {
         let frames = selection_frames();
         assert_eq!(frames.len(), 12);
         // Ship one's hull: columns 10 to 23, rows 12 to 14, so pixels x 60..144, y 108..135.
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(at(f, 144, 134), SEA);
         assert_eq!(at(f, 60, 107), SEA);
         assert_eq!(at(f, 60, 135), SEA);
-        let alert = LEVELS[2];
+        let alert = LIT;
         let has_alert = |f: &RgbFrame, x0: u16, x1: u16| {
             (x0..x1).any(|x| (0..f.height).any(|y| at(f, x, y) == alert))
         };

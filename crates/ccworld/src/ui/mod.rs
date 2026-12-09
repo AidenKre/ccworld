@@ -3,10 +3,10 @@
 //! Must not know: files, terminal bytes.
 
 pub mod compose;
-pub mod frame;
 pub mod fx;
 pub mod hud;
 pub mod labels;
+pub mod marker;
 pub mod rename;
 pub mod select;
 pub mod settings;

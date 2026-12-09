@@ -450,13 +450,12 @@ fn the_full_lines_report_the_recorded_and_the_start_up_frames_apart() {
 }
 
 #[test]
-fn a_selected_ship_with_its_pulsing_frame_stays_inside_the_budgets() {
+fn a_selected_ship_with_its_blinking_marker_stays_inside_the_budgets() {
     let mean = |v: &[u64]| v.iter().sum::<u64>() / v.len() as u64;
     for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
         let caps = Caps { text_scale };
         let (bare_cells, bare_bytes, cells) = settled(cols, rows, caps);
-        // A ship with twelve dories out, one at the pier and one at the anchorage: the widest
-        // frame and two ordinary ones.
+        // A ship with twelve dories out, one at the pier and one at the anchorage.
         for pick in [0, 5, 11] {
             let (changed, bytes, _) = settled_with(cols, rows, caps, Some(pick));
             let (more_cells, more_bytes) = (mean(&changed), mean(&bytes));
@@ -468,11 +467,11 @@ fn a_selected_ship_with_its_pulsing_frame_stays_inside_the_budgets() {
                 more_bytes < 40_000,
                 "{cols}x{rows} #{pick}: {more_bytes} bytes"
             );
-            // The frame recolours one step in four ticks: about 35 cells and under 600 bytes a
-            // tick more at 272 x 80, measured; the bounds leave room for the sway of dories.
+            // The marker recolours its bars twice in five ticks; the bounds leave room for the
+            // dories, whose sway the marker does not follow.
             assert!(
                 more_cells > mean(&bare_cells),
-                "{cols}x{rows} #{pick}: no frame"
+                "{cols}x{rows} #{pick}: no marker"
             );
             assert!(
                 more_cells - mean(&bare_cells) <= 100,

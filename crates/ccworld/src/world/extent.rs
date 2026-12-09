@@ -1,8 +1,9 @@
-//! The pixel box that holds a ship and everything drawn as part of it, which a frame round the
-//! ship has to enclose. It is built from where things rest, not from where they are this
-//! tick, so it does not shake with the bob of the hull or the sway of a dory.
+//! The pixel box that holds a ship and everything drawn as part of it, which a mark that has to
+//! take in the whole ship, dories and smoke included, would enclose. It is built from where
+//! things rest, not from where they are this tick, so it does not shake with the bob of the
+//! hull or the sway of a dory.
 //!
-//! Must not know: sessions, files, cells, how the frame is drawn.
+//! Must not know: sessions, files, cells, how anything is drawn round it.
 
 #[cfg(test)]
 mod tests;
@@ -41,11 +42,12 @@ impl Rect {
 /// The box of the ship `draw` whose sprite is at `drawn`: the sprite with room for its bob,
 /// shadow and reflection, the flag, the lanterns' glow and the fire's smoke, the ice collar,
 /// and every dory it has out with the room it drifts in. `extra` holds boxes of anything else
-/// that belongs to the ship, such as a cover of ice that reaches past the sprite; the frame
-/// grows to hold them.
+/// that belongs to the ship, such as a cover of ice that reaches past the sprite; the box
+/// grows to hold them. The selection marker does not use it: it is centred on the hull and
+/// sails alone (`DrawnShip::body`).
 ///
-/// The cover of ice that PR 231 draws over a frozen ship is not included yet: nothing passes
-/// it in `extra` until that lands.
+/// A cover of ice over a frozen ship is not part of the box until the caller passes its box in
+/// `extra`; nothing does yet.
 ///
 /// The flare of a ship that has just caught fire is left out: it flies up and fades within
 /// four seconds and is not a mark of the ship's state.

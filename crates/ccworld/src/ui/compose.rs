@@ -1,5 +1,5 @@
 //! Assembles one terminal frame from the fleet: the harbour picture with the ships in their
-//! slots, labels, selection corners, top bar and panel over it, centred in the window.
+//! slots, labels, the selection marker, top bar and panel over it, centred in the window.
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
@@ -11,15 +11,15 @@ use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
-use crate::ui::frame::{Ring, line_colour};
 use crate::ui::hud::{answer_lines, draw_answer};
 use crate::ui::labels::{COLS, LabelBox, RESERVED, ROWS};
+use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Tone};
 use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
-use crate::world::extent::{Rect, ship_reach};
+use crate::world::extent::Rect;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
@@ -78,7 +78,6 @@ pub fn tone_rgb(t: Tone) -> Rgb {
         Tone::Alert => Rgb::new(255, 196, 92),
         Tone::Danger => Rgb::new(255, 96, 80),
         Tone::Good => Rgb::new(140, 220, 160),
-        Tone::Pick => Rgb::new(255, 232, 150),
     }
 }
 
@@ -144,8 +143,8 @@ pub struct Composer {
     lamp: Option<(i32, i32)>,
     /// Whether the lighthouse is marked as selected.
     light_selected: bool,
-    /// The selection frame of the last frame; `None` when nothing in the picture is selected.
-    ring: Option<Ring>,
+    /// The selection marker of the last frame; `None` when nothing in the picture is selected.
+    marker: Option<Marker>,
     /// When the lighthouse was last pressed, on the animation clock.
     pressed_ms: Option<u64>,
     /// The keeper's answer while it shows.
@@ -186,7 +185,7 @@ impl Composer {
         self.berths.clear();
         self.unberthed = None;
         self.lamp = None;
-        self.ring = None;
+        self.marker = None;
         let k: u16 = match fit(cols, rows, caps) {
             Fit::Fine => 2,
             Fit::Coarse => 1,
@@ -227,16 +226,16 @@ impl Composer {
         self.lamp
     }
 
-    /// Marks the lighthouse as selected, or not, from the next frame on: corners round it and
+    /// Marks the lighthouse as selected, or not, from the next frame on: brackets round it and
     /// its own panel. The caller leaves `ComposeInput::selected` empty while it is.
     pub fn select_lighthouse(&mut self, selected: bool) {
         self.light_selected = selected;
     }
 
-    /// The cells the selection frame lay on in the last frame, if one was drawn.
+    /// The brackets of the selection marker in the last frame, if one was drawn.
     #[must_use]
-    pub fn frame_ring(&self) -> Option<Ring> {
-        self.ring
+    pub fn marker(&self) -> Option<Marker> {
+        self.marker
     }
 
     /// Shows the keeper's answer, or nothing, from the next frame on: on rows of its own under
@@ -269,7 +268,7 @@ impl Composer {
             .collect();
         let id_of = |p: &Placed| view.ships[p.ship_idx].id.as_str();
         // A selection that is not in the picture stays selected: the panel names it, and it gets
-        // no corners as it has no box. Moving the marks to another ship would make Enter act on
+        // no marker as it has no box. Moving the marks to another ship would make Enter act on
         // a ship the screen does not name.
         let selected = input.selected;
         let lit = |i: usize| placed.iter().zip(&seen).any(|(p, s)| *s && p.ship_idx == i);
@@ -324,29 +323,27 @@ impl Composer {
             .collect();
         (self.berths, self.unberthed) = walk::cells(view, selected, &placed, &seen, &pic);
         let on_light = (&light, self.light_selected);
-        let reach = if self.light_selected {
-            Some(Rect {
+        // Pixel rows the marker keeps between: under the bar and the keeper's answer, above the
+        // panel.
+        let rows = (bar_rows * cell.1, h - PANEL_ROWS * cell.1 - 1);
+        let marker = if self.light_selected {
+            let body = Rect {
                 x0: light.x0,
                 y0: light.top,
                 x1: light.x1,
                 y1: light.waterline,
-            })
-        } else {
-            let ships = Ships {
-                view,
-                placed: &placed,
-                seen: &seen,
             };
-            selected_reach(&ships, &sprites, &drawn, &pic, selected)
+            Some(Marker::round(body, pic.k, rows))
+        } else {
+            selected_body(&placed, &seen, &drawn, view, selected)
+                .map(|body| Marker::round(body, pic.k, rows))
         };
-        let rows = (bar_rows.max(1), i32::from(ROWS) - PANEL_ROWS - 1);
-        let ring = reach.map(|r| Ring::round(r, cell, rows));
-        self.ring = ring;
-        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, ring, cell);
-        // Last, so that it is whole even where a label or a mark reached these rows.
+        self.marker = marker;
+        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, marker, cell);
+        // Last, so that it is whole even where a label reached these rows.
         draw_answer(&mut grid, &said);
-        if let Some(ring) = ring {
-            ring.paint(canvas, cell, i32::from(k), line_colour(input.t_ms));
+        if let Some(m) = marker {
+            m.paint(canvas, marker::colour(input.t_ms));
         }
         let cells: Vec<TextCell> = grid
             .cells()
@@ -367,35 +364,22 @@ impl Composer {
     }
 }
 
-/// The ships of a frame: the fleet, those with a slot and which of them are in the picture.
-struct Ships<'a> {
-    /// The fleet.
-    view: &'a FleetView,
-    /// The ships that have a slot, in `view.ships` order.
-    placed: &'a [Placed],
-    /// Whether each of `placed` is in the picture.
-    seen: &'a [bool],
-}
-
-/// The box the selection frame holds for the selected ship, `None` when it is not in the
-/// picture. `sprites` and `drawn` are the ships drawn and the boxes the scene gave them, in
-/// the order of `ships.placed` and then the ghosts.
-fn selected_reach(
-    ships: &Ships,
-    sprites: &[ShipDraw],
+/// The box of what is drawn of the selected ship, `None` when it is not in the picture. `drawn`
+/// holds the boxes the scene gave the ships of `placed`, in order (ghosts follow).
+fn selected_body(
+    placed: &[Placed],
+    seen: &[bool],
     drawn: &[DrawnShip],
-    pic: &View,
+    view: &FleetView,
     selected: Option<&str>,
 ) -> Option<Rect> {
-    let at = (0..ships.placed.len()).find(|&i| {
-        let id = ships.view.ships[ships.placed[i].ship_idx].id.as_str();
-        ships.seen[i] && Some(id) == selected
-    })?;
-    Some(ship_reach(pic, &sprites[at], &drawn[at], &[]))
+    let at = (0..placed.len())
+        .find(|&i| seen[i] && Some(view.ships[placed[i].ship_idx].id.as_str()) == selected)?;
+    Some(drawn[at].body)
 }
 
 /// Shades the picture under each drawn glyph of `cells` (label cells of `cell` pixels) so text
-/// over ice stays readable; the frame's reserved cells draw nothing and are left alone.
+/// over ice stays readable; the marker's reserved cells draw nothing and are left alone.
 fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i32)) {
     for glyph in cells.iter().filter(|t| t.ch != ' ' && t.ch != RESERVED) {
         let left = i32::from(glyph.col) * cell.0;
@@ -424,7 +408,7 @@ fn answer_rows(answer: Option<&str>) -> Vec<String> {
 }
 
 /// Whether the middle of the hull of `d` is in picture `pic`. A ship less than half in, sailing
-/// in or off, gets no label, corners, arrow-key stop or spotlight: a label would sit pinned to
+/// in or off, gets no label, marker, arrow-key stop or spotlight: a label would sit pinned to
 /// the picture's edge beside a sliver of hull.
 fn in_picture(pic: &View, d: &ShipDraw) -> bool {
     (0..pic.w).contains(&pic.to_screen(d.x, d.y).0)

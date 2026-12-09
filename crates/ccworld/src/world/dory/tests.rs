@@ -2,6 +2,7 @@ use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
 use super::super::effects::ShipFx;
+use super::super::extent::Rect;
 use super::super::fixed::{CLOCK_WRAP_MS, Fx};
 use super::super::fleet_draw::{DrawnShip, ShipDraw};
 use super::super::geo::{LandMask, View};
@@ -62,6 +63,12 @@ fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
         x1: x + 20,
         waterline: y,
         spot: (x, y - 3),
+        body: Rect {
+            x0: x - 20,
+            y0: y - 30,
+            x1: x + 20,
+            y1: y,
+        },
     }
 }
 
