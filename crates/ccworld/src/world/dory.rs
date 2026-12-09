@@ -1,18 +1,20 @@
 //! Dories: one small boat per live subagent, lowered from its ship, rowing out to fish close
-//! around it, rowing back and hauled aboard. At most twelve are drawn per ship.
+//! around it, rowing back and hauled aboard. At most twelve are drawn per ship, and six across
+//! the fleet.
 //!
 //! Must not know: sessions, files, cells, where a subagent count comes from.
 
 #[cfg(test)]
 mod fleet_tests;
 #[cfg(test)]
+mod room_tests;
+mod sprite;
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 
-use ccworld_term::Rgb;
-
-use super::canvas::{Canvas, shade};
+use super::canvas::Canvas;
 use super::fixed::{Fx, fx, mul, sin};
 use super::fleet_draw::{DrawnShip, ShipDraw};
 use super::geo::{View, land};
@@ -39,19 +41,6 @@ pub(crate) const BOB_MS: u64 = 4_000;
 const DRIFT_STEP_MS: u64 = 800;
 /// `ROW_MS` as the phase counter's type.
 const ROW: u16 = 2_000;
-/// The planks of a dory.
-const HULL: Rgb = Rgb::new(128, 90, 56);
-/// Lantern light at the bow.
-const AMBER: Rgb = Rgb::new(255, 196, 92);
-/// The lantern's flame.
-const GOLD: Rgb = Rgb::new(255, 214, 110);
-/// Shadow under the hull.
-const SHADOW: Rgb = Rgb::new(2, 6, 16);
-/// Water inside the boat.
-const WATER: Rgb = Rgb::new(44, 52, 72);
-/// Foam off the oars.
-const FOAM: Rgb = Rgb::new(210, 206, 190);
-
 /// Where one dory is in its trip.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DoryPhase {
@@ -205,72 +194,79 @@ fn fair_shares(wants: &[usize], cap: usize) -> Vec<usize> {
     got
 }
 
-/// The size of a dory at `view`'s zoom: 7, 5 or 3 pixels long.
+/// The length of a dory at `view`'s zoom, in pixels: 13 at the fine zoom, 7 at the coarse one.
+/// At the coarse zoom (136 x 40 cells) a dory of 3 pixels was lost against the water and the
+/// ice, and the fine one was only twice that.
 pub fn dory_size(view: &View) -> i32 {
-    // 0.9 and 0.62 in 1/256.
-    if view.s >= 230 {
-        7
-    } else if view.s >= 159 {
-        5
-    } else {
-        3
-    }
+    if view.s >= 230 { 13 } else { 7 }
 }
 
-/// Draws one dory with its top-left at `at`, 7, 5 or 3 pixels long (`size`; any other size
-/// draws as 3), its bow to the right when `facing_right`.
+/// Draws one dory, 7 or 13 pixels long (`size`; any other size draws as 7), with its top plank
+/// at row `at.1` and its left edge at column `at.0`, its bow to the right when `facing_right`.
 pub fn paint_dory(c: &mut Canvas, at: (i32, i32), facing_right: bool, size: i32) {
-    let (x, y) = at;
-    let (bow, stern, dir) = if facing_right {
-        (x + size - 1, x, 1)
-    } else {
-        (x, x + size - 1, -1)
-    };
-    match size {
-        7 => {
-            c.hline(x + 1, x + 5, y - 1, shade(HULL, 192), 256);
-            c.hline(x + 1, x + 5, y, shade(HULL, 346), 256);
-            c.blend(x + 3, y, WATER, 256);
-            c.hline(x, x + 6, y + 1, HULL, 256);
-            c.hline(x + 1, x + 5, y + 2, shade(HULL, 141), 256);
-            c.hline(x + 2, x + 7, y + 3, SHADOW, 77);
-            for i in [2, 4, 6] {
-                c.blend(stern - dir * i, y + 2, FOAM, 128);
-            }
-            c.blend(bow, y + 4, AMBER, 77);
-            c.blend(bow, y + 6, AMBER, 41);
-        }
-        5 => {
-            c.hline(x + 1, x + 3, y, shade(HULL, 346), 256);
-            c.blend(x + 2, y, WATER, 256);
-            c.hline(x, x + 4, y + 1, HULL, 256);
-            c.hline(x + 1, x + 5, y + 2, SHADOW, 77);
-            c.blend(bow, y + 3, AMBER, 64);
-        }
-        _ => {
-            c.hline(x, x + 2, y, HULL, 256);
-            c.hline(x + 1, x + 3, y + 1, SHADOW, 64);
-        }
-    }
-    c.blend(bow, y - 1, GOLD, 256);
-    let (radius, a) = match size {
-        7 => (3, 102),
-        5 => (2, 102),
-        _ => (2, 77),
-    };
-    c.glow((bow, y - 1), AMBER, radius, a);
+    sprite::paint(c, at, facing_right, size);
 }
 
-/// Where dory `j` of a ship keeps to, as world offsets from the ship and whether its bow
-/// points right: on either side of the hull, a little off its line, bow out or along.
+/// The pixels a dory placed at `at` (as in [`paint_dory`]) fills, as inclusive (left, top,
+/// right, bottom): its sail, hull and shadow, without the glow of its lantern.
+pub fn dory_box(view: &View, at: (i32, i32)) -> (i32, i32, i32, i32) {
+    sprite::bounds(at, dory_size(view))
+}
+
+/// How far past its box a dory at rest can still change a pixel: the reach of its lantern's
+/// glow and the sway of the water. A box built from this does not shake with the drift.
+pub fn dory_margin(view: &View) -> i32 {
+    sprite::glow_reach(dory_size(view)) + view.len(fx(3), 1)
+}
+
+/// A dory's box in world units. Every slot is this wide and tall at the coarse zoom, the one
+/// that makes it largest.
+const BOAT_W: i32 = 14;
+/// How far a ship's sprite, with its bowsprit and stern, reaches past half its hull, at most,
+/// in world units: 25 world units from the middle of a brig's hull at either zoom, a ship's 29,
+/// against a half hull of 14 and 17. The same on both sides, as the sprite is turned by the
+/// ship's heading.
+const SPRITE_EXTRA: i32 = 13;
+/// The room kept between a dory and the hull or its neighbour across: the sway moves each by
+/// 2.5 world units, so two of them can close by five.
+const GAP_X: i32 = 8;
+/// The distance between rows of dories: the box, its shadow and a little room for the bob.
+const PITCH_Y: i32 = 18;
+/// Where the dories of one side go, in the order they are lowered: the column away from the
+/// hull (0 next to it) and the world units down from the waterline. The second column is a
+/// half row out of step so a dory sits in the gap of the one beside it.
+const SLOTS: [(i32, i32); 6] = [
+    (0, 0),
+    (0, PITCH_Y),
+    (0, -PITCH_Y),
+    (1, PITCH_Y / 2),
+    (1, -PITCH_Y / 2),
+    (1, PITCH_Y * 3 / 2),
+];
+// Two sides of `SLOTS` hold every dory a ship can have.
+const _: () = assert!(2 * SLOTS.len() == MAX_DORIES);
+
+/// From the middle of a ship to the farthest its sprite reaches to a side, in world units.
+fn half_width(hull: Fx) -> Fx {
+    hull / 2 + fx(SPRITE_EXTRA)
+}
+
+/// Where dory `j` of a ship keeps to, as the world offsets of the left edge and top plank of its
+/// box from the ship, and whether its bow points right. Even dories keep to the east of the
+/// hull and odd ones to the west, each in its own slot, so no two dories and no dory and the hull
+/// ever overlap, with the sway allowed for. Only the way a bow points is the ship's own choice.
 fn spot(key: u64, j: usize, hull: Fx) -> (Fx, Fx, bool) {
     let h = hash2(key, i32::try_from(j).unwrap_or(0), 0);
-    let reach = i32::try_from(h % 35).unwrap_or(0) + 6;
-    let east = (h >> 16) & 1 == 1;
-    let side = if east { 1 } else { -1 };
-    let dy = i32::try_from((h >> 8) & 0xff).unwrap_or(0) % 31 - 14;
+    let (column, down) = SLOTS[(j / 2).min(SLOTS.len() - 1)];
+    let reach = GAP_X + column * (BOAT_W + GAP_X);
+    let east = j.is_multiple_of(2);
     let outward = (h >> 17) & 1 == 0;
-    (fx(side * reach) + side * hull / 2, fx(dy), east == outward)
+    let x = if east {
+        half_width(hull) + fx(reach)
+    } else {
+        -half_width(hull) - fx(reach + BOAT_W)
+    };
+    (x, fx(down), east == outward)
 }
 
 /// How far a fishing dory is off its spot, in world units, `ms` into the scene clock.
@@ -290,8 +286,8 @@ fn lerp(from: (i32, i32), to: (i32, i32), ms: u16) -> (i32, i32) {
     (along(from.0, to.0), along(from.1, to.1))
 }
 
-/// Where each dory of `ship` that is not aboard keeps to, as the top-left screen pixel it is
-/// drawn at when it is not drifting: the same on every frame, so a box built from these does
+/// Where each dory of `ship` that is not aboard keeps to, as the point [`paint_dory`] is given (left
+/// edge, top plank) when it is not drifting: the same on every frame, so a box built from these does
 /// not shake with the sway of the water.
 pub fn dory_rest_points(view: &View, ship: &ShipDraw) -> Vec<(i32, i32)> {
     let hull = hull_len(ship.look.rig);
@@ -320,11 +316,10 @@ pub fn paint_dories(
 ) -> Vec<(i32, i32)> {
     let ms = u64::try_from(t).unwrap_or(0) * 1000 / 256;
     let size = dory_size(view);
+    let (x0, _, x1, _) = dory_box(view, (0, 0));
     let hull = hull_len(ship.look.rig);
-    let half = view.len(hull, 9) / 2;
+    let half = view.len(half_width(hull), 5);
     let mid = drawn.spot.0;
-    let edge = if ship.mirror { mid + half } else { mid - half };
-    let stern = (edge, drawn.waterline);
     let mut points = Vec::new();
     for (j, phase) in ship.fx.crew.phases.iter().enumerate() {
         if *phase == DoryPhase::Aboard {
@@ -333,12 +328,18 @@ pub fn paint_dories(
         let (ox, oy, right) = spot(ship.key, j, hull);
         let (sway, bob) = drift(j, ms);
         let out = view.to_screen(ship.x + ox + sway, ship.y + oy + bob);
+        // It is lowered from, and hauled to, the end of the hull on its own side.
+        let edge = if ox > 0 {
+            mid + half
+        } else {
+            mid - half - (x1 - x0 + 1)
+        };
         let at = match *phase {
-            DoryPhase::Lowering { ms } => lerp(stern, out, ms),
-            DoryPhase::Hauling { ms } => lerp(out, stern, ms),
+            DoryPhase::Lowering { ms } => lerp((edge, drawn.waterline), out, ms),
+            DoryPhase::Hauling { ms } => lerp(out, (edge, drawn.waterline), ms),
             _ => out,
         };
-        if on_water(view, at, size) {
+        if on_water(view, at) {
             paint_dory(c, at, right, size);
             points.push(at);
         }
@@ -346,12 +347,12 @@ pub fn paint_dories(
     points
 }
 
-/// Whether a dory at `at` lies on open sea: on a sea row, none of its outline on land.
-fn on_water(view: &View, at: (i32, i32), size: i32) -> bool {
-    let (x, y) = at;
-    view.on_sea_row(y)
-        && (x..=x + size).all(|px| {
-            [y - 1, y + 3].into_iter().all(|py| {
+/// Whether a dory at `at` lies on open sea: its plank on a sea row and none of its box on land.
+fn on_water(view: &View, at: (i32, i32)) -> bool {
+    let (x0, top, x1, bottom) = dory_box(view, at);
+    view.on_sea_row(at.1)
+        && (x0..=x1).all(|px| {
+            (top..=bottom).all(|py| {
                 let (wx, wy) = view.to_world(px, py);
                 land(wx, wy).is_none()
             })

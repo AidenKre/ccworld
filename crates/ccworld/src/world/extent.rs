@@ -7,7 +7,7 @@
 #[cfg(test)]
 mod tests;
 
-use super::dory::{dory_rest_points, dory_size};
+use super::dory::{dory_box, dory_margin, dory_rest_points};
 use super::fixed::fx;
 use super::fleet_draw::{DrawnShip, ShipDraw};
 use super::geo::View;
@@ -68,19 +68,18 @@ pub fn ship_reach(view: &View, draw: &ShipDraw, drawn: &DrawnShip, extra: &[Rect
         // it bobs with the hull.
         y1: drawn.waterline + 2 + 3 * k,
     };
-    // A dory is up to 7 pixels long; its bow lantern glows 3 pixels round and the foam of its
-    // stern trails as far behind as the boat is long; the sway moves it by 2.5 world units
-    // and the bob by 0.6.
-    let boat = dory_size(view);
-    let sway = view.len(fx(3), 1);
-    let (across, down) = (boat - 1 + sway, sway + 3);
+    // A dory's box, with the room its lantern's glow and the sway of the water take.
+    let room = dory_margin(view);
     dory_rest_points(view, draw)
         .into_iter()
-        .map(|(x, y)| Rect {
-            x0: x - across,
-            y0: y - 1 - down,
-            x1: x + boat + across,
-            y1: y + boat + down,
+        .map(|at| {
+            let (x0, y0, x1, y1) = dory_box(view, at);
+            Rect {
+                x0: x0 - room,
+                y0: y0 - room,
+                x1: x1 + room,
+                y1: y1 + room,
+            }
         })
         .chain(extra.iter().copied())
         .fold(hull, Rect::union)
