@@ -201,7 +201,8 @@ mod tests {
         let lamp = composer.lighthouse().expect("the lamp").0;
         let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
         let mark = |i: u64| marks[usize::try_from(i).unwrap_or(0)];
-        assert!(mark(0).is_some() && !on_lamp(mark(0), lamp));
+        assert!(mark(0).is_some());
+        assert!(!on_lamp(mark(0), lamp));
         assert!(on_lamp(mark(SELECT), lamp));
         assert!(row(at(SELECT - 1), 38).contains("Enter: switch to it"));
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));

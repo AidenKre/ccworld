@@ -21,6 +21,8 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 
 Beside each ship is a label with the session's name and one figure for what it is doing: tokens per second while it works, what it waits for and how long, how long ago it finished, `error`, or when the plan limit resets. While the session has subagents the label ends with how many, in any state: `api 41 t/s · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
 
+**A cold prompt cache.** A message sent after a session's prompt cache has expired reads the whole conversation again at full price. Over the last ten minutes of the cache's life (or its last half, for a five-minute cache) the ship slowly freezes into a faceted block of ice crystal, from the waterline up, and it is fully encased once the cache has expired. The label says `cold in 8m`, then `cold 158k`: the tokens the next message will read again. The panel for the selected ship says what to do: any message keeps the cache warm and `/compact` is cheap before it goes cold; after, `/clear` if you do not need the history. The clock starts at the session's last main-thread request (a subagent's requests do not keep it warm), and the cache's life is the one the session's own transcript reports; when the transcript does not say, nothing is shown. Only conversations of 50k tokens or more freeze. Permission, question, error and plan-limit words keep priority in the label. The countdown is read from the transcript's timestamps, so it can be a few minutes off.
+
 ## Install
 
 ccworld builds from source with the Rust toolchain that `rust-toolchain.toml` pins (rustup installs it on the first build).

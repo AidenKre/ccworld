@@ -19,6 +19,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
+use super::crystal::{Shape, paint_crystal};
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
@@ -55,12 +56,6 @@ const FOAM: Rgb = Rgb::new(196, 214, 236);
 const FOAM_DARK: Rgb = Rgb::new(150, 176, 210);
 /// Foam piled at the bow.
 const BOW_FOAM: Rgb = Rgb::new(214, 228, 244);
-/// The anchor cable.
-const CABLE: Rgb = Rgb::new(70, 70, 84);
-/// Window and stern lantern light.
-const AMBER: Rgb = Rgb::new(255, 196, 92);
-/// Masthead lantern light.
-const GOLD: Rgb = Rgb::new(255, 214, 110);
 
 /// One ship to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +95,9 @@ pub struct DrawnShip {
     pub spot: (i32, i32),
     /// The box of the pixels the hull, masts and sails fill at rest: no bob, no flag, shadow,
     /// reflection, wake, glow, ice collar or dory. Inside the sprite's box, which has room
-    /// round the drawing, and what a mark round the ship is centred on.
+    /// round the drawing, and what a mark round the ship is centred on. A ship with cold in
+    /// its cache is the exception: its box also holds the whole block of ice crystal, which
+    /// stands out past the sprite's box on the top and the sides.
     pub body: Rect,
 }
 
@@ -191,6 +188,9 @@ struct Built {
     /// The sprite frosted by this share, kept while the share stays the same: frosting copies
     /// and rewrites every pixel, and a frozen ship's share is the same for most of its life.
     frosted: Option<(u16, Sprite)>,
+    /// The crystal round the sprite and the view scale it was made for, kept like `frosted`:
+    /// a cold ship's outline never changes, and making it walks every column.
+    crystal: Option<(i32, Option<Shape>)>,
 }
 
 impl Built {
@@ -201,6 +201,14 @@ impl Built {
             frost_sprite(&mut sprite, share, self.len);
             self.frosted = Some((share, sprite));
         }
+    }
+
+    /// The crystal round the sprite on a view of scale `k`, made the first time it is asked for.
+    fn crystal(&mut self, k: i32) -> Option<&Shape> {
+        if self.crystal.as_ref().is_none_or(|(at, _)| *at != k) {
+            self.crystal = Some((k, Shape::around(&self.sprite, (0, 0), k)));
+        }
+        self.crystal.as_ref().and_then(|(_, shape)| shape.as_ref())
     }
 
     /// The sprite to draw at frost `share`, which [`Built::frost`] must have been given.
@@ -237,6 +245,7 @@ impl Built {
             lanterns,
             halyard,
             frosted: None,
+            crystal: None,
         }
     }
 }
@@ -374,12 +383,16 @@ fn ship_on_sea(
     let (time, raised) = now;
     let share = draw.fx.frozen_ms.map_or(0, frost_share);
     built.frost(share);
+    let ice = (draw.fx.cold > 0)
+        .then(|| built.crystal(view.k).cloned())
+        .flatten();
     let built = &*built;
     let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
-    // Locked in the ice, a frozen ship does not rise and fall.
-    let bob = if draw.fx.frozen_ms.is_some() {
+    // Locked in ice from the first of it: a crystal riding the swell would redraw every cell of
+    // its block at each step (about 2 KB a frame over twelve ships, on a budget with 900 B to spare).
+    let bob = if draw.fx.frozen_ms.is_some() || draw.fx.cold > 0 {
         0
     } else {
         bob_row(BOB_RATE, view.k, draw.phase, time)
@@ -405,9 +418,13 @@ fn ship_on_sea(
         around::cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
+    if let Some(ice) = &ice {
+        let at = (placed.x, placed.top());
+        paint_crystal(canvas, view, ice, at, draw.fx.cold, (draw.key, time));
+    }
     signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
     let (x0, top, x1) = (x, rest - th + 1, x + tw - 1);
-    let body = sprite.bounds().map_or(
+    let hull_box = sprite.bounds().map_or(
         Rect {
             x0,
             y0: top,
@@ -421,6 +438,11 @@ fn ship_on_sea(
             y1: top + by1,
         },
     );
+    // A cold ship's selection frame goes round its whole block of ice, which stands out past the
+    // hull on every side; the box is the grown crystal's, so it does not creep as the ice rises.
+    let body = ice
+        .as_ref()
+        .map_or(hull_box, |shape| hull_box.union(shape.reach((x0, top))));
     let drawn = DrawnShip {
         x0,
         top,

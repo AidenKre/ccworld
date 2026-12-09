@@ -3,7 +3,16 @@
 //!
 //! Must not know: sessions, files, cells.
 
-use super::{AMBER, BOW_FOAM, CABLE, Canvas, FOAM, FOAM_DARK, GOLD, Placed, SHADOW, View, fx};
+use ccworld_term::Rgb;
+
+use super::{BOW_FOAM, Canvas, FOAM, FOAM_DARK, Placed, SHADOW, View, fx};
+
+/// The anchor cable.
+const CABLE: Rgb = Rgb::new(70, 70, 84);
+/// Window and stern lantern light.
+const AMBER: Rgb = Rgb::new(255, 196, 92);
+/// Masthead lantern light.
+const GOLD: Rgb = Rgb::new(255, 214, 110);
 
 /// A soft dark band under the hull, offset to the lower right.
 pub(super) fn shadow(canvas: &mut Canvas, view: &View, placed: &Placed) {

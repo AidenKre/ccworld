@@ -31,6 +31,22 @@ const REPLAY: u64 = 1 << 20;
 /// followed a second time count it again.
 const REMEMBER_MS: u64 = 600_000;
 
+/// The folder of the subagent transcripts of the session whose own transcript is
+/// `transcript`: `<transcript without .jsonl>/subagents`. It may not exist.
+pub fn subagents_dir(transcript: &Path) -> PathBuf {
+    transcript.with_extension("").join("subagents")
+}
+
+/// Adds to `out` the (path, modification time in ms, length) of every agent transcript in
+/// `dir`, a [`subagents_dir`], and in the folders Claude Code makes below it, however old and
+/// however many, in no order. Symbolic links are not followed; what cannot be read is left
+/// out.
+pub fn all_agent_files(dir: &Path, out: &mut Vec<(PathBuf, u64, u64)>) {
+    walk(dir, MAX_DEPTH, &mut |path, at, len| {
+        out.push((path, at, len));
+    });
+}
+
 /// The followed subagent transcripts of one session.
 pub(super) struct Subagents {
     /// The `subagents` folder, which may not exist.
@@ -47,7 +63,7 @@ impl Subagents {
     /// Those of the session whose own transcript is `transcript`.
     pub(super) fn beside(transcript: &Path) -> Subagents {
         Subagents {
-            dir: transcript.with_extension("").join("subagents"),
+            dir: subagents_dir(transcript),
             scanned_ms: None,
             files: BTreeMap::new(),
             counted: BTreeMap::new(),
@@ -86,7 +102,11 @@ impl Subagents {
     /// Follows the files written lately, keeping the place in those already followed.
     fn scan(&mut self, now_ms: u64) {
         let mut found = Vec::new();
-        find(&self.dir, MAX_DEPTH, now_ms, &mut found);
+        walk(&self.dir, MAX_DEPTH, &mut |path, at, _| {
+            if at.saturating_add(FRESH_MS) >= now_ms {
+                found.push((at, path));
+            }
+        });
         found.sort_unstable_by(|a, b| b.cmp(a));
         found.truncate(MAX_FOLLOWED);
         let mut files = BTreeMap::new();
@@ -99,9 +119,9 @@ impl Subagents {
     }
 }
 
-/// Puts into `out` the (modification time in ms, path) of each fresh agent transcript in
+/// Gives `take` the (path, modification time in ms, length) of each agent transcript in
 /// `dir` and in `depth` levels of folders below it. Symbolic links are not followed.
-fn find(dir: &Path, depth: u8, now_ms: u64, out: &mut Vec<(u64, PathBuf)>) {
+fn walk(dir: &Path, depth: u8, take: &mut dyn FnMut(PathBuf, u64, u64)) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -110,26 +130,26 @@ fn find(dir: &Path, depth: u8, now_ms: u64, out: &mut Vec<(u64, PathBuf)>) {
             continue;
         };
         if kind.is_dir() && depth > 0 {
-            find(&entry.path(), depth - 1, now_ms, out);
+            walk(&entry.path(), depth - 1, take);
         } else if kind.is_file()
-            && let Some(at) = written_ms(&entry)
-            && at.saturating_add(FRESH_MS) >= now_ms
+            && let Some((at, len)) = written(&entry)
         {
-            out.push((at, entry.path()));
+            take(entry.path(), at, len);
         }
     }
 }
 
-/// When the agent transcript at `entry` was last written; `None` for any other file.
-fn written_ms(entry: &DirEntry) -> Option<u64> {
+/// The modification time in ms and the length of the agent transcript at `entry`; `None` for
+/// any other file.
+fn written(entry: &DirEntry) -> Option<(u64, u64)> {
     let path = entry.path();
     let named = path.file_name()?.to_str()?.starts_with("agent-");
     if !named || path.extension()? != "jsonl" {
         return None;
     }
-    let modified = entry.metadata().ok()?.modified().ok()?;
-    let since = modified.duration_since(UNIX_EPOCH).ok()?;
-    u64::try_from(since.as_millis()).ok()
+    let meta = entry.metadata().ok()?;
+    let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((u64::try_from(since.as_millis()).ok()?, meta.len()))
 }
 
 /// The (`message.id`, `ts_ms`, output tokens) of a reply line. Its model, context and the
