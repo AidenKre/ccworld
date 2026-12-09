@@ -232,7 +232,7 @@ fn the_hooks_hint_follows_this_sessions_own_events() {
 fn the_bottom_border_names_the_settings_key_and_cuts_nothing() {
     let bottom = row_text(&draw(&view_of(vec![]), None, &[]), MIN_ROWS - 1);
     assert!(
-        bottom.contains(" · o keeper · s settings · q quit "),
+        bottom.contains(" · o lighthouse · s settings · q quit "),
         "{bottom}"
     );
     assert!(bottom.contains(&format!("─ {KEYS_HINT} ─")), "{bottom}");

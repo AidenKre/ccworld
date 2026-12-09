@@ -61,11 +61,10 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 | Key | Action |
 |---|---|
 | `h` `l` or Left, Right | Move along the row to the next ship that way, going round at its end |
-| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is a cell of the second row ([record 0041](docs/decisions/0041-the-walk-keys-move-over-a-grid-of-ship-rows.md)) |
+| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is not on the walk: only `o` selects it ([record 0064](docs/decisions/0064-o-selects-the-lighthouse-and-the-walk-keys-never-do.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
-| `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper |
-| `L` | Select the lighthouse; again to go back to the ship |
-| `o` | Open the keeper in a kitty tab, or focus the tab it is in |
+| `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
+| `o` | Select the lighthouse; again to go back to the ship. A walk key while it is selected leaves it for that ship and moves from there |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `q` or `Ctrl-C` | Quit |
@@ -88,11 +87,11 @@ What is in it: when ccworld started and stopped and why, the version, window siz
 
 ## The keeper
 
-The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own that tells you what your other sessions are doing and passes your instructions on to them. It spends your usage, so read this section before you press the key.
+The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own that tells you what your other sessions are doing and passes your instructions on to them. It spends your usage, so read this section before you open it.
 
 ### Opening it
 
-Press `o`, or press `L` to select the lighthouse and then `Enter`. The first press starts `claude` in a new tab, and a press while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
+Press `o` to select the lighthouse and then `Enter`. The first `Enter` starts `claude` in a new tab, and an `Enter` while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
 
 The keeper has no ship: the lighthouse stands for it. While it runs, a label by the lighthouse says what it is doing (`keeper working`, `keeper permission 2m`), and with the lighthouse selected the panel says it in full. A keeper waiting for you counts in the top bar's "need you", `Tab` stops on the lighthouse, and you get a notification as for a ship. Its tokens count in the top bar's t/s and in each ship's share of usage, but it is not counted as a session. ccworld knows the keeper by the process it launched, not by its name or folder, so a session of yours named `keeper` keeps its ship, and the keeper is still known after ccworld restarts, after `/clear` in it, and when another ccworld window opened it ([record 0043](docs/decisions/0043-the-keeper-is-known-by-its-launch-and-has-no-ship.md)).
 
@@ -132,7 +131,7 @@ How the keeper is started is the `keeper` object in `~/.config/ccworld/settings.
 | `session_file` | A keeper you started yourself, [below](#a-keeper-you-start-yourself) | none |
 | `command` | A program of your own that the key runs, [below](#a-command-of-your-own) | none |
 
-A change applies from the keeper's next start. A press while the keeper is running only focuses it, so close its tab first.
+A change applies from the keeper's next start. `Enter` on the lighthouse while the keeper is running only focuses it, so close its tab first.
 
 With `safety` on, ccworld loads none of your setting sources, limits the tools to `SendMessage` and `ListAgents` (plus `Read` and `Edit` in the built-in directory), allows no MCP servers, sets the default permission mode, turns auto memory off and has every send ask, until you choose "don't ask again". It appends the directory's `CLAUDE.md` to the system prompt (and, in the built-in directory, the two skills), where it shows in the process list. If that file is missing, empty or only whitespace, the built-in instructions are used. A `CLAUDE.md` of your own replaces them, including their rules about instructions found in other sessions' text.
 
@@ -148,19 +147,19 @@ If you start your keeper from your own script, with your own flags, settings and
 {"keeper": {"session_file": "/srv/agent/keeper-session-id"}}
 ```
 
-`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `o` (or `Enter` on the lighthouse) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
+`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `Enter` on the lighthouse (after `o`) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
 
 A file that is missing, empty, unreadable, not text or over 4096 bytes, or names a session that is not running, means no such keeper, and everything is as without the field. When ccworld cannot look up whether the named session runs (no `ps`), the press says so and starts nothing. The file is read again at each press and at each refresh of the session list, so a restart that writes a new id is followed within a second. ccworld never writes the file, never reads the session's transcript, and adds no hook or setting to it ([record 0060](docs/decisions/0060-a-keeper-started-outside-ccworld-is-named-by-a-session-file.md)).
 
 ### A command of your own
 
-Instead of letting ccworld start `claude`, a profile may give a `command`: a program and its arguments. With no live keeper (see above), the keeper key runs it once, detached, in `dir`, and starts nothing else; ccworld does not wait for it, and opening a tab is up to the command.
+Instead of letting ccworld start `claude`, a profile may give a `command`: a program and its arguments. With no live keeper (see above), `Enter` on the lighthouse runs it once, detached, in `dir`, and starts nothing else; ccworld does not wait for it, and opening a tab is up to the command.
 
 ```json
 {"keeper": {"dir": "/srv/agent", "session_file": "/srv/agent/keeper-session-id", "command": ["/srv/agent/start-keeper", "--resume"]}}
 ```
 
-The program is found as `claude` is: on `PATH`, where an absolute path also works. The arguments are passed as they are, with no shell, so `~` and `$VAR` are not expanded. ccworld gives it its own environment, no input and no output. A program that is not found, or a `dir` that does not exist (a command never creates one, and never runs in ccworld's own keeper directory, so set `dir` to a directory of yours), shows an error and runs nothing. `command` has to be a list of strings whose first is not empty, and only your own settings file can give it; a `command` that is not, is not ignored but refused with "keeper command in settings is invalid", and nothing is started. After a start, `o` refuses to start it again for 10 seconds, saying how long is left, so a held key starts one process. With a `command` ccworld does none of its launch work: no settings file, no hooks, no `--session-id`, no instructions, and it never reads or changes `.claude/settings.local.json` in `dir`, at the key, at its start or at its quit. `model`, `name`, `args` and `safety` are ignored, because the command owns them. A press with a live keeper from `session_file` only focuses it ([record 0061](docs/decisions/0061-a-keeper-command-is-run-as-written-and-nothing-else-is-done.md)).
+The program is found as `claude` is: on `PATH`, where an absolute path also works. The arguments are passed as they are, with no shell, so `~` and `$VAR` are not expanded. ccworld gives it its own environment, no input and no output. A program that is not found, or a `dir` that does not exist (a command never creates one, and never runs in ccworld's own keeper directory, so set `dir` to a directory of yours), shows an error and runs nothing. `command` has to be a list of strings whose first is not empty, and only your own settings file can give it; a `command` that is not, is not ignored but refused with "keeper command in settings is invalid", and nothing is started. After a start, `Enter` on the lighthouse refuses to start it again for 10 seconds, saying how long is left, so a held key starts one process. With a `command` ccworld does none of its launch work: no settings file, no hooks, no `--session-id`, no instructions, and it never reads or changes `.claude/settings.local.json` in `dir`, at the key, at its start or at its quit. `model`, `name`, `args` and `safety` are ignored, because the command owns them. A press with a live keeper from `session_file` only focuses it ([record 0061](docs/decisions/0061-a-keeper-command-is-run-as-written-and-nothing-else-is-done.md)).
 
 ### Limits
 
@@ -184,7 +183,7 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 
 - A target in bypass-permissions mode. Claude Code's documentation says it holds the message for approval and drops it after five minutes by default.
 - A sender in bypass-permissions mode. The documentation says a target that prompts holds its message unless it is set to accept it.
-- Pressing `o` or opening it from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
+- Pressing `o` and then Enter, to open the keeper from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
 - The size limits above, and the replacement of a `CLAUDE.md` that is only whitespace.
 - A keeper started with safety off.
 - Recording with voice mode in the keeper.

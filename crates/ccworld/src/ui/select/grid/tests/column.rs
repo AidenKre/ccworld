@@ -7,7 +7,7 @@ use super::*;
 fn run(h: &Harbour, start: &Cell, keys: &[Dir]) -> Cell {
     let mut s = on(start);
     for &key in keys {
-        s.walk(key, &h.ships, None, h.lamp);
+        s.step_dir(key, &h.ships, None);
     }
     s.get().map(str::to_owned)
 }
@@ -53,7 +53,7 @@ fn a_run_of_vertical_keys_is_retraced_by_the_reverse_run() {
             let back: Vec<Dir> = keys.iter().rev().map(|&k| opposite(k)).collect();
             let mut s = on(&from);
             for &key in keys.iter().chain(&back) {
-                s.walk(key, &h.ships, None, h.lamp);
+                s.step_dir(key, &h.ships, None);
             }
             assert_eq!(
                 s.get().map(str::to_owned),

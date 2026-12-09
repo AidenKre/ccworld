@@ -3,7 +3,6 @@
 use super::*;
 use crate::model::types::{Activity, FleetView, Session};
 
-const LAMP: (i32, i32) = (100, 100);
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Down, Dir::Up, Dir::Right];
 
 fn ships(at: &[(&str, i32, i32)]) -> Vec<(String, i32, i32)> {
@@ -38,34 +37,50 @@ fn toggling_selects_the_lighthouse_and_then_the_ship_that_was() {
 }
 
 #[test]
-fn from_the_lighthouse_each_key_goes_to_the_ship_that_way() {
-    for (dir, want) in [
-        (Dir::Left, "west"),
-        (Dir::Down, "south"),
-        (Dir::Up, "north"),
-        (Dir::Right, "east"),
-    ] {
-        let mut s = Selection::default();
-        s.toggle_lighthouse();
-        s.walk(dir, &round(), None, LAMP);
-        assert!(!s.on_lighthouse());
-        assert_eq!(s.get(), Some(want), "{dir:?}");
+fn from_the_lighthouse_a_key_goes_to_the_ship_that_was_selected_and_moves_from_it() {
+    for start in round() {
+        for dir in DIRS {
+            let mut by_lamp = on(&start.0);
+            by_lamp.toggle_lighthouse();
+            by_lamp.step_dir(dir, &round(), None);
+            let mut direct = on(&start.0);
+            direct.step_dir(dir, &round(), None);
+            assert!(!by_lamp.on_lighthouse(), "{} {dir:?}", start.0);
+            assert_eq!(by_lamp, direct, "{} {dir:?}", start.0);
+            assert!(by_lamp.get().is_some(), "{} {dir:?}", start.0);
+        }
     }
+    let mut s = on("west");
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Right, &round(), None);
+    assert_eq!(s.get(), Some("east"));
 }
 
 #[test]
-fn a_walk_crosses_the_lighthouse_only_with_two_ships_or_more() {
+fn from_the_lighthouse_with_no_ship_to_go_back_to_a_key_picks_the_first_ship() {
+    let mut s = Selection::default();
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Down, &round(), None);
+    assert_eq!(s.get(), Some("west"));
+    let mut s = on("gone");
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Left, &round(), None);
+    assert_eq!(s.get(), Some("west"));
+}
+
+#[test]
+fn a_walk_goes_round_the_row_and_never_stops_on_the_lighthouse() {
     let mut s = on("west");
-    s.walk(Dir::Right, &round(), None, LAMP);
-    assert!(s.on_lighthouse(), "the lamp is the next cell of the row");
-    s.walk(Dir::Right, &round(), None, LAMP);
-    assert_eq!(s.get(), Some("east"));
+    s.step_dir(Dir::Right, &round(), None);
+    assert_eq!(s.get(), Some("east"), "the lamp is not a cell of the row");
+    s.step_dir(Dir::Right, &round(), None);
+    assert_eq!(s.get(), Some("west"));
     for dir in DIRS {
         let mut s = on("west");
-        s.walk(dir, &ships(&[("west", 40, 100)]), None, LAMP);
+        s.step_dir(dir, &ships(&[("west", 40, 100)]), None);
         assert_eq!(s.get(), Some("west"), "{dir:?}");
         let mut s = Selection::default();
-        s.walk(dir, &[], None, LAMP);
+        s.step_dir(dir, &[], None);
         assert!(!s.on_lighthouse(), "{dir:?}");
     }
 }
@@ -75,7 +90,7 @@ fn with_no_ship_in_the_picture_the_lighthouse_stays_selected() {
     for dir in DIRS {
         let mut s = Selection::default();
         s.toggle_lighthouse();
-        s.walk(dir, &[], None, LAMP);
+        s.step_dir(dir, &[], None);
         assert!(s.on_lighthouse(), "{dir:?}");
     }
 }
@@ -170,9 +185,7 @@ fn tab_stops_at_the_lighthouse_while_the_keeper_needs_attention_in_its_turn() {
     assert_eq!(super::super::attention_queue(&v), [0, 1], "ships only");
 }
 
-/// Two rows with a lighthouse far east in the second: `b` at x = 100 is nearest `d` below it.
-const LAMP2: (i32, i32) = (500, 10);
-
+/// Two rows: `b` at x = 100 is nearest `d` below it.
 fn two_rows() -> Vec<(String, i32, i32)> {
     ships(&[("a", 0, 0), ("b", 100, 0), ("c", 0, 10), ("d", 30, 10)])
 }
@@ -180,7 +193,7 @@ fn two_rows() -> Vec<(String, i32, i32)> {
 /// `b` pressed `k` once: on `d`, aiming for the column of `b`.
 fn aimed() -> Selection {
     let mut s = on("b");
-    s.walk(Dir::Up, &two_rows(), None, LAMP2);
+    s.step_dir(Dir::Up, &two_rows(), None);
     assert_eq!((s.get(), s.goal), (Some("d"), Some(100)));
     s
 }
@@ -188,7 +201,7 @@ fn aimed() -> Selection {
 #[test]
 fn a_run_of_j_and_k_aims_for_the_column_it_began_in() {
     let mut s = aimed();
-    s.walk(Dir::Down, &two_rows(), None, LAMP2);
+    s.step_dir(Dir::Down, &two_rows(), None);
     assert_eq!(
         s.get(),
         Some("b"),
@@ -200,15 +213,11 @@ fn a_run_of_j_and_k_aims_for_the_column_it_began_in() {
 #[test]
 fn a_key_that_is_not_j_or_k_forgets_the_column() {
     let mut s = aimed();
-    s.walk(Dir::Right, &two_rows(), None, LAMP2);
-    assert_eq!(
-        (s.on_lighthouse(), s.goal),
-        (true, None),
-        "east of d is the lamp"
-    );
+    s.step_dir(Dir::Right, &two_rows(), None);
+    assert_eq!((s.get(), s.goal), (Some("c"), None), "east of d goes round");
     let mut s = aimed();
     s.forget_column();
-    s.walk(Dir::Down, &two_rows(), None, LAMP2);
+    s.step_dir(Dir::Down, &two_rows(), None);
     assert_eq!(s.get(), Some("a"), "from d itself, a is the nearer column");
 }
 
@@ -221,7 +230,7 @@ fn picking_another_cell_or_the_lighthouse_forgets_the_column() {
     s.toggle_lighthouse();
     assert_eq!(s.goal, None);
     s.toggle_lighthouse();
-    s.walk(Dir::Down, &two_rows(), None, LAMP2);
+    s.step_dir(Dir::Down, &two_rows(), None);
     assert_eq!(s.get(), Some("a"));
 }
 
@@ -240,15 +249,11 @@ fn the_list_changing_under_the_selection_forgets_the_column() {
 }
 
 #[test]
-fn a_walk_onto_the_lighthouse_keeps_the_column_and_tab_forgets_it() {
+fn a_run_round_the_rows_keeps_the_column_and_tab_forgets_it() {
     let mut s = on("a");
-    s.walk(Dir::Up, &two_rows(), None, (0, 10));
-    s.walk(Dir::Up, &two_rows(), None, (0, 10));
-    assert_eq!(
-        s.goal,
-        Some(0),
-        "a run through the second row keeps its column"
-    );
+    s.step_dir(Dir::Up, &two_rows(), None);
+    s.step_dir(Dir::Up, &two_rows(), None);
+    assert_eq!(s.goal, Some(0), "a run round the rows keeps its column");
     let mut keeper = view(&[("a", Activity::Working)]).ships[0].clone();
     keeper.activity = Activity::Done { since_ms: 1 };
     let mut v = view(&[("a", Activity::Working)]);
@@ -256,4 +261,38 @@ fn a_walk_onto_the_lighthouse_keeps_the_column_and_tab_forgets_it() {
     let mut s = aimed();
     s.step_queue(true, &v);
     assert_eq!((s.on_lighthouse(), s.goal), (true, None));
+}
+
+/// `n` ships spread over three rows and several columns, as a harbour of that many fills.
+fn fleet(n: usize) -> Vec<(String, i32, i32)> {
+    (0..n)
+        .map(|i| {
+            let i32_i = i32::try_from(i).unwrap_or(0);
+            (
+                format!("s{i}"),
+                20 + 37 * (i32_i % 5),
+                40 + 60 * (i32_i % 3),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn no_walk_key_ever_lands_on_the_lighthouse_over_fleets_of_one_to_twelve_ships() {
+    let mut walked = 0;
+    for n in 1..=12 {
+        let all = fleet(n);
+        for start in &all {
+            for first in 0..4_usize {
+                let mut s = on(&start.0);
+                for (i, key) in DIRS.iter().cycle().skip(first).take(24).enumerate() {
+                    s.step_dir(*key, &all, None);
+                    assert!(!s.on_lighthouse(), "{n} ships, {} step {i}", start.0);
+                    assert!(s.get().is_some(), "{n} ships, {} step {i}", start.0);
+                    walked += 1;
+                }
+            }
+        }
+    }
+    assert!(walked > 5_000, "{walked}");
 }

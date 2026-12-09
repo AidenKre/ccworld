@@ -17,7 +17,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 |---|---|---|---|---|
 | Fleet keys | h j k l and the arrows name four directions | R40 | src/app/state/tests.rs::map_keys_and_arrows_name_the_four_directions | unit |
 | Fleet keys | j/k/h/l move over the grid of drawn ships | R40 | src/app/state/tests.rs::j_k_and_arrows_move_by_drawn_position | unit |
-| Fleet keys | h l along the row, j k to the next row, nearest column and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_left_and_right_never_leave_the_row, nearest_ties_go_west_and_then_to_the_lower_index; src/ui/select/grid/tests.rs::h_and_l_go_round_the_row_and_undo_each_other, j_and_k_go_to_the_next_row_and_the_nearest_column, every_ship_and_the_lighthouse_are_reachable_from_every_start | unit |
+| Fleet keys | h l along the row, j k to the next row, nearest column and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_left_and_right_never_leave_the_row, nearest_ties_go_west_and_then_to_the_lower_index; src/ui/select/grid/tests.rs::h_and_l_go_round_the_row_and_undo_each_other, j_and_k_go_to_the_next_row_and_the_nearest_column, every_ship_is_reachable_from_every_start_the_lighthouse_included | unit |
 | Fleet keys | wrapping at each edge | R40 | src/ui/select.rs::nearest_wraps_from_each_edge_to_the_same_row_or_column | unit |
 | Fleet keys | one ship only: a key changes nothing | R40 | src/ui/select.rs::nearest_single_point_or_bad_index_is_none | unit |
 | Fleet keys | empty fleet: keys do nothing, panel says so | R40 | src/ui/select.rs::ensure_falls_back_to_first_then_clears; src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text | unit |
@@ -36,6 +36,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | Enter switch error flashes end to end and visits nothing | R42 | tests/scenarios/keys.rs::a_switch_that_fails_flashes_its_reason_for_five_seconds_and_visits_nothing | scenario |
 | Fleet keys | Enter with nothing selected | R42 | src/app/state/tests.rs::enter_with_nothing_selected_switches_nothing | unit |
 | Fleet keys | Enter switches a real kitty window | R42 | scripts/live-kitty.sh | real-session |
+| Fleet keys | o selects the lighthouse, o again goes back, Enter there opens the keeper, a walk key never lands on it and L does nothing | ADR64 | src/app/state/tests/keeper.rs::o_selects_the_lighthouse_and_starts_nothing_and_enter_after_it_starts_one_attempt, l_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_selected; src/ui/select/lighthouse/tests.rs::no_walk_key_ever_lands_on_the_lighthouse_over_fleets_of_one_to_twelve_ships; tests/scenarios/keys.rs::o_selects_the_lighthouse_and_a_walk_key_or_o_leaves_it | unit |
 | Fleet keys | s opens settings | ADR19 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
 | Fleet keys | r starts a rename | R43 | src/app/state/tests.rs::rename_saves_to_disk_then_shows_the_name | unit |
 | Fleet keys | q quits from the fleet, screen restored | R60 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
