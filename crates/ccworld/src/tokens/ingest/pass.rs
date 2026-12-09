@@ -9,7 +9,7 @@ use std::path::Path;
 use super::{Budget, Collector, Progress, Reach, scan};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
-use crate::tokens::{History, Ledger, OffsetAt};
+use crate::tokens::{FOLD_LOOKUPS, History, Ledger, TryOffsetAt};
 
 /// Where a pass looks and writes.
 pub struct Settings<'a> {
@@ -92,7 +92,7 @@ impl Collector {
         settings: &Settings,
         budget: &Budget,
         now_ms: u64,
-        offset_at: OffsetAt,
+        offset_at: TryOffsetAt,
         clock: &dyn Fn() -> u64,
     ) -> io::Result<Pass> {
         let files = scan(&settings.paths.projects_dir());
@@ -126,7 +126,11 @@ impl Collector {
         }
         let was_done = self.history().backfill_done;
         let mut cycle = self.cycle(&files, budget, now_ms, clock);
-        if cycle.reach != Reach::Partial && self.history.fold(now_ms / 1000, offset_at) {
+        if cycle.reach != Reach::Partial
+            && self
+                .history
+                .fold_within(now_ms / 1000, offset_at, FOLD_LOOKUPS)
+        {
             cycle.totals_changed = true;
             cycle.dirty = true;
         }

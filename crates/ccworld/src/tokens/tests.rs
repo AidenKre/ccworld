@@ -408,10 +408,11 @@ fn a_fold_asks_the_offset_only_about_hours_near_the_cutoff_or_older() {
         h.add("s1", &reply("y", now - hour * 3600, 1));
     }
     assert!(h.fold(now, &at));
-    // One call for the cutoff, one for each of the 40 old hours and for the 23 hours of the
-    // week that are within two days of the cutoff: none for the last six days.
-    assert_eq!(asked.borrow().len(), 1 + 40 + 23);
+    // One call for the cutoff, one for each of the 40 old hours that are alone in their day,
+    // and the first and last hour of each of the days the 23 hours of the week within two days
+    // of the cutoff fall in (two): none for the last six days.
+    assert_eq!(asked.borrow().len(), 1 + 40 + 4);
     asked.borrow_mut().clear();
     assert!(!h.fold(now, &at));
-    assert_eq!(asked.borrow().len(), 1 + 23);
+    assert_eq!(asked.borrow().len(), 1 + 4);
 }

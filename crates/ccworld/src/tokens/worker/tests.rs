@@ -17,6 +17,7 @@ const QUICK: Timing = Timing {
     send_every: Duration::from_millis(0),
     save_backfill: Duration::from_millis(0),
     save_live: Duration::from_millis(0),
+    date_retry: Duration::from_millis(30),
 };
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -200,4 +201,80 @@ fn saves_held_back_for_spacing_are_made_when_the_worker_stops() {
     let first = until(&next, |s| s.progress == Progress::Ready);
     next.finish();
     assert_eq!(output(&first), 11);
+}
+
+#[test]
+fn passes_that_cannot_run_back_off_to_the_idle_sleep() {
+    let t = Timing {
+        backfill_nap: Duration::from_millis(50),
+        idle_nap: Duration::from_secs(10),
+        ..QUICK
+    };
+    let reading = Some(Progress::Reading { done: 1, found: 9 });
+    assert_eq!(t.nap(reading, 0), Duration::from_millis(50));
+    assert_eq!(t.nap(Some(Progress::Ready), 0), Duration::from_secs(10));
+    assert_eq!(t.nap(None, 0), Duration::from_millis(50));
+    let naps: Vec<Duration> = (1..=9).map(|n| t.nap(None, n)).collect();
+    assert_eq!(naps[0], Duration::from_millis(100));
+    assert_eq!(naps[1], Duration::from_millis(200));
+    assert!(naps.windows(2).all(|w| w[0] <= w[1]));
+    assert_eq!(naps[8], Duration::from_secs(10), "capped at the idle sleep");
+    assert_eq!(t.nap(None, u32::MAX), Duration::from_secs(10));
+    // Over a minute of passes that cannot run: a handful, not twenty a second.
+    let (mut spent, mut passes) = (Duration::ZERO, 0);
+    while spent < Duration::from_secs(60) {
+        passes += 1;
+        spent += t.nap(None, passes);
+    }
+    assert!(passes < 20, "{passes}");
+}
+
+#[test]
+fn a_save_that_fails_at_the_first_pass_still_gives_the_screen_its_totals() {
+    let (_tmp, paths, uid) = home("worker-first-save");
+    transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);
+    // A private folder that cannot be written in, with the lock file already there.
+    let dir = crate::claude::tokens_file::dir(&paths.state_dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(dir.join("lock"), "").unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let mut feed = started(&paths, uid, None);
+    let snapshot = until(&feed, |s| output(s) == 5);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    feed.finish();
+    assert_eq!(snapshot.progress, Progress::Ready);
+}
+
+#[test]
+fn a_date_that_fails_settles_nothing_and_is_asked_again_later() {
+    let (tmp, paths, uid) = home("worker-date-fails");
+    let lines: Vec<String> = (0..12)
+        .map(|n| line(&format!("m{n}"), 1).replace("2026-01-02", &format!("2026-01-{:02}", n + 1)))
+        .collect();
+    transcript(&paths, "p/s1.jsonl", &lines);
+    let broken = tmp.path().join("broken");
+    fs::write(&broken, "").unwrap();
+    let date = tmp.path().join("date");
+    fs::write(
+        &date,
+        format!(
+            "#!/bin/sh\n[ -e {} ] && exit 1\necho +0000\n",
+            broken.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&date, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut feed = started(&paths, uid, Some(date));
+    let before = until(&feed, |s| s.progress == Progress::Ready);
+    let days: usize = before.history.sessions.values().map(|s| s.days.len()).sum();
+    assert_eq!(days, 0, "no offset known, so nothing folded");
+    assert_eq!(output(&before), 12);
+    fs::remove_file(&broken).unwrap();
+    let after = until(&feed, |s| {
+        s.history.sessions.values().any(|h| !h.days.is_empty())
+    });
+    feed.finish();
+    assert_eq!(output(&after), 12);
+    assert!(after.history.sessions.values().all(|s| s.hours.is_empty()));
 }

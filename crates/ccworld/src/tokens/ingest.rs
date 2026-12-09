@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirEntry, Metadata};
+use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -44,6 +45,9 @@ pub struct FileMeta {
     pub len: u64,
     /// Its modification time, in milliseconds since the epoch.
     pub mtime_ms: u64,
+    /// When it was created, in milliseconds since the epoch; its modification time where the
+    /// file system does not say.
+    pub born_ms: u64,
 }
 
 /// What one pass may read: it stops starting files once either is used up. A pass always reads
@@ -120,6 +124,8 @@ pub struct Collector {
     ledger: Ledger,
     live: BTreeMap<PathBuf, Live>,
     disk: Disk,
+    /// How far the last cycle got; `None` before the first.
+    last: Option<Progress>,
 }
 
 impl Collector {
@@ -130,7 +136,13 @@ impl Collector {
             ledger,
             live: BTreeMap::new(),
             disk: Disk::default(),
+            last: None,
         }
+    }
+
+    /// How far the last cycle got, for a pass that failed after it; `None` before the first.
+    pub fn progress_now(&self) -> Option<Progress> {
+        self.last
     }
 
     /// The totals so far.
@@ -151,7 +163,7 @@ impl Collector {
         self.live.clear();
     }
 
-    /// Reads what is new in `files` within `budget`, newest files first, then, when every
+    /// Reads what is new in `files` within `budget`, oldest files first, then, when every
     /// changed file was read to its end, forgets the files that are gone. The forgetting comes
     /// after the reading: a copy of a gone file holds the same replies, and they must be
     /// found in its cursor before it goes. `now_ms` is the time of the pass and `clock` reads
@@ -165,10 +177,12 @@ impl Collector {
         clock: &dyn Fn() -> u64,
     ) -> Cycle {
         let mut todo: Vec<&FileMeta> = files.iter().filter(|f| !self.current(f)).collect();
+        // A fork or a resumed session starts as a copy of its original's replies, and a reply
+        // is credited to the first file read that holds it. Live reading credits the original,
+        // which was written first, so reading must meet the original first too: by creation
+        // time, not by the time of the last write, which is later for whichever was used last.
         todo.sort_by(|a, b| {
-            b.mtime_ms
-                .cmp(&a.mtime_ms)
-                .then_with(|| a.path.cmp(&b.path))
+            (a.born_ms, a.mtime_ms, &a.path).cmp(&(b.born_ms, b.mtime_ms, &b.path))
         });
         let mut done = files.len() - todo.len();
         let mut cycle = Cycle {
@@ -205,6 +219,7 @@ impl Collector {
         self.live
             .retain(|_, live| now_ms.saturating_sub(live.written_ms) < KEEP_MS);
         cycle.progress = self.progress(files.len(), done);
+        self.last = Some(cycle.progress);
         if cycle.progress == Progress::Ready && !self.history.backfill_done {
             self.history.backfill_done = true;
             cycle.totals_changed = true;
@@ -230,13 +245,15 @@ impl Collector {
         })
     }
 
-    /// Drops the cursors of files that are gone. A file missing from the listing but still
-    /// there when asked for is kept: a listing that failed in part must not make the ids of
-    /// its files forgotten, or their replies would be counted again. Whether any went.
+    /// Drops the cursors of files that are gone. A file missing from the listing is kept
+    /// unless asking for it says it does not exist: a listing that failed in part, a folder
+    /// that cannot be entered or a volume that is not mounted must not make the ids of its
+    /// files forgotten, or their replies would be counted again. Whether any went.
     fn forget_missing(&mut self, files: &[FileMeta]) -> bool {
         let mut present: BTreeSet<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
         for path in self.ledger.cursors().keys() {
-            if !present.contains(path) && fs::metadata(path).is_ok() {
+            let gone = matches!(fs::metadata(path), Err(e) if e.kind() == ErrorKind::NotFound);
+            if !present.contains(path) && !gone {
                 present.insert(path.clone());
             }
         }
@@ -393,6 +410,7 @@ fn main_file(entry: &DirEntry) -> Option<FileMeta> {
         subagent: false,
         len: meta.len(),
         mtime_ms: mtime_ms(&meta)?,
+        born_ms: born_ms(&meta)?,
     })
 }
 
@@ -405,14 +423,32 @@ fn agent_files(folder: &Path) -> Vec<FileMeta> {
     all_agent_files(&folder.join("subagents"), &mut found);
     found
         .into_iter()
-        .map(|(path, mtime_ms, len)| FileMeta {
-            path,
-            session: session.to_owned(),
-            subagent: true,
-            len,
-            mtime_ms,
+        .map(|(path, mtime_ms, len)| {
+            let born_ms = fs::metadata(&path)
+                .ok()
+                .and_then(|m| born_ms(&m))
+                .unwrap_or(mtime_ms);
+            FileMeta {
+                path,
+                session: session.to_owned(),
+                subagent: true,
+                len,
+                mtime_ms,
+                born_ms,
+            }
         })
         .collect()
+}
+
+/// When `meta`'s file was created, in milliseconds since the epoch, or its modification time
+/// where the file system does not keep one.
+fn born_ms(meta: &Metadata) -> Option<u64> {
+    let born = meta
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| u64::try_from(d.as_millis()).ok());
+    born.or_else(|| mtime_ms(meta))
 }
 
 /// The modification time of `meta`, in milliseconds since the epoch.
@@ -421,5 +457,7 @@ fn mtime_ms(meta: &Metadata) -> Option<u64> {
     u64::try_from(since.as_millis()).ok()
 }
 
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 pub(crate) mod tests;

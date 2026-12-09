@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 pub use crate::claude::transcript::usage::{Counts, Reply, StreamState};
 
 mod fold;
-pub use fold::{OffsetAt, day_start, local_day};
+pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 pub mod ingest;
 pub mod range;
 pub mod worker;
