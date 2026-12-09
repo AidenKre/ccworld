@@ -95,10 +95,8 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     };
     let mut out = vec![seg(tidy(&s.name), name_tone)];
     let figure = match &s.activity {
-        Activity::Working if s.tokens_per_sec > 0 => {
-            Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text))
-        }
-        Activity::Working | Activity::Anchored { .. } => None,
+        Activity::Working => Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text)),
+        Activity::Anchored { .. } => None,
         Activity::Blocked { reason, since_ms } => Some((
             format!(" {} {}", block_word(reason), age(*since_ms)),
             Tone::Alert,
@@ -246,7 +244,8 @@ fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
             None => format!("context {}", tokens_text(c.used_tokens)),
         });
     }
-    if s.tokens_per_sec > 0 {
+    // A working session at 0 says so; elsewhere 0 is the ordinary state and tells nothing.
+    if s.tokens_per_sec > 0 || s.activity == Activity::Working {
         parts.push(format!("{} t/s", s.tokens_per_sec));
     }
     match s.subagents {

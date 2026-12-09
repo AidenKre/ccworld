@@ -40,7 +40,7 @@ fn no_nul_reaches_the_frame() {
 
 #[test]
 fn the_hud_frames_are_whole_distinct_pictures() {
-    for (frames, count) in [(event_frames(), 8), (rename_frames(), 7)] {
+    for (frames, count) in [(event_frames(), 8), (rename_frames(), 8)] {
         assert_eq!(frames.len(), count);
         for f in &frames {
             assert_eq!((f.width, f.height), (COLS * CELL.0, ROWS * CELL.1));

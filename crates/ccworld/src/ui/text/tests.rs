@@ -54,7 +54,7 @@ fn working_label_shows_speed() {
     s.tokens_per_sec = 41;
     assert_eq!(label(&s), one("api", " 41 t/s", Tone::Text));
     s.tokens_per_sec = 0;
-    assert_eq!(label(&s), vec![("api".to_string(), Tone::Bright)]);
+    assert_eq!(label(&s), one("api", " 0 t/s", Tone::Text));
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn line2(s: &Session, v: &FleetView) -> String {
 #[test]
 fn line_two_joins_known_parts() {
     let mut s = session(Activity::Working);
-    assert_eq!(line2(&s, &view()), "");
+    assert_eq!(line2(&s, &view()), "0 t/s");
     s.context = Some(Context {
         used_tokens: 41_000,
         point_tokens: Some(100_000),
@@ -341,12 +341,12 @@ fn line_two_context_without_point() {
         used_tokens: 120_000,
         point_tokens: None,
     });
-    assert_eq!(line2(&s, &view()), "context 120k tokens");
+    assert_eq!(line2(&s, &view()), "context 120k tokens · 0 t/s");
     s.context = Some(Context {
         used_tokens: 800,
         point_tokens: None,
     });
-    assert_eq!(line2(&s, &view()), "context 800 tokens");
+    assert_eq!(line2(&s, &view()), "context 800 tokens · 0 t/s");
 }
 
 #[test]
@@ -355,11 +355,11 @@ fn hooks_hint_only_when_installed_and_unseen() {
     let mut v = view();
     let hint = "no hooks in this session: restart it to see when it is blocked";
     s.hooks_seen = false;
-    assert_eq!(line2(&s, &v), "");
+    assert_eq!(line2(&s, &v), "0 t/s");
     v.hooks_installed = true;
-    assert_eq!(line2(&s, &v), hint);
+    assert_eq!(line2(&s, &v), format!("0 t/s · {hint}"));
     s.hooks_seen = true;
-    assert_eq!(line2(&s, &v), "");
+    assert_eq!(line2(&s, &v), "0 t/s");
 }
 
 #[test]
@@ -489,6 +489,7 @@ fn tone_boldness() {
 fn cjk_is_cut_on_a_cell_boundary() {
     let mut s = session(Activity::Working);
     s.branch = Some("漢".repeat(100));
-    let two = line2(&s, &view());
-    assert!(crate::text::width(&two) <= 120 && two.ends_with('…'));
+    let line = line2(&s, &view());
+    let two = line.strip_prefix("0 t/s · ").unwrap();
+    assert!(crate::text::width(two) <= 120 && two.ends_with('…'));
 }

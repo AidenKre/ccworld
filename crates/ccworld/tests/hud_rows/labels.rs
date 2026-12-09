@@ -81,7 +81,7 @@ fn labels_never_leak_the_message_tool_or_command() {
 }
 
 /// R34: anchored is the name only and limited shows only its reset, even while the transcript
-/// still reports speed; working with no speed is the name only.
+/// still reports speed; a working ship shows its speed.
 #[test]
 fn idle_labels_ignore_a_lingering_speed() {
     let mut a = session("a", Activity::Anchored { since_ms: 0 });
@@ -113,5 +113,5 @@ fn a_hostile_name_is_cleaned_in_the_label() {
         Activity::Working,
     );
     let shown = label(&s);
-    assert_eq!(shown, "ke[31mel?");
+    assert_eq!(shown, "ke[31mel? 0 t/s");
 }
