@@ -27,6 +27,8 @@ pub enum Command {
     },
     /// Print the live sessions and their state as JSON.
     Status,
+    /// Print the saved plan usage as JSON.
+    Usage,
     /// Measure frame cost.
     Bench {
         /// How many frames to draw.
@@ -78,6 +80,7 @@ usage: ccworld [command]
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
   ccworld status --json         print the live sessions and their state as JSON
+  ccworld usage --json          print the saved plan usage (five-hour, seven-day) as JSON
   ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
@@ -96,6 +99,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "statusline" => parse_statusline(rest),
         "setup" => parse_setup(rest),
         "status" => parse_status(rest),
+        "usage" => parse_usage(rest),
         "bench" => parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }
@@ -145,6 +149,17 @@ fn parse_status(rest: &[String]) -> Result<Command, String> {
         }
         Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'status'")),
         None => Err("'status' needs --json".to_string()),
+    }
+}
+
+/// `--json` is required, as for `status`.
+fn parse_usage(rest: &[String]) -> Result<Command, String> {
+    match rest.split_first() {
+        Some((flag, more)) if flag == "--json" => {
+            no_more(more, "usage --json").map(|()| Command::Usage)
+        }
+        Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'usage'")),
+        None => Err("'usage' needs --json".to_string()),
     }
 }
 
@@ -255,6 +270,18 @@ mod tests {
     }
 
     #[test]
+    fn usage_needs_json_and_takes_nothing_else() {
+        assert_eq!(p(&["usage", "--json"]), Ok(Command::Usage));
+        assert!(p(&["usage"]).unwrap_err().contains("--json"));
+        assert!(p(&["usage", "--yaml"]).unwrap_err().contains("--yaml"));
+        assert!(
+            p(&["usage", "--json", "extra"])
+                .unwrap_err()
+                .contains("extra")
+        );
+    }
+
+    #[test]
     fn bench_frames_and_live() {
         let bench = |frames, live_secs| Ok(Command::Bench { frames, live_secs });
         assert_eq!(p(&["bench"]), bench(100, None));
@@ -317,6 +344,7 @@ mod tests {
             "statusline",
             "setup",
             "status --json",
+            "usage --json",
             "bench",
             "--version",
             "help",

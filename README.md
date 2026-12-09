@@ -74,7 +74,7 @@ The settings screen has three rows: which limit the sea ice follows (auto, 5-hou
 
 The screen also shows [the keeper's profile](#the-profile).
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage` and `resets_at`, and `age_ms`, or `{}` when none is saved), and `ccworld bench` measures how long a frame takes to draw.
 
 ## The keeper
 
@@ -169,7 +169,7 @@ ccworld keeps a record of the keeper's sends (target, message id and time, never
 
 **Notifications on macOS.** When a session needs you, fails or hits the plan limit, ccworld asks kitty for a desktop notification, unless that session's own window has focus. macOS shows it only if kitty is allowed under System Settings > Notifications, and a Focus mode can hide it. ccworld cannot tell whether macOS showed it, so a missing permission fails silently. The settings screen turns notifications off.
 
-**Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots), `names.json` (your renames), `setup/` (the copies `ccworld setup --remove` restores from) and, for [the keeper](#the-keeper), `keeper-settings.json`, `keeper-run.json`, `ccworld_keeper.tab` and `keeper-sent.jsonl`. Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`), with the built-in keeper's files in `keeper/` beside it. Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
+**Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots, which `ccworld usage --json` reads without changing), `names.json` (your renames), `setup/` (the copies `ccworld setup --remove` restores from) and, for [the keeper](#the-keeper), `keeper-settings.json`, `keeper-run.json`, `ccworld_keeper.tab` and `keeper-sent.jsonl`. Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`), with the built-in keeper's files in `keeper/` beside it. Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
 
 **Environment variables.** ccworld reads these and nothing else from its environment:
 

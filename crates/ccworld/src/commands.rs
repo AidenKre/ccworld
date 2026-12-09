@@ -33,7 +33,7 @@ use crate::paths::Paths;
 use crate::prefs::PrefsFile;
 use crate::procs::probe_starts;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
-use crate::statusline::{Original, run_statusline};
+use crate::statusline::{Original, run_statusline, usage_report};
 use crate::sys::ensure_private_dir;
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
@@ -112,6 +112,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
+        Command::Usage => plan_usage(ctx),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -303,6 +304,23 @@ fn session_status(ctx: &mut Ctx) -> u8 {
         }
         Err(reason) => fail(ctx, &format!("ccworld: {reason}")),
     }
+}
+
+/// Prints the saved plan usage as one line of JSON; always 0, `{}` when there is nothing
+/// usable to read. Nothing is created: a script polls this, and a failure would only make it
+/// guess at what `{}` already says.
+fn plan_usage(ctx: &mut Ctx) -> u8 {
+    let now_ms = (ctx.now_ms)();
+    let line = Paths::from_env(&ctx.env)
+        // A missing directory has nothing in it, and checking it would make it.
+        .filter(|p| std::fs::symlink_metadata(&p.state_dir).is_ok())
+        .filter(|p| ensure_private_dir(&p.state_dir, ctx.uid).is_ok())
+        .map_or_else(
+            || "{}".to_string(),
+            |p| usage_report(&p.statusline_dir(), now_ms),
+        );
+    say(ctx.stdout, &line);
+    0
 }
 
 /// Runs a hook's `work` so that nothing of it but its answer can reach the Claude session: a
