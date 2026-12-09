@@ -305,7 +305,8 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        (self.berths, self.unberthed) = walk::cells(view, selected, &placed, &seen, &pic);
+        (self.berths, self.unberthed) =
+            walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
         let on_light = (&light, self.light_selected);
         let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, (cell, size));
         // Last, so that it is whole even where a label or a mark reached these rows.

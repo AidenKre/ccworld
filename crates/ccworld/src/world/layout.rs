@@ -157,22 +157,31 @@ fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
 /// How many equal parts a move is cut into when it has to be shortened.
 const MOVE_PARTS: i32 = 16;
 
-/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` says, or, if
-/// that lands the hull on land, a skerry, an islet or the works (`route::open_at`), as far
-/// along the same move as the last sixteenth that is open water. At 136 x 40 they are
-/// `FISHING`. A slot keeps its number, mirror, label side and row.
+/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` says. The slots
+/// of one side and row (the two columns that share a row) make the same move, so they stay
+/// as far apart as they are at 136 x 40; if the whole move would land one of them on land, a
+/// skerry, an islet or the works (`route::open_at`), the group's move is cut to the last
+/// sixteenth at which all of them lie on open water. At 136 x 40 they are `FISHING`. A slot
+/// keeps its number, mirror, label side and row.
 #[must_use]
 pub fn fishing_slots(view: &View) -> [Slot; 12] {
     let spread = Spread::of(view);
     FISHING.map(|base| {
         let (dx, dy) = full_move(&base, &spread);
-        let at = |k: i32| (base.x + dx * k / MOVE_PARTS, base.y + dy * k / MOVE_PARTS);
-        let k = (0..=MOVE_PARTS)
-            .rev()
-            .find(|&k| open_at(view, at(k).0, at(k).1))
-            .unwrap_or(0);
-        let (x, y) = at(k);
-        Slot { x, y, ..base }
+        let group = || {
+            FISHING
+                .iter()
+                .filter(|s| (s.x < CX) == (base.x < CX) && s.row == base.row)
+        };
+        let all_open = |k: i32| {
+            group().all(|s| open_at(view, s.x + dx * k / MOVE_PARTS, s.y + dy * k / MOVE_PARTS))
+        };
+        let k = (0..=MOVE_PARTS).rev().find(|&k| all_open(k)).unwrap_or(0);
+        Slot {
+            x: base.x + dx * k / MOVE_PARTS,
+            y: base.y + dy * k / MOVE_PARTS,
+            ..base
+        }
     })
 }
 
@@ -183,17 +192,6 @@ fn slots(area: Area) -> &'static [Slot] {
         Area::Anchorage => &ANCHORAGE,
         Area::Pier => &PIER,
     }
-}
-
-/// The last slot of `area` in `view`, where a ship of that area with no slot is taken to
-/// stand.
-#[must_use]
-pub fn last_slot(area: Area, view: &View) -> Slot {
-    let all = match area {
-        Area::Fishing => fishing_slots(view).to_vec(),
-        other => slots(other).to_vec(),
-    };
-    all[all.len() - 1]
 }
 
 /// Which ship holds which slot.
@@ -265,6 +263,14 @@ impl Layout {
             .iter()
             .map(|&(id, _)| self.held.get(id).map(|&(a, i)| self.slot(a, i)))
             .collect()
+    }
+
+    /// The last slot of `area` in the current view, where a ship of that area with no slot is
+    /// taken to stand.
+    #[must_use]
+    pub fn last_slot(&self, area: Area) -> Slot {
+        let number = slots(area).len() - 1;
+        self.slot(area, number)
     }
 
     /// Slot `number` of `area` in the current view.
