@@ -77,7 +77,14 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 4);
+    assert_eq!(text.lines().count(), 4 + sizes::SIZES.len());
+    for (cols, rows) in sizes::SIZES {
+        let label = format!("size {cols}x{rows} · scene µs ");
+        assert!(
+            text.lines().any(|l| l.starts_with(&label)),
+            "missing {label}"
+        );
+    }
     for label in [
         "frames 3",
         "frame µs",
@@ -232,7 +239,7 @@ const COUNTED_FRAMES: u32 = 50;
 
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
-fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+pub(super) fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
     let view = full_fleet(NOW_MS, true);
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
