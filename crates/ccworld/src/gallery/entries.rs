@@ -27,6 +27,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::grid_walk::entries());
     all.extend(super::ice::entries());
     all.extend(super::frost::entries());
+    all.extend(super::cold::entries());
     all.extend(super::sweep::entries());
     all.extend(super::dory::entries());
     all.extend(super::catch::entries());
@@ -78,6 +79,8 @@ mod tests {
                 "sea-ice",
                 "ice-follows-setting",
                 "freeze-over",
+                "cold-freeze",
+                "cold-freeze-close",
                 "compaction-sweep",
                 "dories",
                 "catch-levels",

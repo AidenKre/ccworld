@@ -82,6 +82,7 @@ fn session(i: usize, name: &str, activity: Activity) -> Session {
         usage_share_pct: Some(34),
         hooks_seen: true,
         compaction: None,
+        cache: None,
     }
 }
 
