@@ -4,6 +4,25 @@
 use super::*;
 use crate::ui::frame::LEVELS;
 
+/// Every cell of `f` drawn in a colour of the selection frame's line: the frame, found in the
+/// finished frame.
+pub(super) fn frame_cells(f: &Frame) -> Vec<(u16, u16)> {
+    let on = |c: Rgb| crate::ui::frame::LEVELS.contains(&c);
+    (0..f.rows())
+        .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
+        .filter(|&(c, r)| match f.get(c, r) {
+            Some(Cell::Glyph { style, .. }) => on(style.fg) || on(style.bg),
+            _ => false,
+        })
+        .collect()
+}
+
+/// Whether the frame cells `mine` reach to column `left` or beyond on one side and to `right`
+/// or beyond on the other.
+pub(super) fn spans(mine: &[(u16, u16)], left: i32, right: i32) -> bool {
+    mine.iter().any(|c| i32::from(c.0) <= left) && mine.iter().any(|c| i32::from(c.0) >= right)
+}
+
 /// Whether `ch` is a picture glyph: a blank, a block or an octant, never text.
 fn is_picture(ch: char) -> bool {
     ch == ' ' || ('\u{2580}'..='\u{259F}').contains(&ch) || ch >= '\u{1CD00}'

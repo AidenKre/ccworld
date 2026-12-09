@@ -165,10 +165,7 @@ fn label_cells(
         .collect();
     let mut grid = TextGrid::new(COLS, ROWS);
     if let Some(i) = selected.filter(|&i| i < boxes.len()) {
-        let (b, d) = (&boxes[i], &placed[i].draw);
-        let view = View::new(k);
-        let reach = ship_reach(&view, d, &drawn[i], &[]);
-        let _ = b;
+        let reach = ship_reach(&View::new(k), &placed[i].draw, &drawn[i], &[]);
         Ring::round(reach, (2 * k, 4 * k), (1, 36)).reserve(&mut grid);
     }
     place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), selected)
@@ -231,14 +228,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     let mine = frame_cells(&f);
     assert!(!mine.is_empty());
     let d = drawn[0];
-    let (left, right) = (
-        mine.iter().map(|c| c.0).min(),
-        mine.iter().map(|c| c.0).max(),
-    );
-    assert!(
-        i32::from(left.unwrap_or(u16::MAX)) <= d.x0 / 2 + 7
-            && i32::from(right.unwrap_or(0)) >= d.x1 / 2
-    );
+    assert!(spans(&mine, d.x0 / 2 + 7, d.x1 / 2));
     let other = draw(&v, Some("s2"), (150, 45), NONE);
     assert_ne!(frame_cells(&other), mine);
 }
@@ -363,23 +353,7 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
     assert!(!shows_picture(&bare, &placed, Some(6)));
     let d = drawn[7];
     let mine = frame_cells(&f);
-    assert!(
-        mine.iter().any(|c| i32::from(c.0) <= d.x0 / 2)
-            && mine.iter().any(|c| i32::from(c.0) >= d.x1 / 2)
-    );
-}
-
-/// Every cell of `f` drawn in a colour of the selection frame's line: the frame, found in the
-/// finished frame.
-pub(super) fn frame_cells(f: &Frame) -> Vec<(u16, u16)> {
-    let on = |c: Rgb| crate::ui::frame::LEVELS.contains(&c);
-    (0..f.rows())
-        .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
-        .filter(|&(c, r)| match f.get(c, r) {
-            Some(Cell::Glyph { style, .. }) => on(style.fg) || on(style.bg),
-            _ => false,
-        })
-        .collect()
+    assert!(spans(&mine, d.x0 / 2, d.x1 / 2));
 }
 
 #[test]
@@ -515,4 +489,5 @@ fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
 }
 
 mod frame;
+use frame::{frame_cells, spans};
 mod sailing;
