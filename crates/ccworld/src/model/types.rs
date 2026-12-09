@@ -141,6 +141,17 @@ pub struct Compaction {
     pub pre_tokens: Option<u64>,
 }
 
+/// When a session's prompt cache goes cold, as of its last main-thread request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CacheClock {
+    /// When that request was sent, in milliseconds since the epoch.
+    pub sent_ms: u64,
+    /// How long the cache lives after a request, in milliseconds, as the transcript says.
+    pub lifetime_ms: u64,
+    /// The tokens the request sent: input, cache write and cache read together.
+    pub tokens: u64,
+}
+
 /// One Claude Code session as the rest of the app sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -174,6 +185,8 @@ pub struct Session {
     pub hooks_seen: bool,
     /// Its latest compaction, if the transcript shows one.
     pub compaction: Option<Compaction>,
+    /// When its prompt cache goes cold; `None` when the transcript does not say.
+    pub cache: Option<CacheClock>,
 }
 
 /// One usage window of the plan.

@@ -21,6 +21,8 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 
 Beside each ship is a label with the session's name and one figure for what it is doing: tokens per second while it works, what it waits for and how long, how long ago it finished, `error`, or when the plan limit resets. While the session has subagents the label ends with how many, in any state: `api 41 t/s · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
 
+**A cold prompt cache.** A message sent after a session's prompt cache has expired reads the whole conversation again at full price. Over the last ten minutes of the cache's life (or its last half, for a five-minute cache) the ship slowly freezes into a faceted block of ice crystal, from the waterline up, and it is fully encased once the cache has expired. The label says `cold in 8m`, then `cold 158k`: the tokens the next message will read again. The panel for the selected ship says what to do: any message keeps the cache warm and `/compact` is cheap before it goes cold; after, `/clear` if you do not need the history. The clock starts at the session's last main-thread request (a subagent's requests do not keep it warm), and the cache's life is the one the session's own transcript reports; when the transcript does not say, nothing is shown. Only conversations of 50k tokens or more freeze. Permission, question, error and plan-limit words keep priority in the label. The countdown is read from the transcript's timestamps, so it can be a few minutes off.
+
 ## Install
 
 ccworld builds from source with the Rust toolchain that `rust-toolchain.toml` pins (rustup installs it on the first build).
@@ -75,7 +77,17 @@ The token usage table (`u`) lists every session with tokens in the range, ended 
 
 The screen also shows [the keeper's profile](#the-profile).
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw. [The debug log](#the-debug-log) has its own commands.
+
+## The debug log
+
+`ccworld --debug` (or `ccworld run --debug`, or `CCWORLD_DEBUG=1`) writes a log for finding out why something went wrong. It is off unless you ask, and costs nothing when off. `CCWORLD_DEBUG=trace` also writes the noisy events. The hook, the status line and the keeper's hooks never start it.
+
+The log is kept on your machine only, in `~/.local/state/ccworld/debug/` (under `$CCWORLD_STATE_DIR` or `$XDG_STATE_HOME` if you set them), one JSON object per line with the time in milliseconds, a level, the part of the app and the event. Each file holds at most 8 MiB and the newest five are kept. A thread of its own writes it, so a slow disk never slows the harbour; if lines pile up faster than they can be written, some are dropped and the count is logged.
+
+What is in it: when ccworld started and stopped and why, the version, window size and directories, and panics with their message (cut to 200 characters, as a panic message can quote what the program was handling) and backtrace. What is never in it: what you typed, prompts, replies, tool input or output, or the names you gave sessions. Session ids are cut to 8 characters, paths show `~` for your home directory, and files are named by a short hash. Check a log before you share it all the same.
+
+`ccworld debug path` prints where the log is and which file is newest. `ccworld debug tail [N]` prints the last N lines (default 50) in a readable form, with control characters shown as `?`.
 
 ## The keeper
 

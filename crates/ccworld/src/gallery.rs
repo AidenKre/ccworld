@@ -12,6 +12,7 @@
 
 mod backdrop;
 mod catch;
+mod cold;
 mod compose;
 mod distress;
 mod dory;
