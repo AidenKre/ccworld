@@ -186,7 +186,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Terminal | focus in changes what the app shows | R16 | tests/scenarios/terminal.rs::focus_in_on_a_done_ships_window_anchors_it | scenario |
 | Terminal | focus out parsed, and the app ignores it | R50 | term/input/tests.rs::cursor_report_and_focus; src/app/state/tests.rs::focus_answers_are_kept_until_the_next_tick_takes_them | unit |
 | Terminal | 136x40 (the story size) | R30 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
-| Terminal | 136x40 coarse frame layout | R30 | src/ui/compose/tests.rs::coarse_frame_puts_the_picture_labels_and_bars_where_they_belong | unit |
+| Terminal | 136x40 frame layout | R30 | src/ui/compose/tests.rs::coarse_frame_puts_the_picture_labels_and_bars_where_they_belong | unit |
 | Terminal | 272x80: the picture fills the window, labels at scale 1 | R30 | src/ui/compose/tests.rs::fit_holds_the_picture_in_any_window_of_136_x_40_or_more, a_big_frame_draws_its_labels_at_scale_one | unit |
 | Terminal | a larger window is filled to its last row and column | R30 | src/ui/compose/tests.rs::a_larger_window_is_filled_to_its_last_row_and_column | unit |
 | Terminal | 272x80 through the app loop | R30 | tests/scenarios/terminal.rs::a_272_by_80_window_shows_the_fleet_and_takes_keys | scenario |

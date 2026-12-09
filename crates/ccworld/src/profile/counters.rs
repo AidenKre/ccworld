@@ -82,7 +82,7 @@ pub struct Counters {
     cols: AtomicU64,
     /// Window rows.
     rows: AtomicU64,
-    /// Picture size.
+    /// 1 when the window holds the picture, 0 when not.
     zoom: AtomicU64,
     /// Working ships.
     working: AtomicU64,
@@ -208,7 +208,7 @@ mod tests {
             keeper: true,
             cols: 272,
             rows: 80,
-            zoom: 2,
+            zoom: 1,
             working: 3,
             waiting: 1,
         }

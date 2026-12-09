@@ -167,7 +167,7 @@ fn a_sample_carries_the_frames_the_phases_the_terminal_and_the_workflow() {
         keeper: true,
         cols: 272,
         rows: 80,
-        zoom: 2,
+        zoom: 1,
         working: 4,
         waiting: 2,
     };
@@ -216,7 +216,7 @@ fn a_sample_carries_the_frames_the_phases_the_terminal_and_the_workflow() {
     );
     assert_eq!(
         (n("cols"), n("rows"), n("zoom")),
-        (Some(272), Some(80), Some(2))
+        (Some(272), Some(80), Some(1))
     );
     assert_eq!(sample.get("keeper").and_then(Value::as_bool), Some(true));
     assert_eq!(

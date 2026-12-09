@@ -29,7 +29,9 @@ any other name is looked up on `PATH`. A program that is not found, or a directo
 exist, is a plain refusal with nothing run. The directory is the profile's `dir`, and it must be one of the owner's: ccworld's built-in
 keeper directory, which is the profile's whenever `dir` is not set (and is left in place once the
 built-in keeper has run), is refused whether or not it exists, with "the keeper's directory is
-ccworld's own: set "dir" in the settings". A command never creates a directory.
+ccworld's own: set "dir" in the settings". The check canonicalizes both the profile's directory
+and ccworld's keeper directory before comparing, so the refusal holds under any spelling of that
+directory that resolves to it on disk, including a `..` path or a symlink. A command never creates a directory.
 
 A `command` key that cannot be used (not a list, not strings, empty, or an empty program) is
 never dropped: the press refuses with `keeper command in settings is invalid: <why>` and starts,

@@ -77,13 +77,14 @@ gets them from `/usr/bin/time -l` outside the process, and the standard library 
   seconds (`JOIN_WAIT`), since the standard library cannot join with a limit and the thread
   says when it is done; past that the thread is left to end with the process, so quitting
   never waits on a stuck `ps` or write.
-- Fields with no source yet are written as they are: `token_table` and `token_worker_busy`
-  are false, since the token table is not on this base; it sets them with
-  `Counters::set_token_table` and `set_token_worker_busy`. A ship counts as waiting when its
+- `token_table` and `token_worker_busy` exist on the record and are tested through
+  `Counters::set_token_table` and `set_token_worker_busy`, but the app does not call either
+  yet, so every run file carries false for both. Wiring them into the app is a follow-up (#270). A
+  ship counts as waiting when its
   activity is `Blocked`, whatever it waits for (a permission, a question, a plan, or a reason
   the session file does not give), or `Done`, a turn the person has not looked at; `Anchored`,
-  `Limited` and `Error` ships are not. Zoom is 2 for the fine picture, 1 for the coarse, 0 for
-  a window too small. There is no `selected` field: the app selects a ship by itself whenever
+  `Limited` and `Error` ships are not. Zoom is 1 when the window holds the
+  picture and 0 when it is too small. There is no `selected` field: the app selects a ship by itself whenever
   one exists, so it was true nearly always and said nothing.
 
 ## Alternatives
