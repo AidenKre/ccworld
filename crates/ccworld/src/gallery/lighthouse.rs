@@ -175,11 +175,18 @@ mod tests {
             .collect()
     }
 
-    /// The columns of the selection's top left corners.
+    /// The first cell of the selection frame, as a list of one, or none without a frame.
     fn corners(f: &Frame) -> Vec<(u16, u16)> {
         (0..f.rows())
             .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
-            .filter(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch: '┌', .. })))
+            .find(|&(c, r)| match f.get(c, r) {
+                Some(Cell::Glyph { style, .. }) => {
+                    crate::ui::frame::LEVELS.contains(&style.fg)
+                        || crate::ui::frame::LEVELS.contains(&style.bg)
+                }
+                _ => false,
+            })
+            .into_iter()
             .collect()
     }
 
@@ -201,9 +208,9 @@ mod tests {
             .map(|i| story(&mut composer, &view, i))
             .collect();
         let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
-        assert_ne!(corners(at(0)), [(65, 13)]);
+        assert_ne!(corners(at(0)), corners(at(SELECT)));
         assert_eq!(corners(at(0)).len(), 1);
-        assert_eq!(corners(at(SELECT)), [(65, 13)]);
+        assert_eq!(corners(at(SELECT)).len(), 1);
         assert!(row(at(SELECT - 1), 38).contains("Enter: switch to it"));
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));
         assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
@@ -222,7 +229,7 @@ mod tests {
         assert!(rows(at(ASKS)).contains("keeper permission 2m"));
         assert!(row(at(0), 0).contains("3 sessions") && row(at(0), 0).contains("0 need you"));
         assert!(row(at(ASKS), 0).contains("3 sessions · 160 t/s · 1 need you"));
-        assert_eq!(corners(at(TAB)), [(65, 13)]);
+        assert_eq!(corners(at(TAB)).len(), 1);
         assert!(
             row(at(TAB), 38).contains("SendMessage"),
             "{}",

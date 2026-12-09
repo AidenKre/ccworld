@@ -15,6 +15,9 @@ const FIRST_ROW: i32 = 1;
 const LAST_ROW: i32 = 36;
 /// The marker stored in the cell a wide char covers.
 pub const COVERED: char = '\0';
+/// The marker of a cell kept free of text. It is a control char, so it is never drawn, and
+/// nothing is written over it.
+pub const RESERVED: char = '\u{1}';
 
 /// A grid of text cells laid over the picture. A wide char fills its own cell and puts
 /// [`COVERED`] in the next one.
@@ -72,11 +75,28 @@ impl TextGrid {
         self.index(col, row).and_then(|i| self.cells[i])
     }
 
-    /// Sets one cell, blanking the other half of any wide pair it breaks.
+    /// Keeps a cell free of text from now on: it counts as taken, is drawn as nothing, and
+    /// is never written over. Used for the selection frame, which no label may cut.
+    pub fn reserve(&mut self, col: u16, row: u16) {
+        if let Some(i) = self.index(col, row) {
+            self.cells[i] = Some((RESERVED, Tone::Dim));
+        }
+    }
+
+    /// Whether the cell is kept free of text.
+    fn is_reserved(&self, col: u16, row: u16) -> bool {
+        matches!(self.get(col, row), Some((RESERVED, _)))
+    }
+
+    /// Sets one cell, blanking the other half of any wide pair it breaks. A reserved cell stays
+    /// as it is.
     fn set(&mut self, col: u16, row: u16, value: (char, Tone)) {
         let Some(i) = self.index(col, row) else {
             return;
         };
+        if self.is_reserved(col, row) {
+            return;
+        }
         let partner = match self.cells[i] {
             Some((COVERED, _)) => col.checked_sub(1),
             Some((c, _)) if char_width(c) == 2 => Some(col + 1),
@@ -103,7 +123,13 @@ impl TextGrid {
                     self.set(at, row, (' ', *tone));
                     return self.cols;
                 }
-                self.set(at, row, (ch, *tone));
+                // The covered half would land on a reserved cell and be lost.
+                let blocked = w == 2 && self.is_reserved(at + 1, row);
+                self.set(at, row, if blocked { (' ', *tone) } else { (ch, *tone) });
+                if blocked {
+                    at += 1;
+                    continue;
+                }
                 if w == 2 {
                     self.set(at + 1, row, (COVERED, *tone));
                 }
@@ -406,22 +432,6 @@ pub fn place_labels_marked(
         }
     }
     fleet.lay(grid, &whole).0
-}
-
-/// Draws the selection brackets around a ship's box in the `Alert` tone.
-pub fn corners(grid: &mut TextGrid, b: &LabelBox, cell: (i32, i32)) {
-    let (cw, ch) = (cell.0.max(1), cell.1.max(1));
-    let c0 = to_u16((b.x0 / cw).saturating_sub(1));
-    let c1 = to_u16((b.x1 / cw).saturating_add(1).min(i32::from(COLS) - 1) - 1);
-    let r0 = to_u16((b.top / ch).max(FIRST_ROW));
-    let r1 = to_u16(b.waterline / ch);
-    let mut mark = |col: u16, row: u16, s: &str| {
-        grid.put(col, row, &[(s.to_string(), Tone::Alert)]);
-    };
-    mark(c0, r0, "┌─");
-    mark(c1, r0, "─┐");
-    mark(c0, r1, "└─");
-    mark(c1, r1, "─┘");
 }
 
 #[cfg(test)]

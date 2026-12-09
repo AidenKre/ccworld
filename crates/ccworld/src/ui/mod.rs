@@ -3,6 +3,7 @@
 //! Must not know: files, terminal bytes.
 
 pub mod compose;
+pub mod frame;
 pub mod fx;
 pub mod hud;
 pub mod labels;

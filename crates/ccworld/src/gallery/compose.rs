@@ -26,7 +26,7 @@ pub(super) const WARM_MS: u64 = 6_000;
 /// Frames per second: the main loop's rate.
 pub(super) const FPS: u64 = 5;
 /// Frames each selection lasts.
-const HOLD: u64 = 8;
+const HOLD: u64 = 24;
 /// Frames each state of the api story lasts: 5.6 s at 5 fps, past the longest voyage of 5 s.
 pub(super) const STATE_HOLD: u64 = 28;
 
@@ -43,7 +43,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the api ship moves between the fishing grounds, the pier and the anchorage as its state changes",
                 "its label sits beside the hull and its wording changes with each state",
                 "the top bar counts the sessions and shows one that needs you while api is blocked or done, and zero once it is anchored",
-                "the selection corners stay round api and the spotlight lights it only while it is blocked",
+                "the selection frame stays round api, whole and pulsing, and the spotlight lights it only while it is blocked",
                 "the panel at the bottom names api and its state, and nothing is drawn over the top bar",
             ],
             fps: 5,
@@ -56,9 +56,11 @@ pub(crate) fn entries() -> Vec<Entry> {
             what_it_shows: "The whole screen at the coarse size while the selection moves from \
                 one ship to the next, four ships in all.",
             check: &[
-                "the corners jump from ship to ship, one at a time, never two at once",
+                "a bright frame jumps from ship to ship, one at a time, never two at once, and each ship's name is lit in the frame's colour",
+                "the frame is a thin amber line on a dark edge that reads on the dark water and on the snow, and it brightens and dims slowly, a step about every four frames",
+                "the frame holds the whole of each ship; the first ship has three dories out and its frame is the widest",
+                "no label, the bar or the panel cuts the frame, and the ship's flag, lanterns and fire stay inside it",
                 "the panel at the bottom changes to the selected session each time",
-                "the labels stay where they are and no label is hidden by a corner",
                 "the three rigs, ship, sloop and brig, are told apart at a glance",
             ],
             fps: 5,
@@ -185,11 +187,17 @@ fn visited(i: u64) -> &'static str {
 /// Four working ships of the three rigs, in the order the selection visits them.
 fn selection_fleet() -> FleetView {
     fleet(vec![
-        session("app", "opus", Activity::Working),
+        crewed(session("app", "opus", Activity::Working)),
         session("web", "haiku", Activity::Working),
         session("docs", "sonnet", Activity::Working),
         session("cli", "opus", Activity::Working),
     ])
+}
+
+/// A session with three subagents, so three dories are out.
+fn crewed(mut s: Session) -> Session {
+    s.subagents = 3;
+    s
 }
 
 /// The selection moving across four working ships of the three rigs.
@@ -223,11 +231,16 @@ mod tests {
             .collect()
     }
 
-    /// The cell of the first selection corner, if any.
+    /// The top left cell of the selection frame, if any: the first cell drawn in a colour of
+    /// its line.
     fn corner(f: &Frame) -> Option<(u16, u16)> {
+        let on = |c: ccworld_term::Rgb| crate::ui::frame::LEVELS.contains(&c);
         (0..f.rows())
             .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
-            .find(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch: '┌', .. })))
+            .find(|&(c, r)| match f.get(c, r) {
+                Some(Cell::Glyph { style, .. }) => on(style.fg) || on(style.bg),
+                _ => false,
+            })
     }
 
     fn view_at(n: u64) -> FleetView {
@@ -334,7 +347,7 @@ mod tests {
         let seen: Vec<&str> = (0..4 * HOLD / 2).map(visited).collect();
         let want: Vec<&str> = VISITS
             .iter()
-            .flat_map(|id| std::iter::repeat_n(*id, 4))
+            .flat_map(|id| std::iter::repeat_n(*id, usize::try_from(HOLD / 2).unwrap_or(0)))
             .collect();
         assert_eq!(seen, want);
     }

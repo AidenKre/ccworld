@@ -51,7 +51,7 @@ mod tests {
                 "ship-rigs",
                 "ship-gunports",
                 "labels-overlap",
-                "selection-corners",
+                "selection-clearance",
                 "lighthouse-lamp",
                 "lighthouse-press",
                 "lighthouse-keeper",

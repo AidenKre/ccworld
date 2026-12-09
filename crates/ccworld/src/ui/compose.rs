@@ -10,12 +10,14 @@ use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
+use crate::ui::frame::{Ring, line_colour};
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, Marks, ROWS, TextGrid, corners, place_labels_marked};
+use crate::ui::labels::{COLS, LabelBox, Marks, RESERVED, ROWS, TextGrid, place_labels_marked};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
 use crate::world::dory::Crews;
+use crate::world::extent::{Rect, ship_reach};
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
@@ -73,6 +75,7 @@ pub fn tone_rgb(t: Tone) -> Rgb {
         Tone::Alert => Rgb::new(255, 196, 92),
         Tone::Danger => Rgb::new(255, 96, 80),
         Tone::Good => Rgb::new(140, 220, 160),
+        Tone::Pick => Rgb::new(255, 232, 150),
     }
 }
 
@@ -138,6 +141,8 @@ pub struct Composer {
     lamp: Option<(i32, i32)>,
     /// Whether the lighthouse is marked as selected.
     light_selected: bool,
+    /// The selection frame of the last frame; `None` when nothing in the picture is selected.
+    ring: Option<Ring>,
     /// When the lighthouse was last pressed, on the animation clock.
     pressed_ms: Option<u64>,
     /// The keeper's answer while it shows.
@@ -178,6 +183,7 @@ impl Composer {
         self.berths.clear();
         self.unberthed = None;
         self.lamp = None;
+        self.ring = None;
         let k: u16 = match fit(cols, rows, caps) {
             Fit::Fine => 2,
             Fit::Coarse => 1,
@@ -222,6 +228,12 @@ impl Composer {
     /// its own panel. The caller leaves `ComposeInput::selected` empty while it is.
     pub fn select_lighthouse(&mut self, selected: bool) {
         self.light_selected = selected;
+    }
+
+    /// The cells the selection frame lay on in the last frame, if one was drawn.
+    #[must_use]
+    pub fn frame_ring(&self) -> Option<Ring> {
+        self.ring
     }
 
     /// Shows the keeper's answer, or nothing, from the next frame on: on rows of its own under
@@ -309,9 +321,29 @@ impl Composer {
             .collect();
         (self.berths, self.unberthed) = walk::cells(view, selected, &placed, &seen, &pic);
         let on_light = (&light, self.light_selected);
-        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, cell);
+        let reach = if self.light_selected {
+            Some(Rect {
+                x0: light.x0,
+                y0: light.top,
+                x1: light.x1,
+                y1: light.waterline,
+            })
+        } else {
+            let at = |i: usize| (i, id_of(&placed[i]));
+            let chosen = (0..placed.len())
+                .map(at)
+                .find(|&(i, id)| seen[i] && Some(id) == selected);
+            chosen.map(|(i, _)| ship_reach(&pic, &sprites[i], &drawn[i], &[]))
+        };
+        let rows = (bar_rows.max(1), i32::from(ROWS) - PANEL_ROWS - 1);
+        let ring = reach.map(|r| Ring::round(r, cell, rows));
+        self.ring = ring;
+        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, ring, cell);
         // Last, so that it is whole even where a label or a mark reached these rows.
         draw_answer(&mut grid, &said);
+        if let Some(ring) = ring {
+            ring.paint(canvas, cell, i32::from(k), line_colour(input.t_ms));
+        }
         let cells: Vec<TextCell> = grid
             .cells()
             .into_iter()
@@ -324,7 +356,7 @@ impl Composer {
             })
             .collect();
         if iced {
-            for glyph in cells.iter().filter(|t| t.ch != ' ') {
+            for glyph in cells.iter().filter(|t| t.ch != ' ' && t.ch != RESERVED) {
                 let left = i32::from(glyph.col) * cell.0;
                 let top = i32::from(glyph.row) * cell.1;
                 let corner = (left + cell.0 - 1, top + cell.1 - 1);
@@ -371,14 +403,15 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
 }
 
 /// The text layer: top bar and panel, one label per ship of `placed`, the keeper's by the
-/// lighthouse at `light.0` while it runs, and corners on `selected`, or round the lighthouse
-/// with its panel while `light.1` says it is selected.
+/// lighthouse at `light.0` while it runs, and the cells of `ring`, the selection frame, kept
+/// free of text. While `light.1` says the lighthouse is selected it has its panel.
 fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
     light: (&LabelBox, bool),
+    ring: Option<Ring>,
     cell: (i32, i32),
 ) -> TextGrid {
     let view = input.view;
@@ -401,7 +434,11 @@ fn label_grid(
             .as_ref()
             .map(|k| detail_lines(k, view, now_ms, offset_at).0);
         draw_lighthouse_panel(&mut grid, doing.as_deref());
-        corners(&mut grid, light.0, cell);
+    }
+    // Reserved before any label is placed: every label keeps clear of the frame, and a
+    // label that cannot is cut, never the frame.
+    if let Some(ring) = ring {
+        ring.reserve(&mut grid);
     }
     let mut labels: Vec<Vec<Seg>> = placed
         .iter()
@@ -410,10 +447,8 @@ fn label_grid(
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    // The brackets go down first so every label treats their cells as taken and keeps clear of
-    // them: a label a person has to read wins over no mark, and the selection stays visible.
-    if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
-        corners(&mut grid, b, cell);
+    if let Some(name) = chosen.and_then(|i| labels[i].first_mut()) {
+        name.1 = Tone::Pick;
     }
     let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
     let mut boxes = boxes.to_vec();

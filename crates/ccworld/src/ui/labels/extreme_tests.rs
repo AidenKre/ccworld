@@ -36,15 +36,9 @@ fn a_label_for_an_extreme_box_lands_on_the_label_rows() {
 }
 
 #[test]
-fn corners_for_an_extreme_box_stay_on_the_grid() {
+fn reserving_cells_at_the_extremes_stays_on_the_grid() {
     let mut g = TextGrid::new(COLS, ROWS);
-    let b = LabelBox {
-        x0: i32::MAX,
-        top: i32::MIN,
-        x1: i32::MAX,
-        waterline: i32::MAX,
-        above: false,
-    };
-    corners(&mut g, &b, (1, 1));
-    assert!(g.cells().len() <= 4);
+    g.reserve(u16::MAX, u16::MAX);
+    g.reserve(COLS - 1, ROWS - 1);
+    assert_eq!(g.cells().len(), 1);
 }

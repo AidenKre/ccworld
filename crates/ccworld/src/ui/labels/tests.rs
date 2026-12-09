@@ -435,38 +435,27 @@ fn extra_boxes_or_labels_are_ignored() {
 }
 
 #[test]
-fn corners_write_the_four_marks() {
+fn a_reserved_cell_is_taken_draws_nothing_and_is_never_written() {
     let mut g = TextGrid::new(COLS, ROWS);
-    let b = LabelBox {
-        x0: 40,
-        top: 40,
-        x1: 100,
-        waterline: 80,
-        above: false,
-    };
-    corners(&mut g, &b, (2, 4));
-    assert_eq!(text_at(&g, 19, 10, 2), "┌─");
-    assert_eq!(text_at(&g, 50, 10, 2), "─┐");
-    assert_eq!(text_at(&g, 19, 20, 2), "└─");
-    assert_eq!(text_at(&g, 50, 20, 2), "─┘");
-    assert_eq!(g.cells().len(), 8);
-    assert!(g.cells().iter().all(|c| c.3 == Tone::Alert));
+    g.reserve(10, 5);
+    assert!(!g.is_free(10, 5, 1));
+    assert_eq!(g.get(10, 5).map(|c| c.0), Some(RESERVED));
+    g.put(8, 5, &[("abcdef".to_string(), Tone::Text)]);
+    assert_eq!(text_at(&g, 8, 5, 2), "ab");
+    assert_eq!(g.get(10, 5).map(|c| c.0), Some(RESERVED));
+    assert_eq!(text_at(&g, 11, 5, 3), "def");
+    assert!(g.is_free(9, 4, 3), "the row above is free");
 }
 
 #[test]
-fn corners_stay_inside_the_grid() {
+fn a_wide_char_before_a_reserved_cell_becomes_a_space_and_reserved_cells_stay_inside_the_grid() {
     let mut g = TextGrid::new(COLS, ROWS);
-    let b = LabelBox {
-        x0: -20,
-        top: -20,
-        x1: 1000,
-        waterline: 4000,
-        above: false,
-    };
-    corners(&mut g, &b, (2, 4));
-    assert_eq!(text_at(&g, 0, 1, 2), "┌─");
-    assert_eq!(text_at(&g, 134, 1, 2), "─┐");
-    assert_eq!(g.cells().len(), 4, "the bottom marks are off the grid");
+    g.reserve(11, 5);
+    g.put(10, 5, &[("日".to_string(), Tone::Text)]);
+    assert_eq!(g.get(10, 5).map(|c| c.0), Some(' '));
+    assert_eq!(g.get(11, 5).map(|c| c.0), Some(RESERVED));
+    g.reserve(COLS, ROWS);
+    assert_eq!(g.cells().len(), 2, "a cell off the grid reserves nothing");
 }
 
 #[test]

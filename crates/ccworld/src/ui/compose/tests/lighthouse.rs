@@ -23,23 +23,38 @@ fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
 }
 
 #[test]
-fn a_selected_lighthouse_has_corners_round_it_and_a_panel_of_its_own() {
+fn a_selected_lighthouse_has_a_frame_round_it_and_a_panel_of_its_own() {
     let v = two();
     let mut c = warmed(&v);
-    let corners = [(65, 13, '┌'), (71, 13, '┐'), (65, 20, '└'), (71, 20, '┘')];
     let plain = c.compose(&input(&v, None), 136, 40, NONE);
-    for (col, row, mark) in corners {
-        assert_ne!(glyph(&plain, col, row), Some(mark), "{col},{row}");
-    }
+    assert!(frame_cells(&plain).is_empty());
+    assert_eq!(c.frame_ring(), None);
     c.select_lighthouse(true);
     let f = c.compose(&input(&v, None), 136, 40, NONE);
-    for (col, row, mark) in corners {
-        assert_eq!(glyph(&f, col, row), Some(mark), "{col},{row}");
-    }
+    assert!(!frame_cells(&f).is_empty());
+    let ring = c.frame_ring().expect("a frame round the lighthouse");
+    let lamp = c.lighthouse().expect("a lamp").0 / 2;
+    assert!(
+        i32::from(ring.col0) < lamp && lamp < i32::from(ring.col1),
+        "{ring:?} {lamp}"
+    );
     assert!(text(&f, 37).contains("lighthouse"), "{}", text(&f, 37));
     assert!(text(&f, 38).contains("Enter: open the keeper"));
     c.select_lighthouse(false);
-    assert_eq!(c.compose(&input(&v, None), 136, 40, NONE), plain);
+    let back = c.compose(&input(&v, None), 136, 40, NONE);
+    assert!(frame_cells(&back).is_empty());
+    assert_eq!(c.frame_ring(), None);
+    // The encoder may draw a cell that changed and came back with the complementary glyph, so
+    // the pictures agree to the eye and the text agrees exactly.
+    let ink = |f: &Frame, r| {
+        text(f, r)
+            .chars()
+            .filter(char::is_ascii)
+            .collect::<String>()
+    };
+    for row in 0..40 {
+        assert_eq!(ink(&back, row), ink(&plain, row), "row {row}");
+    }
 }
 
 #[test]

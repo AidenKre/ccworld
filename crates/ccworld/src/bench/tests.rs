@@ -233,6 +233,16 @@ const COUNTED_FRAMES: u32 = 50;
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
 fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+    settled_with(cols, rows, caps, None)
+}
+
+/// `settled` with ship number `pick` of the full fleet selected, if any.
+fn settled_with(
+    cols: u16,
+    rows: u16,
+    caps: Caps,
+    pick: Option<usize>,
+) -> (Vec<u64>, Vec<u64>, u64) {
     let view = full_fleet(NOW_MS, true);
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
@@ -242,7 +252,7 @@ fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
             view: &view,
-            selected: None,
+            selected: pick.map(|p| view.ships[p].id.as_str()),
             rename: None,
             notices: &[],
             now_ms,
@@ -437,4 +447,41 @@ fn the_full_lines_report_the_recorded_and_the_start_up_frames_apart() {
         line.contains(&format!("changed cells {mean}/{max} · bytes {bytes}/")),
         "{line}"
     );
+}
+
+#[test]
+fn a_selected_ship_with_its_pulsing_frame_stays_inside_the_budgets() {
+    let mean = |v: &[u64]| v.iter().sum::<u64>() / v.len() as u64;
+    for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
+        let caps = Caps { text_scale };
+        let (bare_cells, bare_bytes, cells) = settled(cols, rows, caps);
+        // A ship with twelve dories out, one at the pier and one at the anchorage: the widest
+        // frame and two ordinary ones.
+        for pick in [0, 5, 11] {
+            let (changed, bytes, _) = settled_with(cols, rows, caps, Some(pick));
+            let (more_cells, more_bytes) = (mean(&changed), mean(&bytes));
+            assert!(
+                more_cells <= cells / 10,
+                "{cols}x{rows} #{pick}: {more_cells} cells"
+            );
+            assert!(
+                more_bytes < 40_000,
+                "{cols}x{rows} #{pick}: {more_bytes} bytes"
+            );
+            // The frame recolours one step in four ticks: about 35 cells and under 600 bytes a
+            // tick more at 272 x 80, measured; the bounds leave room for the sway of dories.
+            assert!(
+                more_cells > mean(&bare_cells),
+                "{cols}x{rows} #{pick}: no frame"
+            );
+            assert!(
+                more_cells - mean(&bare_cells) <= 100,
+                "{cols}x{rows} #{pick}"
+            );
+            assert!(
+                more_bytes.saturating_sub(mean(&bare_bytes)) <= 1_500,
+                "{cols}x{rows} #{pick}"
+            );
+        }
+    }
 }

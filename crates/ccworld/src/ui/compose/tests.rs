@@ -164,8 +164,12 @@ fn label_cells(
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
     let mut grid = TextGrid::new(COLS, ROWS);
-    if let Some(b) = selected.and_then(|i| boxes.get(i)) {
-        corners(&mut grid, b, (2 * k, 4 * k));
+    if let Some(i) = selected.filter(|&i| i < boxes.len()) {
+        let (b, d) = (&boxes[i], &placed[i].draw);
+        let view = View::new(k);
+        let reach = ship_reach(&view, d, &drawn[i], &[]);
+        let _ = b;
+        Ring::round(reach, (2 * k, 4 * k), (1, 36)).reserve(&mut grid);
     }
     place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), selected)
         .into_iter()
@@ -212,7 +216,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     assert_eq!(placed.len(), 2);
     assert!(text(&f, 2).contains("2 sessions"), "{}", text(&f, 2));
     assert!(text(&f, 1).trim().is_empty() && text(&f, 0).trim().is_empty());
-    let cells = label_cells(&v, &placed, &drawn, 1, None);
+    let cells = label_cells(&v, &placed, &drawn, 1, Some(0));
     for (p, (col, row)) in placed.iter().zip(cells) {
         let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS, &utc));
         let got: String = (7 + col..7 + col + 40)
@@ -224,20 +228,19 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
             .collect();
         assert_eq!(got, want);
     }
+    let mine = frame_cells(&f);
+    assert!(!mine.is_empty());
     let d = drawn[0];
-    let (c0, r0) = (
-        u16::try_from(d.x0 / 2 - 1).unwrap_or(0),
-        u16::try_from(d.top / 4).unwrap_or(0),
+    let (left, right) = (
+        mine.iter().map(|c| c.0).min(),
+        mine.iter().map(|c| c.0).max(),
     );
-    assert!(matches!(
-        f.get(7 + c0, 2 + r0),
-        Some(Cell::Glyph { ch: '┌', .. })
-    ));
+    assert!(
+        i32::from(left.unwrap_or(u16::MAX)) <= d.x0 / 2 + 7
+            && i32::from(right.unwrap_or(0)) >= d.x1 / 2
+    );
     let other = draw(&v, Some("s2"), (150, 45), NONE);
-    assert!(!matches!(
-        other.get(7 + c0, 2 + r0),
-        Some(Cell::Glyph { ch: '┌', .. })
-    ));
+    assert_ne!(frame_cells(&other), mine);
 }
 
 /// Whether every cell of the 136 x 40 frame `f` is the picture of a scene painted with
@@ -354,14 +357,29 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
             "{name} at {col},{row}"
         );
     }
-    assert!(shows_picture(&f, &placed, Some(7)));
-    assert!(!shows_picture(&f, &placed, Some(6)));
+    // Without the selection frame, which the picture of a bare scene does not have.
+    let bare = c.compose(&input(&v, None), 136, 40, NONE);
+    assert!(shows_picture(&bare, &placed, Some(7)));
+    assert!(!shows_picture(&bare, &placed, Some(6)));
     let d = drawn[7];
-    let (c0, r0) = (
-        u16::try_from(d.x0 / 2 - 1).unwrap_or(0),
-        u16::try_from(d.top / 4).unwrap_or(0),
+    let mine = frame_cells(&f);
+    assert!(
+        mine.iter().any(|c| i32::from(c.0) <= d.x0 / 2)
+            && mine.iter().any(|c| i32::from(c.0) >= d.x1 / 2)
     );
-    assert!(matches!(f.get(c0, r0), Some(Cell::Glyph { ch: '┌', .. })));
+}
+
+/// Every cell of `f` drawn in a colour of the selection frame's line: the frame, found in the
+/// finished frame.
+pub(super) fn frame_cells(f: &Frame) -> Vec<(u16, u16)> {
+    let on = |c: Rgb| crate::ui::frame::LEVELS.contains(&c);
+    (0..f.rows())
+        .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
+        .filter(|&(c, r)| match f.get(c, r) {
+            Some(Cell::Glyph { style, .. }) => on(style.fg) || on(style.bg),
+            _ => false,
+        })
+        .collect()
 }
 
 #[test]
@@ -496,4 +514,5 @@ fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
     assert_eq!(fx.error_ms, Some(400));
 }
 
+mod frame;
 mod sailing;

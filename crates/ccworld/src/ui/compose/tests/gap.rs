@@ -34,11 +34,12 @@ fn spot(c: &Composer, id: &str) -> (i32, i32) {
     (p.1, p.2)
 }
 
-/// The cells holding a selection corner's top left.
+/// The top left cell of the selection frame, as a list of one, or none without a frame.
 fn corners_at(f: &Frame) -> Vec<(u16, u16)> {
-    (0..40)
-        .flat_map(|row| (0..136).map(move |col| (col, row)))
-        .filter(|&(col, row)| matches!(f.get(col, row), Some(Cell::Glyph { ch: '┌', .. })))
+    frame_cells(f)
+        .into_iter()
+        .min_by_key(|&(c, r)| (r, c))
+        .into_iter()
         .collect()
 }
 

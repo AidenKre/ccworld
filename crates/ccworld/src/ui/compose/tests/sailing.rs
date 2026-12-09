@@ -128,7 +128,7 @@ fn corner_cells(f: &Frame) -> Vec<(u16, u16)> {
 
 /// Whether frame `f` shows a selection corner anywhere.
 fn has_corner(f: &Frame) -> bool {
-    (0..f.rows()).any(|row| text(f, row).contains('\u{250c}'))
+    !frame_cells(f).is_empty()
 }
 
 #[test]
@@ -271,7 +271,11 @@ fn only_a_ship_at_least_half_in_gets_a_label_corners_a_position_and_the_spotligh
             let panel = text(&f, 37);
             assert!(panel.contains(shown), "{panel:?} at {t_ms}");
             assert!(!panel.contains(other), "{panel:?} at {t_ms}");
-            assert_eq!(has_corner(&f), want.contains(&chosen), "at {t_ms}");
+            assert_eq!(
+                c.frame_ring().is_some(),
+                want.contains(&chosen),
+                "at {t_ms}"
+            );
             if !want.contains(&"s1") {
                 assert_eq!(c.scenes[0].1.beam_end(), None, "at {t_ms}");
             }
