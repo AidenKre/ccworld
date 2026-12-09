@@ -18,7 +18,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
-use super::crystal::{FULL, paint_crystal};
+use super::crystal::{FULL, Shape, paint_crystal};
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
@@ -180,6 +180,9 @@ struct Built {
     /// The sprite frosted by this share, kept while the share stays the same: frosting copies
     /// and rewrites every pixel, and a frozen ship's share is the same for most of its life.
     frosted: Option<(u16, Sprite)>,
+    /// The crystal round the sprite and the view scale it was made for, kept like `frosted`:
+    /// a cold ship's outline never changes, and making it walks every column.
+    crystal: Option<(i32, Option<Shape>)>,
 }
 
 impl Built {
@@ -190,6 +193,14 @@ impl Built {
             frost_sprite(&mut sprite, share, self.len);
             self.frosted = Some((share, sprite));
         }
+    }
+
+    /// The crystal round the sprite on a view of scale `k`, made the first time it is asked for.
+    fn crystal(&mut self, k: i32) -> Option<&Shape> {
+        if self.crystal.as_ref().is_none_or(|(at, _)| *at != k) {
+            self.crystal = Some((k, Shape::around(&self.sprite, (0, 0), k)));
+        }
+        self.crystal.as_ref().and_then(|(_, shape)| shape.as_ref())
     }
 
     /// The sprite to draw at frost `share`, which [`Built::frost`] must have been given.
@@ -226,6 +237,7 @@ impl Built {
             lanterns,
             halyard,
             frosted: None,
+            crystal: None,
         }
     }
 }
@@ -363,6 +375,9 @@ fn ship_on_sea(
     let (time, raised) = now;
     let share = draw.fx.frozen_ms.map_or(0, frost_share);
     built.frost(share);
+    let ice = (draw.fx.cold > 0)
+        .then(|| built.crystal(view.k).cloned())
+        .flatten();
     let built = &*built;
     let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
@@ -394,8 +409,10 @@ fn ship_on_sea(
         gear::cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
-    let at = (placed.x, placed.top());
-    paint_crystal(canvas, view, sprite, at, draw.fx.cold, (draw.key, time));
+    if let Some(ice) = &ice {
+        let at = (placed.x, placed.top());
+        paint_crystal(canvas, view, ice, at, draw.fx.cold, (draw.key, time));
+    }
     signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
     let drawn = DrawnShip {
         x0: x,

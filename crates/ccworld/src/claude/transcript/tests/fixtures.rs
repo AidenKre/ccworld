@@ -81,9 +81,9 @@ fn current_fixture() {
         last_compact: Some((ms(6), Some(150_000))),
         last_user_ms: Some(ms(7)),
         last_request: Some(crate::claude::transcript::cache::Request {
-            sent_ms: ms(4),
+            sent_ms: ms(7),
             reply_ms: ms(5),
-            tokens: 1_500,
+            tokens: 20_000,
         }),
         cache_life_ms: None,
     };

@@ -84,7 +84,43 @@ fn the_life_is_read_from_the_breakdown_alone() {
     let v = |s: &str| ccworld_json::parse(s).unwrap();
     assert_eq!(life_ms(&v(&wrote(9, 0, 9, 0))), Some(3_600_000));
     assert_eq!(life_ms(&v(&wrote(9, 0, 0, 9))), Some(300_000));
-    assert_eq!(life_ms(&v(&wrote(9, 0, 4, 5))), Some(3_600_000));
+    // A reply that wrote both is read by the one it wrote more of; a tie is the hour.
+    assert_eq!(life_ms(&v(&wrote(9, 0, 4, 5))), Some(300_000));
+    assert_eq!(life_ms(&v(&wrote(9, 0, 5, 4))), Some(3_600_000));
+    assert_eq!(life_ms(&v(&wrote(9, 0, 5, 5))), Some(3_600_000));
     assert_eq!(life_ms(&v(&wrote(0, 9, 0, 0))), None);
     assert_eq!(life_ms(&v("{}")), None);
+}
+
+#[test]
+fn a_compaction_leaves_only_its_summary_to_read_again() {
+    let f = facts(&[
+        prompt(10, ""),
+        reply("m1", &wrote(2_000, 156_000, 2_000, 0), 14),
+        compact("manual", 158_003, 12_000, 30),
+    ]);
+    let r = f.last_request.unwrap();
+    assert_eq!((r.sent_ms, r.tokens), (ms(10), 12_000));
+}
+
+#[test]
+fn a_prompt_after_the_last_reply_restarts_the_clock_while_its_request_runs() {
+    let sent = facts(&[
+        prompt(10, ""),
+        reply("m1", &wrote(2_000, 156_000, 2_000, 0), 14),
+        prompt(100, ""),
+    ]);
+    let r = sent.last_request.unwrap();
+    assert_eq!(
+        (r.sent_ms, r.reply_ms, r.tokens),
+        (ms(100), ms(14), 158_003)
+    );
+    // A request that failed, with no reply, was still sent.
+    let failed = facts(&[
+        prompt(10, ""),
+        reply("m1", &wrote(2_000, 156_000, 2_000, 0), 14),
+        prompt(100, ""),
+        error_line(101, r#","error":"server_error","apiErrorStatus":500"#),
+    ]);
+    assert_eq!(failed.last_request.unwrap().sent_ms, ms(100));
 }

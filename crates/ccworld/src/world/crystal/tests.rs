@@ -21,7 +21,8 @@ fn painted(amount: u16, time: Fx) -> Canvas {
     let mut c = Canvas::new(80, 60);
     c.rect((0, 0), (79, 59), Rgb::new(10, 20, 40), 256);
     c.paste(s.pixels(), s.width(), (20, 10));
-    paint_crystal(&mut c, &view, &s, (20, 10), amount, (5, time));
+    let shape = Shape::around(&s, (0, 0), 1).unwrap();
+    paint_crystal(&mut c, &view, &shape, (20, 10), amount, (5, time));
     c
 }
 
@@ -135,4 +136,11 @@ fn a_set_crystal_glints_now_and_then_and_a_growing_one_does_not() {
     assert!(frames.iter().any(|f| changed(f, &frames[0]) <= 5));
     let growing: Vec<Canvas> = (0..20).map(|i| painted(150, i * 64)).collect();
     assert!(growing.windows(2).all(|w| changed(&w[0], &w[1]) == 0));
+}
+
+#[test]
+fn a_shape_moved_is_the_shape_made_there() {
+    let s = ship(Rig::Sloop);
+    let here = Shape::around(&s, (0, 0), 2).unwrap();
+    assert_eq!(here.moved((7, -3)), Shape::around(&s, (7, -3), 2).unwrap());
 }

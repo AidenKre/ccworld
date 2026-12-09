@@ -252,8 +252,8 @@ pub fn apply_line(
     match members.raw("type").and_then(plain_string) {
         Some("assistant") => apply_assistant(f, line, ts, now_ms, last_id),
         Some("user") => {
-            if members.raw("isSidechain") != Some("true") {
-                f.last_user_ms = ts.or(f.last_user_ms);
+            if let Some(ts) = ts.filter(|_| members.raw("isSidechain") != Some("true")) {
+                cache::note_user(f, ts);
             }
             if let Some(ts) = ts
                 && user_answered(line, &members)
@@ -396,6 +396,7 @@ fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
             let tokens = |k: &str| meta.get(k).and_then(Value::as_u64);
             if let Some(post) = tokens("postTokens") {
                 f.context_tokens = Some(post);
+                cache::note_compaction(f, post);
             }
             let auto = meta.get("trigger").and_then(Value::as_str) == Some("auto");
             if let Some(pre) = tokens("preTokens").filter(|_| auto) {

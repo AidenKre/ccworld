@@ -117,6 +117,18 @@ impl Shape {
         })
     }
 
+    /// The same crystal moved by `by`.
+    fn moved(&self, by: (i32, i32)) -> Shape {
+        Shape {
+            x0: self.x0 + by.0,
+            tops: self.tops.iter().map(|t| t + by.1).collect(),
+            faces: self.faces.clone(),
+            bottom: self.bottom + by.1,
+            roof: self.roof + by.1,
+            tips: self.tips.iter().map(|t| t + by.0).collect(),
+        }
+    }
+
     /// The top row of column `x`, if the crystal has that column.
     fn top(&self, x: i32) -> Option<i32> {
         let i = usize::try_from(x - self.x0).ok()?;
@@ -185,13 +197,14 @@ fn face(tips: &[i32], i: i32) -> Face {
     }
 }
 
-/// Encases the ship `sprite`, drawn with its top-left corner at `at`, in crystal `amount` of
-/// the way up (`0..=FULL`; nothing at 0). From `GLINT_FROM` on, a glint picked by `glint.0`
-/// (the ship's key) runs over the points' tips at scene time `glint.1`.
+/// Encases a ship drawn with its top-left corner at `at` in the crystal `shape`, made by
+/// [`Shape::around`] its sprite at `(0, 0)`, `amount` of the way up (`0..=FULL`; nothing at
+/// 0). From `GLINT_FROM` on, a glint picked by `glint.0` (the ship's key) runs over the
+/// points' tips at scene time `glint.1`.
 pub fn paint_crystal(
     c: &mut Canvas,
     view: &View,
-    sprite: &Sprite,
+    shape: &Shape,
     at: (i32, i32),
     amount: u16,
     glint: (u64, Fx),
@@ -199,9 +212,7 @@ pub fn paint_crystal(
     if amount == 0 {
         return;
     }
-    let Some(shape) = Shape::around(sprite, at, view.k) else {
-        return;
-    };
+    let shape = shape.moved(at);
     let from = shape.frozen_from(amount);
     for (x, &top) in (shape.x0..).zip(&shape.tops) {
         let open = |nx: i32, y: i32| shape.top(nx).is_none_or(|t| y < t);

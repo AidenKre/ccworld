@@ -25,13 +25,19 @@ pub struct Request {
     pub tokens: u64,
 }
 
-/// The life of the cache a reply's `usage` wrote, in milliseconds; `None` when it wrote none.
+/// The life of the cache a reply's `usage` wrote, in milliseconds: that of the kind it wrote
+/// more tokens of, the hour on a tie; `None` when it wrote none.
 pub fn life_ms(usage: &Value) -> Option<u64> {
     let made = usage.get("cache_creation")?;
-    let wrote = |key: &str| made.get(key).and_then(Value::as_u64).unwrap_or(0) > 0;
-    if wrote("ephemeral_1h_input_tokens") {
+    let wrote = |key: &str| made.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let (hour, five) = (
+        wrote("ephemeral_1h_input_tokens"),
+        wrote("ephemeral_5m_input_tokens"),
+    );
+    // Both can be written at once; the larger share decides what the next message finds.
+    if hour > 0 && hour >= five {
         Some(ONE_HOUR_MS)
-    } else if wrote("ephemeral_5m_input_tokens") {
+    } else if five > 0 {
         Some(FIVE_MINUTES_MS)
     } else {
         None
@@ -50,4 +56,20 @@ pub(super) fn note_reply(f: &mut TranscriptFacts, usage: &Value, reply_ms: u64, 
         reply_ms,
         tokens,
     });
+}
+
+/// Notes a main-thread `user` line at `ts`. One newer than the last reply sends a request, which
+/// refreshes the cache whether or not a reply comes back: the clock restarts at it.
+pub(super) fn note_user(f: &mut TranscriptFacts, ts: u64) {
+    f.last_user_ms = Some(ts);
+    if let Some(r) = f.last_request.as_mut().filter(|r| ts > r.reply_ms) {
+        r.sent_ms = ts;
+    }
+}
+
+/// Notes a compaction that left `post` tokens: the next message reads those, not the history.
+pub(super) fn note_compaction(f: &mut TranscriptFacts, post: u64) {
+    if let Some(r) = f.last_request.as_mut() {
+        r.tokens = post;
+    }
 }

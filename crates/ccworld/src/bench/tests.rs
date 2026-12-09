@@ -233,7 +233,11 @@ const COUNTED_FRAMES: u32 = 50;
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
 fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
-    let view = full_fleet(NOW_MS, true);
+    settled_view(&full_fleet(NOW_MS, true), cols, rows, caps)
+}
+
+/// `settled` for any fleet.
+fn settled_view(view: &FleetView, cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
@@ -241,7 +245,7 @@ fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
     for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
-            view: &view,
+            view,
             selected: None,
             rename: None,
             notices: &[],
@@ -311,6 +315,25 @@ fn the_full_fleet_at_the_plan_limit_writes_under_forty_thousand_bytes_a_frame() 
         let (_, bytes, _) = settled(cols, rows, Caps { text_scale });
         let mean = bytes.iter().sum::<u64>() / bytes.len() as u64;
         assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
+    }
+}
+
+#[test]
+fn twelve_ships_frozen_in_crystal_hold_the_byte_and_cell_budgets() {
+    let mut view = full_fleet(NOW_MS, true);
+    for s in &mut view.ships {
+        s.cache = Some(crate::model::types::CacheClock {
+            sent_ms: NOW_MS - 3_700_000,
+            lifetime_ms: 3_600_000,
+            tokens: 158_000,
+        });
+    }
+    for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
+        let run = settled_view(&view, cols, rows, Caps { text_scale });
+        let mean = run.1.iter().sum::<u64>() / run.1.len() as u64;
+        assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
+        let share = mean_share_permille(&run);
+        assert!(share <= 100, "{cols}x{rows}: {share} per mille change");
     }
 }
 
