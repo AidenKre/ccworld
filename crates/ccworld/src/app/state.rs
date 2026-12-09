@@ -400,5 +400,5 @@ impl App {
 /// Whether the window is too small for the picture, so that only the size message is drawn.
 fn hidden(term: &dyn Terminal) -> bool {
     let (cols, rows) = term.size();
-    fit(cols, rows, term.caps()) == Fit::TooSmall
+    fit(cols, rows) == Fit::TooSmall
 }

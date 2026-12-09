@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use ccworld_term::{Caps, Frame};
+use ccworld_term::Frame;
 
 use super::{Entry, RgbFrame, raster};
 use crate::model::cap::hidden_ids;
@@ -168,7 +168,7 @@ fn compose_story(
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        let frame = composer.compose(&input, COLS, ROWS, Caps::default());
+        let frame = composer.compose(&input, COLS, ROWS);
         each(composer, &input, &frame);
     }
 }

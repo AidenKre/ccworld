@@ -301,8 +301,7 @@ impl World {
         {
             self.truth = self.later.take().map(|(_, _, known)| known);
         }
-        // A story's terminal never says a window is focused; its caps are the ones the fake reports.
-        self.watch.set_caps(self.term.caps());
+        // A story's terminal never says a window is focused.
         self.watch.all_focused(false);
         let tick = Tick {
             writes: &self.term.writes[self.fed..],

@@ -14,6 +14,7 @@ use crate::ui::fx::FxClock;
 use crate::world::dory::Crews;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
+use crate::world::geo::View;
 use crate::world::layout::{Area, Layout};
 use crate::world::motion::Motion;
 use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, ShipLook};
@@ -27,7 +28,7 @@ pub struct Placed {
     pub draw: ShipDraw,
     /// Whether its label sits above the hull.
     pub label_above: bool,
-    /// World x and row of the slot it holds, where it is or is sailing to.
+    /// World x of the slot it holds and the y of its row, where it is or is sailing to.
     pub berth: (Fx, Fx),
 }
 
@@ -99,6 +100,15 @@ pub struct Harbour {
     pub crews: Crews,
 }
 
+impl Harbour {
+    /// Tells the harbour the view its ships are drawn in: the fishing slots lie out as far as
+    /// the view's extra water allows, and a changed view snaps every ship to its slot.
+    pub fn resize(&mut self, view: &View) {
+        self.layout.set_view(view);
+        self.motion.resize(view);
+    }
+}
+
 /// The ships of one frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Drawn {
@@ -152,7 +162,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     ),
                 },
                 label_above: slot.label_above,
-                berth: (slot.x, slot.y),
+                berth: (slot.x, slot.row),
             })
         })
         .collect();

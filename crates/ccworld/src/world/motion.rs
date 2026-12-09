@@ -1,20 +1,24 @@
 //! Ships sailing between slots: when a ship's slot changes it follows a sea route from where
 //! it is to the new slot at a fixed speed, facing the way it goes, with a wake. A new ship
 //! sails in from the side edge nearer its slot; a ship that goes away sails off to the nearer
-//! edge as a ghost and is forgotten when it gets there.
+//! edge as a ghost and is forgotten when it gets there. When the view changes, every ship
+//! snaps to its slot: nothing sails because a window was resized.
 //!
-//! Must not know: sessions, files, cells, the pixel size.
+//! Must not know: sessions, files, cells. It holds the `View` only to read the world extent
+//! that is on screen (the sail edges and the sea grid), never pixels or drawing.
 
+#[cfg(test)]
+mod resize_tests;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 use super::effects::ShipFx;
 use super::fixed::Fx;
 use super::fleet_draw::ShipDraw;
-use super::route::{Route, SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT, SeaGrid};
+use super::geo::View;
+use super::route::{Route, SeaGrid, sail_edges};
 
 /// How fast a ship sails, in world units a second.
 pub const SPEED_UNITS_PER_S: i32 = 30;
@@ -38,13 +42,9 @@ pub fn duration_ms(len_units: i32) -> u64 {
     ms.clamp(VOYAGE_MIN_MS, VOYAGE_MAX_MS)
 }
 
-/// The side edge nearer world x `x`, the left one on a tie.
-fn nearer_edge(x: Fx) -> Fx {
-    if x - SAIL_EDGE_LEFT <= SAIL_EDGE_RIGHT - x {
-        SAIL_EDGE_LEFT
-    } else {
-        SAIL_EDGE_RIGHT
-    }
+/// The one of the side `edges` (left, right) nearer world x `x`, the left one on a tie.
+fn nearer_edge(x: Fx, (left, right): (Fx, Fx)) -> Fx {
+    if x - left <= right - x { left } else { right }
 }
 
 /// Where a ship lies and which way it faces: x, y and `mirror`.
@@ -91,11 +91,11 @@ struct Pose {
 impl Pose {
     /// A ship new at `t_ms`, waiting off the side edge nearer its slot to sail in within
     /// `max_ms`, facing the picture.
-    fn sail_in(d: &ShipDraw, t_ms: u64, max_ms: u64) -> Pose {
-        let edge = nearer_edge(d.x);
+    fn sail_in(d: &ShipDraw, t_ms: u64, max_ms: u64, edges: (Fx, Fx)) -> Pose {
+        let edge = nearer_edge(d.x, edges);
         Pose {
             target: (d.x, d.y, d.mirror),
-            rest: (edge, d.y, edge == SAIL_EDGE_RIGHT),
+            rest: (edge, d.y, edge == edges.1),
             leg: Leg::Waiting {
                 since: t_ms,
                 max_ms,
@@ -147,9 +147,9 @@ impl Pose {
     /// Turns the ship into a ghost at `t_ms`: its last draw with no effects but `underway`,
     /// a wake and no cable, bound for the side edge nearer where it is. It is forgotten on
     /// arrival, so its facing there is never drawn: the target keeps the one it has.
-    fn sail_off(&mut self, t_ms: u64) {
+    fn sail_off(&mut self, t_ms: u64, edges: (Fx, Fx)) {
         let (x, y, facing) = self.spot(t_ms);
-        let edge = nearer_edge(x);
+        let edge = nearer_edge(x, edges);
         self.gone = Some(t_ms);
         self.draw.fx = ShipFx {
             underway: self.draw.fx.underway,
@@ -182,22 +182,59 @@ impl Pose {
 
 /// Every ship's voyage, by `ShipDraw::key`: the keys of the last `advance` and at most
 /// `MAX_GHOSTS` ghosts.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Motion {
-    /// The sea routes run over: built by the first `advance`, with the first frame, and kept,
-    /// so a voyage never pays for it (about 5 ms).
+    /// The view the ships sail in; `View::new(1)`, the 136 x 40 one, until `resize` is told
+    /// another.
+    view: View,
+    /// The world x ships sail in from and off to on the left and on the right: beyond `view`.
+    edges: (Fx, Fx),
+    /// The sea routes run over: built by the first `advance` after the view was set, with
+    /// that frame, and kept, so a voyage never pays for it (about 5 ms at 136 x 40).
     grid: Option<SeaGrid>,
     /// Each ship's progress, ghosts included.
     poses: BTreeMap<u64, Pose>,
+    /// Whether the next `advance` snaps the ships again, after it has set their slots: a view
+    /// that changed may have moved the slots too.
+    resnap: bool,
     /// Whether an `advance` has had a ship: the ships of the first such call sail in within
     /// `STARTUP_SAIL_MAX_MS`.
     started: bool,
 }
 
+impl Default for Motion {
+    fn default() -> Motion {
+        let view = View::new(1);
+        Motion {
+            view,
+            edges: sail_edges(&view),
+            grid: None,
+            poses: BTreeMap::new(),
+            resnap: false,
+            started: false,
+        }
+    }
+}
+
 impl Motion {
-    /// No ships yet.
+    /// No ships yet, in the 136 x 40 view.
     pub fn new() -> Motion {
         Motion::default()
+    }
+
+    /// Tells the motion the view the ships are drawn in. A view other than the last one
+    /// snaps every ship to its slot, with no voyage under way, drops the ghosts, and has the
+    /// next `advance` plan on a grid and edges of the new view, and snap again once it has
+    /// given the ships the slots of the new view; the same view changes nothing.
+    pub fn resize(&mut self, view: &View) {
+        if *view == self.view {
+            return;
+        }
+        self.view = *view;
+        self.edges = sail_edges(view);
+        self.grid = None;
+        self.resnap = true;
+        snap(&mut self.poses);
     }
 
     /// Moves each of `draws` from its slot (the target) to where the ship is at `t_ms`, and
@@ -209,7 +246,9 @@ impl Motion {
     /// and missing now sails off to the nearer side edge as a ghost and is forgotten there; a
     /// ghost whose key comes back sails on from where it is to its new slot.
     pub fn advance(&mut self, draws: &mut [ShipDraw], t_ms: u64) -> Vec<ShipDraw> {
-        let grid = self.grid.get_or_insert_with(SeaGrid::new);
+        let view = self.view;
+        let edges = self.edges;
+        let grid = self.grid.get_or_insert_with(|| SeaGrid::for_view(&view));
         let sail_in_ms = if self.started {
             VOYAGE_MAX_MS
         } else {
@@ -218,20 +257,27 @@ impl Motion {
         self.started |= !draws.is_empty();
         for (key, pose) in &mut self.poses {
             if pose.gone.is_none() && !draws.iter().any(|d| d.key == *key) {
-                pose.sail_off(t_ms);
+                pose.sail_off(t_ms, edges);
             }
         }
+        let mut fresh = Vec::new();
         for d in draws.iter() {
-            match self.poses.entry(d.key) {
-                Entry::Vacant(e) => {
-                    e.insert(Pose::sail_in(d, t_ms, sail_in_ms));
-                }
-                Entry::Occupied(e) => {
-                    let pose = e.into_mut();
+            match self.poses.get_mut(&d.key) {
+                Some(pose) => {
                     pose.gone = None;
                     pose.head_for((d.x, d.y, d.mirror), t_ms);
                 }
+                None => fresh.push(d),
             }
+        }
+        // After the slots of the new view reached the ships there already, not before the
+        // ships that come now: those sail in.
+        if std::mem::take(&mut self.resnap) {
+            snap(&mut self.poses);
+        }
+        for d in fresh {
+            self.poses
+                .insert(d.key, Pose::sail_in(d, t_ms, sail_in_ms, edges));
         }
         drop_oldest_ghosts(&mut self.poses);
         plan(grid, &mut self.poses, t_ms);
@@ -282,6 +328,15 @@ impl Motion {
     /// The poses that are not ghosts.
     fn live(&self) -> impl Iterator<Item = &Pose> {
         self.poses.values().filter(|p| p.gone.is_none())
+    }
+}
+
+/// Every live ship of `poses` at rest at its slot with no voyage; the ghosts forgotten.
+fn snap(poses: &mut BTreeMap<u64, Pose>) {
+    poses.retain(|_, p| p.gone.is_none());
+    for pose in poses.values_mut() {
+        pose.rest = pose.target;
+        pose.leg = Leg::Moored;
     }
 }
 

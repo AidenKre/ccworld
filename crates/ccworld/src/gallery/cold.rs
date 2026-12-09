@@ -10,7 +10,6 @@ use crate::model::types::{
 };
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
-use ccworld_term::Caps;
 
 /// Wall-clock milliseconds each frame of the time-lapse stands for: ten seconds, so twelve
 /// minutes pass in 72 frames, 14.4 s at five a second.
@@ -140,12 +139,7 @@ fn frame(composer: &mut Composer, view: &FleetView, i: u64) -> RgbFrame {
         t_ms: WARM_MS + i * 200,
         sea_ice: SeaIce::Auto,
     };
-    let f = composer.compose(
-        &input,
-        super::compose::COLS,
-        super::compose::ROWS,
-        Caps::default(),
-    );
+    let f = composer.compose(&input, super::compose::COLS, super::compose::ROWS);
     raster(&f, CELL.0, CELL.1)
 }
 

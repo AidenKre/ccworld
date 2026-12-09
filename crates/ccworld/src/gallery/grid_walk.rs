@@ -2,8 +2,6 @@
 //!
 //! Must not know: files, terminals.
 
-use ccworld_term::Caps;
-
 use super::compose::session;
 use super::voyage::{CELL, COLS, NOW_MS, ROWS, WARM_MS, fleet_view, warmed};
 use super::{Entry, RgbFrame, raster};
@@ -101,7 +99,7 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
                 t_ms,
                 sea_ice: SeaIce::Auto,
             };
-            let frame = composer.compose(&input, COLS, ROWS, Caps::default());
+            let frame = composer.compose(&input, COLS, ROWS);
             each(&selection, raster(&frame, CELL.0, CELL.1));
             t_ms += 200;
         }

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::model::types::{Activity, FleetView, Session};
 use crate::ui::compose::{ComposeInput, Composer};
-use ccworld_term::{Caps, Cell, Frame};
+use ccworld_term::{Cell, Frame};
 use std::path::PathBuf;
 
 const SEA: Rgb = Rgb::new(10, 20, 40);

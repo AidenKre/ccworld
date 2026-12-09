@@ -5,7 +5,7 @@
 use crate::model::types::FleetView;
 use crate::ui::ships::{Placed, area_for};
 use crate::world::geo::View;
-use crate::world::layout::{Area, last_slot};
+use crate::world::layout::{Area, Layout};
 
 /// A ship's id with the x and row y of its cell, in picture pixels.
 type Cell = (String, i32, i32);
@@ -18,6 +18,7 @@ pub(super) fn cells(
     placed: &[Placed],
     seen: &[bool],
     pic: &View,
+    layout: &Layout,
 ) -> (Vec<Cell>, Option<Cell>) {
     let id_of = |p: &Placed| view.ships[p.ship_idx].id.as_str();
     let cell = |id: &str, (wx, wy)| {
@@ -38,7 +39,8 @@ pub(super) fn cells(
             let berth = held.map_or_else(
                 || {
                     let zone = ship.activity.zone().map_or(Area::Anchorage, area_for);
-                    (last_slot(zone).x, last_slot(zone).y)
+                    let last = layout.last_slot(zone);
+                    (last.x, last.row)
                 },
                 |p| p.berth,
             );

@@ -70,8 +70,7 @@ pub(super) fn world(
     });
     let mut term = HuntTerm::new(size.0, size.1);
     term.set_caps(caps);
-    let mut watch = Watch::in_window(size.0, size.1, TICK_MS);
-    watch.set_caps(caps);
+    let watch = Watch::in_window(size.0, size.1, TICK_MS);
     (sources, app, term, watch)
 }
 

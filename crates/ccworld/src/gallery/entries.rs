@@ -32,6 +32,8 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::dory::entries());
     all.extend(super::catch::entries());
     all.extend(super::everything::entries());
+    all.extend(super::resize::entries());
+    all.extend(super::sizes::entries());
     all
 }
 
@@ -85,6 +87,10 @@ mod tests {
                 "dories",
                 "catch-levels",
                 "harbour-everything",
+                "window-137x43",
+                "window-272x80",
+                "resize-snap",
+                "window-sizes",
             ]
         );
     }

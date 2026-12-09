@@ -171,9 +171,9 @@ impl App {
         let (cols, rows) = term.size();
         self.composer
             .select_lighthouse(self.selection.on_lighthouse());
-        let mut frame = self.composer.compose(&input, cols, rows, term.caps());
+        let mut frame = self.composer.compose(&input, cols, rows);
         // R30: below the minimum window only the size message is shown, so no box over it.
-        let room = fit(cols, rows, term.caps()) != Fit::TooSmall;
+        let room = fit(cols, rows) != Fit::TooSmall;
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(&view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();

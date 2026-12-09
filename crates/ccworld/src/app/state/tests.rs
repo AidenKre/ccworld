@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ccworld_term::{Caps, Input, Key};
+use ccworld_term::{Input, Key};
 
 use super::*;
 use crate::app::fake::FakeTerminal;
@@ -89,7 +89,7 @@ fn app(names: &Path) -> App {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        app.composer.compose(&input, 136, 40, Caps::default());
+        app.composer.compose(&input, 136, 40);
     }
     assert_eq!(app.composer.positions().len(), 3);
     app
