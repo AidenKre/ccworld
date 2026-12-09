@@ -15,6 +15,7 @@ mod reader;
 mod subagents;
 #[cfg(test)]
 mod tests;
+pub mod usage;
 
 use std::mem;
 
