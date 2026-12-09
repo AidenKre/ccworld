@@ -106,6 +106,15 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
     Ok(Loaded::SetAside(aside))
 }
 
+/// The history in `dir` as last saved, read without the lock. A save replaces the file in one
+/// step, so this sees the old file or the new, never a part. `None` when there is no file or
+/// it cannot be decoded; unlike [`load`] it never sets a file aside.
+pub fn read_saved(dir: &Path) -> Option<History> {
+    let bytes = read_capped_bytes(&dir.join(FILE), MAX_FILE).ok()??;
+    let text = String::from_utf8(bytes).ok()?;
+    codec::decode(&text).map(|(history, _)| history)
+}
+
 /// Replaces the history in `dir` in one step; the stamp of what was written. Text longer than
 /// [`MAX_FILE`] is not written, since [`load`] would set such a file aside: the error is of
 /// kind `FileTooLarge`, the old file stays, and the caller goes on counting in memory.

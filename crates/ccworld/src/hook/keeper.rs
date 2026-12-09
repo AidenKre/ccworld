@@ -13,6 +13,7 @@ use crate::claude::keeper_hook::{self, ALLOW};
 use crate::claude::settings::{shell_quote, valid_exe};
 use crate::claude::settings_gen::HookCommands;
 use crate::claude::settings_gen::run_record::{Starts, approval_saved};
+use crate::clock::DateFn;
 use crate::events::ledger;
 use crate::paths::Paths;
 use crate::sys::ensure_private_dir;
@@ -58,10 +59,20 @@ pub fn approval(
 /// The `UserPromptSubmit` hook: the line `ccworld status --json` would print, as context. A
 /// status that cannot be had is said so, with its reason, so that an earlier picture is not
 /// taken for the present one.
+///
+/// The token usage summary is refreshed first ([`usage::refresh`], within about a second), and
+/// when it was written the context ends with a sentence naming its file. `date` gives the time
+/// zone.
 #[must_use]
-pub fn status(paths: &Paths, uid: u32, probe: Probe, now_ms: u64) -> String {
-    let text = crate::status::report(paths, uid, probe, now_ms)
+pub fn status(paths: &Paths, uid: u32, probe: Probe, now_ms: u64, date: &DateFn) -> String {
+    let mut text = crate::status::report(paths, uid, probe, now_ms)
         .unwrap_or_else(|reason| format!("ccworld status is unavailable: {reason}"));
+    let note =
+        usage::refresh(paths, uid, now_ms, date).and_then(|file| keeper_hook::usage_note(&file));
+    if let Some(note) = note {
+        text.push('\n');
+        text.push_str(&note);
+    }
     keeper_hook::prompt_context(&text)
 }
 
@@ -88,6 +99,8 @@ fn payload(stdin: &mut dyn Read) -> Option<String> {
     }
     String::from_utf8(bytes).ok()
 }
+
+pub mod usage;
 
 #[cfg(test)]
 mod tests;

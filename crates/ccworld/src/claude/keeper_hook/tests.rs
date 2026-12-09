@@ -85,7 +85,9 @@ fn a_target_is_cleaned_and_bounded() {
 
 #[test]
 fn context_at_the_ceiling_is_passed_whole() {
-    assert_eq!(MAX_CONTEXT_CHARS, 7_999);
+    assert_eq!(MAX_CONTEXT_CHARS, 8_999);
+    // A full status line leaves room for a full note.
+    assert_eq!(MAX_CONTEXT_CHARS, MAX_STATUS_CHARS - 1 + MAX_NOTE_CHARS);
     // Two bytes a character, so a ceiling counted in bytes would cut.
     let text = "é".repeat(MAX_CONTEXT_CHARS);
     assert_eq!(context_of(&prompt_context(&text)), text);
@@ -106,4 +108,25 @@ fn context_is_one_line_in_the_shape_claude_code_reads() {
         prompt_context("a\n\"b\""),
         r#"{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"a\n\"b\""}}"#
     );
+}
+
+#[test]
+fn the_usage_note_names_the_file_and_what_it_is_for() {
+    let note = usage_note(Path::new("/cfg/keeper/usage.md")).unwrap();
+    assert!(note.contains("is the file /cfg/keeper/usage.md."), "{note}");
+    assert!(note.contains("token use"), "{note}");
+    assert!(note.chars().count() < MAX_NOTE_CHARS);
+}
+
+#[test]
+fn the_usage_note_is_withheld_for_a_path_it_cannot_state_truly_or_briefly() {
+    assert_eq!(usage_note(Path::new("/cfg/a\nb/usage.md")), None);
+    let long = format!("/{}/usage.md", "d".repeat(MAX_NOTE_CHARS));
+    assert_eq!(usage_note(Path::new(&long)), None);
+    // Just under the ceiling is still said.
+    let base = usage_note(Path::new("/x")).unwrap().chars().count();
+    let fits = format!("/{}", "d".repeat(MAX_NOTE_CHARS - base));
+    assert!(usage_note(Path::new(&fits)).is_some());
+    let over = format!("/{}", "d".repeat(MAX_NOTE_CHARS - base + 1));
+    assert_eq!(usage_note(Path::new(&over)), None);
 }

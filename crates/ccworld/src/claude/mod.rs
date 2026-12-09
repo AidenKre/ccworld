@@ -3,6 +3,7 @@
 //!
 //! Must not know: state rules, pixels.
 
+pub mod cleanup_setting;
 pub mod compact;
 pub mod hook_input;
 pub mod keeper_hook;

@@ -23,6 +23,10 @@ pub struct Settings<'a> {
     /// one live session changes it every few seconds. A save is also made at the first pass
     /// that has something, and when the first reading of the transcripts ends.
     pub save_every_ms: u64,
+    /// Whether to read the transcripts when the history is not yet marked as read in full. A
+    /// caller with little time, the keeper's hook, sets this false: it then reads nothing
+    /// until the worker has made the first reading, and reports the pass as still reading.
+    pub backfill: bool,
 }
 
 /// What [`Collector::run`] did.
@@ -123,6 +127,15 @@ impl Collector {
             self.disk.unsaved = false;
             self.disk.too_big = false;
             changed = true;
+        }
+        if !settings.backfill && !self.history().backfill_done {
+            return Ok(Pass {
+                progress: Some(Progress::Reading {
+                    done: 0,
+                    found: files.len(),
+                }),
+                changed,
+            });
         }
         let was_done = self.history().backfill_done;
         let mut cycle = self.cycle(&files, budget, now_ms, clock);
