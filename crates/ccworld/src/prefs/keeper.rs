@@ -20,8 +20,8 @@ const KEY: &str = "keeper";
 /// `dir` and `session_file` must be absolute paths, `model` and `name` non-empty strings,
 /// `args` a list holding only strings and `safety` a boolean; anything else leaves the field
 /// of `base`. A `command` is a list of strings of which the first, the program, is not empty;
-/// any other value is kept as an error with its reason, never dropped. A usable `dir` that is not the directory of `base` also drops the notes file,
-/// which belongs there.
+/// any other value is kept as an error with its reason, never dropped. A usable `dir` that is
+/// not the directory of `base` also drops the notes file, which belongs there.
 pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
     let mut profile = base.clone();
     let Some(keeper) = root.and_then(|root| root.get(KEY)) else {

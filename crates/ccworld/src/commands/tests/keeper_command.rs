@@ -153,13 +153,22 @@ fn a_command_that_cannot_be_used_is_said_so_and_nothing_is_started() {
 }
 
 #[test]
-fn a_command_without_a_dir_says_to_name_one() {
+fn a_command_without_a_dir_is_refused_even_when_the_built_in_directory_exists() {
     let w = World::new();
     let start = w.dir.write("bin/start", RECORDER);
     fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
-    let settings = format!(r#"{{"keeper":{{"command":["{}"]}}}}"#, start.display());
+    let out = w.dir.path().join("out");
+    let settings = format!(
+        r#"{{"keeper":{{"command":["{}","{}"]}}}}"#,
+        start.display(),
+        out.display()
+    );
     w.dir.write(".config/ccworld/settings.json", &settings);
+    // As left by an earlier run of the built-in keeper.
+    w.dir
+        .write(".config/ccworld/keeper/CLAUDE.md", "built-in notes");
     let shared = press_o_until(&w, &ANSWERS);
-    assert!(last_frame_shows(&shared, "directory does not exist"));
-    assert!(!w.dir.path().join(".config/ccworld/keeper").exists());
+    assert!(last_frame_shows(&shared, "directory is ccworld's own"));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!out.exists(), "the command was not run");
 }

@@ -173,6 +173,13 @@ impl Keeper<'_> {
         let (name, args) = command
             .split_first()
             .ok_or_else(|| refuse("the keeper's command is empty".to_string()))?;
+        // The built-in directory is the profile's whenever no `dir` is set, and holds the
+        // built-in keeper's files once that has run: a command is not to run in it.
+        if directory == builtin_profile(self.paths).directory {
+            return Err(refuse(
+                "the keeper's directory is ccworld's own: set \"dir\" in the settings".to_string(),
+            ));
+        }
         let mut started = self
             .command_start
             .lock()

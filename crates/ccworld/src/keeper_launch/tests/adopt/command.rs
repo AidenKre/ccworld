@@ -219,7 +219,8 @@ fn a_press_inside_the_window_does_not_start_the_command_again() {
         );
     }
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(runs(&out, 2), 1, "run once");
+    let count = fs::read_to_string(format!("{}.count", out.display())).unwrap();
+    assert_eq!(count, "run\n", "run once");
     // The window ends: the next press runs it again, and so does one with the clock set back.
     let again = w.press_at(
         &profile,
@@ -331,18 +332,40 @@ fn an_absolute_program_needs_no_path_and_a_bare_name_does() {
 }
 
 #[test]
-fn a_command_without_a_dir_of_its_own_says_to_name_one() {
+fn a_command_without_a_dir_of_its_own_is_refused_whether_or_not_the_built_in_one_exists() {
     let w = World::new();
     let program = w.script("owner/start", RECORDER);
-    // The built-in directory, which a command never creates.
+    let out = w.tmp.path().join("out");
+    // ccworld's own keeper directory, which the built-in keeper makes and a command never does.
     let builtin = w.tmp.path().join("home/.config/ccworld/keeper");
-    let mut profile = w.running(&[&text(&program)]);
+    let mut profile = w.running(&[&text(&program), &text(&out)]);
     profile.directory = builtin.clone();
+    let want = "the keeper's directory is ccworld's own: set \"dir\" in the settings";
+    for present in [false, true] {
+        if present {
+            fs::create_dir_all(&builtin).unwrap();
+            w.tmp
+                .write("home/.config/ccworld/keeper/CLAUDE.md", "built-in notes");
+        }
+        let words = w.press(&profile, &Ok(Outcome::Focused)).answer.unwrap_err();
+        assert_eq!(words.to_string(), want, "present {present}");
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!out.exists(), "the command was not run");
+    let notes = fs::read_to_string(builtin.join("CLAUDE.md")).unwrap();
+    assert_eq!(notes, "built-in notes");
+}
+
+#[test]
+fn a_command_in_a_directory_that_does_not_exist_is_refused_naming_it() {
+    let w = World::new();
+    let program = w.script("owner/start", RECORDER);
+    let mut profile = w.running(&[&text(&program)]);
+    profile.directory = w.tmp.path().join("agent");
     let words = w.press(&profile, &Ok(Outcome::Focused)).answer.unwrap_err();
     let want = format!(
         "the keeper's directory does not exist: {}: set \"dir\" in the settings",
-        builtin.display()
+        profile.directory.display()
     );
     assert_eq!(words.to_string(), want);
-    assert!(!builtin.exists(), "nothing was made");
 }

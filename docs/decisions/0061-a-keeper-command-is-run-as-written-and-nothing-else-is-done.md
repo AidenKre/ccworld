@@ -26,8 +26,10 @@ and `args` are ignored.
 The command comes only from the settings file in the owner's configuration directory, which
 ccworld never writes `command` to. An absolute program is used as it is, with or without a `PATH`;
 any other name is looked up on `PATH`. A program that is not found, or a directory that does not
-exist, is a plain refusal with nothing run. The directory is the profile's `dir`; a command never
-creates ccworld's built-in one, so without a `dir` of its own the refusal says to set one.
+exist, is a plain refusal with nothing run. The directory is the profile's `dir`, and it must be one of the owner's: ccworld's built-in
+keeper directory, which is the profile's whenever `dir` is not set (and is left in place once the
+built-in keeper has run), is refused whether or not it exists, with "the keeper's directory is
+ccworld's own: set "dir" in the settings". A command never creates a directory.
 
 A `command` key that cannot be used (not a list, not strings, empty, or an empty program) is
 never dropped: the press refuses with `keeper command in settings is invalid: <why>` and starts,
