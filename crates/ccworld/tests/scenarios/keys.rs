@@ -75,6 +75,9 @@ fn from(name: &str, key: Key) -> &'static str {
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
+    // A key that does nothing, so the column the Down presses of the walk here aimed for is
+    // forgotten and `key` goes by where `name` stands.
+    w.press(Key::Char('x'));
     w.press(key);
     w.advance(400);
     chosen(&w)

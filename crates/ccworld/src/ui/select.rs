@@ -36,6 +36,9 @@ pub struct Selection {
     id: Option<String>,
     /// The lighthouse is selected instead; `id` keeps the ship to go back to.
     lamp: bool,
+    /// The column a run of `j` and `k` aims for: where the run began. Any other change of the
+    /// selection clears it.
+    goal: Option<i32>,
 }
 
 impl Selection {
@@ -60,12 +63,14 @@ impl Selection {
             .copied()
             .or(if view.ships.is_empty() { None } else { Some(0) });
         self.id = pick.map(|i| view.ships[i].id.clone());
+        self.goal = None;
     }
 
     /// Follows a session whose process took the new id `to` in place of `from`.
     pub fn follow(&mut self, from: &str, to: &str) {
         if self.id.as_deref() == Some(from) {
             self.id = Some(to.to_owned());
+            self.goal = None;
         }
     }
 
@@ -98,9 +103,11 @@ impl Selection {
             (Some(p), true) => (p + 1) % queue.len(),
             (Some(p), false) => p.checked_sub(1).unwrap_or(last),
         };
-        match queue[next] {
-            Some(i) => self.pick(&view.ships[i].id),
-            None => self.lamp = true,
+        if let Some(i) = queue[next] {
+            self.pick(&view.ships[i].id);
+        } else {
+            self.lamp = true;
+            self.goal = None;
         }
     }
 }

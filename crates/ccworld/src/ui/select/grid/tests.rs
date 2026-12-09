@@ -249,3 +249,5 @@ fn a_selected_ship_with_no_slot_reaches_every_ship() {
         }
     }
 }
+
+mod column;

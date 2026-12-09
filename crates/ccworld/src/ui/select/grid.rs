@@ -17,7 +17,14 @@ mod tests;
 /// nearest in x; of two equally near, the western one. Cells on one spot keep index order.
 /// `None` when there is nowhere to go or `from` is out of range.
 pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
-    let &(x, y) = points.get(from)?;
+    nearest_at(from, dir, points, points.get(from)?.0)
+}
+
+/// [`nearest`] with Up and Down aiming for column `goal` instead of the column of `from`: the
+/// column a run of vertical keys began in. Left and Right ignore it.
+pub fn nearest_at(from: usize, dir: Dir, points: &[(i32, i32)], goal: i32) -> Option<usize> {
+    let &(_, y) = points.get(from)?;
+    let x = goal;
     let row = |of: i32| (0..points.len()).filter(move |&i| points[i].1 == of);
     match dir {
         Dir::Left | Dir::Right => {

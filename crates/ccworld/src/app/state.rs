@@ -282,6 +282,7 @@ impl App {
             }
             return;
         }
+        self.selection.forget_column();
         let selected = self.selection.get().map(str::to_owned);
         match key {
             Key::Char('q') | Key::CtrlC => self.quit = true,

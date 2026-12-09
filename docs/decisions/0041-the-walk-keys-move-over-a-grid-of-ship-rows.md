@@ -11,7 +11,11 @@ height (`layout::ROWS`) are a row.
 
 - `h` and `l` go to the next cell of the row that way, and go round at its end.
 - `j` and `k` go to the next occupied row that way, round from the last to the first, to its
-  cell nearest in column; of two equally near, the western one.
+  cell nearest in column; of two equally near, the western one. The column is a goal kept, as a
+  text editor keeps one: the first `j` or `k` of a run records the column of the cell it leaves,
+  and every following one aims for that column, not for the column the last move landed in.
+  Any other key, and any other change of the selection (the session list changing it, a
+  rename), forgets the goal.
 - A key with nowhere to go changes nothing.
 - The lighthouse is a cell of the second row, while two or more ships are drawn.
 - A selected ship that is not in the picture is walked from the slot it holds, or from the
@@ -30,15 +34,20 @@ swap between two ships for ever.
 
 - **Stop at the edges.** A key at the end of a row would then not be undone by its opposite
   from the other end, and the walk went round at the edges before.
-- **Remember the column**, so `k` always undoes `j`. It is state the picture does not show, and
-  the same key from the same ship would go to different places.
+- **Aim for the column of the cell the key leaves, every time.** `k` from the ship at x = 157
+  to the nearest ship above at x = 200, then `j` from there to the ship nearest x = 200 below,
+  which is not the ship it began on. The owner wants `k` then `j` to come back, always.
 - **Leave the lighthouse out.** It stands between the ships and could only be picked with `L`.
 - **The lighthouse as a row of its own.** Every move up or down would have to pass through it.
 
 ## Consequences
 
-- `h` and `l` always undo each other. `j` and `k` do where the columns line up, and need not
-  elsewhere.
+- `h` and `l` always undo each other, and so do `j` and `k`. A run of `k` retraced by the same
+  number of `j` visits the same cells in the reverse order, going round included, as long as
+  the cells did not change in between.
+- The goal column is state the picture does not show: the same key from the same ship goes
+  somewhere else after an `h` than after a `k`. It lives in the selection and is cleared by
+  everything that moves or restates the selection.
 - Holding one key visits one row or one ship per row, not the whole harbour. Any cell can be
   reached with the four keys.
 - On a row with one cell, `h` and `l` do nothing.

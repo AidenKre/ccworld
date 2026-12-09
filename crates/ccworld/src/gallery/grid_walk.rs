@@ -4,29 +4,50 @@
 
 use ccworld_term::Caps;
 
-use super::voyage::{CELL, COLS, NOW_MS, ROWS, WARM_MS, fleet_view, twelve, warmed};
+use super::compose::session;
+use super::voyage::{CELL, COLS, NOW_MS, ROWS, WARM_MS, fleet_view, warmed};
 use super::{Entry, RgbFrame, raster};
+use crate::model::types::{Activity, BlockReason, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 use crate::ui::select::{Dir, Selection};
 
 /// The keys pressed, in order.
-const KEYS: [(char, Dir); 14] = [
+const KEYS: [(char, Dir); 16] = [
     ('k', Dir::Up),
-    ('l', Dir::Right),
-    ('l', Dir::Right),
-    ('l', Dir::Right),
-    ('l', Dir::Right),
-    ('l', Dir::Right),
-    ('h', Dir::Left),
+    ('j', Dir::Down),
+    ('j', Dir::Down),
     ('k', Dir::Up),
     ('l', Dir::Right),
     ('k', Dir::Up),
     ('j', Dir::Down),
+    ('h', Dir::Left),
+    ('j', Dir::Down),
+    ('j', Dir::Down),
+    ('k', Dir::Up),
+    ('k', Dir::Up),
+    ('k', Dir::Up),
     ('j', Dir::Down),
     ('j', Dir::Down),
     ('j', Dir::Down),
 ];
+
+/// A full harbour: eight blocked ships fill the pier, `p2` waiting longest so that the walk starts
+/// on it, and four working ones are out fishing.
+fn harbour() -> Vec<Session> {
+    let mut out: Vec<Session> = (0..8_u64)
+        .map(|i| {
+            let wait = if i == 2 { 9 } else { i + 1 };
+            let activity = Activity::Blocked {
+                reason: BlockReason::Question,
+                since_ms: NOW_MS - 60_000 * wait,
+            };
+            session(&format!("p{i}"), "ops", activity)
+        })
+        .collect();
+    out.extend((0..4).map(|i| session(&format!("w{i}"), "api", Activity::Working)));
+    out
+}
 
 /// Frames each selection is held: 0.8 s at 5 fps, long enough to read the key and the panel.
 const HOLD: u64 = 4;
@@ -36,12 +57,14 @@ pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "grid-walk",
         title: "The cursor on its grid",
-        what_it_shows: "A full harbour while h, j, k and l are pressed in turn; the key just \
+        what_it_shows: "A full pier and four ships fishing while h, j, k and l are pressed in turn; the key just \
             pressed is named at the top of the screen.",
         check: &[
             "l and h keep to one row, and l goes round from its east end to its west end",
             "the lighthouse is a stop in the second row",
-            "j and k go one row down or up, to the ship nearest above or below",
+            "j and k go one row down or up, to the ship nearest the column the run began in",
+            "k then j, and j then k, always come back to the ship they started on, also when the row above or below has no ship in that column",
+            "three k and then three j visit the same three cells in the reverse order, the going round from the first row to the last included",
             "from the last row j goes round to the first",
         ],
         fps: 5,
@@ -52,7 +75,7 @@ pub(crate) fn entries() -> Vec<Entry> {
 
 /// Plays the story, handing each frame to `each` with what is selected in it.
 fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
-    let view = fleet_view(twelve());
+    let view = fleet_view(harbour());
     let mut composer: Composer = warmed(&view);
     let mut selection = Selection::default();
     selection.ensure(&view);
@@ -99,25 +122,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_story_goes_round_a_row_and_crosses_the_lighthouse() {
+    fn the_story_returns_to_where_each_vertical_run_began() {
         let mut held = Vec::new();
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
-        assert_eq!(held.len(), 60);
-        let row = [
-            "lighthouse",
-            "b2",
-            "w0",
-            "w2",
-            "lighthouse",
-            "b2",
-            "lighthouse",
-        ];
-        assert_eq!(chosen[0], "b3");
-        // k, then l round the second row and h back.
-        assert_eq!(chosen[1..8], row);
-        // Up to the first row and along it, up round to the last, then down row by row.
-        let rest = ["a2", "a4", "a3", "a0", "lighthouse", "b3", "a1"];
-        assert_eq!(chosen[8..], rest);
+        assert_eq!(held.len(), 68);
+        // Before any key, then k and j: up to the lighthouse and back to p2, though p2 and the
+        // lighthouse stand in different columns.
+        assert_eq!(chosen[..3], ["p2", "lighthouse", "p2"]);
+        // j to the fishing row, k back, l along the row, then k and j: p4 to p1 and back.
+        assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
+        // h goes back along the row; j, j round to the lighthouse.
+        assert_eq!(chosen[8..11], ["p2", "w3", "lighthouse"]);
+        // Three k and three j retrace the same three cells.
+        assert_eq!(
+            chosen[11..],
+            ["w3", "p2", "lighthouse", "p2", "w3", "lighthouse"]
+        );
     }
 }

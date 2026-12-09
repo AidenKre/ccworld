@@ -4,7 +4,8 @@
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
 
-use super::{Dir, Selection, nearest};
+use super::grid::nearest_at;
+use super::{Dir, Selection};
 use crate::model::types::{Activity, FleetView};
 
 #[cfg(test)]
@@ -37,12 +38,19 @@ impl Selection {
     /// Selects the lighthouse, or if it is selected goes back to the ship that was.
     pub fn toggle_lighthouse(&mut self) {
         self.lamp = !self.lamp;
+        self.goal = None;
+    }
+
+    /// Forgets the column `j` and `k` aim for, as any key but those two does.
+    pub fn forget_column(&mut self) {
+        self.goal = None;
     }
 
     /// Selects the ship `id`.
     pub(super) fn pick(&mut self, id: &str) {
         self.id = Some(id.to_owned());
         self.lamp = false;
+        self.goal = None;
     }
 
     /// [`Selection::step_dir`] over a picture whose lighthouse is the cell at `lamp`. With two
@@ -87,10 +95,18 @@ impl Selection {
             }
             return;
         };
-        match nearest(from, dir, &points) {
+        let vertical = matches!(dir, Dir::Up | Dir::Down);
+        let goal = if vertical {
+            self.goal.unwrap_or(points[from].0)
+        } else {
+            points[from].0
+        };
+        match nearest_at(from, dir, &points, goal) {
             Some(to) if Some(to) == lamp_at => self.lamp = true,
             Some(to) => self.pick(&ships[to].0),
             None => {}
         }
+        // After the move, which clears it: a run of `j` and `k` keeps aiming for its first column.
+        self.goal = vertical.then_some(goal);
     }
 }

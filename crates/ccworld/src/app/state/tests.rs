@@ -167,8 +167,9 @@ fn j_k_and_arrows_move_by_drawn_position() {
         // b lies in the first row, a in the second with the lighthouse, c in the third.
         (Key::Char('j'), Some("c")),
         (Key::Down, Some("b")),
-        (Key::Char('j'), None),
-        (Key::Char('l'), Some("a")),
+        // The run began on a, so j aims for a's column and does not stop on the lighthouse.
+        (Key::Char('j'), Some("a")),
+        (Key::Char('l'), None),
         (Key::Char('k'), Some("b")),
         (Key::Up, Some("c")),
     ];
@@ -186,6 +187,21 @@ fn j_k_and_arrows_move_by_drawn_position() {
     }
     assert_eq!(term.switches, Vec::<u32>::new());
     assert!(!app.quit_requested());
+}
+
+#[test]
+fn a_key_that_is_not_j_or_k_makes_the_next_j_aim_for_the_ship_it_stands_on() {
+    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), None)] {
+        let dir = TempDir::new("app-goal");
+        let mut app = app(&dir.path().join("names.json"));
+        let mut term = term();
+        select(&mut app, "a");
+        press(&mut app, &mut term, &[Key::Char('k')]);
+        assert_eq!(app.selection.get(), Some("b"));
+        press(&mut app, &mut term, between.as_slice());
+        press(&mut app, &mut term, &[Key::Char('j')]);
+        assert_eq!(app.selection.get(), want, "{between:?}");
+    }
 }
 
 #[test]
