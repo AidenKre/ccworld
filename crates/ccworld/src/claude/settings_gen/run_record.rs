@@ -130,7 +130,8 @@ pub fn approval_saved(state_dir: &Path, directory: &Path, now_ms: u64, probe: St
 
 /// For the exit of the process `pid`: if it owns the record, removes the record and takes the
 /// approval out of every rule file it had cleared, however new, but those in `spare`, which
-/// are not opened. Otherwise does nothing and returns empty.
+/// are not opened; a file is spared by its path as written or, where both exist, as the same
+/// file by another spelling. Otherwise does nothing and returns empty.
 pub fn quit(state_dir: &Path, pid: u32, spare: &[PathBuf]) -> Vec<Expiry> {
     let Some(record) = read_record(state_dir).filter(|record| record.owner.pid == pid) else {
         return Vec::new();
@@ -141,12 +142,20 @@ pub fn quit(state_dir: &Path, pid: u32, spare: &[PathBuf]) -> Vec<Expiry> {
     record
         .cleared
         .into_iter()
-        .filter(|file| !spare.contains(file))
+        .filter(|file| !is_spared(file, spare))
         .map(|file| {
             let result = expire(&file);
             Expiry { file, result }
         })
         .collect()
+}
+
+/// Whether `file` is one of `spare`, by path or as the same file on disk.
+fn is_spared(file: &Path, spare: &[PathBuf]) -> bool {
+    let real = fs::canonicalize(file).ok();
+    spare
+        .iter()
+        .any(|s| s == file || real.is_some() && real == fs::canonicalize(s).ok())
 }
 
 /// Removes the approval from the rule file of each of `directories` not in `cleared`, adding

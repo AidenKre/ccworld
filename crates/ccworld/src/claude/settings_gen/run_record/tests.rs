@@ -318,3 +318,24 @@ fn a_quit_leaves_a_spared_rule_file_alone() {
     assert_eq!(world.record(), None, "the record still goes");
     assert!(world.approved(), "the approval is left where it was");
 }
+
+#[test]
+fn a_spared_rule_file_is_spared_under_another_spelling_of_its_path() {
+    let world = World::new();
+    // The same file through a link and through a `..`, as an owner may spell the directory.
+    let link = world.dir.path().join("link");
+    std::os::unix::fs::symlink(&world.keeper[0], &link).unwrap();
+    let dotted = world.dir.path().join("keeper/../keeper");
+    for spare in [rule_file(&link), rule_file(&dotted)] {
+        world.prepare(FIRST, NOW, &[FIRST]);
+        world.approve(NOW + 60_000);
+        let got = quit(world.state(), FIRST.pid, std::slice::from_ref(&spare));
+        assert!(got.is_empty(), "{}", spare.display());
+        assert!(world.approved(), "{}", spare.display());
+    }
+    // Another file is not spared by being named.
+    world.prepare(FIRST, NOW, &[FIRST]);
+    let other = world.dir.path().join("other/settings.local.json");
+    assert_eq!(quit(world.state(), FIRST.pid, &[other]).len(), 1);
+    assert!(!world.approved());
+}

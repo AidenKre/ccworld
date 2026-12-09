@@ -43,6 +43,7 @@ fn a_launcher_opens_the_keeper_away_from_the_caller() {
         exe: PathBuf::from("/opt/tools/ccworld"),
         open_tab: opens,
         focus_tab: focuses,
+        command_start: Arc::default(),
     };
     let profile = Profile::new(work);
     let answer = launcher.start(&profile, 1_700_000_000_000).recv().unwrap();

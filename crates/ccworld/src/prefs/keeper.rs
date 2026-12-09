@@ -18,9 +18,9 @@ const KEY: &str = "keeper";
 /// `base` with every usable field of the settings object `root` laid over it.
 ///
 /// `dir` and `session_file` must be absolute paths, `model` and `name` non-empty strings,
-/// `args` a list holding only strings, `command` such a list of which the first, the program,
-/// is not empty, and `safety` a boolean; anything else leaves the field
-/// of `base`. A usable `dir` that is not the directory of `base` also drops the notes file,
+/// `args` a list holding only strings and `safety` a boolean; anything else leaves the field
+/// of `base`. A `command` is a list of strings of which the first, the program, is not empty;
+/// any other value is kept as an error with its reason, never dropped. A usable `dir` that is not the directory of `base` also drops the notes file,
 /// which belongs there.
 pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
     let mut profile = base.clone();
@@ -60,28 +60,35 @@ pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
     {
         profile.session_file = Some(file.to_path_buf());
     }
-    // One bad element spoils the command too: dropping one could make an option the program.
-    let command: Option<Vec<String>> =
-        keeper
-            .get("command")
-            .and_then(Value::as_array)
-            .and_then(|all| {
-                all.iter()
-                    .map(|arg| {
-                        arg.as_str()
-                            .filter(|a| !a.contains('\0'))
-                            .map(str::to_string)
-                    })
-                    .collect()
-            });
-    if let Some(command) = command.filter(|c| c.first().is_some_and(|program| !program.is_empty()))
-    {
-        profile.command = Some(command);
+    // A `command` that cannot be used is kept as its reason: dropping it would let the key
+    // start ccworld's own launch, which the owner did not ask for.
+    if let Some(value) = keeper.get("command") {
+        profile.command = Some(read_command(value));
     }
     if let Some(safety) = keeper.get("safety").and_then(Value::as_bool) {
         profile.safety = safety;
     }
     profile
+}
+
+/// The `command` value as a program and its arguments, or why it is not one. One bad element
+/// spoils the list: dropping one could make an option the program.
+fn read_command(value: &Value) -> Result<Vec<String>, String> {
+    let all = value.as_array().ok_or("it is not a list of strings")?;
+    let words: Vec<String> = all
+        .iter()
+        .map(|arg| {
+            arg.as_str()
+                .filter(|a| !a.contains('\0'))
+                .map(str::to_string)
+        })
+        .collect::<Option<_>>()
+        .ok_or("an element is not a string without a NUL")?;
+    match words.first() {
+        None => Err("the list is empty".to_string()),
+        Some(program) if program.is_empty() => Err("the program, the first, is empty".to_string()),
+        Some(_) => Ok(words),
+    }
 }
 
 /// Writes into the settings object `root` the fields of `after` that differ from `before`. An

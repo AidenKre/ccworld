@@ -130,3 +130,36 @@ fn without_a_command_the_keeper_key_still_asks_for_a_tab() {
     assert!(last_frame_shows(&shared, &unsupported));
     assert!(!out.exists());
 }
+
+#[test]
+fn a_command_that_cannot_be_used_is_said_so_and_nothing_is_started() {
+    for (command, why) in [
+        (r"[]", "the list is empty"),
+        (r#"["", "x"]"#, "the program, the first, is empty"),
+        (
+            r#"["/srv/start", 1]"#,
+            "an element is not a string without a NUL",
+        ),
+        (r#""/srv/start""#, "it is not a list of strings"),
+    ] {
+        let (w, _start, out) = keeper_world(|_, _| format!(r#","command":{command}"#));
+        let shared = press_o_until(&w, &ANSWERS);
+        let want = format!("keeper not opened: keeper command in settings is invalid: {why}");
+        assert!(last_frame_shows(&shared, &want), "{command}");
+        assert!(!w.dir.path().join(".config/ccworld/keeper").exists());
+        assert!(!w.state().join("keeper-settings.json").exists());
+        assert!(!out.exists());
+    }
+}
+
+#[test]
+fn a_command_without_a_dir_says_to_name_one() {
+    let w = World::new();
+    let start = w.dir.write("bin/start", RECORDER);
+    fs::set_permissions(&start, fs::Permissions::from_mode(0o755)).unwrap();
+    let settings = format!(r#"{{"keeper":{{"command":["{}"]}}}}"#, start.display());
+    w.dir.write(".config/ccworld/settings.json", &settings);
+    let shared = press_o_until(&w, &ANSWERS);
+    assert!(last_frame_shows(&shared, "directory does not exist"));
+    assert!(!w.dir.path().join(".config/ccworld/keeper").exists());
+}

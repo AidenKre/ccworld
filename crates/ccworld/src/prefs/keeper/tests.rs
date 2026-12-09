@@ -308,28 +308,34 @@ fn settings_name_a_keeper_command_only_as_a_list_of_strings_with_a_program() {
         let path = dir.write("s.json", json);
         PrefsFile::load(path).keeper(&builtin()).command
     };
-    let want = Some(vec![
+    let want = Some(Ok(vec![
         "/srv/start".to_string(),
         "-x".to_string(),
         String::new(),
-    ]);
+    ]));
     assert_eq!(
         given(r#"{"keeper":{"command":["/srv/start","-x",""]}}"#),
         want
     );
     assert_eq!(given(r#"{"keeper":{}}"#), None);
-    for bad in [
-        r#""/srv/start -x""#,
-        "[]",
-        r#"[""]"#,
-        r#"["", "x"]"#,
-        r#"["/srv/start", 1]"#,
-        r#"["/srv/start", null]"#,
-        r#"["/srv/start\u0000x"]"#,
-        "{}",
+    let list = "it is not a list of strings";
+    let element = "an element is not a string without a NUL";
+    let program = "the program, the first, is empty";
+    // A command that cannot be used stays a command, with the reason, so the key can refuse.
+    for (bad, why) in [
+        (r#""/srv/start -x""#, list),
+        ("{}", list),
+        ("null", list),
+        ("7", list),
+        ("[]", "the list is empty"),
+        (r#"[""]"#, program),
+        (r#"["", "x"]"#, program),
+        (r#"["/srv/start", 1]"#, element),
+        (r#"["/srv/start", null]"#, element),
+        (r#"["/srv/start\u0000x"]"#, element),
     ] {
         let json = format!(r#"{{"keeper":{{"command":{bad}}}}}"#);
-        assert_eq!(given(&json), None, "{bad}");
+        assert_eq!(given(&json), Some(Err(why.to_string())), "{bad}");
     }
 }
 

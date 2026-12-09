@@ -24,8 +24,21 @@ file of a directory whose profile now has a command, which it spares). `safety`,
 and `args` are ignored.
 
 The command comes only from the settings file in the owner's configuration directory, which
-ccworld never writes `command` to. A program that is not found, or a directory that does not
-exist, is a plain refusal with nothing run.
+ccworld never writes `command` to. An absolute program is used as it is, with or without a `PATH`;
+any other name is looked up on `PATH`. A program that is not found, or a directory that does not
+exist, is a plain refusal with nothing run. The directory is the profile's `dir`; a command never
+creates ccworld's built-in one, so without a `dir` of its own the refusal says to set one.
+
+A `command` key that cannot be used (not a list, not strings, empty, or an empty program) is
+never dropped: the press refuses with `keeper command in settings is invalid: <why>` and starts,
+writes and edits nothing, so that it can never turn into ccworld's own launch. Only a profile
+with no `command` key at all launches as before.
+
+After a start the key refuses a further start for 10 seconds (`COMMAND_WINDOW_MS`), with a
+message that says how long is left, so a held key or a quick second press starts one process.
+Ten seconds is long enough for a command to open its tab and write its session file, and short
+enough to try again soon after one that failed. The window is not ended by the process exiting:
+ccworld does not wait for it. It is kept in the running ccworld, not in a file.
 
 ## Alternatives
 
@@ -34,6 +47,8 @@ exist, is a plain refusal with nothing run.
 
 ## Consequences
 
-A press before the command's keeper has written its session file runs the command again: ccworld
-keeps no record to tell. Whoever can write the settings file can run a program as the owner, as
-they could from a shell start file. `dir` must exist: nothing makes it.
+A press after the window but before the command's keeper has written its session file runs the
+command again: ccworld keeps no record to tell. At quit, a rule file is spared by its path or as
+the same file by another spelling (`canonicalize`). Whoever can write the settings file can run a program as the owner, as
+they could from a shell start file. `dir` must exist: nothing makes it. A damaged settings file, which says nothing of a `command`,
+is as it always was: the built-in profile.

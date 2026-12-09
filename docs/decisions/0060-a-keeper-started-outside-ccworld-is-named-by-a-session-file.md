@@ -20,8 +20,13 @@ list does not. A live adopted keeper takes the place before the launch record's.
 Alive is decided as for every session: the session file's pid, through `procs::probe_starts`
 and `procs::alive`, so a reused pid does not count. The file is read again at each keeper
 key press and at each refresh of the session directory, and nothing is cached across them. A
-missing, blank, unreadable or unfit file, or an id that is not alive, is no adopted keeper and
-no error.
+missing, blank, unreadable, not UTF-8, unfit or longer than 4096 bytes file, or an id that is
+not alive, is no adopted keeper and no error. A link to the file is followed.
+
+When the file names a session and the process probe cannot run (no `ps`, or it fails), whether
+that session lives is unknown, and the keeper key refuses with a plain message and starts
+nothing, as `status` does: a second keeper, or the command (0061) run again, would be worse than
+no answer.
 
 The keeper key for an adopted keeper only focuses the window that carries the user variable
 `ccworld_keeper`, whoever started it (`ccworld_term::focus_marked`), and writes no launch record

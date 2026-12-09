@@ -9,6 +9,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use ccworld_term::{OpenArgs, Terminal, find_program};
@@ -251,6 +252,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         exe: ctx.exe.clone(),
         open_tab: ccworld_term::open_or_focus,
         focus_tab: ccworld_term::focus_marked,
+        command_start: Arc::default(),
     };
     let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
