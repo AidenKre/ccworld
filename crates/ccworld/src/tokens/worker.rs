@@ -91,6 +91,16 @@ impl Timing {
     }
 }
 
+/// How many passes in a row could not run after one more: a failed pass, or one that found the
+/// lock busy (no `progress`), adds one, and a pass that read resets the count.
+fn failures_after(failures: u32, failed: bool, progress: Option<Progress>) -> u32 {
+    if failed || progress.is_none() {
+        failures.saturating_add(1)
+    } else {
+        0
+    }
+}
+
 /// What starts the thread.
 pub struct Worker {
     /// Where the transcripts and the history are.
@@ -222,11 +232,7 @@ impl Worker {
                 progress: collector.progress_now(),
                 changed: true,
             });
-            failures = if failed || pass.progress.is_none() {
-                failures.saturating_add(1)
-            } else {
-                0
-            };
+            failures = failures_after(failures, failed, pass.progress);
             pending |= pass.changed || pass.progress.is_some_and(|p| Some(p) != progress);
             progress = pass.progress.or(progress);
             let due = sent_at.is_none_or(|at| at.elapsed() >= self.timing.send_every);
