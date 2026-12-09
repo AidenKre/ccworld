@@ -82,6 +82,14 @@ fn permission_question_and_error_keep_their_words() {
     };
     assert_eq!(label(error), "api error");
     assert_eq!(label(Activity::Working), "api cold 158k");
+    // A plan limit is told as it is, never as a cold cache.
+    let limited = Activity::Limited {
+        resets_at_s: NOW_MS / 1000 + 3_600,
+        since_ms: NOW_MS - MIN,
+    };
+    let said = label(limited);
+    assert!(!said.contains("cold"), "{said}");
+    assert!(said.starts_with("api "), "{said}");
 }
 
 #[test]

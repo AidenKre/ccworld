@@ -252,7 +252,7 @@ pub fn apply_line(
     match members.raw("type").and_then(plain_string) {
         Some("assistant") => apply_assistant(f, line, ts, now_ms, last_id),
         Some("user") => {
-            if let Some(ts) = ts.filter(|_| members.raw("isSidechain") != Some("true")) {
+            if let Some(ts) = ts.filter(|_| cache::sends_request(line, &members)) {
                 cache::note_user(f, ts);
             }
             if let Some(ts) = ts
@@ -344,6 +344,7 @@ fn apply_assistant(
         if let Some(ts) = ts {
             f.api_error = Some(api_error(&v, ts));
         }
+        cache::note_failure(f);
         return;
     }
     let Some(msg) = v.get("message") else {

@@ -357,6 +357,7 @@ fn the_cache_clock_needs_both_the_last_request_and_a_known_life() {
         sent_ms: 1_000,
         reply_ms: 4_000,
         tokens: 158_000,
+        before_ms: 1_000,
     };
     let mut facts = TranscriptFacts {
         last_request: Some(request),

@@ -84,10 +84,11 @@ fn the_life_is_read_from_the_breakdown_alone() {
     let v = |s: &str| ccworld_json::parse(s).unwrap();
     assert_eq!(life_ms(&v(&wrote(9, 0, 9, 0))), Some(3_600_000));
     assert_eq!(life_ms(&v(&wrote(9, 0, 0, 9))), Some(300_000));
-    // A reply that wrote both is read by the one it wrote more of; a tie is the hour.
-    assert_eq!(life_ms(&v(&wrote(9, 0, 4, 5))), Some(300_000));
+    // Any hour-cache write is the hour, whatever else was written beside it.
+    assert_eq!(life_ms(&v(&wrote(9, 0, 4, 5))), Some(3_600_000));
     assert_eq!(life_ms(&v(&wrote(9, 0, 5, 4))), Some(3_600_000));
     assert_eq!(life_ms(&v(&wrote(9, 0, 5, 5))), Some(3_600_000));
+    assert_eq!(life_ms(&v(&wrote(9_001, 0, 1, 9_000))), Some(3_600_000));
     assert_eq!(life_ms(&v(&wrote(0, 9, 0, 0))), None);
     assert_eq!(life_ms(&v("{}")), None);
 }
@@ -115,12 +116,118 @@ fn a_prompt_after_the_last_reply_restarts_the_clock_while_its_request_runs() {
         (r.sent_ms, r.reply_ms, r.tokens),
         (ms(100), ms(14), 158_003)
     );
-    // A request that failed, with no reply, was still sent.
+    // A request that failed, with no reply, refreshed nothing: the clock goes back.
     let failed = facts(&[
         prompt(10, ""),
         reply("m1", &wrote(2_000, 156_000, 2_000, 0), 14),
         prompt(100, ""),
         error_line(101, r#","error":"server_error","apiErrorStatus":500"#),
     ]);
-    assert_eq!(failed.last_request.unwrap().sent_ms, ms(100));
+    assert_eq!(failed.last_request.unwrap().sent_ms, ms(10));
+}
+
+#[test]
+fn a_small_five_minute_tail_after_a_large_read_is_five_minutes_and_a_one_hour_write_beside_it_is_the_hour()
+ {
+    let v = |s: &str| ccworld_json::parse(s).unwrap();
+    assert_eq!(
+        life_ms(&v(&wrote(40, 150_000, 0, 40))),
+        Some(300_000),
+        "no hour write: the five-minute cache is what it has"
+    );
+    assert_eq!(
+        life_ms(&v(&wrote(2_040, 150_000, 2_000, 40))),
+        Some(3_600_000)
+    );
+}
+
+/// The facts after a prompt and its reply, then `lines`: the clock of the first request.
+fn after_reply(lines: &[String]) -> TranscriptFacts {
+    let mut all = vec![
+        prompt(10, ""),
+        reply("m1", &wrote(2_000, 156_000, 2_000, 0), 14),
+    ];
+    all.extend_from_slice(lines);
+    facts(&all)
+}
+
+#[test]
+fn a_meta_line_does_not_restart_the_clock() {
+    let f = after_reply(&[prompt(100, r#","isMeta":true"#)]);
+    assert_eq!(f.last_request.unwrap().sent_ms, ms(10));
+}
+
+#[test]
+fn a_compaction_summary_line_does_not_restart_the_clock() {
+    let f = after_reply(&[prompt(100, r#","isCompactSummary":true"#)]);
+    assert_eq!(f.last_request.unwrap().sent_ms, ms(10));
+}
+
+#[test]
+fn an_interrupt_line_does_not_restart_the_clock() {
+    let text = r#"[{"type":"text","text":"[Request interrupted by user for tool use]"}]"#;
+    for line in [
+        user(r#""[Request interrupted by user]""#, 100, ""),
+        user(text, 101, ""),
+    ] {
+        assert_eq!(after_reply(&[line]).last_request.unwrap().sent_ms, ms(10));
+    }
+    let pad = "z".repeat(100 * 1024);
+    let big = user(
+        &format!(r#""{pad} [Request interrupted by user]""#),
+        102,
+        "",
+    );
+    assert!(big.len() > BIG_USER_LINE);
+    assert_eq!(after_reply(&[big]).last_request.unwrap().sent_ms, ms(10));
+}
+
+#[test]
+fn the_output_of_a_local_command_does_not_restart_the_clock() {
+    let out = r#""<local-command-stdout>Compacted</local-command-stdout>""#;
+    let err = r#""<local-command-stderr>no</local-command-stderr>""#;
+    for line in [user(out, 100, ""), user(err, 101, "")] {
+        assert_eq!(after_reply(&[line]).last_request.unwrap().sent_ms, ms(10));
+    }
+}
+
+#[test]
+fn a_real_prompt_and_a_tool_result_still_restart_the_clock_big_or_not() {
+    let pad = "z".repeat(100 * 1024);
+    let big = user(&format!(r#""{pad}""#), 100, "");
+    assert!(big.len() > BIG_USER_LINE);
+    assert_eq!(after_reply(&[big]).last_request.unwrap().sent_ms, ms(100));
+    assert_eq!(
+        after_reply(&[prompt(100, "")])
+            .last_request
+            .unwrap()
+            .sent_ms,
+        ms(100)
+    );
+    // A result that quotes the interrupt text is still a result: a request follows it.
+    let quoting = user(
+        r#"[{"tool_use_id":"t1","type":"tool_result","content":"[Request interrupted by user]"}]"#,
+        101,
+        r#","toolUseResult":{"stdout":"x"}"#,
+    );
+    assert_eq!(
+        after_reply(&[quoting]).last_request.unwrap().sent_ms,
+        ms(101)
+    );
+}
+
+#[test]
+fn an_error_after_a_prompt_gives_the_clock_back_once_and_only_for_that_prompt() {
+    let err = error_line(101, r#","error":"rate_limit""#);
+    let f = after_reply(&[prompt(100, ""), err.clone()]);
+    assert_eq!(f.last_request.unwrap().sent_ms, ms(10));
+    // A second prompt that works restarts it, and an error with no prompt before it changes
+    // nothing.
+    let g = after_reply(&[prompt(100, ""), err.clone(), prompt(200, "")]);
+    assert_eq!(g.last_request.unwrap().sent_ms, ms(200));
+    let h = after_reply(&[err]);
+    assert_eq!(h.last_request.unwrap().sent_ms, ms(10));
+    // Two prompts before the error: both failed with it.
+    let i = after_reply(&[prompt(100, ""), prompt(110, ""), error_line(111, "")]);
+    assert_eq!(i.last_request.unwrap().sent_ms, ms(10));
 }

@@ -153,6 +153,14 @@ fn sized(make: &dyn Fn(&str) -> String, rest: &str, len: usize) -> String {
     line
 }
 
+/// What marks a `user` line that sends no request.
+const QUIET: [&str; 4] = [
+    r#""isSidechain":true"#,
+    r#""isMeta":true"#,
+    r#""isCompactSummary":true"#,
+    "[Request interrupted",
+];
+
 type Make<'a> = &'a dyn Fn(&str) -> String;
 
 #[test]
@@ -198,8 +206,9 @@ fn results_are_the_same_on_both_sides_of_the_big_line_size() {
             let want = TranscriptFacts {
                 last_line_ms: Some(ms(20)),
                 last_unblock_ms: answered.then(|| ms(20)),
-                // A subagent's line does not send the main thread's next request.
-                last_user_ms: (!line.contains(r#""isSidechain":true"#)).then(|| ms(20)),
+                // Only a prompt or a result of the main thread sends the next request, not a
+                // subagent's line, a meta or summary line, or an interrupt.
+                last_user_ms: (!QUIET.iter().any(|m| line.contains(m))).then(|| ms(20)),
                 ..TranscriptFacts::default()
             };
             assert_eq!(run(&[line], ms(30)), want, "{len} {rest}");
@@ -227,6 +236,7 @@ fn other_line_types_read_the_same_past_the_big_line_size() {
                 sent_ms: ms(20),
                 reply_ms: ms(20),
                 tokens: 6,
+                before_ms: ms(20),
             }),
             ..TranscriptFacts::default()
         };

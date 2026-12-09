@@ -76,3 +76,83 @@ fn the_words_round_minutes_up_and_tokens_down() {
     };
     assert_eq!(label_text(&last), "cold in 1m");
 }
+
+fn session(cache: Option<CacheClock>) -> Session {
+    Session {
+        id: "a".into(),
+        pid: 1,
+        cwd: "x".into(),
+        name: "api".into(),
+        activity: crate::model::types::Activity::Working,
+        model: None,
+        branch: None,
+        context: None,
+        tokens_per_sec: 0,
+        subagents: 0,
+        turn_started_ms: None,
+        doing: None,
+        usage_share_pct: None,
+        hooks_seen: true,
+        compaction: None,
+        cache,
+    }
+}
+
+fn placed(ship_idx: usize) -> Placed {
+    use crate::world::effects::ShipFx;
+    use crate::world::fleet_draw::ShipDraw;
+    use crate::world::ship::{Rig, Sails, ShipLook};
+    Placed {
+        ship_idx,
+        label_above: false,
+        draw: ShipDraw {
+            look: ShipLook {
+                rig: Rig::Brig,
+                sails: Sails::Set,
+                ports_lit: 0,
+                ports_red: false,
+                flag: None,
+                masthead: None,
+                seed: 1,
+            },
+            x: 0,
+            y: 0,
+            mirror: false,
+            wake: false,
+            cable: false,
+            phase: 0,
+            key: 1,
+            fx: ShipFx::default(),
+        },
+    }
+}
+
+#[test]
+fn chill_sets_each_ships_crystal_from_its_own_cache() {
+    let at = |left: u64| {
+        Some(CacheClock {
+            sent_ms: 5_000_000 + left - HOUR,
+            lifetime_ms: HOUR,
+            tokens: 158_000,
+        })
+    };
+    let mut view = FleetView {
+        ships: vec![
+            session(at(30 * MIN)),
+            session(at(5 * MIN)),
+            session(at(0)),
+            session(None),
+        ],
+        ..FleetView::default()
+    };
+    let mut ships: Vec<Placed> = (0..4).map(placed).collect();
+    // The last one points past the sessions: it has no cache, so it is bare.
+    ships.push(placed(9));
+    chill(&mut ships, &view, 5_000_000);
+    let amounts: Vec<u16> = ships.iter().map(|p| p.draw.fx.cold).collect();
+    assert_eq!(amounts, [0, 128, FULL, 0, 0]);
+    // A ship that was frozen and whose cache is warm again thaws.
+    view.ships[2] = session(at(30 * MIN));
+    chill(&mut ships, &view, 5_000_000);
+    assert_eq!(ships[2].draw.fx.cold, 0);
+}
