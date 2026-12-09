@@ -137,3 +137,27 @@ the lines being user lines.
 The ids add to the process's resident memory, as flagged when this was planned: ccworld's
 own figure in CONSTRAINTS.md (26.5 MB) will grow by up to the ledger and one chunk for a
 history of this size, and is not changed here.
+
+## Addendum: ranges (#201)
+
+`tokens::range::query` sums the history for the table and the keeper's summary, and is pure.
+
+- **Steps.** Thirty, in order: 1 h to 12 h, 15, 18, 21 and 24 h, 2 d to 7 d, 2, 3 and 4 weeks,
+  2, 3, 6 and 12 months as 60, 90, 180 and 365 days, and all. The default is 5 h. A `Range` is
+  an index into that list, so a step that does not exist cannot be made, and `[` and `]` stop
+  at the ends.
+- **Hourly ranges** (up to 7 days) sum hourly totals from the start of the current hour less
+  the range's hours: `1h` is the current, partly gone hour and the one before it, so just
+  after the hour it shows a little more than an hour. The label says `1h`; the table may say
+  since when. Seven days is 168 hours before the current one, inside the 8 days kept hourly.
+- **Longer ranges** sum the day totals from the local day `n - 1` days before today, and the
+  hourly totals from that local midnight on: folding happens only once a pass has read every
+  file, so a day can still be partly in hours. The two are disjoint, so nothing counts twice.
+- **Shares** are integer thousandths, rounded to the nearest, and empty (`None`, not 0) when
+  there is nothing to divide: no output in the range for a share, no counted request for the
+  cold share. Rows with all-zero totals are left out; ended sessions and the keeper are in;
+  rows are most output first, then by session id; the total row is the sum of the rows.
+- **How far back.** `covers_from_s` is the history's earliest instant; `short` says the range
+  begins before it, never for `all`.
+- **The time zone** is asked three times at most, however many buckets there are (today,
+  the range's first midnight, the earliest day), since the caller's answer may run `date`.
