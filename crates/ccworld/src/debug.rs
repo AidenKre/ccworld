@@ -130,7 +130,8 @@ impl Guard {
 
     /// Writes the `quit` event with its reason, then ends the log.
     pub fn finish(self, reason: &str) {
-        self.log(Level::Info, "app", "quit", vec![field("reason", reason)]);
+        let fields = vec![field("reason", reason)];
+        self.logger.log_urgent(Level::Info, "app", "quit", fields);
     }
 }
 

@@ -237,7 +237,8 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         }
     };
     if let Some(log) = &debug_log {
-        // After the terminal's own hook, so a panic is written first and then passed on to it.
+        // After the hook `ccworld_term::open` installed, so a panic is written first and then
+        // passed on to that one, which puts the screen back.
         debug::install_panic_hook(log.logger());
         let level = log.logger().level();
         debug_cmd::startup(log, &paths, term.as_ref(), level);

@@ -64,3 +64,33 @@ fn a_broken_line_is_shown_as_it_is_and_an_empty_directory_has_no_tail() {
     assert_eq!(lines[0], "garbage");
     assert_eq!(lines.len(), 2);
 }
+
+#[test]
+fn a_line_cut_in_the_middle_of_a_character_costs_only_that_line() {
+    let dir = TempDir::new("inspect-utf8");
+    let mut body = format!("{}\n", event(1000)).into_bytes();
+    body.extend_from_slice(b"cut \xE2\x82\n");
+    body.extend_from_slice(format!("{}\n", event(3000)).as_bytes());
+    fs::write(dir.path().join(file_name(100, 0)), body).unwrap();
+    let lines = tail(dir.path(), 10);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines[0], "     1.000s INFO   a  e1000");
+    assert_eq!(lines[1], "cut \u{FFFD}");
+    assert_eq!(lines[2], "     3.000s INFO   a  e3000");
+}
+
+#[test]
+fn no_line_reaches_the_screen_with_a_control_character_in_it() {
+    let dir = TempDir::new("inspect-escapes");
+    let ours = r#"{"t_ms":1,"level":"info","area":"a","event":"e","fields":{"x":"red\u001b[31m\r\nnext\u009b\tend"}}"#;
+    put(
+        dir.path(),
+        100,
+        0,
+        &format!("{ours}\nforeign \u{1b}[2J\u{7}line\n"),
+    );
+    let lines = tail(dir.path(), 10);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0], "     0.001s INFO   a  e  x=red?[31m??next?\tend");
+    assert_eq!(lines[1], "foreign ?[2J?line");
+}

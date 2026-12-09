@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use super::files::list;
-use super::line::readable;
-use crate::sys::read_capped;
+use super::line::{printable, readable};
+use crate::sys::read_capped_bytes;
 
 /// The most bytes read from one log file; the writer's cap is far below it.
 const READ_CAP: u64 = 16 << 20;
@@ -19,19 +19,28 @@ pub fn path_report(dir: &Path) -> String {
     format!("directory: {}\nnewest: {newest}", dir.display())
 }
 
-/// The last `count` lines of the log in `dir`, oldest first and readable, going back through
-/// older files when the newest has too few. A file that cannot be read is skipped.
+/// The last `count` lines of the log in `dir`, oldest first, readable and safe to print (no
+/// control characters but tabs), going back through older files when the newest has too few. A
+/// file that cannot be read is skipped.
 pub fn tail(dir: &Path, count: usize) -> Vec<String> {
     let mut newest_first: Vec<String> = Vec::new();
     for path in list(dir).iter().rev() {
         if newest_first.len() >= count {
             break;
         }
-        let Ok(Some(text)) = read_capped(path, READ_CAP) else {
+        let Ok(Some(bytes)) = read_capped_bytes(path, READ_CAP) else {
             continue;
         };
+        // A byte that is not text (a line cut in the middle of a character, say) spoils only
+        // its own line.
+        let text = String::from_utf8_lossy(&bytes);
         let missing = count - newest_first.len();
-        newest_first.extend(text.lines().rev().take(missing).map(readable));
+        newest_first.extend(
+            text.lines()
+                .rev()
+                .take(missing)
+                .map(|line| printable(&readable(line))),
+        );
     }
     newest_first.reverse();
     newest_first

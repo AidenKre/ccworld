@@ -26,7 +26,8 @@ fn is_log_name(name: &str) -> bool {
     })
 }
 
-/// The log files in `dir`, oldest first. A directory that cannot be read has none.
+/// The log files in `dir`, oldest first: regular files named like ours, so a directory or a
+/// link with such a name is neither read nor removed. A directory that cannot be read has none.
 pub fn list(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -34,6 +35,7 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .filter(|e| e.file_name().to_str().is_some_and(is_log_name))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.path())
         .collect();
     files.sort();
@@ -169,6 +171,31 @@ mod tests {
             ]
         );
         assert_eq!(names(&dir.path().join("missing")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn only_regular_files_are_counted_or_removed() {
+        use std::os::unix::fs::symlink;
+        let dir = TempDir::new("files-regular");
+        let old = file_name(10, 0);
+        fs::create_dir(dir.path().join(&old)).unwrap();
+        fs::write(dir.path().join("elsewhere.txt"), "mine").unwrap();
+        let link = file_name(20, 0);
+        symlink(dir.path().join("elsewhere.txt"), dir.path().join(&link)).unwrap();
+        for start in [100, 200, 300] {
+            fs::write(dir.path().join(file_name(start, 0)), "").unwrap();
+        }
+        Rotating::open(dir.path(), 400, 10, 3).unwrap();
+        assert_eq!(
+            names(dir.path()),
+            [file_name(200, 0), file_name(300, 0), file_name(400, 0)]
+        );
+        assert!(dir.path().join(&old).is_dir());
+        assert!(dir.path().join(&link).is_symlink());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("elsewhere.txt")).unwrap(),
+            "mine"
+        );
     }
 
     #[test]

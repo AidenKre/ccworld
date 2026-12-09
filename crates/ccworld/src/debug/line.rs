@@ -177,6 +177,15 @@ fn clean(value: Value, home: &str) -> Value {
     }
 }
 
+/// `text` safe to print on a terminal: every control character but the tab (an escape, a
+/// carriage return, a bell, the 8-bit controls) is shown as `?`, so a log line can never move
+/// the cursor, retitle the window or send the terminal a request.
+pub fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() && c != '\t' { '?' } else { c })
+        .collect()
+}
+
 /// A line as people read it: `  12.345s INFO  app  startup  key=value ...`. A line that is not
 /// one of ours is returned as it is.
 pub fn readable(line: &str) -> String {

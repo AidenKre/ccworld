@@ -43,8 +43,16 @@ public and the owner shares logs to get help, so what is written matters as much
 
 ## Consequences
 - A burst larger than the queue loses lines, and says how many.
-- A panic hook is installed after the terminal's own, so a panic is written first, then handed
-  to the terminal hook that puts the screen back.
+- A panic hook is installed after the one `ccworld_term::open` installs, so a panic is written
+  first, then handed to that hook, which puts the screen back. The panic line's message is cut
+  to 200 characters: a standard-library message can quote text the program was handling.
+- The last event of a run (`quit`) and the dropped count wait up to half a second for room in
+  a full queue instead of being dropped. If the writer cannot be told to stop in that time,
+  shutdown gives up on it and does not join its thread: every sender to the queue is alive
+  until the process ends, so the writer would never see the queue disconnect.
+- `debug tail` shows every control character except the tab as `?`, in our lines and in any
+  other line in the files, so a log can never drive the terminal it is printed on. Only
+  regular files named like ours are read, counted or pruned.
 - Every later event is a call site that must pass names and numbers; reviewing a new event
   means checking its fields against `debug::redact`, and each area has a privacy test.
 - Revisit if lines are lost in normal use, or if a field is needed that cannot be shortened.

@@ -109,6 +109,13 @@ impl Queue {
         }
     }
 
+    /// Queues `line` like [`Queue::deliver`] does, and counts it as lost if it did not get in.
+    pub fn offer_urgent(&self, line: String) {
+        if !self.deliver(Msg::Line(line)) {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     /// Queues a request that must not be lost, trying a full queue for about half a second.
     /// False when it did not get in.
     pub fn deliver(&self, mut msg: Msg) -> bool {
@@ -216,13 +223,23 @@ impl Logger {
         let worker = thread::Builder::new()
             .name(WRITER_THREAD.to_string())
             .spawn(move || write_all(&rx, files, &counters))?;
-        Ok(Logger {
+        Ok(Logger::assemble(
             queue,
-            level: settings.level,
+            worker,
+            settings.level,
+            settings.home.clone(),
+        ))
+    }
+
+    /// A logger over a queue and the thread that reads it.
+    fn assemble(queue: Queue, worker: JoinHandle<()>, level: Level, home: String) -> Logger {
+        Logger {
+            queue,
+            level,
             started: Instant::now(),
-            home: settings.home.clone(),
+            home,
             worker: Mutex::new(Some(worker)),
-        })
+        }
     }
 
     /// The noisiest level this log writes.
@@ -256,6 +273,23 @@ impl Logger {
             fields,
         };
         self.queue.offer(build(entry, &self.home));
+    }
+
+    /// Writes an event that must not be lost to a busy queue, as the last event of a run must
+    /// not: it waits for room for about half a second, and counts the line as lost only if
+    /// none came.
+    pub fn log_urgent(&self, level: Level, area: &str, event: &str, fields: Vec<(String, Value)>) {
+        if level > self.level {
+            return;
+        }
+        let entry = Entry {
+            t_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            level,
+            area,
+            event,
+            fields,
+        };
+        self.queue.offer_urgent(build(entry, &self.home));
     }
 
     /// How many lines have been lost so far.
@@ -308,9 +342,12 @@ impl Logger {
             };
             self.queue.deliver(Msg::Line(build(entry, &self.home)));
         }
-        self.queue.deliver(Msg::Stop);
-        // A writer that panicked has nothing more to say.
-        worker.join().ok();
+        // Every sender of the queue is still alive here (this logger's and a panic hook's), so a
+        // writer that was never told to stop would be waited on for ever.
+        if self.queue.deliver(Msg::Stop) {
+            // A writer that panicked has nothing more to say.
+            worker.join().ok();
+        }
     }
 }
 

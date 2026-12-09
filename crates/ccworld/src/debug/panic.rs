@@ -13,7 +13,7 @@ use super::redact::clip;
 use super::{Level, field};
 
 /// Most characters of a panic's message.
-const MESSAGE_CHARS: usize = 1000;
+const MESSAGE_CHARS: usize = 200;
 /// Most characters of a backtrace, apart from the message cap: its first frames are the panic
 /// machinery, so the part that matters comes late and needs room of its own.
 const BACKTRACE_CHARS: usize = 4000;

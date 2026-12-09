@@ -144,30 +144,87 @@ fn the_writer_writes_everything_queued_and_counts_what_the_disk_refuses() {
     assert!(counters.busy_ns.load(Ordering::Relaxed) > 0);
 }
 
+/// A logger whose writer reads nothing until the returned sender is dropped, so the queue
+/// holds exactly what was put in it.
+fn stalled(dir: &Path, capacity: usize) -> (Logger, mpsc::Sender<()>) {
+    let (queue, rx) = Queue::new(capacity);
+    let counters = queue.counters();
+    let files = Rotating::open(dir, 1_700_000_000, 1 << 20, 5).unwrap();
+    let (gate, wait) = mpsc::channel::<()>();
+    let worker = thread::spawn(move || {
+        wait.recv().ok();
+        write_all(&rx, files, &counters);
+    });
+    let log = Logger::assemble(queue, worker, Level::Info, "/work/ada".to_string());
+    (log, gate)
+}
+
 #[test]
 fn the_dropped_count_is_written_when_the_log_ends() {
     let dir = TempDir::new("logger-dropped");
-    let mut s = settings(dir.path());
-    s.queue = 1;
-    let log = Logger::start(&s).unwrap();
-    // The writer may take some of the burst, so only the count and the line must agree.
-    for _ in 0..2_000 {
+    let (log, gate) = stalled(dir.path(), 1);
+    // The writer reads nothing, so one line waits in the queue and the other ten are lost.
+    for _ in 0..11 {
         log.log_at(0, Level::Info, "a", "burst", Vec::new());
     }
-    let lost = log.dropped();
+    assert_eq!(log.dropped(), 10);
+    drop(gate);
     log.shutdown();
-    let final_line = lines(dir.path()).pop().unwrap();
-    let kept = lines(dir.path()).len() as u64;
-    if lost > 0 {
-        assert!(final_line.contains(r#""event":"dropped""#), "{final_line}");
-        assert!(
-            final_line.contains(&format!(r#""fields":{{"count":{lost}}}"#)),
-            "{final_line}"
-        );
-        assert_eq!(kept + lost, 2_001);
-    } else {
-        assert_eq!(kept, 2_000);
-    }
+    let written = lines(dir.path());
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert!(written[0].contains(r#""event":"burst""#), "{written:?}");
+    assert!(
+        written[1]
+            .ends_with(r#""level":"warn","area":"debug","event":"dropped","fields":{"count":10}}"#)
+    );
+}
+
+#[test]
+fn shutting_down_does_not_wait_for_a_writer_that_cannot_be_told_to_stop() {
+    let dir = TempDir::new("logger-stuck");
+    let (log, gate) = stalled(dir.path(), 1);
+    log.log_at(0, Level::Info, "a", "fills-the-queue", Vec::new());
+    let log = Arc::new(log);
+    let (done, finished) = mpsc::channel();
+    let ending = Arc::clone(&log);
+    thread::spawn(move || {
+        ending.shutdown();
+        done.send(()).ok();
+    });
+    let returned = finished.recv_timeout(Duration::from_secs(10));
+    drop(gate);
+    assert!(returned.is_ok(), "shutdown is still waiting on the writer");
+}
+
+#[test]
+fn the_last_event_waits_for_room_instead_of_being_dropped() {
+    let dir = TempDir::new("logger-urgent");
+    let (log, gate) = stalled(dir.path(), 1);
+    log.log_at(0, Level::Info, "a", "first", Vec::new());
+    let opening = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        drop(gate);
+    });
+    log.log_urgent(Level::Info, "app", "quit", vec![field("reason", "done")]);
+    opening.join().unwrap();
+    assert_eq!(log.dropped(), 0);
+    log.shutdown();
+    let written = lines(dir.path());
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert!(written[1].contains(r#""event":"quit""#), "{written:?}");
+}
+
+#[test]
+fn an_urgent_event_that_finds_no_room_is_counted_and_a_quiet_level_is_skipped() {
+    let dir = TempDir::new("logger-urgent-lost");
+    let (log, gate) = stalled(dir.path(), 1);
+    log.log_at(0, Level::Info, "a", "first", Vec::new());
+    log.log_urgent(Level::Trace, "a", "too-noisy", Vec::new());
+    assert_eq!(log.dropped(), 0);
+    log.log_urgent(Level::Info, "a", "no-room", Vec::new());
+    assert_eq!(log.dropped(), 1);
+    drop(gate);
+    log.shutdown();
 }
 
 #[test]

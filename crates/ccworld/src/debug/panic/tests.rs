@@ -134,3 +134,17 @@ fn a_panic_on_another_thread_is_written_too() {
     assert!(text(dir.path()).contains("hook-test-three"));
     log.shutdown();
 }
+
+#[test]
+fn a_panic_message_is_cut_to_two_hundred_characters() {
+    let dir = TempDir::new("panic-short");
+    let log = logger(dir.path());
+    record(&log, &"q".repeat(300), "", "");
+    let line = text(dir.path());
+    assert!(
+        line.contains(&format!("\"{}...\"", "q".repeat(200))),
+        "{line}"
+    );
+    assert!(!line.contains(&"q".repeat(201)));
+    log.shutdown();
+}
