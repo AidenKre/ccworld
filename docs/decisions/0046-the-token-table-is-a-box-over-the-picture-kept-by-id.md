@@ -47,4 +47,4 @@ open. The owner's limits apply: it never deletes a transcript and never touches 
 ## Consequences
 
 The table adds one frame-sized draw only while open; the benchmarks do not open it. The
-README's keys section names `u`; the hint on the bottom border is 99 cells and fits at 136.
+README's keys section names `u`; the hint on the bottom border is 100 cells and fits at 136.
