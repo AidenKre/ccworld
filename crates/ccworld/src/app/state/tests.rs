@@ -164,27 +164,44 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // The ships lie at a (225, 72), b (125, 47) and c (125, 100); a press with nothing
-        // further that way wraps to the far side.
-        (Key::Char('j'), "c"),
-        (Key::Down, "b"),
-        (Key::Char('l'), "a"),
-        (Key::Char('k'), "b"),
-        (Key::Up, "c"),
+        // b lies in the first row, a in the second with the lighthouse, c in the third.
+        (Key::Char('j'), Some("c")),
+        (Key::Down, Some("b")),
+        // The run began on a, so j aims for a's column and does not stop on the lighthouse.
+        (Key::Char('j'), Some("a")),
+        (Key::Char('l'), None),
+        (Key::Char('k'), Some("b")),
+        (Key::Up, Some("c")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
-        expected.step_dir(
+        expected.walk(
             dir_of(key).unwrap(),
-            app.composer.positions(),
+            app.composer.berths(),
             app.composer.unberthed(),
+            app.composer.lighthouse().unwrap(),
         );
         press(&mut app, &mut term, &[key]);
-        assert_eq!(app.selection.get(), Some(want), "{key:?}");
+        assert_eq!(app.selection.get(), want, "{key:?}");
         assert_eq!(app.selection, expected, "{key:?}");
     }
     assert_eq!(term.switches, Vec::<u32>::new());
     assert!(!app.quit_requested());
+}
+
+#[test]
+fn a_key_that_is_not_j_or_k_makes_the_next_j_aim_for_the_ship_it_stands_on() {
+    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), None)] {
+        let dir = TempDir::new("app-goal");
+        let mut app = app(&dir.path().join("names.json"));
+        let mut term = term();
+        select(&mut app, "a");
+        press(&mut app, &mut term, &[Key::Char('k')]);
+        assert_eq!(app.selection.get(), Some("b"));
+        press(&mut app, &mut term, between.as_slice());
+        press(&mut app, &mut term, &[Key::Char('j')]);
+        assert_eq!(app.selection.get(), want, "{between:?}");
+    }
 }
 
 #[test]

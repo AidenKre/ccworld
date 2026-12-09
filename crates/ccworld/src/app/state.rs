@@ -275,14 +275,14 @@ impl App {
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
             // No lamp means no frame yet, so there is nothing to walk over.
-            // The walk never reaches the lighthouse, only leaves it.
             if let Some(lamp) = self.composer.lighthouse() {
-                let ships = self.composer.positions();
+                let ships = self.composer.berths();
                 self.selection
                     .walk(dir, ships, self.composer.unberthed(), lamp);
             }
             return;
         }
+        self.selection.forget_column();
         let selected = self.selection.get().map(str::to_owned);
         match key {
             Key::Char('q') | Key::CtrlC => self.quit = true,

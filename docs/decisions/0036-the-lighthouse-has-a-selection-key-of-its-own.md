@@ -1,7 +1,7 @@
 # 0036. The lighthouse is selected by a key of its own, not by the walk
 
 Date: 2026-12-07
-Status: accepted
+Status: accepted; that a walk key never ends on the lighthouse is superseded by 0041
 
 ## Context
 

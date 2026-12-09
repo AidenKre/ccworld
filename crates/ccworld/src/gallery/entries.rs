@@ -24,6 +24,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::scene::entries());
     all.extend(super::scene_reference::entries());
     all.extend(super::compose::entries());
+    all.extend(super::grid_walk::entries());
     all.extend(super::ice::entries());
     all.extend(super::frost::entries());
     all.extend(super::sweep::entries());
@@ -73,6 +74,7 @@ mod tests {
                 "scene-vs-reference",
                 "frame-states",
                 "frame-selection",
+                "grid-walk",
                 "sea-ice",
                 "ice-follows-setting",
                 "freeze-over",

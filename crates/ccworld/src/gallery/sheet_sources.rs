@@ -108,6 +108,11 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
         ],
         "frame-states" => &["gallery/compose.rs:states", COMPOSE, RASTER],
         "frame-selection" => &["gallery/compose.rs:selection", COMPOSE, RASTER],
+        "grid-walk" => &[
+            "gallery/grid_walk.rs:walk_frames",
+            COMPOSE,
+            "ui/select/grid.rs",
+        ],
         "sea-ice" => &[
             "gallery/ice.rs:climb_and_thaw",
             "world/ice.rs",

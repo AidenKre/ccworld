@@ -10,8 +10,8 @@ use ccworld_term::tty::LEAVE;
 
 use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
 
-/// The three ships of the walking stories, selected from the first.
-const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
+/// What the walking stories can select: three ships and the lighthouse.
+const NAMES: [&str; 4] = ["harbour", "lantern", "anchorage", "lighthouse"];
 
 /// A world with `lantern` idle and the other two working, ten seconds in, `lantern` selected.
 fn three() -> World {
@@ -75,21 +75,30 @@ fn from(name: &str, key: Key) -> &'static str {
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
+    // A key that does nothing, so the column the Down presses of the walk here aimed for is
+    // forgotten and `key` goes by where `name` stands.
+    w.press(Key::Char('x'));
     w.press(key);
     w.advance(400);
     chosen(&w)
 }
 
-/// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `harbour` is leftmost and low, `lantern` in the middle and high,
-/// and `anchorage` rightmost between them; rows are (from, right, left, up, down).
+/// R40: each direction key goes to the cell of the grid that way, going round at the edges.
+/// `lantern` is alone in the first row, the lighthouse and `anchorage` (east) share the second,
+/// and `harbour` is alone in the last, west; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        ("lantern", "anchorage", "harbour", "harbour", "anchorage"),
-        // Right wraps to the ship nearest in row (lantern), not the farthest along (harbour).
-        ("anchorage", "lantern", "lantern", "lantern", "harbour"),
-        ("harbour", "lantern", "anchorage", "lantern", "lantern"),
+        ("lantern", "lantern", "lantern", "harbour", "lighthouse"),
+        (
+            "anchorage",
+            "lighthouse",
+            "lighthouse",
+            "lantern",
+            "harbour",
+        ),
+        ("harbour", "harbour", "harbour", "lighthouse", "lantern"),
+        ("lighthouse", "anchorage", "anchorage", "lantern", "harbour"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");
