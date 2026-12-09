@@ -27,3 +27,14 @@ fn a_tiny_picture_has_no_flakes() {
     let view = View::sized(1, 1);
     assert_eq!(flake_counts(&view), (0, 0));
 }
+
+#[test]
+fn past_the_full_density_area_the_flakes_stop_growing() {
+    // 540 x 160 cells is 1080 x 640 pixels, the full-density area: 240 and 10 times 691,200
+    // over 43,520.
+    let full = (3811, 158);
+    assert_eq!(flake_counts(&View::sized(540, 160)), full);
+    assert_eq!(flake_counts(&View::sized(680, 200)), full);
+    assert_eq!(flake_counts(&View::sized(1000, 400)), full);
+    assert_eq!(flake_counts(&View::sized(536, 160)), (3783, 157));
+}

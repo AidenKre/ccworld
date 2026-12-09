@@ -5,6 +5,7 @@
 
 use ccworld_term::Rgb;
 
+use super::backdrop::FULL_DENSITY_PIXELS;
 use super::canvas::Canvas;
 use super::fixed::{Fx, fx, mul, round, sin};
 use super::geo::View;
@@ -43,9 +44,12 @@ struct Kind {
 }
 
 /// The flakes of `view`, all and the large ones among them: 240 and 10 at 272 x 160 pixels,
-/// in proportion to the picture's area.
+/// in proportion to the picture's area up to the swell's full-density area and the same
+/// past it, because the flakes cost the most bytes of the frame once the sea is frozen over
+/// (record 0063).
 pub fn flake_counts(view: &View) -> (u32, u32) {
     let area = u64::try_from(view.w).unwrap_or(0) * u64::try_from(view.h).unwrap_or(0);
+    let area = area.min(FULL_DENSITY_PIXELS);
     let scaled = |n: u32| u32::try_from(u64::from(n) * area / (272 * 160)).unwrap_or(u32::MAX);
     (scaled(FLAKES_PER_K2), scaled(LARGE_PER_K2))
 }

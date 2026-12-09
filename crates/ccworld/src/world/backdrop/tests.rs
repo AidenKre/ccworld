@@ -377,3 +377,31 @@ fn a_streak_outside_the_box_is_thinned_by_its_number_whatever_the_drift() {
     assert!(compared > 1000, "{compared} streaks compared");
     assert_ne!(a, b, "streaks crossing the box change");
 }
+
+#[test]
+fn the_aurora_holds_one_more_step_for_each_width_past_the_full_density_width() {
+    let hold = |cols| aurora_hold(&View::sized(cols, 40));
+    assert_eq!((hold(136), hold(540), hold(1080)), (1, 1, 1));
+    assert_eq!((hold(1081), hold(2000), hold(2160)), (2, 2, 2));
+    assert_eq!((hold(2161), hold(3000)), (3, 3));
+}
+
+/// The sky of `v` at `t` seconds, row by row.
+fn sky_at(v: &View, t: i32) -> Vec<Rgb> {
+    let c = scene(v, fx(t));
+    (0..v.hz)
+        .flat_map(|y| (0..v.w).map(move |x| (x, y)))
+        .map(|(x, y)| at(&c, x, y))
+        .collect()
+}
+
+#[test]
+fn a_sky_held_for_two_steps_repaints_the_aurora_every_eighth_second() {
+    let wide = View::sized(1100, 40);
+    assert_eq!(aurora_hold(&wide), 2);
+    assert_eq!(sky_at(&wide, 4), sky_at(&wide, 0));
+    assert_eq!(sky_at(&wide, 12), sky_at(&wide, 8));
+    assert_ne!(sky_at(&wide, 8), sky_at(&wide, 0));
+    let narrow = View::sized(136, 40);
+    assert_ne!(sky_at(&narrow, 4), sky_at(&narrow, 0));
+}

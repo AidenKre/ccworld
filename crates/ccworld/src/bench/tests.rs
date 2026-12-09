@@ -247,11 +247,22 @@ pub(super) fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, 
 
 /// `settled` for any fleet.
 fn settled_view(view: &FleetView, cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+    settled_for(view, (cols, rows), caps, COUNTED_FRAMES)
+}
+
+/// `settled_view` over `counted` frames: a whole number of periods of every effect (a repaint
+/// of the sky every 20 frames, up to four of them where it is held) makes the mean exact.
+pub(super) fn settled_for(
+    view: &FleetView,
+    (cols, rows): (u16, u16),
+    caps: Caps,
+    counted: u32,
+) -> (Vec<u64>, Vec<u64>, u64) {
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
     let (mut changed, mut bytes) = (Vec::new(), Vec::new());
-    for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
+    for i in 0..SETTLE_FRAMES + counted {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
             view,

@@ -39,10 +39,23 @@ const STARS_AT_272: u64 = 60;
 /// The largest picture, in cells, whose swell has full density: 540 x 160, the largest window
 /// measured with a bench mean under 90,000 bytes a frame (80,536; record 0063). Past it a
 /// streak outside the centred rectangle of this area is kept with the odds this area has
-/// against the picture's, so the far sea is animated more sparsely.
+/// against the picture's, so the far sea is animated more sparsely. The snowfall stops
+/// growing at this area, the alarm beam at its width and the aurora holds longer past it, so
+/// no window size passes the 100,000 byte mean (record 0063).
 pub const FULL_DENSITY_CELLS: u64 = 86_400;
 /// Pixels in a terminal cell, at one pixel per eighth of a cell (2 across, 4 down).
 const CELL_PIXELS: u64 = 8;
+/// The pixels of a picture of `FULL_DENSITY_CELLS` cells: the area past which the swell is
+/// thinned and the snowfall stops growing.
+pub const FULL_DENSITY_PIXELS: u64 = FULL_DENSITY_CELLS * CELL_PIXELS;
+/// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
+/// clock's period. A repaint changes about half the cells of the picture, so at one a second
+/// it alone took ambient churn past 10%.
+pub const SEA_STEP_S: u64 = 4;
+/// The width in pixels up to which the aurora is repainted at every sea step: 1080 cells.
+/// Each step rewrites a strip of cells per column, so past this width the aurora holds for
+/// one more step for each further width, and its bytes a frame stop growing (record 0063).
+const AURORA_FULL_WIDTH: i64 = 2160;
 /// Seconds the swell takes to drift k pixels east: 3, so it wraps round the 272 k pixel
 /// width every 816 s, which divides the scene clock's 54672 s.
 const SWELL_SECS_PER_PX: Fx = 3;
@@ -66,12 +79,26 @@ fn alpha(a: Fx) -> Alpha {
 /// glints, and the swell, at time `t` (seconds), over every row down to `view.bottom`.
 pub fn paint_sky_and_sea(c: &mut Canvas, view: &View, t: Fx) {
     sky(c, view);
-    aurora(c, view, t);
+    aurora(c, view, aurora_time(view, t));
     stars(c, view);
     moon(c, view);
     ridge(c, view);
     sea(c, view, t);
     swell(c, view, t);
+}
+
+/// Sea steps the aurora of `v` holds between repaints: 1 up to `AURORA_FULL_WIDTH` pixels
+/// across, then one more for each further `AURORA_FULL_WIDTH`.
+pub fn aurora_hold(v: &View) -> u64 {
+    let w = i64::from(v.w).max(1);
+    u64::try_from((w + AURORA_FULL_WIDTH - 1) / AURORA_FULL_WIDTH).unwrap_or(1)
+}
+
+/// `t` rounded down to the start of the aurora's hold, so a wide sky repaints it as one
+/// that is no wider would.
+fn aurora_time(v: &View, t: Fx) -> Fx {
+    let hold = fx(i32::try_from(SEA_STEP_S * aurora_hold(v)).unwrap_or(i32::MAX));
+    t - t.rem_euclid(hold)
 }
 
 /// The curtains' brightness (0..=`ONE`) above column `u` (pixels at k = 1), drifting with `t`.
@@ -213,7 +240,7 @@ pub fn swell_count(v: &View) -> u32 {
 /// `(x0, y0, x1, y1)` in pixels; `None` when the picture is no larger than that.
 fn full_density_box(v: &View) -> Option<(i32, i32, i32, i32)> {
     let (w, h) = (u64::try_from(v.w).ok()?, u64::try_from(v.h).ok()?);
-    let (area, full) = (w * h, FULL_DENSITY_CELLS * CELL_PIXELS);
+    let (area, full) = (w * h, FULL_DENSITY_PIXELS);
     if area <= full {
         return None;
     }
@@ -237,7 +264,7 @@ fn streak_kept(v: &View, full: Option<(i32, i32, i32, i32)>, i: u32, at: (i32, i
     }
     let area = u64::try_from(v.w * v.h).unwrap_or(1);
     let draw = hash2(SWELL_SEED, i32::try_from(i).unwrap_or(0), 1);
-    (u64::from(draw) * area) >> 32 < FULL_DENSITY_CELLS * CELL_PIXELS
+    (u64::from(draw) * area) >> 32 < FULL_DENSITY_PIXELS
 }
 
 /// One swell streak: its left end, its length and whether it is a dark one.
