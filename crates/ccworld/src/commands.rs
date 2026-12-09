@@ -364,12 +364,13 @@ fn run_keeper_hook(ctx: &mut Ctx, which: &KeeperHook) -> u8 {
                 keeper::approval(stdin, state, ctx.uid, directory, now_ms, &starts)
                     .map(str::to_string)
             }
-            KeeperHook::Status => {
+            KeeperHook::Status { directory } => {
                 let date_path = program(&ctx.env, "date");
                 let date = move |args: &[&str]| system_date(date_path.as_deref(), args);
                 Some(keeper::status(
                     &paths,
                     ctx.uid,
+                    directory.as_deref(),
                     Box::new(starts),
                     now_ms,
                     &date,

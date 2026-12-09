@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::{Budget, Collector, Progress, Reach, scan};
+use super::{Budget, Collector, FileMeta, Progress, Reach, scan};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
 use crate::tokens::{FOLD_LOOKUPS, History, Ledger, TryOffsetAt};
@@ -100,6 +100,20 @@ impl Collector {
         clock: &dyn Fn() -> u64,
     ) -> io::Result<Pass> {
         let files = scan(&settings.paths.projects_dir());
+        self.run_listed(&files, settings, budget, now_ms, offset_at, clock)
+    }
+
+    /// [`Collector::run`] over a listing of the transcripts the caller made already, so that
+    /// a caller that needs the listing too does not walk the directories twice.
+    pub fn run_listed(
+        &mut self,
+        files: &[FileMeta],
+        settings: &Settings,
+        budget: &Budget,
+        now_ms: u64,
+        offset_at: TryOffsetAt,
+        clock: &dyn Fn() -> u64,
+    ) -> io::Result<Pass> {
         let dir = tokens_file::dir(&settings.paths.state_dir);
         if files.is_empty()
             && tokens_file::stamp(&dir).is_none()
@@ -138,7 +152,7 @@ impl Collector {
             });
         }
         let was_done = self.history().backfill_done;
-        let mut cycle = self.cycle(&files, budget, now_ms, clock);
+        let mut cycle = self.cycle(files, budget, now_ms, clock);
         if cycle.reach != Reach::Partial
             && self
                 .history

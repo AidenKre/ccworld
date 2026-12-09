@@ -234,10 +234,22 @@ fn cells_hold_one_line_and_no_path() {
         H,
         tally(4, 0, 0),
     );
+    // A name the user typed may hold a path: the summary holds none.
+    add(
+        &mut h,
+        "s-3",
+        label("see /work/me/notes.txt", "dir"),
+        H,
+        tally(3, 0, 0),
+    );
     let text = render(&h, &facts(State::Current, &Cleanup::Unset), &utc);
     let part = section(&text, "Last 5 hours");
     assert!(
         part.contains("| s-1 | bad   name second line [keeper] | alpha |"),
+        "{part}"
+    );
+    assert!(
+        part.contains("| s-3 | see  work me notes.txt | dir |"),
         "{part}"
     );
     assert!(!part.contains(&"x".repeat(65)), "{part}");

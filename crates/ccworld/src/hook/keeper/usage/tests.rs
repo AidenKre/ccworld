@@ -1,12 +1,14 @@
 //! Tests for the keeper's usage summary over a temporary home: no data, a first reading not
 //! made, a history brought up to date, a busy lock, the setting in each form, a keeper
-//! directory that is not ccworld's, and what the context says.
+//! directory that is not ccworld's, a summary too young to write again, a reading cut short and
+//! what the context says.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::rc::Rc;
+use std::time::Duration;
 
 use super::*;
 use crate::hook::keeper::status;
@@ -34,6 +36,15 @@ fn home(tag: &str) -> Home {
     let paths = Paths::from_env(&env).unwrap();
     let uid = fs::metadata(tmp.path()).unwrap().uid();
     Home { tmp, paths, uid }
+}
+
+/// Makes `file` look written `age_ms` before [`NOW`]; a negative age is the future.
+fn written(file: &Path, age_ms: i64) {
+    let at = NOW.checked_add_signed(-age_ms).unwrap();
+    let handle = fs::File::options().write(true).open(file).unwrap();
+    handle
+        .set_modified(UNIX_EPOCH + Duration::from_millis(at))
+        .unwrap();
 }
 
 impl Home {
@@ -65,8 +76,13 @@ impl Home {
             .unwrap();
     }
 
+    /// Where a keeper started the built-in way runs, made or not.
+    fn builtin(&self) -> PathBuf {
+        builtin_profile(&self.paths).directory
+    }
+
     fn refresh(&self) -> Option<String> {
-        let file = refresh(&self.paths, self.uid, NOW, &utc())?;
+        let file = refresh(&self.paths, self.uid, &self.builtin(), NOW, &utc())?;
         Some(fs::read_to_string(file).unwrap())
     }
 
@@ -203,9 +219,86 @@ fn a_keeper_directory_that_is_not_the_built_in_one_gets_nothing() {
     let h = home("usage-custom");
     h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     // The built-in directory does not exist: the keeper runs somewhere else.
-    assert_eq!(refresh(&h.paths, h.uid, NOW, &utc()), None);
+    assert_eq!(refresh(&h.paths, h.uid, &h.builtin(), NOW, &utc()), None);
     assert!(!builtin_profile(&h.paths).directory.exists());
     assert!(!h.paths.state_dir.exists(), "no work is done for nothing");
+}
+
+#[test]
+fn a_keeper_run_in_another_directory_gets_nothing_though_the_built_in_one_exists() {
+    let h = home("usage-elsewhere");
+    let builtin = h.keeper();
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let own = h.tmp.path().join("mine");
+    ensure_private_dir(&own, h.uid).unwrap();
+    assert_eq!(refresh(&h.paths, h.uid, &own, NOW, &utc()), None);
+    assert!(!builtin.join("usage.md").exists());
+    assert!(!own.join("usage.md").exists());
+    assert!(!h.paths.state_dir.exists(), "no work is done for nothing");
+    let none = |_: &[u32], _: u64| Some(BTreeMap::new());
+    for directory in [Some(own.as_path()), None] {
+        let said = status(&h.paths, h.uid, directory, Box::new(none), NOW, &utc());
+        assert!(!said.contains("usage.md"), "{said}");
+    }
+    assert!(!builtin.join("usage.md").exists());
+}
+
+#[test]
+fn a_summary_written_a_moment_ago_is_kept_and_an_older_one_is_written_again() {
+    let h = home("usage-throttle");
+    let dir = h.keeper();
+    let file = dir.join("usage.md");
+    let transcript = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    h.first_reading();
+    assert!(h.refresh().unwrap().contains("| alpha | 5 |"));
+    append(&transcript, &text(&[line("m2", 7)]));
+    written(&file, i64::try_from(FRESH_MS).unwrap() - 1);
+    let kept = h.refresh().unwrap();
+    assert!(
+        kept.contains("| alpha | 5 |"),
+        "too young to write again: {kept}"
+    );
+    assert!(!kept.contains("| alpha | 12 |"), "{kept}");
+    for age in [i64::try_from(FRESH_MS).unwrap(), -1000] {
+        written(&file, age);
+        let said = h.refresh().unwrap();
+        assert!(said.contains("| alpha | 12 |"), "age {age}: {said}");
+    }
+}
+
+#[test]
+fn a_reading_cut_short_by_its_budget_says_the_totals_may_be_behind() {
+    let h = home("usage-behind");
+    let dir = h.keeper();
+    let first = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let second = h.transcript("p/s2.jsonl", &[line("m2", 7)]);
+    h.first_reading();
+    append(&first, &text(&[line("m3", 1)]));
+    append(&second, &text(&[line("m4", 2)]));
+    let budget = Budget {
+        bytes: 1,
+        until_ms: NOW + READ_MS,
+    };
+    let file = refresh_within(&h.paths, h.uid, &dir, NOW, &utc(), &budget).unwrap();
+    let said = fs::read_to_string(file).unwrap();
+    assert!(said.contains("up to a minute behind"), "{said}");
+    assert!(!said.contains("Incomplete"), "{said}");
+    // One of the two files was read to its new end, not both: 5 + 1 and 7, not 2 more.
+    assert!(said.contains("Total: 2 sessions, output 13,"), "{said}");
+}
+
+#[test]
+fn a_link_where_the_summary_goes_is_replaced_and_not_followed() {
+    let h = home("usage-link");
+    let dir = h.keeper();
+    let elsewhere = h.tmp.path().join("elsewhere.txt");
+    fs::write(&elsewhere, "not for ccworld").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, dir.join("usage.md")).unwrap();
+    let said = h.refresh().unwrap();
+    assert!(said.contains("No token usage has been recorded"), "{said}");
+    assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not for ccworld");
+    let meta = fs::symlink_metadata(dir.join("usage.md")).unwrap();
+    assert!(meta.is_file(), "a file of its own now, not a link");
 }
 
 #[test]
@@ -213,7 +306,7 @@ fn a_keeper_directory_open_to_others_is_not_written_into() {
     let h = home("usage-open");
     let dir = h.keeper();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(refresh(&h.paths, h.uid, NOW, &utc()), None);
+    assert_eq!(refresh(&h.paths, h.uid, &h.builtin(), NOW, &utc()), None);
     assert!(!dir.join("usage.md").exists());
 }
 
@@ -221,10 +314,24 @@ fn a_keeper_directory_open_to_others_is_not_written_into() {
 fn the_context_names_the_file_when_it_was_written_and_not_otherwise() {
     let h = home("usage-context");
     let none = |_: &[u32], _: u64| Some(BTreeMap::new());
-    let without = status(&h.paths, h.uid, Box::new(none), NOW, &utc());
+    let without = status(
+        &h.paths,
+        h.uid,
+        Some(&h.builtin()),
+        Box::new(none),
+        NOW,
+        &utc(),
+    );
     assert!(!without.contains("usage.md"), "{without}");
     let dir = h.keeper();
-    let with = status(&h.paths, h.uid, Box::new(none), NOW, &utc());
+    let with = status(
+        &h.paths,
+        h.uid,
+        Some(&h.builtin()),
+        Box::new(none),
+        NOW,
+        &utc(),
+    );
     let named = format!("is the file {}", dir.join("usage.md").display());
     assert!(with.contains(&named), "{with}");
     assert!(with.contains(r#"{\"sessions\":[]"#), "{with}");
@@ -267,7 +374,7 @@ fn the_summary_is_still_written_when_date_gives_nothing() {
     h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     h.first_reading();
     let nothing = |_: &[&str]| None;
-    let file = refresh(&h.paths, h.uid, NOW, &nothing).unwrap();
+    let file = refresh(&h.paths, h.uid, &h.builtin(), NOW, &nothing).unwrap();
     let said = fs::read_to_string(file).unwrap();
     assert!(said.contains("| s1 |"), "{said}");
 }

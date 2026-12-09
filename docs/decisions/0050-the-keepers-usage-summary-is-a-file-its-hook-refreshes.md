@@ -15,7 +15,7 @@ takes up to 8,000.
 
 ## Decision
 
-The hook, `ccworld keeper-hook status`, refreshes `usage.md` in the built-in keeper's
+The hook, `ccworld keeper-hook status <directory>`, refreshes `usage.md` in the built-in keeper's
 directory (`<config>/keeper/`) and adds one sentence naming that file to its context.
 
 - **What the file holds.** Plain Markdown (no JSON). For 5 hours, 24 hours, 7 days, 4 weeks and
@@ -36,14 +36,22 @@ directory (`<config>/keeper/`) and adds one sentence naming that file to its con
   incomplete. If the lock stays busy it renders what was last saved, read without the lock
   (a save replaces the file in one step), and says the totals may be a minute behind. With no
   transcripts and no history the file says there is no data. `date` is asked once per instant
-  and not again after it fails, so a missing `date` costs at most a few spawns.
+  and not again after it fails, so a missing `date` costs at most a few spawns. The transcripts
+  are listed once for the reading and the sizes.
+- **Throttle.** A `usage.md` that is a file of its own (not a link) and was written less than
+  30 seconds before the prompt is kept and named as it is: the hook runs before every prompt,
+  and a summary of half a minute ago answers as well. One stamped later than the clock is not
+  kept, so a clock set back does not freeze it.
 - **Read only.** `cleanupPeriodDays` is read from the user settings file and nothing else. No
   code deletes a transcript or writes that file; the summary says ccworld does neither.
 - **Where.** Only the built-in directory, and only if it exists and is private to the user
-  (the check ccworld applies to its state directory). A keeper started in a directory of the
-  user's own gets no file and no sentence: the hook command carries no directory, so existing
-  keepers keep working, and nothing there is written that the user did not put. For such a
-  keeper, and for any keeper with safety on that cannot read files, nothing is promised.
+  (the check ccworld applies to its state directory). The hook command carries the directory
+  the keeper was started in, as `approval` does, and the hook compares it with the built-in
+  one: a user who once used the built-in keeper (so `<config>/keeper/` exists) and now runs
+  one in a directory of their own gets no file and no sentence, and nothing is written that
+  the user did not put there. A hook command made without a directory (an older one) writes
+  nothing either. For such a keeper, and for any keeper with safety on that cannot read
+  files, nothing is promised.
 - **The sentence.** It names the file's path and says it may be read when asked about token
   use or transcript size, so that a keeper whose `CLAUDE.md` predates this (and says it reads
   no other file) is told. It goes after the status line, and the context ceiling rises from
@@ -63,9 +71,14 @@ directory (`<config>/keeper/`) and adds one sentence naming that file to its con
 
 - Whether a safe keeper can read `usage.md` without a new permission rule is not checked here.
   The skill and instructions that ask for it (#205) wait on that check.
-- Each prompt waits up to about a second more (the lock wait, the read and the zone lookups
-  are bounded); with nothing changed it is one listing and one load of the history. This is
-  not measured.
+- Each prompt waits for the refresh unless the summary is under 30 seconds old. Measured on
+  2026-12-08 with a release build on a Mac with other builds running, over a scratch home of
+  800 transcripts (322 MB, 160,000 replies) and a 3.4 MB `history.json` that had its first
+  reading: the first hook after a quiet time took 375 ms; a hook with the summary under 30
+  seconds old took 3 ms; a refresh with nothing new took 205 to 212 ms (5 runs); a refresh
+  with 100 new replies in 20 files took 216 ms. Most of it is loading the history, the
+  `date` spawn and rendering. The bound for a busy worker (300 ms lock wait, 600 ms of
+  reading, the zone lookups) is about a second and was not measured.
 - The hook may save the history, so a worker's next pass finds the file changed and reloads it.
 - The summary says Claude Code's default is 30 days "at the time of writing"; if Claude Code
   changes it, the text is out of date until this is.

@@ -11,8 +11,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::time::{Instant, UNIX_EPOCH};
 
 use crate::claude::cleanup_setting;
 use crate::claude::tokens_file;
@@ -20,7 +20,7 @@ use crate::clock::{DateFn, Offsets};
 use crate::keeper_profile::builtin_profile;
 use crate::paths::Paths;
 use crate::sys::{ensure_private_dir, write_atomic};
-use crate::tokens::ingest::{Budget, Collector, Pass, Progress, Settings, scan};
+use crate::tokens::ingest::{Budget, Collector, FileMeta, Pass, Progress, Settings, scan};
 use crate::tokens::summary::{self, Facts, Sizes, State};
 use crate::tokens::{History, Ledger};
 
@@ -31,6 +31,9 @@ pub const LOCK_WAIT_MS: u64 = 300;
 /// How long the hook reads transcripts, in milliseconds. With the lock wait and the zone
 /// lookups the whole refresh stays near a second, and the prompt waits for it.
 pub const READ_MS: u64 = 600;
+
+/// How old a written summary may be before the hook writes it again, in milliseconds.
+pub const FRESH_MS: u64 = 30_000;
 
 /// The most the hook reads, in bytes.
 pub const READ_BYTES: u64 = 16 << 20;
@@ -81,16 +84,47 @@ impl<'a> Zone<'a> {
     }
 }
 
-/// Refreshes the summary and writes it into the built-in keeper's directory; the file written.
-/// `None` when that directory does not exist or is not private to `uid` (the keeper then runs
-/// somewhere else, and nothing is promised), or the file cannot be written.
-pub fn refresh(paths: &Paths, uid: u32, now_ms: u64, date: &DateFn) -> Option<PathBuf> {
-    let directory = builtin_profile(paths).directory;
-    fs::symlink_metadata(&directory).ok()?;
-    ensure_private_dir(&directory, uid).ok()?;
+/// Refreshes the summary of a keeper started in `directory` and writes it there; the file
+/// written. `None` when `directory` is not the built-in keeper's, does not exist, or is not
+/// private to `uid` (a keeper elsewhere is promised nothing), or the file cannot be written.
+///
+/// A summary written less than [`FRESH_MS`] before `now_ms` is kept as it is, and named: the
+/// hook runs before every prompt, and a minute-old picture answers as well.
+pub fn refresh(
+    paths: &Paths,
+    uid: u32,
+    directory: &Path,
+    now_ms: u64,
+    date: &DateFn,
+) -> Option<PathBuf> {
+    let budget = Budget {
+        bytes: READ_BYTES,
+        until_ms: now_ms.saturating_add(READ_MS),
+    };
+    refresh_within(paths, uid, directory, now_ms, date, &budget)
+}
+
+/// [`refresh`] reading within `budget`.
+fn refresh_within(
+    paths: &Paths,
+    uid: u32,
+    directory: &Path,
+    now_ms: u64,
+    date: &DateFn,
+    budget: &Budget,
+) -> Option<PathBuf> {
+    if directory != builtin_profile(paths).directory {
+        return None;
+    }
+    fs::symlink_metadata(directory).ok()?;
+    ensure_private_dir(directory, uid).ok()?;
+    let file = directory.join(summary::FILE);
+    if is_fresh(&file, now_ms) {
+        return Some(file);
+    }
     let zone = Zone::new(date, now_ms / 1000);
     let files = scan(&paths.projects_dir());
-    let (history, state) = collect(paths, uid, now_ms, &zone, files.len());
+    let (history, state) = collect(paths, uid, now_ms, &zone, &files, budget);
     let cleanup = cleanup_setting::read(&paths.settings_file());
     let facts = Facts {
         state,
@@ -99,14 +133,37 @@ pub fn refresh(paths: &Paths, uid: u32, now_ms: u64, date: &DateFn) -> Option<Pa
         now_s: now_ms / 1000,
     };
     let text = summary::render(&history, &facts, &|s| zone.at(s));
-    let file = directory.join(summary::FILE);
     write_atomic(&file, text.as_bytes(), 0o600).ok()?;
     Some(file)
 }
 
-/// The history as far as the hook can bring it up to date, and how current that is. `found`
-/// is how many transcripts there are.
-fn collect(paths: &Paths, uid: u32, now_ms: u64, zone: &Zone, found: usize) -> (History, State) {
+/// Whether `file` is a file of its own, not a link, written less than [`FRESH_MS`] before
+/// `now_ms`. One stamped later than `now_ms` is not: the clock may have been set back, and a
+/// summary that stays young for ever would never be written again.
+fn is_fresh(file: &Path, now_ms: u64) -> bool {
+    let Ok(meta) = fs::symlink_metadata(file) else {
+        return false;
+    };
+    let written = meta
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .and_then(|since| u64::try_from(since.as_millis()).ok());
+    meta.is_file()
+        && written.is_some_and(|at| now_ms.checked_sub(at).is_some_and(|age| age < FRESH_MS))
+}
+
+/// The history as far as the hook can bring it up to date within `budget`, and how current
+/// that is. `files` are the transcripts there are.
+fn collect(
+    paths: &Paths,
+    uid: u32,
+    now_ms: u64,
+    zone: &Zone,
+    files: &[FileMeta],
+    budget: &Budget,
+) -> (History, State) {
+    let found = files.len();
     let mut collector = Collector::new(History::default(), Ledger::default());
     let settings = Settings {
         paths,
@@ -115,14 +172,17 @@ fn collect(paths: &Paths, uid: u32, now_ms: u64, zone: &Zone, found: usize) -> (
         save_every_ms: 0,
         backfill: false,
     };
-    let budget = Budget {
-        bytes: READ_BYTES,
-        until_ms: now_ms.saturating_add(READ_MS),
-    };
     // The budget is judged on a clock that starts at the hook's own reading of the time.
     let started = Instant::now();
     let clock = || now_ms.saturating_add(elapsed_ms(started));
-    let ran = collector.run(&settings, &budget, now_ms, &|s| zone.try_at(s), &clock);
+    let ran = collector.run_listed(
+        files,
+        &settings,
+        budget,
+        now_ms,
+        &|s| zone.try_at(s),
+        &clock,
+    );
     match ran {
         Ok(Pass {
             progress: Some(Progress::NoData),

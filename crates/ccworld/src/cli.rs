@@ -49,7 +49,10 @@ pub enum KeeperHook {
         directory: PathBuf,
     },
     /// `UserPromptSubmit`: give the status of the sessions.
-    Status,
+    Status {
+        /// Where the keeper was started; none for a hook command made without it.
+        directory: Option<PathBuf>,
+    },
     /// `PostToolUse`: record what was sent.
     Sent,
     /// Arguments that name none of these: nothing is done.
@@ -63,7 +66,10 @@ pub fn keeper_hook(rest: &[String]) -> KeeperHook {
         [name, directory] if name == "approval" => KeeperHook::Approval {
             directory: PathBuf::from(directory),
         },
-        [name] if name == "status" => KeeperHook::Status,
+        [name] if name == "status" => KeeperHook::Status { directory: None },
+        [name, directory] if name == "status" => KeeperHook::Status {
+            directory: Some(PathBuf::from(directory)),
+        },
         [name] if name == "sent" => KeeperHook::Sent,
         _ => KeeperHook::Unknown,
     }
@@ -74,7 +80,7 @@ pub const USAGE: &str = "\
 usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
   ccworld hook                  record a Claude hook event read from standard input
-  ccworld keeper-hook WHICH     run a keeper hook: approval DIR, status or sent
+  ccworld keeper-hook WHICH     run a keeper hook: approval DIR, status DIR or sent
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
   ccworld status --json         print the live sessions and their state as JSON
@@ -207,13 +213,19 @@ mod tests {
             k(&["approval", "/work/keeper"]),
             KeeperHook::Approval { directory }
         );
-        assert_eq!(k(&["status"]), KeeperHook::Status);
+        assert_eq!(k(&["status"]), KeeperHook::Status { directory: None });
+        assert_eq!(
+            k(&["status", "/work/keeper"]),
+            KeeperHook::Status {
+                directory: Some(PathBuf::from("/work/keeper"))
+            }
+        );
         assert_eq!(k(&["sent"]), KeeperHook::Sent);
         for bad in [
             &[][..],
             &["approval"],
             &["approval", "/a", "/b"],
-            &["status", "x"],
+            &["status", "x", "y"],
             &["sent", "x"],
             &["other"],
             &["other", "/a"],

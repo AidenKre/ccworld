@@ -29,7 +29,7 @@ pub fn commands(exe: &Path, directory: &Path) -> Result<HookCommands, String> {
         .ok_or("the keeper's directory is not an absolute path in UTF-8")?;
     Ok(HookCommands {
         approval: format!("{exe} keeper-hook approval {}", shell_quote(directory)),
-        status: format!("{exe} keeper-hook status"),
+        status: format!("{exe} keeper-hook status {}", shell_quote(directory)),
         send_record: format!("{exe} keeper-hook sent"),
     })
 }
@@ -60,15 +60,24 @@ pub fn approval(
 /// status that cannot be had is said so, with its reason, so that an earlier picture is not
 /// taken for the present one.
 ///
-/// The token usage summary is refreshed first ([`usage::refresh`], within about a second), and
-/// when it was written the context ends with a sentence naming its file. `date` gives the time
-/// zone.
+/// The token usage summary of a keeper started in `directory` is refreshed first
+/// ([`usage::refresh`]), and when it was written the context ends with a sentence naming its
+/// file. A hook given no `directory`, as one made before it was passed, writes none. `date`
+/// gives the time zone.
 #[must_use]
-pub fn status(paths: &Paths, uid: u32, probe: Probe, now_ms: u64, date: &DateFn) -> String {
+pub fn status(
+    paths: &Paths,
+    uid: u32,
+    directory: Option<&Path>,
+    probe: Probe,
+    now_ms: u64,
+    date: &DateFn,
+) -> String {
     let mut text = crate::status::report(paths, uid, probe, now_ms)
         .unwrap_or_else(|reason| format!("ccworld status is unavailable: {reason}"));
-    let note =
-        usage::refresh(paths, uid, now_ms, date).and_then(|file| keeper_hook::usage_note(&file));
+    let note = directory
+        .and_then(|directory| usage::refresh(paths, uid, directory, now_ms, date))
+        .and_then(|file| keeper_hook::usage_note(&file));
     if let Some(note) = note {
         text.push('\n');
         text.push_str(&note);

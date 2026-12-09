@@ -219,9 +219,9 @@ fn last_part(text: &str) -> &str {
 }
 
 /// `text` as a table cell: one line of known characters, cut to [`MAX_CELL`] cells, with no
-/// `|` to end the cell early.
+/// `|` to end the cell early and no `/` to make a path of it.
 fn cell(text: &str) -> String {
-    truncate(&clean(text), MAX_CELL).replace('|', " ")
+    truncate(&clean(text), MAX_CELL).replace(['|', '/'], " ")
 }
 
 /// Thousandths as a percentage with one decimal; `-` when there was nothing to divide.

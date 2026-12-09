@@ -251,7 +251,7 @@ fn send_hook_command_records_the_target_and_prints_nothing() {
 fn keeper_hook_with_unknown_arguments_or_no_home_exits_0_silently() {
     let home = Home::new("unknown").unwrap();
     let ccworld = format!("'{}' keeper-hook", exe().display());
-    for args in ["", " approval", " bogus", " status extra"] {
+    for args in ["", " approval", " bogus", " status a b"] {
         let out = home.shell(&format!("{ccworld}{args}"), SEND).unwrap();
         assert_eq!(quiet(&out), "", "{args}");
     }
