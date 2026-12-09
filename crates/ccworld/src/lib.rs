@@ -22,6 +22,7 @@ pub mod names_file;
 pub mod paths;
 pub mod prefs;
 pub mod procs;
+pub mod profile;
 pub mod render;
 pub mod setup;
 pub mod status;

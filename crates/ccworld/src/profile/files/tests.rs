@@ -1,0 +1,283 @@
+//! Tests for the run files: names, keeping the newest fifty, privacy, the size cap and what
+//! thinning keeps.
+
+use super::*;
+use crate::testutil::TempDir;
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+const HEADER: &str = r#"{"kind":"run","format":1}"#;
+
+fn sample(n: u64) -> String {
+    format!(r#"{{"kind":"sample","t_ms":{n}}}"#)
+}
+
+fn summary(n: u64) -> String {
+    format!(r#"{{"kind":"summary","t_ms":{n}}}"#)
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    list(dir)
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str().map(str::to_string))
+        .collect()
+}
+
+fn text(run: &RunFile) -> String {
+    fs::read_to_string(run.path()).unwrap()
+}
+
+#[test]
+fn names_are_fixed_width_so_they_sort_by_start_and_only_ours_are_listed() {
+    assert_eq!(file_name(1_700_000_000), "run-1700000000.jsonl");
+    assert_eq!(file_name(5), "run-0000000005.jsonl");
+    let dir = TempDir::new("profile-list");
+    for name in [
+        "run-1700000000.jsonl",
+        "run-1600000000.jsonl",
+        "run-.jsonl",
+        "run-17x.jsonl",
+        "run-1700000000.json",
+        "notes.txt",
+        "ccworld-1700000000-000000.jsonl",
+    ] {
+        fs::write(dir.path().join(name), "").unwrap();
+    }
+    assert_eq!(
+        names(dir.path()),
+        ["run-1600000000.jsonl", "run-1700000000.jsonl"]
+    );
+    assert_eq!(names(&dir.path().join("missing")), Vec::<String>::new());
+}
+
+#[test]
+fn only_regular_files_are_counted_or_removed() {
+    let dir = TempDir::new("profile-regular");
+    fs::create_dir(dir.path().join(file_name(10))).unwrap();
+    fs::write(dir.path().join("elsewhere.txt"), "mine").unwrap();
+    symlink(
+        dir.path().join("elsewhere.txt"),
+        dir.path().join(file_name(20)),
+    )
+    .unwrap();
+    for start in [100, 200, 300] {
+        fs::write(dir.path().join(file_name(start)), "").unwrap();
+    }
+    RunFile::create(dir.path(), 400, HEADER, 1000, 3).unwrap();
+    assert_eq!(
+        names(dir.path()),
+        [file_name(200), file_name(300), file_name(400)]
+    );
+    assert!(dir.path().join(file_name(10)).is_dir());
+    assert!(dir.path().join(file_name(20)).is_symlink());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("elsewhere.txt")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
+fn the_newest_fifty_runs_are_kept_and_fifty_one_prune_the_oldest() {
+    let dir = TempDir::new("profile-fifty");
+    for start in 0..49 {
+        fs::write(dir.path().join(file_name(1_000 + start)), "").unwrap();
+    }
+    RunFile::create(dir.path(), 5_000, HEADER, 1000, KEEP_RUNS).unwrap();
+    assert_eq!(list(dir.path()).len(), 50);
+    assert_eq!(names(dir.path()).first(), Some(&file_name(1_000)));
+    RunFile::create(dir.path(), 6_000, HEADER, 1000, KEEP_RUNS).unwrap();
+    let left = names(dir.path());
+    assert_eq!(left.len(), 50);
+    assert_eq!(left.first(), Some(&file_name(1_001)));
+    assert_eq!(left.last(), Some(&file_name(6_000)));
+    assert_eq!(KEEP_RUNS, 50);
+}
+
+#[test]
+fn a_run_older_than_every_file_there_is_not_pruned_away() {
+    let dir = TempDir::new("profile-skew");
+    for start in [900, 901, 902] {
+        fs::write(dir.path().join(file_name(start)), "").unwrap();
+    }
+    let run = RunFile::create(dir.path(), 5, HEADER, 1000, 2).unwrap();
+    assert!(run.path().exists());
+    assert_eq!(names(dir.path()), [file_name(5), file_name(902)]);
+}
+
+#[test]
+fn a_second_run_in_the_same_second_gets_its_own_file() {
+    let dir = TempDir::new("profile-twice");
+    let first = RunFile::create(dir.path(), 700, "{\"kind\":\"run\",\"n\":1}", 1000, 9).unwrap();
+    let second = RunFile::create(dir.path(), 700, "{\"kind\":\"run\",\"n\":2}", 1000, 9).unwrap();
+    assert_eq!(first.path(), dir.path().join(file_name(700)));
+    assert_eq!(second.path(), dir.path().join(file_name(701)));
+    assert!(text(&first).contains("\"n\":1"));
+    assert!(text(&second).contains("\"n\":2"));
+}
+
+#[test]
+fn creating_fails_when_the_directory_is_missing() {
+    let dir = TempDir::new("profile-nodir");
+    let got = RunFile::create(&dir.path().join("none"), 1, HEADER, 1000, 3);
+    assert!(got.is_err());
+}
+
+#[test]
+fn the_file_is_private_and_starts_with_the_header() {
+    let dir = TempDir::new("profile-mode");
+    let run = RunFile::create(dir.path(), 100, HEADER, 1000, 5).unwrap();
+    let mode = fs::metadata(run.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(text(&run), format!("{HEADER}\n"));
+    assert_eq!(run.size(), HEADER.len() as u64 + 1);
+}
+
+#[test]
+fn lines_are_appended_whole_and_counted() {
+    let dir = TempDir::new("profile-append");
+    let mut run = RunFile::create(dir.path(), 100, HEADER, 100_000, 5).unwrap();
+    run.append(&sample(1)).unwrap();
+    run.append(&summary(2)).unwrap();
+    let want = format!("{HEADER}\n{}\n{}\n", sample(1), summary(2));
+    assert_eq!(text(&run), want);
+    assert_eq!(run.size(), want.len() as u64);
+}
+
+#[test]
+fn the_file_never_passes_its_cap_and_keeps_the_header_the_last_summary_and_the_newest() {
+    let dir = TempDir::new("profile-cap");
+    let cap = 4_000;
+    let mut run = RunFile::create(dir.path(), 100, HEADER, cap, 5).unwrap();
+    for n in 1..=400 {
+        run.append(&sample(n)).unwrap();
+        if n % 60 == 0 {
+            run.append(&summary(n)).unwrap();
+        }
+        let on_disk = fs::metadata(run.path()).unwrap().len();
+        assert!(on_disk <= cap, "{on_disk} bytes after sample {n}");
+        assert_eq!(on_disk, run.size());
+    }
+    let body = text(&run);
+    let lines: Vec<&str> = body.lines().collect();
+    assert_eq!(lines.first(), Some(&HEADER));
+    assert!(lines.contains(&summary(360).as_str()), "{body}");
+    assert_eq!(lines.last(), Some(&sample(400).as_str()));
+    assert!(lines.len() < 400, "{} lines", lines.len());
+    // Older samples are thinner than newer ones: the oldest gap is wide, the newest is one.
+    let kept: Vec<u64> = lines
+        .iter()
+        .filter(|l| l.starts_with(SAMPLE))
+        .filter_map(|l| l.trim_end_matches('}').rsplit(':').next()?.parse().ok())
+        .collect();
+    let gaps: Vec<u64> = kept.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(gaps.last(), Some(&1), "{kept:?}");
+    assert!(gaps.first() > Some(&1), "{kept:?}");
+}
+
+#[test]
+fn a_line_that_exactly_fills_the_cap_stays_and_one_more_byte_thins() {
+    let dir = TempDir::new("profile-edge");
+    let (one, two, three) = (sample(11), sample(22), sample(33));
+    let cap = (HEADER.len() + 1 + 2 * (one.len() + 1)) as u64;
+    let mut run = RunFile::create(dir.path(), 100, HEADER, cap, 5).unwrap();
+    run.append(&one).unwrap();
+    run.append(&two).unwrap();
+    assert_eq!(run.size(), cap);
+    assert_eq!(text(&run), format!("{HEADER}\n{one}\n{two}\n"));
+    run.append(&three).unwrap();
+    assert_eq!(run.size(), cap);
+    assert_eq!(text(&run), format!("{HEADER}\n{two}\n{three}\n"));
+}
+
+#[test]
+fn summaries_alone_are_held_to_the_cap_too() {
+    let dir = TempDir::new("profile-summaries");
+    let cap = 2_000;
+    let mut run = RunFile::create(dir.path(), 100, HEADER, cap, 5).unwrap();
+    for n in 1..=200 {
+        run.append(&summary(n * 60_000)).unwrap();
+        assert!(run.size() <= cap, "{} after summary {n}", run.size());
+    }
+    let body = text(&run);
+    assert!(body.starts_with(HEADER));
+    assert!(body.trim_end().ends_with(&summary(200 * 60_000)), "{body}");
+}
+
+#[test]
+fn a_file_that_vanished_is_started_over_from_its_header() {
+    let dir = TempDir::new("profile-vanished");
+    let mut run = RunFile::create(dir.path(), 100, HEADER, 300, 5).unwrap();
+    run.append(&sample(1)).unwrap();
+    fs::remove_file(run.path()).unwrap();
+    for n in 2..=20 {
+        run.append(&sample(n)).unwrap();
+    }
+    let body = text(&run);
+    assert!(body.starts_with(HEADER), "{body}");
+    assert!(body.trim_end().ends_with(&sample(20)));
+    assert!(run.size() <= 300);
+}
+
+#[test]
+fn thinning_drops_every_second_old_sample_before_any_summary() {
+    let mut lines = vec![HEADER.to_string()];
+    for n in 0..10 {
+        lines.push(sample(n));
+    }
+    lines.push(summary(100));
+    for n in 10..13 {
+        lines.push(sample(n));
+    }
+    lines.push(summary(200));
+    let text = lines.join("\n") + "\n";
+    let target = text.len() - (sample(0).len() + 1) * 4;
+    let got = thinned(&text, target);
+    let kept: Vec<&str> = got.lines().collect();
+    assert_eq!(kept.len(), lines.len() - 5);
+    assert!(kept.contains(&summary(100).as_str()));
+    assert!(kept.contains(&summary(200).as_str()));
+    assert_eq!(kept.first(), Some(&HEADER));
+    assert!(got.len() <= target);
+    // Every second sample of the old ones goes, the oldest first: the first, third, and so on.
+    assert!(!kept.contains(&sample(0).as_str()));
+    assert!(kept.contains(&sample(1).as_str()));
+    assert!(!kept.contains(&sample(2).as_str()));
+}
+
+#[test]
+fn thinning_leaves_text_already_small_enough_alone() {
+    let text = format!("{HEADER}\n{}\n{}\n", sample(1), summary(2));
+    assert_eq!(thinned(&text, text.len()), text);
+    assert_eq!(thinned("", 0), "");
+}
+
+#[test]
+fn the_newest_lines_are_the_last_to_go() {
+    let total = 1_500u64;
+    let mut text = format!("{HEADER}\n");
+    for n in 0..total {
+        text.push_str(&sample(n));
+        text.push('\n');
+    }
+    let got = thinned(&text, text.len() / 2);
+    let kept: Vec<&str> = got.lines().collect();
+    assert!(got.len() <= text.len() / 2);
+    for n in total - RECENT_LINES as u64..total {
+        assert!(
+            kept.contains(&sample(n).as_str()),
+            "recent sample {n} was thinned"
+        );
+    }
+    assert!(kept.len() < 900);
+}
+
+#[test]
+fn when_thinning_cannot_reach_the_target_the_oldest_lines_go_but_not_the_header_or_summary() {
+    let mut text = format!("{HEADER}\n{}\n", summary(5));
+    for n in 0..20 {
+        text.push_str(&sample(n));
+        text.push('\n');
+    }
+    let target = HEADER.len() + summary(5).len() + 2 + sample(19).len() + 1;
+    let got = thinned(&text, target);
+    assert_eq!(got, format!("{HEADER}\n{}\n{}\n", summary(5), sample(19)));
+}
