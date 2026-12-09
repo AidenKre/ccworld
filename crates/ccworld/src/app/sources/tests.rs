@@ -16,6 +16,7 @@ use std::rc::Rc;
 mod hook_paths;
 mod probe;
 mod shown;
+mod subagents;
 
 const NOW: u64 = 1_700_000_100_000;
 const STARTED_MS: u64 = 1_700_000_000_000;
