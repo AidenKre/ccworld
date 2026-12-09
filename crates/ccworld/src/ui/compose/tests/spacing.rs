@@ -198,8 +198,9 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
     }
 }
 
-/// The screen as composed, not only the layout above: in the bench harbour a ship lies over the
-/// rows above the tower, so the words stand beside it, past the lighthouse box and not cut.
+/// The screen as composed, not only the layout above: in the bench harbour ships lie over the
+/// rows above the tower and east of it, so the words stand beside it, west of the lighthouse
+/// box and not cut.
 #[test]
 fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
     let v = FleetView {
@@ -222,5 +223,6 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
         .take(14)
         .collect();
     assert_eq!(shown, "keeper working", "at {col},{row}");
-    assert!(i32::from(col) * 2 > boxes[12].x1, "{col} {:?}", boxes[12]);
+    let end = i32::from(col) * 2 + 28;
+    assert!(end <= boxes[12].x0, "{col} {:?}", boxes[12]);
 }

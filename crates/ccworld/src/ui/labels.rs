@@ -183,16 +183,22 @@ fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i3
 
 /// The nearest row to the wished one where `segs` fits with an empty cell on each side and
 /// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
-/// Within a row the label may start up to `slide` columns right or left of its usual one.
+/// Within a row the label may start up to `slide` columns right or left of its usual one,
+/// which with `west` is the one that ends just before the box.
 fn free_spot(
     grid: &TextGrid,
     b: &LabelBox,
     segs: &[Seg],
     cell: (i32, i32),
-    (avoid, slide): (&[LabelBox], i32),
+    (avoid, slide, west): (&[LabelBox], i32, bool),
 ) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let (col, base) = anchor(b, len, cell);
+    let col = if west {
+        to_u16(b.x0 / cell.0 - i32::from(len))
+    } else {
+        col
+    };
     let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
     let cols = move || {
         std::iter::once(0)
@@ -258,15 +264,19 @@ impl Fleet<'_> {
             let core = core(segs);
             let full = if whole[i] { &segs[..] } else { core };
             let name = &core[..core.len().min(1)];
-            let clear = (self.boxes, 0);
-            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0);
-            // Only a narrow box needs this: every row above or below it can run into a ship.
-            let aside = if self.narrow == Some(i) { slid } else { clear };
-            let over = (&[][..], 0);
+            let clear = (self.boxes, 0, false);
+            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0, false);
+            // Only a narrow box needs these: every row above or below it can run into a ship,
+            // and so can all the room on one side of it.
+            let narrow = self.narrow == Some(i);
+            let aside = if narrow { slid } else { clear };
+            let across = (self.boxes, 0, narrow);
+            let over = (&[][..], 0, false);
             let usual = [
                 (full, clear),
                 (core, clear),
                 (core, aside),
+                (core, across),
                 (name, clear),
                 (core, over),
                 (name, over),
@@ -275,6 +285,7 @@ impl Fleet<'_> {
                 (full, clear),
                 (core, clear),
                 (core, slid),
+                (core, across),
                 (core, over),
                 (name, clear),
                 (name, over),
@@ -346,7 +357,8 @@ pub struct Marks<'a> {
     /// The selected label, as `keep` of [`place_labels`].
     pub keep: Option<usize>,
     /// The label of a box much narrower than a hull, as the lighthouse is: it also slides to
-    /// either side to stay clear of the ships before it gives up what it says.
+    /// either side, as far as the other side of the box, to stay clear of the ships before it
+    /// gives up what it says.
     pub narrow: Option<usize>,
     /// Which ships are under way; a ship past the end is not.
     pub sailing: &'a [bool],
