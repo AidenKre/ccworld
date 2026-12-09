@@ -17,8 +17,8 @@ public and the owner shares logs to get help, so what is written matters as much
   line and counts it; the count is written as a `debug` / `dropped` line at the end. The frame
   loop never waits on the disk. The file is flushed after half a second of quiet, at the end,
   and in the panic hook.
-- Lines are JSON objects, one per line, built with `ccworld_json` in one file
-  (`debug/line.rs`): `t_ms`, `level`, `area`, `event`, `fields`. Levels are error, warn, info,
+- Lines are JSON objects, one per line, written by a small encoder in `debug/line.rs` (reading
+  them back for `debug tail` uses the JSON object parser ccworld already has): `t_ms`, `level`, `area`, `event`, `fields`. Levels are error, warn, info,
   debug, trace; `--debug` and `CCWORLD_DEBUG=1` write up to info, `trace` writes all.
 - Files are `<state_dir>/debug/ccworld-<start unix s, 10 digits>-<number, 6 digits>.jsonl`,
   mode 0600 in a private directory. A file never passes 8 MiB; the next line starts a new one.
@@ -36,6 +36,8 @@ public and the owner shares logs to get help, so what is written matters as much
 - The `log` or `tracing` crates: a new dependency for a small writer, and no way to make the
   redaction rule part of the API.
 - Writing on the calling thread with a flush per line: the disk can stall a frame.
+- Using `ccworld_json` to write the lines: it is limited to the files that parse Claude's and
+  ccworld's own files, and widening that list is a change to the quality bar's configuration.
 - One growing file: no bound on disk use, and a long-running ccworld would fill it.
 - Logging everything and filtering when reading: the private data would already be on disk.
 

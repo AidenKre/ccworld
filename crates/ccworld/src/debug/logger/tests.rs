@@ -53,8 +53,11 @@ fn the_clock_runs_from_the_start_of_the_run() {
     log.log(Level::Info, "a", "e", Vec::new());
     log.shutdown();
     let line = lines(dir.path()).remove(0);
-    let t = ccworld_json::parse(&line).unwrap();
-    let t_ms = t.get("t_ms").and_then(Value::as_u64).unwrap();
+    let t_ms: u64 = line
+        .strip_prefix(r#"{"t_ms":"#)
+        .and_then(|rest| rest.split(',').next())
+        .and_then(|digits| digits.parse().ok())
+        .unwrap();
     assert!((30..5_000).contains(&t_ms), "{line}");
 }
 
@@ -73,11 +76,15 @@ fn only_levels_up_to_the_chosen_one_are_written() {
         log.log_at(0, level, "a", level.name(), Vec::new());
     }
     log.shutdown();
-    let events: Vec<String> = lines(dir.path())
-        .iter()
-        .map(|l| ccworld_json::parse(l).unwrap())
-        .filter_map(|v| v.get("event").and_then(Value::as_str).map(str::to_string))
+    let written = lines(dir.path());
+    let events: Vec<&str> = ["error", "warn", "info", "debug", "trace"]
+        .into_iter()
+        .filter(|name| {
+            let wanted = format!(r#""event":"{name}""#);
+            written.iter().any(|l| l.contains(&wanted))
+        })
         .collect();
+    assert_eq!(written.len(), 3);
     assert_eq!(events, ["error", "warn", "info"]);
 }
 

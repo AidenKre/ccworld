@@ -79,7 +79,6 @@ const RULES: &[Rule] = &[
         any_case: false,
         scope: Scope::OnlyIn(&[
             "crates/ccworld/src/claude/",
-            "crates/ccworld/src/debug/line.rs",
             "crates/ccworld/src/events.rs",
             "crates/ccworld/src/events/",
             "crates/ccworld/src/names_file.rs",
