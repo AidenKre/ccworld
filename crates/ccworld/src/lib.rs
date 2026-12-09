@@ -9,6 +9,7 @@ pub mod claude;
 pub mod cli;
 pub mod clock;
 pub mod commands;
+pub mod debug;
 pub mod events;
 #[cfg(any(test, feature = "gallery"))]
 pub mod gallery;

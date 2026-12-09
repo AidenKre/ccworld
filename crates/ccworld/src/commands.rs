@@ -23,6 +23,7 @@ use crate::claude::settings::valid_exe;
 use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
+use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::keeper_launch::Launcher;
 use crate::keeper_profile::{builtin_profile, install};
@@ -35,6 +36,7 @@ use crate::procs::probe_starts;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
 use crate::sys::ensure_private_dir;
+use crate::tokens::worker::Worker;
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
@@ -105,8 +107,10 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
             0
         }
         Command::Help => usage(ctx),
-        Command::Run if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
-        Command::Run => run_fleet(ctx),
+        Command::Run { .. } if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
+        Command::Run { debug } => run_fleet(ctx, debug),
+        Command::DebugPath => debug_cmd::path(ctx),
+        Command::DebugTail { lines } => debug_cmd::tail(ctx, lines),
         Command::Hook => hook(ctx, &run_hook),
         Command::KeeperHook(which) => run_keeper_hook(ctx, &which),
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
@@ -204,8 +208,9 @@ fn mark_running(
     })
 }
 
-/// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown.
-fn run_fleet(ctx: &mut Ctx) -> u8 {
+/// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown, with a
+/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one.
+fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     let Some(paths) = Paths::from_env(&ctx.env) else {
         return fail(ctx, "ccworld: HOME is not set to an absolute path");
     };
@@ -215,6 +220,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
             &format!("ccworld: will not use its state directory: {e}"),
         );
     }
+    let debug_log = match debug_cmd::start(ctx, &paths, debug_flag) {
+        Ok(log) => log,
+        Err(reason) => return fail(ctx, &reason),
+    };
     let args = OpenArgs {
         env: &ctx.env,
         own_uid: ctx.uid,
@@ -223,8 +232,18 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     };
     let mut term = match (ctx.open)(&args) {
         Ok(term) => term,
-        Err(e) => return fail(ctx, &format!("ccworld: {e}")),
+        Err(e) => {
+            debug_cmd::end(debug_log, "the terminal could not be opened");
+            return fail(ctx, &format!("ccworld: {e}"));
+        }
     };
+    if let Some(log) = &debug_log {
+        // After the hook `ccworld_term::open` installed, so a panic is written first and then
+        // passed on to that one, which puts the screen back.
+        debug::install_panic_hook(log.logger());
+        let level = log.logger().level();
+        debug_cmd::startup(log, &paths, term.as_ref(), level);
+    }
     let started = (ctx.now_ms)();
     let date = program(&ctx.env, "date");
     let proc_exists = ctx.proc_exists;
@@ -247,6 +266,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         open_tab: ccworld_term::open_or_focus,
         focus_tab: ccworld_term::focus_marked,
     };
+    let tokens = Worker::new(paths.clone(), ctx.uid, date.clone()).start();
     let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
@@ -258,6 +278,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         home: paths.home.to_string_lossy().into_owned(),
     });
     let mut app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
+    app = app.with_tokens(tokens);
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
@@ -276,7 +297,10 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     marking.join().ok();
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
+    app.finish_tokens();
     quit(&state_dir, std::process::id());
+    // Before a signal ends the process, which would lose what is still queued.
+    debug_cmd::end(debug_log, &debug_cmd::quit_reason(&result, signalled));
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),
         Ok(()) => signalled.map_or(0, |signo| {
@@ -455,5 +479,6 @@ fn remove_all(dir: &Path) {
     }
 }
 
+mod debug_cmd;
 #[cfg(test)]
 mod tests;
