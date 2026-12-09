@@ -102,9 +102,11 @@ takes the result; the file format and the lock above are unchanged.
   that read every changed file to its end. A copy (fork or resume) made while ccworld was off
   holds the same ids as its original, and the original's cursor must still be there when the
   copy is read, or the copy's replies would be counted again. The present set is the listing
-  plus every cursor path whose stat does not say "not found": a folder that cannot be entered, a
+  plus every unlisted cursor path whose stat does not say "not found" (a listed file is not
+  stat-ed again: that would be one stat per transcript at every whole pass): a folder that cannot be entered, a
   failing disk or an unmounted volume must not make every cursor forgotten and every reply
-  counted again.
+  counted again. Files are read in the order they were created, not last written: a fork's
+  original written again after the fork was made still comes first.
 - **Replaced and shortened files.** A different inode, or a length below the saved offset, starts
   the file over: position, stream state and reader are reset (so its first request is not
   judged), while its ids stay, so known replies are not counted again.
