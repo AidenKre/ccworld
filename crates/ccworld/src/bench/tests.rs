@@ -301,8 +301,9 @@ fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
 }
 
 /// Pinned means, in tenths of a percent of the cells, of the settled full fleet in a 272 x 80
-/// window, which shows the same harbour as 136 x 40 with more sea round it.
-const PIN_FINE: u64 = 31;
+/// window, which shows the same harbour as 136 x 40 with four times the sea round it, and
+/// stars, swell and snow in proportion to the area.
+const PIN_FINE: u64 = 48;
 /// As `PIN_FINE`, for the 136 x 40 window.
 const PIN_COARSE: u64 = 78;
 

@@ -271,3 +271,96 @@ fn the_sky_and_sea_at_a_later_step_are_pinned() {
         [11_599_333_538_619_960_685, 2_133_114_647_760_551_774]
     );
 }
+
+#[test]
+fn the_counts_at_272_by_160_pixels_are_the_art_s_and_a_fine_view_keeps_its_own() {
+    let coarse = View::sized(136, 40);
+    assert_eq!((star_count(&coarse), swell_count(&coarse)), (60, 600));
+    assert_eq!(coarse, View::new(1));
+    let fine = View::new(2);
+    assert_eq!((star_count(&fine), swell_count(&fine)), (240, 1580));
+}
+
+#[test]
+fn a_wider_picture_has_stars_and_streaks_in_proportion() {
+    // 408 x 160 pixels: 1.5 times as wide, as tall.
+    let wide = View::sized(204, 40);
+    assert_eq!((wide.w, wide.h), (408, 160));
+    assert_eq!((star_count(&wide), swell_count(&wide)), (90, 900));
+    // 544 x 320 pixels: twice as wide and as tall; the sea rows grow with the height.
+    let big = View::sized(272, 80);
+    assert_eq!(star_count(&big), 120);
+    assert_eq!(swell_count(&big), 600 * 544 * 282 / (272 * 122));
+}
+
+/// Every streak of `v` before any is thinned.
+fn all_streaks(v: &View) -> Vec<(i32, i32)> {
+    let mut rng = Rng::new(SWELL_SEED);
+    (0..swell_count(v))
+        .map(|_| {
+            let row = rng.range(v.hz + 2, v.bottom);
+            let left = rng.range(0, v.w);
+            rng.range(3, 9);
+            rng.below(100);
+            (left, row)
+        })
+        .collect()
+}
+
+#[test]
+fn a_picture_within_the_full_density_area_keeps_every_streak() {
+    for (cols, rows) in [(136, 40), (272, 80), (540, 160)] {
+        let v = View::sized(cols, rows);
+        assert!(full_density_box(&v).is_none(), "{cols}x{rows}");
+        let kept: Vec<_> = streaks(&v, 0).map(|s| s.at).collect();
+        assert_eq!(kept, all_streaks(&v), "{cols}x{rows}");
+    }
+}
+
+#[test]
+fn the_full_density_box_is_centred_with_the_full_area_and_the_pictures_shape() {
+    let v = View::sized(800, 240);
+    let Some((x0, y0, x1, y1)) = full_density_box(&v) else {
+        panic!("a picture past the full-density area has a box");
+    };
+    assert!(
+        (x0 - (v.w - x1)).abs() <= 1 && (y0 - (v.h - y1)).abs() <= 1,
+        "centred"
+    );
+    let area = i64::from(x1 - x0) * i64::from(y1 - y0);
+    let want = i64::try_from(FULL_DENSITY_CELLS * CELL_PIXELS).unwrap_or(0);
+    assert!((want - area).abs() * 100 < want, "{area} pixels for {want}");
+    let (bw, bh) = (i64::from(x1 - x0), i64::from(y1 - y0));
+    assert!((bw * i64::from(v.h) - bh * i64::from(v.w)).abs() < 2 * i64::from(v.w.max(v.h)));
+}
+
+#[test]
+fn past_the_full_density_area_the_far_streaks_are_thinned_and_the_near_ones_are_not() {
+    let v = View::sized(800, 240);
+    let (x0, y0, x1, y1) = full_density_box(&v).unwrap_or_default();
+    let inside = |&(x, y): &(i32, i32)| (x0..x1).contains(&x) && (y0..y1).contains(&y);
+    let all = all_streaks(&v);
+    let kept: Vec<_> = streaks(&v, 0).map(|s| s.at).collect();
+    let (in_all, in_kept) = (
+        all.iter().filter(|p| inside(p)).count(),
+        kept.iter().filter(|p| inside(p)).count(),
+    );
+    assert!(in_all > 100, "{in_all}");
+    assert_eq!(in_kept, in_all, "the full-density box loses nothing");
+    let (out_all, out_kept) = (all.len() - in_all, kept.len() - in_kept);
+    assert!(out_kept < out_all, "{out_kept} of {out_all}");
+    // The odds are the full area over the picture's: 86,400 of 192,000 cells.
+    assert!(
+        (out_kept * 192_000).abs_diff(out_all * 86_400) * 20 < out_all * 192_000,
+        "{out_kept} of {out_all}"
+    );
+    assert!(kept.len() < all.len());
+}
+
+#[test]
+fn the_same_streaks_are_thinned_whatever_the_drift() {
+    let v = View::sized(800, 240);
+    let rows = |drift| streaks(&v, drift).map(|s| s.at.1).collect::<Vec<_>>();
+    let (a, b) = (rows(0).len(), rows(77).len());
+    assert!(a > 1000 && a.abs_diff(b) * 20 < a, "{a} streaks, then {b}");
+}

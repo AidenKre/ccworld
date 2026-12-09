@@ -10,13 +10,16 @@ use super::fixed::{Fx, fx, mul, round, sin};
 use super::geo::View;
 use super::rng::hash2;
 
+#[cfg(test)]
+mod tests;
+
 /// Milliseconds the flakes hold still between steps; it divides the scene clock's period.
 /// Every step moves every flake, so this sets how many frames the snow changes.
 pub const SNOW_STEP_MS: i64 = 800;
 /// How far a flake moves in a step, as milliseconds at its speed: half a step, so the snow
 /// falls at half its speed in the art and each step stays a small jump.
 const DRIFT_MS: i64 = 400;
-/// Small and large flakes per pixel-multiplier squared, about a quarter of the art's 936.
+/// Small and large flakes in a picture of 272 x 160 pixels, about a quarter of the art's 936.
 pub const FLAKES_PER_K2: u32 = 240;
 /// Of those, the large 2 by 2 ones.
 const LARGE_PER_K2: u32 = 10;
@@ -39,11 +42,18 @@ struct Kind {
     shaded: bool,
 }
 
+/// The flakes of `view`, all and the large ones among them: 240 and 10 at 272 x 160 pixels,
+/// in proportion to the picture's area.
+pub fn flake_counts(view: &View) -> (u32, u32) {
+    let area = u64::try_from(view.w).unwrap_or(0) * u64::try_from(view.h).unwrap_or(0);
+    let scaled = |n: u32| u32::try_from(u64::from(n) * area / (272 * 160)).unwrap_or(u32::MAX);
+    (scaled(FLAKES_PER_K2), scaled(LARGE_PER_K2))
+}
+
 /// Draws the snow of the step `floor(t / SNOW_STEP_MS)`; `t` is seconds in `Fx`.
 pub fn paint_snowfall(canvas: &mut Canvas, view: &View, time: Fx) {
     let step = (i64::from(time) * 1000).div_euclid(256 * SNOW_STEP_MS);
-    let k2 = u32::try_from(view.k * view.k).unwrap_or(1);
-    let (total, large) = (FLAKES_PER_K2 * k2, LARGE_PER_K2 * k2);
+    let (total, large) = flake_counts(view);
     let small = Kind {
         sway: 2,
         rate: 230,
