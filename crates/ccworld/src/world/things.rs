@@ -257,7 +257,7 @@ fn church(c: &mut Canvas, ctx: &Ctx, x: i32, y: i32) {
 }
 
 /// The lantern's half width and its height.
-fn lantern_size(view: &View) -> (i32, i32) {
+pub(super) fn lantern_size(view: &View) -> (i32, i32) {
     let w3 = view.len(fx(5), 3);
     (1.max(w3 / 2 + i32::from(view.k >= 2)), view.len(fx(4), 2))
 }

@@ -9,8 +9,10 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas};
+use super::extent::Rect;
 use super::fixed::fx;
 use super::geo::{LIGHT, View};
+use super::things::lantern_size;
 
 /// How long a ring lasts, in milliseconds: six frames at five a second.
 pub const PULSE_MS: u64 = 1_200;
@@ -26,6 +28,30 @@ pub fn lighthouse_box(view: &View, lamp: (i32, i32)) -> (i32, i32, i32, i32) {
     let top = lamp.1 - view.len(fx(16), 6);
     let base = view.to_screen(LIGHT.0, LIGHT.1).1;
     (lamp.0 - half, top, lamp.0 + half, base)
+}
+
+/// The box of the lighthouse itself whose lamp is at `lamp`: from the tip of the mast over the
+/// lantern down to the foot of the tower, and as wide as the gallery rail, the widest part of
+/// the top. Its middle across is the lamp's, so brackets round it are centred on the tower.
+/// The wide ledge at the foot and the shadow, which lie to the side and below, are outside it.
+#[must_use]
+pub fn lighthouse_body(view: &View, lamp: (i32, i32)) -> Rect {
+    let fine = i32::from(view.k >= 2);
+    let (_, lantern) = lantern_size(view);
+    let tall = view.len(fx(37), 1);
+    let foot = lamp.1 + tall + 1 + fine + lantern / 2;
+    // The rail stands one row lower than the lantern's base on the fine view; the roof is a row
+    // over the lantern and the mast tip 2 or 3 rows (coarse) or 3 to 5 (fine) over the roof.
+    let rail = foot - tall - 1 - fine;
+    let roof = rail - lantern - 1;
+    let tip = roof - if fine == 1 { 5 } else { 3 };
+    let half = view.len(fx(5), 3) / 2 + 2;
+    Rect {
+        x0: lamp.0 - half,
+        y0: tip,
+        x1: lamp.0 + half,
+        y1: foot,
+    }
 }
 
 /// Paints the ring `age_ms` after the lamp at `lamp` was pressed: a circle that widens and

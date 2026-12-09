@@ -1,7 +1,7 @@
 //! Stories for the states a fleet can be in: none, many, a plan waiting, an error, ended, and
 //! sessions that start and end while ccworld runs. It must not know how the world is built.
 
-use ccworld::ui::marker::{DIM, LIT};
+use ccworld::ui::marker::{DIM, FLARE, LIT};
 use ccworld_term::{Key, Style};
 
 use super::world::{COLS, PANEL_ROW, PID, SID, State, World, sid, start};
@@ -295,7 +295,7 @@ fn frame_beside_text(
 ) -> (bool, bool) {
     let line = |at: Option<usize>| {
         matches!(at.and_then(|i| cells.get(i)), Some(Some((_, st, _)))
-            if [LIT, DIM].contains(&st.fg) || [LIT, DIM].contains(&st.bg))
+            if [FLARE, LIT, DIM].contains(&st.fg) || [FLARE, LIT, DIM].contains(&st.bg))
     };
     let text = |at: Option<usize>| matches!(at.and_then(|i| cells.get(i)), Some(Some((ch, _, _))) if ch.is_ascii_alphanumeric());
     let mut seen = false;

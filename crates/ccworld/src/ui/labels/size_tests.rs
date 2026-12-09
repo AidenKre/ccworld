@@ -61,6 +61,9 @@ fn a_marker_at_the_right_edge_reserves_cells_up_to_column_203_and_no_further() {
     assert_eq!(cols.iter().max(), Some(&(COLS_204 - 1)));
     assert!(g.cells().iter().all(|c| c.0 < COLS_204 && c.1 < ROWS_60));
     assert!(g.cells().iter().all(|c| c.2 == RESERVED));
+    // The top right bracket's arm is cut by the edge: its columns 202 and 203 are kept free.
+    assert!(cols.contains(&202) && cols.contains(&203));
+    assert!(g.cells().len() >= 8, "{}", g.cells().len());
 }
 
 #[test]

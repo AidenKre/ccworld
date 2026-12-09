@@ -31,7 +31,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             what_it_shows: "The whole screen at the coarse size while the selection goes from a \
             ship to the lighthouse, the lighthouse is pressed and the keeper's tab is opened.",
             check: &[
-                "the marker leaves the ship and sits round the lighthouse, tower and lantern inside",
+                "the thin orange marker leaves the ship and sits round the lighthouse, tower and lantern inside, close to the tower and centred on it, with no stray dot by a corner",
                 "the panel then names the lighthouse and says Enter opens the keeper",
                 "one ring of light leaves the lamp, widens and fades away",
                 "keeper opened appears at the left of a row of its own under the top bar",

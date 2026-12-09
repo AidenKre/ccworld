@@ -1,7 +1,7 @@
 # 0048. The selection is four blinking brackets centred on the ship
 
 Date: 2026-12-08
-Status: accepted
+Status: superseded by 0066
 
 ## Context
 

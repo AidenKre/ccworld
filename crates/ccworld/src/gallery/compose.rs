@@ -57,6 +57,8 @@ pub(crate) fn entries() -> Vec<Entry> {
                 one ship to the next, four ships in all.",
             check: &[
                 "the marker jumps from ship to ship, one at a time, never two at once",
+                "the marker is four thin orange corners, each pair level with the mast tops and the waterline and centred on the hull, with the bow tip standing out between them and not pulling them off-centre",
+                "once a second it flares brighter, rests, then steps a pixel nearer the ship; every phase stays a glowing orange and never darkens to brown",
                 "the panel at the bottom changes to the selected session each time",
                 "the labels stay where they are and no label is hidden by the marker",
                 "the three rigs, ship, sloop and brig, are told apart at a glance",

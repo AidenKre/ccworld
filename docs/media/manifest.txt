@@ -4,4 +4,4 @@ blocked gif=6f29cb043d68351c frames=18fc54520f4a8ec6
 done gif=7f563ce209ac0a30 frames=294a788efde34798
 error gif=a19eff9c1ff28716 frames=8eb20553e5e5739e
 plan-limit gif=3ed6682f99107aaf frames=9b7debebb9d71f49
-selection gif=0b7565f8fbb589aa frames=8ebc239758c4e0c5
+selection gif=da6da7558b28dda2 frames=b73b015876e2aed5

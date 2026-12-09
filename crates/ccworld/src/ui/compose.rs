@@ -26,7 +26,7 @@ use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
-use crate::world::pulse::{lighthouse_box, paint_pulse};
+use crate::world::pulse::{lighthouse_body, lighthouse_box, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 use text::label_grid;
 
@@ -329,13 +329,7 @@ impl Composer {
         // panel.
         let rows = (bar_rows * cell.1, h - PANEL_ROWS * cell.1 - 1);
         let marker = if self.light_selected {
-            let body = Rect {
-                x0: light.x0,
-                y0: light.top,
-                x1: light.x1,
-                y1: light.waterline,
-            };
-            Some(Marker::round(body, pic.k, rows))
+            Some(Marker::round(lighthouse_body(&pic, lamp), pic.k, rows))
         } else {
             selected_body(&placed, &seen, &drawn, view, selected)
                 .map(|body| Marker::round(body, pic.k, rows))
@@ -353,7 +347,7 @@ impl Composer {
         // Last, so that it is whole even where a label reached these rows.
         draw_answer(&mut grid, &said);
         if let Some(m) = marker {
-            m.paint(canvas, marker::colour(input.t_ms));
+            m.paint(canvas, marker::phase(input.t_ms));
         }
         let cells: Vec<TextCell> = grid
             .cells()
