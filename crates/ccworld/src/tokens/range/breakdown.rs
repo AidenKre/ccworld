@@ -62,20 +62,28 @@ impl Zone {
             };
         };
         let (before, after) = (offset_at(first), offset_at(last));
-        let mut change_s = None;
-        if before != after {
-            // The offset at `low` is the earlier one, at `high` the later.
-            let (mut low, mut high) = (0, starts.len() - 1);
-            while high - low > 1 {
-                let middle = low + (high - low) / 2;
-                if offset_at(starts[middle]) == before {
-                    low = middle;
+        // One change in range is assumed, so the hours with the earlier offset come first and
+        // the first hour that differs from `before` is found by halving. The first hour is
+        // known to have `before` and the last `after`, so the search leaves both out. Every
+        // step drops the probed hour or the upper half, so the loop ends whatever the split.
+        let change_s = if before == after {
+            None
+        } else {
+            let mut rest = starts
+                .get(1..)
+                .and_then(<[u64]>::split_last)
+                .map_or(&[][..], |p| p.1);
+            let mut found = last;
+            while let (lower, [probe, above @ ..]) = rest.split_at(rest.len() / 2) {
+                if offset_at(*probe) == before {
+                    rest = above;
                 } else {
-                    high = middle;
+                    found = *probe;
+                    rest = lower;
                 }
             }
-            change_s = Some(starts[high]);
-        }
+            Some(found)
+        };
         Zone {
             before,
             after,
