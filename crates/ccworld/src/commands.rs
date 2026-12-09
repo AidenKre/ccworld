@@ -116,6 +116,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
+        Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -264,6 +265,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         proc_exists,
         exe: ctx.exe.clone(),
         open_tab: ccworld_term::open_or_focus,
+        focus_tab: ccworld_term::focus_marked,
     };
     let tokens = Worker::new(paths.clone(), ctx.uid, date.clone()).start();
     let app = App::new(AppParts {
@@ -481,3 +483,4 @@ fn remove_all(dir: &Path) {
 mod debug_cmd;
 #[cfg(test)]
 mod tests;
+mod usage_cmd;

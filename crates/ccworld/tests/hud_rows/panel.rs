@@ -104,10 +104,10 @@ fn a_huge_hostile_question_keeps_the_panel_frame() {
     s.doing = Some(q);
     let v = view_of(vec![s.clone()]);
     let grid = draw(&v, Some(&s), &[]);
-    let top = ROWS - 3;
-    assert_eq!(grid.get(COLS - 1, top).map(|c| c.0), Some('╮'));
+    let top = MIN_ROWS - 3;
+    assert_eq!(grid.get(MIN_COLS - 1, top).map(|c| c.0), Some('╮'));
     assert_eq!(grid.get(0, top).map(|c| c.0), Some('╭'));
-    for col in 0..COLS {
+    for col in 0..MIN_COLS {
         let ch = grid.get(col, top).map(|c| c.0);
         assert!(ch.is_some(), "hole at column {col}");
         assert!(
@@ -230,7 +230,7 @@ fn the_hooks_hint_follows_this_sessions_own_events() {
 /// whole hint.
 #[test]
 fn the_bottom_border_names_the_settings_key_and_cuts_nothing() {
-    let bottom = row_text(&draw(&view_of(vec![]), None, &[]), ROWS - 1);
+    let bottom = row_text(&draw(&view_of(vec![]), None, &[]), MIN_ROWS - 1);
     assert!(
         bottom.contains(" · o keeper · s settings · u usage · q quit "),
         "{bottom}"

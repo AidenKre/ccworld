@@ -15,6 +15,11 @@ fn opens(_: &TabRequest, plan: &mut dyn FnMut() -> Result<TabProgram, String>) -
     Ok(Outcome::Opened)
 }
 
+/// A focus that finds no tab.
+fn focuses(request: &TabRequest) -> Answer {
+    Err(Reason::Unmarked(request.mark.to_string()))
+}
+
 #[test]
 fn a_launcher_opens_the_keeper_away_from_the_caller() {
     let tmp = TempDir::new("keeper-launcher");
@@ -37,6 +42,7 @@ fn a_launcher_opens_the_keeper_away_from_the_caller() {
         proc_exists: false,
         exe: PathBuf::from("/opt/tools/ccworld"),
         open_tab: opens,
+        focus_tab: focuses,
     };
     let profile = Profile::new(work);
     let answer = launcher.start(&profile, 1_700_000_000_000).recv().unwrap();

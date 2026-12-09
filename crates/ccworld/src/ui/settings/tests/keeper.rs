@@ -21,6 +21,7 @@ fn mine() -> Profile {
         extra_args: vec!["--effort".to_string(), "high".to_string()],
         safety: true,
         notes: None,
+        session_file: None,
     }
 }
 

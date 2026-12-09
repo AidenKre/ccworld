@@ -16,7 +16,7 @@ fn top_row_has(f: &RgbFrame, tone: Tone) -> bool {
 
 #[test]
 fn no_nul_reaches_the_frame() {
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     grid.put(3, 5, &[("名前x".to_string(), Tone::Bright)]);
     assert_eq!(grid.get(4, 5).map(|c| c.0), Some(COVERED));
     let frame = to_frame(&grid);
@@ -43,7 +43,7 @@ fn the_hud_frames_are_whole_distinct_pictures() {
     for (frames, count) in [(event_frames(), 8), (rename_frames(), 8)] {
         assert_eq!(frames.len(), count);
         for f in &frames {
-            assert_eq!((f.width, f.height), (COLS * CELL.0, ROWS * CELL.1));
+            assert_eq!((f.width, f.height), (MIN_COLS * CELL.0, MIN_ROWS * CELL.1));
         }
         for pair in frames.windows(2) {
             assert_ne!(pair[0], pair[1]);

@@ -136,6 +136,7 @@ fn made(id: &str, state: State, changed_ms: u64) -> Entry {
         folder: "f".to_string(),
         state,
         changed_ms,
+        keeper: false,
     }
 }
 
@@ -439,4 +440,46 @@ fn the_keeper_is_not_listed_as_another_session_but_one_named_keeper_is() {
     let line = home.report().unwrap();
     assert_eq!(column(&line, "id"), ["named"]);
     assert_eq!(column(&line, "name"), ["keeper"]);
+}
+
+#[test]
+fn a_keeper_the_settings_name_is_listed_flagged_and_no_other_session_is() {
+    let home = Home::new();
+    home.session(4, "mine", r#","name":"my keeper""#);
+    home.session(5, "other", "");
+    let id_file = home.dir.write("keeper-id", "mine\n");
+    let settings = format!(r#"{{"keeper":{{"session_file":"{}"}}}}"#, id_file.display());
+    home.dir.write(".config/ccworld/settings.json", &settings);
+    let line = home.report().unwrap();
+    let flags: Vec<(String, Option<bool>)> = parsed(&line)
+        .get("sessions")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let id = s.get("id").and_then(Value::as_str).unwrap().to_string();
+            (id, s.get("keeper").and_then(Value::as_bool))
+        })
+        .collect();
+    assert_eq!(
+        flags,
+        [
+            ("mine".to_string(), Some(true)),
+            ("other".to_string(), None)
+        ]
+    );
+    assert_eq!(column(&line, "name"), ["my keeper", ""]);
+}
+
+#[test]
+fn a_session_file_that_names_nothing_alive_changes_nothing_in_the_object() {
+    let home = Home::new();
+    home.session(5, "other", "");
+    home.session(200, "mine", "");
+    let id_file = home.dir.write("keeper-id", "mine\n");
+    let settings = format!(r#"{{"keeper":{{"session_file":"{}"}}}}"#, id_file.display());
+    home.dir.write(".config/ccworld/settings.json", &settings);
+    let line = home.report().unwrap();
+    assert_eq!(column(&line, "id"), ["other"]);
+    assert!(!line.contains("keeper"), "{line}");
 }

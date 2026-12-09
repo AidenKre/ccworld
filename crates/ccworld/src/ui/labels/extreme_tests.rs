@@ -20,7 +20,7 @@ fn a_label_for_an_extreme_box_lands_on_the_label_rows() {
         (i32::MAX, i32::MIN, false),
         (i32::MIN, i32::MIN, true),
     ] {
-        let mut g = TextGrid::new(COLS, ROWS);
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
         let b = LabelBox {
             x0: i32::MAX,
             top,
@@ -37,7 +37,7 @@ fn a_label_for_an_extreme_box_lands_on_the_label_rows() {
 
 #[test]
 fn corners_for_an_extreme_box_stay_on_the_grid() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let b = LabelBox {
         x0: i32::MAX,
         top: i32::MIN,

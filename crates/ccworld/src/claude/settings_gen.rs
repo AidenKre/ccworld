@@ -58,6 +58,9 @@ pub struct Profile {
     pub safety: bool,
     /// The one file a safe keeper may edit without being asked.
     pub notes: Option<PathBuf>,
+    /// A file whose first line is the id of a session of the user's own that is the keeper
+    /// while it is alive (docs/decisions/0060). Nothing of the launch applies to it.
+    pub session_file: Option<PathBuf>,
 }
 
 impl Profile {
@@ -70,6 +73,7 @@ impl Profile {
             extra_args: Vec::new(),
             safety: true,
             notes: None,
+            session_file: None,
         }
     }
 }

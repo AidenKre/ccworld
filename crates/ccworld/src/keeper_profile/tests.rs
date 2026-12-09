@@ -85,6 +85,7 @@ fn default_profile_is_the_keeper_directory_with_its_notes_and_safety_on() {
         extra_args: Vec::new(),
         safety: true,
         notes: Some(directory.join("notes.md")),
+        session_file: None,
     };
     assert_eq!(builtin_profile(&paths), want);
     let hooks = HookCommands {
