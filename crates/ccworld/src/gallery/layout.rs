@@ -30,7 +30,7 @@ const HULL_W: i32 = 9;
 const HULL_H: i32 = 3;
 
 /// What each ship wants in each arrangement; `None` keeps whatever it holds.
-const STEPS: [[Option<Area>; 5]; 6] = [
+const STEPS: [[Option<Area>; 5]; 7] = [
     [None; 5],
     [None, Some(Area::Pier), None, None, None],
     [
@@ -42,6 +42,8 @@ const STEPS: [[Option<Area>; 5]; 6] = [
     ],
     [None, Some(Area::Anchorage), None, None, Some(Area::Pier)],
     [None, None, None, Some(Area::Anchorage), Some(Area::Pier)],
+    // All out and all back at once, so the queue ends in the order it began.
+    [Some(Area::Fishing); 5],
     [Some(Area::Anchorage); 5],
 ];
 
@@ -53,10 +55,11 @@ pub(crate) fn entries() -> Vec<Entry> {
         what_it_shows: "Five ships over the harbour change area one after another: to the \
             pier, out to the fishing grounds and back to the anchorage.",
         check: &[
-            "a ship that stays in its area keeps exactly the same spot in every frame",
+            "at sea a ship keeps exactly the same spot while it stays, and no two share one",
+            "at the pier and the anchorage the ships fill the first berths with no gap, and \
+                move up when one ahead of them leaves",
             "a ship that changes area jumps straight to a spot in its new area, with no drift",
-            "no ship lies in an area it was not sent to, and one told nothing stays where it was",
-            "no two ships share a spot or overlap",
+            "no ship lies in an area it was not sent to, and one told nothing stays in its area",
             "every ship lies on open water, never on the small island",
             "the slot dots form four rows, with open water between fishing grounds and the rest",
         ],

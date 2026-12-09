@@ -88,7 +88,7 @@ fn the_sail_edges_are_off_the_picture_on_both_sides() {
 #[test]
 fn at_runs_from_the_start_to_the_end_and_clamps_past_it() {
     let g = SeaGrid::new();
-    let (from, to) = ((FISHING[0].x, FISHING[0].y), (PIER[2].x, PIER[2].y));
+    let (from, to) = ((FISHING[0].x, FISHING[0].y), (PIER[4].x, PIER[4].y));
     let r = g.route(from, to);
     let start = r.at(0);
     assert_eq!((start.x, start.y), from);
@@ -105,8 +105,8 @@ fn at_runs_from_the_start_to_the_end_and_clamps_past_it() {
 fn positions_move_forward_along_the_route() {
     let g = SeaGrid::new();
     for (a, b) in [
-        (FISHING[9], PIER[7]),
-        (PIER[0], ANCHORAGE[9]),
+        (FISHING[9], PIER[3]),
+        (PIER[7], ANCHORAGE[7]),
         (FISHING[3], FISHING[10]),
     ] {
         let r = g.route((a.x, a.y), (b.x, b.y));
@@ -220,7 +220,7 @@ fn the_east_fishing_grounds_reach_the_middle_berth_within_the_length_bound() {
 #[test]
 fn the_east_fishing_grounds_reach_the_west_wharf_round_the_island() {
     let g = SeaGrid::new();
-    let (a, b) = ((FISHING[10].x, FISHING[10].y), (PIER[0].x, PIER[0].y));
+    let (a, b) = ((FISHING[10].x, FISHING[10].y), (PIER[7].x, PIER[7].y));
     assert!(crosses_land(a, b), "the island lies between them");
     let r = g.route(a, b);
     let straight = hypot(b.0 - a.0, b.1 - a.1);
@@ -239,7 +239,7 @@ fn the_east_fishing_grounds_reach_the_west_wharf_round_the_island() {
 fn the_same_request_gives_the_same_route_and_grid() {
     let (g1, g2) = (SeaGrid::new(), SeaGrid::new());
     assert_eq!(g1, g2);
-    let (a, b) = ((FISHING[1].x, FISHING[1].y), (PIER[3].x, PIER[3].y));
+    let (a, b) = ((FISHING[1].x, FISHING[1].y), (PIER[5].x, PIER[5].y));
     assert_eq!(g1.route(a, b), g2.route(a, b));
 }
 
@@ -454,7 +454,7 @@ fn routes_round_the_island_are_pinned() {
     // Pinned so a change to the search, its costs or the string pulling shows up here; a
     // new pin needs the gallery's `sea-routes` looked at again.
     let g = SeaGrid::new();
-    let (a, b) = (FISHING[10], PIER[0]);
+    let (a, b) = (FISHING[10], PIER[7]);
     let south = g.route((a.x, a.y), (b.x, b.y));
     let corners = [
         (78848, 44288),
@@ -466,7 +466,7 @@ fn routes_round_the_island_are_pinned() {
     assert_eq!(south.points(), &corners);
     assert_eq!(south.len_units(), 323);
     // The mole closes the inner harbour to the west, so the way in is round its east end.
-    let (a, b) = (ANCHORAGE[0], PIER[5]);
+    let (a, b) = (ANCHORAGE[5], PIER[1]);
     let east = g.route((a.x, a.y), (b.x, b.y));
     assert_eq!(east.points().len(), 5);
     assert_eq!(east.len_units(), 323);

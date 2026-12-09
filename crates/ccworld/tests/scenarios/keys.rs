@@ -76,15 +76,14 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `lantern` is leftmost and `anchorage` right of it on the same
-/// high row, and `harbour` is rightmost and low; rows are (from, right, left, up, down).
+/// the edges. In this layout `lantern` is leftmost, `anchorage` is right of it and high, and
+/// `harbour` is rightmost; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        // Left wraps to the ship nearest in row (anchorage), not the farthest along (harbour).
-        ("lantern", "anchorage", "anchorage", "harbour", "harbour"),
+        ("lantern", "anchorage", "harbour", "anchorage", "anchorage"),
         ("anchorage", "harbour", "lantern", "harbour", "harbour"),
-        ("harbour", "lantern", "anchorage", "anchorage", "anchorage"),
+        ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");

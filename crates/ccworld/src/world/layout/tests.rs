@@ -154,11 +154,12 @@ fn fnv1a_is_the_standard_hash() {
 }
 
 #[test]
-fn a_new_id_starts_at_its_hash_slot() {
-    let mut l = Layout::new();
-    let got = l.place(&[("a", Some(Area::Anchorage))]);
+fn a_new_id_starts_at_its_hash_slot_at_sea_and_at_the_front_of_a_queue() {
     let start = usize::try_from(fnv1a("a") % 12).unwrap_or(0);
-    assert_eq!(got, vec![Some(ANCHORAGE[start])]);
+    let got = Layout::new().place(&[("a", Some(Area::Fishing))]);
+    assert_eq!(got, vec![Some(FISHING[start])]);
+    let got = Layout::new().place(&[("a", Some(Area::Anchorage))]);
+    assert_eq!(got, vec![Some(ANCHORAGE[0])]);
 }
 
 #[test]
@@ -172,7 +173,7 @@ fn same_call_twice_gives_the_same_slots() {
 }
 
 #[test]
-fn changing_one_area_moves_only_that_ship() {
+fn a_ship_leaving_a_queue_moves_only_the_ones_behind_it() {
     let ids = ids(3);
     let mut l = Layout::new();
     let a = [Some(Area::Anchorage); 3];
@@ -184,8 +185,9 @@ fn changing_one_area_moves_only_that_ship() {
     ];
     let second = call(&mut l, &ids, &b);
     assert_eq!(second[0], first[0]);
-    assert_eq!(second[2], first[2]);
-    assert!(PIER.contains(&second[1].unwrap_or(ANCHORAGE[0])));
+    // The third was behind the one that left and takes its number.
+    assert_eq!(second[2], first[1]);
+    assert_eq!(second[1], Some(PIER[0]));
 }
 
 #[test]
@@ -197,6 +199,70 @@ fn dropping_and_re_adding_changes_only_that_ship() {
     let _ = call(&mut l, &ids[..2], &a[..2]);
     let again = call(&mut l, &ids, &a);
     assert_eq!(again[..2], first[..2]);
+}
+
+#[test]
+fn a_returning_ship_goes_to_the_back_of_the_queue() {
+    let ids = ids(3);
+    let mut l = Layout::new();
+    let a = [Some(Area::Anchorage); 3];
+    let _ = call(&mut l, &ids, &a);
+    let _ = call(&mut l, &ids[1..], &a[1..]);
+    let again = call(&mut l, &ids, &a);
+    assert_eq!(
+        again,
+        [Some(ANCHORAGE[2]), Some(ANCHORAGE[0]), Some(ANCHORAGE[1])]
+    );
+}
+
+#[test]
+fn a_fishing_ship_stays_put_when_another_leaves_the_grounds() {
+    let ids = ids(6);
+    let mut l = Layout::new();
+    let a = [Some(Area::Fishing); 6];
+    let first = call(&mut l, &ids, &a);
+    let after = call(&mut l, &ids[1..], &a[1..]);
+    assert_eq!(after, first[1..]);
+}
+
+#[test]
+fn a_ship_with_no_area_moves_up_the_queue_it_is_in() {
+    let ids = ids(3);
+    let mut l = Layout::new();
+    let _ = call(&mut l, &ids, &[Some(Area::Pier); 3]);
+    // The first goes to sea; the last has errored, so it wants no area of its own.
+    let after = call(&mut l, &ids, &[Some(Area::Fishing), Some(Area::Pier), None]);
+    assert_eq!(after[1..], [Some(PIER[0]), Some(PIER[1])]);
+}
+
+#[test]
+fn a_ship_that_found_the_pier_full_gets_the_last_berth_when_one_frees() {
+    let ids = ids(9);
+    let mut l = Layout::new();
+    let a = [Some(Area::Pier); 9];
+    assert_eq!(call(&mut l, &ids, &a)[8], None);
+    let after = call(&mut l, &ids[1..], &a[1..]);
+    assert_eq!(after[7], Some(PIER[7]));
+}
+
+#[test]
+fn consecutive_berths_of_a_queue_are_a_short_sail_apart() {
+    // One berth along a row, except where a row turns from its east end to its west.
+    for (area, berths) in QUEUES {
+        let far = berths
+            .windows(2)
+            .filter(|w| hypot(w[0].x - w[1].x, w[0].y - w[1].y) > fx(70))
+            .count();
+        assert_eq!(far, if area == Area::Anchorage { 3 } else { 1 }, "{area:?}");
+    }
+}
+
+#[test]
+fn the_first_berths_of_a_queue_are_the_nearest_the_island() {
+    for (area, berths) in QUEUES {
+        let nearest = berths.iter().map(dist_to_centre).min();
+        assert_eq!(Some(dist_to_centre(&berths[0])), nearest, "{area:?}");
+    }
 }
 
 #[test]
@@ -278,4 +344,21 @@ fn a_moved_ship_with_no_free_slot_is_unplaced_and_frees_its_old_one() {
 fn the_default_layout_is_empty() {
     let mut l = Layout::default();
     assert_eq!(l.place(&[]), Vec::<Option<Slot>>::new());
+}
+
+/// The two stopped areas with their berths, in number order.
+const QUEUES: [(Area, &[Slot]); 2] = [(Area::Anchorage, &ANCHORAGE), (Area::Pier, &PIER)];
+
+#[test]
+fn when_a_stopped_ship_goes_to_sea_the_ones_behind_move_up() {
+    for (area, berths) in QUEUES {
+        let ids = ids(4);
+        let mut l = Layout::new();
+        let mut areas = vec![Some(area); 4];
+        let _ = call(&mut l, &ids, &areas);
+        areas[0] = Some(Area::Fishing);
+        let after = call(&mut l, &ids, &areas);
+        let want: Vec<Option<Slot>> = berths[..3].iter().copied().map(Some).collect();
+        assert_eq!(after[1..], want, "{area:?}");
+    }
 }

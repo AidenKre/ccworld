@@ -50,18 +50,18 @@ type Leg = ((Fx, Fx), (Fx, Fx), Rgb);
 fn routes() -> Vec<Leg> {
     let at = |s: Slot| (s.x, s.y);
     let mut out = Vec::new();
-    for s in [PIER[0], ANCHORAGE[4], FISHING[5], PIER[6]] {
+    for s in [PIER[7], ANCHORAGE[2], FISHING[5], PIER[2]] {
         out.push(((SAIL_EDGE_LEFT, s.y), at(s), FROM_LEFT));
     }
-    for s in [PIER[2], ANCHORAGE[9], FISHING[7], PIER[7]] {
+    for s in [PIER[4], ANCHORAGE[7], FISHING[7], PIER[3]] {
         out.push((at(s), (SAIL_EDGE_RIGHT, s.y), TO_RIGHT));
     }
     for (a, b) in [
-        (FISHING[10], PIER[0]),
-        (FISHING[2], PIER[2]),
-        (ANCHORAGE[0], PIER[5]),
-        (FISHING[6], ANCHORAGE[7]),
-        (PIER[4], FISHING[8]),
+        (FISHING[10], PIER[7]),
+        (FISHING[2], PIER[4]),
+        (ANCHORAGE[5], PIER[1]),
+        (FISHING[6], ANCHORAGE[10]),
+        (PIER[0], FISHING[8]),
     ] {
         out.push((at(a), at(b), BETWEEN));
     }

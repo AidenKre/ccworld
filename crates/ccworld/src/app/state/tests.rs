@@ -162,13 +162,13 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // The ships lie at a (20, 128), b (103, 47) and c (169, 72); a press with nothing
+        // The ships lie at a (20, 128), b (125, 47) and c (125, 100); a press with nothing
         // further that way wraps to the far side.
         (Key::Char('j'), "b"),
         (Key::Down, "c"),
         (Key::Char('j'), "a"),
-        (Key::Char('k'), "b"),
-        (Key::Up, "c"),
+        (Key::Char('k'), "c"),
+        (Key::Up, "b"),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();

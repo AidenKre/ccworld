@@ -65,6 +65,7 @@ mod tests {
                 "ship-voyage",
                 "startup-sail-in",
                 "sail-off",
+                "queue-closes-up",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",

@@ -3,7 +3,13 @@ use super::*;
 #[test]
 fn the_entry_is_registered_as_ship_voyage() {
     let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
-    assert_eq!(names, ["ship-voyage", "startup-sail-in", "sail-off"]);
+    let want = [
+        "ship-voyage",
+        "startup-sail-in",
+        "sail-off",
+        "queue-closes-up",
+    ];
+    assert_eq!(names, want);
     for name in names {
         assert!(crate::gallery::registry().iter().any(|e| e.name == name));
     }
@@ -156,12 +162,42 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
         assert_eq!(spot(end, id), spot(woke + 25, id), "{id} in place");
     }
     for p in &all[0] {
-        if ["w3", "a0"].contains(&p.0.as_str()) {
+        if p.0 == "w3" || p.0.starts_with('a') {
             continue;
         }
         for (i, frame) in all.iter().enumerate() {
             assert!(frame.contains(p), "{} moved at {i}", p.0);
         }
+    }
+    // The anchored ships behind the hidden one each move up into the berth ahead.
+    for (ahead, id) in [("a0", "a1"), ("a1", "a2"), ("a2", "a3"), ("a3", "a4")] {
+        assert_eq!(spot(end, id), spot(0, ahead), "{id} takes {ahead}'s berth");
+        assert_eq!(spot(woke - 1, id), spot(0, id), "{id} waits its turn");
+    }
+}
+
+#[test]
+fn when_ships_go_back_to_sea_the_ones_behind_move_up() {
+    let all = positions(|each| queue_story(each));
+    assert_eq!(all.len(), usize::try_from(QUEUE_FRAMES).unwrap_or(0));
+    let spot = |i: usize, id: &str| all[i].iter().find(|p| p.0 == id).map(|p| (p.1, p.2));
+    let end = all.len() - 1;
+    let moves = [
+        ("b1", "b2"),
+        ("b2", "b3"),
+        ("a0", "a1"),
+        ("a1", "a2"),
+        ("a2", "a3"),
+        ("a3", "a4"),
+    ];
+    for (ahead, id) in moves {
+        assert_eq!(spot(end, id), spot(0, ahead), "{id} takes {ahead}'s berth");
+    }
+    for id in ["w0", "w1", "w2", "w3"] {
+        assert_eq!(spot(end, id), spot(0, id), "{id} stays out");
+    }
+    for id in ["b1", "a0"] {
+        assert_ne!(spot(end, id), spot(0, id), "{id} is out at sea");
     }
 }
 

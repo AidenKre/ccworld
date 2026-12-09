@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 35] {
+fn specs() -> [Spec; 36] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -66,6 +66,7 @@ fn specs() -> [Spec; 35] {
         spec!("ship-voyage", true, false),
         spec!("startup-sail-in", false, false),
         spec!("sail-off", false, false),
+        spec!("queue-closes-up", false, false),
         spec!("ship-states", true, false),
         spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
         spec!("scene-alarm", false, false),
