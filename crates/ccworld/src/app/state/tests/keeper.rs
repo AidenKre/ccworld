@@ -296,7 +296,7 @@ fn an_attempt_lost_without_an_answer_is_written_at_warn() {
     let dir = TempDir::new("app-keeper-lost-log");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
-    press(&mut app, &mut term, &[Key::Char('o')]);
+    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
     asked.borrow_mut().answers.clear();
     let got = crate::debug::capture::capture(crate::debug::Level::Warn, || {
         app.poll_keeper(NOW);
