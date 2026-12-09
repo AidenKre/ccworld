@@ -12,7 +12,7 @@ use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
 use crate::ui::labels::{
-    LabelBox, MIN_COLS, MIN_ROWS, Marks, TextGrid, corners, place_labels_marked,
+    LabelBox, MIN_COLS, MIN_ROWS, Marks, PANEL_ROWS, TextGrid, corners, place_labels_marked,
 };
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -37,8 +37,6 @@ const PANEL_ALPHA: u16 = 220;
 /// Opacity of the shade under label text while there is sea ice: over the pale ice the quiet
 /// tone reached only 2.7:1, and this brings the worst case above 4:1.
 const ICE_TEXT_ALPHA: u16 = 96;
-/// Rows of the label grid the panel covers.
-const PANEL_ROWS: i32 = 3;
 /// The size in cells of the text layer, whatever the window: the smallest window's.
 const TEXT_SIZE: (u16, u16) = (MIN_COLS, MIN_ROWS);
 

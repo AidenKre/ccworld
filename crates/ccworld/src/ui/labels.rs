@@ -11,8 +11,10 @@ pub const MIN_COLS: u16 = 136;
 pub const MIN_ROWS: u16 = 40;
 /// First row a ship label may use.
 const FIRST_ROW: i32 = 1;
-/// Rows under the last row a ship label may use: the panel's three and one more.
-const BOTTOM_ROWS: i32 = 4;
+/// Rows of the panel at the bottom of the grid.
+pub const PANEL_ROWS: i32 = 3;
+/// Rows under the last row a ship label may use: the panel's and one more.
+const BOTTOM_ROWS: i32 = PANEL_ROWS + 1;
 /// The marker stored in the cell a wide char covers.
 pub const COVERED: char = '\0';
 

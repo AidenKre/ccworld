@@ -86,3 +86,11 @@ fn labels_from_the_middle_of_a_wide_grid_go_first() {
     assert_eq!(at[1], Some((101, 21)));
     assert_ne!(at[0], Some((66, 21)));
 }
+
+#[test]
+fn a_grid_too_short_for_the_panel_still_puts_a_label_on_row_one() {
+    let mut g = TextGrid::new(40, 3);
+    let at = place_labels(&mut g, &[boxed(20, 8)], &[seg("one")], CELL, None);
+    assert_eq!(at, [Some((11, 1))]);
+    assert_eq!(text_at(&g, 11, 1, 3), "one");
+}
