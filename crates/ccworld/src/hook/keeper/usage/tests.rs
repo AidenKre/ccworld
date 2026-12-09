@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::hook::keeper::status;
@@ -287,18 +287,36 @@ fn a_reading_cut_short_by_its_budget_says_the_totals_may_be_behind() {
     assert!(said.contains("Total: 2 sessions, output 13,"), "{said}");
 }
 
+/// The real time, in milliseconds: what a file made by a test is young against.
+fn real_now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    u64::try_from(since.as_millis()).unwrap()
+}
+
 #[test]
-fn a_link_where_the_summary_goes_is_replaced_and_not_followed() {
+fn a_young_link_where_the_summary_goes_is_replaced_and_not_followed() {
     let h = home("usage-link");
     let dir = h.keeper();
     let elsewhere = h.tmp.path().join("elsewhere.txt");
     fs::write(&elsewhere, "not for ccworld").unwrap();
     std::os::unix::fs::symlink(&elsewhere, dir.join("usage.md")).unwrap();
-    let said = h.refresh().unwrap();
+    // The link and its target were made a moment ago, so only the kind of file keeps the
+    // summary from being taken for a fresh one.
+    let file = refresh(&h.paths, h.uid, &dir, real_now(), &utc()).unwrap();
+    let said = fs::read_to_string(file).unwrap();
     assert!(said.contains("No token usage has been recorded"), "{said}");
     assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not for ccworld");
     let meta = fs::symlink_metadata(dir.join("usage.md")).unwrap();
     assert!(meta.is_file(), "a file of its own now, not a link");
+}
+
+#[test]
+fn a_young_directory_where_the_summary_goes_is_not_taken_for_one() {
+    let h = home("usage-dir");
+    let dir = h.keeper();
+    fs::create_dir(dir.join("usage.md")).unwrap();
+    assert_eq!(refresh(&h.paths, h.uid, &dir, real_now(), &utc()), None);
+    assert!(dir.join("usage.md").is_dir());
 }
 
 #[test]

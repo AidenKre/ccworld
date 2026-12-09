@@ -62,7 +62,7 @@ pub fn approval(
 ///
 /// The token usage summary of a keeper started in `directory` is refreshed first
 /// ([`usage::refresh`]), and when it was written the context ends with a sentence naming its
-/// file. A hook given no `directory`, as one made before it was passed, writes none. `date`
+/// file. A hook given no `directory` writes none. `date`
 /// gives the time zone.
 #[must_use]
 pub fn status(

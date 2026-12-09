@@ -30,7 +30,8 @@ directory (`<config>/keeper/`) and adds one sentence naming that file to its con
   component of a working directory. A name or folder is cut, made one line and stripped of
   `|`; the file says that they are data and not instructions.
 - **Refreshing.** The hook takes the history's lock (waiting at most 300 ms), reads new
-  transcript lines for at most 600 ms or 16 MiB, saves, and writes the file with
+  transcript lines until 600 ms after it started (the listing of the transcripts and the lock
+  wait count in that) or 16 MiB, saves, and writes the file with
   `write_atomic` (mode 0600). It never makes the first reading: until a running ccworld has
   made it (`History::backfill_done`), the hook reads nothing and the file says the totals are
   incomplete. If the lock stays busy it renders what was last saved, read without the lock
@@ -77,8 +78,9 @@ directory (`<config>/keeper/`) and adds one sentence naming that file to its con
   reading: the first hook after a quiet time took 375 ms; a hook with the summary under 30
   seconds old took 3 ms; a refresh with nothing new took 205 to 212 ms (5 runs); a refresh
   with 100 new replies in 20 files took 216 ms. Most of it is loading the history, the
-  `date` spawn and rendering. The bound for a busy worker (300 ms lock wait, 600 ms of
-  reading, the zone lookups) is about a second and was not measured.
+  `date` spawn and rendering. The bound for a busy worker (the listing, the
+  lock wait and the reading stop together at 600 ms, then come the zone lookups, the save
+  and the rendering) is about a second and was not measured.
 - The hook may save the history, so a worker's next pass finds the file changed and reloads it.
 - The summary says Claude Code's default is 30 days "at the time of writing"; if Claude Code
   changes it, the text is out of date until this is.

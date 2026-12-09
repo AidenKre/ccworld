@@ -28,7 +28,8 @@ use crate::tokens::{History, Ledger};
 /// pass of about 150 ms at the most.
 pub const LOCK_WAIT_MS: u64 = 300;
 
-/// How long the hook reads transcripts, in milliseconds. With the lock wait and the zone
+/// How long the hook may take to list and read transcripts, in milliseconds, counted from the
+/// start of the refresh: the listing and the wait for the lock are inside it. With the zone
 /// lookups the whole refresh stays near a second, and the prompt waits for it.
 pub const READ_MS: u64 = 600;
 
@@ -113,6 +114,8 @@ fn refresh_within(
     date: &DateFn,
     budget: &Budget,
 ) -> Option<PathBuf> {
+    // The budget is judged on a clock that starts here, at the hook's own reading of the time.
+    let started = Instant::now();
     if directory != builtin_profile(paths).directory {
         return None;
     }
@@ -124,7 +127,7 @@ fn refresh_within(
     }
     let zone = Zone::new(date, now_ms / 1000);
     let files = scan(&paths.projects_dir());
-    let (history, state) = collect(paths, uid, now_ms, &zone, &files, budget);
+    let (history, state) = collect(paths, uid, now_ms, started, &zone, &files, budget);
     let cleanup = cleanup_setting::read(&paths.settings_file());
     let facts = Facts {
         state,
@@ -159,6 +162,7 @@ fn collect(
     paths: &Paths,
     uid: u32,
     now_ms: u64,
+    started: Instant,
     zone: &Zone,
     files: &[FileMeta],
     budget: &Budget,
@@ -172,8 +176,6 @@ fn collect(
         save_every_ms: 0,
         backfill: false,
     };
-    // The budget is judged on a clock that starts at the hook's own reading of the time.
-    let started = Instant::now();
     let clock = || now_ms.saturating_add(elapsed_ms(started));
     let ran = collector.run_listed(
         files,
