@@ -44,7 +44,7 @@ fn ev(id: &str, ts_ms: u64, event: &str) -> EventLine {
     }
 }
 
-/// Three ships drawn top to bottom: "a" working (pid 11), "b" done (pid 12) and "c" blocked
+/// Three ships, "a" east of the other two: "a" working (pid 11), "b" done (pid 12) and "c" blocked
 /// (pid 13), with renames kept in `names`. The notifier holds a click target for "c".
 fn app(names: &Path) -> App {
     let files = [file("a", 11, 1), file("b", 12, 2), file("c", 13, 3)];
@@ -111,11 +111,13 @@ fn press(app: &mut App, term: &mut FakeTerminal, keys: &[Key]) {
 fn select(app: &mut App, id: &str) {
     let view = app.fleet.view(NOW);
     let mut term = term();
-    for _ in 0..view.ships.len() {
+    // Neither key alone reaches every ship: "b" and "c" lie one above the other.
+    let keys = [Key::Char('l'), Key::Char('l'), Key::Char('j')];
+    for key in keys.into_iter().cycle().take(3 * view.ships.len()) {
         if app.selection.get() == Some(id) {
             return;
         }
-        press(app, &mut term, &[Key::Char('j')]);
+        press(app, &mut term, &[key]);
     }
     assert_eq!(app.selection.get(), Some(id));
 }
@@ -162,11 +164,11 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // The ships lie at a (20, 128), b (103, 47) and c (169, 72); a press with nothing
+        // The ships lie at a (225, 72), b (125, 47) and c (125, 100); a press with nothing
         // further that way wraps to the far side.
-        (Key::Char('j'), "b"),
-        (Key::Down, "c"),
-        (Key::Char('j'), "a"),
+        (Key::Char('j'), "c"),
+        (Key::Down, "b"),
+        (Key::Char('l'), "a"),
         (Key::Char('k'), "b"),
         (Key::Up, "c"),
     ];

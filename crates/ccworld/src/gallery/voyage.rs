@@ -1,6 +1,6 @@
 //! Gallery entries for voyages on the whole coarse screen: one ship, with its label, sails
 //! from the fishing grounds to a pier berth, on to the anchorage and back out; the fleet sails
-//! in at startup; the ships of sessions that go away sail off.
+//! in at startup; the ships of sessions that go away sail off; a stopped ship fills a gap.
 //!
 //! Must not know: how a route is found or how long a voyage takes.
 
@@ -35,6 +35,9 @@ const FRAMES: u64 = LEAD + 3 * HOLD;
 const STARTUP_FRAMES: u64 = 28;
 /// Frames of the sail-off story: the lead, then the end and the wake, each held `HOLD`.
 const SAIL_OFF_FRAMES: u64 = LEAD + 2 * HOLD;
+
+/// Frames of the gap story: the lead, then the moves held.
+const GAP_FRAMES: u64 = LEAD + HOLD;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -83,11 +86,30 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "a ship that leaves has no label from its first frame out",
                 "it sails off from where it lay, never across land, and nothing lingers",
                 "the new ships sail in from the nearer edge as the idle one leaves",
-                "the rest of the fleet does not move",
+                "no working or blocked ship moves, and just one anchored ship sails into the \
+                    berth the leaver had",
             ],
             fps: 5,
             scale: 1,
             frames: sail_off_frames,
+        },
+        Entry {
+            name: "gap-fills",
+            title: "A gap fills",
+            what_it_shows: "A fleet in place with three ships blocked at the pier and five at \
+                anchor. The first ship of each of those two areas goes back to work and sails \
+                out, and one ship of the same area, the last to be numbered, sails into its \
+                place.",
+            check: &[
+                "at the pier and at anchor exactly one ship moves into the berth left empty",
+                "every other stopped ship, and every working one, does not move at all",
+                "the two that left sail out to the fishing grounds",
+                "the ships left behind lie on both sides of the island, north and south",
+                "labels go with their ships and each says what its ship is doing",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: gap_frames,
         },
     ]
 }
@@ -277,6 +299,33 @@ fn sail_off_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
 fn sail_off_frames() -> Vec<RgbFrame> {
     let mut out = Vec::new();
     sail_off_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
+    out
+}
+
+/// The gap story's fleet at frame `i`: twelve, and after the lead the first ship at the pier
+/// and the first at anchor are working again.
+fn gap_view(i: u64) -> FleetView {
+    let mut ships = twelve();
+    if i >= LEAD {
+        for s in &mut ships {
+            if s.id == "b1" || s.id == "a0" {
+                s.activity = Activity::Working;
+            }
+        }
+    }
+    fleet_view(ships)
+}
+
+/// The gap story, from a fleet in place.
+fn gap_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+    let mut composer = warmed(&gap_view(0));
+    compose_story(&mut composer, (WARM_MS, GAP_FRAMES), gap_view, each);
+}
+
+/// The gap story as gallery frames.
+fn gap_frames() -> Vec<RgbFrame> {
+    let mut out = Vec::new();
+    gap_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
     out
 }
 

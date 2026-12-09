@@ -75,6 +75,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         ],
         "ship-voyage" => &["gallery/voyage.rs:frames", FLEET, "world/motion.rs"],
         "startup-sail-in" => &["gallery/voyage.rs:startup_frames", FLEET, "world/motion.rs"],
+        "gap-fills" => &["gallery/voyage.rs:gap_frames", FLEET, "world/layout.rs"],
         "sail-off" => &[
             "gallery/voyage.rs:sail_off_frames",
             FLEET,

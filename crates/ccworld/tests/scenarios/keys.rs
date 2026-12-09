@@ -13,11 +13,12 @@ use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
 /// The three ships of the walking stories, selected from the first.
 const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
 
-/// A world with three idle ships, ten seconds in, `lantern` selected.
+/// A world with `lantern` idle and the other two working, ten seconds in, `lantern` selected.
 fn three() -> World {
-    let mut w = World::new("idle", start() - 5_000, true);
+    // The working ships lie out east and west of the idle one, on three different rows.
+    let mut w = World::new("busy", start() - 5_000, true);
     w.other_session(42, &sid(1), "lantern", "idle", start() - 5_000);
-    w.other_session(43, &sid(2), "anchorage", "idle", start() - 5_000);
+    w.other_session(43, &sid(2), "anchorage", "busy", start() - 5_000);
     w.is_unknown();
     w.tick_at(start());
     w.advance(10_000);
@@ -58,15 +59,19 @@ fn the_arrows_walk_as_h_j_k_and_l_do() {
     }
 }
 
-/// The ship chosen after `key`, from the ship `name`: the walk first goes right until `name`
-/// is chosen.
+/// The ship chosen after `key`, from the ship `name`: the walk first goes right and down in
+/// turn until `name` is chosen.
 fn from(name: &str, key: Key) -> &'static str {
     let mut w = three();
-    for _ in 0..NAMES.len() {
+    for key in [Key::Right, Key::Down]
+        .into_iter()
+        .cycle()
+        .take(2 * NAMES.len())
+    {
         if chosen(&w) == name {
             break;
         }
-        w.press(Key::Right);
+        w.press(key);
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
@@ -76,15 +81,15 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `lantern` is leftmost and `anchorage` right of it on the same
-/// high row, and `harbour` is rightmost and low; rows are (from, right, left, up, down).
+/// the edges. In this layout `harbour` is leftmost and low, `lantern` in the middle and high,
+/// and `anchorage` rightmost between them; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        // Left wraps to the ship nearest in row (anchorage), not the farthest along (harbour).
-        ("lantern", "anchorage", "anchorage", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "harbour", "harbour"),
-        ("harbour", "lantern", "anchorage", "anchorage", "anchorage"),
+        ("lantern", "anchorage", "harbour", "harbour", "anchorage"),
+        // Right wraps to the ship nearest in row (lantern), not the farthest along (harbour).
+        ("anchorage", "lantern", "lantern", "lantern", "harbour"),
+        ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");

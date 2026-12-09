@@ -251,8 +251,8 @@ fn l_pressed_again_goes_back_and_a_walk_leaves_the_lighthouse() {
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Char('L'), Key::Char('L')]);
     assert_eq!(app.selection.get(), Some("b"));
-    // The ships lie left (a), right and below (c) of the lighthouse.
+    // "a", out at sea, is the one ship east of the lighthouse.
     press(&mut app, &mut term, &[Key::Char('L'), Key::Char('l')]);
     assert!(!app.selection.on_lighthouse());
-    assert_eq!(app.selection.get(), Some("c"));
+    assert_eq!(app.selection.get(), Some("a"));
 }

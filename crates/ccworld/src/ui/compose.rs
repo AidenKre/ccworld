@@ -9,7 +9,7 @@ use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels_with_narrow};
+use crate::ui::labels::{COLS, LabelBox, Marks, ROWS, TextGrid, corners, place_labels_marked};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
@@ -407,13 +407,19 @@ fn label_grid(
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
+    let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
     let mut boxes = boxes.to_vec();
     let lamp = view.keeper.as_ref().map(|k| {
         boxes.push(*light.0);
         labels.push(keeper_label(k, now_ms, offset_at));
         boxes.len() - 1
     });
-    place_labels_with_narrow(&mut grid, &boxes, &labels, cell, (chosen, lamp));
+    let marks = Marks {
+        keep: chosen,
+        narrow: lamp,
+        sailing: &sailing,
+    };
+    place_labels_marked(&mut grid, &boxes, &labels, cell, marks);
     grid
 }
 
