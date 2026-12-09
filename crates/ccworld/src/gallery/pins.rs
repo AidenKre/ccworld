@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 35] {
+fn specs() -> [Spec; 36] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -54,6 +54,7 @@ fn specs() -> [Spec; 35] {
         spec!("selection-corners", labels::SELECTION_HOLD > 1, false),
         spec!("lighthouse-lamp", things::CALM_FRAMES > 1, false),
         spec!("lighthouse-press", true, false),
+        spec!("lighthouse-keeper", true, false),
         spec!("layout-slots", layout::HOLD > 1, true),
         spec!("sea-routes", route::HOLD > 1, false),
         spec!("hud-events", false, false),
@@ -246,6 +247,7 @@ entry_tests! {
     selection_corners: "selection-corners",
     lighthouse_lamp: "lighthouse-lamp",
     lighthouse_press: "lighthouse-press",
+    lighthouse_keeper: "lighthouse-keeper",
     layout_slots: "layout-slots",
     sea_routes: "sea-routes",
     hud_events: "hud-events",
