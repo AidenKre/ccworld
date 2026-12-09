@@ -184,7 +184,7 @@ fn hours_carry_their_date_once_the_range_is_long_enough_to_repeat_an_hour() {
         start_s: TUESDAY_TEN,
         offset_s: 0,
     };
-    // 15 hours and under show one hour of day once; 24 hours and over show it twice.
+    // 18 hours and under show one hour of day once; 24 hours and over show it twice.
     for (presses, dated) in [(9, false), (11, true), (12, true)] {
         let mut s = TokensScreen::open();
         s.key(Key::Char('d'), &t);
@@ -213,4 +213,24 @@ fn only_the_periods_header_leaves_the_state_column_untitled() {
         !detail.contains("State") && detail.contains("Period"),
         "{detail}"
     );
+}
+
+#[test]
+fn a_total_of_periods_with_no_output_has_no_share_instead_of_all_of_it() {
+    let t = three();
+    let mut s = TokensScreen::open();
+    s.key(Key::Char('d'), &t);
+    let mut cached = period(
+        When::Hour {
+            start_s: TUESDAY_TEN,
+            offset_s: 0,
+        },
+        0,
+    );
+    cached.tally.counts.cache_read = 7_000;
+    cached.share_permille = None;
+    let f = shown(&mut s, &t, &[cached]);
+    // Output 0, then the share column left blank, then input, cache write, cache read and cold.
+    let want = "..│   Total                                                               0              0            0        7.0k                0 │..";
+    assert_eq!(line(&f, 35), want);
 }
