@@ -36,6 +36,7 @@ use crate::procs::probe_starts;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
 use crate::sys::ensure_private_dir;
+use crate::tokens::worker::Worker;
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
@@ -115,6 +116,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
+        Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -273,6 +275,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
         exe: ctx.exe.clone(),
         open_tab: ccworld_term::open_or_focus,
     };
+    let tokens = Worker::new(paths.clone(), ctx.uid, date.clone()).start();
     let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
@@ -287,6 +290,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     if let Some(profiler) = &profiler {
         app = app.with_profile(profiler.counters());
     }
+    app = app.with_tokens(tokens);
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
@@ -305,6 +309,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     marking.join().ok();
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
+    app.finish_tokens();
     quit(&state_dir, std::process::id());
     // The profiler ends first, so its last summary can still read the log's busy time.
     profile_cmd::end(profiler);
@@ -492,3 +497,4 @@ mod debug_cmd;
 mod profile_cmd;
 #[cfg(test)]
 mod tests;
+mod usage_cmd;
