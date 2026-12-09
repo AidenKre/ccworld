@@ -245,6 +245,7 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
         proc_exists,
         exe: ctx.exe.clone(),
         open_tab: ccworld_term::open_or_focus,
+        focus_tab: ccworld_term::focus_marked,
     };
     let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),

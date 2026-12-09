@@ -14,6 +14,7 @@ pub mod events;
 pub mod gallery;
 pub mod hook;
 pub mod jsonl;
+pub mod keeper_adopt;
 pub mod keeper_launch;
 pub mod keeper_profile;
 pub mod model;

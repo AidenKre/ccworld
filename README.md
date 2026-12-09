@@ -119,6 +119,7 @@ How the keeper is started is the `keeper` object in `~/.config/ccworld/settings.
 | `name` | The session's name | `keeper` |
 | `args` | Further arguments for `claude`. With safety on, only `--effort`, `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--verbose` and `--debug`; with any other, or with a `name` or `model` that starts with `-`, the keeper is not started. | none |
 | `safety` | The restrictions below. The settings screen (`s`) also switches it. | `true` |
+| `session_file` | A keeper you started yourself, [below](#a-keeper-you-start-yourself) | none |
 
 A change applies from the keeper's next start. A press while the keeper is running only focuses it, so close its tab first.
 
@@ -127,6 +128,18 @@ With `safety` on, ccworld loads none of your setting sources, limits the tools t
 Three of your own settings are still used, so that the keeper looks and listens like your other sessions: `statusLine`, `voice` and `voiceEnabled`, copied from `settings.json` in `$CLAUDE_CONFIG_DIR` (else `~/.claude`) each time the keeper is started. Nothing else in that file is copied. A file that is missing, damaged or over 1 MiB, or a value of an unexpected kind, is left out and the keeper starts without it. Inside the keeper `/voice` reports the setting as fixed at startup: turn voice mode on in another Claude Code session, then close the keeper's tab and open it again. Your status line command runs in the keeper too, and if `ccworld setup` wrapped it, the keeper's plan usage is recorded like any session's ([record 0044](docs/decisions/0044-a-safe-keeper-keeps-the-users-status-line-and-voice-mode.md)).
 
 **Turning `safety` off removes every restriction ccworld adds, including approval prompts and the tool limit.** The keeper runs with your own tools, settings and permission mode, `args` are passed on without being checked against the accepted list, and in the default permission mode Claude Code sends messages to other sessions without asking. ccworld then adds only the name, the model, a session id and the hooks that give it the status and record its sends.
+
+### A keeper you start yourself
+
+If you start your keeper from your own script, with your own flags, settings and restarts, name a file in the profile that holds its session id:
+
+```json
+{"keeper": {"session_file": "/srv/agent/keeper-session-id"}}
+```
+
+`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `o` (or `Enter` on the lighthouse) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
+
+A file that is missing, empty or unreadable, or names a session that is not running, means no such keeper, and everything is as without the field. The file is read again at each press and at each refresh of the session list, so a restart that writes a new id is followed within a second. ccworld never writes the file, never reads the session's transcript, and adds no hook or setting to it ([record 0060](docs/decisions/0060-a-keeper-started-outside-ccworld-is-named-by-a-session-file.md)).
 
 ### Limits
 

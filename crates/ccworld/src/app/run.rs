@@ -55,6 +55,7 @@ impl App {
         sources: &mut Sources,
         now_ms: u64,
     ) -> (Vec<Transition>, BTreeSet<u32>) {
+        sources.adopt_from(self.prefs.keeper.session_file.as_deref());
         let mut snap = sources.poll(now_ms);
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);

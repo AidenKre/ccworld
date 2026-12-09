@@ -23,6 +23,7 @@ fn builtin() -> Profile {
         extra_args: vec!["--verbose".to_string()],
         safety: true,
         notes: Some(PathBuf::from("/srv/builtin/notes.md")),
+        session_file: None,
     }
 }
 
@@ -67,6 +68,7 @@ fn settings_give_every_keeper_field_and_drop_the_built_in_notes() {
         extra_args: vec!["--effort".to_string(), "high".to_string()],
         safety: false,
         notes: None,
+        session_file: None,
     };
     let file = PrefsFile::load(path);
     assert_eq!(file.keeper(&builtin()), want);
@@ -250,4 +252,49 @@ fn default_profile_keeps_its_notes_when_the_settings_name_its_own_directory() {
         assert_eq!(file.keeper(&builtin()), builtin(), "{named}");
         assert_eq!(file.prefs().keeper, builtin(), "{named}");
     }
+}
+
+#[test]
+fn settings_name_a_keeper_session_file_only_by_an_absolute_path() {
+    let dir = TempDir::new("keeper-session-file");
+    let given = |json: &str| {
+        let path = dir.write("s.json", json);
+        PrefsFile::load(path).keeper(&builtin()).session_file
+    };
+    let mine = Some(PathBuf::from("/srv/mine/keeper-id"));
+    assert_eq!(
+        given(r#"{"keeper":{"session_file":"/srv/mine/keeper-id"}}"#),
+        mine
+    );
+    assert_eq!(given(r#"{"keeper":{}}"#), None);
+    for bad in [
+        r#""""#,
+        r#""keeper-id""#,
+        r#""~/keeper-id""#,
+        "7",
+        "null",
+        "[]",
+    ] {
+        let json = format!(r#"{{"keeper":{{"session_file":{bad}}}}}"#);
+        assert_eq!(given(&json), None, "{bad}");
+    }
+}
+
+#[test]
+fn settings_keep_the_session_file_untouched_when_other_fields_are_saved() {
+    let dir = TempDir::new("keeper-session-file");
+    let json = r#"{"keeper":{"session_file":"/srv/mine/id","model":"opus"}}"#;
+    let path = dir.write("s.json", json);
+    let mut file = PrefsFile::load(path.clone()).with_builtin(builtin());
+    let mut prefs = file.prefs();
+    assert_eq!(
+        prefs.keeper.session_file,
+        Some(PathBuf::from("/srv/mine/id"))
+    );
+    prefs.keeper.safety = false;
+    file.set(&prefs, uid(&dir)).unwrap();
+    assert_eq!(
+        compact(&path),
+        r#"{"keeper":{"session_file":"/srv/mine/id","model":"opus","safety":false}}"#
+    );
 }
