@@ -23,7 +23,7 @@ pub struct Context {
     pub cols: u64,
     /// Window rows.
     pub rows: u64,
-    /// The picture's size: 2 fine, 1 coarse, 0 too small to draw.
+    /// 1 when the window holds the picture, 0 when it is too small to draw it.
     pub zoom: u64,
     /// Ships that are working.
     pub working: u64,

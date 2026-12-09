@@ -80,6 +80,7 @@ fn reason_name(reason: &Reason) -> &'static str {
         Reason::RemoteOff(_) => "remote_off",
         Reason::Elsewhere => "elsewhere",
         Reason::Unrecorded => "unrecorded",
+        Reason::Unmarked(_) => "unmarked",
         Reason::Failed(_) => "failed",
         Reason::Refused(_) => "refused",
     }

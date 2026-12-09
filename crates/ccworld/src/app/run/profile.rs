@@ -3,8 +3,6 @@
 //!
 //! Must not know: how the profiler stores or writes them.
 
-use ccworld_term::Caps;
-
 use crate::model::types::{Activity, FleetView};
 use crate::profile::Context;
 use crate::ui::compose::{Fit, fit};
@@ -12,13 +10,12 @@ use crate::ui::compose::{Fit, fit};
 /// The workflow as `view` and the window show it. A ship is waiting when its activity is
 /// `Blocked`, whatever it waits for, or `Done`, a turn the person has not looked at; `Anchored`
 /// (seen), `Limited` and `Error` are not.
-pub(super) fn context(view: &FleetView, (cols, rows): (u16, u16), caps: Caps) -> Context {
+pub(super) fn context(view: &FleetView, (cols, rows): (u16, u16)) -> Context {
     let count = |wanted: fn(&Activity) -> bool| {
         view.ships.iter().filter(|s| wanted(&s.activity)).count() as u64
     };
-    let zoom = match fit(cols, rows, caps) {
-        Fit::Fine => 2,
-        Fit::Coarse => 1,
+    let zoom = match fit(cols, rows) {
+        Fit::Fits => 1,
         Fit::TooSmall => 0,
     };
     Context {
@@ -88,7 +85,7 @@ mod tests {
 
     #[test]
     fn waiting_is_every_blocked_ship_and_every_done_one_and_no_other() {
-        let got = context(&view(), (272, 80), Caps { text_scale: true });
+        let got = context(&view(), (272, 80));
         // Blocked on a question, a permission, a plan and an unstated reason, and done: five.
         // Anchored, limited and failed ships wait for nobody.
         assert_eq!((got.ships, got.working, got.waiting), (10, 2, 5));
@@ -99,21 +96,20 @@ mod tests {
     fn the_keeper_is_not_a_ship_and_is_in_none_of_the_counts() {
         let mut v = view();
         v.keeper = Some(v.ships[0].clone());
-        let got = context(&v, (136, 40), Caps::default());
+        let got = context(&v, (136, 40));
         assert!(got.keeper);
         assert_eq!((got.ships, got.working, got.waiting), (10, 2, 5));
     }
 
     #[test]
-    fn the_zoom_is_the_size_of_the_picture_the_window_holds() {
-        let zoom =
-            |cols, rows, scale| context(&view(), (cols, rows), Caps { text_scale: scale }).zoom;
-        assert_eq!(zoom(272, 80, true), 2);
-        assert_eq!(zoom(272, 80, false), 1);
-        assert_eq!(zoom(136, 40, true), 1);
-        assert_eq!(zoom(135, 40, true), 0);
-        assert_eq!(zoom(136, 39, true), 0);
-        let got = context(&view(), (136, 40), Caps::default());
+    fn the_zoom_says_whether_the_window_holds_the_picture() {
+        let zoom = |cols, rows| context(&view(), (cols, rows)).zoom;
+        assert_eq!(zoom(272, 80), 1);
+        assert_eq!(zoom(137, 41), 1);
+        assert_eq!(zoom(136, 40), 1);
+        assert_eq!(zoom(135, 40), 0);
+        assert_eq!(zoom(136, 39), 0);
+        let got = context(&view(), (136, 40));
         assert_eq!((got.cols, got.rows), (136, 40));
     }
 }

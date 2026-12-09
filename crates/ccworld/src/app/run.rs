@@ -212,7 +212,7 @@ impl App {
         timer.end(trace::Phase::Present);
         timer.finish();
         if let Some(counters) = &self.profile {
-            let context = profile::context(&view, term.size(), term.caps());
+            let context = profile::context(&view, term.size());
             counters.record(timer.phases(), term.last_present(), context);
         }
         shown

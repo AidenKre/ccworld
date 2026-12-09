@@ -73,10 +73,13 @@ fn launcher_in(tmp: &TempDir, open_tab: TabFn) -> Launcher {
         proc_exists: false,
         exe: PathBuf::from("/opt/tools/ccworld"),
         open_tab,
+        focus_tab: focuses,
+        command_start: Arc::default(),
     }
 }
 
-fn focuses(_: &TabRequest, plan: &mut dyn FnMut() -> Result<TabProgram, String>) -> Answer {
+/// A tab opener that says it focused a tab that was already there.
+fn refocuses(_: &TabRequest, plan: &mut dyn FnMut() -> Result<TabProgram, String>) -> Answer {
     plan().map_err(Reason::Refused)?;
     Ok(Outcome::Focused)
 }
@@ -96,7 +99,7 @@ fn an_attempt_and_its_answer_are_written_with_the_folder_and_the_outcome() {
     fs::create_dir_all(work.join(".git")).unwrap();
     let profile = Profile::new(work);
     let got = capture(Level::Info, || {
-        for open in [opens as TabFn, focuses, fails] {
+        for open in [opens as TabFn, refocuses, fails] {
             let launcher = launcher_in(&tmp, open);
             launcher.start(&profile, 1_700_000_000_000).recv().ok();
         }
@@ -133,6 +136,7 @@ fn every_reason_has_its_own_name_and_no_words() {
         Reason::RemoteOff("why".to_string()),
         Reason::Elsewhere,
         Reason::Unrecorded,
+        Reason::Unmarked("why".to_string()),
         Reason::Failed("why".to_string()),
         Reason::Refused("why".to_string()),
     ];
@@ -144,6 +148,7 @@ fn every_reason_has_its_own_name_and_no_words() {
             "remote_off",
             "elsewhere",
             "unrecorded",
+            "unmarked",
             "failed",
             "refused"
         ]
