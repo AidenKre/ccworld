@@ -9,7 +9,7 @@ use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len};
 use super::{
     BOB_MS, Crew, Crews, DRIFT_STEP_MS, DoryPhase, FLEET_DORIES, MAX_DORIES, ROW, ROW_MS, SWAY_MS,
-    dory_box, dory_margin, dory_size, drift, half_width, paint_dories, paint_dory, spot,
+    dory_box, dory_margin, dory_size, half_width, paint_dories, paint_dory, spot,
 };
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -18,7 +18,7 @@ const SAIL: Rgb = Rgb::new(246, 232, 196);
 const FLAME: Rgb = Rgb::new(255, 240, 176);
 pub(super) const LOW: DoryPhase = DoryPhase::Lowering { ms: 0 };
 
-fn black(view: &View) -> Canvas {
+pub(super) fn black(view: &View) -> Canvas {
     Canvas::new(view.w, view.h)
 }
 
@@ -55,7 +55,7 @@ pub(super) fn count(draws: &[ShipDraw], want: DoryPhase) -> usize {
     phases(draws).iter().filter(|p| **p == want).count()
 }
 
-fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
+pub(super) fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
     let (x, y) = view.to_screen(s.x, s.y);
     DrawnShip {
         x0: x - 20,
@@ -454,41 +454,6 @@ fn dories_never_stand_on_land() {
         }
     }
     assert!(seen > 0 && skipped > 0, "seen {seen} skipped {skipped}");
-}
-
-#[test]
-fn a_dory_off_the_sea_rows_is_not_drawn() {
-    let view = View::new(2);
-    let mut s = ship(0, 4);
-    s.y = 400 << 8;
-    assert_eq!(dories(&view, &mut s, DoryPhase::Out, 0).len(), 0);
-    s.y = -200 << 8;
-    assert_eq!(dories(&view, &mut s, DoryPhase::Out, 0).len(), 0);
-}
-
-#[test]
-fn aboard_dories_draw_nothing() {
-    let view = View::new(2);
-    let s = ship(0, 4);
-    let mut c = black(&view);
-    let pts = paint_dories(&mut c, &view, &s, &drawn_for(&view, &s), 0);
-    assert_eq!(pts.len(), 0);
-    assert!(c.pixels().iter().all(|p| *p == BLACK));
-}
-
-#[test]
-fn one_spot_and_one_drift_are_pinned_exactly() {
-    assert_eq!(spot(5, 2, hull_len(Rig::Ship)), (9728, 4608, false));
-    assert_eq!(drift(2, 1_600), (-495, -56));
-    assert_eq!(drift(2, 1_999), drift(2, 1_600));
-}
-
-#[test]
-fn a_fishing_dory_is_painted_at_its_spot_plus_its_drift() {
-    let view = View::new(1);
-    let mut s = ship(0, 5);
-    let p = dories(&view, &mut s, DoryPhase::Out, at_ms(1_600))[0];
-    assert_eq!(p, (155, 120));
 }
 
 #[test]

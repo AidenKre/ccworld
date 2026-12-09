@@ -7,6 +7,8 @@
 #[cfg(test)]
 mod fleet_tests;
 #[cfg(test)]
+mod placing_tests;
+#[cfg(test)]
 mod room_tests;
 mod sprite;
 #[cfg(test)]
