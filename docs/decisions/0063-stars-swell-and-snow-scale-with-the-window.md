@@ -9,7 +9,8 @@ After records 0054 and 0055 a window can be any size from 136 x 40 cells, but th
 streaks and snowflakes were fixed counts, so a bigger sea looked emptier. The owner approved a
 mean of 100,000 bytes a frame for the bigger windows (tracking issue #217, issue #218) and
 wanted the far sea animated more sparsely past the size that fits it (issue #223). On
-2026-12-09 he made the budget unconditional: a mean of 100,000 bytes a frame at any window size.
+2026-12-09 he made the budget unconditional: a mean of 100,000 bytes a frame at any window size, and later that 4000 x 1000 is the largest
+window the app supports; nothing above it is optimised, supported or measured.
 
 `ccworld bench --frames 200` now prints a line for the full fleet (12 ships at the plan limit:
 catch, dories, fire, frost, ice, the alarm and a voyage) at 136 x 40, 204 x 60, 272 x 80 and
@@ -29,7 +30,7 @@ process after each size's phase, so it includes the earlier phases (the basic an
 from `ps`, not a peak (on Linux, the kernel's high-water mark). Only the step to 408 x 120
 shows a size's own memory. Also measured once, outside the bench's four: 137 x 43 (mean 13,704 bytes, 7.5%
 changed), 400 x 120 (49,939 bytes, 4.0%), 540 x 160 (80,536 bytes, 3.8%) and 600 x 180
-(97,051 bytes, 3.7%). Bytes grow about in step with the area, so 90,000 bytes lies between 540
+(97,051 bytes, 3.7%), all before the caps below. Bytes grew about in step with the area, so 90,000 bytes lies between 540
 x 160 and 600 x 180. Thinning the swell alone did not keep the budget (see Consequences), so
 the snowfall, the alarm beam and the aurora were capped as well.
 
@@ -44,18 +45,22 @@ the snowfall, the alarm beam and the aurora were capped as well.
   window whose bench mean (80,536 bytes) stayed under 90,000. In a picture of more cells, a
   swell streak inside the centred rectangle of that area, in the picture's shape, is always
   drawn; one outside it is drawn with the odds of that area to the picture's, decided from the
-  streak's number so the same streaks stay. Its random draws are made either way.
+  streak's number so the same streaks stay. Its random draws are made either way. Past review
+  the odds are squared (two draws must both pass): with the odds alone the streaks kept
+  outside grew to as many as the rectangle holds, and an open sea passed 100,000 bytes.
 - **The three other things that grew.** Past the same area the snowfall keeps the count it has
   there (3,811 flakes, 158 of them large: `flake_counts` takes the area up to
   `FULL_DENSITY_PIXELS`), the alarm beam's shafts stop at 432 pixels (0.4 of 1080, the width of
   540 cells; `View::beam_reach`) and the aurora is repainted every second sea step at more than
   1080 cells across, every third at more than 2160 and so on (`aurora_hold`), so the cells it
-  rewrites a second stay about what they are at 1080. A picture within 540 x 160 cells is what
+  rewrites a second stay about what they are at 1080; the glints it casts on the sea are held
+  with it. A picture within 540 x 160 cells is what
   it was, so every pin at 136 x 40 and 272 x 80 holds.
 - **The bench's four sizes** are 136 x 40, 204 x 60, 272 x 80 and 408 x 120, all under 100,000
   bytes a mean and under 10% changed cells; a test holds them and pins the share of changed cells
-  at each (78, 56, 48 and 41 tenths of a percent). A second test holds 137 x 43, 680 x 200 and
-  1000 x 400 under the mean over 160 counted frames, a whole number of every effect's period.
+  at each (78, 56, 48 and 41 tenths of a percent). A second test holds 680 x 200 under it over
+  80 counted frames (four sea steps and two turns of the beam; 0.9 s at opt-level 1, the
+  profile of the mutation gate); larger sizes are recorded, not run.
 
 ## Alternatives
 
@@ -75,12 +80,19 @@ the snowfall, the alarm beam and the aurora were capped as well.
   shafts at every turn, so its share grew with the square of the width. The aurora costs a
   strip of cells per column at every sea step, so it grew with the width.
 - **What the means are now** (`ccworld bench` method, 200 frames after 30 start-up frames, the
-  same every run): 80,536 at 540 x 160, 81,241 at 600 x 180, 82,456 at 680 x 200, 86,471 at
-  1000 x 400, 89,822 at 2000 x 600 and 93,690 at 4000 x 1000; before, 119,544, 299,135, 891,648
-  and 2,913,335 at the last four of those, and 97,051 at 600 x 180. The changed cells stay
-  under 4% of the window. Nothing was measured above 4000 x 1000 (4 million cells, a 3.6 s scene
-  build); what still grows with the window, the swell streaks kept past the full-density
-  rectangle and the aurora's strip, is bounded by the thinning and the hold above.
+  same every run; measured by a one-off harness that calls the bench's measure function with a
+  size, because `ccworld bench` takes none). Full fleet: 80,536 at 540 x 160, 81,241 at
+  600 x 180, 82,456 at 680 x 200, 86,471 at 1000 x 400, 89,822 at 2000 x 600 and 93,690 at
+  4000 x 1000; before, 97,051, 119,544, 299,135, 891,648 and 2,913,335 at the last five of
+  those. Basic fleet on an open sea, the worst case: 85,598 at 540 x 160, 94,766 at 680 x 200,
+  95,522 at 720 x 210 (the highest of the sizes tried), 90,852 at 1000 x 400, 88,007 at
+  2000 x 600 and 85,138 at 4000 x 1000; with the swell thinned by the odds alone it was
+  123,813 at 680 x 200 (before the snow, the beam and the aurora were capped), then 98,212,
+  111,240 at 1000 x 400 and 117,016 at 4000 x 1000. Changed cells stay under 4% (full fleet)
+  and 5% (open sea) of the window past 540 x 160.
+- **The limit.** The budget is held up to 4000 x 1000 cells, the supported maximum. Above it
+  nothing is supported or measured (a full fleet at 8000 x 1000 measured 98,301 once, before
+  the glints were held; the open sea was not tried again).
 - **What a large window looks like.** The snow is as thick as at 540 x 160 and so sparser
   over a bigger sky; the alarm beam is as long as at 540 x 160; the aurora moves in longer
   steps (8 s at 1100 columns, 12 s at 2200). The first two are not visible at ordinary sizes.
