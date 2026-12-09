@@ -431,6 +431,7 @@ impl Fleet {
             compaction: facts
                 .and_then(|f| f.last_compact)
                 .map(|(at_ms, pre_tokens)| Compaction { at_ms, pre_tokens }),
+            cache: None,
         })
     }
 }

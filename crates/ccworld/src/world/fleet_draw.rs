@@ -3,6 +3,8 @@
 //!
 //! Must not know: sessions, files, cells.
 
+mod gear;
+
 #[cfg(test)]
 mod cache_tests;
 #[cfg(test)]
@@ -16,6 +18,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
+use super::crystal::{FULL, paint_crystal};
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
@@ -51,12 +54,6 @@ const FOAM: Rgb = Rgb::new(196, 214, 236);
 const FOAM_DARK: Rgb = Rgb::new(150, 176, 210);
 /// Foam piled at the bow.
 const BOW_FOAM: Rgb = Rgb::new(214, 228, 244);
-/// The anchor cable.
-const CABLE: Rgb = Rgb::new(70, 70, 84);
-/// Window and stern lantern light.
-const AMBER: Rgb = Rgb::new(255, 196, 92);
-/// Masthead lantern light.
-const GOLD: Rgb = Rgb::new(255, 214, 110);
 
 /// One ship to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,8 +367,8 @@ fn ship_on_sea(
     let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
-    // Locked in the ice, a frozen ship does not rise and fall.
-    let bob = if draw.fx.frozen_ms.is_some() {
+    // Locked in the ice, a frozen or fully cold ship does not rise and fall.
+    let bob = if draw.fx.frozen_ms.is_some() || draw.fx.cold >= FULL {
         0
     } else {
         bob_row(BOB_RATE, view.k, draw.phase, time)
@@ -394,9 +391,11 @@ fn ship_on_sea(
         wake(canvas, view, &level);
     }
     if draw.cable {
-        cable(canvas, view, &placed);
+        gear::cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
+    let at = (placed.x, placed.top());
+    paint_crystal(canvas, view, sprite, at, draw.fx.cold, (draw.key, time));
     signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
     let drawn = DrawnShip {
         x0: x,
@@ -412,7 +411,7 @@ fn ship_on_sea(
     if let Some(ms) = draw.fx.error_ms {
         paint_fire(canvas, view, &drawn, bob, draw.key, ms, time);
     }
-    glow(canvas, view, &placed, &built.lanterns);
+    gear::glow(canvas, view, &placed, &built.lanterns);
     drawn
 }
 
@@ -467,30 +466,6 @@ fn wake(canvas: &mut Canvas, view: &View, placed: &Placed) {
             BOW_FOAM,
             alpha(205 - 38 * i),
         );
-    }
-}
-
-/// A cable from the bow down into the water.
-fn cable(canvas: &mut Canvas, view: &View, placed: &Placed) {
-    let (bow, reach) = (placed.bow(), view.len(fx(4), 2));
-    let end = if placed.mirror {
-        bow - reach
-    } else {
-        bow + reach
-    };
-    canvas.line((bow, placed.wl - 2), (end, placed.wl + reach), CABLE, 179);
-}
-
-/// Lantern light: gold at the masthead, amber elsewhere.
-fn glow(canvas: &mut Canvas, view: &View, placed: &Placed, lanterns: &[(i32, i32)]) {
-    let top = placed.top();
-    for (n, &(lx, ly)) in lanterns.iter().enumerate() {
-        let (col, r) = if n == 1 {
-            (GOLD, view.len(fx(6), 3))
-        } else {
-            (AMBER, view.len(fx(4), 2))
-        };
-        canvas.glow((placed.x + lx, top + ly), col, r, 128);
     }
 }
 

@@ -118,6 +118,12 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/frost.rs:paint_ice_collar",
             FLEET,
         ],
+        "cold-freeze" | "cold-freeze-close" => &[
+            "gallery/cold.rs:story",
+            "world/crystal.rs",
+            "ui/cold.rs",
+            COMPOSE,
+        ],
         "compaction-sweep" => &["gallery/sweep.rs:frames", "world/sweep.rs", FLEET],
         "dories" => &[
             "gallery/dory.rs:frames",
