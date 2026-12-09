@@ -7,6 +7,7 @@
 mod keeper;
 #[cfg(test)]
 mod tests;
+mod trace;
 
 pub use keeper::{StartKeeper, keeper_line};
 
@@ -177,6 +178,7 @@ impl App {
     /// Window switches are asked of `term` and take effect when their `Input::Switched` answer
     /// arrives.
     pub fn handle(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
+        self.log_input(input, term);
         match input {
             // R30: a window too small for the picture draws only the size message, so nothing
             // else is operable: no key reaches the map, the rename editor or the settings
@@ -359,7 +361,9 @@ impl App {
             RenameOutcome::Cancel => self.rename = None,
             RenameOutcome::Save { id, name } => {
                 self.rename = None;
-                match self.names.set(&id, name.as_deref(), now_ms) {
+                let saved = self.names.set(&id, name.as_deref(), now_ms);
+                trace::log_rename(&id, name.as_deref(), saved.is_ok());
+                match saved {
                     Ok(()) => {
                         let kept = self.names.get(&id).map(str::to_owned);
                         self.fleet.set_custom(&id, kept);

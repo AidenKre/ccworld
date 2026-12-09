@@ -8,8 +8,11 @@
 
 #[cfg(test)]
 mod tests;
+mod trace;
 
+use crate::debug::{self, Level};
 use crate::model::types::{Activity, Context, FleetView, Session, Zone};
+use crate::ui::cold::Bands;
 use crate::ui::fx::FxClock;
 use crate::world::dory::Crews;
 use crate::world::fixed::Fx;
@@ -97,6 +100,8 @@ pub struct Harbour {
     pub motion: Motion,
     /// The dories each ship has out.
     pub crews: Crews,
+    /// The cold band each ship was in, for the debug log.
+    pub bands: Bands,
 }
 
 /// The ships of one frame.
@@ -124,7 +129,11 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
         .map(|&i| &view.ships[i])
         .map(|s| (s.id.as_str(), s.activity.zone().map(area_for)))
         .collect();
+    let before = debug::enabled(Level::Debug).then(|| trace::held(&harbour.layout, &wanted));
     let slots = harbour.layout.place(&wanted);
+    if let Some(before) = before {
+        trace::report(&wanted, &before, &trace::held(&harbour.layout, &wanted));
+    }
     let mut placed: Vec<Placed> = shown
         .iter()
         .zip(slots)

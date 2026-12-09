@@ -256,3 +256,21 @@ fn l_pressed_again_goes_back_and_a_walk_leaves_the_lighthouse() {
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("a"));
 }
+
+#[test]
+fn an_attempt_lost_without_an_answer_is_written_at_warn() {
+    let dir = TempDir::new("app-keeper-lost-log");
+    let (mut app, asked) = recording(&dir);
+    let mut term = term();
+    press(&mut app, &mut term, &[Key::Char('o')]);
+    asked.borrow_mut().answers.clear();
+    let got = crate::debug::capture::capture(crate::debug::Level::Warn, || {
+        app.poll_keeper(NOW);
+    });
+    let lines = got.find("keeper", "answer", r#""outcome":"lost""#);
+    assert!(
+        lines[0].contains(r#""level":"warn""#)
+            && lines[0].ends_with(r#""fields":{"outcome":"lost"}}"#),
+        "{lines:?}"
+    );
+}
