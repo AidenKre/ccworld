@@ -1,5 +1,5 @@
-//! The selection marker: four amber corner brackets round the selected ship (or the lighthouse),
-//! centred on what is drawn of it, blinking between a vivid and a dim colour once a second.
+//! The selection marker: four thin lantern-orange corner brackets round the selected ship (or
+//! the lighthouse), centred on its body, that step inward and change colour once a second.
 //! The brackets are painted on the picture, in pixels, so they can be centred to the pixel; the
 //! label cells they touch are reserved so that no text is laid over them.
 //!
@@ -10,62 +10,96 @@ mod tests;
 
 use ccworld_term::Rgb;
 
-use crate::ui::labels::{COLS, ROWS, TextGrid};
+use crate::ui::labels::TextGrid;
 use crate::world::canvas::Canvas;
 use crate::world::extent::Rect;
 
-/// The bracket while it is lit: a saturated amber-yellow, clear of the sea, of the pale ice and
-/// of the lit windows and lanterns, which are paler and less saturated.
-pub const LIT: Rgb = Rgb::new(255, 204, 0);
-/// The bracket while it is dim: still a warm orange that shows against the dark sea and the
-/// ice, under a third of the lit one's brightness, so that the change is plain on either.
-pub const DIM: Rgb = Rgb::new(120, 50, 0);
-/// The dark under the bracket, so it reads on pale ice as well as on dark water.
-const EDGE: Rgb = Rgb::new(4, 6, 12);
-/// How much of the picture the dark edge hides, of 256.
-const EDGE_ALPHA: u16 = 200;
+/// The first frame of each blink: a brighter orange, so the eye is called to the ship.
+pub const FLARE: Rgb = Rgb::new(255, 180, 30);
+/// The brackets at rest: a saturated, glowing orange that no sea, ice or lamp is.
+pub const LIT: Rgb = Rgb::new(255, 145, 0);
+/// The brackets in their inward phase: the same neon orange a little deeper, never a brown.
+/// The step inward, not a fade to dark, is what makes the blink plain.
+pub const DIM: Rgb = Rgb::new(255, 110, 0);
 /// How long one frame of the animation lasts: the loop runs at 5 frames a second, so a
 /// phase is a whole number of them, never a fade.
 pub const FRAME_MS: u64 = 200;
 /// Frames in one blink: 1 s, the rate of a text cursor and slow enough to follow from across a
 /// room, fast enough to catch the eye in the corner of it.
 pub const CYCLE_FRAMES: u64 = 5;
-/// Frames of the cycle in which the bracket is lit; the others it is dim. Lit longer than dim,
-/// so a frame taken at random mostly shows the vivid colour.
-pub const LIT_FRAMES: u64 = 3;
+/// Frames of the cycle at the flare colour, the first of them.
+pub const FLARE_FRAMES: u64 = 1;
+/// Frames of the cycle, after the flare, at rest; the rest of the cycle is the inward phase.
+pub const LIT_FRAMES: u64 = 2;
 
-/// Pixels across a bracket's bar, per picture scale: one terminal cell wide at either zoom.
-const BAR: i32 = 2;
-/// The gap between the ship and a bracket's inner edge, per scale.
-const GAP: (i32, i32) = (2, 1);
+/// Pixels across a bracket's bar, per picture scale: one picture pixel, so the bracket is a
+/// line and not a frame.
+const BAR: i32 = 1;
+/// The gap between the ship and a bracket's inner edge at rest, across and down, per scale.
+const GAP: (i32, i32) = (3, 2);
+/// How far the brackets step in towards the ship in the inward phase, per scale.
+const STEP_IN: i32 = 1;
 /// Coordinates are held to this many pixels either way, so that no sum of them overflows.
 const FAR: i32 = 1 << 24;
 
 /// The length of a bracket's arms, along the top and bottom and down the sides, per scale.
-const ARM: (i32, i32) = (6, 5);
+const ARM: (i32, i32) = (5, 4);
 
-/// Whether the bracket is lit `t_ms` into the animation.
+/// Where in its blink the brackets are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// The first frame: the brighter orange, at rest.
+    Flare,
+    /// At rest, in the orange.
+    Lit,
+    /// A pixel nearer the ship, in the deeper orange.
+    Dim,
+}
+
+impl Phase {
+    /// The colour of the bars in this phase.
+    #[must_use]
+    pub fn colour(self) -> Rgb {
+        match self {
+            Phase::Flare => FLARE,
+            Phase::Lit => LIT,
+            Phase::Dim => DIM,
+        }
+    }
+}
+
+/// The phase of the blink `t_ms` into the animation: a flare frame, two frames at rest, two
+/// stepped inward.
 #[must_use]
-pub fn is_lit(t_ms: u64) -> bool {
-    t_ms / FRAME_MS % CYCLE_FRAMES < LIT_FRAMES
+pub fn phase(t_ms: u64) -> Phase {
+    let frame = t_ms / FRAME_MS % CYCLE_FRAMES;
+    if frame < FLARE_FRAMES {
+        Phase::Flare
+    } else if frame < FLARE_FRAMES + LIT_FRAMES {
+        Phase::Lit
+    } else {
+        Phase::Dim
+    }
 }
 
 /// The colour of the brackets `t_ms` into the animation.
 #[must_use]
 pub fn colour(t_ms: u64) -> Rgb {
-    if is_lit(t_ms) { LIT } else { DIM }
+    phase(t_ms).colour()
 }
 
 /// The four brackets round one box, as the outer box they sit on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Marker {
-    /// The outer box of the brackets, in picture pixels, inclusive: the ship's box with the gap
-    /// and the bar's width added on each side, so its middle is the ship's.
+    /// The outer box of the brackets at rest, in picture pixels, inclusive: the ship's box with
+    /// the gap and the bar's width added on each side, so its middle is the ship's.
     pub outer: Rect,
     /// Pixels across a bar, as the picture is magnified.
     bar: i32,
     /// The arms' lengths along and across, in pixels.
     arm: (i32, i32),
+    /// Pixels the brackets step in, in the inward phase.
+    step: i32,
 }
 
 impl Marker {
@@ -103,12 +137,32 @@ impl Marker {
                 (ARM.0 * k).min(across).max(bar),
                 (ARM.1 * k).min(down).max(bar),
             ),
+            step: STEP_IN * k,
         }
     }
 
-    /// The eight bars, as inclusive boxes: along the top and bottom, then down each side.
-    fn bars(&self) -> [Rect; 8] {
-        let (o, b, (ax, ay)) = (self.outer, self.bar, self.arm);
+    /// The outer box in `phase`: the same at rest, one step in on every side in the inward
+    /// phase.
+    #[must_use]
+    pub fn outer_in(&self, phase: Phase) -> Rect {
+        let s = if phase == Phase::Dim { self.step } else { 0 };
+        // A box too small to step in stays as it is.
+        let o = self.outer;
+        if o.x1 - o.x0 < 2 * s + 2 * self.bar || o.y1 - o.y0 < 2 * s + 2 * self.bar {
+            return o;
+        }
+        Rect {
+            x0: o.x0 + s,
+            y0: o.y0 + s,
+            x1: o.x1 - s,
+            y1: o.y1 - s,
+        }
+    }
+
+    /// The eight bars of the brackets in `phase`, as inclusive boxes: along the top and bottom,
+    /// then down each side.
+    fn bars(&self, phase: Phase) -> [Rect; 8] {
+        let (o, b, (ax, ay)) = (self.outer_in(phase), self.bar, self.arm);
         let rect = |x0, y0, x1, y1| Rect { x0, y0, x1, y1 };
         [
             rect(o.x0, o.y0, o.x0 + ax - 1, o.y0 + b - 1),
@@ -122,34 +176,21 @@ impl Marker {
         ]
     }
 
-    /// The box of everything painted, the dark edge included.
+    /// The label cells of `size` columns and rows, of `cell` pixels, that a bracket touches in
+    /// either position, so that a label never moves as the brackets blink.
     #[must_use]
-    pub fn painted(&self) -> Rect {
-        let e = self.edge();
-        Rect {
-            x0: self.outer.x0 - e,
-            y0: self.outer.y0 - e,
-            x1: self.outer.x1 + e,
-            y1: self.outer.y1 + e,
-        }
-    }
-
-    /// Pixels the dark edge reaches past a bar: one per scale step.
-    fn edge(&self) -> i32 {
-        self.bar / BAR
-    }
-
-    /// The label cells, of `cell` pixels, that any bracket or its edge touches.
-    #[must_use]
-    pub fn cells(&self, cell: (i32, i32)) -> Vec<(u16, u16)> {
+    pub fn cells(&self, cell: (i32, i32), size: (u16, u16)) -> Vec<(u16, u16)> {
         let (cw, ch) = (cell.0.max(1), cell.1.max(1));
-        let e = self.edge();
         let mut out: Vec<(u16, u16)> = Vec::new();
-        for b in self.bars() {
-            let (c0, c1) = ((b.x0 - e).div_euclid(cw), (b.x1 + e).div_euclid(cw));
-            let (r0, r1) = ((b.y0 - e).div_euclid(ch), (b.y1 + e).div_euclid(ch));
-            for row in r0.max(0)..=r1.min(i32::from(ROWS) - 1) {
-                for col in c0.max(0)..=c1.min(i32::from(COLS) - 1) {
+        for b in self
+            .bars(Phase::Lit)
+            .into_iter()
+            .chain(self.bars(Phase::Dim))
+        {
+            let (c0, c1) = (b.x0.div_euclid(cw), b.x1.div_euclid(cw));
+            let (r0, r1) = (b.y0.div_euclid(ch), b.y1.div_euclid(ch));
+            for row in r0.max(0)..=r1.min(i32::from(size.1) - 1) {
+                for col in c0.max(0)..=c1.min(i32::from(size.0) - 1) {
                     let at = (
                         u16::try_from(col).unwrap_or(0),
                         u16::try_from(row).unwrap_or(0),
@@ -165,20 +206,15 @@ impl Marker {
 
     /// Keeps the cells of the brackets free of text: nothing is written there afterwards.
     pub fn reserve(&self, grid: &mut TextGrid, cell: (i32, i32)) {
-        for (col, row) in self.cells(cell) {
+        for (col, row) in self.cells(cell, (grid.cols(), grid.rows())) {
             grid.reserve(col, row);
         }
     }
 
-    /// Paints the brackets on `canvas` in `colour`, over a dark edge. The edge is the same
-    /// at every phase; only the bars change.
-    pub fn paint(&self, canvas: &mut Canvas, colour: Rgb) {
-        let (bars, e) = (self.bars(), self.edge());
-        for b in bars {
-            canvas.rect((b.x0 - e, b.y0 - e), (b.x1 + e, b.y1 + e), EDGE, EDGE_ALPHA);
-        }
-        for b in bars {
-            canvas.rect((b.x0, b.y0), (b.x1, b.y1), colour, 256);
+    /// Paints the brackets of `phase` on `canvas`, in that phase's colour and place.
+    pub fn paint(&self, canvas: &mut Canvas, phase: Phase) {
+        for b in self.bars(phase) {
+            canvas.rect((b.x0, b.y0), (b.x1, b.y1), phase.colour(), 256);
         }
     }
 }

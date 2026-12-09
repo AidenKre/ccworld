@@ -1,5 +1,4 @@
-//! Opening the keeper over a fake tab opener, in a temp directory that is its own repository,
-//! so that no rule file outside it is looked at.
+//! Opening the keeper over fake tab functions, in a temp directory that is its own repository.
 
 use super::*;
 use crate::testutil::TempDir;
@@ -8,11 +7,11 @@ use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
+mod adopt;
 mod interface;
 mod more;
 
-/// A directory directly under `/tmp`, removed on drop. The built-in keeper's notes file may
-/// not lie under `.claude`, and the temp directory of a mutation run does.
+/// A directory under `/tmp`, removed on drop: a notes file may not lie under `.claude`.
 struct Outside(PathBuf);
 
 impl Outside {
@@ -87,6 +86,7 @@ impl World {
             proc_exists: false,
             exe: &self.exe,
             open_tab,
+            focus_tab: &|_| Err(Reason::Unsupported),
         }
     }
 

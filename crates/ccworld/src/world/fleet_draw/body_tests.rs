@@ -2,11 +2,12 @@
 //! hull, masts and sails alone, and that the selection marker round it is centred on it.
 
 use super::*;
-use crate::ui::marker::Marker;
+use crate::ui::marker::{Marker, Phase};
 use crate::world::crystal::FULL;
 use crate::world::geo::View;
 use crate::world::scene::{Scene, SceneInput};
 use crate::world::ship::{Rig, Sails, hull_len, ship_sprite_unflagged};
+use crate::world::sprite::Sprite;
 
 /// A ship with no lanterns, flag, wake or cable, so that above its waterline it draws only
 /// its hull, masts and sails.
@@ -74,38 +75,75 @@ fn changed_box(with: &[Rgb], bare: &[Rgb], w: i32, waterline: i32) -> Option<Rec
     found
 }
 
-/// The box of the hull, masts and sails of `ship`, from its sprite made on its own: the sprite's
-/// painted pixels (turned round for a ship that faces left), placed at the corner of the sprite's
-/// box `drawn`.
-fn expected_body(view: &View, ship: &ShipDraw, drawn: &DrawnShip) -> Rect {
+/// The ship's sprite as pasted: made on its own, turned round for a ship that faces left.
+fn sprite_of(view: &View, ship: &ShipDraw) -> Sprite {
     let made = ship_sprite_unflagged(view.len(hull_len(ship.look.rig), 9), &ship.look);
-    let sprite = if ship.mirror {
+    if ship.mirror {
         made.sprite.flip_h()
     } else {
         made.sprite
-    };
-    let mut seen = (0..sprite.height())
-        .flat_map(|y| (0..sprite.width()).map(move |x| (x, y)))
-        .filter(|&(x, y)| sprite.get(x, y).is_some());
-    let first = seen.next().expect("a painted pixel");
-    let (x0, y0, x1, y1) = seen.fold((first.0, first.1, first.0, first.1), |b, (x, y)| {
-        (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y))
-    });
-    Rect {
-        x0: drawn.x0 + x0,
-        y0: drawn.top + y0,
-        x1: drawn.x0 + x1,
-        y1: drawn.top + y1,
     }
 }
 
-/// Twice the middle of `r`: whole numbers for either parity of its size.
-fn twice_middle(r: Rect) -> (i32, i32) {
-    (r.x0 + r.x1, r.y0 + r.y1)
+/// The columns of `sprite` that touch the water, first and last: the hull, which has no
+/// bowsprit, jib or rope in it. Read from the sprite's two bottom rows, as the ship's hull is.
+fn hull_columns(sprite: &Sprite) -> (i32, i32) {
+    let bottom = sprite.height() - 1;
+    let touching: Vec<i32> = (0..sprite.width())
+        .filter(|&x| {
+            sprite
+                .get(x, bottom)
+                .or(sprite.get(x, bottom - 1))
+                .is_some()
+        })
+        .collect();
+    (touching[0], touching[touching.len() - 1])
+}
+
+/// The painted pixels of `sprite`, as (x, y).
+fn painted_pixels(sprite: &Sprite) -> Vec<(i32, i32)> {
+    (0..sprite.height())
+        .flat_map(|y| (0..sprite.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| sprite.get(x, y).is_some())
+        .collect()
+}
+
+/// The box of the hull and of the masts and sails standing over it: the columns of the hull,
+/// from the highest painted pixel in them down to the waterline. The bowsprit, the jib and the
+/// rope to the bow stand out past the hull's end and are not in it. `drawn` is the sprite's
+/// box on the canvas.
+fn expected_body(view: &View, ship: &ShipDraw, drawn: &DrawnShip) -> Rect {
+    let sprite = sprite_of(view, ship);
+    let (h0, h1) = hull_columns(&sprite);
+    let all = painted_pixels(&sprite);
+    let top = all
+        .iter()
+        .filter(|p| (h0..=h1).contains(&p.0))
+        .map(|p| p.1)
+        .min()
+        .expect("a painted pixel over the hull");
+    let bottom = all.iter().map(|p| p.1).max().expect("a painted pixel");
+    Rect {
+        x0: drawn.x0 + h0,
+        y0: drawn.top + top,
+        x1: drawn.x0 + h1,
+        y1: drawn.top + bottom,
+    }
+}
+
+/// The box of everything of `ship`'s sprite, bowsprit and jib included, on the canvas.
+fn whole_sprite_box(view: &View, ship: &ShipDraw, drawn: &DrawnShip) -> Rect {
+    let all = painted_pixels(&sprite_of(view, ship));
+    Rect {
+        x0: drawn.x0 + all.iter().map(|p| p.0).min().expect("a pixel"),
+        y0: drawn.top + all.iter().map(|p| p.1).min().expect("a pixel"),
+        x1: drawn.x0 + all.iter().map(|p| p.0).max().expect("a pixel"),
+        y1: drawn.top + all.iter().map(|p| p.1).max().expect("a pixel"),
+    }
 }
 
 #[test]
-fn the_body_is_the_box_of_the_hull_masts_and_sails() {
+fn the_body_is_the_hull_and_the_masts_over_it_without_the_bow_tip() {
     for k in [1, 2] {
         let view = View::new(k);
         for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
@@ -115,22 +153,24 @@ fn the_body_is_the_box_of_the_hull_masts_and_sails() {
                     let (with, bare, drawn, w) = paint_with_and_without(k, &ship);
                     let ink = changed_box(&with, &bare, w, drawn.waterline).expect("drawn");
                     let want = expected_body(&view, &ship, &drawn);
-                    assert_eq!(drawn.body, want, "k={k} {rig:?} {sails:?} mirror={mirror}");
-                    // Everything the ship changed above its waterline is the body and the glow
-                    // of its lanterns, which reaches 4 pixels at most.
-                    assert!(
-                        ink.x0 <= want.x0 && ink.x0 >= want.x0 - 4,
-                        "{ink:?} {want:?}"
-                    );
-                    assert!(
-                        ink.x1 >= want.x1 && ink.x1 <= want.x1 + 4,
-                        "{ink:?} {want:?}"
-                    );
-                    assert!(
-                        ink.y0 <= want.y0 && ink.y0 >= want.y0 - 4,
-                        "{ink:?} {want:?}"
-                    );
-                    assert!(ink.y1 == want.y1, "{ink:?} {want:?}");
+                    let all = whole_sprite_box(&view, &ship, &drawn);
+                    let tag = format!("k={k} {rig:?} {sails:?} mirror={mirror}");
+                    assert_eq!(drawn.body, want, "{tag}");
+                    // The bowsprit, jib and rope reach past the hull at the bow, so the whole
+                    // sprite is wider than the body on that side and on that side only.
+                    let (bow, stern) = if mirror {
+                        (want.x0 - all.x0, all.x1 - want.x1)
+                    } else {
+                        (all.x1 - want.x1, want.x0 - all.x0)
+                    };
+                    assert!(bow >= 2 * k, "{tag}: the bow tip is {bow} past the hull");
+                    assert_eq!(stern, 0, "{tag}: nothing reaches past the stern");
+                    // Everything the ship changed above its waterline is the sprite and the
+                    // glow of its lanterns, which reaches 4 pixels at most.
+                    assert!(ink.x0 <= all.x0 && ink.x0 >= all.x0 - 4, "{tag}: {ink:?}");
+                    assert!(ink.x1 >= all.x1 && ink.x1 <= all.x1 + 4, "{tag}: {ink:?}");
+                    assert!(ink.y0 <= want.y0 && ink.y0 >= want.y0 - 4, "{tag}: {ink:?}");
+                    assert!(ink.y1 == want.y1, "{tag}: {ink:?} {want:?}");
                     // The sprite's own box has room round the drawing: the body is inside it.
                     assert!(drawn.body.x0 >= drawn.x0 && drawn.body.x1 <= drawn.x1);
                     assert!(drawn.body.y0 >= drawn.top && drawn.body.y1 <= drawn.waterline);
@@ -141,35 +181,72 @@ fn the_body_is_the_box_of_the_hull_masts_and_sails() {
 }
 
 #[test]
-fn the_marker_is_centred_on_the_ship_within_a_pixel_at_both_zooms() {
+fn the_body_is_centred_on_the_hull_for_every_rig_at_both_zooms_and_both_ways() {
     for k in [1, 2] {
         let view = View::new(k);
         for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
             for mirror in [false, true] {
                 let ship = plain(&view, rig, Sails::Set, mirror);
-                let (with, bare, drawn, w) = paint_with_and_without(k, &ship);
-                let ink = changed_box(&with, &bare, w, drawn.waterline).expect("drawn");
+                let (_, _, drawn, _) = paint_with_and_without(k, &ship);
+                let sprite = sprite_of(&view, &ship);
+                let (h0, h1) = hull_columns(&sprite);
+                let tag = format!("k={k} {rig:?} mirror={mirror}");
+                // Twice the middle of the hull's columns on the canvas, to the half pixel.
+                let hull = 2 * drawn.x0 + h0 + h1;
+                assert_eq!(drawn.body.x0 + drawn.body.x1, hull, "{tag}");
+                // And the hull's middle is where the ship was put, within a pixel (a hull of an
+                // even length has no middle column, so the ship is put on one side of it).
+                let put = 2 * view.to_screen(ship.x, ship.y).0;
+                assert!((hull - put).abs() <= 2, "{tag}: hull {hull} put {put}");
+                // The whole sprite, bowsprit and all, is not: that is what pulled the box off.
+                let all = whole_sprite_box(&view, &ship, &drawn);
+                assert!(
+                    (all.x0 + all.x1 - hull).abs() >= 3,
+                    "{tag}: the sprite's box {all:?} is as centred as the hull"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_marker_is_centred_on_the_hull_and_the_bow_tip_clears_its_sides() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            for mirror in [false, true] {
+                let ship = plain(&view, rig, Sails::Set, mirror);
+                let (with, _, drawn, w) = paint_with_and_without(k, &ship);
                 let rows = (4 * k, 4 * k * 37);
                 let marker = Marker::round(drawn.body, k, rows);
-                let mut canvas = Canvas::new(w, i32::try_from(with.len()).unwrap_or(0) / w);
-                let blank = canvas.pixels().to_vec();
-                marker.paint(&mut canvas, Rgb::new(255, 204, 0));
-                let painted = changed_box(canvas.pixels(), &blank, w, i32::MAX).expect("painted");
-                let (m, s) = (
-                    twice_middle(painted),
-                    twice_middle(expected_body(&view, &ship, &drawn)),
-                );
-                assert!(
-                    (m.0 - s.0).abs() <= 2 && (m.1 - s.1).abs() <= 2,
-                    "k={k} {rig:?} mirror={mirror}: marker {m:?} ship {s:?}"
-                );
-                // The glow of a lantern widens what the ship changed by a pixel or two, which
-                // moves the middle by as much.
-                let g = twice_middle(ink);
-                assert!((m.0 - g.0).abs() <= 4 && (m.1 - g.1).abs() <= 4);
-                assert_eq!(painted, marker.painted());
-                assert!(painted.x0 < ink.x0 && painted.x1 > ink.x1);
-                assert!(painted.y0 < ink.y0 && painted.y1 > ink.y1);
+                let tag = format!("k={k} {rig:?} mirror={mirror}");
+                let sprite = sprite_of(&view, &ship);
+                let (h0, h1) = hull_columns(&sprite);
+                // At rest and stepped in, the brackets are centred on the hull exactly.
+                for phase in [Phase::Flare, Phase::Lit, Phase::Dim] {
+                    let mut canvas = Canvas::new(w, i32::try_from(with.len()).unwrap_or(0) / w);
+                    let blank = canvas.pixels().to_vec();
+                    marker.paint(&mut canvas, phase);
+                    let painted =
+                        changed_box(canvas.pixels(), &blank, w, i32::MAX).expect("painted");
+                    assert_eq!(painted, marker.outer_in(phase), "{tag} {phase:?}");
+                    assert_eq!(
+                        painted.x0 + painted.x1,
+                        2 * drawn.x0 + h0 + h1,
+                        "{tag} {phase:?}"
+                    );
+                    // No bracket lies on a pixel of the ship, the bow tip included.
+                    let bars = differing(canvas.pixels(), &blank, w);
+                    for (x, y) in painted_pixels(&sprite) {
+                        assert!(
+                            !bars.contains(&(drawn.x0 + x, drawn.top + y)),
+                            "{tag} {phase:?}: a bracket on the ship at {x},{y}"
+                        );
+                    }
+                }
+                // The mast tops and the hull's ends are inside the brackets.
+                let (top, bottom) = (drawn.body.y0, drawn.body.y1);
+                assert!(marker.outer.y0 < top && marker.outer.y1 > bottom, "{tag}");
             }
         }
     }
@@ -264,7 +341,7 @@ fn the_brackets_round_a_cold_ship_clear_the_crystal_and_hold_all_of_it() {
                     let marker = Marker::round(drawn.body, k, (4 * k, 4 * k * 37));
                     let mut canvas = Canvas::new(w, i32::try_from(with.len()).unwrap_or(0) / w);
                     let blank = canvas.pixels().to_vec();
-                    marker.paint(&mut canvas, Rgb::new(255, 204, 0));
+                    marker.paint(&mut canvas, Phase::Lit);
                     let bars = differing(canvas.pixels(), &blank, w);
                     for (x, y) in bars {
                         assert!(
@@ -283,6 +360,36 @@ fn the_brackets_round_a_cold_ship_clear_the_crystal_and_hold_all_of_it() {
                     assert!(
                         top > inner.y0 && left > inner.x0 && right < inner.x1,
                         "k={k} {rig:?} cold={cold}: ice {left}..{right} top {top} in {inner:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cold_ships_body_is_centred_on_its_block_of_ice_which_holds_the_hull() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            for mirror in [false, true] {
+                let warm = plain(&view, rig, Sails::Set, mirror);
+                let (_, _, hull, _) = paint_with_and_without(k, &warm);
+                let all = whole_sprite_box(&view, &warm, &hull);
+                for cold in [64, 128, FULL] {
+                    let (_, _, ice, _) = paint_with_and_without(k, &chilled(warm.clone(), cold));
+                    let tag = format!("k={k} {rig:?} mirror={mirror} cold={cold}");
+                    let (h, b) = (hull.body, ice.body);
+                    assert!(b.x0 <= h.x0 - k && b.x1 >= h.x1 + k, "{tag}: {b:?} {h:?}");
+                    assert!(b.y0 < h.y0, "{tag}");
+                    // The block wraps the bow tip too, so its middle lies from the hull's
+                    // middle towards the bow and no further than the tip's end.
+                    let toward_bow = if mirror { -1 } else { 1 };
+                    let shift = toward_bow * ((b.x0 + b.x1) - (h.x0 + h.x1));
+                    let tip = if mirror { h.x0 - all.x0 } else { all.x1 - h.x1 };
+                    assert!(
+                        (0..=2 * tip).contains(&shift),
+                        "{tag}: shift {shift} tip {tip}"
                     );
                 }
             }

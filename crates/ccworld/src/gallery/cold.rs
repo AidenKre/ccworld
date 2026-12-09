@@ -22,7 +22,7 @@ const HOLD: u64 = 15;
 /// A cache's life in the story: one hour.
 const HOUR: u64 = 3_600_000;
 /// The crop of the close-up, in raster pixels of the coarse screen: left, top, width, height.
-const CLOSE: (u32, u32, u32, u32) = (380, 28, 170, 88);
+const CLOSE: (u32, u32, u32, u32) = (328, 28, 170, 88);
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -40,7 +40,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the freeze builds slowly from the waterline up, and only the ships whose time is near",
                 "the ship stays visible inside the ice: rig, hull and lit ports show through",
                 "the blocked, the errored and the done ship still read as such: flag, fire, spotlight and lantern on top",
-                "the selection brackets stand outside the whole block of ice of the selected ship, from the first of it, and never cut through a point; labels are where they were, none hidden by ice",
+                "the thin orange brackets stand outside the whole block of ice of the selected ship, from the first of it, centred on its hull, and never cut through a point; labels are where they were, none hidden by ice",
                 "the warm ships, and the small conversation, never freeze and keep bobbing; an iced ship holds still",
             ],
             fps: 5,

@@ -19,6 +19,9 @@ mod tests;
 /// [`OpenTab`](super::OpenTab) as a plain function, which a thread can take with it.
 pub type TabFn = fn(&TabRequest, &mut dyn FnMut() -> Result<TabProgram, String>) -> Answer;
 
+/// [`FocusTab`](super::FocusTab) as a plain function, which a thread can take with it.
+pub type FocusFn = fn(&TabRequest) -> Answer;
+
 /// [`Keeper`] owning everything it needs.
 #[derive(Clone, Debug)]
 pub struct Launcher {
@@ -34,6 +37,8 @@ pub struct Launcher {
     pub exe: PathBuf,
     /// Focuses or opens the tab.
     pub open_tab: TabFn,
+    /// Focuses the tab of a keeper that runs outside ccworld.
+    pub focus_tab: FocusFn,
 }
 
 impl Launcher {
@@ -50,6 +55,7 @@ impl Launcher {
                 proc_exists: own.proc_exists,
                 exe: &own.exe,
                 open_tab: &own.open_tab,
+                focus_tab: &own.focus_tab,
             };
             // Nobody listening means ccworld is quitting.
             send.send(keeper.open_or_focus(&profile, now_ms)).ok();

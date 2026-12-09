@@ -13,6 +13,7 @@ use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::rc::Rc;
 
+mod adopt;
 mod hook_paths;
 mod probe;
 mod shown;

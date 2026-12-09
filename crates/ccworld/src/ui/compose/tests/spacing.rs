@@ -76,7 +76,7 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
         boxes.push(light_box(scene.view(), scene.lamp()));
         labels.push(keeper_label(keeper, NOW_MS, &utc));
     }
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let lamp = v.keeper.as_ref().map(|_| boxes.len() - 1);
     let marks = Marks {
         narrow: lamp,
@@ -87,7 +87,7 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
         .iter()
         .filter_map(|at| {
             let &(col, row) = at.as_ref()?;
-            let len = (col..COLS)
+            let len = (col..MIN_COLS)
                 .take_while(|&c| grid.get(c, row).is_some())
                 .count();
             Some((col, row, u16::try_from(len).unwrap_or(u16::MAX)))

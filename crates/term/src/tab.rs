@@ -82,6 +82,8 @@ pub enum Reason {
     Failed(String),
     /// The caller would not give a program to start, or gave one the terminal cannot take.
     Refused(String),
+    /// No window carries this mark, so there is none to focus.
+    Unmarked(String),
 }
 
 impl fmt::Display for Reason {
@@ -99,6 +101,7 @@ impl fmt::Display for Reason {
                 "a marked window that is not the one on record is still open: close it first",
             ),
             Reason::Failed(why) | Reason::Refused(why) => f.write_str(why),
+            Reason::Unmarked(mark) => write!(f, "no tab carries the {mark} mark"),
         }
     }
 }
@@ -120,6 +123,21 @@ pub fn open_or_focus(
     let ps = find_program("ps", path, &|p| p.is_file());
     let procs = SystemProcesses::new(Path::new("/proc").is_dir(), ps.as_deref());
     run(request, &procs, plan)
+}
+
+/// Focuses a window carrying the mark, whoever started it, and nothing else: no tab is opened or
+/// closed and neither the record nor its lock is touched. With several marked windows the
+/// first the terminal lists is focused. [`Reason::Unmarked`] when none carries the mark. It
+/// waits for two remote calls, so it does not belong on the frame path.
+pub fn focus_marked(request: &TabRequest) -> Result<Outcome, Reason> {
+    let remote = reach(request.env, request.own_uid)?;
+    let windows = remote.ls(CALL).map_err(Reason::Failed)?;
+    let first = marked(&windows, request.mark).into_iter().next();
+    let window = first.ok_or_else(|| Reason::Unmarked(request.mark.to_string()))?;
+    remote
+        .focus_window(window.id, CALL)
+        .map_err(Reason::Failed)?;
+    Ok(Outcome::Focused)
 }
 
 /// What the last launch of a marked tab recorded, as [`last_launch`] reads it.

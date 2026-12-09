@@ -75,7 +75,7 @@ pub(super) fn shows_scene_marked(
     canvas.rect((0, 0), (271, 3), shade, 184);
     canvas.rect((0, 148), (271, 159), shade, 220);
     if let Some(m) = marker {
-        m.paint(canvas, crate::ui::marker::colour(t_ms));
+        m.paint(canvas, crate::ui::marker::phase(t_ms));
     }
     let mut expect = blank(136, 40);
     encode(canvas, &mut expect, 0, 0);

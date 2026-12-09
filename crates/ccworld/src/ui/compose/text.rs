@@ -5,7 +5,7 @@
 
 use super::ComposeInput;
 use crate::ui::hud::{Hud, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, Marks, ROWS, TextGrid, place_labels_marked};
+use crate::ui::labels::{LabelBox, Marks, TextGrid, place_labels_marked};
 use crate::ui::marker::Marker;
 use crate::ui::ships::Placed;
 use crate::ui::text::{Seg, detail_lines, keeper_label, ship_label};
@@ -20,10 +20,10 @@ pub(super) fn label_grid(
     boxes: &[LabelBox],
     light: (&LabelBox, bool),
     marker: Option<Marker>,
-    cell: (i32, i32),
+    (cell, (cols, rows)): ((i32, i32), (u16, u16)),
 ) -> TextGrid {
     let view = input.view;
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(cols, rows);
     draw_hud(
         &mut grid,
         &Hud {

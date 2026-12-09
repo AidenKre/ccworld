@@ -93,11 +93,12 @@ pub struct DrawnShip {
     pub waterline: i32,
     /// Where the spotlight lands: the middle of the hull, just above the water.
     pub spot: (i32, i32),
-    /// The box of the pixels the hull, masts and sails fill at rest: no bob, no flag, shadow,
-    /// reflection, wake, glow, ice collar or dory. Inside the sprite's box, which has room
-    /// round the drawing, and what a mark round the ship is centred on. A ship with cold in
-    /// its cache is the exception: its box also holds the whole block of ice crystal, which
-    /// stands out past the sprite's box on the top and the sides.
+    /// The box of the hull and of the masts and sails standing over it, at rest: the hull's
+    /// columns, so no bowsprit, jib or bow rope; no bob, flag, shadow, reflection, wake, glow,
+    /// ice collar or dory. Inside the sprite's box, which has room round the drawing, and what
+    /// a mark round the ship is centred on. A ship with cold in its cache is the exception:
+    /// its box also holds the whole block of ice crystal, which stands out past the sprite's
+    /// box on the top and the sides, widened on both sides alike so its middle is the hull's.
     pub body: Rect,
 }
 
@@ -424,11 +425,13 @@ fn ship_on_sea(
     }
     signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
     let (x0, top, x1) = (x, rest - th + 1, x + tw - 1);
-    let hull_box = sprite.bounds().map_or(
+    // The bowsprit, the jib and the rope to the bow stand out past the hull, so the body is the
+    // hull's columns: a box that held them would be centred on the bow tip, not the ship.
+    let hull_box = sprite.bounds_in(built.hull).map_or(
         Rect {
-            x0,
+            x0: x + built.hull.0,
             y0: top,
-            x1,
+            x1: x + built.hull.1,
             y1: rest,
         },
         |(bx0, by0, bx1, by1)| Rect {
@@ -438,8 +441,9 @@ fn ship_on_sea(
             y1: top + by1,
         },
     );
-    // A cold ship's selection frame goes round its whole block of ice, which stands out past the
-    // hull on every side; the box is the grown crystal's, so it does not creep as the ice rises.
+    // A cold ship's marker goes round the whole block of ice, which stands out past the hull and
+    // is the thing to be seen; the box is the grown crystal's joined to the hull's, so it does
+    // not creep as the ice rises, and its middle is the block's, not the hull's.
     let body = ice
         .as_ref()
         .map_or(hull_box, |shape| hull_box.union(shape.reach((x0, top))));
