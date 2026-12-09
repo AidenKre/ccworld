@@ -223,7 +223,7 @@ or run `reset`.
 
 - kitty, on macOS or Linux. ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
 - Claude Code, with the hooks from `ccworld setup`.
-- A window of at least 136 x 40 cells; the harbour fills it at any larger size, so a bigger window or a smaller font shows more sea round the same island and ships. It follows a resize on the next tick, and a resize puts every ship in its place at once instead of sailing it there. In a bigger window the working ships lie farther out in the extra water, while the stopped ones stay beside the island. Below that size ccworld shows a message instead of the harbour.
+- A window of at least 136 x 40 cells; the harbour fills it at any larger size, so a bigger window or a smaller font shows more sea round the same island and ships. It follows a resize on the next tick, and a resize puts every ship in its place at once instead of sailing it there. In a bigger window the working ships lie farther out in the extra water, while the stopped ones stay beside the island. Past 540 x 160 cells the snow, the alarm beam and the aurora stop growing with the window and the far swell thins, so a very large window costs no more output than that one. Below that size ccworld shows a message instead of the harbour.
 
 ## How it works
 

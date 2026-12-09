@@ -1,4 +1,4 @@
-# 0063. Stars, swell and snow scale with the window, and the far swell thins past 86,400 cells
+# 0063. Stars, swell and snow scale with the window, and past 86,400 cells the output stops growing
 
 Date: 2026-12-09
 Status: accepted
@@ -8,7 +8,8 @@ Status: accepted
 After records 0054 and 0055 a window can be any size from 136 x 40 cells, but the stars, swell
 streaks and snowflakes were fixed counts, so a bigger sea looked emptier. The owner approved a
 mean of 100,000 bytes a frame for the bigger windows (tracking issue #217, issue #218) and
-wanted the far sea animated more sparsely past the size that fits it (issue #223).
+wanted the far sea animated more sparsely past the size that fits it (issue #223). On
+2026-12-09 he made the budget unconditional: a mean of 100,000 bytes a frame at any window size.
 
 `ccworld bench --frames 200` now prints a line for the full fleet (12 ships at the plan limit:
 catch, dories, fire, frost, ice, the alarm and a voyage) at 136 x 40, 204 x 60, 272 x 80 and
@@ -29,7 +30,8 @@ from `ps`, not a peak (on Linux, the kernel's high-water mark). Only the step to
 shows a size's own memory. Also measured once, outside the bench's four: 137 x 43 (mean 13,704 bytes, 7.5%
 changed), 400 x 120 (49,939 bytes, 4.0%), 540 x 160 (80,536 bytes, 3.8%) and 600 x 180
 (97,051 bytes, 3.7%). Bytes grow about in step with the area, so 90,000 bytes lies between 540
-x 160 and 600 x 180.
+x 160 and 600 x 180. Thinning the swell alone did not keep the budget (see Consequences), so
+the snowfall, the alarm beam and the aurora were capped as well.
 
 ## Decision
 
@@ -43,9 +45,17 @@ x 160 and 600 x 180.
   swell streak inside the centred rectangle of that area, in the picture's shape, is always
   drawn; one outside it is drawn with the odds of that area to the picture's, decided from the
   streak's number so the same streaks stay. Its random draws are made either way.
+- **The three other things that grew.** Past the same area the snowfall keeps the count it has
+  there (3,811 flakes, 158 of them large: `flake_counts` takes the area up to
+  `FULL_DENSITY_PIXELS`), the alarm beam's shafts stop at 432 pixels (0.4 of 1080, the width of
+  540 cells; `View::beam_reach`) and the aurora is repainted every second sea step at more than
+  1080 cells across, every third at more than 2160 and so on (`aurora_hold`), so the cells it
+  rewrites a second stay about what they are at 1080. A picture within 540 x 160 cells is what
+  it was, so every pin at 136 x 40 and 272 x 80 holds.
 - **The bench's four sizes** are 136 x 40, 204 x 60, 272 x 80 and 408 x 120, all under 100,000
   bytes a mean and under 10% changed cells; a test holds them and pins the share of changed cells
-  at each (78, 56, 48 and 41 tenths of a percent).
+  at each (78, 56, 48 and 41 tenths of a percent). A second test holds 137 x 43, 680 x 200 and
+  1000 x 400 under the mean over 160 counted frames, a whole number of every effect's period.
 
 ## Alternatives
 
@@ -58,13 +68,22 @@ x 160 and 600 x 180.
 
 ## Consequences
 
-- **The swell is not what costs bytes in the full fleet.** At 680 x 200 the mean is 119,544 bytes
-  whether the full-density area is 1,000 cells or 10 million, and 42,811 without snow: the full
-  fleet's sea is frozen over, the ice hides the swell, and the snowflakes, which move on every
-  0.8 s step, cost the rest. With the basic fleet (open sea) thinning helps: 129,412 bytes down
-  to 123,813 at 680 x 200 and 269,746 down to 213,428 at 1000 x 300, still over 100,000. So past
-  about 600 x 180 the 100 KB mean is not kept; that needs the snow thinned too (or a larger
-  step), which is outside issue #223 and is left to the owner.
+- **The swell is not what costs bytes in the full fleet.** Its sea is frozen over and the ice
+  hides the swell. With only the swell thinned, the mean at 680 x 200 was 119,544 bytes
+  whether the full-density area was 1,000 cells or 10 million: the snowflakes, which move on
+  every 0.8 s step, cost about 14 bytes each, and the alarm beam rewrote the cells of both
+  shafts at every turn, so its share grew with the square of the width. The aurora costs a
+  strip of cells per column at every sea step, so it grew with the width.
+- **What the means are now** (`ccworld bench` method, 200 frames after 30 start-up frames, the
+  same every run): 80,536 at 540 x 160, 81,241 at 600 x 180, 82,456 at 680 x 200, 86,471 at
+  1000 x 400, 89,822 at 2000 x 600 and 93,690 at 4000 x 1000; before, 119,544, 299,135, 891,648
+  and 2,913,335 at the last four of those, and 97,051 at 600 x 180. The changed cells stay
+  under 4% of the window. Nothing was measured above 4000 x 1000 (4 million cells, a 3.6 s scene
+  build); what still grows with the window, the swell streaks kept past the full-density
+  rectangle and the aurora's strip, is bounded by the thinning and the hold above.
+- **What a large window looks like.** The snow is as thick as at 540 x 160 and so sparser
+  over a bigger sky; the alarm beam is as long as at 540 x 160; the aurora moves in longer
+  steps (8 s at 1100 columns, 12 s at 2200). The first two are not visible at ordinary sizes.
 - The gallery entries of windows bigger than 136 x 40 (`window-137x43`, `window-272x80`,
   `window-sizes`, `resize-snap`) are re-pinned; the 38 others are unchanged.
 - The scene build takes 39 ms at 408 x 120 and about 8 ms for each 10,000 cells; it runs on a
