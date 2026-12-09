@@ -15,7 +15,7 @@ const ROWS: u16 = 40;
 /// Pixels per cell, across and down.
 const CELL: (u16, u16) = (6, 8);
 /// The wall clock of the fleet, in milliseconds since the epoch.
-const NOW_MS: u64 = 1_700_000_000_000;
+pub(super) const NOW_MS: u64 = 1_700_000_000_000;
 /// Milliseconds between frames: the main loop's five a second.
 const FRAME_MS: u64 = 200;
 /// Frames composed before the recorded ones, while the fleet sails in.
@@ -28,7 +28,7 @@ const DONE: usize = 3;
 const ANCHORED: usize = 8;
 
 /// The full fleet with one working ship done and one frozen ship anchored.
-fn fleet(arrived: bool) -> FleetView {
+pub(super) fn fleet(arrived: bool) -> FleetView {
     let mut view = full_fleet(NOW_MS, arrived);
     view.ships[DONE].activity = Activity::Done {
         since_ms: NOW_MS - 60_000,

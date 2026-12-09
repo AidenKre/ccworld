@@ -34,6 +34,7 @@ mod motion_sheets;
 mod pins;
 mod raster;
 mod readme;
+mod resize;
 mod route;
 mod samples;
 mod scene;

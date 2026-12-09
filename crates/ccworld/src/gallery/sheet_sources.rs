@@ -53,6 +53,12 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
             "ui/text.rs:keeper_label",
         ],
         "layout-slots" => &["gallery/layout.rs:frames", "world/layout.rs"],
+        "resize-snap" => &[
+            "gallery/resize.rs:frames",
+            COMPOSE,
+            "world/motion.rs",
+            "world/route.rs",
+        ],
         "sea-routes" => &["gallery/route.rs:frames", "world/route.rs"],
         "hud-events" => &["gallery/hud.rs:event_frames", RASTER, "ui/hud.rs:draw_hud"],
         "panel-rename" => &["gallery/hud.rs:rename_frames", RASTER, "ui/hud.rs:draw_hud"],

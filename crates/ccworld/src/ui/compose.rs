@@ -237,10 +237,12 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, which the picture fills.
     fn draw(&mut self, input: &ComposeInput, frame: &mut Frame) {
         let view = input.view;
-        let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
-        let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
+        // Before the ships move: a new size snaps them to their slots instead of sailing them.
+        self.harbour.motion.resize(scene.view());
+        let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed
             .iter()

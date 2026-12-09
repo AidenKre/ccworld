@@ -5,25 +5,30 @@
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use super::fixed::{Fx, fx, hypot, round};
+use super::fixed::{Fx, ceil, floor, fx, hypot, round};
 use super::geo::{SKERRIES, View, land};
 use super::shore::{BREAKWATER, PIERS, WHARVES};
 
-/// World x a ship sails in from or off to on the left, beyond the picture at both sizes.
+/// World x a ship sails in from or off to on the left in the 136 x 40 view; `sail_edges` gives
+/// the edge of any other view.
 pub const SAIL_EDGE_LEFT: Fx = fx(-160);
-/// World x a ship sails in from or off to on the right, beyond the picture at both sizes.
+/// World x a ship sails in from or off to on the right in the 136 x 40 view; `sail_edges` gives
+/// the edge of any other view.
 pub const SAIL_EDGE_RIGHT: Fx = fx(432);
+/// How far beyond the visible edge a ship sails in from or off to, in world units: past its
+/// own length, so it is out of the picture before it vanishes.
+const EDGE_MARGIN: i32 = 35;
+/// How far the grid reaches beyond the visible edge, in world units: past the sail edges.
+const GRID_MARGIN: i32 = 43;
 
 /// The side of a grid cell.
 const CELL: Fx = fx(4);
-/// World x of the first column's centre: beyond the visible -125, for sailing in.
-const X0: Fx = fx(-168);
-/// World x of the last column's centre: beyond the visible 397, for sailing off.
-const X1: Fx = fx(440);
 /// Offsets along a hull that must be off land: a hull is up to 34 units long.
 const HULL: [i32; 5] = [-16, -8, 0, 8, 16];
 /// Offsets above and below the waterline that must be off land.
@@ -113,7 +118,30 @@ impl Route {
     }
 }
 
-/// Which cells of the sea a ship can lie in: built once, the same at every pixel size.
+/// The whole world units `view` shows from its left edge to its right edge, each end inside
+/// the picture: at 136 x 40 they are -125 and 397.
+fn visible_x(view: &View) -> (i32, i32) {
+    let (left, right) = (view.to_world(0, 0).0, view.to_world(view.w, 0).0);
+    (ceil(left), floor(right))
+}
+
+/// The column centre nearest the world x `x` on the lattice of the 136 x 40 grid (-168 plus
+/// whole cells), not below it, or with `up` not above it.
+fn lattice(x: i32, up: bool) -> Fx {
+    let cell = CELL / fx(1);
+    let n = (x + 168).div_euclid(cell) + i32::from(up && (x + 168).rem_euclid(cell) != 0);
+    fx(-168 + n * cell)
+}
+
+/// The world x a ship sails in from or off to on the left and on the right in `view`: beyond
+/// each visible edge, so a ship is out of the picture when it appears and when it is
+/// forgotten. At 136 x 40 they are `SAIL_EDGE_LEFT` and `SAIL_EDGE_RIGHT`.
+pub fn sail_edges(view: &View) -> (Fx, Fx) {
+    let (left, right) = visible_x(view);
+    (fx(left - EDGE_MARGIN), fx(right + EDGE_MARGIN))
+}
+
+/// Which cells of the sea a ship can lie in: built for one view and rebuilt when it changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeaGrid {
     /// Row by row from the top, whether each cell is open water.
@@ -122,6 +150,8 @@ pub struct SeaGrid {
     cols: i32,
     /// Rows.
     rows: i32,
+    /// World x of the first column's centre.
+    x0: Fx,
     /// World y of the first row's centre.
     y0: Fx,
 }
@@ -133,19 +163,33 @@ impl Default for SeaGrid {
 }
 
 impl SeaGrid {
-    /// The grid over the sea rows of the coarse view, from `X0` to `X1`.
+    /// The grid of the 136 x 40 view: columns from -168 to 440.
     pub fn new() -> SeaGrid {
-        let view = View::new(1);
+        SeaGrid::for_view(&View::new(1))
+    }
+
+    /// The grid over the sea rows of `view`, its columns from `GRID_MARGIN` units beyond the
+    /// visible left edge to as far beyond the right one, so ships can sail in and off.
+    pub fn for_view(view: &View) -> SeaGrid {
+        let (left, right) = visible_x(view);
+        // The columns lie on the lattice of the 136 x 40 grid, whatever the window, so the same
+        // two places are joined by the same route in every window (a lattice moving with the
+        // window's edge would bend routes a little whenever it is resized).
+        let (x0, x1) = (
+            lattice(left - GRID_MARGIN, false),
+            lattice(right + GRID_MARGIN, true),
+        );
         let y0 = view.to_world(0, view.hz + 2).1;
         let y1 = view.to_world(0, view.bottom - 2).1;
-        let (cols, rows) = ((X1 - X0) / CELL + 1, (y1 - y0) / CELL + 1);
+        let (cols, rows) = ((x1 - x0) / CELL + 1, (y1 - y0) / CELL + 1);
         let open = (0..rows)
-            .flat_map(|r| (0..cols).map(move |c| clear(X0 + c * CELL, y0 + r * CELL)))
+            .flat_map(|r| (0..cols).map(move |c| clear(x0 + c * CELL, y0 + r * CELL)))
             .collect();
         SeaGrid {
             open,
             cols,
             rows,
+            x0,
             y0,
         }
     }
@@ -176,7 +220,7 @@ impl SeaGrid {
     /// The (column, row) whose centre is nearest a world point, on the grid or not.
     fn nearest_cell(&self, x: Fx, y: Fx) -> (i32, i32) {
         let near = |v: Fx| (v + CELL / 2).div_euclid(CELL);
-        (near(x - X0), near(y - self.y0))
+        (near(x - self.x0), near(y - self.y0))
     }
 
     /// The index of cell (`c`, `r`) if it is on the grid.
@@ -199,7 +243,7 @@ impl SeaGrid {
     /// The centre of cell `i`.
     fn centre(&self, i: usize) -> (Fx, Fx) {
         let (c, r) = self.col_row(i);
-        (X0 + c * CELL, self.y0 + r * CELL)
+        (self.x0 + c * CELL, self.y0 + r * CELL)
     }
 
     /// The on-grid cells round `i`, each with its (column, row) offset from `i`.

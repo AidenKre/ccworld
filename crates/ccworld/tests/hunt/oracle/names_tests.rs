@@ -133,6 +133,9 @@ fn a_start_is_the_arrival_of_a_ship_only_when_nobody_was_there() {
     assert_eq!(o.ships_moved(&Step::Clear { slot: 0 }), 2);
     assert_eq!(o.ships_moved(&Step::Clear { slot: 1 }), 0);
     assert_eq!(o.ships_moved(&Step::Restart), 0);
+    // A resize snaps every ship to its place: none sails (record 0055).
+    assert_eq!(o.ships_moved(&Step::Resize(204, 60)), 0);
+    assert_eq!(o.ships_moved(&Step::Resize(136, 40)), 0);
 }
 
 #[test]

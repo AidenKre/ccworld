@@ -5,7 +5,7 @@ use crate::world::layout::{ANCHORAGE, FISHING, PIER, Slot};
 use crate::world::route::{SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT};
 use crate::world::ship::{FLAG_BLOCKED, Rig, Sails, ShipLook};
 
-fn look(flag: Option<ccworld_term::Rgb>) -> ShipLook {
+pub(super) fn look(flag: Option<ccworld_term::Rgb>) -> ShipLook {
     ShipLook {
         rig: Rig::Ship,
         sails: Sails::Set,
@@ -18,7 +18,7 @@ fn look(flag: Option<ccworld_term::Rgb>) -> ShipLook {
 }
 
 /// A ship at `slot` as `ship_draws` gives it: no wake, at anchor.
-fn at(key: u64, slot: Slot) -> ShipDraw {
+pub(super) fn at(key: u64, slot: Slot) -> ShipDraw {
     ShipDraw {
         look: look(None),
         x: slot.x,
@@ -33,7 +33,7 @@ fn at(key: u64, slot: Slot) -> ShipDraw {
 }
 
 /// Ships 0, 1, 2 and so on at `slots`.
-fn fleet(slots: &[Slot]) -> Vec<ShipDraw> {
+pub(super) fn fleet(slots: &[Slot]) -> Vec<ShipDraw> {
     (0..).zip(slots).map(|(key, &s)| at(key, s)).collect()
 }
 
@@ -43,17 +43,17 @@ fn pose(d: &ShipDraw) -> (Fx, Fx, bool) {
 }
 
 /// `draws` advanced at `t_ms`, returned.
-fn step(m: &mut Motion, mut draws: Vec<ShipDraw>, t_ms: u64) -> Vec<ShipDraw> {
+pub(super) fn step(m: &mut Motion, mut draws: Vec<ShipDraw>, t_ms: u64) -> Vec<ShipDraw> {
     m.advance(&mut draws, t_ms);
     draws
 }
 
 /// When the ships given to `settled` all lie in their slots.
-const T0: u64 = 6_000;
+pub(super) const T0: u64 = 6_000;
 
 /// A motion that has drawn `draws` every 200 ms from 0 to `T0`: long enough for twelve
 /// ships to sail in and moor.
-fn settled(draws: &[ShipDraw]) -> Motion {
+pub(super) fn settled(draws: &[ShipDraw]) -> Motion {
     let mut m = Motion::new();
     for t in (0..=T0).step_by(200) {
         step(&mut m, draws.to_vec(), t);
@@ -303,7 +303,7 @@ fn at_startup_the_fleet_sails_in_from_the_nearer_edges_and_is_in_place_within_fi
     let first = step(&mut m, slots.clone(), 0);
     for (d, slot) in first.iter().zip(&slots) {
         assert_ne!(pose(d), pose(slot), "{} drawn at its slot", d.key);
-        let edge = nearer_edge(slot.x);
+        let edge = nearer_edge(slot.x, (SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT));
         assert_eq!((d.x, d.y), (edge, slot.y), "{} starts off the edge", d.key);
         assert_eq!(d.mirror, edge == SAIL_EDGE_RIGHT, "{} faces in", d.key);
     }
@@ -492,9 +492,9 @@ fn at_most_twelve_ghosts_sail_off_and_the_oldest_goes_first() {
 
 #[test]
 fn the_nearer_edge_is_left_up_to_the_middle_and_right_past_it() {
-    let mid = Fx::midpoint(SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT);
-    assert_eq!(nearer_edge(mid), SAIL_EDGE_LEFT);
-    assert_eq!(nearer_edge(mid + 1), SAIL_EDGE_RIGHT);
-    assert_eq!(nearer_edge(fx(-62)), SAIL_EDGE_LEFT);
-    assert_eq!(nearer_edge(fx(290)), SAIL_EDGE_RIGHT);
+    let (l, r) = (SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT);
+    assert_eq!(nearer_edge(Fx::midpoint(l, r), (l, r)), l);
+    assert_eq!(nearer_edge(Fx::midpoint(l, r) + 1, (l, r)), r);
+    assert_eq!(nearer_edge(fx(-62), (l, r)), l);
+    assert_eq!(nearer_edge(fx(290), (l, r)), r);
 }
