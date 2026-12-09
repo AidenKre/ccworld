@@ -190,18 +190,32 @@ impl Offsets {
     /// Tries BSD `date -r`, then GNU `date -d @`; when both fail the
     /// [`Offsets::current`] value is cached for that instant, so a bad instant never respawns `date`.
     pub fn at(&mut self, epoch_s: u64, now_s: u64, date: &DateFn) -> i32 {
-        if let Some(&offset) = self.at.get(&epoch_s) {
+        if let Some(offset) = self.try_at(epoch_s, date) {
             return offset;
+        }
+        let offset = self.current(now_s, date);
+        self.remember(epoch_s, offset);
+        offset
+    }
+
+    /// The offset in force at `epoch_s` as `date` says it, or `None` when neither form of
+    /// `date` gives an answer. Only an answer is remembered: a failure is asked again, so a
+    /// guess never stands for the instant.
+    pub fn try_at(&mut self, epoch_s: u64, date: &DateFn) -> Option<i32> {
+        if let Some(&offset) = self.at.get(&epoch_s) {
+            return Some(offset);
         }
         let stamp = epoch_s.to_string();
         let at_stamp = format!("@{stamp}");
         let found = date(&["-r", &stamp, "+%z"])
             .and_then(|s| parse_offset(&s))
-            .or_else(|| date(&["-d", &at_stamp, "+%z"]).and_then(|s| parse_offset(&s)));
-        let offset = match found {
-            Some(offset) => offset,
-            None => self.current(now_s, date),
-        };
+            .or_else(|| date(&["-d", &at_stamp, "+%z"]).and_then(|s| parse_offset(&s)))?;
+        self.remember(epoch_s, found);
+        Some(found)
+    }
+
+    /// Keeps `offset` for `epoch_s`, forgetting the oldest instant when the cache is full.
+    fn remember(&mut self, epoch_s: u64, offset: i32) {
         if self.order.len() >= MAX_AT
             && let Some(old) = self.order.pop_front()
         {
@@ -209,7 +223,6 @@ impl Offsets {
         }
         self.at.insert(epoch_s, offset);
         self.order.push_back(epoch_s);
-        offset
     }
 }
 
