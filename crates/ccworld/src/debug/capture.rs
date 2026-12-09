@@ -7,14 +7,17 @@
 //!
 //! Must not know: any event.
 
-use std::fs;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{Level, Settings, files, start};
+use crate::sys::read_capped;
 use crate::testutil::TempDir;
 
 /// The home directory every capture runs under.
 pub const HOME: &str = "/work/ada";
+
+/// The most a capture reads from one log file; a test log is a few kilobytes.
+const MAX_LOG_BYTES: u64 = 8 << 20;
 
 /// One capture at a time.
 static TURN: Mutex<()> = Mutex::new(());
@@ -60,7 +63,8 @@ pub fn capture(level: Level, work: impl FnOnce()) -> Captured {
     let lines = files::list(dir.path())
         .iter()
         .flat_map(|p| {
-            fs::read_to_string(p)
+            read_capped(p, MAX_LOG_BYTES)
+                .unwrap_or_default()
                 .unwrap_or_default()
                 .lines()
                 .map(str::to_string)

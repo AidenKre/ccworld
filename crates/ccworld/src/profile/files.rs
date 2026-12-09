@@ -216,7 +216,7 @@ impl RunFile {
 
     /// Appends `line` and a newline, in one write, so a run killed between lines leaves whole
     /// ones. A line that would take the file past its cap thins the file first. When thinning
-    /// fails the line and the next [`THIN_RETRY_APPENDS`] over the cap are dropped and counted
+    /// fails the line and the next 60 appends (`THIN_RETRY_APPENDS`) over the cap are dropped and counted
     /// before it is tried again; a file that cannot be written any more drops every line.
     pub fn append(&mut self, line: &str) -> io::Result<()> {
         if self.broken {
