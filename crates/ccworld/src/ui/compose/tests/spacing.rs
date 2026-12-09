@@ -223,6 +223,7 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
         .take(14)
         .collect();
     assert_eq!(shown, "keeper working", "at {col},{row}");
-    let end = i32::from(col) * 2 + 28;
-    assert!(end <= boxes[12].x0, "{col} {:?}", boxes[12]);
+    // The words, 14 cells, end where the tower's box begins.
+    let end = i32::from(col) + 14;
+    assert_eq!(end, boxes[12].x0 / 2, "{col} {:?}", boxes[12]);
 }
