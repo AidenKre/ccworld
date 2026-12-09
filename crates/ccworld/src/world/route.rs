@@ -11,7 +11,7 @@ use std::collections::{BinaryHeap, VecDeque};
 
 use super::fixed::{Fx, fx, hypot, round};
 use super::geo::{SKERRIES, View, land};
-use super::shore::{BREAKWATER, WHARVES};
+use super::shore::{BREAKWATER, PIERS, WHARVES};
 
 /// World x a ship sails in from or off to on the left, beyond the picture at both sizes.
 pub const SAIL_EDGE_LEFT: Fx = fx(-160);
@@ -30,13 +30,6 @@ const HULL: [i32; 5] = [-16, -8, 0, 8, 16];
 const KEEL: Fx = fx(4);
 /// The least distance from a cell's centre to a wharf, the breakwater, a pier or a skerry.
 const CLEARANCE: Fx = fx(4);
-/// The finger piers' centre lines as (x, from y, to y): `shore` paints them from x 113, 131
-/// and 151, 3, 3 and 5 units wide.
-const PIERS: [(Fx, Fx, Fx); 3] = [
-    (fx(113) + fx(3) / 2, fx(108), fx(124)),
-    (fx(131) + fx(3) / 2, fx(106), fx(126)),
-    (fx(151) + fx(5) / 2, fx(107), fx(138)),
-];
 /// A skerry's radius, as a disc round the middle of its width.
 const SKERRY_R: Fx = fx(6);
 /// The costs of a straight step and of a diagonal one (10 sqrt 2, rounded).
@@ -328,7 +321,9 @@ fn clear(x: Fx, y: Fx) -> bool {
 fn works() -> impl Iterator<Item = ((Fx, Fx), (Fx, Fx), Fx)> {
     let wharves = WHARVES.iter().map(|&(x0, x1, y)| ((x0, y), (x1, y), 0));
     let mole = BREAKWATER.windows(2).map(|w| (w[0], w[1], 0));
-    let piers = PIERS.iter().map(|&(x, y0, y1)| ((x, y0), (x, y1), 0));
+    let piers = PIERS
+        .iter()
+        .map(|&(x, y0, y1, w)| ((x + fx(w) / 2, y0), (x + fx(w) / 2, y1), 0));
     let rocks = SKERRIES
         .iter()
         .map(|&(x, y, w)| ((x + w / 2, y), (x + w / 2, y), SKERRY_R));

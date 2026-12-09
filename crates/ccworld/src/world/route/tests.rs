@@ -1,6 +1,6 @@
 use super::{Route, SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT, SeaGrid, clear, dist2};
 use crate::world::fixed::{Fx, fx, hypot};
-use crate::world::geo::{CX, CY, land};
+use crate::world::geo::{CX, CY, ISLETS, land};
 use crate::world::layout::{ANCHORAGE, FISHING, PIER, Slot};
 
 fn all_slots() -> Vec<Slot> {
@@ -204,7 +204,7 @@ fn the_east_fishing_grounds_reach_the_middle_berth_within_the_length_bound() {
     let b = nearest(&PIER, (CX, CY + fx(40)));
     assert_eq!(
         ((a.x, a.y), (b.x, b.y)),
-        ((fx(290), fx(112)), (fx(141), fx(141)))
+        ((fx(358), fx(65)), (fx(116), fx(119)))
     );
     let r = g.route((a.x, a.y), (b.x, b.y));
     let straight = hypot(b.x - a.x, b.y - a.y);
@@ -290,12 +290,12 @@ fn the_grid_spans_the_sea_rows_beyond_both_edges() {
 #[test]
 fn the_open_cells_are_pinned_beside_three_targeted_cells() {
     let g = SeaGrid::new();
-    assert_eq!(g.open.iter().filter(|&&o| o).count(), 7442);
-    assert_eq!(checksum(&g), 8_039_073_788_073_561_087);
+    assert_eq!(g.open.iter().filter(|&&o| o).count(), 7639);
+    assert_eq!(checksum(&g), 13_138_710_042_356_483_406);
     assert!(g.open(fx(-100), 0), "open sea");
     assert!(!g.open(CX, CY), "the island");
     assert!(
-        land(fx(20), fx(90)).is_none() && !g.open(fx(20), fx(90)),
+        land(fx(40), fx(77)).is_none() && !g.open(fx(40), fx(77)),
         "on the west wharf"
     );
     assert!(g.open(fx(20), fx(95)), "just south of it");
@@ -315,11 +315,12 @@ fn open_is_false_off_the_grid_and_takes_the_nearest_cell() {
 
 #[test]
 fn a_ship_keeps_four_units_from_a_wharf() {
-    assert!(clear(fx(20), fx(86)));
-    assert!(!clear(fx(20), fx(86) + 1));
-    assert!(clear(fx(20), fx(94)));
-    assert!(!clear(fx(20), fx(94) - 1));
-    assert!(clear(fx(16), fx(94)) && clear(fx(24), fx(94)));
+    // The west wharf runs from x 34 to 82 at y 77.
+    assert!(clear(fx(34), fx(73)));
+    assert!(!clear(fx(34), fx(73) + 1));
+    assert!(clear(fx(34), fx(81)));
+    assert!(!clear(fx(34), fx(81) - 1));
+    assert!(clear(fx(30), fx(81)) && clear(fx(38), fx(81)));
 }
 
 #[test]
@@ -333,9 +334,9 @@ fn a_ship_keeps_ten_units_from_the_middle_of_a_skerry() {
 
 #[test]
 fn a_ship_keeps_its_hull_and_keel_off_land() {
-    // Walk west along a row from open sea to the first land (an islet): the hull reaches 16
-    // units ahead.
-    let y = CY;
+    // Walk west along a row from open sea to the first land (the east islet): the hull reaches
+    // 16 units ahead.
+    let y = ISLETS[0].cy;
     let coast = (0..200)
         .map(|i| fx(420 - i))
         .find(|&x| land(x, y).is_some())
@@ -456,18 +457,18 @@ fn routes_round_the_island_are_pinned() {
     let (a, b) = (FISHING[10], PIER[0]);
     let south = g.route((a.x, a.y), (b.x, b.y));
     let corners = [
-        (74240, 28672),
-        (47104, 30300),
-        (39936, 36444),
-        (31744, 37468),
-        (8192, 25180),
-        (7680, 25600),
+        (78848, 44288),
+        (23552, 35420),
+        (7168, 20060),
+        (7168, 18012),
+        (8704, 16640),
     ];
     assert_eq!(south.points(), &corners);
-    assert_eq!(south.len_units(), 282);
+    assert_eq!(south.len_units(), 323);
+    // The mole closes the inner harbour to the west, so the way in is round its east end.
     let (a, b) = (ANCHORAGE[0], PIER[5]);
-    let west = g.route((a.x, a.y), (b.x, b.y));
-    assert_eq!(west.points().len(), 10);
-    assert_eq!(west.len_units(), 254);
-    assert_eq!(west.points()[1], (4096, 22108));
+    let east = g.route((a.x, a.y), (b.x, b.y));
+    assert_eq!(east.points().len(), 5);
+    assert_eq!(east.len_units(), 323);
+    assert_eq!(east.points()[1], (62464, 18012));
 }

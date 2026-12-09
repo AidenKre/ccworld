@@ -173,7 +173,8 @@ fn colliding_labels_move_to_the_next_free_rows() {
     let boxes = [below(40, 80); 4];
     let labels = vec![seg("one"), seg("two"), seg("six"), seg("ten")];
     let at = all(place_labels(&mut g, &boxes, &labels, (2, 4), None));
-    assert_eq!(at, vec![(21, 21), (21, 22), (21, 20), (21, 23)]);
+    // Row 20 holds the ship's own waterline, so it is taken only once every row clear of it is.
+    assert_eq!(at, vec![(21, 21), (21, 22), (21, 23), (21, 24)]);
 }
 
 #[test]
@@ -294,8 +295,8 @@ fn blocked_then_errored_labels_are_placed_right_after_the_kept_one() {
     let at = place_labels(&mut g, &boxes, &labels, (2, 4), Some(0));
     assert_eq!(at[0], Some((21, 21)));
     assert_eq!(at[7], Some((21, 22)), "blocked next");
-    assert_eq!(at[6], Some((21, 20)), "error after it");
-    assert_eq!(at[1], Some((21, 23)));
+    assert_eq!(at[6], Some((21, 23)), "error after it");
+    assert_eq!(at[1], Some((21, 24)));
     assert_eq!(at[5], None, "a plain label is the one cut");
 }
 

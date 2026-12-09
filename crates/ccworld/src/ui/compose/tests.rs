@@ -12,6 +12,7 @@ mod berthless;
 mod ice;
 mod lighthouse;
 mod overlap;
+mod spacing;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 const SCALE: Caps = Caps { text_scale: true };

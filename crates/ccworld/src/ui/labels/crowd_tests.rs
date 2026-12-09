@@ -91,7 +91,8 @@ fn blocked_and_failed_labels_with_a_count_are_still_placed_first() {
         (1, 1),
         None,
     );
-    assert_eq!(spots, [Some((10, 9)), Some((10, 11)), Some((10, 10))]);
+    // Row 9 lies on the ships, so the calm one goes below the other two rather than above.
+    assert_eq!(spots, [Some((10, 12)), Some((10, 11)), Some((10, 10))]);
 }
 
 /// The ship placed first could take the only room another has: its count gives way.
@@ -109,6 +110,31 @@ fn a_count_never_costs_another_ship_its_figure() {
     // "api plan 5s · 2 agents" from column 10 would run past column 24, where "web" starts.
     place_labels(&mut g, &[at(10, 10), at(24, 10)], &labels, (1, 1), None);
     assert_eq!(row_text(&g, 10), "api plan 5s   web done 5m");
+}
+
+/// With the count shown, "web" would still fit whole, but only one row down, on a third ship.
+#[test]
+fn a_count_never_pushes_another_label_onto_a_ship() {
+    let mut g = TextGrid::new(COLS, ROWS);
+    let full = "#".repeat(usize::from(COLS));
+    for row in (1..=36).filter(|&r| r != 10 && r != 11) {
+        g.put(0, row, &[(full.clone(), Tone::Quiet)]);
+    }
+    let third = LabelBox {
+        x0: 0,
+        top: 11,
+        x1: i32::from(COLS),
+        waterline: 11,
+        above: false,
+    };
+    let labels = [
+        label("api", " plan 5s", Tone::Alert, "2 agents"),
+        label("web", " done 5m", Tone::Good, ""),
+    ];
+    let boxes = [at(10, 10), at(24, 10), third];
+    place_labels(&mut g, &boxes, &labels, (1, 1), None);
+    assert_eq!(row_text(&g, 10), "api plan 5s   web done 5m");
+    assert_eq!(row_text(&g, 11), "");
 }
 
 #[test]

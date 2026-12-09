@@ -93,21 +93,30 @@ fn at_an_edge(x: i32) -> bool {
 #[test]
 fn at_startup_every_ship_sails_in_from_the_nearer_edge_and_is_in_place_by_five_seconds() {
     let all = positions(|each| startup_story(each));
-    assert_eq!(all.len(), 28, "0 to 5.4 s");
+    assert_eq!(all.len(), 28, "0.2 to 5.6 s");
     assert_eq!(all[0], [], "no ship is in the picture at first");
     let last = &all[27];
     assert_eq!(last.len(), 12);
     for end in last {
-        let entered = all
+        let seen: Vec<i32> = all
             .iter()
-            .find_map(|f| f.iter().find(|p| p.0 == end.0))
-            .map_or(i32::MIN, |p| p.1);
-        assert!(at_an_edge(entered), "{} enters at {entered}", end.0);
+            .filter_map(|f| f.iter().find(|p| p.0 == end.0).map(|p| p.1))
+            .take(2)
+            .collect();
+        let entered = seen.first().copied().unwrap_or(i32::MIN);
+        // One frame earlier it was still outside the picture. A long way in, round the mole's
+        // end to an inner berth, makes that frame's step longer than a slow ship's.
+        let step = (seen.get(1).copied().unwrap_or(entered) - entered).abs();
+        assert!(
+            at_an_edge(entered) || entered.min(271 - entered) < step,
+            "{} enters at {entered} stepping {step}",
+            end.0
+        );
         assert_eq!(entered < 136, end.1 < 136, "{} from the nearer edge", end.0);
         assert!(!off_picture(end.1), "{} ends on the picture", end.0);
     }
-    // Frame 25 is 5.0 s after the first.
-    for (i, frame) in all.iter().enumerate().skip(25) {
+    // Frame 24 is 5.0 s after the harbour's first frame, which the story leaves out.
+    for (i, frame) in all.iter().enumerate().skip(24) {
         assert_eq!(frame, last, "frame {i} still moving");
     }
     assert_ne!(&all[10], last, "under way at 2 s");

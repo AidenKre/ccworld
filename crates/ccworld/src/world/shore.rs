@@ -14,25 +14,34 @@ use std::collections::BTreeSet;
 use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas, mix, shade};
-use super::fixed::{Fx, ONE, div, floor, fx, mul, pow_unit, round, sin, sqrt};
+use super::fixed::{Fx, ONE, div, floor, fx, mul, round, sin, sqrt};
 use super::geo::{
     BAY, BODY, Ellipse, ISLETS, LAMPS, LandMask, PATHS, SNOW, SNOW_SHADE, View, inside,
 };
 use super::rng::Rng;
 
-/// The wharves as (west x, east x, y) in world units, from the art's `wharf(...)` calls.
-pub const WHARVES: &[(Fx, Fx, Fx)] = &[(fx(20), fx(66), fx(90)), (fx(212), fx(246), fx(90))];
+/// The wharves as (west x, east x, y) in world units, one on each flank of the island.
+pub const WHARVES: &[(Fx, Fx, Fx)] = &[(fx(34), fx(82), fx(77)), (fx(204), fx(240), fx(77))];
 
-/// The breakwater's centre line from the shore to its tip, sampled every ninth of the 46
-/// steps of the art's mole loop (`x = 92 + 36q`, `y = 115 + 24q^1.5`), for berths along it.
+/// The breakwater's centre line from the shore to its tip, sampled at every ninth of the 46
+/// steps of `mole_point`, for berths along it.
 pub const BREAKWATER: &[(Fx, Fx)] = &[
-    (23552, 29440),
-    (25388, 29992),
-    (27224, 30976),
-    (29096, 32296),
-    (30932, 33832),
-    (32768, 35584),
+    (23552, 25088),
+    (24576, 33536),
+    (34048, 33536),
+    (43668, 33536),
+    (52992, 33536),
+    (62464, 33536),
 ];
+
+/// The finger piers in the bay as (west x, shore y, end y, width), in world units.
+pub const PIERS: [(Fx, Fx, Fx, i32); 2] = [
+    (fx(108), fx(99), fx(111), 3),
+    (fx(155), fx(101), fx(112), 5),
+];
+
+/// The breakwater's tip, where its green light stands.
+const MOLE_TIP: (Fx, Fx) = (fx(242), fx(130));
 
 /// The seed of the land's speckle and loose rock.
 const SEED: u64 = 7;
@@ -246,19 +255,24 @@ pub fn paint_harbour(c: &mut Canvas, view: &View, mask: &LandMask) {
     for &(x0, x1, y) in WHARVES {
         wharf(c, view, mask, (x0, x1, y));
     }
-    pier(c, view, (fx(113), fx(108), fx(124)), 3);
-    pier(c, view, (fx(131), fx(106), fx(126)), 3);
-    pier(c, view, (fx(151), fx(107), fx(138)), 5);
+    for (x, y0, y1, w) in PIERS {
+        pier(c, view, (x, y0, y1), w);
+    }
     lamps(c, view);
 }
 
-/// World point `i` of the art's mole curve.
+/// World point `i` of the mole: its first fifth runs south from the west shore, the rest east
+/// along the south side of the harbour, so the berths of the harbour row lie along it.
 fn mole_point(i: i32) -> (Fx, Fx) {
     let q = frac(i, MOLE_STEPS - 1);
-    (
-        fx(92) + mul(fx(36), q),
-        fx(115) + mul(fx(24), pow_unit(q, 384)),
-    )
+    let bend = ONE / 5;
+    if q < bend {
+        let t = 5 * q;
+        (fx(92) + mul(fx(4), t), fx(98) + mul(fx(33), t))
+    } else {
+        let t = div(q - bend, ONE - bend);
+        (fx(96) + mul(fx(148), t), fx(131))
+    }
 }
 
 /// The screen pixels of the breakwater's stone: round caps along the mole curve.
@@ -296,7 +310,7 @@ fn mole(c: &mut Canvas, view: &View, mask: &LandMask) {
             c.blend(x, y, Rgb::new(46, 50, 68), 256);
         }
     }
-    let (gx, gy) = view.to_screen(fx(129), fx(139));
+    let (gx, gy) = view.to_screen(MOLE_TIP.0, MOLE_TIP.1);
     let top = gy - view.len(fx(5), 2);
     c.rect((gx, top), (gx, gy), Rgb::new(70, 74, 90), 256);
     c.blend(gx, top - 1, Rgb::new(90, 255, 170), 256);

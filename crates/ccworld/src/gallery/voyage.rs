@@ -223,13 +223,20 @@ fn twelve() -> Vec<Session> {
 }
 
 /// The startup story: twelve sessions from the first frame on.
-fn startup_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+fn startup_story(mut each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
     let view = fleet_view(twelve());
+    // The first 200 ms is left out: every ship is still wholly outside the picture, so the
+    // next frame would show nothing new.
+    let mut first = true;
     compose_story(
         &mut Composer::new(),
-        (WARM_MS, STARTUP_FRAMES),
+        (WARM_MS, STARTUP_FRAMES + 1),
         |_| view.clone(),
-        each,
+        |c, input, f| {
+            if !std::mem::take(&mut first) {
+                each(c, input, f);
+            }
+        },
     );
 }
 
