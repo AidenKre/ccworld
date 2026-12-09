@@ -1,10 +1,54 @@
-//! The token history as the app holds it: the worker that fills it, and the newest totals it
-//! sent. Taking them is a non-blocking look at a channel, so no frame waits for a transcript.
+//! The token history as the app holds it: the worker that fills it, the newest totals it
+//! sent, and the usage table opened over them. Taking the totals is a non-blocking look at a
+//! channel, so no frame waits for a transcript; the table is worked out only while it is open,
+//! and again only when what it is made from changes.
 //!
-//! Must not know: how transcripts are read, how the totals are drawn.
+//! Must not know: how transcripts are read, how the table is drawn.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use ccworld_term::{Frame, Key, Terminal};
 
 use super::App;
+use crate::clock::day_month;
+use crate::tokens::History;
+use crate::tokens::ingest::Progress;
+use crate::tokens::range::{Range, Table, query};
 use crate::tokens::worker::{Feed, Snapshot};
+use crate::ui::tokens::{TokensAction, TokensScreen, TokensView};
+
+/// What a table was made from: when this is as it was, so is the table.
+#[derive(Clone)]
+struct Source {
+    history: Option<Arc<History>>,
+    range: Range,
+    /// The hour of the clock: the ranges move with it.
+    hour: u64,
+    /// The live sessions, with the names the fleet shows for them.
+    live: BTreeMap<String, String>,
+}
+
+impl PartialEq for Source {
+    fn eq(&self, other: &Source) -> bool {
+        let same = match (&self.history, &other.history) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        same && self.range == other.range && self.hour == other.hour && self.live == other.live
+    }
+}
+
+/// The open usage table: the screen, and the rows it shows.
+pub(crate) struct UsageBox {
+    screen: TokensScreen,
+    table: Table,
+    /// Where the history starts, when the range reaches before it.
+    since: Option<String>,
+    source: Option<Source>,
+}
 
 impl App {
     /// This app taking the token history from `feed`.
@@ -33,6 +77,131 @@ impl App {
     pub fn finish_tokens(&mut self) {
         if let Some(feed) = &mut self.token_feed {
             feed.finish();
+        }
+    }
+
+    /// Whether the usage table is open.
+    pub fn usage_open(&self) -> bool {
+        self.usage.is_some()
+    }
+
+    /// Opens the usage table, on the default range.
+    pub(crate) fn open_usage(&mut self, now_ms: u64) {
+        self.usage = Some(UsageBox {
+            screen: TokensScreen::open(),
+            table: Table {
+                rows: Vec::new(),
+                total: query(
+                    &History::default(),
+                    Range::DEFAULT,
+                    0,
+                    &BTreeSet::new(),
+                    &|_| 0,
+                )
+                .total,
+                covers_from_s: None,
+                short: false,
+            },
+            since: None,
+            source: None,
+        });
+        self.refresh_usage(now_ms);
+    }
+
+    /// A key while the usage table is open.
+    pub(crate) fn handle_usage(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
+        let Some(open) = self.usage.as_mut() else {
+            return;
+        };
+        match open.screen.key(key, &open.table) {
+            TokensAction::None => {}
+            TokensAction::Close => self.usage = None,
+            TokensAction::Go(id) => match self.fleet.pid_of(&id) {
+                Some(pid) => self.switch(id, pid, term),
+                None => {
+                    if let Some(open) = self.usage.as_mut() {
+                        open.screen
+                            .say("that session has ended: there is no window to go to");
+                    }
+                }
+            },
+        }
+        self.refresh_usage(now_ms);
+    }
+
+    /// Works the table out again if the totals, the range, the hour or the live sessions
+    /// changed since it was last worked out.
+    pub(crate) fn refresh_usage(&mut self, now_ms: u64) {
+        let Some(range) = self.usage.as_ref().map(|open| open.screen.range()) else {
+            return;
+        };
+        let secs = now_ms / 1000;
+        let live: BTreeMap<String, String> = self
+            .fleet
+            .live_ids()
+            .into_iter()
+            .map(|id| {
+                let name = self.fleet.name_of(&id).unwrap_or_default();
+                (id, name)
+            })
+            .collect();
+        let source = Source {
+            history: self.tokens.as_ref().map(|s| Arc::clone(&s.history)),
+            range,
+            hour: secs / 3600,
+            live,
+        };
+        if self
+            .usage
+            .as_ref()
+            .is_some_and(|open| open.source.as_ref() == Some(&source))
+        {
+            return;
+        }
+        self.offsets.current(secs, &*self.date);
+        let offsets = RefCell::new(std::mem::take(&mut self.offsets));
+        let date = &*self.date;
+        let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
+        let empty = History::default();
+        let history = source.history.as_deref().unwrap_or(&empty);
+        let ids: BTreeSet<String> = source.live.keys().cloned().collect();
+        let mut table = query(history, range, secs, &ids, &offset_at);
+        for row in &mut table.rows {
+            if let Some(name) = source.live.get(&row.session).filter(|n| !n.is_empty()) {
+                row.label.name.clone_from(name);
+            }
+        }
+        let since = table
+            .covers_from_s
+            .filter(|_| table.short)
+            .map(|s| day_month(s, offset_at(s)));
+        self.offsets = offsets.into_inner();
+        if let Some(open) = self.usage.as_mut() {
+            open.table = table;
+            open.since = since;
+            open.source = Some(source);
+        }
+    }
+
+    /// How far the history has been read, as the table says it.
+    fn token_progress(&self) -> Progress {
+        match (&self.tokens, &self.token_feed) {
+            (Some(held), _) => held.progress,
+            (None, Some(_)) => Progress::Reading { done: 0, found: 0 },
+            (None, None) => Progress::NoData,
+        }
+    }
+
+    /// Draws the usage table over `frame` if it is open.
+    pub(crate) fn draw_usage(&mut self, frame: &mut Frame) {
+        let progress = self.token_progress();
+        if let Some(open) = self.usage.as_mut() {
+            let view = TokensView {
+                table: &open.table,
+                progress,
+                since: open.since.as_deref(),
+            };
+            open.screen.draw(frame, &view);
         }
     }
 }

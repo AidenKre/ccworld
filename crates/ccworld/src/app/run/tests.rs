@@ -8,6 +8,7 @@ mod notices;
 mod polled;
 mod settings;
 mod signal;
+mod usage;
 
 use std::cell::Cell;
 use std::collections::BTreeSet;

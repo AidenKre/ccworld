@@ -47,6 +47,7 @@ mod sweep;
 #[cfg(test)]
 mod tests;
 mod things;
+mod tokens;
 mod voyage;
 
 use std::fmt::Write as _;
