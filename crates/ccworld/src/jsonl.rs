@@ -22,6 +22,8 @@ pub struct Tail {
     skipping: bool,
     gone: bool,
     first: Option<u64>,
+    /// The inode and offset the first read is to resume at.
+    saved: Option<(u64, u64)>,
 }
 
 impl Tail {
@@ -36,6 +38,7 @@ impl Tail {
             skipping: false,
             gone: false,
             first: None,
+            saved: None,
         }
     }
 
@@ -55,6 +58,29 @@ impl Tail {
             rotated: Some(rotated),
             ..self
         }
+    }
+
+    /// Follows `path` from `offset`, a [`Tail::committed_offset`] saved earlier, if the file
+    /// found there by the first read still has inode `ino` and is at least `offset` long,
+    /// else from its first byte. An offset inside a line drops the rest of that line.
+    pub fn resume(path: PathBuf, ino: u64, offset: u64) -> Tail {
+        Tail {
+            offset,
+            saved: Some((ino, offset)),
+            ..Tail::new(path)
+        }
+    }
+
+    /// The inode of the file last read; `None` before the first read.
+    pub fn ino(&self) -> Option<u64> {
+        self.ino
+    }
+
+    /// The offset to save for [`Tail::resume`]: that of [`Tail::offset`] less the unfinished
+    /// line held back, which a resumed tail must read again. A line past [`MAX_LINE`] is not
+    /// held, so the offset moves on through it.
+    pub fn committed_offset(&self) -> u64 {
+        self.offset - self.partial.len() as u64
     }
 
     /// The offset in the current file up to which bytes were consumed.
@@ -130,13 +156,15 @@ impl Tail {
     /// Sets up the first read of the file with inode `ino`, `len` bytes long.
     fn start(&mut self, ino: u64, len: u64) {
         self.reset(ino);
-        if let Some(window) = self.first {
-            let start = len.saturating_sub(window);
-            if start > 0 {
-                // Begin one byte early so a start exactly on a line boundary keeps that line.
-                self.offset = start - 1;
-                self.skipping = true;
-            }
+        let start = match (self.saved, self.first) {
+            (Some((was, at)), _) if was == ino && at <= len => at,
+            (None, Some(window)) => len.saturating_sub(window),
+            _ => 0,
+        };
+        if start > 0 {
+            // Begin one byte early so a start exactly on a line boundary keeps that line.
+            self.offset = start - 1;
+            self.skipping = true;
         }
     }
 
