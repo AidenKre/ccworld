@@ -5,7 +5,7 @@
 //! Must not know: sessions, or how a run is driven.
 
 use ccworld::ui::compose::{Fit, fit};
-use ccworld::ui::labels::{COLS, ROWS};
+use ccworld::ui::labels::{MIN_COLS, MIN_ROWS};
 use ccworld_term::testutil::Screen;
 use ccworld_term::{Caps, Rgb};
 
@@ -58,7 +58,7 @@ pub(crate) fn locate(screen: &Screen, size: (usize, usize), caps: Caps) -> Resul
         Fit::Coarse => 1,
         Fit::Fine => 2,
     };
-    let want = (usize::from(COLS) * k, usize::from(ROWS) * k);
+    let want = (usize::from(MIN_COLS) * k, usize::from(MIN_ROWS) * k);
     let Some(drawn) = painted(screen, cols) else {
         return Err(format!(
             "rule 4: nothing is drawn in a {cols} x {rows} window that fits the picture"

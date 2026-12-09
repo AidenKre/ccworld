@@ -5,14 +5,16 @@
 use super::text::{Seg, Tone};
 use crate::text::width;
 
-/// Columns of the label grid.
-pub const COLS: u16 = 136;
-/// Rows of the label grid: row 0 is the top bar, rows 37 to 39 the panel.
-pub const ROWS: u16 = 40;
+/// Columns of the smallest window the harbour is drawn in.
+pub const MIN_COLS: u16 = 136;
+/// Rows of the smallest window: row 0 is the top bar, the last three rows the panel.
+pub const MIN_ROWS: u16 = 40;
 /// First row a ship label may use.
 const FIRST_ROW: i32 = 1;
-/// Last row a ship label may use.
-const LAST_ROW: i32 = 36;
+/// Rows of the panel at the bottom of the grid.
+pub const PANEL_ROWS: i32 = 3;
+/// Rows under the last row a ship label may use: the panel's and one more.
+const BOTTOM_ROWS: i32 = PANEL_ROWS + 1;
 /// The marker stored in the cell a wide char covers.
 pub const COVERED: char = '\0';
 
@@ -152,21 +154,40 @@ pub struct LabelBox {
     pub above: bool,
 }
 
+/// How far a label may go in a grid: its columns and the last row a label may use.
+#[derive(Clone, Copy)]
+struct Room {
+    /// Columns of the grid.
+    cols: i32,
+    /// The last row a ship label may use.
+    last_row: i32,
+}
+
+impl Room {
+    /// The room `grid` gives. A grid too short for any label gives the first row only.
+    fn of(grid: &TextGrid) -> Room {
+        Room {
+            cols: i32::from(grid.cols()),
+            last_row: (i32::from(grid.rows()) - BOTTOM_ROWS).max(FIRST_ROW),
+        }
+    }
+}
+
 /// A cell index from a pixel-derived number: at least 0, at most `u16::MAX`.
 fn to_u16(v: i32) -> u16 {
     u16::try_from(v.max(0)).unwrap_or(u16::MAX)
 }
 
 /// The column a label of `len` cells starts at beside its hull, and the row it would like.
-fn anchor(b: &LabelBox, len: u16, cell: (i32, i32)) -> (u16, i32) {
-    let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
+fn anchor(b: &LabelBox, len: u16, cell: (i32, i32), room: Room) -> (u16, i32) {
+    let max_col = (room.cols - i32::from(len) - 1).max(0);
     let col = to_u16((b.x0 / cell.0).saturating_add(1).clamp(0, max_col));
     let base = if b.above {
         (b.top / cell.1).saturating_sub(1)
     } else {
         (b.waterline / cell.1).saturating_add(1)
     }
-    .clamp(FIRST_ROW, LAST_ROW);
+    .clamp(FIRST_ROW, room.last_row);
     (col, base)
 }
 
@@ -193,13 +214,14 @@ fn free_spot(
     (avoid, slide, west): (&[LabelBox], i32, bool),
 ) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
-    let (col, base) = anchor(b, len, cell);
+    let room = Room::of(grid);
+    let (col, base) = anchor(b, len, cell, room);
     let col = if west {
         to_u16(b.x0 / cell.0 - i32::from(len))
     } else {
         col
     };
-    let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
+    let max_col = (room.cols - i32::from(len) - 1).max(0);
     let cols = move || {
         std::iter::once(0)
             .chain((1..=slide).flat_map(|d| [d, -d]))
@@ -208,7 +230,7 @@ fn free_spot(
     [0, 1, -1, 2, -2, 3, -3]
         .into_iter()
         .map(|d| base + d)
-        .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
+        .filter(|r| (FIRST_ROW..=room.last_row).contains(r))
         .map(to_u16)
         .flat_map(|r| cols().map(move |c| (c, r)))
         .find(|&(c, r)| {
@@ -257,6 +279,7 @@ impl Fleet<'_> {
     /// each went and, for each, how many segments of its core it shows and whether it stayed
     /// clear of every ship.
     fn lay(&self, grid: &mut TextGrid, whole: &[bool]) -> (Placed, Vec<(usize, bool)>) {
+        let room = Room::of(grid);
         let mut at = vec![None; whole.len()];
         let mut got = vec![(0, false); whole.len()];
         for &i in &self.order {
@@ -300,7 +323,8 @@ impl Fleet<'_> {
             });
             let forced = || {
                 let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
-                let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), self.cell);
+                let (col, base) =
+                    anchor(b, u16::try_from(len).unwrap_or(u16::MAX), self.cell, room);
                 ((col, to_u16(base)), core, false)
             };
             if let Some(((col, row), s, clear)) =
@@ -378,7 +402,8 @@ pub fn place_labels_marked(
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
     // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
     // each outer one then has open sea to slide into. Stable, so the rest keep input order.
-    let from_middle = |b: &LabelBox| ((b.x0 + b.x1) / cell.0 - i32::from(COLS)).abs();
+    let cols = i32::from(grid.cols());
+    let from_middle = |b: &LabelBox| ((b.x0 + b.x1) / cell.0 - cols).abs();
     rest.sort_by_key(|&i| {
         let u = urgency(&labels[i]);
         (u, if u < 2 { from_middle(&boxes[i]) } else { 0 })
@@ -412,7 +437,12 @@ pub fn place_labels_marked(
 pub fn corners(grid: &mut TextGrid, b: &LabelBox, cell: (i32, i32)) {
     let (cw, ch) = (cell.0.max(1), cell.1.max(1));
     let c0 = to_u16((b.x0 / cw).saturating_sub(1));
-    let c1 = to_u16((b.x1 / cw).saturating_add(1).min(i32::from(COLS) - 1) - 1);
+    let c1 = to_u16(
+        (b.x1 / cw)
+            .saturating_add(1)
+            .min(i32::from(grid.cols()) - 1)
+            - 1,
+    );
     let r0 = to_u16((b.top / ch).max(FIRST_ROW));
     let r1 = to_u16(b.waterline / ch);
     let mut mark = |col: u16, row: u16, s: &str| {
@@ -435,3 +465,6 @@ mod avoid_tests;
 
 #[cfg(test)]
 mod crowd_tests;
+
+#[cfg(test)]
+mod size_tests;

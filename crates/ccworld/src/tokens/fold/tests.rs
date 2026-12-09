@@ -150,3 +150,66 @@ fn hours_the_offset_could_not_answer_for_stay_hourly_and_the_rest_fold() {
     assert!(s.hours.keys().all(|&hour| hour + 86_400 >= first_failure));
     assert_eq!(output(&h), 4 * 24);
 }
+
+/// Sydney in 2026: +11 h until 2026-04-04T16:00Z, +10 h until 2026-10-03T16:00Z, then +11 h.
+fn sydney_2026(s: u64) -> i32 {
+    if (1_775_318_400..1_791_043_200).contains(&s) {
+        36_000
+    } else {
+        39_600
+    }
+}
+
+#[test]
+fn a_local_day_starts_when_the_clock_says_midnight_on_a_day_of_a_clock_change() {
+    // 2026-04-05: the clocks go back at 03:00, after midnight, which began at 13:00Z of the 4th.
+    assert_eq!(day_start(20_548, &sydney_2026), 1_775_307_600);
+    // The day before the change and the day after are whole days of one offset.
+    assert_eq!(day_start(20_547, &sydney_2026), 1_775_307_600 - 86_400);
+    assert_eq!(day_start(20_549, &sydney_2026), 1_775_307_600 + 25 * 3600);
+    // 2026-10-04: the clocks go forward at 02:00, after midnight, which began at 14:00Z of the 3rd.
+    assert_eq!(day_start(20_730, &sydney_2026), 1_791_036_000);
+    assert_eq!(day_start(20_731, &sydney_2026), 1_791_036_000 + 23 * 3600);
+    // A zone with no change is as before.
+    assert_eq!(day_start(20_000, &|_| -18_000), 20_000 * 86_400 + 18_000);
+    assert_eq!(day_start(20_000, &|_| 0), 20_000 * 86_400);
+}
+
+#[test]
+fn a_midnight_that_the_clocks_skip_starts_the_day_where_they_jump() {
+    // Local clocks go from 00:00 straight to 01:00 at 20 000 days UTC.
+    let jump = 20_000 * 86_400;
+    let at = move |s: u64| if s < jump { 0 } else { 3600 };
+    assert_eq!(day_start(20_000, &at), jump);
+    assert_eq!(day_start(20_001, &at), jump + 86_400 - 3600);
+}
+
+#[test]
+fn a_midnight_that_happens_twice_starts_the_day_at_the_first() {
+    // Local clocks go from 01:00 back to 00:00 at 20 000 days UTC: 00:00 is read at 23:00Z of
+    // the day before, and again at 00:00Z.
+    let back = 20_000 * 86_400;
+    let at = move |s: u64| if s < back { 3600 } else { 0 };
+    assert_eq!(day_start(20_000, &at), back - 3600);
+}
+
+#[test]
+fn a_range_of_days_counts_the_hour_after_midnight_on_a_day_of_a_clock_change() {
+    use std::collections::BTreeSet;
+
+    use crate::tokens::range::{Range, query};
+    // Local midnight of 2026-04-05 is 13:00Z of the 4th; its first hour holds 7 tokens.
+    let mut h = History::default();
+    h.add("s1", &reply(1_775_307_600));
+    h.sessions
+        .get_mut("s1")
+        .unwrap()
+        .hours
+        .values_mut()
+        .for_each(|t| t.counts.output = 7);
+    // 2026-04-18T06:00Z is the afternoon of the 18th: the fourteenth day back is the 5th.
+    let now = 1_776_492_000;
+    let fortnight = *Range::ALL.iter().find(|r| r.label() == "2w").unwrap();
+    let table = query(&h, fortnight, now, &BTreeSet::new(), &sydney_2026);
+    assert_eq!(table.total.tally.counts.output, 7);
+}

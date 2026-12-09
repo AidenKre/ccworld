@@ -118,6 +118,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
+        Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -496,3 +497,4 @@ fn remove_all(dir: &Path) {
 mod debug_cmd;
 #[cfg(test)]
 mod tests;
+mod usage_cmd;
