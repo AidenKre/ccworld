@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, DirEntry, Metadata};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -250,13 +250,28 @@ impl Collector {
     /// that cannot be entered or a volume that is not mounted must not make the ids of its
     /// files forgotten, or their replies would be counted again. Whether any went.
     fn forget_missing(&mut self, files: &[FileMeta]) -> bool {
+        self.forget_missing_with(files, &|path| fs::metadata(path).map(|_| ()))
+    }
+
+    /// [`Collector::forget_missing`] asking `stat` about a path, so that a test can count the
+    /// questions.
+    fn forget_missing_with(
+        &mut self,
+        files: &[FileMeta],
+        stat: &dyn Fn(&Path) -> io::Result<()>,
+    ) -> bool {
         let mut present: BTreeSet<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
-        for path in self.ledger.cursors().keys() {
-            let gone = matches!(fs::metadata(path), Err(e) if e.kind() == ErrorKind::NotFound);
-            if !present.contains(path) && !gone {
-                present.insert(path.clone());
-            }
-        }
+        // Only a cursor the listing lacks is asked about: a stat of each of thousands of listed
+        // files would cost a whole pass for nothing.
+        let unlisted: Vec<PathBuf> = self
+            .ledger
+            .cursors()
+            .keys()
+            .filter(|path| !present.contains(*path))
+            .filter(|path| !matches!(stat(path), Err(e) if e.kind() == ErrorKind::NotFound))
+            .cloned()
+            .collect();
+        present.extend(unlisted);
         let before = self.ledger.cursors().len();
         self.ledger.forget_missing(&present);
         self.ledger.cursors().len() != before

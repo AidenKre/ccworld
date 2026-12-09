@@ -230,6 +230,20 @@ fn passes_that_cannot_run_back_off_to_the_idle_sleep() {
 }
 
 #[test]
+fn the_failure_count_grows_on_a_failed_or_busy_pass_and_resets_on_a_pass_that_read() {
+    let reading = Some(Progress::Reading { done: 1, found: 2 });
+    for progress in [None, reading, Some(Progress::Ready), Some(Progress::NoData)] {
+        assert_eq!(failures_after(2, true, progress), 3, "failed: {progress:?}");
+    }
+    assert_eq!(failures_after(0, false, None), 1, "busy");
+    assert_eq!(failures_after(7, false, None), 8, "busy again");
+    for progress in [reading, Some(Progress::Ready), Some(Progress::NoData)] {
+        assert_eq!(failures_after(5, false, progress), 0, "read: {progress:?}");
+    }
+    assert_eq!(failures_after(u32::MAX, true, None), u32::MAX);
+}
+
+#[test]
 fn a_save_that_fails_at_the_first_pass_still_gives_the_screen_its_totals() {
     let (_tmp, paths, uid) = home("worker-first-save");
     transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);

@@ -407,3 +407,24 @@ fn the_time_zone_is_asked_a_few_times_however_many_buckets_there_are() {
         assert!(output(&table) > 0);
     }
 }
+
+#[test]
+fn the_time_zone_is_not_asked_once_for_each_session_with_old_days() {
+    let mut h = History::default();
+    // Thirty sessions, each whose first day is a different one: a lookup for each would be
+    // thirty spawned `date`s on the thread that draws.
+    for n in 0..30_i64 {
+        day(&mut h, &format!("s{n:02}"), 20_000 + n, 1);
+        hour(&mut h, &format!("s{n:02}"), H, 1);
+    }
+    for label in ["5h", "24h", "7d", "4w", "all"] {
+        let asked = Cell::new(0);
+        let at = |_: u64| {
+            asked.set(asked.get() + 1);
+            0
+        };
+        let table = query(&h, range(label), NOW, &none(), &at);
+        assert!(asked.get() <= 8, "{label}: {}", asked.get());
+        assert_eq!(table.covers_from_s, Some(20_000 * 86_400), "{label}");
+    }
+}

@@ -102,9 +102,11 @@ takes the result; the file format and the lock above are unchanged.
   that read every changed file to its end. A copy (fork or resume) made while ccworld was off
   holds the same ids as its original, and the original's cursor must still be there when the
   copy is read, or the copy's replies would be counted again. The present set is the listing
-  plus every cursor path whose stat does not say "not found": a folder that cannot be entered, a
+  plus every unlisted cursor path whose stat does not say "not found" (a listed file is not
+  stat-ed again: that would be one stat per transcript at every whole pass): a folder that cannot be entered, a
   failing disk or an unmounted volume must not make every cursor forgotten and every reply
-  counted again.
+  counted again. Files are read in the order they were created, not last written: a fork's
+  original written again after the fork was made still comes first.
 - **Replaced and shortened files.** A different inode, or a length below the saved offset, starts
   the file over: position, stream state and reader are reset (so its first request is not
   judged), while its ids stay, so known replies are not counted again.
@@ -175,8 +177,9 @@ history of this size, and is not changed here.
   rows are most output first, then by session id; the total row is the sum of the rows.
 - **How far back.** `covers_from_s` is the history's earliest instant; `short` says the range
   begins before it, never for `all`.
-- **The time zone** is asked a handful of times, however many buckets there are (today, the
-  range's first midnight, the earliest day), since the caller's answer may run `date`.
+- **The time zone** is asked a handful of times, however many buckets or sessions there are
+  (today, the range's first midnight, the earliest day of all sessions: found first, then asked
+  about once), since the caller's answer may run `date`, and on the table's thread.
 - **Where a local day begins** is the first instant the clock reads its midnight, not the
   UTC midnight less the offset at the UTC midnight, which is an hour out on a day the clocks
   change (Sydney, 2026-04-05 and 2026-10-04). The offsets at the two ends of what a midnight
