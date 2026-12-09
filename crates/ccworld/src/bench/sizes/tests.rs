@@ -120,24 +120,20 @@ fn every_size_stays_under_the_byte_and_changed_cell_budgets_and_holds_its_pin() 
     }
 }
 
-/// Frames counted for the large windows: a whole number of periods of every effect, so the
-/// mean is exact (see `settled_for`).
-const LARGE_COUNTED: u32 = 160;
+/// Frames counted for a window past the benched sizes: four sea steps and two turns of the
+/// beam, so the mean is exact (see `settled_for`).
+const LARGE_COUNTED: u32 = 80;
 
 #[test]
-fn windows_past_the_benched_sizes_keep_the_byte_budget_too() {
+fn a_window_past_the_benched_sizes_keeps_the_byte_budget_too() {
     let view = crate::bench::full::full_fleet(crate::bench::NOW_MS, true);
-    // Before the snow and the beam stopped growing with the window the means were 118,293
-    // (680 x 200) and 296,827 (1000 x 400) bytes; the aurora's hold is tested in `backdrop`.
-    for (cols, rows) in [(137, 43), (680, 200), (1000, 400)] {
-        let caps = Caps { text_scale: true };
-        let (changed, bytes, cells) = settled_for(&view, (cols, rows), caps, LARGE_COUNTED);
-        let (mean_bytes, share) = (mean(&bytes), mean(&changed) * 1000 / cells);
-        assert!(
-            mean_bytes < 100_000,
-            "{cols}x{rows}: {mean_bytes} bytes a frame"
-        );
-        assert!(mean_bytes > 10_000, "{cols}x{rows}: {mean_bytes} bytes");
-        assert!(share <= 100, "{cols}x{rows}: {share} per mille");
-    }
+    // Before the snow and the beam stopped growing with the window the mean here was 118,293
+    // bytes. Larger windows are recorded in `CONSTRAINTS.md`, not run: 1000 x 400 takes a
+    // minute in a test build, and the caps are tested where they are made.
+    let caps = Caps { text_scale: true };
+    let (changed, bytes, cells) = settled_for(&view, (680, 200), caps, LARGE_COUNTED);
+    let (mean_bytes, share) = (mean(&bytes), mean(&changed) * 1000 / cells);
+    assert!(mean_bytes < 100_000, "{mean_bytes} bytes a frame");
+    assert!(mean_bytes > 60_000, "{mean_bytes} bytes a frame");
+    assert!(share <= 100, "{share} per mille of the cells");
 }

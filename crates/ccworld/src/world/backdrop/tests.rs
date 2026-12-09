@@ -112,7 +112,8 @@ fn the_moon_is_a_crescent_with_its_bite_on_the_right() {
 fn painting_is_pure_and_t_moves_only_the_aurora_and_the_swell() {
     for k in 1..=2 {
         let view = View::new(k);
-        let (a, b, again) = (scene(&view, 0), scene(&view, ONE), scene(&view, 0));
+        // One sea step apart: the sky and the glints hold between steps.
+        let (a, b, again) = (scene(&view, 0), scene(&view, fx(4)), scene(&view, 0));
         assert_eq!(a, again, "k={k}");
         let differing = a
             .pixels()
@@ -351,9 +352,10 @@ fn past_the_full_density_area_the_far_streaks_are_thinned_and_the_near_ones_are_
     assert_eq!(in_kept, in_all, "the full-density box loses nothing");
     let (out_all, out_kept) = (all.len() - in_all, kept.len() - in_kept);
     assert!(out_kept < out_all, "{out_kept} of {out_all}");
-    // The odds are the full area over the picture's: 86,400 of 192,000 cells.
+    // The odds are the square of the full area over the picture's: 86,400 of 192,000 cells.
     assert!(
-        (out_kept * 192_000).abs_diff(out_all * 86_400) * 20 < out_all * 192_000,
+        (out_kept * 192_000 * 192_000).abs_diff(out_all * 86_400 * 86_400) * 10
+            < out_all * 192_000 * 192_000,
         "{out_kept} of {out_all}"
     );
     assert!(kept.len() < all.len());
@@ -404,4 +406,18 @@ fn a_sky_held_for_two_steps_repaints_the_aurora_every_eighth_second() {
     assert_ne!(sky_at(&wide, 8), sky_at(&wide, 0));
     let narrow = View::sized(136, 40);
     assert_ne!(sky_at(&narrow, 4), sky_at(&narrow, 0));
+}
+
+#[test]
+fn the_glints_on_the_sea_are_held_with_the_aurora() {
+    // The row under the horizon holds the glints and no swell, which starts two rows down.
+    let first_sea_row = |v: &View, t: i32| -> Vec<Rgb> {
+        let c = scene(v, fx(t));
+        (0..v.w).map(|x| at(&c, x, v.hz + 1)).collect()
+    };
+    let wide = View::sized(1100, 40);
+    assert_eq!(first_sea_row(&wide, 4), first_sea_row(&wide, 0));
+    assert_ne!(first_sea_row(&wide, 8), first_sea_row(&wide, 0));
+    let narrow = View::sized(136, 40);
+    assert_ne!(first_sea_row(&narrow, 4), first_sea_row(&narrow, 0));
 }

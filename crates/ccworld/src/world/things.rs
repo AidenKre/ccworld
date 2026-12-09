@@ -453,7 +453,7 @@ fn beam_boxes(view: &View, lamp: (i32, i32), t: Fx) -> [(i32, i32, i32, i32); 2]
 }
 
 /// The box around one shaft pointing along the flat-plane direction `(sin, cos)`: the lamp
-/// and the two far corners of its cone, which reaches 0.4 of the view width.
+/// and the two far corners of its cone, which reaches `View::beam_reach`.
 fn shaft_box(view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) -> (i32, i32, i32, i32) {
     let len = i64::from(view.beam_reach());
     let half = len * i64::from(BEAM_SPREAD) / 256 + i64::from(view.k);

@@ -38,8 +38,8 @@ const SWELL_FINE: u32 = 1580;
 const STARS_AT_272: u64 = 60;
 /// The largest picture, in cells, whose swell has full density: 540 x 160, the largest window
 /// measured with a bench mean under 90,000 bytes a frame (80,536; record 0063). Past it a
-/// streak outside the centred rectangle of this area is kept with the odds this area has
-/// against the picture's, so the far sea is animated more sparsely. The snowfall stops
+/// streak outside the centred rectangle of this area is kept with the square of the odds this
+/// area has against the picture's, so the far sea is animated more sparsely. The snowfall stops
 /// growing at this area, the alarm beam at its width and the aurora holds longer past it, so
 /// no window size passes the 100,000 byte mean (record 0063).
 pub const FULL_DENSITY_CELLS: u64 = 86_400;
@@ -79,11 +79,12 @@ fn alpha(a: Fx) -> Alpha {
 /// glints, and the swell, at time `t` (seconds), over every row down to `view.bottom`.
 pub fn paint_sky_and_sea(c: &mut Canvas, view: &View, t: Fx) {
     sky(c, view);
-    aurora(c, view, aurora_time(view, t));
+    let held = aurora_time(view, t);
+    aurora(c, view, held);
     stars(c, view);
     moon(c, view);
     ridge(c, view);
-    sea(c, view, t);
+    sea(c, view, held);
     swell(c, view, t);
 }
 
@@ -94,8 +95,8 @@ pub fn aurora_hold(v: &View) -> u64 {
     u64::try_from((w + AURORA_FULL_WIDTH - 1) / AURORA_FULL_WIDTH).unwrap_or(1)
 }
 
-/// `t` rounded down to the start of the aurora's hold, so a wide sky repaints it as one
-/// that is no wider would.
+/// `t` rounded down to the start of the aurora's hold, so a wide sky repaints the aurora and
+/// the glints it casts on the sea as one that is no wider would.
 fn aurora_time(v: &View, t: Fx) -> Fx {
     let hold = fx(i32::try_from(SEA_STEP_S * aurora_hold(v)).unwrap_or(i32::MAX));
     t - t.rem_euclid(hold)
@@ -252,8 +253,11 @@ fn full_density_box(v: &View) -> Option<(i32, i32, i32, i32)> {
 }
 
 /// Whether streak `i`, whose left end is at `at`, is drawn: always inside the full-density
-/// rectangle `full`, and outside it with the odds of that rectangle's area to the picture's,
-/// drawn from the streak's number so the same streaks stay. The streak's own random draws are
+/// rectangle `full`, and outside it with the square of the odds of that rectangle's area to
+/// the picture's (two draws, both of which must pass), drawn from the streak's number so the
+/// same streaks stay. The square, because with the odds themselves the streaks kept outside
+/// grew to as many as the rectangle holds and, with the snow, passed the byte budget on an
+/// open sea (record 0063). The streak's own random draws are
 /// made either way, so a picture within the full-density area is what it always was.
 fn streak_kept(v: &View, full: Option<(i32, i32, i32, i32)>, i: u32, at: (i32, i32)) -> bool {
     let Some((x0, y0, x1, y1)) = full else {
@@ -263,8 +267,9 @@ fn streak_kept(v: &View, full: Option<(i32, i32, i32, i32)>, i: u32, at: (i32, i
         return true;
     }
     let area = u64::try_from(v.w * v.h).unwrap_or(1);
-    let draw = hash2(SWELL_SEED, i32::try_from(i).unwrap_or(0), 1);
-    (u64::from(draw) * area) >> 32 < FULL_DENSITY_PIXELS
+    let id = i32::try_from(i).unwrap_or(0);
+    let passes = |n| (u64::from(hash2(SWELL_SEED, id, n)) * area) >> 32 < FULL_DENSITY_PIXELS;
+    passes(1) && passes(2)
 }
 
 /// One swell streak: its left end, its length and whether it is a dark one.
