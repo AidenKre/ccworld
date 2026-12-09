@@ -129,6 +129,7 @@ impl App {
         self.selection.ensure(&view);
         self.reload_prefs(now_ms);
         self.poll_keeper(now_ms);
+        self.poll_tokens();
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);
         if !self.prefs.notifications {

@@ -7,6 +7,7 @@
 mod keeper;
 #[cfg(test)]
 mod tests;
+mod tokens;
 mod trace;
 
 pub use keeper::{StartKeeper, keeper_line};
@@ -23,6 +24,7 @@ use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
 use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
+use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
 use crate::ui::select::{Dir, Selection};
@@ -120,6 +122,10 @@ pub struct App {
     pub(crate) keeper_wait: Option<Receiver<Answer>>,
     /// The line the last answer was raised as; a flash that equals it is the keeper's.
     pub(crate) keeper_said: Option<String>,
+    /// The worker that reads transcripts into the token history, if one was started.
+    pub(crate) token_feed: Option<Feed>,
+    /// The newest totals the worker sent.
+    pub(crate) tokens: Option<Snapshot>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -169,6 +175,8 @@ impl App {
             keeper_start: keeper::unavailable(),
             keeper_wait: None,
             keeper_said: None,
+            token_feed: None,
+            tokens: None,
         }
     }
 
