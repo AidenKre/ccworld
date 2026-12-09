@@ -15,7 +15,7 @@ use super::App;
 use crate::clock::day_month;
 use crate::tokens::History;
 use crate::tokens::ingest::Progress;
-use crate::tokens::range::{Range, Table, query};
+use crate::tokens::range::{Period, Range, Table, breakdown, query};
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::tokens::{TokensAction, TokensScreen, TokensView};
 
@@ -28,6 +28,8 @@ struct Source {
     hour: u64,
     /// The live sessions, with the names the fleet shows for them.
     live: BTreeMap<String, String>,
+    /// The session whose periods are open.
+    detail: Option<String>,
 }
 
 impl PartialEq for Source {
@@ -37,7 +39,10 @@ impl PartialEq for Source {
             (None, None) => true,
             _ => false,
         };
-        same && self.range == other.range && self.hour == other.hour && self.live == other.live
+        same && self.range == other.range
+            && self.hour == other.hour
+            && self.live == other.live
+            && self.detail == other.detail
     }
 }
 
@@ -47,6 +52,8 @@ pub(crate) struct UsageBox {
     table: Table,
     /// Where the history starts, when the range reaches before it.
     since: Option<String>,
+    /// The periods of the open detail, newest first.
+    periods: Vec<Period>,
     source: Option<Source>,
 }
 
@@ -103,6 +110,7 @@ impl App {
                 short: false,
             },
             since: None,
+            periods: Vec::new(),
             source: None,
         });
         self.refresh_usage(now_ms);
@@ -132,7 +140,12 @@ impl App {
     /// Works the table out again if the totals, the range, the hour or the live sessions
     /// changed since it was last worked out.
     pub(crate) fn refresh_usage(&mut self, now_ms: u64) {
-        let Some(range) = self.usage.as_ref().map(|open| open.screen.range()) else {
+        let Some((range, detail)) = self.usage.as_ref().map(|open| {
+            (
+                open.screen.range(),
+                open.screen.detail_session().map(str::to_owned),
+            )
+        }) else {
             return;
         };
         let secs = now_ms / 1000;
@@ -150,6 +163,7 @@ impl App {
             range,
             hour: secs / 3600,
             live,
+            detail,
         };
         if self
             .usage
@@ -171,6 +185,9 @@ impl App {
                 row.label.name.clone_from(name);
             }
         }
+        let periods = source.detail.as_deref().map_or_else(Vec::new, |session| {
+            breakdown(history, session, range, secs, &offset_at)
+        });
         let since = table
             .covers_from_s
             .filter(|_| table.short)
@@ -179,6 +196,7 @@ impl App {
         if let Some(open) = self.usage.as_mut() {
             open.table = table;
             open.since = since;
+            open.periods = periods;
             open.source = Some(source);
         }
     }
@@ -200,6 +218,7 @@ impl App {
                 table: &open.table,
                 progress,
                 since: open.since.as_deref(),
+                periods: &open.periods,
             };
             open.screen.draw(frame, &view);
         }

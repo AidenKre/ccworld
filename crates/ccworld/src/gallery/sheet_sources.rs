@@ -72,6 +72,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         "tokens-table" => &["gallery/tokens.rs:table_frames", RASTER, "ui/tokens.rs"],
         "tokens-empty" => &["gallery/tokens.rs:empty_frames", RASTER, "ui/tokens.rs"],
         "tokens-reading" => &["gallery/tokens.rs:reading_frames", RASTER, "ui/tokens.rs"],
+        "tokens-hours" => &["gallery/tokens.rs:hours_frames", RASTER, "ui/tokens.rs"],
         "ship-motion" => &["gallery/fleet_draw.rs:motion", FLEET, SHIP],
         "spotlight-beam" => &[
             "gallery/fleet_draw.rs:beam",

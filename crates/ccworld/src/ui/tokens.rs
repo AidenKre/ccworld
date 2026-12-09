@@ -12,7 +12,7 @@ use ccworld_term::Key;
 
 use self::cols::sort_key;
 use crate::tokens::ingest::Progress;
-use crate::tokens::range::{Range, Row, Table};
+use crate::tokens::range::{Period, Range, Row, Table};
 
 /// The column the rows are ordered by, largest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,18 @@ pub struct TokensView<'a> {
     pub progress: Progress,
     /// The date the history starts, such as `3 Nov`, when the range reaches further back.
     pub since: Option<&'a str>,
+    /// The periods of the session whose detail is open, newest first; empty when none is.
+    pub periods: &'a [Period],
+}
+
+/// One session's periods, shown in place of the table.
+struct Detail {
+    /// The session's id.
+    session: String,
+    /// Who it is, as the table's row said it.
+    who: String,
+    /// The first period shown.
+    top: usize,
 }
 
 /// The open screen.
@@ -83,6 +95,8 @@ pub struct TokensScreen {
     top: usize,
     /// A reason to show in place of the keys until the next key.
     note: Option<String>,
+    /// The open detail of one session; the chosen row and scroll of the table wait behind it.
+    detail: Option<Detail>,
 }
 
 impl TokensScreen {
@@ -95,6 +109,7 @@ impl TokensScreen {
             pick: None,
             top: 0,
             note: None,
+            detail: None,
         }
     }
 
@@ -108,6 +123,12 @@ impl TokensScreen {
     #[must_use]
     pub fn sort(&self) -> Sort {
         self.sort
+    }
+
+    /// The id of the session whose periods are shown, when its detail is open.
+    #[must_use]
+    pub fn detail_session(&self) -> Option<&str> {
+        self.detail.as_ref().map(|d| d.session.as_str())
     }
 
     /// Shows `why` in place of the keys until the next key.
@@ -148,8 +169,12 @@ impl TokensScreen {
     /// Applies one key to `table`, the rows as last shown.
     pub fn key(&mut self, k: Key, table: &Table) -> TokensAction {
         self.note = None;
+        if self.detail.is_some() {
+            return self.detail_key(k);
+        }
         match k {
             Key::Esc | Key::Char('u' | 'q') => return TokensAction::Close,
+            Key::Char('d') => self.open_detail(table),
             Key::Char('[') => self.range = self.range.prev(),
             Key::Char(']') => self.range = self.range.next(),
             Key::Char('h') | Key::Left => self.sort = self.sort.moved(-1),
@@ -160,6 +185,41 @@ impl TokensScreen {
             _ => {}
         }
         TokensAction::None
+    }
+
+    /// `d`: opens the periods of the chosen session, if there is one.
+    fn open_detail(&mut self, table: &Table) {
+        if let Some(row) = self.chosen(table) {
+            let who = cols::session_text(row, 40);
+            let session = row.session.clone();
+            self.detail = Some(Detail {
+                session,
+                who,
+                top: 0,
+            });
+        }
+    }
+
+    /// A key while a session's periods are shown: `d` and `Esc` go back to the table, `u` and
+    /// `q` close it, `[` and `]` change the range, `j` and `k` scroll.
+    fn detail_key(&mut self, k: Key) -> TokensAction {
+        match k {
+            Key::Esc | Key::Char('d') => self.detail = None,
+            Key::Char('u' | 'q') => return TokensAction::Close,
+            Key::Char('[') => self.range = self.range.prev(),
+            Key::Char(']') => self.range = self.range.next(),
+            Key::Char('j') | Key::Down => self.scroll(1),
+            Key::Char('k') | Key::Up => self.scroll(-1),
+            _ => {}
+        }
+        TokensAction::None
+    }
+
+    /// Moves the first period shown `by` places down (negative: up); drawing keeps it in range.
+    fn scroll(&mut self, by: isize) {
+        if let Some(detail) = &mut self.detail {
+            detail.top = detail.top.saturating_add_signed(by);
+        }
     }
 
     /// Chooses the row `by` places down the order (negative: up); the ends stay.
@@ -186,6 +246,8 @@ impl TokensScreen {
     }
 }
 
+#[cfg(test)]
+mod detail_tests;
 #[cfg(test)]
 mod state_tests;
 #[cfg(test)]

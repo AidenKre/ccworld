@@ -10,7 +10,7 @@ use ccworld_term::{Cell, Frame, Key, Style};
 use super::{Entry, Rgb, RgbFrame, raster};
 use crate::clock::day_month;
 use crate::tokens::ingest::Progress;
-use crate::tokens::range::{Range, Table, query};
+use crate::tokens::range::{Period, Range, Table, breakdown, query};
 use crate::tokens::{Counts, History, Label, SessionHistory, Tally};
 use crate::ui::tokens::{TokensScreen, TokensView};
 
@@ -118,6 +118,24 @@ pub(crate) fn entries() -> Vec<Entry> {
             scale: 1,
             frames: reading_frames,
         },
+        Entry {
+            name: "tokens-hours",
+            title: "Token usage of one session by hour",
+            what_it_shows: "The usage table, d on the first row opening that session's hours, \
+                the range stepping from five to six hours, then to two weeks, where the rows \
+                become days, d going back to the table on the same row, and closing.",
+            check: &[
+                "the rows are hours, newest first, written as a weekday and the hour; an hour with nothing is not there",
+                "the columns are the table's, in the same places, and the total row is the sum of the rows",
+                "the title names the session and says by hour; at two weeks it says by day and the rows are dates",
+                "the days at two weeks include the recent hours folded in: the newest day is the sum of its hours",
+                "going back shows the table on the same row and the same range as the detail had",
+                "the keys line changes with the screen and is the table's again after going back",
+            ],
+            fps: 1,
+            scale: 1,
+            frames: hours_frames,
+        },
     ]
 }
 
@@ -195,12 +213,23 @@ fn shot(
     t: &(Table, Option<String>),
     progress: Progress,
 ) -> RgbFrame {
+    shot_with(screen, t, progress, &[])
+}
+
+/// [`shot`] with the periods of an open detail.
+fn shot_with(
+    screen: Option<&mut TokensScreen>,
+    t: &(Table, Option<String>),
+    progress: Progress,
+    periods: &[Period],
+) -> RgbFrame {
     let mut f = behind();
     if let Some(s) = screen {
         let view = TokensView {
             table: &t.0,
             progress,
             since: t.1.as_deref(),
+            periods,
         };
         s.draw(&mut f, &view);
     }
@@ -271,6 +300,89 @@ fn reading_frames() -> Vec<RgbFrame> {
     out
 }
 
+/// The story's totals with more for the first session: five hours of the last hours (one
+/// of them empty) and three older days, so that both the hours and the days have rows.
+fn detail_history() -> History {
+    let mut h = history(6);
+    let tally = |output: u64| Tally {
+        counts: Counts {
+            input: output / 8,
+            cache_write: output * 5,
+            cache_read: output * 150,
+            output,
+        },
+        cold: output / 30_000,
+        counted: 20,
+        subagent_output: output / 10,
+    };
+    let hour = NOW_S / 3600 * 3600;
+    let day = i64::try_from(NOW_S / 86_400).unwrap_or(0);
+    if let Some(s) = h.sessions.get_mut("s1") {
+        s.hours = [
+            (hour - 4 * 3600, tally(30_000)),
+            (hour - 3 * 3600, tally(90_000)),
+            (hour - 2 * 3600, Tally::default()),
+            (hour - 3600, tally(160_000)),
+            (hour, tally(72_000)),
+        ]
+        .into();
+        s.days = [
+            (day - 9, tally(300_000)),
+            (day - 6, tally(120_000)),
+            (day - 5, tally(250_000)),
+        ]
+        .into();
+    }
+    h
+}
+
+/// The table and, for `session`, its periods, over `range`.
+fn detail_view(range: Range, session: Option<&str>) -> ((Table, Option<String>), Vec<Period>) {
+    let h = detail_history();
+    let live: BTreeSet<String> = SESSIONS
+        .iter()
+        .filter(|s| s.3)
+        .map(|s| s.0.to_owned())
+        .collect();
+    let t = query(&h, range, NOW_S, &live, &|_| 0);
+    let since = t.covers_from_s.filter(|_| t.short).map(|s| day_month(s, 0));
+    let periods = session.map_or_else(Vec::new, |id| breakdown(&h, id, range, NOW_S, &|_| 0));
+    ((t, since), periods)
+}
+
+/// `key` pressed `n` times on `screen`, over the table of its range.
+fn press(screen: &mut TokensScreen, key: Key, n: usize) {
+    for _ in 0..n {
+        let t = detail_view(screen.range(), None).0;
+        screen.key(key, &t.0);
+    }
+}
+
+/// The picture of `screen` as it is, or of the background alone.
+fn look(screen: &mut TokensScreen, shown: bool) -> RgbFrame {
+    let open = screen.detail_session().map(str::to_owned);
+    let (t, periods) = detail_view(screen.range(), open.as_deref());
+    shot_with(shown.then_some(screen), &t, Progress::Ready, &periods)
+}
+
+/// Before, open, the hours of the first session, six hours, two weeks (days), back, closed.
+fn hours_frames() -> Vec<RgbFrame> {
+    let mut s = TokensScreen::open();
+    let mut out = vec![look(&mut s, false), look(&mut s, true)];
+    for (key, n) in [
+        (Key::Char('d'), 1),
+        (Key::Char(']'), 1),
+        (Key::Char(']'), 17),
+        (Key::Char('d'), 1),
+    ] {
+        press(&mut s, key, n);
+        out.push(look(&mut s, true));
+    }
+    press(&mut s, Key::Esc, 1);
+    out.push(look(&mut s, false));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +400,20 @@ mod tests {
             f.iter()
                 .all(|x| (x.width, x.height) == (SIZE.0 * CELL.0, SIZE.1 * CELL.1))
         );
+    }
+
+    #[test]
+    fn the_hours_story_opens_a_session_changes_the_unit_and_goes_back() {
+        let f = hours_frames();
+        assert_eq!(f.len(), 7);
+        assert_eq!(f[0], f[6]);
+        for pair in f[1..6].windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+        let hours = detail_view(Range::DEFAULT, Some("s1")).1;
+        assert_eq!(hours.len(), 4, "the empty hour is left out");
+        let days = detail_view(Range::ALL[22], Some("s1")).1;
+        assert_eq!(days.len(), 5, "two days of hours and three older days");
     }
 
     #[test]

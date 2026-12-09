@@ -117,6 +117,7 @@ pub(super) fn view(table: &Table, progress: Progress) -> TokensView<'_> {
         table,
         progress,
         since: None,
+        periods: &[],
     }
 }
 
@@ -183,7 +184,7 @@ fn the_lines_at_the_smallest_window_fill_its_columns_exactly() {
     assert_eq!(cells(&f, 4, 35, 128), total);
     assert_eq!(
         cells(&f, 4, 36, 128).trim_end(),
-        "[ ] range · j k row · h l sort · Enter go · u/Esc close"
+        "[ ] range · j k row · h l sort · Enter go · d detail · u/Esc close"
     );
 }
 

@@ -5,6 +5,8 @@
 
 use ccworld_term::Frame;
 
+mod detail;
+
 use super::cols::{COLS, GAP, aligned, fixed_width, session_text};
 use super::{TokensScreen, TokensView};
 use crate::text::{clean, truncate, width};
@@ -30,7 +32,7 @@ const SESSION_MIN: usize = 12;
 /// Cells the row marker takes in front of a session's text.
 const MARK_W: usize = 2;
 /// The key line.
-const KEYS: &str = "[ ] range · j k row · h l sort · Enter go · u/Esc close";
+const KEYS: &str = "[ ] range · j k row · h l sort · Enter go · d detail · u/Esc close";
 
 /// Where the box is and how big.
 struct Geometry {
@@ -94,6 +96,10 @@ impl TokensScreen {
         clear_blocks(frame, (g.x, g.y), (g.w, g.h));
         draw_box(frame, (g.x, g.y), (g.w, g.h));
         let x = g.x + INSET;
+        if self.detail.is_some() {
+            self.draw_detail(frame, &g, view);
+            return;
+        }
         let order = self.order(view.table);
         let chosen = self.at(view.table, &order);
         let (visible, n) = (g.visible(), order.len());
@@ -104,7 +110,15 @@ impl TokensScreen {
         }
         self.top = self.top.min(n.saturating_sub(visible));
         self.draw_title(frame, (x, g.y + 1), g.inner(), view);
-        self.draw_line(frame, (x, g.y + 2), g.session_w(), &Line::Header);
+        self.draw_line(
+            frame,
+            (x, g.y + 2),
+            g.session_w(),
+            &Line::Header {
+                first: "Session",
+                periods: false,
+            },
+        );
         let rule = "─".repeat(g.inner());
         put(frame, x, g.y + 3, &rule, Tone::Dim);
         let rows_y = g.y + 4;
@@ -134,10 +148,15 @@ impl TokensScreen {
 
     /// The title: the range, how far reading has got, and where the history starts.
     fn draw_title(&self, frame: &mut Frame, (x, y): (u16, u16), inner: usize, view: &TokensView) {
-        let mut parts = vec![
-            ("Token usage".to_owned(), Tone::Bright),
-            (format!(" · {}", range_words(self.range)), Tone::Quiet),
-        ];
+        let mut parts = vec![("Token usage".to_owned(), Tone::Bright)];
+        if let Some(detail) = &self.detail {
+            parts.push((format!(" · {}", clean(&detail.who)), Tone::Bright));
+        }
+        parts.push((format!(" · {}", range_words(self.range)), Tone::Quiet));
+        if self.detail.is_some() {
+            let by = if self.range.hourly() { "hour" } else { "day" };
+            parts.push((format!(" · by {by}"), Tone::Quiet));
+        }
         if let Progress::Reading { done, found } = view.progress {
             let how = if found > 0 {
                 format!(" · reading {done} of {found} files, incomplete")
@@ -161,7 +180,8 @@ impl TokensScreen {
     /// One line of the table: the session cell, then the columns.
     fn draw_line(&self, frame: &mut Frame, (x, y): (u16, u16), session_w: usize, line: &Line) {
         let (lead, first, tone) = match line {
-            Line::Header => (" ", "Session".to_owned(), Tone::Quiet),
+            Line::Header { first, .. } => (" ", (*first).to_owned(), Tone::Quiet),
+            Line::Period(_, when) => (" ", when.clone(), Tone::Text),
             Line::Total(_) => (" ", "Total".to_owned(), Tone::Quiet),
             Line::Row(row, true) => ("›", session_text(row, session_w - MARK_W), Tone::Bright),
             Line::Row(row, false) => (" ", session_text(row, session_w - MARK_W), Tone::Text),
@@ -173,9 +193,20 @@ impl TokensScreen {
             at += cells(GAP);
             let sorted = col.sort == Some(self.sort);
             let (text, plain) = match line {
-                Line::Header => (col.title.to_owned(), Tone::Quiet),
+                Line::Header { periods, .. } => {
+                    // A period has no state: its column has no title either.
+                    let none = col.title == "State" && *periods;
+                    (
+                        if none {
+                            String::new()
+                        } else {
+                            col.title.to_owned()
+                        },
+                        Tone::Quiet,
+                    )
+                }
                 Line::Total(row) => ((col.cell)(row), Tone::Text),
-                Line::Row(row, _) => {
+                Line::Row(row, _) | Line::Period(row, _) => {
                     let ended = col.title == "State" && !row.live;
                     (
                         (col.cell)(row),
@@ -192,8 +223,11 @@ impl TokensScreen {
 
 /// What a line of the table shows.
 enum Line<'a> {
-    /// The column titles.
-    Header,
+    /// The column titles, with the word over the first column; `periods` when the rows are
+    /// periods of one session, which have no state.
+    Header { first: &'a str, periods: bool },
+    /// A period of one session, written out.
+    Period(&'a Row, String),
     /// A session, and whether it is the chosen one.
     Row(&'a Row, bool),
     /// The sum of the rows.
