@@ -1,5 +1,5 @@
 //! The lighthouse as the one thing besides a ship that can be selected: how it is picked, how
-//! the arrow keys leave it (docs/decisions/0036), and Tab's stop on it for the keeper
+//! the walk keys cross it (docs/decisions/0036, 0041), and Tab's stop on it for the keeper
 //! (docs/decisions/0043).
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
@@ -45,8 +45,8 @@ impl Selection {
         self.lamp = false;
     }
 
-    /// [`Selection::step_dir`] over a picture whose lighthouse is lit at `lamp`. From the
-    /// lighthouse a key walks to a ship as if one stood at `lamp`. A walk never ends on it.
+    /// [`Selection::step_dir`] over a picture whose lighthouse is the cell at `lamp`. With two
+    /// ships or more a key can end on it; with one or none no key leaves a ship for it.
     pub fn walk(
         &mut self,
         dir: Dir,
@@ -54,14 +54,43 @@ impl Selection {
         unberthed: Option<&(String, i32, i32)>,
         lamp: (i32, i32),
     ) {
-        if !self.lamp {
-            self.step_dir(dir, ships, unberthed);
-            return;
-        }
+        self.step_grid(dir, ships, unberthed, Some(lamp));
+    }
+
+    /// One walk key over `ships`, with the lighthouse's cell if the picture has one.
+    pub(super) fn step_grid(
+        &mut self,
+        dir: Dir,
+        ships: &[(String, i32, i32)],
+        unberthed: Option<&(String, i32, i32)>,
+        lamp: Option<(i32, i32)>,
+    ) {
         let mut points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
-        points.push(lamp);
-        if let Some(to) = nearest(ships.len(), dir, &points) {
-            self.pick(&ships[to].0);
+        let lamp = lamp.filter(|_| self.lamp || ships.len() >= 2);
+        points.extend(lamp);
+        let lamp_at = lamp.map(|_| ships.len());
+        let from = if self.lamp {
+            lamp_at
+        } else {
+            let ghost = unberthed.filter(|u| Some(u.0.as_str()) == self.get());
+            let held = ships.iter().position(|s| Some(s.0.as_str()) == self.get());
+            held.or_else(|| {
+                ghost.map(|u| {
+                    points.push((u.1, u.2));
+                    points.len() - 1
+                })
+            })
+        };
+        let Some(from) = from else {
+            if let Some(first) = ships.first() {
+                self.pick(&first.0);
+            }
+            return;
+        };
+        match nearest(from, dir, &points) {
+            Some(to) if Some(to) == lamp_at => self.lamp = true,
+            Some(to) => self.pick(&ships[to].0),
+            None => {}
         }
     }
 }

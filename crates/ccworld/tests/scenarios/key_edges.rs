@@ -9,14 +9,15 @@ use ccworld_term::Key;
 
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Down, Dir::Up, Dir::Right];
 
-/// R40: two ships on the very same spot still reach each other in every direction, so a key
-/// never strands the selection.
+/// R40: two ships on the very same spot still reach each other, with the keys along their row,
+/// so neither strands the selection; there is no other row for the other two keys.
 #[test]
 fn ships_on_one_spot_reach_each_other_in_every_direction() {
     let pts = [(40, 12), (40, 12)];
     for dir in DIRS {
-        assert_eq!(nearest(0, dir, &pts), Some(1), "{dir:?} from 0");
-        assert_eq!(nearest(1, dir, &pts), Some(0), "{dir:?} from 1");
+        let along = matches!(dir, Dir::Left | Dir::Right);
+        assert_eq!(nearest(0, dir, &pts), along.then_some(1), "{dir:?} from 0");
+        assert_eq!(nearest(1, dir, &pts), along.then_some(0), "{dir:?} from 1");
     }
 }
 
@@ -50,19 +51,23 @@ fn one_pixel_along_counts_as_ahead() {
     assert_eq!(nearest(1, Dir::Down, &pts), Some(0));
 }
 
-/// R40: every direction key moves off the selected ship whenever there is another, from every
-/// ship of a ragged layout.
+/// R40: the four keys reach every ship from every ship of a ragged layout.
 #[test]
-fn every_key_moves_off_the_ship_when_another_exists() {
+fn the_four_keys_reach_every_ship_of_a_ragged_layout() {
     let pts = [(3, 50), (90, 7), (91, 8), (40, 40), (3, 51), (-20, 100)];
     for from in 0..pts.len() {
-        for dir in DIRS {
-            let to = nearest(from, dir, &pts);
-            assert!(
-                to.is_some_and(|t| t != from && t < pts.len()),
-                "{dir:?} from {from}: {to:?}"
-            );
+        let mut seen = vec![from];
+        let mut at = 0;
+        while let Some(&here) = seen.get(at) {
+            for to in DIRS.iter().filter_map(|&dir| nearest(here, dir, &pts)) {
+                if !seen.contains(&to) {
+                    seen.push(to);
+                }
+            }
+            at += 1;
         }
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2, 3, 4, 5], "from {from}");
     }
 }
 

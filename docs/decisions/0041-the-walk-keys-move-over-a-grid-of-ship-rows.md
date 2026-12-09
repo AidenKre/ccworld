@@ -1,0 +1,45 @@
+# 0041. The walk keys move over a grid of ship rows
+
+Date: 2026-12-08
+Status: accepted
+
+## Decision
+
+`h j k l` and the arrows move over cells, not over distances. A ship's cell is the slot it
+holds, also while it sails there; bobbing and the drawn spot play no part. Cells at the same
+height (`layout::ROWS`) are a row.
+
+- `h` and `l` go to the next cell of the row that way, and go round at its end.
+- `j` and `k` go to the next occupied row that way, round from the last to the first, to its
+  cell nearest in column; of two equally near, the western one.
+- A key with nowhere to go changes nothing.
+- The lighthouse is a cell of the second row, while two or more ships are drawn.
+- A selected ship that is not in the picture is walked from the slot it holds, or from the
+  last slot of its area when it holds none.
+
+This replaces the part of record 0036 that says a walk key never ends on the lighthouse. With
+one ship or none, no key leaves a ship for it, as before. `L` is unchanged, and so is `Tab`.
+
+## Why
+
+The owner wants the cursor to follow a grid. Picking the nearest ship by pixel distance
+crossed rows on a sideways key, and with ships spread round the island, holding one key could
+swap between two ships for ever.
+
+## Alternatives
+
+- **Stop at the edges.** A key at the end of a row would then not be undone by its opposite
+  from the other end, and the walk went round at the edges before.
+- **Remember the column**, so `k` always undoes `j`. It is state the picture does not show, and
+  the same key from the same ship would go to different places.
+- **Leave the lighthouse out.** It stands between the ships and could only be picked with `L`.
+- **The lighthouse as a row of its own.** Every move up or down would have to pass through it.
+
+## Consequences
+
+- `h` and `l` always undo each other. `j` and `k` do where the columns line up, and need not
+  elsewhere.
+- Holding one key visits one row or one ship per row, not the whole harbour. Any cell can be
+  reached with the four keys.
+- On a row with one cell, `h` and `l` do nothing.
+- Moving up or down through the middle can stop on the lighthouse.

@@ -54,9 +54,10 @@ fn from_the_lighthouse_each_key_goes_to_the_ship_that_way() {
 }
 
 #[test]
-fn a_walk_between_ships_never_ends_on_the_lighthouse() {
-    // Straight past the lamp, and from the one ship there is.
+fn a_walk_crosses_the_lighthouse_only_with_two_ships_or_more() {
     let mut s = on("west");
+    s.walk(Dir::Right, &round(), None, LAMP);
+    assert!(s.on_lighthouse(), "the lamp is the next cell of the row");
     s.walk(Dir::Right, &round(), None, LAMP);
     assert_eq!(s.get(), Some("east"));
     for dir in DIRS {

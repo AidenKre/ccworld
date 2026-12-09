@@ -15,16 +15,16 @@ use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 /// Window size in cells: the coarse picture.
-const COLS: u16 = 136;
+pub(super) const COLS: u16 = 136;
 /// Window height in cells.
-const ROWS: u16 = 40;
+pub(super) const ROWS: u16 = 40;
 /// Pixels per cell, across and down, as in the composed-frame entries.
-const CELL: (u16, u16) = (6, 8);
+pub(super) const CELL: (u16, u16) = (6, 8);
 /// The clock at the first recorded frame, in milliseconds.
-const NOW_MS: u64 = 1_700_006_400_000;
+pub(super) const NOW_MS: u64 = 1_700_006_400_000;
 /// The animation clock at the first recorded frame. A story that starts from a fleet in place
 /// composes it every 200 ms from 0 off the record first, so its ships have sailed in.
-const WARM_MS: u64 = 6_000;
+pub(super) const WARM_MS: u64 = 6_000;
 /// Frames at the fishing grounds before the first voyage.
 const LEAD: u64 = 5;
 /// Frames each later state lasts: 5.6 s at 5 fps, past the longest voyage of 5 s.
@@ -136,7 +136,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
 }
 
 /// The fleet of `ships`, with the ships past the cap of twelve left out of the picture.
-fn fleet_view(ships: Vec<Session>) -> FleetView {
+pub(super) fn fleet_view(ships: Vec<Session>) -> FleetView {
     FleetView {
         total: ships.len(),
         hidden: hidden_ids(&ships),
@@ -173,7 +173,7 @@ fn compose_story(
 }
 
 /// A composer that has drawn `view` every 200 ms up to `WARM_MS`, so its ships lie in place.
-fn warmed(view: &FleetView) -> Composer {
+pub(super) fn warmed(view: &FleetView) -> Composer {
     let mut composer = Composer::new();
     compose_story(
         &mut composer,
@@ -219,7 +219,7 @@ fn frames() -> Vec<RgbFrame> {
 }
 
 /// Twelve sessions: 4 working, 3 blocked, then 5 anchored with `a0` idle longest.
-fn twelve() -> Vec<Session> {
+pub(super) fn twelve() -> Vec<Session> {
     let mut out: Vec<Session> = (0..)
         .zip(["api", "web", "cli", "docs"])
         .map(|(i, n)| session(&format!("w{i}"), n, Activity::Working))

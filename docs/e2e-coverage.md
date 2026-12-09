@@ -16,8 +16,8 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
 | Fleet keys | h j k l and the arrows name four directions | R40 | src/app/state/tests.rs::map_keys_and_arrows_name_the_four_directions | unit |
-| Fleet keys | j/k/h/l move to the nearest drawn ship | R40 | src/app/state/tests.rs::j_k_and_arrows_move_by_drawn_position | unit |
-| Fleet keys | nearest ship by direction, cross distance, ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_weighs_the_cross_distance_double, nearest_ties_go_to_the_lower_index | unit |
+| Fleet keys | j/k/h/l move over the grid of drawn ships | R40 | src/app/state/tests.rs::j_k_and_arrows_move_by_drawn_position | unit |
+| Fleet keys | h l along the row, j k to the next row, nearest column and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_left_and_right_never_leave_the_row, nearest_ties_go_west_and_then_to_the_lower_index; src/ui/select/grid/tests.rs::h_and_l_go_round_the_row_and_undo_each_other, j_and_k_go_to_the_next_row_and_the_nearest_column, every_ship_and_the_lighthouse_are_reachable_from_every_start | unit |
 | Fleet keys | wrapping at each edge | R40 | src/ui/select.rs::nearest_wraps_from_each_edge_to_the_same_row_or_column | unit |
 | Fleet keys | one ship only: a key changes nothing | R40 | src/ui/select.rs::nearest_single_point_or_bad_index_is_none | unit |
 | Fleet keys | empty fleet: keys do nothing, panel says so | R40 | src/ui/select.rs::ensure_falls_back_to_first_then_clears; src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text | unit |

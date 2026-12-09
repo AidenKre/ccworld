@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 37] {
+fn specs() -> [Spec; 38] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -78,6 +78,7 @@ fn specs() -> [Spec; 37] {
             false
         ),
         spec!("frame-selection", false, false),
+        spec!("grid-walk", false, false),
         spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
         spec!("ice-follows-setting", true, false),
         spec!("freeze-over", frost::HOLD > 1, frost::closes(BOB_RATE)),
@@ -268,6 +269,7 @@ entry_tests! {
     scene_vs_reference: "scene-vs-reference",
     frame_states: "frame-states",
     frame_selection: "frame-selection",
+    grid_walk: "grid-walk",
     sea_ice: "sea-ice",
     ice_follows_setting: "ice-follows-setting",
     freeze_over: "freeze-over",

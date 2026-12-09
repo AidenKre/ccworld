@@ -164,23 +164,24 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // The ships lie at a (225, 72), b (125, 47) and c (125, 100); a press with nothing
-        // further that way wraps to the far side.
-        (Key::Char('j'), "c"),
-        (Key::Down, "b"),
-        (Key::Char('l'), "a"),
-        (Key::Char('k'), "b"),
-        (Key::Up, "c"),
+        // b lies in the first row, a in the second with the lighthouse, c in the third.
+        (Key::Char('j'), Some("c")),
+        (Key::Down, Some("b")),
+        (Key::Char('j'), None),
+        (Key::Char('l'), Some("a")),
+        (Key::Char('k'), Some("b")),
+        (Key::Up, Some("c")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
-        expected.step_dir(
+        expected.walk(
             dir_of(key).unwrap(),
-            app.composer.positions(),
+            app.composer.berths(),
             app.composer.unberthed(),
+            app.composer.lighthouse().unwrap(),
         );
         press(&mut app, &mut term, &[key]);
-        assert_eq!(app.selection.get(), Some(want), "{key:?}");
+        assert_eq!(app.selection.get(), want, "{key:?}");
         assert_eq!(app.selection, expected, "{key:?}");
     }
     assert_eq!(term.switches, Vec::<u32>::new());

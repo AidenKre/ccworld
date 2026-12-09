@@ -303,3 +303,34 @@ fn a_ghost_sailing_off_carries_no_dories_but_the_ship_in_port_keeps_its_own() {
     assert_eq!((out(&sprites[0]), out(&sprites[1])), (2, 0));
     assert!(sprites[1].fx.underway && !sprites[0].fx.underway);
 }
+
+#[test]
+fn the_walk_counts_a_sailing_ship_at_the_slot_it_is_heading_for() {
+    let fleet = |first| {
+        view(vec![
+            session("s1", "api", first),
+            session("s2", "web", Activity::Working),
+        ])
+    };
+    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
+    let mut c = warmed(&calm);
+    let at = |v, t_ms| ComposeInput {
+        t_ms,
+        ..input(v, None)
+    };
+    c.compose(&at(&v, T0 + 200), 136, 40, NONE);
+    c.compose(&at(&v, T0 + 1_400), 136, 40, NONE);
+    let berth = crate::world::layout::PIER[0];
+    let (x, y) = Scene::new(1).view().to_screen(berth.x, berth.y);
+    assert_eq!(c.berths()[0], ("s1".to_string(), x, y));
+    assert_ne!((c.positions()[0].1, c.positions()[0].2), (x, y));
+    assert_eq!(c.berths().len(), c.positions().len());
+
+    // A selected ship still off the picture starts the walk from the slot it holds.
+    let mut fresh = Composer::new();
+    fresh.compose(&input(&v, Some("s2")), 136, 40, NONE);
+    let sea = crate::world::layout::FISHING[0];
+    let (x, y) = Scene::new(1).view().to_screen(sea.x, sea.y);
+    assert_eq!(fresh.berths(), []);
+    assert_eq!(fresh.unberthed(), Some(&("s2".to_string(), x, y)));
+}
