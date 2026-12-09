@@ -110,8 +110,30 @@ takes the result; the file format and the lock above are unchanged.
   Folding asks about every hour older than the cutoff, so the worker remembers the offset of
   every instant it was asked about (cleared at 4,096), the cutoff is asked about at the start of
   its hour, and the fold asks only about hours within two days of the cutoff or older.
+- **Save cadence.** The whole file is rewritten, so a pass saves at most every 5 s while the
+  transcripts are first read and every 30 s after, plus at the first pass that has anything,
+  when the first reading ends, and when the worker stops (unless another writer saved since,
+  in which case what was held is dropped and read again). What is lost to a crash is read again.
 - **Save errors.** A failed save leaves the totals in memory and is tried again at the next
   pass; one refused as too large (`FileTooLarge`) is not tried again until files vanish.
 - **Why not `AppParts`.** The worker is started in `run_fleet` and given to the app with
   `with_tokens`, as the keeper's launcher is, so that the benchmarks, which build `AppParts`
   themselves, start no thread.
+
+### Measured (2026-12-08, release build, a Mac with other builds running)
+
+A probe outside the repository called one pass at a time, without the 50 ms naps, over a tree
+in a scratch home: 800 session files and 100 agent files, 394 MB, 161,600 replies, half of
+the lines being user lines.
+
+| What | Value |
+|---|---|
+| First pass (8 MiB, 18 files) | 27 to 30 ms, with its save |
+| Whole first reading | 49 passes, 0.93 to 0.97 s of work (about 3.4 s with the naps), longest pass 40 to 56 ms |
+| Idle pass (900 files listed, none opened) | 5.4 to 6.5 ms |
+| Peak resident memory of the probe | 37.4 to 37.9 MB (`/usr/bin/time -l`): the 161,600 ids and cursors, one 8 MiB chunk and its lines |
+| `history.json` | 3.4 MB |
+
+The ids add to the process's resident memory, as flagged when this was planned: ccworld's
+own figure in CONSTRAINTS.md (26.5 MB) will grow by up to the ledger and one chunk for a
+history of this size, and is not changed here.
