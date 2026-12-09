@@ -122,6 +122,36 @@ pub fn open_or_focus(
     run(request, &procs, plan)
 }
 
+/// What the last launch of a marked tab recorded, as [`last_launch`] reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launched {
+    /// The id of the session started.
+    pub session: String,
+    /// The process started for it; `None` while not known.
+    pub pid: Option<u32>,
+    /// When the record was last written, in seconds since the epoch. The process was started
+    /// before that, so a process with its pid that started later is another one.
+    pub written_s: u64,
+}
+
+/// The record [`open_or_focus`] keeps for `mark` in `state_dir`, read without its lock;
+/// `None` while there is none, or it cannot be read.
+#[must_use]
+pub fn last_launch(state_dir: &Path, mark: &str) -> Option<Launched> {
+    let mut file = File::open(state_dir.join(format!("{mark}.tab"))).ok()?;
+    let written = file.metadata().and_then(|m| m.modified()).ok()?;
+    let written_s = written
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let record = Record::read(&mut file).ok()??;
+    Some(Launched {
+        session: record.session,
+        pid: record.pid,
+        written_s,
+    })
+}
+
 /// [`open_or_focus`] with the process table given.
 fn run(
     request: &TabRequest,

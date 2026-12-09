@@ -1,8 +1,10 @@
 //! Tests that a full harbour stays readable: with twelve ships in any mix of areas, at both
-//! pixel sizes, no label is drawn over a ship.
+//! pixel sizes, no label is drawn over a ship, with or without the keeper's label and the
+//! lighthouse sharing those rows.
 
 use super::*;
 use crate::bench::full::full_fleet;
+use crate::ui::labels::place_labels_with_narrow;
 
 /// The animation clock at which every ship of a twelve-ship fleet lies in its slot: four calls
 /// of three routes each set all twelve off, and the longest voyage is well under this.
@@ -35,7 +37,8 @@ fn fleets() -> Vec<(&'static str, FleetView)> {
 }
 
 /// Every ship's box and where `place_labels` puts each label, with the label's length in cells,
-/// once all twelve ships lie in their slots.
+/// once all twelve ships lie in their slots. A view with a keeper has a thirteenth of each, last:
+/// the lighthouse's box and the keeper's label.
 fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
     let mut harbour = Harbour::default();
     for t in [0, 200, 400, 600, 800] {
@@ -44,7 +47,8 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
     let placed = ship_draws(v, &mut harbour, SETTLED).placed;
     assert_eq!(placed.len(), 12, "every ship has a slot");
     let sprites: Vec<_> = placed.iter().map(|p| p.draw.clone()).collect();
-    let drawn = Scene::new(k)
+    let mut scene = Scene::new(k);
+    let drawn = scene
         .paint(&SceneInput {
             t_ms: SETTLED,
             ships: &sprites,
@@ -53,7 +57,7 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
             ice: 0,
         })
         .1;
-    let boxes: Vec<LabelBox> = placed
+    let mut boxes: Vec<LabelBox> = placed
         .iter()
         .zip(&drawn)
         .map(|(p, d)| LabelBox {
@@ -64,12 +68,17 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
             above: p.label_above,
         })
         .collect();
-    let labels: Vec<Vec<Seg>> = placed
+    let mut labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
+    if let Some(keeper) = &v.keeper {
+        boxes.push(light_box(scene.view(), scene.lamp()));
+        labels.push(keeper_label(keeper, NOW_MS, &utc));
+    }
     let mut grid = TextGrid::new(COLS, ROWS);
-    let at = place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), None);
+    let lamp = v.keeper.as_ref().map(|_| boxes.len() - 1);
+    let at = place_labels_with_narrow(&mut grid, &boxes, &labels, (2 * k, 4 * k), (None, lamp));
     let spans = at
         .iter()
         .filter_map(|at| {
@@ -141,4 +150,73 @@ fn every_blocked_label_still_says_what_it_waits_for_with_eight_at_the_piers() {
         let whole = spans.iter().filter(|s| s.2 >= 22).count();
         assert_eq!(whole, 8, "k={k}: {spans:?}");
     }
+}
+
+#[test]
+fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
+    let asks = Activity::Blocked {
+        reason: BlockReason::Permission {
+            tool: "SendMessage".into(),
+        },
+        since_ms: NOW_MS - 120_000,
+    };
+    let said = |spans: &[(u16, u16, u16)]| spans.iter().take(12).map(|s| s.2).collect::<Vec<_>>();
+    for k in [1, 2] {
+        for (name, v) in fleets() {
+            let (_, bare) = laid_out(&v, k);
+            for doing in [Activity::Working, asks.clone()] {
+                let keeper = session("k", "keeper", doing);
+                let whole: usize = keeper_label(&keeper, NOW_MS, &utc)
+                    .iter()
+                    .map(|(text, _)| text.chars().count())
+                    .sum();
+                let kept = FleetView {
+                    keeper: Some(keeper),
+                    ..v.clone()
+                };
+                let (boxes, spans) = laid_out(&kept, k);
+                assert_eq!((boxes.len(), spans.len()), (13, 13), "{name} k={k}");
+                for (i, b) in boxes.iter().enumerate() {
+                    for &span in &spans {
+                        assert!(
+                            !covers(b, span, k),
+                            "{name} k={k}: a label at {span:?} covers box {i} {b:?}"
+                        );
+                    }
+                }
+                assert_eq!(said(&spans), said(&bare), "{name} k={k}");
+                assert_eq!(usize::from(spans[12].2), whole, "{name} k={k}");
+                // Above the tower or beside it, never down among the berths under it.
+                let (top, foot) = (i32::from(spans[12].1) * 4 * k, boxes[12].waterline);
+                assert!(top < foot, "{name} k={k}: {:?}", spans[12]);
+            }
+        }
+    }
+}
+
+/// The screen as composed, not only the layout above: in the bench harbour a ship lies over the
+/// rows above the tower, so the words stand beside it, past the lighthouse box and not cut.
+#[test]
+fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
+    let v = FleetView {
+        keeper: Some(session("k", "keeper", Activity::Working)),
+        ..full_fleet(NOW_MS, true)
+    };
+    let (boxes, spans) = laid_out(&v, 1);
+    let mut composer = Composer::new();
+    let frames = [0, 200, 400, 600, 800, SETTLED].map(|t_ms| {
+        let at = ComposeInput {
+            t_ms,
+            ..input(&v, None)
+        };
+        composer.compose(&at, 136, 40, NONE)
+    });
+    let (col, row, _) = spans[12];
+    let shown: String = text(&frames[5], row)
+        .chars()
+        .skip(col.into())
+        .take(14)
+        .collect();
+    assert_eq!(shown, "keeper working", "at {col},{row}");
+    assert!(i32::from(col) * 2 > boxes[12].x1, "{col} {:?}", boxes[12]);
 }

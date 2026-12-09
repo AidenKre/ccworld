@@ -240,6 +240,8 @@ struct Fleet<'a> {
     order: Vec<usize>,
     /// The label that is never left out.
     keep: Option<usize>,
+    /// The label of a box much narrower than a hull.
+    narrow: Option<usize>,
 }
 
 impl Fleet<'_> {
@@ -255,10 +257,14 @@ impl Fleet<'_> {
             let full = if whole[i] { &segs[..] } else { core };
             let name = &core[..core.len().min(1)];
             let clear = (self.boxes, 0);
+            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0);
+            // Only a narrow box needs this: every row above or below it can run into a ship.
+            let aside = if self.narrow == Some(i) { slid } else { clear };
             let over = (&[][..], 0);
             let usual = [
                 (full, clear),
                 (core, clear),
+                (core, aside),
                 (name, clear),
                 (core, over),
                 (name, over),
@@ -266,7 +272,7 @@ impl Fleet<'_> {
             let urgent = [
                 (full, clear),
                 (core, clear),
-                (core, (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0)),
+                (core, slid),
                 (core, over),
                 (name, clear),
                 (name, over),
@@ -317,6 +323,19 @@ pub fn place_labels(
     cell: (i32, i32),
     keep: Option<usize>,
 ) -> Vec<Option<(u16, u16)>> {
+    place_labels_with_narrow(grid, boxes, labels, cell, (keep, None))
+}
+
+/// [`place_labels`] where the box `narrow` is much narrower than a hull, as the lighthouse is:
+/// its label also slides to either side to stay clear of the ships before it gives up what it
+/// says.
+pub fn place_labels_with_narrow(
+    grid: &mut TextGrid,
+    boxes: &[LabelBox],
+    labels: &[Vec<Seg>],
+    cell: (i32, i32),
+    (keep, narrow): (Option<usize>, Option<usize>),
+) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
     let first = keep.filter(|&k| k < n);
@@ -334,6 +353,7 @@ pub fn place_labels(
         cell,
         order: first.into_iter().chain(rest).collect(),
         keep: first,
+        narrow,
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];

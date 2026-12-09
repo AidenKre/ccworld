@@ -108,7 +108,7 @@ impl Notifier {
             }
             let pid = match session_id {
                 // Transitions are one-shot; a session missing from the view has ended.
-                Some(id) => match view.ships.iter().find(|s| &s.id == id) {
+                Some(id) => match view.session(id) {
                     Some(s) => Some(s.pid),
                     None => continue,
                 },

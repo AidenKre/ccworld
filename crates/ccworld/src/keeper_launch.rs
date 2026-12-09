@@ -28,8 +28,9 @@ mod tests;
 
 pub use launcher::{Launcher, TabFn};
 
-/// The user variable that marks the keeper's tab.
-const MARK: &str = "ccworld_keeper";
+/// The user variable that marks the keeper's tab, which also names its launch record in the
+/// state directory.
+pub const MARK: &str = "ccworld_keeper";
 
 /// The settings file the keeper is started with, in the state directory.
 const SETTINGS: &str = "keeper-settings.json";
