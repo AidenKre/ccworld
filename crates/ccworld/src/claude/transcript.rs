@@ -15,6 +15,7 @@ mod reader;
 mod subagents;
 #[cfg(test)]
 mod tests;
+pub mod usage;
 
 use std::mem;
 
@@ -24,6 +25,7 @@ use crate::clock::parse_iso_ms;
 use crate::text::clean;
 use api_error::api_error;
 pub use reader::TranscriptReader;
+pub use subagents::{all_agent_files, subagents_dir};
 
 /// How far back output samples are kept, in milliseconds.
 pub const WINDOW_MS: u64 = 5 * 3600 * 1000;

@@ -198,3 +198,40 @@ fn a_counted_reply_is_remembered_for_ten_minutes() {
     r.poll(NOW + 590_000);
     assert!(r.subagents.counted.is_empty());
 }
+
+#[test]
+fn the_subagent_folder_is_named_for_the_transcript() {
+    assert_eq!(
+        subagents_dir(Path::new("/work/p/s1.jsonl")),
+        Path::new("/work/p/s1/subagents")
+    );
+}
+
+#[test]
+fn every_agent_transcript_is_listed_with_its_time_and_length_however_old() {
+    let r = rig();
+    let dir = r.dir.path().join("s1/subagents");
+    let mut expected = Vec::new();
+    for n in 0..=MAX_FOLLOWED {
+        let path = r.append(&format!("agent-{n:02}.jsonl"), "x");
+        written_at(&path, 1_000 + n as u64);
+        expected.push((path, 1_000 + n as u64, 2));
+    }
+    let deep = r.append("workflows/run1/agent-deep.jsonl", "four");
+    expected.push((deep, NOW, 5));
+    r.append("workflows/run1/more/agent-too-deep.jsonl", "x");
+    r.append("journal.jsonl", "x");
+    r.append("agent-note.meta.json", "x");
+    symlink(&expected[0].0, dir.join("agent-link.jsonl")).unwrap();
+    let kept = (PathBuf::from("kept"), 1, 2);
+    expected.push(kept.clone());
+    expected.sort();
+    let mut found = vec![kept];
+    all_agent_files(&dir, &mut found);
+    found.sort();
+    assert_eq!(found, expected);
+
+    let mut none = Vec::new();
+    all_agent_files(&r.dir.path().join("absent"), &mut none);
+    assert_eq!(none, []);
+}
