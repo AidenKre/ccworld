@@ -26,7 +26,7 @@ use crate::model::cap::hidden_ids;
 use crate::model::machine::{Step, Tracker};
 use crate::model::names::{NameInput, base_name, display_names};
 use crate::model::types::{
-    Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
+    CacheClock, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
 use crate::text;
 
@@ -431,8 +431,20 @@ impl Fleet {
             compaction: facts
                 .and_then(|f| f.last_compact)
                 .map(|(at_ms, pre_tokens)| Compaction { at_ms, pre_tokens }),
+            cache: facts.and_then(cache_clock),
         })
     }
+}
+
+/// When the session's prompt cache goes cold: from its last main request and the cache's
+/// last known life; `None` while either is unknown.
+fn cache_clock(f: &TranscriptFacts) -> Option<CacheClock> {
+    let last = f.last_request?;
+    Some(CacheClock {
+        sent_ms: last.sent_ms,
+        lifetime_ms: f.cache_life_ms?,
+        tokens: last.tokens,
+    })
 }
 
 /// The session's working directory as it may be stored and drawn (R22).
