@@ -1,6 +1,6 @@
 //! Gallery entries for voyages on the whole coarse screen: one ship, with its label, sails
 //! from the fishing grounds to a pier berth, on to the anchorage and back out; the fleet sails
-//! in at startup; the ships of sessions that go away sail off.
+//! in at startup; the ships of sessions that go away sail off; a stopped ship fills a gap.
 //!
 //! Must not know: how a route is found or how long a voyage takes.
 
@@ -15,16 +15,16 @@ use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 /// Window size in cells: the coarse picture.
-const COLS: u16 = 136;
+pub(super) const COLS: u16 = 136;
 /// Window height in cells.
-const ROWS: u16 = 40;
+pub(super) const ROWS: u16 = 40;
 /// Pixels per cell, across and down, as in the composed-frame entries.
-const CELL: (u16, u16) = (6, 8);
+pub(super) const CELL: (u16, u16) = (6, 8);
 /// The clock at the first recorded frame, in milliseconds.
-const NOW_MS: u64 = 1_700_006_400_000;
+pub(super) const NOW_MS: u64 = 1_700_006_400_000;
 /// The animation clock at the first recorded frame. A story that starts from a fleet in place
 /// composes it every 200 ms from 0 off the record first, so its ships have sailed in.
-const WARM_MS: u64 = 6_000;
+pub(super) const WARM_MS: u64 = 6_000;
 /// Frames at the fishing grounds before the first voyage.
 const LEAD: u64 = 5;
 /// Frames each later state lasts: 5.6 s at 5 fps, past the longest voyage of 5 s.
@@ -35,6 +35,9 @@ const FRAMES: u64 = LEAD + 3 * HOLD;
 const STARTUP_FRAMES: u64 = 28;
 /// Frames of the sail-off story: the lead, then the end and the wake, each held `HOLD`.
 const SAIL_OFF_FRAMES: u64 = LEAD + 2 * HOLD;
+
+/// Frames of the gap story: the lead, then the moves held.
+const GAP_FRAMES: u64 = LEAD + HOLD;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -83,11 +86,30 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "a ship that leaves has no label from its first frame out",
                 "it sails off from where it lay, never across land, and nothing lingers",
                 "the new ships sail in from the nearer edge as the idle one leaves",
-                "the rest of the fleet does not move",
+                "no working or blocked ship moves, and just one anchored ship sails into the \
+                    berth the leaver had",
             ],
             fps: 5,
             scale: 1,
             frames: sail_off_frames,
+        },
+        Entry {
+            name: "gap-fills",
+            title: "A gap fills",
+            what_it_shows: "A fleet in place with three ships blocked at the pier and five at \
+                anchor. The first ship of each of those two areas goes back to work and sails \
+                out, and one ship of the same area, the last to be numbered, sails into its \
+                place.",
+            check: &[
+                "at the pier and at anchor exactly one ship moves into the berth left empty",
+                "every other stopped ship, and every working one, does not move at all",
+                "the two that left sail out to the fishing grounds",
+                "the ships left behind lie on both sides of the island, north and south",
+                "labels go with their ships and each says what its ship is doing",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: gap_frames,
         },
     ]
 }
@@ -114,7 +136,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
 }
 
 /// The fleet of `ships`, with the ships past the cap of twelve left out of the picture.
-fn fleet_view(ships: Vec<Session>) -> FleetView {
+pub(super) fn fleet_view(ships: Vec<Session>) -> FleetView {
     FleetView {
         total: ships.len(),
         hidden: hidden_ids(&ships),
@@ -151,7 +173,7 @@ fn compose_story(
 }
 
 /// A composer that has drawn `view` every 200 ms up to `WARM_MS`, so its ships lie in place.
-fn warmed(view: &FleetView) -> Composer {
+pub(super) fn warmed(view: &FleetView) -> Composer {
     let mut composer = Composer::new();
     compose_story(
         &mut composer,
@@ -197,7 +219,7 @@ fn frames() -> Vec<RgbFrame> {
 }
 
 /// Twelve sessions: 4 working, 3 blocked, then 5 anchored with `a0` idle longest.
-fn twelve() -> Vec<Session> {
+pub(super) fn twelve() -> Vec<Session> {
     let mut out: Vec<Session> = (0..)
         .zip(["api", "web", "cli", "docs"])
         .map(|(i, n)| session(&format!("w{i}"), n, Activity::Working))
@@ -277,6 +299,33 @@ fn sail_off_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
 fn sail_off_frames() -> Vec<RgbFrame> {
     let mut out = Vec::new();
     sail_off_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
+    out
+}
+
+/// The gap story's fleet at frame `i`: twelve, and after the lead the first ship at the pier
+/// and the first at anchor are working again.
+fn gap_view(i: u64) -> FleetView {
+    let mut ships = twelve();
+    if i >= LEAD {
+        for s in &mut ships {
+            if s.id == "b1" || s.id == "a0" {
+                s.activity = Activity::Working;
+            }
+        }
+    }
+    fleet_view(ships)
+}
+
+/// The gap story, from a fleet in place.
+fn gap_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+    let mut composer = warmed(&gap_view(0));
+    compose_story(&mut composer, (WARM_MS, GAP_FRAMES), gap_view, each);
+}
+
+/// The gap story as gallery frames.
+fn gap_frames() -> Vec<RgbFrame> {
+    let mut out = Vec::new();
+    gap_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
     out
 }
 

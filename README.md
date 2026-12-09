@@ -58,7 +58,8 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 
 | Key | Action |
 |---|---|
-| `h` `j` `k` `l` or the arrow keys | Move the selection to the nearest ship in that direction |
+| `h` `l` or Left, Right | Move along the row to the next ship that way, going round at its end |
+| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is a cell of the second row ([record 0041](docs/decisions/0041-the-walk-keys-move-over-a-grid-of-ship-rows.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper |
 | `L` | Select the lighthouse; again to go back to the ship |

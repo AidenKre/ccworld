@@ -18,6 +18,8 @@ many slightly different heights, which leaves a keyboard grid nothing to walk.
 - Labels keep off ships. A plain label shrinks to the name before it covers one. A blocked or
   errored label never gives up what it says to stay clear: it first slides along its hull, and
   these are placed from the middle of the screen outward so each outer one slides to open sea.
+  The label of a ship under way slides and covers in the same way: it passes hulls it cannot
+  keep off, and only until it arrives.
 
 ## Alternatives
 

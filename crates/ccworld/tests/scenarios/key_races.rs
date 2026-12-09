@@ -7,8 +7,8 @@ use ccworld_term::Key;
 
 use super::world::{PANEL_ROW, PID, SID, World, sid, start};
 
-/// The names of the three ships these stories run.
-const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
+/// The names of the three ships these stories run, and the lighthouse, a cell of the walk too.
+const NAMES: [&str; 4] = ["harbour", "lantern", "anchorage", "lighthouse"];
 
 /// Pid of the second ship, `lantern`.
 const LANTERN: u32 = 42;

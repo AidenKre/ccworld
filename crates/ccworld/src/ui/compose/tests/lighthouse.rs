@@ -17,7 +17,7 @@ fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
     let mut c = Composer::new();
     assert_eq!(c.lighthouse(), None);
     c.compose(&input(&v, None), 136, 40, NONE);
-    assert_eq!(c.lighthouse(), Some((137, 60)));
+    assert_eq!(c.lighthouse(), Some((137, 75)));
     c.compose(&input(&v, None), 135, 40, NONE);
     assert_eq!(c.lighthouse(), None);
 }
