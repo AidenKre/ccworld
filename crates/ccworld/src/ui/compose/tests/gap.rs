@@ -3,16 +3,16 @@
 
 use super::*;
 
-/// Seven ships at the pier, `s1` to `s7`.
-fn full_queue() -> Vec<Session> {
+/// Seven ships at the pier, `s1` to `s7`, numbered in that order.
+fn seven_blocked() -> Vec<Session> {
     (1..=7)
         .map(|i| session(&format!("s{i}"), &format!("n{i}"), blocked(10 + i)))
         .collect()
 }
 
-/// The queue once `s1` has gone back to work and `s4` has errored.
+/// The pier once `s1` has gone back to work and `s4` has errored.
 fn after() -> FleetView {
-    let mut ships = full_queue();
+    let mut ships = seven_blocked();
     ships[0].activity = Activity::Working;
     ships[3].activity = Activity::Error {
         message: "failed".into(),
@@ -44,7 +44,7 @@ fn corners_at(f: &Frame) -> Vec<(u16, u16)> {
 
 #[test]
 fn only_the_last_ship_sails_into_the_gap_and_the_selection_goes_with_it() {
-    let before = view(full_queue());
+    let before = view(seven_blocked());
     let mut c = warmed(&before);
     frame_at(&mut c, &before, T0);
     let ids = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"];

@@ -86,8 +86,8 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "a ship that leaves has no label from its first frame out",
                 "it sails off from where it lay, never across land, and nothing lingers",
                 "the new ships sail in from the nearer edge as the idle one leaves",
-                "the working and blocked ships do not move; the anchored ships behind the \
-                    one that left each move up one berth",
+                "no working or blocked ship moves, and just one anchored ship sails into the \
+                    berth the leaver had",
             ],
             fps: 5,
             scale: 1,
