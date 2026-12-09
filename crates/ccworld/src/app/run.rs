@@ -5,6 +5,7 @@
 //!
 //! Must not know: file formats, escape bytes.
 
+mod profile;
 #[cfg(test)]
 mod tests;
 mod trace;
@@ -115,7 +116,7 @@ impl App {
         term: &mut dyn Terminal,
         now_ms: u64,
     ) -> io::Result<()> {
-        let mut timer = trace::FrameTimer::start();
+        let mut timer = trace::FrameTimer::start_for(self.profile.is_some());
         let t_ms = self.animation_ms(now_ms);
         let (transitions, mut focused) = match self.polled.take() {
             Some(polled) => polled,
@@ -204,6 +205,11 @@ impl App {
         let shown = term.present(&frame);
         timer.end(trace::Phase::Present);
         timer.finish();
+        if let Some(counters) = &self.profile {
+            let selected = self.selection.get().is_some();
+            let context = profile::context(&view, selected, term.size(), term.caps());
+            counters.record(timer.phases(), term.last_present(), context);
+        }
         shown
     }
 

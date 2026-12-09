@@ -311,3 +311,26 @@ fn a_running_timer_gives_each_phase_the_time_since_the_one_before() {
     let lines = got.find("app", "frame_overrun", "");
     assert!(!lines.is_empty(), "{:?}", got.lines);
 }
+
+#[test]
+fn a_timer_for_the_profiler_times_the_phases_even_with_the_log_off_and_writes_no_line() {
+    let _off = crate::debug::capture::exclusive();
+    let mut t = FrameTimer::start_for(true);
+    assert!(t.since.is_some());
+    t.end(Phase::Poll);
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    t.end(Phase::Compose);
+    assert!(t.phases()[Phase::Compose as usize] >= 3_000);
+    assert_eq!(t.phases(), t.micros);
+    t.micros = [20_000, 0, 0, 0];
+    t.finish();
+}
+
+#[test]
+fn a_timer_for_nobody_with_the_log_off_reads_no_clock() {
+    let _off = crate::debug::capture::exclusive();
+    let mut t = FrameTimer::start_for(false);
+    assert!(t.since.is_none());
+    t.end(Phase::Poll);
+    assert_eq!(t.phases(), [0; 4]);
+}

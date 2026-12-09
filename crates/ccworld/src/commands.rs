@@ -107,7 +107,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         }
         Command::Help => usage(ctx),
         Command::Run { .. } if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
-        Command::Run { debug } => run_fleet(ctx, debug),
+        Command::Run { debug, profile } => run_fleet(ctx, debug, profile),
         Command::DebugPath => debug_cmd::path(ctx),
         Command::DebugTail { lines } => debug_cmd::tail(ctx, lines),
         Command::Hook => hook(ctx, &run_hook),
@@ -208,8 +208,9 @@ fn mark_running(
 }
 
 /// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown, with a
-/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one.
-fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
+/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one, and a profile if `profile_flag`
+/// or `CCWORLD_PROFILE` does.
+fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     let Some(paths) = Paths::from_env(&ctx.env) else {
         return fail(ctx, "ccworld: HOME is not set to an absolute path");
     };
@@ -223,6 +224,13 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         Ok(log) => log,
         Err(reason) => return fail(ctx, &reason),
     };
+    let profiler = match profile_cmd::start(ctx, &paths, profile_flag, debug_log.as_ref()) {
+        Ok(profiler) => profiler,
+        Err(reason) => {
+            debug_cmd::end(debug_log, "the profiler could not be started");
+            return fail(ctx, &reason);
+        }
+    };
     let args = OpenArgs {
         env: &ctx.env,
         own_uid: ctx.uid,
@@ -232,6 +240,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     let mut term = match (ctx.open)(&args) {
         Ok(term) => term,
         Err(e) => {
+            profile_cmd::end(profiler);
             debug_cmd::end(debug_log, "the terminal could not be opened");
             return fail(ctx, &format!("ccworld: {e}"));
         }
@@ -275,6 +284,9 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         home: paths.home.to_string_lossy().into_owned(),
     });
     let mut app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
+    if let Some(profiler) = &profiler {
+        app = app.with_profile(profiler.counters());
+    }
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
@@ -294,6 +306,8 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
     quit(&state_dir, std::process::id());
+    // The profiler ends first, so its last summary can still read the log's busy time.
+    profile_cmd::end(profiler);
     // Before a signal ends the process, which would lose what is still queued.
     debug_cmd::end(debug_log, &debug_cmd::quit_reason(&result, signalled));
     match result {
@@ -475,5 +489,6 @@ fn remove_all(dir: &Path) {
 }
 
 mod debug_cmd;
+mod profile_cmd;
 #[cfg(test)]
 mod tests;

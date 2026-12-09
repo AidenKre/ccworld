@@ -7,6 +7,7 @@ mod keeper;
 mod late;
 mod notices;
 mod polled;
+mod profile;
 mod settings;
 mod signal;
 
@@ -99,6 +100,12 @@ impl Terminal for Term {
             self.fake
                 .inputs
                 .push_back(vec![Input::Focused { pids: vec![] }]);
+        }
+    }
+    fn last_present(&self) -> ccworld_term::PresentStats {
+        ccworld_term::PresentStats {
+            bytes: 700,
+            cells: 9,
         }
     }
     fn remote_status(&self) -> Option<String> {

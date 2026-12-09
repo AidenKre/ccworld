@@ -12,6 +12,7 @@ mod trace;
 pub use keeper::{StartKeeper, keeper_line};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use ccworld_term::{Input, Key, Terminal};
@@ -23,6 +24,7 @@ use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
 use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
+use crate::profile::Counters;
 use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
 use crate::ui::select::{Dir, Selection};
@@ -120,6 +122,8 @@ pub struct App {
     pub(crate) keeper_wait: Option<Receiver<Answer>>,
     /// The line the last answer was raised as; a flash that equals it is the keeper's.
     pub(crate) keeper_said: Option<String>,
+    /// Where each frame's timing is recorded for the profiler; `None` while it is off.
+    pub(crate) profile: Option<Arc<Counters>>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -169,7 +173,15 @@ impl App {
             keeper_start: keeper::unavailable(),
             keeper_wait: None,
             keeper_said: None,
+            profile: None,
         }
+    }
+
+    /// This app recording each frame's timing in `counters`, for the profiler.
+    #[must_use]
+    pub fn with_profile(mut self, counters: Arc<Counters>) -> App {
+        self.profile = Some(counters);
+        self
     }
 
     /// Applies one input. Never fails and never quits on its own: a failed switch or save only

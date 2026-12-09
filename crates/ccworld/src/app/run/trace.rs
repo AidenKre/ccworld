@@ -156,11 +156,23 @@ pub(super) struct FrameTimer {
 
 impl FrameTimer {
     /// Starts timing a tick, or does nothing when no log wants it.
+    #[cfg(test)]
     pub(super) fn start() -> FrameTimer {
+        FrameTimer::start_for(false)
+    }
+
+    /// Starts timing a tick when the profiler is on (`profiling`) or a log wants it.
+    pub(super) fn start_for(profiling: bool) -> FrameTimer {
         FrameTimer {
-            since: debug::enabled(Level::Debug).then(Instant::now),
+            since: (profiling || debug::enabled(Level::Debug)).then(Instant::now),
             micros: [0; 4],
         }
+    }
+
+    /// The time of each phase in microseconds, in the order of [`Phase`]; all zero when the
+    /// timer was not started.
+    pub(super) fn phases(&self) -> [u64; 4] {
+        self.micros
     }
 
     /// Ends `phase` here, and begins the next.
@@ -175,7 +187,7 @@ impl FrameTimer {
 
     /// Writes the overrun line if the tick took more than [`OVERRUN_US`].
     pub(super) fn finish(&self) {
-        if self.since.is_some() && over(self.total()) {
+        if self.since.is_some() && debug::enabled(Level::Debug) && over(self.total()) {
             debug::log(Level::Debug, "app", "frame_overrun", || self.fields());
         }
     }

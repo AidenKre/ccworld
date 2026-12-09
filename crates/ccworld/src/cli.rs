@@ -11,6 +11,8 @@ pub enum Command {
     Run {
         /// Write a debug log (`--debug`); `CCWORLD_DEBUG` can ask for one too.
         debug: bool,
+        /// Sample CPU, memory and frame time (`--profile`); `CCWORLD_PROFILE` can ask too.
+        profile: bool,
     },
     /// Print where the debug log is kept and its newest file.
     DebugPath,
@@ -84,6 +86,7 @@ pub const USAGE: &str = "\
 usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
   ccworld [run] --debug         the same, writing a debug log (CCWORLD_DEBUG=1 or trace does too)
+  ccworld [run] --profile       the same, sampling CPU and memory (CCWORLD_PROFILE=1 does too)
   ccworld debug path            print where the debug log is kept and its newest file
   ccworld debug tail [N]        print the last N lines of the debug log (N 1-10000, default 50)
   ccworld hook                  record a Claude hook event read from standard input
@@ -99,11 +102,13 @@ usage: ccworld [command]
 /// The error is a plain reason, ready to show beside the usage text.
 pub fn parse(args: &[String]) -> Result<Command, String> {
     let Some((first, rest)) = args.split_first() else {
-        return Ok(Command::Run { debug: false });
+        return Ok(Command::Run {
+            debug: false,
+            profile: false,
+        });
     };
     match first.as_str() {
-        "run" => parse_run(rest),
-        "--debug" => parse_debug_flag(rest),
+        "run" | "--debug" | "--profile" => parse_run(args),
         "debug" => parse_debug(rest),
         "hook" => no_more(rest, "hook").map(|()| Command::Hook),
         "--version" | "-V" => no_more(rest, "--version").map(|()| Command::Version),
@@ -116,22 +121,22 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
 }
 
-/// `run` takes `--debug` and nothing else.
-fn parse_run(rest: &[String]) -> Result<Command, String> {
-    match rest {
-        [] => Ok(Command::Run { debug: false }),
-        [flag] if flag == "--debug" => Ok(Command::Run { debug: true }),
-        [extra, ..] => Err(format!("'run' takes no argument, got '{extra}'")),
+/// `run`, `--debug` and `--profile`, each once and in any order: the fleet view, with a debug
+/// log and a profile if asked.
+fn parse_run(args: &[String]) -> Result<Command, String> {
+    let (mut run, mut debug, mut profile) = (false, false, false);
+    for arg in args {
+        let seen = match arg.as_str() {
+            "run" => &mut run,
+            "--debug" => &mut debug,
+            "--profile" => &mut profile,
+            other => return Err(format!("unknown argument '{other}' for '{}'", args[0])),
+        };
+        if std::mem::replace(seen, true) {
+            return Err(format!("'{arg}' given twice"));
+        }
     }
-}
-
-/// `--debug` alone or before `run` shows the fleet with a debug log.
-fn parse_debug_flag(rest: &[String]) -> Result<Command, String> {
-    match rest {
-        [] => Ok(Command::Run { debug: true }),
-        [word] if word == "run" => Ok(Command::Run { debug: true }),
-        [extra, ..] => Err(format!("unknown argument '{extra}' for '--debug'")),
-    }
+    Ok(Command::Run { debug, profile })
 }
 
 /// `debug path`, or `debug tail` with how many lines.
@@ -236,15 +241,22 @@ mod tests {
 
     #[test]
     fn run_forms() {
-        assert_eq!(p(&[]), Ok(Command::Run { debug: false }));
-        assert_eq!(p(&["run"]), Ok(Command::Run { debug: false }));
+        let plain = Ok(Command::Run {
+            debug: false,
+            profile: false,
+        });
+        assert_eq!(p(&[]), plain);
+        assert_eq!(p(&["run"]), plain);
         assert!(p(&["run", "x"]).is_err());
         assert_eq!(p(&["hook"]), Ok(Command::Hook));
     }
 
     #[test]
     fn the_debug_flag_goes_with_the_default_run_and_with_run() {
-        let debug = Ok(Command::Run { debug: true });
+        let debug = Ok(Command::Run {
+            debug: true,
+            profile: false,
+        });
         assert_eq!(p(&["--debug"]), debug);
         assert_eq!(p(&["--debug", "run"]), debug);
         assert_eq!(p(&["run", "--debug"]), debug);
@@ -253,6 +265,28 @@ mod tests {
         assert!(p(&["run", "--debug", "x"]).is_err());
         assert!(p(&["run", "--other"]).unwrap_err().contains("--other"));
         assert!(p(&["hook", "--debug"]).is_err());
+    }
+
+    #[test]
+    fn the_profile_flag_goes_with_run_and_with_the_debug_flag_in_any_order() {
+        let both = |debug, profile| Ok(Command::Run { debug, profile });
+        assert_eq!(p(&["--profile"]), both(false, true));
+        assert_eq!(p(&["--profile", "run"]), both(false, true));
+        assert_eq!(p(&["run", "--profile"]), both(false, true));
+        assert_eq!(p(&["--debug", "--profile"]), both(true, true));
+        assert_eq!(p(&["--profile", "--debug"]), both(true, true));
+        assert_eq!(p(&["run", "--profile", "--debug"]), both(true, true));
+        assert_eq!(p(&["--debug", "run", "--profile"]), both(true, true));
+        assert!(p(&["--profile", "x"]).unwrap_err().contains('x'));
+        assert!(
+            p(&["--profile", "--profile"])
+                .unwrap_err()
+                .contains("twice")
+        );
+        assert!(p(&["run", "run"]).unwrap_err().contains("twice"));
+        assert!(p(&["--debug", "--debug"]).is_err());
+        assert!(p(&["hook", "--profile"]).is_err());
+        assert!(p(&["status", "--profile"]).is_err());
     }
 
     #[test]
@@ -399,6 +433,7 @@ mod tests {
         for word in [
             "run",
             "--debug",
+            "--profile",
             "debug path",
             "debug tail",
             "hook",
