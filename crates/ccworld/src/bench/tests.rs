@@ -6,6 +6,9 @@ use super::full::{VOYAGER, full_fleet};
 use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
+mod cold;
+mod marker;
+
 #[test]
 fn stats_small_set() {
     let s = stats(&mut [5, 1, 4, 2, 3]);
@@ -233,17 +236,17 @@ const COUNTED_FRAMES: u32 = 50;
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
 fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
-    settled_with(cols, rows, caps, None)
+    settled_view(&full_fleet(NOW_MS, true), cols, rows, caps, None)
 }
 
-/// `settled` with ship number `pick` of the full fleet selected, if any.
-fn settled_with(
+/// `settled` for any fleet, with ship number `pick` of it selected, if any.
+fn settled_view(
+    view: &FleetView,
     cols: u16,
     rows: u16,
     caps: Caps,
     pick: Option<usize>,
 ) -> (Vec<u64>, Vec<u64>, u64) {
-    let view = full_fleet(NOW_MS, true);
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
@@ -251,7 +254,7 @@ fn settled_with(
     for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
-            view: &view,
+            view,
             selected: pick.map(|p| view.ships[p].id.as_str()),
             rename: None,
             notices: &[],
@@ -321,6 +324,25 @@ fn the_full_fleet_at_the_plan_limit_writes_under_forty_thousand_bytes_a_frame() 
         let (_, bytes, _) = settled(cols, rows, Caps { text_scale });
         let mean = bytes.iter().sum::<u64>() / bytes.len() as u64;
         assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
+    }
+}
+
+#[test]
+fn twelve_ships_frozen_in_crystal_hold_the_byte_and_cell_budgets() {
+    let mut view = full_fleet(NOW_MS, true);
+    for s in &mut view.ships {
+        s.cache = Some(crate::model::types::CacheClock {
+            sent_ms: NOW_MS - 3_700_000,
+            lifetime_ms: 3_600_000,
+            tokens: 158_000,
+        });
+    }
+    for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
+        let run = settled_view(&view, cols, rows, Caps { text_scale }, None);
+        let mean = run.1.iter().sum::<u64>() / run.1.len() as u64;
+        assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
+        let share = mean_share_permille(&run);
+        assert!(share <= 100, "{cols}x{rows}: {share} per mille change");
     }
 }
 
@@ -447,40 +469,4 @@ fn the_full_lines_report_the_recorded_and_the_start_up_frames_apart() {
         line.contains(&format!("changed cells {mean}/{max} · bytes {bytes}/")),
         "{line}"
     );
-}
-
-#[test]
-fn a_selected_ship_with_its_blinking_marker_stays_inside_the_budgets() {
-    let mean = |v: &[u64]| v.iter().sum::<u64>() / v.len() as u64;
-    for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
-        let caps = Caps { text_scale };
-        let (bare_cells, bare_bytes, cells) = settled(cols, rows, caps);
-        // A ship with twelve dories out, one at the pier and one at the anchorage.
-        for pick in [0, 5, 11] {
-            let (changed, bytes, _) = settled_with(cols, rows, caps, Some(pick));
-            let (more_cells, more_bytes) = (mean(&changed), mean(&bytes));
-            assert!(
-                more_cells <= cells / 10,
-                "{cols}x{rows} #{pick}: {more_cells} cells"
-            );
-            assert!(
-                more_bytes < 40_000,
-                "{cols}x{rows} #{pick}: {more_bytes} bytes"
-            );
-            // The marker recolours its bars twice in five ticks; the bounds leave room for the
-            // dories, whose sway the marker does not follow.
-            assert!(
-                more_cells > mean(&bare_cells),
-                "{cols}x{rows} #{pick}: no marker"
-            );
-            assert!(
-                more_cells - mean(&bare_cells) <= 100,
-                "{cols}x{rows} #{pick}"
-            );
-            assert!(
-                more_bytes.saturating_sub(mean(&bare_bytes)) <= 1_500,
-                "{cols}x{rows} #{pick}"
-            );
-        }
-    }
 }

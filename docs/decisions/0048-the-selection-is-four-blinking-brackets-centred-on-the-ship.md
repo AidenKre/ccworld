@@ -23,6 +23,9 @@ the lighthouse), and nothing else. What changed is how they are made and drawn.
   the hull, masts and sails at rest (no bob), from the sprite that was pasted (mirrored or
   frosted as drawn). It leaves out the shadow, reflection, wake, glow, flag, ice collar and
   dories, and the sprite's own empty margin, which is uneven when the ship is mirrored. The
+  one addition is the block of ice crystal of a ship whose cache is going cold (record 0047):
+  it stands out past the hull, so the box also holds the grown crystal from the first of it,
+  and the brackets enclose the ice at every stage instead of cutting through its points. The
   brackets sit at the box grown by `2k + 2k` across and `k + 2k` down, so their middle is the
   ship's middle exactly; only a side held off the bar or panel moves it.
 - **Vivid.** The bars are `2k` thick, in a saturated amber (255, 204, 0) over a one-pixel

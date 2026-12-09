@@ -29,5 +29,6 @@ pub mod sys;
 #[cfg(test)]
 pub mod testutil;
 pub mod text;
+pub mod tokens;
 pub mod ui;
 pub mod world;

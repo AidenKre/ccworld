@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ui::marker::Marker;
+use crate::world::crystal::FULL;
 use crate::world::geo::View;
 use crate::world::scene::{Scene, SceneInput};
 use crate::world::ship::{Rig, Sails, hull_len, ship_sprite_unflagged};
@@ -169,6 +170,93 @@ fn the_marker_is_centred_on_the_ship_within_a_pixel_at_both_zooms() {
                 assert_eq!(painted, marker.painted());
                 assert!(painted.x0 < ink.x0 && painted.x1 > ink.x1);
                 assert!(painted.y0 < ink.y0 && painted.y1 > ink.y1);
+            }
+        }
+    }
+}
+
+/// The pixels where `a` and `b` differ, as `(x, y)`, over a picture `w` pixels wide.
+fn differing(a: &[Rgb], b: &[Rgb], w: i32) -> Vec<(i32, i32)> {
+    let w = usize::try_from(w).unwrap_or(1);
+    (0..a.len())
+        .filter(|&i| a[i] != b[i])
+        .map(|i| {
+            (
+                i32::try_from(i % w).unwrap_or(0),
+                i32::try_from(i / w).unwrap_or(0),
+            )
+        })
+        .collect()
+}
+
+/// `ship` made cold by `cold`.
+fn chilled(mut ship: ShipDraw, cold: u16) -> ShipDraw {
+    ship.fx.cold = cold;
+    ship
+}
+
+#[test]
+fn a_cold_ships_body_holds_its_whole_block_of_ice_from_the_first_of_it() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            let warm = plain(&view, rig, Sails::Set, false);
+            let (_, _, hull, _) = paint_with_and_without(k, &warm);
+            let (_, _, mid, _) = paint_with_and_without(k, &chilled(warm.clone(), 128));
+            let (_, _, full, _) = paint_with_and_without(k, &chilled(warm, FULL));
+            let hull = hull.body;
+            assert_eq!(
+                mid.body, full.body,
+                "k={k} {rig:?}: the box grows with the ice"
+            );
+            let b = full.body;
+            // A point stands over each mast and the block is a pixel per step wider each side.
+            assert!(b.y0 <= hull.y0 - 3 * k, "k={k} {rig:?}: {b:?} {hull:?}");
+            assert!(b.x0 <= hull.x0 - k && b.x1 >= hull.x1 + k, "{b:?} {hull:?}");
+            assert!(b.y1 >= hull.y1 + k, "k={k} {rig:?}: {b:?} {hull:?}");
+        }
+    }
+}
+
+#[test]
+fn the_brackets_round_a_cold_ship_clear_the_crystal_and_hold_all_of_it() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            for mirror in [false, true] {
+                let warm = plain(&view, rig, Sails::Set, mirror);
+                let (warm_picture, _, _, w) = paint_with_and_without(k, &warm);
+                for cold in [64, 128, FULL] {
+                    let ship = chilled(warm.clone(), cold);
+                    let (with, _, drawn, _) = paint_with_and_without(k, &ship);
+                    // Everything the ice changed, and the shadow and reflection a ship that no
+                    // longer bobs moves with it; they lie under the crystal's bottom row.
+                    let ice = differing(&with, &warm_picture, w);
+                    assert!(!ice.is_empty());
+                    let marker = Marker::round(drawn.body, k, (4 * k, 4 * k * 37));
+                    let mut canvas = Canvas::new(w, i32::try_from(with.len()).unwrap_or(0) / w);
+                    let blank = canvas.pixels().to_vec();
+                    marker.paint(&mut canvas, Rgb::new(255, 204, 0));
+                    let bars = differing(canvas.pixels(), &blank, w);
+                    for (x, y) in bars {
+                        assert!(
+                            !ice.contains(&(x, y)) || y > drawn.waterline + k,
+                            "k={k} {rig:?} mirror={mirror} cold={cold}: bracket on ice at {x},{y}"
+                        );
+                    }
+                    // The brackets enclose the crystal above the waterline and at its sides.
+                    let above = ice.iter().filter(|p| p.1 <= drawn.waterline + k);
+                    let top = above.clone().map(|p| p.1).min().unwrap_or(0);
+                    let (left, right) = (
+                        above.clone().map(|p| p.0).min().unwrap_or(0),
+                        above.map(|p| p.0).max().unwrap_or(0),
+                    );
+                    let inner = marker.outer;
+                    assert!(
+                        top > inner.y0 && left > inner.x0 && right < inner.x1,
+                        "k={k} {rig:?} cold={cold}: ice {left}..{right} top {top} in {inner:?}"
+                    );
+                }
             }
         }
     }

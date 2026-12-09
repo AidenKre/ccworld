@@ -99,6 +99,7 @@ fn view(ids: &[(&str, Activity)]) -> FleetView {
             usage_share_pct: None,
             hooks_seen: true,
             compaction: None,
+            cache: None,
         })
         .collect();
     FleetView {
