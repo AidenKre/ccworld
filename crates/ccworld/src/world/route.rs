@@ -349,6 +349,19 @@ impl SeaGrid {
     }
 }
 
+/// Whether the grid of `view` takes the world point for open water: the point itself and the
+/// centre of the cell nearest it are clear for a hull. Equal to `SeaGrid::for_view(view).open`
+/// for a point on the grid, without building the grid.
+pub fn open_at(view: &View, x: Fx, y: Fx) -> bool {
+    let y0 = view.to_world(0, view.hz + 2).1;
+    let near = |v: Fx| (v + CELL / 2).div_euclid(CELL);
+    let centre = (
+        lattice(-168, false) + near(x - lattice(-168, false)) * CELL,
+        y0 + near(y - y0) * CELL,
+    );
+    clear(x, y) && clear(centre.0, centre.1)
+}
+
 /// Whether a ship can lie with its waterline's middle at the point: no land along the hull
 /// or just above and below it, and `CLEARANCE` from every one of the `works`.
 fn clear(x: Fx, y: Fx) -> bool {

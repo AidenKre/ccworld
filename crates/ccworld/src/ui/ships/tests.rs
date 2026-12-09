@@ -389,9 +389,9 @@ fn a_resize_puts_working_ships_in_their_spread_slots_at_once_without_sailing() {
     let found = ship_draws(&v, &mut harbour, SETTLED + 400);
     assert_eq!(harbour.motion.underway(), 0, "nothing sails on a resize");
     assert_eq!(found.ghosts.len(), 0);
-    let spread = Spread::of(&big);
+    let slots = crate::world::layout::fishing_slots(&big);
     for (i, (p, before)) in found.placed.iter().zip(&small).enumerate() {
-        let slot = crate::world::layout::slot_at(Area::Fishing, i, &spread);
+        let slot = slots[i];
         assert_eq!(
             (p.draw.x, p.draw.y),
             (slot.x, slot.y),

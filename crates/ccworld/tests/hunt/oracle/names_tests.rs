@@ -133,7 +133,9 @@ fn a_start_is_the_arrival_of_a_ship_only_when_nobody_was_there() {
     assert_eq!(o.ships_moved(&Step::Clear { slot: 0 }), 2);
     assert_eq!(o.ships_moved(&Step::Clear { slot: 1 }), 0);
     assert_eq!(o.ships_moved(&Step::Restart), 0);
-    // A resize snaps every ship to its place: none sails (record 0055).
+    // A resize sails nobody (record 0055). The oracle only counts ships that come or go, so this
+    // pins that count at 0; that the ships really snap is tested in `world/motion/resize_tests.rs`,
+    // where the motion can be asked how many ships are underway after a resize.
     assert_eq!(o.ships_moved(&Step::Resize(204, 60)), 0);
     assert_eq!(o.ships_moved(&Step::Resize(136, 40)), 0);
 }

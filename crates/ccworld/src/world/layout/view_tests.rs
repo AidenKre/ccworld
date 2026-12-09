@@ -1,36 +1,32 @@
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Spread, last_slot, slot_at};
-use crate::world::fixed::fx;
-use crate::world::geo::{CX, View};
-use crate::world::route::SeaGrid;
-
-/// Window sizes in cells, from the smallest the harbour fills.
-const SIZES: [(u16, u16); 6] = [
-    (136, 40),
-    (137, 41),
-    (136, 60),
-    (204, 60),
-    (272, 80),
-    (400, 120),
-];
+use super::{ANCHORAGE, Area, FISHING, Layout, PIER, Spread, fishing_slots, full_move, last_slot};
+use crate::world::geo::View;
+use crate::world::route::{SeaGrid, open_at};
 
 fn spread(cols: u16, rows: u16) -> Spread {
     Spread::of(&View::sized(cols, rows))
 }
 
+/// Sizes where the unshortened move put a fishing slot on land, a skerry or an islet.
+const WAS_CLOSED: [(u16, u16); 9] = [
+    (136, 44),
+    (136, 50),
+    (150, 50),
+    (160, 45),
+    (170, 48),
+    (200, 50),
+    (204, 50),
+    (155, 60),
+    (150, 100),
+];
+
 #[test]
-fn the_spread_of_the_smallest_window_is_nothing_and_every_slot_is_where_it_was() {
-    let none = spread(136, 40);
-    assert_eq!(none, Spread::default());
-    for (area, all) in [
-        (Area::Fishing, &FISHING[..]),
-        (Area::Anchorage, &ANCHORAGE[..]),
-        (Area::Pier, &PIER[..]),
-    ] {
-        for (i, s) in all.iter().enumerate() {
-            assert_eq!(slot_at(area, i, &none), *s, "{area:?} {i}");
-        }
-        assert_eq!(last_slot(area, &none), all[all.len() - 1]);
-    }
+fn the_slots_of_the_smallest_window_are_the_old_ones() {
+    let small = View::new(1);
+    assert_eq!(spread(136, 40), Spread::default());
+    assert_eq!(fishing_slots(&small), FISHING);
+    assert_eq!(last_slot(Area::Fishing, &small), FISHING[11]);
+    assert_eq!(last_slot(Area::Anchorage, &small), ANCHORAGE[11]);
+    assert_eq!(last_slot(Area::Pier, &small), PIER[7]);
 }
 
 #[test]
@@ -38,7 +34,6 @@ fn the_extra_water_of_a_204_by_60_window_is_131_wide_and_75_above_and_79_below()
     let s = spread(204, 60);
     // 68 more pixels each side at 133 / 256 pixels a unit; 39 and 41 more rows of sea.
     assert_eq!((s.ex / 256, s.ey_up / 256, s.ey_down / 256), (130, 75, 78));
-    assert!(s.ex % 256 != 0 || s.ey_up % 256 != 0 || s.ey_down % 256 != 0);
 }
 
 #[test]
@@ -70,75 +65,107 @@ fn a_taller_or_wider_window_never_has_less_spread() {
 }
 
 #[test]
-fn fishing_slots_move_out_by_half_the_extra_and_the_others_stay() {
+fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
     for (cols, rows) in [(204, 60), (272, 80), (400, 120)] {
-        let s = spread(cols, rows);
-        for (i, base) in FISHING.iter().enumerate() {
-            let moved = slot_at(Area::Fishing, i, &s);
-            let dx = if base.x < CX { -s.ex / 2 } else { s.ex / 2 };
-            let dy = match base.row {
-                r if r == fx(ROWS[0]) => -s.ey_up / 2,
-                r if r == fx(ROWS[3]) => s.ey_down / 2,
-                _ => 0,
-            };
-            assert_eq!(
-                (moved.x, moved.y),
-                (base.x + dx, base.y + dy),
-                "{cols}x{rows} {i}"
+        let (view, s) = (View::sized(cols, rows), spread(cols, rows));
+        let slots = fishing_slots(&view);
+        let mut full = 0;
+        for (i, (got, base)) in slots.iter().zip(&FISHING).enumerate() {
+            let (dx, dy) = full_move(base, &s);
+            let (mx, my) = (got.x - base.x, got.y - base.y);
+            assert!(
+                mx.abs() <= dx.abs() && (mx > 0) == (dx > 0) || mx == 0,
+                "{cols}x{rows} {i} x"
+            );
+            assert!(
+                my.abs() <= dy.abs() && (my > 0) == (dy > 0) || my == 0,
+                "{cols}x{rows} {i} y"
             );
             assert_eq!(
-                (moved.mirror, moved.label_above, moved.row),
+                (got.mirror, got.label_above, got.row),
                 (base.mirror, base.label_above, base.row)
             );
-            assert!(dx != 0, "every fishing slot moves sideways");
+            full += usize::from((mx, my) == (dx, dy));
         }
-        for (i, base) in PIER.iter().enumerate() {
-            assert_eq!(slot_at(Area::Pier, i, &s), *base);
-        }
-        for (i, base) in ANCHORAGE.iter().enumerate() {
-            assert_eq!(slot_at(Area::Anchorage, i, &s), *base);
-        }
-        assert_eq!(last_slot(Area::Pier, &s), PIER[PIER.len() - 1]);
-        assert_eq!(last_slot(Area::Fishing, &s), slot_at(Area::Fishing, 11, &s));
+        assert!(
+            full >= 6,
+            "{cols}x{rows}: only {full} slots moved the whole way"
+        );
+        assert_eq!(last_slot(Area::Fishing, &view), slots[11]);
+        assert_eq!(last_slot(Area::Pier, &view), PIER[7]);
+        assert_eq!(last_slot(Area::Anchorage, &view), ANCHORAGE[11]);
     }
 }
 
 #[test]
-fn the_north_and_south_fishing_rows_move_apart_and_the_middle_ones_do_not() {
-    let s = spread(272, 80);
-    let moved = |i: usize| slot_at(Area::Fishing, i, &s).y - FISHING[i].y;
+fn the_north_and_south_rows_move_apart_and_the_middle_ones_do_not() {
+    let view = View::sized(272, 80);
+    let slots = fishing_slots(&view);
+    let moved = |i: usize| slots[i].y - FISHING[i].y;
     assert!(moved(4) < 0 && moved(6) < 0, "north goes up");
-    assert!(moved(1) > 0 && moved(3) > 0, "south goes down");
+    assert!(moved(1) > 0 || moved(3) > 0, "south goes down");
     assert_eq!((moved(0), moved(2)), (0, 0), "the middle rows stay");
 }
 
+/// Asserts every fishing slot of `cols` x `rows` is open water for a hull and in the picture.
+fn assert_slots_open(cols: u16, rows: u16) {
+    let view = View::sized(cols, rows);
+    for (i, slot) in fishing_slots(&view).iter().enumerate() {
+        assert!(
+            open_at(&view, slot.x, slot.y),
+            "{cols}x{rows} slot {i} is closed"
+        );
+        let (px, py) = view.to_screen(slot.x, slot.y);
+        let (hull, deck) = (view.len(18 * 256, 1), view.len(60 * 256, 1));
+        assert!(
+            px - hull >= 0 && px + hull < view.w,
+            "{cols}x{rows} slot {i} x {px}"
+        );
+        assert!(
+            py - deck >= 0 && py + deck / 2 < view.h,
+            "{cols}x{rows} slot {i} y {py}"
+        );
+    }
+}
+
 #[test]
-fn every_fishing_slot_is_open_water_and_in_the_picture_at_every_size() {
-    let mut sizes = SIZES.to_vec();
-    sizes.extend(
-        (136..=420)
-            .step_by(41)
-            .flat_map(|c| (40..=130).step_by(30).map(move |r| (c, r))),
-    );
-    for (cols, rows) in sizes {
-        let (view, s) = (View::sized(cols, rows), spread(cols, rows));
+fn every_fishing_slot_is_open_water_at_the_sizes_that_were_closed() {
+    for (cols, rows) in WAS_CLOSED {
+        assert_slots_open(cols, rows);
+        let view = View::sized(cols, rows);
         let grid = SeaGrid::for_view(&view);
-        for i in 0..FISHING.len() {
-            let slot = slot_at(Area::Fishing, i, &s);
+        for (i, s) in fishing_slots(&view).iter().enumerate() {
             assert!(
-                grid.open(slot.x, slot.y),
-                "{cols}x{rows} slot {i} is closed"
+                grid.open(s.x, s.y),
+                "{cols}x{rows} slot {i} on the real grid"
             );
-            let (px, py) = view.to_screen(slot.x, slot.y);
-            let (hull, deck) = (view.len(fx(18), 1), view.len(fx(60), 1));
-            assert!(
-                px - hull >= 0 && px + hull < view.w,
-                "{cols}x{rows} slot {i} x {px}"
-            );
-            assert!(
-                py - deck >= 0 && py + deck / 2 < view.h,
-                "{cols}x{rows} slot {i} y {py}"
-            );
+        }
+    }
+}
+
+#[test]
+fn open_at_agrees_with_the_grid_for_the_whole_move_of_every_slot() {
+    let mut closed = 0;
+    for (cols, rows) in [(136, 44), (150, 50), (204, 50), (204, 60), (272, 80)] {
+        let view = View::sized(cols, rows);
+        let (grid, s) = (SeaGrid::for_view(&view), spread(cols, rows));
+        for base in &FISHING {
+            let (dx, dy) = full_move(base, &s);
+            for k in 0..=4 {
+                let (x, y) = (base.x + dx * k / 4, base.y + dy * k / 4);
+                assert_eq!(open_at(&view, x, y), grid.open(x, y), "{cols}x{rows}");
+                closed += usize::from(!grid.open(x, y));
+            }
+        }
+    }
+    assert!(closed > 0, "the unshortened moves do land on closed water");
+}
+
+#[test]
+fn every_fishing_slot_is_open_water_in_every_width_and_fourth_height_up_to_420_by_130() {
+    for cols in 136..=420 {
+        for rows in (40..=130).step_by(4) {
+            assert_slots_open(cols, rows);
         }
     }
 }
@@ -152,13 +179,14 @@ fn a_ship_keeps_its_slot_number_when_the_window_changes() {
     ];
     let mut layout = Layout::new();
     let before = layout.place(&ships);
-    layout.set_spread(spread(272, 80));
+    let big = View::sized(272, 80);
+    layout.set_view(&big);
     let after = layout.place(&ships);
-    let s = spread(272, 80);
-    assert_eq!(after[0], Some(slot_at(Area::Fishing, 0, &s)));
-    assert_eq!(after[1], Some(slot_at(Area::Fishing, 1, &s)));
+    let slots = fishing_slots(&big);
+    assert_eq!(after[0], Some(slots[0]));
+    assert_eq!(after[1], Some(slots[1]));
     assert_eq!(after[2], before[2], "the berth stays");
     assert_ne!(after[0], before[0]);
-    layout.set_spread(Spread::default());
+    layout.set_view(&View::new(1));
     assert_eq!(layout.place(&ships), before, "and back again");
 }

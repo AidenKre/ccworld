@@ -15,7 +15,7 @@ use crate::world::dory::Crews;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
-use crate::world::layout::{Area, Layout, Spread};
+use crate::world::layout::{Area, Layout};
 use crate::world::motion::Motion;
 use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, ShipLook};
 
@@ -104,7 +104,7 @@ impl Harbour {
     /// Tells the harbour the view its ships are drawn in: the fishing slots lie out as far as
     /// the view's extra water allows, and a changed view snaps every ship to its slot.
     pub fn resize(&mut self, view: &View) {
-        self.layout.set_spread(Spread::of(view));
+        self.layout.set_view(view);
         self.motion.resize(view);
     }
 }

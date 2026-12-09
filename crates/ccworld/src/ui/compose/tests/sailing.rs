@@ -10,7 +10,7 @@ use crate::world::ship::ShipLook;
 
 /// The ships of `v` placed at `t_ms` and moved along their voyages, then the ghosts, as the
 /// composer draws them.
-fn sailed(h: &mut Harbour, v: &FleetView, t_ms: u64) -> (Vec<Placed>, Vec<ShipDraw>) {
+pub(super) fn sailed(h: &mut Harbour, v: &FleetView, t_ms: u64) -> (Vec<Placed>, Vec<ShipDraw>) {
     let Drawn { placed, ghosts } = ship_draws(v, h, t_ms);
     let sprites = placed
         .iter()
@@ -22,7 +22,7 @@ fn sailed(h: &mut Harbour, v: &FleetView, t_ms: u64) -> (Vec<Placed>, Vec<ShipDr
 
 /// A harbour that has seen `v` at each of `WARM_UP` and at `T0`, as `warmed` and one
 /// compose at `T0` leave the composer's.
-fn warm_harbour(v: &FleetView) -> Harbour {
+pub(super) fn warm_harbour(v: &FleetView) -> Harbour {
     let mut h = Harbour::default();
     for t in WARM_UP.into_iter().chain([T0]) {
         sailed(&mut h, v, t);

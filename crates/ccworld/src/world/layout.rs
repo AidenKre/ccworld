@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::fixed::{Fx, fx};
 use super::geo::{CX, View};
+use super::route::open_at;
 
 /// Where a ship lies, by what it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -139,27 +140,40 @@ impl Spread {
     }
 }
 
-/// Slot `number` of `area` with `spread` applied: a fishing slot left of the island moves left
-/// by half of `ex` and one right of it right by as much; one in the north row moves up by half
-/// of `ey_up`, one in the south row down by half of `ey_down`. Berths and the anchorage stay.
-pub(crate) fn slot_at(area: Area, number: usize, spread: &Spread) -> Slot {
-    let s = slots(area)[number];
-    if area != Area::Fishing {
-        return s;
-    }
+/// The most a fishing slot moves with `spread`: out by half of `ex`, and a north or south one
+/// up or down by half of `ey_up` or `ey_down`; the middle rows do not move vertically.
+fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
     let dx = spread.ex / 2;
-    let dy = if s.row == fx(ROWS[0]) {
+    let dy = if slot.row == fx(ROWS[0]) {
         -spread.ey_up / 2
-    } else if s.row == fx(ROWS[3]) {
+    } else if slot.row == fx(ROWS[3]) {
         spread.ey_down / 2
     } else {
         0
     };
-    Slot {
-        x: if s.x < CX { s.x - dx } else { s.x + dx },
-        y: s.y + dy,
-        ..s
-    }
+    (if slot.x < CX { -dx } else { dx }, dy)
+}
+
+/// How many equal parts a move is cut into when it has to be shortened.
+const MOVE_PARTS: i32 = 16;
+
+/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` says, or, if
+/// that lands the hull on land, a skerry, an islet or the works (`route::open_at`), as far
+/// along the same move as the last sixteenth that is open water. At 136 x 40 they are
+/// `FISHING`. A slot keeps its number, mirror, label side and row.
+#[must_use]
+pub fn fishing_slots(view: &View) -> [Slot; 12] {
+    let spread = Spread::of(view);
+    FISHING.map(|base| {
+        let (dx, dy) = full_move(&base, &spread);
+        let at = |k: i32| (base.x + dx * k / MOVE_PARTS, base.y + dy * k / MOVE_PARTS);
+        let k = (0..=MOVE_PARTS)
+            .rev()
+            .find(|&k| open_at(view, at(k).0, at(k).1))
+            .unwrap_or(0);
+        let (x, y) = at(k);
+        Slot { x, y, ..base }
+    })
 }
 
 /// The slots of one area in the 136 x 40 view.
@@ -171,20 +185,36 @@ fn slots(area: Area) -> &'static [Slot] {
     }
 }
 
-/// The last slot of `area` with `spread` applied, where a ship of that area with no slot is
-/// taken to stand.
+/// The last slot of `area` in `view`, where a ship of that area with no slot is taken to
+/// stand.
 #[must_use]
-pub fn last_slot(area: Area, spread: &Spread) -> Slot {
-    slot_at(area, slots(area).len() - 1, spread)
+pub fn last_slot(area: Area, view: &View) -> Slot {
+    let all = match area {
+        Area::Fishing => fishing_slots(view).to_vec(),
+        other => slots(other).to_vec(),
+    };
+    all[all.len() - 1]
 }
 
 /// Which ship holds which slot.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Layout {
     /// The area each known id is in, and the number of the slot it holds there.
     held: BTreeMap<String, (Area, usize)>,
-    /// How far the fishing slots lie out, for the window the ships are drawn in.
-    spread: Spread,
+    /// The view the fishing slots were made for, if any.
+    view: Option<View>,
+    /// The fishing slots of that view.
+    fishing: [Slot; 12],
+}
+
+impl Default for Layout {
+    fn default() -> Layout {
+        Layout {
+            held: BTreeMap::new(),
+            view: None,
+            fishing: FISHING,
+        }
+    }
 }
 
 impl Layout {
@@ -193,10 +223,14 @@ impl Layout {
         Layout::default()
     }
 
-    /// Sets how far the fishing slots lie out; a ship keeps its number, so it keeps its place
-    /// in the row and only its slot's position changes.
-    pub fn set_spread(&mut self, spread: Spread) {
-        self.spread = spread;
+    /// Sets the view the ships are drawn in, which decides where the fishing slots lie; a
+    /// ship keeps its number, so it keeps its place in the row and only its slot's position
+    /// changes. The same view changes nothing.
+    pub fn set_view(&mut self, view: &View) {
+        if self.view != Some(*view) {
+            self.view = Some(*view);
+            self.fishing = fishing_slots(view);
+        }
     }
 
     /// Slots for `ships` (id and wanted area), in the same order. `None` keeps the held area,
@@ -229,8 +263,16 @@ impl Layout {
         }
         wanted
             .iter()
-            .map(|&(id, _)| self.held.get(id).map(|&(a, i)| slot_at(a, i, &self.spread)))
+            .map(|&(id, _)| self.held.get(id).map(|&(a, i)| self.slot(a, i)))
             .collect()
+    }
+
+    /// Slot `number` of `area` in the current view.
+    fn slot(&self, area: Area, number: usize) -> Slot {
+        match area {
+            Area::Fishing => self.fishing[number],
+            other => slots(other)[number],
+        }
     }
 
     /// The numbers held in `area`.

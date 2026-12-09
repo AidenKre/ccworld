@@ -14,6 +14,7 @@ mod gap;
 mod ice;
 mod lighthouse;
 mod overlap;
+mod resize;
 mod size;
 mod spacing;
 
