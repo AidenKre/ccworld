@@ -21,6 +21,10 @@ and the frame loop must not pay for any of them while the log is off.
 - Session changes carry the 8-character id and a reason taken from what the poll found (a hook
   event name, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`), never the
   session's name, folder, working directory or any text of an event.
+- One exception to "session changes never carry the folder": the `keeper open` event writes the
+  final component of the keeper's folder, never the path. It is the keeper's own folder, named
+  in ccworld's settings, not a session found by the poll, and the name tells which attempt a
+  line belongs to when a profile points the keeper at another folder.
 - A reason from the outside world (the terminal's refusal, an I/O error) is written by its
   kind (`PermissionDenied`, `failed`), never by its words, which can quote paths and text.
 - A file a reader cannot use is written as the 8 hex digits of a hash of its path, the line's
