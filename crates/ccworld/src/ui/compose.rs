@@ -9,7 +9,7 @@ use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
+use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels_under_way};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
@@ -396,7 +396,8 @@ fn label_grid(
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
-    place_labels(&mut grid, boxes, &labels, cell, chosen);
+    let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
+    place_labels_under_way(&mut grid, boxes, &labels, cell, chosen, &sailing);
     grid
 }
 

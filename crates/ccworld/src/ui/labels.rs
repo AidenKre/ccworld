@@ -240,6 +240,8 @@ struct Fleet<'a> {
     order: Vec<usize>,
     /// The label that is never left out.
     keep: Option<usize>,
+    /// Which ships are under way; a ship past the end is not.
+    sailing: &'a [bool],
 }
 
 impl Fleet<'_> {
@@ -271,7 +273,7 @@ impl Fleet<'_> {
                 (name, clear),
                 (name, over),
             ];
-            let tries = if urgency(segs) < 2 {
+            let tries = if urgency(segs) < 2 || self.sailing.get(i) == Some(&true) {
                 &urgent[..]
             } else {
                 &usual[..]
@@ -307,6 +309,9 @@ impl Fleet<'_> {
 /// shows less of what comes before it, or covers a ship, where it would not with no extras at
 /// all, and is left off first when its own label has no room.
 ///
+/// The label of a ship under way (`sailing`) slides and covers as an urgent one does: it passes
+/// hulls it cannot keep off, and only for the length of its voyage.
+///
 /// The `keep` label is placed first and is never left out: with no free row it overwrites the
 /// one beside its hull. Then come labels in the alert tone, then in danger (each from the middle
 /// of the screen outward), then the others in input order.
@@ -316,6 +321,18 @@ pub fn place_labels(
     labels: &[Vec<Seg>],
     cell: (i32, i32),
     keep: Option<usize>,
+) -> Vec<Option<(u16, u16)>> {
+    place_labels_under_way(grid, boxes, labels, cell, keep, &[])
+}
+
+/// [`place_labels`] for a fleet in which the ships `sailing` marks are under way.
+pub fn place_labels_under_way(
+    grid: &mut TextGrid,
+    boxes: &[LabelBox],
+    labels: &[Vec<Seg>],
+    cell: (i32, i32),
+    keep: Option<usize>,
+    sailing: &[bool],
 ) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
@@ -334,6 +351,7 @@ pub fn place_labels(
         cell,
         order: first.into_iter().chain(rest).collect(),
         keep: first,
+        sailing,
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];
