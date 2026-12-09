@@ -8,6 +8,7 @@ use crate::claude::sessions::{SessionFile, SessionReader, transcript_candidates}
 use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
 use crate::events::reader::EventReader;
 use crate::events::{EventLine, valid_session_id};
+use crate::keeper_adopt;
 use crate::keeper_launch::MARK;
 use crate::model::types::{Snapshot, Usage};
 use crate::paths::Paths;
@@ -83,6 +84,10 @@ pub struct Sources {
     starts: BTreeMap<u32, u64>,
     /// The keeper's last launch, as read with the session directory.
     launch: Option<Launched>,
+    /// The file that names a keeper started outside ccworld, as the settings say.
+    adopt_file: Option<PathBuf>,
+    /// The session id on its first line, as read with the session directory.
+    adopted_id: Option<String>,
     /// Finds process start times.
     probe: Probe,
     /// How many probes in a row failed to run.
@@ -121,6 +126,8 @@ impl Sources {
             alive: BTreeSet::new(),
             starts: BTreeMap::new(),
             launch: None,
+            adopt_file: None,
+            adopted_id: None,
             probe,
             probe_failures: 0,
             cheap_probe,
@@ -132,6 +139,16 @@ impl Sources {
             usage: None,
             hooks_installed: false,
             points: BTreeMap::new(),
+        }
+    }
+
+    /// Names the file whose first line is the id of a keeper started outside ccworld, or none.
+    /// It is read with the session directory, so each refresh sees what it holds then; a new
+    /// name is read at the next poll.
+    pub fn adopt_from(&mut self, file: Option<&Path>) {
+        if self.adopt_file.as_deref() != file {
+            self.adopt_file = file.map(Path::to_path_buf);
+            self.files_at = None;
         }
     }
 
@@ -209,9 +226,15 @@ impl Sources {
         transcripts: BTreeMap<String, TranscriptFacts>,
     ) -> Snapshot {
         let sessions: Vec<SessionFile> = self.live_files().cloned().collect();
+        let adopted = self
+            .adopted_id
+            .as_deref()
+            .and_then(|id| keeper_adopt::pid_of(id, &sessions));
+        let launched = || keeper::keeper_pid(self.launch.as_ref(), &sessions, &self.starts);
         Snapshot {
             now_ms,
-            keeper: keeper::keeper_pid(self.launch.as_ref(), &sessions, &self.starts),
+            keeper: adopted.or_else(launched),
+            adopted: adopted.is_some(),
             sessions,
             events,
             transcripts,
@@ -228,6 +251,10 @@ impl Sources {
         let before: BTreeSet<u32> = self.files.iter().map(|f| f.pid).collect();
         self.files = self.reader.read(&self.paths.sessions_dir());
         self.launch = last_launch(&self.paths.state_dir, MARK);
+        self.adopted_id = self
+            .adopt_file
+            .as_deref()
+            .and_then(keeper_adopt::session_id);
         self.files.iter().any(|f| !before.contains(&f.pid))
     }
 

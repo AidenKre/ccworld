@@ -265,6 +265,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         proc_exists,
         exe: ctx.exe.clone(),
         open_tab: ccworld_term::open_or_focus,
+        focus_tab: ccworld_term::focus_marked,
     };
     let tokens = Worker::new(paths.clone(), ctx.uid, date.clone()).start();
     let app = App::new(AppParts {

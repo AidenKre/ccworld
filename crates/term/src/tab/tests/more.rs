@@ -219,3 +219,43 @@ fn the_last_launch_is_read_with_when_it_was_written() {
     assert_eq!(last_launch(dir.path(), MARK), None, "an empty record");
     assert_eq!(last_launch(dir.path(), "other"), None, "another mark's");
 }
+
+#[test]
+fn a_marked_window_is_focused_whoever_started_it_and_nothing_is_written() {
+    // Not the recorded session, and no record at all.
+    let w = World::new(vec![
+        win(6, 40, &[40], None),
+        win(7, 60, &[60], Some("started elsewhere")),
+    ]);
+    assert_eq!(focus_marked(&w.request()), Ok(Outcome::Focused));
+    assert_eq!(w.commands(), ["ls", "focus-window"]);
+    let focus = w.payload("focus-window");
+    assert_eq!(focus.get("match").and_then(Value::as_str), Some("id:7"));
+    assert!(
+        !w.dir.path().join("mark.tab").exists(),
+        "no record, no lock"
+    );
+}
+
+#[test]
+fn with_no_marked_window_nothing_is_focused_opened_or_closed() {
+    let w = World::new(vec![win(6, 40, &[40], None)]);
+    let got = focus_marked(&w.request());
+    assert_eq!(got, Err(Reason::Unmarked("mark".to_string())));
+    assert_eq!(got.unwrap_err().to_string(), "no tab carries the mark mark");
+    assert_eq!(w.commands(), ["ls"]);
+    assert_eq!(w.window_ids(), [6]);
+}
+
+#[test]
+fn a_terminal_that_cannot_be_commanded_is_no_place_to_focus() {
+    let dir = TempDir::new("tab-none");
+    let env = env(&dir, &[]);
+    let request = TabRequest {
+        env: &env,
+        own_uid: 1,
+        state_dir: dir.path(),
+        mark: MARK,
+    };
+    assert_eq!(focus_marked(&request), Err(Reason::Unsupported));
+}

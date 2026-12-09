@@ -63,6 +63,18 @@ impl TempDir {
     }
 }
 
+/// A process id that existed and was reaped.
+///
+/// # Panics
+///
+/// If `true` cannot be run.
+pub fn gone_pid() -> u32 {
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
+}
+
 impl Drop for TempDir {
     fn drop(&mut self) {
         // Cleanup failing must not fail a test that already passed.
