@@ -54,9 +54,10 @@ const STATE_DIR: &str = "CCWORLD_STATE_DIR";
 const INSTRUCTIONS: &str = "CLAUDE.md";
 
 /// The built-in keeper's skills, which a safe launch hands over with its instructions.
-const SKILLS: [&str; 2] = [
+const SKILLS: [&str; 3] = [
     ".claude/skills/brief/SKILL.md",
     ".claude/skills/relay/SKILL.md",
+    ".claude/skills/usage/SKILL.md",
 ];
 
 /// The most bytes of one such file: it travels as an argument of the launch.

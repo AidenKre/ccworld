@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 mod interface;
 mod more;
+mod skills;
 
 /// A directory directly under `/tmp`, removed on drop. The built-in keeper's notes file may
 /// not lie under `.claude`, and the temp directory of a mutation run does.
@@ -346,12 +347,9 @@ fn a_safe_built_in_keeper_is_told_its_instructions_and_skills() {
     let mode = fs::metadata(&profile.directory).unwrap().mode();
     assert_eq!(mode & 0o777, 0o700);
     let read = |name: &str| fs::read_to_string(profile.directory.join(name)).unwrap();
-    let want = [
-        read("CLAUDE.md"),
-        read(".claude/skills/brief/SKILL.md"),
-        read(".claude/skills/relay/SKILL.md"),
-    ]
-    .join("\n\n");
+    let skill = |name: &str| read(&format!(".claude/skills/{name}/SKILL.md"));
+    let skills = ["brief", "relay", "usage"].map(skill).join("\n\n");
+    let want = format!("{}\n\n{skills}", read("CLAUDE.md"));
     assert_eq!(told(&program), Some(want));
     // No tool or settings source comes with it.
     let after = |flag: &str| {

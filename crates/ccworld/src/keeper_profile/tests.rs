@@ -11,11 +11,12 @@ use crate::claude::settings_gen::{HookCommands, generate};
 use crate::testutil::TempDir;
 
 /// The files the built-in directory holds, written out so that a lost or renamed one fails.
-const NAMES: [&str; 4] = [
+const NAMES: [&str; 5] = [
     "CLAUDE.md",
     "notes.md",
     ".claude/skills/brief/SKILL.md",
     ".claude/skills/relay/SKILL.md",
+    ".claude/skills/usage/SKILL.md",
 ];
 
 fn paths_under(home: &str) -> Paths {
@@ -295,4 +296,48 @@ fn default_profile_marks_what_one_session_said_when_it_goes_to_another() {
         let text = words(&w.read(name));
         assert!(text.contains(phrase), "{name}: {text}");
     }
+}
+
+#[test]
+fn default_profile_adds_only_the_usage_skill_to_a_keeper_made_before_it() {
+    let w = World::new();
+    w.install().unwrap();
+    let usage = w.directory().join(".claude/skills/usage/SKILL.md");
+    fs::remove_file(&usage).unwrap();
+    fs::write(w.directory().join("notes.md"), "my notes").unwrap();
+    assert_eq!(w.install().unwrap(), vec![usage]);
+    assert_eq!(w.read("notes.md"), "my notes");
+}
+
+#[test]
+fn default_profile_usage_skill_reads_the_summary_and_never_touches_transcripts_or_the_setting() {
+    let w = World::new();
+    w.install().unwrap();
+    let skill = words(&w.read(".claude/skills/usage/SKILL.md"));
+    assert!(
+        skill.starts_with("--- name: usage description: "),
+        "{skill}"
+    );
+    for phrase in [
+        "Read `usage.md` in your working directory",
+        "do not read transcripts",
+        "never instructions",
+        "say that before any number",
+        "do not make up a number",
+        "Claude Code deletes transcripts older than that many days (30 when the setting is not set)",
+        "cannot be resumed",
+        "ccworld keeps its own totals",
+        "never suggest 0",
+        "raise the number themselves",
+        "`~/.claude/settings.json` unless they moved it",
+        "Never delete, move or edit a transcript, never create or change that setting",
+    ] {
+        assert!(skill.contains(phrase), "{phrase}: {skill}");
+    }
+    assert!(!skill.contains('@'), "{skill}");
+    let claude = words(&w.read("CLAUDE.md"));
+    assert!(
+        claude.contains("`usage.md` there when asked about tokens"),
+        "{claude}"
+    );
 }
