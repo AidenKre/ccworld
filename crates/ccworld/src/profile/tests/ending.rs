@@ -3,7 +3,6 @@
 //! log's busy-time closure, which it calls on every sample and at the end.
 
 use super::*;
-use ccworld_json::Value;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 

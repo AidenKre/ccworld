@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::testutil::TempDir;
-use ccworld_json::parse;
+use ccworld_json::{Value, parse};
 use ccworld_term::PresentStats;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -29,15 +29,13 @@ fn settings(dir: &TempDir) -> Settings {
     settings
 }
 
-fn lines(path: &Path) -> Vec<ccworld_json::Value> {
+fn lines(path: &Path) -> Vec<Value> {
     let text = fs::read_to_string(path).unwrap();
     text.lines().map(|l| parse(l).unwrap()).collect()
 }
 
-fn kind(line: &ccworld_json::Value) -> &str {
-    line.get("kind")
-        .and_then(ccworld_json::Value::as_str)
-        .unwrap()
+fn kind(line: &Value) -> &str {
+    line.get("kind").and_then(Value::as_str).unwrap()
 }
 
 #[test]

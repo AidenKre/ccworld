@@ -226,7 +226,7 @@ fn no_line_names_a_path_or_holds_text_other_than_the_words_fixed_in_the_program(
     frame(&rig, [1, 2, 3, 4], 5, 6);
     rig.step_at(1);
     rig.sampler.finish();
-    let text = fs::read_to_string(rig.sampler.path()).unwrap();
+    let text = read_text(rig.sampler.path());
     let dir = rig.dir.path().to_string_lossy().into_owned();
     assert!(!text.contains(&dir), "{text}");
     assert!(!text.contains('/'), "{text}");

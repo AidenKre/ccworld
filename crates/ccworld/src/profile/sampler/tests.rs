@@ -15,6 +15,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod memory;
 mod summary;
 
+/// The whole of a file the sampler wrote.
+fn read_text(path: &Path) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
 /// Microseconds each call of the fake clock moves it on, so every timed stretch has a known
 /// length.
 const COST: u64 = 100;
