@@ -74,7 +74,17 @@ The settings screen has three rows: which limit the sea ice follows (auto, 5-hou
 
 The screen also shows [the keeper's profile](#the-profile).
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, and `ccworld bench` measures how long a frame takes to draw. [The debug log](#the-debug-log) has its own commands.
+
+## The debug log
+
+`ccworld --debug` (or `ccworld run --debug`, or `CCWORLD_DEBUG=1`) writes a log for finding out why something went wrong. It is off unless you ask, and costs nothing when off. `CCWORLD_DEBUG=trace` also writes the noisy events. The hook, the status line and the keeper's hooks never start it.
+
+The log is kept on your machine only, in `~/.local/state/ccworld/debug/` (under `$CCWORLD_STATE_DIR` or `$XDG_STATE_HOME` if you set them), one JSON object per line with the time in milliseconds, a level, the part of the app and the event. Each file holds at most 8 MiB and the newest five are kept. A thread of its own writes it, so a slow disk never slows the harbour; if lines pile up faster than they can be written, some are dropped and the count is logged.
+
+What is in it: when ccworld started and stopped and why, the version, window size and directories, and panics with their message (cut to 200 characters, as a panic message can quote what the program was handling) and backtrace. What is never in it: what you typed, prompts, replies, tool input or output, or the names you gave sessions. Session ids are cut to 8 characters, paths show `~` for your home directory, and files are named by a short hash. Check a log before you share it all the same.
+
+`ccworld debug path` prints where the log is and which file is newest. `ccworld debug tail [N]` prints the last N lines (default 50) in a readable form, with control characters shown as `?`.
 
 ## The keeper
 
