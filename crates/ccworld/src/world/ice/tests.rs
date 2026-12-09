@@ -236,10 +236,7 @@ fn the_layer_at_600_is_pinned_at_both_sizes() {
             pasted(&view, &ice_layer(&view, &LandMask::new(&view), 600)).checksum()
         })
         .collect();
-    assert_eq!(
-        sums,
-        [16_120_311_139_838_804_721, 4_982_788_198_040_906_187]
-    );
+    assert_eq!(sums, [6_195_560_655_924_470_607, 8_378_136_551_783_710_303]);
     let view = View::new(1);
     let layer = ice_layer(&view, &LandMask::new(&view), 600);
     assert_eq!(at(&layer, &view, 5, 100), Some(FILL), "pack fill");
@@ -257,5 +254,5 @@ fn the_floes_strewn_by_a_thaw_are_pinned_in_number() {
         let l = thaw_layer(&view, &mask, 300, 900, kept);
         l.iter().filter(|p| p.is_some()).count()
     };
-    assert_eq!([drawn(256), drawn(128), drawn(0)], [8842, 7959, 6929]);
+    assert_eq!([drawn(256), drawn(128), drawn(0)], [8737, 7838, 6783]);
 }

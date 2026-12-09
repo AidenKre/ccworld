@@ -55,10 +55,10 @@ pub(crate) fn entries() -> Vec<Entry> {
         check: &[
             "a ship that stays in its area keeps exactly the same spot in every frame",
             "a ship that changes area jumps straight to a spot in its new area, with no drift",
-            "no ship ever lies in an area it was not sent to",
+            "no ship lies in an area it was not sent to, and one told nothing stays where it was",
             "no two ships share a spot or overlap",
-            "every ship lies on open water, never on the island",
-            "a ship that is not told an area stays where it was",
+            "every ship lies on open water, never on the small island",
+            "the slot dots form four rows, with open water between fishing grounds and the rest",
         ],
         fps: 4,
         scale: 3,

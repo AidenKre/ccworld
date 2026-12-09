@@ -258,7 +258,7 @@ fn checksums_are_pinned() {
     let mask = LandMask::new(&view);
     let mut c = scene(&view, 0);
     paint_skerries(&mut c, &view, &mask);
-    assert_eq!(c.checksum(), 17_955_240_508_428_600_499);
+    assert_eq!(c.checksum(), 896_030_081_733_239_305);
 }
 
 #[test]

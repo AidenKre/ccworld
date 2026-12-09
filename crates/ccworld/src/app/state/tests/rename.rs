@@ -59,7 +59,7 @@ fn escape_closes_the_editor_and_writes_nothing() {
     assert!(!path.exists());
     assert_eq!(ship_name(&app, "b"), "b");
     press(&mut app, &mut term, &[Key::Char('j')]);
-    assert_eq!(app.selection.get(), Some("a"));
+    assert_eq!(app.selection.get(), Some("c"));
 }
 
 #[test]

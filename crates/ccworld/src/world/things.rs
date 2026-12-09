@@ -74,8 +74,8 @@ pub fn paint_things(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) 
     let at = |p: (Fx, Fx)| view.to_screen(p.0, p.1);
     let mut things = vec![
         (at(LIGHT).1, Thing::Light),
-        (view.to_screen(fx(202), fx(89)).1, Thing::Racks),
-        (view.to_screen(fx(127), fx(104)).1, Thing::Hauled),
+        (view.to_screen(fx(187), fx(85)).1, Thing::Racks),
+        (view.to_screen(fx(130), fx(97)).1, Thing::Hauled),
         (at(CHURCH).1, Thing::Church),
     ];
     things.extend(
@@ -362,9 +362,9 @@ fn top(c: &mut Canvas, ctx: &Ctx, (x, mut g): (i32, i32), w3: i32) {
 fn racks(c: &mut Canvas, ctx: &Ctx) {
     let at = |wx, wy| ctx.view.to_screen(fx(wx), fx(wy));
     let rows: Vec<((i32, i32), i32, i32)> = if ctx.fine() {
-        vec![(at(204, 83), 2, 9), (at(202, 89), 2, 9)]
+        vec![(at(188, 81), 2, 9), (at(187, 85), 2, 9)]
     } else {
-        vec![(at(203, 88), 1, 4)]
+        vec![(at(187, 85), 1, 4)]
     };
     for (row, ((x0, yy), step, span)) in (0..).zip(rows) {
         if !ctx.mask.is_land(x0 + span, yy) {
@@ -392,7 +392,7 @@ fn racks(c: &mut Canvas, ctx: &Ctx) {
 
 /// Three boats hauled onto the beach, hulls with snow in them.
 fn hauled_out(c: &mut Canvas, ctx: &Ctx) {
-    for (wx, wy) in [(121, 104), (127, 103), (160, 110)] {
+    for (wx, wy) in [(125, 97), (130, 96), (155, 101)] {
         let (x, y) = ctx.view.to_screen(fx(wx), fx(wy));
         let n = ctx.z(6, 3);
         if ctx.mask.is_land(x, y) {
@@ -405,7 +405,7 @@ fn hauled_out(c: &mut Canvas, ctx: &Ctx) {
 
 /// The red beacon on the south-west islet.
 fn beacon(c: &mut Canvas, ctx: &Ctx) {
-    let (x, y) = ctx.view.to_screen(fx(-44), fx(146));
+    let (x, y) = ctx.view.to_screen(fx(-62), fx(96));
     if !ctx.mask.is_land(x, y) {
         return;
     }
