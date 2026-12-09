@@ -144,18 +144,20 @@ impl History {
     /// The earliest instant with totals, in seconds since the epoch: the start of the first
     /// hour, or of the first local day.
     pub fn earliest_s(&self, offset_at: OffsetAt) -> Option<u64> {
-        self.sessions
+        // The earliest day over all sessions first, so that the time zone is asked about one
+        // day however many sessions there are: each answer may be a spawned `date`.
+        let day = self
+            .sessions
             .values()
-            .flat_map(|session| {
-                let day = session
-                    .days
-                    .keys()
-                    .next()
-                    .map(|&day| day_start(day, offset_at));
-                let hour = session.hours.keys().next().copied();
-                day.into_iter().chain(hour)
-            })
+            .filter_map(|session| session.days.keys().next().copied())
             .min()
+            .map(|day| day_start(day, offset_at));
+        let hour = self
+            .sessions
+            .values()
+            .filter_map(|session| session.hours.keys().next().copied())
+            .min();
+        day.into_iter().chain(hour).min()
     }
 }
 

@@ -177,8 +177,9 @@ history of this size, and is not changed here.
   rows are most output first, then by session id; the total row is the sum of the rows.
 - **How far back.** `covers_from_s` is the history's earliest instant; `short` says the range
   begins before it, never for `all`.
-- **The time zone** is asked a handful of times, however many buckets there are (today, the
-  range's first midnight, the earliest day), since the caller's answer may run `date`.
+- **The time zone** is asked a handful of times, however many buckets or sessions there are
+  (today, the range's first midnight, the earliest day of all sessions: found first, then asked
+  about once), since the caller's answer may run `date`, and on the table's thread.
 - **Where a local day begins** is the first instant the clock reads its midnight, not the
   UTC midnight less the offset at the UTC midnight, which is an hour out on a day the clocks
   change (Sydney, 2026-04-05 and 2026-10-04). The offsets at the two ends of what a midnight
