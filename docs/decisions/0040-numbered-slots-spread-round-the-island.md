@@ -34,7 +34,8 @@ sailed a whole queue for one departure.
 
 - Where the slots do not allow an even split the last numbers lean one way: the pier has three
   berths west and five east, so its eighth ship leaves them two apart; the fishing grounds have
-  eight slots north and four south, so numbers ten to twelve are all north.
+  eight slots north and four south, so the tenth to twelfth ships
+  at sea are all north.
 - The one ship that moves may cross the whole scene, round the island.
 - Ships at sea no longer keep a spot for as long as they stay out.
 - The numbers are not saved: after a restart ships are numbered in the order the first view
