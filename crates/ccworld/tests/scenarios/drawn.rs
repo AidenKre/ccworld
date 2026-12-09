@@ -166,7 +166,7 @@ fn the_spotlight_glides_to_the_next_waiting_ship_and_rests() {
     a.press(Key::Tab);
     a.is_unknown();
     let mut seen = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..12 {
         a.advance(200);
         b.advance(200);
         seen.push(differing(&a, &b));
@@ -174,9 +174,11 @@ fn the_spotlight_glides_to_the_next_waiting_ship_and_rests() {
     for pair in seen[1..5].windows(2) {
         assert_ne!(pair[0], pair[1], "{}", a.brief("the beam stood still", &[]));
     }
+    // The marker's blink repeats every 5 frames, so a beam at rest shows the same picture a
+    // whole blink later.
     assert_eq!(
         seen[6],
-        seen[7],
+        seen[11],
         "{}",
         a.brief("the beam never rested", &[])
     );
