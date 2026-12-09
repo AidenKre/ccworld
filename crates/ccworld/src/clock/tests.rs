@@ -321,3 +321,30 @@ fn wrappers_run_for_real() {
     assert!(system_date(None, &["+%z"]).is_none());
     assert!(now_ms() > 1_764_547_200_000);
 }
+
+#[test]
+fn try_at_remembers_an_answer_and_never_a_failure() {
+    let works = Rc::new(RefCell::new(false));
+    let on = works.clone();
+    let (date, log) = recorder(move |_| (*on.borrow()).then(|| "+0530".to_owned()));
+    let mut offsets = Offsets::new();
+    assert_eq!(offsets.try_at(100, &*date), None);
+    assert_eq!(offsets.try_at(100, &*date), None);
+    // Both forms of `date` were tried, each time.
+    assert_eq!(log.borrow().len(), 4);
+    *works.borrow_mut() = true;
+    assert_eq!(offsets.try_at(100, &*date), Some(19_800));
+    let spent = log.borrow().len();
+    assert_eq!(offsets.try_at(100, &*date), Some(19_800));
+    assert_eq!(log.borrow().len(), spent, "an answer is asked for once");
+}
+
+#[test]
+fn at_still_settles_an_instant_with_the_current_offset_when_date_fails() {
+    let (date, log) = recorder(|_| None);
+    let mut offsets = Offsets::new();
+    assert_eq!(offsets.at(100, 1_000, &*date), 0);
+    let spent = log.borrow().len();
+    assert_eq!(offsets.at(100, 1_000, &*date), 0);
+    assert_eq!(log.borrow().len(), spent);
+}

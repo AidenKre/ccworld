@@ -68,3 +68,90 @@ later the keeper's hook, write the same totals. Nothing of what was said may be 
   next read counts those replies again.
 - A top-up whose reply was read before a restart is lost (a reader resumed mid-file has
   forgotten the reply), a few output tokens at most.
+
+## Addendum: reading the transcripts (#200)
+
+`tokens::ingest` reads, `tokens::worker` runs it on its own thread, and `app/state/tokens.rs`
+takes the result; the file format and the lock above are unchanged.
+
+- **One pass.** List every transcript (`<project>/<session>.jsonl`, and the agent files below
+  `<project>/<session>/subagents`, found from the folders so that a subagent's file whose
+  session file is gone is still read). Take the lock, adopt the file if another writer saved
+  since this one's last load or save (and drop the kept readers, whose places are then ahead
+  of the ledger's), read, fold, save if anything changed, unlock. With no transcripts and no
+  file the pass returns before taking the lock, so nothing, not even `tokens/`, is created.
+- **Budget.** A pass reads at most 8 MiB or 150 ms, files created earliest first, and then the
+  thread sleeps 50 ms; once everything is read it looks every 10 s. Passes that cannot run (the
+  lock is busy, or a pass fails) double the sleep each time up to the 10 s one, and a failed
+  pass after it read still sends what it holds. Oldest first, by creation time and not by the
+  last write: a fork or a resumed session starts as a copy of its original's replies, and a
+  reply is credited to the first file read that holds it, so the original, which live reading
+  also credits, must be read first. The cost is that the recent ranges fill last during the
+  first reading, which takes seconds (the probe below). Where the file system keeps no creation
+  time the last write stands in for it, and a tie goes to the path. A pass always reads at least one
+  line of its first file, so a budget below a line (or a line longer than the budget) still
+  progresses, also for a restarted reader. A snapshot goes to the app when the totals or the
+  progress changed, at most every 2 s.
+- **Not delaying the first frame.** The thread is started from `run_fleet` and the drawing
+  thread only does a `try_iter` on a channel; `bench` does not start it, so the benchmarks in
+  CONSTRAINTS.md are unchanged.
+- **Unchanged files.** A cursor holds the file's length and mtime from the listing, saved only
+  when the file was read to its end, so a file cut off by the budget looks changed at the
+  next listing. A file whose (length, mtime) match is not opened.
+- **Order of forgetting.** Changed files are read first; `forget_missing` runs only after a pass
+  that read every changed file to its end. A copy (fork or resume) made while ccworld was off
+  holds the same ids as its original, and the original's cursor must still be there when the
+  copy is read, or the copy's replies would be counted again. The present set is the listing
+  plus every unlisted cursor path whose stat does not say "not found" (a listed file is not
+  stat-ed again: that would be one stat per transcript at every whole pass): a folder that cannot be entered, a
+  failing disk or an unmounted volume must not make every cursor forgotten and every reply
+  counted again. Files are read in the order they were created, not last written: a fork's
+  original written again after the fork was made still comes first.
+- **Replaced and shortened files.** A different inode, or a length below the saved offset, starts
+  the file over: position, stream state and reader are reset (so its first request is not
+  judged), while its ids stay, so known replies are not counted again.
+- **Kept readers.** A (`Tail`, `ReplyReader`) pair is kept between passes for a file written in
+  the last ten minutes, so a later line of a reply that was counted tops it up. After a
+  restart the pair is rebuilt from the cursor and a top-up is lost, as recorded above.
+- **Unreadable files** count as done, so the progress reaches `Ready`; they are tried again at
+  every listing. A file deleted between listing and reading is skipped.
+- **Names.** The folder comes from the transcript's `cwd`; setting a folder never wipes a name,
+  and an empty name or folder never replaces one.
+- **`date`.** `Offsets::try_at` runs `date` once for each instant it has not cached, and caches
+  only an answer, so a failed `date` is asked again (after 30 s) and never settles an offset. A
+  fold asks about at most 16 instants (`FOLD_LOOKUPS`), oldest first, and stops asking after the
+  first failure: an hour not answered for stays hourly and is folded by a later pass, and
+  nothing is folded by a guessed offset. A zone changes offset at most once in a day, so for a
+  UTC day with more than two hours to place the fold asks about the day's first and last hour and,
+  if they agree, uses that offset for the day (a month is about 60 instants, not 720); a day on
+  which they differ is asked about hour by hour. The worker remembers every answer (cleared at
+  4,096), the cutoff is asked about at the start of its hour, and only hours within two days of
+  the cutoff or older are asked about. The pass asks while it holds the lock, so the limit keeps
+  that to about 16 spawns of 5 ms.
+- **Save cadence.** The whole file is rewritten, so a pass saves at most every 5 s while the
+  transcripts are first read and every 30 s after, plus at the first pass that has anything,
+  when the first reading ends, and when the worker stops (unless another writer saved since,
+  in which case what was held is dropped and read again). What is lost to a crash is read again.
+- **Save errors.** A failed save leaves the totals in memory and is tried again at the next
+  pass; one refused as too large (`FileTooLarge`) is not tried again until files vanish.
+- **Why not `AppParts`.** The worker is started in `run_fleet` and given to the app with
+  `with_tokens`, as the keeper's launcher is, so that the benchmarks, which build `AppParts`
+  themselves, start no thread.
+
+### Measured (2026-12-08, release build, a Mac with other builds running)
+
+A probe outside the repository called one pass at a time, without the 50 ms naps, over a tree
+in a scratch home: 800 session files and 100 agent files, 394 MB, 161,600 replies, half of
+the lines being user lines.
+
+| What | Value |
+|---|---|
+| First pass (8 MiB, 18 files) | 27 to 30 ms, with its save |
+| Whole first reading | 49 passes, 0.93 to 0.97 s of work (about 3.4 s with the naps), longest pass 40 to 56 ms |
+| Idle pass (900 files listed, none opened) | 5.4 to 6.5 ms |
+| Peak resident memory of the probe | 37.4 to 37.9 MB (`/usr/bin/time -l`): the 161,600 ids and cursors, one 8 MiB chunk and its lines |
+| `history.json` | 3.4 MB |
+
+The ids add to the process's resident memory, as flagged when this was planned: ccworld's
+own figure in CONSTRAINTS.md (26.5 MB) will grow by up to the ledger and one chunk for a
+history of this size, and is not changed here.

@@ -99,6 +99,7 @@ impl FxClock {
             error_ms: error_key(s).map(|k| age(st.error, k, t_ms).unwrap_or(OLD_MS)),
             frozen_ms: frozen(s, view)
                 .then(|| age(st.freeze, freeze_key(s), t_ms).unwrap_or(OLD_MS)),
+            cold: 0,
             catch: catch_level(s.tokens_per_sec),
             subagents: s.subagents,
             compacted_ms: s.compaction.and_then(|c| age(st.compaction, c.at_ms, t_ms)),
