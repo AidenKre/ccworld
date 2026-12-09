@@ -136,8 +136,8 @@ pub struct Composer {
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
     encoder: Encoder,
-    /// The lighthouse's cell of the walk in the last frame: its x and the second row, in
-    /// picture pixels; `None` if no picture.
+    /// The lamp's x and the second row, in picture pixels, in the last frame; `None` if no
+    /// picture.
     lamp: Option<(i32, i32)>,
     /// Whether the lighthouse is marked as selected.
     light_selected: bool,
@@ -214,8 +214,8 @@ impl Composer {
         self.unberthed.as_ref()
     }
 
-    /// The lighthouse as the walk keys see it in the last frame: the lamp's x and the row
-    /// beside the tower, in picture pixels; `None` when that frame had no picture.
+    /// The lamp's x and the row beside the tower in the last frame, in picture pixels; `None`
+    /// when that frame had no picture. The walk keys do not use it: the lighthouse is no cell.
     #[must_use]
     pub fn lighthouse(&self) -> Option<(i32, i32)> {
         self.lamp

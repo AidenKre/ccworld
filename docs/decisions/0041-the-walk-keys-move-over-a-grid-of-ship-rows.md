@@ -2,6 +2,7 @@
 
 Date: 2026-12-08
 Status: accepted
+Superseded in part by 0064: the lighthouse is no longer a cell of the second row; a walk key never lands on it.
 
 ## Decision
 

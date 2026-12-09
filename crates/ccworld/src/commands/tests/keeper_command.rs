@@ -2,7 +2,7 @@
 //! quits without opening the directory's rule file, and writes none of the keeper's files, and
 //! the keeper key runs the command, once, as the profile gives it.
 
-use super::keeper::{press_o_until, shows};
+use super::keeper::{open_keeper_until, shows};
 use super::*;
 use crate::testutil::read;
 
@@ -86,7 +86,7 @@ fn the_keeper_key_runs_the_profiles_command_once_and_says_the_keeper_opened() {
             words[0], words[1]
         )
     });
-    let shared = press_o_until(&w, &ANSWERS);
+    let shared = open_keeper_until(&w, &ANSWERS);
     assert!(last_frame_shows(&shared, "keeper opened"));
     let work = fs::canonicalize(w.dir.path().join("agent")).unwrap();
     let want = format!(
@@ -115,7 +115,7 @@ fn the_keeper_key_does_not_run_the_command_while_the_named_keeper_lives() {
     let session = format!(r#"{{"pid":{pid},"sessionId":"mine-1","cwd":"/work/mine"}}"#);
     w.dir
         .write(&format!(".claude/sessions/{pid}.json"), &session);
-    let shared = press_o_until(&w, &ANSWERS);
+    let shared = open_keeper_until(&w, &ANSWERS);
     // No tab can be focused here, so the key says so; it does not start the command.
     assert!(!last_frame_shows(&shared, "keeper opened"));
     assert!(last_frame_shows(&shared, "keeper not opened"));
@@ -126,7 +126,7 @@ fn the_keeper_key_does_not_run_the_command_while_the_named_keeper_lives() {
 #[test]
 fn without_a_command_the_keeper_key_still_asks_for_a_tab() {
     let (w, _start, out) = keeper_world(|_, _| String::new());
-    let shared = press_o_until(&w, &ANSWERS);
+    let shared = open_keeper_until(&w, &ANSWERS);
     let unsupported = format!("keeper not opened: {}", ccworld_term::Reason::Unsupported);
     assert!(last_frame_shows(&shared, &unsupported));
     assert!(!out.exists());
@@ -144,7 +144,7 @@ fn a_command_that_cannot_be_used_is_said_so_and_nothing_is_started() {
         (r#""/srv/start""#, "it is not a list of strings"),
     ] {
         let (w, _start, out) = keeper_world(|_, _| format!(r#","command":{command}"#));
-        let shared = press_o_until(&w, &ANSWERS);
+        let shared = open_keeper_until(&w, &ANSWERS);
         let want = format!("keeper not opened: keeper command in settings is invalid: {why}");
         assert!(last_frame_shows(&shared, &want), "{command}");
         assert!(!w.dir.path().join(".config/ccworld/keeper").exists());
@@ -168,7 +168,7 @@ fn a_command_without_a_dir_is_refused_even_when_the_built_in_directory_exists() 
     // As left by an earlier run of the built-in keeper.
     w.dir
         .write(".config/ccworld/keeper/CLAUDE.md", "built-in notes");
-    let shared = press_o_until(&w, &ANSWERS);
+    let shared = open_keeper_until(&w, &ANSWERS);
     assert!(last_frame_shows(&shared, "directory is ccworld's own"));
     std::thread::sleep(Duration::from_millis(300));
     assert!(!out.exists(), "the command was not run");

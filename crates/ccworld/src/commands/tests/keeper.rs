@@ -79,8 +79,8 @@ fn default_profile_directory_is_what_the_settings_screen_of_a_run_shows() {
     assert!(shown);
 }
 
-/// The scripted terminal, which presses `q` only once a frame says what became of `o`: shows
-/// one of `answers`.
+/// The scripted terminal, which presses `o` and then Enter, and `q` only once a frame says what
+/// became of them: shows one of `answers`.
 #[derive(Clone)]
 struct Waits {
     shared: Shared,
@@ -124,10 +124,10 @@ impl Terminal for Waits {
             return vec![Input::Key(Key::Char('q'))];
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
-        if polls == 2 {
-            vec![Input::Key(Key::Char('o'))]
-        } else {
-            vec![]
+        match polls {
+            2 => vec![Input::Key(Key::Char('o'))],
+            3 => vec![Input::Key(Key::Enter)],
+            _ => vec![],
         }
     }
 
@@ -156,9 +156,9 @@ impl Terminal for Waits {
     }
 }
 
-/// A run of the fleet in which `o` is pressed once and the run ends when a frame shows one of
+/// A run of the fleet in which `o` and then Enter are pressed once and the run ends when a frame shows one of
 /// `answers`; returns the terminal, with every frame drawn.
-pub(super) fn press_o_until(w: &World, answers: &[&str]) -> Shared {
+pub(super) fn open_keeper_until(w: &World, answers: &[&str]) -> Shared {
     let waits = Waits {
         shared: script(vec![]),
         polls: Rc::default(),
@@ -197,7 +197,7 @@ pub(super) fn press_o_until(w: &World, answers: &[&str]) -> Shared {
 fn the_keeper_key_in_a_run_of_the_fleet_says_why_it_cannot_open_a_tab_here() {
     let w = World::new();
     let want = format!("keeper not opened: {}", ccworld_term::Reason::Unsupported);
-    let shared = press_o_until(&w, &[&want]);
+    let shared = open_keeper_until(&w, &[&want]);
     let term = shared.term.borrow();
     assert!(term.frames.last().is_some_and(|f| shows(f, &want)));
 }

@@ -282,12 +282,9 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            // No lamp means no frame yet, so there is nothing to walk over.
-            if let Some(lamp) = self.composer.lighthouse() {
-                let ships = self.composer.berths();
-                self.selection
-                    .walk(dir, ships, self.composer.unberthed(), lamp);
-            }
+            let ships = self.composer.berths();
+            self.selection
+                .step_dir(dir, ships, self.composer.unberthed());
             return;
         }
         self.selection.forget_column();
@@ -298,8 +295,7 @@ impl App {
                 let view = self.fleet.view(now_ms);
                 self.selection.step_queue(key == Key::Tab, &view);
             }
-            Key::Char('L') => self.selection.toggle_lighthouse(),
-            Key::Char('o') => self.open_keeper(now_ms),
+            Key::Char('o') => self.selection.toggle_lighthouse(),
             Key::Enter if self.selection.on_lighthouse() => self.open_keeper(now_ms),
             Key::Enter => {
                 if let Some(id) = selected

@@ -10,8 +10,8 @@ use ccworld_term::tty::LEAVE;
 
 use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
 
-/// What the walking stories can select: three ships and the lighthouse.
-const NAMES: [&str; 4] = ["harbour", "lantern", "anchorage", "lighthouse"];
+/// What the walking stories can select: three ships.
+const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
 
 /// A world with `lantern` idle and the other two working, ten seconds in, `lantern` selected.
 fn three() -> World {
@@ -84,21 +84,14 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the cell of the grid that way, going round at the edges.
-/// `lantern` is alone in the first row, the lighthouse and `anchorage` (east) share the second,
-/// and `harbour` is alone in the last, west; rows are (from, right, left, up, down).
+/// The lighthouse is no cell. `lantern` is alone in the first row, `anchorage` alone in the
+/// second and `harbour` alone in the last; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        ("lantern", "lantern", "lantern", "harbour", "lighthouse"),
-        (
-            "anchorage",
-            "lighthouse",
-            "lighthouse",
-            "lantern",
-            "harbour",
-        ),
-        ("harbour", "harbour", "harbour", "lighthouse", "lantern"),
-        ("lighthouse", "anchorage", "anchorage", "lantern", "harbour"),
+        ("lantern", "lantern", "lantern", "harbour", "anchorage"),
+        ("anchorage", "anchorage", "anchorage", "lantern", "harbour"),
+        ("harbour", "harbour", "harbour", "anchorage", "lantern"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");
@@ -106,6 +99,30 @@ fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
         assert_eq!(from(name, Key::Up), up, "up from {name}");
         assert_eq!(from(name, Key::Down), down, "down from {name}");
     }
+}
+
+/// `o` selects the lighthouse and the panel names it; a walk key leaves it for the ship that was
+/// selected and moves from there; `o` again goes back to that ship; `L` does nothing.
+#[test]
+fn o_selects_the_lighthouse_and_a_walk_key_or_o_leaves_it() {
+    let mut w = three();
+    let at = chosen(&w);
+    for key in [Key::Char('L'), Key::Char('o')] {
+        w.press(key);
+        w.advance(400);
+    }
+    w.sees(PANEL_ROW, "lighthouse");
+    w.press(Key::Char('L'));
+    w.advance(400);
+    w.sees(PANEL_ROW, "lighthouse");
+    w.press(Key::Char('o'));
+    w.advance(400);
+    assert_eq!(chosen(&w), at);
+    let moved = from(at, Key::Down);
+    w.press(Key::Char('o'));
+    w.press(Key::Char('j'));
+    w.advance(400);
+    assert_eq!(chosen(&w), moved, "j from the lighthouse moves from {at}");
 }
 
 /// R40: with one ship the arrows and letters change nothing, and no window is asked for.
