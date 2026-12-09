@@ -21,7 +21,7 @@ fn notices_sit_flush_right_cleaned_and_joined() {
     // The escape goes and its printable tail stays, so the notice cannot drive the terminal.
     let want = format!("remote control is off[0m · {NO_HOOKS}");
     assert!(row.ends_with(&format!("{want}.")), "{row}");
-    assert_eq!(grid.get(COLS - 2, 0).map(|c| c.1), Some(Tone::Alert));
+    assert_eq!(grid.get(MIN_COLS - 2, 0).map(|c| c.1), Some(Tone::Alert));
     assert!(
         row.contains("usage unknown · 0 sessions · 0 t/s · 0 need you...."),
         "{row}"
@@ -61,7 +61,7 @@ fn row_of(v: &FleetView, cols: u16, rows: u16, notices: &[String]) -> String {
 fn the_no_hooks_notice_is_whole_beside_the_widest_bar() {
     let v = widest_bar();
     let bar = text(&top_bar(&v, NOW_MS, &utc));
-    for (cols, rows) in [(COLS, ROWS), (2 * COLS, 2 * ROWS)] {
+    for (cols, rows) in [(MIN_COLS, MIN_ROWS), (2 * MIN_COLS, 2 * MIN_ROWS)] {
         let row = row_of(&v, cols, rows, &[NO_HOOKS.to_string()]);
         assert!(row.starts_with(&format!(".{bar}")), "{row}");
         assert!(row.ends_with(&format!("{NO_HOOKS}.")), "{row}");
@@ -94,7 +94,7 @@ fn a_notice_with_too_little_room_is_dropped_whole() {
     // notice keeps 3 blank columns from the bar, then needs MIN_NOTICE_COLS.
     let (padding, gap) = (2, 3);
     let cols = u16::try_from(bar.chars().count()).unwrap() + padding + gap + MIN_NOTICE_COLS - 1;
-    let row = row_of(&v, cols, ROWS, &[NO_HOOKS.to_string()]);
+    let row = row_of(&v, cols, MIN_ROWS, &[NO_HOOKS.to_string()]);
     assert!(row.starts_with(&format!(".{bar}")), "{row}");
     assert!(!row.contains("no hooks"), "{row}");
     assert!(!row.contains('…'), "{row}");

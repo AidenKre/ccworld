@@ -6,7 +6,7 @@
 use ccworld_term::{Cell, Frame, Style};
 
 use super::{Entry, Rgb, RgbFrame, raster};
-use crate::ui::labels::{COLS, COVERED, LabelBox, ROWS, TextGrid, corners, place_labels};
+use crate::ui::labels::{COVERED, LabelBox, MIN_COLS, MIN_ROWS, TextGrid, corners, place_labels};
 use crate::ui::text::{Seg, Tone};
 
 /// One label cell in picture pixels, as the real screen uses at its smallest scale.
@@ -113,7 +113,7 @@ fn picture(grid: &TextGrid, hulls: &[i32]) -> RgbFrame {
             bold: false,
         },
     };
-    let mut frame = Frame::new(COLS, ROWS, sea);
+    let mut frame = Frame::new(MIN_COLS, MIN_ROWS, sea);
     let hull = Cell::Glyph {
         ch: ' ',
         style: Style {
@@ -179,7 +179,7 @@ fn plan_limit_frames() -> Vec<RgbFrame> {
             (" limit · resets 13:05".to_string(), Tone::Quiet),
         ]
     });
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     place_labels(&mut grid, &boxes, &labels, CELL, None);
     vec![picture(&grid, &cols); LIMIT_FRAMES]
 }
@@ -195,7 +195,7 @@ fn crowd_frames() -> Vec<RgbFrame> {
         ];
         crewed(blocked, "3 agents")
     });
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     place_labels(&mut grid, &boxes, &labels, CELL, None);
     vec![picture(&grid, &cols); CROWD_FRAMES]
 }
@@ -214,7 +214,7 @@ fn overlap_frames() -> Vec<RgbFrame> {
                 label("beta", "done 3m"),
                 label("gamma", "idle"),
             ];
-            let mut grid = TextGrid::new(COLS, ROWS);
+            let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
             place_labels(&mut grid, &boxes, &labels, CELL, None);
             picture(&grid, &cols)
         })
@@ -233,7 +233,7 @@ fn selection_frames() -> Vec<RgbFrame> {
     ];
     (0..cols.len() * SELECTION_HOLD)
         .map(|i| {
-            let mut grid = TextGrid::new(COLS, ROWS);
+            let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
             place_labels(&mut grid, &boxes, &labels, CELL, None);
             corners(&mut grid, &boxes[i / SELECTION_HOLD], CELL);
             picture(&grid, &cols)
@@ -245,8 +245,8 @@ fn selection_frames() -> Vec<RgbFrame> {
 mod tests {
     use super::super::{Rgb, RgbFrame};
     use super::{
-        COLS, HULL, ROWS, SEA, TextGrid, entries, overlap_frames, picture, selection_frames,
-        tone_rgb,
+        HULL, MIN_COLS, MIN_ROWS, SEA, TextGrid, entries, overlap_frames, picture,
+        selection_frames, tone_rgb,
     };
     use crate::ui::text::Tone;
 
@@ -299,7 +299,7 @@ mod tests {
         let last = overlap_frames().pop().expect("frames");
         let ink = |f: &RgbFrame, tone| f.px.iter().filter(|&&p| p == tone_rgb(tone)).count();
         // One reason and one count on their own, to count their pixels.
-        let mut grid = TextGrid::new(COLS, ROWS);
+        let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
         let one = [
             (" permission 2m".to_string(), Tone::Alert),
             ("3 agents".to_string(), Tone::Text),

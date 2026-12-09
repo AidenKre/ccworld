@@ -43,7 +43,7 @@ fn limited_ships_in_the_anchorage_keep_their_labels_apart() {
                 .iter()
                 .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
                 .collect();
-            let mut g = TextGrid::new(COLS, ROWS);
+            let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
             let at = place_labels(&mut g, &boxes, &labels, (2 * k, 4 * k), Some(0));
             assert!(at[0].is_some(), "k={k} n={n}: the kept label is drawn");
             for (segs, at) in labels.iter().zip(&at) {
@@ -95,10 +95,11 @@ fn the_selection_brackets_never_cut_another_ships_label() {
         &refs,
         &boxes,
         (&boxes[0], false),
-        cell,
+        (cell, (MIN_COLS, MIN_ROWS)),
     );
     let blocked = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
-    let whole = (1..ROWS - 3).any(|r| row_text(&g, 0, r, usize::from(COLS)).contains(&blocked));
+    let whole =
+        (1..MIN_ROWS - 3).any(|r| row_text(&g, 0, r, usize::from(MIN_COLS)).contains(&blocked));
     assert!(whole, "the blocked label {blocked:?} is cut");
     assert_eq!(g.get(49, 10).map(|c| c.0), Some('┌'), "the selection stays");
 }
