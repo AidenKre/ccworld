@@ -3,7 +3,6 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Usage, UsageWindow};
 use crate::ui::labels::{COLS, COVERED, ROWS};
-use std::path::PathBuf;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 
@@ -11,7 +10,7 @@ fn session(name: &str, activity: Activity) -> Session {
     Session {
         id: "s1".into(),
         pid: 1,
-        cwd: PathBuf::from("x"),
+        cwd: "x".into(),
         name: name.into(),
         activity,
         model: Some("opus".into()),
@@ -24,6 +23,7 @@ fn session(name: &str, activity: Activity) -> Session {
         usage_share_pct: Some(12),
         hooks_seen: true,
         compaction: None,
+        cache: None,
     }
 }
 
@@ -474,7 +474,7 @@ fn the_lighthouse_panel_replaces_the_two_rows_of_an_empty_panel() {
     let v = view_of(vec![blocked_session()]);
     let mut grid = draw(&v, None, None, &[]);
     let bottom = row_text(&grid, 39);
-    draw_lighthouse_panel(&mut grid);
+    draw_lighthouse_panel(&mut grid, None);
     let r37 = row_text(&grid, 37);
     assert!(r37.starts_with("╭─ lighthouse ─"), "{r37}");
     assert!(r37.ends_with("─╮"), "{r37}");
@@ -493,7 +493,7 @@ fn the_lighthouse_panel_replaces_the_two_rows_of_an_empty_panel() {
 fn the_lighthouse_panel_needs_the_room_the_hud_needs() {
     for (cols, rows, drawn) in [(40, 5, true), (39, 5, false), (40, 4, false)] {
         let mut grid = TextGrid::new(cols, rows);
-        draw_lighthouse_panel(&mut grid);
+        draw_lighthouse_panel(&mut grid, None);
         let any = (0..cols).any(|c| (0..rows).any(|r| grid.get(c, r).is_some()));
         assert_eq!(any, drawn, "{cols} x {rows}");
     }

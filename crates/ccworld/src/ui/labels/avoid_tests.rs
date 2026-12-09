@@ -199,3 +199,38 @@ fn urgent_labels_are_placed_from_the_middle_outward_and_the_rest_in_input_order(
         assert_eq!(at[1].map(|a| a.1), Some(rows[1]), "{tone:?}");
     }
 }
+
+#[test]
+fn the_label_of_a_ship_under_way_slides_before_it_gives_up_what_it_says() {
+    // A ship under way with its label above, and another whose hull starts a few columns
+    // short of where that label would end.
+    let own = LabelBox {
+        x0: 70,
+        top: 52,
+        x1: 94,
+        waterline: 68,
+        above: true,
+    };
+    let other = LabelBox {
+        x0: 116,
+        top: 32,
+        x1: 138,
+        waterline: 48,
+        above: true,
+    };
+    let segs = vec![
+        ("lantern".to_string(), Tone::Bright),
+        (" limit · resets 04:00".to_string(), Tone::Quiet),
+    ];
+    for (sailing, col, said) in [(true, 30, "lantern limit"), (false, 36, "lantern......")] {
+        let mut g = TextGrid::new(COLS, ROWS);
+        let labels = std::slice::from_ref(&segs);
+        let marks = Marks {
+            sailing: &[sailing],
+            ..Marks::default()
+        };
+        let at = place_labels_marked(&mut g, &[own, other], labels, (2, 4), marks);
+        assert_eq!(at, [Some((col, 12))], "{sailing}");
+        assert_eq!(text_at(&g, col, 12, 13), said, "{sailing}");
+    }
+}

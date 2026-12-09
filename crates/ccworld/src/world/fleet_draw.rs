@@ -3,6 +3,8 @@
 //!
 //! Must not know: sessions, files, cells.
 
+mod gear;
+
 #[cfg(test)]
 mod cache_tests;
 #[cfg(test)]
@@ -16,6 +18,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
+use super::crystal::{Shape, paint_crystal};
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
@@ -51,12 +54,6 @@ const FOAM: Rgb = Rgb::new(196, 214, 236);
 const FOAM_DARK: Rgb = Rgb::new(150, 176, 210);
 /// Foam piled at the bow.
 const BOW_FOAM: Rgb = Rgb::new(214, 228, 244);
-/// The anchor cable.
-const CABLE: Rgb = Rgb::new(70, 70, 84);
-/// Window and stern lantern light.
-const AMBER: Rgb = Rgb::new(255, 196, 92);
-/// Masthead lantern light.
-const GOLD: Rgb = Rgb::new(255, 214, 110);
 
 /// One ship to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,6 +180,9 @@ struct Built {
     /// The sprite frosted by this share, kept while the share stays the same: frosting copies
     /// and rewrites every pixel, and a frozen ship's share is the same for most of its life.
     frosted: Option<(u16, Sprite)>,
+    /// The crystal round the sprite and the view scale it was made for, kept like `frosted`:
+    /// a cold ship's outline never changes, and making it walks every column.
+    crystal: Option<(i32, Option<Shape>)>,
 }
 
 impl Built {
@@ -193,6 +193,14 @@ impl Built {
             frost_sprite(&mut sprite, share, self.len);
             self.frosted = Some((share, sprite));
         }
+    }
+
+    /// The crystal round the sprite on a view of scale `k`, made the first time it is asked for.
+    fn crystal(&mut self, k: i32) -> Option<&Shape> {
+        if self.crystal.as_ref().is_none_or(|(at, _)| *at != k) {
+            self.crystal = Some((k, Shape::around(&self.sprite, (0, 0), k)));
+        }
+        self.crystal.as_ref().and_then(|(_, shape)| shape.as_ref())
     }
 
     /// The sprite to draw at frost `share`, which [`Built::frost`] must have been given.
@@ -229,6 +237,7 @@ impl Built {
             lanterns,
             halyard,
             frosted: None,
+            crystal: None,
         }
     }
 }
@@ -366,12 +375,16 @@ fn ship_on_sea(
     let (time, raised) = now;
     let share = draw.fx.frozen_ms.map_or(0, frost_share);
     built.frost(share);
+    let ice = (draw.fx.cold > 0)
+        .then(|| built.crystal(view.k).cloned())
+        .flatten();
     let built = &*built;
     let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
-    // Locked in the ice, a frozen ship does not rise and fall.
-    let bob = if draw.fx.frozen_ms.is_some() {
+    // Locked in ice from the first of it: a crystal riding the swell would redraw every cell of
+    // its block at each step (about 2 KB a frame over twelve ships, on a budget with 900 B to spare).
+    let bob = if draw.fx.frozen_ms.is_some() || draw.fx.cold > 0 {
         0
     } else {
         bob_row(BOB_RATE, view.k, draw.phase, time)
@@ -394,9 +407,13 @@ fn ship_on_sea(
         wake(canvas, view, &level);
     }
     if draw.cable {
-        cable(canvas, view, &placed);
+        gear::cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
+    if let Some(ice) = &ice {
+        let at = (placed.x, placed.top());
+        paint_crystal(canvas, view, ice, at, draw.fx.cold, (draw.key, time));
+    }
     signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
     let drawn = DrawnShip {
         x0: x,
@@ -412,7 +429,7 @@ fn ship_on_sea(
     if let Some(ms) = draw.fx.error_ms {
         paint_fire(canvas, view, &drawn, bob, draw.key, ms, time);
     }
-    glow(canvas, view, &placed, &built.lanterns);
+    gear::glow(canvas, view, &placed, &built.lanterns);
     drawn
 }
 
@@ -467,30 +484,6 @@ fn wake(canvas: &mut Canvas, view: &View, placed: &Placed) {
             BOW_FOAM,
             alpha(205 - 38 * i),
         );
-    }
-}
-
-/// A cable from the bow down into the water.
-fn cable(canvas: &mut Canvas, view: &View, placed: &Placed) {
-    let (bow, reach) = (placed.bow(), view.len(fx(4), 2));
-    let end = if placed.mirror {
-        bow - reach
-    } else {
-        bow + reach
-    };
-    canvas.line((bow, placed.wl - 2), (end, placed.wl + reach), CABLE, 179);
-}
-
-/// Lantern light: gold at the masthead, amber elsewhere.
-fn glow(canvas: &mut Canvas, view: &View, placed: &Placed, lanterns: &[(i32, i32)]) {
-    let top = placed.top();
-    for (n, &(lx, ly)) in lanterns.iter().enumerate() {
-        let (col, r) = if n == 1 {
-            (GOLD, view.len(fx(6), 3))
-        } else {
-            (AMBER, view.len(fx(4), 2))
-        };
-        canvas.glow((placed.x + lx, top + ly), col, r, 128);
     }
 }
 

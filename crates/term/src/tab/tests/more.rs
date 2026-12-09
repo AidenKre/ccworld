@@ -197,3 +197,25 @@ fn a_launch_command_may_be_60_kib_and_no_more() {
     assert!(fits.starts_with("cannot reach kitty"), "{fits}");
     assert_eq!(launch(room + 1), TOO_LARGE);
 }
+
+#[test]
+fn the_last_launch_is_read_with_when_it_was_written() {
+    let dir = TempDir::new("tab-launch");
+    assert_eq!(last_launch(dir.path(), MARK), None, "no record yet");
+    let file = dir.path().join(format!("{MARK}.tab"));
+    fs::write(&file, "sess\n4321\nat noon\n").unwrap();
+    let written = fs::metadata(&file).unwrap().mtime();
+    let got = last_launch(dir.path(), MARK).unwrap();
+    assert_eq!(got.session, "sess");
+    assert_eq!(got.pid, Some(4321));
+    assert_eq!(i64::try_from(got.written_s).unwrap(), written);
+    fs::write(&file, "sess\n\n\n").unwrap();
+    assert_eq!(
+        last_launch(dir.path(), MARK).unwrap().pid,
+        None,
+        "pid not known yet"
+    );
+    fs::write(&file, "").unwrap();
+    assert_eq!(last_launch(dir.path(), MARK), None, "an empty record");
+    assert_eq!(last_launch(dir.path(), "other"), None, "another mark's");
+}

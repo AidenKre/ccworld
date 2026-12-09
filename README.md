@@ -21,6 +21,8 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 
 Beside each ship is a label with the session's name and one figure for what it is doing: tokens per second while it works, what it waits for and how long, how long ago it finished, `error`, or when the plan limit resets. While the session has subagents the label ends with how many, in any state: `api 41 t/s · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
 
+**A cold prompt cache.** A message sent after a session's prompt cache has expired reads the whole conversation again at full price. Over the last ten minutes of the cache's life (or its last half, for a five-minute cache) the ship slowly freezes into a faceted block of ice crystal, from the waterline up, and it is fully encased once the cache has expired. The label says `cold in 8m`, then `cold 158k`: the tokens the next message will read again. The panel for the selected ship says what to do: any message keeps the cache warm and `/compact` is cheap before it goes cold; after, `/clear` if you do not need the history. The clock starts at the session's last main-thread request (a subagent's requests do not keep it warm), and the cache's life is the one the session's own transcript reports; when the transcript does not say, nothing is shown. Only conversations of 50k tokens or more freeze. Permission, question, error and plan-limit words keep priority in the label. The countdown is read from the transcript's timestamps, so it can be a few minutes off.
+
 ## Install
 
 ccworld builds from source with the Rust toolchain that `rust-toolchain.toml` pins (rustup installs it on the first build).
@@ -58,7 +60,8 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 
 | Key | Action |
 |---|---|
-| `h` `j` `k` `l` or the arrow keys | Move the selection to the nearest ship in that direction |
+| `h` `l` or Left, Right | Move along the row to the next ship that way, going round at its end |
+| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is a cell of the second row ([record 0041](docs/decisions/0041-the-walk-keys-move-over-a-grid-of-ship-rows.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper |
 | `L` | Select the lighthouse; again to go back to the ship |
@@ -90,6 +93,8 @@ The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own
 ### Opening it
 
 Press `o`, or press `L` to select the lighthouse and then `Enter`. The first press starts `claude` in a new tab, and a press while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
+
+The keeper has no ship: the lighthouse stands for it. While it runs, a label by the lighthouse says what it is doing (`keeper working`, `keeper permission 2m`), and with the lighthouse selected the panel says it in full. A keeper waiting for you counts in the top bar's "need you", `Tab` stops on the lighthouse, and you get a notification as for a ship. Its tokens count in the top bar's t/s and in each ship's share of usage, but it is not counted as a session. ccworld knows the keeper by the process it launched, not by its name or folder, so a session of yours named `keeper` keeps its ship, and the keeper is still known after ccworld restarts, after `/clear` in it, and when another ccworld window opened it ([record 0043](docs/decisions/0043-the-keeper-is-known-by-its-launch-and-has-no-ship.md)).
 
 With each prompt the keeper is given what `ccworld status --json` prints: each session's id, name, folder name, state and the time since it last changed, with no titles and no transcript text. It can list sessions and send them messages. With safety on, as it is by default, it has no shell, no web tools and no MCP servers, and your own settings and hooks are not loaded, except your status line and voice mode ([below](#the-profile)). The built-in keeper also has `Read` and `Edit`, for a notes file: ccworld lets it edit that one file without asking, and its instructions, not ccworld, tell it to read no other.
 

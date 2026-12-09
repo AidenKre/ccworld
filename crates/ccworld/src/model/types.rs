@@ -141,6 +141,17 @@ pub struct Compaction {
     pub pre_tokens: Option<u64>,
 }
 
+/// When a session's prompt cache goes cold, as of its last main-thread request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CacheClock {
+    /// When that request was sent, in milliseconds since the epoch.
+    pub sent_ms: u64,
+    /// How long the cache lives after a request, in milliseconds, as the transcript says.
+    pub lifetime_ms: u64,
+    /// The tokens the request sent: input, cache write and cache read together.
+    pub tokens: u64,
+}
+
 /// One Claude Code session as the rest of the app sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -174,6 +185,8 @@ pub struct Session {
     pub hooks_seen: bool,
     /// Its latest compaction, if the transcript shows one.
     pub compaction: Option<Compaction>,
+    /// When its prompt cache goes cold; `None` when the transcript does not say.
+    pub cache: Option<CacheClock>,
 }
 
 /// One usage window of the plan.
@@ -211,14 +224,30 @@ pub struct FleetView {
     /// Ids of the ships past the cap of twelve (R35): in `ships` but not drawn, and counted in
     /// the top bar as `+N`.
     pub hidden: BTreeSet<String>,
-    /// All live sessions.
+    /// All live sessions but the keeper's.
     pub total: usize,
+    /// The keeper's session while it runs: the lighthouse stands for it, so it is not in
+    /// `ships` (docs/decisions/0043).
+    pub keeper: Option<Session>,
     /// Plan usage, when known.
     pub usage: Option<Usage>,
     /// A plan limit in force, when any.
     pub plan_limit: Option<PlanLimit>,
     /// True when ccworld's hooks are installed.
     pub hooks_installed: bool,
+}
+
+impl FleetView {
+    /// Every live session: the ships, then the keeper's.
+    pub fn sessions(&self) -> impl Iterator<Item = &Session> {
+        self.ships.iter().chain(&self.keeper)
+    }
+
+    /// The live session `id`, a ship or the keeper's.
+    #[must_use]
+    pub fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions().find(|s| s.id == id)
+    }
 }
 
 /// A change worth telling the person about.
@@ -284,6 +313,8 @@ pub struct Snapshot {
     pub points: BTreeMap<String, u64>,
     /// Pids the terminal reported focused since the last update.
     pub focused: BTreeSet<u32>,
+    /// The pid of the keeper's session, when one of `sessions` is the keeper.
+    pub keeper: Option<u32>,
 }
 
 #[cfg(test)]

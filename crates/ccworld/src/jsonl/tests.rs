@@ -268,3 +268,82 @@ fn a_file_that_vanished_and_came_back_at_the_same_length_is_read_again() {
     append(&p, b"y\n");
     assert_eq!(t.read_lines(1000).unwrap(), s(&["y"]));
 }
+
+fn ino_of(p: &Path) -> u64 {
+    fs::metadata(p).unwrap().ino()
+}
+
+#[test]
+fn a_resumed_tail_goes_on_from_the_saved_offset_of_the_same_file() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "a\nb\n");
+    let mut t = Tail::resume(p.clone(), ino_of(&p), 2);
+    assert_eq!((t.ino(), t.offset(), t.committed_offset()), (None, 2, 2));
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["b"]));
+    assert_eq!((t.ino(), t.committed_offset()), (Some(ino_of(&p)), 4));
+
+    let mut at_end = Tail::resume(p.clone(), ino_of(&p), 4);
+    assert_eq!(at_end.read_lines(1000).unwrap(), s(&[]));
+    assert_eq!(at_end.committed_offset(), 4);
+    append(&p, b"c\n");
+    assert_eq!(at_end.read_lines(1000).unwrap(), s(&["c"]));
+}
+
+#[test]
+fn a_resumed_tail_starts_over_when_the_file_is_another_or_shorter() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "a\nb\n");
+    let all = s(&["a", "b"]);
+    for (ino, offset) in [(ino_of(&p) + 1, 2), (ino_of(&p), 5), (ino_of(&p), 0)] {
+        let mut t = Tail::resume(p.clone(), ino, offset);
+        assert_eq!(t.read_lines(1000).unwrap(), all, "{offset}");
+        assert_eq!(t.committed_offset(), 4, "{offset}");
+    }
+}
+
+#[test]
+fn a_resumed_tail_waits_for_a_file_that_is_away() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "a\nb\n");
+    let ino = ino_of(&p);
+    let away = d.path().join("away");
+    fs::rename(&p, &away).unwrap();
+    let mut t = Tail::resume(p.clone(), ino, 2);
+    assert_eq!(t.read_lines(1000).unwrap(), s(&[]));
+    fs::rename(&away, &p).unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["b"]));
+}
+
+#[test]
+fn the_offset_to_save_leaves_out_an_unfinished_line() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "a\nbc");
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["a"]));
+    assert_eq!((t.offset(), t.committed_offset()), (4, 2));
+    append(&p, b"d\n");
+    let mut again = Tail::resume(p.clone(), ino_of(&p), t.committed_offset());
+    assert_eq!(again.read_lines(1000).unwrap(), s(&["bcd"]));
+}
+
+#[test]
+fn a_resume_inside_a_line_drops_the_rest_of_it() {
+    let d = TempDir::new("jl");
+    let p = d.write("f", "abc\nd\n");
+    let mut t = Tail::resume(p.clone(), ino_of(&p), 2);
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["d"]));
+}
+
+#[test]
+fn the_offset_to_save_moves_past_a_line_too_long_to_keep() {
+    let d = TempDir::new("jl");
+    let long = vec![b'x'; MAX_LINE + 10];
+    let p = d.path().join("f");
+    append(&p, &long);
+    let mut t = Tail::new(p.clone());
+    assert_eq!(t.read_lines(u64::MAX).unwrap(), s(&[]));
+    assert_eq!(t.committed_offset(), long.len() as u64);
+    append(&p, b"xx\ny\n");
+    let mut again = Tail::resume(p.clone(), ino_of(&p), t.committed_offset());
+    assert_eq!(again.read_lines(u64::MAX).unwrap(), s(&["y"]));
+}

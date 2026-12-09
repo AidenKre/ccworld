@@ -7,6 +7,7 @@ use crate::clock::{hhmm, same_local_day, weekday};
 use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
 pub use crate::text::{ago, clean, truncate};
+use crate::ui::cold::{self, Cold};
 
 /// How a piece of text is meant to look; the colours are chosen elsewhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +97,15 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         _ => Tone::Bright,
     };
     let mut out = vec![seg(tidy(&s.name), name_tone)];
-    let figure = match &s.activity {
+    let cold = chill(s, now_ms).map(|c| {
+        let tone = if c.left_ms.is_some() {
+            Tone::Alert
+        } else {
+            Tone::Text
+        };
+        (format!(" {}", cold::label_text(&c)), tone)
+    });
+    let figure = cold.or_else(|| match &s.activity {
         Activity::Working => Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text)),
         Activity::Anchored { .. } => None,
         Activity::Blocked { reason, since_ms } => Some((
@@ -112,13 +121,30 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
             ),
             Tone::Quiet,
         )),
-    };
+    });
     out.extend(figure);
     // In every state: a background agent outlives the turn that started it.
     if s.subagents > 0 {
         let noun = if s.subagents == 1 { "agent" } else { "agents" };
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(format!("{} {noun}", s.subagents), Tone::Text));
+    }
+    out
+}
+
+/// The label by the lighthouse while the keeper runs: what [`ship_label`] says of its session,
+/// whose name is `keeper`, with `working` for the rate of a working one and `idle` for an
+/// anchored one, so the label always says what it is doing.
+#[must_use]
+pub fn keeper_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+    let mut out = ship_label(s, now_ms, offset_at);
+    if chill(s, now_ms).is_some() {
+        return out;
+    }
+    match s.activity {
+        Activity::Working => out[1] = seg(" working", Tone::Text),
+        Activity::Anchored { .. } => out.insert(1, seg(" idle", Tone::Quiet)),
+        _ => {}
     }
     out
 }
@@ -167,11 +193,11 @@ pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         "sessions"
     };
     groups.push(vec![seg(format!("{} {noun}", view.total), Tone::Text)]);
-    let tps: u64 = view.ships.iter().map(|s| u64::from(s.tokens_per_sec)).sum();
+    // The keeper's session is not a ship, but its work and its questions count.
+    let tps: u64 = view.sessions().map(|s| u64::from(s.tokens_per_sec)).sum();
     groups.push(vec![seg(format!("{tps} t/s"), Tone::Text)]);
     let need = view
-        .ships
-        .iter()
+        .sessions()
         .filter(|s| s.activity.needs_attention())
         .count();
     let tone = if need > 0 { Tone::Alert } else { Tone::Text };
@@ -231,7 +257,22 @@ fn line_one(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
             Tone::Quiet,
         ),
     };
-    vec![seg(truncate(&text, MAX), tone)]
+    let mut out = vec![seg(truncate(&text, MAX), tone)];
+    if let Some(c) = chill(s, now_ms) {
+        out.push(seg(SEP, Tone::Dim));
+        out.push(seg(cold::panel_text(&c), Tone::Bright));
+    }
+    out
+}
+
+/// The cold cache of `s` at `now_ms`, when its words are to be shown: never over the urgent
+/// words of a blocked or errored session, nor over a plan limit, which no message can beat.
+fn chill(s: &Session, now_ms: u64) -> Option<Cold> {
+    let urgent = matches!(
+        s.activity,
+        Activity::Blocked { .. } | Activity::Error { .. } | Activity::Limited { .. }
+    );
+    cold::cold_of(s, now_ms).filter(|_| !urgent)
 }
 
 /// Tokens as `120k tokens`, or the plain count below a thousand.
@@ -303,7 +344,7 @@ pub fn notice_text(
     let name = n
         .session_id
         .as_ref()
-        .and_then(|id| view.ships.iter().find(|s| &s.id == id))
+        .and_then(|id| view.session(id))
         .map_or_else(|| "a session".to_string(), |s| tidy(&s.name));
     match &n.kind {
         NoticeKind::Blocked(reason) => {
@@ -328,3 +369,7 @@ pub fn notice_text(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cold;
+#[cfg(test)]
+mod tests_keeper;

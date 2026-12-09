@@ -183,16 +183,22 @@ fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i3
 
 /// The nearest row to the wished one where `segs` fits with an empty cell on each side and
 /// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
-/// Within a row the label may start up to `slide` columns right or left of its usual one.
+/// Within a row the label may start up to `slide` columns right or left of its usual one,
+/// which with `west` is the one that ends just before the box.
 fn free_spot(
     grid: &TextGrid,
     b: &LabelBox,
     segs: &[Seg],
     cell: (i32, i32),
-    (avoid, slide): (&[LabelBox], i32),
+    (avoid, slide, west): (&[LabelBox], i32, bool),
 ) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let (col, base) = anchor(b, len, cell);
+    let col = if west {
+        to_u16(b.x0 / cell.0 - i32::from(len))
+    } else {
+        col
+    };
     let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
     let cols = move || {
         std::iter::once(0)
@@ -240,6 +246,10 @@ struct Fleet<'a> {
     order: Vec<usize>,
     /// The label that is never left out.
     keep: Option<usize>,
+    /// Which ships are under way; a ship past the end is not.
+    sailing: &'a [bool],
+    /// The label of a box much narrower than a hull.
+    narrow: Option<usize>,
 }
 
 impl Fleet<'_> {
@@ -254,11 +264,19 @@ impl Fleet<'_> {
             let core = core(segs);
             let full = if whole[i] { &segs[..] } else { core };
             let name = &core[..core.len().min(1)];
-            let clear = (self.boxes, 0);
-            let over = (&[][..], 0);
+            let clear = (self.boxes, 0, false);
+            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0, false);
+            // Only a narrow box needs these: every row above or below it can run into a ship,
+            // and so can all the room on one side of it.
+            let narrow = self.narrow == Some(i);
+            let aside = if narrow { slid } else { clear };
+            let across = (self.boxes, 0, narrow);
+            let over = (&[][..], 0, false);
             let usual = [
                 (full, clear),
                 (core, clear),
+                (core, aside),
+                (core, across),
                 (name, clear),
                 (core, over),
                 (name, over),
@@ -266,12 +284,13 @@ impl Fleet<'_> {
             let urgent = [
                 (full, clear),
                 (core, clear),
-                (core, (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0)),
+                (core, slid),
+                (core, across),
                 (core, over),
                 (name, clear),
                 (name, over),
             ];
-            let tries = if urgency(segs) < 2 {
+            let tries = if urgency(segs) < 2 || self.sailing.get(i) == Some(&true) {
                 &urgent[..]
             } else {
                 &usual[..]
@@ -307,6 +326,9 @@ impl Fleet<'_> {
 /// shows less of what comes before it, or covers a ship, where it would not with no extras at
 /// all, and is left off first when its own label has no room.
 ///
+/// The label of a ship under way (`sailing`) slides and covers as an urgent one does: it passes
+/// hulls it cannot keep off, and only for the length of its voyage.
+///
 /// The `keep` label is placed first and is never left out: with no free row it overwrites the
 /// one beside its hull. Then come labels in the alert tone, then in danger (each from the middle
 /// of the screen outward), then the others in input order.
@@ -317,9 +339,42 @@ pub fn place_labels(
     cell: (i32, i32),
     keep: Option<usize>,
 ) -> Vec<Option<(u16, u16)>> {
+    place_labels_marked(
+        grid,
+        boxes,
+        labels,
+        cell,
+        Marks {
+            keep,
+            ..Marks::default()
+        },
+    )
+}
+
+/// The labels of a fleet that are placed by more than their own wording.
+#[derive(Clone, Copy, Default)]
+pub struct Marks<'a> {
+    /// The selected label, as `keep` of [`place_labels`].
+    pub keep: Option<usize>,
+    /// The label of a box much narrower than a hull, as the lighthouse is: it also slides to
+    /// either side, as far as the other side of the box, to stay clear of the ships before it
+    /// gives up what it says.
+    pub narrow: Option<usize>,
+    /// Which ships are under way; a ship past the end is not.
+    pub sailing: &'a [bool],
+}
+
+/// [`place_labels`] for a fleet with the [`Marks`] given.
+pub fn place_labels_marked(
+    grid: &mut TextGrid,
+    boxes: &[LabelBox],
+    labels: &[Vec<Seg>],
+    cell: (i32, i32),
+    marks: Marks,
+) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
-    let first = keep.filter(|&k| k < n);
+    let first = marks.keep.filter(|&k| k < n);
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
     // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
     // each outer one then has open sea to slide into. Stable, so the rest keep input order.
@@ -334,6 +389,8 @@ pub fn place_labels(
         cell,
         order: first.into_iter().chain(rest).collect(),
         keep: first,
+        sailing: marks.sailing,
+        narrow: marks.narrow,
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];

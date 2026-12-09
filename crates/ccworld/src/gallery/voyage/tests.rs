@@ -3,7 +3,8 @@ use super::*;
 #[test]
 fn the_entry_is_registered_as_ship_voyage() {
     let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
-    assert_eq!(names, ["ship-voyage", "startup-sail-in", "sail-off"]);
+    let want = ["ship-voyage", "startup-sail-in", "sail-off", "gap-fills"];
+    assert_eq!(names, want);
     for name in names {
         assert!(crate::gallery::registry().iter().any(|e| e.name == name));
     }
@@ -156,12 +157,37 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
         assert_eq!(spot(end, id), spot(woke + 25, id), "{id} in place");
     }
     for p in &all[0] {
-        if ["w3", "a0"].contains(&p.0.as_str()) {
+        if ["w3", "a0", "a4"].contains(&p.0.as_str()) {
             continue;
         }
         for (i, frame) in all.iter().enumerate() {
             assert!(frame.contains(p), "{} moved at {i}", p.0);
         }
+    }
+    // One anchored ship, the last numbered, takes the hidden one's berth; the rest stay.
+    assert_eq!(spot(end, "a4"), spot(0, "a0"), "a4 takes a0's berth");
+    assert_eq!(spot(woke - 1, "a4"), spot(0, "a4"), "a4 waits its turn");
+    for id in ["a1", "a2", "a3"] {
+        assert_eq!(spot(end, id), spot(0, id), "{id} stays");
+    }
+}
+
+#[test]
+fn when_ships_go_back_to_sea_one_ship_of_each_area_fills_the_gap() {
+    let all = positions(|each| gap_story(each));
+    assert_eq!(all.len(), usize::try_from(GAP_FRAMES).unwrap_or(0));
+    let spot = |i: usize, id: &str| all[i].iter().find(|p| p.0 == id).map(|p| (p.1, p.2));
+    let end = all.len() - 1;
+    for (left, mover) in [("b1", "b3"), ("a0", "a4")] {
+        assert_eq!(
+            spot(end, mover),
+            spot(0, left),
+            "{mover} takes {left}'s berth"
+        );
+        assert_ne!(spot(end, left), spot(0, left), "{left} is out at sea");
+    }
+    for id in ["b2", "a1", "a2", "a3", "w0", "w1", "w2", "w3"] {
+        assert_eq!(spot(end, id), spot(0, id), "{id} stays");
     }
 }
 

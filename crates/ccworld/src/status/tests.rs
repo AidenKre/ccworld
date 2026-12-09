@@ -41,6 +41,7 @@ fn session(activity: Activity) -> Session {
         usage_share_pct: None,
         hooks_seen: false,
         compaction: None,
+        cache: None,
     }
 }
 
@@ -423,4 +424,19 @@ fn a_probe_that_cannot_run_is_an_error_not_an_empty_list() {
     let blind: Probe = Box::new(|_, _| None);
     let reason = report(&home.paths(), home.uid, blind, NOW).unwrap_err();
     assert!(reason.contains("running"), "{reason}");
+}
+
+#[test]
+fn the_keeper_is_not_listed_as_another_session_but_one_named_keeper_is() {
+    let home = Home::new();
+    // The keeper's process after a `/clear`: its session id is no longer the launched one.
+    home.session(4, "cleared", r#","name":"keeper""#);
+    home.session(5, "named", r#","name":"keeper""#);
+    let state = home.paths().state_dir;
+    fs::create_dir_all(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(state.join("ccworld_keeper.tab"), "launched\n4\nat noon\n").unwrap();
+    let line = home.report().unwrap();
+    assert_eq!(column(&line, "id"), ["named"]);
+    assert_eq!(column(&line, "name"), ["keeper"]);
 }

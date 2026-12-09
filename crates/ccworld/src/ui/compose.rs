@@ -3,22 +3,25 @@
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
+mod walk;
+
 use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
+use crate::ui::cold::chill;
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
+use crate::ui::labels::{COLS, LabelBox, Marks, ROWS, TextGrid, corners, place_labels_marked};
 use crate::ui::rename::RenameState;
-use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
-use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
+use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
+use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
 use crate::world::dory::Crews;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
-use crate::world::layout::{Area, last_slot};
+use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::pulse::{lighthouse_box, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 
@@ -123,13 +126,16 @@ pub struct Composer {
     /// (id, x, y) of the spotlight spot of every placed ship in the picture, in picture
     /// pixels.
     positions: Vec<(String, i32, i32)>,
-    /// (id, x, y) of the selected ship when it has no berth: the spot of the last berth of its
-    /// zone, in picture pixels, from where the walk keys start.
+    /// (id, x, row y) of each ship of `positions`, by the slot it holds, in picture pixels.
+    berths: Vec<(String, i32, i32)>,
+    /// (id, x, row y) of the selected ship when it is not in the picture: the slot it holds,
+    /// or the last of its zone, from where the walk keys start.
     unberthed: Option<(String, i32, i32)>,
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
     encoder: Encoder,
-    /// The lighthouse's lamp in the last frame, in picture pixels; `None` if no picture.
+    /// The lighthouse's cell of the walk in the last frame: its x and the second row, in
+    /// picture pixels; `None` if no picture.
     lamp: Option<(i32, i32)>,
     /// Whether the lighthouse is marked as selected.
     light_selected: bool,
@@ -170,6 +176,7 @@ impl Composer {
     /// The frame for `input` in a `cols` x `rows` window.
     pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16, caps: Caps) -> Frame {
         self.positions.clear();
+        self.berths.clear();
         self.unberthed = None;
         self.lamp = None;
         let k: u16 = match fit(cols, rows, caps) {
@@ -190,15 +197,23 @@ impl Composer {
         &self.positions
     }
 
-    /// The selected ship of the last frame when it had no berth, with the spot of the last berth
-    /// of its zone; `None` when the selected ship was berthed or nothing was selected.
+    /// (id, x, row y) of every ship drawn in the last frame, in picture pixels, by the slot it
+    /// holds: where it lies, or where it is sailing to. The walk keys move over these.
+    #[must_use]
+    pub fn berths(&self) -> &[(String, i32, i32)] {
+        &self.berths
+    }
+
+    /// The selected ship of the last frame when it was not in the picture, with the slot it
+    /// holds or else the last of its zone; `None` when it was in the picture or none was
+    /// selected.
     #[must_use]
     pub fn unberthed(&self) -> Option<&(String, i32, i32)> {
         self.unberthed.as_ref()
     }
 
-    /// The lighthouse's lamp in the last frame, in picture pixels; `None` when that frame had
-    /// no picture.
+    /// The lighthouse as the walk keys see it in the last frame: the lamp's x and the row
+    /// beside the tower, in picture pixels; `None` when that frame had no picture.
     #[must_use]
     pub fn lighthouse(&self) -> Option<(i32, i32)> {
         self.lamp
@@ -230,7 +245,8 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
-        let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        chill(&mut placed, view, input.now_ms);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let scene = scene_for(&mut self.scenes, i32::from(k));
         let cell = scene.view().label_cell();
@@ -243,14 +259,6 @@ impl Composer {
         // no corners as it has no box. Moving the marks to another ship would make Enter act on
         // a ship the screen does not name.
         let selected = input.selected;
-        self.unberthed = selected
-            .filter(|id| !placed.iter().any(|p| id_of(p) == *id))
-            .and_then(|id| {
-                let s = view.ships.iter().find(|s| s.id == id)?;
-                let slot = last_slot(s.activity.zone().map_or(Area::Anchorage, area_for));
-                let (x, y) = scene.view().to_screen(slot.x, slot.y);
-                Some((id.to_owned(), x, y - scene.view().len(fx(5), 1)))
-            });
         let lit = |i: usize| placed.iter().zip(&seen).any(|(p, s)| *s && p.ship_idx == i);
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, selected, lit)
@@ -268,17 +276,9 @@ impl Composer {
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
         let (pic, lamp) = (*scene.view(), scene.lamp());
-        self.lamp = Some(lamp);
-        let light = self.light_selected.then(|| {
-            let (x0, top, x1, waterline) = lighthouse_box(&pic, lamp);
-            LabelBox {
-                x0,
-                top,
-                x1,
-                waterline,
-                above: false,
-            }
-        });
+        let row = scene.view().to_screen(0, fx(ROWS_OF_SHIPS[1])).1;
+        self.lamp = Some((lamp.0, row));
+        let light = light_box(&pic, lamp);
         let canvas = scene.frame_mut();
         if let Some(at) = self.pressed_ms {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
@@ -309,7 +309,9 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        let mut grid = label_grid(input, selected, &labelled, &boxes, light.as_ref(), cell);
+        (self.berths, self.unberthed) = walk::cells(view, selected, &placed, &seen, &pic);
+        let on_light = (&light, self.light_selected);
+        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, cell);
         // Last, so that it is whole even where a label or a mark reached these rows.
         draw_answer(&mut grid, &said);
         let cells: Vec<TextCell> = grid
@@ -336,6 +338,19 @@ impl Composer {
     }
 }
 
+/// The box of the lighthouse whose lamp is at `lamp`, with the keeper's label above it: the
+/// rows under the island are the berths', and a full harbour leaves the words no room there.
+fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
+    let (x0, top, x1, waterline) = lighthouse_box(pic, lamp);
+    LabelBox {
+        x0,
+        top,
+        x1,
+        waterline,
+        above: true,
+    }
+}
+
 /// The rows the keeper's answer takes under the top bar; none while there is no answer.
 fn answer_rows(answer: Option<&str>) -> Vec<String> {
     answer.map_or_else(Vec::new, |answer| answer_lines(answer, COLS))
@@ -357,14 +372,15 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     &mut scenes[at].1
 }
 
-/// The text layer: top bar and panel, one label per ship of `placed`, corners on `selected`
-/// or round `light`, the lighthouse's box while it is selected.
+/// The text layer: top bar and panel, one label per ship of `placed`, the keeper's by the
+/// lighthouse at `light.0` while it runs, and corners on `selected`, or round the lighthouse
+/// with its panel while `light.1` says it is selected.
 fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
-    light: Option<&LabelBox>,
+    light: (&LabelBox, bool),
     cell: (i32, i32),
 ) -> TextGrid {
     let view = input.view;
@@ -380,11 +396,16 @@ fn label_grid(
             offset_at: input.offset_at,
         },
     );
-    if let Some(b) = light {
-        draw_lighthouse_panel(&mut grid);
-        corners(&mut grid, b, cell);
+    let (now_ms, offset_at) = (input.now_ms, input.offset_at);
+    if light.1 {
+        let doing = view
+            .keeper
+            .as_ref()
+            .map(|k| detail_lines(k, view, now_ms, offset_at).0);
+        draw_lighthouse_panel(&mut grid, doing.as_deref());
+        corners(&mut grid, light.0, cell);
     }
-    let labels: Vec<Vec<Seg>> = placed
+    let mut labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
         .collect();
@@ -396,7 +417,19 @@ fn label_grid(
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
-    place_labels(&mut grid, boxes, &labels, cell, chosen);
+    let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
+    let mut boxes = boxes.to_vec();
+    let lamp = view.keeper.as_ref().map(|k| {
+        boxes.push(*light.0);
+        labels.push(keeper_label(k, now_ms, offset_at));
+        boxes.len() - 1
+    });
+    let marks = Marks {
+        keep: chosen,
+        narrow: lamp,
+        sailing: &sailing,
+    };
+    place_labels_marked(&mut grid, &boxes, &labels, cell, marks);
     grid
 }
 

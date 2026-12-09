@@ -61,6 +61,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
                 usage_share_pct: Some(8),
                 hooks_seen: true,
                 compaction: None,
+                cache: None,
             }
         })
         .collect();
@@ -68,6 +69,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
         ships,
         hidden: BTreeSet::new(),
         total: SHIPS,
+        keeper: None,
         usage: None,
         plan_limit: Some(PlanLimit {
             window: "5-hour".to_string(),
