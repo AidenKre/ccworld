@@ -27,6 +27,8 @@ public and the owner shares logs to get help, so what is written matters as much
   8 characters, paths with `~` for home, files as 8 hex digits of a hash, typed or generated text
   as its length. As a second line of defence every string written has the home directory
   replaced by `~` and is cut at 4096 characters, and a line over 16 KiB loses its fields.
+- The writer counts its own busy nanoseconds (`Logger::busy_ns`), so the profiler can take the
+  log's cost out of what it reports instead of blaming ccworld for it.
 - `debug::enabled(level)` is one atomic read, so callers ask it before building fields and an
   off log costs no allocation, no lock and no thread.
 

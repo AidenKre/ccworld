@@ -130,10 +130,11 @@ fn the_writer_writes_everything_queued_and_counts_what_the_disk_refuses() {
     }
     assert!(queue.deliver(Msg::Stop));
     let files = Rotating::open(dir.path(), 5, 1 << 20, 5).unwrap();
-    let lost = queue.counter();
-    write_all(&rx, files, &lost);
+    let counters = queue.counters();
+    write_all(&rx, files, &counters);
     assert_eq!(lines(dir.path()), ["line 0", "line 1", "line 2"]);
     assert_eq!(queue.dropped(), 0);
+    assert!(counters.busy_ns.load(Ordering::Relaxed) > 0);
 }
 
 #[test]
@@ -218,4 +219,22 @@ fn the_files_obey_the_cap_the_settings_give() {
     for path in files {
         assert!(fs::metadata(&path).unwrap().len() <= 400, "{path:?}");
     }
+}
+
+#[test]
+fn the_writer_counts_the_time_it_spends_working_and_not_the_time_it_waits() {
+    let dir = TempDir::new("logger-busy");
+    let log = Logger::start(&settings(dir.path())).unwrap();
+    assert_eq!(log.busy_ns(), 0);
+    std::thread::sleep(Duration::from_millis(100));
+    // Idle for a tenth of a second, the writer has worked for far less than that.
+    assert!(log.busy_ns() < 50_000_000, "{}", log.busy_ns());
+    for i in 0..200 {
+        log.log_at(i, Level::Info, "a", "work", vec![field("n", i)]);
+    }
+    log.flush();
+    let worked = log.busy_ns();
+    assert!(worked > 0);
+    log.shutdown();
+    assert!(log.busy_ns() >= worked);
 }

@@ -82,6 +82,8 @@ pub struct Queue {
     tx: SyncSender<Msg>,
     /// Lines lost: dropped for want of room, or that the disk refused.
     dropped: Arc<AtomicU64>,
+    /// Nanoseconds the writer has spent working, waiting for input not counted.
+    busy_ns: Arc<AtomicU64>,
 }
 
 impl Queue {
@@ -89,7 +91,15 @@ impl Queue {
     pub fn new(capacity: usize) -> (Queue, Receiver<Msg>) {
         let (tx, rx) = mpsc::sync_channel(capacity);
         let dropped = Arc::new(AtomicU64::new(0));
-        (Queue { tx, dropped }, rx)
+        let busy_ns = Arc::new(AtomicU64::new(0));
+        (
+            Queue {
+                tx,
+                dropped,
+                busy_ns,
+            },
+            rx,
+        )
     }
 
     /// Queues `line` without waiting; a full queue drops it and counts it.
@@ -120,33 +130,60 @@ impl Queue {
         self.dropped.load(Ordering::Relaxed)
     }
 
-    /// The counter, for the writer to add the lines the disk refused.
-    pub fn counter(&self) -> Arc<AtomicU64> {
-        Arc::clone(&self.dropped)
+    /// The counters the writer adds to: lines the disk refused, and its busy nanoseconds.
+    pub fn counters(&self) -> Counters {
+        Counters {
+            lost: Arc::clone(&self.dropped),
+            busy_ns: Arc::clone(&self.busy_ns),
+        }
     }
+}
+
+/// What the writer counts about itself.
+pub struct Counters {
+    /// Lines the disk refused.
+    pub lost: Arc<AtomicU64>,
+    /// Nanoseconds spent working, so the profiler can take the log's own cost out of what it
+    /// measures.
+    pub busy_ns: Arc<AtomicU64>,
 }
 
 /// Writes what arrives on `rx` into `files` until told to stop or until every sender is gone.
 /// The files are flushed when the queue has been quiet for half a second.
-pub fn write_all(rx: &Receiver<Msg>, mut files: Rotating, lost: &AtomicU64) {
+pub fn write_all(rx: &Receiver<Msg>, mut files: Rotating, counters: &Counters) {
+    let lost = &counters.lost;
     let refused = |result: io::Result<()>| {
         if result.is_err() {
             lost.fetch_add(1, Ordering::Relaxed);
         }
     };
     loop {
-        match rx.recv_timeout(IDLE_FLUSH) {
-            Ok(Msg::Line(line)) => refused(files.write_line(&line)),
+        let received = rx.recv_timeout(IDLE_FLUSH);
+        let began = Instant::now();
+        let done = match received {
+            Ok(Msg::Line(line)) => {
+                refused(files.write_line(&line));
+                false
+            }
             Ok(Msg::Flush(answer)) => {
                 refused(files.flush());
                 // The asker may have given up waiting.
                 answer.send(()).ok();
+                false
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => refused(files.flush()),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                refused(files.flush());
+                false
+            }
             Ok(Msg::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 refused(files.flush());
-                return;
+                true
             }
+        };
+        let spent = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        counters.busy_ns.fetch_add(spent, Ordering::Relaxed);
+        if done {
+            return;
         }
     }
 }
@@ -175,10 +212,10 @@ impl Logger {
             settings.keep,
         )?;
         let (queue, rx) = Queue::new(settings.queue);
-        let lost = queue.counter();
+        let counters = queue.counters();
         let worker = thread::Builder::new()
             .name(WRITER_THREAD.to_string())
-            .spawn(move || write_all(&rx, files, &lost))?;
+            .spawn(move || write_all(&rx, files, &counters))?;
         Ok(Logger {
             queue,
             level: settings.level,
@@ -224,6 +261,12 @@ impl Logger {
     /// How many lines have been lost so far.
     pub fn dropped(&self) -> u64 {
         self.queue.dropped()
+    }
+
+    /// Nanoseconds the writer thread has spent working so far, not counting the time it waited
+    /// for lines. The profiler subtracts it from the process's own figures.
+    pub fn busy_ns(&self) -> u64 {
+        self.queue.busy_ns.load(Ordering::Relaxed)
     }
 
     /// Waits, for a short while, until everything logged so far is on the disk.
