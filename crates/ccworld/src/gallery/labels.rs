@@ -65,9 +65,10 @@ pub(crate) fn entries() -> Vec<Entry> {
                     either side, and a name stays under its own ship",
                 "a ship with subagents says how many at the end of its label, after a dim \
                     dot: `alpha 212 t/s · 3 agents`",
-                "in the last frames the labels of ten blocked ships spread over the rows \
-                    around the waterline: all ten show name and `permission 2m`, and only \
-                    `3 agents` is left off the three that have no room for it",
+                "in the last frames the labels of ten blocked ships spread over the \
+                    waterline row and the rows below: all ten show name and \
+                    `permission 2m`, and only `3 agents` is left off the six that have no \
+                    room for it",
             ],
             fps: 8,
             scale: 1,
@@ -274,8 +275,9 @@ mod tests {
         assert_eq!(text_rows(&frames[0]), vec![16]);
         // Ships stacked on the middle one: three labels in three different rows.
         let rows = text_rows(&frames[20]);
-        assert_eq!(rows, vec![15, 16, 17]);
-        assert_eq!(rows.iter().copied().min(), Some(15));
+        // None goes above: that row lies on the ships.
+        assert_eq!(rows, vec![16, 17, 18]);
+        assert_eq!(rows.iter().copied().min(), Some(16));
         assert!(rows.iter().all(|&r| (1..=36).contains(&r)));
     }
 
@@ -305,13 +307,14 @@ mod tests {
         grid.put(0, 1, &one);
         let one = picture(&grid, &[]);
         assert_eq!(ink(&last, Tone::Alert), 10 * ink(&one, Tone::Alert));
-        assert_eq!(ink(&last, Tone::Text), 7 * ink(&one, Tone::Text));
-        // Cell rows holding alert text: all seven rows a label may take round the waterline.
+        assert_eq!(ink(&last, Tone::Text), 4 * ink(&one, Tone::Text));
+        // Cell rows holding alert text: the waterline and the four clear rows under it. The
+        // rows higher up lie on the hulls.
         let alert = tone_rgb(Tone::Alert);
         let rows: Vec<u16> = (0..last.height / 9)
             .filter(|&r| (0..last.width).any(|x| (0..9).any(|y| at(&last, x, r * 9 + y) == alert)))
             .collect();
-        assert_eq!(rows, vec![13, 14, 15, 16, 17, 18, 19]);
+        assert_eq!(rows, vec![15, 16, 17, 18, 19]);
     }
 
     #[test]

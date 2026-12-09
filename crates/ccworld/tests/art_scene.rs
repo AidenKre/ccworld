@@ -3,6 +3,8 @@
 //! random streams (snow, sea sparkle) but catches misplaced art, a wrong palette and flipped axes.
 //!
 //! The table is `tests/data/scene-k1-blocks.txt`: 20 rows of 34 `rrggbb` blocks, ships excluded.
+//! The island of ADR 0039 is not the reference's: the blocks it changed were taken from this
+//! renderer's own picture once that had been looked at, and the rest are the reference's.
 
 use ccworld::world::canvas::Canvas;
 use ccworld::world::scene::{Scene, SceneInput};

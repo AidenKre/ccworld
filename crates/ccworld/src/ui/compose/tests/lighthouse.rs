@@ -137,8 +137,9 @@ fn a_running_keeper_is_labelled_by_the_lighthouse_and_its_panel_says_what_it_doe
     let mut c = warmed(&v);
     let f = c.compose(&input(&v, None), 136, 40, NONE);
     let rows: Vec<String> = (1..36).map(|row| text(&f, row)).collect();
+    // Row 12: right above the lantern, whose roof is in row 13.
     let by = rows.iter().position(|r| r.contains("keeper permission 2m"));
-    assert!(by.is_some_and(|i| (11..21).contains(&i)), "{rows:#?}");
+    assert_eq!(by.map(|i| i + 1), Some(12), "{rows:#?}");
     let none = warmed(&plain).compose(&input(&plain, None), 136, 40, NONE);
     assert!(!(1..36).any(|row| text(&none, row).contains("keeper")));
     c.select_lighthouse(true);

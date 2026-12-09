@@ -170,18 +170,45 @@ fn anchor(b: &LabelBox, len: u16, cell: (i32, i32)) -> (u16, i32) {
     (col, base)
 }
 
-/// The nearest row to the wished one where `segs` fits with an empty cell on each side, as
-/// (col, row), or `None` when every row around is taken.
-fn free_spot(grid: &TextGrid, b: &LabelBox, segs: &[Seg], cell: (i32, i32)) -> Option<(u16, u16)> {
+/// Whether `len` cells from (`col`, `row`) cover no pixel of any box in `ships`.
+fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i32)) -> bool {
+    let x0 = i32::from(col) * cell.0;
+    let x1 = (i32::from(col) + i32::from(len)) * cell.0 - 1;
+    let y0 = i32::from(row) * cell.1;
+    let y1 = y0 + cell.1 - 1;
+    !ships
+        .iter()
+        .any(|s| x0 <= s.x1 && s.x0 <= x1 && y0 <= s.waterline && s.top <= y1)
+}
+
+/// The nearest row to the wished one where `segs` fits with an empty cell on each side and
+/// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
+/// Within a row the label may start up to `slide` columns right or left of its usual one.
+fn free_spot(
+    grid: &TextGrid,
+    b: &LabelBox,
+    segs: &[Seg],
+    cell: (i32, i32),
+    (avoid, slide): (&[LabelBox], i32),
+) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let (col, base) = anchor(b, len, cell);
+    let max_col = (i32::from(COLS) - i32::from(len) - 1).max(0);
+    let cols = move || {
+        std::iter::once(0)
+            .chain((1..=slide).flat_map(|d| [d, -d]))
+            .map(move |d| to_u16((i32::from(col) + d).min(max_col)))
+    };
     [0, 1, -1, 2, -2, 3, -3]
         .into_iter()
         .map(|d| base + d)
         .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
         .map(to_u16)
-        .find(|&r| grid.is_free(col.saturating_sub(1), r, len.saturating_add(2)))
-        .map(|r| (col, r))
+        .flat_map(|r| cols().map(move |c| (c, r)))
+        .find(|&(c, r)| {
+            grid.is_free(c.saturating_sub(1), r, len.saturating_add(2))
+                && clear_of(avoid, (c, r), len, cell)
+        })
 }
 
 /// A label without what may be left off: the segments before its first `Dim` separator.
@@ -201,6 +228,9 @@ fn urgency(segs: &[Seg]) -> u8 {
     }
 }
 
+/// Where each label went, in input order.
+type Placed = Vec<Option<(u16, u16)>>;
+
 /// What one pass over the labels works from.
 struct Fleet<'a> {
     boxes: &'a [LabelBox],
@@ -210,45 +240,82 @@ struct Fleet<'a> {
     order: Vec<usize>,
     /// The label that is never left out.
     keep: Option<usize>,
+    /// The label of a box much narrower than a hull.
+    narrow: Option<usize>,
 }
 
 impl Fleet<'_> {
-    /// Writes the labels, whole where `whole` says so and as their core elsewhere, and returns
-    /// where each went and how many segments of its core it shows.
-    fn lay(&self, grid: &mut TextGrid, whole: &[bool]) -> (Vec<Option<(u16, u16)>>, Vec<usize>) {
+    /// Writes the labels, whole where `whole` says so and as their core elsewhere. Returns where
+    /// each went and, for each, how many segments of its core it shows and whether it stayed
+    /// clear of every ship.
+    fn lay(&self, grid: &mut TextGrid, whole: &[bool]) -> (Placed, Vec<(usize, bool)>) {
         let mut at = vec![None; whole.len()];
-        let mut kept = vec![0; whole.len()];
+        let mut got = vec![(0, false); whole.len()];
         for &i in &self.order {
             let (b, segs) = (&self.boxes[i], &self.labels[i]);
             let core = core(segs);
             let full = if whole[i] { &segs[..] } else { core };
-            let shown = [full, core, &core[..core.len().min(1)]]
-                .into_iter()
-                .find_map(|s| free_spot(grid, b, s, self.cell).map(|spot| (spot, s)));
+            let name = &core[..core.len().min(1)];
+            let clear = (self.boxes, 0);
+            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0);
+            // Only a narrow box needs this: every row above or below it can run into a ship.
+            let aside = if self.narrow == Some(i) { slid } else { clear };
+            let over = (&[][..], 0);
+            let usual = [
+                (full, clear),
+                (core, clear),
+                (core, aside),
+                (name, clear),
+                (core, over),
+                (name, over),
+            ];
+            let urgent = [
+                (full, clear),
+                (core, clear),
+                (core, slid),
+                (core, over),
+                (name, clear),
+                (name, over),
+            ];
+            let tries = if urgency(segs) < 2 {
+                &urgent[..]
+            } else {
+                &usual[..]
+            };
+            let shown = tries.iter().find_map(|&(s, how)| {
+                free_spot(grid, b, s, self.cell, how).map(|spot| (spot, s, !how.0.is_empty()))
+            });
             let forced = || {
                 let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
                 let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), self.cell);
-                ((col, to_u16(base)), core)
+                ((col, to_u16(base)), core, false)
             };
-            if let Some(((col, row), s)) = shown.or_else(|| (self.keep == Some(i)).then(forced)) {
+            if let Some(((col, row), s, clear)) =
+                shown.or_else(|| (self.keep == Some(i)).then(forced))
+            {
                 grid.put(col, row, s);
                 at[i] = Some((col, row));
-                kept[i] = s.len().min(core.len());
+                got[i] = (s.len().min(core.len()), clear);
             }
         }
-        (at, kept)
+        (at, got)
     }
 }
 
 /// Writes one label per box and returns where each went, in input order. A label goes beside
 /// its hull with an empty cell on each side; when that is taken it tries the rows around,
-/// nearest first. Everything from a label's first `Dim` segment on is an extra: it is shown
-/// only while no label shows less of what comes before it than it would with no extras at
-/// all, and is left off first when its own label has no room. A label with no free row even
-/// then shows only its first segment (the name), and when that does not fit either it is left
-/// out (`None`). The `keep` label is placed first and is never left out: with no free row it
-/// overwrites the one beside its hull. Then come labels whose figure is in the alert tone,
-/// then in danger, then the others.
+/// nearest first. A row clear of every ship's box is preferred: a label gives up all but its
+/// name before it covers a ship. One whose figure is in the alert or danger tone instead slides
+/// along its hull to stay clear, and covers a ship before it gives up what it says. A label with
+/// no free row even then is left out (`None`).
+///
+/// Everything from a label's first `Dim` segment on is an extra: it is shown only while no label
+/// shows less of what comes before it, or covers a ship, where it would not with no extras at
+/// all, and is left off first when its own label has no room.
+///
+/// The `keep` label is placed first and is never left out: with no free row it overwrites the
+/// one beside its hull. Then come labels in the alert tone, then in danger (each from the middle
+/// of the screen outward), then the others in input order.
 pub fn place_labels(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
@@ -256,18 +323,37 @@ pub fn place_labels(
     cell: (i32, i32),
     keep: Option<usize>,
 ) -> Vec<Option<(u16, u16)>> {
+    place_labels_with_narrow(grid, boxes, labels, cell, (keep, None))
+}
+
+/// [`place_labels`] where the box `narrow` is much narrower than a hull, as the lighthouse is:
+/// its label also slides to either side to stay clear of the ships before it gives up what it
+/// says.
+pub fn place_labels_with_narrow(
+    grid: &mut TextGrid,
+    boxes: &[LabelBox],
+    labels: &[Vec<Seg>],
+    cell: (i32, i32),
+    (keep, narrow): (Option<usize>, Option<usize>),
+) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
     let first = keep.filter(|&k| k < n);
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
-    // Stable, so ships of one urgency keep their input order.
-    rest.sort_by_key(|&i| urgency(&labels[i]));
+    // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
+    // each outer one then has open sea to slide into. Stable, so the rest keep input order.
+    let from_middle = |b: &LabelBox| ((b.x0 + b.x1) / cell.0 - i32::from(COLS)).abs();
+    rest.sort_by_key(|&i| {
+        let u = urgency(&labels[i]);
+        (u, if u < 2 { from_middle(&boxes[i]) } else { 0 })
+    });
     let fleet = Fleet {
         boxes,
         labels,
         cell,
         order: first.into_iter().chain(rest).collect(),
         keep: first,
+        narrow,
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];
@@ -276,7 +362,10 @@ pub fn place_labels(
         if core(&labels[i]).len() < labels[i].len() {
             whole[i] = true;
             let tried = fleet.lay(&mut grid.clone(), &whole).1;
-            whole[i] = tried.iter().zip(&bare).all(|(now, then)| now >= then);
+            whole[i] = tried
+                .iter()
+                .zip(&bare)
+                .all(|(now, then)| now.0 >= then.0 && now.1 >= then.1);
         }
     }
     fleet.lay(grid, &whole).0
@@ -303,6 +392,9 @@ mod tests;
 
 #[cfg(test)]
 mod extreme_tests;
+
+#[cfg(test)]
+mod avoid_tests;
 
 #[cfg(test)]
 mod crowd_tests;

@@ -424,8 +424,5 @@ fn a_frame_with_no_ice_is_the_frame_from_before_the_ice() {
             scene.paint(&input(4_200, &ships)).0.checksum()
         })
         .collect();
-    assert_eq!(
-        sums,
-        [10_419_324_419_717_254_053, 13_465_303_436_756_700_603]
-    );
+    assert_eq!(sums, [3_720_208_116_312_848_102, 835_893_324_750_412_085]);
 }

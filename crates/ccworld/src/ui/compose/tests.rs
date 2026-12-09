@@ -4,7 +4,7 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::TextGrid;
+use crate::ui::labels::{TextGrid, place_labels};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
@@ -12,6 +12,7 @@ mod berthless;
 mod ice;
 mod lighthouse;
 mod overlap;
+mod spacing;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 const SCALE: Caps = Caps { text_scale: true };

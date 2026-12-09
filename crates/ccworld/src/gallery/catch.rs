@@ -115,7 +115,7 @@ fn frames() -> Vec<RgbFrame> {
                 let width = i32::try_from(text.len()).unwrap_or(0) * 6;
                 label(canvas, text, d.spot.0 - width / 2, d.waterline + 14);
             }
-            let (x0, y0, w, h) = (120, 190, 340, 100);
+            let (x0, y0, w, h) = (116, 190, 340, 100);
             let mut px = Vec::new();
             for y in y0..y0 + h {
                 for x in x0..x0 + w {
