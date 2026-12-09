@@ -281,3 +281,91 @@ fn when_thinning_cannot_reach_the_target_the_oldest_lines_go_but_not_the_header_
     let got = thinned(&text, target);
     assert_eq!(got, format!("{HEADER}\n{}\n{}\n", summary(5), sample(19)));
 }
+
+#[test]
+fn a_thinning_that_fails_drops_lines_and_does_not_read_the_file_again_for_a_while() {
+    let dir = TempDir::new("profile-thin-fails");
+    let mut run = RunFile::create(dir.path(), 100, HEADER, 600, 5).unwrap();
+    for n in 0..30 {
+        run.append(&sample(n)).ok();
+    }
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    let mut n = 100;
+    while run.append(&sample(n)).is_ok() {
+        n += 1;
+    }
+    let before = run.size();
+    assert_eq!(run.dropped(), 1);
+    for k in 0..u64::from(THIN_RETRY_APPENDS) {
+        assert!(run.append(&sample(n + 1 + k)).is_err());
+    }
+    assert_eq!(run.dropped(), u64::from(THIN_RETRY_APPENDS) + 1);
+    assert_eq!(run.size(), before);
+    // The wait is over: the next line tries again, and succeeds once the directory is open.
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(run.append(&sample(999)).is_ok());
+    assert!(text(&run).trim_end().ends_with(&sample(999)));
+    assert!(run.size() <= 600);
+}
+
+#[test]
+fn a_file_that_cannot_be_written_any_more_drops_every_line() {
+    let dir = TempDir::new("profile-broken");
+    let mut run = RunFile::create(dir.path(), 100, HEADER, 1000, 5).unwrap();
+    run.broken = true;
+    assert!(run.append(&sample(1)).is_err());
+    assert!(run.append(&sample(2)).is_err());
+    assert_eq!(run.dropped(), 2);
+    assert_eq!(text(&run), format!("{HEADER}\n"));
+}
+
+#[test]
+fn stale_temp_files_of_an_interrupted_rewrite_are_removed_and_fresh_ones_are_not() {
+    let dir = TempDir::new("profile-tmp");
+    let old = dir.path().join("run-0000000001.jsonl.thin.tmp");
+    let old2 = dir.path().join("run-0000000001.jsonl.4242.7.tmp");
+    let fresh = dir.path().join("run-0000000002.jsonl.thin.tmp");
+    let other = dir.path().join("notes.tmp");
+    for p in [&old, &old2, &fresh, &other] {
+        fs::write(p, "x").unwrap();
+    }
+    let long_ago = SystemTime::now() - STALE_TMP - Duration::from_secs(10);
+    for p in [&old, &old2, &other] {
+        let file = fs::File::options().write(true).open(p).unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    RunFile::create(dir.path(), 100, HEADER, 1000, 5).unwrap();
+    assert!(!old.exists() && !old2.exists());
+    assert!(fresh.exists());
+    assert!(other.exists());
+}
+
+#[test]
+fn thinning_leaves_no_temp_file_and_holds_a_few_bytes_a_line_not_the_file() {
+    let dir = TempDir::new("profile-stream");
+    let mut run = RunFile::create(dir.path(), 100, HEADER, 4_000, 5).unwrap();
+    assert_eq!(run.thin_peak_bytes(), 0);
+    for n in 0..200 {
+        run.append(&sample(n)).unwrap();
+    }
+    let peak = run.thin_peak_bytes();
+    assert!(peak > MAX_LINE, "{peak}");
+    assert!(peak < MAX_LINE + 40_000, "{peak}");
+    let leftovers: Vec<String> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| Path::new(n).extension().is_some_and(|e| e == "tmp"))
+        .collect();
+    assert_eq!(leftovers, Vec::<String>::new());
+}
+
+#[test]
+fn a_file_with_a_line_longer_than_any_of_ours_is_started_over() {
+    let dir = TempDir::new("profile-long");
+    let mut run = RunFile::create(dir.path(), 100, HEADER, 300_000, 5).unwrap();
+    let long = "x".repeat(MAX_LINE + 5);
+    fs::write(run.path(), format!("{HEADER}\n{long}\n")).unwrap();
+    run.size = 300_000;
+    run.append(&sample(1)).unwrap();
+    assert_eq!(text(&run), format!("{HEADER}\n{}\n", sample(1)));
+}
