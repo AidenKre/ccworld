@@ -17,6 +17,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::route::entries());
     all.extend(super::hud::entries());
     all.extend(super::settings::entries());
+    all.extend(super::tokens::entries());
     all.extend(super::fleet_draw::entries());
     all.extend(super::distress::entries());
     all.extend(super::voyage::entries());
@@ -63,6 +64,9 @@ mod tests {
                 "hud-events",
                 "panel-rename",
                 "settings-screen",
+                "tokens-table",
+                "tokens-empty",
+                "tokens-reading",
                 "ship-motion",
                 "spotlight-beam",
                 "snowfall",

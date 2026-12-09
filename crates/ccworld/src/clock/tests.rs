@@ -323,6 +323,20 @@ fn wrappers_run_for_real() {
 }
 
 #[test]
+fn day_month_names_the_local_date_across_leap_days_and_year_ends() {
+    assert_eq!(day_month(0, 0), "1 Jan");
+    assert_eq!(day_month(1_709_164_800, 0), "29 Feb");
+    assert_eq!(day_month(1_709_164_800 + 86_400, 0), "1 Mar");
+    assert_eq!(day_month(1_704_067_200 - 1, 0), "31 Dec");
+    assert_eq!(day_month(1_704_067_200, 0), "1 Jan");
+    assert_eq!(day_month(1_704_067_200 - 3_600, 3_600), "1 Jan");
+    assert_eq!(day_month(1_704_067_200, -1), "31 Dec");
+    assert_eq!(day_month(1_698_969_600, 0), "3 Nov");
+    assert_eq!(day_month(1_698_969_600 - 86_400 * 3, 0), "31 Oct");
+    assert!(day_month(u64::MAX, 0).len() > 3);
+}
+
+#[test]
 fn try_at_remembers_an_answer_and_never_a_failure() {
     let works = Rc::new(RefCell::new(false));
     let on = works.clone();

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 mod adopt;
 mod interface;
 mod more;
+mod skills;
 mod terminal;
 
 /// A directory under `/tmp`, removed on drop: a notes file may not lie under `.claude`.
@@ -177,10 +178,10 @@ fn every_launch_is_given_ccworlds_own_hooks_for_its_directory() {
         let directory = profile.directory.display();
         let approval = format!("'/opt/tools/ccworld' keeper-hook approval '{directory}'");
         assert_eq!(settings.contains(&approval), safety, "{settings}");
-        for which in ["status", "sent"] {
-            let command = format!("'/opt/tools/ccworld' keeper-hook {which}");
-            assert!(settings.contains(&command), "{settings}");
-        }
+        let status = format!("'/opt/tools/ccworld' keeper-hook status '{directory}'");
+        assert!(settings.contains(&status), "{settings}");
+        let sent = "'/opt/tools/ccworld' keeper-hook sent";
+        assert!(settings.contains(sent), "{settings}");
     }
 }
 
@@ -350,12 +351,9 @@ fn a_safe_built_in_keeper_is_told_its_instructions_and_skills() {
     let mode = fs::metadata(&profile.directory).unwrap().mode();
     assert_eq!(mode & 0o777, 0o700);
     let read = |name: &str| fs::read_to_string(profile.directory.join(name)).unwrap();
-    let want = [
-        read("CLAUDE.md"),
-        read(".claude/skills/brief/SKILL.md"),
-        read(".claude/skills/relay/SKILL.md"),
-    ]
-    .join("\n\n");
+    let skill = |name: &str| read(&format!(".claude/skills/{name}/SKILL.md"));
+    let skills = ["brief", "relay", "usage"].map(skill).join("\n\n");
+    let want = format!("{}\n\n{skills}", read("CLAUDE.md"));
     assert_eq!(told(&program), Some(want));
     // No tool or settings source comes with it.
     let after = |flag: &str| {

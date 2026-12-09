@@ -11,10 +11,10 @@ and a peer message arrives in `UserPromptSubmit` with its whole text.
 
 ## Decision
 
-**Commands.** `ccworld keeper-hook approval <directory>`, `status` and `sent`. Each exits 0
-whatever it is given and prints at most one line of JSON. `approval` prints `allow` or nothing,
-never `deny`. `status` prints `ccworld status --json`'s line as `additionalContext`, at most
-7,999 characters, or says that the status is unavailable.
+**Commands.** `ccworld keeper-hook approval <directory>`, `status <directory>` (0050) and
+`sent`. Each exits 0 whatever it is given and prints at most one line of JSON. `approval`
+prints `allow` or nothing, never `deny`. `status` prints `ccworld status --json`'s line as
+`additionalContext`, at most 8,999 characters, or says that the status is unavailable.
 
 **Ledger.** `<state>/keeper-sent.jsonl`, mode 0600, one `{"target":"","msg_id":"","time":0}` a
 line: `time` in milliseconds, `msg_id` null when the result has none, no line when the result
