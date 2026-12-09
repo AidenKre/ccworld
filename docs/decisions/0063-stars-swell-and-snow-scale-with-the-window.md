@@ -15,16 +15,18 @@ catch, dories, fire, frost, ice, the alarm and a voyage) at 136 x 40, 204 x 60, 
 408 x 120. Measured on an Apple M4 Pro, macOS, release binary, load average 7 to 10 from other
 agents' builds, 4 runs; bytes and cells are the same every run, times are not:
 
-| Size | Scene build | Frame, compose + diff | Changed cells | Bytes a frame | RSS after the size |
+| Size | Scene build | Frame, compose + diff | Changed cells | Bytes a frame | Process RSS after the size's phase |
 |------|-------------|-----------------------|---------------|---------------|--------------------|
 | 136 x 40 | 4.1 ms | mean 203 to 211 us, p99 551 to 584 us | mean 434 (7.9%), p95 992 | mean 13,505, p95 30,041, max 51,148 | 24.8 to 26.4 MB |
 | 204 x 60 | 9.5 ms | mean 339 to 351 us, p99 905 to 946 us | mean 686 (5.6%), p95 1,808 | mean 19,671, p95 51,221, max 71,656 | 25.6 to 26.7 MB |
 | 272 x 80 | 17.0 to 17.3 ms | mean 502 to 519 us, p99 1,353 to 1,447 us | mean 1,040 (4.7%), p95 2,987 | mean 28,186, p95 82,686, max 103,962 | 25.6 to 29.1 MB |
 | 408 x 120 | 38.8 to 39.3 ms | mean 942 to 959 us, p99 2,524 to 2,580 us | mean 2,004 (4.0%), p95 6,301 | mean 50,857, p95 160,350, max 187,440 | 35.5 to 37.7 MB |
 
-The whole bench process peaks at 35.7 MB (`/usr/bin/time -l`). RSS is the current size from
-`ps` after each size on macOS (the kernel's high-water mark on Linux); the sizes rise, so it is
-near the peak. Also measured once, outside the bench's four: 137 x 43 (mean 13,704 bytes, 7.5%
+The whole bench process peaks at 35.7 MB (`/usr/bin/time -l`). The RSS column is the whole
+process after each size's phase, so it includes the earlier phases (the basic and full lines at
+272 x 80 run first) and is not a figure for the size alone; on macOS it is the current size
+from `ps`, not a peak (on Linux, the kernel's high-water mark). Only the step to 408 x 120
+shows a size's own memory. Also measured once, outside the bench's four: 137 x 43 (mean 13,704 bytes, 7.5%
 changed), 400 x 120 (49,939 bytes, 4.0%), 540 x 160 (80,536 bytes, 3.8%) and 600 x 180
 (97,051 bytes, 3.7%). Bytes grow about in step with the area, so 90,000 bytes lies between 540
 x 160 and 600 x 180.
