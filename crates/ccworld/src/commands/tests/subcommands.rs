@@ -429,9 +429,11 @@ fn usage_will_not_read_a_state_directory_others_can_read() {
     w.dir.write(".local/state/ccworld/statusline/a.json", SAVED);
     fs::set_permissions(w.state(), fs::Permissions::from_mode(0o755)).unwrap();
     let done = run(&w, "", &["usage", "--json"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "{}\n"));
+    // One line, so a polling script can tell a refusal from no data.
     assert_eq!(
-        (done.code, done.out.as_str(), done.err.as_str()),
-        (0, "{}\n", "")
+        done.err,
+        "ccworld: state directory is not private to you; plan usage not read\n"
     );
 }
 

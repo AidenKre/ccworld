@@ -80,7 +80,7 @@ usage: ccworld [command]
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
   ccworld status --json         print the live sessions and their state as JSON
-  ccworld usage --json          print the saved plan usage (five-hour, seven-day) as JSON
+  ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";

@@ -2,8 +2,18 @@
 //! with no terminal.
 
 use std::fs;
-use std::path::PathBuf;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+/// Makes `dir` and its missing parents with mode 0700 whatever the umask, as the state
+/// directory's ancestor check needs.
+fn private_dirs(dir: &Path) -> std::io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
 
 /// A scratch home directory, removed on drop (`testutil` is not reachable from `tests/`).
 struct Home(PathBuf);
@@ -12,7 +22,7 @@ impl Home {
     fn new(tag: &str) -> std::io::Result<Home> {
         let dir = std::env::temp_dir().join(format!("ccw-usage-{tag}-{}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir)?;
+        private_dirs(&dir)?;
         Ok(Home(dir))
     }
 
@@ -53,8 +63,7 @@ fn usage_of_an_empty_home_is_an_empty_object_and_leaves_the_home_empty() {
 fn usage_of_a_saved_snapshot_parses_back() {
     let home = Home::new("saved").unwrap();
     let state = home.0.join(".local/state/ccworld");
-    fs::create_dir_all(state.join("statusline")).unwrap();
-    fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    private_dirs(&state.join("statusline")).unwrap();
     let saved = r#"{"v":1,"ts":1,"session":"fixture","five_hour":{"pct":40,"resets_at":99}}"#;
     fs::write(state.join("statusline/fixture.json"), saved).unwrap();
     let out = home.usage().unwrap();

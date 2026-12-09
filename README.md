@@ -74,7 +74,7 @@ The settings screen has three rows: which limit the sea ice follows (auto, 5-hou
 
 The screen also shows [the keeper's profile](#the-profile).
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage` and `resets_at`, and `age_ms`, or `{}` when none is saved), and `ccworld bench` measures how long a frame takes to draw.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage`, a rounded whole number, and `resets_at`, in Unix epoch seconds, and `age_ms`, in milliseconds, or `{}` when none is saved; a state directory other users can read is refused with `{}` and one line on standard error), and `ccworld bench` measures how long a frame takes to draw.
 
 ## The keeper
 
