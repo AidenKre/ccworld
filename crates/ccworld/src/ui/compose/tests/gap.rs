@@ -26,7 +26,7 @@ fn frame_at(c: &mut Composer, v: &FleetView, t_ms: u64) -> Frame {
         t_ms,
         ..input(v, Some("s7"))
     };
-    c.compose(&input, 136, 40, NONE)
+    c.compose(&input, 136, 40)
 }
 
 fn spot(c: &Composer, id: &str) -> (i32, i32) {

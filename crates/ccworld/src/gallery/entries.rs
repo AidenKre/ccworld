@@ -82,6 +82,8 @@ mod tests {
                 "dories",
                 "catch-levels",
                 "harbour-everything",
+                "window-137x43",
+                "window-272x80",
             ]
         );
     }

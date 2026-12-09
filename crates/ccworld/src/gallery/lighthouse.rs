@@ -4,7 +4,7 @@
 //!
 //! Must not know: how the frame is drawn, or how the keeper is opened.
 
-use ccworld_term::{Caps, Frame, Outcome};
+use ccworld_term::{Frame, Outcome};
 
 use super::compose::{CELL, COLS, FPS, NOW_MS, ROWS, WARM_MS, fleet, session, warmed};
 use super::{Entry, RgbFrame, raster};
@@ -103,7 +103,7 @@ fn keeper_story(composer: &mut Composer, i: u64) -> Frame {
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
     };
-    composer.compose(&input, COLS, ROWS, Caps::default())
+    composer.compose(&input, COLS, ROWS)
 }
 
 /// The whole keeper story.
@@ -147,7 +147,7 @@ fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
     };
-    composer.compose(&input, COLS, ROWS, Caps::default())
+    composer.compose(&input, COLS, ROWS)
 }
 
 /// The whole story.

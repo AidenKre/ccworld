@@ -145,6 +145,24 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/weather.rs:paint_snowfall",
             COMPOSE,
         ],
+        "window-137x43" => &[
+            "gallery/everything.rs:frames_137",
+            "world/scene.rs:Scene::paint",
+            "world/shore.rs:paint_snow",
+            "world/shore.rs:paint_harbour",
+            "world/things.rs:paint_things",
+            "world/weather.rs:paint_snowfall",
+            COMPOSE,
+        ],
+        "window-272x80" => &[
+            "gallery/everything.rs:frames_272",
+            "world/scene.rs:Scene::paint",
+            "world/shore.rs:paint_snow",
+            "world/shore.rs:paint_harbour",
+            "world/things.rs:paint_things",
+            "world/weather.rs:paint_snowfall",
+            COMPOSE,
+        ],
         _ => &[],
     }
 }

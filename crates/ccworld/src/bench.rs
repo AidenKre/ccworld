@@ -231,7 +231,7 @@ fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
         };
         out.clear();
         let start = Instant::now();
-        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let frame = composer.compose(&input, COLS, ROWS);
         let cells = diff(prev.as_ref(), &frame, caps, &mut out);
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));

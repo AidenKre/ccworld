@@ -36,8 +36,8 @@ const MEDIA: [Media; 7] = [
     Media {
         file: "hero",
         entry: "harbour-everything",
-        crop: 32,
-        half: true,
+        crop: 16,
+        half: false,
         every: 2,
         scale: 1,
     },

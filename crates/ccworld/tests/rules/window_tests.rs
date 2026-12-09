@@ -14,15 +14,27 @@ use super::{Known, State, Tally, Tick, Watch, is_leap};
 /// The app's picture, 136 x 40, with `over` written at the start of the rows they name (from
 /// the picture's top), the rest of the bar blank, sea glyphs between and the panel's frame.
 pub(super) fn picture(at: (usize, usize), over: &[(usize, &str)]) -> Vec<u8> {
+    sized_picture((136, 40), at, over)
+}
+
+/// The app's picture of a window `cols` wide and 40 rows high, which it fills: `picture`'s rows
+/// at the width of the window.
+fn fills(cols: usize, over: &[(usize, &str)]) -> Vec<u8> {
+    sized_picture((cols, 40), (0, 0), over)
+}
+
+/// A picture of `size` from `at`: the bar blank, `over` at the start of the rows it names, sea
+/// glyphs between and the panel's frame on the last three rows.
+fn sized_picture(size: (usize, usize), at: (usize, usize), over: &[(usize, &str)]) -> Vec<u8> {
     let mut out = PEN.to_string();
-    for row in 0..40 {
+    for row in 0..size.1 {
         let fill = match row {
             0 => ' ',
-            37..=39 => '─',
+            r if r + 3 >= size.1 => '─',
             _ => '\u{2584}',
         };
         let text = over.iter().find(|(r, _)| *r == row).map_or("", |(_, t)| *t);
-        let pad = fill.to_string().repeat(136 - text.chars().count());
+        let pad = fill.to_string().repeat(size.0 - text.chars().count());
         let (to_row, to_col) = (at.1 + row + 1, at.0 + 1);
         out.extend(format!("\x1b[{to_row};{to_col}H{text}{pad}").chars());
     }
@@ -65,48 +77,44 @@ fn in_window(
 }
 
 #[test]
-fn rules_2_to_4_read_the_picture_where_a_wide_window_centres_it() {
+fn rules_2_to_4_read_the_picture_where_a_window_is_filled_by_it() {
     let k = [known(State::Working)];
-    for (window, at) in [
-        ((136, 40), (0, 0)),
-        ((150, 45), (7, 2)),
-        ((200, 41), (32, 0)),
-    ] {
-        let writes = [picture(at, &harbour_working())];
+    for window in [(136, 40), (150, 40), (200, 40)] {
+        let writes = [fills(usize::from(window.0), &harbour_working())];
         assert_eq!(in_window(window, &writes, Some(&k)).1, Ok(()), "{window:?}");
     }
     // The same words one row off are not found: the panel is read from the picture's own
     // rows, not the window's.
     let mut off = harbour_working();
     off[2] = (36, "harbour ── working");
-    let writes = [picture((7, 2), &off)];
+    let writes = [fills(150, &off)];
     fails(
-        in_window((150, 45), &writes, Some(&k)).1,
+        in_window((150, 40), &writes, Some(&k)).1,
         "rule 3: the panel",
     );
     let blocked = [known(State::Blocked)];
-    let writes = [picture((7, 2), &harbour_working())];
+    let writes = [fills(150, &harbour_working())];
     fails(
-        in_window((150, 45), &writes, Some(&blocked)).1,
+        in_window((150, 40), &writes, Some(&blocked)).1,
         "rule 2: blocked",
     );
 }
 
 #[test]
-fn rule_4_reads_the_hud_of_a_centred_picture_from_its_own_corner() {
+fn rule_4_reads_the_hud_of_a_picture_from_its_own_corner() {
     let top = "usage unknown · 1 session · 0 t/s · 0 need you";
     let overdrawn = top.replacen("unknown", "\u{2584}nknown", 1);
-    let writes = [picture((7, 2), &[(0, &overdrawn)])];
-    fails(in_window((150, 45), &writes, None).1, "rule 4: the top bar");
+    let writes = [fills(150, &[(0, &overdrawn)])];
+    fails(in_window((150, 40), &writes, None).1, "rule 4: the top bar");
     let mut panel = harbour_working();
     panel[2] = (37, "harbour \u{2584}");
     let want = "rule 4: the panel is overdrawn at row 37 col 8";
-    let writes = [picture((7, 2), &panel)];
-    assert_eq!(in_window((150, 45), &writes, None).1, Err(want.to_string()));
+    let writes = [fills(150, &panel)];
+    assert_eq!(in_window((150, 40), &writes, None).1, Err(want.to_string()));
 }
 
 #[test]
-fn rule_4_the_picture_is_the_size_the_app_promises_and_centred() {
+fn rule_4_the_picture_is_the_size_of_the_window() {
     let at = |x, y| [picture((x, y), &harbour_working())];
     fails(
         in_window((150, 45), &at(0, 0), None).1,
@@ -259,8 +267,8 @@ fn the_size_message_alone_is_right_in_a_window_narrower_than_the_settings_box() 
 #[test]
 fn the_tally_counts_the_ticks_each_rule_judged() {
     let k = [known(State::Working)];
-    let writes = [picture((7, 2), &harbour_working())];
-    let (w, verdict) = in_window((150, 45), &writes, Some(&k));
+    let writes = [fills(150, &harbour_working())];
+    let (w, verdict) = in_window((150, 40), &writes, Some(&k));
     assert_eq!(verdict, Ok(()));
     let judged = Tally {
         ticks: 1,
@@ -270,7 +278,7 @@ fn the_tally_counts_the_ticks_each_rule_judged() {
     };
     assert_eq!(w.tally(), judged);
     // With no model the fleet is drawn but not judged.
-    let (w, _) = in_window((150, 45), &writes, None);
+    let (w, _) = in_window((150, 40), &writes, None);
     let unjudged = Tally {
         judged: 0,
         ..judged
@@ -327,7 +335,7 @@ fn rule_5_counts_the_run_s_own_entries_when_the_watch_is_told_of_them() {
         notice("ccw-1", "question waiting"),
         notice("ccw-2", "question waiting"),
     ];
-    let mut writes = vec![ENTER.to_vec(), picture((7, 2), &harbour_working())];
+    let mut writes = vec![ENTER.to_vec(), fills(150, &harbour_working())];
     writes.extend_from_slice(&twice);
     let tick = |w: &mut Watch, writes: &[Vec<u8>], known: Option<&[Known]>| {
         w.check(&Tick {
@@ -337,21 +345,21 @@ fn rule_5_counts_the_run_s_own_entries_when_the_watch_is_told_of_them() {
             sizes: (known.map_or(0, <[Known]>::len), 0, 0, 0, 0),
         })
     };
-    let mut told_nothing = Watch::in_window(150, 45, TICK_MS);
+    let mut told_nothing = Watch::in_window(150, 40, TICK_MS);
     fails(
         tick(&mut told_nothing, &writes, None),
         "rule 5: 1 notices repeat",
     );
-    let mut told = Watch::in_window(150, 45, TICK_MS);
+    let mut told = Watch::in_window(150, 40, TICK_MS);
     told.enter();
     assert_eq!(tick(&mut told, &writes, None), Ok(()));
     // The model's own changes between ticks do not count in a watch told by the run: only
     // `enter` does, so an entry the oracle never saw is not hidden by one it did.
-    let mut w = Watch::in_window(150, 45, TICK_MS);
-    let first = [ENTER.to_vec(), picture((7, 2), &harbour_working())];
+    let mut w = Watch::in_window(150, 40, TICK_MS);
+    let first = [ENTER.to_vec(), fills(150, &harbour_working())];
     let working = [known(State::Working)];
     assert_eq!(tick(&mut w, &first, Some(&working)), Ok(()));
-    let mut more = vec![picture((7, 2), &harbour_blocked())];
+    let mut more = vec![fills(150, &harbour_blocked())];
     more.extend_from_slice(&twice);
     let blocked = [known(State::Blocked)];
     fails(
@@ -369,25 +377,9 @@ fn a_clock_jump_longer_than_any_one_shot_is_a_leap() {
     assert!(is_leap(86_400_000));
 }
 
-/// The fine picture, 272 x 80: a blank top row and sea glyphs below, from `at`.
-fn fine_picture(at: (usize, usize)) -> Vec<u8> {
-    let mut out = PEN.to_string();
-    for row in 0..80 {
-        let fill = match row {
-            0 => ' ',
-            77..=79 => '─',
-            _ => '\u{2584}',
-        };
-        let to = (at.1 + row + 1, at.0 + 1);
-        out.extend(format!("\x1b[{};{}H{}", to.0, to.1, fill.to_string().repeat(272)).chars());
-    }
-    out.into_bytes()
-}
-
-/// What a watch over a window of `size` on a terminal with `caps` says of `writes`.
-fn with_caps(size: (u16, u16), caps: ccworld_term::Caps, writes: Vec<u8>) -> Result<(), String> {
+/// A watch over a window of `size` says of `writes`.
+fn in_size(size: (u16, u16), writes: Vec<u8>) -> Result<(), String> {
     let mut w = Watch::in_window(size.0, size.1, TICK_MS);
-    w.set_caps(caps);
     w.check(&Tick {
         writes: &[ENTER.to_vec(), writes],
         known: None,
@@ -397,31 +389,28 @@ fn with_caps(size: (u16, u16), caps: ccworld_term::Caps, writes: Vec<u8>) -> Res
 }
 
 #[test]
-fn rule_4_judges_the_fine_picture_only_where_the_terminal_can_scale_text() {
-    let scaled = ccworld_term::Caps { text_scale: true };
-    let plain = ccworld_term::Caps::default();
+fn rule_4_judges_a_big_window_by_a_picture_that_fills_it() {
     let not_rule_4 = |r: Result<(), String>| {
         let said = r.err().unwrap_or_default();
         assert!(!said.starts_with("rule 4"), "{said}");
     };
-    not_rule_4(with_caps((274, 82), scaled, fine_picture((1, 1))));
+    not_rule_4(in_size((274, 82), sized_picture((274, 82), (0, 0), &[])));
     fails(
-        with_caps((274, 82), plain, fine_picture((1, 1))),
-        "rule 4: the picture is 272 x 80",
+        in_size((274, 82), sized_picture((272, 80), (1, 1), &[])),
+        "rule 4: the picture is 272 x 80 at (1, 1)",
     );
     fails(
-        with_caps((274, 82), scaled, picture((69, 21), &harbour_working())),
+        in_size((274, 82), picture((69, 21), &harbour_working())),
         "rule 4: the picture is 136 x 40",
     );
     fails(
-        with_caps((274, 82), scaled, fine_picture((0, 0))),
+        in_size((274, 82), sized_picture((272, 80), (0, 0), &[])),
         "rule 4: the picture is 272 x 80 at (0, 0)",
     );
-    // One row short of the fine size: the coarse picture is drawn, whatever the terminal can do.
-    not_rule_4(with_caps(
+    // One row short of the size the picture was drawn at: the picture is the whole window.
+    not_rule_4(in_size(
         (271, 79),
-        scaled,
-        picture((67, 19), &harbour_working()),
+        sized_picture((271, 79), (0, 0), &harbour_working()),
     ));
 }
 
@@ -436,8 +425,8 @@ fn rule_5_sends_no_notice_for_a_window_the_terminal_called_focused_for_long_enou
             sizes: (0, 0, 0, 0, 0),
         })
     };
-    let setup = [ENTER.to_vec(), picture((7, 2), &harbour_working())];
-    let mut w = Watch::in_window(150, 45, TICK_MS);
+    let setup = [ENTER.to_vec(), fills(150, &harbour_working())];
+    let mut w = Watch::in_window(150, 40, TICK_MS);
     w.enter();
     assert_eq!(tick(&mut w, &setup), Ok(()));
     for _ in 0..quiet - 1 {

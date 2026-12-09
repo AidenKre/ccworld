@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use ccworld_term::{Caps, Frame};
+use ccworld_term::Frame;
 
 use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, FleetView, PlanLimit, Session, Usage, UsageWindow};
@@ -195,7 +195,7 @@ fn setting_story(mut each: impl FnMut(&ComposeInput, &Frame)) {
             t_ms: t,
             sea_ice,
         };
-        let frame = composer.compose(&input, 136, 40, Caps::default());
+        let frame = composer.compose(&input, 136, 40);
         each(&input, &frame);
     }
 }

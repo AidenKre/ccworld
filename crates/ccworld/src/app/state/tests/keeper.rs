@@ -207,7 +207,7 @@ fn frame_at(app: &mut App, t_ms: u64) -> Frame {
         t_ms,
         sea_ice: SeaIce::Auto,
     };
-    app.composer.compose(&input, 136, 40, Caps::default())
+    app.composer.compose(&input, 136, 40)
 }
 
 #[test]
