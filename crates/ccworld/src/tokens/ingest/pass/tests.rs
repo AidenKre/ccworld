@@ -56,7 +56,7 @@ impl Home {
     }
 
     fn run(&self, c: &mut Collector, budget: &Budget, now_ms: u64) -> io::Result<Pass> {
-        c.run(&self.settings(0), budget, now_ms, &|_| 0, &|| 0)
+        c.run(&self.settings(0), budget, now_ms, &|_| Some(0), &|| 0)
     }
 }
 
@@ -247,8 +247,10 @@ fn saves_are_spaced_and_a_flush_makes_the_held_back_one() {
     let file = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     let every = 30_000;
     let settings = h.settings(every);
-    let run =
-        |c: &mut Collector, now_ms: u64| c.run(&settings, &big(), now_ms, &|_| 0, &|| 0).unwrap();
+    let run = |c: &mut Collector, now_ms: u64| {
+        c.run(&settings, &big(), now_ms, &|_| Some(0), &|| 0)
+            .unwrap()
+    };
     let mut c = fresh();
     run(&mut c, LATE);
     let first = tokens_file::stamp(&h.tokens_dir());
@@ -278,9 +280,9 @@ fn a_flush_drops_what_is_held_when_another_writer_has_saved() {
     let file = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     let settings = h.settings(30_000);
     let mut a = fresh();
-    a.run(&settings, &big(), LATE, &|_| 0, &|| 0).unwrap();
+    a.run(&settings, &big(), LATE, &|_| Some(0), &|| 0).unwrap();
     append(&file, &text(&[line("m2", 6)]));
-    a.run(&settings, &big(), LATE, &|_| 0, &|| 0).unwrap();
+    a.run(&settings, &big(), LATE, &|_| Some(0), &|| 0).unwrap();
     let mut b = fresh();
     h.run(&mut b, &big(), LATE).unwrap();
     let theirs = tokens_file::stamp(&h.tokens_dir());

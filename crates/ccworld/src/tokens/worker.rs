@@ -56,18 +56,39 @@ pub struct Timing {
     pub save_backfill: Duration,
     /// The shortest time between two saves once they are read.
     pub save_live: Duration,
+    /// How long after `date` gave no answer it is asked again.
+    pub date_retry: Duration,
 }
 
 impl Timing {
     /// 50 ms while reading, 10 s when idle, a snapshot at most every 2 s, a save at most every
-    /// 5 s while reading and every 30 s after.
+    /// 5 s while reading and every 30 s after, and `date` asked again 30 s after it failed.
     pub const DEFAULT: Timing = Timing {
         backfill_nap: Duration::from_millis(50),
         idle_nap: Duration::from_secs(10),
         send_every: Duration::from_secs(2),
         save_backfill: Duration::from_secs(5),
         save_live: Duration::from_secs(30),
+        date_retry: Duration::from_secs(30),
     };
+}
+
+impl Timing {
+    /// The sleep after a pass that left `progress`, with `failures` passes in a row that could
+    /// not run: the lock was busy or something failed. Each doubles the sleep, up to the idle
+    /// one, so that a persistent fault is looked at every few seconds and not twenty times a
+    /// second.
+    pub fn nap(&self, progress: Option<Progress>, failures: u32) -> Duration {
+        let base = match progress {
+            Some(Progress::Ready | Progress::NoData) => self.idle_nap,
+            _ => self.backfill_nap,
+        };
+        if failures == 0 {
+            return base;
+        }
+        let doubled = self.backfill_nap.saturating_mul(1_u32 << failures.min(16));
+        doubled.min(self.idle_nap.max(base))
+    }
 }
 
 /// What starts the thread.
@@ -154,20 +175,37 @@ impl Worker {
         let date = move |args: &[&str]| system_date(date.as_deref(), args);
         let offsets = RefCell::new(Offsets::new());
         // `date` runs once for each instant asked about: the offsets cache holds 16, and a
-        // fold asks about every old hour.
+        // fold asks about every old day. Only answers are kept: an instant `date` failed on
+        // is asked about again, after a wait, never settled by a guess.
         let memo: RefCell<BTreeMap<u64, i32>> = RefCell::new(BTreeMap::new());
         let at_s = Cell::new(0);
-        let offset_at = |s: u64| {
+        let retry_at_ms = Cell::new(0);
+        let retry_ms = u64::try_from(self.timing.date_retry.as_millis()).unwrap_or(u64::MAX);
+        let try_offset_at = |s: u64| {
             let mut memo = memo.borrow_mut();
+            if let Some(&offset) = memo.get(&s) {
+                return Some(offset);
+            }
+            if now_ms() < retry_at_ms.get() {
+                return None;
+            }
+            let Some(offset) = offsets.borrow_mut().try_at(s, &date) else {
+                retry_at_ms.set(now_ms().saturating_add(retry_ms));
+                return None;
+            };
             if memo.len() >= MAX_OFFSETS {
                 memo.clear();
             }
-            *memo
-                .entry(s)
-                .or_insert_with(|| offsets.borrow_mut().at(s, at_s.get(), &date))
+            memo.insert(s, offset);
+            Some(offset)
+        };
+        // For the totals' start, which has no use for a failure: the current offset stands in.
+        let offset_at = |s: u64| {
+            try_offset_at(s).unwrap_or_else(|| offsets.borrow_mut().current(at_s.get(), &date))
         };
         let mut collector = Collector::new(History::default(), Ledger::default());
         let (mut progress, mut pending, mut sent_at) = (None, false, None::<Instant>);
+        let mut failures = 0_u32;
         loop {
             let now = now_ms();
             at_s.set(now / 1000);
@@ -176,13 +214,19 @@ impl Worker {
                 bytes: BACKFILL_BYTES,
                 until_ms: now + BACKFILL_MS,
             };
-            // A failed pass may have counted before it failed to save.
-            let pass = collector
-                .run(&settings, &budget, now, &offset_at, &now_ms)
-                .unwrap_or(Pass {
-                    progress: None,
-                    changed: true,
-                });
+            // A failed pass may have counted before it failed to save, so what it held is
+            // shown all the same.
+            let ran = collector.run(&settings, &budget, now, &try_offset_at, &now_ms);
+            let failed = ran.is_err();
+            let pass = ran.unwrap_or_else(|_| Pass {
+                progress: collector.progress_now(),
+                changed: true,
+            });
+            failures = if failed || pass.progress.is_none() {
+                failures.saturating_add(1)
+            } else {
+                0
+            };
             pending |= pass.changed || pass.progress.is_some_and(|p| Some(p) != progress);
             progress = pass.progress.or(progress);
             let due = sent_at.is_none_or(|at| at.elapsed() >= self.timing.send_every);
@@ -198,10 +242,7 @@ impl Worker {
                 }
                 (pending, sent_at) = (false, Some(Instant::now()));
             }
-            let mut nap = match progress {
-                Some(Progress::Ready | Progress::NoData) => self.timing.idle_nap,
-                _ => self.timing.backfill_nap,
-            };
+            let mut nap = self.timing.nap(progress, failures);
             if let (true, Some(at)) = (pending, sent_at) {
                 nap = nap.min(self.timing.send_every.saturating_sub(at.elapsed()));
             }
