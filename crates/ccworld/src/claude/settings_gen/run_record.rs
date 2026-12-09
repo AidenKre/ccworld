@@ -129,9 +129,9 @@ pub fn approval_saved(state_dir: &Path, directory: &Path, now_ms: u64, probe: St
 }
 
 /// For the exit of the process `pid`: if it owns the record, removes the record and takes the
-/// approval out of every rule file it had cleared, however new. Otherwise does nothing and
-/// returns empty.
-pub fn quit(state_dir: &Path, pid: u32) -> Vec<Expiry> {
+/// approval out of every rule file it had cleared, however new, but those in `spare`, which
+/// are not opened. Otherwise does nothing and returns empty.
+pub fn quit(state_dir: &Path, pid: u32, spare: &[PathBuf]) -> Vec<Expiry> {
     let Some(record) = read_record(state_dir).filter(|record| record.owner.pid == pid) else {
         return Vec::new();
     };
@@ -141,6 +141,7 @@ pub fn quit(state_dir: &Path, pid: u32) -> Vec<Expiry> {
     record
         .cleared
         .into_iter()
+        .filter(|file| !spare.contains(file))
         .map(|file| {
             let result = expire(&file);
             Expiry { file, result }

@@ -22,7 +22,7 @@ use crate::keeper_adopt;
 use crate::keeper_profile::{SHIPPED_INSTRUCTIONS, builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
-use crate::sys::{ensure_private_dir, read_capped, write_atomic};
+use crate::sys::{ensure_private_dir, read_capped, spawn_detached, write_atomic};
 
 mod launcher;
 #[cfg(test)]
@@ -123,7 +123,7 @@ impl Keeper<'_> {
     pub fn open_or_focus(&self, profile: &Profile, now_ms: u64) -> Result<Outcome, Reason> {
         let state_dir = &self.paths.state_dir;
         let adopted = self.adopted(profile, now_ms);
-        if !adopted {
+        if !adopted && profile.command.is_none() {
             ensure_private_dir(state_dir, self.uid)
                 .map_err(|e| Reason::Refused(format!("will not use the state directory: {e}")))?;
         }
@@ -133,6 +133,9 @@ impl Keeper<'_> {
             state_dir,
             mark: MARK,
         };
+        if !adopted && let Some(command) = &profile.command {
+            return self.run_command(&profile.directory, command);
+        }
         if adopted {
             return (self.focus_tab)(&request).map_err(|why| match why {
                 Reason::Unmarked(mark) => Reason::Refused(format!(
@@ -142,6 +145,28 @@ impl Keeper<'_> {
             });
         }
         (self.open_tab)(&request, &mut || self.program(profile, now_ms))
+    }
+
+    /// Runs the profile's `command` once, detached, in `directory`: the program found as
+    /// `claude` is, on PATH, and its arguments exactly as the profile gives them. Nothing else
+    /// is read, written or started.
+    fn run_command(&self, directory: &Path, command: &[String]) -> Result<Outcome, Reason> {
+        let refuse = |why: String| Reason::Refused(why);
+        let (name, args) = command
+            .split_first()
+            .ok_or_else(|| refuse("the keeper's command is empty".to_string()))?;
+        let path = self.env.get("PATH").map(String::as_str);
+        let program = find_program(name, path, &|p| p.is_file())
+            .ok_or_else(|| refuse(format!("{name} was not found on PATH")))?;
+        if !(directory.is_absolute() && directory.is_dir()) {
+            let shown = directory.display();
+            return Err(refuse(format!(
+                "the keeper's directory does not exist: {shown}"
+            )));
+        }
+        spawn_detached(&program, args, directory, self.env)
+            .map_err(|e| refuse(format!("cannot run {name}: {e}")))?;
+        Ok(Outcome::Opened)
     }
 
     /// Whether the session `profile` names in its `session_file` is alive now.

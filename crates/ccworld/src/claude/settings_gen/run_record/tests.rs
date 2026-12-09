@@ -291,7 +291,7 @@ fn a_second_window_quitting_removes_nothing() {
     let world = World::new();
     world.prepare(FIRST, NOW, &[FIRST]);
     world.approve(NOW + 1);
-    assert!(quit(world.state(), SECOND.pid).is_empty());
+    assert!(quit(world.state(), SECOND.pid, &[]).is_empty());
     assert!(world.record().is_some());
     assert!(world.approved());
 }
@@ -301,9 +301,20 @@ fn the_owner_quitting_removes_the_record_and_the_approval_from_every_cleared_fil
     let world = World::new();
     world.prepare(FIRST, NOW, &[FIRST]);
     world.approve(NOW + 60_000);
-    let got = quit(world.state(), FIRST.pid);
+    let got = quit(world.state(), FIRST.pid, &[]);
     assert_eq!(results(&got), [Cleanup::Removed]);
     assert_eq!(got[0].file, world.rule());
     assert_eq!(world.record(), None);
     assert!(!world.approved());
+}
+
+#[test]
+fn a_quit_leaves_a_spared_rule_file_alone() {
+    let world = World::new();
+    world.prepare(FIRST, NOW, &[FIRST]);
+    world.approve(NOW + 60_000);
+    let got = quit(world.state(), FIRST.pid, &[world.rule()]);
+    assert!(got.is_empty(), "the file is not opened");
+    assert_eq!(world.record(), None, "the record still goes");
+    assert!(world.approved(), "the approval is left where it was");
 }

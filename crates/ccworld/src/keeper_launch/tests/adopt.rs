@@ -4,6 +4,8 @@
 use super::*;
 use std::cell::Cell;
 
+mod command;
+
 /// What one press did: its answer, and how often each way of reaching a tab was called.
 struct Press {
     answer: Result<Outcome, Reason>,

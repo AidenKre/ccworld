@@ -1,6 +1,6 @@
 //! The `keeper` object of the settings file: its fields read over a base launch profile, and
-//! written back one changed field at a time (docs/decisions/0031). `session_file` is read but
-//! never written: only the owner's own hand sets it (docs/decisions/0060).
+//! written back one changed field at a time (docs/decisions/0031). `session_file` and `command`
+//! are read but never written: only the owner's own hand sets them (docs/decisions/0060, 0061).
 //!
 //! Must not know: where the built-in profile lives, how the keeper is started, or which extra
 //! arguments a safe keeper takes.
@@ -18,7 +18,8 @@ const KEY: &str = "keeper";
 /// `base` with every usable field of the settings object `root` laid over it.
 ///
 /// `dir` and `session_file` must be absolute paths, `model` and `name` non-empty strings,
-/// `args` a list holding only strings and `safety` a boolean; anything else leaves the field
+/// `args` a list holding only strings, `command` such a list of which the first, the program,
+/// is not empty, and `safety` a boolean; anything else leaves the field
 /// of `base`. A usable `dir` that is not the directory of `base` also drops the notes file,
 /// which belongs there.
 pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
@@ -58,6 +59,24 @@ pub(super) fn read(root: Option<&Value>, base: &Profile) -> Profile {
         .filter(|f| f.is_absolute())
     {
         profile.session_file = Some(file.to_path_buf());
+    }
+    // One bad element spoils the command too: dropping one could make an option the program.
+    let command: Option<Vec<String>> =
+        keeper
+            .get("command")
+            .and_then(Value::as_array)
+            .and_then(|all| {
+                all.iter()
+                    .map(|arg| {
+                        arg.as_str()
+                            .filter(|a| !a.contains('\0'))
+                            .map(str::to_string)
+                    })
+                    .collect()
+            });
+    if let Some(command) = command.filter(|c| c.first().is_some_and(|program| !program.is_empty()))
+    {
+        profile.command = Some(command);
     }
     if let Some(safety) = keeper.get("safety").and_then(Value::as_bool) {
         profile.safety = safety;

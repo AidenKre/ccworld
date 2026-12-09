@@ -20,6 +20,7 @@ use crate::app::state::{App, AppParts};
 use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
+use crate::claude::settings_gen::rules::rule_file;
 use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
@@ -232,12 +233,16 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     let profile = prefs.prefs().keeper;
     // Looked for before the files are written: a directory made only now holds no approval,
     // and looking for its rule file would climb into whatever holds it.
-    let saved_in = Some(profile.directory.clone()).filter(|d| d.is_dir());
+    // A profile with a command is left as it is: nothing of ccworld is written there or read.
+    let own_command = profile.command.is_some();
+    let saved_in = Some(profile.directory.clone()).filter(|d| !own_command && d.is_dir());
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
     // and gives the reason.
-    install(&profile, &paths, ctx.uid).ok();
+    if !own_command {
+        install(&profile, &paths, ctx.uid).ok();
+    }
     let launcher = Launcher {
         paths: paths.clone(),
         env: ctx.env.clone(),
@@ -276,7 +281,14 @@ fn run_fleet(ctx: &mut Ctx) -> u8 {
     marking.join().ok();
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
-    quit(&state_dir, std::process::id());
+    // A command may have been named since the approval was cleared; its directory is not opened.
+    let keeper = app.prefs().keeper;
+    let spare: Vec<PathBuf> = keeper
+        .command
+        .iter()
+        .map(|_| rule_file(&keeper.directory))
+        .collect();
+    quit(&state_dir, std::process::id(), &spare);
     match result {
         Err(e) => fail(ctx, &format!("ccworld: {e}")),
         Ok(()) => signalled.map_or(0, |signo| {
