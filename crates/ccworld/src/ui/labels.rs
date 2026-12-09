@@ -184,22 +184,71 @@ fn free_spot(grid: &TextGrid, b: &LabelBox, segs: &[Seg], cell: (i32, i32)) -> O
         .map(|r| (col, r))
 }
 
-/// 0 for a label that ends in the alert tone (blocked), 1 for danger (error), 2 for the rest:
-/// the order in which labels are placed after the kept one, so state text worth reading is
-/// the last to be cut.
+/// A label without what may be left off: the segments before its first `Dim` separator.
+fn core(segs: &[Seg]) -> &[Seg] {
+    let end = segs.iter().position(|(_, tone)| *tone == Tone::Dim);
+    &segs[..end.unwrap_or(segs.len())]
+}
+
+/// 0 for a label whose figure is in the alert tone (blocked), 1 for danger (error), 2 for the
+/// rest: the order in which labels are placed after the kept one, so state text worth reading
+/// is the last to be cut.
 fn urgency(segs: &[Seg]) -> u8 {
-    match segs.last().map(|(_, tone)| *tone) {
+    match core(segs).last().map(|(_, tone)| *tone) {
         Some(Tone::Alert) => 0,
         Some(Tone::Danger) => 1,
         _ => 2,
     }
 }
 
+/// What one pass over the labels works from.
+struct Fleet<'a> {
+    boxes: &'a [LabelBox],
+    labels: &'a [Vec<Seg>],
+    cell: (i32, i32),
+    /// The labels in the order they are placed.
+    order: Vec<usize>,
+    /// The label that is never left out.
+    keep: Option<usize>,
+}
+
+impl Fleet<'_> {
+    /// Writes the labels, whole where `whole` says so and as their core elsewhere, and returns
+    /// where each went and how many segments of its core it shows.
+    fn lay(&self, grid: &mut TextGrid, whole: &[bool]) -> (Vec<Option<(u16, u16)>>, Vec<usize>) {
+        let mut at = vec![None; whole.len()];
+        let mut kept = vec![0; whole.len()];
+        for &i in &self.order {
+            let (b, segs) = (&self.boxes[i], &self.labels[i]);
+            let core = core(segs);
+            let full = if whole[i] { &segs[..] } else { core };
+            let shown = [full, core, &core[..core.len().min(1)]]
+                .into_iter()
+                .find_map(|s| free_spot(grid, b, s, self.cell).map(|spot| (spot, s)));
+            let forced = || {
+                let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
+                let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), self.cell);
+                ((col, to_u16(base)), core)
+            };
+            if let Some(((col, row), s)) = shown.or_else(|| (self.keep == Some(i)).then(forced)) {
+                grid.put(col, row, s);
+                at[i] = Some((col, row));
+                kept[i] = s.len().min(core.len());
+            }
+        }
+        (at, kept)
+    }
+}
+
 /// Writes one label per box and returns where each went, in input order. A label goes beside
 /// its hull with an empty cell on each side; when that is taken it tries the rows around,
-/// nearest first. When none is free it shows only its first segment (the name), and when that
-/// does not fit either it is left out (`None`). The `keep` label is placed first and is never
-/// left out; then labels ending in the alert tone, then in danger, then the others: with no free row it overwrites the one beside its hull.
+/// nearest first. Everything from a label's first `Dim` segment on is an extra: it is shown
+/// only while no label shows less of what comes before it than it would with no extras at
+/// all, and is left off first when its own label has no room. A label with no free row even
+/// then shows only its first segment (the name), and when that does not fit either it is left
+/// out (`None`). The `keep` label is placed first and is never left out: with no free row it
+/// overwrites the one beside its hull. Then come labels whose figure is in the alert tone,
+/// then in danger, then the others.
 pub fn place_labels(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
@@ -209,27 +258,28 @@ pub fn place_labels(
 ) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
-    let mut out = vec![None; n];
     let first = keep.filter(|&k| k < n);
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
     // Stable, so ships of one urgency keep their input order.
     rest.sort_by_key(|&i| urgency(&labels[i]));
-    for i in first.into_iter().chain(rest) {
-        let (b, segs) = (&boxes[i], &labels[i]);
-        let shown = [&segs[..], &segs[..segs.len().min(1)]]
-            .into_iter()
-            .find_map(|s| free_spot(grid, b, s, cell).map(|at| (at, s)));
-        let forced = || {
-            let len = segs.iter().map(|(t, _)| width(t)).sum::<usize>();
-            let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), cell);
-            ((col, to_u16(base)), &segs[..])
-        };
-        if let Some(((col, row), s)) = shown.or_else(|| (first == Some(i)).then(forced)) {
-            grid.put(col, row, s);
-            out[i] = Some((col, row));
+    let fleet = Fleet {
+        boxes,
+        labels,
+        cell,
+        order: first.into_iter().chain(rest).collect(),
+        keep: first,
+    };
+    // Extras are granted one label at a time, each tried on a copy of the grid.
+    let mut whole = vec![false; n];
+    let bare = fleet.lay(&mut grid.clone(), &whole).1;
+    for &i in &fleet.order {
+        if core(&labels[i]).len() < labels[i].len() {
+            whole[i] = true;
+            let tried = fleet.lay(&mut grid.clone(), &whole).1;
+            whole[i] = tried.iter().zip(&bare).all(|(now, then)| now >= then);
         }
     }
-    out
+    fleet.lay(grid, &whole).0
 }
 
 /// Draws the selection brackets around a ship's box in the `Alert` tone.
@@ -253,3 +303,6 @@ mod tests;
 
 #[cfg(test)]
 mod extreme_tests;
+
+#[cfg(test)]
+mod crowd_tests;
