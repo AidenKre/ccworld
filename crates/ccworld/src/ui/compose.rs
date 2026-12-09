@@ -12,7 +12,7 @@ use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_p
 use crate::ui::labels::{COLS, LabelBox, ROWS, TextGrid, corners, place_labels};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, area_for, ship_draws, spotlight_target};
-use crate::ui::text::{OffsetAt, Seg, Tone, ship_label};
+use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
 use crate::world::dory::Crews;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
@@ -269,16 +269,14 @@ impl Composer {
         let iced = scene.ice_shown() > 0;
         let (pic, lamp) = (*scene.view(), scene.lamp());
         self.lamp = Some(lamp);
-        let light = self.light_selected.then(|| {
-            let (x0, top, x1, waterline) = lighthouse_box(&pic, lamp);
-            LabelBox {
-                x0,
-                top,
-                x1,
-                waterline,
-                above: false,
-            }
-        });
+        let (x0, top, x1, waterline) = lighthouse_box(&pic, lamp);
+        let light = LabelBox {
+            x0,
+            top,
+            x1,
+            waterline,
+            above: false,
+        };
         let canvas = scene.frame_mut();
         if let Some(at) = self.pressed_ms {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
@@ -309,7 +307,8 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        let mut grid = label_grid(input, selected, &labelled, &boxes, light.as_ref(), cell);
+        let on_light = (&light, self.light_selected);
+        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, cell);
         // Last, so that it is whole even where a label or a mark reached these rows.
         draw_answer(&mut grid, &said);
         let cells: Vec<TextCell> = grid
@@ -357,14 +356,15 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
     &mut scenes[at].1
 }
 
-/// The text layer: top bar and panel, one label per ship of `placed`, corners on `selected`
-/// or round `light`, the lighthouse's box while it is selected.
+/// The text layer: top bar and panel, one label per ship of `placed`, the keeper's by the
+/// lighthouse at `light.0` while it runs, and corners on `selected`, or round the lighthouse
+/// with its panel while `light.1` says it is selected.
 fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
-    light: Option<&LabelBox>,
+    light: (&LabelBox, bool),
     cell: (i32, i32),
 ) -> TextGrid {
     let view = input.view;
@@ -380,11 +380,16 @@ fn label_grid(
             offset_at: input.offset_at,
         },
     );
-    if let Some(b) = light {
-        draw_lighthouse_panel(&mut grid);
-        corners(&mut grid, b, cell);
+    let (now_ms, offset_at) = (input.now_ms, input.offset_at);
+    if light.1 {
+        let doing = view
+            .keeper
+            .as_ref()
+            .map(|k| detail_lines(k, view, now_ms, offset_at).0);
+        draw_lighthouse_panel(&mut grid, doing.as_deref());
+        corners(&mut grid, light.0, cell);
     }
-    let labels: Vec<Vec<Seg>> = placed
+    let mut labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
         .collect();
@@ -396,7 +401,12 @@ fn label_grid(
     if let Some(b) = chosen.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, cell);
     }
-    place_labels(&mut grid, boxes, &labels, cell, chosen);
+    let mut boxes = boxes.to_vec();
+    if let Some(k) = &view.keeper {
+        boxes.push(*light.0);
+        labels.push(keeper_label(k, now_ms, offset_at));
+    }
+    place_labels(&mut grid, &boxes, &labels, cell, chosen);
     grid
 }
 

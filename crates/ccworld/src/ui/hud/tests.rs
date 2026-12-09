@@ -474,7 +474,7 @@ fn the_lighthouse_panel_replaces_the_two_rows_of_an_empty_panel() {
     let v = view_of(vec![blocked_session()]);
     let mut grid = draw(&v, None, None, &[]);
     let bottom = row_text(&grid, 39);
-    draw_lighthouse_panel(&mut grid);
+    draw_lighthouse_panel(&mut grid, None);
     let r37 = row_text(&grid, 37);
     assert!(r37.starts_with("╭─ lighthouse ─"), "{r37}");
     assert!(r37.ends_with("─╮"), "{r37}");
@@ -493,7 +493,7 @@ fn the_lighthouse_panel_replaces_the_two_rows_of_an_empty_panel() {
 fn the_lighthouse_panel_needs_the_room_the_hud_needs() {
     for (cols, rows, drawn) in [(40, 5, true), (39, 5, false), (40, 4, false)] {
         let mut grid = TextGrid::new(cols, rows);
-        draw_lighthouse_panel(&mut grid);
+        draw_lighthouse_panel(&mut grid, None);
         let any = (0..cols).any(|c| (0..rows).any(|r| grid.get(c, r).is_some()));
         assert_eq!(any, drawn, "{cols} x {rows}");
     }

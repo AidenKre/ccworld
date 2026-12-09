@@ -94,7 +94,7 @@ fn the_selection_brackets_never_cut_another_ships_label() {
         Some("s2"),
         &refs,
         &boxes,
-        None,
+        (&boxes[0], false),
         cell,
     );
     let blocked = plain(&ship_label(&v.ships[0], NOW_MS, &utc));

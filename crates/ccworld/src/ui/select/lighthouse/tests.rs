@@ -130,3 +130,40 @@ fn tab_leaves_the_lighthouse_for_the_queue_and_keeps_it_when_the_queue_is_empty(
     assert!(!s.on_lighthouse());
     assert_eq!(s.get(), Some("d"));
 }
+
+#[test]
+fn tab_stops_at_the_lighthouse_while_the_keeper_needs_attention_in_its_turn() {
+    let blocked = |since_ms| Activity::Blocked {
+        reason: crate::model::types::BlockReason::Question,
+        since_ms,
+    };
+    let mut v = view(&[("old", blocked(10)), ("new", blocked(30))]);
+    let mut keeper = v.ships[0].clone();
+    keeper.id = "keeper".to_string();
+    keeper.activity = blocked(20);
+    v.keeper = Some(keeper.clone());
+    let mut s = Selection::default();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        s.step_queue(true, &v);
+        let at = if s.on_lighthouse() {
+            "lamp"
+        } else {
+            s.get().unwrap()
+        };
+        seen.push(at.to_string());
+    }
+    assert_eq!(seen, ["old", "lamp", "new", "old"]);
+    s.step_queue(false, &v);
+    assert!(
+        !s.on_lighthouse() && s.get() == Some("new"),
+        "back from the head"
+    );
+    s.step_queue(false, &v);
+    assert!(s.on_lighthouse(), "back onto the lighthouse");
+    keeper.activity = Activity::Working;
+    v.keeper = Some(keeper);
+    s.step_queue(true, &v);
+    assert_eq!(s.get(), Some("old"), "a working keeper is no stop");
+    assert_eq!(super::super::attention_queue(&v), [0, 1], "ships only");
+}

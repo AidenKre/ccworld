@@ -10,6 +10,8 @@
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_keeper;
+#[cfg(test)]
 mod tests_view;
 #[cfg(test)]
 mod tests_visit;
@@ -29,6 +31,9 @@ use crate::model::types::{
 use crate::text;
 
 pub use crate::model::cap::MAX_SHIPS;
+/// What the keeper's session is called wherever it is named: by the lighthouse, in its panel
+/// and in a notice.
+pub const KEEPER_NAME: &str = "keeper";
 /// How long events for an unknown id wait for its file, in milliseconds.
 pub const PENDING_MS: u64 = 600_000;
 /// The most events kept waiting for one unknown id; the oldest go first.
@@ -66,6 +71,8 @@ pub struct Fleet {
     plan_limit: Option<PlanLimit>,
     hooks: bool,
     started_ms: u64,
+    /// The pid of the keeper's session, as the last poll said.
+    keeper: Option<u32>,
 }
 
 impl Fleet {
@@ -156,27 +163,33 @@ impl Fleet {
         self.refresh_plan_limit(now);
         self.usage.clone_from(&snap.usage);
         self.hooks = snap.hooks_installed;
+        self.keeper = snap.keeper;
         out.sort_by_key(Transition::since_ms);
         out
     }
 
     /// The fleet at `now_ms`: every live ship by start time. The ones beyond [`MAX_SHIPS`] are
     /// named in `hidden` (see [`hidden_ids`]): they are not drawn but stay in `ships`, so Tab,
-    /// the panel and the notices still reach them.
+    /// the panel and the notices still reach them. The keeper's session is not a ship: it is
+    /// `keeper`, and is not counted in `total`; its output still counts in every share.
     #[must_use]
     pub fn view(&self, now_ms: u64) -> FleetView {
         let names = self.names();
         let since = now_ms.saturating_sub(WINDOW_MS);
         let total_out: u64 = self.facts.values().map(|f| output_since(f, since)).sum();
-        let ships: Vec<Session> = self
+        let (keeper, ships): (Vec<Session>, Vec<Session>) = self
             .live_ids()
             .iter()
             .filter_map(|id| self.session(id, &names, now_ms, total_out))
-            .collect();
+            .partition(|s| Some(s.pid) == self.keeper);
         FleetView {
             hidden: hidden_ids(&ships),
+            total: self.files.values().filter(|f| !self.is_keeper(f)).count(),
             ships,
-            total: self.files.len(),
+            keeper: keeper.into_iter().next().map(|s| Session {
+                name: KEEPER_NAME.to_owned(),
+                ..s
+            }),
             usage: self.usage.clone(),
             plan_limit: self.plan_limit.clone(),
             hooks_installed: self.hooks,
@@ -365,16 +378,18 @@ impl Fleet {
         }
     }
 
-    /// Display names of the live sessions, by id.
+    /// Whether `file` is the keeper's session.
+    fn is_keeper(&self, file: &SessionFile) -> bool {
+        Some(file.pid) == self.keeper
+    }
+
+    /// Display names of the live sessions but the keeper's, by id: a ship is not told apart
+    /// from a session that is not drawn as one.
     fn names(&self) -> BTreeMap<String, String> {
-        let cwds: BTreeMap<&String, PathBuf> = self
-            .files
-            .iter()
-            .map(|(id, f)| (id, display_cwd(f)))
-            .collect();
-        let inputs: Vec<NameInput> = self
-            .files
-            .iter()
+        let ships = || self.files.iter().filter(|(_, f)| !self.is_keeper(f));
+        let cwds: BTreeMap<&String, PathBuf> =
+            ships().map(|(id, f)| (id, display_cwd(f))).collect();
+        let inputs: Vec<NameInput> = ships()
             .map(|(id, f)| self.name_input(id, f, &cwds[id]))
             .collect();
         display_names(&inputs)

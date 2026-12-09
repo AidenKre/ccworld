@@ -2,9 +2,11 @@
 //!
 //! Must not know: files, terminal bytes.
 
-use crate::model::types::{Activity, FleetView};
+use crate::model::types::FleetView;
 
 mod lighthouse;
+
+use lighthouse::stops;
 
 /// A direction of travel on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,19 +24,7 @@ pub enum Dir {
 /// Indices into `view.ships` of the ships needing attention, in visiting order: blocked, then
 /// errored, then done, each longest waiting first. Limited ships are not attention cases.
 pub fn attention_queue(view: &FleetView) -> Vec<usize> {
-    let mut keyed: Vec<(u8, u64, usize)> = view
-        .ships
-        .iter()
-        .enumerate()
-        .filter_map(|(i, s)| match s.activity {
-            Activity::Blocked { since_ms, .. } => Some((0, since_ms, i)),
-            Activity::Error { since_ms, .. } => Some((1, since_ms, i)),
-            Activity::Done { since_ms } => Some((2, since_ms, i)),
-            _ => None,
-        })
-        .collect();
-    keyed.sort_unstable();
-    keyed.into_iter().map(|(_, _, i)| i).collect()
+    stops(view).into_iter().flatten().collect()
 }
 
 /// Cross distance in pixels that a wrap ignores: two bobbing ships differ by up to 2 px.
@@ -158,29 +148,33 @@ impl Selection {
     }
 
     /// Moves along the attention queue, wrapping; from outside it, enters at the head (forward)
-    /// or the tail (back).
+    /// or the tail (back). A keeper that needs attention is in the queue as the lighthouse.
     pub fn step_queue(&mut self, forward: bool, view: &FleetView) {
-        let queue = attention_queue(view);
+        let queue = stops(view);
         let Some(last) = queue.len().checked_sub(1) else {
             return;
         };
-        let at = queue
-            .iter()
-            .position(|&i| Some(view.ships[i].id.as_str()) == self.get());
+        let at = queue.iter().position(|&stop| match stop {
+            None => self.lamp,
+            Some(i) => Some(view.ships[i].id.as_str()) == self.get(),
+        });
         let next = match (at, forward) {
             (None, true) => 0,
             (None, false) => last,
             (Some(p), true) => (p + 1) % queue.len(),
             (Some(p), false) => p.checked_sub(1).unwrap_or(last),
         };
-        self.pick(&view.ships[queue[next]].id);
+        match queue[next] {
+            Some(i) => self.pick(&view.ships[i].id),
+            None => self.lamp = true,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::types::{BlockReason, Session};
+    use crate::model::types::{Activity, BlockReason, Session};
 
     fn ship(id: &str, activity: Activity) -> Session {
         Session {
