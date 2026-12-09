@@ -116,6 +116,7 @@ impl App {
         self.reload_prefs(now_ms);
         self.poll_keeper(now_ms);
         self.poll_tokens();
+        self.refresh_usage(now_ms);
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);
         if !self.prefs.notifications {
@@ -183,6 +184,9 @@ impl App {
                 hints: &hints,
             };
             screen.draw(&mut frame, &info);
+        }
+        if room {
+            self.draw_usage(&mut frame);
         }
         self.offsets = offsets.into_inner();
         term.present(&frame)

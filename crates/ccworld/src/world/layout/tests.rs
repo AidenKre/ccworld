@@ -1,7 +1,16 @@
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot, fnv1a};
+mod spread;
+
+use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot};
 use crate::world::fixed::{Fx, fx, hypot};
 use crate::world::geo::{CX, CY, View, land};
 use crate::world::shore::{BREAKWATER, WHARVES};
+
+/// Every area with its slots, in number order.
+const AREAS: [(Area, &[Slot]); 3] = [
+    (Area::Fishing, &FISHING),
+    (Area::Anchorage, &ANCHORAGE),
+    (Area::Pier, &PIER),
+];
 
 fn all_slots() -> Vec<(Area, Slot)> {
     let mut v = Vec::new();
@@ -118,6 +127,7 @@ fn every_slot_lies_on_one_of_the_rows() {
             .filter(|f| (f.x - CX).signum() == side)
             .map(|f| f.y)
             .collect();
+        ys.sort_unstable();
         ys.dedup();
         assert_eq!(ys.len(), 3, "side {side}: {ys:?}");
     }
@@ -148,17 +158,13 @@ fn call(layout: &mut Layout, ids: &[String], areas: &[Option<Area>]) -> Vec<Opti
 }
 
 #[test]
-fn fnv1a_is_the_standard_hash() {
-    assert_eq!(fnv1a(""), 0xcbf2_9ce4_8422_2325);
-    assert_eq!(fnv1a("a"), 0xaf63_dc4c_8601_ec8c);
-}
-
-#[test]
-fn a_new_id_starts_at_its_hash_slot() {
-    let mut l = Layout::new();
-    let got = l.place(&[("a", Some(Area::Anchorage))]);
-    let start = usize::try_from(fnv1a("a") % 12).unwrap_or(0);
-    assert_eq!(got, vec![Some(ANCHORAGE[start])]);
+fn a_new_ship_takes_the_lowest_free_number_whatever_its_id() {
+    for (area, table) in AREAS {
+        for id in ["a", "b", "ship-7"] {
+            let got = Layout::new().place(&[(id, Some(area))]);
+            assert_eq!(got, vec![Some(table[0])], "{area:?} {id}");
+        }
+    }
 }
 
 #[test]
@@ -172,20 +178,22 @@ fn same_call_twice_gives_the_same_slots() {
 }
 
 #[test]
-fn changing_one_area_moves_only_that_ship() {
-    let ids = ids(3);
-    let mut l = Layout::new();
-    let a = [Some(Area::Anchorage); 3];
-    let first = call(&mut l, &ids, &a);
-    let b = [
-        Some(Area::Anchorage),
-        Some(Area::Pier),
-        Some(Area::Anchorage),
-    ];
-    let second = call(&mut l, &ids, &b);
-    assert_eq!(second[0], first[0]);
-    assert_eq!(second[2], first[2]);
-    assert!(PIER.contains(&second[1].unwrap_or(ANCHORAGE[0])));
+fn a_ship_leaving_an_area_is_replaced_by_the_highest_number_alone() {
+    for (area, table) in AREAS {
+        let ids = ids(5);
+        let mut l = Layout::new();
+        let mut areas = vec![Some(area); 5];
+        let first = call(&mut l, &ids, &areas);
+        areas[1] = Some(if area == Area::Pier {
+            Area::Fishing
+        } else {
+            Area::Pier
+        });
+        let after = call(&mut l, &ids, &areas);
+        assert_eq!(after[0], first[0], "{area:?}");
+        assert_eq!(after[2..4], first[2..4], "{area:?}");
+        assert_eq!(after[4], Some(table[1]), "{area:?}");
+    }
 }
 
 #[test]
@@ -197,6 +205,113 @@ fn dropping_and_re_adding_changes_only_that_ship() {
     let _ = call(&mut l, &ids[..2], &a[..2]);
     let again = call(&mut l, &ids, &a);
     assert_eq!(again[..2], first[..2]);
+}
+
+#[test]
+fn a_returning_ship_takes_the_next_number() {
+    let ids = ids(3);
+    let mut l = Layout::new();
+    let a = [Some(Area::Anchorage); 3];
+    let _ = call(&mut l, &ids, &a);
+    let _ = call(&mut l, &ids[1..], &a[1..]);
+    let again = call(&mut l, &ids, &a);
+    assert_eq!(
+        again,
+        [Some(ANCHORAGE[2]), Some(ANCHORAGE[1]), Some(ANCHORAGE[0])]
+    );
+}
+
+#[test]
+fn a_ship_at_sea_stays_put_when_a_lower_one_leaves_unless_it_is_the_highest() {
+    let ids = ids(6);
+    let mut l = Layout::new();
+    let a = [Some(Area::Fishing); 6];
+    let first = call(&mut l, &ids, &a);
+    let after = call(&mut l, &ids[1..], &a[1..]);
+    assert_eq!(after[..4], first[1..5]);
+    assert_eq!(after[4], first[0]);
+}
+
+#[test]
+fn an_arrival_takes_the_freed_number_and_nobody_else_moves() {
+    for (area, table) in AREAS {
+        let ids = ids(5);
+        let mut l = Layout::new();
+        let a = [Some(area); 5];
+        let first = call(&mut l, &ids[..4], &a[..4]);
+        // The second ship goes as a fifth arrives.
+        let rest: Vec<String> = [0, 2, 3, 4].map(|i: usize| ids[i].clone()).to_vec();
+        let after = call(&mut l, &rest, &a[..4]);
+        assert_eq!(after[0], first[0], "{area:?}");
+        assert_eq!(after[1..3], first[2..4], "{area:?}");
+        assert_eq!(after[3], Some(table[1]), "{area:?}");
+    }
+}
+
+#[test]
+fn ships_leaving_together_are_replaced_from_the_top_into_the_lowest_gaps() {
+    for (area, table) in AREAS {
+        let ids = ids(6);
+        let mut l = Layout::new();
+        let _ = call(&mut l, &ids, &[Some(area); 6]);
+        // Numbers 0 and 2 leave: 5 takes 0, 4 takes 2, and 1 and 3 stay.
+        let rest: Vec<String> = [1, 3, 4, 5].map(|i: usize| ids[i].clone()).to_vec();
+        let after = call(&mut l, &rest, &[Some(area); 4]);
+        let want = [table[1], table[3], table[2], table[0]].map(Some);
+        assert_eq!(after, want, "{area:?}");
+    }
+}
+
+#[test]
+fn the_highest_number_leaving_moves_nobody() {
+    let ids = ids(4);
+    let mut l = Layout::new();
+    let a = [Some(Area::Pier); 4];
+    let first = call(&mut l, &ids, &a);
+    let after = call(&mut l, &ids[..3], &a[..3]);
+    assert_eq!(after, first[..3]);
+}
+
+#[test]
+fn a_ship_with_no_area_takes_a_gap_when_it_is_the_highest() {
+    let ids = ids(3);
+    let mut l = Layout::new();
+    let _ = call(&mut l, &ids, &[Some(Area::Pier); 3]);
+    // The first goes to sea; the last has errored, so it wants no area of its own.
+    let after = call(&mut l, &ids, &[Some(Area::Fishing), Some(Area::Pier), None]);
+    assert_eq!(after[1..], [Some(PIER[1]), Some(PIER[0])]);
+}
+
+#[test]
+fn a_ship_that_found_the_pier_full_gets_the_berth_that_frees() {
+    let ids = ids(9);
+    let mut l = Layout::new();
+    let a = [Some(Area::Pier); 9];
+    let first = call(&mut l, &ids, &a);
+    assert_eq!(first[8], None);
+    let after = call(&mut l, &ids[1..], &a[1..]);
+    assert_eq!(after[7], Some(PIER[0]));
+    assert_eq!(after[..7], first[1..8]);
+}
+
+#[test]
+fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
+    // The pier's three western berths cannot pair with its five eastern ones to the end.
+    for (area, table) in AREAS {
+        let pairs = if area == Area::Pier { 2 } else { 4 };
+        for w in table.chunks(2).take(pairs) {
+            assert_ne!(w[0].x < CX, w[1].x < CX, "{area:?} {w:?}");
+            assert_ne!(w[0].y < CY, w[1].y < CY, "{area:?} {w:?}");
+        }
+    }
+}
+
+#[test]
+fn the_first_slot_of_an_area_is_the_nearest_the_island() {
+    for (area, table) in AREAS {
+        let nearest = table.iter().map(dist_to_centre).min();
+        assert_eq!(Some(dist_to_centre(&table[0])), nearest, "{area:?}");
+    }
 }
 
 #[test]

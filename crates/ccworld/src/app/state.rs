@@ -125,6 +125,8 @@ pub struct App {
     pub(crate) token_feed: Option<Feed>,
     /// The newest totals the worker sent.
     pub(crate) tokens: Option<Snapshot>,
+    /// The usage table while it is open; keys go to it instead of the map.
+    pub(crate) usage: Option<tokens::UsageBox>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -176,6 +178,7 @@ impl App {
             keeper_said: None,
             token_feed: None,
             tokens: None,
+            usage: None,
         }
     }
 
@@ -196,6 +199,7 @@ impl App {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
                 None if *key == Key::CtrlC => self.quit = true,
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
+                None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
@@ -283,14 +287,14 @@ impl App {
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
             // No lamp means no frame yet, so there is nothing to walk over.
-            // The walk never reaches the lighthouse, only leaves it.
             if let Some(lamp) = self.composer.lighthouse() {
-                let ships = self.composer.positions();
+                let ships = self.composer.berths();
                 self.selection
                     .walk(dir, ships, self.composer.unberthed(), lamp);
             }
             return;
         }
+        self.selection.forget_column();
         let selected = self.selection.get().map(str::to_owned);
         match key {
             Key::Char('q') | Key::CtrlC => self.quit = true,
@@ -309,6 +313,7 @@ impl App {
                 }
             }
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
+            Key::Char('u') => self.open_usage(now_ms),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)

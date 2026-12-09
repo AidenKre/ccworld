@@ -2,7 +2,6 @@
 //! and the walk keys start from the last berth of its zone.
 
 use super::*;
-use crate::world::fixed::fx;
 
 /// Nine blocked ships on a pier of eight: `s0` is the one with no berth.
 fn full_pier() -> (Composer, FleetView) {
@@ -44,7 +43,7 @@ fn a_ship_with_no_berth_stands_at_the_last_berth_of_its_zone() {
     let scene = Scene::new(1);
     let view = scene.view();
     let (sx, sy) = view.to_screen(last.x, last.y);
-    assert_eq!((x, y), (sx, sy - view.len(fx(5), 1)));
+    assert_eq!((x, y), (sx, sy));
     c.compose(&input(&v, Some("s3")), 136, 40, NONE);
     assert_eq!(c.unberthed(), None);
 }

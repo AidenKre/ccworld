@@ -57,6 +57,9 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         "hud-events" => &["gallery/hud.rs:event_frames", RASTER, "ui/hud.rs:draw_hud"],
         "panel-rename" => &["gallery/hud.rs:rename_frames", RASTER, "ui/hud.rs:draw_hud"],
         "settings-screen" => &["gallery/settings.rs:frames", RASTER, "ui/settings.rs:draw"],
+        "tokens-table" => &["gallery/tokens.rs:table_frames", RASTER, "ui/tokens.rs"],
+        "tokens-empty" => &["gallery/tokens.rs:empty_frames", RASTER, "ui/tokens.rs"],
+        "tokens-reading" => &["gallery/tokens.rs:reading_frames", RASTER, "ui/tokens.rs"],
         "ship-motion" => &["gallery/fleet_draw.rs:motion", FLEET, SHIP],
         "spotlight-beam" => &[
             "gallery/fleet_draw.rs:beam",
@@ -75,6 +78,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         ],
         "ship-voyage" => &["gallery/voyage.rs:frames", FLEET, "world/motion.rs"],
         "startup-sail-in" => &["gallery/voyage.rs:startup_frames", FLEET, "world/motion.rs"],
+        "gap-fills" => &["gallery/voyage.rs:gap_frames", FLEET, "world/layout.rs"],
         "sail-off" => &[
             "gallery/voyage.rs:sail_off_frames",
             FLEET,
@@ -107,6 +111,11 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
         ],
         "frame-states" => &["gallery/compose.rs:states", COMPOSE, RASTER],
         "frame-selection" => &["gallery/compose.rs:selection", COMPOSE, RASTER],
+        "grid-walk" => &[
+            "gallery/grid_walk.rs:walk_frames",
+            COMPOSE,
+            "ui/select/grid.rs",
+        ],
         "sea-ice" => &[
             "gallery/ice.rs:climb_and_thaw",
             "world/ice.rs",

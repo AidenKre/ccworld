@@ -58,16 +58,20 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 
 | Key | Action |
 |---|---|
-| `h` `j` `k` `l` or the arrow keys | Move the selection to the nearest ship in that direction |
+| `h` `l` or Left, Right | Move along the row to the next ship that way, going round at its end |
+| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is a cell of the second row ([record 0041](docs/decisions/0041-the-walk-keys-move-over-a-grid-of-ship-rows.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper |
 | `L` | Select the lighthouse; again to go back to the ship |
 | `o` | Open the keeper in a kitty tab, or focus the tab it is in |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
+| `u` | Open the token usage table; `u` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
 
 The settings screen has three rows: which limit the sea ice follows (auto, 5-hour or 7-day), whether notifications are sent, and the keeper's safety. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
+
+The token usage table (`u`) lists every session with tokens in the range, ended ones too: its name and folder, whether it is live, output, its share of all output, input, cache write, cache read, the share of requests that found the cache cold, and the output of its subagents, with a total row. Counts read as `412k` and `1.2M`. `[` and `]` step the range from 1 hour to 12 months and all time (5 hours at first), `j` `k` move the row, `h` `l` choose the sort column (largest first, output at first) and `Enter` goes to a live session's window; on an ended session it says why it cannot. The table keeps up with new totals while it is open. It reads the totals ccworld keeps in `tokens/` ([record 0045](docs/decisions/0045-token-totals-live-in-a-history-file-of-ccworlds-own.md)): until the first reading of the transcripts has finished its title says how many files are read and that the rows are incomplete, and a range longer than the history says where the data starts. It never deletes a transcript and does not touch Claude Code's `cleanupPeriodDays`. It is drawn only in a window of at least 136 columns by 40 rows ([record 0046](docs/decisions/0046-the-token-table-is-a-box-over-the-picture-kept-by-id.md)).
 
 The screen also shows [the keeper's profile](#the-profile).
 

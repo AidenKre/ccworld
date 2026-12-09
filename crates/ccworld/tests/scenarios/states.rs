@@ -272,7 +272,8 @@ fn the_selection_brackets_never_cut_a_blocked_ships_label() {
     let mut selected_frames = 0;
     for n in 0..300_usize {
         if n % 25 == 0 {
-            w.press(Key::Char(['h', 'j', 'k', 'l'][(n / 25) % 4]));
+            // Each of these moves the selection, from the ship it lands on, over the grid.
+            w.press(Key::Char(['j', 'l', 'k', 'h'][(n / 25) % 4]));
         }
         w.advance(100);
         for r in 1..PANEL_ROW {

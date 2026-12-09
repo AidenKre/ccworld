@@ -21,6 +21,7 @@ mod fleet_draw;
 mod font;
 mod frost;
 mod gif;
+mod grid_walk;
 #[cfg(test)]
 mod holds;
 mod hud;
@@ -47,6 +48,7 @@ mod sweep;
 #[cfg(test)]
 mod tests;
 mod things;
+mod tokens;
 mod voyage;
 
 use std::fmt::Write as _;

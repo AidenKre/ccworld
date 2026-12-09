@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 36] {
+fn specs() -> [Spec; 41] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -60,6 +60,9 @@ fn specs() -> [Spec; 36] {
         spec!("hud-events", false, false),
         spec!("panel-rename", false, false),
         spec!("settings-screen", false, true),
+        spec!("tokens-table", false, true),
+        spec!("tokens-empty", false, true),
+        spec!("tokens-reading", false, true),
         spec!("ship-motion", true, true),
         spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
         spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
@@ -67,6 +70,7 @@ fn specs() -> [Spec; 36] {
         spec!("ship-voyage", true, false),
         spec!("startup-sail-in", false, false),
         spec!("sail-off", false, false),
+        spec!("gap-fills", false, false),
         spec!("ship-states", true, false),
         spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
         spec!("scene-alarm", false, false),
@@ -77,6 +81,7 @@ fn specs() -> [Spec; 36] {
             false
         ),
         spec!("frame-selection", false, false),
+        spec!("grid-walk", false, false),
         spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
         spec!("ice-follows-setting", true, false),
         spec!("freeze-over", frost::HOLD > 1, frost::closes(BOB_RATE)),
@@ -253,6 +258,9 @@ entry_tests! {
     hud_events: "hud-events",
     panel_rename: "panel-rename",
     settings_screen: "settings-screen",
+    tokens_table: "tokens-table",
+    tokens_empty: "tokens-empty",
+    tokens_reading: "tokens-reading",
     ship_motion: "ship-motion",
     spotlight_beam: "spotlight-beam",
     snowfall: "snowfall",
@@ -260,12 +268,14 @@ entry_tests! {
     ship_voyage: "ship-voyage",
     startup_sail_in: "startup-sail-in",
     sail_off: "sail-off",
+    gap_fills: "gap-fills",
     ship_states: "ship-states",
     scene_tick: "scene-tick",
     scene_alarm: "scene-alarm",
     scene_vs_reference: "scene-vs-reference",
     frame_states: "frame-states",
     frame_selection: "frame-selection",
+    grid_walk: "grid-walk",
     sea_ice: "sea-ice",
     ice_follows_setting: "ice-follows-setting",
     freeze_over: "freeze-over",
