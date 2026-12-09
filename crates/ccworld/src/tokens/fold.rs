@@ -12,22 +12,34 @@ impl History {
     /// Folds into day totals every hour whose local day ends before `now_s` less
     /// [`HOURLY_KEEP_S`]. An hour belongs to the local day of its start, by the offset in
     /// force then, so a day of a clock change holds 23 or 25 hours. A day already folded is
-    /// added to, never replaced.
-    pub fn fold(&mut self, now_s: u64, offset_at: OffsetAt) {
-        let cutoff_day = local_day(now_s.saturating_sub(HOURLY_KEEP_S), offset_at);
+    /// added to, never replaced. Whether any hour was folded.
+    ///
+    /// `offset_at` is asked only about hours within a day of the cutoff or older, never about
+    /// the week of hours that stay: it runs `date`, and ccworld asks it about few instants.
+    pub fn fold(&mut self, now_s: u64, offset_at: OffsetAt) -> bool {
+        let keep_from = now_s.saturating_sub(HOURLY_KEEP_S);
+        // The cutoff is asked about at the start of its hour, so that a caller that remembers
+        // the offsets runs `date` once an hour for it, not once a second.
+        let cutoff_day = local_day(keep_from / 3600 * 3600, offset_at);
+        // A local day is at most one day from the UTC one, so an hour two days past the cutoff
+        // is never before the cutoff day.
+        let settled = keep_from.saturating_add(2 * 86_400);
+        let mut folded = false;
         for session in self.sessions.values_mut() {
             let old: Vec<(u64, i64)> = session
                 .hours
-                .keys()
-                .map(|&hour| (hour, local_day(hour, offset_at)))
+                .range(..settled)
+                .map(|(&hour, _)| (hour, local_day(hour, offset_at)))
                 .filter(|&(_, day)| day < cutoff_day)
                 .collect();
             for (hour, day) in old {
                 if let Some(tally) = session.hours.remove(&hour) {
                     session.days.entry(day).or_default().add(&tally);
+                    folded = true;
                 }
             }
         }
+        folded
     }
 
     /// The earliest instant with totals, in seconds since the epoch: the start of the first
@@ -57,7 +69,7 @@ pub fn local_day(s: u64, offset_at: OffsetAt) -> i64 {
 }
 
 /// When local date `day` began, in seconds since the epoch, by the offset at its UTC midnight.
-fn day_start(day: i64, offset_at: OffsetAt) -> u64 {
+pub fn day_start(day: i64, offset_at: OffsetAt) -> u64 {
     let midnight = day.saturating_mul(86_400);
     let at = u64::try_from(midnight).unwrap_or(0);
     u64::try_from(midnight - i64::from(offset_at(at))).unwrap_or(0)

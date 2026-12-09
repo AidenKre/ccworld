@@ -68,3 +68,50 @@ later the keeper's hook, write the same totals. Nothing of what was said may be 
   next read counts those replies again.
 - A top-up whose reply was read before a restart is lost (a reader resumed mid-file has
   forgotten the reply), a few output tokens at most.
+
+## Addendum: reading the transcripts (#200)
+
+`tokens::ingest` reads, `tokens::worker` runs it on its own thread, and `app/state/tokens.rs`
+takes the result; the file format and the lock above are unchanged.
+
+- **One pass.** List every transcript (`<project>/<session>.jsonl`, and the agent files below
+  `<project>/<session>/subagents`, found from the folders so that a subagent's file whose
+  session file is gone is still read). Take the lock, adopt the file if another writer saved
+  since this one's last load or save (and drop the kept readers, whose places are then ahead
+  of the ledger's), read, fold, save if anything changed, unlock. With no transcripts and no
+  file the pass returns before taking the lock, so nothing, not even `tokens/`, is created.
+- **Budget.** A pass reads at most 8 MiB or 150 ms, newest files first, and then the thread
+  sleeps 50 ms; once everything is read it looks every 10 s. A pass always reads at least one
+  line of its first file, so a budget below a line (or a line longer than the budget) still
+  progresses, also for a restarted reader. A snapshot goes to the app when the totals or the
+  progress changed, at most every 2 s.
+- **Not delaying the first frame.** The thread is started from `run_fleet` and the drawing
+  thread only does a `try_iter` on a channel; `bench` does not start it, so the benchmarks in
+  CONSTRAINTS.md are unchanged.
+- **Unchanged files.** A cursor holds the file's length and mtime from the listing, saved only
+  when the file was read to its end, so a file cut off by the budget looks changed at the
+  next listing. A file whose (length, mtime) match is not opened.
+- **Order of forgetting.** Changed files are read first; `forget_missing` runs only after a pass
+  that read every changed file to its end. A copy (fork or resume) made while ccworld was off
+  holds the same ids as its original, and the original's cursor must still be there when the
+  copy is read, or the copy's replies would be counted again. The present set is the listing
+  plus every cursor path that still stats, since a failed `read_dir` shortens a listing.
+- **Replaced and shortened files.** A different inode, or a length below the saved offset, starts
+  the file over: position, stream state and reader are reset (so its first request is not
+  judged), while its ids stay, so known replies are not counted again.
+- **Kept readers.** A (`Tail`, `ReplyReader`) pair is kept between passes for a file written in
+  the last ten minutes, so a later line of a reply that was counted tops it up. After a
+  restart the pair is rebuilt from the cursor and a top-up is lost, as recorded above.
+- **Unreadable files** count as done, so the progress reaches `Ready`; they are tried again at
+  every listing. A file deleted between listing and reading is skipped.
+- **Names.** The folder comes from the transcript's `cwd`; setting a folder never wipes a name,
+  and an empty name or folder never replaces one.
+- **`date`.** `Offsets::at` runs `date` once for each instant it has not cached, and caches 16.
+  Folding asks about every hour older than the cutoff, so the worker remembers the offset of
+  every instant it was asked about (cleared at 4,096), the cutoff is asked about at the start of
+  its hour, and the fold asks only about hours within two days of the cutoff or older.
+- **Save errors.** A failed save leaves the totals in memory and is tried again at the next
+  pass; one refused as too large (`FileTooLarge`) is not tried again until files vanish.
+- **Why not `AppParts`.** The worker is started in `run_fleet` and given to the app with
+  `with_tokens`, as the keeper's launcher is, so that the benchmarks, which build `AppParts`
+  themselves, start no thread.

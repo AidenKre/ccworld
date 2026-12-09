@@ -1,0 +1,238 @@
+//! Tests for the locked pass: nothing written without data, a save and a resume, a lock that
+//! is busy, another writer's save, a damaged file and a save that fails, all in a temporary
+//! home.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::PathBuf;
+
+use super::*;
+use crate::testutil::TempDir;
+use crate::tokens::ingest::tests::{append, big, line, sum, text};
+use crate::tokens::ingest::{Collector, KEEP_MS};
+
+/// 2026-01-02T03:04:05Z in milliseconds, and a time long after the fixtures.
+const T0: u64 = crate::tokens::ingest::tests::T0;
+const LATE: u64 = T0 + 10 * KEEP_MS;
+
+struct Home {
+    _tmp: TempDir,
+    paths: Paths,
+    uid: u32,
+}
+
+fn home(tag: &str) -> Home {
+    let tmp = TempDir::new(tag);
+    let env = BTreeMap::from([("HOME".to_owned(), tmp.path().to_string_lossy().into_owned())]);
+    let paths = Paths::from_env(&env).unwrap();
+    let uid = fs::metadata(tmp.path()).unwrap().uid();
+    Home {
+        _tmp: tmp,
+        paths,
+        uid,
+    }
+}
+
+impl Home {
+    fn transcript(&self, rel: &str, lines: &[String]) -> PathBuf {
+        let path = self.paths.projects_dir().join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text(lines)).unwrap();
+        path
+    }
+
+    fn tokens_dir(&self) -> PathBuf {
+        tokens_file::dir(&self.paths.state_dir)
+    }
+
+    fn run(&self, c: &mut Collector, budget: &Budget, now_ms: u64) -> io::Result<Pass> {
+        let settings = Settings {
+            paths: &self.paths,
+            uid: self.uid,
+            lock_wait_ms: 0,
+        };
+        c.run(&settings, budget, now_ms, &|_| 0, &|| 0)
+    }
+}
+
+fn fresh() -> Collector {
+    Collector::new(History::default(), Ledger::default())
+}
+
+#[test]
+fn with_no_transcripts_and_no_history_nothing_is_written() {
+    let h = home("pass-nothing");
+    let mut c = fresh();
+    let pass = h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(pass.progress, Some(Progress::NoData));
+    assert!(!pass.changed);
+    assert!(!h.paths.state_dir.exists());
+    fs::create_dir_all(h.paths.projects_dir().join("proj")).unwrap();
+    h.run(&mut c, &big(), LATE).unwrap();
+    assert!(!h.paths.state_dir.exists());
+}
+
+#[test]
+fn a_pass_saves_and_a_restarted_one_resumes_without_counting_twice() {
+    let h = home("pass-resume");
+    let f1 = h.transcript("p/s1.jsonl", &[line("m1", 5), line("m2", 6)]);
+    h.transcript("p/s2.jsonl", &[line("m3", 7)]);
+    let tiny = Budget {
+        bytes: 1,
+        until_ms: u64::MAX,
+    };
+    let mut c = fresh();
+    let first = h.run(&mut c, &tiny, LATE).unwrap();
+    assert!(matches!(
+        first.progress,
+        Some(Progress::Reading { done: 1, found: 2 })
+    ));
+    assert!(first.changed);
+    // Killed here: a new collector knows only the file.
+    let mut c = fresh();
+    let second = h.run(&mut c, &tiny, LATE).unwrap();
+    assert_eq!(second.progress, Some(Progress::Ready));
+    assert_eq!(
+        sum(&c, "s1").counts.output + sum(&c, "s2").counts.output,
+        18
+    );
+    assert!(c.history().backfill_done);
+    // Everything is read: a third collector loads it and writes nothing.
+    let stamp = tokens_file::stamp(&h.tokens_dir());
+    let mut c = fresh();
+    let third = h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(third.progress, Some(Progress::Ready));
+    assert_eq!(
+        sum(&c, "s1").counts.output + sum(&c, "s2").counts.output,
+        18
+    );
+    assert_eq!(tokens_file::stamp(&h.tokens_dir()), stamp);
+    assert_eq!(
+        fs::metadata(h.tokens_dir().join("history.json"))
+            .unwrap()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    // The same collector, a file that grew: saved again.
+    append(&f1, &text(&[line("m4", 1)]));
+    let grown = h.run(&mut c, &big(), LATE).unwrap();
+    assert!(grown.changed);
+    assert_ne!(tokens_file::stamp(&h.tokens_dir()), stamp);
+}
+
+#[test]
+fn a_busy_lock_reads_nothing_and_says_so() {
+    let h = home("pass-busy");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut first = fresh();
+    h.run(&mut first, &big(), LATE).unwrap();
+    let held = tokens_file::lock(&h.tokens_dir(), h.uid, 0)
+        .unwrap()
+        .unwrap();
+    let mut c = fresh();
+    let pass = h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(
+        pass,
+        Pass {
+            progress: None,
+            changed: false
+        }
+    );
+    assert!(c.history().sessions.is_empty());
+    drop(held);
+    assert!(h.run(&mut c, &big(), LATE).unwrap().progress.is_some());
+}
+
+#[test]
+fn what_another_writer_saved_is_adopted_not_counted_again() {
+    let h = home("pass-two");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut a = fresh();
+    h.run(&mut a, &big(), LATE).unwrap();
+    h.transcript("p/s2.jsonl", &[line("m2", 6)]);
+    let mut b = fresh();
+    h.run(&mut b, &big(), LATE).unwrap();
+    // A's view is stale: the file has B's save.
+    let pass = h.run(&mut a, &big(), LATE).unwrap();
+    assert!(pass.changed);
+    assert_eq!(sum(&a, "s2").counts.output, 6);
+    assert_eq!(sum(&a, "s1").counts.output, 5);
+}
+
+#[test]
+fn a_damaged_history_is_set_aside_and_rebuilt_from_the_transcripts() {
+    let h = home("pass-damaged");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut first = fresh();
+    h.run(&mut first, &big(), LATE).unwrap();
+    fs::write(h.tokens_dir().join("history.json"), "{not json").unwrap();
+    let mut c = fresh();
+    let pass = h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(pass.progress, Some(Progress::Ready));
+    assert_eq!(sum(&c, "s1").counts.output, 5);
+    let aside: Vec<_> = fs::read_dir(h.tokens_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("history.json.bad-")
+        })
+        .collect();
+    assert_eq!(aside.len(), 1);
+}
+
+#[test]
+fn old_hours_are_folded_into_days_only_once_every_file_is_read() {
+    let h = home("pass-fold");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    h.transcript("p/s2.jsonl", &[line("m2", 6)]);
+    let later = T0 + 20 * 86_400_000;
+    let tiny = Budget {
+        bytes: 1,
+        until_ms: u64::MAX,
+    };
+    let mut c = fresh();
+    h.run(&mut c, &tiny, later).unwrap();
+    assert!(c.history().sessions.values().all(|s| s.days.is_empty()));
+    h.run(&mut c, &tiny, later).unwrap();
+    assert!(
+        c.history()
+            .sessions
+            .values()
+            .all(|s| s.hours.is_empty() && s.days.len() == 1)
+    );
+    let mut again = fresh();
+    h.run(&mut again, &big(), later).unwrap();
+    assert!(
+        again
+            .history()
+            .sessions
+            .values()
+            .all(|s| s.hours.is_empty())
+    );
+    assert_eq!(
+        sum(&again, "s1").counts.output + sum(&again, "s2").counts.output,
+        11
+    );
+}
+
+#[test]
+fn a_save_that_fails_keeps_the_totals_and_is_tried_again() {
+    let h = home("pass-failing");
+    let file = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut c = fresh();
+    h.run(&mut c, &big(), LATE).unwrap();
+    append(&file, &text(&[line("m2", 6)]));
+    fs::set_permissions(h.tokens_dir(), fs::Permissions::from_mode(0o500)).unwrap();
+    let failed = h.run(&mut c, &big(), LATE);
+    fs::set_permissions(h.tokens_dir(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(failed.is_err());
+    assert_eq!(sum(&c, "s1").counts.output, 11);
+    h.run(&mut c, &big(), LATE).unwrap();
+    let mut other = fresh();
+    h.run(&mut other, &big(), LATE).unwrap();
+    assert_eq!(sum(&other, "s1").counts.output, 11);
+}
