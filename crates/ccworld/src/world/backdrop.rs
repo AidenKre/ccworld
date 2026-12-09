@@ -242,8 +242,6 @@ fn streak_kept(v: &View, full: Option<(i32, i32, i32, i32)>, i: u32, at: (i32, i
 
 /// One swell streak: its left end, its length and whether it is a dark one.
 struct Streak {
-    /// Its number among the streaks, which decides whether it is thinned.
-    index: u32,
     /// Left end (x) and row (y), in pixels.
     at: (i32, i32),
     /// Length in pixels.
@@ -252,8 +250,9 @@ struct Streak {
     dark: bool,
 }
 
-/// The streaks of the swell drifted east by `drift` pixels, those that are kept.
-fn streaks(v: &View, drift: i32) -> impl Iterator<Item = Streak> + '_ {
+/// The streaks of the swell drifted east by `drift` pixels that are kept, each with its number
+/// among all the streaks, which is what decides whether it is thinned.
+fn streaks(v: &View, drift: i32) -> impl Iterator<Item = (u32, Streak)> + '_ {
     let mut rng = Rng::new(SWELL_SEED);
     let full = full_density_box(v);
     (0..swell_count(v)).filter_map(move |i| {
@@ -261,24 +260,28 @@ fn streaks(v: &View, drift: i32) -> impl Iterator<Item = Streak> + '_ {
         let left = (rng.range(0, v.w) + drift).rem_euclid(v.w);
         let len = round(mul(fx(rng.range(3, 9)), v.s)).max(2);
         let dark = rng.below(100) >= 72;
-        streak_kept(v, full, i, (left, row)).then_some(Streak {
-            index: i,
-            at: (left, row),
-            len,
-            dark,
-        })
+        streak_kept(v, full, i, (left, row)).then_some((
+            i,
+            Streak {
+                at: (left, row),
+                len,
+                dark,
+            },
+        ))
     })
 }
 
 /// Short wave streaks that drift east k pixels every `SWELL_SECS_PER_PX` seconds.
 fn swell(c: &mut Canvas, v: &View, t: Fx) {
     let drift = (t * v.k).div_euclid(fx(SWELL_SECS_PER_PX));
-    for Streak {
-        at: (left, row),
-        len,
-        dark,
-        ..
-    } in streaks(v, drift)
+    for (
+        _,
+        Streak {
+            at: (left, row),
+            len,
+            dark,
+        },
+    ) in streaks(v, drift)
     {
         let col = if dark {
             Rgb::new(3, 9, 22)

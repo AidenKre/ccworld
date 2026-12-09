@@ -314,7 +314,7 @@ fn a_picture_within_the_full_density_area_keeps_every_streak() {
     for (cols, rows) in [(136, 40), (272, 80), (540, 160)] {
         let v = View::sized(cols, rows);
         assert!(full_density_box(&v).is_none(), "{cols}x{rows}");
-        let kept: Vec<_> = streaks(&v, 0).map(|s| s.at).collect();
+        let kept: Vec<_> = streaks(&v, 0).map(|(_, s)| s.at).collect();
         assert_eq!(kept, all_streaks(&v), "{cols}x{rows}");
     }
 }
@@ -342,7 +342,7 @@ fn past_the_full_density_area_the_far_streaks_are_thinned_and_the_near_ones_are_
     let (x0, y0, x1, y1) = full_density_box(&v).unwrap_or_default();
     let inside = |&(x, y): &(i32, i32)| (x0..x1).contains(&x) && (y0..y1).contains(&y);
     let all = all_streaks(&v);
-    let kept: Vec<_> = streaks(&v, 0).map(|s| s.at).collect();
+    let kept: Vec<_> = streaks(&v, 0).map(|(_, s)| s.at).collect();
     let (in_all, in_kept) = (
         all.iter().filter(|p| inside(p)).count(),
         kept.iter().filter(|p| inside(p)).count(),
@@ -364,7 +364,7 @@ fn a_streak_outside_the_box_is_thinned_by_its_number_whatever_the_drift() {
     let v = View::sized(800, 240);
     let (x0, y0, x1, y1) = full_density_box(&v).unwrap_or_default();
     let outside = |x: i32, y: i32| !((x0..x1).contains(&x) && (y0..y1).contains(&y));
-    let kept = |drift| streaks(&v, drift).map(|s| s.index).collect::<BTreeSet<_>>();
+    let kept = |drift| streaks(&v, drift).map(|(i, _)| i).collect::<BTreeSet<_>>();
     let (a, b) = (kept(0), kept(77));
     let mut compared = 0;
     for (i, (left, row)) in all_streaks(&v).into_iter().enumerate() {
