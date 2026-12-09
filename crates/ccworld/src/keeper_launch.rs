@@ -13,6 +13,7 @@ use std::path::Path;
 
 use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
 
+use crate::claude::compact::read_settings;
 use crate::claude::settings_gen::run_record::prepare;
 use crate::claude::settings_gen::{Profile, generate};
 use crate::hook;
@@ -100,7 +101,9 @@ impl Keeper<'_> {
     /// A launch first removes a saved approval this ccworld run has not cleared; with safety
     /// on, nothing is launched if that fails. Focusing does none of this, so a profile changed
     /// since the keeper started applies from its next start. A safe launch gives the
-    /// instructions in the profile's directory as appended system prompt (docs/decisions/0035).
+    /// instructions in the profile's directory as appended system prompt (docs/decisions/0035),
+    /// and takes the status line and voice settings from the user's Claude Code settings as they
+    /// are at that moment (docs/decisions/0044).
     /// `profile` comes from [`PrefsFile::keeper`](crate::prefs::PrefsFile::keeper) over
     /// [`builtin_profile`].
     pub fn open_or_focus(&self, profile: &Profile, now_ms: u64) -> Result<Outcome, Reason> {
@@ -132,12 +135,15 @@ impl Keeper<'_> {
         }
         let hooks = hook::keeper::commands(self.exe, directory)?;
         let mut told = profile.clone();
+        let mut user = None;
         if profile.safety {
+            user = read_settings(&self.paths.settings_file());
             let builtin = *directory == builtin_profile(self.paths).directory;
             let text = instructions(directory, builtin)?;
             told.extra_args = appended(&profile.extra_args, text)?;
         }
-        let launch = generate(&told, &hooks).map_err(|refused| refused.to_string())?;
+        let launch =
+            generate(&told, &hooks, user.as_ref()).map_err(|refused| refused.to_string())?;
         let (state_dir, ps) = (&self.paths.state_dir, program("ps"));
         let probe =
             |pids: &[u32], now_s| probe_starts(pids, now_s, self.proc_exists, ps.as_deref());
