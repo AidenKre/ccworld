@@ -32,11 +32,16 @@ fn warm_harbour(v: &FleetView) -> Harbour {
 
 #[test]
 fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
-    let calm = view(vec![
-        session("s1", "api", Activity::Working),
-        session("s2", "web", Activity::Working),
-    ]);
-    let v = two();
+    // The third ship is the last numbered, so it is the one that fills the first's place at
+    // sea and the second stays where it is.
+    let fleet = |first| {
+        view(vec![
+            session("s1", "api", first),
+            session("s2", "web", Activity::Working),
+            session("s3", "docs", Activity::Working),
+        ])
+    };
+    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
     let (mut c, mut h) = (warmed(&calm), warm_harbour(&calm));
     let at = |v, t_ms| ComposeInput {
         t_ms,

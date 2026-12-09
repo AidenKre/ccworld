@@ -1,6 +1,6 @@
-//! Where ships lie: fixed slots in each area of the scene, and which ship holds which. The
-//! two stopped areas are queues numbered best berth first and kept filled from the front; at
-//! sea a ship keeps its slot for as long as it stays there.
+//! Where ships lie: fixed, numbered slots in each area of the scene, and which ship holds
+//! which. The first n numbers of an area lie spread round the island, and its n ships hold
+//! them with no gap, at the cost of at most one ship moving for each that leaves.
 //!
 //! An area's slots never spill into another area; a ship with no free slot is not placed.
 //!
@@ -52,53 +52,55 @@ const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
     }
 }
 
-/// The berths, in the order they are filled: the row along the breakwater, nearest the
-/// island's middle, then the row at the wharves. A row is filled from its inner berths east and
-/// then west, so a ship moving up one number mostly moves one berth along.
+/// The berths, in number order. Numbers go round the island in turn (south-west, north-east,
+/// south-east, north-west), inner berths first. Three berths lie west of the island's middle
+/// and five east, so only the last number leaves the sides two apart.
 pub const PIER: [Slot; 8] = [
     slot(116, ROWS[2], false, false),
-    slot(157, ROWS[2], true, false),
-    slot(198, ROWS[2], true, false),
-    slot(238, ROWS[2], true, false),
     slot(200, ROWS[1], true, false),
-    slot(240, ROWS[1], true, false),
+    slot(157, ROWS[2], true, false),
     slot(75, ROWS[1], false, false),
+    slot(198, ROWS[2], true, false),
     slot(34, ROWS[1], false, false),
+    slot(238, ROWS[2], true, false),
+    slot(240, ROWS[1], true, false),
 ];
 
-/// The anchorage, one slot for every ship the scene can hold, in the order they are filled:
-/// north of the island, which lies nearer its middle, then south. A row is filled as the
-/// berths are: the middle pair, then east, then west.
+/// The anchorage, one slot for every ship the scene can hold, in number order: north-west,
+/// south-east, north-east, south-west in turn, from the middle outward.
 pub const ANCHORAGE: [Slot; 12] = [
     slot(116, ROWS[0], false, true),
-    slot(157, ROWS[0], true, true),
-    slot(198, ROWS[0], true, true),
-    slot(238, ROWS[0], true, true),
-    slot(75, ROWS[0], false, true),
-    slot(34, ROWS[0], false, true),
-    slot(116, ROWS[3], false, false),
     slot(157, ROWS[3], true, false),
+    slot(157, ROWS[0], true, true),
+    slot(116, ROWS[3], false, false),
+    slot(75, ROWS[0], false, true),
     slot(198, ROWS[3], true, false),
-    slot(238, ROWS[3], true, false),
+    slot(198, ROWS[0], true, true),
     slot(75, ROWS[3], false, false),
+    slot(34, ROWS[0], false, true),
+    slot(238, ROWS[3], true, false),
+    slot(238, ROWS[0], true, true),
     slot(34, ROWS[3], false, false),
 ];
 
-/// The fishing grounds, out at sea on both sides of the island: two columns a side, beyond a
-/// band of open water from every berth and anchorage slot.
+/// The fishing grounds, out at sea on both sides of the island, in number order: two columns a
+/// side, beyond a band of open water from every berth and anchorage slot. Numbers go north-east,
+/// south-west, north-west, south-east in turn; east leads because the harbour's mouth faces it,
+/// so the first ship at sea has the shortest sail in. The south has four slots to the north's
+/// eight, so the last three numbers are all north.
 pub const FISHING: [Slot; 12] = [
-    slot(-86, ROWS[0], false, true),
-    slot(-36, ROWS[0], false, true),
-    slot(-86, ROWS[1], false, false),
-    slot(-36, ROWS[1], false, false),
-    slot(-86, ROWS[3], false, false),
-    slot(-36, ROWS[3], false, false),
-    slot(308, ROWS[0], true, true),
-    slot(358, ROWS[0], true, true),
     slot(308, ROWS[1], true, false),
-    slot(358, ROWS[1], true, false),
+    slot(-36, ROWS[3], false, false),
+    slot(-36, ROWS[1], false, false),
     slot(308, ROWS[3], true, false),
+    slot(308, ROWS[0], true, true),
+    slot(-86, ROWS[3], false, false),
+    slot(-36, ROWS[0], false, true),
     slot(358, ROWS[3], true, false),
+    slot(358, ROWS[1], true, false),
+    slot(-86, ROWS[1], false, false),
+    slot(358, ROWS[0], true, true),
+    slot(-86, ROWS[0], false, true),
 ];
 
 /// The slots of one area.
@@ -110,7 +112,7 @@ fn slots(area: Area) -> &'static [Slot] {
     }
 }
 
-/// The last berth of `area`, where a ship of that area with no berth is taken to stand.
+/// The last slot of `area`, where a ship of that area with no slot is taken to stand.
 #[must_use]
 pub fn last_slot(area: Area) -> Slot {
     match area {
@@ -120,18 +122,10 @@ pub fn last_slot(area: Area) -> Slot {
     }
 }
 
-/// FNV-1a over the bytes of an id: the same id starts its search at the same slot on every run.
-fn fnv1a(id: &str) -> u64 {
-    id.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
 /// Which ship holds which slot.
 #[derive(Clone, Debug, Default)]
 pub struct Layout {
-    /// The slot index each known id holds, and the area it is in. In a stopped area the
-    /// index is the ship's number in the queue.
+    /// The area each known id is in, and the number of the slot it holds there.
     held: BTreeMap<String, (Area, usize)>,
 }
 
@@ -142,11 +136,12 @@ impl Layout {
     }
 
     /// Slots for `ships` (id and wanted area), in the same order. `None` keeps the held area,
-    /// or the anchorage for a new id. After the call the n ids of a stopped area hold its first
-    /// n slots: those that stay move up over the ones that left, keeping their order, and new
-    /// or moved ids follow in call order. At sea an id keeps its slot while it stays there, and
-    /// a new or moved one takes the first free slot, searching on from a hash of the id. An id
-    /// with no free slot gets `None`. Ids missing from the call release their slots.
+    /// or the anchorage for a new id. After the call the n ids holding a slot of an area hold
+    /// its first n. Ids missing from the call, or sent elsewhere, release theirs first; then
+    /// new, moved and waiting ids take the lowest free numbers in call order; then, while a
+    /// gap remains, the highest number moves into the lowest gap. So no ship moves twice, and
+    /// one that stays moves only for a departure no arrival made up for. An id with no free
+    /// slot gets `None`.
     pub fn place(&mut self, ships: &[(&str, Option<Area>)]) -> Vec<Option<Slot>> {
         let wanted: Vec<(&str, Area)> = ships
             .iter()
@@ -155,21 +150,18 @@ impl Layout {
                 (id, area.or(held).unwrap_or(Area::Anchorage))
             })
             .collect();
+        // Releases before arrivals, so a newcomer can take any slot freed in the same call.
         self.held
-            .retain(|id, _| wanted.iter().any(|&(w, _)| w == id.as_str()));
-        // Settled ships first, so a ship that moves can never take a slot another still holds.
-        for &(id, area) in &wanted {
-            if self.held.get(id).is_some_and(|&(a, _)| a != area) {
-                self.held.remove(id);
-            }
-        }
-        self.close_up();
+            .retain(|id, held| wanted.contains(&(id.as_str(), held.0)));
         for &(id, area) in &wanted {
             if !self.held.contains_key(id)
-                && let Some(i) = self.free_slot(id, area)
+                && let Some(number) = self.free_number(area)
             {
-                self.held.insert(id.to_string(), (area, i));
+                self.held.insert(id.to_string(), (area, number));
             }
+        }
+        for area in [Area::Fishing, Area::Anchorage, Area::Pier] {
+            self.fill_gaps(area);
         }
         wanted
             .iter()
@@ -177,37 +169,31 @@ impl Layout {
             .collect()
     }
 
-    /// Renumbers the holders of each stopped area from 0 in the order they stand in.
-    fn close_up(&mut self) {
-        for queue in [Area::Anchorage, Area::Pier] {
-            let mut holders: Vec<&mut (Area, usize)> = self
-                .held
-                .values_mut()
-                .filter(|(area, _)| *area == queue)
-                .collect();
-            holders.sort_unstable_by_key(|holder| holder.1);
-            for (number, holder) in holders.into_iter().enumerate() {
-                holder.1 = number;
-            }
-        }
-    }
-
-    /// The first slot of `area` nobody holds: from the front of a queue, and at sea
-    /// searching on from the id's hash.
-    fn free_slot(&self, id: &str, area: Area) -> Option<usize> {
-        let len = slots(area).len();
-        let used: BTreeSet<usize> = self
-            .held
+    /// The numbers held in `area`.
+    fn taken(&self, area: Area) -> BTreeSet<usize> {
+        self.held
             .values()
             .filter(|&&(a, _)| a == area)
             .map(|&(_, i)| i)
-            .collect();
-        let start = match area {
-            Area::Fishing => usize::try_from(fnv1a(id) % len as u64).unwrap_or(0),
-            Area::Anchorage | Area::Pier => 0,
-        };
-        (0..len)
-            .map(|k| (start + k) % len)
-            .find(|i| !used.contains(i))
+            .collect()
+    }
+
+    /// The lowest number of `area` nobody holds.
+    fn free_number(&self, area: Area) -> Option<usize> {
+        let taken = self.taken(area);
+        (0..slots(area).len()).find(|i| !taken.contains(i))
+    }
+
+    /// Moves the highest numbers of `area` down into its gaps, the highest into the lowest.
+    fn fill_gaps(&mut self, area: Area) {
+        let taken = self.taken(area);
+        let gaps = (0..taken.len()).filter(|i| !taken.contains(i));
+        for (&from, to) in taken.iter().rev().zip(gaps) {
+            for held in self.held.values_mut() {
+                if *held == (area, from) {
+                    held.1 = to;
+                }
+            }
+        }
     }
 }

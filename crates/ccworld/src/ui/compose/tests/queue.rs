@@ -1,4 +1,4 @@
-//! A pier queue closing up on screen: who sails when one ship leaves, where they end up, and
+//! A gap at the pier closing on screen: who sails when one ship leaves, where it ends up, and
 //! the selection going with its ship.
 
 use super::*;
@@ -43,35 +43,31 @@ fn corners_at(f: &Frame) -> Vec<(u16, u16)> {
 }
 
 #[test]
-fn a_closing_queue_sails_together_and_the_selection_goes_with_its_ship() {
+fn only_the_last_ship_sails_into_the_gap_and_the_selection_goes_with_it() {
     let before = view(full_queue());
     let mut c = warmed(&before);
     frame_at(&mut c, &before, T0);
-    let (old, old_third) = (spot(&c, "s7"), spot(&c, "s3"));
+    let ids = ["s1", "s2", "s3", "s4", "s5", "s6", "s7"];
+    let old = ids.map(|id| spot(&c, id));
     let v = after();
-    // Seven ships to move at three routes a frame: all are under way by the third.
     for t_ms in [6_200, 6_400, 6_600] {
         frame_at(&mut c, &v, t_ms);
     }
-    assert_eq!(c.harbour.motion.underway(), 7);
+    // The one gone to sea and the one taking its berth.
+    assert_eq!(c.harbour.motion.underway(), 2);
     let mid = frame_at(&mut c, &v, 7_600);
     let underway = spot(&c, "s7");
-    assert_ne!(underway, old);
+    assert_ne!(underway, old[6]);
 
     let end = frame_at(&mut c, &v, 20_000);
     assert_eq!(c.harbour.motion.underway(), 0);
     assert_ne!(underway, spot(&c, "s7"));
-    // Each ship behind the leaver, the errored one too, ends where the one ahead of it was.
-    assert_eq!(spot(&c, "s4"), old_third);
-    // Everyone lies where a harbour that met this fleet fresh would put them.
-    let mut queue = full_queue();
-    queue.remove(0);
-    let shorter = view(queue);
-    let mut settled = warmed(&shorter);
-    frame_at(&mut settled, &shorter, 20_000);
-    for id in ["s2", "s3", "s4", "s5", "s6", "s7"] {
-        assert_eq!(spot(&c, id), spot(&settled, id), "{id}");
+    assert_eq!(spot(&c, "s7"), old[0]);
+    // Every other stopped ship, the errored one too, has not moved.
+    for (id, was) in ids.iter().zip(old).take(6).skip(1) {
+        assert_eq!(spot(&c, id), was, "{id}");
     }
+    assert_ne!(spot(&c, "s1"), old[0]);
     // The corners are round s7 under way and again where it comes to rest.
     assert_eq!((corners_at(&mid).len(), corners_at(&end).len()), (1, 1));
     assert_ne!(corners_at(&mid), corners_at(&end));

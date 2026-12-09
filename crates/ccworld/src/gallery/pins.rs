@@ -66,7 +66,7 @@ fn specs() -> [Spec; 36] {
         spec!("ship-voyage", true, false),
         spec!("startup-sail-in", false, false),
         spec!("sail-off", false, false),
-        spec!("queue-closes-up", false, false),
+        spec!("gap-fills", false, false),
         spec!("ship-states", true, false),
         spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
         spec!("scene-alarm", false, false),
