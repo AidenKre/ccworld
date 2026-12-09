@@ -53,6 +53,12 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
             "ui/text.rs:keeper_label",
         ],
         "layout-slots" => &["gallery/layout.rs:frames", "world/layout.rs"],
+        "window-sizes" => &[
+            "gallery/sizes.rs:frames",
+            COMPOSE,
+            "world/layout.rs",
+            "world/motion.rs",
+        ],
         "resize-snap" => &[
             "gallery/resize.rs:frames",
             COMPOSE,

@@ -2,16 +2,21 @@
 //! which. The first n numbers of an area lie spread round the island, and its n ships hold
 //! them with no gap, at the cost of at most one ship moving for each that leaves.
 //!
-//! An area's slots never spill into another area; a ship with no free slot is not placed.
+//! An area's slots never spill into another area; a ship with no free slot is not placed. In a
+//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`); the
+//! berths and the anchorage stay beside the island.
 //!
 //! Must not know: sessions, files, cells.
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::fixed::{Fx, fx};
+use super::geo::{CX, View};
 
 /// Where a ship lies, by what it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,6 +40,9 @@ pub struct Slot {
     pub mirror: bool,
     /// Whether its label sits above the hull instead of below.
     pub label_above: bool,
+    /// World y of the slot's row in `ROWS`, which no spread moves: the walk keys take slots of
+    /// one row for one line of ships.
+    pub row: Fx,
 }
 
 /// The world y of every slot's waterline, north to south. A ship and its label below fill 54
@@ -49,6 +57,7 @@ const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
         y: fx(y),
         mirror,
         label_above,
+        row: fx(y),
     }
 }
 
@@ -103,7 +112,57 @@ pub const FISHING: [Slot; 12] = [
     slot(-86, ROWS[0], false, true),
 ];
 
-/// The slots of one area.
+/// How far the fishing slots move out in a window bigger than 136 x 40, in world units: the
+/// extra visible half-width, and the extra sea above and below the sea of the 136 x 40 view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Spread {
+    /// The extra visible width on each side of the island.
+    pub ex: Fx,
+    /// The extra sea above the 136 x 40 sea.
+    pub ey_up: Fx,
+    /// The extra sea below the 136 x 40 sea.
+    pub ey_down: Fx,
+}
+
+impl Spread {
+    /// The spread of `view`: nothing at 136 x 40, never negative.
+    #[must_use]
+    pub fn of(view: &View) -> Spread {
+        let base = View::new(1);
+        let sea = |v: &View| (v.to_world(0, v.hz + 2).1, v.to_world(0, v.bottom - 2).1);
+        let ((top, bottom), (top0, bottom0)) = (sea(view), sea(&base));
+        Spread {
+            ex: (base.to_world(0, 0).0 - view.to_world(0, 0).0).max(0),
+            ey_up: (top0 - top).max(0),
+            ey_down: (bottom - bottom0).max(0),
+        }
+    }
+}
+
+/// Slot `number` of `area` with `spread` applied: a fishing slot left of the island moves left
+/// by half of `ex` and one right of it right by as much; one in the north row moves up by half
+/// of `ey_up`, one in the south row down by half of `ey_down`. Berths and the anchorage stay.
+pub(crate) fn slot_at(area: Area, number: usize, spread: &Spread) -> Slot {
+    let s = slots(area)[number];
+    if area != Area::Fishing {
+        return s;
+    }
+    let dx = spread.ex / 2;
+    let dy = if s.row == fx(ROWS[0]) {
+        -spread.ey_up / 2
+    } else if s.row == fx(ROWS[3]) {
+        spread.ey_down / 2
+    } else {
+        0
+    };
+    Slot {
+        x: if s.x < CX { s.x - dx } else { s.x + dx },
+        y: s.y + dy,
+        ..s
+    }
+}
+
+/// The slots of one area in the 136 x 40 view.
 fn slots(area: Area) -> &'static [Slot] {
     match area {
         Area::Fishing => &FISHING,
@@ -112,14 +171,11 @@ fn slots(area: Area) -> &'static [Slot] {
     }
 }
 
-/// The last slot of `area`, where a ship of that area with no slot is taken to stand.
+/// The last slot of `area` with `spread` applied, where a ship of that area with no slot is
+/// taken to stand.
 #[must_use]
-pub fn last_slot(area: Area) -> Slot {
-    match area {
-        Area::Fishing => FISHING[FISHING.len() - 1],
-        Area::Anchorage => ANCHORAGE[ANCHORAGE.len() - 1],
-        Area::Pier => PIER[PIER.len() - 1],
-    }
+pub fn last_slot(area: Area, spread: &Spread) -> Slot {
+    slot_at(area, slots(area).len() - 1, spread)
 }
 
 /// Which ship holds which slot.
@@ -127,12 +183,20 @@ pub fn last_slot(area: Area) -> Slot {
 pub struct Layout {
     /// The area each known id is in, and the number of the slot it holds there.
     held: BTreeMap<String, (Area, usize)>,
+    /// How far the fishing slots lie out, for the window the ships are drawn in.
+    spread: Spread,
 }
 
 impl Layout {
     /// An empty layout: no ship holds a slot.
     pub fn new() -> Layout {
         Layout::default()
+    }
+
+    /// Sets how far the fishing slots lie out; a ship keeps its number, so it keeps its place
+    /// in the row and only its slot's position changes.
+    pub fn set_spread(&mut self, spread: Spread) {
+        self.spread = spread;
     }
 
     /// Slots for `ships` (id and wanted area), in the same order. `None` keeps the held area,
@@ -165,7 +229,7 @@ impl Layout {
         }
         wanted
             .iter()
-            .map(|&(id, _)| self.held.get(id).map(|&(a, i)| slots(a)[i]))
+            .map(|&(id, _)| self.held.get(id).map(|&(a, i)| slot_at(a, i, &self.spread)))
             .collect()
     }
 

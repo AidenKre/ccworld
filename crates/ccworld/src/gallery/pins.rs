@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 41] {
+fn specs() -> [Spec; 42] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -93,6 +93,7 @@ fn specs() -> [Spec; 41] {
         spec!("window-137x43", false, false),
         spec!("window-272x80", false, false),
         spec!("resize-snap", false, false),
+        spec!("window-sizes", false, false),
     ]
 }
 
@@ -283,6 +284,7 @@ entry_tests! {
     window_137x43: "window-137x43",
     window_272x80: "window-272x80",
     resize_snap: "resize-snap",
+    window_sizes: "window-sizes",
 }
 
 #[test]

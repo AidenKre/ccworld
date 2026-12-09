@@ -50,9 +50,9 @@ pub(crate) fn entries() -> Vec<Entry> {
     }]
 }
 
-/// `shot` put on a black canvas of the big window's size, at its top left.
-fn on_canvas(shot: &RgbFrame) -> RgbFrame {
-    let (w, h) = (BIG.0 * CELL.0, BIG.1 * CELL.1);
+/// `shot` put on a black canvas of a window of `window` cells, at its top left.
+pub(super) fn on_canvas(shot: &RgbFrame, window: (u16, u16)) -> RgbFrame {
+    let (w, h) = (window.0 * CELL.0, window.1 * CELL.1);
     let mut px = vec![Rgb::default(); usize::from(w) * usize::from(h)];
     for (y, row) in shot.px.chunks(usize::from(shot.width)).enumerate() {
         let at = y * usize::from(w);
@@ -93,11 +93,8 @@ fn frames() -> Vec<RgbFrame> {
                 sea_ice: SeaIce::Auto,
             };
             let (cols, rows) = size_at(i);
-            on_canvas(&raster(
-                &composer.compose(&input, cols, rows),
-                CELL.0,
-                CELL.1,
-            ))
+            let shot = raster(&composer.compose(&input, cols, rows), CELL.0, CELL.1);
+            on_canvas(&shot, BIG)
         })
         .collect()
 }

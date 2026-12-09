@@ -12,7 +12,6 @@ mod resize_tests;
 mod tests;
 
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 use super::effects::ShipFx;
 use super::fixed::Fx;
@@ -194,6 +193,9 @@ pub struct Motion {
     grid: Option<SeaGrid>,
     /// Each ship's progress, ghosts included.
     poses: BTreeMap<u64, Pose>,
+    /// Whether the next `advance` snaps the ships again, after it has set their slots: a view
+    /// that changed may have moved the slots too.
+    resnap: bool,
     /// Whether an `advance` has had a ship: the ships of the first such call sail in within
     /// `STARTUP_SAIL_MAX_MS`.
     started: bool,
@@ -207,6 +209,7 @@ impl Default for Motion {
             edges: sail_edges(&view),
             grid: None,
             poses: BTreeMap::new(),
+            resnap: false,
             started: false,
         }
     }
@@ -220,7 +223,8 @@ impl Motion {
 
     /// Tells the motion the view the ships are drawn in. A view other than the last one
     /// snaps every ship to its slot, with no voyage under way, drops the ghosts, and has the
-    /// next `advance` plan on a grid and edges of the new view; the same view changes nothing.
+    /// next `advance` plan on a grid and edges of the new view, and snap again once it has
+    /// given the ships the slots of the new view; the same view changes nothing.
     pub fn resize(&mut self, view: &View) {
         if *view == self.view {
             return;
@@ -228,11 +232,8 @@ impl Motion {
         self.view = *view;
         self.edges = sail_edges(view);
         self.grid = None;
-        self.poses.retain(|_, p| p.gone.is_none());
-        for pose in self.poses.values_mut() {
-            pose.rest = pose.target;
-            pose.leg = Leg::Moored;
-        }
+        self.resnap = true;
+        snap(&mut self.poses);
     }
 
     /// Moves each of `draws` from its slot (the target) to where the ship is at `t_ms`, and
@@ -258,17 +259,24 @@ impl Motion {
                 pose.sail_off(t_ms, edges);
             }
         }
+        let mut fresh = Vec::new();
         for d in draws.iter() {
-            match self.poses.entry(d.key) {
-                Entry::Vacant(e) => {
-                    e.insert(Pose::sail_in(d, t_ms, sail_in_ms, edges));
-                }
-                Entry::Occupied(e) => {
-                    let pose = e.into_mut();
+            match self.poses.get_mut(&d.key) {
+                Some(pose) => {
                     pose.gone = None;
                     pose.head_for((d.x, d.y, d.mirror), t_ms);
                 }
+                None => fresh.push(d),
             }
+        }
+        // After the slots of the new view reached the ships there already, not before the
+        // ships that come now: those sail in.
+        if std::mem::take(&mut self.resnap) {
+            snap(&mut self.poses);
+        }
+        for d in fresh {
+            self.poses
+                .insert(d.key, Pose::sail_in(d, t_ms, sail_in_ms, edges));
         }
         drop_oldest_ghosts(&mut self.poses);
         plan(grid, &mut self.poses, t_ms);
@@ -319,6 +327,15 @@ impl Motion {
     /// The poses that are not ghosts.
     fn live(&self) -> impl Iterator<Item = &Pose> {
         self.poses.values().filter(|p| p.gone.is_none())
+    }
+}
+
+/// Every live ship of `poses` at rest at its slot with no voyage; the ghosts forgotten.
+fn snap(poses: &mut BTreeMap<u64, Pose>) {
+    poses.retain(|_, p| p.gone.is_none());
+    for pose in poses.values_mut() {
+        pose.rest = pose.target;
+        pose.leg = Leg::Moored;
     }
 }
 
