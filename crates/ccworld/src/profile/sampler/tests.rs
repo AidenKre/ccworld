@@ -359,6 +359,7 @@ fn a_rolling_summary_is_written_after_sixty_seconds_without_any_clean_exit() {
         summaries[0].get("final").and_then(Value::as_bool),
         Some(false)
     );
+    assert_eq!(summaries[0].get("ended"), None);
     assert_eq!(num(&summaries[0], "samples"), Some(60));
     // The run is killed here: nothing more is written, and the summary is on disk.
     let last = rig.lines().pop().unwrap();
@@ -383,6 +384,7 @@ fn the_final_summary_is_marked_and_comes_last() {
     assert_eq!(last.get("kind").and_then(Value::as_str), Some("summary"));
     assert_eq!(last.get("final").and_then(Value::as_bool), Some(true));
     assert_eq!(num(last, "t_ms"), Some(1_000));
+    assert_eq!(last.get("ended").and_then(Value::as_str), Some("quit"));
 }
 
 /// The numbers a line holds, for the cross-checks.

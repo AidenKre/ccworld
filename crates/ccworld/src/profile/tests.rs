@@ -9,6 +9,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod ending;
+
 const STAT: &str = "42 (ccworld) S 1 42 42 0 -1 0 0 0 0 0 150 50 0 0 20 0 3 0 777 1000 50 0 1 1 0 \
                     0 0 0 0 0 0 0 0 0 17 2 0 0 0 0 0\n";
 

@@ -19,6 +19,7 @@ mod sampler;
 mod summary;
 
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -36,6 +37,10 @@ use sampler::{Env, Plan, Sampler};
 pub const THREAD: &str = "ccworld-profile";
 /// Between two samples.
 pub const INTERVAL: Duration = Duration::from_secs(1);
+/// The longest a dropped [`Guard`] waits for the sampler to write its last summary. The app
+/// is quitting then, so a sampler stuck in a slow read or write must not hold it up: the
+/// thread is left to the end of the process.
+pub const JOIN_WAIT: Duration = Duration::from_secs(3);
 
 /// Whether the profiler is asked for: by the flag, or by `CCWORLD_PROFILE` being `1`.
 pub fn wanted(flag: bool, variable: Option<&str>) -> bool {
@@ -56,6 +61,8 @@ pub struct Settings {
     pub interval: Duration,
     /// The most bytes a run file holds; [`MAX_FILE_BYTES`] outside tests.
     pub max_bytes: u64,
+    /// The longest a dropped guard waits for the thread; [`JOIN_WAIT`] outside tests.
+    pub join_wait: Duration,
 }
 
 impl Settings {
@@ -68,16 +75,22 @@ impl Settings {
             log_busy_ns: None,
             interval: INTERVAL,
             max_bytes: MAX_FILE_BYTES,
+            join_wait: JOIN_WAIT,
         }
     }
 }
 
-/// A profiler that is running. Dropping it writes the final summary and ends its thread.
+/// A profiler that is running. Dropping it writes the final summary and ends its thread, and
+/// waits for that at most `join_wait`.
 pub struct Guard {
     /// What the frame loop adds to.
     counters: Arc<Counters>,
     /// Tells the thread to stop.
     stop: Sender<()>,
+    /// Told by the thread when it has written its last line and is about to end.
+    done: Receiver<()>,
+    /// The longest the drop waits for `done`.
+    join_wait: Duration,
     /// The sampler's thread.
     thread: Option<JoinHandle<()>>,
     /// The run file.
@@ -112,21 +125,46 @@ pub fn start(settings: Option<Settings>) -> io::Result<Option<Guard>> {
     let sampler = Sampler::open(&plan, Arc::clone(&counters), env)?;
     let path = sampler.path().to_path_buf();
     let (stop, rx) = mpsc::channel();
+    let (finished, done) = mpsc::channel();
     let interval = settings.interval;
     let thread = thread::Builder::new()
         .name(THREAD.to_string())
-        .spawn(move || sample_until_stopped(sampler, &rx, interval))?;
+        .spawn(move || run_thread(sampler, &rx, interval, &finished))?;
     Ok(Some(Guard {
         counters,
         stop,
+        done,
+        join_wait: settings.join_wait,
         thread: Some(thread),
         path,
     }))
 }
 
-/// Takes a sample every `interval` until `stop` is sent to or dropped, then writes the final
-/// summary. Times are counted from the start so a slow sample does not push later ones back.
-fn sample_until_stopped(mut sampler: Sampler, stop: &Receiver<()>, interval: Duration) {
+/// The sampler's thread: samples until stopped and writes the final summary, or, if the
+/// sampling panics, writes one saying so and ends. The profiler is not worth a panic of its
+/// own that takes the app down, nor a run file with no summary.
+fn run_thread(
+    mut sampler: Sampler,
+    stop: &Receiver<()>,
+    interval: Duration,
+    finished: &Sender<()>,
+) {
+    let ran = catch_unwind(AssertUnwindSafe(|| {
+        sample_until_stopped(&mut sampler, stop, interval);
+    }));
+    // A last summary that panics too is lost; there is nothing left to try.
+    catch_unwind(AssertUnwindSafe(|| match ran {
+        Ok(()) => sampler.finish(),
+        Err(_) => sampler.finish_after_panic(),
+    }))
+    .ok();
+    // The guard may have stopped waiting.
+    finished.send(()).ok();
+}
+
+/// Takes a sample every `interval` until `stop` is sent to or dropped. Times are counted from
+/// the start so a slow sample does not push later ones back.
+fn sample_until_stopped(sampler: &mut Sampler, stop: &Receiver<()>, interval: Duration) {
     let mut next = Instant::now() + interval;
     loop {
         let wait = next.saturating_duration_since(Instant::now());
@@ -142,7 +180,6 @@ fn sample_until_stopped(mut sampler: Sampler, stop: &Receiver<()>, interval: Dur
             Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    sampler.finish();
 }
 
 impl Guard {
@@ -161,8 +198,17 @@ impl Drop for Guard {
     fn drop(&mut self) {
         // A thread that is already gone has nothing left to stop.
         self.stop.send(()).ok();
-        if let Some(thread) = self.thread.take() {
-            thread.join().ok();
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        // `std` cannot join with a time limit, so the thread says when it is done. A thread
+        // that is not done in time is left running: the app is quitting, and a stuck write
+        // must not hold the terminal. A closed channel means the thread is gone.
+        match self.done.recv_timeout(self.join_wait) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                thread.join().ok();
+            }
         }
     }
 }

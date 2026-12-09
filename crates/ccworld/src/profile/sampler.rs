@@ -22,7 +22,7 @@ use super::counters::{Counters, Interval, PHASES};
 use super::files::RunFile;
 use super::line::Line;
 use super::process::Reading;
-use super::summary::{Accounts, MAX, MEAN, Mark, Moment, Stats, cpu_pct_x100};
+use super::summary::{Accounts, Ending, MAX, MEAN, Mark, Moment, Stats, cpu_pct_x100};
 use std::sync::Arc;
 
 /// Microseconds between rolling summaries.
@@ -96,6 +96,8 @@ pub struct Sampler {
     pending_us: u64,
     /// When the last summary was written.
     summary_at_us: u64,
+    /// When the last sample began, the time a summary written after a panic is stamped with.
+    last_us: u64,
     /// The last reading with when it was taken, for the CPU use since.
     last_mark: Option<Mark>,
     /// The longest line written, as a measure of the buffer that built it.
@@ -127,6 +129,7 @@ impl Sampler {
             spent: Accounts::default(),
             pending_us: 0,
             summary_at_us,
+            last_us: summary_at_us,
             last_mark: None,
             line_bytes: header.len(),
         })
@@ -141,6 +144,7 @@ impl Sampler {
     /// A line that cannot be written is lost; the next one is tried.
     pub fn step(&mut self) {
         let t0 = (self.env.clock)();
+        self.last_us = t0;
         let iv = self.counters.take();
         let raw = self.read();
         let work = (self.env.clock)().saturating_sub(t0);
@@ -155,7 +159,7 @@ impl Sampler {
         let now = (self.env.clock)();
         if now.saturating_sub(self.summary_at_us) >= SUMMARY_EVERY_US {
             self.summary_at_us = now;
-            let line = self.summary(now, false);
+            let line = self.summary(now, Ending::Running);
             self.write(&line);
         }
         self.pending_us = (self.env.clock)().saturating_sub(t0.saturating_add(work));
@@ -168,7 +172,15 @@ impl Sampler {
         self.spent.sampler = self.spent.sampler.saturating_add(self.pending_us);
         self.pending_us = 0;
         self.spent.log = self.log_busy_us();
-        let line = self.summary(now, true);
+        let line = self.summary(now, Ending::Quit);
+        self.write(&line);
+    }
+
+    /// Writes the last summary after a panic in the sampler's thread. It calls nothing of the
+    /// [`Env`], whose clock, reading or log may be what panicked, and is stamped with the time
+    /// of the last sample that began.
+    pub fn finish_after_panic(&mut self) {
+        let line = self.summary(self.last_us, Ending::Panic);
         self.write(&line);
     }
 
@@ -267,10 +279,10 @@ impl Sampler {
     }
 
     /// The summary line at `at_us`.
-    fn summary(&self, at_us: u64, is_final: bool) -> String {
+    fn summary(&self, at_us: u64, ending: Ending) -> String {
         self.stats.line(&Moment {
             at_us,
-            is_final,
+            ending,
             spent: self.spent,
             log_on: self.env.log_busy_ns.is_some(),
             own_bytes: self.own_bytes(),

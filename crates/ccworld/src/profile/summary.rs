@@ -78,13 +78,36 @@ fn mean(sum: u64, n: u64) -> u64 {
     sum.checked_div(n).unwrap_or(0)
 }
 
+/// Whether a run is going on and, if not, how it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// A rolling summary: the run goes on.
+    Running,
+    /// The profiler was stopped, as when the app quits.
+    Quit,
+    /// The sampler panicked and wrote the summary from what it held, so the run's figures are
+    /// not lost with it.
+    Panic,
+}
+
+impl Ending {
+    /// The word the last summary carries as `ended`; none for a rolling summary.
+    fn word(self) -> Option<&'static str> {
+        match self {
+            Ending::Running => None,
+            Ending::Quit => Some("quit"),
+            Ending::Panic => Some("panic"),
+        }
+    }
+}
+
 /// What a summary line says about the moment it is made.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
     /// Microseconds since the run began.
     pub at_us: u64,
-    /// Whether this is the run's last summary.
-    pub is_final: bool,
+    /// Whether this is the run's last summary, and how the run ended.
+    pub ending: Ending,
     /// What the profiler and the log have spent so far.
     pub spent: Accounts,
     /// Whether a debug log is running, so its figure is written even while it is zero.
@@ -188,8 +211,11 @@ impl Stats {
     /// The `summary` line.
     pub fn line(&self, now: &Moment) -> String {
         let frames = self.frames;
-        let mut line = Line::new("summary")
-            .flag("final", now.is_final)
+        let mut line = Line::new("summary").flag("final", now.ending != Ending::Running);
+        if let Some(word) = now.ending.word() {
+            line = line.word("ended", word);
+        }
+        line = line
             .num("t_ms", now.at_us / 1000)
             .num("samples", self.samples)
             .num("frames", frames)
