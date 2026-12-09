@@ -25,15 +25,13 @@ pub enum Tone {
     Danger,
     /// Finished well.
     Good,
-    /// The name of the selected ship, in the colour of the frame round it.
-    Pick,
 }
 
 impl Tone {
-    /// True for the tones drawn in bold: `Bright`, `Alert`, `Danger` and `Pick`.
+    /// True for the tones drawn in bold: `Bright`, `Alert` and `Danger`.
     #[must_use]
     pub fn is_bold(self) -> bool {
-        matches!(self, Tone::Bright | Tone::Alert | Tone::Danger | Tone::Pick)
+        matches!(self, Tone::Bright | Tone::Alert | Tone::Danger)
     }
 }
 

@@ -31,7 +31,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             what_it_shows: "The whole screen at the coarse size while the selection goes from a \
             ship to the lighthouse, the lighthouse is pressed and the keeper's tab is opened.",
             check: &[
-                "the corners leave the ship and sit round the lighthouse, tower and lantern inside",
+                "the marker leaves the ship and sits round the lighthouse, tower and lantern inside",
                 "the panel then names the lighthouse and says Enter opens the keeper",
                 "one ring of light leaves the lamp, widens and fades away",
                 "keeper opened appears at the left of a row of its own under the top bar",
@@ -50,7 +50,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "keeper working sits just above the lighthouse, in the style of a ship label",
                 "it turns to keeper permission 2m in the alert colour and 1 need you lights up",
                 "the top bar says 3 sessions throughout, and its t/s includes the keeper's",
-                "corners then sit round the lighthouse and the panel says what the keeper waits for",
+                "the marker then sits round the lighthouse and the panel says what the keeper waits for",
             ],
             fps: 5,
             scale: 1,
@@ -163,10 +163,9 @@ fn frames() -> Vec<RgbFrame> {
 mod tests {
     use ccworld_term::Cell;
 
-    use crate::ui::frame::Ring;
-
     use super::*;
     use crate::gallery::registry;
+    use crate::ui::marker::Marker;
 
     fn row(f: &Frame, r: u16) -> String {
         (0..f.cols())
@@ -177,34 +176,10 @@ mod tests {
             .collect()
     }
 
-    /// The frame and the ring the selection frame lay on in it, for the frames of `story`.
-    fn ringed(
-        composer: &mut Composer,
-        frames: u64,
-        mut make: impl FnMut(&mut Composer, u64) -> Frame,
-    ) -> Vec<(Frame, Option<Ring>)> {
-        (0..frames)
-            .map(|i| {
-                let f = make(composer, i);
-                (f, composer.frame_ring())
-            })
-            .collect()
+    /// Whether `m` is a marker centred on the lamp at column `lamp` of the picture.
+    fn on_lamp(m: Option<Marker>, lamp: i32) -> bool {
+        m.is_some_and(|m| m.outer.x0 + m.outer.x1 == 2 * lamp)
     }
-
-    /// The ring round the lighthouse, in label cells, in the picture of both stories.
-    const LIGHTHOUSE_RING: Ring = Ring {
-        col0: 65,
-        row0: 12,
-        col1: 71,
-        row1: 21,
-    };
-    /// The ring round the ship `api` while it lies where it does in the first story.
-    const API_RING: Ring = Ring {
-        col0: 102,
-        row0: 11,
-        col1: 121,
-        row1: 21,
-    };
 
     #[test]
     fn the_gallery_has_the_entry() {
@@ -217,16 +192,17 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_move_to_the_lighthouse_and_the_line_follows_the_press() {
+    fn the_marker_moves_to_the_lighthouse_and_the_line_follows_the_press() {
         let view = view();
         let mut composer = warmed(&view);
-        let story = ringed(&mut composer, FRAMES, |c, i| story(c, &view, i));
-        let ring = |i: u64| story[usize::try_from(i).unwrap_or(0)].1;
-        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)].0;
-        assert_eq!(ring(0), Some(API_RING));
-        assert_eq!(ring(SELECT - 1), Some(API_RING));
-        assert_eq!(ring(SELECT), Some(LIGHTHOUSE_RING));
-        assert_eq!(ring(FRAMES - 1), Some(LIGHTHOUSE_RING));
+        let (story, marks): (Vec<Frame>, Vec<Option<Marker>>) = (0..FRAMES)
+            .map(|i| (story(&mut composer, &view, i), composer.marker()))
+            .unzip();
+        let lamp = composer.lighthouse().expect("the lamp").0;
+        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
+        let mark = |i: u64| marks[usize::try_from(i).unwrap_or(0)];
+        assert!(mark(0).is_some() && !on_lamp(mark(0), lamp));
+        assert!(on_lamp(mark(SELECT), lamp));
         assert!(row(at(SELECT - 1), 38).contains("Enter: switch to it"));
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));
         assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
@@ -236,16 +212,17 @@ mod tests {
     #[test]
     fn the_keeper_is_labelled_by_the_lighthouse_and_asks_through_it() {
         let mut composer = warmed(&keeper_view(0));
-        let story = ringed(&mut composer, KEEPER_FRAMES, keeper_story);
-        let ring = |i: u64| story[usize::try_from(i).unwrap_or(0)].1;
-        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)].0;
+        let (story, marks): (Vec<Frame>, Vec<Option<Marker>>) = (0..KEEPER_FRAMES)
+            .map(|i| (keeper_story(&mut composer, i), composer.marker()))
+            .unzip();
+        let lamp = composer.lighthouse().expect("the lamp").0;
+        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
         let rows = |f: &Frame| (1..36).map(|r| row(f, r)).collect::<Vec<_>>().join("\n");
         assert!(rows(at(0)).contains("keeper working"), "{}", rows(at(0)));
         assert!(rows(at(ASKS)).contains("keeper permission 2m"));
         assert!(row(at(0), 0).contains("3 sessions") && row(at(0), 0).contains("0 need you"));
         assert!(row(at(ASKS), 0).contains("3 sessions · 160 t/s · 1 need you"));
-        assert_eq!(ring(0), Some(API_RING));
-        assert_eq!(ring(TAB), Some(LIGHTHOUSE_RING));
+        assert!(on_lamp(marks[usize::try_from(TAB).unwrap_or(0)], lamp));
         assert!(
             row(at(TAB), 38).contains("SendMessage"),
             "{}",

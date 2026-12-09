@@ -1,8 +1,19 @@
-//! Tests for the lighthouse in the composed frame: where its lamp is, the marks round it when
+//! Tests for the lighthouse in the composed frame: where its lamp is, the marker round it when
 //! it is selected, the ring when it is pressed and the rows of the keeper's answer.
 
 use super::*;
 use crate::ui::hud::answer_lines;
+
+/// The cells where `now` and `then` differ in what they show.
+fn unlike_cells(now: &Frame, then: &Frame) -> Vec<(u16, u16)> {
+    (0..40)
+        .flat_map(|row| (0..136).map(move |col| (col, row)))
+        .filter(|&(col, row)| {
+            let (got, want) = (now.get(col, row), then.get(col, row));
+            got != want && (shown(got).is_none() || shown(got) != shown(want))
+        })
+        .collect()
+}
 
 #[test]
 fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
@@ -16,50 +27,28 @@ fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
 }
 
 #[test]
-fn a_selected_lighthouse_has_a_frame_round_it_and_a_panel_of_its_own() {
+fn a_selected_lighthouse_has_a_marker_round_it_and_a_panel_of_its_own() {
     let v = two();
     let mut c = warmed(&v);
     let plain = c.compose(&input(&v, None), 136, 40, NONE);
-    assert_eq!(frame_cells(&plain), []);
-    assert_eq!(c.frame_ring(), None);
+    assert_eq!(c.marker(), None);
     c.select_lighthouse(true);
     let f = c.compose(&input(&v, None), 136, 40, NONE);
-    assert_ne!(frame_cells(&f), []);
-    let ring = c.frame_ring().expect("a frame round the lighthouse");
-    let lamp = c.lighthouse().expect("a lamp").0 / 2;
-    assert!(
-        i32::from(ring.col0) < lamp && lamp < i32::from(ring.col1),
-        "{ring:?} {lamp}"
-    );
+    let marker = c.marker().expect("a marker round the lighthouse");
+    // The tower and lantern either side of the lamp are inside it, and it is centred on the
+    // tower.
+    let lamp = c.lighthouse().expect("the lamp");
+    assert!(marker.outer.x0 < lamp.0 - 3 && marker.outer.x1 > lamp.0 + 3);
+    assert_eq!(marker.outer.x0 + marker.outer.x1, 2 * lamp.0);
+    let (col, row) = marker.cells((2, 4))[0];
+    assert_ne!(f.get(col, row), plain.get(col, row));
     assert!(text(&f, 37).contains("lighthouse"), "{}", text(&f, 37));
     assert!(text(&f, 38).contains("Enter: open the keeper"));
     c.select_lighthouse(false);
     let back = c.compose(&input(&v, None), 136, 40, NONE);
-    assert_eq!(frame_cells(&back), []);
-    assert_eq!(c.frame_ring(), None);
-    // Only the cells of the ring may differ from the frame before the selection: the encoder
-    // draws a cell that changed and came back with the same pixels, so everything else is
-    // cell for cell the same, glyph and colours.
-    let ring_cells = ring.cells();
-    let rest = |f: &Frame| {
-        let all = (0..40).flat_map(|r| (0..136).map(move |col| (col, r)));
-        all.filter(|at| !ring_cells.contains(at))
-            .map(|(col, r)| f.get(col, r))
-            .collect::<Vec<_>>()
-    };
-    assert!(
-        rest(&back) == rest(&plain),
-        "a cell outside the ring differs"
-    );
-    assert!(
-        rest(&f) != rest(&plain),
-        "the lighthouse panel is not in the frame"
-    );
-    assert!(
-        ring_cells
-            .iter()
-            .any(|&(col, r)| f.get(col, r) != plain.get(col, r))
-    );
+    // The same picture, though an encoder that drew other frames in between may show a cell as
+    // its glyph's complement.
+    assert_eq!(unlike_cells(&back, &plain), Vec::new());
 }
 
 #[test]

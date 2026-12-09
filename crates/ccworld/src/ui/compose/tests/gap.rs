@@ -34,15 +34,6 @@ fn spot(c: &Composer, id: &str) -> (i32, i32) {
     (p.1, p.2)
 }
 
-/// The top left cell of the selection frame, as a list of one, or none without a frame.
-fn corners_at(f: &Frame) -> Vec<(u16, u16)> {
-    frame_cells(f)
-        .into_iter()
-        .min_by_key(|&(c, r)| (r, c))
-        .into_iter()
-        .collect()
-}
-
 #[test]
 fn only_the_last_ship_sails_into_the_gap_and_the_selection_goes_with_it() {
     let before = view(seven_blocked());
@@ -56,11 +47,13 @@ fn only_the_last_ship_sails_into_the_gap_and_the_selection_goes_with_it() {
     }
     // The one gone to sea and the one taking its berth.
     assert_eq!(c.harbour.motion.underway(), 2);
-    let mid = frame_at(&mut c, &v, 7_600);
+    frame_at(&mut c, &v, 7_600);
+    let mid = c.marker();
     let underway = spot(&c, "s7");
     assert_ne!(underway, old[6]);
 
-    let end = frame_at(&mut c, &v, 20_000);
+    frame_at(&mut c, &v, 20_000);
+    let end = c.marker();
     assert_eq!(c.harbour.motion.underway(), 0);
     assert_ne!(underway, spot(&c, "s7"));
     assert_eq!(spot(&c, "s7"), old[0]);
@@ -69,7 +62,7 @@ fn only_the_last_ship_sails_into_the_gap_and_the_selection_goes_with_it() {
         assert_eq!(spot(&c, id), was, "{id}");
     }
     assert_ne!(spot(&c, "s1"), old[0]);
-    // The corners are round s7 under way and again where it comes to rest.
-    assert_eq!((corners_at(&mid).len(), corners_at(&end).len()), (1, 1));
-    assert_ne!(corners_at(&mid), corners_at(&end));
+    // The marker is round s7 under way and again where it comes to rest.
+    assert!(mid.is_some() && end.is_some());
+    assert_ne!(mid, end);
 }

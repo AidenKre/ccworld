@@ -3,6 +3,9 @@
 //!
 //! Must not know: sessions, files, cells.
 
+mod around;
+#[cfg(test)]
+mod body_tests;
 #[cfg(test)]
 mod cache_tests;
 #[cfg(test)]
@@ -19,6 +22,7 @@ use super::catch::paint_catch;
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
+use super::extent::Rect;
 use super::fixed::{Fx, ONE, TAU, fx, mul, round, sin};
 use super::frost::{frost_share, frost_sprite, paint_ice_collar};
 use super::geo::View;
@@ -94,6 +98,10 @@ pub struct DrawnShip {
     pub waterline: i32,
     /// Where the spotlight lands: the middle of the hull, just above the water.
     pub spot: (i32, i32),
+    /// The box of the pixels the hull, masts and sails fill at rest: no bob, no flag, shadow,
+    /// reflection, wake, glow, ice collar or dory. Inside the sprite's box, which has room
+    /// round the drawing, and what a mark round the ship is centred on.
+    pub body: Rect,
 }
 
 /// Ship sprites built for earlier frames, so a ship that looks as it did last frame is not
@@ -386,115 +394,48 @@ fn ship_on_sea(
         mirror: draw.mirror,
         sprite,
     };
-    shadow(canvas, view, &placed);
-    reflection(canvas, view, &placed);
+    around::shadow(canvas, view, &placed);
+    around::reflection(canvas, view, &placed);
     if draw.wake {
         // On the water at rest: foam lies on the sea and does not rise and fall with the hull.
         let level = Placed { wl: rest, ..placed };
-        wake(canvas, view, &level);
+        around::wake(canvas, view, &level);
     }
     if draw.cable {
-        cable(canvas, view, &placed);
+        around::cable(canvas, view, &placed);
     }
     canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
     signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
+    let (x0, top, x1) = (x, rest - th + 1, x + tw - 1);
+    let body = sprite.bounds().map_or(
+        Rect {
+            x0,
+            y0: top,
+            x1,
+            y1: rest,
+        },
+        |(bx0, by0, bx1, by1)| Rect {
+            x0: x + bx0,
+            y0: top + by0,
+            x1: x + bx1,
+            y1: top + by1,
+        },
+    );
     let drawn = DrawnShip {
-        x0: x,
-        top: rest - th + 1,
-        x1: x + tw - 1,
+        x0,
+        top,
+        x1,
         waterline: rest,
         spot: (
             i32::midpoint(placed.hx0, placed.hx1),
             rest - view.len(fx(5), 1),
         ),
+        body,
     };
     paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {
         paint_fire(canvas, view, &drawn, bob, draw.key, ms, time);
     }
-    glow(canvas, view, &placed, &built.lanterns);
+    around::glow(canvas, view, &placed, &built.lanterns);
     drawn
-}
-
-/// A soft dark band under the hull, offset to the lower right.
-fn shadow(canvas: &mut Canvas, view: &View, placed: &Placed) {
-    for dy in 1..=view.len(fx(3), 1) {
-        canvas.hline(
-            placed.hx0 + 2 + dy,
-            placed.hx1 + 2 + dy,
-            placed.wl + dy,
-            SHADOW,
-            alpha(108 - 26 * dy),
-        );
-    }
-}
-
-/// The hull's lowest rows mirrored faintly into the water.
-fn reflection(canvas: &mut Canvas, view: &View, placed: &Placed) {
-    let th = placed.sprite.height();
-    let rows = usize::try_from(view.len(fx(3), 1)).unwrap_or(1);
-    for dy in [2, 4, 6].into_iter().take(rows) {
-        for tx in 0..placed.sprite.width() {
-            if let Some(col) = placed.sprite.get(tx, th - 1 - dy) {
-                canvas.blend(
-                    placed.x + tx + (dy / 2) % 2,
-                    placed.wl + dy,
-                    col,
-                    alpha(51 - 6 * dy),
-                );
-            }
-        }
-    }
-}
-
-/// A trail of foam behind the stern and a little at the bow.
-fn wake(canvas: &mut Canvas, view: &View, placed: &Placed) {
-    let (stern, dir) = placed.stern();
-    let n = view.len(fx(22), 8);
-    for i in 2..n {
-        let a = 141 * (n - i) / n;
-        let x = stern + dir * i;
-        canvas.blend(x, placed.wl - 1 - ((i * 56 + 128) >> 8), FOAM, alpha(a));
-        canvas.blend(x, placed.wl + 1 + ((i * 41 + 128) >> 8), FOAM, alpha(a));
-        if i % 3 == 0 {
-            canvas.blend(x, placed.wl, FOAM_DARK, alpha(a * 7 / 10));
-        }
-    }
-    for i in 0..view.len(fx(4), 2) {
-        canvas.blend(
-            placed.bow() - dir * i,
-            placed.wl + 1,
-            BOW_FOAM,
-            alpha(205 - 38 * i),
-        );
-    }
-}
-
-/// A cable from the bow down into the water.
-fn cable(canvas: &mut Canvas, view: &View, placed: &Placed) {
-    let (bow, reach) = (placed.bow(), view.len(fx(4), 2));
-    let end = if placed.mirror {
-        bow - reach
-    } else {
-        bow + reach
-    };
-    canvas.line((bow, placed.wl - 2), (end, placed.wl + reach), CABLE, 179);
-}
-
-/// Lantern light: gold at the masthead, amber elsewhere.
-fn glow(canvas: &mut Canvas, view: &View, placed: &Placed, lanterns: &[(i32, i32)]) {
-    let top = placed.top();
-    for (n, &(lx, ly)) in lanterns.iter().enumerate() {
-        let (col, r) = if n == 1 {
-            (GOLD, view.len(fx(6), 3))
-        } else {
-            (AMBER, view.len(fx(4), 2))
-        };
-        canvas.glow((placed.x + lx, top + ly), col, r, 128);
-    }
-}
-
-/// A blend strength from an `i32` that may stray outside `0..=256`.
-fn alpha(a: i32) -> u16 {
-    u16::try_from(a.clamp(0, 256)).unwrap_or(0)
 }

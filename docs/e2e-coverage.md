@@ -59,10 +59,6 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Rename | a paste through a real terminal is inserted without its newline, ends at 24 characters and is saved only by Enter | R44, R43 | scripts/e2e_pty_cases.py::case_paste_in_the_editor | pty |
 | Fleet keys | a paste through a real terminal on the map changes nothing and does not quit | R44 | scripts/e2e_pty_cases.py::case_paste_on_the_map | pty |
 | Fleet keys | a late switch answer for an unasked pid | R42 | src/app/state/tests.rs::a_late_answer_for_an_unasked_pid_visits_nothing | unit |
-| Selection frame | a bright pulsing amber frame round the selected ship, one cell outside everything drawn as part of it (hull, reflection, smoke, dories), held inside the picture and clear of the bar, the keeper's answer and the panel, on dark water and on full sea ice | ADR48 | src/ui/compose/tests/frame.rs::the_frame_is_whole_clear_of_text_and_round_the_ship_in_every_slot, the_frame_is_whole_and_clear_of_text_on_the_sea_ice_at_the_plan_limit, the_frame_keeps_clear_of_the_keepers_answer, the_ring_lies_exactly_where_the_ship_is_and_its_label_stays_out_of_it; src/world/extent/tests.rs::everything_a_resting_ship_draws_lies_inside_its_reach, a_ship_at_rest_has_room_for_its_shadow_bob_flag_and_reflection, a_burning_ship_has_room_for_its_smoke, each_dory_out_has_room_for_its_bow_lantern_and_its_drift; src/ui/frame/tests.rs::the_ring_lies_one_cell_outside_the_box, a_box_past_the_picture_is_held_on_its_edges_and_the_limits | unit |
-| Selection frame | the line pulses through four amber levels and darkens the cells under it; no label is laid on its cells | ADR48 | src/ui/frame/tests.rs::the_line_pulses_through_its_levels_one_step_at_a_time, the_frame_paints_a_line_on_a_dark_edge_and_touches_nothing_else, the_line_is_as_thick_as_the_zoom | unit |
-| Selection frame | the frame follows the selection from a ship to the lighthouse and back, round the tower | ADR48 | src/ui/compose/tests/lighthouse.rs::a_selected_lighthouse_has_a_frame_round_it_and_a_panel_of_its_own; src/gallery/lighthouse.rs::the_corners_move_to_the_lighthouse_and_the_line_follows_the_press | unit |
-| Selection frame | gallery story: the frame jumps across four ships, three with dories | ADR48 | src/gallery/compose.rs::the_selection_visits_each_ship_for_half_a_hold; src/gallery/pins.rs::frame_selection | generator |
 
 ## Settings
 
@@ -144,7 +140,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | error burns, then clears when the session works again | R16 | src/ui/fx/tests.rs::a_second_error_restarts_and_recovery_ends_the_burn | unit |
 | Session states | plan limit with reset time: label, bar in red, no attention, one notice | R14, R36, R50 | tests/scenarios.rs::a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once | scenario |
 | Session states | plan limit stays in force until the reset time | R14 | src/model/machine/fallback/tests/once.rs::an_anchored_state_leaves_a_plan_limit_in_force | unit |
-| Session states | ended: ship removed at once and sails off | R16 | src/ui/compose/tests/sailing.rs::a_gone_session_sails_off_drawn_but_without_a_label_corners_or_a_position | unit |
+| Session states | ended: ship removed at once and sails off | R16 | src/ui/compose/tests/sailing.rs::a_gone_session_sails_off_drawn_but_without_a_label_marker_or_a_position | unit |
 | Session states | ended in a story | R10 | tests/scenarios/states.rs::an_ended_session_leaves_the_bar_the_labels_and_the_panel | scenario |
 | Session states | session end probes liveness at once | R10 | src/app/sources/tests.rs::a_session_end_event_is_probed_at_once | unit |
 | Session states | no hooks: bar notice, state from the session file | R13, R38 | tests/scenarios.rs::without_hooks_the_session_file_drives_the_ship_and_a_visit_anchors_it; src/app/run/tests.rs::row_0_names_missing_hooks_and_the_remote_status | scenario |
@@ -158,7 +154,9 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | labels never overlap | R34 | src/ui/labels/tests.rs::random_fleets_never_overlap_each_other_or_the_top_bar | unit |
 | Session states | gun ports follow context share, red at 90% | R32 | src/ui/ships/tests.rs::ports_turn_red_at_ninety_percent | unit |
 | Session states | rig follows the model | R32 | src/ui/ships/tests.rs::rigs_follow_the_model_name | unit |
-| Session states | selected ship has corner brackets | R34 | src/ui/labels/tests.rs::corners_write_the_four_marks | unit |
+| Session states | the selected ship has four amber corner brackets, painted on the picture and centred on its hull and sails to within a pixel, at both zooms | R34, ADR48 | src/ui/marker/tests.rs::the_brackets_are_four_corners_with_arms_of_bars, the_outer_box_is_symmetric_about_the_ship_at_both_zooms, the_brackets_never_leave_the_rows_they_are_held_between; src/world/fleet_draw/body_tests.rs::the_body_is_the_box_of_the_hull_masts_and_sails, the_marker_is_centred_on_the_ship_within_a_pixel_at_both_zooms; src/ui/compose/tests.rs::coarse_frame_puts_the_picture_labels_and_bars_where_they_belong | unit |
+| Session states | the brackets blink once a second: lit three frames, dim two, in whole frames | ADR48 | src/ui/marker/tests.rs::the_marker_is_lit_for_three_frames_and_dim_for_two_each_second, the_dim_phase_is_far_darker_than_the_lit_one_and_both_are_warm, the_dim_phase_repaints_the_bars_only | unit |
+| Session states | no label is laid on the brackets' cells, and a label that wanted them takes another place | R34, ADR48 | src/ui/marker/tests.rs::the_reserved_cells_are_the_ones_the_bars_and_their_edge_touch; src/ui/labels/tests.rs::a_reserved_cell_draws_nothing_and_is_never_written_over; src/ui/compose/tests/overlap.rs::the_selection_marker_never_cuts_another_ships_label; tests/scenarios/states.rs::the_selection_marker_never_cuts_a_blocked_ships_label | unit |
 
 ## Notices
 
@@ -229,7 +227,7 @@ looks.
 | Animations | gallery: ship-rigs | R32 | src/gallery/ship_sprite.rs::the_rigs_entry_has_one_frame_per_sail_state; src/gallery/pins.rs::ship_rigs | generator |
 | Animations | gallery: ship-gunports | R32 | src/gallery/ship_sprite.rs::the_gunports_entry_runs_from_dark_to_red; src/gallery/pins.rs::ship_gunports | generator |
 | Animations | gallery: labels-overlap | R34 | src/gallery/labels.rs::labels_move_to_free_rows_while_the_ships_overlap; src/gallery/pins.rs::labels_overlap | generator |
-| Animations | gallery: selection-clearance | R34 | src/gallery/labels.rs::the_selection_frame_sits_on_one_ship_at_a_time; src/gallery/pins.rs::selection_clearance | generator |
+| Animations | gallery: selection-clearance | R34 | src/gallery/labels.rs::the_selection_marker_sits_on_one_ship_at_a_time; src/gallery/pins.rs::selection_clearance | generator |
 | Animations | gallery: lighthouse-lamp | R33 | src/gallery/things.rs::the_entry_has_a_calm_part_and_a_whole_turn_that_closes; src/gallery/pins.rs::lighthouse_lamp | generator |
 | Animations | gallery: layout-slots | R31 | src/gallery/layout.rs::every_arrangement_is_held_for_the_same_frames; src/gallery/pins.rs::layout_slots | generator |
 | Animations | gallery: sea-routes | R39 | src/gallery/route.rs::each_frame_adds_one_route_over_the_bare_harbour; src/gallery/pins.rs::sea_routes | generator |

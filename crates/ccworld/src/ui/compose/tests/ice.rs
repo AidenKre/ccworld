@@ -3,14 +3,14 @@
 use super::*;
 use crate::model::types::{Usage, UsageWindow};
 
-pub(super) fn window(used_pct: u32) -> UsageWindow {
+fn window(used_pct: u32) -> UsageWindow {
     UsageWindow {
         used_pct,
         resets_at_s: 1_700_010_000,
     }
 }
 
-pub(super) fn usage(five_hour: Option<u32>, seven_day: Option<u32>) -> Usage {
+fn usage(five_hour: Option<u32>, seven_day: Option<u32>) -> Usage {
     Usage {
         five_hour: five_hour.map(window),
         seven_day: seven_day.map(window),

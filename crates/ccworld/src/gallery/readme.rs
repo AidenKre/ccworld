@@ -86,7 +86,7 @@ const MEDIA: [Media; 7] = [
         entry: "frame-selection",
         crop: 0,
         half: false,
-        every: 2,
+        every: 1,
         scale: 1,
     },
 ];
