@@ -105,6 +105,7 @@ fn placed(ship_idx: usize) -> Placed {
     Placed {
         ship_idx,
         label_above: false,
+        berth: (0, 0),
         draw: ShipDraw {
             look: ShipLook {
                 rig: Rig::Brig,
