@@ -182,7 +182,7 @@ fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
         dont_ask_again();
         assert_eq!(ask(), ALLOW, "{started_in}");
 
-        quit(&state, std::process::id());
+        quit(&state, std::process::id(), &[]);
         assert!(!held(), "{started_in}: quitting takes the rule out");
         dont_ask_again();
         assert_eq!(ask(), "", "{started_in}: saved while ccworld is down");
