@@ -81,6 +81,11 @@ impl Paths {
         self.state_dir.join("events")
     }
 
+    /// ccworld's debug log files (docs/decisions/0050).
+    pub fn debug_dir(&self) -> PathBuf {
+        self.state_dir.join("debug")
+    }
+
     /// ccworld's statusline snapshots.
     pub fn statusline_dir(&self) -> PathBuf {
         self.state_dir.join("statusline")
@@ -113,7 +118,7 @@ impl Paths {
 
 /// FNV-1a, written out because `DefaultHasher` may change between Rust versions and the
 /// name must stay the same for as long as the copies it names exist.
-fn fnv1a(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })
