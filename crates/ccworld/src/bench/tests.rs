@@ -6,6 +6,8 @@ use super::full::{VOYAGER, full_fleet};
 use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
+mod cold;
+
 #[test]
 fn stats_small_set() {
     let s = stats(&mut [5, 1, 4, 2, 3]);

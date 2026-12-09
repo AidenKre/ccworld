@@ -18,7 +18,7 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
-use super::crystal::{FULL, Shape, paint_crystal};
+use super::crystal::{Shape, paint_crystal};
 use super::distress::{paint_fire, paint_flare};
 use super::dory::paint_dories;
 use super::effects::ShipFx;
@@ -382,8 +382,9 @@ fn ship_on_sea(
     let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
-    // Locked in the ice, a frozen or fully cold ship does not rise and fall.
-    let bob = if draw.fx.frozen_ms.is_some() || draw.fx.cold >= FULL {
+    // Locked in ice from the first of it: a crystal riding the swell would redraw every cell of
+    // its block at each step (about 2 KB a frame over twelve ships, on a budget with 900 B to spare).
+    let bob = if draw.fx.frozen_ms.is_some() || draw.fx.cold > 0 {
         0
     } else {
         bob_row(BOB_RATE, view.k, draw.phase, time)

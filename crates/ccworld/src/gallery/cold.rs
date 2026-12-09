@@ -41,7 +41,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the ship stays visible inside the ice: rig, hull and lit ports show through",
                 "the blocked, the errored and the done ship still read as such: flag, fire, spotlight and lantern on top",
                 "labels and the selection corners are where they were, and none is hidden by ice",
-                "the warm ships, and the small conversation, never freeze",
+                "the warm ships, and the small conversation, never freeze and keep bobbing; an iced ship holds still",
             ],
             fps: 5,
             scale: 1,
