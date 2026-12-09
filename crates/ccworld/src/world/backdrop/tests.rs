@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use ccworld_term::Rgb;
 
 use super::*;
-use crate::world::fixed::{ONE, fx};
+use crate::world::fixed::fx;
 use crate::world::geo::{LandMask, View};
 
 /// A canvas the size of `view`, painted with sky and sea at `t`.
