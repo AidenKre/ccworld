@@ -48,3 +48,31 @@ fn a_small_conversation_or_an_unknown_lifetime_never_freezes() {
     assert!(cold(&clock(HOUR, 50_000), 1_000_000 + 2 * HOUR).is_some());
     assert_eq!(cold(&clock(0, 158_000), 1_000_000 + 2 * HOUR), None);
 }
+
+#[test]
+fn the_words_round_minutes_up_and_tokens_down() {
+    let going = Cold {
+        amount: 10,
+        left_ms: Some(7 * MIN + 1),
+        tokens: 158_999,
+    };
+    assert_eq!(label_text(&going), "cold in 8m");
+    assert_eq!(
+        panel_text(&going),
+        "Cold in 8m. Any message keeps it warm; /compact is cheap now."
+    );
+    let gone = Cold {
+        left_ms: None,
+        ..going
+    };
+    assert_eq!(label_text(&gone), "cold 158k");
+    assert_eq!(
+        panel_text(&gone),
+        "Cold. Next message re-reads 158k. /clear if you don't need the history."
+    );
+    let last = Cold {
+        left_ms: Some(1),
+        ..going
+    };
+    assert_eq!(label_text(&last), "cold in 1m");
+}

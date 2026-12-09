@@ -198,6 +198,8 @@ fn results_are_the_same_on_both_sides_of_the_big_line_size() {
             let want = TranscriptFacts {
                 last_line_ms: Some(ms(20)),
                 last_unblock_ms: answered.then(|| ms(20)),
+                // A subagent's line does not send the main thread's next request.
+                last_user_ms: (!line.contains(r#""isSidechain":true"#)).then(|| ms(20)),
                 ..TranscriptFacts::default()
             };
             assert_eq!(run(&[line], ms(30)), want, "{len} {rest}");
@@ -221,6 +223,11 @@ fn other_line_types_read_the_same_past_the_big_line_size() {
             output: vec![(ms(20), 4)],
             last_turn_end_ms: Some(ms(25)),
             last_line_ms: Some(ms(25)),
+            last_request: Some(crate::claude::transcript::cache::Request {
+                sent_ms: ms(20),
+                reply_ms: ms(20),
+                tokens: 6,
+            }),
             ..TranscriptFacts::default()
         };
         assert_eq!(run(&[reply, turn], ms(30)), want, "{len}");

@@ -7,7 +7,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::model::types::{CacheClock, FleetView};
+use crate::model::types::{CacheClock, FleetView, Session};
 use crate::ui::ships::Placed;
 use crate::world::crystal::FULL;
 
@@ -45,10 +45,38 @@ pub fn cold(c: &CacheClock, now_ms: u64) -> Option<Cold> {
     })
 }
 
+/// The state of `s`'s cache at `now_ms`, as [`cold`] gives it.
+pub fn cold_of(s: &Session, now_ms: u64) -> Option<Cold> {
+    s.cache.and_then(|c| cold(&c, now_ms))
+}
+
+/// The cold word of a ship's label: `cold in 8m` while the cache is going cold, the minutes
+/// rounded up, and `cold 158k` once it has, with the tokens the next message re-reads.
+pub fn label_text(c: &Cold) -> String {
+    match c.left_ms {
+        Some(left) => format!("cold in {}m", left.div_ceil(60_000)),
+        None => format!("cold {}k", c.tokens / 1000),
+    }
+}
+
+/// What the panel says of a cache going cold, and what to do about it.
+pub fn panel_text(c: &Cold) -> String {
+    match c.left_ms {
+        Some(left) => format!(
+            "Cold in {}m. Any message keeps it warm; /compact is cheap now.",
+            left.div_ceil(60_000)
+        ),
+        None => format!(
+            "Cold. Next message re-reads {}k. /clear if you don't need the history.",
+            c.tokens / 1000
+        ),
+    }
+}
+
 /// Sets the crystal of every ship in `placed` from its session's cache at `now_ms`.
 pub fn chill(placed: &mut [Placed], view: &FleetView, now_ms: u64) {
     for p in placed {
-        let cache = view.ships.get(p.ship_idx).and_then(|s| s.cache);
-        p.draw.fx.cold = cache.and_then(|c| cold(&c, now_ms)).map_or(0, |c| c.amount);
+        let s = view.ships.get(p.ship_idx);
+        p.draw.fx.cold = s.and_then(|s| cold_of(s, now_ms)).map_or(0, |c| c.amount);
     }
 }

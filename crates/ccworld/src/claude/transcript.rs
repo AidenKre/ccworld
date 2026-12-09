@@ -11,6 +11,7 @@
 //! Must not know: state rules, pixels.
 
 mod api_error;
+pub mod cache;
 mod reader;
 mod subagents;
 #[cfg(test)]
@@ -90,6 +91,12 @@ pub struct TranscriptFacts {
     pub auto_compact_pre_tokens: Option<u64>,
     /// The newest compaction of either kind: (`ts_ms`, tokens before it when stated).
     pub last_compact: Option<(u64, Option<u64>)>,
+    /// Time of the newest main-thread `user` line: the next request is sent after it.
+    pub last_user_ms: Option<u64>,
+    /// The newest main-thread request.
+    pub last_request: Option<cache::Request>,
+    /// The cache's life as the newest reply that wrote to it said, in milliseconds.
+    pub cache_life_ms: Option<u64>,
 }
 
 /// The raw JSON text of the value of `key` in the object `line`, found only among the
@@ -245,6 +252,9 @@ pub fn apply_line(
     match members.raw("type").and_then(plain_string) {
         Some("assistant") => apply_assistant(f, line, ts, now_ms, last_id),
         Some("user") => {
+            if members.raw("isSidechain") != Some("true") {
+                f.last_user_ms = ts.or(f.last_user_ms);
+            }
             if let Some(ts) = ts
                 && user_answered(line, &members)
             {
@@ -360,6 +370,7 @@ fn apply_assistant(
         .saturating_add(n("cache_read_input_tokens"));
     f.context_tokens = Some(context);
     if let Some(ts) = ts {
+        cache::note_reply(f, usage, ts, context);
         push_sample(f, ts, n("output_tokens"), now_ms);
     }
 }
