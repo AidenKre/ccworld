@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 pub use crate::claude::transcript::usage::{Counts, Reply, StreamState};
 
 mod fold;
-pub use fold::{OffsetAt, local_day};
+pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
+pub mod ingest;
+pub mod worker;
 
 /// How long totals stay hourly, in seconds: 8 days, so a 7-day range is always whole.
 pub const HOURLY_KEEP_S: u64 = 8 * 86_400;
@@ -98,11 +100,18 @@ impl History {
             .add(&tally);
     }
 
-    /// Sets the name and folder of `session`. Once marked the keeper, it stays so.
+    /// Sets the name and folder of `session`. An empty name or folder leaves the one held, so
+    /// that a folder learnt from a transcript never wipes a name the user gave. Once marked the
+    /// keeper, it stays so.
     pub fn label(&mut self, session: &str, label: Label) {
         let held = &mut self.session(session).label;
-        let keeper = held.keeper || label.keeper;
-        *held = Label { keeper, ..label };
+        held.keeper |= label.keeper;
+        if !label.name.is_empty() {
+            held.name = label.name;
+        }
+        if !label.folder.is_empty() {
+            held.folder = label.folder;
+        }
     }
 
     /// Marks `session` as the keeper.

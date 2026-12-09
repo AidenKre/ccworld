@@ -1,5 +1,6 @@
 //! Per-ship effect inputs as plain numbers: how long a ship has burned or been frozen, how
-//! heavy its catch is, how many dories it tows, and a fresh compaction.
+//! cold its prompt cache is, how heavy its catch is, how many dories it tows, and a fresh
+//! compaction.
 //!
 //! Must not know: sessions, files, cells.
 
@@ -18,6 +19,9 @@ pub struct ShipFx {
     /// Some while the ship is frozen: milliseconds since ccworld first saw the freeze,
     /// `OLD_MS` when it was there before ccworld opened.
     pub frozen_ms: Option<u64>,
+    /// How far the ship is encased in crystal because its prompt cache is going cold:
+    /// 0 warm, `world::crystal::FULL` (256) cold.
+    pub cold: u16,
     /// The catch: 0 none, 1 slow, 2 steady, 3 heavy.
     pub catch: u8,
     /// Live subagents, the true count; a drawing may show fewer.

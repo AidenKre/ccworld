@@ -20,6 +20,7 @@ fn session(id: &str, pid: u32) -> Session {
         usage_share_pct: None,
         hooks_seen: false,
         compaction: None,
+        cache: None,
     }
 }
 

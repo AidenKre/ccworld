@@ -6,7 +6,6 @@ use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
 use crate::ui::labels::{TextGrid, place_labels};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
-use std::path::PathBuf;
 
 mod berthless;
 mod fill;
@@ -31,7 +30,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
     Session {
         id: id.into(),
         pid: 1,
-        cwd: PathBuf::from("x"),
+        cwd: "x".into(),
         name: name.into(),
         activity,
         model: Some("opus".into()),
@@ -44,6 +43,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
         usage_share_pct: None,
         hooks_seen: true,
         compaction: None,
+        cache: None,
     }
 }
 

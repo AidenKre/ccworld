@@ -284,6 +284,7 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
         usage_share_pct: None,
         hooks_seen: true,
         compaction: None,
+        cache: None,
     };
     let v = FleetView {
         total: 1,
