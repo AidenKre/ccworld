@@ -115,3 +115,54 @@ fn a_hostile_name_is_cleaned_in_the_label() {
     let shown = label(&s);
     assert_eq!(shown, "ke[31mel? 0 t/s");
 }
+
+/// A session with `n` subagents.
+fn crewed(activity: Activity, n: u32) -> Session {
+    let mut s = session("a", activity);
+    s.subagents = n;
+    s
+}
+
+/// With subagents every state's label ends in how many, after its own figure.
+#[test]
+fn every_state_ends_in_the_number_of_agents() {
+    let working = Activity::Working;
+    assert_eq!(label(&crewed(working.clone(), 1)), "a 0 t/s · 1 agent");
+    assert_eq!(label(&crewed(working, 3)), "a 0 t/s · 3 agents");
+    let asking = blocked(BlockReason::Question, 40_000);
+    assert_eq!(label(&crewed(asking, 2)), "a question 40s · 2 agents");
+    let done = Activity::Done {
+        since_ms: NOW_MS - 300_000,
+    };
+    assert_eq!(label(&crewed(done, 12)), "a done 5m · 12 agents");
+    let anchored = Activity::Anchored { since_ms: 0 };
+    assert_eq!(label(&crewed(anchored, 1)), "a · 1 agent");
+    let error = Activity::Error {
+        message: "x".into(),
+        since_ms: 0,
+    };
+    assert_eq!(label(&crewed(error, 2)), "a error · 2 agents");
+    let limited = Activity::Limited {
+        resets_at_s: AT_1305,
+        since_ms: 0,
+    };
+    assert_eq!(
+        label(&crewed(limited, 4)),
+        "a limit · resets 13:05 · 4 agents"
+    );
+}
+
+/// The separator is dim and the count plain, so neither reads as an alert.
+#[test]
+fn the_agent_count_follows_a_dim_separator() {
+    let s = crewed(blocked(BlockReason::Plan, 5_000), 2);
+    assert_eq!(
+        ship_label(&s, NOW_MS, &utc),
+        vec![
+            ("a".to_string(), Tone::Bright),
+            (" plan 5s".to_string(), Tone::Alert),
+            (" · ".to_string(), Tone::Dim),
+            ("2 agents".to_string(), Tone::Text),
+        ]
+    );
+}

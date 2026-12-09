@@ -19,6 +19,8 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 | ![The harbour at night as the lighthouse lamp turns red and two red beams sweep round the island and the sea.](docs/media/plan-limit.gif) | ![A selection frame jumping from ship to ship, with the panel at the bottom naming the selected session.](docs/media/selection.gif) |
 | **Plan limit.** When your plan's limit is hit, the lamp turns red and two beams sweep round. Sea ice closes in as you use up the limit and thaws when it resets. | **Selection and focus.** Move between ships with the keys. The panel names the session, its branch and its model. Enter switches to its window. |
 
+Beside each ship is a label with the session's name and one figure for what it is doing: tokens per second while it works, what it waits for and how long, how long ago it finished, `error`, or when the plan limit resets. While the session has subagents the label ends with how many, in any state: `api 41 t/s · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
+
 ## Install
 
 ccworld builds from source with the Rust toolchain that `rust-toolchain.toml` pins (rustup installs it on the first build).

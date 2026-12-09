@@ -25,6 +25,8 @@ const HULL_TOP: i32 = 12;
 const HULL_H: i32 = 3;
 /// Frames the plan-limit fleet is held for.
 pub(super) const LIMIT_FRAMES: usize = 12;
+/// Frames the crowd of blocked ships is held for.
+pub(super) const CROWD_FRAMES: usize = 12;
 /// Frames the selection stays on each ship.
 pub(super) const SELECTION_HOLD: usize = 4;
 
@@ -48,18 +50,24 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "labels-overlap",
             title: "Labels overlap",
             what_it_shows: "Two ships sail towards a third, all on the same line. Their \
-                labels move to free rows instead of overlapping, then return. At the end \
-                three limited ships lie side by side with long labels.",
+                labels move to free rows instead of overlapping, then return. Then three \
+                limited ships lie side by side with long labels, and at the end ten blocked \
+                ships with agents crowd one spot.",
             check: &[
-                "no two labels ever touch or overlap, in any frame",
+                "no two labels ever touch or overlap, in any frame, and none strays onto \
+                    the top row or the bottom rows",
                 "a label that cannot sit just below its hull moves to the next row down, \
                     then the row above",
-                "each label stays under its own ship, left-aligned with the hull",
-                "labels return to the row below the hull once the ships are apart",
-                "no label strays onto the top row or the bottom rows",
-                "in the last frames, three limited ships lie 24 cells apart: their long \
+                "during the drift each label stays under its own ship, left-aligned with \
+                    the hull, and returns to the row below it once the ships are apart",
+                "after the drift, three limited ships lie 24 cells apart: their long \
                     labels never touch or run into each other, each keeps an empty cell on \
                     either side, and a name stays under its own ship",
+                "a ship with subagents says how many at the end of its label, after a dim \
+                    dot: `alpha 212 t/s · 3 agents`",
+                "in the last frames the labels of ten blocked ships spread over the rows \
+                    around the waterline: all ten show name and `permission 2m`, and only \
+                    `3 agents` is left off the three that have no room for it",
             ],
             fps: 8,
             scale: 1,
@@ -146,6 +154,13 @@ fn label(name: &str, figure: &str) -> Vec<Seg> {
     ]
 }
 
+/// `segs` with the number of agents after it, as a ship with subagents is labelled.
+fn crewed(mut segs: Vec<Seg>, agents: &str) -> Vec<Seg> {
+    segs.push((" · ".to_string(), Tone::Dim));
+    segs.push((agents.to_string(), Tone::Text));
+    segs
+}
+
 /// The columns of the left and right ship at step `i` of `steps` and back, so the cycle loops.
 fn drift(i: i32, steps: i32) -> (i32, i32) {
     let half = steps / 2;
@@ -168,8 +183,24 @@ fn plan_limit_frames() -> Vec<RgbFrame> {
     vec![picture(&grid, &cols); LIMIT_FRAMES]
 }
 
+/// Frames of the crowd: ten blocked ships three cells apart, each with three agents.
+fn crowd_frames() -> Vec<RgbFrame> {
+    let cols: [i32; 10] = std::array::from_fn(|i| 40 + 3 * i32::try_from(i).unwrap_or(0));
+    let boxes = cols.map(hull_box);
+    let labels: [Vec<Seg>; 10] = std::array::from_fn(|i| {
+        let blocked = vec![
+            (format!("ship-{i}"), Tone::Bright),
+            (" permission 2m".to_string(), Tone::Alert),
+        ];
+        crewed(blocked, "3 agents")
+    });
+    let mut grid = TextGrid::new(COLS, ROWS);
+    place_labels(&mut grid, &boxes, &labels, CELL, None);
+    vec![picture(&grid, &cols); CROWD_FRAMES]
+}
+
 /// Frames of two ships drifting onto a third, standing at column 60, and back, then the plan
-/// limit fleet.
+/// limit fleet and the crowd.
 fn overlap_frames() -> Vec<RgbFrame> {
     let steps = 40;
     let drift_frames = (0..steps)
@@ -178,7 +209,7 @@ fn overlap_frames() -> Vec<RgbFrame> {
             let cols = [left, 60, right];
             let boxes = cols.map(hull_box);
             let labels = [
-                label("alpha", "212 t/s"),
+                crewed(label("alpha", "212 t/s"), "3 agents"),
                 label("beta", "done 3m"),
                 label("gamma", "idle"),
             ];
@@ -187,7 +218,7 @@ fn overlap_frames() -> Vec<RgbFrame> {
             picture(&grid, &cols)
         })
         .collect::<Vec<_>>();
-    [drift_frames, plan_limit_frames()].concat()
+    [drift_frames, plan_limit_frames(), crowd_frames()].concat()
 }
 
 /// Frames of the selection moving over three ships, held four frames each.
@@ -212,7 +243,10 @@ fn selection_frames() -> Vec<RgbFrame> {
 #[cfg(test)]
 mod tests {
     use super::super::{Rgb, RgbFrame};
-    use super::{HULL, SEA, entries, overlap_frames, selection_frames, tone_rgb};
+    use super::{
+        COLS, HULL, ROWS, SEA, TextGrid, entries, overlap_frames, picture, selection_frames,
+        tone_rgb,
+    };
     use crate::ui::text::Tone;
 
     fn at(f: &RgbFrame, x: u16, y: u16) -> Rgb {
@@ -236,7 +270,7 @@ mod tests {
     #[test]
     fn labels_move_to_free_rows_while_the_ships_overlap() {
         let frames = overlap_frames();
-        assert_eq!(frames.len(), 52);
+        assert_eq!(frames.len(), 64);
         assert_eq!(text_rows(&frames[0]), vec![16]);
         // Ships stacked on the middle one: three labels in three different rows.
         let rows = text_rows(&frames[20]);
@@ -248,7 +282,7 @@ mod tests {
     #[test]
     fn the_plan_limit_fleet_keeps_its_long_labels_apart() {
         let frames = overlap_frames();
-        let last = frames.last().expect("frames");
+        let last = &frames[51];
         // The middle label cannot sit beside the first without touching it: it drops a row.
         assert_eq!(text_rows(last), vec![16, 17]);
         let quiet = tone_rgb(Tone::Quiet);
@@ -256,6 +290,28 @@ mod tests {
         assert!(first_in(16).is_some() && first_in(17).is_some());
         // Left to right on row 17 the middle label starts under its own hull, at column 55.
         assert!(first_in(17).is_some_and(|x| x / 6 >= 55));
+    }
+
+    #[test]
+    fn the_crowd_leaves_off_counts_and_keeps_every_reason() {
+        let last = overlap_frames().pop().expect("frames");
+        let ink = |f: &RgbFrame, tone| f.px.iter().filter(|&&p| p == tone_rgb(tone)).count();
+        // One reason and one count on their own, to count their pixels.
+        let mut grid = TextGrid::new(COLS, ROWS);
+        let one = [
+            (" permission 2m".to_string(), Tone::Alert),
+            ("3 agents".to_string(), Tone::Text),
+        ];
+        grid.put(0, 1, &one);
+        let one = picture(&grid, &[]);
+        assert_eq!(ink(&last, Tone::Alert), 10 * ink(&one, Tone::Alert));
+        assert_eq!(ink(&last, Tone::Text), 7 * ink(&one, Tone::Text));
+        // Cell rows holding alert text: all seven rows a label may take round the waterline.
+        let alert = tone_rgb(Tone::Alert);
+        let rows: Vec<u16> = (0..last.height / 9)
+            .filter(|&r| (0..last.width).any(|x| (0..9).any(|y| at(&last, x, r * 9 + y) == alert)))
+            .collect();
+        assert_eq!(rows, vec![13, 14, 15, 16, 17, 18, 19]);
     }
 
     #[test]
