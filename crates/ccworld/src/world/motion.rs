@@ -4,7 +4,8 @@
 //! edge as a ghost and is forgotten when it gets there. When the view changes, every ship
 //! snaps to its slot: nothing sails because a window was resized.
 //!
-//! Must not know: sessions, files, cells, the pixel size.
+//! Must not know: sessions, files, cells. It holds the `View` only to read the world extent
+//! that is on screen (the sail edges and the sea grid), never pixels or drawing.
 
 #[cfg(test)]
 mod resize_tests;
