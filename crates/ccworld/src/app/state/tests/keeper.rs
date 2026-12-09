@@ -251,7 +251,7 @@ fn l_pressed_again_goes_back_and_a_walk_leaves_the_lighthouse() {
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Char('L'), Key::Char('L')]);
     assert_eq!(app.selection.get(), Some("b"));
-    // All three ships lie left of the lighthouse, so right wraps round to the far side.
+    // All three ships lie left of the lighthouse, so right wraps: to the row nearest the lamp.
     press(&mut app, &mut term, &[Key::Char('L'), Key::Char('l')]);
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("b"));

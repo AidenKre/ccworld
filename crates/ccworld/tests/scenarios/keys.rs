@@ -13,9 +13,10 @@ use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
 /// The three ships of the walking stories, selected from the first.
 const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
 
-/// A world with three idle ships, ten seconds in, `lantern` selected.
+/// A world with two idle ships and `harbour` working, ten seconds in, `lantern` selected.
 fn three() -> World {
-    let mut w = World::new("idle", start() - 5_000, true);
+    // Idle ships queue along one row; the working one gives the walk a second row.
+    let mut w = World::new("busy", start() - 5_000, true);
     w.other_session(42, &sid(1), "lantern", "idle", start() - 5_000);
     w.other_session(43, &sid(2), "anchorage", "idle", start() - 5_000);
     w.is_unknown();
@@ -76,14 +77,15 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the ship the three-ship layout puts that way, wrapping at
-/// the edges. In this layout `lantern` is leftmost, `anchorage` is right of it and high, and
-/// `harbour` is rightmost; rows are (from, right, left, up, down).
+/// the edges. In this layout `lantern` is leftmost and `anchorage` right of it on the same
+/// high row, and `harbour` is rightmost and low; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        ("lantern", "anchorage", "harbour", "anchorage", "anchorage"),
+        // Left wraps to the ship nearest in row (anchorage), not the farthest along (harbour).
+        ("lantern", "anchorage", "anchorage", "harbour", "harbour"),
         ("anchorage", "harbour", "lantern", "harbour", "harbour"),
-        ("harbour", "lantern", "anchorage", "lantern", "lantern"),
+        ("harbour", "lantern", "anchorage", "anchorage", "anchorage"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");
