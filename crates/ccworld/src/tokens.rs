@@ -34,13 +34,13 @@ impl Tally {
     /// Adds `other` field by field.
     pub fn add(&mut self, other: &Tally) {
         let (a, b) = (&mut self.counts, &other.counts);
-        a.input += b.input;
-        a.cache_write += b.cache_write;
-        a.cache_read += b.cache_read;
-        a.output += b.output;
-        self.cold += other.cold;
-        self.counted += other.counted;
-        self.subagent_output += other.subagent_output;
+        a.input = a.input.saturating_add(b.input);
+        a.cache_write = a.cache_write.saturating_add(b.cache_write);
+        a.cache_read = a.cache_read.saturating_add(b.cache_read);
+        a.output = a.output.saturating_add(b.output);
+        self.cold = self.cold.saturating_add(other.cold);
+        self.counted = self.counted.saturating_add(other.counted);
+        self.subagent_output = self.subagent_output.saturating_add(other.subagent_output);
     }
 }
 

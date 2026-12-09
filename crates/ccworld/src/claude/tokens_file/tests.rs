@@ -340,3 +340,29 @@ fn two_writers_count_every_reply_once() {
     assert_eq!(l.cursors().len(), 2);
     assert!(l.cursors().values().all(|c| c.ids.len() == 50));
 }
+
+#[test]
+fn a_save_over_the_cap_writes_nothing_and_keeps_the_old_file() {
+    let tmp = TempDir::new("tokens-cap");
+    let (d, held) = locked(&tmp);
+    let (history, ledger) = sample();
+    save(&held, &d, &history, &ledger).unwrap();
+    let before = stamp(&d).unwrap();
+    let size = before.1;
+    let err = save_capped(&held, &d, &history, &ledger, size - 1).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::FileTooLarge);
+    assert_eq!(stamp(&d), Some(before));
+    assert_eq!(
+        load(&held, &d, 1).unwrap(),
+        Loaded::Ok(history.clone(), ledger.clone())
+    );
+    // Exactly the cap is still written.
+    assert!(save_capped(&held, &d, &history, &ledger, size).is_ok());
+}
+
+#[test]
+fn a_huge_wait_is_clamped_instead_of_overflowing_the_deadline() {
+    let tmp = TempDir::new("tokens-wait");
+    let d = dir(tmp.path());
+    assert!(lock(&d, uid(&tmp), u64::MAX).unwrap().is_some());
+}

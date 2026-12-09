@@ -328,3 +328,28 @@ fn a_local_day_follows_the_offset_either_way() {
         (i64::MAX - 1).div_euclid(86_400)
     );
 }
+
+#[test]
+fn adding_tallies_stops_at_the_largest_number_instead_of_overflowing() {
+    let mut a = Tally {
+        counts: counts(u64::MAX, u64::MAX, u64::MAX, u64::MAX),
+        cold: u64::MAX,
+        counted: u64::MAX,
+        subagent_output: u64::MAX,
+    };
+    let b = Tally {
+        counts: counts(1, 2, 3, 4),
+        cold: 1,
+        counted: 2,
+        subagent_output: 3,
+    };
+    a.add(&b);
+    assert_eq!(a.counts, counts(u64::MAX, u64::MAX, u64::MAX, u64::MAX));
+    assert_eq!(
+        (a.cold, a.counted, a.subagent_output),
+        (u64::MAX, u64::MAX, u64::MAX)
+    );
+    let mut c = Tally::default();
+    c.add(&b);
+    assert_eq!(c, b);
+}

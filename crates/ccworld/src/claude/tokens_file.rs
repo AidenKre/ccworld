@@ -30,6 +30,10 @@ const BAD: &str = "history.json.bad-";
 /// How many set-aside files are kept.
 const KEEP_BAD: usize = 3;
 
+/// The longest a writer may be asked to wait for the lock, a day, so that the deadline can
+/// never overflow an `Instant`.
+const MAX_WAIT_MS: u64 = 86_400_000;
+
 /// How often a waiting writer tries the lock again.
 const RETRY: Duration = Duration::from_millis(10);
 
@@ -70,7 +74,7 @@ pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
         .truncate(false)
         .mode(0o600)
         .open(dir.join(LOCK))?;
-    let until = Instant::now() + Duration::from_millis(wait_ms);
+    let until = Instant::now() + Duration::from_millis(wait_ms.min(MAX_WAIT_MS));
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(Some(Lock { _file: file })),
@@ -102,9 +106,25 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
     Ok(Loaded::SetAside(aside))
 }
 
-/// Replaces the history in `dir` in one step; the stamp of what was written.
-pub fn save(_held: &Lock, dir: &Path, history: &History, ledger: &Ledger) -> io::Result<Stamp> {
+/// Replaces the history in `dir` in one step; the stamp of what was written. Text longer than
+/// [`MAX_FILE`] is not written, since [`load`] would set such a file aside: the error is of
+/// kind `FileTooLarge`, the old file stays, and the caller goes on counting in memory.
+pub fn save(held: &Lock, dir: &Path, history: &History, ledger: &Ledger) -> io::Result<Stamp> {
+    save_capped(held, dir, history, ledger, MAX_FILE)
+}
+
+/// [`save`] with the cap given, so that a test need not build 64 MiB.
+fn save_capped(
+    _held: &Lock,
+    dir: &Path,
+    history: &History,
+    ledger: &Ledger,
+    cap: u64,
+) -> io::Result<Stamp> {
     let text = codec::encode(history, ledger)?;
+    if text.len() as u64 > cap {
+        return Err(ErrorKind::FileTooLarge.into());
+    }
     write_atomic(&dir.join(FILE), text.as_bytes(), 0o600)?;
     stamp(dir).ok_or_else(|| ErrorKind::NotFound.into())
 }

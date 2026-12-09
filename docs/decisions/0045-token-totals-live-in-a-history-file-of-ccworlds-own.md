@@ -39,6 +39,11 @@ later the keeper's hook, write the same totals. Nothing of what was said may be 
 - **Writers.** Each takes an exclusive `File::lock` on `<state>/tokens/lock`, loads, adds,
   saves with `sys::write_atomic`, unlocks. Loading, saving and setting a file aside happen
   only under the lock.
+- **Size.** A save whose text would exceed 64 MiB (the cap `load` applies) is refused with an
+  error of kind `FileTooLarge`, and nothing is written: otherwise the next load would set the
+  whole history aside as damaged. The writer then keeps counting in memory and offers no
+  further saves until the ledger shrinks (files vanish) or the user clears the history; it
+  never drops totals to fit.
 - **Damage.** A missing file starts empty. An empty, damaged, oversized (over 64 MiB) or
   unknown-version file is renamed to `history.json.bad-<ms>` (the newest three are kept) and
   the history is rebuilt from the transcripts that still exist.
