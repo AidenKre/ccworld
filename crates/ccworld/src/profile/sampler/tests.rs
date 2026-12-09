@@ -222,7 +222,7 @@ fn a_sample_carries_the_frames_the_phases_the_terminal_and_the_workflow() {
         sample.get("token_worker_busy").and_then(Value::as_bool),
         Some(false)
     );
-    assert!(n("self_cpu_us").is_some() && n("self_rss_est").is_some());
+    assert!(n("self_wall_us").is_some() && n("self_rss_est").is_some());
     assert_eq!(n("log_busy_us"), None);
 }
 
@@ -308,6 +308,10 @@ fn a_reading_that_could_not_be_made_leaves_the_sample_without_cpu_or_memory() {
     assert_eq!(num(&samples[1], "rss"), None);
     assert_eq!(num(&samples[2], "cpu_us"), Some(20));
     assert_eq!(num(&samples[2], "cpu_pct_x100"), Some(0));
+    // The reading at second 2 failed, so the figure at second 3 is averaged over two seconds.
+    assert_eq!(num(&samples[0], "cpu_window_s"), None);
+    assert_eq!(num(&samples[1], "cpu_window_s"), None);
+    assert_eq!(num(&samples[2], "cpu_window_s"), Some(2));
 }
 
 #[test]
@@ -336,6 +340,9 @@ fn with_ps_only_every_fifth_sample_has_a_reading_and_none_repeats_a_stale_one() 
     // 50 ms over the five seconds between readings is 1.00%.
     assert_eq!(num(&samples[5], "cpu_pct_x100"), Some(100));
     assert_eq!(num(&samples[15], "cpu_pct_x100"), Some(100));
+    assert_eq!(num(&samples[0], "cpu_window_s"), None);
+    assert_eq!(num(&samples[5], "cpu_window_s"), Some(5));
+    assert_eq!(num(&samples[1], "cpu_window_s"), None);
 }
 
 #[test]

@@ -80,6 +80,28 @@ fn the_summary_adds_up_the_frames_the_cpu_and_the_memory_of_a_small_fixed_run() 
     assert_eq!(num(s, "cpu_mean_pct_x100"), Some(14));
     assert_eq!(num(s, "cpu_p95_pct_x100"), Some(95));
     assert_eq!(num(s, "cpu_max_pct_x100"), Some(95));
+    assert_eq!(num(s, "cpu_window_s"), Some(1));
+}
+
+#[test]
+fn the_summary_says_how_long_a_window_its_cpu_percentiles_are_averaged_over() {
+    let readings = (0..3).map(|i| Some(reading(i * 100_000, 9))).collect();
+    let mut rig = rig(Options {
+        readings,
+        every: 5,
+        spawns: true,
+        ..Options::default()
+    });
+    for second in 0..11 {
+        rig.step_at(second);
+    }
+    rig.sampler.finish();
+    let s = &rig.of_kind("summary")[0];
+    // 100 ms of CPU in the five seconds between two readings is 2.00%, and nothing finer is
+    // known: the window is the five seconds, not the one the samples are a second apart.
+    assert_eq!(num(s, "cpu_window_s"), Some(5));
+    assert_eq!(num(s, "cpu_p95_pct_x100"), Some(200));
+    assert_eq!(num(s, "cpu_max_pct_x100"), Some(200));
 }
 
 #[test]
@@ -89,8 +111,8 @@ fn every_line_carries_the_sampler_own_cost_and_the_totals_add_up() {
         rig.step_at(second);
     }
     let samples = rig.of_kind("sample");
-    let costs = all(&samples, "self_cpu_us");
-    let totals = all(&samples, "self_total_us");
+    let costs = all(&samples, "self_wall_us");
+    let totals = all(&samples, "self_wall_total_us");
     assert_eq!(costs.len(), 5);
     // Counters and reading, two clock calls apart; the first cycle has no earlier write.
     assert_eq!(costs[0], 2 * COST);
@@ -102,12 +124,12 @@ fn every_line_carries_the_sampler_own_cost_and_the_totals_add_up() {
     }
     rig.sampler.finish();
     let summary = &rig.of_kind("summary")[0];
-    let pending = num(summary, "self_cpu_us").unwrap() - running;
+    let pending = num(summary, "self_wall_us").unwrap() - running;
     assert!(
         pending > 0,
         "the last cycle's writing is counted in the final summary"
     );
-    assert_eq!(num(summary, "self_ps_us"), Some(0));
+    assert_eq!(num(summary, "self_ps_wall_us"), Some(0));
     assert!(all(&samples, "self_rss_est").iter().all(|b| *b > 4_000));
 }
 
@@ -124,9 +146,9 @@ fn the_time_a_ps_child_takes_is_counted_apart_and_is_not_the_processs_own() {
         rig.step_at(second);
     }
     let samples = rig.of_kind("sample");
-    let ps = all(&samples, "self_ps_total_us");
+    let ps = all(&samples, "self_ps_wall_total_us");
     assert_eq!(ps, [COST, 2 * COST, 3 * COST]);
-    let totals = all(&samples, "self_total_us");
+    let totals = all(&samples, "self_wall_total_us");
     assert!(totals[0] > ps[0]);
 }
 
@@ -156,11 +178,11 @@ fn without_the_profiler_and_the_log_the_summary_gives_the_net_cpu_of_the_process
 
     // The profiler's in-process time over the span, from the sample lines' running totals.
     let own = |name: &str| all(&samples, name);
-    let (total, ps) = (own("self_total_us"), own("self_ps_total_us"));
+    let (total, ps) = (own("self_wall_total_us"), own("self_ps_wall_total_us"));
     let n = total.len() - 1;
     let self_in = (total[n] - ps[n]) - (total[0] - ps[0]);
-    assert_eq!(num(s, "span_self_us"), Some(self_in));
-    assert_eq!(num(s, "span_ps_us"), Some(ps[n] - ps[0]));
+    assert_eq!(num(s, "span_self_wall_us"), Some(self_in));
+    assert_eq!(num(s, "span_ps_wall_us"), Some(ps[n] - ps[0]));
     // The log's busy time went up 4 ms of its nanosecond count each second.
     let log_span = own("log_busy_us")[n] - own("log_busy_us")[0];
     assert_eq!(log_span, 9 * 4_000);
@@ -171,7 +193,7 @@ fn without_the_profiler_and_the_log_the_summary_gives_the_net_cpu_of_the_process
     assert_eq!(num(s, "cpu_net_pct_x100"), Some(net * 10_000 / span));
     assert!(num(s, "cpu_net_pct_x100") < num(s, "cpu_mean_pct_x100"));
     assert_eq!(
-        num(s, "self_pct_x100"),
+        num(s, "self_wall_pct_x100"),
         Some((self_in + (ps[n] - ps[0])) * 10_000 / span)
     );
     assert_eq!(num(s, "log_busy_us"), Some(own("log_busy_us")[n]));

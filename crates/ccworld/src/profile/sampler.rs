@@ -4,7 +4,14 @@
 //!
 //! The sampler times its own work with the same clock: counters, reading (a `ps` child
 //! included), encoding and writing. That time is written in every line and in every summary, so
-//! a report can show what the profiler cost and take it out.
+//! a report can show what the profiler cost.
+//!
+//! Those figures are wall-clock time on the sampler's thread (`self_wall_*`), not CPU time:
+//! the standard library has no CPU clock and the crate takes no `libc`. Wall time is at least
+//! the thread's own CPU time, so each figure is an upper bound of that. It is not the whole
+//! cost: while a `ps` runs, the process also spends CPU on the fork and exec, on the thread
+//! that reads the pipe and on 5 ms polls. That is inside the `ps` figures, whose wall time says
+//! how long the thread waited, and is not measured on its own.
 //!
 //! Must not know: threads, or where the numbers come from.
 
@@ -54,6 +61,21 @@ pub struct Plan<'a> {
     pub keep: usize,
 }
 
+/// The CPU use between two readings, with the length of the window it was averaged over.
+#[derive(Clone, Copy)]
+struct CpuUse {
+    /// Percent of one core times 100.
+    pct_x100: u64,
+    /// Seconds between the two readings, rounded.
+    window_s: u64,
+}
+
+/// Seconds between two readings when one is made every `read_every` samples `interval_ms`
+/// apart: the window a CPU figure is averaged over, 1 for `/proc` and 10 for `ps`.
+fn window_s(read_every: u64, interval_ms: u64) -> u64 {
+    read_every.max(1).saturating_mul(interval_ms) / 1000
+}
+
 /// A run being sampled.
 pub struct Sampler {
     /// Where the frame loop's numbers come from.
@@ -62,6 +84,8 @@ pub struct Sampler {
     env: Env,
     /// The file.
     file: RunFile,
+    /// Milliseconds between samples.
+    interval_ms: u64,
     /// The run so far.
     stats: Stats,
     /// Samples taken.
@@ -88,10 +112,7 @@ impl Sampler {
             .num("interval_ms", plan.interval_ms)
             .num("summary_every_s", SUMMARY_EVERY_US / 1_000_000)
             .word("cpu_source", env.source)
-            .num(
-                "cpu_every_s",
-                env.read_every.max(1) * plan.interval_ms / 1000,
-            )
+            .num("cpu_every_s", window_s(env.read_every, plan.interval_ms))
             .flag("debug", env.log_busy_ns.is_some())
             .done();
         let file = RunFile::create(plan.dir, plan.start_s, &header, plan.max_bytes, plan.keep)?;
@@ -100,6 +121,7 @@ impl Sampler {
             counters,
             env,
             file,
+            interval_ms: plan.interval_ms,
             stats: Stats::new(),
             n: 0,
             spent: Accounts::default(),
@@ -167,16 +189,26 @@ impl Sampler {
 
     /// Tells the figures of the run about a reading made at `at_us`, with what the profiler
     /// and the log had spent by then. Returns it with the CPU use since the one before.
-    fn record(&mut self, at_us: u64, reading: Reading) -> (Reading, Option<u64>) {
+    fn record(&mut self, at_us: u64, reading: Reading) -> (Reading, Option<CpuUse>) {
         let mark = Mark {
             at_us,
             cpu_us: reading.cpu_us,
             accounts: self.spent,
         };
-        let pct = self.last_mark.as_ref().and_then(|b| cpu_pct_x100(b, &mark));
+        let used = self.last_mark.as_ref().and_then(|b| {
+            let pct_x100 = cpu_pct_x100(b, &mark)?;
+            // The window is the time between the two readings that were made, so a reading
+            // that failed in between makes it longer than the interval says.
+            let window_us = mark.at_us.saturating_sub(b.at_us);
+            Some(CpuUse {
+                pct_x100,
+                window_s: window_us.saturating_add(500_000) / 1_000_000,
+            })
+        });
         self.last_mark = Some(mark);
-        self.stats.reading(mark, pct, reading.rss);
-        (reading, pct)
+        self.stats
+            .reading(mark, used.map(|u| u.pct_x100), reading.rss);
+        (reading, used)
     }
 
     /// The debug log's busy time in microseconds; 0 while there is no log.
@@ -189,15 +221,16 @@ impl Sampler {
         &self,
         at_us: u64,
         iv: &Interval,
-        reading: Option<(Reading, Option<u64>)>,
+        reading: Option<(Reading, Option<CpuUse>)>,
         cycle_us: u64,
     ) -> String {
         let ctx = iv.context;
         let mut line = Line::new("sample").num("t_ms", at_us / 1000);
-        if let Some((reading, pct)) = reading {
+        if let Some((reading, used)) = reading {
             line = line
                 .num("cpu_us", reading.cpu_us)
-                .opt("cpu_pct_x100", pct)
+                .opt("cpu_pct_x100", used.map(|u| u.pct_x100))
+                .opt("cpu_window_s", used.map(|u| u.window_s))
                 .num("rss", reading.rss);
         }
         let frames = iv.frames;
@@ -223,9 +256,9 @@ impl Sampler {
             .num("waiting", ctx.waiting)
             .flag("token_table", iv.token_table)
             .flag("token_worker_busy", iv.token_worker_busy)
-            .num("self_cpu_us", cycle_us)
-            .num("self_total_us", self.spent.sampler)
-            .num("self_ps_total_us", self.spent.ps)
+            .num("self_wall_us", cycle_us)
+            .num("self_wall_total_us", self.spent.sampler)
+            .num("self_ps_wall_total_us", self.spent.ps)
             .num("self_rss_est", self.own_bytes() as u64);
         if self.env.log_busy_ns.is_some() {
             line = line.num("log_busy_us", self.spent.log);
@@ -241,6 +274,7 @@ impl Sampler {
             spent: self.spent,
             log_on: self.env.log_busy_ns.is_some(),
             own_bytes: self.own_bytes(),
+            cpu_window_s: window_s(self.env.read_every, self.interval_ms),
         })
     }
 

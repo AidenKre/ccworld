@@ -28,12 +28,17 @@ pub const MAX: [&str; PHASES] = [
     "present_max_us",
 ];
 
-/// What the sampler and the log have spent since the run began, in microseconds.
+/// What the sampler and the log have spent since the run began, in microseconds. The
+/// sampler's are wall-clock times, an upper bound of its CPU time; the log's are its writer
+/// thread's busy time as the log measures it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Accounts {
-    /// All the sampler's own work: samples, file writes and `ps`, children included.
+    /// All the sampler's own work in wall-clock time: samples, file writes and `ps`, the
+    /// wait for a child included.
     pub sampler: u64,
-    /// The part of it spent waiting for a `ps` child, which is not the process's own CPU time.
+    /// The part of it spent in the call that runs `ps`, in wall-clock time. The child's CPU
+    /// time is not the process's, and the process's own CPU cost of the call (fork, exec, the
+    /// pipe's reader thread, the polling) is not measured apart from it.
     pub ps: u64,
     /// What the debug log's writer thread was busy; 0 while there is no log.
     pub log: u64,
@@ -86,6 +91,8 @@ pub struct Moment {
     pub log_on: bool,
     /// Bytes the profiler's own buffers hold.
     pub own_bytes: usize,
+    /// Seconds between two readings of the process, as the run was set up to take them.
+    pub cpu_window_s: u64,
 }
 
 /// A run so far.
@@ -199,10 +206,10 @@ impl Stats {
             .num("bytes_per_frame", mean(self.bytes, frames))
             .num("cells", self.cells)
             .num("readings", self.readings);
-        line = self.process(line);
+        line = self.process(line, now.cpu_window_s);
         line = line
-            .num("self_cpu_us", now.spent.sampler)
-            .num("self_ps_us", now.spent.ps)
+            .num("self_wall_us", now.spent.sampler)
+            .num("self_ps_wall_us", now.spent.ps)
             .num("self_rss_est", now.own_bytes as u64);
         if now.log_on {
             line = line.num("log_busy_us", now.spent.log);
@@ -211,8 +218,22 @@ impl Stats {
     }
 
     /// Adds the process's figures: memory from every reading, CPU over the stretch between the
-    /// first and the last, as measured and without the profiler and the log.
-    fn process(&self, line: Line) -> Line {
+    /// first and the last, as measured and less what the profiler and the log are known to
+    /// have spent.
+    ///
+    /// `cpu_p95_pct_x100` and `cpu_max_pct_x100` are percentiles and the maximum of CPU use
+    /// averaged over a window of `cpu_window_s` seconds, not of any one second: a spike
+    /// shorter than the window is spread over it. `cpu_mean_pct_x100` has no such limit.
+    ///
+    /// `cpu_net_pct_x100` takes the sampler's wall-clock time outside its `ps` call and the
+    /// log's busy time out of the CPU time. The wall time is at least the CPU time it stands
+    /// for, which makes the figure lower than the process without the profiler, and the CPU
+    /// the `ps` call itself costs the process is taken out of nothing, which makes it higher;
+    /// it is an estimate with no bound in either direction, and the mean and the sampler's
+    /// share are the figures to quote. `self_wall_pct_x100` adds the `ps` call's wall time,
+    /// so it is an upper bound of what the profiler's own thread used and says nothing of
+    /// the child's CPU.
+    fn process(&self, line: Line, window_s: u64) -> Line {
         let line = line
             .opt(
                 "rss_mean",
@@ -237,12 +258,16 @@ impl Stats {
         line.num("span_us", span)
             .num("cpu_us", cpu)
             .num("cpu_mean_pct_x100", share(cpu, span))
+            .num("cpu_window_s", window_s)
             .num("cpu_p95_pct_x100", self.cpu_hist.percentile(95))
             .num("cpu_max_pct_x100", self.cpu_hist.max())
-            .num("span_self_us", self_in)
-            .num("span_ps_us", ps)
+            .num("span_self_wall_us", self_in)
+            .num("span_ps_wall_us", ps)
             .num("span_log_us", log)
             .num("cpu_net_pct_x100", share(net, span))
-            .num("self_pct_x100", share(self_in.saturating_add(ps), span))
+            .num(
+                "self_wall_pct_x100",
+                share(self_in.saturating_add(ps), span),
+            )
     }
 }
