@@ -180,5 +180,5 @@ fn a_resize_is_written_with_the_new_size_at_info_and_keys_only_at_trace() {
             && lines[0].contains(r#""level":"info""#),
         "{lines:?}"
     );
-    assert!(got.find("keys", "key", "").is_empty(), "{:?}", got.lines);
+    assert_eq!(got.find("keys", "key", "").len(), 0, "{:?}", got.lines);
 }

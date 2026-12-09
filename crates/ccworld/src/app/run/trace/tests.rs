@@ -226,7 +226,7 @@ fn a_poll_writes_its_counts_at_trace_and_nothing_at_info() {
         "{lines:?}"
     );
     let quiet = capture(Level::Info, || log_poll(&snap));
-    assert!(quiet.find("sessions", "poll", "").is_empty());
+    assert_eq!(quiet.find("sessions", "poll", "").len(), 0);
 }
 
 #[test]
@@ -275,9 +275,10 @@ fn a_tick_at_the_limit_or_under_it_writes_nothing_and_info_hides_the_rest() {
         "{lines:?}"
     );
     let info = capture(Level::Info, || timer([20_001, 0, 0, 0]).finish());
-    assert!(
+    assert_eq!(
         info.find("app", "frame_overrun", r#""total_us":20001"#)
-            .is_empty()
+            .len(),
+        0
     );
 }
 

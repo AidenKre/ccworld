@@ -83,8 +83,8 @@ fn an_unreadable_event_file_is_written_once_and_the_reader_goes_on() {
     let mut reader = EventReader::new(dir.path().to_path_buf(), 1 << 20);
     let live = BTreeSet::from([id.to_string()]);
     let got = capture(Level::Warn, || {
-        assert!(reader.poll(10, &live).is_empty());
-        assert!(reader.poll(20, &live).is_empty());
+        assert_eq!(reader.poll(10, &live).len(), 0);
+        assert_eq!(reader.poll(20, &live).len(), 0);
     });
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     let file = file_id(&path.to_string_lossy());

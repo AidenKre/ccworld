@@ -49,7 +49,7 @@ fn a_session_that_comes_changes_and_goes_is_written_in_that_order_with_no_privat
             .unwrap()
     };
     assert!(order("added") < order("state") && order("state") < order("removed"));
-    assert!(!got.find("sessions", "poll", "").is_empty());
+    assert_eq!(got.find("sessions", "poll", "").len().min(1), 1);
     let all = got.text();
     for private in [
         "secret-project",
@@ -81,8 +81,8 @@ fn with_the_log_off_a_tick_draws_the_same_frame() {
         }
         term.fake.frames
     };
-    let _off = crate::debug::capture::exclusive();
+    let off = crate::debug::capture::exclusive();
     let plain = frames(None);
-    drop(_off);
+    drop(off);
     assert_eq!(plain, frames(Some(Level::Trace)));
 }

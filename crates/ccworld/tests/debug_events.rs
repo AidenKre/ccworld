@@ -24,30 +24,25 @@ fn turn() -> MutexGuard<'static, ()> {
 struct Home(PathBuf);
 
 impl Home {
-    fn new(tag: &str) -> Home {
+    fn new(tag: &str) -> io::Result<Home> {
         let dir = std::env::temp_dir().join(format!("ccw-dbe-{tag}-{}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).unwrap();
-        Home(dir)
+        fs::create_dir_all(&dir)?;
+        Ok(Home(dir))
     }
 
-    fn lines(&self) -> Vec<String> {
+    fn lines(&self) -> io::Result<Vec<String>> {
         let dir = self.0.join(".local/state/ccworld/debug");
-        let mut files: Vec<PathBuf> = fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
+        let mut files = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            files.push(entry?.path());
+        }
         files.sort();
-        files
-            .iter()
-            .flat_map(|f| {
-                fs::read_to_string(f)
-                    .unwrap()
-                    .lines()
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .collect()
+        let mut lines = Vec::new();
+        for file in files {
+            lines.extend(fs::read_to_string(file)?.lines().map(str::to_string));
+        }
+        Ok(lines)
     }
 }
 
@@ -94,18 +89,22 @@ impl Terminal for Scripted {
 }
 
 /// Runs the app in `home` with `CCWORLD_DEBUG=level`, feeding `batches`, then quitting.
-fn run(home: &Home, level: &str, batches: Vec<Vec<Input>>, present_ms: u64) {
+fn run(home: &Home, level: &str, batches: Vec<Vec<Input>>, present_ms: u64) -> io::Result<()> {
     let env = BTreeMap::from([
         ("HOME".to_string(), home.0.display().to_string()),
         ("CCWORLD_DEBUG".to_string(), level.to_string()),
     ]);
-    let uid = fs::metadata(&home.0).unwrap().uid();
+    let uid = fs::metadata(&home.0)?.uid();
     let scripted = Mutex::new(Some(Scripted {
         batches: batches.into(),
         present_ms,
     }));
     let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn Terminal>> {
-        let term = scripted.lock().unwrap().take().unwrap();
+        let term = scripted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .ok_or_else(|| io::Error::other("the terminal was opened twice"))?;
         Ok(Box::new(term))
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -128,6 +127,7 @@ fn run(home: &Home, level: &str, batches: Vec<Vec<Input>>, present_ms: u64) {
     // The panic hook a debug run installs stays in the process; put the default back.
     drop(std::panic::take_hook());
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    Ok(())
 }
 
 fn with(lines: &[String], area: &str, event: &str) -> Vec<String> {
@@ -141,9 +141,9 @@ fn with(lines: &[String], area: &str, event: &str) -> Vec<String> {
 
 /// The number after `"name":` in `line`.
 fn number(line: &str, name: &str) -> u64 {
-    let rest = line.split(&format!(r#""{name}":"#)).nth(1).unwrap();
+    let rest = line.split(&format!(r#""{name}":"#)).nth(1).unwrap_or("");
     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().unwrap()
+    digits.parse().unwrap_or(u64::MAX)
 }
 
 fn typed() -> Vec<Vec<Input>> {
@@ -165,9 +165,9 @@ fn typed() -> Vec<Vec<Input>> {
 #[test]
 fn keys_pastes_resizes_and_polls_are_written_at_trace_by_name_and_length() {
     let _turn = turn();
-    let home = Home::new("trace");
-    run(&home, "trace", typed(), 0);
-    let lines = home.lines();
+    let home = Home::new("trace").unwrap();
+    run(&home, "trace", typed(), 0).unwrap();
+    let lines = home.lines().unwrap();
     let keys: Vec<String> = with(&lines, "keys", "key")
         .iter()
         .map(|l| l.split(r#""fields":"#).nth(1).unwrap().to_string())
@@ -201,12 +201,12 @@ fn keys_pastes_resizes_and_polls_are_written_at_trace_by_name_and_length() {
 #[test]
 fn at_the_default_level_only_the_resize_is_written_of_all_of_them() {
     let _turn = turn();
-    let home = Home::new("info");
-    run(&home, "1", typed(), 0);
-    let lines = home.lines();
-    assert!(with(&lines, "keys", "key").is_empty(), "{lines:?}");
-    assert!(with(&lines, "keys", "paste").is_empty());
-    assert!(with(&lines, "sessions", "poll").is_empty());
+    let home = Home::new("info").unwrap();
+    run(&home, "1", typed(), 0).unwrap();
+    let lines = home.lines().unwrap();
+    assert_eq!(with(&lines, "keys", "key").len(), 0, "{lines:?}");
+    assert_eq!(with(&lines, "keys", "paste").len(), 0);
+    assert_eq!(with(&lines, "sessions", "poll").len(), 0);
     assert_eq!(with(&lines, "app", "resize").len(), 1);
     let events: Vec<&str> = lines
         .iter()
@@ -225,9 +225,9 @@ fn at_the_default_level_only_the_resize_is_written_of_all_of_them() {
 #[test]
 fn a_frame_that_takes_over_ten_milliseconds_is_written_with_its_phases_at_trace() {
     let _turn = turn();
-    let home = Home::new("overrun");
-    run(&home, "trace", vec![Vec::new(), Vec::new()], 14);
-    let lines = home.lines();
+    let home = Home::new("overrun").unwrap();
+    run(&home, "trace", vec![Vec::new(), Vec::new()], 14).unwrap();
+    let lines = home.lines().unwrap();
     let overruns = with(&lines, "app", "frame_overrun");
     assert!(!overruns.is_empty(), "{lines:?}");
     let line = &overruns[0];
@@ -245,15 +245,18 @@ fn a_frame_that_takes_over_ten_milliseconds_is_written_with_its_phases_at_trace(
 #[test]
 fn quick_frames_write_no_overrun_and_info_hides_it() {
     let _turn = turn();
-    let quick = Home::new("quick");
-    run(&quick, "trace", vec![Vec::new()], 0);
-    let lines = quick.lines();
+    let quick = Home::new("quick").unwrap();
+    run(&quick, "trace", vec![Vec::new()], 0).unwrap();
+    let lines = quick.lines().unwrap();
     // A debug build can be slow; what must hold is that an overrun is only ever written over
     // the limit.
     for line in with(&lines, "app", "frame_overrun") {
         assert!(number(&line, "total_us") > 10_000, "{line}");
     }
-    let info = Home::new("slow-info");
-    run(&info, "1", vec![Vec::new()], 14);
-    assert!(with(&info.lines(), "app", "frame_overrun").is_empty());
+    let info = Home::new("slow-info").unwrap();
+    run(&info, "1", vec![Vec::new()], 14).unwrap();
+    assert_eq!(
+        with(&info.lines().unwrap(), "app", "frame_overrun").len(),
+        0
+    );
 }

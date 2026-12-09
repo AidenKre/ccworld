@@ -120,7 +120,7 @@ fn a_ship_first_seen_already_cold_says_so_and_one_first_seen_warm_does_not() {
     });
     let cold = got.find("cold", "band", "cbkxk2m1");
     assert!(cold[0].ends_with(r#""from":"new","to":"cold","amount":256}}"#));
-    assert!(got.find("cold", "band", "cbkxk2m2").is_empty());
+    assert_eq!(got.find("cold", "band", "cbkxk2m2").len(), 0);
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn a_placed_ship_with_no_session_is_skipped() {
             .iter()
             .all(|l| !l.contains("99"))
     );
-    assert!(bands.seen.is_empty());
+    assert_eq!(bands.seen.len(), 0);
 }
 
 #[test]
@@ -153,11 +153,11 @@ fn info_writes_no_band_and_a_log_that_is_off_keeps_nothing() {
     let v = view(&["cbkxk5m1"]);
     let mut bands = Bands::default();
     let got = capture(Level::Info, || bands.note(&[placed(0, 99)], &v));
-    assert!(got.find("cold", "band", "cbkxk5m1").is_empty());
-    assert!(bands.seen.is_empty());
+    assert_eq!(got.find("cold", "band", "cbkxk5m1").len(), 0);
+    assert_eq!(bands.seen.len(), 0);
     let _off = crate::debug::capture::exclusive();
     bands.note(&[placed(0, 99)], &v);
-    assert!(bands.seen.is_empty());
+    assert_eq!(bands.seen.len(), 0);
 }
 
 #[test]

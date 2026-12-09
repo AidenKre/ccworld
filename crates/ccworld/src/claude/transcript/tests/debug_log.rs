@@ -57,7 +57,7 @@ fn bad_lines_are_written_with_their_place_and_never_their_text() {
     let again = capture(Level::Warn, || {
         reader.poll(2_000);
     });
-    assert!(again.find("transcript", "bad_line", &id).is_empty());
+    assert_eq!(again.find("transcript", "bad_line", &id).len(), 0);
 }
 
 #[test]

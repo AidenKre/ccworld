@@ -75,7 +75,7 @@ fn only_a_ship_whose_slot_changed_is_written_with_where_from_and_where_to() {
         "{new:?}"
     );
     assert!(new[0].contains(r#""level":"debug""#));
-    assert!(got.find("layout", "slot", "slkxk1m2").is_empty());
+    assert_eq!(got.find("layout", "slot", "slkxk1m2").len(), 0);
     let moved = got.find("layout", "slot", "slkxk1m3");
     assert!(
         moved[0].ends_with(r#""from":"fishing/2","to":"fishing/1"}}"#),
@@ -88,7 +88,7 @@ fn only_a_ship_whose_slot_changed_is_written_with_where_from_and_where_to() {
             &vec![Some((Area::Pier, 0))],
         );
     });
-    assert!(info.find("layout", "slot", "slkxk1m4").is_empty());
+    assert_eq!(info.find("layout", "slot", "slkxk1m4").len(), 0);
 }
 
 #[test]

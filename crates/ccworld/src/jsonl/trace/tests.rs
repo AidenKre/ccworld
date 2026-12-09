@@ -63,5 +63,5 @@ fn a_bad_line_is_written_with_the_file_hash_the_place_and_the_kind_and_nothing_e
     let want = format!(r#""fields":{{"file":"{id}","line":41,"kind":"no_type"}}}}"#);
     assert!(lines[0].ends_with(&want), "{lines:?}");
     let quiet = capture(Level::Error, || bad_line("transcript", &path, 1, "x"));
-    assert!(quiet.find("transcript", "bad_line", &id).is_empty());
+    assert_eq!(quiet.find("transcript", "bad_line", &id).len(), 0);
 }

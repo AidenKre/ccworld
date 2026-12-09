@@ -69,7 +69,8 @@ fn launcher_in(tmp: &TempDir, open_tab: TabFn) -> Launcher {
     }
 }
 
-fn focuses(_: &TabRequest, _: &mut dyn FnMut() -> Result<TabProgram, String>) -> Answer {
+fn focuses(_: &TabRequest, plan: &mut dyn FnMut() -> Result<TabProgram, String>) -> Answer {
+    plan().map_err(Reason::Refused)?;
     Ok(Outcome::Focused)
 }
 
