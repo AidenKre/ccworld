@@ -2,6 +2,7 @@
 //! (docs/decisions/0060): the key focuses its tab and never starts a second keeper.
 
 use super::*;
+use crate::testutil::gone_pid;
 use std::cell::Cell;
 
 /// What one press did: its answer, and how often each way of reaching a tab was called.
@@ -54,14 +55,6 @@ impl World {
             focused: focused.get(),
         }
     }
-}
-
-/// A process id that existed and was reaped.
-fn gone_pid() -> u32 {
-    let mut child = std::process::Command::new("true").spawn().unwrap();
-    let pid = child.id();
-    child.wait().unwrap();
-    pid
 }
 
 #[test]
