@@ -445,3 +445,43 @@ fn default_profile_create_once_reports_what_it_cannot_write() {
     assert!(create_once(&missing, b"x", 0o600).is_err());
     assert!(create_once(Path::new("/"), b"x", 0o600).is_err());
 }
+
+#[test]
+fn a_detached_program_gets_its_own_arguments_directory_and_environment_and_no_terminal() {
+    let dir = crate::testutil::TempDir::new("detached");
+    let script = dir.write(
+        "run",
+        "#!/bin/sh\n{ echo \"cwd=$(pwd -P)\"; echo \"args=$#:$1:$2\"; echo \"var=$ONLY\"; \
+         echo \"home=${HOME:-none}\"; ps -o pid=,pgid= -p $$; \
+         if read -r l; then echo stdin=readable; else echo stdin=eof; fi; } > out.tmp\n\
+         mv out.tmp out\n",
+    );
+    fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
+    let env = BTreeMap::from([
+        ("ONLY".to_string(), "set".to_string()),
+        ("PATH".to_string(), "/bin:/usr/bin".to_string()),
+    ]);
+    let args = ["a b".to_string(), "$HOME".to_string()];
+    spawn_detached(&script, &args, dir.path(), &env).unwrap();
+    let out = dir.path().join("out");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !out.exists() && Instant::now() < end {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let text = fs::read_to_string(&out).unwrap();
+    let cwd = fs::canonicalize(dir.path()).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some(format!("cwd={}", cwd.display()).as_str())
+    );
+    assert_eq!(lines.next(), Some("args=2:a b:$HOME"));
+    assert_eq!(lines.next(), Some("var=set"));
+    assert_eq!(lines.next(), Some("home=none"));
+    let ids: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
+    assert_eq!(ids[0], ids[1], "leads a process group of its own");
+    assert_eq!(lines.next(), Some("stdin=eof"));
+    let missing = dir.path().join("none");
+    let err = spawn_detached(&missing, &[], dir.path(), &env).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::NotFound);
+}

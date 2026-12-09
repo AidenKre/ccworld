@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 mod adopt;
 mod interface;
 mod more;
+mod terminal;
 
 /// A directory under `/tmp`, removed on drop: a notes file may not lie under `.claude`.
 struct Outside(PathBuf);
@@ -41,6 +42,7 @@ struct World {
     env: BTreeMap<String, String>,
     uid: u32,
     exe: PathBuf,
+    command_start: Mutex<Option<u64>>,
 }
 
 fn text(path: &Path) -> String {
@@ -68,6 +70,7 @@ impl World {
             env,
             uid,
             exe: PathBuf::from("/opt/tools/ccworld"),
+            command_start: Mutex::new(None),
         }
     }
 
@@ -87,6 +90,7 @@ impl World {
             exe: &self.exe,
             open_tab,
             focus_tab: &|_| Err(Reason::Unsupported),
+            command_start: &self.command_start,
         }
     }
 
@@ -483,18 +487,4 @@ fn settings_that_cannot_be_written_stop_the_launch() {
         words.starts_with("cannot write the keeper's settings"),
         "{words}"
     );
-}
-
-#[test]
-fn another_terminal_gets_its_reason_and_nothing_is_prepared() {
-    let w = World::new();
-    let profile = w.profile();
-    let rules = w.tmp.write("work/.claude/settings.local.json", ALLOW);
-    let keeper = w.keeper(&ccworld_term::open_or_focus);
-    assert_eq!(
-        keeper.open_or_focus(&profile, 1_000),
-        Err(Reason::Unsupported)
-    );
-    assert!(!w.settings().exists());
-    assert_eq!(fs::read_to_string(rules).unwrap(), ALLOW);
 }
