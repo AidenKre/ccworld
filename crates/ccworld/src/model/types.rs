@@ -315,6 +315,9 @@ pub struct Snapshot {
     pub focused: BTreeSet<u32>,
     /// The pid of the keeper's session, when one of `sessions` is the keeper.
     pub keeper: Option<u32>,
+    /// Whether that keeper is a session the user started outside ccworld and named in the
+    /// settings file, rather than one ccworld launched.
+    pub adopted: bool,
 }
 
 #[cfg(test)]

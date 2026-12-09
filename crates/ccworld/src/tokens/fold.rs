@@ -144,18 +144,20 @@ impl History {
     /// The earliest instant with totals, in seconds since the epoch: the start of the first
     /// hour, or of the first local day.
     pub fn earliest_s(&self, offset_at: OffsetAt) -> Option<u64> {
-        self.sessions
+        // The earliest day over all sessions first, so that the time zone is asked about one
+        // day however many sessions there are: each answer may be a spawned `date`.
+        let day = self
+            .sessions
             .values()
-            .flat_map(|session| {
-                let day = session
-                    .days
-                    .keys()
-                    .next()
-                    .map(|&day| day_start(day, offset_at));
-                let hour = session.hours.keys().next().copied();
-                day.into_iter().chain(hour)
-            })
+            .filter_map(|session| session.days.keys().next().copied())
             .min()
+            .map(|day| day_start(day, offset_at));
+        let hour = self
+            .sessions
+            .values()
+            .filter_map(|session| session.hours.keys().next().copied())
+            .min();
+        day.into_iter().chain(hour).min()
     }
 }
 
@@ -172,11 +174,31 @@ fn local_day_by(s: u64, offset: i32) -> i64 {
     local.div_euclid(86_400)
 }
 
-/// When local date `day` began, in seconds since the epoch, by the offset at its UTC midnight.
+/// When local date `day` began, in seconds since the epoch: the first instant at which the
+/// clock reads its midnight. The offset in force then is not the one at the UTC midnight, on a
+/// day the clocks change. Offsets run from -12 h to +14 h, so the instant lies within that of
+/// its reading; where the two ends differ it is the offset that still holds at the instant it
+/// gives. A midnight read twice (clocks set back) is the first reading; one that is skipped
+/// (clocks set forward) is where the clocks jump.
 pub fn day_start(day: i64, offset_at: OffsetAt) -> u64 {
-    let midnight = day.saturating_mul(86_400);
-    let at = u64::try_from(midnight).unwrap_or(0);
-    u64::try_from(midnight - i64::from(offset_at(at))).unwrap_or(0)
+    let reading = day.saturating_mul(86_400);
+    let offset = |shift: i64| i64::from(offset_at(secs(reading.saturating_add(shift))));
+    let (earlier, later) = (offset(-14 * 3600), offset(12 * 3600));
+    let (first, second) = (reading - earlier, reading - later);
+    let holds = |instant: i64, wanted: i64| offset(instant - reading) == wanted;
+    if earlier == later {
+        return secs(first);
+    }
+    secs(match (holds(first, earlier), holds(second, later)) {
+        (true, true) => first.min(second),
+        (false, true) => second,
+        _ => first,
+    })
+}
+
+/// `s` as seconds since the epoch, 0 before it.
+fn secs(s: i64) -> u64 {
+    u64::try_from(s).unwrap_or(0)
 }
 
 #[cfg(test)]

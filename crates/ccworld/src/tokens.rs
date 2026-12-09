@@ -13,6 +13,7 @@ pub use crate::claude::transcript::usage::{Counts, Reply, StreamState};
 mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 pub mod ingest;
+pub mod range;
 pub mod worker;
 
 /// How long totals stay hourly, in seconds: 8 days, so a 7-day range is always whole.
