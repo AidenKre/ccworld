@@ -82,6 +82,8 @@ fn specs() -> [Spec; 38] {
         spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
         spec!("ice-follows-setting", true, false),
         spec!("freeze-over", frost::HOLD > 1, frost::closes(BOB_RATE)),
+        spec!("cold-freeze", false, false),
+        spec!("cold-freeze-close", false, false),
         spec!(
             "compaction-sweep",
             (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
@@ -273,6 +275,8 @@ entry_tests! {
     sea_ice: "sea-ice",
     ice_follows_setting: "ice-follows-setting",
     freeze_over: "freeze-over",
+    cold_freeze: "cold-freeze",
+    cold_freeze_close: "cold-freeze-close",
     compaction_sweep: "compaction-sweep",
     dories: "dories",
     catch_levels: "catch-levels",

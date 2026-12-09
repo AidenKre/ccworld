@@ -10,6 +10,7 @@ use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
+use crate::ui::cold::chill;
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
 use crate::ui::labels::{COLS, LabelBox, Marks, ROWS, TextGrid, corners, place_labels_marked};
 use crate::ui::rename::RenameState;
@@ -244,7 +245,8 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
     fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
         let view = input.view;
-        let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        chill(&mut placed, view, input.now_ms);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let scene = scene_for(&mut self.scenes, i32::from(k));
         let cell = scene.view().label_cell();
