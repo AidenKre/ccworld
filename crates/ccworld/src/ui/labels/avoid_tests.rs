@@ -234,3 +234,42 @@ fn the_label_of_a_ship_under_way_slides_before_it_gives_up_what_it_says() {
         assert_eq!(text_at(&g, col, 12, 13), said, "{sailing}");
     }
 }
+
+#[test]
+fn a_label_whose_near_rows_the_selection_frame_took_goes_to_the_nearest_row_with_room() {
+    let own = LabelBox {
+        x0: 94,
+        top: 51,
+        x1: 117,
+        waterline: 68,
+        above: true,
+    };
+    let said = "lantern limit · resets 04:00";
+    let segs = vec![
+        ("lantern".to_string(), Tone::Quiet),
+        (" limit · resets 04:00".to_string(), Tone::Quiet),
+    ];
+    let ring = |g: &mut TextGrid| {
+        for col in 55..=72 {
+            g.reserve(col, 7);
+            g.reserve(col, 14);
+        }
+        for row in 7..=14 {
+            g.reserve(55, row);
+            g.reserve(72, row);
+        }
+    };
+    for (farther, want) in [(false, None), (true, Some((48, 6)))] {
+        let mut g = TextGrid::new(COLS, ROWS);
+        ring(&mut g);
+        let marks = Marks {
+            farther,
+            ..Marks::default()
+        };
+        let at = place_labels_marked(&mut g, &[own], std::slice::from_ref(&segs), (2, 4), marks);
+        assert_eq!(at, [want], "farther {farther}");
+        if let Some((col, row)) = want {
+            assert_eq!(text_at(&g, col, row, 28), said);
+        }
+    }
+}

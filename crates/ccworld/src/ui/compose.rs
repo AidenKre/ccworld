@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
+mod text;
 mod walk;
 
 use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
@@ -11,20 +12,22 @@ use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::frame::{Ring, line_colour};
-use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{COLS, LabelBox, Marks, RESERVED, ROWS, TextGrid, place_labels_marked};
+use crate::ui::hud::{answer_lines, draw_answer};
+use crate::ui::labels::{COLS, LabelBox, RESERVED, ROWS};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
-use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
+use crate::ui::text::{OffsetAt, Tone};
+use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
 use crate::world::extent::{Rect, ship_reach};
 use crate::world::fixed::fx;
-use crate::world::fleet_draw::ShipDraw;
+use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::pulse::{lighthouse_box, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
+use text::label_grid;
 
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -329,11 +332,12 @@ impl Composer {
                 y1: light.waterline,
             })
         } else {
-            let at = |i: usize| (i, id_of(&placed[i]));
-            let chosen = (0..placed.len())
-                .map(at)
-                .find(|&(i, id)| seen[i] && Some(id) == selected);
-            chosen.map(|(i, _)| ship_reach(&pic, &sprites[i], &drawn[i], &[]))
+            let ships = Ships {
+                view,
+                placed: &placed,
+                seen: &seen,
+            };
+            selected_reach(&ships, &sprites, &drawn, &pic, selected)
         };
         let rows = (bar_rows.max(1), i32::from(ROWS) - PANEL_ROWS - 1);
         let ring = reach.map(|r| Ring::round(r, cell, rows));
@@ -356,15 +360,48 @@ impl Composer {
             })
             .collect();
         if iced {
-            for glyph in cells.iter().filter(|t| t.ch != ' ' && t.ch != RESERVED) {
-                let left = i32::from(glyph.col) * cell.0;
-                let top = i32::from(glyph.row) * cell.1;
-                let corner = (left + cell.0 - 1, top + cell.1 - 1);
-                canvas.rect((left, top), corner, SHADE, ICE_TEXT_ALPHA);
-            }
+            shade_text(canvas, &cells, cell);
         }
         self.encoder.encode(canvas, frame, origin.0, origin.1);
         overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
+    }
+}
+
+/// The ships of a frame: the fleet, those with a slot and which of them are in the picture.
+struct Ships<'a> {
+    /// The fleet.
+    view: &'a FleetView,
+    /// The ships that have a slot, in `view.ships` order.
+    placed: &'a [Placed],
+    /// Whether each of `placed` is in the picture.
+    seen: &'a [bool],
+}
+
+/// The box the selection frame holds for the selected ship, `None` when it is not in the
+/// picture. `sprites` and `drawn` are the ships drawn and the boxes the scene gave them, in
+/// the order of `ships.placed` and then the ghosts.
+fn selected_reach(
+    ships: &Ships,
+    sprites: &[ShipDraw],
+    drawn: &[DrawnShip],
+    pic: &View,
+    selected: Option<&str>,
+) -> Option<Rect> {
+    let at = (0..ships.placed.len()).find(|&i| {
+        let id = ships.view.ships[ships.placed[i].ship_idx].id.as_str();
+        ships.seen[i] && Some(id) == selected
+    })?;
+    Some(ship_reach(pic, &sprites[at], &drawn[at], &[]))
+}
+
+/// Shades the picture under each drawn glyph of `cells` (label cells of `cell` pixels) so text
+/// over ice stays readable; the frame's reserved cells draw nothing and are left alone.
+fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i32)) {
+    for glyph in cells.iter().filter(|t| t.ch != ' ' && t.ch != RESERVED) {
+        let left = i32::from(glyph.col) * cell.0;
+        let top = i32::from(glyph.row) * cell.1;
+        let corner = (left + cell.0 - 1, top + cell.1 - 1);
+        canvas.rect((left, top), corner, SHADE, ICE_TEXT_ALPHA);
     }
 }
 
@@ -400,70 +437,6 @@ fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
         scenes.len() - 1
     });
     &mut scenes[at].1
-}
-
-/// The text layer: top bar and panel, one label per ship of `placed`, the keeper's by the
-/// lighthouse at `light.0` while it runs, and the cells of `ring`, the selection frame, kept
-/// free of text. While `light.1` says the lighthouse is selected it has its panel.
-fn label_grid(
-    input: &ComposeInput,
-    selected: Option<&str>,
-    placed: &[&Placed],
-    boxes: &[LabelBox],
-    light: (&LabelBox, bool),
-    ring: Option<Ring>,
-    cell: (i32, i32),
-) -> TextGrid {
-    let view = input.view;
-    let mut grid = TextGrid::new(COLS, ROWS);
-    draw_hud(
-        &mut grid,
-        &Hud {
-            view,
-            selected: selected.and_then(|id| view.ships.iter().find(|s| s.id == id)),
-            rename: input.rename,
-            notices: input.notices,
-            now_ms: input.now_ms,
-            offset_at: input.offset_at,
-        },
-    );
-    let (now_ms, offset_at) = (input.now_ms, input.offset_at);
-    if light.1 {
-        let doing = view
-            .keeper
-            .as_ref()
-            .map(|k| detail_lines(k, view, now_ms, offset_at).0);
-        draw_lighthouse_panel(&mut grid, doing.as_deref());
-    }
-    // Reserved before any label is placed: every label keeps clear of the frame, and a
-    // label that cannot is cut, never the frame.
-    if let Some(ring) = ring {
-        ring.reserve(&mut grid);
-    }
-    let mut labels: Vec<Vec<Seg>> = placed
-        .iter()
-        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
-        .collect();
-    let chosen = placed
-        .iter()
-        .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    if let Some(name) = chosen.and_then(|i| labels[i].first_mut()) {
-        name.1 = Tone::Pick;
-    }
-    let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
-    let mut boxes = boxes.to_vec();
-    let lamp = view.keeper.as_ref().map(|k| {
-        boxes.push(*light.0);
-        labels.push(keeper_label(k, now_ms, offset_at));
-        boxes.len() - 1
-    });
-    let marks = Marks {
-        keep: chosen,
-        narrow: lamp,
-        sailing: &sailing,
-    };
-    place_labels_marked(&mut grid, &boxes, &labels, cell, marks);
-    grid
 }
 
 /// An all-black window.

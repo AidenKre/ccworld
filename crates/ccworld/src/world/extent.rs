@@ -61,20 +61,23 @@ pub fn ship_reach(view: &View, draw: &ShipDraw, drawn: &DrawnShip, extra: &[Rect
         x0: drawn.x0 - side,
         y0: drawn.top - k - smoke,
         x1: drawn.x1 + side,
-        // The reflection runs to six rows below the waterline at zoom 2, four at zoom 1.
-        y1: drawn.waterline + 4 * k,
+        // The reflection runs to six rows below the waterline at zoom 2, four at zoom 1, and
+        // it bobs with the hull.
+        y1: drawn.waterline + 2 + 3 * k,
     };
-    // A dory is up to 7 pixels long; its bow lantern glows 3 pixels round; the sway moves it by
-    // 2.5 world units and the bob by 0.6.
-    let size = dory_size(view);
-    let room = view.len(fx(3), 1) + 3;
+    // A dory is up to 7 pixels long; its bow lantern glows 3 pixels round and the foam of its
+    // stern trails as far behind as the boat is long; the sway moves it by 2.5 world units
+    // and the bob by 0.6.
+    let boat = dory_size(view);
+    let sway = view.len(fx(3), 1);
+    let (across, down) = (boat - 1 + sway, sway + 3);
     dory_rest_points(view, draw)
         .into_iter()
         .map(|(x, y)| Rect {
-            x0: x - room,
-            y0: y - 1 - room,
-            x1: x + size + room,
-            y1: y + size + room,
+            x0: x - across,
+            y0: y - 1 - down,
+            x1: x + boat + across,
+            y1: y + boat + down,
         })
         .chain(extra.iter().copied())
         .fold(hull, Rect::union)

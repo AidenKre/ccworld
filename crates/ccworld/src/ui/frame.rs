@@ -108,7 +108,7 @@ impl Ring {
 
     /// The picture pixels the line runs along, as the outer box of its dark edge: the ring's
     /// own box with its sides taken in to the inner terminal cell of each side.
-    fn edge_box(&self, cell: (i32, i32)) -> Rect {
+    fn edge_box(self, cell: (i32, i32)) -> Rect {
         let (cw, ch) = cell;
         let side = |v: u16| i32::from(v);
         Rect {

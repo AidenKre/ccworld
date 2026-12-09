@@ -4,13 +4,6 @@
 use super::*;
 use crate::ui::hud::answer_lines;
 
-fn glyph(f: &Frame, col: u16, row: u16) -> Option<char> {
-    match f.get(col, row) {
-        Some(Cell::Glyph { ch, .. }) => Some(ch),
-        _ => None,
-    }
-}
-
 #[test]
 fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
     let v = two();
@@ -27,11 +20,11 @@ fn a_selected_lighthouse_has_a_frame_round_it_and_a_panel_of_its_own() {
     let v = two();
     let mut c = warmed(&v);
     let plain = c.compose(&input(&v, None), 136, 40, NONE);
-    assert!(frame_cells(&plain).is_empty());
+    assert_eq!(frame_cells(&plain), []);
     assert_eq!(c.frame_ring(), None);
     c.select_lighthouse(true);
     let f = c.compose(&input(&v, None), 136, 40, NONE);
-    assert!(!frame_cells(&f).is_empty());
+    assert_ne!(frame_cells(&f), []);
     let ring = c.frame_ring().expect("a frame round the lighthouse");
     let lamp = c.lighthouse().expect("a lamp").0 / 2;
     assert!(
@@ -42,19 +35,31 @@ fn a_selected_lighthouse_has_a_frame_round_it_and_a_panel_of_its_own() {
     assert!(text(&f, 38).contains("Enter: open the keeper"));
     c.select_lighthouse(false);
     let back = c.compose(&input(&v, None), 136, 40, NONE);
-    assert!(frame_cells(&back).is_empty());
+    assert_eq!(frame_cells(&back), []);
     assert_eq!(c.frame_ring(), None);
-    // The encoder may draw a cell that changed and came back with the complementary glyph, so
-    // the pictures agree to the eye and the text agrees exactly.
-    let ink = |f: &Frame, r| {
-        text(f, r)
-            .chars()
-            .filter(char::is_ascii)
-            .collect::<String>()
+    // Only the cells of the ring may differ from the frame before the selection: the encoder
+    // draws a cell that changed and came back with the same pixels, so everything else is
+    // cell for cell the same, glyph and colours.
+    let ring_cells = ring.cells();
+    let rest = |f: &Frame| {
+        let all = (0..40).flat_map(|r| (0..136).map(move |col| (col, r)));
+        all.filter(|at| !ring_cells.contains(at))
+            .map(|(col, r)| f.get(col, r))
+            .collect::<Vec<_>>()
     };
-    for row in 0..40 {
-        assert_eq!(ink(&back, row), ink(&plain, row), "row {row}");
-    }
+    assert!(
+        rest(&back) == rest(&plain),
+        "a cell outside the ring differs"
+    );
+    assert!(
+        rest(&f) != rest(&plain),
+        "the lighthouse panel is not in the frame"
+    );
+    assert!(
+        ring_cells
+            .iter()
+            .any(|&(col, r)| f.get(col, r) != plain.get(col, r))
+    );
 }
 
 #[test]

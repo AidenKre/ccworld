@@ -5,6 +5,7 @@ use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
 use crate::ui::labels::{TextGrid, place_labels};
+use crate::ui::text::{Seg, keeper_label, ship_label};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
@@ -226,7 +227,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
         assert_eq!(got, want);
     }
     let mine = frame_cells(&f);
-    assert!(!mine.is_empty());
+    assert_ne!(mine, []);
     let d = drawn[0];
     assert!(spans(&mine, d.x0 / 2 + 7, d.x1 / 2));
     let other = draw(&v, Some("s2"), (150, 45), NONE);

@@ -13,6 +13,8 @@ pub const ROWS: u16 = 40;
 const FIRST_ROW: i32 = 1;
 /// Last row a ship label may use.
 const LAST_ROW: i32 = 36;
+/// How many rows above or below its wished row a label looks for a place before the last resort.
+const NEAR: i32 = 3;
 /// The marker stored in the cell a wide char covers.
 pub const COVERED: char = '\0';
 /// The marker of a cell kept free of text. It is a control char, so it is never drawn, and
@@ -207,8 +209,9 @@ fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i3
         .any(|s| x0 <= s.x1 && s.x0 <= x1 && y0 <= s.waterline && s.top <= y1)
 }
 
-/// The nearest row to the wished one where `segs` fits with an empty cell on each side and
-/// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
+/// The nearest row to the wished one, up to `rows` rows either way, where `segs` fits with an
+/// empty cell on each side and covers none of the ships in `avoid`, as (col, row), or `None`
+/// when every row around is taken.
 /// Within a row the label may start up to `slide` columns right or left of its usual one,
 /// which with `west` is the one that ends just before the box.
 fn free_spot(
@@ -217,6 +220,7 @@ fn free_spot(
     segs: &[Seg],
     cell: (i32, i32),
     (avoid, slide, west): (&[LabelBox], i32, bool),
+    rows: i32,
 ) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let (col, base) = anchor(b, len, cell);
@@ -231,8 +235,8 @@ fn free_spot(
             .chain((1..=slide).flat_map(|d| [d, -d]))
             .map(move |d| to_u16((i32::from(col) + d).min(max_col)))
     };
-    [0, 1, -1, 2, -2, 3, -3]
-        .into_iter()
+    std::iter::once(0)
+        .chain((1..=rows).flat_map(|d| [d, -d]))
         .map(|d| base + d)
         .filter(|r| (FIRST_ROW..=LAST_ROW).contains(r))
         .map(to_u16)
@@ -276,6 +280,8 @@ struct Fleet<'a> {
     sailing: &'a [bool],
     /// The label of a box much narrower than a hull.
     narrow: Option<usize>,
+    /// A label with no room on a near row looks on every row.
+    farther: bool,
 }
 
 impl Fleet<'_> {
@@ -322,7 +328,20 @@ impl Fleet<'_> {
                 &usual[..]
             };
             let shown = tries.iter().find_map(|&(s, how)| {
-                free_spot(grid, b, s, self.cell, how).map(|spot| (spot, s, !how.0.is_empty()))
+                free_spot(grid, b, s, self.cell, how, NEAR).map(|spot| (spot, s, !how.0.is_empty()))
+            });
+            // The whole label on the nearest row anywhere, rather than none: it carries the state
+            // of its ship.
+            let shown = shown.or_else(|| {
+                let tries = if self.farther {
+                    &[clear, over][..]
+                } else {
+                    &[]
+                };
+                tries.iter().find_map(|&how| {
+                    free_spot(grid, b, core, self.cell, how, LAST_ROW - FIRST_ROW)
+                        .map(|spot| (spot, core, !how.0.is_empty()))
+                })
             });
             let forced = || {
                 let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
@@ -388,6 +407,9 @@ pub struct Marks<'a> {
     pub narrow: Option<usize>,
     /// Which ships are under way; a ship past the end is not.
     pub sailing: &'a [bool],
+    /// Cells were reserved that the labels would have used, the selection frame's: a label with
+    /// no room on a near row then looks on every row for one, as it carries its ship's state.
+    pub farther: bool,
 }
 
 /// [`place_labels`] for a fleet with the [`Marks`] given.
@@ -417,6 +439,7 @@ pub fn place_labels_marked(
         keep: first,
         sailing: marks.sailing,
         narrow: marks.narrow,
+        farther: marks.farther,
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];

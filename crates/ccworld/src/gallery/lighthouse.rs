@@ -163,6 +163,8 @@ fn frames() -> Vec<RgbFrame> {
 mod tests {
     use ccworld_term::Cell;
 
+    use crate::ui::frame::Ring;
+
     use super::*;
     use crate::gallery::registry;
 
@@ -175,20 +177,34 @@ mod tests {
             .collect()
     }
 
-    /// The first cell of the selection frame, as a list of one, or none without a frame.
-    fn corners(f: &Frame) -> Vec<(u16, u16)> {
-        (0..f.rows())
-            .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
-            .find(|&(c, r)| match f.get(c, r) {
-                Some(Cell::Glyph { style, .. }) => {
-                    crate::ui::frame::LEVELS.contains(&style.fg)
-                        || crate::ui::frame::LEVELS.contains(&style.bg)
-                }
-                _ => false,
+    /// The frame and the ring the selection frame lay on in it, for the frames of `story`.
+    fn ringed(
+        composer: &mut Composer,
+        frames: u64,
+        mut make: impl FnMut(&mut Composer, u64) -> Frame,
+    ) -> Vec<(Frame, Option<Ring>)> {
+        (0..frames)
+            .map(|i| {
+                let f = make(composer, i);
+                (f, composer.frame_ring())
             })
-            .into_iter()
             .collect()
     }
+
+    /// The ring round the lighthouse, in label cells, in the picture of both stories.
+    const LIGHTHOUSE_RING: Ring = Ring {
+        col0: 65,
+        row0: 12,
+        col1: 71,
+        row1: 21,
+    };
+    /// The ring round the ship `api` while it lies where it does in the first story.
+    const API_RING: Ring = Ring {
+        col0: 102,
+        row0: 11,
+        col1: 121,
+        row1: 21,
+    };
 
     #[test]
     fn the_gallery_has_the_entry() {
@@ -204,13 +220,13 @@ mod tests {
     fn the_corners_move_to_the_lighthouse_and_the_line_follows_the_press() {
         let view = view();
         let mut composer = warmed(&view);
-        let story: Vec<Frame> = (0..FRAMES)
-            .map(|i| story(&mut composer, &view, i))
-            .collect();
-        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
-        assert_ne!(corners(at(0)), corners(at(SELECT)));
-        assert_eq!(corners(at(0)).len(), 1);
-        assert_eq!(corners(at(SELECT)).len(), 1);
+        let story = ringed(&mut composer, FRAMES, |c, i| story(c, &view, i));
+        let ring = |i: u64| story[usize::try_from(i).unwrap_or(0)].1;
+        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)].0;
+        assert_eq!(ring(0), Some(API_RING));
+        assert_eq!(ring(SELECT - 1), Some(API_RING));
+        assert_eq!(ring(SELECT), Some(LIGHTHOUSE_RING));
+        assert_eq!(ring(FRAMES - 1), Some(LIGHTHOUSE_RING));
         assert!(row(at(SELECT - 1), 38).contains("Enter: switch to it"));
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));
         assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
@@ -220,16 +236,16 @@ mod tests {
     #[test]
     fn the_keeper_is_labelled_by_the_lighthouse_and_asks_through_it() {
         let mut composer = warmed(&keeper_view(0));
-        let story: Vec<Frame> = (0..KEEPER_FRAMES)
-            .map(|i| keeper_story(&mut composer, i))
-            .collect();
-        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
+        let story = ringed(&mut composer, KEEPER_FRAMES, keeper_story);
+        let ring = |i: u64| story[usize::try_from(i).unwrap_or(0)].1;
+        let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)].0;
         let rows = |f: &Frame| (1..36).map(|r| row(f, r)).collect::<Vec<_>>().join("\n");
         assert!(rows(at(0)).contains("keeper working"), "{}", rows(at(0)));
         assert!(rows(at(ASKS)).contains("keeper permission 2m"));
         assert!(row(at(0), 0).contains("3 sessions") && row(at(0), 0).contains("0 need you"));
         assert!(row(at(ASKS), 0).contains("3 sessions · 160 t/s · 1 need you"));
-        assert_eq!(corners(at(TAB)).len(), 1);
+        assert_eq!(ring(0), Some(API_RING));
+        assert_eq!(ring(TAB), Some(LIGHTHOUSE_RING));
         assert!(
             row(at(TAB), 38).contains("SendMessage"),
             "{}",
