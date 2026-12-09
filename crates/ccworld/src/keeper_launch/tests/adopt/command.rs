@@ -2,6 +2,7 @@
 //! nothing of ccworld's own launch is done around it.
 
 use super::*;
+use crate::testutil::{read, read_bytes};
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
@@ -45,7 +46,7 @@ fn appears(file: &Path) -> String {
     while !file.exists() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
-    fs::read_to_string(file).unwrap()
+    read(file).unwrap()
 }
 
 /// Every file and directory under `root` with its content.
@@ -59,7 +60,7 @@ fn tree(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
                 todo.push(path.clone());
                 all.push((path, None));
             } else {
-                let bytes = fs::read(&path).unwrap();
+                let bytes = read_bytes(&path).unwrap();
                 all.push((path, Some(bytes)));
             }
         }
@@ -95,7 +96,7 @@ fn the_command_is_run_once_detached_with_its_own_arguments_and_nothing_else() {
         out.display()
     );
     assert_eq!(appears(&out), want);
-    let count = fs::read_to_string(format!("{}.count", out.display())).unwrap();
+    let count = read(format!("{}.count", out.display())).unwrap();
     assert_eq!(count, "run\n", "run once");
     assert!(!work.join("pwned").exists(), "no shell ran an argument");
 }
@@ -178,7 +179,7 @@ fn nothing_of_the_launch_is_done_for_a_command_and_safety_is_ignored() {
             before,
             "the directory is as it was"
         );
-        assert_eq!(fs::read_to_string(&rules).unwrap(), ALLOW);
+        assert_eq!(read(&rules).unwrap(), ALLOW);
     }
     assert!(!w.settings().exists(), "no settings file");
     assert!(
@@ -192,7 +193,7 @@ fn runs(out: &Path, want: usize) -> usize {
     let file = PathBuf::from(format!("{}.count", out.display()));
     let end = Instant::now() + Duration::from_secs(20);
     loop {
-        let seen = fs::read_to_string(&file).map_or(0, |t| t.lines().count());
+        let seen = read(&file).map_or(0, |t| t.lines().count());
         if seen >= want || Instant::now() >= end {
             return seen;
         }
@@ -219,7 +220,7 @@ fn a_press_inside_the_window_does_not_start_the_command_again() {
         );
     }
     std::thread::sleep(Duration::from_millis(300));
-    let count = fs::read_to_string(format!("{}.count", out.display())).unwrap();
+    let count = read(format!("{}.count", out.display())).unwrap();
     assert_eq!(count, "run\n", "run once");
     // The window ends: the next press runs it again, and so does one with the clock set back.
     let again = w.press_at(
@@ -296,11 +297,7 @@ fn a_command_that_cannot_be_used_is_refused_and_ccworlds_own_launch_never_starts
             assert_eq!((press.opened, press.focused), (0, 0), "{why}");
         }
     }
-    assert_eq!(
-        fs::read_to_string(&rules).unwrap(),
-        ALLOW,
-        "rules as they were"
-    );
+    assert_eq!(read(&rules).unwrap(), ALLOW, "rules as they were");
     assert_eq!(tree(&w.profile().directory), before, "directory as it was");
     assert!(!w.settings().exists() && !w.paths.state_dir.exists());
 }
@@ -352,7 +349,7 @@ fn a_command_without_a_dir_of_its_own_is_refused_whether_or_not_the_built_in_one
     }
     std::thread::sleep(Duration::from_millis(300));
     assert!(!out.exists(), "the command was not run");
-    let notes = fs::read_to_string(builtin.join("CLAUDE.md")).unwrap();
+    let notes = read(builtin.join("CLAUDE.md")).unwrap();
     assert_eq!(notes, "built-in notes");
 }
 

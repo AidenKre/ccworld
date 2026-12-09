@@ -1,6 +1,7 @@
 //! A launch in a terminal that cannot open tabs.
 
 use super::*;
+use crate::testutil::read;
 
 #[test]
 fn another_terminal_gets_its_reason_and_nothing_is_prepared() {
@@ -13,5 +14,5 @@ fn another_terminal_gets_its_reason_and_nothing_is_prepared() {
         Err(Reason::Unsupported)
     );
     assert!(!w.settings().exists());
-    assert_eq!(fs::read_to_string(rules).unwrap(), ALLOW);
+    assert_eq!(read(rules).unwrap(), ALLOW);
 }

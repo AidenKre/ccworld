@@ -63,6 +63,28 @@ impl TempDir {
     }
 }
 
+/// The text of `path`, read whole: tests may, the program may not (`tests/architecture.rs`).
+pub fn read(path: impl AsRef<Path>) -> std::io::Result<String> {
+    fs::read_to_string(path)
+}
+
+/// The bytes of `path`, read whole.
+pub fn read_bytes(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
+    fs::read(path)
+}
+
+/// A process id that existed and was reaped.
+///
+/// # Panics
+///
+/// If `true` cannot be run.
+pub fn gone_pid() -> u32 {
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
+}
+
 impl Drop for TempDir {
     fn drop(&mut self) {
         // Cleanup failing must not fail a test that already passed.

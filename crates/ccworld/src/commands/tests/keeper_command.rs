@@ -4,6 +4,7 @@
 
 use super::keeper::{press_o_until, shows};
 use super::*;
+use crate::testutil::read;
 
 const ALLOW: &str = r#"{"permissions":{"allow":["SendMessage","Read"]}}"#;
 
@@ -24,7 +25,7 @@ fn run_with_profile(extra: &str) -> (World, PathBuf) {
 #[test]
 fn a_start_and_a_quit_leave_the_directorys_settings_as_they_were() {
     let (w, rules) = run_with_profile(r#","command":["/opt/owner/start","--resume"]"#);
-    assert_eq!(fs::read_to_string(&rules).unwrap(), ALLOW);
+    assert_eq!(read(&rules).unwrap(), ALLOW);
     assert!(!w.dir.path().join(".config/ccworld/keeper").exists());
     assert!(!w.state().join("keeper-settings.json").exists());
 }
@@ -32,7 +33,7 @@ fn a_start_and_a_quit_leave_the_directorys_settings_as_they_were() {
 #[test]
 fn without_a_command_the_same_run_removes_the_saved_approval() {
     let (_w, rules) = run_with_profile("");
-    let left = fs::read_to_string(&rules).unwrap();
+    let left = read(&rules).unwrap();
     assert!(!left.contains("SendMessage"), "{left}");
 }
 
@@ -68,7 +69,7 @@ fn appears(file: &Path) -> String {
     while !file.exists() && std::time::Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
-    fs::read_to_string(file).unwrap()
+    read(file).unwrap()
 }
 
 fn last_frame_shows(shared: &Shared, want: &str) -> bool {
@@ -94,7 +95,7 @@ fn the_keeper_key_runs_the_profiles_command_once_and_says_the_keeper_opened() {
         out.display()
     );
     assert_eq!(appears(&out), want, "{}", start.display());
-    let count = fs::read_to_string(format!("{}.count", out.display())).unwrap();
+    let count = read(format!("{}.count", out.display())).unwrap();
     assert_eq!(count, "run\n", "run once");
 }
 
