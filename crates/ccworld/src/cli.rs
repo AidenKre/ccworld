@@ -8,7 +8,17 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// Show the fleet view (the default).
-    Run,
+    Run {
+        /// Write a debug log (`--debug`); `CCWORLD_DEBUG` can ask for one too.
+        debug: bool,
+    },
+    /// Print where the debug log is kept and its newest file.
+    DebugPath,
+    /// Print the last lines of the debug log.
+    DebugTail {
+        /// How many lines.
+        lines: u32,
+    },
     /// Record one Claude hook event from standard input.
     Hook,
     /// Run one of the keeper's hooks on a payload from standard input.
@@ -75,6 +85,9 @@ pub fn keeper_hook(rest: &[String]) -> KeeperHook {
 pub const USAGE: &str = "\
 usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
+  ccworld [run] --debug         the same, writing a debug log (CCWORLD_DEBUG=1 or trace does too)
+  ccworld debug path            print where the debug log is kept and its newest file
+  ccworld debug tail [N]        print the last N lines of the debug log (N 1-10000, default 50)
   ccworld hook                  record a Claude hook event read from standard input
   ccworld keeper-hook WHICH     run a keeper hook: approval DIR, status or sent
   ccworld statusline [-- CMD]   print the status line, running CMD first if given
@@ -89,10 +102,12 @@ usage: ccworld [command]
 /// The error is a plain reason, ready to show beside the usage text.
 pub fn parse(args: &[String]) -> Result<Command, String> {
     let Some((first, rest)) = args.split_first() else {
-        return Ok(Command::Run);
+        return Ok(Command::Run { debug: false });
     };
     match first.as_str() {
-        "run" => no_more(rest, "run").map(|()| Command::Run),
+        "run" => parse_run(rest),
+        "--debug" => parse_debug_flag(rest),
+        "debug" => parse_debug(rest),
         "hook" => no_more(rest, "hook").map(|()| Command::Hook),
         "--version" | "-V" => no_more(rest, "--version").map(|()| Command::Version),
         "help" | "-h" | "--help" => no_more(rest, "help").map(|()| Command::Help),
@@ -102,6 +117,37 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "usage" => parse_usage(rest),
         "bench" => parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
+    }
+}
+
+/// `run` takes `--debug` and nothing else.
+fn parse_run(rest: &[String]) -> Result<Command, String> {
+    match rest {
+        [] => Ok(Command::Run { debug: false }),
+        [flag] if flag == "--debug" => Ok(Command::Run { debug: true }),
+        [extra, ..] => Err(format!("'run' takes no argument, got '{extra}'")),
+    }
+}
+
+/// `--debug` alone or before `run` shows the fleet with a debug log.
+fn parse_debug_flag(rest: &[String]) -> Result<Command, String> {
+    match rest {
+        [] => Ok(Command::Run { debug: true }),
+        [word] if word == "run" => Ok(Command::Run { debug: true }),
+        [extra, ..] => Err(format!("unknown argument '{extra}' for '--debug'")),
+    }
+}
+
+/// `debug path`, or `debug tail` with how many lines.
+fn parse_debug(rest: &[String]) -> Result<Command, String> {
+    match rest {
+        [word] if word == "path" => Ok(Command::DebugPath),
+        [word] if word == "tail" => Ok(Command::DebugTail { lines: 50 }),
+        [word, count] if word == "tail" => {
+            number(Some(count), "debug tail", 10_000).map(|lines| Command::DebugTail { lines })
+        }
+        [] => Err("'debug' needs 'path' or 'tail'".to_string()),
+        [other, ..] => Err(format!("unknown argument '{other}' for 'debug'")),
     }
 }
 
@@ -205,10 +251,50 @@ mod tests {
 
     #[test]
     fn run_forms() {
-        assert_eq!(p(&[]), Ok(Command::Run));
-        assert_eq!(p(&["run"]), Ok(Command::Run));
+        assert_eq!(p(&[]), Ok(Command::Run { debug: false }));
+        assert_eq!(p(&["run"]), Ok(Command::Run { debug: false }));
         assert!(p(&["run", "x"]).is_err());
         assert_eq!(p(&["hook"]), Ok(Command::Hook));
+    }
+
+    #[test]
+    fn the_debug_flag_goes_with_the_default_run_and_with_run() {
+        let debug = Ok(Command::Run { debug: true });
+        assert_eq!(p(&["--debug"]), debug);
+        assert_eq!(p(&["--debug", "run"]), debug);
+        assert_eq!(p(&["run", "--debug"]), debug);
+        assert!(p(&["--debug", "x"]).unwrap_err().contains('x'));
+        assert!(p(&["--debug", "run", "x"]).is_err());
+        assert!(p(&["run", "--debug", "x"]).is_err());
+        assert!(p(&["run", "--other"]).unwrap_err().contains("--other"));
+        assert!(p(&["hook", "--debug"]).is_err());
+    }
+
+    #[test]
+    fn debug_path_and_tail() {
+        let tail = |lines| Ok(Command::DebugTail { lines });
+        assert_eq!(p(&["debug", "path"]), Ok(Command::DebugPath));
+        assert_eq!(p(&["debug", "tail"]), tail(50));
+        assert_eq!(p(&["debug", "tail", "1"]), tail(1));
+        assert_eq!(p(&["debug", "tail", "10000"]), tail(10_000));
+        for bad in [
+            &["debug"][..],
+            &["debug", "other"],
+            &["debug", "path", "x"],
+            &["debug", "tail", "0"],
+            &["debug", "tail", "10001"],
+            &["debug", "tail", "x"],
+            &["debug", "tail", "5", "6"],
+        ] {
+            assert!(p(bad).is_err(), "{bad:?}");
+        }
+        assert!(
+            p(&["debug", "tail", "0"])
+                .unwrap_err()
+                .contains("debug tail")
+        );
+        assert!(p(&["debug"]).unwrap_err().contains("path"));
+        assert!(p(&["debug", "other"]).unwrap_err().contains("other"));
     }
 
     #[test]
@@ -339,6 +425,9 @@ mod tests {
     fn usage_names_every_command_within_100_columns() {
         for word in [
             "run",
+            "--debug",
+            "debug path",
+            "debug tail",
             "hook",
             "keeper-hook",
             "statusline",
