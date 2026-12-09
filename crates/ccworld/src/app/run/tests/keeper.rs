@@ -8,7 +8,7 @@ use ccworld_term::{Cell, Outcome, Reason};
 use super::*;
 use crate::claude::statusline_input::StatuslineSnapshot;
 use crate::claude::transcript::{ApiError, QuotaHit, TranscriptFacts};
-use crate::model::types::{Usage, UsageWindow};
+use crate::model::types::{Activity, Usage, UsageWindow};
 use crate::statusline::encode_snapshot;
 
 /// Every row of the last frame as text.
@@ -172,4 +172,28 @@ fn a_later_message_takes_the_top_row_as_before_and_ends_the_answer() {
     let rows = screen(&term);
     assert!(rows[0].contains("session ended"), "{rows:?}");
     assert!(!shows(&term, "keeper opened"), "{rows:?}");
+}
+
+#[test]
+fn a_done_keeper_is_asked_about_and_settles_once_looked_at() {
+    let r = rig("run-keeper-done");
+    r.session(71, "k");
+    r.dir.write("state/ccworld_keeper.tab", "k\n71\n");
+    r.ev("k", START + 100, "Stop");
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    let activity = |app: &App| app.fleet.view(START + 3_000).keeper.map(|k| k.activity);
+    let done = Activity::Done {
+        since_ms: START + 100,
+    };
+    assert_eq!(activity(&app), Some(done));
+    app.tick(&mut src, &mut term, START + 1_500).unwrap();
+    assert_eq!(term.fake.focus_asks.first(), Some(&vec![71]));
+    app.handle(&Input::Focused { pids: vec![71] }, &mut term, START + 1_600);
+    app.tick(&mut src, &mut term, START + 2_000).unwrap();
+    let settled = activity(&app);
+    assert!(
+        matches!(settled, Some(Activity::Anchored { .. })),
+        "{settled:?}"
+    );
 }
