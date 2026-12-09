@@ -2,6 +2,7 @@
 //!
 //! Must not know: files, terminal bytes.
 
+pub mod cold;
 pub mod compose;
 pub mod fx;
 pub mod hud;
