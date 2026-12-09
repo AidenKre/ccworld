@@ -402,7 +402,8 @@ fn the_time_zone_is_asked_a_few_times_however_many_buckets_there_are() {
             0
         };
         let table = query(&h, range(label), NOW, &none(), &at);
-        assert!(asked.get() <= 3, "{label}: {}", asked.get());
+        // A day's start is asked about at both ends of the offsets there are, and again where they differ.
+        assert!(asked.get() <= 8, "{label}: {}", asked.get());
         assert!(output(&table) > 0);
     }
 }
