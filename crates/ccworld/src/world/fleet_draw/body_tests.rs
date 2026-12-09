@@ -232,7 +232,7 @@ fn the_brackets_round_a_cold_ship_clear_the_crystal_and_hold_all_of_it() {
                     // Everything the ice changed, and the shadow and reflection a ship that no
                     // longer bobs moves with it; they lie under the crystal's bottom row.
                     let ice = differing(&with, &warm_picture, w);
-                    assert!(!ice.is_empty());
+                    assert!(ice.len() > 20, "no ice painted at cold={cold}");
                     let marker = Marker::round(drawn.body, k, (4 * k, 4 * k * 37));
                     let mut canvas = Canvas::new(w, i32::try_from(with.len()).unwrap_or(0) / w);
                     let blank = canvas.pixels().to_vec();
