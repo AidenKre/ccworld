@@ -3,6 +3,7 @@
 use ccworld::events::EventLine;
 use ccworld::model::fleet::Fleet;
 use ccworld::model::types::Context;
+use ccworld::ui::hud::KEYS_HINT;
 use ccworld::ui::text::detail_lines;
 
 use super::fleet::{START, ev, file, fleet, snap};
@@ -223,4 +224,17 @@ fn the_hooks_hint_follows_this_sessions_own_events() {
         vec![ev("a", START + 5, "UserPromptSubmit")],
     ));
     assert!(!two(&f, "a").contains(hint));
+}
+
+/// The bottom border names the settings key with the others, and the grid is wide enough for the
+/// whole hint.
+#[test]
+fn the_bottom_border_names_the_settings_key_and_cuts_nothing() {
+    let bottom = row_text(&draw(&view_of(vec![]), None, &[]), ROWS - 1);
+    assert!(
+        bottom.contains(" · o keeper · s settings · q quit "),
+        "{bottom}"
+    );
+    assert!(bottom.contains(&format!("─ {KEYS_HINT} ─")), "{bottom}");
+    assert!(!bottom.contains('…'), "{bottom}");
 }

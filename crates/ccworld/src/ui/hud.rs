@@ -29,7 +29,7 @@ pub struct Hud<'a> {
 
 /// The keys, shown centred on the panel's bottom border.
 pub const KEYS_HINT: &str =
-    "hjkl move · Tab next · Enter go · r rename · L lighthouse · o keeper · q quit";
+    "hjkl move · Tab next · Enter go · r rename · L lighthouse · o keeper · s settings · q quit";
 /// Fewest columns a notice needs; with fewer left it is dropped, not squeezed.
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
