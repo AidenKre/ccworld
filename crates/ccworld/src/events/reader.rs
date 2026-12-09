@@ -5,12 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Metadata};
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use super::{EventLine, MAX_LINE, decode, rotated_name, valid_session_id};
+use crate::debug::{self, Level};
 use crate::jsonl::Tail;
+use crate::jsonl::trace::{bad_line, read_result};
 
 /// The directory is listed at most once per this many milliseconds.
 pub const DISCOVER_MS: u64 = 1_000;
@@ -26,6 +28,8 @@ pub const READ_CAP: u64 = 4 * 1024 * 1024;
 struct Followed {
     tail: Tail,
     mtime_ms: u64,
+    /// The kind of the read error the last poll met, so it is told to the log once.
+    failing: Option<ErrorKind>,
 }
 
 /// Follows every `<id>.jsonl` in one directory and hands out the new events.
@@ -76,16 +80,24 @@ impl EventReader {
                 continue;
             }
             // An unreadable file is tried again at the next poll.
-            let Ok(lines) = followed.tail.read_lines(READ_CAP) else {
+            let read = followed.tail.read_lines(READ_CAP);
+            read_result("events", followed.tail.path(), &mut followed.failing, &read);
+            let Ok(lines) = read else {
                 continue;
             };
-            for line in lines {
-                let Some(mut event) = parse(&line) else {
+            let first = followed
+                .tail
+                .lines_read()
+                .saturating_sub(lines.len() as u64);
+            for (n, line) in (first + 1..).zip(lines) {
+                let event = parse(&line);
+                let kind = event_problem(&line, event.as_ref(), id);
+                if let Some(kind) = kind.filter(|_| debug::enabled(Level::Warn)) {
+                    bad_line("events", followed.tail.path(), n, kind);
+                }
+                let Some(mut event) = event.filter(|_| kind.is_none()) else {
                     continue;
                 };
-                if event.session_id != *id {
-                    continue;
-                }
                 event.seq = self.seq;
                 self.seq += 1;
                 out.push(event);
@@ -139,7 +151,14 @@ impl EventReader {
                 Tail::new(path)
             };
             let tail = tail.rotated_to(self.dir.join(rotated_name(&id)));
-            self.tails.insert(id, Followed { tail, mtime_ms });
+            self.tails.insert(
+                id,
+                Followed {
+                    tail,
+                    mtime_ms,
+                    failing: None,
+                },
+            );
         }
         // A readdir racing the hook's rename may list neither name, and a file between its
         // rename to `.1` and the next create has only the `.1`. Either way the tail must stay to
@@ -158,6 +177,18 @@ fn parse(line: &str) -> Option<EventLine> {
         return None;
     }
     decode(line)
+}
+
+/// What is wrong with an event file's `line`, which decoded to `event` (or did not): too long,
+/// not an event, or the event of another session than the file's `id`.
+fn event_problem(line: &str, event: Option<&EventLine>, id: &str) -> Option<&'static str> {
+    match event {
+        None if line.trim().is_empty() => None,
+        None if line.len() >= MAX_LINE => Some("too_long"),
+        None => Some("undecodable"),
+        Some(e) if e.session_id != id => Some("other_session"),
+        Some(_) => None,
+    }
 }
 
 /// The modification time of `meta` in ms since the epoch; 0 when unknown.

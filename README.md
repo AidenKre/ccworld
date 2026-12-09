@@ -84,6 +84,29 @@ The log is kept on your machine only, in `~/.local/state/ccworld/debug/` (under 
 
 What is in it: when ccworld started and stopped and why, the version, window size and directories, and panics with their message (cut to 200 characters, as a panic message can quote what the program was handling) and backtrace. What is never in it: what you typed, prompts, replies, tool input or output, or the names you gave sessions. Session ids are cut to 8 characters, paths show `~` for your home directory, and files are named by a short hash. Check a log before you share it all the same.
 
+The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace` adds the rest):
+
+| Area and event | Level | Fields |
+|---|---|---|
+| `app` `resize` | info | `cols`, `rows` |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
+| `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
+| `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |
+| `sessions` `poll` | trace | `sessions`, `alive`, `events`, `transcripts` (counts) |
+| `app` `frame_overrun` | debug | a frame over 10 ms: `total_us` and the time of each phase (`poll_us`, `notify_us`, `compose_us`, `present_us`) |
+| `layout` `slot` | debug | `id`, `from`, `to` (`area/number` or `none`) |
+| `cold` `band` | debug | `id`, `from` (`warm`, `freezing`, `cold`, or `new`), `to`, `amount` (0 to 256) |
+| `keeper` `open` | info | `folder` (the folder's name only), `safe` |
+| `keeper` `answer` | info or warn | `outcome` (`opened`, `focused`, `not_opened`, `lost`), `reason` (a kind such as `unsupported`, `failed`; never its words) |
+| `transcript` `read_failed` | warn | `file` (8 hex digits of a hash of the path), `kind` (an I/O error kind such as `PermissionDenied`); written once for a file that stays unreadable |
+| `transcript` `bad_line` | warn | `file`, `line`, `kind` (`not_an_object` or `no_type`); the line itself is never written |
+| `events` `read_failed`, `bad_line` | warn | as for transcripts; a line's `kind` is `undecodable`, `too_long` or `other_session` |
+
+`line` counts the lines ccworld has read from the file since it began on it (a transcript is read from its last 2 MiB), so it is a place in what was read, not always the file's own line number.
+
+The hook runs in Claude Code's process, not ccworld's, and never has a log; problems with the event files are written by ccworld when it reads them.
+
 `ccworld debug path` prints where the log is and which file is newest. `ccworld debug tail [N]` prints the last N lines (default 50) in a readable form, with control characters shown as `?`.
 
 ## The keeper
