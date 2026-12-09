@@ -9,6 +9,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use ccworld_term::{OpenArgs, Terminal, find_program};
@@ -20,6 +21,7 @@ use crate::app::state::{App, AppParts};
 use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
+use crate::claude::settings_gen::rules::rule_file;
 use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
@@ -252,12 +254,16 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     let profile = prefs.prefs().keeper;
     // Looked for before the files are written: a directory made only now holds no approval,
     // and looking for its rule file would climb into whatever holds it.
-    let saved_in = Some(profile.directory.clone()).filter(|d| d.is_dir());
+    // A profile with a command is left as it is: nothing of ccworld is written there or read.
+    let own_command = profile.command.is_some();
+    let saved_in = Some(profile.directory.clone()).filter(|d| !own_command && d.is_dir());
     let state_dir = paths.state_dir.clone();
     let names = NamesFile::load(paths.names_file());
     // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
     // and gives the reason.
-    install(&profile, &paths, ctx.uid).ok();
+    if !own_command {
+        install(&profile, &paths, ctx.uid).ok();
+    }
     let launcher = Launcher {
         paths: paths.clone(),
         env: ctx.env.clone(),
@@ -266,6 +272,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         exe: ctx.exe.clone(),
         open_tab: ccworld_term::open_or_focus,
         focus_tab: ccworld_term::focus_marked,
+        command_start: Arc::default(),
     };
     let tokens = Worker::new(paths.clone(), ctx.uid, date.clone()).start();
     let app = App::new(AppParts {
@@ -299,7 +306,14 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
     app.finish_tokens();
-    quit(&state_dir, std::process::id());
+    // A command may have been named since the approval was cleared; its directory is not opened.
+    let keeper = app.prefs().keeper;
+    let spare: Vec<PathBuf> = keeper
+        .command
+        .iter()
+        .map(|_| rule_file(&keeper.directory))
+        .collect();
+    quit(&state_dir, std::process::id(), &spare);
     // Before a signal ends the process, which would lose what is still queued.
     debug_cmd::end(debug_log, &debug_cmd::quit_reason(&result, signalled));
     match result {

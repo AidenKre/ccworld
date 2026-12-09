@@ -63,6 +63,16 @@ impl TempDir {
     }
 }
 
+/// The text of `path`, read whole: tests may, the program may not (`tests/architecture.rs`).
+pub fn read(path: impl AsRef<Path>) -> std::io::Result<String> {
+    fs::read_to_string(path)
+}
+
+/// The bytes of `path`, read whole.
+pub fn read_bytes(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
+    fs::read(path)
+}
+
 /// A process id that existed and was reaped.
 ///
 /// # Panics

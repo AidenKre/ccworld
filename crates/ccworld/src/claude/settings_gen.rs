@@ -61,6 +61,11 @@ pub struct Profile {
     /// A file whose first line is the id of a session of the user's own that is the keeper
     /// while it is alive (docs/decisions/0060). Nothing of the launch applies to it.
     pub session_file: Option<PathBuf>,
+    /// A program and its arguments that the keeper key runs, as they are, in place of starting
+    /// `claude` (docs/decisions/0061). Nothing of the launch applies to it, `safety` included.
+    /// `None` only when the settings have no `command` at all; one that cannot be used is
+    /// `Some(Err(why))`, and the key then refuses instead of launching anything.
+    pub command: Option<Result<Vec<String>, String>>,
 }
 
 impl Profile {
@@ -74,6 +79,7 @@ impl Profile {
             safety: true,
             notes: None,
             session_file: None,
+            command: None,
         }
     }
 }

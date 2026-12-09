@@ -5,6 +5,7 @@
 //!
 //! Must not know: file formats.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -176,6 +177,34 @@ pub fn run_with_deadline(
         status: status.code(),
         stdout,
     })
+}
+
+/// Starts `program` with `args` in `directory` and `env` alone, and returns at once. It has no
+/// standard input and discards its output, so nothing of it reaches the terminal, and it leads a
+/// process group of its own, so a signal sent to ccworld's does not reach it. A thread reaps it
+/// when it ends. `Err` when it cannot be started. No shell is involved: each argument is passed
+/// as it is.
+pub fn spawn_detached(
+    program: &Path,
+    args: &[String],
+    directory: &Path,
+    env: &BTreeMap<String, String>,
+) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(directory)
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    thread::spawn(move || {
+        child.wait().ok();
+    });
+    Ok(())
 }
 
 /// Waits for `child` to exit, polling every [`POLL`]; at `end` kills and reaps it and fails

@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use ccworld_term::{TabProgram, TabRequest};
@@ -39,6 +40,8 @@ pub struct Launcher {
     pub open_tab: TabFn,
     /// Focuses the tab of a keeper that runs outside ccworld.
     pub focus_tab: FocusFn,
+    /// When a profile command was last started, shared by every press this launcher answers.
+    pub command_start: Arc<Mutex<Option<u64>>>,
 }
 
 impl Launcher {
@@ -56,6 +59,7 @@ impl Launcher {
                 exe: &own.exe,
                 open_tab: &own.open_tab,
                 focus_tab: &own.focus_tab,
+                command_start: &own.command_start,
             };
             // Nobody listening means ccworld is quitting.
             send.send(keeper.open_or_focus(&profile, now_ms)).ok();
