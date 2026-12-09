@@ -138,6 +138,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
                 usage_share_pct: Some(8),
                 hooks_seen: true,
                 compaction: None,
+                cache: None,
             }
         })
         .collect();

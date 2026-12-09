@@ -349,9 +349,9 @@ impl SeaGrid {
     }
 }
 
-/// Whether the grid of `view` takes the world point for open water: the point itself and the
-/// centre of the cell nearest it are clear for a hull. Equal to `SeaGrid::for_view(view).open`
-/// for a point on the grid, without building the grid.
+/// Whether a hull can lie at the world point in `view`: the point itself and the centre of the
+/// cell of the view's grid nearest it are both clear. It implies `SeaGrid::for_view(view).open`
+/// for a point on the grid, and is stricter by the first condition, without building the grid.
 pub fn open_at(view: &View, x: Fx, y: Fx) -> bool {
     let y0 = view.to_world(0, view.hz + 2).1;
     let near = |v: Fx| (v + CELL / 2).div_euclid(CELL);

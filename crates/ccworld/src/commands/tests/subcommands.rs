@@ -355,6 +355,98 @@ fn bench_live_failure_is_reported_on_stderr() {
     assert!(done.err.contains("live bench failed"), "{}", done.err);
 }
 
+const SAVED: &str = concat!(
+    r#"{"v":1,"ts":1699999999000,"session":"a","#,
+    r#""five_hour":{"pct":61,"resets_at":1000},"seven_day":{"pct":5,"resets_at":2000}}"#
+);
+
+#[test]
+fn usage_prints_the_saved_snapshot_as_one_line_and_exits_0() {
+    let w = World::new();
+    w.dir.write(".local/state/ccworld/statusline/a.json", SAVED);
+    let done = run(&w, "", &["usage", "--json"]);
+    assert_eq!((done.code, done.err.as_str()), (0, ""));
+    assert_eq!(
+        done.out,
+        concat!(
+            r#"{"five_hour":{"used_percentage":61,"resets_at":1000},"#,
+            r#""seven_day":{"used_percentage":5,"resets_at":2000},"age_ms":1000}"#,
+            "\n"
+        )
+    );
+}
+
+#[test]
+fn usage_reads_what_the_statusline_command_saved() {
+    let w = World::new();
+    run(&w, USAGE_JSON, &["statusline"]);
+    let done = run(&w, "", &["usage", "--json"]);
+    assert_eq!(done.code, 0);
+    assert_eq!(
+        done.out,
+        "{\"five_hour\":{\"used_percentage\":61,\"resets_at\":1000},\"age_ms\":0}\n"
+    );
+}
+
+#[test]
+fn usage_without_a_state_directory_prints_an_empty_object_and_makes_none() {
+    let w = World::new();
+    let done = run(&w, "", &["usage", "--json"]);
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "{}\n", "")
+    );
+    assert!(!w.state().exists());
+}
+
+#[test]
+fn usage_without_saved_snapshots_prints_an_empty_object() {
+    let w = World::new();
+    fs::create_dir_all(w.state().join("statusline")).unwrap();
+    fs::set_permissions(w.state(), fs::Permissions::from_mode(0o700)).unwrap();
+    let done = run(&w, "", &["usage", "--json"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "{}\n"));
+}
+
+#[test]
+fn usage_without_home_prints_an_empty_object() {
+    let w = World::new();
+    let done = run_with(
+        BTreeMap::new(),
+        w.uid,
+        &mut io::empty(),
+        false,
+        &no_terminal,
+        &["usage", "--json"],
+    );
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (0, "{}\n", "")
+    );
+}
+
+#[test]
+fn usage_will_not_read_a_state_directory_others_can_read() {
+    let w = World::new();
+    w.dir.write(".local/state/ccworld/statusline/a.json", SAVED);
+    fs::set_permissions(w.state(), fs::Permissions::from_mode(0o755)).unwrap();
+    let done = run(&w, "", &["usage", "--json"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "{}\n"));
+    // One line, so a polling script can tell a refusal from no data.
+    assert_eq!(
+        done.err,
+        "ccworld: state directory is not private to you; plan usage not read\n"
+    );
+}
+
+#[test]
+fn usage_without_json_is_a_usage_error() {
+    let w = World::new();
+    let done = run(&w, "", &["usage"]);
+    assert_eq!((done.code, done.out.as_str()), (2, ""));
+    assert!(done.err.contains("usage: ccworld"), "{}", done.err);
+}
+
 #[test]
 fn status_keeps_a_byte_and_turns_anything_else_into_1() {
     assert_eq!((status(0), status(3), status(255)), (0, 3, 255));

@@ -19,20 +19,24 @@ All three are 0 at 136 x 40 and never negative. A fishing slot left of the islan
 `ex / 2` and one right of it right by as much; a fishing slot of the north row (`ROWS[0]`)
 moves up by `ey_up / 2`, one of the south row (`ROWS[3]`) down by `ey_down / 2`, and the middle
 rows do not move vertically. Berths and the anchorage never move. Land is avoided by
-shortening, not by a second rule for where slots may lie: `fishing_slots(&View)` tries the whole
-move first, then fifteen sixteenths, and so on, and takes the first position where
-`route::open_at` says a hull is on open water (the point and the centre of the grid cell
-nearest it are clear, which is what `SeaGrid::open` answers, tested equal). At 136 x 40 the
-move is nothing and the slots are the old ones. A sweep of every width from 136 to 420 and
-every fourth height from 40 to 130, and the nine sizes where the whole move had landed a slot
-on an islet or the skerry at (-60, 60), checks every slot against open water and the picture.
-`Layout` makes the slots once per view. A `Slot` keeps its number,
-mirror, label side and a new `row` field, the world y of its row in `ROWS`, which the spread
-does not change: `Placed::berth` and so the walk keys' grid use the row, never the moved y, so
-the north and south rows stay one line of ships for `h` `j` `k` `l`. `Layout` holds the spread
-and gives each ship the slot of its number with the spread applied; `Harbour::resize` sets it
-and tells `Motion`, which snaps ships again once the layout has given them their new slots, so
-a resize sails nobody even though every fishing slot moved.
+shortening, not by a second rule for where slots may lie. The slots of one side and row (two
+columns) make the same move, so they stay as far apart as at 136 x 40, and `fishing_slots(&View)`
+tries the whole move for the group first, then fifteen sixteenths, and so on, and takes the first
+at which every slot of the group is on open water by `route::open_at` (the point and the centre of
+the nearest grid cell are both clear; it implies `SeaGrid::open` and is stricter by the point
+itself, which a test checks). Cutting slots one by one let the two south-east ships come within
+22 units at about 193 x 47, so the group is cut together. At 136 x 40 the move is nothing and the
+slots are the old ones. A sweep of every width from 136 to 420 and every fourth height from 40 to
+130 (every height would take about four times as long, and the sizes where a move was cut or
+crowded are listed one by one besides) checks every slot against open water, the picture, and a
+gap of at least the least gap at 136 x 40. A `Slot` keeps its number, mirror, label side and a
+new `row` field, the world y of its row in `ROWS`, which the spread does not change:
+`Placed::berth` and so the walk keys' grid use the row, never the moved y, so the north and
+south rows stay one line of ships for `h` `j` `k` `l`. `Layout` holds the fishing slots of the
+view it was given, made once per view (`set_view`), and gives each ship the slot of its number
+and `last_slot` for a ship with none; `Harbour::resize` sets the view and tells `Motion`, which
+snaps ships again once the layout has given them their new slots, so a resize sails nobody
+even though every fishing slot moved.
 
 ## Alternatives
 

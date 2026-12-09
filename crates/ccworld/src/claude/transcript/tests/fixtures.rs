@@ -18,6 +18,7 @@ fn old_fixture() {
         last_unblock_ms: Some(ms(1)),
         last_turn_end_ms: Some(ms(3)),
         last_line_ms: Some(ms(3)),
+        last_user_ms: Some(ms(1)),
         ..TranscriptFacts::default()
     };
     assert_eq!(run(&lines, ms(60)), expected);
@@ -78,6 +79,15 @@ fn current_fixture() {
         }),
         auto_compact_pre_tokens: Some(150_000),
         last_compact: Some((ms(6), Some(150_000))),
+        // The compaction summary at 7 sends no request: the clock stays at the tool result at 4.
+        last_user_ms: Some(ms(4)),
+        last_request: Some(crate::claude::transcript::cache::Request {
+            sent_ms: ms(4),
+            reply_ms: ms(5),
+            tokens: 20_000,
+            before_ms: ms(4),
+        }),
+        cache_life_ms: None,
     };
     assert_eq!(run(&lines, ms(60)), expected);
 }
@@ -108,6 +118,7 @@ fn damaged_fixture() {
         model: Some("claude-d".into()),
         last_unblock_ms: Some(ms(7)),
         last_line_ms: Some(ms(9)),
+        last_user_ms: Some(ms(7)),
         ..TranscriptFacts::default()
     };
     assert_eq!(run(&lines, ms(60)), expected);

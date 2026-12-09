@@ -3,7 +3,6 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Usage, UsageWindow};
 use crate::ui::labels::{COVERED, MIN_COLS, MIN_ROWS};
-use std::path::PathBuf;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 
@@ -11,7 +10,7 @@ fn session(name: &str, activity: Activity) -> Session {
     Session {
         id: "s1".into(),
         pid: 1,
-        cwd: PathBuf::from("x"),
+        cwd: "x".into(),
         name: name.into(),
         activity,
         model: Some("opus".into()),
@@ -24,6 +23,7 @@ fn session(name: &str, activity: Activity) -> Session {
         usage_share_pct: Some(12),
         hooks_seen: true,
         compaction: None,
+        cache: None,
     }
 }
 

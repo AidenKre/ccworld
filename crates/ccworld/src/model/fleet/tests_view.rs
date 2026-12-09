@@ -349,3 +349,28 @@ fn a_tie_drops_the_ship_started_first() {
     let v = f.view(START);
     assert_eq!(hidden(&v), ["zeta"]);
 }
+
+#[test]
+fn the_cache_clock_needs_both_the_last_request_and_a_known_life() {
+    use crate::claude::transcript::cache::Request;
+    let request = Request {
+        sent_ms: 1_000,
+        reply_ms: 4_000,
+        tokens: 158_000,
+        before_ms: 1_000,
+    };
+    let mut facts = TranscriptFacts {
+        last_request: Some(request),
+        ..TranscriptFacts::default()
+    };
+    assert_eq!(cache_clock(&facts), None);
+    facts.cache_life_ms = Some(300_000);
+    let clock = CacheClock {
+        sent_ms: 1_000,
+        lifetime_ms: 300_000,
+        tokens: 158_000,
+    };
+    assert_eq!(cache_clock(&facts), Some(clock));
+    facts.last_request = None;
+    assert_eq!(cache_clock(&facts), None);
+}

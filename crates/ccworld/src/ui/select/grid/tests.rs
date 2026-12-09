@@ -235,8 +235,10 @@ fn a_selected_ship_with_no_slot_reaches_every_ship() {
     for &filling in &fillings() {
         let h = harbour(&scene, filling);
         // Where the composer says such a ship stands: the last slot of its area.
+        let mut layout = crate::world::layout::Layout::new();
+        layout.set_view(scene.view());
         for area in [Area::Pier, Area::Anchorage, Area::Fishing] {
-            let slot = crate::world::layout::last_slot(area, scene.view());
+            let slot = layout.last_slot(area);
             let (x, y) = scene.view().to_screen(slot.x, slot.y);
             let ghost = ("ghost".to_string(), x, y);
             let got = h.reached(on(&Some("ghost".to_string())), Some(&ghost));
