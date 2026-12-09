@@ -1,6 +1,7 @@
 //! Tests of the selection marker's blink, shape, place and reserved cells.
 
 use super::*;
+use crate::ui::labels::{MIN_COLS, MIN_ROWS};
 
 const SEA: Rgb = Rgb::new(10, 22, 40);
 
@@ -192,7 +193,7 @@ fn the_brackets_never_leave_the_rows_they_are_held_between() {
 #[test]
 fn the_reserved_cells_are_the_ones_the_bars_and_their_edge_touch() {
     let m = marker();
-    let cells = m.cells((2, 4));
+    let cells = m.cells((2, 4), (136, 40));
     // Top left bar spans x 35..=42 and y 56..=59: columns 17 to 21, rows 14 to 14.
     for at in [(17, 14), (21, 14)] {
         assert!(cells.contains(&at), "{at:?} in {cells:?}");
@@ -205,7 +206,7 @@ fn the_reserved_cells_are_the_ones_the_bars_and_their_edge_touch() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), cells.len(), "each cell once");
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     m.reserve(&mut grid, (2, 4));
     assert_eq!(grid.cells().len(), cells.len());
     assert!(
@@ -218,8 +219,8 @@ fn the_reserved_cells_are_the_ones_the_bars_and_their_edge_touch() {
 #[test]
 fn reserving_keeps_the_text_already_on_the_grid() {
     let m = marker();
-    let mut grid = TextGrid::new(COLS, ROWS);
-    let (col, row) = m.cells((2, 4))[0];
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let (col, row) = m.cells((2, 4), (136, 40))[0];
     grid.put(
         col,
         row,

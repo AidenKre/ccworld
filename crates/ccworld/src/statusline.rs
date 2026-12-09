@@ -169,6 +169,35 @@ pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
     best.map(|s| (s.usage, s.ts_ms))
 }
 
+/// The object `usage --json` prints, as one line without its newline: the windows of
+/// [`latest_usage`] in `dir` that have one (`five_hour`, `seven_day`, each with
+/// `used_percentage` and `resets_at`) and `age_ms`, how long before `now_ms` the snapshot was
+/// taken. `{}` when no snapshot is saved or none has a window: there is then nothing to act on.
+///
+/// Reads only. The windows are as saved, even one whose reset time has passed; the age and the
+/// reset time let the reader judge that.
+pub fn usage_report(dir: &Path, now_ms: u64) -> String {
+    let member = |key: &str, value: Value| (key.to_string(), value);
+    let window = |key: &str, w: &Option<UsageWindow>| {
+        w.as_ref().map(|w| {
+            let fields = vec![
+                member("used_percentage", u64::from(w.used_pct).into()),
+                member("resets_at", w.resets_at_s.into()),
+            ];
+            member(key, Value::Object(fields))
+        })
+    };
+    let mut members = Vec::new();
+    if let Some((usage, ts_ms)) = latest_usage(dir) {
+        members.extend(window("five_hour", &usage.five_hour));
+        members.extend(window("seven_day", &usage.seven_day));
+        if !members.is_empty() {
+            members.push(member("age_ms", now_ms.saturating_sub(ts_ms).into()));
+        }
+    }
+    Value::Object(members).to_compact()
+}
+
 /// Saves the usage in `stdin`, then runs the user's status line command on the same input and
 /// writes its output to `out`. Returns the command's exit code.
 ///
@@ -221,3 +250,5 @@ fn run_with(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod usage_tests;

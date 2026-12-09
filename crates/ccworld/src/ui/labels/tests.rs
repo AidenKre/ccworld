@@ -29,7 +29,7 @@ fn text_at(g: &TextGrid, col: u16, row: u16, len: u16) -> String {
 
 #[test]
 fn put_writes_chars_with_tones_and_returns_the_next_column() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let segs = vec![
         ("ab".to_string(), Tone::Bright),
         ("c".to_string(), Tone::Dim),
@@ -39,12 +39,12 @@ fn put_writes_chars_with_tones_and_returns_the_next_column() {
     assert_eq!(g.get(4, 2), Some(('b', Tone::Bright)));
     assert_eq!(g.get(5, 2), Some(('c', Tone::Dim)));
     assert_eq!(g.get(6, 2), None);
-    assert_eq!((g.cols(), g.rows()), (COLS, ROWS));
+    assert_eq!((g.cols(), g.rows()), (MIN_COLS, MIN_ROWS));
 }
 
 #[test]
 fn put_clips_at_the_last_column() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     assert_eq!(g.put(135, 1, &seg("a")), 136);
     assert_eq!(text_at(&g, 135, 1, 1), "a");
     assert_eq!(g.put(134, 2, &seg("abc")), 136);
@@ -57,21 +57,21 @@ fn put_clips_at_the_last_column() {
 
 #[test]
 fn put_ignores_rows_outside_the_grid() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     assert_eq!(g.put(0, 40, &seg("ab")), 2);
     assert_eq!(g.cells(), vec![]);
 }
 
 #[test]
 fn a_letter_with_a_ring_is_one_cell() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     assert_eq!(g.put(0, 1, &seg("å")), 1);
     assert_eq!(g.get(0, 1), Some(('å', Tone::Bright)));
 }
 
 #[test]
 fn a_wide_char_takes_two_cells() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     assert_eq!(g.put(0, 1, &seg("a漢b")), 4);
     assert_eq!(g.get(1, 1), Some(('漢', Tone::Bright)));
     assert_eq!(g.get(2, 1), Some((COVERED, Tone::Bright)));
@@ -80,7 +80,7 @@ fn a_wide_char_takes_two_cells() {
 
 #[test]
 fn a_wide_char_is_never_split_at_the_edge() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     assert_eq!(g.put(134, 1, &seg("漢")), 136);
     assert_eq!(g.get(134, 1), Some(('漢', Tone::Bright)));
     assert_eq!(g.get(135, 1), Some((COVERED, Tone::Bright)));
@@ -91,7 +91,7 @@ fn a_wide_char_is_never_split_at_the_edge() {
 
 #[test]
 fn overwriting_half_of_a_wide_pair_blanks_the_other_half() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(4, 1, &seg("漢"));
     g.put(5, 1, &seg("x"));
     assert_eq!(g.get(4, 1), Some((' ', Tone::Text)));
@@ -104,7 +104,7 @@ fn overwriting_half_of_a_wide_pair_blanks_the_other_half() {
 
 #[test]
 fn is_free_checks_every_cell_of_the_span() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(10, 5, &seg("ab"));
     assert!(g.is_free(8, 5, 2));
     assert!(!g.is_free(8, 5, 3));
@@ -133,7 +133,7 @@ fn cells_lists_occupied_cells_row_major() {
 
 #[test]
 fn a_single_label_lands_below_its_hull() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = all(place_labels(
         &mut g,
         &[below(40, 80)],
@@ -143,7 +143,7 @@ fn a_single_label_lands_below_its_hull() {
     ));
     assert_eq!(at, vec![(21, 21)]);
     assert_eq!(text_at(&g, 21, 21, 4), "ship");
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = all(place_labels(
         &mut g,
         &[below(40, 80)],
@@ -157,7 +157,7 @@ fn a_single_label_lands_below_its_hull() {
 
 #[test]
 fn a_label_marked_above_goes_above_the_ship() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let b = LabelBox {
         above: true,
         top: 80,
@@ -169,7 +169,7 @@ fn a_label_marked_above_goes_above_the_ship() {
 
 #[test]
 fn colliding_labels_move_to_the_next_free_rows() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let boxes = [below(40, 80); 4];
     let labels = vec![seg("one"), seg("two"), seg("six"), seg("ten")];
     let at = all(place_labels(&mut g, &boxes, &labels, (2, 4), None));
@@ -179,7 +179,7 @@ fn colliding_labels_move_to_the_next_free_rows() {
 
 #[test]
 fn a_partly_overlapping_span_counts_as_a_collision() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let boxes = [below(40, 80), below(44, 80)];
     let at = all(place_labels(
         &mut g,
@@ -193,12 +193,12 @@ fn a_partly_overlapping_span_counts_as_a_collision() {
 
 #[test]
 fn rows_stay_between_1_and_36() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let low = [below(0, 4000); 3];
     let labels = vec![seg("a"), seg("b"), seg("c")];
     let at = all(place_labels(&mut g, &low, &labels, (2, 4), None));
     assert_eq!(at, vec![(1, 36), (1, 35), (1, 34)]);
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let high = LabelBox {
         above: true,
         top: -50,
@@ -210,7 +210,7 @@ fn rows_stay_between_1_and_36() {
 
 #[test]
 fn labels_that_only_touch_are_moved_apart() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let boxes = [below(40, 80), below(48, 80)];
     let at = all(place_labels(
         &mut g,
@@ -220,7 +220,7 @@ fn labels_that_only_touch_are_moved_apart() {
         None,
     ));
     assert_eq!(at, vec![(21, 21), (25, 22)]);
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = all(place_labels(
         &mut g,
         &[below(40, 80), below(52, 80)],
@@ -233,7 +233,7 @@ fn labels_that_only_touch_are_moved_apart() {
 
 #[test]
 fn with_no_free_row_a_label_shrinks_to_its_name_then_is_left_out() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     // A wall at column 40 across every row a label near row 21 may use.
     for r in 18..=24 {
         g.put(40, r, &seg("|"));
@@ -255,7 +255,7 @@ fn with_no_free_row_a_label_shrinks_to_its_name_then_is_left_out() {
 
 #[test]
 fn the_kept_label_goes_first_and_is_never_left_out() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let boxes = [below(40, 80); 8];
     let labels: Vec<Vec<Seg>> = (0..8).map(|i| seg(&format!("s{i}"))).collect();
     let at = place_labels(&mut g, &boxes, &labels, (2, 4), Some(7));
@@ -268,7 +268,7 @@ fn the_kept_label_goes_first_and_is_never_left_out() {
         "the eighth of eight has no row"
     );
     // A kept label with no free row overwrites the one beside its hull.
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(0, 21, &[("x".repeat(100), Tone::Dim)]);
     for r in [22, 20, 23, 19, 24, 18] {
         g.put(0, r, &[("x".repeat(100), Tone::Dim)]);
@@ -280,7 +280,7 @@ fn the_kept_label_goes_first_and_is_never_left_out() {
 
 #[test]
 fn blocked_then_errored_labels_are_placed_right_after_the_kept_one() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let boxes = [below(40, 80); 8];
     let labels: Vec<Vec<Seg>> = (0..8)
         .map(|i| {
@@ -302,7 +302,7 @@ fn blocked_then_errored_labels_are_placed_right_after_the_kept_one() {
 
 #[test]
 fn a_keep_past_the_last_label_keeps_nothing() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(0, 21, &[("x".repeat(100), Tone::Dim)]);
     for r in [22, 20, 23, 19, 24, 18] {
         g.put(0, r, &[("x".repeat(100), Tone::Dim)]);
@@ -339,7 +339,7 @@ fn random_fleets_never_overlap_each_other_or_the_top_bar() {
             })
             .collect();
         let keep = usize::try_from(lcg(&mut state)).unwrap_or(0) % n;
-        let mut g = TextGrid::new(COLS, ROWS);
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
         g.put(0, 0, &[("top bar".to_string(), Tone::Text)]);
         let at = place_labels(&mut g, &boxes, &labels, cell, Some(keep));
         assert!(at[keep].is_some(), "round {round}: the kept label is drawn");
@@ -370,7 +370,7 @@ fn random_fleets_never_overlap_each_other_or_the_top_bar() {
 
 #[test]
 fn labels_shift_left_near_the_right_edge_and_stop_at_column_0() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = all(place_labels(
         &mut g,
         &[below(1000, 40)],
@@ -401,7 +401,7 @@ fn labels_shift_left_near_the_right_edge_and_stop_at_column_0() {
 
 #[test]
 fn a_wide_label_is_measured_in_cells() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = all(place_labels(
         &mut g,
         &[below(1000, 40)],
@@ -415,7 +415,7 @@ fn a_wide_label_is_measured_in_cells() {
 
 #[test]
 fn extra_boxes_or_labels_are_ignored() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = all(place_labels(
         &mut g,
         &[below(0, 0)],
@@ -436,7 +436,7 @@ fn extra_boxes_or_labels_are_ignored() {
 
 #[test]
 fn a_reserved_cell_draws_nothing_and_is_never_written_over() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.reserve(19, 10);
     assert_eq!(g.get(19, 10), Some((RESERVED, Tone::Dim)));
     assert!(!g.is_free(19, 10, 1));
@@ -449,19 +449,19 @@ fn a_reserved_cell_draws_nothing_and_is_never_written_over() {
 
 #[test]
 fn reserving_a_cell_that_holds_text_leaves_the_text() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(5, 3, &seg("hi"));
     g.reserve(5, 3);
-    g.reserve(COLS, 3);
-    g.reserve(0, ROWS);
+    g.reserve(MIN_COLS, 3);
+    g.reserve(0, MIN_ROWS);
     assert_eq!(text_at(&g, 5, 3, 2), "hi");
     assert_eq!(g.cells().len(), 2);
-    assert_eq!(g.get(COLS, 3), None);
+    assert_eq!(g.get(MIN_COLS, 3), None);
 }
 
 #[test]
 fn a_wide_char_beside_a_reserved_cell_is_not_split() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.reserve(11, 4);
     let end = g.put(10, 4, &[("\u{4e2d}".to_string(), Tone::Bright)]);
     assert_eq!(end, 11);
@@ -472,16 +472,16 @@ fn a_wide_char_beside_a_reserved_cell_is_not_split() {
 
 #[test]
 fn get_past_the_last_column_does_not_read_the_next_row() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(0, 1, &seg("x"));
     assert_eq!(g.get(0, 1), Some(('x', Tone::Bright)));
-    assert_eq!(g.get(COLS, 0), None);
-    assert_eq!(g.get(0, ROWS), None);
+    assert_eq!(g.get(MIN_COLS, 0), None);
+    assert_eq!(g.get(0, MIN_ROWS), None);
 }
 
 #[test]
 fn overwriting_a_narrow_char_leaves_the_next_cell_untouched() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.put(4, 1, &seg("ab"));
     g.put(4, 1, &seg("x"));
     assert_eq!(g.get(4, 1), Some(('x', Tone::Bright)));

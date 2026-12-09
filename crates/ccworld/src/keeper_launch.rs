@@ -14,9 +14,11 @@ use std::path::Path;
 use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
 
 use crate::claude::compact::read_settings;
+use crate::claude::sessions::read_sessions;
 use crate::claude::settings_gen::run_record::prepare;
 use crate::claude::settings_gen::{Profile, generate};
 use crate::hook;
+use crate::keeper_adopt;
 use crate::keeper_profile::{SHIPPED_INSTRUCTIONS, builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
@@ -26,7 +28,7 @@ mod launcher;
 #[cfg(test)]
 mod tests;
 
-pub use launcher::{Launcher, TabFn};
+pub use launcher::{FocusFn, Launcher, TabFn};
 
 /// The user variable that marks the keeper's tab, which also names its launch record in the
 /// state directory.
@@ -79,6 +81,10 @@ pub type OpenTab<'a> = &'a dyn Fn(
     &mut dyn FnMut() -> Result<TabProgram, String>,
 ) -> Result<Outcome, Reason>;
 
+/// Focuses the tab that carries the mark and does nothing else;
+/// [`ccworld_term::focus_marked`] is the real one.
+pub type FocusTab<'a> = &'a dyn Fn(&TabRequest) -> Result<Outcome, Reason>;
+
 /// What opening the keeper needs from the running ccworld.
 pub struct Keeper<'a> {
     /// ccworld's directories.
@@ -93,11 +99,18 @@ pub struct Keeper<'a> {
     pub exe: &'a Path,
     /// Focuses or opens the tab.
     pub open_tab: OpenTab<'a>,
+    /// Focuses the tab of a keeper that runs outside ccworld.
+    pub focus_tab: FocusTab<'a>,
 }
 
 impl Keeper<'_> {
     /// Focuses the keeper's tab if its session is alive, else starts `claude` as `profile`
     /// says in a new one.
+    ///
+    /// A profile whose `session_file` names a live session (docs/decisions/0060) is the
+    /// exception: that keeper runs outside ccworld, so only the tab that carries the mark is
+    /// focused, with a plain refusal when none does, and nothing is started, written or read
+    /// but the file and the session directory.
     ///
     /// A launch first removes a saved approval this ccworld run has not cleared; with safety
     /// on, nothing is launched if that fails. Focusing does none of this, so a profile changed
@@ -109,15 +122,38 @@ impl Keeper<'_> {
     /// [`builtin_profile`].
     pub fn open_or_focus(&self, profile: &Profile, now_ms: u64) -> Result<Outcome, Reason> {
         let state_dir = &self.paths.state_dir;
-        ensure_private_dir(state_dir, self.uid)
-            .map_err(|e| Reason::Refused(format!("will not use the state directory: {e}")))?;
+        let adopted = self.adopted(profile, now_ms);
+        if !adopted {
+            ensure_private_dir(state_dir, self.uid)
+                .map_err(|e| Reason::Refused(format!("will not use the state directory: {e}")))?;
+        }
         let request = TabRequest {
             env: self.env,
             own_uid: self.uid,
             state_dir,
             mark: MARK,
         };
+        if adopted {
+            return (self.focus_tab)(&request).map_err(|why| match why {
+                Reason::Unmarked(mark) => Reason::Refused(format!(
+                    "the keeper runs outside ccworld, and no tab carries the {mark} mark"
+                )),
+                other => other,
+            });
+        }
         (self.open_tab)(&request, &mut || self.program(profile, now_ms))
+    }
+
+    /// Whether the session `profile` names in its `session_file` is alive now.
+    fn adopted(&self, profile: &Profile, now_ms: u64) -> bool {
+        let Some(file) = profile.session_file.as_deref() else {
+            return false;
+        };
+        let path = self.env.get("PATH").map(String::as_str);
+        let ps = find_program("ps", path, &|p| p.is_file());
+        let sessions = read_sessions(&self.paths.sessions_dir());
+        let secs = now_ms / 1000;
+        keeper_adopt::running(file, &sessions, secs, self.proc_exists, ps.as_deref()).is_some()
     }
 
     /// What to start, with everything a launch needs done; `Err` in plain words.

@@ -24,7 +24,7 @@ fn at(col: i32, row: i32) -> LabelBox {
 }
 
 fn row_text(g: &TextGrid, row: u16) -> String {
-    (0..COLS)
+    (0..MIN_COLS)
         .map(|c| g.get(c, row).map_or(' ', |(ch, _)| ch))
         .collect::<String>()
         .trim()
@@ -34,8 +34,8 @@ fn row_text(g: &TextGrid, row: u16) -> String {
 /// A grid whose rows `FIRST_ROW` to `LAST_ROW` are all taken but for `free` cells of row 10
 /// from column 9, which leaves a label at column 10 `free - 2` cells.
 fn only(free: u16) -> TextGrid {
-    let mut g = TextGrid::new(COLS, ROWS);
-    let full = "#".repeat(usize::from(COLS));
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let full = "#".repeat(usize::from(MIN_COLS));
     for row in 1..=36 {
         g.put(0, row, &[(full.clone(), Tone::Quiet)]);
     }
@@ -85,7 +85,7 @@ fn blocked_and_failed_labels_with_a_count_are_still_placed_first() {
     ];
     let boxes = [at(10, 10), at(10, 10), at(10, 10)];
     let spots = place_labels(
-        &mut TextGrid::new(COLS, ROWS),
+        &mut TextGrid::new(MIN_COLS, MIN_ROWS),
         &boxes,
         &labels,
         (1, 1),
@@ -98,8 +98,8 @@ fn blocked_and_failed_labels_with_a_count_are_still_placed_first() {
 /// The ship placed first could take the only room another has: its count gives way.
 #[test]
 fn a_count_never_costs_another_ship_its_figure() {
-    let mut g = TextGrid::new(COLS, ROWS);
-    let full = "#".repeat(usize::from(COLS));
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let full = "#".repeat(usize::from(MIN_COLS));
     for row in (1..=36).filter(|&r| r != 10) {
         g.put(0, row, &[(full.clone(), Tone::Quiet)]);
     }
@@ -115,15 +115,15 @@ fn a_count_never_costs_another_ship_its_figure() {
 /// With the count shown, "web" would still fit whole, but only one row down, on a third ship.
 #[test]
 fn a_count_never_pushes_another_label_onto_a_ship() {
-    let mut g = TextGrid::new(COLS, ROWS);
-    let full = "#".repeat(usize::from(COLS));
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let full = "#".repeat(usize::from(MIN_COLS));
     for row in (1..=36).filter(|&r| r != 10 && r != 11) {
         g.put(0, row, &[(full.clone(), Tone::Quiet)]);
     }
     let third = LabelBox {
         x0: 0,
         top: 11,
-        x1: i32::from(COLS),
+        x1: i32::from(MIN_COLS),
         waterline: 11,
         above: false,
     };
@@ -139,8 +139,8 @@ fn a_count_never_pushes_another_label_onto_a_ship() {
 
 #[test]
 fn a_count_with_room_to_spare_stays_beside_one_that_gives_way() {
-    let mut g = TextGrid::new(COLS, ROWS);
-    let full = "#".repeat(usize::from(COLS));
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let full = "#".repeat(usize::from(MIN_COLS));
     for row in (1..=36).filter(|&r| r != 10) {
         g.put(0, row, &[(full.clone(), Tone::Quiet)]);
     }
@@ -161,7 +161,7 @@ fn figures(g: &TextGrid, labels: &[Vec<Seg>], spots: &[Option<(u16, u16)>]) -> V
             let Some((col, row)) = *spot else {
                 return 0;
             };
-            let text: String = (col..COLS)
+            let text: String = (col..MIN_COLS)
                 .map(|c| g.get(c, row).map_or(' ', |(ch, _)| ch))
                 .collect();
             let both = format!("{}{}", segs[0].0, segs[1].0);
@@ -184,10 +184,10 @@ fn a_crowded_full_fleet_shows_every_name_and_figure_it_would_without_counts() {
                 .collect()
         };
         let (bare, crewed) = (fleet(""), fleet("12 agents"));
-        let mut before = TextGrid::new(COLS, ROWS);
+        let mut before = TextGrid::new(MIN_COLS, MIN_ROWS);
         let spots = place_labels(&mut before, &boxes, &bare, (1, 1), None);
         let want = figures(&before, &bare, &spots);
-        let mut after = TextGrid::new(COLS, ROWS);
+        let mut after = TextGrid::new(MIN_COLS, MIN_ROWS);
         let spots = place_labels(&mut after, &boxes, &crewed, (1, 1), None);
         let got = figures(&after, &crewed, &spots);
         assert!(

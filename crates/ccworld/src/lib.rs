@@ -9,11 +9,13 @@ pub mod claude;
 pub mod cli;
 pub mod clock;
 pub mod commands;
+pub mod debug;
 pub mod events;
 #[cfg(any(test, feature = "gallery"))]
 pub mod gallery;
 pub mod hook;
 pub mod jsonl;
+pub mod keeper_adopt;
 pub mod keeper_launch;
 pub mod keeper_profile;
 pub mod model;

@@ -13,7 +13,7 @@ use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::{answer_lines, draw_answer};
-use crate::ui::labels::{COLS, LabelBox, RESERVED, ROWS};
+use crate::ui::labels::{LabelBox, MIN_COLS, MIN_ROWS, PANEL_ROWS, RESERVED};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -41,8 +41,8 @@ const PANEL_ALPHA: u16 = 220;
 /// Opacity of the shade under label text while there is sea ice: over the pale ice the quiet
 /// tone reached only 2.7:1, and this brings the worst case above 4:1.
 const ICE_TEXT_ALPHA: u16 = 96;
-/// Rows of the label grid the panel covers.
-const PANEL_ROWS: i32 = 3;
+/// The size in cells of the text layer, whatever the window: the smallest window's.
+const TEXT_SIZE: (u16, u16) = (MIN_COLS, MIN_ROWS);
 
 /// How big a picture the window can hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,9 +59,9 @@ pub enum Fit {
 /// and text scaling, coarse needs 136 x 40.
 #[must_use]
 pub fn fit(cols: u16, rows: u16, caps: Caps) -> Fit {
-    if cols >= COLS * 2 && rows >= ROWS * 2 && caps.text_scale {
+    if cols >= MIN_COLS * 2 && rows >= MIN_ROWS * 2 && caps.text_scale {
         Fit::Fine
-    } else if cols >= COLS && rows >= ROWS {
+    } else if cols >= MIN_COLS && rows >= MIN_ROWS {
         Fit::Coarse
     } else {
         Fit::TooSmall
@@ -193,7 +193,7 @@ impl Composer {
             Fit::TooSmall => return too_small(cols, rows),
         };
         let mut frame = blank(cols, rows);
-        let origin = ((cols - COLS * k) / 2, (rows - ROWS * k) / 2);
+        let origin = ((cols - MIN_COLS * k) / 2, (rows - MIN_ROWS * k) / 2);
         self.draw(input, k, &mut frame, origin);
         frame
     }
@@ -298,7 +298,7 @@ impl Composer {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
         }
         let (w, h) = (canvas.width(), canvas.height());
-        let said = answer_rows(self.keeper_answer.as_deref());
+        let said = answer_rows(self.keeper_answer.as_deref(), TEXT_SIZE.0);
         let bar_rows = 1 + i32::try_from(said.len()).unwrap_or(0);
         canvas.rect((0, 0), (w - 1, bar_rows * cell.1 - 1), SHADE, BAR_ALPHA);
         canvas.rect(
@@ -341,7 +341,15 @@ impl Composer {
                 .map(|body| Marker::round(body, pic.k, rows))
         };
         self.marker = marker;
-        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, marker, cell);
+        let mut grid = label_grid(
+            input,
+            selected,
+            &labelled,
+            &boxes,
+            on_light,
+            marker,
+            (cell, TEXT_SIZE),
+        );
         // Last, so that it is whole even where a label reached these rows.
         draw_answer(&mut grid, &said);
         if let Some(m) = marker {
@@ -405,8 +413,8 @@ fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
 }
 
 /// The rows the keeper's answer takes under the top bar; none while there is no answer.
-fn answer_rows(answer: Option<&str>) -> Vec<String> {
-    answer.map_or_else(Vec::new, |answer| answer_lines(answer, COLS))
+fn answer_rows(answer: Option<&str>, cols: u16) -> Vec<String> {
+    answer.map_or_else(Vec::new, |answer| answer_lines(answer, cols))
 }
 
 /// Whether the middle of the hull of `d` is in picture `pic`. A ship less than half in, sailing
@@ -438,7 +446,7 @@ fn blank(cols: u16, rows: u16) -> Frame {
 /// A black window with the size message on its middle row.
 fn too_small(cols: u16, rows: u16) -> Frame {
     let mut frame = blank(cols, rows);
-    let text = format!("window too small: need {COLS} x {ROWS}, have {cols} x {rows}");
+    let text = format!("window too small: need {MIN_COLS} x {MIN_ROWS}, have {cols} x {rows}");
     let len = u16::try_from(text.len()).unwrap_or(u16::MAX);
     let start = cols.saturating_sub(len) / 2;
     let style = Style {

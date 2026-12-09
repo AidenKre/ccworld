@@ -8,7 +8,6 @@ use crate::ui::labels::{TextGrid, place_labels};
 use crate::ui::text::{Seg, keeper_label, ship_label};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
-use std::path::PathBuf;
 
 mod berthless;
 mod gap;
@@ -16,6 +15,7 @@ mod ice;
 mod lighthouse;
 mod overlap;
 mod picture;
+mod size;
 mod spacing;
 
 const NOW_MS: u64 = 1_700_006_400_000;
@@ -34,7 +34,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
     Session {
         id: id.into(),
         pid: 1,
-        cwd: PathBuf::from("x"),
+        cwd: "x".into(),
         name: name.into(),
         activity,
         model: Some("opus".into()),
@@ -145,7 +145,7 @@ fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<
 
 /// The pixel rows the marker keeps between at k: under the top bar, above the panel.
 fn marker_rows(k: i32) -> (i32, i32) {
-    (4 * k, 4 * k * (i32::from(ROWS) - 3) - 1)
+    (4 * k, 4 * k * (i32::from(MIN_ROWS) - 3) - 1)
 }
 
 /// The doubled difference between the middles of `a` and `b`, along x and y: at most 2 when
@@ -181,7 +181,7 @@ fn label_cells(
         .iter()
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     if let Some(d) = selected.and_then(|i| drawn.get(i)) {
         Marker::round(d.body, k, marker_rows(k)).reserve(&mut grid, (2 * k, 4 * k));
     }
@@ -249,7 +249,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     let marker = composer.marker().expect("a marker round s1");
     assert_eq!(marker, Marker::round(drawn[0].body, 1, marker_rows(1)));
     assert!(centre_gap(marker.outer, drawn[0].body) <= (0, 0));
-    let (c0, r0) = marker.cells((2, 4))[0];
+    let (c0, r0) = marker.cells((2, 4), (136, 40))[0];
     let bare = draw(&v, None, (150, 45), NONE);
     assert_ne!(f.get(7 + c0, 2 + r0), bare.get(7 + c0, 2 + r0));
     let mut other = warmed(&v);

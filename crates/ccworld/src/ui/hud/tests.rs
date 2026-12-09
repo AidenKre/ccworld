@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::model::types::{Activity, BlockReason, Usage, UsageWindow};
-use crate::ui::labels::{COLS, COVERED, ROWS};
+use crate::ui::labels::{COVERED, MIN_COLS, MIN_ROWS};
 
 const NOW_MS: u64 = 1_700_006_400_000;
 
@@ -62,7 +62,7 @@ fn draw(
     rename: Option<&RenameState>,
     notices: &[String],
 ) -> TextGrid {
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     draw_on(&mut grid, view, selected, rename, notices);
     grid
 }
@@ -129,7 +129,7 @@ fn a_blocked_selection_fills_the_panel() {
 fn panel_rows_have_every_cell_filled() {
     let grid = blocked_grid();
     for row in 37..40 {
-        for col in 0..COLS {
+        for col in 0..MIN_COLS {
             assert!(grid.get(col, row).is_some(), "({col},{row}) empty");
         }
     }
@@ -227,7 +227,7 @@ fn a_notice_too_long_is_cut_with_an_ellipsis() {
         .trim_end_matches('.')
         .chars()
         .count();
-    let first_x = (0..COLS)
+    let first_x = (0..MIN_COLS)
         .find(|&c| ch_at(&grid, c, 0) == Some('x'))
         .unwrap();
     assert!(usize::from(first_x) >= bar_end + 3);
@@ -246,7 +246,7 @@ fn the_notice_is_dropped_below_twelve_columns() {
 
 #[test]
 fn rows_between_the_bar_and_the_panel_are_untouched() {
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     for row in 1..37 {
         grid.put(0, row, &[(format!("row{row}"), Tone::Quiet)]);
     }
@@ -254,7 +254,7 @@ fn rows_between_the_bar_and_the_panel_are_untouched() {
     let s = blocked_session();
     draw_on(&mut grid, &view_of(vec![s.clone()]), Some(&s), None, &[]);
     for row in 1..37 {
-        for col in 0..COLS {
+        for col in 0..MIN_COLS {
             assert_eq!(grid.get(col, row), before.get(col, row));
         }
     }
@@ -262,7 +262,7 @@ fn rows_between_the_bar_and_the_panel_are_untouched() {
 
 #[test]
 fn the_panel_replaces_what_was_under_it() {
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     for row in 37..40 {
         grid.put(0, row, &[("Z".repeat(136), Tone::Alert)]);
     }

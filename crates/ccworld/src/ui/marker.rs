@@ -10,7 +10,7 @@ mod tests;
 
 use ccworld_term::Rgb;
 
-use crate::ui::labels::{COLS, ROWS, TextGrid};
+use crate::ui::labels::TextGrid;
 use crate::world::canvas::Canvas;
 use crate::world::extent::Rect;
 
@@ -139,17 +139,18 @@ impl Marker {
         self.bar / BAR
     }
 
-    /// The label cells, of `cell` pixels, that any bracket or its edge touches.
+    /// The label cells of a grid of `size` columns and rows, of `cell` pixels, that any bracket or
+    /// its edge touches.
     #[must_use]
-    pub fn cells(&self, cell: (i32, i32)) -> Vec<(u16, u16)> {
+    pub fn cells(&self, cell: (i32, i32), size: (u16, u16)) -> Vec<(u16, u16)> {
         let (cw, ch) = (cell.0.max(1), cell.1.max(1));
         let e = self.edge();
         let mut out: Vec<(u16, u16)> = Vec::new();
         for b in self.bars() {
             let (c0, c1) = ((b.x0 - e).div_euclid(cw), (b.x1 + e).div_euclid(cw));
             let (r0, r1) = ((b.y0 - e).div_euclid(ch), (b.y1 + e).div_euclid(ch));
-            for row in r0.max(0)..=r1.min(i32::from(ROWS) - 1) {
-                for col in c0.max(0)..=c1.min(i32::from(COLS) - 1) {
+            for row in r0.max(0)..=r1.min(i32::from(size.1) - 1) {
+                for col in c0.max(0)..=c1.min(i32::from(size.0) - 1) {
                     let at = (
                         u16::try_from(col).unwrap_or(0),
                         u16::try_from(row).unwrap_or(0),
@@ -165,7 +166,7 @@ impl Marker {
 
     /// Keeps the cells of the brackets free of text: nothing is written there afterwards.
     pub fn reserve(&self, grid: &mut TextGrid, cell: (i32, i32)) {
-        for (col, row) in self.cells(cell) {
+        for (col, row) in self.cells(cell, (grid.cols(), grid.rows())) {
             grid.reserve(col, row);
         }
     }

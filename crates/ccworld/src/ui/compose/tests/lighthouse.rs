@@ -40,7 +40,7 @@ fn a_selected_lighthouse_has_a_marker_round_it_and_a_panel_of_its_own() {
     let lamp = c.lighthouse().expect("the lamp");
     assert!(marker.outer.x0 < lamp.0 - 3 && marker.outer.x1 > lamp.0 + 3);
     assert_eq!(marker.outer.x0 + marker.outer.x1, 2 * lamp.0);
-    let (col, row) = marker.cells((2, 4))[0];
+    let (col, row) = marker.cells((2, 4), (136, 40))[0];
     assert_ne!(f.get(col, row), plain.get(col, row));
     assert!(text(&f, 37).contains("lighthouse"), "{}", text(&f, 37));
     assert!(text(&f, 38).contains("Enter: open the keeper"));

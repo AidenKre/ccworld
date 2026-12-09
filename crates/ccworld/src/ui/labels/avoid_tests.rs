@@ -25,7 +25,7 @@ fn text_at(g: &TextGrid, col: u16, row: u16, len: u16) -> String {
 
 #[test]
 fn a_label_takes_a_row_clear_of_the_ships_before_a_nearer_one_over_a_ship() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     // The second ship's box covers rows 21 and 22 under the first ship's own label row.
     let other = LabelBox {
         x0: 40,
@@ -51,7 +51,7 @@ fn a_label_takes_a_row_clear_of_the_ships_before_a_nearer_one_over_a_ship() {
 
 #[test]
 fn a_name_clear_of_the_ships_comes_before_the_whole_label_over_one() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     // A ship right of the first one, under every row the whole label could take.
     let right = LabelBox {
         x0: 10,
@@ -77,7 +77,7 @@ fn a_name_clear_of_the_ships_comes_before_the_whole_label_over_one() {
 
 #[test]
 fn with_no_row_clear_of_the_ships_the_whole_label_goes_over_one() {
-    let mut g = TextGrid::new(COLS, ROWS);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let wall = LabelBox {
         x0: 0,
         top: 0,
@@ -120,7 +120,7 @@ fn a_span_is_clear_of_a_box_only_when_no_pixel_is_shared() {
 #[test]
 fn a_blocked_or_errored_label_keeps_its_state_over_a_ship_rather_than_losing_it() {
     for tone in [Tone::Alert, Tone::Danger] {
-        let mut g = TextGrid::new(COLS, ROWS);
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
         let right = LabelBox {
             x0: 10,
             top: 0,
@@ -163,7 +163,7 @@ fn a_blocked_label_slides_along_its_hull_to_keep_off_a_ship() {
         above: false,
     };
     for (tone, col) in [(Tone::Alert, 22), (Tone::Bright, 21)] {
-        let mut g = TextGrid::new(COLS, ROWS);
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
         let at = place_labels(
             &mut g,
             &[own, under],
@@ -186,7 +186,7 @@ fn urgent_labels_are_placed_from_the_middle_outward_and_the_rest_in_input_order(
         above: false,
     };
     for (tone, rows) in [(Tone::Alert, [22, 21]), (Tone::Bright, [21, 22])] {
-        let mut g = TextGrid::new(COLS, ROWS);
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
         let label = vec![("permission".to_string(), tone)];
         let at = place_labels(
             &mut g,
@@ -223,7 +223,7 @@ fn the_label_of_a_ship_under_way_slides_before_it_gives_up_what_it_says() {
         (" limit · resets 04:00".to_string(), Tone::Quiet),
     ];
     for (sailing, col, said) in [(true, 30, "lantern limit"), (false, 36, "lantern......")] {
-        let mut g = TextGrid::new(COLS, ROWS);
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
         let labels = std::slice::from_ref(&segs);
         let marks = Marks {
             sailing: &[sailing],

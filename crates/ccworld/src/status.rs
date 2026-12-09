@@ -2,7 +2,9 @@
 //! sessions, read once without writing or removing any file.
 //!
 //! Must not know: rendering, the terminal. No title, question or transcript line may enter the
-//! object; a session's name and folder are the only text of its own that does.
+//! object; a session's name and folder are the only text of its own that does. The keeper's own
+//! session is left out, unless it is one the user named in the settings file
+//! (docs/decisions/0060): that one is listed, marked `keeper`.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -13,9 +15,11 @@ use ccworld_json::Value;
 use crate::app::slow::Slow;
 use crate::app::sources::{Probe, Sources};
 use crate::claude::sessions::{SessionFile, SessionStatus};
+use crate::keeper_profile::builtin_profile;
 use crate::model::fleet::Fleet;
 use crate::model::types::{Activity, Session};
 use crate::paths::Paths;
+use crate::prefs::PrefsFile;
 use crate::sys::ensure_private_dir;
 use crate::text::truncate;
 
@@ -55,6 +59,7 @@ struct Entry {
     folder: String,
     state: State,
     changed_ms: u64,
+    keeper: bool,
 }
 
 /// The object for the sessions under `paths` at `now_ms`, as one line without its newline;
@@ -80,6 +85,8 @@ pub fn report(paths: &Paths, uid: u32, probe: Probe, now_ms: u64) -> Result<Stri
     }
     let slow = Slow::new(paths.clone(), uid);
     let mut sources = Sources::new(paths.clone(), probe, false, slow);
+    let prefs = PrefsFile::load(paths.prefs_file()).with_builtin(builtin_profile(paths));
+    sources.adopt_from(prefs.prefs().keeper.session_file.as_deref());
     let snapshot = sources.glance(now_ms);
     if sources.probe_failed() {
         return Err("cannot tell which sessions are running".to_string());
@@ -92,11 +99,15 @@ pub fn report(paths: &Paths, uid: u32, probe: Probe, now_ms: u64) -> Result<Stri
         .iter()
         .map(|f| (f.session_id.as_str(), f))
         .collect();
-    let entries = fleet
-        .view(now_ms)
-        .ships
-        .iter()
-        .filter_map(|s| Some(entry(s, files.get(s.id.as_str())?, now_ms)))
+    let view = fleet.view(now_ms);
+    let ships = view.ships.iter().map(|s| (s, false));
+    let adopted = view.keeper.iter().filter(|_| snapshot.adopted);
+    let entries = ships
+        .chain(adopted.map(|s| (s, true)))
+        .filter_map(|(s, keeper)| {
+            let listed = entry(s, files.get(s.id.as_str())?, now_ms);
+            Some(Entry { keeper, ..listed })
+        })
         .collect();
     Ok(render(entries, now_ms))
 }
@@ -113,6 +124,7 @@ fn entry(session: &Session, file: &SessionFile, now_ms: u64) -> Entry {
         folder: truncate(&folder.to_string_lossy(), MAX_LABEL),
         state: state_of(session, file),
         changed_ms: changed_ms(session, file, now_ms),
+        keeper: false,
     }
 }
 
@@ -168,13 +180,17 @@ fn object(entries: &[Entry], truncated: bool, now_ms: u64) -> String {
         .iter()
         .map(|e| {
             let since_s = now_ms.saturating_sub(e.changed_ms) / 1000;
-            Value::Object(vec![
+            let mut members = vec![
                 member("id", e.id.as_str().into()),
                 member("name", e.name.as_str().into()),
                 member("folder", e.folder.as_str().into()),
                 member("state", e.state.word().into()),
                 member("since_s", since_s.into()),
-            ])
+            ];
+            if e.keeper {
+                members.push(member("keeper", true.into()));
+            }
+            Value::Object(members)
         })
         .collect();
     Value::Object(vec![

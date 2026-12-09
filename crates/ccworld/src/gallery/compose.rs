@@ -293,7 +293,7 @@ mod tests {
         let mut c = warmed(&view);
         for id in VISITS {
             let f = compose(&mut c, &view, id, 0);
-            let cells = c.marker().expect("a marker").cells((2, 4));
+            let cells = c.marker().expect("a marker").cells((2, 4), (136, 40));
             assert!(cells.len() >= 8, "{id}: {cells:?}");
             for (col, r) in cells {
                 let on =

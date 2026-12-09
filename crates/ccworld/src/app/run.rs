@@ -55,6 +55,7 @@ impl App {
         sources: &mut Sources,
         now_ms: u64,
     ) -> (Vec<Transition>, BTreeSet<u32>) {
+        sources.adopt_from(self.prefs.keeper.session_file.as_deref());
         let mut snap = sources.poll(now_ms);
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
@@ -115,6 +116,7 @@ impl App {
         self.selection.ensure(&view);
         self.reload_prefs(now_ms);
         self.poll_keeper(now_ms);
+        self.poll_tokens();
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);
         if !self.prefs.notifications {
