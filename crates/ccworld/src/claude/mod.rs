@@ -10,4 +10,5 @@ pub mod sessions;
 pub mod settings;
 pub mod settings_gen;
 pub mod statusline_input;
+pub mod tokens_file;
 pub mod transcript;

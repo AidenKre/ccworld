@@ -1,0 +1,138 @@
+//! The token history's file: `<state>/tokens/history.json`, its lock, and what is done with a
+//! file that cannot be read (docs/decisions/0045).
+//!
+//! Every writer holds [`Lock`] from loading to saving; loading, saving and setting a file
+//! aside take it as proof.
+//!
+//! Must not know: how transcripts are read, what is counted, pixels.
+
+use crate::sys::{ensure_private_dir, read_capped_bytes, write_atomic};
+use crate::tokens::{History, Ledger};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+mod codec;
+
+/// The format written; a file of any other is set aside.
+pub const VERSION: u64 = 1;
+
+/// The largest file read: about two million reply ids.
+pub const MAX_FILE: u64 = 64 << 20;
+
+const FILE: &str = "history.json";
+const LOCK: &str = "lock";
+const BAD: &str = "history.json.bad-";
+
+/// How many set-aside files are kept.
+const KEEP_BAD: usize = 3;
+
+/// How often a waiting writer tries the lock again.
+const RETRY: Duration = Duration::from_millis(10);
+
+/// What [`load`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Loaded {
+    /// There is no history yet.
+    Missing,
+    /// The history and the ledger that goes with it.
+    Ok(History, Ledger),
+    /// The file was damaged, too big or of another version, and now has this name.
+    SetAside(PathBuf),
+}
+
+/// The file's inode, length and modification time in milliseconds: when it differs from the
+/// one a writer last saw, another writer has saved since.
+pub type Stamp = (u64, u64, u64);
+
+/// The exclusive right to load and save the history, until dropped.
+#[derive(Debug)]
+pub struct Lock {
+    /// The open lock file; closing it releases the lock.
+    _file: File,
+}
+
+/// `<state>/tokens`.
+pub fn dir(state_dir: &Path) -> PathBuf {
+    state_dir.join("tokens")
+}
+
+/// Takes the lock in `dir`, made private to `uid` first, waiting up to `wait_ms` (0: one
+/// try). `None` if another writer still holds it.
+pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
+    ensure_private_dir(dir, uid)?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(dir.join(LOCK))?;
+    let until = Instant::now() + Duration::from_millis(wait_ms);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(Lock { _file: file })),
+            Err(TryLockError::Error(e)) => return Err(e),
+            Err(TryLockError::WouldBlock) if Instant::now() >= until => return Ok(None),
+            Err(TryLockError::WouldBlock) => sleep(RETRY),
+        }
+    }
+}
+
+/// Reads the history in `dir`. A file that cannot be decoded is renamed aside with `now_ms`
+/// in its name, only the newest three of those are kept, and the caller rebuilds.
+/// `Err` only when the file cannot be read or set aside.
+pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
+    let path = dir.join(FILE);
+    let decoded = read_capped_bytes(&path, MAX_FILE)?
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|text| codec::decode(&text));
+    if let Some((history, ledger)) = decoded {
+        return Ok(Loaded::Ok(history, ledger));
+    }
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Loaded::Missing),
+        other => other?,
+    };
+    let aside = dir.join(format!("{BAD}{now_ms}"));
+    fs::rename(&path, &aside)?;
+    prune(dir)?;
+    Ok(Loaded::SetAside(aside))
+}
+
+/// Replaces the history in `dir` in one step; the stamp of what was written.
+pub fn save(_held: &Lock, dir: &Path, history: &History, ledger: &Ledger) -> io::Result<Stamp> {
+    let text = codec::encode(history, ledger)?;
+    write_atomic(&dir.join(FILE), text.as_bytes(), 0o600)?;
+    stamp(dir).ok_or_else(|| ErrorKind::NotFound.into())
+}
+
+/// The stamp of the history in `dir`, if there is one.
+pub fn stamp(dir: &Path) -> Option<Stamp> {
+    let meta = fs::metadata(dir.join(FILE)).ok()?;
+    let mtime_ms = meta.mtime().saturating_mul(1000) + meta.mtime_nsec() / 1_000_000;
+    Some((meta.ino(), meta.len(), u64::try_from(mtime_ms).unwrap_or(0)))
+}
+
+/// Removes all but the newest [`KEEP_BAD`] set-aside files.
+fn prune(dir: &Path) -> io::Result<()> {
+    let mut bad: Vec<(u64, PathBuf)> = fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let ms = name.to_str()?.strip_prefix(BAD)?.parse().ok()?;
+            Some((ms, entry.path()))
+        })
+        .collect();
+    bad.sort_unstable();
+    let extra = bad.len().saturating_sub(KEEP_BAD);
+    for (_, path) in bad.into_iter().take(extra) {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
