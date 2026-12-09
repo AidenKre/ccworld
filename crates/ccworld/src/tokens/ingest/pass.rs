@@ -4,6 +4,7 @@
 //! Must not know: threads, pixels, how the history file is encoded.
 
 use std::io::{self, ErrorKind};
+use std::path::Path;
 
 use super::{Budget, Collector, Progress, Reach, scan};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
@@ -18,6 +19,10 @@ pub struct Settings<'a> {
     pub uid: u32,
     /// How long to wait for the lock, in milliseconds; 0 tries once.
     pub lock_wait_ms: u64,
+    /// The least time between two saves, in milliseconds. The file is rewritten whole, and
+    /// one live session changes it every few seconds. A save is also made at the first pass
+    /// that has something, and when the first reading of the transcripts ends.
+    pub save_every_ms: u64,
 }
 
 /// What [`Collector::run`] did.
@@ -38,9 +43,45 @@ pub(super) struct Disk {
     unsaved: bool,
     /// The last save was refused as too big: no more are tried until files vanish.
     too_big: bool,
+    /// When this writer last saved.
+    saved_ms: Option<u64>,
 }
 
 impl Collector {
+    /// Saves what a pass left unsaved because of `save_every_ms`, if the file is still as
+    /// this writer left it; when another writer saved since, what is held is dropped and read
+    /// again later. Called when the worker stops.
+    pub fn flush(&mut self, settings: &Settings, now_ms: u64) -> io::Result<()> {
+        let dir = tokens_file::dir(&settings.paths.state_dir);
+        if !self.disk.unsaved {
+            return Ok(());
+        }
+        let Some(held) = tokens_file::lock(&dir, settings.uid, settings.lock_wait_ms)? else {
+            return Ok(());
+        };
+        if tokens_file::stamp(&dir) == self.disk.stamp {
+            self.save(&held, &dir, now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the history unless a save was refused as too big and nothing has gone since.
+    fn save(&mut self, held: &tokens_file::Lock, dir: &Path, now_ms: u64) -> io::Result<()> {
+        if self.disk.too_big {
+            return Ok(());
+        }
+        match tokens_file::save(held, dir, self.history(), self.ledger()) {
+            Ok(stamp) => {
+                self.disk.stamp = Some(stamp);
+                self.disk.unsaved = false;
+                self.disk.saved_ms = Some(now_ms);
+            }
+            Err(e) if e.kind() == ErrorKind::FileTooLarge => self.disk.too_big = true,
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
     /// One pass over the transcripts under `settings`, within `budget`. Nothing is created
     /// when there is no transcript and no history file. With the lock held: a history file
     /// saved by another writer since this one's last is adopted whole, the pass reads, old
@@ -83,6 +124,7 @@ impl Collector {
             self.disk.too_big = false;
             changed = true;
         }
+        let was_done = self.history().backfill_done;
         let mut cycle = self.cycle(&files, budget, now_ms, clock);
         if cycle.reach != Reach::Partial && self.history.fold(now_ms / 1000, offset_at) {
             cycle.totals_changed = true;
@@ -93,15 +135,12 @@ impl Collector {
             // Files vanished: the ledger is smaller, so a save may fit again.
             self.disk.too_big = false;
         }
-        if self.disk.unsaved && !self.disk.too_big {
-            match tokens_file::save(&held, &dir, self.history(), self.ledger()) {
-                Ok(stamp) => {
-                    self.disk.stamp = Some(stamp);
-                    self.disk.unsaved = false;
-                }
-                Err(e) if e.kind() == ErrorKind::FileTooLarge => self.disk.too_big = true,
-                Err(e) => return Err(e),
-            }
+        let spaced = self
+            .disk
+            .saved_ms
+            .is_none_or(|at| now_ms.saturating_sub(at) >= settings.save_every_ms);
+        if self.disk.unsaved && (spaced || !was_done && self.history().backfill_done) {
+            self.save(&held, &dir, now_ms)?;
         }
         Ok(Pass {
             progress: Some(cycle.progress),

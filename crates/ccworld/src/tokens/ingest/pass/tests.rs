@@ -46,13 +46,17 @@ impl Home {
         tokens_file::dir(&self.paths.state_dir)
     }
 
-    fn run(&self, c: &mut Collector, budget: &Budget, now_ms: u64) -> io::Result<Pass> {
-        let settings = Settings {
+    fn settings(&self, save_every_ms: u64) -> Settings<'_> {
+        Settings {
             paths: &self.paths,
             uid: self.uid,
             lock_wait_ms: 0,
-        };
-        c.run(&settings, budget, now_ms, &|_| 0, &|| 0)
+            save_every_ms,
+        }
+    }
+
+    fn run(&self, c: &mut Collector, budget: &Budget, now_ms: u64) -> io::Result<Pass> {
+        c.run(&self.settings(0), budget, now_ms, &|_| 0, &|| 0)
     }
 }
 
@@ -235,4 +239,58 @@ fn a_save_that_fails_keeps_the_totals_and_is_tried_again() {
     let mut other = fresh();
     h.run(&mut other, &big(), LATE).unwrap();
     assert_eq!(sum(&other, "s1").counts.output, 11);
+}
+
+#[test]
+fn saves_are_spaced_and_a_flush_makes_the_held_back_one() {
+    let h = home("pass-spaced");
+    let file = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let every = 30_000;
+    let settings = h.settings(every);
+    let run =
+        |c: &mut Collector, now_ms: u64| c.run(&settings, &big(), now_ms, &|_| 0, &|| 0).unwrap();
+    let mut c = fresh();
+    run(&mut c, LATE);
+    let first = tokens_file::stamp(&h.tokens_dir());
+    assert!(first.is_some());
+    append(&file, &text(&[line("m2", 6)]));
+    let held_back = run(&mut c, LATE + every - 1);
+    assert!(held_back.changed);
+    assert_eq!(tokens_file::stamp(&h.tokens_dir()), first);
+    append(&file, &text(&[line("m3", 7)]));
+    run(&mut c, LATE + every);
+    assert_ne!(tokens_file::stamp(&h.tokens_dir()), first);
+    // Flushed: what a later pass held back is saved, once, and only if nobody else saved.
+    let saved = tokens_file::stamp(&h.tokens_dir());
+    append(&file, &text(&[line("m4", 1)]));
+    run(&mut c, LATE + every + 1);
+    assert_eq!(tokens_file::stamp(&h.tokens_dir()), saved);
+    c.flush(&settings, LATE + every + 2).unwrap();
+    assert_ne!(tokens_file::stamp(&h.tokens_dir()), saved);
+    let mut other = fresh();
+    run(&mut other, LATE);
+    assert_eq!(sum(&other, "s1").counts.output, 5 + 6 + 7 + 1);
+}
+
+#[test]
+fn a_flush_drops_what_is_held_when_another_writer_has_saved() {
+    let h = home("pass-flush-stale");
+    let file = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let settings = h.settings(30_000);
+    let mut a = fresh();
+    a.run(&settings, &big(), LATE, &|_| 0, &|| 0).unwrap();
+    append(&file, &text(&[line("m2", 6)]));
+    a.run(&settings, &big(), LATE, &|_| 0, &|| 0).unwrap();
+    let mut b = fresh();
+    h.run(&mut b, &big(), LATE).unwrap();
+    let theirs = tokens_file::stamp(&h.tokens_dir());
+    a.flush(&settings, LATE).unwrap();
+    assert_eq!(tokens_file::stamp(&h.tokens_dir()), theirs);
+    // A flush while the lock is busy waits for no one and does nothing.
+    let held = tokens_file::lock(&h.tokens_dir(), h.uid, 0)
+        .unwrap()
+        .unwrap();
+    a.flush(&settings, LATE).unwrap();
+    b.flush(&settings, LATE).unwrap();
+    drop(held);
 }

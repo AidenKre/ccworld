@@ -15,6 +15,8 @@ const QUICK: Timing = Timing {
     backfill_nap: Duration::from_millis(5),
     idle_nap: Duration::from_millis(20),
     send_every: Duration::from_millis(0),
+    save_backfill: Duration::from_millis(0),
+    save_live: Duration::from_millis(0),
 };
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -174,4 +176,28 @@ fn snapshots_wait_for_the_interval_between_them() {
     );
     assert_eq!(next.progress, Progress::Ready);
     feed.finish();
+}
+
+#[test]
+fn saves_held_back_for_spacing_are_made_when_the_worker_stops() {
+    let (_tmp, paths, uid) = home("worker-flush");
+    let file = transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);
+    let spaced = Timing {
+        save_live: Duration::from_secs(3600),
+        ..QUICK
+    };
+    let mut feed = Worker {
+        timing: spaced,
+        ..Worker::new(paths.clone(), uid, None)
+    }
+    .start();
+    until(&feed, |s| s.progress == Progress::Ready);
+    append(&file, &text(&[line("m2", 6)]));
+    until(&feed, |s| output(s) == 11);
+    feed.finish();
+    // A second worker starts from the file alone, and finds both replies already counted.
+    let mut next = started(&paths, uid, None);
+    let first = until(&next, |s| s.progress == Progress::Ready);
+    next.finish();
+    assert_eq!(output(&first), 11);
 }

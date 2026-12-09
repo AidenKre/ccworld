@@ -52,14 +52,21 @@ pub struct Timing {
     pub idle_nap: Duration,
     /// The shortest time between two snapshots.
     pub send_every: Duration,
+    /// The shortest time between two saves of the history file while transcripts are read.
+    pub save_backfill: Duration,
+    /// The shortest time between two saves once they are read.
+    pub save_live: Duration,
 }
 
 impl Timing {
-    /// 50 ms while reading, 10 s when idle, a snapshot at most every 2 s.
+    /// 50 ms while reading, 10 s when idle, a snapshot at most every 2 s, a save at most every
+    /// 5 s while reading and every 30 s after.
     pub const DEFAULT: Timing = Timing {
         backfill_nap: Duration::from_millis(50),
         idle_nap: Duration::from_secs(10),
         send_every: Duration::from_secs(2),
+        save_backfill: Duration::from_secs(5),
+        save_live: Duration::from_secs(30),
     };
 }
 
@@ -159,16 +166,12 @@ impl Worker {
                 .entry(s)
                 .or_insert_with(|| offsets.borrow_mut().at(s, at_s.get(), &date))
         };
-        let settings = Settings {
-            paths: &self.paths,
-            uid: self.uid,
-            lock_wait_ms: LOCK_WAIT_MS,
-        };
         let mut collector = Collector::new(History::default(), Ledger::default());
         let (mut progress, mut pending, mut sent_at) = (None, false, None::<Instant>);
         loop {
             let now = now_ms();
             at_s.set(now / 1000);
+            let settings = self.settings(&collector);
             let budget = Budget {
                 bytes: BACKFILL_BYTES,
                 until_ms: now + BACKFILL_MS,
@@ -191,7 +194,7 @@ impl Worker {
                     progress,
                 };
                 if send.send(snapshot).is_err() {
-                    return;
+                    break;
                 }
                 (pending, sent_at) = (false, Some(Instant::now()));
             }
@@ -203,8 +206,25 @@ impl Worker {
                 nap = nap.min(self.timing.send_every.saturating_sub(at.elapsed()));
             }
             if stopped.recv_timeout(nap) != Err(RecvTimeoutError::Timeout) {
-                return;
+                break;
             }
+        }
+        // Saves held back for spacing are made now. A failure has nowhere to go: the next
+        // start reads the transcripts again.
+        collector.flush(&self.settings(&collector), now_ms()).ok();
+    }
+
+    fn settings(&self, collector: &Collector) -> Settings<'_> {
+        let every = if collector.history().backfill_done {
+            self.timing.save_live
+        } else {
+            self.timing.save_backfill
+        };
+        Settings {
+            paths: &self.paths,
+            uid: self.uid,
+            lock_wait_ms: LOCK_WAIT_MS,
+            save_every_ms: u64::try_from(every.as_millis()).unwrap_or(u64::MAX),
         }
     }
 }
