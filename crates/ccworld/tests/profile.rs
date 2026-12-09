@@ -27,11 +27,11 @@ fn turn() -> MutexGuard<'static, ()> {
 struct Home(PathBuf);
 
 impl Home {
-    fn new(tag: &str) -> Home {
+    fn new(tag: &str) -> io::Result<Home> {
         let dir = std::env::temp_dir().join(format!("ccw-prof-{tag}-{}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).unwrap();
-        Home(dir)
+        fs::create_dir_all(&dir)?;
+        Ok(Home(dir))
     }
 
     fn profile_dir(&self) -> PathBuf {
@@ -83,7 +83,7 @@ struct Done {
 
 /// Runs `ccworld args` in `home` with `extra` added to an environment that finds `ps`, and with
 /// `/proc` as the machine has it.
-fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) -> Done {
+fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) -> io::Result<Done> {
     let mut env = BTreeMap::from([
         ("HOME".to_string(), home.0.display().to_string()),
         ("PATH".to_string(), "/bin:/usr/bin".to_string()),
@@ -93,7 +93,7 @@ fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) ->
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
     );
-    let uid = fs::metadata(&home.0).unwrap().uid();
+    let uid = fs::metadata(&home.0)?.uid();
     let opened = AtomicBool::new(false);
     let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn Terminal>> {
         opened.store(true, Ordering::SeqCst);
@@ -119,24 +119,27 @@ fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) ->
     let code = run_args(&args, &mut ctx);
     // The panic hook a debug run installs stays in the process; put the default back.
     drop(std::panic::take_hook());
-    Done {
+    Ok(Done {
         code,
         stderr: String::from_utf8_lossy(&err).into_owned(),
         opened: opened.load(Ordering::SeqCst),
-    }
+    })
 }
 
 /// The lines of the one run file in `dir`, parsed.
-fn run_file(dir: &Path) -> (PathBuf, Vec<Value>) {
-    let mut files: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
+fn run_file(dir: &Path) -> io::Result<(PathBuf, Vec<Value>)> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        files.push(entry?.path());
+    }
     assert_eq!(files.len(), 1, "{files:?}");
     let path = files.remove(0);
-    let text = fs::read_to_string(&path).unwrap();
-    let lines = text.lines().map(|l| parse(l).unwrap()).collect();
-    (path, lines)
+    let text = fs::read_to_string(&path)?;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        lines.push(parse(line).map_err(|e| io::Error::other(format!("{e:?}")))?);
+    }
+    Ok((path, lines))
 }
 
 fn text<'a>(line: &'a Value, name: &str) -> Option<&'a str> {
@@ -150,10 +153,10 @@ fn the_flag_leaves_a_private_run_file_named_by_the_start_with_a_header_and_a_fin
         if proc_exists && !Path::new("/proc/self/stat").exists() {
             continue;
         }
-        let home = Home::new(tag);
-        let done = run(&home, &[], &["--profile"], proc_exists);
+        let home = Home::new(tag).unwrap();
+        let done = run(&home, &[], &["--profile"], proc_exists).unwrap();
         assert_eq!((done.code, done.opened), (0, true), "{}", done.stderr);
-        let (path, lines) = run_file(&home.profile_dir());
+        let (path, lines) = run_file(&home.profile_dir()).unwrap();
         assert_eq!(path.file_name().unwrap(), "run-1700000000.jsonl", "{tag}");
         let mode = |p: &Path| fs::metadata(p).unwrap().mode() & 0o777;
         assert_eq!(mode(&path), 0o600);
@@ -181,10 +184,10 @@ fn the_variable_asks_for_a_profile_and_run_takes_the_flag_too() {
         ("run", vec![], vec!["run", "--profile"]),
         ("before", vec![], vec!["--profile", "run"]),
     ] {
-        let home = Home::new(tag);
-        let done = run(&home, &extra, &args, false);
+        let home = Home::new(tag).unwrap();
+        let done = run(&home, &extra, &args, false).unwrap();
         assert_eq!(done.code, 0, "{tag}: {}", done.stderr);
-        let (_, lines) = run_file(&home.profile_dir());
+        let (_, lines) = run_file(&home.profile_dir()).unwrap();
         assert!(lines.len() >= 2, "{tag}");
     }
 }
@@ -192,13 +195,13 @@ fn the_variable_asks_for_a_profile_and_run_takes_the_flag_too() {
 #[test]
 fn the_state_directory_override_moves_the_profile_with_it() {
     let _turn = turn();
-    let home = Home::new("state");
+    let home = Home::new("state").unwrap();
     let state = home.0.join("elsewhere");
     let extra = [("CCWORLD_STATE_DIR", state.to_str().unwrap())];
-    let done = run(&home, &extra, &["--profile"], false);
+    let done = run(&home, &extra, &["--profile"], false).unwrap();
     assert_eq!(done.code, 0, "{}", done.stderr);
     assert!(!home.profile_dir().exists());
-    let (path, _) = run_file(&state.join("profile"));
+    let (path, _) = run_file(&state.join("profile")).unwrap();
     assert!(path.starts_with(&state));
 }
 
@@ -211,8 +214,8 @@ fn without_the_flag_or_with_a_variable_that_means_off_nothing_is_made() {
         ("empty", vec![("CCWORLD_PROFILE", "")]),
         ("word", vec![("CCWORLD_PROFILE", "yes")]),
     ] {
-        let home = Home::new(tag);
-        let done = run(&home, &extra, &[], false);
+        let home = Home::new(tag).unwrap();
+        let done = run(&home, &extra, &[], false).unwrap();
         assert_eq!((done.code, done.opened), (0, true), "{tag}");
         assert!(!home.profile_dir().exists(), "{tag}");
     }
@@ -221,10 +224,10 @@ fn without_the_flag_or_with_a_variable_that_means_off_nothing_is_made() {
 #[test]
 fn a_profile_beside_a_debug_log_reads_the_logs_busy_time() {
     let _turn = turn();
-    let home = Home::new("both");
-    let done = run(&home, &[], &["--debug", "--profile"], false);
+    let home = Home::new("both").unwrap();
+    let done = run(&home, &[], &["--debug", "--profile"], false).unwrap();
     assert_eq!(done.code, 0, "{}", done.stderr);
-    let (_, lines) = run_file(&home.profile_dir());
+    let (_, lines) = run_file(&home.profile_dir()).unwrap();
     assert_eq!(lines[0].get("debug").and_then(Value::as_bool), Some(true));
     let last = lines.last().unwrap();
     assert!(last.get("log_busy_us").and_then(Value::as_u64).is_some());
@@ -233,9 +236,9 @@ fn a_profile_beside_a_debug_log_reads_the_logs_busy_time() {
 #[test]
 fn a_machine_with_neither_proc_nor_ps_is_told_so_before_anything_is_drawn() {
     let _turn = turn();
-    let home = Home::new("noreader");
+    let home = Home::new("noreader").unwrap();
     let extra = [("PATH", "/nonexistent")];
-    let done = run(&home, &extra, &["--profile"], false);
+    let done = run(&home, &extra, &["--profile"], false).unwrap();
     assert_eq!((done.code, done.opened), (1, false));
     assert!(done.stderr.contains("needs /proc or ps"), "{}", done.stderr);
     assert!(!home.profile_dir().exists());
@@ -244,12 +247,12 @@ fn a_machine_with_neither_proc_nor_ps_is_told_so_before_anything_is_drawn() {
 #[test]
 fn a_profile_directory_that_cannot_be_used_is_a_reason_not_a_crash() {
     let _turn = turn();
-    let home = Home::new("blocked");
+    let home = Home::new("blocked").unwrap();
     let state = home.0.join(".local/state/ccworld");
     fs::create_dir_all(&state).unwrap();
     fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     fs::write(home.profile_dir(), "a file where the directory belongs").unwrap();
-    let done = run(&home, &[], &["--profile"], false);
+    let done = run(&home, &[], &["--profile"], false).unwrap();
     assert_eq!((done.code, done.opened), (1, false));
     assert!(
         done.stderr.contains("profiler cannot be started"),
@@ -268,8 +271,8 @@ fn the_commands_that_run_inside_claude_never_start_one() {
         ("status", vec!["status", "--json"]),
         ("version", vec!["--version"]),
     ] {
-        let home = Home::new(tag);
-        run(&home, &[("CCWORLD_PROFILE", "1")], &args, false);
+        let home = Home::new(tag).unwrap();
+        run(&home, &[("CCWORLD_PROFILE", "1")], &args, false).unwrap();
         assert!(!home.profile_dir().exists(), "{tag}");
         assert!(
             !home.0.join(".local/state/ccworld/profile").exists(),
@@ -281,9 +284,9 @@ fn the_commands_that_run_inside_claude_never_start_one() {
 #[test]
 fn nothing_of_the_home_directory_or_the_machine_is_in_the_run_file() {
     let _turn = turn();
-    let home = Home::new("private");
-    run(&home, &[], &["--profile"], false);
-    let (path, _) = run_file(&home.profile_dir());
+    let home = Home::new("private").unwrap();
+    run(&home, &[], &["--profile"], false).unwrap();
+    let (path, _) = run_file(&home.profile_dir()).unwrap();
     let text = fs::read_to_string(path).unwrap();
     let home_text = home.0.display().to_string();
     assert!(!text.contains(&home_text), "{text}");
