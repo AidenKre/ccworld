@@ -21,6 +21,10 @@ cells. It replaces the corner brackets; there is no second marker.
   over a dark edge covering the ring cells, so it reads on pale ice and on dark water.
 - The line pulses through four amber levels and back, one step every 800 ms (a cycle of 4.8
   s). Only the line's cells change between steps.
+- A label the frame displaced (one that found a near row before the ring's cells were reserved
+  and finds none after) may take a row up to three rows past the near ones, only where it
+  covers no ship; with none it is left out as before. Every other label is placed exactly as
+  it would be with no selection.
 - The selected label's name is drawn in the `Pick` tone, in the frame's colour.
 
 ## Why

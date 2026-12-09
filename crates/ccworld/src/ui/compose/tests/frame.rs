@@ -51,7 +51,8 @@ fn area(n: usize, activity: Make) -> Vec<Session> {
 
 /// Checks the frame of ship `id` in `frame`, composed at zoom `zoom`: the ring is inside the
 /// picture and under the answer, round the ship's berth, and every cell of it is picture and
-/// carries the line (at zoom 1 the line is drawn in the inner cell only).
+/// carries the line colour in some terminal cell, at both zooms: each ring cell holds the inner
+/// terminal cell of its side, where the line runs.
 fn check_ring(composer: &Composer, frame: &Frame, id: &str, zoom: u16, top: i32) {
     let ring = composer.frame_ring().expect("a ring round a ship in view");
     assert!(
@@ -76,7 +77,7 @@ fn check_ring(composer: &Composer, frame: &Frame, id: &str, zoom: u16, top: i32)
             );
             line |= LEVELS.contains(&style.fg) || LEVELS.contains(&style.bg);
         }
-        assert!(line || zoom == 2, "{id} k={zoom}: no line in {col},{row}");
+        assert!(line, "{id} k={zoom}: no line in {col},{row}");
     }
 }
 

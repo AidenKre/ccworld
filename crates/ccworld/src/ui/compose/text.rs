@@ -45,6 +45,7 @@ pub(super) fn label_grid(
     }
     // Reserved before any label is placed: every label keeps clear of the frame, and a
     // label that cannot is cut, never the frame.
+    let bare = ring.map(|_| grid.clone());
     if let Some(ring) = ring {
         ring.reserve(&mut grid);
     }
@@ -69,7 +70,7 @@ pub(super) fn label_grid(
         keep: chosen,
         narrow: lamp,
         sailing: &sailing,
-        farther: ring.is_some(),
+        bare: bare.as_ref(),
     };
     place_labels_marked(&mut grid, &boxes, &labels, cell, marks);
     grid

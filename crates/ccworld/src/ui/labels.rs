@@ -280,9 +280,13 @@ struct Fleet<'a> {
     sailing: &'a [bool],
     /// The label of a box much narrower than a hull.
     narrow: Option<usize>,
-    /// A label with no room on a near row looks on every row.
-    farther: bool,
+    /// Which labels the reserved cells displaced: they look a few rows farther for a clear row.
+    displaced: Vec<bool>,
 }
+
+/// How many rows past [`NEAR`] a label the selection frame displaced may go for a row clear of
+/// every ship: far enough to get round the frame, near enough to still read as its ship's.
+const DISPLACED_MORE: i32 = 3;
 
 impl Fleet<'_> {
     /// Writes the labels, whole where `whole` says so and as their core elsewhere. Returns where
@@ -330,18 +334,15 @@ impl Fleet<'_> {
             let shown = tries.iter().find_map(|&(s, how)| {
                 free_spot(grid, b, s, self.cell, how, NEAR).map(|spot| (spot, s, !how.0.is_empty()))
             });
-            // The whole label on the nearest row anywhere, rather than none: it carries the state
-            // of its ship.
+            // A label the frame pushed off its near rows takes the nearest clear row a little
+            // farther out, never one over a ship: it carries the state of its ship, and a spot
+            // far away or among other hulls would name the wrong boat.
             let shown = shown.or_else(|| {
-                let tries = if self.farther {
-                    &[clear, over][..]
-                } else {
-                    &[]
-                };
-                tries.iter().find_map(|&how| {
-                    free_spot(grid, b, core, self.cell, how, LAST_ROW - FIRST_ROW)
-                        .map(|spot| (spot, core, !how.0.is_empty()))
-                })
+                if self.displaced.get(i) != Some(&true) {
+                    return None;
+                }
+                free_spot(grid, b, core, self.cell, clear, NEAR + DISPLACED_MORE)
+                    .map(|spot| (spot, core, true))
             });
             let forced = || {
                 let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
@@ -365,7 +366,9 @@ impl Fleet<'_> {
 /// nearest first. A row clear of every ship's box is preferred: a label gives up all but its
 /// name before it covers a ship. One whose figure is in the alert or danger tone instead slides
 /// along its hull to stay clear, and covers a ship before it gives up what it says. A label with
-/// no free row even then is left out (`None`).
+/// no free row even then is left out (`None`), unless the selection frame displaced it
+/// ([`Marks::bare`]): it may then go three rows past the near rows, onto a row clear of
+/// every ship.
 ///
 /// Everything from a label's first `Dim` segment on is an extra: it is shown only while no label
 /// shows less of what comes before it, or covers a ship, where it would not with no extras at
@@ -407,9 +410,11 @@ pub struct Marks<'a> {
     pub narrow: Option<usize>,
     /// Which ships are under way; a ship past the end is not.
     pub sailing: &'a [bool],
-    /// Cells were reserved that the labels would have used, the selection frame's: a label with
-    /// no room on a near row then looks on every row for one, as it carries its ship's state.
-    pub farther: bool,
+    /// The text grid as it was before the selection frame's cells were reserved in it. A label
+    /// that found a near row there but not in the real grid was displaced by the frame, and
+    /// looks three rows farther for a row clear of every ship. With `None`, no
+    /// label does.
+    pub bare: Option<&'a TextGrid>,
 }
 
 /// [`place_labels`] for a fleet with the [`Marks`] given.
@@ -439,7 +444,7 @@ pub fn place_labels_marked(
         keep: first,
         sailing: marks.sailing,
         narrow: marks.narrow,
-        farther: marks.farther,
+        displaced: Vec::new(),
     };
     // Extras are granted one label at a time, each tried on a copy of the grid.
     let mut whole = vec![false; n];
@@ -453,6 +458,14 @@ pub fn place_labels_marked(
                 .zip(&bare)
                 .all(|(now, then)| now.0 >= then.0 && now.1 >= then.1);
         }
+    }
+    if let Some(bare) = marks.bare {
+        let wanted = fleet.lay(&mut bare.clone(), &whole).0;
+        let fleet = Fleet {
+            displaced: wanted.iter().map(Option::is_some).collect(),
+            ..fleet
+        };
+        return fleet.lay(grid, &whole).0;
     }
     fleet.lay(grid, &whole).0
 }

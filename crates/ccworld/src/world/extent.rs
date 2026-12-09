@@ -44,6 +44,9 @@ impl Rect {
 /// that belongs to the ship, such as a cover of ice that reaches past the sprite; the frame
 /// grows to hold them.
 ///
+/// The cover of ice that PR 231 draws over a frozen ship is not included yet: nothing passes
+/// it in `extra` until that lands.
+///
 /// The flare of a ship that has just caught fire is left out: it flies up and fades within
 /// four seconds and is not a mark of the ship's state.
 #[must_use]

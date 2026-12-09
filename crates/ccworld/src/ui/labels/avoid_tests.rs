@@ -259,17 +259,105 @@ fn a_label_whose_near_rows_the_selection_frame_took_goes_to_the_nearest_row_with
             g.reserve(72, row);
         }
     };
-    for (farther, want) in [(false, None), (true, Some((48, 6)))] {
+    let bare = TextGrid::new(COLS, ROWS);
+    for (aware, want) in [(false, None), (true, Some((48, 6)))] {
         let mut g = TextGrid::new(COLS, ROWS);
         ring(&mut g);
         let marks = Marks {
-            farther,
+            bare: aware.then_some(&bare),
             ..Marks::default()
         };
         let at = place_labels_marked(&mut g, &[own], std::slice::from_ref(&segs), (2, 4), marks);
-        assert_eq!(at, [want], "farther {farther}");
+        assert_eq!(at, [want], "aware {aware}");
         if let Some((col, row)) = want {
             assert_eq!(text_at(&g, col, row, 28), said);
         }
     }
+}
+
+/// A box whose label wants row 11 at column 48, and a text of 28 cells.
+const OWN: LabelBox = LabelBox {
+    x0: 94,
+    top: 51,
+    x1: 117,
+    waterline: 68,
+    above: true,
+};
+
+fn long_label() -> Vec<Seg> {
+    vec![
+        ("lantern".to_string(), Tone::Quiet),
+        (" limit · resets 04:00".to_string(), Tone::Quiet),
+    ]
+}
+
+#[test]
+fn a_label_the_frame_displaced_never_goes_more_than_a_few_rows_from_its_ship() {
+    let bare = TextGrid::new(COLS, ROWS);
+    // Column 55 is taken from row 1 down to row 30: the only free rows are 31 and below, and
+    // far past the near rows.
+    let mut g = TextGrid::new(COLS, ROWS);
+    for row in 1..=30 {
+        g.reserve(55, row);
+    }
+    let marks = Marks {
+        bare: Some(&bare),
+        ..Marks::default()
+    };
+    let segs = long_label();
+    let at = place_labels_marked(&mut g, &[OWN], std::slice::from_ref(&segs), (2, 4), marks);
+    assert_eq!(at, [None]);
+    // With column 55 free from row 5 up (a row 6 away from the wished one), it goes there.
+    let mut g = TextGrid::new(COLS, ROWS);
+    for row in 6..=30 {
+        g.reserve(55, row);
+    }
+    let at = place_labels_marked(&mut g, &[OWN], std::slice::from_ref(&segs), (2, 4), marks);
+    assert_eq!(at, [Some((48, 5))]);
+}
+
+#[test]
+fn a_label_the_frame_displaced_is_left_out_before_it_is_put_over_another_ship() {
+    let bare = TextGrid::new(COLS, ROWS);
+    // The frame takes rows 8 to 14 at column 55; the label's own hull holds rows 12 to 17 and
+    // another ship rows 4 to 7 at its columns. A row over that ship is free, and not allowed.
+    let mut g = TextGrid::new(COLS, ROWS);
+    for row in 8..=14 {
+        g.reserve(55, row);
+    }
+    let other = LabelBox {
+        x0: 100,
+        top: 16,
+        x1: 140,
+        waterline: 31,
+        above: true,
+    };
+    let marks = Marks {
+        bare: Some(&bare),
+        ..Marks::default()
+    };
+    let segs = [long_label(), long_label()];
+    let at = place_labels_marked(&mut g, &[OWN, other], &segs, (2, 4), marks);
+    assert_eq!(at[0], None);
+}
+
+#[test]
+fn a_label_the_frame_did_not_displace_is_placed_as_without_a_selection() {
+    let bare = TextGrid::new(COLS, ROWS);
+    let segs = long_label();
+    let alone = |marks: Marks, g: &mut TextGrid| {
+        place_labels_marked(g, &[OWN], std::slice::from_ref(&segs), (2, 4), marks)
+    };
+    let without = alone(Marks::default(), &mut TextGrid::new(COLS, ROWS));
+    // A ring on the far side of the screen takes nothing the label wants.
+    let mut g = TextGrid::new(COLS, ROWS);
+    for col in 100..=120 {
+        g.reserve(col, 20);
+    }
+    let marks = Marks {
+        bare: Some(&bare),
+        ..Marks::default()
+    };
+    assert_eq!(alone(marks, &mut g), without);
+    assert_eq!(without, [Some((48, 11))]);
 }
