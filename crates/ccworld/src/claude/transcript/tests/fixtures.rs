@@ -67,6 +67,7 @@ fn current_fixture() {
         branch: Some("main".into()),
         context_tokens: Some(20_000),
         output: vec![(ms(2), 40), (ms(5), 60)],
+        subagent_output: Vec::new(),
         last_unblock_ms: Some(ms(1)),
         last_turn_end_ms: Some(ms(10)),
         last_line_ms: Some(ms(10)),

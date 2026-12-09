@@ -38,7 +38,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the notice sits at the right end of the top row, in the alert colour",
                 "the notice is gone in the next frame and leaves nothing behind",
                 "the plan limit shows in red with its reset time",
-                "the panel below stays whole in every frame",
+                "the panel below stays whole, with s settings among the keys on its bottom border",
             ],
             fps: 2,
             scale: 1,
@@ -48,10 +48,11 @@ pub(crate) fn entries() -> Vec<Entry> {
             name: "panel-rename",
             title: "Panel and rename",
             what_it_shows: "The detail panel for a blocked session, then for a working one, \
-                then the rename prompt as a new name is typed and saved.",
+                then the rename prompt as a new name is typed and saved, then that session \
+                producing nothing.",
             check: &[
                 "line one of the box says what the session is doing or asking",
-                "line two shows context, speed, turn length, branch, model and share of usage",
+                "line two shows the known facts; in the last frame the speed reads 0 t/s",
                 "the box keeps its corners and borders in every frame",
                 "while renaming, the second row reads rename, the name, a colon and the typed text",
                 "the prompt hint reads Enter save, Esc cancel",
@@ -213,7 +214,8 @@ fn event_frames() -> Vec<RgbFrame> {
         .collect()
 }
 
-/// The panel for a blocked session, a working one, the rename prompt and the saved name.
+/// The panel for a blocked session, a working one, the rename prompt, the saved name and the
+/// same session at 0 t/s.
 fn rename_frames() -> Vec<RgbFrame> {
     let ships = || vec![blocked(0, "api-server", "npm test"), working(1, "web", 41)];
     let before = view_of(ships(), false);
@@ -226,6 +228,8 @@ fn rename_frames() -> Vec<RgbFrame> {
     for typed in ["", "w", "web-s", "web-shop"] {
         frames.push(picture(&before, 1, Some(typed), &[]));
     }
+    frames.push(picture(&after, 1, None, &[]));
+    after.ships[1].tokens_per_sec = 0;
     frames.push(picture(&after, 1, None, &[]));
     frames
 }

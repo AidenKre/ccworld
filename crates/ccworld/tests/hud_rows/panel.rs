@@ -3,6 +3,7 @@
 use ccworld::events::EventLine;
 use ccworld::model::fleet::Fleet;
 use ccworld::model::types::Context;
+use ccworld::ui::hud::KEYS_HINT;
 use ccworld::ui::text::detail_lines;
 
 use super::fleet::{START, ev, file, fleet, snap};
@@ -27,6 +28,20 @@ fn line_two_keeps_the_spec_order() {
         text(&two),
         "context 41% · 12 t/s · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
     );
+}
+
+/// A working session states its rate even at 0; the others name a rate only while there is one.
+#[test]
+fn only_a_working_session_states_a_rate_of_zero() {
+    let two = |activity: Activity, rate: u32| {
+        let mut s = session("a", activity);
+        s.tokens_per_sec = rate;
+        text(&detail_lines(&s, &view_of(vec![]), NOW_MS, &utc).1)
+    };
+    assert_eq!(two(Activity::Working, 0), "0 t/s");
+    assert_eq!(two(Activity::Working, 7), "7 t/s");
+    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 0), "");
+    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 7), "7 t/s");
 }
 
 /// R37: line one for each state, with the exact spec wording.
@@ -209,4 +224,17 @@ fn the_hooks_hint_follows_this_sessions_own_events() {
         vec![ev("a", START + 5, "UserPromptSubmit")],
     ));
     assert!(!two(&f, "a").contains(hint));
+}
+
+/// The bottom border names the settings key with the others, and the grid is wide enough for the
+/// whole hint.
+#[test]
+fn the_bottom_border_names_the_settings_key_and_cuts_nothing() {
+    let bottom = row_text(&draw(&view_of(vec![]), None, &[]), ROWS - 1);
+    assert!(
+        bottom.contains(" · o keeper · s settings · q quit "),
+        "{bottom}"
+    );
+    assert!(bottom.contains(&format!("─ {KEYS_HINT} ─")), "{bottom}");
+    assert!(!bottom.contains('…'), "{bottom}");
 }

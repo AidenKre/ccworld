@@ -43,6 +43,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             "the spotlight is on a blocked ship only",
             "the island is small, and the stopped ships round it stand well clear of the working ones",
             "catch, dories, fire and ice do not hide labels or the pier",
+            "a ship with dories out says how many agents it has at the end of its label",
             "the picture is calm enough to leave on all day",
         ],
         fps: 5,
@@ -145,9 +146,9 @@ mod tests {
         assert_eq!(
             got,
             [
-                4_076_185_578_498_855_173,
-                1_525_689_891_211_547_281,
-                16_800_551_337_955_692_057
+                7_299_510_960_019_946_005,
+                17_349_247_254_125_969_329,
+                9_543_856_146_777_429_093
             ]
         );
     }

@@ -15,7 +15,7 @@ fn safe_profile() -> Profile {
 }
 
 fn launch(profile: &Profile) -> Launch {
-    generate(profile, &hooks()).unwrap()
+    generate(profile, &hooks(), None).unwrap()
 }
 
 fn strings(args: &[&str]) -> Vec<String> {
@@ -153,7 +153,7 @@ fn a_notes_path_that_could_allow_more_than_that_file_is_refused() {
     for path in bad {
         let mut profile = safe_profile();
         profile.notes = Some(PathBuf::from(path));
-        let got = generate(&profile, &hooks());
+        let got = generate(&profile, &hooks(), None);
         assert_eq!(got, Err(Refused::Notes(PathBuf::from(path))), "{path:?}");
     }
 }
@@ -161,7 +161,7 @@ fn a_notes_path_that_could_allow_more_than_that_file_is_refused() {
 fn with_extra(extra: &[&str]) -> Result<Launch, Refused> {
     let mut profile = safe_profile();
     profile.extra_args = strings(extra);
-    generate(&profile, &hooks())
+    generate(&profile, &hooks(), None)
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn a_name_or_model_that_starts_with_a_dash_is_refused() {
         let mut modelled = safe_profile();
         modelled.model = flag.to_string();
         for profile in [named, modelled] {
-            let got = generate(&profile, &hooks());
+            let got = generate(&profile, &hooks(), None);
             assert_eq!(got, Err(Refused::Argument(flag.to_string())));
         }
     }
@@ -267,10 +267,10 @@ fn a_notes_path_that_is_an_existing_directory_is_refused() {
     for path in ["/usr", "/etc"] {
         profile.notes = Some(PathBuf::from(path));
         let want = Err(Refused::Notes(PathBuf::from(path)));
-        assert_eq!(generate(&profile, &hooks()), want, "{path}");
+        assert_eq!(generate(&profile, &hooks(), None), want, "{path}");
     }
     profile.notes = Some(PathBuf::from("/etc/hosts"));
-    assert!(generate(&profile, &hooks()).is_ok());
+    assert!(generate(&profile, &hooks(), None).is_ok());
 }
 
 #[test]
@@ -335,11 +335,97 @@ fn the_refused_argument_is_the_one_generate_refuses_and_none_with_safety_off() {
         let other = other.to_string();
         assert_eq!(refused_argument(&profile), Some(&other));
         assert_eq!(
-            generate(&profile, &hooks()),
+            generate(&profile, &hooks(), None),
             Err(Refused::Argument(other.clone()))
         );
         profile.safety = false;
         assert_eq!(refused_argument(&profile), None);
         assert_eq!(launch(&profile).args.last(), Some(&other));
     }
+}
+
+/// The settings of the default profile for a user whose own settings are `user`.
+fn given(user: &str) -> Value {
+    let user = ccworld_json::parse(user).unwrap();
+    let got = generate(&safe_profile(), &hooks(), Some(&user)).unwrap();
+    ccworld_json::parse(&got.settings).unwrap()
+}
+
+const CARRIED: [&str; 3] = ["statusLine", "voice", "voiceEnabled"];
+
+#[test]
+fn only_the_status_line_and_voice_settings_are_taken_from_the_user() {
+    let user = concat!(
+        r#"{"hooks":{"Stop":[]},"permissions":{"allow":["Bash"],"defaultMode":"bypassPermissions"},"#,
+        r#""env":{"A":"b"},"model":"opus","autoMemoryEnabled":true,"disableAllHooks":true,"#,
+        r#""statusLine":{"type":"command","command":"line","refreshInterval":1},"#,
+        r#""voice":{"enabled":false,"mode":"hold","autoSubmit":true},"voiceEnabled":false}"#,
+    );
+    let own = launch(&safe_profile()).settings;
+    let mut want = ccworld_json::parse(&own).unwrap();
+    let mut got = given(user);
+    let user = ccworld_json::parse(user).unwrap();
+    for key in CARRIED {
+        assert_eq!(got.remove(key).as_ref(), user.get(key), "{key}");
+        assert_eq!(want.remove(key), None, "{key}");
+    }
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_value_claude_code_might_not_read_is_left_out() {
+    let line = |more: &str| format!(r#"{{"type":"command","command":"c"{more}}}"#);
+    let kept = [
+        ("statusLine", line("")),
+        (
+            "statusLine",
+            line(r#","padding":1.5,"hideVimModeIndicator":true"#),
+        ),
+        ("voice", "{}".to_string()),
+        ("voiceEnabled", "true".to_string()),
+    ];
+    let left_out = [
+        ("statusLine", r#""line""#.to_string()),
+        ("statusLine", "null".to_string()),
+        ("statusLine", r#"{"command":"c"}"#.to_string()),
+        ("statusLine", r#"{"type":"text","command":"c"}"#.to_string()),
+        ("statusLine", r#"{"type":"command"}"#.to_string()),
+        (
+            "statusLine",
+            r#"{"type":"command","command":1}"#.to_string(),
+        ),
+        ("statusLine", line(r#","padding":"1""#)),
+        ("statusLine", line(r#","refreshInterval":0.5"#)),
+        ("statusLine", line(r#","refreshInterval":"5""#)),
+        ("statusLine", line(r#","hideVimModeIndicator":1"#)),
+        ("voice", "true".to_string()),
+        ("voice", "[]".to_string()),
+        ("voice", r#"{"enabled":"yes"}"#.to_string()),
+        ("voice", r#"{"autoSubmit":1}"#.to_string()),
+        ("voice", r#"{"mode":"shout"}"#.to_string()),
+        ("voiceEnabled", r#""true""#.to_string()),
+        ("voiceEnabled", "1".to_string()),
+    ];
+    for (key, value) in kept {
+        let got = given(&format!(r#"{{"{key}":{value}}}"#));
+        assert_eq!(
+            got.get(key),
+            Some(&ccworld_json::parse(&value).unwrap()),
+            "{value}"
+        );
+    }
+    for (key, value) in left_out {
+        let got = given(&format!(r#"{{"{key}":{value}}}"#));
+        assert_eq!(got.get(key), None, "{key}: {value}");
+        assert!(got.get("permissions").is_some(), "{value}");
+    }
+}
+
+#[test]
+fn safety_off_takes_nothing_from_the_user() {
+    let mut profile = safe_profile();
+    profile.safety = false;
+    let user = ccworld_json::parse(r#"{"voiceEnabled":true}"#).unwrap();
+    let got = generate(&profile, &hooks(), Some(&user));
+    assert_eq!(got, generate(&profile, &hooks(), None));
 }

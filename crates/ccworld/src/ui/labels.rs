@@ -211,26 +211,105 @@ fn free_spot(
         })
 }
 
-/// 0 for a label that ends in the alert tone (blocked), 1 for danger (error), 2 for the rest:
-/// the order in which labels are placed after the kept one, so state text worth reading is
-/// the last to be cut.
+/// A label without what may be left off: the segments before its first `Dim` separator.
+fn core(segs: &[Seg]) -> &[Seg] {
+    let end = segs.iter().position(|(_, tone)| *tone == Tone::Dim);
+    &segs[..end.unwrap_or(segs.len())]
+}
+
+/// 0 for a label whose figure is in the alert tone (blocked), 1 for danger (error), 2 for the
+/// rest: the order in which labels are placed after the kept one, so state text worth reading
+/// is the last to be cut.
 fn urgency(segs: &[Seg]) -> u8 {
-    match segs.last().map(|(_, tone)| *tone) {
+    match core(segs).last().map(|(_, tone)| *tone) {
         Some(Tone::Alert) => 0,
         Some(Tone::Danger) => 1,
         _ => 2,
     }
 }
 
+/// Where each label went, in input order.
+type Placed = Vec<Option<(u16, u16)>>;
+
+/// What one pass over the labels works from.
+struct Fleet<'a> {
+    boxes: &'a [LabelBox],
+    labels: &'a [Vec<Seg>],
+    cell: (i32, i32),
+    /// The labels in the order they are placed.
+    order: Vec<usize>,
+    /// The label that is never left out.
+    keep: Option<usize>,
+}
+
+impl Fleet<'_> {
+    /// Writes the labels, whole where `whole` says so and as their core elsewhere. Returns where
+    /// each went and, for each, how many segments of its core it shows and whether it stayed
+    /// clear of every ship.
+    fn lay(&self, grid: &mut TextGrid, whole: &[bool]) -> (Placed, Vec<(usize, bool)>) {
+        let mut at = vec![None; whole.len()];
+        let mut got = vec![(0, false); whole.len()];
+        for &i in &self.order {
+            let (b, segs) = (&self.boxes[i], &self.labels[i]);
+            let core = core(segs);
+            let full = if whole[i] { &segs[..] } else { core };
+            let name = &core[..core.len().min(1)];
+            let clear = (self.boxes, 0);
+            let over = (&[][..], 0);
+            let usual = [
+                (full, clear),
+                (core, clear),
+                (name, clear),
+                (core, over),
+                (name, over),
+            ];
+            let urgent = [
+                (full, clear),
+                (core, clear),
+                (core, (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0)),
+                (core, over),
+                (name, clear),
+                (name, over),
+            ];
+            let tries = if urgency(segs) < 2 {
+                &urgent[..]
+            } else {
+                &usual[..]
+            };
+            let shown = tries.iter().find_map(|&(s, how)| {
+                free_spot(grid, b, s, self.cell, how).map(|spot| (spot, s, !how.0.is_empty()))
+            });
+            let forced = || {
+                let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
+                let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), self.cell);
+                ((col, to_u16(base)), core, false)
+            };
+            if let Some(((col, row), s, clear)) =
+                shown.or_else(|| (self.keep == Some(i)).then(forced))
+            {
+                grid.put(col, row, s);
+                at[i] = Some((col, row));
+                got[i] = (s.len().min(core.len()), clear);
+            }
+        }
+        (at, got)
+    }
+}
+
 /// Writes one label per box and returns where each went, in input order. A label goes beside
 /// its hull with an empty cell on each side; when that is taken it tries the rows around,
-/// nearest first. When none is free it shows only its first segment (the name), and when that
-/// does not fit either it is left out (`None`). A row clear of every ship's box is preferred:
-/// a label gives up all but its name before it covers a ship. One ending in the alert or danger
-/// tone instead slides along its hull to stay clear, and covers a ship before it gives up what
-/// it says. The `keep` label is placed first and is never left out; then labels ending in the
-/// alert tone, then in danger (each from the middle of the screen outward), then the others in
-/// input order. With no free row the kept one overwrites the one beside its hull.
+/// nearest first. A row clear of every ship's box is preferred: a label gives up all but its
+/// name before it covers a ship. One whose figure is in the alert or danger tone instead slides
+/// along its hull to stay clear, and covers a ship before it gives up what it says. A label with
+/// no free row even then is left out (`None`).
+///
+/// Everything from a label's first `Dim` segment on is an extra: it is shown only while no label
+/// shows less of what comes before it, or covers a ship, where it would not with no extras at
+/// all, and is left off first when its own label has no room.
+///
+/// The `keep` label is placed first and is never left out: with no free row it overwrites the
+/// one beside its hull. Then come labels in the alert tone, then in danger (each from the middle
+/// of the screen outward), then the others in input order.
 pub fn place_labels(
     grid: &mut TextGrid,
     boxes: &[LabelBox],
@@ -240,7 +319,6 @@ pub fn place_labels(
 ) -> Vec<Option<(u16, u16)>> {
     let cell = (cell.0.max(1), cell.1.max(1));
     let n = boxes.len().min(labels.len());
-    let mut out = vec![None; n];
     let first = keep.filter(|&k| k < n);
     let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
     // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
@@ -250,41 +328,27 @@ pub fn place_labels(
         let u = urgency(&labels[i]);
         (u, if u < 2 { from_middle(&boxes[i]) } else { 0 })
     });
-    for i in first.into_iter().chain(rest) {
-        let (b, segs) = (&boxes[i], &labels[i]);
-        let (whole, name) = (&segs[..], &segs[..segs.len().min(1)]);
-        let usual = [
-            (whole, (boxes, 0)),
-            (name, (boxes, 0)),
-            (whole, (&[][..], 0)),
-            (name, (&[][..], 0)),
-        ];
-        let urgent = [
-            (whole, (boxes, 0)),
-            (whole, (boxes, (b.x1 - b.x0).max(0) / cell.0)),
-            (whole, (&[][..], 0)),
-            (name, (boxes, 0)),
-            (name, (&[][..], 0)),
-        ];
-        let tries = if urgency(segs) < 2 {
-            &urgent[..]
-        } else {
-            &usual[..]
-        };
-        let shown = tries
-            .iter()
-            .find_map(|&(s, how)| free_spot(grid, b, s, cell, how).map(|at| (at, s)));
-        let forced = || {
-            let len = segs.iter().map(|(t, _)| width(t)).sum::<usize>();
-            let (col, base) = anchor(b, u16::try_from(len).unwrap_or(u16::MAX), cell);
-            ((col, to_u16(base)), &segs[..])
-        };
-        if let Some(((col, row), s)) = shown.or_else(|| (first == Some(i)).then(forced)) {
-            grid.put(col, row, s);
-            out[i] = Some((col, row));
+    let fleet = Fleet {
+        boxes,
+        labels,
+        cell,
+        order: first.into_iter().chain(rest).collect(),
+        keep: first,
+    };
+    // Extras are granted one label at a time, each tried on a copy of the grid.
+    let mut whole = vec![false; n];
+    let bare = fleet.lay(&mut grid.clone(), &whole).1;
+    for &i in &fleet.order {
+        if core(&labels[i]).len() < labels[i].len() {
+            whole[i] = true;
+            let tried = fleet.lay(&mut grid.clone(), &whole).1;
+            whole[i] = tried
+                .iter()
+                .zip(&bare)
+                .all(|(now, then)| now.0 >= then.0 && now.1 >= then.1);
         }
     }
-    out
+    fleet.lay(grid, &whole).0
 }
 
 /// Draws the selection brackets around a ship's box in the `Alert` tone.
@@ -311,3 +375,6 @@ mod extreme_tests;
 
 #[cfg(test)]
 mod avoid_tests;
+
+#[cfg(test)]
+mod crowd_tests;

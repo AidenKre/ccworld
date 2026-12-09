@@ -5,6 +5,7 @@
 //!
 //! Must not know: how a process is started, terminal bytes, or what the hook commands do.
 
+mod interface;
 pub mod rules;
 pub mod run_record;
 
@@ -135,11 +136,19 @@ impl fmt::Display for Refused {
 
 /// The settings and arguments for `profile`.
 ///
+/// With safety on, `user`, the user's own settings, gives the status line and voice settings and
+/// nothing else (docs/decisions/0044); with safety off it is not looked at, because Claude Code
+/// loads it itself.
+///
 /// With safety on (docs/decisions/0030), `Err` when the name or the model starts with `-`, an
 /// extra argument is not one of the allowed flags or its value, or the notes path could allow
 /// more than that one file (an existing directory is looked for; nothing else is read). With
 /// safety off nothing is refused and nothing restricted.
-pub fn generate(profile: &Profile, hooks: &HookCommands) -> Result<Launch, Refused> {
+pub fn generate(
+    profile: &Profile,
+    hooks: &HookCommands,
+    user: Option<&Value>,
+) -> Result<Launch, Refused> {
     let mut args = Vec::new();
     let mut members = Vec::new();
     let mut events = Vec::new();
@@ -156,6 +165,7 @@ pub fn generate(profile: &Profile, hooks: &HookCommands) -> Result<Launch, Refus
         }
         members.push(("permissions", object(permissions)));
         members.push(("autoMemoryEnabled", false.into()));
+        members.extend(user.into_iter().flat_map(interface::carried));
         events.push(("PermissionRequest", hook(Some(SEND_TOOL), &hooks.approval)));
         args.extend(
             [

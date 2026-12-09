@@ -92,7 +92,7 @@ fn default_profile_is_the_keeper_directory_with_its_notes_and_safety_on() {
         status: "status".to_string(),
         send_record: "sent".to_string(),
     };
-    let launch = generate(&want, &hooks).unwrap();
+    let launch = generate(&want, &hooks, None).unwrap();
     let rule = "Edit(//srv/h/.config/ccworld/keeper/notes.md)";
     assert!(launch.settings.contains(rule), "{}", launch.settings);
 }

@@ -85,7 +85,9 @@ pub fn reset_text(resets_at_s: u64, now_s: u64, offset_at: OffsetAt) -> String {
     }
 }
 
-/// The label under a ship: its name and one figure that depends on what it is doing.
+/// The label under a ship: its name, one figure that depends on what it is doing, and, while
+/// it has subagents, how many. The count comes last, after a `Dim` separator: that is the
+/// part [`place_labels`](crate::ui::labels::place_labels) leaves off first.
 #[must_use]
 pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
@@ -95,10 +97,8 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     };
     let mut out = vec![seg(tidy(&s.name), name_tone)];
     let figure = match &s.activity {
-        Activity::Working if s.tokens_per_sec > 0 => {
-            Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text))
-        }
-        Activity::Working | Activity::Anchored { .. } => None,
+        Activity::Working => Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text)),
+        Activity::Anchored { .. } => None,
         Activity::Blocked { reason, since_ms } => Some((
             format!(" {} {}", block_word(reason), age(*since_ms)),
             Tone::Alert,
@@ -114,6 +114,12 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         )),
     };
     out.extend(figure);
+    // In every state: a background agent outlives the turn that started it.
+    if s.subagents > 0 {
+        let noun = if s.subagents == 1 { "agent" } else { "agents" };
+        out.push(seg(SEP, Tone::Dim));
+        out.push(seg(format!("{} {noun}", s.subagents), Tone::Text));
+    }
     out
 }
 
@@ -246,7 +252,8 @@ fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
             None => format!("context {}", tokens_text(c.used_tokens)),
         });
     }
-    if s.tokens_per_sec > 0 {
+    // A working session at 0 says so; elsewhere 0 is the ordinary state and tells nothing.
+    if s.tokens_per_sec > 0 || s.activity == Activity::Working {
         parts.push(format!("{} t/s", s.tokens_per_sec));
     }
     match s.subagents {
