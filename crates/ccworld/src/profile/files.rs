@@ -198,6 +198,7 @@ impl RunFile {
 
     /// Lines that could not be written: the file is full and could not be thinned, or could not
     /// be written any more.
+    #[cfg(test)]
     pub fn dropped(&self) -> u64 {
         self.dropped
     }
@@ -210,7 +211,7 @@ impl RunFile {
     /// Bytes the file's own state may have taken from the process: the first line it keeps and
     /// the high-water mark of thinning, which the allocator may not give back.
     pub fn held_bytes(&self) -> usize {
-        self.header.capacity() + self.thin_peak
+        self.header.capacity() + self.thin_peak_bytes()
     }
 
     /// Appends `line` and a newline, in one write, so a run killed between lines leaves whole
