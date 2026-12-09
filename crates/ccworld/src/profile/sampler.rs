@@ -251,13 +251,17 @@ impl Sampler {
         self.file.append(line).ok();
     }
 
-    /// An estimate of the bytes the profiler's own buffers hold: its state, the histograms,
-    /// the counters and the longest line it built (twice: the text and the file's copy).
+    /// A high-water estimate of the bytes the profiler's own buffers took from the process, so
+    /// that a report can set it against the peak resident memory: its state, the histograms,
+    /// the counters with the interval they hand over, the longest line it built (twice: the
+    /// text and the file's copy) and what the run file kept or held while thinning. Not
+    /// counted: the thread's stack and the small buffers of one reading.
     fn own_bytes(&self) -> usize {
         std::mem::size_of::<Sampler>()
             + self.stats.bytes()
             + self.counters.bytes()
             + 2 * self.line_bytes
+            + self.file.held_bytes()
     }
 }
 

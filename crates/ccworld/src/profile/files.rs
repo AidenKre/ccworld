@@ -207,6 +207,12 @@ impl RunFile {
         self.thin_peak
     }
 
+    /// Bytes the file's own state may have taken from the process: the first line it keeps and
+    /// the high-water mark of thinning, which the allocator may not give back.
+    pub fn held_bytes(&self) -> usize {
+        self.header.capacity() + self.thin_peak
+    }
+
     /// Appends `line` and a newline, in one write, so a run killed between lines leaves whole
     /// ones. A line that would take the file past its cap thins the file first. When thinning
     /// fails the line and the next [`THIN_RETRY_APPENDS`] over the cap are dropped and counted

@@ -188,10 +188,13 @@ impl Counters {
         }
     }
 
-    /// Bytes the counters hold.
+    /// Bytes the counters hold, and the most the [`Interval`] a take hands over can hold, since
+    /// the sampler keeps one of those at a time.
     pub fn bytes(&self) -> usize {
         std::mem::size_of::<Counters>()
             + self.frame_buckets.len() * std::mem::size_of::<AtomicU64>()
+            + std::mem::size_of::<Interval>()
+            + self.frame_buckets.len() * std::mem::size_of::<(usize, u64)>()
     }
 }
 
@@ -255,6 +258,10 @@ mod tests {
 
     #[test]
     fn the_counters_report_their_size() {
-        assert!(Counters::new().bytes() >= BUCKETS * 8);
+        // The counters, their buckets, and the interval a take builds with a pair for each.
+        let c = Counters::new();
+        let own = std::mem::size_of::<Counters>() + BUCKETS * 8;
+        let interval = std::mem::size_of::<Interval>() + BUCKETS * 16;
+        assert_eq!(c.bytes(), own + interval);
     }
 }

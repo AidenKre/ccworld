@@ -139,6 +139,7 @@ fn without_the_profiler_and_the_log_the_summary_gives_the_net_cpu_of_the_process
         spawns: true,
         every: 1,
         log_ns: Some(Arc::clone(&log)),
+        ..Options::default()
     });
     for second in 0..10 {
         log.store(second * 4_000_000, Ordering::SeqCst);

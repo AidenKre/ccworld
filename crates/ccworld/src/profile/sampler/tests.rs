@@ -12,6 +12,7 @@ use std::fs;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod memory;
 mod summary;
 
 /// Microseconds each call of the fake clock moves it on, so every timed stretch has a known
@@ -31,6 +32,7 @@ pub(super) struct Options {
     pub(super) every: u64,
     pub(super) spawns: bool,
     pub(super) log_ns: Option<Arc<AtomicU64>>,
+    pub(super) max_bytes: u64,
 }
 
 impl Default for Options {
@@ -40,6 +42,7 @@ impl Default for Options {
             every: 1,
             spawns: false,
             log_ns: None,
+            max_bytes: 4 << 20,
         }
     }
 }
@@ -68,7 +71,7 @@ pub(super) fn rig(options: Options) -> Rig {
         dir: dir.path(),
         start_s: 1_700_000_000,
         interval_ms: 1000,
-        max_bytes: 4 << 20,
+        max_bytes: options.max_bytes,
         keep: 50,
     };
     let counters = Arc::new(Counters::new());
