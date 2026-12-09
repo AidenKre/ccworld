@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::bench::full::full_fleet;
-use crate::ui::labels::place_labels_with_narrow;
+use crate::ui::labels::{Marks, place_labels_marked};
 
 /// The animation clock at which every ship of a twelve-ship fleet lies in its slot: four calls
 /// of three routes each set all twelve off, and the longest voyage is well under this.
@@ -78,7 +78,11 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
     }
     let mut grid = TextGrid::new(COLS, ROWS);
     let lamp = v.keeper.as_ref().map(|_| boxes.len() - 1);
-    let at = place_labels_with_narrow(&mut grid, &boxes, &labels, (2 * k, 4 * k), (None, lamp));
+    let marks = Marks {
+        narrow: lamp,
+        ..Marks::default()
+    };
+    let at = place_labels_marked(&mut grid, &boxes, &labels, (2 * k, 4 * k), marks);
     let spans = at
         .iter()
         .filter_map(|at| {
@@ -194,8 +198,9 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
     }
 }
 
-/// The screen as composed, not only the layout above: in the bench harbour a ship lies over the
-/// rows above the tower, so the words stand beside it, past the lighthouse box and not cut.
+/// The screen as composed, not only the layout above: in the bench harbour ships lie over the
+/// rows above the tower and east of it, so the words stand beside it, west of the lighthouse
+/// box and not cut.
 #[test]
 fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
     let v = FleetView {
@@ -218,5 +223,7 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
         .take(14)
         .collect();
     assert_eq!(shown, "keeper working", "at {col},{row}");
-    assert!(i32::from(col) * 2 > boxes[12].x1, "{col} {:?}", boxes[12]);
+    // The words, 14 cells, end where the tower's box begins.
+    let end = i32::from(col) + 14;
+    assert_eq!(end, boxes[12].x0 / 2, "{col} {:?}", boxes[12]);
 }

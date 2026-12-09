@@ -27,6 +27,8 @@ pub struct Placed {
     pub draw: ShipDraw,
     /// Whether its label sits above the hull.
     pub label_above: bool,
+    /// World x and row of the slot it holds, where it is or is sailing to.
+    pub berth: (Fx, Fx),
 }
 
 /// The vessel for a model name: opus and fable are ships, haiku a sloop, anything else a brig.
@@ -150,6 +152,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     ),
                 },
                 label_above: slot.label_above,
+                berth: (slot.x, slot.y),
             })
         })
         .collect();

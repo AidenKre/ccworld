@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 36] {
+fn specs() -> [Spec; 40] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -67,6 +67,7 @@ fn specs() -> [Spec; 36] {
         spec!("ship-voyage", true, false),
         spec!("startup-sail-in", false, false),
         spec!("sail-off", false, false),
+        spec!("gap-fills", false, false),
         spec!("ship-states", true, false),
         spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
         spec!("scene-alarm", false, false),
@@ -77,9 +78,12 @@ fn specs() -> [Spec; 36] {
             false
         ),
         spec!("frame-selection", false, false),
+        spec!("grid-walk", false, false),
         spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
         spec!("ice-follows-setting", true, false),
         spec!("freeze-over", frost::HOLD > 1, frost::closes(BOB_RATE)),
+        spec!("cold-freeze", false, false),
+        spec!("cold-freeze-close", false, false),
         spec!(
             "compaction-sweep",
             (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
@@ -260,15 +264,19 @@ entry_tests! {
     ship_voyage: "ship-voyage",
     startup_sail_in: "startup-sail-in",
     sail_off: "sail-off",
+    gap_fills: "gap-fills",
     ship_states: "ship-states",
     scene_tick: "scene-tick",
     scene_alarm: "scene-alarm",
     scene_vs_reference: "scene-vs-reference",
     frame_states: "frame-states",
     frame_selection: "frame-selection",
+    grid_walk: "grid-walk",
     sea_ice: "sea-ice",
     ice_follows_setting: "ice-follows-setting",
     freeze_over: "freeze-over",
+    cold_freeze: "cold-freeze",
+    cold_freeze_close: "cold-freeze-close",
     compaction_sweep: "compaction-sweep",
     dories: "dories",
     catch_levels: "catch-levels",

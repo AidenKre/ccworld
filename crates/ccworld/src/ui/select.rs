@@ -4,8 +4,10 @@
 
 use crate::model::types::FleetView;
 
+mod grid;
 mod lighthouse;
 
+pub use grid::nearest;
 use lighthouse::stops;
 
 /// A direction of travel on the screen.
@@ -27,60 +29,6 @@ pub fn attention_queue(view: &FleetView) -> Vec<usize> {
     stops(view).into_iter().flatten().collect()
 }
 
-/// Cross distance in pixels that a wrap ignores: two bobbing ships differ by up to 2 px.
-const BOB_SLACK: i64 = 2;
-
-/// Splits the offset to a point into (distance along `dir`, distance across it).
-fn axes(dir: Dir, dx: i64, dy: i64) -> (i64, i64) {
-    match dir {
-        Dir::Right => (dx, dy),
-        Dir::Left => (-dx, dy),
-        Dir::Down => (dy, dx),
-        Dir::Up => (-dy, dx),
-    }
-}
-
-/// The ship to jump to from `from` in `dir`: the best-scored one strictly on that side, else
-/// wrapping to the far side. `None` when there is no other ship or `from` is out of range.
-pub fn nearest(from: usize, dir: Dir, points: &[(i32, i32)]) -> Option<usize> {
-    let origin = *points.get(from)?;
-    let rel: Vec<(usize, i64, i64)> = points
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| i != from)
-        .map(|(i, p)| {
-            let (along, across) = axes(
-                dir,
-                i64::from(p.0) - i64::from(origin.0),
-                i64::from(p.1) - i64::from(origin.1),
-            );
-            (i, along, across.abs())
-        })
-        .collect();
-    // Keys end in the index so that ties go to the lower one.
-    let ahead = rel
-        .iter()
-        .filter(|r| r.1 > 0)
-        .min_by_key(|r| (r.1 + 2 * r.2, r.0));
-    // Wrapping: the nearest row (column) first, then its far end. When the far side is `from`'s
-    // own line, rank by index order after `from` so repeated presses visit the whole line
-    // instead of bouncing between two ships.
-    let pick = ahead.or_else(|| {
-        rel.iter().min_by_key(|r| {
-            let on_line = r.1 == 0;
-            let across = if on_line {
-                0
-            } else {
-                // Signed, so the subtraction must stop at zero: a ship exactly on the row would
-                // otherwise rank ahead of one the slack already puts on the row.
-                (r.2 - BOB_SLACK).max(0)
-            };
-            (on_line, across, r.1, on_line && r.0 < from, r.0)
-        })
-    });
-    pick.map(|r| r.0)
-}
-
 /// What is selected: a ship, kept by session id so it survives reordering, or the lighthouse.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -88,6 +36,9 @@ pub struct Selection {
     id: Option<String>,
     /// The lighthouse is selected instead; `id` keeps the ship to go back to.
     lamp: bool,
+    /// The column a run of `j` and `k` aims for: where the run began. Any other change of the
+    /// selection clears it.
+    goal: Option<i32>,
 }
 
 impl Selection {
@@ -112,39 +63,27 @@ impl Selection {
             .copied()
             .or(if view.ships.is_empty() { None } else { Some(0) });
         self.id = pick.map(|i| view.ships[i].id.clone());
+        self.goal = None;
     }
 
     /// Follows a session whose process took the new id `to` in place of `from`.
     pub fn follow(&mut self, from: &str, to: &str) {
         if self.id.as_deref() == Some(from) {
             self.id = Some(to.to_owned());
+            self.goal = None;
         }
     }
 
-    /// Moves to the nearest ship in `dir`; `ships` holds (id, x, y) in screen pixels. A selected
-    /// ship with no berth is `unberthed`, with the spot of the last berth of its zone: the walk
-    /// starts there.
+    /// Moves over the grid of ships; `ships` holds (id, x, row y) in picture pixels. A
+    /// selected ship that is not among them is `unberthed`, with the spot it is taken to
+    /// stand on: the walk starts there.
     pub fn step_dir(
         &mut self,
         dir: Dir,
         ships: &[(String, i32, i32)],
         unberthed: Option<&(String, i32, i32)>,
     ) {
-        let mut points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
-        let from = ships.iter().position(|s| Some(s.0.as_str()) == self.get());
-        let ghost = unberthed.filter(|u| Some(u.0.as_str()) == self.get());
-        let to = match (from, ghost) {
-            (Some(f), _) => nearest(f, dir, &points),
-            (None, Some(u)) => {
-                points.push((u.1, u.2));
-                nearest(points.len() - 1, dir, &points)
-            }
-            (None, None) if ships.is_empty() => None,
-            (None, None) => Some(0),
-        };
-        if let Some(t) = to {
-            self.pick(&ships[t].0);
-        }
+        self.step_grid(dir, ships, unberthed, None);
     }
 
     /// Moves along the attention queue, wrapping; from outside it, enters at the head (forward)
@@ -164,9 +103,11 @@ impl Selection {
             (Some(p), true) => (p + 1) % queue.len(),
             (Some(p), false) => p.checked_sub(1).unwrap_or(last),
         };
-        match queue[next] {
-            Some(i) => self.pick(&view.ships[i].id),
-            None => self.lamp = true,
+        if let Some(i) = queue[next] {
+            self.pick(&view.ships[i].id);
+        } else {
+            self.lamp = true;
+            self.goal = None;
         }
     }
 }
@@ -193,6 +134,7 @@ mod tests {
             usage_share_pct: None,
             hooks_seen: true,
             compaction: None,
+            cache: None,
         }
     }
 
@@ -279,21 +221,20 @@ mod tests {
     }
 
     #[test]
-    fn nearest_weighs_the_cross_distance_double() {
-        // Ship 1 scores 15 + 2 = 17, ship 2 scores 6 + 16 = 22.
+    fn nearest_left_and_right_never_leave_the_row() {
         let pts = [(0, 0), (15, 1), (6, 8)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
-        // Ship 1 scores 20, ship 2 scores 6 + 12 = 18.
+        assert_eq!(nearest(0, Dir::Right, &pts), None);
+        // A nearer ship on another row does not draw the key off this one.
         let pts = [(0, 0), (20, 0), (6, 6)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
     }
 
     #[test]
-    fn nearest_ties_go_to_the_lower_index() {
-        let pts = [(0, 0), (10, -5), (10, 5)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
-        let pts = [(0, 0), (10, 5), (10, -5)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+    fn nearest_ties_go_west_and_then_to_the_lower_index() {
+        let pts = [(10, 0), (15, 5), (5, 5)];
+        assert_eq!(nearest(0, Dir::Down, &pts), Some(2));
+        let pts = [(0, 0), (10, 5), (10, 5)];
+        assert_eq!(nearest(0, Dir::Down, &pts), Some(1));
     }
 
     #[test]
@@ -308,31 +249,31 @@ mod tests {
     fn nearest_wrap_prefers_the_same_row_over_the_nearer_far_ship() {
         let pts = [(290, 30), (-61, 30), (-62, 150)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
-        // Same rule for columns.
+        // Down from the last row goes round to the first, whatever its column.
         let pts = [(30, 290), (150, -62), (30, -61)];
-        assert_eq!(nearest(0, Dir::Down, &pts), Some(2));
+        assert_eq!(nearest(0, Dir::Down, &pts), Some(1));
     }
 
     #[test]
-    fn nearest_wrap_is_stable_under_the_one_pixel_bob() {
-        for (a, b, c) in [(-1, 0, 1), (1, 0, -1), (1, 1, -1), (-1, 1, 1)] {
-            let pts = [(290, 30 + a), (-61, 30 + b), (-62, 36 + c)];
-            assert_eq!(nearest(0, Dir::Right, &pts), Some(1), "{a} {b} {c}");
+    fn nearest_walks_ships_on_one_spot_in_index_order() {
+        let pts = [(5, 5); 3];
+        for (from, right, left) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
+            assert_eq!(nearest(from, Dir::Right, &pts), Some(right), "{from}");
+            assert_eq!(nearest(from, Dir::Left, &pts), Some(left), "{from}");
         }
     }
 
     #[test]
     fn nearest_wrap_takes_the_far_end_of_a_shared_row() {
-        let pts = [(100, 0), (-50, 1), (-80, -1)];
+        let pts = [(100, 0), (-50, 0), (-80, 0)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
     }
 
     #[test]
-    fn nearest_wrap_ignores_two_pixels_across_but_not_three() {
-        let pts = [(100, 0), (-50, 0), (-80, 2)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
-        let pts = [(100, 0), (-50, 0), (-80, 3)];
+    fn nearest_takes_a_row_to_be_one_y_exactly() {
+        let pts = [(100, 0), (-50, 0), (-80, 1)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        assert_eq!(nearest(2, Dir::Right, &pts), None);
     }
 
     #[test]
@@ -350,18 +291,18 @@ mod tests {
     #[test]
     fn same_column_is_not_right() {
         let pts = [(5, 0), (5, 10)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        assert_eq!(nearest(0, Dir::Right, &pts), None);
         let pts = [(5, 0), (5, 10), (6, 90)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
+        assert_eq!(nearest(0, Dir::Right, &pts), None);
     }
 
     #[test]
-    fn nearest_wrap_cycles_a_shared_column_in_index_order() {
+    fn nearest_walks_a_column_with_up_and_down_alone() {
         let pts = [(5, 0), (5, 10), (5, 20)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
-        assert_eq!(nearest(1, Dir::Right, &pts), Some(2));
-        assert_eq!(nearest(2, Dir::Right, &pts), Some(0));
-        assert_eq!(nearest(1, Dir::Left, &pts), Some(2));
+        assert_eq!(nearest(0, Dir::Right, &pts), None);
+        assert_eq!(nearest(1, Dir::Down, &pts), Some(2));
+        assert_eq!(nearest(2, Dir::Down, &pts), Some(0));
+        assert_eq!(nearest(1, Dir::Up, &pts), Some(0));
     }
 
     #[test]
@@ -457,12 +398,12 @@ mod tests {
             ("b".to_string(), 100, 10),
             ("c".to_string(), 60, 90),
         ];
-        let ghost = ("g".to_string(), 90, 12);
+        let ghost = ("g".to_string(), 90, 10);
         for (dir, want) in [
             (Dir::Left, "a"),
             (Dir::Right, "b"),
             (Dir::Down, "c"),
-            (Dir::Up, "b"),
+            (Dir::Up, "c"),
         ] {
             let mut s = sel("g");
             s.step_dir(dir, &ships, Some(&ghost));

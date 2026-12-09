@@ -12,6 +12,7 @@
 
 mod backdrop;
 mod catch;
+mod cold;
 mod compose;
 mod distress;
 mod dory;
@@ -21,6 +22,7 @@ mod fleet_draw;
 mod font;
 mod frost;
 mod gif;
+mod grid_walk;
 #[cfg(test)]
 mod holds;
 mod hud;

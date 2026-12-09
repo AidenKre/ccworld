@@ -75,6 +75,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         ],
         "ship-voyage" => &["gallery/voyage.rs:frames", FLEET, "world/motion.rs"],
         "startup-sail-in" => &["gallery/voyage.rs:startup_frames", FLEET, "world/motion.rs"],
+        "gap-fills" => &["gallery/voyage.rs:gap_frames", FLEET, "world/layout.rs"],
         "sail-off" => &[
             "gallery/voyage.rs:sail_off_frames",
             FLEET,
@@ -107,6 +108,11 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
         ],
         "frame-states" => &["gallery/compose.rs:states", COMPOSE, RASTER],
         "frame-selection" => &["gallery/compose.rs:selection", COMPOSE, RASTER],
+        "grid-walk" => &[
+            "gallery/grid_walk.rs:walk_frames",
+            COMPOSE,
+            "ui/select/grid.rs",
+        ],
         "sea-ice" => &[
             "gallery/ice.rs:climb_and_thaw",
             "world/ice.rs",
@@ -117,6 +123,12 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "gallery/frost.rs:frames",
             "world/frost.rs:paint_ice_collar",
             FLEET,
+        ],
+        "cold-freeze" | "cold-freeze-close" => &[
+            "gallery/cold.rs:story",
+            "world/crystal.rs",
+            "ui/cold.rs",
+            COMPOSE,
         ],
         "compaction-sweep" => &["gallery/sweep.rs:frames", "world/sweep.rs", FLEET],
         "dories" => &[

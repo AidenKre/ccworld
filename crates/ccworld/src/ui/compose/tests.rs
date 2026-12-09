@@ -9,6 +9,7 @@ use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use std::path::PathBuf;
 
 mod berthless;
+mod gap;
 mod ice;
 mod lighthouse;
 mod overlap;
@@ -43,6 +44,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
         usage_share_pct: None,
         hooks_seen: true,
         compaction: None,
+        cache: None,
     }
 }
 
@@ -324,8 +326,14 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
         .collect();
     let mut c = warmed(&view(ships.clone()));
     let mut harbour = Harbour::default();
-    c.compose(&input(&view(ships.clone()), None), 136, 40, NONE);
-    reference(&mut harbour, &view(ships.clone()), 1);
+    // A second before `T0`, so the beam has finished swinging to the ship it ends on.
+    let settled = view(ships.clone());
+    let earlier = ComposeInput {
+        t_ms: T0 - 1_000,
+        ..input(&settled, None)
+    };
+    c.compose(&earlier, 136, 40, NONE);
+    reference(&mut harbour, &settled, 1);
     // The ninth blocked ship comes first in the list but the pier is full.
     ships.insert(0, session("s0", "n0", blocked(99)));
     let v = view(ships);

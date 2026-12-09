@@ -24,8 +24,10 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::scene::entries());
     all.extend(super::scene_reference::entries());
     all.extend(super::compose::entries());
+    all.extend(super::grid_walk::entries());
     all.extend(super::ice::entries());
     all.extend(super::frost::entries());
+    all.extend(super::cold::entries());
     all.extend(super::sweep::entries());
     all.extend(super::dory::entries());
     all.extend(super::catch::entries());
@@ -66,15 +68,19 @@ mod tests {
                 "ship-voyage",
                 "startup-sail-in",
                 "sail-off",
+                "gap-fills",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",
                 "scene-vs-reference",
                 "frame-states",
                 "frame-selection",
+                "grid-walk",
                 "sea-ice",
                 "ice-follows-setting",
                 "freeze-over",
+                "cold-freeze",
+                "cold-freeze-close",
                 "compaction-sweep",
                 "dories",
                 "catch-levels",
