@@ -10,6 +10,7 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
 use crate::render::octant::{Encoder, TextCell, overlay_text};
+use crate::ui::cold::chill;
 use crate::ui::hud::{Hud, answer_lines, draw_answer, draw_hud, draw_lighthouse_panel};
 use crate::ui::labels::{
     LabelBox, MIN_COLS, MIN_ROWS, Marks, PANEL_ROWS, TextGrid, corners, place_labels_marked,
@@ -241,7 +242,8 @@ impl Composer {
         let scene = scene_for(&mut self.scene, size);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
-        let Drawn { placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
+        chill(&mut placed, view, input.now_ms);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed

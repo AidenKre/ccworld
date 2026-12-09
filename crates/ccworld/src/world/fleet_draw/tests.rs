@@ -244,6 +244,27 @@ fn the_bob_moves_the_ship_by_at_most_k_pixels_in_three_quarters_of_a_second() {
 }
 
 #[test]
+fn a_ship_in_the_first_ice_does_not_rise_and_fall() {
+    for k in [1, 2] {
+        let view = View::new(k);
+        let mut s = ship(Rig::Ship, CX, CY);
+        let (bobbing_a, bobbing_b) = (
+            paint(&view, &[s.clone()], 0).0,
+            paint(&view, &[s.clone()], 192).0,
+        );
+        assert_ne!(bobbing_a, bobbing_b, "k={k}: a warm ship bobs");
+        for cold in [1, 100, 255] {
+            s.fx.cold = cold;
+            let (a, b) = (
+                paint(&view, &[s.clone()], 0).0,
+                paint(&view, &[s.clone()], 192).0,
+            );
+            assert_eq!(a, b, "k={k} cold={cold}: the ice holds the hull");
+        }
+    }
+}
+
+#[test]
 fn the_masthead_lantern_glows_wider_than_the_stern_lantern() {
     let view = View::new(2);
     let mut plain = ship(Rig::Ship, CX, CY);

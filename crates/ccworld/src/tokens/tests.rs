@@ -353,3 +353,66 @@ fn adding_tallies_stops_at_the_largest_number_instead_of_overflowing() {
     c.add(&b);
     assert_eq!(c, b);
 }
+
+#[test]
+fn a_folder_learnt_later_does_not_wipe_the_name_and_a_new_name_does_not_wipe_the_folder() {
+    let mut h = History::default();
+    let named = Label {
+        name: "docs".to_owned(),
+        ..Label::default()
+    };
+    h.label("s1", named);
+    let foldered = Label {
+        folder: "alpha".to_owned(),
+        ..Label::default()
+    };
+    h.label("s1", foldered);
+    let held = &h.sessions["s1"].label;
+    assert_eq!(
+        (held.name.as_str(), held.folder.as_str()),
+        ("docs", "alpha")
+    );
+    h.label(
+        "s1",
+        Label {
+            name: "notes".to_owned(),
+            ..Label::default()
+        },
+    );
+    let held = &h.sessions["s1"].label;
+    assert_eq!(
+        (held.name.as_str(), held.folder.as_str()),
+        ("notes", "alpha")
+    );
+    h.label("s1", Label::default());
+    assert_eq!(h.sessions["s1"].label.name, "notes");
+}
+
+#[test]
+fn a_fold_asks_the_offset_only_about_hours_near_the_cutoff_or_older() {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let at = |s: u64| {
+        asked.borrow_mut().push(s);
+        0
+    };
+    let mut h = History::default();
+    let now = H + HOURLY_KEEP_S + 40 * 86_400;
+    // 40 days of hourly buckets before now, one a day after that, and the recent week.
+    for day in 0..40 {
+        h.add(
+            "s1",
+            &reply("x", now - HOURLY_KEEP_S - (40 - day) * 86_400, 1),
+        );
+    }
+    for hour in 0..(7 * 24) {
+        h.add("s1", &reply("y", now - hour * 3600, 1));
+    }
+    assert!(h.fold(now, &at));
+    // One call for the cutoff, one for each of the 40 old hours that are alone in their day,
+    // and the first and last hour of each of the days the 23 hours of the week within two days
+    // of the cutoff fall in (two): none for the last six days.
+    assert_eq!(asked.borrow().len(), 1 + 40 + 4);
+    asked.borrow_mut().clear();
+    assert!(!h.fold(now, &at));
+    assert_eq!(asked.borrow().len(), 1 + 4);
+}

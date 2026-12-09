@@ -224,7 +224,8 @@ fn signal_child() {
         open: &open,
         end_by_signal: &ccworld_term::end_by_signal,
     };
-    let code = ccworld::commands::run_command(ccworld::cli::Command::Run, &mut ctx);
+    let code =
+        ccworld::commands::run_command(ccworld::cli::Command::Run { debug: false }, &mut ctx);
     println_flushed(&format!("code {code}"));
 }
 
