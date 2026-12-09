@@ -9,7 +9,7 @@ use ccworld::model::types::{
     Activity, BlockReason, FleetView, PlanLimit, Session, Usage, UsageWindow,
 };
 use ccworld::ui::hud::{Hud, draw_hud};
-use ccworld::ui::labels::{COLS, COVERED, ROWS, TextGrid};
+use ccworld::ui::labels::{COVERED, MIN_COLS, MIN_ROWS, TextGrid};
 use ccworld::ui::text::{Seg, Tone, ship_label, top_bar};
 
 /// R34: the label under each ship.
@@ -104,7 +104,7 @@ fn view_of(ships: Vec<Session>) -> FleetView {
 }
 
 fn draw(view: &FleetView, selected: Option<&Session>, notices: &[String]) -> TextGrid {
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let hud = Hud {
         view,
         selected,

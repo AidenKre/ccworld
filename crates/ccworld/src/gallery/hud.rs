@@ -12,7 +12,7 @@ use crate::model::types::UsageWindow;
 use crate::model::types::{Activity, BlockReason, FleetView, PlanLimit, Session, Usage};
 use crate::ui::compose::tone_rgb;
 use crate::ui::hud::{Hud, draw_hud};
-use crate::ui::labels::{COLS, COVERED, ROWS, TextGrid};
+use crate::ui::labels::{COVERED, MIN_COLS, MIN_ROWS, TextGrid};
 use crate::ui::rename::RenameState;
 
 /// Pixels per cell, across and down.
@@ -161,7 +161,7 @@ fn picture(
     rename: Option<&str>,
     notices: &[String],
 ) -> RgbFrame {
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let editor = rename.map(|b| {
         let id = view.ships.get(selected).map_or("", |s| s.id.as_str());
         let mut r = RenameState::new(id, "");

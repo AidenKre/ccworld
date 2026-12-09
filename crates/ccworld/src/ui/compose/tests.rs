@@ -13,6 +13,7 @@ mod gap;
 mod ice;
 mod lighthouse;
 mod overlap;
+mod size;
 mod spacing;
 
 const NOW_MS: u64 = 1_700_006_400_000;
@@ -163,7 +164,7 @@ fn label_cells(
         .iter()
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
-    let mut grid = TextGrid::new(COLS, ROWS);
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     if let Some(b) = selected.and_then(|i| boxes.get(i)) {
         corners(&mut grid, b, (2 * k, 4 * k));
     }
