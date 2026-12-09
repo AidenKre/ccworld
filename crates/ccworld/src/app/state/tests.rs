@@ -17,6 +17,7 @@ mod debug_log;
 mod hidden;
 mod keeper;
 mod rename;
+mod tokens;
 
 const START: u64 = 100_000_000;
 const NOW: u64 = START + 10;
