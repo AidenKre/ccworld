@@ -11,11 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ccworld_json::Value;
-
 use super::Level;
 use super::files::Rotating;
-use super::line::{Entry, build};
+use super::line::{Entry, Value, build};
 
 /// The writer thread's name, so a panic hook can tell it from the others.
 pub const WRITER_THREAD: &str = "ccworld-debug";

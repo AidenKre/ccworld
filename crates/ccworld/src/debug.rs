@@ -1,4 +1,4 @@
-//! The debug log (docs/decisions/0050): one JSON object per line in size-capped, rotating files
+//! The debug log (docs/decisions/0051): one JSON object per line in size-capped, rotating files
 //! in ccworld's state directory, written by a thread of its own. It is off unless asked for, and
 //! then it costs a single atomic read per event when the event's level is not wanted.
 //!
@@ -16,9 +16,8 @@ use std::io;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ccworld_json::Value;
-
 pub use inspect::{path_report, tail};
+pub use line::Value;
 pub use logger::{KEEP_FILES, Logger, MAX_FILE_BYTES, QUEUE_LINES, Settings};
 pub use panic::install_panic_hook;
 

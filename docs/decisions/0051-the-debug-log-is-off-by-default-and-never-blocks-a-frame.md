@@ -1,4 +1,4 @@
-# 0050. The debug log is off by default, written by its own thread, and holds names and numbers only
+# 0051. The debug log is off by default, written by its own thread, and holds names and numbers only
 
 Date: 2026-12-09
 Status: accepted

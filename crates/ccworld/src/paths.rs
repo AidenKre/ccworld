@@ -81,7 +81,7 @@ impl Paths {
         self.state_dir.join("events")
     }
 
-    /// ccworld's debug log files (docs/decisions/0050).
+    /// ccworld's debug log files (docs/decisions/0051).
     pub fn debug_dir(&self) -> PathBuf {
         self.state_dir.join("debug")
     }

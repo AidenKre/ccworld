@@ -62,3 +62,52 @@ fn a_field_pairs_a_name_with_a_value() {
     assert_eq!(field("n", 7_u64), ("n".to_string(), Value::from(7_u64)));
     assert_eq!(field("s", "x"), ("s".to_string(), Value::from("x")));
 }
+
+#[test]
+fn the_usual_limits_are_eight_mebibytes_five_files_and_4096_lines() {
+    let dir = TempDir::new("debug-limits");
+    let s = Settings::new(
+        dir.path().to_path_buf(),
+        Level::Info,
+        7,
+        "/work/ada".to_string(),
+    );
+    assert_eq!((s.max_bytes, s.keep, s.queue), (8 * 1024 * 1024, 5, 4096));
+    assert_eq!((s.started_s, s.home.as_str()), (7, "/work/ada"));
+}
+
+#[test]
+fn text_made_safe_with_the_helpers_never_reaches_the_file() {
+    let dir = TempDir::new("debug-private");
+    let home = "/work/ada";
+    let log = Logger::start(&Settings::new(
+        dir.path().to_path_buf(),
+        Level::Info,
+        7,
+        home.to_string(),
+    ))
+    .unwrap();
+    let prompt = "please delete the production database";
+    log.log(
+        Level::Info,
+        "keys",
+        "typed",
+        vec![
+            field("session", redact::short_id("0123456789abcdef-hidden")),
+            field("path", redact::tilde("/work/ada/proj/a.jsonl", home)),
+            field("text", redact::length_only(prompt)),
+            field("careless", "see /work/ada/proj/a.jsonl"),
+        ],
+    );
+    log.shutdown();
+    let file = files::list(dir.path()).remove(0);
+    let text = std::fs::read_to_string(file).unwrap();
+    for private in [home, "production", "database", "hidden"] {
+        assert!(!text.contains(private), "{private}: {text}");
+    }
+    assert!(text.contains(r#""text":"<37 chars>""#), "{text}");
+    assert!(
+        text.contains(r#""careless":"see ~/proj/a.jsonl""#),
+        "{text}"
+    );
+}

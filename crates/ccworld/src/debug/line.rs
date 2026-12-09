@@ -3,7 +3,7 @@
 //!
 //! Must not know: where lines are kept or what produces them.
 
-use ccworld_json::Value;
+pub use ccworld_json::Value;
 
 use super::Level;
 use super::redact::{clip, scrub};
