@@ -281,6 +281,11 @@ impl Layout {
         }
     }
 
+    /// The area and slot number `id` holds, or `None` when it holds none.
+    pub fn held(&self, id: &str) -> Option<(Area, usize)> {
+        self.held.get(id).copied()
+    }
+
     /// The numbers held in `area`.
     fn taken(&self, area: Area) -> BTreeSet<usize> {
         self.held

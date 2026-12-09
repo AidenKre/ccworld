@@ -8,10 +8,11 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use ccworld_term::{TabProgram, TabRequest};
+use ccworld_term::{Outcome, Reason, TabProgram, TabRequest};
 
 use super::{Answer, Keeper};
 use crate::claude::settings_gen::Profile;
+use crate::debug::{self, Level, field};
 use crate::paths::Paths;
 
 #[cfg(test)]
@@ -50,6 +51,7 @@ impl Launcher {
     pub fn start(&self, profile: &Profile, now_ms: u64) -> Receiver<Answer> {
         let (send, answer) = channel();
         let (own, profile) = (self.clone(), profile.clone());
+        log_attempt(&profile);
         thread::spawn(move || {
             let keeper = Keeper {
                 paths: &own.paths,
@@ -61,9 +63,51 @@ impl Launcher {
                 focus_tab: &own.focus_tab,
                 command_start: &own.command_start,
             };
+            let answer = keeper.open_or_focus(&profile, now_ms);
+            log_answer(&answer);
             // Nobody listening means ccworld is quitting.
-            send.send(keeper.open_or_focus(&profile, now_ms)).ok();
+            send.send(answer).ok();
         });
         answer
     }
+}
+
+/// The name of why an attempt did not open the keeper. The reason's own words are not written:
+/// they can quote what a terminal or a file said.
+fn reason_name(reason: &Reason) -> &'static str {
+    match reason {
+        Reason::Unsupported => "unsupported",
+        Reason::RemoteOff(_) => "remote_off",
+        Reason::Elsewhere => "elsewhere",
+        Reason::Unrecorded => "unrecorded",
+        Reason::Failed(_) => "failed",
+        Reason::Refused(_) => "refused",
+    }
+}
+
+/// Writes that an attempt to open the keeper begins, with the name of the folder it opens in.
+fn log_attempt(profile: &Profile) {
+    debug::log(Level::Info, "keeper", "open", || {
+        let folder = profile.directory.file_name().unwrap_or_default();
+        vec![
+            field("folder", folder.to_string_lossy().into_owned()),
+            field("safe", profile.safety),
+        ]
+    });
+}
+
+/// Writes what an attempt came to: opened or focused at info, a reason at warn.
+fn log_answer(answer: &Answer) {
+    let (level, outcome) = match answer {
+        Ok(Outcome::Opened) => (Level::Info, "opened"),
+        Ok(Outcome::Focused) => (Level::Info, "focused"),
+        Err(_) => (Level::Warn, "not_opened"),
+    };
+    debug::log(level, "keeper", "answer", || {
+        let mut fields = vec![field("outcome", outcome)];
+        if let Err(reason) = answer {
+            fields.push(field("reason", reason_name(reason)));
+        }
+        fields
+    });
 }

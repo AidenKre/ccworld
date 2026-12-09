@@ -7,6 +7,7 @@ mod leave;
 mod panic_hook;
 mod resize;
 mod signals;
+mod stats;
 
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;

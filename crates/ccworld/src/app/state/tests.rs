@@ -13,6 +13,7 @@ use crate::prefs::SeaIce;
 use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
+mod debug_log;
 mod hidden;
 mod keeper;
 mod rename;

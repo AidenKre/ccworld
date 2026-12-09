@@ -347,3 +347,37 @@ fn the_offset_to_save_moves_past_a_line_too_long_to_keep() {
     let mut again = Tail::resume(p.clone(), ino_of(&p), t.committed_offset());
     assert_eq!(again.read_lines(u64::MAX).unwrap(), s(&["y"]));
 }
+
+#[test]
+fn lines_read_counts_lines_handed_out_and_starts_again_with_a_new_file() {
+    let d = TempDir::new("jl-lines");
+    let p = d.path().join("f");
+    let mut t = Tail::new(p.clone());
+    assert_eq!((t.lines_read(), t.path()), (0, p.as_path()));
+    append(
+        &p, b"a
+b
+c",
+    );
+    assert_eq!(t.read_lines(1000).unwrap().len(), 2);
+    assert_eq!(t.lines_read(), 2);
+    append(
+        &p, b"
+",
+    );
+    t.read_lines(1000).unwrap();
+    assert_eq!(t.lines_read(), 3);
+    fs::write(
+        &p, b"z
+",
+    )
+    .unwrap();
+    fs::remove_file(&p).unwrap();
+    fs::write(
+        &p, b"new
+",
+    )
+    .unwrap();
+    assert_eq!(t.read_lines(1000).unwrap(), s(&["new"]));
+    assert_eq!(t.lines_read(), 1);
+}

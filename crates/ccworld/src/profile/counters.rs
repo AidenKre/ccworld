@@ -1,0 +1,267 @@
+//! The numbers the frame loop hands the sampler: relaxed atomics, so recording a frame is a
+//! few adds and never waits for the sampler.
+//!
+//! Must not know: files, processes, or what a phase is called.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use ccworld_term::PresentStats;
+
+use super::hist::{BUCKETS, bucket};
+
+/// Timed parts of a tick.
+pub const PHASES: usize = 4;
+
+/// What the person's workflow looks like at the end of a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Context {
+    /// Ships on the map.
+    pub ships: u64,
+    /// Whether the keeper's session is up.
+    pub keeper: bool,
+    /// Window columns.
+    pub cols: u64,
+    /// Window rows.
+    pub rows: u64,
+    /// The picture's size: 2 fine, 1 coarse, 0 too small to draw.
+    pub zoom: u64,
+    /// Ships that are working.
+    pub working: u64,
+    /// Ships waiting for the person: blocked for any reason (a permission, a question, a plan,
+    /// or an unstated one), or done with a turn the person has not looked at. Anchored,
+    /// limited and failed ships are not counted.
+    pub waiting: u64,
+}
+
+/// Everything recorded since the last `take`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Interval {
+    /// Frames drawn.
+    pub frames: u64,
+    /// Bytes the terminal was sent.
+    pub bytes: u64,
+    /// Cells drawn again.
+    pub cells: u64,
+    /// Microseconds spent in each phase, all frames added up.
+    pub phase_sum: [u64; PHASES],
+    /// The longest each phase took in one frame, in microseconds.
+    pub phase_max: [u64; PHASES],
+    /// The longest whole frame, in microseconds.
+    pub frame_max: u64,
+    /// Whole frames by bucket of microseconds, as `hist::bucket` counts them.
+    pub frame_buckets: Vec<(usize, u64)>,
+    /// The workflow as of the last frame.
+    pub context: Context,
+    /// Whether the token table is open.
+    pub token_table: bool,
+    /// Whether the token worker is busy.
+    pub token_worker_busy: bool,
+}
+
+/// The shared counters. The frame loop writes, the sampler takes.
+pub struct Counters {
+    /// Frames since the last take.
+    frames: AtomicU64,
+    /// Bytes since the last take.
+    bytes: AtomicU64,
+    /// Cells drawn again since the last take.
+    cells: AtomicU64,
+    /// Time in each phase since the last take.
+    phase_sum: [AtomicU64; PHASES],
+    /// The longest each phase took since the last take.
+    phase_max: [AtomicU64; PHASES],
+    /// The longest frame since the last take.
+    frame_max: AtomicU64,
+    /// Frames by bucket of their total time since the last take.
+    frame_buckets: Vec<AtomicU64>,
+    /// Ships on the map.
+    ships: AtomicU64,
+    /// The keeper is up.
+    keeper: AtomicBool,
+    /// Window columns.
+    cols: AtomicU64,
+    /// Window rows.
+    rows: AtomicU64,
+    /// Picture size.
+    zoom: AtomicU64,
+    /// Working ships.
+    working: AtomicU64,
+    /// Ships waiting for the person, as [`Context::waiting`] counts them.
+    waiting: AtomicU64,
+    /// The token table is open.
+    token_table: AtomicBool,
+    /// The token worker is busy.
+    token_worker_busy: AtomicBool,
+}
+
+impl Default for Counters {
+    fn default() -> Counters {
+        Counters::new()
+    }
+}
+
+impl Counters {
+    /// Counters with everything at zero.
+    pub fn new() -> Counters {
+        Counters {
+            frames: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            cells: AtomicU64::new(0),
+            phase_sum: std::array::from_fn(|_| AtomicU64::new(0)),
+            phase_max: std::array::from_fn(|_| AtomicU64::new(0)),
+            frame_max: AtomicU64::new(0),
+            frame_buckets: (0..BUCKETS).map(|_| AtomicU64::new(0)).collect(),
+            ships: AtomicU64::new(0),
+            keeper: AtomicBool::new(false),
+            cols: AtomicU64::new(0),
+            rows: AtomicU64::new(0),
+            zoom: AtomicU64::new(0),
+            working: AtomicU64::new(0),
+            waiting: AtomicU64::new(0),
+            token_table: AtomicBool::new(false),
+            token_worker_busy: AtomicBool::new(false),
+        }
+    }
+
+    /// Records one frame: the microseconds each phase took, what the terminal wrote, and the
+    /// workflow as it stands.
+    pub fn record(&self, phases_us: [u64; PHASES], present: PresentStats, context: Context) {
+        let relaxed = Ordering::Relaxed;
+        self.frames.fetch_add(1, relaxed);
+        self.bytes.fetch_add(present.bytes, relaxed);
+        self.cells.fetch_add(present.cells, relaxed);
+        let mut total = 0u64;
+        for (i, us) in phases_us.iter().enumerate() {
+            total = total.saturating_add(*us);
+            self.phase_sum[i].fetch_add(*us, relaxed);
+            self.phase_max[i].fetch_max(*us, relaxed);
+        }
+        self.frame_max.fetch_max(total, relaxed);
+        self.frame_buckets[bucket(total)].fetch_add(1, relaxed);
+        self.ships.store(context.ships, relaxed);
+        self.keeper.store(context.keeper, relaxed);
+        self.cols.store(context.cols, relaxed);
+        self.rows.store(context.rows, relaxed);
+        self.zoom.store(context.zoom, relaxed);
+        self.working.store(context.working, relaxed);
+        self.waiting.store(context.waiting, relaxed);
+    }
+
+    /// Says whether the token table is open.
+    pub fn set_token_table(&self, open: bool) {
+        self.token_table.store(open, Ordering::Relaxed);
+    }
+
+    /// Says whether the token worker is busy.
+    pub fn set_token_worker_busy(&self, busy: bool) {
+        self.token_worker_busy.store(busy, Ordering::Relaxed);
+    }
+
+    /// Returns what was recorded since the last call and starts over.
+    pub fn take(&self) -> Interval {
+        let relaxed = Ordering::Relaxed;
+        Interval {
+            frames: self.frames.swap(0, relaxed),
+            bytes: self.bytes.swap(0, relaxed),
+            cells: self.cells.swap(0, relaxed),
+            phase_sum: std::array::from_fn(|i| self.phase_sum[i].swap(0, relaxed)),
+            phase_max: std::array::from_fn(|i| self.phase_max[i].swap(0, relaxed)),
+            frame_max: self.frame_max.swap(0, relaxed),
+            frame_buckets: self
+                .frame_buckets
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (i, n.swap(0, relaxed)))
+                .filter(|(_, n)| *n > 0)
+                .collect(),
+            context: Context {
+                ships: self.ships.load(relaxed),
+                keeper: self.keeper.load(relaxed),
+                cols: self.cols.load(relaxed),
+                rows: self.rows.load(relaxed),
+                zoom: self.zoom.load(relaxed),
+                working: self.working.load(relaxed),
+                waiting: self.waiting.load(relaxed),
+            },
+            token_table: self.token_table.load(relaxed),
+            token_worker_busy: self.token_worker_busy.load(relaxed),
+        }
+    }
+
+    /// Bytes the counters hold, and the most the [`Interval`] a take hands over can hold, since
+    /// the sampler keeps one of those at a time.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of::<Counters>()
+            + self.frame_buckets.len() * std::mem::size_of::<AtomicU64>()
+            + std::mem::size_of::<Interval>()
+            + self.frame_buckets.len() * std::mem::size_of::<(usize, u64)>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context() -> Context {
+        Context {
+            ships: 5,
+            keeper: true,
+            cols: 272,
+            rows: 80,
+            zoom: 2,
+            working: 3,
+            waiting: 1,
+        }
+    }
+
+    #[test]
+    fn a_take_returns_the_sums_and_the_maxima_and_starts_over() {
+        let c = Counters::new();
+        let wrote = |bytes, cells| PresentStats { bytes, cells };
+        c.record([100, 20, 300, 40], wrote(1_000, 10), Context::default());
+        c.record([50, 60, 100, 10], wrote(500, 5), context());
+        let got = c.take();
+        assert_eq!(got.frames, 2);
+        assert_eq!((got.bytes, got.cells), (1_500, 15));
+        assert_eq!(got.phase_sum, [150, 80, 400, 50]);
+        assert_eq!(got.phase_max, [100, 60, 300, 40]);
+        assert_eq!(got.frame_max, 460);
+        assert_eq!(got.context, context());
+        let counted: u64 = got.frame_buckets.iter().map(|(_, n)| n).sum();
+        assert_eq!(counted, 2);
+        assert!(got.frame_buckets.contains(&(bucket(460), 1)));
+        assert!(got.frame_buckets.contains(&(bucket(220), 1)));
+
+        let again = c.take();
+        assert_eq!(again.frames, 0);
+        assert_eq!((again.bytes, again.cells, again.frame_max), (0, 0, 0));
+        assert_eq!(again.phase_sum, [0; PHASES]);
+        assert_eq!(again.phase_max, [0; PHASES]);
+        assert_eq!(again.frame_buckets, Vec::new());
+        // The workflow is a state, not a count: it stays until the next frame says otherwise.
+        assert_eq!(again.context, context());
+    }
+
+    #[test]
+    fn the_token_flags_are_set_by_name() {
+        let c = Counters::new();
+        let off = c.take();
+        assert!(!off.token_table && !off.token_worker_busy);
+        c.set_token_table(true);
+        let table = c.take();
+        assert!(table.token_table && !table.token_worker_busy);
+        c.set_token_worker_busy(true);
+        c.set_token_table(false);
+        let busy = c.take();
+        assert!(!busy.token_table && busy.token_worker_busy);
+    }
+
+    #[test]
+    fn the_counters_report_their_size() {
+        // The counters, their buckets, and the interval a take builds with a pair for each.
+        let c = Counters::new();
+        let own = std::mem::size_of::<Counters>() + BUCKETS * 8;
+        let interval = std::mem::size_of::<Interval>() + BUCKETS * 16;
+        assert_eq!(c.bytes(), own + interval);
+    }
+}

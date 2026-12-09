@@ -1,11 +1,13 @@
 //! Tests for the tick and the loop: a `FakeTerminal` behind a fake clock that each poll advances
 //! by its timeout, with sessions written by hand inside a `TempDir`.
 
+mod debug_log;
 mod keep;
 mod keeper;
 mod late;
 mod notices;
 mod polled;
+mod profile;
 mod settings;
 mod signal;
 mod usage;
@@ -99,6 +101,12 @@ impl Terminal for Term {
             self.fake
                 .inputs
                 .push_back(vec![Input::Focused { pids: vec![] }]);
+        }
+    }
+    fn last_present(&self) -> ccworld_term::PresentStats {
+        ccworld_term::PresentStats {
+            bytes: 700,
+            cells: 9,
         }
     }
     fn remote_status(&self) -> Option<String> {

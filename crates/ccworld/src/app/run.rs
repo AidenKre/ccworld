@@ -5,8 +5,10 @@
 //!
 //! Must not know: file formats, escape bytes.
 
+mod profile;
 #[cfg(test)]
 mod tests;
+mod trace;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -17,6 +19,7 @@ use ccworld_term::{Input, Notification, Terminal};
 
 use crate::app::sources::Sources;
 use crate::app::state::App;
+use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
@@ -59,21 +62,32 @@ impl App {
         let mut snap = sources.poll(now_ms);
         let focused = self.take_focused();
         snap.focused.clone_from(&focused);
+        let before = debug::enabled(Level::Info).then(|| trace::states(&self.fleet, now_ms));
         let mut transitions = self.fleet.update(&snap);
         // An event stamped later than this tick, beyond a hook that wrote just after the clock was
         // read, was written before the wall clock stepped back: it is replay, which never
         // notifies (R17, R50).
         transitions.retain(|t| t.since_ms() <= now_ms.saturating_add(TICK_MS));
-        for (from, to) in self.fleet.take_restarted() {
-            self.selection.follow(&from, &to);
-            for id in self.pending_switch.values_mut().filter(|id| **id == from) {
-                id.clone_from(&to);
+        let restarted = self.fleet.take_restarted();
+        for (from, to) in &restarted {
+            self.selection.follow(from, to);
+            for id in self.pending_switch.values_mut().filter(|id| *id == from) {
+                id.clone_from(to);
             }
-            if let Some(editor) = self.rename.as_mut().filter(|e| e.id == from) {
-                editor.id = to;
+            if let Some(editor) = self.rename.as_mut().filter(|e| e.id == *from) {
+                editor.id.clone_from(to);
             }
         }
         self.close_ended_rename();
+        if let Some(before) = before {
+            trace::report(
+                &before,
+                &trace::states(&self.fleet, now_ms),
+                &snap,
+                &restarted,
+            );
+        }
+        trace::log_poll(&snap);
         (transitions, focused)
     }
 
@@ -103,6 +117,7 @@ impl App {
         term: &mut dyn Terminal,
         now_ms: u64,
     ) -> io::Result<()> {
+        let mut timer = trace::FrameTimer::start_for(self.profile.is_some());
         let t_ms = self.animation_ms(now_ms);
         let (transitions, mut focused) = match self.polled.take() {
             Some(polled) => polled,
@@ -126,6 +141,7 @@ impl App {
         }
         let send = self.hold(notices, &focused, now_ms);
         self.ask_focus(&view, term, now_ms);
+        timer.end(trace::Phase::Poll);
 
         let secs = now_ms / 1000;
         self.offsets.current(secs, &*self.date);
@@ -159,6 +175,7 @@ impl App {
             .chain(term.remote_status())
             .chain((!view.hooks_installed).then(|| NO_HOOKS.to_owned()))
             .collect();
+        timer.end(trace::Phase::Notify);
         let input = ComposeInput {
             view: &view,
             selected: self.selection.get(),
@@ -190,7 +207,15 @@ impl App {
             self.draw_usage(&mut frame);
         }
         self.offsets = offsets.into_inner();
-        term.present(&frame)
+        timer.end(trace::Phase::Compose);
+        let shown = term.present(&frame);
+        timer.end(trace::Phase::Present);
+        timer.finish();
+        if let Some(counters) = &self.profile {
+            let context = profile::context(&view, term.size(), term.caps());
+            counters.record(timer.phases(), term.last_present(), context);
+        }
+        shown
     }
 
     /// The animation's time at `now_ms`.

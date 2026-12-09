@@ -244,6 +244,7 @@ impl Composer {
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
         chill(&mut placed, view, input.now_ms);
+        self.harbour.bands.note(&placed, view);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed
