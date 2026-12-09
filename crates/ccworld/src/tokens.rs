@@ -1,0 +1,253 @@
+//! ccworld's own token history: totals per session per hour, then per local day, and the
+//! ledger that makes each reply count once however often it is read (docs/decisions/0045).
+//!
+//! Pure model: no files, no clock, no JSON. The ledger knows transcript paths only as keys.
+//!
+//! Must not know: how transcripts are found or read, the file format, pixels.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+pub use crate::claude::transcript::usage::{Counts, Reply, StreamState};
+
+mod fold;
+pub use fold::{OffsetAt, local_day};
+
+/// How long totals stay hourly, in seconds: 8 days, so a 7-day range is always whole.
+pub const HOURLY_KEEP_S: u64 = 8 * 86_400;
+
+/// Totals of one bucket.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// The four token kinds, subagents' included.
+    pub counts: Counts,
+    /// Requests found cold.
+    pub cold: u64,
+    /// Requests that could be judged cold or not: the share's denominator. A stream's first
+    /// request and a top-up are not among them.
+    pub counted: u64,
+    /// The part of `counts.output` that subagents wrote.
+    pub subagent_output: u64,
+}
+
+impl Tally {
+    /// Adds `other` field by field.
+    pub fn add(&mut self, other: &Tally) {
+        let (a, b) = (&mut self.counts, &other.counts);
+        a.input += b.input;
+        a.cache_write += b.cache_write;
+        a.cache_read += b.cache_read;
+        a.output += b.output;
+        self.cold += other.cold;
+        self.counted += other.counted;
+        self.subagent_output += other.subagent_output;
+    }
+}
+
+/// Who a session is; never a path or message text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Label {
+    /// The name the user gave it, or empty.
+    pub name: String,
+    /// The last component of its working directory, or empty.
+    pub folder: String,
+    /// It is (or was) the keeper.
+    pub keeper: bool,
+}
+
+/// One session's history.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionHistory {
+    /// Who it is.
+    pub label: Label,
+    /// Totals by the UTC start of their hour, in seconds since the epoch.
+    pub hours: BTreeMap<u64, Tally>,
+    /// Older totals by local date, as days since 1970-01-01.
+    pub days: BTreeMap<i64, Tally>,
+}
+
+/// All sessions' totals: what the table, the range query and the keeper's summary read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct History {
+    /// By session id.
+    pub sessions: BTreeMap<String, SessionHistory>,
+    /// Every transcript there was at the first start has been read once.
+    pub backfill_done: bool,
+}
+
+impl History {
+    /// Adds `reply` to `session` in the hour of its time. A top-up adds its counts but is not
+    /// a request.
+    pub fn add(&mut self, session: &str, reply: &Reply) {
+        let mut tally = Tally {
+            counts: reply.counts,
+            ..Tally::default()
+        };
+        if !reply.top_up && reply.cold.is_some() {
+            tally.counted = 1;
+            tally.cold = u64::from(reply.cold == Some(true));
+        }
+        if reply.subagent {
+            tally.subagent_output = reply.counts.output;
+        }
+        let hour = reply.ts_ms / 1000 / 3600 * 3600;
+        self.session(session)
+            .hours
+            .entry(hour)
+            .or_default()
+            .add(&tally);
+    }
+
+    /// Sets the name and folder of `session`. Once marked the keeper, it stays so.
+    pub fn label(&mut self, session: &str, label: Label) {
+        let held = &mut self.session(session).label;
+        let keeper = held.keeper || label.keeper;
+        *held = Label { keeper, ..label };
+    }
+
+    /// Marks `session` as the keeper.
+    pub fn mark_keeper(&mut self, session: &str) {
+        self.session(session).label.keeper = true;
+    }
+
+    fn session(&mut self, session: &str) -> &mut SessionHistory {
+        self.sessions.entry(session.to_string()).or_default()
+    }
+}
+
+/// Where reading one transcript file has got to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Position {
+    /// The file's inode when last read: another one means the file was replaced.
+    pub ino: u64,
+    /// Its length when last read.
+    pub len: u64,
+    /// Its modification time when last read, in milliseconds since the epoch.
+    pub mtime_ms: u64,
+    /// The byte after the last whole line read: `Tail::committed_offset`.
+    pub offset: u64,
+    /// Which of its streams have had their first request.
+    pub stream: StreamState,
+    /// The session its replies count towards.
+    pub session: String,
+}
+
+/// One transcript file's position and the replies it holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Cursor {
+    /// Where reading has got to.
+    pub at: Position,
+    /// [`id_hash`] of every reply read from the file, counted here or elsewhere.
+    pub ids: BTreeSet<u64>,
+    /// The reply last read from this file, if it was counted: a top-up counts only after it.
+    /// Not saved: a reader resumed part way has forgotten every reply, so the first thing it
+    /// gives is never a top-up.
+    pub last_counted: Option<u64>,
+}
+
+/// What makes counting exactly-once: a cursor per transcript file. A reply is counted the
+/// first time any file shows it, and stays known while any file that showed it is listed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ledger {
+    cursors: BTreeMap<PathBuf, Cursor>,
+    /// How many cursors hold each id, so a lookup does not visit every cursor.
+    refs: HashMap<u64, u32>,
+}
+
+impl Ledger {
+    /// A ledger of `cursors`, as loaded.
+    pub fn from_cursors(cursors: BTreeMap<PathBuf, Cursor>) -> Ledger {
+        let mut refs = HashMap::new();
+        for id in cursors.values().flat_map(|cursor| &cursor.ids) {
+            *refs.entry(*id).or_insert(0) += 1;
+        }
+        Ledger { cursors, refs }
+    }
+
+    /// Every cursor, by file.
+    pub fn cursors(&self) -> &BTreeMap<PathBuf, Cursor> {
+        &self.cursors
+    }
+
+    /// Where reading `file` has got to; a file not seen before starts at the default.
+    pub fn position(&mut self, file: &Path) -> &mut Position {
+        &mut self.cursor(file).at
+    }
+
+    /// Some file listed has shown the reply.
+    pub fn seen(&self, id_hash: u64) -> bool {
+        self.refs.contains_key(&id_hash)
+    }
+
+    /// Whether `reply`, just read from `file`, is to be counted. It is noted as held by
+    /// `file` either way. A reply is new only if no file has shown it; a top-up counts only
+    /// if the reply read from `file` just before it did.
+    pub fn admit(&mut self, file: &Path, reply: &Reply) -> bool {
+        let id = id_hash(&reply.id);
+        if reply.top_up {
+            return self.cursor(file).last_counted == Some(id);
+        }
+        let new = !self.seen(id);
+        let cursor = self.cursor(file);
+        cursor.last_counted = new.then_some(id);
+        if cursor.ids.insert(id) {
+            *self.refs.entry(id).or_insert(0) += 1;
+        }
+        new
+    }
+
+    /// Drops the cursor, and so the ids, of every file not in `present`. `present` must list
+    /// every transcript that exists: a file left out of a failed or partial scan loses its
+    /// ids, and its replies are counted again when it is next read.
+    pub fn forget_missing(&mut self, present: &BTreeSet<PathBuf>) {
+        let gone: Vec<PathBuf> = self
+            .cursors
+            .keys()
+            .filter(|file| !present.contains(*file))
+            .cloned()
+            .collect();
+        for file in gone {
+            let Some(cursor) = self.cursors.remove(&file) else {
+                continue;
+            };
+            for id in cursor.ids {
+                if let Some(n) = self.refs.get_mut(&id) {
+                    *n -= 1;
+                    if *n == 0 {
+                        self.refs.remove(&id);
+                    }
+                }
+            }
+        }
+    }
+
+    fn cursor(&mut self, file: &Path) -> &mut Cursor {
+        self.cursors.entry(file.to_path_buf()).or_default()
+    }
+}
+
+/// Counts `reply`, read from `file`, into `session` if [`Ledger::admit`] says so; whether it
+/// did.
+pub fn count(
+    history: &mut History,
+    ledger: &mut Ledger,
+    file: &Path,
+    session: &str,
+    reply: &Reply,
+) -> bool {
+    let counted = ledger.admit(file, reply);
+    if counted {
+        history.add(session, reply);
+    }
+    counted
+}
+
+/// FNV-1a 64 of a message id: all that is kept of it.
+pub fn id_hash(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+#[cfg(test)]
+mod tests;
