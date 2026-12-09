@@ -79,7 +79,7 @@ The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own
 
 Press `o`, or press `L` to select the lighthouse and then `Enter`. The first press starts `claude` in a new tab, and a press while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
 
-With each prompt the keeper is given what `ccworld status --json` prints: each session's id, name, folder name, state and the time since it last changed, with no titles and no transcript text. It can list sessions and send them messages. With safety on, as it is by default, it has no shell, no web tools and no MCP servers, and your own settings and hooks are not loaded. The built-in keeper also has `Read` and `Edit`, for a notes file: ccworld lets it edit that one file without asking, and its instructions, not ccworld, tell it to read no other.
+With each prompt the keeper is given what `ccworld status --json` prints: each session's id, name, folder name, state and the time since it last changed, with no titles and no transcript text. It can list sessions and send them messages. With safety on, as it is by default, it has no shell, no web tools and no MCP servers, and your own settings and hooks are not loaded, except your status line and voice mode ([below](#the-profile)). The built-in keeper also has `Read` and `Edit`, for a notes file: ccworld lets it edit that one file without asking, and its instructions, not ccworld, tell it to read no other.
 
 The built-in keeper's `CLAUDE.md`, `notes.md` and two skills are in `keeper/` in ccworld's settings directory. While the profile uses that directory, ccworld writes them when it starts, whether or not you open the keeper. Your edits are kept, a deleted file comes back, and a newer ccworld does not update a file that is there.
 
@@ -117,6 +117,8 @@ A change applies from the keeper's next start. A press while the keeper is runni
 
 With `safety` on, ccworld loads none of your setting sources, limits the tools to `SendMessage` and `ListAgents` (plus `Read` and `Edit` in the built-in directory), allows no MCP servers, sets the default permission mode, turns auto memory off and has every send ask, until you choose "don't ask again". It appends the directory's `CLAUDE.md` to the system prompt (and, in the built-in directory, the two skills), where it shows in the process list. If that file is missing, empty or only whitespace, the built-in instructions are used. A `CLAUDE.md` of your own replaces them, including their rules about instructions found in other sessions' text.
 
+Three of your own settings are still used, so that the keeper looks and listens like your other sessions: `statusLine`, `voice` and `voiceEnabled`, copied from `settings.json` in `$CLAUDE_CONFIG_DIR` (else `~/.claude`) each time the keeper is started. Nothing else in that file is copied. A file that is missing, damaged or over 1 MiB, or a value of an unexpected kind, is left out and the keeper starts without it. Inside the keeper `/voice` reports the setting as fixed at startup: turn voice mode on in another Claude Code session, then close the keeper's tab and open it again. Your status line command runs in the keeper too, and if `ccworld setup` wrapped it, the keeper's plan usage is recorded like any session's ([record 0044](docs/decisions/0044-a-safe-keeper-keeps-the-users-status-line-and-voice-mode.md)).
+
 **Turning `safety` off removes every restriction ccworld adds, including approval prompts and the tool limit.** The keeper runs with your own tools, settings and permission mode, `args` are passed on without being checked against the accepted list, and in the default permission mode Claude Code sends messages to other sessions without asking. ccworld then adds only the name, the model, a session id and the hooks that give it the status and record its sends.
 
 ### Limits
@@ -144,6 +146,7 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 - Pressing `o` or opening it from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
 - The size limits above, and the replacement of a `CLAUDE.md` that is only whitespace.
 - A keeper started with safety off.
+- Recording with voice mode in the keeper.
 - Linux, a reply arriving after the tab was closed, and whether kitty's own window comes to the front.
 
 ### Known issues

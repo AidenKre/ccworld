@@ -5,10 +5,10 @@ use super::*;
 use crate::testutil::TempDir;
 use std::cell::RefCell;
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
+mod interface;
 mod more;
 
 /// A directory directly under `/tmp`, removed on drop. The built-in keeper's notes file may
@@ -141,7 +141,7 @@ fn claude_is_started_by_absolute_path_with_the_generated_arguments() {
     let hooks = hook::keeper::commands(&w.exe, &profile.directory).unwrap();
     let mut told = profile.clone();
     told.extra_args = appended(&profile.extra_args, SHIPPED.to_string()).unwrap();
-    let launch = generate(&told, &hooks).unwrap();
+    let launch = generate(&told, &hooks, None).unwrap();
     let mut want = launch.command_args(&w.settings());
     want.insert(2, "--session-id".into());
     want.insert(3, program.session.as_str().into());
