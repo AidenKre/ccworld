@@ -178,7 +178,7 @@ fn a_link_to_the_file_is_read_as_the_file() {
 #[test]
 fn a_file_longer_than_the_size_read_names_nothing_however_good_its_first_line() {
     let dir = TempDir::new("adopt");
-    let size = usize::try_from(MAX_FILE).unwrap();
+    let size = 4096;
     let padded = |len: usize| format!("mine\n{}", "x".repeat(len - "mine\n".len()));
     let file = dir.write("keeper-id", &padded(size));
     assert_eq!(

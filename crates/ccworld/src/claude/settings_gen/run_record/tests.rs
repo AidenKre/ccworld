@@ -326,7 +326,7 @@ fn a_spared_rule_file_is_spared_under_another_spelling_of_its_path() {
     let link = world.dir.path().join("link");
     std::os::unix::fs::symlink(&world.keeper[0], &link).unwrap();
     let dotted = world.dir.path().join("keeper/../keeper");
-    for spare in [rule_file(&link), rule_file(&dotted)] {
+    for spare in [link.join(RULE), dotted.join(RULE)] {
         world.prepare(FIRST, NOW, &[FIRST]);
         world.approve(NOW + 60_000);
         let got = quit(world.state(), FIRST.pid, std::slice::from_ref(&spare));
