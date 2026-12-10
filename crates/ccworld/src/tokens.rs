@@ -194,6 +194,7 @@ impl History {
     /// A copy with each session's label, hours and days and no `hour_detail` or
     /// `day_detail`: what the screen reads. Only `tokens --json` reads the detail, and from the
     /// saved file, so copying it into every snapshot would cost for nothing.
+    #[must_use]
     pub fn without_detail(&self) -> History {
         let sessions = self.sessions.iter().map(|(id, s)| {
             let kept = SessionHistory {
