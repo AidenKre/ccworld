@@ -25,12 +25,15 @@ HERMETIC = rm -rf "$(TEST_HOME)" && mkdir -p "$(TEST_HOME)" && env \
 	CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" \
 	HOME="$(TEST_HOME)"
 
-.PHONY: check-fast check-task check-full pre-push guard fmt lint docs test test-changed coverage mutants secrets deps
+.PHONY: check-fast check-task check-full check-full-checks pre-push guard fmt lint docs test test-changed coverage mutants secrets deps
 
 check-fast: guard fmt
 check-task: check-fast lint docs test-changed secrets
 # coverage runs every test test-changed would, so check-full does not run them twice.
-check-full: check-fast lint docs coverage secrets mutants deps
+check-full: check-full-checks mutants
+# Everything in check-full but mutation testing. CI runs it on its own runner while the mutation
+# shards run, and check-full's job there only sums the shards (docs/decisions/0087).
+check-full-checks: check-fast lint docs coverage secrets deps
 
 # Before the first push of a pull request: check-task, then mutation testing of the diff alone, at
 # the lowest priority and two jobs so the machine stays usable. Judged by CI's rule and minimum.
