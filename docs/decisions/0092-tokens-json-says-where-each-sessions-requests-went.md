@@ -62,7 +62,9 @@ Printed per session row after `models`:
   the bytes of its `content` text, or of the content as compact JSON when that is not one
   string; `result_tokens` is that divided by 4, and a result over 10,000 of those is one of
   `large_results`. A call and a result are each known by their ids in the ledger, so a copy
-  in a fork counts once.
+  in a fork counts once. Like helpers, a session keeps at most 100 tool names apart; the calls
+  and results of any later name are summed under `more`, so a transcript naming thousands of
+  tools cannot grow the file toward its cap.
 - **Repeated reads.** A `Read` call's `input.file_path` is hashed (FNV-1a) at once and only
   the hash is kept, in the session's set of files read. A call on a file in the set is a
   repeat, counted in the hour of the call; helpers' reads count toward their session. The set

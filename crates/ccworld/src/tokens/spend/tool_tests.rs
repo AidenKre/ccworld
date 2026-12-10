@@ -1,5 +1,5 @@
 //! Tests for the tools a session called: calls, result sizes at the large edge, reads of a
-//! file read before, the cap on files remembered, and folding into a day.
+//! file read before, the caps on files remembered and on tool names, and folding into a day.
 
 use super::*;
 use crate::claude::transcript::tools::{ToolCall, ToolResult};
@@ -124,4 +124,75 @@ fn tools_fold_into_their_day_and_add() {
         }
     );
     assert_eq!(twice.repeat_reads, 2);
+}
+
+#[test]
+fn a_session_keeps_a_hundred_tool_names_apart_and_sums_the_rest_under_more() {
+    let mut h = History::default();
+    for n in 0..MAX_TOOLS + 50 {
+        let name = format!("tool{n}");
+        h.add_tool_call("s1", &call(&format!("c{n}"), &name, None));
+        h.add_tool_result("s1", &name, &result(400));
+    }
+    // A name kept already stays apart, past the cap too.
+    h.add_tool_call("s1", &call("again", "tool0", None));
+    let s = spend(&h);
+    assert_eq!(s.tools.len(), MAX_TOOLS + 1);
+    assert_eq!(s.tools["tool0"].calls, 2);
+    assert_eq!(s.tools["tool0"].result_tokens, 100);
+    assert_eq!(s.tools[&format!("tool{}", MAX_TOOLS - 1)].calls, 1);
+    assert!(!s.tools.contains_key(&format!("tool{MAX_TOOLS}")));
+    assert_eq!(
+        s.tools[MORE],
+        ToolUse {
+            calls: 50,
+            result_tokens: 5_000,
+            large_results: 0,
+        }
+    );
+
+    // The cap is per session.
+    h.add_tool_call("s2", &call("x", "Bash", None));
+    assert_eq!(spend_of(&h, "s2").tools["Bash"].calls, 1);
+}
+
+fn spend_of(h: &History, session: &str) -> Spend {
+    let mut sum = Spend::default();
+    let s = &h.sessions[session];
+    for d in s.hour_detail.values().chain(s.day_detail.values()) {
+        sum.add(&d.spend);
+    }
+    sum
+}
+
+#[test]
+fn tool_names_in_older_hours_and_days_count_toward_the_cap() {
+    let mut h = History::default();
+    for n in 0..MAX_TOOLS - 1 {
+        let mut old = call(&format!("c{n}"), &format!("tool{n}"), None);
+        old.ts_ms -= 3_600_000 * (1 + n as u64 % 3);
+        h.add_tool_call("s1", &old);
+    }
+    let day = h.sessions["s1"].hour_detail.keys().next().copied().unwrap();
+    let folded = h
+        .sessions
+        .get_mut("s1")
+        .unwrap()
+        .hour_detail
+        .remove(&day)
+        .unwrap();
+    h.sessions
+        .get_mut("s1")
+        .unwrap()
+        .day_detail
+        .insert(0, folded);
+    h.add_tool_call("s1", &call("last", "last", None));
+    h.add_tool_call("s1", &call("past", "past", None));
+    h.add_tool_result("s1", "past2", &result(8));
+    let s = spend_of(&h, "s1");
+    assert_eq!(s.tools["last"].calls, 1);
+    assert!(!s.tools.contains_key("past"));
+    assert!(!s.tools.contains_key("past2"));
+    assert_eq!(s.tools[MORE].calls, 1);
+    assert_eq!(s.tools[MORE].result_tokens, 2);
 }

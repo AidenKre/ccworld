@@ -1,5 +1,5 @@
 //! Where a bucket's requests went, for `tokens --json` (docs/decisions/0092): by helper, by
-//! the size of their context and by what started them. Kept in each bucket's [`Detail`],
+//! the size of their context and by what started them. Kept in each bucket's [`Detail`](super::Detail),
 //! folded and summed with it.
 //!
 //! Pure model: no files, no clock, no JSON. Only names that passed the kept-name rule, counts
@@ -9,14 +9,20 @@
 
 use std::collections::BTreeMap;
 
-use super::{Counts, Detail, History, Reply, add_counts};
+use super::{Counts, History, Reply, SessionHistory, add_counts};
 use crate::claude::transcript::marks::Starter;
 use crate::claude::transcript::tools::{ToolCall, ToolResult};
 
 /// The most helpers a session keeps apart; the usage of any more is summed under [`MORE`].
 pub const MAX_HELPERS: usize = 100;
 
-/// The key and label of the helpers past [`MAX_HELPERS`].
+/// The most tool names a session keeps apart; the calls and results of any more are summed
+/// under [`MORE`]. Names come from the transcript, and one naming thousands of tools must not
+/// grow the history toward its cap.
+pub const MAX_TOOLS: usize = 100;
+
+/// The key and label of the helpers past [`MAX_HELPERS`], and the name of the tools past
+/// [`MAX_TOOLS`].
 pub const MORE: &str = "more";
 
 /// What a label or a model that is not known, or not kept, is shown as.
@@ -84,7 +90,7 @@ impl Use {
     }
 }
 
-/// What one bucket's requests went to, beside its [`Detail`]'s counts.
+/// What one bucket's requests went to, beside its [`Detail`](super::Detail)'s counts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Spend {
     /// By helper: the hash of its transcript's name in hex, or [`MORE`].
@@ -171,21 +177,7 @@ impl History {
         let requests = u64::from(!reply.top_up);
         let hour = reply.ts_ms / 1000 / 3600 * 3600;
         let held = self.sessions.entry(session.to_owned()).or_default();
-        let key = helper.map(|h| {
-            let known = held
-                .hour_detail
-                .values()
-                .chain(held.day_detail.values())
-                .any(|d| d.spend.helpers.contains_key(&h.key));
-            if known
-                || helper_count(held.hour_detail.values().chain(held.day_detail.values()))
-                    < MAX_HELPERS
-            {
-                h.key.clone()
-            } else {
-                MORE.to_owned()
-            }
-        });
+        let key = helper.map(|h| kept_key(held, &h.key, MAX_HELPERS, |s| &s.helpers));
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
         spend.started_by[starter.index()].add(&Use {
             requests,
@@ -231,9 +223,10 @@ impl History {
             known
         });
         let hour = call.ts_ms / 1000 / 3600 * 3600;
+        let name = kept_key(held, &call.name, MAX_TOOLS, |s| &s.tools);
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
         spend.repeat_reads += u64::from(repeat);
-        spend.tools.entry(call.name.clone()).or_default().calls += 1;
+        spend.tools.entry(name).or_default().calls += 1;
     }
 
     /// Adds `result`, already admitted, of a call to the tool `name`, to `session` in the hour
@@ -247,20 +240,34 @@ impl History {
         };
         let hour = result.ts_ms / 1000 / 3600 * 3600;
         let held = self.sessions.entry(session.to_owned()).or_default();
+        let name = kept_key(held, name, MAX_TOOLS, |s| &s.tools);
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
-        spend.tools.entry(name.to_owned()).or_default().add(&used);
+        spend.tools.entry(name).or_default().add(&used);
     }
 }
 
-/// How many helpers, [`MORE`] aside, the details name between them.
-fn helper_count<'a>(details: impl Iterator<Item = &'a Detail>) -> usize {
-    let mut keys: Vec<&String> = details
-        .flat_map(|d| d.spend.helpers.keys())
+/// The key `key` is kept under in `held`, whose spend `of` maps by key: itself if a bucket
+/// of the session holds it already or fewer than `cap` keys, [`MORE`] aside, are held;
+/// otherwise [`MORE`].
+fn kept_key<V>(
+    held: &SessionHistory,
+    key: &str,
+    cap: usize,
+    of: impl Fn(&Spend) -> &BTreeMap<String, V>,
+) -> String {
+    let details = || held.hour_detail.values().chain(held.day_detail.values());
+    let known = details().any(|d| of(&d.spend).contains_key(key));
+    let mut keys: Vec<&String> = details()
+        .flat_map(|d| of(&d.spend).keys())
         .filter(|k| *k != MORE)
         .collect();
     keys.sort_unstable();
     keys.dedup();
-    keys.len()
+    if known || keys.len() < cap {
+        key.to_owned()
+    } else {
+        MORE.to_owned()
+    }
 }
 
 #[cfg(test)]
