@@ -77,6 +77,7 @@ impl Terminal for Quits {
 /// What a run gave back.
 struct Done {
     code: u8,
+    stdout: String,
     stderr: String,
     opened: bool,
 }
@@ -121,6 +122,7 @@ fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) ->
     drop(std::panic::take_hook());
     Ok(Done {
         code,
+        stdout: String::from_utf8_lossy(&out).into_owned(),
         stderr: String::from_utf8_lossy(&err).into_owned(),
         opened: opened.load(Ordering::SeqCst),
     })
@@ -292,4 +294,68 @@ fn nothing_of_the_home_directory_or_the_machine_is_in_the_run_file() {
     assert!(!text.contains(&home_text), "{text}");
     assert!(!text.contains(".local"), "{text}");
     assert!(!text.contains('/'), "{text}");
+}
+
+/// The `profile:` line a live bench printed, parsed.
+fn bench_profile_line(done: &Done) -> Option<Value> {
+    let line = done
+        .stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("profile: "))?;
+    parse(line).ok()
+}
+
+#[test]
+fn a_live_bench_with_the_variable_profiles_its_run_and_prints_the_final_summary() {
+    let _turn = turn();
+    let home = Home::new("bench").unwrap();
+    let tmp = home.0.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let extra = [("CCWORLD_PROFILE", "1"), ("TMPDIR", tmp.to_str().unwrap())];
+    let args = ["bench", "--frames", "1", "--live", "2"];
+    let done = run(&home, &extra, &args, false).unwrap();
+    assert_eq!(done.code, 0, "{}", done.stderr);
+    let summary = bench_profile_line(&done).expect(&done.stdout);
+    assert_eq!(text(&summary, "kind"), Some("summary"));
+    assert_eq!(summary.get("final").and_then(Value::as_bool), Some(true));
+    // About ten frames of the real app, each timed by the profiler.
+    let frames = summary.get("frames").and_then(Value::as_u64).unwrap();
+    assert!((5..40).contains(&frames), "{frames}");
+    assert!(summary.get("frame_p99_us").is_some());
+    assert!(summary.get("rss_mean").is_some());
+    // The bench's own directory goes, and nothing lands in the home's state directory.
+    assert_eq!(fs::read_dir(&tmp).unwrap().count(), 0);
+    assert!(!home.profile_dir().exists());
+}
+
+#[test]
+fn a_live_bench_without_the_variable_starts_no_profiler_and_prints_no_profile_line() {
+    let _turn = turn();
+    let home = Home::new("bench-off").unwrap();
+    let tmp = home.0.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let extra = [("TMPDIR", tmp.to_str().unwrap())];
+    let args = ["bench", "--frames", "1", "--live", "1"];
+    let done = run(&home, &extra, &args, false).unwrap();
+    assert_eq!(done.code, 0, "{}", done.stderr);
+    assert!(done.stdout.contains("live: first frame"), "{}", done.stdout);
+    assert!(!done.stdout.contains("profile:"), "{}", done.stdout);
+}
+
+#[test]
+fn a_live_bench_asked_to_profile_on_a_machine_with_no_reader_says_so_and_cleans_up() {
+    let _turn = turn();
+    let home = Home::new("bench-noreader").unwrap();
+    let tmp = home.0.join("tmp");
+    fs::create_dir(&tmp).unwrap();
+    let extra = [
+        ("CCWORLD_PROFILE", "1"),
+        ("PATH", "/nonexistent"),
+        ("TMPDIR", tmp.to_str().unwrap()),
+    ];
+    let args = ["bench", "--frames", "1", "--live", "1"];
+    let done = run(&home, &extra, &args, false).unwrap();
+    assert_eq!(done.code, 1);
+    assert!(done.stderr.contains("needs /proc or ps"), "{}", done.stderr);
+    assert_eq!(fs::read_dir(&tmp).unwrap().count(), 0);
 }

@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ccworld_term::diff::diff;
@@ -25,6 +26,7 @@ use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
+use crate::profile::Counters;
 
 /// Length of one synthetic transcript line, in bytes.
 const LINE_BYTES: usize = 512;
@@ -184,7 +186,7 @@ pub struct LiveReport {
 }
 
 /// The paths of a synthetic home at `root`.
-fn paths_of(root: &Path) -> Paths {
+pub fn paths_of(root: &Path) -> Paths {
     Paths {
         home: root.to_path_buf(),
         claude_dir: root.join(".claude"),
@@ -280,8 +282,15 @@ fn late_ticks(gaps_ms: &[u64]) -> u64 {
 }
 
 /// Runs the real app for `spec.secs` seconds on the real clock over the state `build_state`
-/// writes under `root` (which must not be a real home), and writes one report line to `out`. Fails with `InvalidInput` for more than [`MAX_SECS`] seconds.
-pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result<LiveReport> {
+/// writes under `root` (which must not be a real home), and writes one report line to `out`.
+/// With `profile` the frame loop records each frame there, for a profiler the caller runs.
+/// Fails with `InvalidInput` for more than [`MAX_SECS`] seconds.
+pub fn run_live(
+    root: &Path,
+    spec: &LiveSpec,
+    profile: Option<Arc<Counters>>,
+    out: &mut dyn Write,
+) -> io::Result<LiveReport> {
     if spec.secs > MAX_SECS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -290,7 +299,7 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
     let paths = paths_of(root);
     let uid = fs::metadata(root)?.uid();
     let names = NamesFile::load(paths.names_file());
-    let mut app = App::new(AppParts {
+    let app = App::new(AppParts {
         fleet: Fleet::new(names.all(), started),
         names,
         notifier: Notifier::new(started),
@@ -300,6 +309,10 @@ pub fn run_live(root: &Path, spec: &LiveSpec, out: &mut dyn Write) -> io::Result
         uid: 0,
         home: String::new(),
     });
+    let mut app = match profile {
+        Some(counters) => app.with_profile(counters),
+        None => app,
+    };
     // Every synthetic pid is alive and started when its file says.
     let start_s = start_second(started);
     let probe: Probe = Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, start_s)).collect()));

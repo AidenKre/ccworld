@@ -1,0 +1,221 @@
+//! The report as text for a person and as one JSON object for a script.
+//!
+//! Must not know: files, or how the figures were added up.
+
+use std::fmt::Write as _;
+
+use super::super::line::quote;
+use super::figures::Stats;
+use super::rows::{Row, Unit, rows};
+use super::{BUCKETS, Report, STATES};
+
+/// The phases of a frame, in the order the sampler times them.
+const PHASES: [&str; 4] = ["poll", "notify", "compose", "present"];
+/// Said under the figures: why the 'without' ones are estimates (docs/decisions/0053).
+const ESTIMATE_NOTE: &str = "CPU and RSS 'without profiler' are estimates: the profiler's time is its wall-clock \
+time, at least the CPU it used, and its memory is its own estimate of its buffers (decision 0053).";
+
+/// A figure of `unit` for a person.
+fn show(unit: Unit, value: Option<u64>) -> String {
+    let Some(v) = value else {
+        return "-".to_string();
+    };
+    match unit {
+        Unit::PctX100 => format!("{}.{:02}%", v / 100, v % 100),
+        Unit::Bytes => format!("{}.{:02} MB", v / 1_000_000, v % 1_000_000 / 10_000),
+        Unit::Us => format!("{v} us"),
+        Unit::BytesSent => format!("{v} B"),
+        Unit::BytesPerS => format!("{v} B/s"),
+    }
+}
+
+/// A duration in milliseconds as `1h 05m 09s`.
+fn duration(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}h {:02}m {:02}s", s / 3600, s % 3600 / 60, s % 60)
+}
+
+/// Lines of `cells`, each column as wide as its widest cell, the first left and the rest
+/// right aligned.
+fn table(cells: &[Vec<String>]) -> String {
+    let width = |c: usize| {
+        cells
+            .iter()
+            .filter_map(|r| r.get(c))
+            .map(|s| s.chars().count())
+            .max()
+    };
+    let mut out = String::new();
+    for row in cells {
+        let mut line = String::new();
+        for (c, cell) in row.iter().enumerate() {
+            let w = width(c).unwrap_or(0);
+            if c == 0 {
+                write!(line, "{cell:<w$}").ok();
+            } else {
+                write!(line, "  {cell:>w$}").ok();
+            }
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// The text of a group row: its time and the figures that mean something per group.
+fn group_cells(name: &str, s: &Stats) -> Vec<String> {
+    vec![
+        name.to_string(),
+        duration(s.time_ms),
+        show(Unit::PctX100, s.cpu_mean_wo),
+        show(Unit::Bytes, s.rss_mean_wo),
+        show(Unit::Us, s.frame_mean_us),
+        show(Unit::BytesSent, s.bytes_per_frame),
+        show(Unit::BytesPerS, s.bytes_per_s),
+    ]
+}
+
+/// The table of one kind of group.
+fn groups(title: &str, names: &[&str], stats: &[Stats]) -> String {
+    let head = [
+        "",
+        "time",
+        "CPU mean",
+        "RSS mean",
+        "frame mean",
+        "per frame",
+        "per second",
+    ];
+    let mut cells = vec![head.map(String::from).to_vec()];
+    cells.extend(names.iter().zip(stats).map(|(n, s)| group_cells(n, s)));
+    format!(
+        "\n{title} (CPU and RSS without the profiler)\n{}",
+        table(&cells)
+    )
+}
+
+/// The report for a person.
+pub fn text(report: &Report) -> String {
+    let skipped = if report.skipped > 0 {
+        format!(", {} skipped for having no samples", report.skipped)
+    } else {
+        String::new()
+    };
+    let mut out = format!(
+        "ccworld profile report: {} run{}{skipped}, {} covered\n\n",
+        report.runs,
+        if report.runs == 1 { "" } else { "s" },
+        duration(report.all.time_ms),
+    );
+    let mut cells = vec![
+        [
+            "figure",
+            "measured",
+            "without profiler",
+            "budget",
+            "verdict",
+        ]
+        .map(String::from)
+        .to_vec(),
+    ];
+    for row in rows(report) {
+        cells.push(vec![
+            row.name.to_string(),
+            show(row.unit, row.measured),
+            show(row.unit, row.without),
+            row.budget.map_or("-".to_string(), |b| {
+                format!("<= {}", show(row.unit, Some(b)))
+            }),
+            row.verdict().word().to_string(),
+        ]);
+    }
+    out.push_str(&table(&cells));
+    write!(out, "\n{ESTIMATE_NOTE}\n").ok();
+    out.push_str(&groups("By ships on the map", &BUCKETS, &report.buckets));
+    out.push_str(&groups(
+        "By what the ships are doing",
+        &STATES,
+        &report.states,
+    ));
+    out.push_str("\nShare of frame time\n");
+    for (name, share) in PHASES.iter().zip(report.all.phase_share) {
+        writeln!(out, "  {name:<8} {}", show(Unit::PctX100, share)).ok();
+    }
+    out
+}
+
+/// A string as JSON text.
+fn string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    quote(text, &mut out);
+    out
+}
+
+/// A number, or null.
+fn number(value: Option<u64>) -> String {
+    value.map_or_else(|| "null".to_string(), |v| v.to_string())
+}
+
+/// An object from its members, each already JSON text.
+fn object(members: &[(&str, String)]) -> String {
+    let parts: Vec<String> = members
+        .iter()
+        .map(|(k, v)| format!("{}:{v}", string(k)))
+        .collect();
+    format!("{{{}}}", parts.join(","))
+}
+
+/// An array from its items, each already JSON text.
+fn array(items: impl IntoIterator<Item = String>) -> String {
+    let parts: Vec<String> = items.into_iter().collect();
+    format!("[{}]", parts.join(","))
+}
+
+/// One figure as an object.
+fn row_json(row: &Row) -> String {
+    object(&[
+        ("name", string(row.key)),
+        ("unit", string(row.unit.word())),
+        ("measured", number(row.measured)),
+        ("without_profiler", number(row.without)),
+        ("budget", number(row.budget)),
+        ("verdict", string(row.verdict().word())),
+    ])
+}
+
+/// One group as an object. CPU and RSS are the figures without the profiler.
+fn group_json(name: &str, s: &Stats) -> String {
+    object(&[
+        ("name", string(name)),
+        ("time_ms", number(Some(s.time_ms))),
+        ("cpu_mean_pct_x100", number(s.cpu_mean_wo)),
+        ("rss_mean_bytes", number(s.rss_mean_wo)),
+        ("frame_mean_us", number(s.frame_mean_us)),
+        ("bytes_per_frame", number(s.bytes_per_frame)),
+        ("bytes_per_s", number(s.bytes_per_s)),
+    ])
+}
+
+/// The report as one line of JSON. Percent is times 100, as in the run files.
+pub fn json(report: &Report) -> String {
+    let list = |names: &[&str], stats: &[Stats]| {
+        array(names.iter().zip(stats).map(|(n, s)| group_json(n, s)))
+    };
+    let phases = PHASES
+        .iter()
+        .zip(report.all.phase_share)
+        .map(|(n, share)| object(&[("name", string(n)), ("share_pct_x100", number(share))]));
+    object(&[
+        ("runs", number(Some(report.runs))),
+        ("skipped", number(Some(report.skipped))),
+        ("time_ms", number(Some(report.all.time_ms))),
+        ("estimate_note", string(ESTIMATE_NOTE)),
+        ("figures", array(rows(report).iter().map(row_json))),
+        ("by_ships", list(&BUCKETS, &report.buckets)),
+        ("by_activity", list(&STATES, &report.states)),
+        ("phases", array(phases)),
+    ])
+}
+
+#[cfg(test)]
+mod tests;

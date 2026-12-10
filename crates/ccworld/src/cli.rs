@@ -2,10 +2,13 @@
 //!
 //! Must not know: rendering.
 
-use std::path::PathBuf;
-
+mod keeper;
+mod profile;
 mod tokens;
+pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
+
+pub use crate::profile::Select;
 
 /// What the command line asked ccworld to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,45 +56,22 @@ pub enum Command {
         /// Seconds of live measurement, if requested.
         live_secs: Option<u32>,
     },
+    /// Print what the stored profile runs add up to.
+    ProfileReport {
+        /// Which runs to read.
+        select: Select,
+        /// Print one JSON object instead of text.
+        json: bool,
+    },
+    /// Delete the stored profile runs, after asking.
+    ProfileClear {
+        /// Skip the question.
+        yes: bool,
+    },
     /// Print the version.
     Version,
     /// Print the usage text.
     Help,
-}
-
-/// Which of the keeper's hooks to run (docs/decisions/0032).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeeperHook {
-    /// `PermissionRequest`: allow a send whose approval was saved.
-    Approval {
-        /// Where the keeper was started.
-        directory: PathBuf,
-    },
-    /// `UserPromptSubmit`: give the status of the sessions.
-    Status {
-        /// Where the keeper was started; none for a hook command made without it.
-        directory: Option<PathBuf>,
-    },
-    /// `PostToolUse`: record what was sent.
-    Sent,
-    /// Arguments that name none of these: nothing is done.
-    Unknown,
-}
-
-/// The hook named by what follows `keeper-hook`. Never an error: the command must exit 0
-/// whatever it is given.
-pub fn keeper_hook(rest: &[String]) -> KeeperHook {
-    match rest {
-        [name, directory] if name == "approval" => KeeperHook::Approval {
-            directory: PathBuf::from(directory),
-        },
-        [name] if name == "status" => KeeperHook::Status { directory: None },
-        [name, directory] if name == "status" => KeeperHook::Status {
-            directory: Some(PathBuf::from(directory)),
-        },
-        [name] if name == "sent" => KeeperHook::Sent,
-        _ => KeeperHook::Unknown,
-    }
 }
 
 /// One line per command, plain words, at most 100 columns each.
@@ -100,6 +80,8 @@ usage: ccworld [command]
   ccworld, ccworld run          show the fleet of Claude sessions
   ccworld [run] --debug         the same, writing a debug log (CCWORLD_DEBUG=1 or trace does too)
   ccworld [run] --profile       the same, sampling CPU and memory (CCWORLD_PROFILE=1 does too)
+  ccworld profile report [--last N | --since 7d] [--json]   what the stored profile runs add up to
+  ccworld profile clear [--yes]   delete the stored profile runs, after asking
   ccworld debug path            print where the debug log is kept and its newest file
   ccworld debug tail [N]        print the last N lines of the debug log (N 1-10000, default 50)
   ccworld hook                  record a Claude hook event read from standard input
@@ -125,6 +107,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     match first.as_str() {
         "run" | "--debug" | "--profile" => parse_run(args),
         "debug" => parse_debug(rest),
+        "profile" => profile::parse_profile(rest),
         "hook" => no_more(rest, "hook").map(|()| Command::Hook),
         "--version" | "-V" => no_more(rest, "--version").map(|()| Command::Version),
         "help" | "-h" | "--help" => no_more(rest, "help").map(|()| Command::Help),

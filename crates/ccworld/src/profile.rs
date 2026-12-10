@@ -15,6 +15,7 @@ mod files;
 mod hist;
 mod line;
 mod process;
+mod report;
 mod sampler;
 mod summary;
 
@@ -29,6 +30,9 @@ use std::time::{Duration, Instant};
 pub use counters::{Context, Counters, Interval, PHASES};
 pub use files::{KEEP_RUNS, MAX_FILE_BYTES, file_name, list};
 pub use process::{PS_EVERY_S, Reader, Reading};
+pub use report::{
+    BUCKETS, Doomed, Report, Row, STATES, Select, Verdict, build, doomed, json, remove, text,
+};
 pub use sampler::SUMMARY_EVERY_US;
 
 use sampler::{Env, Plan, Sampler};
