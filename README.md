@@ -62,7 +62,7 @@ While ccworld runs, its kitty window carries the user variable `ccworld`. Add on
 map cmd+shift+h remote_control !focus-window --match var:^ccworld$
 ```
 
-The `!` makes kitty run the command itself, so this needs no `allow_remote_control`. When ccworld is not running no window matches, and nothing happens. kitty matches a variable by regular expression, so the pattern is anchored: plain `var:ccworld` would also select the keeper's window, whose variable is `ccworld_keeper`. ccworld removes the variable when it exits, on a quit, a signal or a panic. A process that is killed outright or crashes hard cannot, and leaves the variable on its window, so the key then focuses that window until it is closed or the variable is cleared. Why a variable and not the title: [record 0091](docs/decisions/0091-the-ccworld-window-is-marked-by-a-user-variable.md).
+A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control`, with or without the `!`. The `!` only tells kitty to ignore the error when no window matches, so with ccworld not running the key does nothing. kitty matches a variable by regular expression, so the pattern is anchored: plain `var:ccworld` would also select the keeper's window, whose variable is `ccworld_keeper`. ccworld removes the variable when it exits, on a quit, a signal or a panic. A process that is killed outright or crashes hard cannot, and leaves the variable on its window, so the key then focuses that window until it is closed or the variable is cleared. Why a variable and not the title: [record 0091](docs/decisions/0091-the-ccworld-window-is-marked-by-a-user-variable.md).
 
 ## Use
 
