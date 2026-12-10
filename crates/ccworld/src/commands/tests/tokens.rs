@@ -235,6 +235,46 @@ fn the_plan_window_is_the_seven_days_up_to_the_saved_reset() {
 }
 
 #[test]
+fn the_plan_window_comes_from_the_newest_snapshot_that_has_one() {
+    let w = World::new();
+    save(&w, &history(true));
+    w.dir.write(
+        ".local/state/ccworld/statusline/a.json",
+        r#"{"v":1,"ts":1699999000000,"session":"a","seven_day":{"pct":5,"resets_at":1700300000}}"#,
+    );
+    w.dir.write(
+        ".local/state/ccworld/statusline/b.json",
+        r#"{"v":1,"ts":1699999999000,"session":"b","five_hour":{"pct":5,"resets_at":1700001000}}"#,
+    );
+    let done = tokens(&w, &["--plan-window"]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(
+        done.out.starts_with(
+            r#"{"window":{"kind":"plan_window","from":1699693200,"until":1700301600},"#
+        ),
+        "{}",
+        done.out
+    );
+}
+
+#[test]
+fn a_plan_window_that_has_already_reset_is_refused_in_one_line() {
+    let w = World::new();
+    save(&w, &history(true));
+    w.dir.write(
+        ".local/state/ccworld/statusline/a.json",
+        r#"{"v":1,"ts":1699999999000,"session":"a","seven_day":{"pct":5,"resets_at":1700000000}}"#,
+    );
+    let done = tokens(&w, &["--plan-window"]);
+    let refused = "ccworld: the saved seven-day plan window reset at 1700000000; it is renewed \
+                   when Claude Code next reports it\n";
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (1, "", refused)
+    );
+}
+
+#[test]
 fn no_saved_plan_window_is_refused_in_one_line() {
     let w = World::new();
     save(&w, &history(true));

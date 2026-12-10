@@ -12,7 +12,7 @@ use crate::claude::tokens_file::{self, report};
 use crate::cli::TokensWindow;
 use crate::clock::{Offsets, system_date};
 use crate::paths::Paths;
-use crate::statusline::latest_usage;
+use crate::statusline::latest_seven_day;
 use crate::sys::ensure_private_dir;
 use crate::tokens::range::{Range, details, details_hours, query, query_hours};
 use crate::tokens::{HOURLY_KEEP_S, History, OffsetAt};
@@ -67,11 +67,7 @@ pub(super) fn token_totals(ctx: &mut Ctx, window: TokensWindow) -> u8 {
     let date = move |args: &[&str]| system_date(date_path.as_deref(), args);
     let offsets = RefCell::new(Offsets::new());
     let offset_at = |s| offsets.borrow_mut().at(s, now_s, &date);
-    let plan_reset = || {
-        latest_usage(&paths.statusline_dir())
-            .and_then(|(usage, _)| usage.seven_day)
-            .map(|window| window.resets_at_s)
-    };
+    let plan_reset = || latest_seven_day(&paths.statusline_dir()).map(|w| w.resets_at_s);
     let chosen = match choose(window, now_s, &plan_reset, &offset_at) {
         Ok(chosen) => chosen,
         Err(reason) => return fail(ctx, &format!("ccworld: {reason}")),
@@ -157,6 +153,12 @@ fn choose(
         }
         TokensWindow::PlanWindow => {
             let reset = plan_reset().ok_or("no seven-day plan window is saved")?;
+            if reset <= now_s {
+                return Err(format!(
+                    "the saved seven-day plan window reset at {reset}; it is renewed when \
+                     Claude Code next reports it"
+                ));
+            }
             (
                 "plan_window",
                 reset.saturating_sub(WEEK_S),

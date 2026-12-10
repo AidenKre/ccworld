@@ -93,14 +93,31 @@ fn the_plan_window_is_the_week_before_its_reset_in_whole_hours() {
     assert_eq!(chosen, Ok(expected));
     let none = choose(TokensWindow::PlanWindow, NOW, &|| None, &utc);
     assert_eq!(none, Err("no seven-day plan window is saved".to_string()));
-    // A reset long past puts the window before the hourly history.
+    // A reset long past is refused for being past, before the hourly history is looked at.
     let old = choose(
         TokensWindow::PlanWindow,
         NOW,
         &|| Some(NOW - 2 * WEEK_S),
         &utc,
     );
-    assert!(old.unwrap_err().contains("before the hourly token history"));
+    assert_eq!(old, Err(passed(NOW - 2 * WEEK_S)));
+}
+
+fn passed(reset: u64) -> String {
+    format!(
+        "the saved seven-day plan window reset at {reset}; it is renewed when Claude Code next \
+         reports it"
+    )
+}
+
+#[test]
+fn a_plan_window_whose_reset_is_not_in_the_future_is_refused() {
+    let plan = |reset: u64| choose(TokensWindow::PlanWindow, NOW, &move || Some(reset), &utc);
+    assert_eq!(plan(NOW), Err(passed(NOW)));
+    assert_eq!(plan(NOW - 1), Err(passed(NOW - 1)));
+    assert_eq!(plan(0), Err(passed(0)));
+    let next = plan(NOW + 1).unwrap();
+    assert_eq!((next.from_s, next.until_s), (Some(H - WEEK_S), H + 3600));
 }
 
 #[test]

@@ -16,7 +16,9 @@ pattern for `usage --json`.
 `ccworld tokens --json` and exactly one window: `--range STEP` (a step of the token table:
 `1h` to `24h`, `2d` to `7d`, `2w` to `4w`, `2mo`, `3mo`, `6mo`, `12mo`, `all`), `--since S
 [--until S]` (Unix epoch seconds; up to now without `--until`), or `--plan-window` (the seven
-days up to the saved `resets_at` of the seven-day plan window). It prints one line, exit 0:
+days up to the saved `resets_at` of the seven-day plan window, taken from the newest status
+line snapshot that has one, so a newer snapshot with only a five-hour window does not hide it).
+It prints one line, exit 0:
 
 ```json
 {"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","keeper":false,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_output":15,"cold":1,"judged":4,"requests":5,"compactions":1,"models":{"claude-alpha":{"input":10,"cache_write":20,"cache_read":300,"output":40},"unknown":{"input":1,"cache_write":2,"cache_read":3,"output":5}}}]}
@@ -47,8 +49,10 @@ days up to the saved `resets_at` of the seven-day plan window). It prints one li
   token history is saved` on standard error, exit 0. A state or `tokens` directory open to
   other users prints `{}` and `ccworld: state directory is not private to you; token history
   not read`, exit 0.
-- A window refused (before the hourly history, ending before it starts, or no seven-day plan
-  window saved) prints nothing on standard output, one line on standard error, exit 1.
+- A window refused (before the hourly history, ending before it starts, no seven-day plan
+  window saved, or one whose `resets_at` is not in the future, which would sum a week that has
+  ended as if it were the current one) prints nothing on standard output, one line on standard
+  error, exit 1.
 - It reads the history as last saved, without its lock, and reads no transcript. It writes,
   locks and sets aside nothing, so the totals are as fresh as the last save: ccworld saves
   while it runs, and the keeper's hook when the keeper is prompted.
