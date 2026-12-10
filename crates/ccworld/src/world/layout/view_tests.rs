@@ -1,4 +1,6 @@
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, Spread, fishing_slots, full_move};
+use super::{
+    ANCHORAGE, Area, FISHING, Layout, PIER, Spread, fishing_slots, full_move, spread_slots,
+};
 use crate::world::fixed::hypot;
 use crate::world::geo::View;
 use crate::world::route::{SeaGrid, open_at};
@@ -77,7 +79,7 @@ fn a_taller_or_wider_window_never_has_less_spread() {
 fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
     for (cols, rows) in [(204, 60), (272, 80), (400, 120)] {
         let (view, s) = (View::sized(cols, rows), spread(cols, rows));
-        let slots = fishing_slots(&view);
+        let slots = spread_slots(&view);
         let mut full = 0;
         for (i, (got, base)) in slots.iter().zip(&FISHING).enumerate() {
             let (dx, dy) = full_move(base, &s);
@@ -101,7 +103,7 @@ fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
             "{cols}x{rows}: only {full} slots moved the whole way"
         );
         let laid = laid(&view);
-        assert_eq!(laid.last_slot(Area::Fishing), slots[11]);
+        assert_eq!(laid.last_slot(Area::Fishing), fishing_slots(&view)[11]);
         assert_eq!(laid.last_slot(Area::Pier), PIER[7]);
         assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
     }
@@ -270,7 +272,7 @@ fn a_shortened_move_keeps_the_furthest_sixteenth_across_then_down_at_which_the_g
     ]);
     for &(cols, rows) in sizes {
         let (view, s) = (View::sized(cols, rows), spread(cols, rows));
-        let got = fishing_slots(&view);
+        let got = spread_slots(&view);
         for (i, base) in FISHING.iter().enumerate() {
             let (dx, dy) = full_move(base, &s);
             if (dx, dy) == (0, 0) {
@@ -307,7 +309,7 @@ fn a_shortened_move_keeps_the_furthest_sixteenth_across_then_down_at_which_the_g
 #[test]
 fn the_south_ships_at_193_by_47_move_apart_and_only_the_south_west_is_cut_short_down() {
     let (view, s) = (View::sized(193, 47), spread(193, 47));
-    let got = fishing_slots(&view);
+    let got = spread_slots(&view);
     let whole = |i: usize| full_move(&FISHING[i], &s);
     let moved = |i: usize| (got[i].x - FISHING[i].x, got[i].y - FISHING[i].y);
     for (inner, outer) in [(3, 7), (1, 6)] {

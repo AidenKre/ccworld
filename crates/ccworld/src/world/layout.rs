@@ -3,8 +3,9 @@
 //! them with no gap, at the cost of at most one ship moving for each that leaves.
 //!
 //! An area's slots never spill into another area; a ship with no free slot is not placed. In a
-//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`); the
-//! berths and the anchorage stay beside the island.
+//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`) and
+//! the first six working ships take the slots nearest the side edges; the berths and the
+//! anchorage stay beside the island.
 //!
 //! Must not know: sessions, files, cells.
 
@@ -98,7 +99,8 @@ pub const ANCHORAGE: [Slot; 12] = [
 /// The fishing grounds, out at sea on both sides of the island, in number order: two columns a
 /// side, beyond a band of open water from every berth and anchorage slot. The first six numbers
 /// take the inner column of every side and row, so up to six working ships never lie side by
-/// side: middle east, south west, middle west, south east, north east, north west. East leads
+/// side: middle east, south west, middle west, south east, north east, north west. In a window
+/// bigger than 136 x 40 they take the outer column instead (`fishing_slots`). East leads
 /// because the harbour's mouth faces it, so the first ship at sea has the shortest sail in.
 /// The outer column follows: south west, south east, middle east, middle west, north east,
 /// north west. The south has four slots to the north's eight, so the last three numbers are
@@ -182,16 +184,29 @@ fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
 /// How many equal parts a move is cut into when it has to be shortened.
 const MOVE_PARTS: i32 = 16;
 
-/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` and `full_move`
-/// say. The slots of one side and row (the two columns that share a row) are cut together:
+/// The fishing slots in `view`, by number. In a window bigger than 136 x 40 each of the first
+/// six numbers takes whichever slot of its side and row lies nearer the side edge
+/// (`edge_first`), so up to six working ships lie as close to the edges as the move allows and
+/// the next six inside them; at 136 x 40 and smaller they are `FISHING`. Where the slots lie is
+/// `spread_slots`'s. A slot keeps its mirror, label side and row.
+#[must_use]
+pub fn fishing_slots(view: &View) -> [Slot; 12] {
+    let mut slots = spread_slots(view);
+    if Spread::of(view) != Spread::default() {
+        edge_first(&mut slots);
+    }
+    slots
+}
+
+/// The fishing slots in `view` in `FISHING`'s order: each moves out as far as
+/// `Spread::of(view)` and `full_move` say. The slots of one side and row (the two columns that share a row) are cut together:
 /// if the whole move would land one of them on land, a skerry, an islet or the works
 /// (`route::open_at`), the group keeps the furthest sixteenth of the move across at which
 /// some sixteenth of the move down puts all of them on open water, and of those the furthest
 /// down. The move across is the one kept whole first because it is what takes the ships to the
 /// edges; the islets that close a slot lie in its row, below it. At 136 x 40 the slots are
-/// `FISHING`. A slot keeps its number, mirror, label side and row.
-#[must_use]
-pub fn fishing_slots(view: &View) -> [Slot; 12] {
+/// `FISHING`. A slot keeps its mirror, label side and row.
+fn spread_slots(view: &View) -> [Slot; 12] {
     let spread = Spread::of(view);
     let moved = |s: &Slot, (kx, ky): (i32, i32)| {
         let (dx, dy) = full_move(s, &spread);
@@ -218,6 +233,22 @@ pub fn fishing_slots(view: &View) -> [Slot; 12] {
         let (x, y) = moved(&base, k);
         Slot { x, y, ..base }
     })
+}
+
+/// Gives each of the first six numbers the slot of its side and row that lies nearer the side
+/// edge, and the number it shares that side and row with the other. The two slots of a group
+/// differ only in where they lie, so only the numbers move.
+fn edge_first(slots: &mut [Slot; 12]) {
+    for first in 0..6 {
+        let partner = (6..12).find(|&j| {
+            (slots[j].x < CX) == (slots[first].x < CX) && slots[j].row == slots[first].row
+        });
+        if let Some(j) = partner
+            && (slots[j].x - CX).abs() > (slots[first].x - CX).abs()
+        {
+            slots.swap(first, j);
+        }
+    }
 }
 
 /// The slots of one area in the 136 x 40 view.

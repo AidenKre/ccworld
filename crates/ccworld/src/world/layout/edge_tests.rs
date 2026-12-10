@@ -1,7 +1,8 @@
 //! The working ships of a big window (issue #280): six of them hold one slot of every side and
-//! row, the outer column lies close to the side edges and the north and south rows close to the
-//! sea's top and bottom with nothing cut off, the columns move apart as the window widens and
-//! the middle rows keep their share of the sea as it grows taller.
+//! row, and in a window bigger than 136 x 40 the one nearer the side edge, close to it, with the
+//! next six well inside them. The north and south rows lie close to the sea's top and bottom
+//! with nothing cut off, the columns move apart as the window widens and the middle rows keep
+//! their share of the sea as it grows taller.
 
 use super::{EDGE_ROOM, FISHING, ROWS, Slot, Spread, fishing_slots, full_move, slot};
 use crate::world::dory::{DoryPhase, FLEET_DORIES};
@@ -61,7 +62,7 @@ fn reach() -> (Rect, i32) {
         })
         .collect();
     let mut scene = Scene::for_view(view);
-    let (_, drawn) = scene.paint(&SceneInput {
+    let (_, painted) = scene.paint(&SceneInput {
         t_ms: 0,
         ships: &draws,
         spotlight: None,
@@ -75,7 +76,7 @@ fn reach() -> (Rect, i32) {
         y1: 0,
     };
     let mut top = 0;
-    for (d, w) in draws.iter().zip(&drawn) {
+    for (d, w) in draws.iter().zip(&painted) {
         let (px, py) = view.to_screen(d.x, d.y);
         let r = ship_reach(&view, d, w, &[]);
         most = most.union(Rect {
@@ -117,21 +118,39 @@ fn from_side(view: &View, s: &Slot) -> Fx {
     (s.x - left).min(right - s.x)
 }
 
+/// The other number of `i`'s side and row in `slots`.
+fn partner(slots: &[Slot; 12], i: usize) -> Option<&Slot> {
+    let s = &slots[i];
+    slots
+        .iter()
+        .enumerate()
+        .find(|&(j, o)| j != i && o.row == s.row && (o.x < CX) == (s.x < CX))
+        .map(|(_, o)| o)
+}
+
 #[test]
-fn the_outer_column_lies_close_to_the_side_edges_with_nothing_cut_off() {
+fn the_first_six_lie_close_to_the_side_edges_with_nothing_cut_off() {
     let (most, top) = reach();
     // The fleet's six dories reach 52 world units out and their glow a little more.
     assert!(most.x0 <= -32 && most.x1 >= 30, "{most:?}");
-    let base = from_side(&View::sized(136, 40), &FISHING[6]);
+    let small = View::sized(136, 40);
+    let base = from_side(&small, &FISHING[6]);
     assert_eq!(base / 256, 39, "the outer column at 136 x 40");
+    assert_eq!(
+        from_side(&small, &FISHING[0]) / 256,
+        89,
+        "the first six at 136 x 40"
+    );
     let mut whole = 0;
     for (cols, rows) in sweep() {
         let view = View::sized(cols, rows);
         let s = Spread::of(&view);
-        for (i, (got, was)) in fishing_slots(&view).iter().zip(&FISHING).enumerate() {
+        let got = fishing_slots(&view);
+        for (i, slot) in got.iter().enumerate() {
             let at = format!("{cols}x{rows} slot {i}");
-            let (px, py) = view.to_screen(got.x, got.y);
-            if !outer(was) || got.x != was.x {
+            let (px, py) = view.to_screen(slot.x, slot.y);
+            // The outer column where it lies at 136 x 40 lets dories reach past the edge.
+            if !outer(slot) {
                 assert!(
                     px + most.x0 >= 0 && px + most.x1 < view.w,
                     "{at}: x {px} cut off"
@@ -143,7 +162,7 @@ fn the_outer_column_lies_close_to_the_side_edges_with_nothing_cut_off() {
             );
             // A label above takes the cell row over the sprite, below the one under the
             // waterline; neither may reach the top bar or the four rows of the panel.
-            let label = if got.label_above {
+            let label = if slot.label_above {
                 (py + top) / 4 - 1
             } else {
                 py / 4 + 1
@@ -152,25 +171,82 @@ fn the_outer_column_lies_close_to_the_side_edges_with_nothing_cut_off() {
                 (1..=i32::from(rows) - 5).contains(&label),
                 "{at}: label row {label}"
             );
-            if !outer(was) {
+            if i >= 6 || (cols, rows) == (136, 40) {
                 continue;
             }
-            let room = from_side(&view, got);
-            if got.x - was.x == full_move(was, &s).0 {
+            let room = from_side(&view, slot);
+            let other = partner(&got, i).map_or(0, |o| from_side(&view, o));
+            assert!(
+                room < other,
+                "{at}: {} from the edge, the other {}",
+                room / 256,
+                other / 256
+            );
+            // It moves out only once it would lie `EDGE_ROOM` inside the edge, never in.
+            let want = (base + s.ex).min(fx(EDGE_ROOM).max(base));
+            if (room - want).abs() <= 256 {
                 whole += 1;
-                // It moves out only once it would lie `EDGE_ROOM` inside the edge, never in.
-                let want = (base + s.ex).min(fx(EDGE_ROOM).max(base));
-                assert!(
-                    (room - want).abs() <= 256,
-                    "{at}: {} from the edge",
-                    room / 256
-                );
             } else {
-                assert!(cols <= 181, "{at}: shortened across");
+                assert!(cols <= 181, "{at}: {} from the edge", room / 256);
             }
         }
     }
     assert!(whole > 6 * sweep().len() * 9 / 10, "{whole} whole moves");
+}
+
+#[test]
+fn the_first_six_lie_this_far_inside_the_side_edges() {
+    for ((cols, rows), want) in [
+        ((136, 40), 89),
+        ((136, 80), 39),
+        ((137, 40), 41),
+        ((160, 50), 68),
+        ((200, 60), 68),
+        ((272, 80), 68),
+        ((400, 120), 68),
+        ((4000, 1000), 68),
+    ] {
+        let view = View::sized(cols, rows);
+        let got: Vec<Fx> = fishing_slots(&view)[..6]
+            .iter()
+            .map(|s| from_side(&view, s) / 256)
+            .collect();
+        assert_eq!(got, [want; 6], "{cols}x{rows}");
+    }
+}
+
+#[test]
+fn the_next_six_lie_well_inside_the_first_six_in_a_wide_window() {
+    let apart = |cols: u16, rows: u16| {
+        let view = View::sized(cols, rows);
+        let got = fishing_slots(&view);
+        (6..12)
+            .map(|i| {
+                let inner = from_side(&view, &got[i]);
+                let first = (0..6).find(|&j| partner(&got, i) == Some(&got[j]));
+                inner - first.map_or(inner, |j| from_side(&view, &got[j]))
+            })
+            .min()
+            .unwrap_or(0)
+    };
+    assert_eq!(apart(136, 40), -fx(50), "the first six inside at 136 x 40");
+    assert!(
+        apart(272, 80) >= fx(160),
+        "272 x 80: {}",
+        apart(272, 80) / 256
+    );
+    assert!(
+        apart(400, 120) >= fx(280),
+        "400 x 120: {}",
+        apart(400, 120) / 256
+    );
+    for cols in 210..=420 {
+        for rows in [60, 80, 120] {
+            // Twice the 50 units between the columns at 136 x 40.
+            let gap = apart(cols, rows);
+            assert!(gap >= fx(100), "{cols}x{rows}: {}", gap / 256);
+        }
+    }
 }
 
 /// How far the north row lies below the sea's top and the south row above its bottom.
