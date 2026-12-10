@@ -23,6 +23,9 @@ const HOUR_S: u64 = 3600;
 /// The length of the seven-day plan window, in seconds.
 const WEEK_S: u64 = 7 * 86_400;
 
+/// Why a window that does not end after it starts is refused.
+const ENDS_FIRST: &str = "the window ends before it starts";
+
 /// The window a sum is taken over, as the output names it.
 #[derive(Debug, PartialEq, Eq)]
 struct Chosen {
@@ -128,7 +131,7 @@ fn found(ctx: &Ctx) -> Found {
 }
 
 /// The window `window` names at `now_s`, or why it cannot be summed. A range is taken as the
-/// table takes it. Any other window starts at the whole hour its start falls in and ends at
+/// table takes it. An `until` not after its `since` is refused as given. Any other window starts at the whole hour its start falls in and ends at
 /// the end of the hour its end falls in, and must lie within the hourly history: what is older
 /// has been folded into local days, which cannot be cut at an hour. `plan_reset` is asked only
 /// for the plan window.
@@ -149,6 +152,10 @@ fn choose(
             });
         }
         TokensWindow::Between { since, until } => {
+            // Before rounding: two instants in one hour would otherwise make a whole hour.
+            if until.is_some_and(|until| until <= since) {
+                return Err(ENDS_FIRST.to_string());
+            }
             ("since", since, until.map_or(next_hour, ceil_hour))
         }
         TokensWindow::PlanWindow => {
@@ -168,7 +175,7 @@ fn choose(
     };
     let from_s = start_s / HOUR_S * HOUR_S;
     if until_s <= from_s {
-        return Err("the window ends before it starts".to_string());
+        return Err(ENDS_FIRST.to_string());
     }
     // Hours from here on are never folded, whenever the history was last saved.
     let hourly_from = ceil_hour(now_s.saturating_sub(HOURLY_KEEP_S));

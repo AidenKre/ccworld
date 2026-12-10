@@ -32,6 +32,8 @@ It prints one line, exit 0:
   its end falls in: the history holds whole hours, so an hour counts whole or not at all. A
   start before the hourly history (the first whole hour eight days back) is refused, because
   older time is folded into local days that cannot be cut at an hour; `--range` reaches it.
+  An `--until` not after its `--since` is refused as given, before either is rounded, so two
+  instants in one hour given the wrong way round do not become that whole hour.
 - `age_ms` is how long ago the history file was saved. It is left out when the file's time
   cannot be read (or is before 1970), rather than given as 0, which would claim the totals are
   fresh. `complete` is false until the first

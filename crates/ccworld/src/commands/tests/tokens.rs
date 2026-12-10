@@ -212,6 +212,13 @@ fn a_window_before_the_hourly_history_or_ending_first_is_refused_in_one_line() {
         (done.code, done.out.as_str(), done.err.as_str()),
         (1, "", "ccworld: the window ends before it starts\n")
     );
+    // Both in one hour, the later first: refused as given, not rounded into that hour.
+    let (late, early) = ((H + 1800).to_string(), (H + 60).to_string());
+    let done = tokens(&w, &["--since", &late, "--until", &early]);
+    assert_eq!(
+        (done.code, done.out.as_str(), done.err.as_str()),
+        (1, "", "ccworld: the window ends before it starts\n")
+    );
 }
 
 #[test]

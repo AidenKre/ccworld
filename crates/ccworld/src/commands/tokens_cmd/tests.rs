@@ -57,13 +57,23 @@ fn since_rounds_down_and_until_rounds_up_to_whole_hours() {
 fn a_window_must_end_after_it_starts() {
     let refused = Err("the window ends before it starts".to_string());
     assert_eq!(between(H, Some(H)), refused);
-    assert_eq!(between(H + 1800, Some(H + 1)), Ok(since(H, H + 3600)));
+    assert_eq!(between(H + 1800, Some(H + 1)), refused);
     assert_eq!(between(H, Some(H - 1)), refused);
     assert_eq!(between(H + 7200, None), refused);
     assert_eq!(
         between(H + 3600, Some(H + 7200)),
         Ok(since(H + 3600, H + 7200))
     );
+}
+
+#[test]
+fn an_until_not_after_its_since_is_refused_before_either_is_rounded() {
+    let refused = Err("the window ends before it starts".to_string());
+    assert_eq!(between(H + 1800, Some(H + 1800)), refused);
+    assert_eq!(between(H + 1800, Some(H + 1799)), refused);
+    assert_eq!(between(H + 3599, Some(H)), refused);
+    assert_eq!(between(H + 1800, Some(H + 1801)), Ok(since(H, H + 3600)));
+    assert_eq!(between(H, Some(H + 1)), Ok(since(H, H + 3600)));
 }
 
 #[test]
