@@ -135,29 +135,32 @@ Samples count for the time they stand for, so a run thinned to save space weighs
 
 ### What the profiler costs
 
-Measured 2026-12-10 on a Linux cloud machine (4 cores, Intel Xeon at 2.10 GHz, Linux 6.18, rustc 1.100.1, release build), nothing else running (load average 0.02 to 0.8 at the start of each run). The same workload with the profiler off and on: `ccworld bench --live 60`, which runs the real app for 60 seconds over 20 synthetic sessions, three runs of each, off and on alternating. `bench --live` never starts the profiler in the shipped binary, so both columns are one binary with a throwaway patch (not committed) that starts it over the bench's state when `CCW_BENCH_PROFILE` is set and prints the last line of its run file. The bench draws to a terminal that is not there, so the profiler's byte counts read 0 and only its CPU, memory and timing figures are meaningful. The first row includes the bench's measurement before the live part, so it is higher than the live CPU in the rows below it.
+Measured 2026-12-10 on a Linux cloud machine with 4 cores (Intel Xeon at 2.30 GHz, Linux 6.18, rustc 1.100.1, release build), with nothing else running. Every figure comes from the commands below; the same workload with the profiler off and on, three runs of each, alternating. `ccworld bench --live 60` runs the real app for 60 seconds over 20 synthetic sessions, and with `CCWORLD_PROFILE=1` it starts the profiler over that run and prints the run file's final summary as a `profile:` line. `--frames 1` keeps the bench's own frame measurement, which runs first, short. The bench draws to a terminal that is not there, so the profiler's byte counts read 0 and only its CPU, memory and timing figures mean anything.
 
 ```
-cargo build --release        # with the throwaway patch
+cargo build --release
+rustc --version; nproc; grep -m1 'model name' /proc/cpuinfo
+TIMEFORMAT='cpu user+sys: %U+%S s'
 for i in 1 2 3; do
-  target/release/ccworld bench --live 60                      # off
-  CCW_BENCH_PROFILE=1 target/release/ccworld bench --live 60  # on
+  cat /proc/loadavg                                                          # load before each run
+  time target/release/ccworld bench --frames 1 --live 60                     # off
+  cat /proc/loadavg
+  time CCWORLD_PROFILE=1 target/release/ccworld bench --frames 1 --live 60   # on
 done
 ```
 
-CPU and memory of the whole process are the child's user + system time and maximum resident set as `wait4` returned them to a small script that ran each command.
+CPU of the whole process is the `time` line (user + system, which includes the bench's own frame measurement before the live part). The other rows are members of the `profile:` line, percent being times 100: `cpu_mean_pct_x100`, `cpu_net_pct_x100` (the sampler's time taken out), `span_self_wall_us`, `rss_mean`, `self_rss_est`, `frame_mean_us` and `frame_p99_us`. The load average at the start of the six runs was 1.18, 0.43, 0.22, 0.08, 0.03 and 0.04 (first number of `/proc/loadavg`).
 
 | | profiler off | profiler on |
 |---|---|---|
-| user + system CPU of the whole process, 3 runs | 3.25, 3.44, 3.02 s | 3.45, 3.32, 3.08 s |
-| maximum resident set of the whole process, 3 runs | 27.19, 27.32, 27.28 MB | 27.26, 27.33, 27.20 MB |
-| live part, by the profiler's own summary: CPU mean as measured | | 1.06%, 1.06%, 1.06% |
-| the same without the profiler (sampler's time taken out) | | 1.04%, 1.05%, 1.05% |
-| the sampler's own time, wall clock, over about 59 s | | 11.5, 10.6, 9.1 ms (0.02%, 0.02%, 0.02% of a core) |
-| live part: resident memory mean; the profiler's own estimate of its buffers | | 14.98, 15.04, 14.99 MB; 22.8, 22.5, 22.5 KB |
-| live part: frame time mean and p99 (poll, compose and present) | | 3.7 ms and 6.7 ms, 3.6 and 9.2, 3.4 and 7.2 |
+| user + system CPU of the whole process, 3 runs | 1.98, 1.94, 1.92 s | 2.06, 1.86, 1.98 s |
+| live part: CPU mean as measured | | 0.96%, 0.94%, 0.99% |
+| the same without the profiler (sampler's time taken out) | | 0.95%, 0.93%, 0.98% |
+| the sampler's own time, wall clock, over about 59 s | | 8.9, 9.9, 8.6 ms |
+| live part: resident memory mean; the profiler's own estimate of its buffers | | 14.77, 14.74, 14.81 MB; 22.8, 22.5, 22.5 KB |
+| live part: frame time mean and p99 (poll, compose and present) | | 3.2 ms and 5.6 ms, 2.9 and 6.1, 3.2 and 6.1 |
 
-The whole-process CPU differs by 0.05 s between the means of the two columns (3.23 and 3.28 s) while each column spreads over 0.4 s, so it shows no difference, and neither does the memory. The sampler's own wall-clock time is the figure that can be read: about 10 ms in a minute, an upper bound of what its thread used. The frame time here is the whole tick, poll included, as the report shows it; the budget in `CONSTRAINTS.md` is for compose and diff alone, and this machine is slower than the one that budget was measured on, so the report's `frame time` rows are stricter than that budget. With the profiler off, `ccworld bench --frames 200` writes the same bytes as before (the same `bytes` and `changed cells` figures in all three interleaved runs) and its frame cost stays in the same range, 1.3 to 2.1 ms mean before and after.
+The whole-process CPU of the two columns differs by less than the runs differ among themselves (1.92 to 1.98 s off, 1.86 to 2.06 s on), so the table shows no measurable difference. The figure that can be read is the sampler's own wall-clock time, about 9 ms in a minute, an upper bound of what its thread used. The frame time is the whole tick, poll included, as the report shows it; the budget in `CONSTRAINTS.md` is for compose and diff alone, so the report's `frame time` rows are stricter than that budget. The whole-process memory and the effect of the profiler on `ccworld bench --frames 200` are not in the table: no command here measures them.
 
 ## The keeper
 
