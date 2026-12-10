@@ -147,10 +147,20 @@ fn prune(dir: &Path, keep: &Path, now_ms: u64) {
 ///
 /// Damaged files, files that are not regular and files over [`MAX_SNAPSHOT`] are skipped.
 pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
-    let rank = |s: &StatuslineSnapshot| {
-        let has_window = s.usage.five_hour.is_some() || s.usage.seven_day.is_some();
-        (has_window, s.ts_ms, s.session_id.clone())
-    };
+    latest_with(dir, |u| u.five_hour.is_some() || u.seven_day.is_some())
+}
+
+/// The seven-day window of the snapshot with the newest timestamp in `dir` that has one, as
+/// [`latest_usage`] ranks them: a newer snapshot with only a five-hour window does not hide
+/// it. `None` when no snapshot has one.
+pub fn latest_seven_day(dir: &Path) -> Option<UsageWindow> {
+    latest_with(dir, |u| u.seven_day.is_some()).and_then(|(usage, _)| usage.seven_day)
+}
+
+/// The usage and timestamp of the newest snapshot in `dir` for which `has` holds, or of the
+/// newest one when it holds for none; the greater session id wins a tie.
+fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
+    let rank = |s: &StatuslineSnapshot| (has(&s.usage), s.ts_ms, s.session_id.clone());
     let mut best: Option<StatuslineSnapshot> = None;
     for entry in fs::read_dir(dir).ok()?.take(MAX_SCAN).flatten() {
         let path = entry.path();

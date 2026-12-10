@@ -78,6 +78,7 @@ fn a_current_transcript_gives_each_reply_once_with_all_four_kinds() {
         subagent: false,
         top_up: false,
         cwd_folder: Some("alpha".to_owned()),
+        model: Some("claude-x".to_owned()),
     };
     let second = Reply {
         id: "msg_02".to_owned(),
@@ -227,4 +228,94 @@ fn the_folder_is_the_last_part_of_the_working_directory() {
     assert_eq!(folder(r#""cwd":"","#), None);
     assert_eq!(folder(r#""cwd":3,"#), None);
     assert_eq!(folder(""), None);
+}
+
+#[test]
+fn a_reply_names_its_model_as_the_transcript_does_and_none_when_it_names_none() {
+    let model = |text: String| started().line(&text).map(|r| r.model);
+    let plain = line("msg_01", &usage(1, 0, 0, 1));
+    let named = plain.replace("claude-x", r"claude-y-2\u0007");
+    assert_eq!(model(named), Some(Some("claude-y-2".to_owned())));
+    assert_eq!(
+        model(plain.replace(r#""model":"claude-x","#, "")),
+        Some(None)
+    );
+    assert_eq!(model(plain.replace("claude-x", r"\u0007")), Some(None));
+    assert_eq!(model(plain.replace(r#""claude-x""#, "7")), Some(None));
+}
+
+#[test]
+fn a_model_name_too_long_or_of_other_characters_is_no_model() {
+    let model = |name: &str| {
+        let text = line("msg_01", &usage(1, 0, 0, 1)).replace("claude-x", name);
+        started().line(&text).map(|r| r.model)
+    };
+    let longest = "a".repeat(MAX_MODEL_NAME);
+    assert_eq!(model(&longest), Some(Some(longest.clone())));
+    assert_eq!(model(&format!("{longest}b")), Some(None));
+    assert_eq!(model(&"m".repeat(4 << 20)), Some(None));
+    let every = "Az09._:@/-";
+    assert_eq!(model(every), Some(Some(every.to_owned())));
+    for refused in ["claude x", "claude?", "claudé", "a,b", "a+b"] {
+        assert_eq!(model(refused), Some(None), "{refused}");
+    }
+}
+
+#[test]
+fn a_model_name_is_one_to_sixty_four_bytes_of_the_allowed_characters() {
+    assert_eq!(MAX_MODEL_NAME, 64);
+    assert!(!is_model_name(""));
+    assert!(is_model_name("x"));
+    assert!(is_model_name(&"9".repeat(64)));
+    assert!(!is_model_name(&"9".repeat(65)));
+    for b in 0..=u8::MAX {
+        let name = char::from(b).to_string();
+        let allowed = b.is_ascii_alphanumeric() || b"._:@/-".contains(&b);
+        assert_eq!(is_model_name(&name), allowed, "{b}");
+    }
+}
+
+/// A `compact_boundary` line as `claude::transcript` reads it; `meta` is its
+/// `compactMetadata` member, or nothing.
+fn boundary(meta: &str, time: &str) -> String {
+    format!(
+        r#"{{"parentUuid":null,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","isMeta":false,"timestamp":"{time}","uuid":"c1","level":"info"{meta}}}"#
+    )
+}
+
+#[test]
+fn a_compaction_is_known_by_its_mark_and_its_time() {
+    let meta = r#","compactMetadata":{"trigger":"manual","preTokens":150000}"#;
+    let mark = compaction(&boundary(meta, "2026-01-02T03:04:05.000Z"));
+    assert_eq!(
+        mark,
+        Some(Compaction {
+            key: r#"compact_boundary 2026-01-02T03:04:05.000Z {"trigger":"manual","preTokens":150000}"#
+                .to_owned(),
+            ts_ms: T,
+        })
+    );
+    let other = compaction(&boundary(meta, "2026-01-02T03:04:06.000Z"));
+    assert_ne!(other.map(|m| m.key), mark.map(|m| m.key));
+}
+
+#[test]
+fn a_line_that_is_not_a_whole_compaction_mark_is_not_counted() {
+    let meta = r#","compactMetadata":{"trigger":"auto"}"#;
+    let time = "2026-01-02T03:04:05.000Z";
+    let unmarked = [
+        boundary("", time),
+        boundary(r#","compactMetadata":"auto""#, time),
+        boundary(meta, "yesterday"),
+        boundary(meta, time).replace(r#""timestamp":"2026-01-02T03:04:05.000Z","#, ""),
+        boundary(meta, time).replace("compact_boundary", "turn_duration"),
+        boundary(meta, time).replace(r#""subtype":"compact_boundary","#, ""),
+        boundary(meta, time).replace(r#""type":"system""#, r#""type":"user""#),
+        r#"{"type":"user","message":{"content":"compact_boundary compactMetadata"}}"#.to_owned(),
+        r#"{"type":"system","subtype":"compact_boundary""#.to_owned(),
+    ];
+    for line in unmarked {
+        assert_eq!(compaction(&line), None, "{line}");
+    }
+    assert!(compaction(&boundary(meta, time)).is_some());
 }

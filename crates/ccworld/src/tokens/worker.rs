@@ -16,7 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::ingest::{Budget, Collector, Pass, Progress, Settings};
-use super::{History, Ledger};
+use super::{History, Labels, Ledger};
 use crate::clock::{Offsets, now_ms, system_date};
 use crate::paths::Paths;
 
@@ -117,6 +117,8 @@ pub struct Worker {
 /// A running worker as the drawing thread holds it.
 pub struct Feed {
     snapshots: Receiver<Snapshot>,
+    /// The live sessions' labels, for the thread to save.
+    labels: Sender<Labels>,
     /// Dropped to stop the thread: its sleep is a wait on this channel.
     stop: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -126,6 +128,13 @@ impl Feed {
     /// The newest snapshot that has arrived since the last call, if any.
     pub fn latest(&self) -> Option<Snapshot> {
         self.snapshots.try_iter().last()
+    }
+
+    /// Gives the thread the labels of the live sessions, by id, to save with their totals at
+    /// its next pass ([`super::ingest::Collector::want_labels`]). Sending costs a pass
+    /// nothing; the caller sends only when they changed. A thread that has ended drops them.
+    pub fn label(&self, labels: Labels) {
+        self.labels.send(labels).ok();
     }
 
     /// Stops the thread and waits for the pass it is in, at most a chunk, to end.
@@ -139,13 +148,23 @@ impl Feed {
     /// A feed with no thread behind it, and the sender to give it snapshots.
     #[cfg(test)]
     pub fn from_sender() -> (Sender<Snapshot>, Feed) {
+        let (send, _labels, feed) = Feed::wired();
+        (send, feed)
+    }
+
+    /// A feed with no thread behind it, the sender to give it snapshots, and where the labels
+    /// it is given arrive.
+    #[cfg(test)]
+    pub fn wired() -> (Sender<Snapshot>, Receiver<Labels>, Feed) {
         let (send, snapshots) = channel();
+        let (labels, labelled) = channel();
         let feed = Feed {
             snapshots,
+            labels,
             stop: None,
             thread: None,
         };
-        (send, feed)
+        (send, labelled, feed)
     }
 }
 
@@ -172,15 +191,17 @@ impl Worker {
     pub fn start(self) -> Feed {
         let (send, snapshots) = channel();
         let (stop, stopped) = channel();
-        let thread = thread::spawn(move || self.run(&stopped, &send));
+        let (labels, labelled) = channel();
+        let thread = thread::spawn(move || self.run(&stopped, &send, &labelled));
         Feed {
             snapshots,
+            labels,
             stop: Some(stop),
             thread: Some(thread),
         }
     }
 
-    fn run(self, stopped: &Receiver<()>, send: &Sender<Snapshot>) {
+    fn run(self, stopped: &Receiver<()>, send: &Sender<Snapshot>, labelled: &Receiver<Labels>) {
         let date = self.date.clone();
         let date = move |args: &[&str]| system_date(date.as_deref(), args);
         let offsets = RefCell::new(Offsets::new());
@@ -220,6 +241,9 @@ impl Worker {
             let now = now_ms();
             at_s.set(now / 1000);
             let settings = self.settings(&collector);
+            if let Some(labels) = labelled.try_iter().last() {
+                collector.want_labels(labels);
+            }
             let budget = Budget {
                 bytes: BACKFILL_BYTES,
                 until_ms: now + BACKFILL_MS,
@@ -240,7 +264,7 @@ impl Worker {
                 let history = collector.history();
                 let snapshot = Snapshot {
                     earliest_s: history.earliest_s(&offset_at),
-                    history: Arc::new(history.clone()),
+                    history: Arc::new(history.without_detail()),
                     progress,
                 };
                 if send.send(snapshot).is_err() {

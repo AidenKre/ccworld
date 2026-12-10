@@ -117,3 +117,19 @@ fn nothing_in_the_directory_changes() {
     let junk = sys::read_capped(&d.path().join("junk.json"), 1024);
     assert_eq!(junk.unwrap().as_deref(), Some("garbage"));
 }
+
+#[test]
+fn the_seven_day_window_is_the_newest_saved_one_whatever_newer_snapshots_lack() {
+    let d = TempDir::new("ur-seven");
+    assert_eq!(latest_seven_day(d.path()), None);
+    let mut five_only = snap("c", 3000);
+    five_only.usage.seven_day = None;
+    d.write("c.json", &encode_snapshot(&five_only));
+    assert_eq!(latest_seven_day(d.path()), None);
+    let mut older = snap("a", 1000);
+    older.usage.seven_day = Some(win(9, 1500));
+    d.write("a.json", &encode_snapshot(&older));
+    d.write("b.json", &encode_snapshot(&snap("b", 2000)));
+    assert_eq!(latest_seven_day(d.path()), Some(win(5, 2000)));
+    assert_eq!(latest_usage(d.path()).map(|(_, ts)| ts), Some(3000));
+}

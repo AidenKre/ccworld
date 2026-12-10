@@ -1,12 +1,15 @@
-//! The history file's JSON, version 1 (docs/decisions/0045). Unknown fields are ignored; a
-//! known one of the wrong shape makes the whole file unreadable, since totals kept without
-//! their ids, or ids without their totals, would miscount for ever.
+//! The history file's JSON, version 1 (docs/decisions/0045, 0082). Unknown fields are
+//! ignored; a known one of the wrong shape makes the whole file unreadable, since totals kept
+//! without their ids, or ids without their totals, would miscount for ever. A session's
+//! `detail` may be missing, as in a file saved before it was kept. A model name ccworld would
+//! not have kept is dropped, its tokens left to no model.
 //!
 //! Must not know: where the file is, locks, what is counted.
 
 use super::VERSION;
+use crate::claude::transcript::usage::is_model_name;
 use crate::tokens::{
-    Counts, Cursor, History, Label, Ledger, Position, SessionHistory, StreamState, Tally,
+    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, StreamState, Tally,
 };
 use ccworld_json::{Value, parse};
 use std::collections::BTreeMap;
@@ -63,32 +66,123 @@ pub(super) fn decode(text: &str) -> Option<(History, Ledger)> {
 fn session(s: &SessionHistory) -> Value {
     let hours = s.hours.iter().map(|(k, t)| (k.to_string(), tally(t)));
     let days = s.days.iter().map(|(k, t)| (k.to_string(), tally(t)));
+    let hour_detail = s
+        .hour_detail
+        .iter()
+        .map(|(k, d)| (k.to_string(), detail(d)));
+    let day_detail = s.day_detail.iter().map(|(k, d)| (k.to_string(), detail(d)));
     object(vec![
         ("name", s.label.name.as_str().into()),
         ("folder", s.label.folder.as_str().into()),
         ("keeper", s.label.keeper.into()),
         ("hours", Value::Object(hours.collect())),
         ("days", Value::Object(days.collect())),
+        (
+            "detail",
+            object(vec![
+                ("hours", Value::Object(hour_detail.collect())),
+                ("days", Value::Object(day_detail.collect())),
+            ]),
+        ),
     ])
 }
 
 fn read_session(v: &Value) -> Option<SessionHistory> {
-    Some(SessionHistory {
+    let mut s = SessionHistory {
         label: Label {
             name: v.get("name")?.as_str()?.to_string(),
             folder: v.get("folder")?.as_str()?.to_string(),
             keeper: v.get("keeper")?.as_bool()?,
         },
-        hours: buckets(v.get("hours")?)?,
-        days: buckets(v.get("days")?)?,
+        hours: buckets(v.get("hours")?, read_tally)?,
+        days: buckets(v.get("days")?, read_tally)?,
+        ..SessionHistory::default()
+    };
+    if let Some(d) = v.get("detail") {
+        s.hour_detail = buckets(d.get("hours")?, read_detail)?;
+        s.day_detail = buckets(d.get("days")?, read_detail)?;
+    }
+    fit_models(&s.hours, &mut s.hour_detail);
+    fit_models(&s.days, &mut s.day_detail);
+    Some(s)
+}
+
+/// Drops the models of a bucket whose models hold more than its tally, which only a file
+/// edited by hand or damaged in part can hold: its tokens are then all `unknown`, and the
+/// parts still add up to the totals.
+fn fit_models<K: Ord>(tallies: &BTreeMap<K, Tally>, details: &mut BTreeMap<K, Detail>) {
+    for (key, d) in details.iter_mut() {
+        let total = tallies.get(key).map_or_else(Counts::default, |t| t.counts);
+        let known = d.known();
+        if known.input > total.input
+            || known.cache_write > total.cache_write
+            || known.cache_read > total.cache_read
+            || known.output > total.output
+        {
+            d.models.clear();
+        }
+    }
+}
+
+fn buckets<K: FromStr + Ord, T>(
+    v: &Value,
+    read: fn(&Value) -> Option<T>,
+) -> Option<BTreeMap<K, T>> {
+    v.as_object()?
+        .iter()
+        .map(|(k, t)| Some((k.parse().ok()?, read(t)?)))
+        .collect()
+}
+
+fn kinds(c: &Counts) -> Value {
+    let fields = [c.input, c.cache_write, c.cache_read, c.output];
+    Value::Array(fields.into_iter().map(Value::from).collect())
+}
+
+fn read_kinds(v: &Value) -> Option<Counts> {
+    let n: Vec<u64> = v
+        .as_array()?
+        .iter()
+        .map(Value::as_u64)
+        .collect::<Option<_>>()?;
+    let [input, cache_write, cache_read, output] = n[..] else {
+        return None;
+    };
+    Some(Counts {
+        input,
+        cache_write,
+        cache_read,
+        output,
     })
 }
 
-fn buckets<K: FromStr + Ord>(v: &Value) -> Option<BTreeMap<K, Tally>> {
-    v.as_object()?
+/// `[requests, compactions, {"<model>": [in, cw, cr, out]}]`.
+fn detail(d: &Detail) -> Value {
+    let models = d.models.iter().map(|(m, c)| (m.clone(), kinds(c)));
+    Value::Array(vec![
+        d.requests.into(),
+        d.compactions.into(),
+        Value::Object(models.collect()),
+    ])
+}
+
+fn read_detail(v: &Value) -> Option<Detail> {
+    let [requests, compactions, models] = v.as_array()? else {
+        return None;
+    };
+    let mut models: BTreeMap<String, Counts> = models
+        .as_object()?
         .iter()
-        .map(|(k, t)| Some((k.parse().ok()?, read_tally(t)?)))
-        .collect()
+        .map(|(m, c)| Some((m.clone(), read_kinds(c)?)))
+        .collect::<Option<_>>()?;
+    // A name ccworld would not have kept is dropped, so a file edited by hand cannot grow the
+    // history past its cap; its tokens are then counted with no model.
+    models.retain(|m, _| is_model_name(m));
+    Some(Detail {
+        requests: requests.as_u64()?,
+        compactions: compactions.as_u64()?,
+        models,
+    })
 }
 
 fn tally(t: &Tally) -> Value {

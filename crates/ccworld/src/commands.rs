@@ -110,6 +110,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
         Command::Usage => usage_cmd::plan_usage(ctx),
+        Command::Tokens(window) => tokens_cmd::token_totals(ctx, window),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
     }
 }
@@ -371,6 +372,7 @@ fn run_keeper_hook(ctx: &mut Ctx, which: &KeeperHook) -> u8 {
                 let date_path = program(&ctx.env, "date");
                 let date = move |args: &[&str]| system_date(date_path.as_deref(), args);
                 Some(keeper::status(
+                    stdin,
                     &paths,
                     ctx.uid,
                     directory.as_deref(),
@@ -477,4 +479,5 @@ mod fleet_app;
 mod profile_cmd;
 #[cfg(test)]
 mod tests;
+mod tokens_cmd;
 mod usage_cmd;

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{HOURLY_KEEP_S, History};
+use super::{HOURLY_KEEP_S, History, SessionHistory};
 
 /// The UTC offset in seconds in force at an instant given in seconds since the epoch.
 pub type OffsetAt<'a> = &'a dyn Fn(u64) -> i32;
@@ -88,11 +88,7 @@ impl History {
         // is never before the cutoff day.
         let settled = keep_from.saturating_add(2 * 86_400);
         let mut per_day: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
-        for hour in self
-            .sessions
-            .values()
-            .flat_map(|s| s.hours.range(..settled).map(|(h, _)| *h))
-        {
+        for hour in self.sessions.values().flat_map(|s| old_hours(s, settled)) {
             per_day.entry(hour / 86_400).or_default().insert(hour);
         }
         let mut asker = Asker {
@@ -116,24 +112,20 @@ impl History {
         let cutoff_day = local_day_by(cutoff_hour, cutoff_offset);
         let mut folded = false;
         for session in self.sessions.values_mut() {
-            let old: Vec<u64> = session
-                .hours
-                .range(..settled)
-                .map(|(&hour, _)| hour)
-                .collect();
-            for hour in old {
+            for hour in old_hours(session, settled) {
                 let Some(offset) = asker.of_hour(hour) else {
                     continue;
                 };
                 if local_day_by(hour, offset) >= cutoff_day {
                     continue;
                 }
+                let day = local_day_by(hour, offset);
                 if let Some(tally) = session.hours.remove(&hour) {
-                    session
-                        .days
-                        .entry(local_day_by(hour, offset))
-                        .or_default()
-                        .add(&tally);
+                    session.days.entry(day).or_default().add(&tally);
+                    folded = true;
+                }
+                if let Some(detail) = session.hour_detail.remove(&hour) {
+                    session.day_detail.entry(day).or_default().add(&detail);
                     folded = true;
                 }
             }
@@ -159,6 +151,13 @@ impl History {
             .min();
         day.into_iter().chain(hour).min()
     }
+}
+
+/// The hours of `session` before `settled` that hold a tally or a detail, oldest first.
+fn old_hours(session: &SessionHistory, settled: u64) -> BTreeSet<u64> {
+    let tallies = session.hours.range(..settled).map(|(h, _)| *h);
+    let details = session.hour_detail.range(..settled).map(|(h, _)| *h);
+    tallies.chain(details).collect()
 }
 
 /// The local date of instant `s`, as days since 1970-01-01.
