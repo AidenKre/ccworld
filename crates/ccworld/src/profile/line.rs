@@ -67,7 +67,7 @@ impl Line {
 
 /// Appends `text` as a JSON string. Names and words are fixed in the program and plain, but a
 /// quote or a control character is still escaped so a later edit cannot break a line.
-fn quote(text: &str, out: &mut String) {
+pub(super) fn quote(text: &str, out: &mut String) {
     out.push('"');
     for c in text.chars() {
         match c {

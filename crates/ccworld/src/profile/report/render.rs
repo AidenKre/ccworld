@@ -4,8 +4,7 @@
 
 use std::fmt::Write as _;
 
-use ccworld_json::Value;
-
+use super::super::line::quote;
 use super::figures::Stats;
 use super::rows::{Row, Unit, rows};
 use super::{BUCKETS, Report, STATES};
@@ -145,37 +144,49 @@ pub fn text(report: &Report) -> String {
     out
 }
 
-/// A number, or null.
-fn number(value: Option<u64>) -> Value {
-    value.map_or(Value::Null, |v| Value::Number(v.to_string()))
+/// A string as JSON text.
+fn string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    quote(text, &mut out);
+    out
 }
 
-/// An object from its members.
-fn object(members: Vec<(&str, Value)>) -> Value {
-    Value::Object(
-        members
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v))
-            .collect(),
-    )
+/// A number, or null.
+fn number(value: Option<u64>) -> String {
+    value.map_or_else(|| "null".to_string(), |v| v.to_string())
+}
+
+/// An object from its members, each already JSON text.
+fn object(members: &[(&str, String)]) -> String {
+    let parts: Vec<String> = members
+        .iter()
+        .map(|(k, v)| format!("{}:{v}", string(k)))
+        .collect();
+    format!("{{{}}}", parts.join(","))
+}
+
+/// An array from its items, each already JSON text.
+fn array(items: impl IntoIterator<Item = String>) -> String {
+    let parts: Vec<String> = items.into_iter().collect();
+    format!("[{}]", parts.join(","))
 }
 
 /// One figure as an object.
-fn row_json(row: &Row) -> Value {
-    object(vec![
-        ("name", Value::String(row.key.to_string())),
-        ("unit", Value::String(row.unit.word().to_string())),
+fn row_json(row: &Row) -> String {
+    object(&[
+        ("name", string(row.key)),
+        ("unit", string(row.unit.word())),
         ("measured", number(row.measured)),
         ("without_profiler", number(row.without)),
         ("budget", number(row.budget)),
-        ("verdict", Value::String(row.verdict().word().to_string())),
+        ("verdict", string(row.verdict().word())),
     ])
 }
 
 /// One group as an object. CPU and RSS are the figures without the profiler.
-fn group_json(name: &str, s: &Stats) -> Value {
-    object(vec![
-        ("name", Value::String(name.to_string())),
+fn group_json(name: &str, s: &Stats) -> String {
+    object(&[
+        ("name", string(name)),
         ("time_ms", number(Some(s.time_ms))),
         ("cpu_mean_pct_x100", number(s.cpu_mean_wo)),
         ("rss_mean_bytes", number(s.rss_mean_wo)),
@@ -188,34 +199,22 @@ fn group_json(name: &str, s: &Stats) -> Value {
 /// The report as one line of JSON. Percent is times 100, as in the run files.
 pub fn json(report: &Report) -> String {
     let list = |names: &[&str], stats: &[Stats]| {
-        Value::Array(
-            names
-                .iter()
-                .zip(stats)
-                .map(|(n, s)| group_json(n, s))
-                .collect(),
-        )
+        array(names.iter().zip(stats).map(|(n, s)| group_json(n, s)))
     };
-    let phases = PHASES.iter().zip(report.all.phase_share).map(|(n, share)| {
-        object(vec![
-            ("name", Value::String((*n).to_string())),
-            ("share_pct_x100", number(share)),
-        ])
-    });
-    object(vec![
+    let phases = PHASES
+        .iter()
+        .zip(report.all.phase_share)
+        .map(|(n, share)| object(&[("name", string(n)), ("share_pct_x100", number(share))]));
+    object(&[
         ("runs", number(Some(report.runs))),
         ("skipped", number(Some(report.skipped))),
         ("time_ms", number(Some(report.all.time_ms))),
-        ("estimate_note", Value::String(ESTIMATE_NOTE.to_string())),
-        (
-            "figures",
-            Value::Array(rows(report).iter().map(row_json).collect()),
-        ),
+        ("estimate_note", string(ESTIMATE_NOTE)),
+        ("figures", array(rows(report).iter().map(row_json))),
         ("by_ships", list(&BUCKETS, &report.buckets)),
         ("by_activity", list(&STATES, &report.states)),
-        ("phases", Value::Array(phases.collect())),
+        ("phases", array(phases)),
     ])
-    .to_compact()
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::profile::report::figures::Stats;
-use ccworld_json::parse;
+use ccworld_json::{Value, parse};
 
 fn stats(time_ms: u64) -> Stats {
     Stats {
@@ -180,4 +180,28 @@ fn the_json_is_one_line_with_the_same_rows() {
         Some("present")
     );
     assert_eq!(num(&phases[3], "share_pct_x100"), Some(5250));
+}
+
+#[test]
+fn a_string_is_quoted_and_escaped_so_that_it_reads_back_the_same() {
+    let text = "a\"b\\c\nd\u{1b}e é";
+    assert_eq!(string(text), r#""a\"b\\c\u000ad\u001be é""#);
+    assert_eq!(parse(&string(text)).unwrap().as_str(), Some(text));
+}
+
+#[test]
+fn a_number_is_digits_and_nothing_is_null() {
+    assert_eq!(number(Some(u64::MAX)), "18446744073709551615");
+    assert_eq!(number(None), "null");
+}
+
+#[test]
+fn an_object_and_an_array_are_compact_and_ordered() {
+    assert_eq!(object(&[]), "{}");
+    assert_eq!(
+        object(&[("a\"", number(Some(1))), ("b", array([string("x")]))]),
+        r#"{"a\"":1,"b":["x"]}"#
+    );
+    assert_eq!(array(Vec::new()), "[]");
+    assert_eq!(array([number(None), number(Some(2))]), "[null,2]");
 }
