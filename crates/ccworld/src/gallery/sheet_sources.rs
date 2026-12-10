@@ -135,6 +135,8 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/scene.rs:Scene::paint",
         ],
         "ice-follows-setting" => &["gallery/ice.rs:follows_setting", "world/ice.rs", COMPOSE],
+        "ice-climbs-to-full" => &["gallery/ice_full.rs:climb", "world/ice.rs", COMPOSE],
+        "ice-full-272x80" => &["gallery/ice_full.rs:full_wide", "world/ice.rs", COMPOSE],
         "freeze-over" => &[
             "gallery/frost.rs:frames",
             "world/frost.rs:paint_ice_collar",
