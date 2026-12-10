@@ -131,3 +131,20 @@ fn a_history_with_none_of_them_writes_none() {
     let text = encode(&History::default(), &Ledger::default()).unwrap();
     assert!(!text.contains("start") && !text.contains("more"));
 }
+
+#[test]
+fn tokens_in_hours_only_or_days_only_both_count_as_counted() {
+    for (hours, days) in [
+        (r#"{"1767322800":[1,2,30,5,1,3,2]}"#, "{}"),
+        ("{}", r#"{"20454":[1,2,3,4,0,0,0]}"#),
+    ] {
+        let text = format!(
+            r#"{{"version":1,"backfill_done":false,"sessions":{{"s1":{{"name":"","folder":"","keeper":false,"hours":{hours},"days":{days}}}}},"files":{{}}}}"#
+        );
+        let (mut history, ledger) = decode(&text).unwrap();
+        assert_eq!(history.sessions["s1"].start, Start::Lost, "{text}");
+        history.sessions.get_mut("s1").unwrap().start = Start::Unseen;
+        let saved = encode(&history, &ledger).unwrap();
+        assert!(saved.contains(r#""start":false"#), "{saved}");
+    }
+}
