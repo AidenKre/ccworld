@@ -102,12 +102,12 @@ impl Canvas {
     /// picture.
     fn fill(&mut self, origin: (u32, u32), size: (u32, u32), colour: Rgb) {
         let (width, height) = (u32::from(self.out.width), u32::from(self.out.height));
+        let right = (origin.0 + size.0).min(width);
         for py in origin.1..(origin.1 + size.1).min(height) {
-            for px in origin.0..(origin.0 + size.0).min(width) {
-                let at = usize::try_from(py * width + px).unwrap_or(usize::MAX);
-                if let Some(pixel) = self.out.px.get_mut(at) {
-                    *pixel = colour;
-                }
+            let start = usize::try_from(py * width + origin.0).unwrap_or(usize::MAX);
+            let end = usize::try_from(py * width + right).unwrap_or(0);
+            if let Some(row) = self.out.px.get_mut(start..end) {
+                row.fill(colour);
             }
         }
     }
