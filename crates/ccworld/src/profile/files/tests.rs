@@ -289,10 +289,16 @@ fn a_thinning_that_fails_drops_lines_and_does_not_read_the_file_again_for_a_whil
     for n in 0..30 {
         run.append(&sample(n)).ok();
     }
-    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    // A directory where the thinned copy would be written fails the thinning for every user;
+    // a read-only directory does not stop root, and the loop below would never end.
+    let blocker = run
+        .path()
+        .with_file_name(format!("{}.thin.tmp", file_name_of(run.path())));
+    fs::create_dir(&blocker).unwrap();
     let mut n = 100;
     while run.append(&sample(n)).is_ok() {
         n += 1;
+        assert!(n < 1_000, "thinning never failed");
     }
     let before = run.size();
     assert_eq!(run.dropped(), 1);
@@ -301,8 +307,8 @@ fn a_thinning_that_fails_drops_lines_and_does_not_read_the_file_again_for_a_whil
     }
     assert_eq!(run.dropped(), u64::from(THIN_RETRY_APPENDS) + 1);
     assert_eq!(run.size(), before);
-    // The wait is over: the next line tries again, and succeeds once the directory is open.
-    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    // The wait is over: the next line tries again, and succeeds once the way is clear.
+    fs::remove_dir(&blocker).unwrap();
     assert!(run.append(&sample(999)).is_ok());
     assert!(text(&run).trim_end().ends_with(&sample(999)));
     assert!(run.size() <= 600);
