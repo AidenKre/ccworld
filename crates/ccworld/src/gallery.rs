@@ -43,6 +43,7 @@ mod scene;
 mod scene_reference;
 mod scene_table;
 mod settings;
+mod sheet_lookup;
 mod sheet_sources;
 mod sheets;
 mod ship_looks;

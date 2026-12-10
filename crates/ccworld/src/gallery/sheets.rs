@@ -12,6 +12,7 @@ use std::io;
 use std::path::Path;
 
 use super::motion_sheets::render_motion;
+use super::sheet_lookup::Lookup;
 use super::sheet_sources::sources;
 use super::{Rgb, RgbFrame, registry};
 
@@ -43,11 +44,22 @@ fn key(c: Rgb) -> (u8, u8, u8) {
     (c.r, c.g, c.b)
 }
 
+/// Adds the colours of `row` to `counts`, one hash update per run of equal neighbours: art
+/// is mostly flat runs, and an unoptimised build pays for every update.
+fn count_run_lengths(counts: &mut HashMap<Rgb, usize>, row: &[Rgb]) {
+    let mut at = 0;
+    while let Some(first) = row.get(at) {
+        let run = row[at..].iter().take_while(|p| *p == first).count();
+        *counts.entry(*first).or_default() += run;
+        at += run;
+    }
+}
+
 /// The most frequent colour over all the frames, ties going to the smaller colour.
 pub(super) fn modal(frames: &[&RgbFrame]) -> Rgb {
     let mut counts: HashMap<Rgb, usize> = HashMap::new();
-    for p in frames.iter().flat_map(|f| f.px.iter()) {
-        *counts.entry(*p).or_default() += 1;
+    for f in frames {
+        count_run_lengths(&mut counts, &f.px);
     }
     counts
         .into_iter()
@@ -76,17 +88,21 @@ pub(super) fn crop_box(frames: &[&RgbFrame], background: Rgb) -> Crop {
         .map_or((0, 0), |f| (usize::from(f.width), usize::from(f.height)));
     let mut found: Option<Crop> = None;
     for f in frames {
-        for (i, _) in f.px.iter().enumerate().filter(|(_, p)| **p != background) {
-            let (col, row) = (i % width.max(1), i / width.max(1));
+        for (row, line) in f.px.chunks(width.max(1)).enumerate() {
+            // The first and last lit pixel of a row are all its box needs.
+            let Some(left) = line.iter().position(|p| *p != background) else {
+                continue;
+            };
+            let right = line.iter().rposition(|p| *p != background).unwrap_or(left);
             let hull = found.get_or_insert(Crop {
-                x0: col,
+                x0: left,
                 y0: row,
-                x1: col + 1,
+                x1: right + 1,
                 y1: row + 1,
             });
-            hull.x0 = hull.x0.min(col);
+            hull.x0 = hull.x0.min(left);
             hull.y0 = hull.y0.min(row);
-            hull.x1 = hull.x1.max(col + 1);
+            hull.x1 = hull.x1.max(right + 1);
             hull.y1 = hull.y1.max(row + 1);
         }
     }
@@ -120,10 +136,10 @@ fn distance(a: Rgb, b: Rgb) -> i32 {
     d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
 }
 
-/// The (column, row) pairs of `crop` inside `f`.
-fn cells(f: &RgbFrame, crop: Crop) -> impl Iterator<Item = (usize, usize)> {
+/// The rows of `crop` inside `f`, each cut to the crop's columns.
+fn crop_rows(f: &RgbFrame, crop: Crop) -> impl Iterator<Item = &[Rgb]> {
     let (w, h) = (usize::from(f.width), usize::from(f.height));
-    (crop.y0..crop.y1.min(h)).flat_map(move |y| (crop.x0..crop.x1.min(w)).map(move |x| (x, y)))
+    (crop.y0..crop.y1.min(h)).filter_map(move |y| f.px.get(y * w + crop.x0..y * w + crop.x1.min(w)))
 }
 
 impl Palette {
@@ -131,9 +147,8 @@ impl Palette {
     pub(super) fn build(frames: &[&RgbFrame], crop: Crop, background: Rgb) -> Self {
         let mut counts: HashMap<Rgb, usize> = HashMap::new();
         for f in frames {
-            for (x, y) in cells(f, crop) {
-                let at = y * usize::from(f.width) + x;
-                *counts.entry(f.px[at]).or_default() += 1;
+            for row in crop_rows(f, crop) {
+                count_run_lengths(&mut counts, row);
             }
         }
         counts.entry(background).or_default();
@@ -209,13 +224,12 @@ pub(super) fn render(
     for (c, s, n) in &palette.entries {
         writeln!(out, "#   {s} {} {n}", hex(*c)).ok();
     }
+    let mut symbols = Lookup::new(&palette);
     for (f, index) in frames.iter().zip(picked) {
         writeln!(out, "\n## {name} frame {index} of {total}, size {w}x{h}").ok();
         for y in crop.y0..crop.y1 {
-            let row: String = (crop.x0..crop.x1)
-                .map(|x| palette.symbol(f.px[y * usize::from(f.width) + x]))
-                .collect();
-            writeln!(out, "{row}").ok();
+            let at = y * usize::from(f.width);
+            writeln!(out, "{}", symbols.text(&f.px[at + crop.x0..at + crop.x1])).ok();
         }
     }
     out
