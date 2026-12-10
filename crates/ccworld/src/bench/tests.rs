@@ -80,7 +80,14 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 4);
+    assert_eq!(text.lines().count(), 4 + sizes::SIZES.len());
+    for (cols, rows) in sizes::SIZES {
+        let label = format!("size {cols}x{rows} · scene µs ");
+        assert!(
+            text.lines().any(|l| l.starts_with(&label)),
+            "missing {label}"
+        );
+    }
     for label in [
         "frames 3",
         "frame µs",
@@ -235,7 +242,7 @@ const COUNTED_FRAMES: u32 = 50;
 
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
-fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+pub(super) fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
     settled_view(&full_fleet(NOW_MS, true), cols, rows, caps, None)
 }
 
@@ -247,11 +254,23 @@ fn settled_view(
     caps: Caps,
     pick: Option<usize>,
 ) -> (Vec<u64>, Vec<u64>, u64) {
+    settled_for(view, (cols, rows), caps, COUNTED_FRAMES, pick)
+}
+
+/// `settled_view` over `counted` frames: a whole number of periods of every effect (a repaint
+/// of the sky every 20 frames, up to four of them where it is held) makes the mean exact.
+pub(super) fn settled_for(
+    view: &FleetView,
+    (cols, rows): (u16, u16),
+    caps: Caps,
+    counted: u32,
+    pick: Option<usize>,
+) -> (Vec<u64>, Vec<u64>, u64) {
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
     let (mut changed, mut bytes) = (Vec::new(), Vec::new());
-    for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
+    for i in 0..SETTLE_FRAMES + counted {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
             view,
@@ -314,8 +333,9 @@ fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
 }
 
 /// Pinned means, in tenths of a percent of the cells, of the settled full fleet in a 272 x 80
-/// window, which shows the same harbour as 136 x 40 with more sea round it.
-const PIN_FINE: u64 = 31;
+/// window, which shows the same harbour as 136 x 40 with four times the sea round it, and
+/// stars, swell and snow in proportion to the area.
+const PIN_FINE: u64 = 48;
 /// As `PIN_FINE`, for the 136 x 40 window.
 const PIN_COARSE: u64 = 78;
 

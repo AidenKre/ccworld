@@ -21,10 +21,7 @@ use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
 use super::weather::paint_snowfall;
 
-/// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
-/// clock's period. A repaint changes about half the cells of the picture, so at one a second
-/// it alone took ambient churn past 10%.
-pub const SEA_STEP_S: u64 = 4;
+pub use super::backdrop::SEA_STEP_S;
 
 /// How many of the floes a thaw has not yet melted at step `n`, out of 256.
 fn thaw_kept(n: u64) -> u16 {

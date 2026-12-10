@@ -354,3 +354,12 @@ fn everything_that_stands_on_land_is_on_land() {
         .collect();
     assert_eq!(wet, []);
 }
+
+#[test]
+fn a_shaft_reaches_two_fifths_of_the_width_up_to_the_longest_reach() {
+    let reach = |cols| View::sized(cols, 40).beam_reach();
+    assert_eq!((reach(136), reach(272)), (108, 217));
+    assert_eq!((reach(539), reach(540)), (431, BEAM_REACH_MAX));
+    assert_eq!((reach(680), reach(1000)), (BEAM_REACH_MAX, BEAM_REACH_MAX));
+    assert_eq!(View::new(2).beam_reach(), 217);
+}

@@ -15,7 +15,7 @@ pub(super) const CALM_FRAMES: i32 = 6;
 /// Frames of one whole eight-second turn of the beam.
 const ALARM_FRAMES: i32 = 48;
 /// The window cropped around the lighthouse, in pixels: rows above and rows below the lamp
-/// (the whole width is kept, because the shafts reach 0.4 of it each way).
+/// (the whole width is kept, because at this size the shafts reach 0.4 of it each way).
 const CROP: (i32, i32) = (50, 90);
 /// Stand-in hulls on the sea (x, y, width) so the beam can be seen passing over ships.
 const HULLS: [(i32, i32, i32); 3] = [(150, 128, 14), (400, 118, 14), (330, 140, 14)];

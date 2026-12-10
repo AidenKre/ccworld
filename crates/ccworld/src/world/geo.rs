@@ -110,6 +110,10 @@ pub struct View {
     pub anchor_y: i32,
 }
 
+/// The longest a shaft reaches, in pixels: 0.4 of the width of a picture of the full-density
+/// area (540 cells, 1080 pixels across; record 0063).
+pub const BEAM_REACH_MAX: i32 = 432;
+
 impl View {
     /// The view for pixel multiplier `k`, clamped to 1..=2.
     pub fn new(k: i32) -> View {
@@ -152,6 +156,13 @@ impl View {
     /// A world length as a screen length of at least `lo`.
     pub fn len(&self, v: Fx, lo: i32) -> i32 {
         round(mul(v, self.s)).max(lo)
+    }
+
+    /// How far a lighthouse shaft reaches, in pixels: 0.4 of the width, and at most
+    /// `BEAM_REACH_MAX`. Each turn of the beam rewrites the cells of both shafts, so a shaft
+    /// that grew with the window would grow the bytes of a frame with its square.
+    pub fn beam_reach(&self) -> i32 {
+        (self.w * 2 / 5).min(BEAM_REACH_MAX)
     }
 
     /// The world point at the centre of a screen pixel's top-left corner.

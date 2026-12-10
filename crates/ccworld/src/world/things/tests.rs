@@ -2,7 +2,7 @@ use ccworld_term::Rgb;
 
 use super::super::canvas::{Canvas, shade};
 use super::super::fixed::{ONE, fx};
-use super::super::geo::{CHURCH, HOUSES, LIGHT, LandMask, PINES, View, WHITE};
+use super::super::geo::{BEAM_REACH_MAX, CHURCH, HOUSES, LIGHT, LandMask, PINES, View, WHITE};
 use super::{paint_lamp, paint_things};
 
 /// A sea-blue canvas the size of the view, and the things painted on it.
@@ -266,6 +266,26 @@ fn the_beam_is_flattened_like_the_spotlight_pool() {
     assert!(reach(0, false) >= len - 4, "{}", reach(0, false));
     let tilt = reach(2 * ONE, true);
     assert!(tilt > len / 4 && tilt <= len * 11 / 27 + 6, "{tilt}");
+}
+
+#[test]
+fn a_shaft_in_a_wide_picture_stops_at_the_longest_reach() {
+    // 1000 cells across is 2000 pixels, whose 0.4 would be 800.
+    let view = View::sized(1000, 100);
+    let lamp = (view.w / 2, view.hz + 40);
+    let base = Canvas::new(view.w, view.h);
+    let mut on = base.clone();
+    paint_lamp(&mut on, &view, lamp, true, 0);
+    let far = (0..view.h)
+        .flat_map(|y| (0..view.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| on.get(x, y) != base.get(x, y))
+        .map(|(x, _)| (x - lamp.0).abs())
+        .max()
+        .unwrap_or(0);
+    assert!(
+        (BEAM_REACH_MAX - 10..=BEAM_REACH_MAX + 6).contains(&far),
+        "{far}"
+    );
 }
 
 #[test]

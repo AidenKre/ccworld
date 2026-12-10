@@ -1,6 +1,7 @@
 //! Tests for the subcommands that do not open a terminal: hook, statusline, setup, bench.
 
 use super::*;
+use crate::bench::sizes::SIZES;
 use crate::sys::{read_capped, read_capped_bytes};
 
 fn text_of(path: impl AsRef<Path>) -> String {
@@ -274,11 +275,12 @@ fn bench_writes_a_report_line_and_a_start_up_line() {
     let done = run(&w, "", &["bench", "--frames", "2"]);
     assert_eq!(done.code, 0);
     assert!(done.out.starts_with("frames 2 "), "{}", done.out);
-    assert_eq!(done.out.lines().count(), 4);
+    assert_eq!(done.out.lines().count(), 4 + SIZES.len());
     let line = |n: usize| done.out.lines().nth(n).unwrap_or_default().to_string();
     assert!(line(1).starts_with("start-up frames 30"));
     assert!(line(2).starts_with("full · frames 2 "));
     assert!(line(3).starts_with("full · start-up frames 30"));
+    assert!(line(4).starts_with("size 136x40 · scene µs "));
 }
 
 #[test]

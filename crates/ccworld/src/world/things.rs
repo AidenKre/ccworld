@@ -453,9 +453,9 @@ fn beam_boxes(view: &View, lamp: (i32, i32), t: Fx) -> [(i32, i32, i32, i32); 2]
 }
 
 /// The box around one shaft pointing along the flat-plane direction `(sin, cos)`: the lamp
-/// and the two far corners of its cone, which reaches 0.4 of the view width.
+/// and the two far corners of its cone, which reaches `View::beam_reach`.
 fn shaft_box(view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) -> (i32, i32, i32, i32) {
-    let len = i64::from(view.w * 2 / 5);
+    let len = i64::from(view.beam_reach());
     let half = len * i64::from(BEAM_SPREAD) / 256 + i64::from(view.k);
     let corner = |sign: i64| {
         let x = (len * i64::from(co) - sign * half * i64::from(s)) / 256;
@@ -478,7 +478,7 @@ fn shaft_box(view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) -> (i32, i32, i32
 /// the pixels of its box only.
 fn paint_shaft(c: &mut Canvas, view: &View, lamp: (i32, i32), (s, co): (Fx, Fx)) {
     let (x0, y0, x1, y1) = shaft_box(view, lamp, (s, co));
-    let reach = i64::from(view.w * 2 / 5) * 256;
+    let reach = i64::from(view.beam_reach()) * 256;
     let (s, co) = (i64::from(s), i64::from(co));
     for y in y0.max(0)..=y1.min(c.height() - 1) {
         // Unsquashed, the cone is straight.
