@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use super::{Counts, Detail, History, Reply, add_counts};
 use crate::claude::transcript::marks::Starter;
+use crate::claude::transcript::tools::{ToolCall, ToolResult};
 
 /// The most helpers a session keeps apart; the usage of any more is summed under [`MORE`].
 pub const MAX_HELPERS: usize = 100;
@@ -20,6 +21,14 @@ pub const MORE: &str = "more";
 
 /// What a label or a model that is not known, or not kept, is shown as.
 pub const UNKNOWN: &str = "unknown";
+
+/// A tool result over this many tokens (bytes divided by 4) is a large one.
+pub const LARGE_RESULT: u64 = 10_000;
+
+/// The most files a session remembers having read. Past it a file not yet read is not
+/// remembered, so its later reads are not counted as repeats: the set is saved with the
+/// session, and one that reads many thousands of files must not grow the history past its cap.
+pub const MAX_READ_FILES: usize = 4096;
 
 /// The lower bounds of the context sizes a request is counted under: under 50,000, from
 /// 50,000, from 100,000, and over 150,000.
@@ -87,6 +96,30 @@ pub struct Spend {
     pub largest: u64,
     /// Requests and kinds by what started them, in the order of [`Starter::ALL`].
     pub started_by: [Use; 4],
+    /// By tool name, or [`UNKNOWN`].
+    pub tools: BTreeMap<String, ToolUse>,
+    /// `Read` calls on a file the session had already read.
+    pub repeat_reads: u64,
+}
+
+/// One tool's calls and results.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ToolUse {
+    /// Its calls, each once.
+    pub calls: u64,
+    /// The size of its results in tokens, as their bytes divided by 4.
+    pub result_tokens: u64,
+    /// Its results over [`LARGE_RESULT`] tokens.
+    pub large_results: u64,
+}
+
+impl ToolUse {
+    /// Adds `other` field by field.
+    pub fn add(&mut self, other: &ToolUse) {
+        self.calls = self.calls.saturating_add(other.calls);
+        self.result_tokens = self.result_tokens.saturating_add(other.result_tokens);
+        self.large_results = self.large_results.saturating_add(other.large_results);
+    }
 }
 
 impl Spend {
@@ -102,6 +135,10 @@ impl Spend {
         for (mine, theirs) in self.started_by.iter_mut().zip(&other.started_by) {
             mine.add(theirs);
         }
+        for (name, used) in &other.tools {
+            self.tools.entry(name.clone()).or_default().add(used);
+        }
+        self.repeat_reads = self.repeat_reads.saturating_add(other.repeat_reads);
     }
 }
 
@@ -181,6 +218,40 @@ impl History {
     }
 }
 
+impl History {
+    /// Adds `call`, already admitted, to `session` in the hour of its time; a `Read` of a file
+    /// the session read before is a repeat.
+    pub fn add_tool_call(&mut self, session: &str, call: &ToolCall) {
+        let held = self.sessions.entry(session.to_owned()).or_default();
+        let repeat = call.file.is_some_and(|file| {
+            let known = held.read_files.contains(&file);
+            if !known && held.read_files.len() < MAX_READ_FILES {
+                held.read_files.insert(file);
+            }
+            known
+        });
+        let hour = call.ts_ms / 1000 / 3600 * 3600;
+        let spend = &mut held.hour_detail.entry(hour).or_default().spend;
+        spend.repeat_reads += u64::from(repeat);
+        spend.tools.entry(call.name.clone()).or_default().calls += 1;
+    }
+
+    /// Adds `result`, already admitted, of a call to the tool `name`, to `session` in the hour
+    /// of its time.
+    pub fn add_tool_result(&mut self, session: &str, name: &str, result: &ToolResult) {
+        let tokens = result.bytes / 4;
+        let used = ToolUse {
+            calls: 0,
+            result_tokens: tokens,
+            large_results: u64::from(tokens > LARGE_RESULT),
+        };
+        let hour = result.ts_ms / 1000 / 3600 * 3600;
+        let held = self.sessions.entry(session.to_owned()).or_default();
+        let spend = &mut held.hour_detail.entry(hour).or_default().spend;
+        spend.tools.entry(name.to_owned()).or_default().add(&used);
+    }
+}
+
 /// How many helpers, [`MORE`] aside, the details name between them.
 fn helper_count<'a>(details: impl Iterator<Item = &'a Detail>) -> usize {
     let mut keys: Vec<&String> = details
@@ -194,3 +265,5 @@ fn helper_count<'a>(details: impl Iterator<Item = &'a Detail>) -> usize {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tool_tests;

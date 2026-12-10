@@ -110,6 +110,8 @@ struct Live {
     reader: ReplyReader,
     /// The helper whose transcript it is, for a subagent's file.
     helper: Option<Helper>,
+    /// The tools of the calls read lately, for their results.
+    calls: lines::RecentCalls,
     /// The file's modification time at the last read.
     written_ms: u64,
 }
@@ -325,6 +327,7 @@ impl Collector {
             },
             reader: ReplyReader::new(file.subagent, at.stream),
             helper: file.subagent.then(|| lines::helper(&file.path)),
+            calls: lines::RecentCalls::default(),
             written_ms: file.mtime_ms,
         });
         live.written_ms = file.mtime_ms;
@@ -349,6 +352,7 @@ impl Collector {
                     &mut live.reader,
                     &mut at.started,
                     live.helper.as_ref(),
+                    &mut live.calls,
                     &line,
                 );
             }
@@ -478,3 +482,5 @@ mod order_tests;
 mod spend_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tool_tests;

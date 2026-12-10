@@ -87,7 +87,9 @@ fn session(s: &SessionHistory) -> Value {
             ]),
         ),
     ];
-    members.extend(spend_codec::encode(&s.hour_detail, &s.day_detail).map(|v| ("spend", v)));
+    members.extend(
+        spend_codec::encode(&s.hour_detail, &s.day_detail, &s.read_files).map(|v| ("spend", v)),
+    );
     if let Some(more) = extras(s) {
         members.push(("more", more));
     }
@@ -171,7 +173,7 @@ fn read_session(v: &Value) -> Option<SessionHistory> {
         s.day_detail = buckets(d.get("days")?, read_detail)?;
     }
     if let Some(spent) = v.get("spend") {
-        spend_codec::decode(spent, &mut s.hour_detail, &mut s.day_detail)?;
+        s.read_files = spend_codec::decode(spent, &mut s.hour_detail, &mut s.day_detail)?;
     }
     if let Some(more) = v.get("more") {
         read_extras(more.get("hours")?, &mut s.hour_detail)?;

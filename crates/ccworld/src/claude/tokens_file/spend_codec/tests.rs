@@ -4,7 +4,7 @@
 //! text written by hand.
 
 use crate::claude::tokens_file::codec::{decode, encode};
-use crate::tokens::spend::{HelperUse, MORE, Spend, UNKNOWN, Use};
+use crate::tokens::spend::{HelperUse, MAX_READ_FILES, MORE, Spend, ToolUse, UNKNOWN, Use};
 use crate::tokens::{Counts, Detail, History, Ledger, Starter};
 use ccworld_json::{Value, parse};
 
@@ -79,7 +79,7 @@ fn a_spend_is_saved_beside_the_detail_and_loads_as_it_was() {
     assert!(text.contains(concat!(
         r#""spend":{"hours":{"1767322800":[{"00000000000000c1":["Explore","claude-alpha","#,
         r#"1,0,0,2,1]},[1,0,0,1,160000],[[2,1,2,30,5],[0,0,0,0,0],[0,0,0,0,0],"#,
-        r#"[0,0,0,0,0]]]},"days":{"20454":[{},[0,0,0,0,7],"#
+        r#"[0,0,0,0,0]],{},0]},"days":{"20454":[{},[0,0,0,0,7],"#
     )));
     assert!(text.contains(r#""started":["task","session"]"#));
     assert_eq!(decode(&text), Some((history, ledger)));
@@ -193,4 +193,65 @@ fn a_starter_a_file_does_not_name_is_other() {
     let (_, ledger) = decode(&odd).unwrap();
     let started = ledger.cursors().values().next().unwrap().at.started;
     assert_eq!(started, [Starter::Other; 2]);
+}
+
+#[test]
+fn tools_repeats_and_read_files_are_saved_and_load_as_they_were() {
+    let (mut history, ledger) = with_spend();
+    let s = history.sessions.get_mut("s1").unwrap();
+    s.read_files = (0..3).collect();
+    let spend = &mut s.hour_detail.get_mut(&1_767_322_800).unwrap().spend;
+    spend.tools.insert(
+        "Read".to_owned(),
+        ToolUse {
+            calls: 3,
+            result_tokens: 12_000,
+            large_results: 1,
+        },
+    );
+    spend.repeat_reads = 2;
+    let text = encode(&history, &ledger).unwrap();
+    assert!(
+        text.contains(r#"[0,0,0,0,0]],{"Read":[3,12000,1]},2]}"#),
+        "{text}"
+    );
+    assert!(text.contains(r#""reads":["0000000000000000","0000000000000001","0000000000000002"]"#));
+    assert_eq!(decode(&text), Some((history, ledger)));
+}
+
+#[test]
+fn an_unkept_tool_name_loads_as_unknown_and_a_bad_tool_is_damage() {
+    let started = "[[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]]";
+    let tools =
+        |t: &str| format!(r#"{{"hours":{{"1":[{{}},[0,0,0,0,0],{started},{t},4]}},"days":{{}}}}"#);
+    let text = with_member(&tools(r#"{"a b":[1,2,3],"c d":[1,0,0],"Bash":[1,0,0]}"#));
+    let (history, _) = decode(&text).unwrap();
+    let spend = &history.sessions["s1"].hour_detail[&1].spend;
+    assert_eq!(spend.tools[UNKNOWN].calls, 2);
+    assert_eq!(spend.tools[UNKNOWN].result_tokens, 2);
+    assert_eq!(spend.tools["Bash"].calls, 1);
+    assert_eq!(spend.repeat_reads, 4);
+    for bad in [r#"{"Bash":[1,2]}"#, r#"{"Bash":"x"}"#, "[]"] {
+        assert_eq!(decode(&with_member(&tools(bad))), None, "{bad}");
+    }
+    let odd_repeat =
+        format!(r#"{{"hours":{{"1":[{{}},[0,0,0,0,0],{started},{{}},"x"]}},"days":{{}}}}"#);
+    assert_eq!(decode(&with_member(&odd_repeat)), None);
+}
+
+#[test]
+fn read_files_past_the_cap_are_dropped_on_load_and_a_bad_hash_is_damage() {
+    let hashes: Vec<String> = (0..=MAX_READ_FILES)
+        .map(|n| format!(r#""{n:016x}""#))
+        .collect();
+    let text = with_member(&format!(
+        r#"{{"hours":{{}},"days":{{}},"reads":[{}]}}"#,
+        hashes.join(",")
+    ));
+    let (history, _) = decode(&text).unwrap();
+    assert_eq!(history.sessions["s1"].read_files.len(), MAX_READ_FILES);
+    let bad = with_member(r#"{"hours":{},"days":{},"reads":["zz"]}"#);
+    assert_eq!(decode(&bad), None);
+    let not_list = with_member(r#"{"hours":{},"days":{},"reads":7}"#);
+    assert_eq!(decode(&not_list), None);
 }

@@ -19,7 +19,10 @@ the session has one:
 
 `"spend":{"hours":{"<UTC hour start s>":S},"days":{"<local day>":S}}`, where
 `S = [{"<helper>":["label","model",in,cw,cr,out,requests]}, [u50k,f50k,f100k,o150k,largest],
-[[requests,in,cw,cr,out] for user, session, task, other]]`.
+[[requests,in,cw,cr,out] for user, session, task, other], {"<tool>":[calls,result_tokens,
+large_results]}, repeat_reads]`, and `"reads":["<hash>"]` beside `hours` and `days` holds the
+hashes of the files the session's `Read` calls read. A loader takes `S` with or without its
+last two elements.
 
 A file cursor gains `"started":["<starter>","<starter>"]`, the starter of its own stream and
 of its inline sidechain, left out while both are `other`, so a read resumed part way keeps
@@ -28,7 +31,8 @@ the prompt it was in.
 Printed per session row after `models`:
 `"helpers":[{"label","model","input","cache_write","cache_read","output","requests"}]`,
 `"context":{"under_50k","from_50k","from_100k","over_150k","largest"}`,
-`"started_by":{"user"|"session"|"task"|"other":{"requests","input","cache_write","cache_read","output"}}`.
+`"started_by":{"user"|"session"|"task"|"other":{"requests","input","cache_write","cache_read","output"}}`,
+`"tools":{"<tool name>":{"calls","result_tokens","large_results"}}`, `"repeat_reads":n`.
 
 - **Helpers.** A helper is one `agent-*.jsonl` under the session's `subagents` folder, known
   by the FNV-1a hash of its file name in hex. `label` is `agentType` from the
@@ -51,7 +55,20 @@ Printed per session row after `models`:
 - **No `schedule`.** Nothing in this repository, its fixtures or the field names the issue
   gives establishes a mark for a prompt started by a schedule, so the key is left out rather
   than guessed at. Such prompts count under whichever kind their origin names.
-- **Names.** Labels and models are kept only if 1 to 64 bytes of ASCII letters, digits and
+- **Tools.** Each `tool_use` item of an `assistant` line is a call of its `name`, in the hour
+  of its line; each `tool_result` item of a `user` line is a result, in the hour of its line,
+  of the tool its `tool_use_id` names among the last 256 calls read from the same file
+  (`unknown` when that call was not read in this pass, as after a resumed read). Its size is
+  the bytes of its `content` text, or of the content as compact JSON when that is not one
+  string; `result_tokens` is that divided by 4, and a result over 10,000 of those is one of
+  `large_results`. A call and a result are each known by their ids in the ledger, so a copy
+  in a fork counts once.
+- **Repeated reads.** A `Read` call's `input.file_path` is hashed (FNV-1a) at once and only
+  the hash is kept, in the session's set of files read. A call on a file in the set is a
+  repeat, counted in the hour of the call; helpers' reads count toward their session. The set
+  holds at most 4,096 files: past that a new file is not remembered and its later reads are
+  not repeats, so a session that reads many thousands cannot grow the file without bound.
+- **Names.** Labels, models and tool names are kept only if 1 to 64 bytes of ASCII letters, digits and
   `._:@/-`, when read and when loaded; any other is `unknown`. A helper key that is not 16
   hex digits or `more` is dropped on load.
 - Every spend is counted once, with the reply it belongs to (the ledger of record 0045): a
@@ -71,11 +88,13 @@ Printed per session row after `models`:
   detail and id, and drops them at its next save. A file of the previous format loads with
   every total unchanged and is saved byte for byte as it was until something is spent.
 - Nothing before this change is known: hours counted before it have no spend, so their
-  `helpers` are missing, their `context` counts are 0 and their tokens are under no
-  `started_by` kind. A window reaching back before the upgrade undercounts all three, while
+  `helpers` and `tools` are missing, their `context` counts and `repeat_reads` are 0, their
+  tokens are under no `started_by` kind, and a file read before it is not known as read. A window reaching back before the upgrade undercounts all three, while
   the row's totals and models still include those hours. Transcripts are not read again.
 - Size: measured by encoding a hand-made history of 800 sessions with 20 hourly buckets
-  each, each bucket with two helpers, two starters and context counts: 1.90 MB became
-  6.51 MB, about 288 bytes per bucket. The same without helpers is 119 bytes per bucket. The ids, which
-  are most of a large file (record 0045), are unchanged, so a 64 MiB cap that held a file
-  before is reached only by histories several times larger in buckets; the cap is unchanged.
+  each (1.91 MB). Giving each bucket two helpers, two starters and context counts made it
+  6.61 MB, about 294 bytes per bucket (119 without the helpers); adding three tools per bucket
+  and 50 files read per session made it 8.31 MB. Each counted tool call and result also adds
+  one id to its file's ledger, 19 bytes in the file, as a reply does: a session that calls a
+  tool for most replies roughly doubles to triples its ids, which are most of a large file
+  (about 3 MB of record 0045's 3.4 MB probe). The 64 MiB cap is unchanged and stays far off.

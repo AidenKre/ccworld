@@ -84,7 +84,8 @@ fn context_and_starters_print_every_key() {
             r#""input":0,"cache_write":0,"cache_read":0,"output":0},"session":{"#,
             r#""requests":0,"input":0,"cache_write":0,"cache_read":0,"output":0},"#,
             r#""task":{"requests":5,"input":6,"cache_write":7,"cache_read":8,"output":9},"#,
-            r#""other":{"requests":0,"input":0,"cache_write":0,"cache_read":0,"output":0}}}"#
+            r#""other":{"requests":0,"input":0,"cache_write":0,"cache_read":0,"output":0}},"#,
+            r#""tools":{},"repeat_reads":0}"#
         )
     );
 }

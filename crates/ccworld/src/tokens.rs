@@ -167,6 +167,9 @@ pub struct SessionHistory {
     pub repo: String,
     /// How large the session started.
     pub start: Start,
+    /// The hash of each file its `Read` calls read, at most [`spend::MAX_READ_FILES`]: what
+    /// tells a repeated read. Never a path.
+    pub read_files: BTreeSet<u64>,
 }
 
 /// All sessions' totals: what the table, the range query and the keeper's summary read.
@@ -380,6 +383,12 @@ impl Ledger {
     /// no file has shown it. It is noted as held by `file` either way, as a reply is, and
     /// leaves the reply a top-up may follow as it was.
     pub fn admit_compaction(&mut self, file: &Path, key: &str) -> bool {
+        self.admit_key(file, key)
+    }
+
+    /// Whether the mark known by `key` (a tool call or result), just read from `file`, is to
+    /// be counted, as [`Ledger::admit_compaction`] decides for a compaction.
+    pub fn admit_key(&mut self, file: &Path, key: &str) -> bool {
         let id = id_hash(key);
         let new = !self.seen(id);
         if self.cursor(file).ids.insert(id) {

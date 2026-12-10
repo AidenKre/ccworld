@@ -5,21 +5,23 @@
 //!
 //! Must not know: where the file is, locks, what is counted.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use ccworld_json::Value;
 
 use crate::claude::transcript::marks::is_kept_name;
-use crate::tokens::spend::{HelperUse, MORE, Spend, UNKNOWN, Use};
+use crate::tokens::spend::{HelperUse, MAX_READ_FILES, MORE, Spend, ToolUse, UNKNOWN, Use};
 use crate::tokens::{Counts, Detail};
 
-/// `{"hours":{"<key>":S},"days":{"<key>":S}}` of the spend in `hours` and `days`, leaving out
-/// the buckets that spent nothing; `None` when none spent anything, so that a session counted
-/// only before the spend was kept is saved as it was.
+/// `{"hours":{"<key>":S},"days":{"<key>":S},"reads":["<hash>"]}` of the spend in `hours` and
+/// `days`, leaving out the buckets that spent nothing, and of the hashes of the files `reads`
+/// holds; `None` when there is nothing, so that a session counted only before the spend was
+/// kept is saved as it was.
 pub(super) fn encode<H: ToString, D: ToString>(
     hours: &BTreeMap<H, Detail>,
     days: &BTreeMap<D, Detail>,
+    reads: &BTreeSet<u64>,
 ) -> Option<Value> {
     let spent = Spend::default();
     let hours = hours
@@ -31,24 +33,39 @@ pub(super) fn encode<H: ToString, D: ToString>(
         .filter(|(_, d)| d.spend != spent)
         .map(|(k, d)| (k.to_string(), spend(&d.spend)));
     let (hours, days): (Vec<_>, Vec<_>) = (hours.collect(), days.collect());
-    if hours.is_empty() && days.is_empty() {
+    if hours.is_empty() && days.is_empty() && reads.is_empty() {
         return None;
     }
+    let reads = reads.iter().map(|h| Value::from(format!("{h:016x}")));
     Some(Value::Object(vec![
         ("hours".to_owned(), Value::Object(hours)),
         ("days".to_owned(), Value::Object(days)),
+        ("reads".to_owned(), Value::Array(reads.collect())),
     ]))
 }
 
 /// Puts the spend of `v`'s `hours` and `days` into the details by the same keys, making a
-/// detail where there is none. `None` if any part is of the wrong shape.
+/// detail where there is none, and gives the hashes of `reads`, of which at most
+/// [`MAX_READ_FILES`] are kept. `None` if any part is of the wrong shape.
 pub(super) fn decode<H: FromStr + Ord, D: FromStr + Ord>(
     v: &Value,
     hours: &mut BTreeMap<H, Detail>,
     days: &mut BTreeMap<D, Detail>,
-) -> Option<()> {
+) -> Option<BTreeSet<u64>> {
     place(v.get("hours")?, hours)?;
-    place(v.get("days")?, days)
+    place(v.get("days")?, days)?;
+    let Some(reads) = v.get("reads") else {
+        return Some(BTreeSet::new());
+    };
+    let hashes = reads
+        .as_array()?
+        .iter()
+        .map(|h| u64::from_str_radix(h.as_str()?, 16).ok());
+    let mut reads: BTreeSet<u64> = hashes.collect::<Option<_>>()?;
+    while reads.len() > MAX_READ_FILES {
+        reads.pop_last();
+    }
+    Some(reads)
 }
 
 fn place<K: FromStr + Ord>(v: &Value, details: &mut BTreeMap<K, Detail>) -> Option<()> {
@@ -59,7 +76,8 @@ fn place<K: FromStr + Ord>(v: &Value, details: &mut BTreeMap<K, Detail>) -> Opti
 }
 
 /// `[{"<helper>":["label","model",in,cw,cr,out,requests]}, [under 50k, from 50k, from 100k,
-/// over 150k, largest], [[requests,in,cw,cr,out] for user, session, task, other]]`.
+/// over 150k, largest], [[requests,in,cw,cr,out] for user, session, task, other],
+/// {"<tool>":[calls,result_tokens,large_results]}, repeat_reads]`.
 fn spend(s: &Spend) -> Value {
     let helpers = s.helpers.iter().map(|(key, h)| {
         let mut fields = vec![h.label.as_str().into(), h.model.as_str().into()];
@@ -71,6 +89,10 @@ fn spend(s: &Spend) -> Value {
         .iter()
         .chain([&s.largest])
         .map(|n| Value::from(*n));
+    let tools = s.tools.iter().map(|(name, t)| {
+        let fields = [t.calls, t.result_tokens, t.large_results].map(Value::from);
+        (name.clone(), Value::Array(fields.to_vec()))
+    });
     let started = s.started_by.iter().map(|u| {
         Value::Array(
             std::iter::once(u.requests.into())
@@ -82,6 +104,8 @@ fn spend(s: &Spend) -> Value {
         Value::Object(helpers.collect()),
         Value::Array(context.collect()),
         Value::Array(started.collect()),
+        Value::Object(tools.collect()),
+        s.repeat_reads.into(),
     ])
 }
 
@@ -107,9 +131,10 @@ fn counts(n: &[u64]) -> Option<Counts> {
     })
 }
 
-/// A bucket's spend. Elements past the three known ones are left for a later version.
+/// A bucket's spend. Its tools and repeated reads may be missing; elements past them are left
+/// for a later version.
 fn read_spend(v: &Value) -> Option<Spend> {
-    let [helpers, context, started, ..] = v.as_array()? else {
+    let [helpers, context, started, rest @ ..] = v.as_array()? else {
         return None;
     };
     let mut spend = Spend::default();
@@ -137,6 +162,23 @@ fn read_spend(v: &Value) -> Option<Spend> {
             requests: *requests,
             counts: counts(kinds)?,
         };
+    }
+    if let [tools, rest @ ..] = rest {
+        for (name, used) in tools.as_object()? {
+            let [calls, result_tokens, large_results] = numbers(used.as_array()?)?[..] else {
+                return None;
+            };
+            let name = if is_kept_name(name) { name } else { UNKNOWN };
+            let used = ToolUse {
+                calls,
+                result_tokens,
+                large_results,
+            };
+            spend.tools.entry(name.to_owned()).or_default().add(&used);
+        }
+        if let [repeat_reads, ..] = rest {
+            spend.repeat_reads = repeat_reads.as_u64()?;
+        }
     }
     Some(spend)
 }

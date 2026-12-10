@@ -1,5 +1,5 @@
 //! The members of a `tokens --json` row that say where its requests went (docs/decisions/0092):
-//! `helpers`, `context` and `started_by`, from the [`Spend`] summed over the row's window.
+//! `helpers`, `context`, `started_by`, `tools` and `repeat_reads`, from the [`Spend`] summed over the row's window.
 //!
 //! Must not know: how the window was chosen, how the spend was counted or summed.
 
@@ -9,7 +9,8 @@ use crate::claude::transcript::marks::Starter;
 use crate::tokens::Counts;
 use crate::tokens::spend::{HelperUse, MORE, Spend};
 
-/// The row's `helpers`, `context` and `started_by` members, in that order.
+/// The row's `helpers`, `context`, `started_by`, `tools` and `repeat_reads` members, in that
+/// order.
 pub(super) fn members(spend: &Spend) -> Vec<(String, Value)> {
     let mut helpers: Vec<(&String, &HelperUse)> = spend.helpers.iter().collect();
     // The helpers past the cap last, then the largest first, so that a reader taking the
@@ -44,10 +45,20 @@ pub(super) fn members(spend: &Spend) -> Vec<(String, Value)> {
         fields.extend(kinds(&u.counts));
         field(s.name(), Value::Object(fields))
     });
+    let tools = spend.tools.iter().map(|(name, t)| {
+        let fields = vec![
+            field("calls", t.calls.into()),
+            field("result_tokens", t.result_tokens.into()),
+            field("large_results", t.large_results.into()),
+        ];
+        (name.clone(), Value::Object(fields))
+    });
     vec![
         field("helpers", Value::Array(helpers.collect())),
         field("context", Value::Object(context)),
         field("started_by", Value::Object(started.collect())),
+        field("tools", Value::Object(tools.collect())),
+        field("repeat_reads", spend.repeat_reads.into()),
     ]
 }
 

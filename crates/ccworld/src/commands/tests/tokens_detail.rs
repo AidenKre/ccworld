@@ -81,7 +81,7 @@ fn two_models_a_reply_read_twice_and_a_copied_compaction_print_once_each() {
         r#""cache_write":0,"cache_read":0,"output":0},"session":{"requests":0,"input":0,"#,
         r#""cache_write":0,"cache_read":0,"output":0},"task":{"requests":0,"input":0,"#,
         r#""cache_write":0,"cache_read":0,"output":0},"other":{"requests":3,"input":2008,"#,
-        r#""cache_write":300,"cache_read":3000,"output":62}}}"#
+        r#""cache_write":300,"cache_read":3000,"output":62}},"tools":{},"repeat_reads":0}"#
     );
     assert!(
         done.out.contains(&format!(r#""sessions":[{session}]}}"#)),

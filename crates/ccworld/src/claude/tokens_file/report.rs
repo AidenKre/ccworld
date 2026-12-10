@@ -194,7 +194,7 @@ mod tests {
                 r#""cache_read":0,"output":0},"session":{"requests":0,"input":0,"#,
                 r#""cache_write":0,"cache_read":0,"output":0},"task":{"requests":0,"input":0,"#,
                 r#""cache_write":0,"cache_read":0,"output":0},"other":{"requests":0,"input":0,"#,
-                r#""cache_write":0,"cache_read":0,"output":0}}}]}"#
+                r#""cache_write":0,"cache_read":0,"output":0}},"tools":{},"repeat_reads":0}]}"#
             )
         );
     }
