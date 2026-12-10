@@ -75,6 +75,7 @@ fn frames() -> Vec<RgbFrame> {
             offset_at: offset,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         composer.compose(&input, cols, rows)
     };

@@ -233,6 +233,7 @@ fn frame_at(app: &mut App, t_ms: u64) -> Frame {
         offset_at: &|_| 0,
         t_ms,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     app.composer.compose(&input, 136, 40)
 }

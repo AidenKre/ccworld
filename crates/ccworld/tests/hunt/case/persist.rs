@@ -14,6 +14,8 @@ use ccworld::prefs::SeaIce;
 pub(super) struct Expected {
     /// Which limit the sea ice follows.
     pub(super) sea_ice: SeaIce,
+    /// The share of the limit, in percent, at which the sea ice starts to form.
+    pub(super) ice_start: u8,
     /// Whether notifications are sent.
     pub(super) notifications: bool,
     /// Whether the keeper's safety is on.
@@ -95,6 +97,7 @@ mod tests {
     fn want() -> Expected {
         Expected {
             sea_ice: SeaIce::FiveHour,
+            ice_start: 75,
             notifications: false,
             safety: true,
         }
@@ -111,14 +114,16 @@ mod tests {
     #[test]
     fn a_setting_that_is_not_the_last_chosen_breaks_rule_9() {
         let none = BTreeMap::new();
-        for (sea_ice, notifications, safety) in [
-            (SeaIce::Auto, false, true),
-            (SeaIce::SevenDay, false, true),
-            (SeaIce::FiveHour, true, true),
-            (SeaIce::FiveHour, false, false),
+        for (sea_ice, ice_start, notifications, safety) in [
+            (SeaIce::Auto, 75, false, true),
+            (SeaIce::SevenDay, 75, false, true),
+            (SeaIce::FiveHour, 75, true, true),
+            (SeaIce::FiveHour, 75, false, false),
+            (SeaIce::FiveHour, 80, false, true),
         ] {
             let disk = Expected {
                 sea_ice,
+                ice_start,
                 notifications,
                 safety,
             };

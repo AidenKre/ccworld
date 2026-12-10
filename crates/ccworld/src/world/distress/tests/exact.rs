@@ -308,6 +308,7 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
         offset_at: &offset,
         t_ms,
         sea_ice: crate::prefs::SeaIce::Auto,
+        ice_start: 0,
     };
     c.compose(&input, 136, 40)
 }

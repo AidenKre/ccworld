@@ -89,6 +89,7 @@ fn app(names: &Path) -> App {
             offset_at: &|_| 0,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         app.composer.compose(&input, 136, 40);
     }

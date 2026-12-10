@@ -105,6 +105,7 @@ fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) ->
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     composer.compose(&input, COLS, ROWS)
 }
@@ -122,6 +123,7 @@ pub(super) fn warmed(view: &FleetView) -> Composer {
             offset_at: &|_| 0,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         composer.compose(&input, COLS, ROWS);
     }
@@ -326,6 +328,7 @@ mod tests {
             offset_at: &|_| 0,
             t_ms: WARM_MS + 10_000,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         let want = Composer::new().compose(&input, COLS, ROWS);
         assert_eq!(compose(&mut Composer::new(), &view, "api", 50), want);

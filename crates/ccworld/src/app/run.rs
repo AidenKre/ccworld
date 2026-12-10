@@ -186,6 +186,7 @@ impl App {
             offset_at: &offset_at,
             t_ms,
             sea_ice: self.prefs.sea_ice,
+            ice_start: self.prefs.ice_start,
         };
         let (cols, rows) = term.size();
         self.composer

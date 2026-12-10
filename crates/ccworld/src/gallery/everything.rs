@@ -116,6 +116,7 @@ fn frames_at(size: (u16, u16)) -> Vec<RgbFrame> {
             offset_at: offset,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         composer.compose(&input, size.0, size.1)
     };

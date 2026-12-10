@@ -195,6 +195,7 @@ fn setting_story(mut each: impl FnMut(&ComposeInput, &Frame)) {
             offset_at: &|_| 0,
             t_ms: t,
             sea_ice,
+            ice_start: 0,
         };
         let frame = composer.compose(&input, 136, 40);
         each(&input, &frame);

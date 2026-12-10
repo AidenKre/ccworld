@@ -24,13 +24,15 @@ pub(crate) fn entries() -> Vec<Entry> {
         name: "settings-screen",
         title: "Settings screen",
         what_it_shows: "The settings screen opening over a frame, the selection moving, sea \
-            ice cycling through its three values, notifications turning off, the keeper's safety \
+            ice cycling through its three values, the ice start stepping from 75% to 80%, \
+            notifications turning off, the keeper's safety \
             turning off and the screen closing.",
         check: &[
             "the words are plain, with no harbour vocabulary",
             "the selected row is obvious: a marker, and brighter bold text",
             "the file path is shown under the rows, with the home folder as a tilde",
-            "values change in place, on the same row, without the box moving",
+            "values change in place, on the same row, without the box moving; the ice start, \
+             under the sea-ice row, reads as a percentage",
             "turning keeper safety off shows a one-line warning under it",
             "after closing, nothing behind the box is damaged",
         ],
@@ -81,14 +83,16 @@ fn shot(screen: Option<&SettingsScreen>) -> RgbFrame {
     raster(&f, CELL.0, CELL.1)
 }
 
-/// Before, open, selection moved, sea ice through its values, notifications off, keeper
-/// safety off, closed.
+/// Before, open, sea ice through its values, the ice start a step up, notifications off,
+/// keeper safety off, closed.
 fn frames() -> Vec<RgbFrame> {
     let mut s = SettingsScreen::open(&Prefs::default());
     let mut out = vec![shot(None), shot(Some(&s))];
     for key in [
         Key::Char('l'),
         Key::Char('l'),
+        Key::Char('l'),
+        Key::Char('j'),
         Key::Char('l'),
         Key::Char('j'),
         Key::Char('l'),
@@ -110,10 +114,10 @@ mod tests {
     #[test]
     fn the_frames_open_change_and_close_cleanly() {
         let f = frames();
-        assert_eq!(f.len(), 10);
-        assert_eq!(f[0], f[9], "closing leaves the picture as it was");
+        assert_eq!(f.len(), 12);
+        assert_eq!(f[0], f[11], "closing leaves the picture as it was");
         assert_ne!(f[0], f[1]);
-        for pair in f[1..9].windows(2) {
+        for pair in f[1..11].windows(2) {
             assert_ne!(pair[0], pair[1], "every step changes the picture");
         }
         assert!(f.iter().all(|x| x.width == SIZE.0 * CELL.0));

@@ -22,6 +22,13 @@ pub const MAX_FILE: u64 = 64 * 1024;
 /// The most cells a problem text takes.
 const MAX_PROBLEM: usize = 60;
 
+/// The share of the plan limit, in percent, at which the sea ice starts to form when the file
+/// gives no usable one (docs/decisions/0085).
+pub const ICE_START_DEFAULT: u8 = 75;
+
+/// The largest start the file may give: at 100 the ice could never form.
+pub const ICE_START_MAX: u8 = 99;
+
 /// Which limit the sea ice follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SeaIce {
@@ -55,6 +62,9 @@ impl SeaIce {
 pub struct Prefs {
     /// Which limit the sea ice follows.
     pub sea_ice: SeaIce,
+    /// The share of the limit used, in percent from 0 to [`ICE_START_MAX`], at which the sea
+    /// ice starts to form.
+    pub ice_start: u8,
     /// Whether notifications are sent.
     pub notifications: bool,
     /// The keeper's launch profile: the file's fields laid over the built-in one, so what is
@@ -67,6 +77,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             sea_ice: SeaIce::Auto,
+            ice_start: ICE_START_DEFAULT,
             notifications: true,
             keeper: Profile::new(PathBuf::new()),
         }
@@ -75,13 +86,16 @@ impl Default for Prefs {
 
 impl Prefs {
     /// What is in force after saving `chosen` failed, where `self` is the file as it now reads
-    /// and `seen` the file as it read when the choice was made: `self`, with the sea ice and
-    /// notifications that `chosen` changed laid over it. The keeper's fields stay the file's,
+    /// and `seen` the file as it read when the choice was made: `self`, with the sea ice, its
+    /// start and notifications that `chosen` changed laid over it. The keeper's fields stay the file's,
     /// because the keeper is launched from the file.
     #[must_use]
     pub fn with_unsaved(mut self, seen: &Prefs, chosen: &Prefs) -> Prefs {
         if chosen.sea_ice != seen.sea_ice {
             self.sea_ice = chosen.sea_ice;
+        }
+        if chosen.ice_start != seen.ice_start {
+            self.ice_start = chosen.ice_start;
         }
         if chosen.notifications != seen.notifications {
             self.notifications = chosen.notifications;
@@ -216,6 +230,12 @@ impl PrefsFile {
                 .and_then(Value::as_str)
                 .and_then(SeaIce::from_text)
                 .unwrap_or(default.sea_ice),
+            ice_start: raw
+                .get("ice_start")
+                .and_then(Value::as_u64)
+                .and_then(|n| u8::try_from(n).ok())
+                .filter(|n| *n <= ICE_START_MAX)
+                .unwrap_or(default.ice_start),
             notifications: raw
                 .get("notifications")
                 .and_then(Value::as_bool)
@@ -261,6 +281,9 @@ impl PrefsFile {
         let mut next = raw.clone();
         if p.sea_ice != seen.sea_ice {
             next.set("sea_ice", Value::from(p.sea_ice.text()));
+        }
+        if p.ice_start != seen.ice_start {
+            next.set("ice_start", Value::from(u64::from(p.ice_start)));
         }
         if p.notifications != seen.notifications {
             next.set("notifications", Value::Bool(p.notifications));
