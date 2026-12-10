@@ -14,21 +14,20 @@ const AREAS: [(Area, &[Slot]); 3] = [
 ];
 
 /// Every n at which one half of `table` is more than one ahead of the other although the other
-/// still has a free slot, or only because the other is full: (avoidable, forced).
-fn lopsided(table: &[Slot], first_half: impl Fn(&Slot) -> bool) -> (Vec<usize>, Vec<usize>) {
-    let total = table.iter().filter(|s| first_half(s)).count();
+/// still has a free slot, or only because the other is full: (avoidable, forced). `half` says
+/// which half a slot is in, and `None` for one on the line between them, which counts for
+/// neither.
+fn lopsided(table: &[Slot], half: impl Fn(&Slot) -> Option<bool>) -> (Vec<usize>, Vec<usize>) {
+    let count =
+        |slots: &[Slot], first: bool| slots.iter().filter(|s| half(s) == Some(first)).count();
+    let (total, other_total) = (count(table, true), count(table, false));
     let (mut avoidable, mut forced) = (Vec::new(), Vec::new());
     for n in 1..=table.len() {
-        let a = table[..n].iter().filter(|s| first_half(s)).count();
-        let b = n - a;
+        let (a, b) = (count(&table[..n], true), count(&table[..n], false));
         if a.abs_diff(b) <= 1 {
             continue;
         }
-        let short_is_full = if a < b {
-            a == total
-        } else {
-            b == table.len() - total
-        };
+        let short_is_full = if a < b { a == total } else { b == other_total };
         if short_is_full {
             forced.push(n);
         } else {
@@ -41,10 +40,15 @@ fn lopsided(table: &[Slot], first_half: impl Fn(&Slot) -> bool) -> (Vec<usize>, 
 #[test]
 fn the_first_n_slots_of_an_area_lie_evenly_west_and_east() {
     for (area, table) in AREAS {
-        let (avoidable, forced) = lopsided(table, |s| s.x < CX);
+        let (avoidable, forced) = lopsided(table, |s| (s.x != CX).then_some(s.x < CX));
         assert_eq!(avoidable, Vec::<usize>::new(), "{area:?}");
-        // The pier has three berths west of the island's middle and five east of it.
-        let want: &[usize] = if area == Area::Pier { &[8] } else { &[] };
+        // The pier has three berths west of the island's middle and five east of it; the
+        // anchorage has six slots west, four east and two on the middle line.
+        let want: &[usize] = match area {
+            Area::Pier => &[8],
+            Area::Anchorage => &[12],
+            Area::Fishing => &[],
+        };
         assert_eq!(forced, want, "{area:?}");
     }
 }
@@ -52,13 +56,14 @@ fn the_first_n_slots_of_an_area_lie_evenly_west_and_east() {
 #[test]
 fn the_first_n_slots_of_an_area_lie_evenly_north_and_south() {
     for (area, table) in AREAS {
-        let (avoidable, forced) = lopsided(table, |s| s.y < CY);
+        let (avoidable, forced) = lopsided(table, |s| Some(s.y < CY));
         assert_eq!(avoidable, Vec::<usize>::new(), "{area:?}");
-        // The fishing grounds have eight slots north of the island's middle and four south.
-        let want: &[usize] = if area == Area::Fishing {
-            &[10, 11, 12]
-        } else {
-            &[]
+        // The fishing grounds have eight slots north of the island's middle and four south; the
+        // anchorage five north and seven south.
+        let want: &[usize] = match area {
+            Area::Fishing => &[10, 11, 12],
+            Area::Anchorage => &[12],
+            Area::Pier => &[],
         };
         assert_eq!(forced, want, "{area:?}");
     }

@@ -436,13 +436,13 @@ fn a_ship_removed_mid_voyage_stays_underway_while_its_ghost_waits_for_a_route() 
 fn one_ship_sails_off_and_one_sails_in_in_the_same_tick() {
     let mut m = settled(&fleet(&ANCHORAGE));
     let mut swapped = fleet(&ANCHORAGE);
-    swapped[0] = at(12, ANCHORAGE[0]);
+    swapped[2] = at(12, ANCHORAGE[2]); // North-west, so it comes in from the west edge.
     let ghosts = m.advance(&mut swapped, T0 + 200);
     assert_eq!(ghosts.len(), 1);
-    assert_eq!(ghosts[0].key, 0);
+    assert_eq!(ghosts[0].key, 2);
     assert_eq!(m.underway(), 1);
-    assert!(swapped[0].fx.underway && ghosts[0].fx.underway);
-    assert_eq!(swapped[0].x, SAIL_EDGE_LEFT);
+    assert!(swapped[2].fx.underway && ghosts[0].fx.underway);
+    assert_eq!(swapped[2].x, SAIL_EDGE_LEFT);
     assert_eq!((m.len(), m.ghosts()), (12, 1));
 }
 

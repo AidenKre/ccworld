@@ -90,7 +90,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the sea, sky and aurora fill the whole window to every edge",
                 "the top bar and the panel (with its bottom border on the last row) span the full width",
                 "the ships and their labels are not larger than in the smallest window",
-                "the stopped ships still lie beside the island; the extra sea is empty",
+                "the stopped ships spread a little into the extra sea and stay well inside the working ones",
                 "the picture is calm enough to leave on all day",
             ],
             fps: 5,
@@ -195,9 +195,9 @@ mod tests {
         assert_eq!(
             got,
             [
-                18_399_771_300_353_390_357,
-                18_123_769_355_490_239_340,
-                16_331_060_009_721_236_568
+                15_985_374_957_863_535_630,
+                9_156_174_383_632_139_424,
+                9_593_116_258_466_489_128
             ]
         );
     }

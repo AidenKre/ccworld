@@ -1,4 +1,6 @@
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, Spread, fishing_slots, full_move};
+use super::{
+    ANCHORAGE, Area, FISHING, Layout, PIER, Spread, anchorage_slots, fishing_slots, full_move,
+};
 use crate::world::fixed::hypot;
 use crate::world::geo::View;
 use crate::world::route::{SeaGrid, open_at};
@@ -32,6 +34,7 @@ fn the_slots_of_the_smallest_window_are_the_old_ones() {
     let small = View::new(1);
     assert_eq!(spread(136, 40), Spread::default());
     assert_eq!(fishing_slots(&small), FISHING);
+    assert_eq!(anchorage_slots(&small), ANCHORAGE);
     let laid = laid(&small);
     assert_eq!(laid.last_slot(Area::Fishing), FISHING[11]);
     assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
@@ -103,7 +106,7 @@ fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
         let laid = laid(&view);
         assert_eq!(laid.last_slot(Area::Fishing), slots[11]);
         assert_eq!(laid.last_slot(Area::Pier), PIER[7]);
-        assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
+        assert_eq!(laid.last_slot(Area::Anchorage), anchorage_slots(&view)[11]);
     }
 }
 

@@ -3,8 +3,8 @@
 //! them with no gap, at the cost of at most one ship moving for each that leaves.
 //!
 //! An area's slots never spill into another area; a ship with no free slot is not placed. In a
-//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`); the
-//! berths and the anchorage stay beside the island.
+//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`), and
+//! the anchorage spreads out by half as much; the berths stay beside the island.
 //!
 //! Must not know: sessions, files, cells.
 
@@ -15,7 +15,7 @@ mod view_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::fixed::{Fx, fx};
+use super::fixed::{Fx, div, fx, hypot, mul};
 use super::geo::{CX, View};
 use super::route::open_at;
 
@@ -76,21 +76,29 @@ pub const PIER: [Slot; 8] = [
     slot(240, ROWS[1], true, false),
 ];
 
-/// The anchorage, one slot for every ship the scene can hold, in number order: north-west,
-/// south-east, north-east, south-west in turn, from the middle outward.
+/// The anchorage, one slot for every ship the scene can hold, in number order, so that the first
+/// n lie as far apart as the water allows. The first six stand three a row, north and south,
+/// at the ends and the middle: north-east, south-west, north-west, south-east, then north and
+/// south of the lighthouse. North-east leads because the first fishing slot and the berths
+/// with the shortest sail lie east, so the first ship to stop has the shortest way in. The north row reaches out to x 34 and 238; the south row stops at 50
+/// and 222 to keep clear of the first ships at sea, which lie south-west and north-east. The
+/// next four split the gaps of the rows, north and south in turn and the north's wider gaps
+/// first, and the last two lie in the open water west of the island, the only water beside it
+/// that is neither pier nor fishing ground. The first of those two carries its label above, so
+/// the two labels never need the rows just above the south row's masts.
 pub const ANCHORAGE: [Slot; 12] = [
-    slot(116, ROWS[0], false, true),
-    slot(157, ROWS[3], true, false),
-    slot(157, ROWS[0], true, true),
-    slot(116, ROWS[3], false, false),
-    slot(75, ROWS[0], false, true),
-    slot(198, ROWS[3], true, false),
-    slot(198, ROWS[0], true, true),
-    slot(75, ROWS[3], false, false),
-    slot(34, ROWS[0], false, true),
-    slot(238, ROWS[3], true, false),
     slot(238, ROWS[0], true, true),
-    slot(34, ROWS[3], false, false),
+    slot(50, ROWS[3], false, false),
+    slot(34, ROWS[0], false, true),
+    slot(222, ROWS[3], true, false),
+    slot(136, ROWS[0], false, true),
+    slot(136, ROWS[3], true, false),
+    slot(85, ROWS[0], false, true),
+    slot(179, ROWS[3], true, false),
+    slot(187, ROWS[0], true, true),
+    slot(93, ROWS[3], false, false),
+    slot(26, ROWS[2], false, true),
+    slot(72, ROWS[2], false, false),
 ];
 
 /// The fishing grounds, out at sea on both sides of the island, in number order: two columns a
@@ -157,32 +165,88 @@ fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
 /// How many equal parts a move is cut into when it has to be shortened.
 const MOVE_PARTS: i32 = 16;
 
-/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` says. The slots
-/// of one side and row (the two columns that share a row) make the same move, so they stay
-/// as far apart as they are at 136 x 40; if the whole move would land one of them on land, a
-/// skerry, an islet or the works (`route::open_at`), the group's move is cut to the last
-/// sixteenth at which all of them lie on open water. At 136 x 40 they are `FISHING`. A slot
+/// The half-width of the anchorage's north and south rows at 136 x 40, in world units: the
+/// outer slots lie this far west and east of the island's middle.
+const ANCHOR_REACH: i32 = 102;
+
+/// The least distance from an anchorage slot to a fishing slot, in `Fx`: a hull of up to 34
+/// units and 30 units of open water.
+const ANCHOR_BAND: Fx = fx(64);
+
+/// The most an anchorage slot moves with `spread`: out from the island's middle by a quarter
+/// of `ex` at `ANCHOR_REACH`, in proportion to its distance from the middle, and a north or
+/// south one up or down by a quarter of `ey_up` or `ey_down`. A quarter is half the fishing
+/// slots' move, so stopped ships keep clearly closer to the island than working ones.
+fn anchor_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
+    let dx = mul(div(slot.x - CX, fx(ANCHOR_REACH)), spread.ex / 4);
+    let dy = if slot.row == fx(ROWS[0]) {
+        -spread.ey_up / 4
+    } else if slot.row == fx(ROWS[3]) {
+        spread.ey_down / 4
+    } else {
+        0
+    };
+    (dx, dy)
+}
+
+/// `table` moved for `view`: each slot by `step`, and the slots for which `group` holds make
+/// the same share of their moves; if the whole of them would put one of the group where `free`
+/// does not hold, the share is cut to the last sixteenth at which all of them are free. A slot
 /// keeps its number, mirror, label side and row.
-#[must_use]
-pub fn fishing_slots(view: &View) -> [Slot; 12] {
+fn moved(
+    table: &[Slot; 12],
+    view: &View,
+    step: fn(&Slot, &Spread) -> (Fx, Fx),
+    group: fn(&Slot, &Slot) -> bool,
+    free: &dyn Fn(Fx, Fx) -> bool,
+) -> [Slot; 12] {
     let spread = Spread::of(view);
-    FISHING.map(|base| {
-        let (dx, dy) = full_move(&base, &spread);
-        let group = || {
-            FISHING
-                .iter()
-                .filter(|s| (s.x < CX) == (base.x < CX) && s.row == base.row)
-        };
+    let at = |s: &Slot, k: i32| {
+        let (dx, dy) = step(s, &spread);
+        (s.x + dx * k / MOVE_PARTS, s.y + dy * k / MOVE_PARTS)
+    };
+    table.map(|base| {
         let all_open = |k: i32| {
-            group().all(|s| open_at(view, s.x + dx * k / MOVE_PARTS, s.y + dy * k / MOVE_PARTS))
+            table
+                .iter()
+                .filter(|s| group(s, &base))
+                .all(|s| free(at(s, k).0, at(s, k).1))
         };
         let k = (0..=MOVE_PARTS).rev().find(|&k| all_open(k)).unwrap_or(0);
-        Slot {
-            x: base.x + dx * k / MOVE_PARTS,
-            y: base.y + dy * k / MOVE_PARTS,
-            ..base
-        }
+        let (x, y) = at(&base, k);
+        Slot { x, y, ..base }
     })
+}
+
+/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` says. The slots
+/// of one side and row (the two columns that share a row) make the same move, so they stay
+/// as far apart as they are at 136 x 40. A group's move is shortened where it would land one
+/// of them on land, a skerry, an islet or the works (`route::open_at`). At 136 x 40 they are
+/// `FISHING`.
+#[must_use]
+pub fn fishing_slots(view: &View) -> [Slot; 12] {
+    let group = |s: &Slot, base: &Slot| (s.x < CX) == (base.x < CX) && s.row == base.row;
+    moved(&FISHING, view, full_move, group, &|x, y| {
+        open_at(view, x, y)
+    })
+}
+
+/// The anchorage slots in `view`: each row spreads out from the island's middle and the north
+/// and south rows move apart, by half as much as the fishing slots move (`anchor_move`). All
+/// twelve make the same share of their moves, so no two come closer than at 136 x 40 and a
+/// row stays evenly spaced. The share is shortened where it would land a slot on land or the
+/// works, or within `ANCHOR_BAND` of a fishing slot of the same view, whose own move may have
+/// been shortened. At 136 x 40 they are `ANCHORAGE`.
+#[must_use]
+pub fn anchorage_slots(view: &View) -> [Slot; 12] {
+    let fishing = fishing_slots(view);
+    let free = |x: Fx, y: Fx| {
+        open_at(view, x, y)
+            && fishing
+                .iter()
+                .all(|f| hypot(f.x - x, f.y - y) >= ANCHOR_BAND)
+    };
+    moved(&ANCHORAGE, view, anchor_move, |_, _| true, &free)
 }
 
 /// The slots of one area in the 136 x 40 view.
@@ -203,6 +267,8 @@ pub struct Layout {
     view: Option<View>,
     /// The fishing slots of that view.
     fishing: [Slot; 12],
+    /// The anchorage slots of that view.
+    anchorage: [Slot; 12],
 }
 
 impl Default for Layout {
@@ -211,6 +277,7 @@ impl Default for Layout {
             held: BTreeMap::new(),
             view: None,
             fishing: FISHING,
+            anchorage: ANCHORAGE,
         }
     }
 }
@@ -221,13 +288,14 @@ impl Layout {
         Layout::default()
     }
 
-    /// Sets the view the ships are drawn in, which decides where the fishing slots lie; a
-    /// ship keeps its number, so it keeps its place in the row and only its slot's position
-    /// changes. The same view changes nothing.
+    /// Sets the view the ships are drawn in, which decides where the fishing and anchorage
+    /// slots lie; a ship keeps its number, so it keeps its place in the row and only its
+    /// slot's position changes. The same view changes nothing.
     pub fn set_view(&mut self, view: &View) {
         if self.view != Some(*view) {
             self.view = Some(*view);
             self.fishing = fishing_slots(view);
+            self.anchorage = anchorage_slots(view);
         }
     }
 
@@ -277,7 +345,8 @@ impl Layout {
     fn slot(&self, area: Area, number: usize) -> Slot {
         match area {
             Area::Fishing => self.fishing[number],
-            other => slots(other)[number],
+            Area::Anchorage => self.anchorage[number],
+            Area::Pier => PIER[number],
         }
     }
 

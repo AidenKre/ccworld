@@ -1,3 +1,4 @@
+mod anchorage;
 mod spread;
 
 use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot};
@@ -296,8 +297,9 @@ fn a_ship_that_found_the_pier_full_gets_the_berth_that_frees() {
 
 #[test]
 fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
-    // The pier's three western berths cannot pair with its five eastern ones to the end.
-    for (area, table) in AREAS {
+    // The pier's three western berths cannot pair with its five eastern ones to the end. The
+    // anchorage is ordered for spacing instead (`tests/anchorage.rs`).
+    for (area, table) in AREAS.into_iter().filter(|a| a.0 != Area::Anchorage) {
         let pairs = if area == Area::Pier { 2 } else { 4 };
         for w in table.chunks(2).take(pairs) {
             assert_ne!(w[0].x < CX, w[1].x < CX, "{area:?} {w:?}");
@@ -307,8 +309,9 @@ fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
 }
 
 #[test]
-fn the_first_slot_of_an_area_is_the_nearest_the_island() {
-    for (area, table) in AREAS {
+fn the_first_slot_of_a_berth_or_fishing_ground_is_the_nearest_the_island() {
+    // The anchorage's first two are the farthest apart instead (`tests/anchorage.rs`).
+    for (area, table) in AREAS.into_iter().filter(|a| a.0 != Area::Anchorage) {
         let nearest = table.iter().map(dist_to_centre).min();
         assert_eq!(Some(dist_to_centre(&table[0])), nearest, "{area:?}");
     }

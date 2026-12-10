@@ -21,7 +21,12 @@ const HOLD: u64 = 15;
 /// A cache's life in the story: one hour.
 const HOUR: u64 = 3_600_000;
 /// The crop of the close-up, in raster pixels of the coarse screen: left, top, width, height.
-const CLOSE: (u32, u32, u32, u32) = (328, 28, 170, 88);
+/// It frames the middle and the next slot west of the anchorage's north row.
+const CLOSE: (u32, u32, u32, u32) = (296, 28, 170, 88);
+/// Warm anchored ships listed before the story's own in the close-up: the anchorage keeps its
+/// first four ships far apart, so with these four ahead of them the selected ship and its
+/// errored neighbour take the fifth and seventh slots, side by side in the north row.
+const AHEAD: [&str; 4] = ["north", "south", "west", "east"];
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -156,10 +161,15 @@ fn harbour() -> Vec<RgbFrame> {
     story(&view())
 }
 
-/// The story with the sea iced over by a nearly spent plan, cropped to `CLOSE`.
+/// The story with the sea iced over by a nearly spent plan and `AHEAD` anchored first, cropped
+/// to `CLOSE`.
 fn close() -> Vec<RgbFrame> {
     let (x0, y0, w, h) = CLOSE;
     let mut view = view();
+    let since_ms = NOW_MS - 600_000;
+    let ahead = AHEAD.map(|id| session(id, "haiku", Activity::Anchored { since_ms }));
+    view.ships.splice(0..0, ahead);
+    view.total = view.ships.len();
     view.usage = Some(Usage {
         five_hour: Some(UsageWindow {
             used_pct: 97,
