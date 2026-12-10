@@ -52,6 +52,9 @@ const MAX_SHARDS = 40;
 // 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
 // instead of 13 s. rust-cache switches incremental builds off for the whole CI job, so it is
 // switched back on here.
+// Debug information is kept to line tables, which backtraces need for file and line: with full
+// debug information a mutant's rebuild took 13.8 s instead of 11.1 s, the first build 109 s
+// instead of 84 s, and the target directory 3.0 GB instead of 1.5 GB (docs/decisions/0087).
 // A local run (MUTATION_JOBS set by `make pre-push`) also caps the cores of every build and test
 // run, because cargo-mutants' --jobs only limits how many mutants run at once.
 const localJobs = Number(process.env.MUTATION_JOBS) || 0;
@@ -59,7 +62,10 @@ const cargoEnv = {
   ...process.env,
   CARGO_INCREMENTAL: '1',
   CARGO_PROFILE_DEV_OPT_LEVEL: '1',
-  ...(localJobs ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs) } : {}),
+  CARGO_PROFILE_DEV_DEBUG: 'line-tables-only',
+  ...(localJobs
+    ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs), NEXTEST_TEST_THREADS: String(localJobs) }
+    : {}),
 };
 // A local run with more mutants than this would run past about 15 minutes at the rate measured
 // on 2026-12-04 (4.7 s a mutant with two jobs, 270 mutants in 21 minutes), so it exits 3
@@ -70,6 +76,35 @@ const SECONDS_PER_MUTANT = 6;
 // the estimate below is per mutant and leaves them out.
 const BASELINE_MINUTES = 3;
 const TOO_BIG = 3;
+
+// Whether any of `files` may give rustdoc a doctest: a code block in a doc comment (fenced, or
+// indented after a blank doc line), a block doc comment or a doc attribute (which can include
+// a Markdown file). It errs towards yes, which only costs speed; a doctest it missed would
+// silently go untested.
+const mayHoldDoctests = (files) => {
+  if (files === null) return true;
+  for (const file of files.split('\n').filter(Boolean)) {
+    let text;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch {
+      return true;
+    }
+    let afterBlank = true;
+    for (const line of text.split('\n')) {
+      if (/#!?\[.*\bdoc\b|\/\*\*[^*/]|\/\*\*$|\/\*!/.test(line)) return true;
+      const doc = /^\s*\/\/[/!](?!\/)(.*)$/.exec(line);
+      if (!doc) {
+        afterBlank = true;
+        continue;
+      }
+      const content = doc[1].replace(/^ /, '');
+      if (/```|~~~/.test(content) || (afterBlank && /^( {4}|\t)/.test(content))) return true;
+      afterBlank = content.trim() === '';
+    }
+  }
+  return false;
+};
 
 const git = (args, { diffExit = false } = {}) => {
   try {
@@ -242,9 +277,14 @@ writeFileSync('target/mutants.diff', diff);
 // MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
 const jobs = String(Math.min(4, localJobs || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
 const shardFlags = shardMatch ? ['--shard', shardArg] : [];
+// The tests run under nextest (docs/decisions/0087): a caught mutant stops at its first failing
+// test instead of finishing that test binary, and every binary's tests share one pool of threads.
+// nextest runs no doctests, so a tree that may hold one is tested with cargo test, as before.
+const testTool = mayHoldDoctests(git(['ls-files', '-co', '--exclude-standard', '--', '*.rs'])) ? 'cargo' : 'nextest';
+if (testTool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
 const run = spawnSync(
   'cargo',
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--all-features', '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--test-tool', testTool, '--all-features', '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
