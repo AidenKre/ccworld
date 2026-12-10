@@ -114,11 +114,10 @@ impl Palette {
 fn histogram(frames: &[&[Rgb]]) -> Vec<(Rgb, u64)> {
     let mut counts = BTreeMap::new();
     for px in frames {
-        let mut at = 0;
-        while let Some(&c) = px.get(at) {
-            let run = px[at..].iter().take_while(|p| **p == c).count();
-            counts.entry(key(c)).or_insert((c, 0)).1 += run as u64;
-            at += run;
+        for run in px.chunk_by(|a, b| a == b) {
+            if let Some(&c) = run.first() {
+                counts.entry(key(c)).or_insert((c, 0)).1 += run.len() as u64;
+            }
         }
     }
     counts.into_values().collect()

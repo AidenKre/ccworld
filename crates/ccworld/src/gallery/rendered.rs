@@ -7,14 +7,18 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{RgbFrame, registry};
+use super::{Entry, RgbFrame, registry};
 
 /// The registry's entry names with their frames, in registry order, once rendered.
 static RENDERED: OnceLock<Vec<(&'static str, Vec<RgbFrame>)>> = OnceLock::new();
 
 /// Renders every registry entry.
 fn render_all() -> Vec<(&'static str, Vec<RgbFrame>)> {
-    let entries = registry();
+    render_entries(&registry())
+}
+
+/// Each of `entries` paired with the frames its own render gives, in the order given.
+fn render_entries(entries: &[Entry]) -> Vec<(&'static str, Vec<RgbFrame>)> {
     let frames = render_each(entries.len(), |at| {
         entries.get(at).map_or_else(Vec::new, |e| (e.frames)())
     });
@@ -68,7 +72,7 @@ pub(super) fn frames_of(name: &str) -> &'static [RgbFrame] {
 
 #[cfg(test)]
 mod tests {
-    use super::{RgbFrame, frames_of, registry, render_each};
+    use super::{RgbFrame, frames_of, registry, render_each, render_entries};
 
     #[test]
     fn every_entry_has_the_frames_its_own_render_gives() {
@@ -79,10 +83,18 @@ mod tests {
             "ship-gunports",
             "compaction-sweep",
         ];
-        for e in registry().iter().filter(|e| cheap.contains(&e.name)) {
+        let chosen: Vec<_> = registry()
+            .into_iter()
+            .filter(|e| cheap.contains(&e.name))
+            .collect();
+        assert_eq!(chosen.len(), cheap.len());
+        let paired = render_entries(&chosen);
+        assert_eq!(paired.len(), chosen.len());
+        for (e, (name, frames)) in chosen.iter().zip(&paired) {
             let own = (e.frames)();
             assert!(!own.is_empty(), "{}", e.name);
-            assert_eq!(frames_of(e.name), own.as_slice(), "{}", e.name);
+            assert_eq!(*name, e.name);
+            assert_eq!(frames, &own, "{}", e.name);
         }
     }
 

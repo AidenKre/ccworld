@@ -103,11 +103,21 @@ impl Canvas {
     fn fill(&mut self, origin: (u32, u32), size: (u32, u32), colour: Rgb) {
         let (width, height) = (u32::from(self.out.width), u32::from(self.out.height));
         let right = (origin.0 + size.0).min(width);
-        for py in origin.1..(origin.1 + size.1).min(height) {
-            let start = usize::try_from(py * width + origin.0).unwrap_or(usize::MAX);
-            let end = usize::try_from(py * width + right).unwrap_or(0);
-            if let Some(row) = self.out.px.get_mut(start..end) {
-                row.fill(colour);
+        let to_index = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+        let rows = to_index((origin.1 + size.1).min(height).saturating_sub(origin.1));
+        if width == 0 {
+            return;
+        }
+        // Slice a row first, then the columns inside it, so no index can reach past one row.
+        for row in self
+            .out
+            .px
+            .chunks_mut(to_index(width))
+            .skip(to_index(origin.1))
+            .take(rows)
+        {
+            if let Some(span) = row.get_mut(to_index(origin.0)..to_index(right)) {
+                span.fill(colour);
             }
         }
     }
@@ -169,6 +179,52 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    fn canvas(w: u16, h: u16) -> super::Canvas {
+        super::Canvas {
+            out: RgbFrame {
+                width: w,
+                height: h,
+                px: vec![BG; usize::from(w) * usize::from(h)],
+            },
+            cell_w: 1,
+            cell_h: 1,
+        }
+    }
+
+    fn rows(c: &super::Canvas) -> Vec<String> {
+        let w = usize::from(c.out.width).max(1);
+        c.out
+            .px
+            .chunks(w)
+            .map(|r| r.iter().map(|p| if *p == FG { '#' } else { '.' }).collect())
+            .collect()
+    }
+
+    #[test]
+    fn fill_paints_exactly_the_rectangle_from_a_non_zero_origin() {
+        let mut c = canvas(6, 5);
+        c.fill((2, 1), (3, 2), FG);
+        assert_eq!(rows(&c), ["......", "..###.", "..###.", "......", "......"]);
+    }
+
+    #[test]
+    fn fill_clips_at_the_right_and_bottom_edges() {
+        let mut c = canvas(6, 5);
+        c.fill((4, 3), (9, 9), FG);
+        assert_eq!(rows(&c), ["......", "......", "......", "....##", "....##"]);
+        let mut off = canvas(6, 5);
+        off.fill((6, 0), (2, 2), FG);
+        off.fill((0, 5), (2, 2), FG);
+        assert_eq!(rows(&off), ["......"; 5]);
+    }
+
+    #[test]
+    fn fill_on_an_empty_canvas_does_nothing() {
+        let mut c = canvas(0, 3);
+        c.fill((0, 0), (4, 4), FG);
+        assert_eq!(c.out.px.len(), 0);
     }
 
     #[test]

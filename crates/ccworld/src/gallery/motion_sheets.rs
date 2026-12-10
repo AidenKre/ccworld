@@ -37,16 +37,20 @@ pub(super) fn diff(before: &RgbFrame, after: &RgbFrame) -> (usize, Option<Crop>)
             .zip(new)
             .rposition(|p| differs(&p))
             .unwrap_or(left);
-        let hull = bbox.get_or_insert(Crop {
-            x0: left,
-            y0: row,
-            x1: right + 1,
-            y1: row + 1,
-        });
-        hull.x0 = hull.x0.min(left);
-        hull.y0 = hull.y0.min(row);
-        hull.x1 = hull.x1.max(right + 1);
-        hull.y1 = hull.y1.max(row + 1);
+        bbox = Some(bbox.map_or(
+            Crop {
+                x0: left,
+                y0: row,
+                x1: right + 1,
+                y1: row + 1,
+            },
+            |h| Crop {
+                x0: h.x0.min(left),
+                y0: h.y0.min(row),
+                x1: h.x1.max(right + 1),
+                y1: h.y1.max(row + 1),
+            },
+        ));
     }
     (changed, bbox)
 }
@@ -245,6 +249,21 @@ mod tests {
             })
         );
         assert_eq!(diff(&frame(&[3]), &frame(&[3])), (0, None));
+    }
+
+    #[test]
+    fn a_single_changed_pixel_is_boxed_to_exactly_itself() {
+        let (n, bbox) = diff(&frame(&[]), &frame(&[13]));
+        assert_eq!(n, 1);
+        assert_eq!(
+            bbox,
+            Some(Crop {
+                x0: 3,
+                y0: 2,
+                x1: 4,
+                y1: 3
+            })
+        );
     }
 
     #[test]

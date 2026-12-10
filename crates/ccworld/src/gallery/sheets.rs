@@ -47,11 +47,10 @@ fn key(c: Rgb) -> (u8, u8, u8) {
 /// Adds the colours of `row` to `counts`, one hash update per run of equal neighbours: art
 /// is mostly flat runs, and an unoptimised build pays for every update.
 fn count_run_lengths(counts: &mut HashMap<Rgb, usize>, row: &[Rgb]) {
-    let mut at = 0;
-    while let Some(first) = row.get(at) {
-        let run = row[at..].iter().take_while(|p| *p == first).count();
-        *counts.entry(*first).or_default() += run;
-        at += run;
+    for run in row.chunk_by(|a, b| a == b) {
+        if let Some(first) = run.first() {
+            *counts.entry(*first).or_default() += run.len();
+        }
     }
 }
 
@@ -94,16 +93,10 @@ pub(super) fn crop_box(frames: &[&RgbFrame], background: Rgb) -> Crop {
                 continue;
             };
             let right = line.iter().rposition(|p| *p != background).unwrap_or(left);
-            let hull = found.get_or_insert(Crop {
-                x0: left,
-                y0: row,
-                x1: right + 1,
-                y1: row + 1,
-            });
-            hull.x0 = hull.x0.min(left);
-            hull.y0 = hull.y0.min(row);
-            hull.x1 = hull.x1.max(right + 1);
-            hull.y1 = hull.y1.max(row + 1);
+            let (x0, x1) =
+                found.map_or((left, right + 1), |h| (h.x0.min(left), h.x1.max(right + 1)));
+            let (y0, y1) = found.map_or((row, row + 1), |h| (h.y0.min(row), h.y1.max(row + 1)));
+            found = Some(Crop { x0, y0, x1, y1 });
         }
     }
     found.map_or(
@@ -298,6 +291,8 @@ pub(super) fn write_sheets(
     Ok(entries.len())
 }
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests {
     use super::super::{Rgb, RgbFrame, registry};
