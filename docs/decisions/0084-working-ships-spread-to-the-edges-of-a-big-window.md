@@ -1,6 +1,6 @@
 # 0084. Working ships spread to the edges of a big window
 
-Date: 2026-12-10
+Date: 2026-12-09
 Status: accepted; supersedes the spread rule of 0058
 
 ## Context

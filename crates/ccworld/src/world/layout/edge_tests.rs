@@ -336,14 +336,6 @@ fn the_middle_rows_move_in_step_with_a_taller_window() {
         middle
     };
     let heights: Vec<Fx> = (40..=200).map(middle_at).collect();
-    eprintln!(
-        "{:?}",
-        heights
-            .iter()
-            .step_by(8)
-            .map(|h| h / 256)
-            .collect::<Vec<_>>()
-    );
     assert_eq!(heights[0], FISHING[0].y);
     // The sea grows about as much above the island as below it, so the middle row, nearer
     // the north row than the south, goes up.
