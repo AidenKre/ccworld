@@ -48,11 +48,15 @@ fn started(paths: &Paths, uid: u32, date: Option<PathBuf>) -> Feed {
 
 /// The next snapshot for which `done` holds.
 fn until(feed: &Feed, done: impl Fn(&Snapshot) -> bool) -> Snapshot {
+    // The worker sends a snapshot every pass, so a wait bounded only per snapshot never ends
+    // when the one wanted never comes; it ran into the mutation run's 445 s timeout.
+    let deadline = Instant::now() + WAIT;
     loop {
+        let left = deadline.saturating_duration_since(Instant::now());
         let snapshot = feed
             .snapshots
-            .recv_timeout(WAIT)
-            .expect("a snapshot in time");
+            .recv_timeout(left)
+            .expect("the snapshot wanted in time");
         if done(&snapshot) {
             return snapshot;
         }
