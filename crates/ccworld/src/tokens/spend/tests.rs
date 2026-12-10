@@ -1,5 +1,6 @@
 //! Tests for what a bucket's requests went to: context sizes at each edge, starters, helpers
-//! with and without a meta file, the helper past the cap, and folding into a day.
+//! with and without a meta file, the helper past the cap, how far a key is looked for, and
+//! folding into a day.
 
 use super::*;
 use crate::tokens::{Counts, History, Reply};
@@ -244,4 +245,25 @@ fn folding_an_hour_into_a_day_keeps_its_spend() {
     assert_eq!(s.day_detail[&day].spend, before);
     assert_eq!(before.context, [0, 1, 0, 0]);
     assert_eq!(before.started_by[Starter::User.index()].requests, 1);
+}
+
+#[test]
+fn a_key_is_looked_for_no_further_than_the_first_bucket_holding_it() {
+    use std::cell::Cell;
+    let map = |keys: &[&str]| -> BTreeMap<String, u64> {
+        keys.iter().map(|k| ((*k).to_owned(), 1)).collect()
+    };
+    let first = map(&["a"]);
+    let rest = [map(&["b", MORE]), map(&["c", "a"]), map(&["d"])];
+    let read = Cell::new(0);
+    let maps = || std::iter::once(&first).chain(rest.iter().inspect(|_| read.set(read.get() + 1)));
+    assert_eq!(kept_key("a", 1, maps()), "a");
+    assert_eq!(read.get(), 0);
+    assert_eq!(kept_key("c", 1, maps()), "c");
+    assert_eq!(read.get(), 2);
+
+    // A new key is kept while fewer than the cap are held, `more` aside.
+    assert_eq!(kept_key("e", 5, maps()), "e");
+    assert_eq!(kept_key("e", 4, maps()), MORE);
+    assert_eq!(kept_key::<u64>("e", 4, std::iter::empty()), "e");
 }

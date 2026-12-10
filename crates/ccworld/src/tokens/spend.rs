@@ -7,7 +7,7 @@
 //!
 //! Must not know: how transcripts are read, the file format, pixels.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Counts, History, Reply, SessionHistory, add_counts};
 use crate::claude::transcript::marks::Starter;
@@ -177,7 +177,7 @@ impl History {
         let requests = u64::from(!reply.top_up);
         let hour = reply.ts_ms / 1000 / 3600 * 3600;
         let held = self.sessions.entry(session.to_owned()).or_default();
-        let key = helper.map(|h| kept_key(held, &h.key, MAX_HELPERS, |s| &s.helpers));
+        let key = helper.map(|h| session_key(held, hour, &h.key, MAX_HELPERS, |s| &s.helpers));
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
         spend.started_by[starter.index()].add(&Use {
             requests,
@@ -223,7 +223,7 @@ impl History {
             known
         });
         let hour = call.ts_ms / 1000 / 3600 * 3600;
-        let name = kept_key(held, &call.name, MAX_TOOLS, |s| &s.tools);
+        let name = session_key(held, hour, &call.name, MAX_TOOLS, |s| &s.tools);
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
         spend.repeat_reads += u64::from(repeat);
         spend.tools.entry(name).or_default().calls += 1;
@@ -240,7 +240,7 @@ impl History {
         };
         let hour = result.ts_ms / 1000 / 3600 * 3600;
         let held = self.sessions.entry(session.to_owned()).or_default();
-        let name = kept_key(held, name, MAX_TOOLS, |s| &s.tools);
+        let name = session_key(held, hour, name, MAX_TOOLS, |s| &s.tools);
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
         spend.tools.entry(name).or_default().add(&used);
     }
@@ -248,22 +248,38 @@ impl History {
 
 /// The key `key` is kept under in `held`, whose spend `of` maps by key: itself if a bucket
 /// of the session holds it already or fewer than `cap` keys, [`MORE`] aside, are held;
-/// otherwise [`MORE`].
-fn kept_key<V>(
+/// otherwise [`MORE`]. The bucket of `hour` is looked in first, since a helper's or a tool's
+/// replies mostly follow one another within the hour.
+fn session_key<V>(
     held: &SessionHistory,
+    hour: u64,
     key: &str,
     cap: usize,
     of: impl Fn(&Spend) -> &BTreeMap<String, V>,
 ) -> String {
-    let details = || held.hour_detail.values().chain(held.day_detail.values());
-    let known = details().any(|d| of(&d.spend).contains_key(key));
-    let mut keys: Vec<&String> = details()
-        .flat_map(|d| of(&d.spend).keys())
-        .filter(|k| *k != MORE)
-        .collect();
-    keys.sort_unstable();
-    keys.dedup();
-    if known || keys.len() < cap {
+    let current = held.hour_detail.get(&hour).into_iter();
+    let all = current
+        .chain(held.hour_detail.values())
+        .chain(held.day_detail.values());
+    kept_key(key, cap, all.map(|d| of(&d.spend)))
+}
+
+/// The key `key` is kept under, given the maps of a session's buckets: itself if one of them
+/// holds it or fewer than `cap` keys, [`MORE`] aside, are held between them; otherwise
+/// [`MORE`]. The maps after the first that holds `key` are not read.
+fn kept_key<'a, V: 'a>(
+    key: &str,
+    cap: usize,
+    maps: impl Iterator<Item = &'a BTreeMap<String, V>>,
+) -> String {
+    let mut held = BTreeSet::new();
+    for map in maps {
+        if map.contains_key(key) {
+            return key.to_owned();
+        }
+        held.extend(map.keys().filter(|k| *k != MORE));
+    }
+    if held.len() < cap {
         key.to_owned()
     } else {
         MORE.to_owned()
