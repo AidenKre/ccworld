@@ -13,7 +13,8 @@ use ccworld_term::Rgb;
 use super::super::canvas::Canvas;
 use super::super::geo::{LandMask, View};
 use super::super::scene::paint_solid_statics;
-use super::dory_box;
+use super::sprite::glow_reach;
+use super::{dory_box, dory_size};
 
 /// Pixels in one word of a row.
 const BITS: i32 = 64;
@@ -130,10 +131,15 @@ fn reach_rows(view: &View) -> Range<i32> {
 
 /// Whether a dory at `at` (as `paint_dory` places it) with `room` pixels round its box across
 /// and down is on open water of `water`: its plank on a sea row however far it moves within
-/// the room, and nothing of the picture under it.
+/// the room, nothing of the picture under it, and its lantern's glow, which reaches past the
+/// bow, inside the picture's sides as well.
 pub(super) fn clear(view: &View, water: &Water, at: (i32, i32), room: (i32, i32)) -> bool {
     let (x0, y0, x1, y1) = dory_box(view, at);
-    view.on_sea_row(at.1 - room.1)
+    // The bow, and so the glow, may point either way.
+    let glow = glow_reach(dory_size(view));
+    x0 - room.0 - glow >= 0
+        && x1 + room.0 + glow < view.w
+        && view.on_sea_row(at.1 - room.1)
         && view.on_sea_row(at.1 + room.1)
         && !water.covered((x0 - room.0, y0 - room.1, x1 + room.0, y1 + room.1))
 }

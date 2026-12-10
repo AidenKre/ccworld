@@ -8,9 +8,10 @@ use ccworld_term::Rgb;
 use super::super::canvas::Canvas;
 use super::super::geo::{LandMask, View};
 use super::super::scene::paint_solid_statics;
-use super::dory_box;
 use super::plan::drift_room;
+use super::sprite::glow_reach;
 use super::water::{Water, clear};
+use super::{dory_box, dory_size};
 
 /// The water of `view`, read once per view on this thread: tests ask for it thousands of times.
 pub(super) fn water(view: &View) -> Rc<Water> {
@@ -60,10 +61,12 @@ fn columns_off_the_picture_count_as_covered() {
     let room = (1, 1);
     let (x0, _, x1, _) = dory_box(&view, (0, y));
     let long = x1 - x0 + 1;
-    assert!(clear(&view, &open, (room.0, y), room));
-    assert!(!clear(&view, &open, (room.0 - 1, y), room));
-    assert!(clear(&view, &open, (view.w - long - room.0, y), room));
-    assert!(!clear(&view, &open, (view.w - long - room.0 + 1, y), room));
+    // The lantern's glow reaches past the box as well, on whichever side the bow points.
+    let side = room.0 + glow_reach(dory_size(&view));
+    assert!(clear(&view, &open, (side, y), room));
+    assert!(!clear(&view, &open, (side - 1, y), room));
+    assert!(clear(&view, &open, (view.w - long - side, y), room));
+    assert!(!clear(&view, &open, (view.w - long - side + 1, y), room));
 }
 
 #[test]
@@ -72,12 +75,13 @@ fn the_kept_rows_answer_every_box_a_dory_on_the_sea_asks_about() {
         let view = View::new(k);
         let cover = picture_cover(&view);
         let water = Water::for_view(&view);
+        let glow = glow_reach(dory_size(&view));
         for room in [drift_room(&view), (drift_room(&view).0 + 2, 2)] {
             for y in (0..view.h).step_by(2) {
                 for x in (-20..view.w + 20).step_by(5) {
                     let (x0, y0, x1, y1) = dory_box(&view, (x, y));
                     let b = (x0 - room.0, y0 - room.1, x1 + room.0, y1 + room.1);
-                    let inside = b.0 >= 0 && b.2 < view.w && b.1 >= 0 && b.3 < view.h;
+                    let inside = b.0 - glow >= 0 && b.2 + glow < view.w && b.1 >= 0 && b.3 < view.h;
                     let on = inside
                         && (b.1..=b.3).all(|py| {
                             (b.0..=b.2).all(|px| {
