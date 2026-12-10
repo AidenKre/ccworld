@@ -1,0 +1,124 @@
+//! The profile report: what the stored run files add up to, set against the budgets of
+//! CONSTRAINTS.md (docs/decisions/0093). It reads the run files the sampler wrote and
+//! changes nothing.
+//!
+//! Must not know: the command line, the terminal, or how a run is sampled.
+
+mod clear;
+mod figures;
+mod read;
+mod render;
+mod rows;
+
+use std::path::Path;
+
+pub use clear::{Doomed, doomed, remove};
+use figures::{Acc, Stats};
+use read::Run;
+pub use render::{json, text};
+pub use rows::{Row, Verdict};
+
+use super::files;
+
+/// Which stored runs a report covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Select {
+    /// Every run there is.
+    All,
+    /// The newest this many.
+    Last(u32),
+    /// Runs that began within this many seconds before now.
+    Since(u64),
+}
+
+/// What the stored runs add up to.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Report {
+    /// Runs read, those with no samples excluded.
+    pub runs: u64,
+    /// Runs chosen but left out for having no samples, or not being readable.
+    pub skipped: u64,
+    /// Everything together.
+    pub all: Stats,
+    /// By ships on the map: 0, 1 to 3, 4 to 8, 9 or more.
+    pub buckets: [Stats; 4],
+    /// Idle, then busy (at least one ship working).
+    pub states: [Stats; 2],
+    /// The worst 99th percentile of frame time of any run, in microseconds: the percentiles
+    /// of separate runs cannot be merged, but the pooled one cannot be above the highest.
+    pub frame_p99_us: Option<u64>,
+}
+
+/// The names of the ship-count rows.
+pub const BUCKETS: [&str; 4] = ["0 ships", "1-3 ships", "4-8 ships", "9+ ships"];
+/// The names of the idle and busy rows.
+pub const STATES: [&str; 2] = ["idle", "busy (a ship working)"];
+
+/// The ship-count row of a map with `ships` ships.
+fn bucket_of(ships: u64) -> usize {
+    match ships {
+        0 => 0,
+        1..=3 => 1,
+        4..=8 => 2,
+        _ => 3,
+    }
+}
+
+/// The start time a run file's name carries.
+fn start_of(path: &Path) -> Option<u64> {
+    let name = path.file_name()?.to_str()?;
+    name.strip_prefix("run-")?
+        .strip_suffix(".jsonl")?
+        .parse()
+        .ok()
+}
+
+/// The run files `select` picks from `dir`, oldest first; `now_s` is seconds since the epoch.
+fn chosen(dir: &Path, select: Select, now_s: u64) -> Vec<std::path::PathBuf> {
+    let all = files::list(dir);
+    match select {
+        Select::All => all,
+        Select::Last(n) => {
+            let keep = all.len().saturating_sub(n as usize);
+            all.into_iter().skip(keep).collect()
+        }
+        Select::Since(secs) => {
+            let from = now_s.saturating_sub(secs);
+            all.into_iter()
+                .filter(|p| start_of(p).is_some_and(|s| s >= from))
+                .collect()
+        }
+    }
+}
+
+/// Reads the runs `select` picks from `dir`. `None` when there are no run files to read
+/// at all among those picked.
+pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
+    let picked = chosen(dir, select, now_s);
+    if picked.is_empty() {
+        return None;
+    }
+    let loaded: Vec<Run> = picked.iter().filter_map(|p| read::load(p)).collect();
+    let skipped = (picked.len() - loaded.len()) as u64;
+    let mut all = Acc::default();
+    let mut buckets: [Acc; 4] = Default::default();
+    let mut states: [Acc; 2] = Default::default();
+    for run in &loaded {
+        for sample in &run.samples {
+            all.add(sample);
+            buckets[bucket_of(sample.ships)].add(sample);
+            states[usize::from(sample.working > 0)].add(sample);
+        }
+    }
+    Some(Report {
+        runs: loaded.len() as u64,
+        skipped,
+        all: all.stats(),
+        buckets: buckets.map(|a| a.stats()),
+        states: states.map(|a| a.stats()),
+        frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
+    })
+}
+
+#[cfg(test)]
+mod tests;

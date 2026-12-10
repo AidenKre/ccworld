@@ -109,6 +109,8 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
+        Command::ProfileReport { select, json } => profile_report::report(ctx, select, json),
+        Command::ProfileClear { yes } => profile_report::clear(ctx, yes),
         Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Tokens(window) => tokens_cmd::token_totals(ctx, window),
         Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
@@ -477,6 +479,7 @@ fn remove_all(dir: &Path) {
 mod debug_cmd;
 mod fleet_app;
 mod profile_cmd;
+mod profile_report;
 #[cfg(test)]
 mod tests;
 mod tokens_cmd;
