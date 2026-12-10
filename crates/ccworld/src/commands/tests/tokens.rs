@@ -100,9 +100,19 @@ fn save(w: &World, history: &History) {
         .unwrap();
 }
 
+/// A session's object as printed for a session saved with no detail: no requests or
+/// compactions counted, and its four totals under the `unknown` model.
 fn row(id: &str, name: &str, folder: &str, keeper: bool, t: [u64; 5]) -> String {
+    let models = if t[..4] == [0, 0, 0, 0] {
+        "{}".to_string()
+    } else {
+        format!(
+            r#"{{"unknown":{{"input":{},"cache_write":{},"cache_read":{},"output":{}}}}}"#,
+            t[0], t[1], t[2], t[3]
+        )
+    };
     format!(
-        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_output":{}}}"#,
+        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_output":{},"cold":0,"judged":0,"requests":0,"compactions":0,"models":{models}}}"#,
         t[0], t[1], t[2], t[3], t[4]
     )
 }

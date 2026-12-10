@@ -14,7 +14,7 @@ use crate::clock::{Offsets, system_date};
 use crate::paths::Paths;
 use crate::statusline::latest_usage;
 use crate::sys::ensure_private_dir;
-use crate::tokens::range::{Range, query, query_hours};
+use crate::tokens::range::{Range, details, details_hours, query, query_hours};
 use crate::tokens::{HOURLY_KEEP_S, History, OffsetAt};
 
 /// An hour, in seconds.
@@ -77,15 +77,18 @@ pub(super) fn token_totals(ctx: &mut Ctx, window: TokensWindow) -> u8 {
         Err(reason) => return fail(ctx, &format!("ccworld: {reason}")),
     };
     let live = BTreeSet::new();
-    let table = match (chosen.range, chosen.from_s) {
-        (Some(range), _) => query(&history, range, now_s, &live, &offset_at),
-        (None, from_s) => query_hours(
-            &history,
-            from_s.unwrap_or(0),
-            chosen.until_s,
-            &live,
-            &offset_at,
+    let (table, detail) = match (chosen.range, chosen.from_s) {
+        (Some(range), _) => (
+            query(&history, range, now_s, &live, &offset_at),
+            details(&history, range, now_s, &offset_at),
         ),
+        (None, from_s) => {
+            let from_s = from_s.unwrap_or(0);
+            (
+                query_hours(&history, from_s, chosen.until_s, &live, &offset_at),
+                details_hours(&history, from_s, chosen.until_s),
+            )
+        }
     };
     let saved_ms = tokens_file::stamp(&tokens_file::dir(&paths.state_dir)).map(|(_, _, ms)| ms);
     let age_ms = clock_ms.saturating_sub(saved_ms.unwrap_or(clock_ms));
@@ -95,7 +98,7 @@ pub(super) fn token_totals(ctx: &mut Ctx, window: TokensWindow) -> u8 {
         from_s: chosen.from_s,
         until_s: chosen.until_s,
     };
-    let printed = report::line(&window, &table, age_ms, history.backfill_done);
+    let printed = report::line(&window, &table, &detail, age_ms, history.backfill_done);
     say(ctx.stdout, &printed);
     0
 }

@@ -419,6 +419,7 @@ mod keeper;
 mod keeper_command;
 mod subcommands;
 mod tokens;
+mod tokens_detail;
 
 #[test]
 fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {

@@ -11,6 +11,8 @@
 use std::collections::BTreeSet;
 
 mod breakdown;
+mod detail;
+pub use detail::{details, details_hours};
 
 pub use breakdown::{Period, When, breakdown};
 

@@ -19,7 +19,7 @@ pattern for `usage --json`.
 days up to the saved `resets_at` of the seven-day plan window). It prints one line, exit 0:
 
 ```json
-{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","keeper":false,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_output":15}]}
+{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","keeper":false,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_output":15,"cold":1,"judged":4,"requests":5,"compactions":1,"models":{"claude-alpha":{"input":10,"cache_write":20,"cache_read":300,"output":40},"unknown":{"input":1,"cache_write":2,"cache_read":3,"output":5}}}]}
 ```
 
 - `window` names the window summed: `kind` (`range`, `since` or `plan_window`), `range` for a
@@ -37,7 +37,12 @@ days up to the saved `resets_at` of the seven-day plan window). It prints one li
   `name` (empty when unnamed), `folder` (the last component of the working directory, or
   empty), `keeper`, and `input`, `cache_write`, `cache_read`, `output` and `subagent_output`.
   Subagents' tokens are already inside their session's four totals; `subagent_output` is the
-  part of `output` they wrote.
+  part of `output` they wrote. Then `cold` and `judged` (cold requests and the requests that
+  could be judged, as record 0045 counts them), `requests` (replies counted, each once),
+  `compactions`, and `models`: an object of the four kinds by model name as the transcript
+  names it, whose parts add up to the four totals, with whatever no model accounts for under
+  `unknown` (left out when nothing is). How these are kept, and why older hours have none of
+  them, is record 0082.
 - With no history, no state directory or no usable `HOME` it prints `{}` and `ccworld: no
   token history is saved` on standard error, exit 0. A state or `tokens` directory open to
   other users prints `{}` and `ccworld: state directory is not private to you; token history
