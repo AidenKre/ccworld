@@ -35,6 +35,7 @@ mod motion_sheets;
 mod pins;
 mod raster;
 mod readme;
+mod resize;
 mod route;
 mod samples;
 mod scene;
@@ -45,10 +46,12 @@ mod sheet_sources;
 mod sheets;
 mod ship_looks;
 mod ship_sprite;
+mod sizes;
 mod sweep;
 #[cfg(test)]
 mod tests;
 mod things;
+mod tokens;
 mod voyage;
 
 use std::fmt::Write as _;

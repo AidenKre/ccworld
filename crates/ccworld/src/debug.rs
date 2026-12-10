@@ -5,6 +5,8 @@
 //! Must not know: what the app does. Callers hand over names and numbers, shortened with
 //! `redact` when they come from a person or a model.
 
+#[cfg(test)]
+pub(crate) mod capture;
 mod files;
 mod inspect;
 mod line;

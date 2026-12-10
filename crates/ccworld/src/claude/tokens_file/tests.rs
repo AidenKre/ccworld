@@ -262,6 +262,19 @@ fn the_lock_is_held_until_dropped_and_a_wait_gives_up() {
     assert!(lock(&d, uid(&tmp) + 1, 0).is_err());
 }
 
+/// A child forked by another test holds a copy of every descriptor until it execs, and the
+/// lock belongs to the open file description that copy shares (issue #271).
+#[test]
+fn dropping_the_lock_releases_it_while_a_copy_of_its_file_is_still_open() {
+    let tmp = TempDir::new("tokens-lock-copy");
+    let d = dir(tmp.path());
+    let first = lock(&d, uid(&tmp), 0).unwrap().unwrap();
+    let copy = first.file.try_clone().unwrap();
+    drop(first);
+    assert!(lock(&d, uid(&tmp), 0).unwrap().is_some());
+    drop(copy);
+}
+
 #[test]
 fn a_restart_mid_file_counts_nothing_twice() {
     let tmp = TempDir::new("tokens-restart");
@@ -365,4 +378,24 @@ fn a_huge_wait_is_clamped_instead_of_overflowing_the_deadline() {
     let tmp = TempDir::new("tokens-wait");
     let d = dir(tmp.path());
     assert!(lock(&d, uid(&tmp), u64::MAX).unwrap().is_some());
+}
+
+#[test]
+fn a_saved_history_is_read_without_the_lock_and_a_bad_one_is_left_alone() {
+    let tmp = TempDir::new("tf-saved");
+    let (dir, held) = locked(&tmp);
+    assert!(read_saved(&dir).is_none(), "no file yet");
+    let (history, ledger) = sample();
+    save(&held, &dir, &history, &ledger).unwrap();
+    // The lock is still held, as by a worker in the middle of a pass.
+    assert_eq!(read_saved(&dir), Some(history));
+    fs::write(dir.join(FILE), "{not json").unwrap();
+    assert!(read_saved(&dir).is_none());
+    assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "{not json");
+    assert!(!dir.read_dir().unwrap().any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("history.json.bad")
+    }));
 }

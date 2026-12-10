@@ -63,9 +63,10 @@ const STATE_DIR: &str = "CCWORLD_STATE_DIR";
 const INSTRUCTIONS: &str = "CLAUDE.md";
 
 /// The built-in keeper's skills, which a safe launch hands over with its instructions.
-const SKILLS: [&str; 2] = [
+const SKILLS: [&str; 3] = [
     ".claude/skills/brief/SKILL.md",
     ".claude/skills/relay/SKILL.md",
+    ".claude/skills/usage/SKILL.md",
 ];
 
 /// The most bytes of one such file: it travels as an argument of the launch.
@@ -175,7 +176,7 @@ impl Keeper<'_> {
             .ok_or_else(|| refuse("the keeper's command is empty".to_string()))?;
         // The built-in directory is the profile's whenever no `dir` is set, and holds the
         // built-in keeper's files once that has run: a command is not to run in it.
-        if directory == builtin_profile(self.paths).directory {
+        if same_directory(directory, &builtin_profile(self.paths).directory) {
             return Err(refuse(
                 "the keeper's directory is ccworld's own: set \"dir\" in the settings".to_string(),
             ));
@@ -367,4 +368,14 @@ fn uuid_v4(high: u64, low: u64) -> String {
         low >> 48,
         low & 0xffff_ffff_ffff
     )
+}
+
+/// Whether `a` and `b` are the same directory: the same path, or two spellings of one place on
+/// disk (a symlink, or a `..`). Two that cannot both be resolved are the same only as written.
+fn same_directory(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
 }

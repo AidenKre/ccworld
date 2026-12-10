@@ -52,6 +52,7 @@ impl Home {
             uid: self.uid,
             lock_wait_ms: 0,
             save_every_ms,
+            backfill: true,
         }
     }
 
@@ -295,4 +296,28 @@ fn a_flush_drops_what_is_held_when_another_writer_has_saved() {
     a.flush(&settings, LATE).unwrap();
     b.flush(&settings, LATE).unwrap();
     drop(held);
+}
+
+#[test]
+fn a_pass_that_may_not_backfill_reads_nothing_until_the_first_reading_is_made() {
+    let h = home("pass-no-backfill");
+    let file = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let hasty = Settings {
+        backfill: false,
+        ..h.settings(0)
+    };
+    let mut c = fresh();
+    let pass = c.run(&hasty, &big(), LATE, &|_| Some(0), &|| 0).unwrap();
+    assert_eq!(pass.progress, Some(Progress::Reading { done: 0, found: 1 }));
+    assert!(c.history().sessions.is_empty());
+    assert!(!h.tokens_dir().join("history.json").exists());
+
+    // Once a worker has read everything, the same settings keep the history up to date.
+    let mut worker = fresh();
+    h.run(&mut worker, &big(), LATE).unwrap();
+    append(&file, &text(&[line("m2", 6)]));
+    let mut hook = fresh();
+    let pass = hook.run(&hasty, &big(), LATE, &|_| Some(0), &|| 0).unwrap();
+    assert_eq!(pass.progress, Some(Progress::Ready));
+    assert_eq!(sum(&hook, "s1").counts.output, 5 + 6);
 }

@@ -1,7 +1,8 @@
 # 0012. Mutation shards scale with the change, and each mutant builds incrementally at opt-level 1
 
 Date: 2026-12-03
-Status: accepted; supersedes the fixed shard count of 0010
+Status: accepted; supersedes the fixed shard count of 0010; its 60 mutants a shard and 16 shards
+superseded by 0067
 
 ## Context
 

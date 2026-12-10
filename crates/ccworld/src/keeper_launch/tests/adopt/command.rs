@@ -354,6 +354,27 @@ fn a_command_without_a_dir_of_its_own_is_refused_whether_or_not_the_built_in_one
 }
 
 #[test]
+fn a_symlink_or_a_dotdot_spelling_of_ccworlds_own_directory_is_refused_too() {
+    let w = World::new();
+    let program = w.script("owner/start", RECORDER);
+    let out = w.tmp.path().join("out");
+    let builtin = w.tmp.path().join("home/.config/ccworld/keeper");
+    fs::create_dir_all(&builtin).unwrap();
+    let link = w.tmp.path().join("agent-link");
+    std::os::unix::fs::symlink(&builtin, &link).unwrap();
+    let dotdot = builtin.join("..").join("keeper");
+    let want = "the keeper's directory is ccworld's own: set \"dir\" in the settings";
+    for (how, spelling) in [("symlink", link), ("dotdot", dotdot)] {
+        let mut profile = w.running(&[&text(&program), &text(&out)]);
+        profile.directory = spelling;
+        let words = w.press(&profile, &Ok(Outcome::Focused)).answer.unwrap_err();
+        assert_eq!(words.to_string(), want, "{how}");
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!out.exists(), "the command was not run");
+}
+
+#[test]
 fn a_command_in_a_directory_that_does_not_exist_is_refused_naming_it() {
     let w = World::new();
     let program = w.script("owner/start", RECORDER);

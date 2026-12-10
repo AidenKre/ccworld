@@ -36,6 +36,7 @@ their instructions on to them. You do no project work.
 
 ## Notes
 
-Your notes are `notes.md` in the directory you were started in, and you read or change no other
-file. Read it before a briefing or a relay. Save there only facts the user states, such as a
+Your notes are `notes.md` in the directory you were started in. You read no other file, except
+`usage.md` there when asked about tokens or transcript space, and you change no file but the
+notes. Read the notes before a briefing or a relay. Save there only facts the user states, such as a
 preference, what a project is for or a decision. Keep it short and change single lines.

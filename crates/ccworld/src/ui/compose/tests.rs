@@ -8,16 +8,16 @@ use crate::ui::labels::{TextGrid, place_labels};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 
 mod berthless;
+mod fill;
 mod gap;
 mod ice;
 mod lighthouse;
 mod overlap;
+mod resize;
 mod size;
 mod spacing;
 
 const NOW_MS: u64 = 1_700_006_400_000;
-const SCALE: Caps = Caps { text_scale: true };
-const NONE: Caps = Caps { text_scale: false };
 /// The animation clock of most frames here: by then the ships `warmed` saw lie in their slots.
 const T0: u64 = 6_000;
 /// The frames `warmed` composes before `T0`: three routes a call, so nine ships set off.
@@ -94,14 +94,13 @@ fn warmed(v: &FleetView) -> Composer {
             },
             136,
             40,
-            NONE,
         );
     }
     c
 }
 
-fn draw(v: &FleetView, selected: Option<&str>, size: (u16, u16), caps: Caps) -> Frame {
-    warmed(v).compose(&input(v, selected), size.0, size.1, caps)
+fn draw(v: &FleetView, selected: Option<&str>, size: (u16, u16)) -> Frame {
+    warmed(v).compose(&input(v, selected), size.0, size.1)
 }
 
 /// The chars of a row, wide chars once.
@@ -175,21 +174,21 @@ fn label_cells(
 }
 
 #[test]
-fn fit_picks_fine_only_with_room_and_text_scaling() {
-    assert_eq!(fit(272, 80, SCALE), Fit::Fine);
-    assert_eq!(fit(272, 80, NONE), Fit::Coarse);
-    assert_eq!(fit(271, 80, SCALE), Fit::Coarse);
-    assert_eq!(fit(272, 79, SCALE), Fit::Coarse);
-    assert_eq!(fit(136, 40, SCALE), Fit::Coarse);
-    assert_eq!(fit(135, 40, SCALE), Fit::TooSmall);
-    assert_eq!(fit(136, 39, SCALE), Fit::TooSmall);
+fn fit_holds_the_picture_in_any_window_of_136_x_40_or_more() {
+    assert_eq!(fit(272, 80), Fit::Fits);
+    assert_eq!(fit(137, 41), Fit::Fits);
+    assert_eq!(fit(271, 80), Fit::Fits);
+    assert_eq!(fit(272, 79), Fit::Fits);
+    assert_eq!(fit(136, 40), Fit::Fits);
+    assert_eq!(fit(135, 40), Fit::TooSmall);
+    assert_eq!(fit(136, 39), Fit::TooSmall);
 }
 
 #[test]
 fn too_small_is_black_with_one_centred_message() {
     let v = two();
     let mut c = Composer::new();
-    let f = c.compose(&input(&v, None), 100, 21, SCALE);
+    let f = c.compose(&input(&v, None), 100, 21);
     let msg = "window too small: need 136 x 40, have 100 x 21";
     assert_eq!(
         text(&f, 10),
@@ -201,23 +200,23 @@ fn too_small_is_black_with_one_centred_message() {
     let black = |c: u16, r: u16| matches!(f.get(c, r), Some(Cell::Glyph { style, .. }) if style.bg == Rgb::new(0, 0, 0));
     assert!(black(0, 0) && black(50, 10) && black(99, 20));
     assert_eq!(c.positions(), []);
-    let narrow = draw(&v, None, (20, 3), SCALE);
+    let narrow = draw(&v, None, (20, 3));
     assert!(text(&narrow, 1).starts_with("window too small"));
 }
 
 #[test]
 fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     let v = two();
-    let f = draw(&v, Some("s1"), (150, 45), NONE);
+    let f = draw(&v, Some("s1"), (136, 40));
     let (placed, drawn) = reference(&mut Harbour::default(), &v, 1);
     assert_eq!(placed.len(), 2);
-    assert!(text(&f, 2).contains("2 sessions"), "{}", text(&f, 2));
-    assert!(text(&f, 1).trim().is_empty() && text(&f, 0).trim().is_empty());
+    assert!(text(&f, 0).contains("2 sessions"), "{}", text(&f, 0));
+    assert!(text(&f, 39).contains("╰") && text(&f, 39).contains("╯"));
     let cells = label_cells(&v, &placed, &drawn, 1, None);
     for (p, (col, row)) in placed.iter().zip(cells) {
         let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS, &utc));
-        let got: String = (7 + col..7 + col + 40)
-            .filter_map(|c| match f.get(c, 2 + row) {
+        let got: String = (col..col + 40)
+            .filter_map(|c| match f.get(c, row) {
                 Some(Cell::Glyph { ch, .. }) => Some(ch),
                 _ => None,
             })
@@ -230,13 +229,10 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
         u16::try_from(d.x0 / 2 - 1).unwrap_or(0),
         u16::try_from(d.top / 4).unwrap_or(0),
     );
-    assert!(matches!(
-        f.get(7 + c0, 2 + r0),
-        Some(Cell::Glyph { ch: '┌', .. })
-    ));
-    let other = draw(&v, Some("s2"), (150, 45), NONE);
+    assert!(matches!(f.get(c0, r0), Some(Cell::Glyph { ch: '┌', .. })));
+    let other = draw(&v, Some("s2"), (136, 40));
     assert!(!matches!(
-        other.get(7 + c0, 2 + r0),
+        other.get(c0, r0),
         Some(Cell::Glyph { ch: '┌', .. })
     ));
 }
@@ -315,7 +311,7 @@ fn shown(cell: Option<Cell>) -> Option<[Rgb; 8]> {
 
 #[test]
 fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
-    let f = draw(&view(Vec::new()), None, (136, 40), NONE);
+    let f = draw(&view(Vec::new()), None, (136, 40));
     assert!(shows_picture(&f, &[], None));
 }
 
@@ -332,12 +328,12 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
         t_ms: T0 - 1_000,
         ..input(&settled, None)
     };
-    c.compose(&earlier, 136, 40, NONE);
+    c.compose(&earlier, 136, 40);
     reference(&mut harbour, &settled, 1);
     // The ninth blocked ship comes first in the list but the pier is full.
     ships.insert(0, session("s0", "n0", blocked(99)));
     let v = view(ships);
-    let f = c.compose(&input(&v, Some("s8")), 136, 40, NONE);
+    let f = c.compose(&input(&v, Some("s8")), 136, 40);
     let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
     assert_eq!(ids, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
     let (placed, drawn) = reference(&mut harbour, &v, 1);
@@ -366,28 +362,29 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
 }
 
 #[test]
-fn fine_frames_scale_the_label_chars() {
+fn a_big_frame_draws_its_labels_at_scale_one() {
     let v = two();
-    let f = draw(&v, None, (272, 80), SCALE);
-    let (placed, drawn) = reference(&mut Harbour::default(), &v, 2);
-    let (col, row) = label_cells(&v, &placed, &drawn, 2, None)[0];
-    let first = plain(&ship_label(&v.ships[placed[0].ship_idx], NOW_MS, &utc))
-        .chars()
-        .next();
-    let Some(Cell::Scaled { ch, scale, .. }) = f.get(col * 2, row * 2) else {
-        panic!("not a scaled cell: {:?}", f.get(col * 2, row * 2));
-    };
-    assert_eq!((Some(ch), scale), (first, 2));
-    assert_eq!(f.cols(), 272);
+    let f = draw(&v, None, (272, 80));
+    assert_eq!((f.cols(), f.rows()), (272, 80));
+    let scaled = (0..80).flat_map(|r| (0..272).map(move |c| (c, r)));
+    assert!(
+        scaled
+            .clone()
+            .all(|(c, r)| !matches!(f.get(c, r), Some(Cell::Scaled { .. })))
+    );
+    let said = |name: &str| (0..80).any(|r| text(&f, r).contains(name));
+    assert!(said(&v.ships[0].name) && said(&v.ships[1].name));
 }
 
 #[test]
-fn fine_frames_are_centred_in_a_larger_window() {
+fn a_larger_window_is_filled_to_its_last_row_and_column() {
     let v = two();
-    let f = draw(&v, None, (280, 84), SCALE);
-    assert_eq!(text(&f, 1).trim(), "");
-    let g = draw(&v, None, (272, 80), SCALE);
-    assert_eq!(f.get(4 + 100, 2 + 40), g.get(100, 40));
+    let f = draw(&v, None, (280, 84));
+    assert!(text(&f, 0).contains("2 sessions"), "{}", text(&f, 0));
+    let last = text(&f, 83);
+    assert!(last.starts_with('╰') && last.ends_with('╯'), "{last}");
+    assert_eq!(last.chars().count(), 280);
+    assert!(text(&f, 81).starts_with('╭') && text(&f, 81).ends_with('╮'));
 }
 
 #[test]
@@ -395,29 +392,29 @@ fn positions_list_each_ship_once_and_composing_twice_agrees() {
     let v = two();
     let i = input(&v, Some("s1"));
     let mut c = warmed(&v);
-    let a = c.compose(&i, 136, 40, NONE);
+    let a = c.compose(&i, 136, 40);
     let ids: Vec<String> = c.positions().iter().map(|p| p.0.clone()).collect();
     assert_eq!(ids, ["s1", "s2"]);
     assert!(c.positions().iter().all(|p| p.1 > 0 && p.2 > 0));
-    assert_eq!(a, c.compose(&i, 136, 40, NONE));
-    assert_eq!(a, draw(&v, Some("s1"), (136, 40), NONE));
+    assert_eq!(a, c.compose(&i, 136, 40));
+    assert_eq!(a, draw(&v, Some("s1"), (136, 40)));
 }
 
 #[test]
 fn the_plan_limit_turns_the_alarm_on() {
     let mut v = two();
-    let calm = draw(&v, None, (136, 40), NONE);
+    let calm = draw(&v, None, (136, 40));
     v.plan_limit = Some(PlanLimit {
         window: "5h".into(),
         resets_at_s: 1_700_010_000,
     });
-    assert_ne!(calm, draw(&v, None, (136, 40), NONE));
+    assert_ne!(calm, draw(&v, None, (136, 40)));
 }
 
 #[test]
 fn no_control_char_reaches_the_frame_even_for_a_wide_name() {
     let v = view(vec![session("s1", "日本語日本語", Activity::Working)]);
-    let f = draw(&v, Some("s1"), (136, 40), NONE);
+    let f = draw(&v, Some("s1"), (136, 40));
     for row in 0..40 {
         assert!(!text(&f, row).contains('\0'), "row {row}");
     }
@@ -430,7 +427,7 @@ fn notices_the_panel_and_the_rename_prompt_reach_the_frame() {
     let notes = vec!["api needs you".to_string()];
     let mut i = input(&v, Some("s2"));
     i.notices = &notes;
-    let f = warmed(&v).compose(&i, 136, 40, NONE);
+    let f = warmed(&v).compose(&i, 136, 40);
     assert!(text(&f, 0).contains("api needs you"), "{}", text(&f, 0));
     assert!(text(&f, 37).contains("web"), "{}", text(&f, 37));
     assert!(
@@ -438,13 +435,13 @@ fn notices_the_panel_and_the_rename_prompt_reach_the_frame() {
         "{}",
         text(&f, 38)
     );
-    let idle = draw(&v, None, (136, 40), NONE);
+    let idle = draw(&v, None, (136, 40));
     assert!(text(&idle, 37).contains("ccworld"));
     assert!(!text(&idle, 0).contains("needs you"));
     let mut r = RenameState::new("s2", "web");
     r.buffer.push('x');
     i.rename = Some(&r);
-    let f = warmed(&v).compose(&i, 136, 40, NONE);
+    let f = warmed(&v).compose(&i, 136, 40);
     assert!(
         text(&f, 38).contains("rename web: webx"),
         "{}",
@@ -467,12 +464,12 @@ fn tone_colours_and_the_scene_cache() {
     for (t, (r, g, b)) in expect {
         assert_eq!(tone_rgb(t), Rgb::new(r, g, b));
     }
-    let mut scenes = Vec::new();
-    scene_for(&mut scenes, 1);
-    scene_for(&mut scenes, 2);
-    scene_for(&mut scenes, 1);
-    assert_eq!(scenes.len(), 2);
-    assert_eq!(scene_for(&mut scenes, 2).view().k, 2);
+    let mut held = None;
+    assert_eq!(scene_for(&mut held, (204, 60)).view().w, 408);
+    let first: *const Scene = scene_for(&mut held, (204, 60));
+    assert!(std::ptr::eq(first, scene_for(&mut held, (204, 60))));
+    assert_eq!(scene_for(&mut held, (136, 40)).view().w, 272);
+    assert_eq!(held.as_ref().map(|h| h.0), Some((136, 40)));
 }
 
 #[test]
@@ -483,15 +480,15 @@ fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
         ..input(v, None)
     };
     let calm = two();
-    c.compose(&at(&calm, 0), 136, 40, NONE);
+    c.compose(&at(&calm, 0), 136, 40);
     assert_eq!(c.harbour.fx.len(), 2);
     let err = Activity::Error {
         message: "x".into(),
         since_ms: NOW_MS,
     };
     let v = view(vec![session("s2", "web", err)]);
-    c.compose(&at(&v, 1_000), 136, 40, NONE);
-    c.compose(&at(&v, 1_400), 136, 40, NONE);
+    c.compose(&at(&v, 1_000), 136, 40);
+    c.compose(&at(&v, 1_400), 136, 40);
     assert_eq!(c.harbour.fx.len(), 1);
     let fx = c.harbour.fx.ship_fx(&v.ships[0], &v, 1_400);
     assert_eq!(fx.error_ms, Some(400));

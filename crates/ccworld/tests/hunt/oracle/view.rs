@@ -16,7 +16,7 @@ impl Oracle {
     /// The sessions as the model must have them, with what the screen may show while it
     /// catches up; `None` when the run cannot say.
     pub(crate) fn known(&self) -> Option<Vec<Known>> {
-        let reads = fit(self.size.0, self.size.1, self.caps) == Fit::Coarse;
+        let reads = fit(self.size.0, self.size.1) == Fit::Fits;
         if self.lost.is_some() || !reads || self.covered() {
             return None;
         }

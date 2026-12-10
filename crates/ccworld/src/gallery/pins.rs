@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 40] {
+fn specs() -> [Spec; 48] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -60,6 +60,10 @@ fn specs() -> [Spec; 40] {
         spec!("hud-events", false, false),
         spec!("panel-rename", false, false),
         spec!("settings-screen", false, true),
+        spec!("tokens-table", false, true),
+        spec!("tokens-empty", false, true),
+        spec!("tokens-reading", false, true),
+        spec!("tokens-hours", false, true),
         spec!("ship-motion", true, true),
         spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
         spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
@@ -92,6 +96,10 @@ fn specs() -> [Spec; 40] {
         spec!("dories", true, false),
         spec!("catch-levels", true, false),
         spec!("harbour-everything", false, false),
+        spec!("window-137x43", false, false),
+        spec!("window-272x80", false, false),
+        spec!("resize-snap", false, false),
+        spec!("window-sizes", false, false),
     ]
 }
 
@@ -257,6 +265,10 @@ entry_tests! {
     hud_events: "hud-events",
     panel_rename: "panel-rename",
     settings_screen: "settings-screen",
+    tokens_table: "tokens-table",
+    tokens_empty: "tokens-empty",
+    tokens_reading: "tokens-reading",
+    tokens_hours: "tokens-hours",
     ship_motion: "ship-motion",
     spotlight_beam: "spotlight-beam",
     snowfall: "snowfall",
@@ -281,6 +293,10 @@ entry_tests! {
     dories: "dories",
     catch_levels: "catch-levels",
     harbour_everything: "harbour-everything",
+    window_137x43: "window-137x43",
+    window_272x80: "window-272x80",
+    resize_snap: "resize-snap",
+    window_sizes: "window-sizes",
 }
 
 #[test]

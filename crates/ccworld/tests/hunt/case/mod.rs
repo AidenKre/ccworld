@@ -157,8 +157,7 @@ impl Case {
             clock: Rc::clone(&clock),
         };
         let (sources, app, term, watch) = boot::world(&paths, &shared, caps, SIZE, start());
-        let mut oracle = Oracle::new(SIZE);
-        oracle.set_caps(caps);
+        let oracle = Oracle::new(SIZE);
         let case = Case {
             tmp,
             paths,

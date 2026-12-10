@@ -2,8 +2,6 @@
 //!
 //! Must not know: files, terminals.
 
-use ccworld_term::Caps;
-
 use super::compose::session;
 use super::voyage::{CELL, COLS, NOW_MS, ROWS, WARM_MS, fleet_view, warmed};
 use super::{Entry, RgbFrame, raster};
@@ -61,7 +59,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             pressed is named at the top of the screen.",
         check: &[
             "l and h keep to one row, and l goes round from its east end to its west end",
-            "the lighthouse is a stop in the second row",
+            "the corners never go to the lighthouse: it is no stop of the walk",
             "j and k go one row down or up, to the ship nearest the column the run began in",
             "k then j, and j then k, always come back to the ship they started on, also when the row above or below has no ship in that column",
             "three k and then three j visit the same three cells in the reverse order, the going round from the first row to the last included",
@@ -82,10 +80,8 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
     let mut t_ms = WARM_MS;
     for step in 0..=KEYS.len() {
         let key = step.checked_sub(1).map(|i| KEYS[i]);
-        if let Some((_, dir)) = key
-            && let Some(lamp) = composer.lighthouse()
-        {
-            selection.walk(dir, composer.berths(), composer.unberthed(), lamp);
+        if let Some((_, dir)) = key {
+            selection.step_dir(dir, composer.berths(), composer.unberthed());
         }
         let notices: Vec<String> = key
             .map(|k| format!("pressed {}", k.0))
@@ -103,7 +99,7 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
                 t_ms,
                 sea_ice: SeaIce::Auto,
             };
-            let frame = composer.compose(&input, COLS, ROWS, Caps::default());
+            let frame = composer.compose(&input, COLS, ROWS);
             each(&selection, raster(&frame, CELL.0, CELL.1));
             t_ms += 200;
         }
@@ -127,17 +123,14 @@ mod tests {
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
         assert_eq!(held.len(), 68);
-        // Before any key, then k and j: up to the lighthouse and back to p2, though p2 and the
-        // lighthouse stand in different columns.
-        assert_eq!(chosen[..3], ["p2", "lighthouse", "p2"]);
+        // Before any key, then k and j: up to p1 and back to p2.
+        assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
         // j to the fishing row, k back, l along the row, then k and j: p4 to p1 and back.
         assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
-        // h goes back along the row; j, j round to the lighthouse.
-        assert_eq!(chosen[8..11], ["p2", "w3", "lighthouse"]);
-        // Three k and three j retrace the same three cells.
-        assert_eq!(
-            chosen[11..],
-            ["w3", "p2", "lighthouse", "p2", "w3", "lighthouse"]
-        );
+        // h goes back along the row; j, j round from the fishing row to the first.
+        assert_eq!(chosen[8..11], ["p2", "w3", "p1"]);
+        // Three k and three j retrace the same three cells, the lighthouse never among them.
+        assert_eq!(chosen[11..], ["w3", "p2", "p1", "p2", "w3", "p1"]);
+        assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }

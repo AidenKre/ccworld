@@ -1,10 +1,11 @@
-//! The gallery entries for the lighthouse: picking and pressing it (the selection moves from a
-//! ship on to it, it is pressed, the ring leaves the lamp and the status line says what
-//! happened), and the keeper's session shown by it rather than as a ship.
+//! The gallery entries for the lighthouse: picking and pressing it (`o` moves the selection from
+//! a ship on to it, Enter opens the keeper, the ring leaves the lamp and the status line says
+//! what happened, `o` again goes back to the ship), and the keeper's session shown by it rather
+//! than as a ship.
 //!
 //! Must not know: how the frame is drawn, or how the keeper is opened.
 
-use ccworld_term::{Caps, Frame, Outcome};
+use ccworld_term::{Frame, Outcome};
 
 use super::compose::{CELL, COLS, FPS, NOW_MS, ROWS, WARM_MS, fleet, session, warmed};
 use super::{Entry, RgbFrame, raster};
@@ -13,14 +14,16 @@ use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
-/// The frame at which the selection goes from a ship to the lighthouse.
+/// The frame at which `o` sends the selection from a ship to the lighthouse.
 const SELECT: u64 = 6;
-/// The frame at which the lighthouse is pressed.
+/// The frame at which Enter, on the lighthouse, opens the keeper.
 const PRESS: u64 = 14;
 /// The frame at which the answer arrives and its line shows.
 const ANSWER: u64 = PRESS + 2;
+/// The frame at which `o` again sends the selection back to the ship.
+const BACK: u64 = PRESS + 10;
 /// Frames in all.
-const FRAMES: u64 = PRESS + 12;
+const FRAMES: u64 = BACK + 4;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -28,13 +31,16 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry {
             name: "lighthouse-press",
             title: "Lighthouse press",
-            what_it_shows: "The whole screen at the coarse size while the selection goes from a \
-            ship to the lighthouse, the lighthouse is pressed and the keeper's tab is opened.",
+            what_it_shows: "The whole screen at the coarse size while o selects the lighthouse, \
+            Enter opens the keeper's tab there and o again goes back to the ship; the key just \
+            pressed is named in the top bar.",
             check: &[
-                "the corners leave the ship and sit round the lighthouse, tower and lantern inside",
+                "pressed o appears, and the corners leave the ship and sit round the lighthouse, \
+                tower and lantern inside",
                 "the panel then names the lighthouse and says Enter opens the keeper",
-                "one ring of light leaves the lamp, widens and fades away",
+                "pressed Enter appears, and one ring of light leaves the lamp, widens and fades away",
                 "keeper opened appears at the left of a row of its own under the top bar",
+                "pressed o appears again and the corners go back to the ship, which the panel names",
             ],
             fps: 5,
             scale: 1,
@@ -103,7 +109,7 @@ fn keeper_story(composer: &mut Composer, i: u64) -> Frame {
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
     };
-    composer.compose(&input, COLS, ROWS, Caps::default())
+    composer.compose(&input, COLS, ROWS)
 }
 
 /// The whole keeper story.
@@ -132,22 +138,31 @@ fn view() -> FleetView {
 /// Frame `i` of the story, over a composer that has drawn the ones before it.
 fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
     let t = i * 1000 / FPS;
-    composer.select_lighthouse(i >= SELECT);
+    let on_lamp = (SELECT..BACK).contains(&i);
+    composer.select_lighthouse(on_lamp);
     if i == PRESS {
         composer.press_lighthouse(WARM_MS + t);
     }
     composer.say_keeper((i >= ANSWER).then(|| keeper_line(&Ok(Outcome::Opened))));
+    let notices: Vec<String> = match i {
+        SELECT..PRESS | BACK.. => Some("pressed o"),
+        PRESS..BACK => Some("pressed Enter"),
+        _ => None,
+    }
+    .map(str::to_owned)
+    .into_iter()
+    .collect();
     let input = ComposeInput {
         view,
-        selected: (i < SELECT).then_some("api"),
+        selected: (!on_lamp).then_some("api"),
         rename: None,
-        notices: &[],
+        notices: &notices,
         now_ms: NOW_MS + t,
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
     };
-    composer.compose(&input, COLS, ROWS, Caps::default())
+    composer.compose(&input, COLS, ROWS)
 }
 
 /// The whole story.
@@ -208,6 +223,13 @@ mod tests {
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));
         assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
         assert!(row(at(ANSWER), 1).contains("keeper opened"));
+        assert!(!row(at(SELECT - 1), 0).contains("pressed"));
+        assert!(row(at(SELECT), 0).contains("pressed o"));
+        assert!(row(at(PRESS), 0).contains("pressed Enter"));
+        assert!(row(at(BACK), 0).contains("pressed o"));
+        assert_eq!(corners(at(BACK - 1)), [(65, 13)]);
+        assert_ne!(corners(at(BACK)), [(65, 13)]);
+        assert!(row(at(BACK), 38).contains("Enter: switch to it"));
     }
 
     #[test]

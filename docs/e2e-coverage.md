@@ -17,7 +17,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 |---|---|---|---|---|
 | Fleet keys | h j k l and the arrows name four directions | R40 | src/app/state/tests.rs::map_keys_and_arrows_name_the_four_directions | unit |
 | Fleet keys | j/k/h/l move over the grid of drawn ships | R40 | src/app/state/tests.rs::j_k_and_arrows_move_by_drawn_position | unit |
-| Fleet keys | h l along the row, j k to the next row, nearest column and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_left_and_right_never_leave_the_row, nearest_ties_go_west_and_then_to_the_lower_index; src/ui/select/grid/tests.rs::h_and_l_go_round_the_row_and_undo_each_other, j_and_k_go_to_the_next_row_and_the_nearest_column, every_ship_and_the_lighthouse_are_reachable_from_every_start | unit |
+| Fleet keys | h l along the row, j k to the next row, nearest column and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_left_and_right_never_leave_the_row, nearest_ties_go_west_and_then_to_the_lower_index; src/ui/select/grid/tests.rs::h_and_l_go_round_the_row_and_undo_each_other, j_and_k_go_to_the_next_row_and_the_nearest_column, every_ship_is_reachable_from_every_start_the_lighthouse_included | unit |
 | Fleet keys | wrapping at each edge | R40 | src/ui/select.rs::nearest_wraps_from_each_edge_to_the_same_row_or_column | unit |
 | Fleet keys | one ship only: a key changes nothing | R40 | src/ui/select.rs::nearest_single_point_or_bad_index_is_none | unit |
 | Fleet keys | empty fleet: keys do nothing, panel says so | R40 | src/ui/select.rs::ensure_falls_back_to_first_then_clears; src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text | unit |
@@ -36,6 +36,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | Enter switch error flashes end to end and visits nothing | R42 | tests/scenarios/keys.rs::a_switch_that_fails_flashes_its_reason_for_five_seconds_and_visits_nothing | scenario |
 | Fleet keys | Enter with nothing selected | R42 | src/app/state/tests.rs::enter_with_nothing_selected_switches_nothing | unit |
 | Fleet keys | Enter switches a real kitty window | R42 | scripts/live-kitty.sh | real-session |
+| Fleet keys | o selects the lighthouse, o again goes back, Enter there opens the keeper, a walk key never lands on it, a walk key from it only goes back to the ship that was selected and the next one moves from there, and L does nothing | ADR64 | src/app/state/tests/keeper.rs::o_selects_the_lighthouse_and_starts_nothing_and_enter_after_it_starts_one_attempt, l_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_selected; src/ui/select/lighthouse/tests.rs::no_walk_key_ever_lands_on_the_lighthouse_over_fleets_of_one_to_twelve_ships, from_the_lighthouse_a_key_only_goes_back_to_the_ship_that_was_selected, the_next_walk_key_after_going_back_moves_from_that_ship, j_then_k_from_the_lighthouse_goes_back_and_then_up_from_that_ship; tests/scenarios/keys.rs::o_selects_the_lighthouse_and_a_walk_key_or_o_leaves_it | unit |
 | Fleet keys | s opens settings | ADR19 | src/app/run/tests/settings.rs::s_opens_the_screen_and_esc_closes_it_to_the_frame_without_it | unit |
 | Fleet keys | r starts a rename | R43 | src/app/state/tests.rs::rename_saves_to_disk_then_shows_the_name | unit |
 | Fleet keys | q quits from the fleet, screen restored | R60 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
@@ -86,7 +87,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Settings | focus polling is unchanged with notifications off | ADR19 | src/app/run/tests/settings.rs::done_ship_focus_polling_is_the_same_with_notifications_off | unit |
 | Settings | window too small for the box | R30 | src/ui/settings/tests.rs::a_frame_too_small_for_the_box_is_left_untouched; src/app/run/tests/settings.rs::a_window_too_small_for_the_picture_shows_only_the_size_message_with_settings_open, a_hidden_settings_screen_gets_no_keys_and_is_still_open_when_the_window_grows, q_and_ctrl_c_quit_from_a_hidden_settings_screen | unit |
 | Settings | screen gallery story | ADR19 | src/gallery/settings.rs::the_frames_open_change_and_close_cleanly | generator |
-| Settings | screen at 272x80 with text sizing | ADR19 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
+| Settings | screen at 272x80 | ADR19 | tests/scenarios/terminal.rs::the_settings_screen_opens_and_closes_in_a_272_by_80_window | scenario |
 
 ## Rename
 
@@ -185,16 +186,16 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Terminal | focus in changes what the app shows | R16 | tests/scenarios/terminal.rs::focus_in_on_a_done_ships_window_anchors_it | scenario |
 | Terminal | focus out parsed, and the app ignores it | R50 | term/input/tests.rs::cursor_report_and_focus; src/app/state/tests.rs::focus_answers_are_kept_until_the_next_tick_takes_them | unit |
 | Terminal | 136x40 (the story size) | R30 | tests/scenarios.rs::q_quits_and_the_last_bytes_leave_the_alternate_screen | scenario |
-| Terminal | 136x40 coarse frame layout | R30 | src/ui/compose/tests.rs::coarse_frame_puts_the_picture_labels_and_bars_where_they_belong | unit |
-| Terminal | 272x80 with text sizing: labels at scale 2 | R30 | src/ui/compose/tests.rs::fit_picks_fine_only_with_room_and_text_scaling, fine_frames_scale_the_label_chars | unit |
-| Terminal | a larger window is centred | R30 | src/ui/compose/tests.rs::fine_frames_are_centred_in_a_larger_window | unit |
-| Terminal | 272x80 through the app loop | R30 | tests/scenarios/terminal.rs::a_272_by_80_window_with_text_sizing_shows_the_fleet_and_takes_keys | scenario |
+| Terminal | 136x40 frame layout | R30 | src/ui/compose/tests.rs::coarse_frame_puts_the_picture_labels_and_bars_where_they_belong | unit |
+| Terminal | 272x80: the picture fills the window, labels at scale 1 | R30 | src/ui/compose/tests.rs::fit_holds_the_picture_in_any_window_of_136_x_40_or_more, a_big_frame_draws_its_labels_at_scale_one | unit |
+| Terminal | a larger window is filled to its last row and column | R30 | src/ui/compose/tests.rs::a_larger_window_is_filled_to_its_last_row_and_column | unit |
+| Terminal | 272x80 through the app loop | R30 | tests/scenarios/terminal.rs::a_272_by_80_window_shows_the_fleet_and_takes_keys | scenario |
 | Terminal | too small: one centred line, rest black | R30 | src/ui/compose/tests.rs::too_small_is_black_with_one_centred_message | unit |
 | Terminal | too small through the app loop | R30 | tests/scenarios/terminal.rs::a_window_too_small_shows_only_the_size_message | scenario |
 | Terminal | back from too small to a full picture | R30 | tests/scenarios/terminal.rs::growing_from_too_small_to_full_size_redraws_the_whole_picture | scenario |
 | Terminal | a mid-run resize redraws | R30 | scripts/e2e-pty.py::case_resize; term/kitty/tests.rs::poll_input_decodes_keys_split_resizes_and_passes_replies_through | pty |
 | Terminal | resize wins over the startup size probe | R30 | term/kitty/tests.rs::a_resize_during_the_probe_wins_over_stty_size | unit |
-| Terminal | no text sizing falls back to coarse | R30 | term/kitty/tests.rs::no_probe_reply_means_no_text_scale_after_the_probe_timeout | unit |
+| Terminal | no text sizing reply leaves text scale off | R30 | term/kitty/tests.rs::no_probe_reply_means_no_text_scale_after_the_probe_timeout | unit |
 | Terminal | SIGTERM ends the loop, screen restored | R60 | tests/scenarios.rs::a_termination_signal_ends_the_loop_and_the_screen_is_given_back; term/kitty/tests/signals/tests.rs::each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_normally | scenario |
 | Terminal | the process ends as the signal after restoring | R60 | src/commands/tests.rs::run_ended_by_a_signal_ends_as_that_signal_after_restoring | unit |
 | Terminal | SIGHUP ends it, screen restored | R60 | term/kitty/tests/signals/tests.rs::each_termination_signal_sets_the_flag_open_registers_and_the_child_ends_normally; scripts/e2e-pty.py::case_closed_stdin | pty |
@@ -251,7 +252,7 @@ looks.
 | Animations | gallery: compaction-sweep | R19, R32 | src/gallery/sweep.rs::the_ship_changes_through_the_sweep_and_then_holds_its_new_ports; src/gallery/pins.rs::compaction_sweep | generator |
 | Animations | gallery: dories | R18 | src/gallery/dory.rs::the_dories_are_drawn_while_moored_and_gone_while_sailing; src/gallery/pins.rs::dories | generator |
 | Animations | gallery: catch-levels | R18 | src/gallery/catch.rs::four_ships_stand_at_levels_zero_to_three_and_one_has_dories; src/gallery/pins.rs::catch_levels | generator |
-| Animations | gallery: harbour-everything | R31, R32 | src/gallery/everything.rs::the_harbour_shows_every_state, eight_seconds_of_fine_frames_that_move; src/gallery/pins.rs::harbour_everything | generator |
+| Animations | gallery: harbour-everything | R31, R32 | src/gallery/everything.rs::the_harbour_shows_every_state, eight_seconds_of_frames_that_move; src/gallery/pins.rs::harbour_everything | generator |
 | Animations | gallery GIFs are the same every run | - | src/gallery/tests.rs::write_entries_writes_a_gif_per_entry_and_the_page_the_same_every_time | generator |
 | Animations | snow changes every 0.8 s, only on land | R39 | src/world/scene/tests.rs::the_snow_steps_every_0_8_s_a_whole_number_of_times_a_clock_period; src/world/shore/tests.rs::snow_covers_the_land_and_only_the_land | animation |
 | Animations | sea sparkle (aurora glints on the sea) | R39 | src/world/backdrop/tests.rs::painting_is_pure_and_t_moves_only_the_aurora_and_the_swell | animation |

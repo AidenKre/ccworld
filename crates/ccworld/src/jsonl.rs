@@ -5,7 +5,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::sys::open_regular;
 
@@ -24,6 +24,7 @@ pub struct Tail {
     first: Option<u64>,
     /// The inode and offset the first read is to resume at.
     saved: Option<(u64, u64)>,
+    lines: u64,
 }
 
 impl Tail {
@@ -39,6 +40,7 @@ impl Tail {
             gone: false,
             first: None,
             saved: None,
+            lines: 0,
         }
     }
 
@@ -81,6 +83,18 @@ impl Tail {
     /// held, so the offset moves on through it.
     pub fn committed_offset(&self) -> u64 {
         self.offset - self.partial.len() as u64
+    }
+
+    /// The file followed.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// How many lines this tail has handed out since it began reading the current file, which
+    /// is its start or, for a tail begun with [`Tail::from_end`], the line after the window's
+    /// first. It is a place in what ccworld read, not always a line number of the file.
+    pub fn lines_read(&self) -> u64 {
+        self.lines
     }
 
     /// The offset in the current file up to which bytes were consumed.
@@ -151,6 +165,7 @@ impl Tail {
         self.partial.clear();
         self.skipping = false;
         self.gone = false;
+        self.lines = 0;
     }
 
     /// Sets up the first read of the file with inode `ino`, `len` bytes long.
@@ -191,6 +206,7 @@ impl Tail {
             } else if done {
                 let line = std::mem::take(&mut self.partial);
                 out.push(finish(&line));
+                self.lines += 1;
             }
         }
         Ok(buf.len() as u64)
@@ -202,6 +218,8 @@ fn finish(line: &[u8]) -> String {
     let line = line.strip_suffix(b"\r").unwrap_or(line);
     String::from_utf8_lossy(line).into_owned()
 }
+
+pub(crate) mod trace;
 
 #[cfg(test)]
 mod tests;

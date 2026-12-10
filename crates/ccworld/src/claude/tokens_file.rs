@@ -55,8 +55,19 @@ pub type Stamp = (u64, u64, u64);
 /// The exclusive right to load and save the history, until dropped.
 #[derive(Debug)]
 pub struct Lock {
-    /// The open lock file; closing it releases the lock.
-    _file: File,
+    /// The open lock file.
+    file: File,
+}
+
+/// Unlocks before the file closes. The lock belongs to the open file description, which a
+/// child forked elsewhere in the process shares until it execs, so closing alone could leave
+/// it held (issue #271).
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Nothing more can be done here; the close that follows still releases it once every
+        // copy of the descriptor is gone.
+        self.file.unlock().ok();
+    }
 }
 
 /// `<state>/tokens`.
@@ -77,7 +88,7 @@ pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
     let until = Instant::now() + Duration::from_millis(wait_ms.min(MAX_WAIT_MS));
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(Some(Lock { _file: file })),
+            Ok(()) => return Ok(Some(Lock { file })),
             Err(TryLockError::Error(e)) => return Err(e),
             Err(TryLockError::WouldBlock) if Instant::now() >= until => return Ok(None),
             Err(TryLockError::WouldBlock) => sleep(RETRY),
@@ -104,6 +115,15 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
     fs::rename(&path, &aside)?;
     prune(dir)?;
     Ok(Loaded::SetAside(aside))
+}
+
+/// The history in `dir` as last saved, read without the lock. A save replaces the file in one
+/// step, so this sees the old file or the new, never a part. `None` when there is no file or
+/// it cannot be decoded; unlike [`load`] it never sets a file aside.
+pub fn read_saved(dir: &Path) -> Option<History> {
+    let bytes = read_capped_bytes(&dir.join(FILE), MAX_FILE).ok()??;
+    let text = String::from_utf8(bytes).ok()?;
+    codec::decode(&text).map(|(history, _)| history)
 }
 
 /// Replaces the history in `dir` in one step; the stamp of what was written. Text longer than

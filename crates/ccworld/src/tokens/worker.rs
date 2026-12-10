@@ -272,6 +272,7 @@ impl Worker {
             uid: self.uid,
             lock_wait_ms: LOCK_WAIT_MS,
             save_every_ms: u64::try_from(every.as_millis()).unwrap_or(u64::MAX),
+            backfill: true,
         }
     }
 }

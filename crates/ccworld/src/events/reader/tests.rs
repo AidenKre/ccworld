@@ -8,6 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::time::Duration;
 
+mod debug_log;
 mod prune;
 
 /// A fixed "now" well past the epoch, so ages below it are representable.

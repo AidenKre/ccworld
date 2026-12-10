@@ -94,7 +94,11 @@ pub struct Scene {
 impl Scene {
     /// The scene at pixel multiplier `k` (clamped to 1..=2), with its static layer painted.
     pub fn new(k: i32) -> Scene {
-        let view = View::new(k);
+        Scene::for_view(View::new(k))
+    }
+
+    /// The scene of `view`, with its static layer painted.
+    pub fn for_view(view: View) -> Scene {
         let mask = LandMask::new(&view);
         let mut sea = Canvas::new(view.w, view.h);
         paint_sky_and_sea(&mut sea, &view, 0);

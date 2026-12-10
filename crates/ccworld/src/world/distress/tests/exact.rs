@@ -302,7 +302,7 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
         t_ms,
         sea_ice: crate::prefs::SeaIce::Auto,
     };
-    c.compose(&input, 136, 40, Caps { text_scale: false })
+    c.compose(&input, 136, 40)
 }
 
 /// How many cells of `frame` show flame or flare colours in their glyph's ink or backing.

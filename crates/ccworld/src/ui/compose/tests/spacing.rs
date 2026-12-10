@@ -214,7 +214,7 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
             t_ms,
             ..input(&v, None)
         };
-        composer.compose(&at, 136, 40, NONE)
+        composer.compose(&at, 136, 40)
     });
     let (col, row, _) = spans[12];
     let shown: String = text(&frames[5], row)

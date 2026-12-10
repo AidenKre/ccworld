@@ -76,7 +76,7 @@ fn the_scene_gets_the_share_of_the_chosen_limit() {
             sea_ice: choice,
             ..input(&v, None)
         };
-        c.compose(&i, 136, 40, NONE);
+        c.compose(&i, 136, 40);
         assert_eq!(c.ice_shown(), want, "{choice:?}");
     }
 }
@@ -86,7 +86,7 @@ fn a_plan_limit_closes_the_ice_in_the_composed_scene() {
     let mut v = two();
     v.plan_limit = Some(limit());
     let mut c = Composer::new();
-    c.compose(&input(&v, None), 136, 40, NONE);
+    c.compose(&input(&v, None), 136, 40);
     assert_eq!(c.ice_shown(), 1000);
 }
 
@@ -120,7 +120,7 @@ fn quiet_text_stays_readable_over_full_ice() {
     );
     v.plan_limit = Some(limit());
     let mut c = Composer::new();
-    let f = c.compose(&input(&v, None), 136, 40, NONE);
+    let f = c.compose(&input(&v, None), 136, 40);
     let quiet = tone_rgb(Tone::Quiet);
     let ratios: Vec<f64> = (0..40)
         .flat_map(|r| (0..136).map(move |col| (col, r)))
@@ -189,7 +189,7 @@ fn empty_at(pct: Option<u32>) -> FleetView {
 #[test]
 fn text_over_ice_is_shaded_on_exactly_its_own_cells() {
     let v = empty_at(Some(100));
-    let f = Composer::new().compose(&input(&v, None), 136, 40, NONE);
+    let f = Composer::new().compose(&input(&v, None), 136, 40);
     let texts = (0..40)
         .flat_map(|r| (0..136).map(move |c| (c, r)))
         .filter(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch, .. }) if ch != ' ' && shown(f.get(c, r)).is_none()))
@@ -208,7 +208,7 @@ fn the_shade_leaves_with_the_last_of_the_ice() {
             t_ms,
             ..input(&v, None)
         };
-        c.compose(&i, 136, 40, NONE)
+        c.compose(&i, 136, 40)
     };
     at(&mut c, Some(61), 0);
     at(&mut c, None, 1000);

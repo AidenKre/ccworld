@@ -7,8 +7,8 @@ use ccworld_term::Key;
 
 use super::world::{PANEL_ROW, PID, SID, World, sid, start};
 
-/// The names of the three ships these stories run, and the lighthouse, a cell of the walk too.
-const NAMES: [&str; 4] = ["harbour", "lantern", "anchorage", "lighthouse"];
+/// The names of the three ships these stories run.
+const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
 
 /// Pid of the second ship, `lantern`.
 const LANTERN: u32 = 42;
@@ -23,22 +23,11 @@ fn three(size: (u16, u16), text_scale: bool, hooks: bool) -> World {
     w
 }
 
-/// The one ship the panel names, in a window of `rows` rows: 40 for the coarse picture, 80 for
-/// the fine one, whose text is twice as large, each char followed by the cell it covers.
+/// The one ship the panel names, in a window of `rows` rows: the panel's title is three rows
+/// up from the last one.
 fn chosen(w: &World, rows: u16) -> &'static str {
-    let k = rows / 40;
-    let panel = w.row(rows - 3 * k);
-    let spaced = |n: &str| -> String {
-        if k == 1 {
-            n.to_string()
-        } else {
-            n.chars().flat_map(|c| [c, ' ']).collect()
-        }
-    };
-    let named: Vec<_> = NAMES
-        .iter()
-        .filter(|n| panel.contains(&spaced(n)))
-        .collect();
+    let panel = w.row(rows - 3);
+    let named: Vec<_> = NAMES.iter().filter(|n| panel.contains(**n)).collect();
     assert_eq!(named.len(), 1, "{}", w.brief("no one ship chosen", &[]));
     named[0]
 }
@@ -54,10 +43,10 @@ fn walk(w: &mut World, rows: u16, keys: &[Key]) -> Vec<&'static str> {
     seen
 }
 
-/// R40: the walk is the same in the coarse picture and the fine, twice-as-large one, so the
-/// doubled pixel positions never change which ship is nearest.
+/// R40: the walk is the same in the smallest window and in one twice the size, so more sea
+/// round the harbour never changes which ship is nearest.
 #[test]
-fn the_walk_is_the_same_in_the_coarse_and_the_fine_picture() {
+fn the_walk_is_the_same_in_the_smallest_window_and_a_larger_one() {
     let keys = [
         Key::Right,
         Key::Right,
@@ -73,7 +62,7 @@ fn the_walk_is_the_same_in_the_coarse_and_the_fine_picture() {
         Key::Left,
     ];
     let mut coarse = three((136, 40), false, true);
-    let mut fine = three((272, 80), true, true);
+    let mut fine = three((272, 80), false, true);
     assert_eq!(walk(&mut coarse, 40, &keys), walk(&mut fine, 80, &keys));
 }
 
