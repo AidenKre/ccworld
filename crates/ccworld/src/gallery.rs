@@ -27,6 +27,7 @@ mod grid_walk;
 mod holds;
 mod hud;
 mod ice;
+mod ice_full;
 mod labels;
 mod layout;
 mod lighthouse;
