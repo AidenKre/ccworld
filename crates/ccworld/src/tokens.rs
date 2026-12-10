@@ -172,6 +172,25 @@ impl History {
         }
     }
 
+    /// A copy with each session's label, hours and days and no `hour_detail` or
+    /// `day_detail`: what the screen reads. Only `tokens --json` reads the detail, and from the
+    /// saved file, so copying it into every snapshot would cost for nothing.
+    pub fn without_detail(&self) -> History {
+        let sessions = self.sessions.iter().map(|(id, s)| {
+            let kept = SessionHistory {
+                label: s.label.clone(),
+                hours: s.hours.clone(),
+                days: s.days.clone(),
+                ..SessionHistory::default()
+            };
+            (id.clone(), kept)
+        });
+        History {
+            sessions: sessions.collect(),
+            backfill_done: self.backfill_done,
+        }
+    }
+
     /// Marks `session` as the keeper.
     pub fn mark_keeper(&mut self, session: &str) {
         self.session(session).label.keeper = true;

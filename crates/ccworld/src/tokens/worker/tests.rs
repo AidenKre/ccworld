@@ -94,6 +94,28 @@ fn transcripts_are_read_in_the_background_and_a_new_line_is_reported() {
 }
 
 #[test]
+fn a_snapshot_leaves_out_the_detail_the_saved_file_keeps() {
+    let (_tmp, paths, uid) = home("worker-detail");
+    transcript(&paths, "p/s1.jsonl", &[line("m1", 5), line("m2", 6)]);
+    let mut feed = started(&paths, uid, None);
+    let ready = until(&feed, |s| s.progress == Progress::Ready);
+    feed.finish();
+    assert_eq!(output(&ready), 11);
+    let shown = ready.history.sessions.values();
+    assert!(shown.into_iter().all(|s| s.hour_detail.is_empty()));
+    let saved =
+        crate::claude::tokens_file::read_saved(&crate::claude::tokens_file::dir(&paths.state_dir));
+    let saved = saved.unwrap();
+    let requests: u64 = saved
+        .sessions
+        .values()
+        .flat_map(|s| s.hour_detail.values())
+        .map(|d| d.requests)
+        .sum();
+    assert_eq!(requests, 2);
+}
+
+#[test]
 fn a_feed_with_nothing_new_has_nothing_to_give() {
     let (_tmp, paths, uid) = home("worker-latest");
     transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);

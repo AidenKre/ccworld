@@ -194,3 +194,43 @@ fn details_add_and_stop_at_the_largest_number() {
     assert_eq!(a.models["m"], counts(2, 3, 4, u64::MAX));
     assert_eq!(a.known(), counts(7, 3, 4, u64::MAX));
 }
+
+#[test]
+fn a_copy_without_detail_keeps_everything_else() {
+    let mut h = History {
+        backfill_done: true,
+        ..History::default()
+    };
+    let mut reader = ReplyReader::new(false, StreamState::default());
+    h.add(
+        "s1",
+        &reader.line(&assistant("m1", "claude-a", 5, 7)).unwrap(),
+    );
+    h.add_compaction(
+        "s1",
+        &compaction(&boundary("2026-01-02T03:06:00.000Z", 9)).unwrap(),
+    );
+    h.label(
+        "s1",
+        Label {
+            name: "harbour".to_owned(),
+            folder: "alpha".to_owned(),
+            keeper: true,
+        },
+    );
+    let s = h.sessions.get_mut("s1").unwrap();
+    s.days.insert(20_000, Tally::default());
+    s.day_detail.insert(20_000, Detail::default());
+    let copy = h.without_detail();
+    let (kept, held) = (&copy.sessions["s1"], &h.sessions["s1"]);
+    assert!(kept.hour_detail.is_empty() && kept.day_detail.is_empty());
+    assert!(!held.hour_detail.is_empty() && !held.day_detail.is_empty());
+    assert_eq!(
+        (&kept.label, &kept.hours, &kept.days),
+        (&held.label, &held.hours, &held.days)
+    );
+    assert_eq!(kept.hours[&H].counts, counts(1, 2, 30, 7));
+    assert!(copy.backfill_done);
+    assert_eq!(copy.sessions.len(), 1);
+    assert!(!History::default().without_detail().backfill_done);
+}

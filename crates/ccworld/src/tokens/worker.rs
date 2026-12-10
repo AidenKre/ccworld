@@ -240,7 +240,7 @@ impl Worker {
                 let history = collector.history();
                 let snapshot = Snapshot {
                     earliest_s: history.earliest_s(&offset_at),
-                    history: Arc::new(history.clone()),
+                    history: Arc::new(history.without_detail()),
                     progress,
                 };
                 if send.send(snapshot).is_err() {
