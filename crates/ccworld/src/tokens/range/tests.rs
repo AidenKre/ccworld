@@ -428,3 +428,63 @@ fn the_time_zone_is_not_asked_once_for_each_session_with_old_days() {
         assert_eq!(table.covers_from_s, Some(20_000 * 86_400), "{label}");
     }
 }
+
+#[test]
+fn every_step_is_found_by_its_label_and_nothing_else_is() {
+    for step in Range::ALL {
+        assert_eq!(Range::named(step.label()), Some(step));
+    }
+    for other in ["", "5H", "0h", "1w", "5h ", "al"] {
+        assert_eq!(Range::named(other), None, "{other:?}");
+    }
+}
+
+#[test]
+fn a_range_starts_where_its_sum_does_and_all_has_no_start() {
+    assert_eq!(range("1h").starts_at(NOW, &utc), Some(H - 3600));
+    assert_eq!(range("7d").starts_at(NOW, &utc), Some(H - 168 * 3600));
+    let east = |_: u64| 3600;
+    let first = local_day(NOW, &east) - 13;
+    let midnight = u64::try_from(first * 86_400 - 3600).unwrap();
+    assert_eq!(range("2w").starts_at(NOW, &east), Some(midnight));
+    assert_eq!(range("all").starts_at(NOW, &utc), None);
+}
+
+#[test]
+fn an_hours_window_sums_the_hours_starting_inside_it_and_no_day_totals() {
+    let mut h = History::default();
+    hour(&mut h, "a", H - 3 * 3600, 1000);
+    hour(&mut h, "a", H - 2 * 3600, 20);
+    hour(&mut h, "b", H - 3600, 3);
+    hour(&mut h, "a", H, 400);
+    day(&mut h, "a", local_day(NOW, &utc), 50_000);
+    let table = query_hours(&h, H - 2 * 3600, H, &none(), &utc);
+    assert_eq!(output(&table), 23);
+    let ids: Vec<&str> = table.rows.iter().map(|r| r.session.as_str()).collect();
+    assert_eq!(ids, ["a", "b"]);
+    // Only an hour that starts inside the bounds counts.
+    assert_eq!(
+        output(&query_hours(&h, H - 3599, H + 1, &none(), &utc)),
+        400
+    );
+    assert_eq!(
+        output(&query_hours(&h, H - 3600, H + 1, &none(), &utc)),
+        403
+    );
+    assert_eq!(output(&query_hours(&h, H, H, &none(), &utc)), 0);
+    assert_eq!(output(&query_hours(&h, H, H - 3600, &none(), &utc)), 0);
+}
+
+#[test]
+fn an_hours_window_before_the_history_is_short() {
+    let mut h = History::default();
+    hour(&mut h, "a", H - 3600, 7);
+    let at_start = query_hours(&h, H - 3600, H + 3600, &none(), &utc);
+    assert_eq!(
+        (at_start.short, at_start.covers_from_s),
+        (false, Some(H - 3600))
+    );
+    let before = query_hours(&h, H - 7200, H + 3600, &none(), &utc);
+    assert!(before.short);
+    assert_eq!(output(&before), 7);
+}
