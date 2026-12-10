@@ -186,4 +186,6 @@ fn prune(dir: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod detail_tests;
 #[cfg(test)]
+mod fields_tests;
+#[cfg(test)]
 mod tests;

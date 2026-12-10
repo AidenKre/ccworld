@@ -30,6 +30,7 @@ fn with_detail() -> (History, Ledger) {
             requests: 4,
             compactions: 0,
             models: BTreeMap::from([("claude-alpha".to_owned(), counts(1, 2, 20, 4))]),
+            ..Detail::default()
         },
     );
     s.day_detail.insert(

@@ -21,7 +21,7 @@ line snapshot that has one, so a newer snapshot with only a five-hour window doe
 It prints one line, exit 0:
 
 ```json
-{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","keeper":false,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_output":15,"cold":1,"judged":4,"requests":5,"compactions":1,"models":{"claude-alpha":{"input":10,"cache_write":20,"cache_read":300,"output":40},"unknown":{"input":1,"cache_write":2,"cache_read":3,"output":5}}}]}
+{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","repo":"fleet","keeper":false,"start_context":4096,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_input":3,"subagent_cache_write":4,"subagent_cache_read":5,"subagent_output":15,"cold":1,"cold_write":7,"judged":4,"requests":5,"compactions":1,"models":{"claude-alpha":{"input":10,"cache_write":20,"cache_read":300,"output":40},"unknown":{"input":1,"cache_write":2,"cache_read":3,"output":5}}}]}
 ```
 
 - `window` names the window summed: `kind` (`range`, `since` or `plan_window`), `range` for a
@@ -41,14 +41,18 @@ It prints one line, exit 0:
   the history begins.
 - `sessions` are those with anything in the window, most output first, then by id: `id`,
   `name` (empty when unnamed), `folder` (the last component of the working directory, or
-  empty), `keeper`, and `input`, `cache_write`, `cache_read`, `output` and `subagent_output`.
-  Subagents' tokens are already inside their session's four totals; `subagent_output` is the
-  part of `output` they wrote. Then `cold` and `judged` (cold requests and the requests that
-  could be judged, as record 0045 counts them), `requests` (replies counted, each once),
+  empty), `repo` (the git repository's name; left out when not known), `keeper`,
+  `start_context` (left out when not known) and `input`, `cache_write`, `cache_read`,
+  `output`, `subagent_input`, `subagent_cache_write`, `subagent_cache_read` and
+  `subagent_output`. Subagents' tokens are already inside their session's four totals; each
+  `subagent_` field is the part of that kind they used. Then `cold` and `judged` (cold
+  requests and the requests that could be judged, as record 0045 counts them), `cold_write`
+  (the cache written by the cold ones), `requests` (replies counted, each once),
   `compactions`, and `models`: an object of the four kinds by model name as the transcript
   names it, whose parts add up to the four totals, with whatever no model accounts for under
   `unknown` (left out when nothing is). How these are kept, and why older hours have none of
-  them, is record 0082.
+  them, is record 0082; what `repo`, `start_context`, `cold_write` and the three `subagent_`
+  fields mean, and what time before them lacks, is record 0090.
 - With no history, no state directory or no usable `HOME` it prints `{}` and `ccworld: no
   token history is saved` on standard error, exit 0. A state or `tokens` directory open to
   other users prints `{}` and `ccworld: state directory is not private to you; token history

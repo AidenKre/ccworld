@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::claude::tokens_file;
-use crate::tokens::{Counts, Cursor, History, Label, Ledger, Position, SessionHistory, Tally};
+use crate::tokens::{
+    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, Tally,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The start of the hour the tests' clock (1,700,000,000 s) is in.
@@ -112,7 +114,7 @@ fn row(id: &str, name: &str, folder: &str, keeper: bool, t: [u64; 5]) -> String 
         )
     };
     format!(
-        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_output":{},"cold":0,"judged":0,"requests":0,"compactions":0,"models":{models}}}"#,
+        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_input":0,"subagent_cache_write":0,"subagent_cache_read":0,"subagent_output":{},"cold":0,"cold_write":0,"judged":0,"requests":0,"compactions":0,"models":{models}}}"#,
         t[0], t[1], t[2], t[3], t[4]
     )
 }
@@ -410,4 +412,60 @@ fn it_writes_nothing_reads_no_transcript_and_prints_no_path() {
         assert!(!done.out.contains("alpha"), "{}", done.out);
     }
     assert_eq!(listing(w.dir.path()), before);
+}
+
+/// The line record 0081 shows as its example: a session that has every field.
+fn example_history() -> History {
+    let mut tally = tally(10, 20, 300, 40, 15);
+    tally.cold = 1;
+    tally.counted = 4;
+    let detail = Detail {
+        requests: 5,
+        compactions: 1,
+        models: BTreeMap::from([(
+            "claude-alpha".to_owned(),
+            Counts {
+                input: 10,
+                cache_write: 20,
+                cache_read: 300,
+                output: 40,
+            },
+        )]),
+        cold_write: 7,
+        subagent_input: 3,
+        subagent_cache_write: 4,
+        subagent_cache_read: 5,
+    };
+    let session = SessionHistory {
+        label: Label {
+            name: "harbour".to_string(),
+            folder: "shipyard".to_string(),
+            keeper: false,
+        },
+        hours: BTreeMap::from([(H, tally), (H - 2 * 3600, self::tally(1, 2, 3, 5, 0))]),
+        // An empty day long before the window, so that the history reaches back past it.
+        days: BTreeMap::from([(i64::try_from(H / 86_400).unwrap() - 9, Tally::default())]),
+        hour_detail: BTreeMap::from([(H, detail)]),
+        repo: "fleet".to_owned(),
+        start: Start::Known(4096),
+        ..SessionHistory::default()
+    };
+    History {
+        sessions: BTreeMap::from([(ONE.to_string(), session)]),
+        backfill_done: true,
+    }
+}
+
+#[test]
+fn the_example_line_of_record_0081_is_the_line_printed() {
+    let w = World::new();
+    save(&w, &example_history());
+    let done = tokens(&w, &["--range", "5h"]);
+    assert_eq!((done.code, done.err.as_str()), (0, ""));
+    let record = include_str!(
+        "../../../../../docs/decisions/0081-tokens-json-prints-saved-totals-per-session-over-one-window.md"
+    );
+    let (_, after) = record.split_once("```json\n").unwrap();
+    let (example, _) = after.split_once("\n```").unwrap();
+    assert_eq!(done.out, format!("{example}\n"));
 }

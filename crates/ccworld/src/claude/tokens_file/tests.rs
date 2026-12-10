@@ -40,6 +40,7 @@ fn reply(id: &str, output: u64) -> Reply {
         subagent: false,
         top_up: false,
         cwd_folder: None,
+        cwd: None,
         model: None,
     }
 }
