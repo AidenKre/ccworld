@@ -251,9 +251,9 @@ mod tests {
         assert!(row(at(ASKS), 0).contains("3 sessions · 160 t/s · 1 need you"));
         assert!(on_lamp(marks[usize::try_from(TAB).unwrap_or(0)], lamp));
         assert!(
-            row(at(TAB), 38).contains("SendMessage"),
+            row(at(TAB), 37).contains("SendMessage"),
             "{}",
-            row(at(TAB), 38)
+            row(at(TAB), 37)
         );
         let found = registry()
             .into_iter()

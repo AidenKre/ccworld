@@ -51,8 +51,11 @@ pub(super) fn label_grid(
         let doing = view
             .keeper
             .as_ref()
-            .map(|k| detail_lines(k, view, now_ms, offset_at).0);
-        draw_lighthouse_panel(&mut grid, doing.as_deref());
+            .map(|k| (k.name.as_str(), detail_lines(k, view, now_ms, offset_at)));
+        let panel = doing
+            .as_ref()
+            .map(|(name, (one, two))| (*name, one.as_slice(), two.as_slice()));
+        draw_lighthouse_panel(&mut grid, panel);
     }
     // Reserved before any label is placed, so every label keeps clear of the brackets.
     if let Some(marker) = marker {
