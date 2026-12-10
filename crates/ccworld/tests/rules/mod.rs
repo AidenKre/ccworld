@@ -23,8 +23,8 @@ mod window_tests;
 
 use std::collections::VecDeque;
 
+use ccworld_term::Notification;
 use ccworld_term::testutil::{Screen, Shown};
-use ccworld_term::{Caps, Notification};
 
 use place::{Placed, Rect};
 
@@ -129,12 +129,10 @@ pub(crate) struct Watch {
     stepped: bool,
     /// Whether the picture is found by where it is drawn (the app's window) rather than
     /// being the whole screen (a hand-built one).
-    centred: bool,
+    found: bool,
     /// Whether entries into an attention state come from [`Watch::enter`] alone, not from the
     /// model's changes between the ticks it is known on.
     by_input: bool,
-    /// What the terminal supports, which decides the size the picture is promised at.
-    caps: Caps,
     /// How many ticks in a row the terminal answered every focus check with every window asked.
     focused_ticks: u64,
     /// What the rules judged so far.
@@ -160,20 +158,19 @@ impl Watch {
             tick_ms,
             unsettled: 0,
             stepped: false,
-            centred: false,
+            found: false,
             by_input: false,
-            caps: Caps::default(),
             focused_ticks: 0,
             tally: Tally::default(),
         }
     }
 
     /// A watch over the app's own window of `cols` x `rows`: the picture is where the app
-    /// draws it, centred and of the size it promises, and entries into an attention state are
+    /// draws it, filling the window, and entries into an attention state are
     /// those the run reports with [`Watch::enter`], so none is missed between two ticks.
     pub(crate) fn in_window(cols: u16, rows: u16, tick_ms: u64) -> Watch {
         Watch {
-            centred: true,
+            found: true,
             by_input: true,
             ..Watch::new(cols, rows, tick_ms)
         }
@@ -192,11 +189,6 @@ impl Watch {
     /// the budget. The frames after it are judged as usual.
     pub(crate) fn clock_stepped(&mut self) {
         self.stepped = true;
-    }
-
-    /// Tells the watch what the terminal supports (default: no text scaling).
-    pub(crate) fn set_caps(&mut self, caps: Caps) {
-        self.caps = caps;
     }
 
     /// Tells the watch, once per tick, whether the terminal now answers every focus check by
@@ -232,8 +224,8 @@ impl Watch {
     pub(crate) fn check(&mut self, tick: &Tick) -> Result<(), String> {
         self.play(tick.writes)?;
         let size = (self.cols, self.rows);
-        let placed = if self.centred {
-            place::locate(&self.screen, size, self.caps)?
+        let placed = if self.found {
+            place::locate(&self.screen, size)?
         } else {
             Placed::Picture(Rect::whole(size))
         };

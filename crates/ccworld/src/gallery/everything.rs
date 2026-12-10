@@ -2,22 +2,20 @@
 //!
 //! Must not know: how the bench times frames.
 
-use ccworld_term::Caps;
-
 use super::{Entry, RgbFrame, raster};
 use crate::bench::full::full_fleet;
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
-/// Window size in cells: the fine picture.
-const COLS: u16 = 272;
+/// Window size in cells: the smallest window the harbour fills.
+const COLS: u16 = 136;
 /// Window height in cells.
-const ROWS: u16 = 80;
+const ROWS: u16 = 40;
 /// Pixels per cell, across and down.
 const CELL: (u16, u16) = (6, 8);
 /// The wall clock of the fleet, in milliseconds since the epoch.
-const NOW_MS: u64 = 1_700_000_000_000;
+pub(super) const NOW_MS: u64 = 1_700_000_000_000;
 /// Milliseconds between frames: the main loop's five a second.
 const FRAME_MS: u64 = 200;
 /// Frames composed before the recorded ones, while the fleet sails in.
@@ -29,31 +27,8 @@ const DONE: usize = 3;
 /// The frozen ship that lies anchored instead.
 const ANCHORED: usize = 8;
 
-/// This module's entries.
-pub(crate) fn entries() -> Vec<Entry> {
-    vec![Entry {
-        name: "harbour-everything",
-        title: "Harbour with everything on",
-        what_it_shows: "The whole harbour at the fine size with every effect at once: three \
-            ships working with a heavy catch and dories out, two on fire, two frozen in the \
-            ice, one done, one anchored and three blocked at the pier, one of them arriving \
-            under the spotlight. Eight seconds at five frames a second.",
-        check: &[
-            "every state reads at a glance: working, blocked, done, anchored, burning and frozen",
-            "the spotlight is on a blocked ship only",
-            "the island is small, and the stopped ships round it stand well clear of the working ones",
-            "catch, dories, fire and ice do not hide labels or the pier",
-            "a ship with dories out says how many agents it has at the end of its label",
-            "the picture is calm enough to leave on all day",
-        ],
-        fps: 5,
-        scale: 1,
-        frames,
-    }]
-}
-
 /// The full fleet with one working ship done and one frozen ship anchored.
-fn fleet(arrived: bool) -> FleetView {
+pub(super) fn fleet(arrived: bool) -> FleetView {
     let mut view = full_fleet(NOW_MS, arrived);
     view.ships[DONE].activity = Activity::Done {
         since_ms: NOW_MS - 60_000,
@@ -65,10 +40,69 @@ fn fleet(arrived: bool) -> FleetView {
     view
 }
 
-/// Eight seconds of the harbour, the last blocked ship sailing to the pier.
-fn frames() -> Vec<RgbFrame> {
+/// This module's entries.
+pub(crate) fn entries() -> Vec<Entry> {
+    vec![
+        Entry {
+            name: "harbour-everything",
+            title: "Harbour with everything on",
+            what_it_shows: "The whole harbour in the smallest window, 136 x 40, with every \
+                effect at once: three ships working with a heavy catch and dories out, two on \
+                fire, two frozen in the ice, one done, one anchored and three blocked at the \
+                pier, one of them arriving under the spotlight. Eight seconds at five frames a \
+                second.",
+            check: &[
+                "every state reads at a glance: working, blocked, done, anchored, burning and frozen",
+                "the spotlight is on a blocked ship only",
+                "the island is small, and the stopped ships round it stand well clear of the working ones",
+                "catch, dories, fire and ice do not hide labels or the pier",
+                "a ship with dories out says how many agents it has at the end of its label",
+                "the picture is calm enough to leave on all day",
+            ],
+            fps: 5,
+            scale: 1,
+            frames,
+        },
+        Entry {
+            name: "window-137x43",
+            title: "A window a little bigger than the smallest",
+            what_it_shows: "The same full harbour in a 137 x 43 window: the picture fills every \
+                cell, with the top bar on the first row and the panel's frame and key hint on \
+                the last one. Eight seconds at five frames a second.",
+            check: &[
+                "no black border anywhere: the sea and sky reach all four edges",
+                "the top bar is on the very first row and spans the whole width",
+                "the panel's bottom border with the key hint is on the very last row",
+                "the island and the ships are the size they are in the smallest window",
+                "the labels stay beside their ships and none runs off the right edge",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: frames_137,
+        },
+        Entry {
+            name: "window-272x80",
+            title: "A big window with the harbour zoomed out",
+            what_it_shows: "The same full harbour in a 272 x 80 window: the island and ships \
+                keep their size in cells, so the window shows twice the sea on every side. \
+                Eight seconds at five frames a second.",
+            check: &[
+                "the sea, sky and aurora fill the whole window to every edge",
+                "the top bar and the panel (with its bottom border on the last row) span the full width",
+                "the ships and their labels are not larger than in the smallest window",
+                "the stopped ships still lie beside the island; the extra sea is empty",
+                "the picture is calm enough to leave on all day",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: frames_272,
+        },
+    ]
+}
+
+/// The fleet of a story, in a window `size` cells big.
+fn frames_at(size: (u16, u16)) -> Vec<RgbFrame> {
     let (before, after) = (fleet(false), fleet(true));
-    let caps = Caps { text_scale: true };
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut shot = |i: u64| {
@@ -83,12 +117,27 @@ fn frames() -> Vec<RgbFrame> {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        composer.compose(&input, COLS, ROWS, caps)
+        composer.compose(&input, size.0, size.1)
     };
     (0..WARM_FRAMES).for_each(|i| drop(shot(i)));
     (WARM_FRAMES..WARM_FRAMES + FRAMES)
         .map(|i| raster(&shot(i), CELL.0, CELL.1))
         .collect()
+}
+
+/// The fleet in the smallest window.
+fn frames() -> Vec<RgbFrame> {
+    frames_at((COLS, ROWS))
+}
+
+/// The fleet in a 137 x 43 window.
+fn frames_137() -> Vec<RgbFrame> {
+    frames_at((137, 43))
+}
+
+/// The fleet in a 272 x 80 window.
+fn frames_272() -> Vec<RgbFrame> {
+    frames_at((272, 80))
 }
 
 #[cfg(test)]
@@ -146,15 +195,15 @@ mod tests {
         assert_eq!(
             got,
             [
-                9_053_943_795_031_559_013,
-                15_985_990_335_012_120_141,
-                7_573_972_275_514_064_177
+                18_399_771_300_353_390_357,
+                18_123_769_355_490_239_340,
+                16_331_060_009_721_236_568
             ]
         );
     }
 
     #[test]
-    fn eight_seconds_of_fine_frames_that_move() {
+    fn eight_seconds_of_frames_that_move() {
         let all = frames();
         assert_eq!(all.len(), 40);
         assert_eq!(
@@ -162,5 +211,14 @@ mod tests {
             (COLS * CELL.0, ROWS * CELL.1)
         );
         assert_ne!(all[0], all[20], "the harbour moves");
+    }
+
+    #[test]
+    fn the_window_entries_are_pictures_of_their_whole_window() {
+        let (a, b) = (frames_137(), frames_272());
+        assert_eq!((a.len(), b.len()), (40, 40));
+        assert_eq!((a[0].width, a[0].height), (137 * CELL.0, 43 * CELL.1));
+        assert_eq!((b[0].width, b[0].height), (272 * CELL.0, 80 * CELL.1));
+        assert_ne!(a[0], a[20], "the harbour moves");
     }
 }

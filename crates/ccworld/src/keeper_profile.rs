@@ -21,7 +21,7 @@ pub const SHIPPED_INSTRUCTIONS: &str = include_str!("keeper_profile/instructions
 
 /// What is written, by path inside the keeper's directory. The sources have other names, so
 /// that Claude Code working on this repository does not take them for its own instructions.
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
     ("CLAUDE.md", SHIPPED_INSTRUCTIONS),
     (NOTES, include_str!("keeper_profile/notes.md")),
     (
@@ -31,6 +31,10 @@ const FILES: [(&str, &str); 4] = [
     (
         ".claude/skills/relay/SKILL.md",
         include_str!("keeper_profile/relay.md"),
+    ),
+    (
+        ".claude/skills/usage/SKILL.md",
+        include_str!("keeper_profile/usage.md"),
     ),
 ];
 

@@ -8,10 +8,12 @@ mod keeper;
 #[cfg(test)]
 mod tests;
 mod tokens;
+mod trace;
 
 pub use keeper::{StartKeeper, keeper_line};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use ccworld_term::{Input, Key, Terminal};
@@ -23,6 +25,7 @@ use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
 use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
+use crate::profile::Counters;
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
@@ -121,10 +124,14 @@ pub struct App {
     pub(crate) keeper_wait: Option<Receiver<Answer>>,
     /// The line the last answer was raised as; a flash that equals it is the keeper's.
     pub(crate) keeper_said: Option<String>,
+    /// Where each frame's timing is recorded for the profiler; `None` while it is off.
+    pub(crate) profile: Option<Arc<Counters>>,
     /// The worker that reads transcripts into the token history, if one was started.
     pub(crate) token_feed: Option<Feed>,
     /// The newest totals the worker sent.
     pub(crate) tokens: Option<Snapshot>,
+    /// The usage table while it is open; keys go to it instead of the map.
+    pub(crate) usage: Option<tokens::UsageBox>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -174,9 +181,18 @@ impl App {
             keeper_start: keeper::unavailable(),
             keeper_wait: None,
             keeper_said: None,
+            profile: None,
             token_feed: None,
             tokens: None,
+            usage: None,
         }
+    }
+
+    /// This app recording each frame's timing in `counters`, for the profiler.
+    #[must_use]
+    pub fn with_profile(mut self, counters: Arc<Counters>) -> App {
+        self.profile = Some(counters);
+        self
     }
 
     /// Applies one input. Never fails and never quits on its own: a failed switch or save only
@@ -185,6 +201,7 @@ impl App {
     /// Window switches are asked of `term` and take effect when their `Input::Switched` answer
     /// arrives.
     pub fn handle(&mut self, input: &Input, term: &mut dyn Terminal, now_ms: u64) {
+        self.log_input(input, term);
         match input {
             // R30: a window too small for the picture draws only the size message, so nothing
             // else is operable: no key reaches the map, the rename editor or the settings
@@ -196,6 +213,7 @@ impl App {
                 Some(outcome) => self.handle_rename(outcome, now_ms),
                 None if *key == Key::CtrlC => self.quit = true,
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
+                None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
@@ -282,12 +300,9 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            // No lamp means no frame yet, so there is nothing to walk over.
-            if let Some(lamp) = self.composer.lighthouse() {
-                let ships = self.composer.berths();
-                self.selection
-                    .walk(dir, ships, self.composer.unberthed(), lamp);
-            }
+            let ships = self.composer.berths();
+            self.selection
+                .step_dir(dir, ships, self.composer.unberthed());
             return;
         }
         self.selection.forget_column();
@@ -298,8 +313,7 @@ impl App {
                 let view = self.fleet.view(now_ms);
                 self.selection.step_queue(key == Key::Tab, &view);
             }
-            Key::Char('L') => self.selection.toggle_lighthouse(),
-            Key::Char('o') => self.open_keeper(now_ms),
+            Key::Char('o') => self.selection.toggle_lighthouse(),
             Key::Enter if self.selection.on_lighthouse() => self.open_keeper(now_ms),
             Key::Enter => {
                 if let Some(id) = selected
@@ -309,6 +323,7 @@ impl App {
                 }
             }
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
+            Key::Char('u') => self.open_usage(now_ms),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)
@@ -367,7 +382,9 @@ impl App {
             RenameOutcome::Cancel => self.rename = None,
             RenameOutcome::Save { id, name } => {
                 self.rename = None;
-                match self.names.set(&id, name.as_deref(), now_ms) {
+                let saved = self.names.set(&id, name.as_deref(), now_ms);
+                trace::log_rename(&id, name.as_deref(), saved.is_ok());
+                match saved {
                     Ok(()) => {
                         let kept = self.names.get(&id).map(str::to_owned);
                         self.fleet.set_custom(&id, kept);
@@ -404,5 +421,5 @@ impl App {
 /// Whether the window is too small for the picture, so that only the size message is drawn.
 fn hidden(term: &dyn Terminal) -> bool {
     let (cols, rows) = term.size();
-    fit(cols, rows, term.caps()) == Fit::TooSmall
+    fit(cols, rows) == Fit::TooSmall
 }

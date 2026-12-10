@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
 use std::ffi::OsString;
 use std::hash::{BuildHasher, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use ccworld_term::{Outcome, Reason, TabProgram, TabRequest, find_program};
 
@@ -22,7 +23,7 @@ use crate::keeper_adopt;
 use crate::keeper_profile::{SHIPPED_INSTRUCTIONS, builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
-use crate::sys::{ensure_private_dir, read_capped, write_atomic};
+use crate::sys::{ensure_private_dir, read_capped, spawn_detached, write_atomic};
 
 mod launcher;
 #[cfg(test)]
@@ -33,6 +34,12 @@ pub use launcher::{FocusFn, Launcher, TabFn};
 /// The user variable that marks the keeper's tab, which also names its launch record in the
 /// state directory.
 pub const MARK: &str = "ccworld_keeper";
+
+/// How long after a start of a profile's command another is refused. A press before the
+/// command's keeper has written its session file would otherwise start it again, and a held key
+/// would start it at every repeat; long enough for a command to open its tab, short enough to
+/// try again at once when it failed (docs/decisions/0061).
+pub const COMMAND_WINDOW_MS: u64 = 10_000;
 
 /// The settings file the keeper is started with, in the state directory.
 const SETTINGS: &str = "keeper-settings.json";
@@ -56,9 +63,10 @@ const STATE_DIR: &str = "CCWORLD_STATE_DIR";
 const INSTRUCTIONS: &str = "CLAUDE.md";
 
 /// The built-in keeper's skills, which a safe launch hands over with its instructions.
-const SKILLS: [&str; 2] = [
+const SKILLS: [&str; 3] = [
     ".claude/skills/brief/SKILL.md",
     ".claude/skills/relay/SKILL.md",
+    ".claude/skills/usage/SKILL.md",
 ];
 
 /// The most bytes of one such file: it travels as an argument of the launch.
@@ -101,6 +109,8 @@ pub struct Keeper<'a> {
     pub open_tab: OpenTab<'a>,
     /// Focuses the tab of a keeper that runs outside ccworld.
     pub focus_tab: FocusTab<'a>,
+    /// When a profile command was last started, in milliseconds; shared by every press.
+    pub command_start: &'a Mutex<Option<u64>>,
 }
 
 impl Keeper<'_> {
@@ -122,11 +132,7 @@ impl Keeper<'_> {
     /// [`builtin_profile`].
     pub fn open_or_focus(&self, profile: &Profile, now_ms: u64) -> Result<Outcome, Reason> {
         let state_dir = &self.paths.state_dir;
-        let adopted = self.adopted(profile, now_ms);
-        if !adopted {
-            ensure_private_dir(state_dir, self.uid)
-                .map_err(|e| Reason::Refused(format!("will not use the state directory: {e}")))?;
-        }
+        let adopted = self.adopted(profile, now_ms)?;
         let request = TabRequest {
             env: self.env,
             own_uid: self.uid,
@@ -141,19 +147,87 @@ impl Keeper<'_> {
                 other => other,
             });
         }
+        // Whatever the settings say about a command is final: a command that cannot be used is
+        // refused here and never replaced by a launch of ccworld's own.
+        if let Some(command) = &profile.command {
+            let words = command.as_ref().map_err(|why| {
+                Reason::Refused(format!("keeper command in settings is invalid: {why}"))
+            })?;
+            return self.run_command(&profile.directory, words, now_ms);
+        }
+        ensure_private_dir(state_dir, self.uid)
+            .map_err(|e| Reason::Refused(format!("will not use the state directory: {e}")))?;
         (self.open_tab)(&request, &mut || self.program(profile, now_ms))
     }
 
-    /// Whether the session `profile` names in its `session_file` is alive now.
-    fn adopted(&self, profile: &Profile, now_ms: u64) -> bool {
+    /// Runs the profile's `command` once, detached, in `directory`: an absolute program as it
+    /// is, any other found as `claude` is, on PATH, and its arguments exactly as the profile
+    /// gives them. Nothing else is read, written or started. A second run is refused for
+    /// [`COMMAND_WINDOW_MS`] after a start, so a held key starts one process.
+    fn run_command(
+        &self,
+        directory: &Path,
+        command: &[String],
+        now_ms: u64,
+    ) -> Result<Outcome, Reason> {
+        let refuse = |why: String| Reason::Refused(why);
+        let (name, args) = command
+            .split_first()
+            .ok_or_else(|| refuse("the keeper's command is empty".to_string()))?;
+        // The built-in directory is the profile's whenever no `dir` is set, and holds the
+        // built-in keeper's files once that has run: a command is not to run in it.
+        if same_directory(directory, &builtin_profile(self.paths).directory) {
+            return Err(refuse(
+                "the keeper's directory is ccworld's own: set \"dir\" in the settings".to_string(),
+            ));
+        }
+        let mut started = self
+            .command_start
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = started.filter(|at| now_ms.abs_diff(*at) < COMMAND_WINDOW_MS) {
+            let wait = (COMMAND_WINDOW_MS - now_ms.abs_diff(at)).div_ceil(1000);
+            return Err(refuse(format!(
+                "keeper command already started: another start in {wait} s"
+            )));
+        }
+        let program = if Path::new(name).is_absolute() {
+            Some(PathBuf::from(name)).filter(|p| p.is_file())
+        } else {
+            let path = self.env.get("PATH").map(String::as_str);
+            find_program(name, path, &|p| p.is_file())
+        }
+        .ok_or_else(|| refuse(format!("{name} was not found on PATH")))?;
+        if !(directory.is_absolute() && directory.is_dir()) {
+            let shown = directory.display();
+            return Err(refuse(format!(
+                "the keeper's directory does not exist: {shown}: set \"dir\" in the settings"
+            )));
+        }
+        spawn_detached(&program, args, directory, self.env)
+            .map_err(|e| refuse(format!("cannot run {name}: {e}")))?;
+        *started = Some(now_ms);
+        Ok(Outcome::Opened)
+    }
+
+    /// Whether the session `profile` names in its `session_file` is alive now; `Err` when that
+    /// cannot be told, because starting another keeper or the command could then be a second.
+    fn adopted(&self, profile: &Profile, now_ms: u64) -> Result<bool, Reason> {
         let Some(file) = profile.session_file.as_deref() else {
-            return false;
+            return Ok(false);
         };
         let path = self.env.get("PATH").map(String::as_str);
         let ps = find_program("ps", path, &|p| p.is_file());
         let sessions = read_sessions(&self.paths.sessions_dir());
         let secs = now_ms / 1000;
-        keeper_adopt::running(file, &sessions, secs, self.proc_exists, ps.as_deref()).is_some()
+        keeper_adopt::running(file, &sessions, secs, self.proc_exists, ps.as_deref())
+            .map(|pid| pid.is_some())
+            .map_err(|_| {
+                Reason::Refused(
+                    "cannot tell whether the keeper named by session_file runs: ps failed"
+                        .to_string(),
+                )
+            })
     }
 
     /// What to start, with everything a launch needs done; `Err` in plain words.
@@ -294,4 +368,14 @@ fn uuid_v4(high: u64, low: u64) -> String {
         low >> 48,
         low & 0xffff_ffff_ffff
     )
+}
+
+/// Whether `a` and `b` are the same directory: the same path, or two spellings of one place on
+/// disk (a symlink, or a `..`). Two that cannot both be resolved are the same only as written.
+fn same_directory(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
 }

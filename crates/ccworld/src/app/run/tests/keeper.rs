@@ -41,8 +41,8 @@ fn a_tick_draws_the_selected_lighthouse_and_then_the_answer() {
     }));
     let (mut src, mut term) = (r.sources(), r.term());
     app.tick(&mut src, &mut term, START).unwrap();
-    assert!(shows(&term, "o keeper"));
-    app.handle(&Input::Key(Key::Char('L')), &mut term, START);
+    assert!(shows(&term, "o lighthouse"));
+    app.handle(&Input::Key(Key::Char('o')), &mut term, START);
     app.tick(&mut src, &mut term, START + TICK_MS).unwrap();
     assert!(
         shows(&term, "Enter: open the keeper"),
@@ -139,6 +139,7 @@ fn every_refusal_is_readable_to_its_end_however_full_the_top_row_is() {
         let now = crowded(&r, &mut app, &mut src, &mut term);
         let top = screen(&term)[0].clone();
         app.handle(&Input::Key(Key::Char('o')), &mut term, now);
+        app.handle(&Input::Key(Key::Enter), &mut term, now);
         app.tick(&mut src, &mut term, now + TICK_MS).unwrap();
         let rows = screen(&term);
         assert!(shows(&term, "keeper not opened: "), "{why}: {rows:?}");
@@ -165,6 +166,7 @@ fn a_later_message_takes_the_top_row_as_before_and_ends_the_answer() {
     }));
     let (mut src, mut term) = (r.sources(), r.term());
     app.handle(&Input::Key(Key::Char('o')), &mut term, START);
+    app.handle(&Input::Key(Key::Enter), &mut term, START);
     app.tick(&mut src, &mut term, START).unwrap();
     assert!(screen(&term)[1].contains("keeper opened"));
     app.flash = Some(("session ended".to_owned(), START));

@@ -261,14 +261,16 @@ const planRun = (dir, bin) =>
     env: { PATH: `${bin}:${process.env.PATH}` },
   });
 
-test('the plan gives one shard for every 60 mutants, at least one and at most 16', () => {
+test('the plan gives one shard for every 36 mutants, at least one and at most 40', () => {
   const cases = [
     [1, [0]],
-    [60, [0]],
-    [61, [0, 1]],
-    [600, [...Array(10).keys()]],
-    [960, [...Array(16).keys()]],
-    [5000, [...Array(16).keys()]],
+    [36, [0]],
+    [37, [0, 1]],
+    [600, [...Array(17).keys()]],
+    [1418, [...Array(40).keys()]],
+    [1440, [...Array(40).keys()]],
+    [1441, [...Array(40).keys()]],
+    [5000, [...Array(40).keys()]],
   ];
   for (const [count, shards] of cases) {
     const dir = repo();

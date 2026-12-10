@@ -173,6 +173,7 @@ mod tests {
             y: fx(60),
             mirror: false,
             label_above: false,
+            row: fx(60),
         };
         let frame = draw(&base, &view, &[None, Some(s)]);
         let (x, y) = view.to_screen(s.x, s.y);

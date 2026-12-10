@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use ccworld_term::{Caps, Frame};
+use ccworld_term::Frame;
 
 use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
@@ -106,7 +106,7 @@ fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) ->
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
     };
-    composer.compose(&input, COLS, ROWS, Caps::default())
+    composer.compose(&input, COLS, ROWS)
 }
 
 /// A composer that has drawn `view` every 200 ms up to `WARM_MS`, so its ships lie in place.
@@ -123,7 +123,7 @@ pub(super) fn warmed(view: &FleetView) -> Composer {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        composer.compose(&input, COLS, ROWS, Caps::default());
+        composer.compose(&input, COLS, ROWS);
     }
     composer
 }
@@ -327,7 +327,7 @@ mod tests {
             t_ms: WARM_MS + 10_000,
             sea_ice: SeaIce::Auto,
         };
-        let want = Composer::new().compose(&input, COLS, ROWS, Caps::default());
+        let want = Composer::new().compose(&input, COLS, ROWS);
         assert_eq!(compose(&mut Composer::new(), &view, "api", 50), want);
     }
 

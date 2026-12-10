@@ -10,7 +10,7 @@ use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
 use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
-use crate::{Caps, Frame, Input, Notification, Terminal};
+use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
 use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
 use std::collections::VecDeque;
 use std::io::{self, Write};
@@ -152,6 +152,8 @@ pub struct Kitty {
     saved: Option<String>,
     /// Reused for each frame's bytes.
     buf: Vec<u8>,
+    /// What the last frame wrote.
+    last: PresentStats,
     /// Inputs not yet returned by `poll_input`.
     pending: VecDeque<Input>,
     /// When bytes last arrived on standard input.
@@ -188,6 +190,7 @@ impl Kitty {
             size: FALLBACK_SIZE,
             saved: None,
             buf: Vec::new(),
+            last: PresentStats::default(),
             pending: VecDeque::new(),
             last_bytes: Instant::now(),
             worker: None,
@@ -350,7 +353,11 @@ impl Terminal for Kitty {
             self.prev = None;
         }
         self.buf.clear();
-        diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        let cells = diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        self.last = PresentStats {
+            bytes: self.buf.len() as u64,
+            cells: cells as u64,
+        };
         if self.buf.is_empty() {
             return Ok(());
         }
@@ -362,6 +369,10 @@ impl Terminal for Kitty {
             (Ok(()), None) => self.prev = Some(frame.clone()),
         }
         written
+    }
+
+    fn last_present(&self) -> PresentStats {
+        self.last
     }
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {

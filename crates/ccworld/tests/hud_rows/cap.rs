@@ -11,7 +11,6 @@ use ccworld::model::types::FleetView;
 use ccworld::prefs::SeaIce;
 use ccworld::ui::compose::{ComposeInput, Composer};
 use ccworld::ui::select::Selection;
-use ccworld_term::Caps;
 
 use super::fleet::{START, ev, file, fleet, quota, snap};
 use super::{NOW_MS, draw, row_text, text, top_bar, utc};
@@ -60,7 +59,7 @@ fn drawn(view: &FleetView, selected: Option<&str>) -> (usize, Vec<String>) {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        composer.compose(&input, 136, 40, Caps { text_scale: false });
+        composer.compose(&input, 136, 40);
         most = most.max(composer.positions().len());
         last = composer.positions().iter().map(|p| p.0.clone()).collect();
     }

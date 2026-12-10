@@ -180,6 +180,21 @@ pub fn line_type(line: &str) -> Option<&str> {
     plain_string(top_level_raw(line, "type")?)
 }
 
+/// What is wrong with `line` as a transcript line, if anything: `not_an_object` for text that
+/// is not a JSON object, `no_type` for an object that names no type. Blank lines are fine.
+pub fn line_problem(line: &str) -> Option<&'static str> {
+    let text = line.trim();
+    if text.is_empty() {
+        None
+    } else if !text.starts_with('{') {
+        Some("not_an_object")
+    } else if line_type(text).is_none() {
+        Some("no_type")
+    } else {
+        None
+    }
+}
+
 /// The text of a raw JSON string that holds no escapes.
 fn plain_string(raw: &str) -> Option<&str> {
     let inner = raw.strip_prefix('"')?.strip_suffix('"')?;

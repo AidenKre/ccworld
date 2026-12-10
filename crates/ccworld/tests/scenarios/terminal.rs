@@ -1,4 +1,4 @@
-//! Stories for the window and the terminal: a window too small, a large one with text sizing,
+//! Stories for the window and the terminal: a window too small, a large one,
 //! the window gaining focus, and leaving from every screen. It must not know how the world is
 //! built.
 
@@ -6,11 +6,6 @@ use ccworld_term::tty::LEAVE;
 use ccworld_term::{Input, Key};
 
 use super::world::{PANEL_ROW, PID, SID, State, World, start};
-
-/// `text` as a scaled-text frame lays it out: each char is followed by the cell it covers.
-fn spaced(text: &str) -> String {
-    text.chars().flat_map(|c| [c, ' ']).collect()
-}
 
 const SMALL: &str = "window too small: need 136 x 40, have 100 x 30";
 
@@ -95,31 +90,31 @@ fn growing_from_too_small_to_full_size_redraws_the_whole_picture() {
     w.sees(0, "1 session");
 }
 
-/// R30: in a 272 x 80 window with text sizing the picture is drawn fine, with its words,
-/// and the usual keys still work.
+/// R30: in a 272 x 80 window the picture is the zoomed-out harbour, with its words at the
+/// size of any other window's, and the usual keys still work.
 #[test]
-fn a_272_by_80_window_with_text_sizing_shows_the_fleet_and_takes_keys() {
-    let mut w = World::sized("idle", start() - 5_000, true, (272, 80), true);
+fn a_272_by_80_window_shows_the_fleet_and_takes_keys() {
+    let mut w = World::sized("idle", start() - 5_000, true, (272, 80), false);
     w.tick_at(start());
     w.advance(3_000);
     let screen = &w.term.screen;
     assert!(
-        screen.find(&spaced("harbour")).is_some(),
+        screen.find("harbour").is_some(),
         "{}",
         w.brief("no name", &[])
     );
-    assert!(screen.find(&spaced("1 session")).is_some());
+    assert!(screen.find("1 session").is_some());
     assert!(screen.find("window too small").is_none());
     w.press(Key::Char('r'));
     w.advance(1_000);
-    let found = w.term.screen.find(&spaced("rename harbour: "));
+    let found = w.term.screen.find("rename harbour: ");
     assert!(found.is_some(), "{}", w.brief("no editor", &[]));
 }
 
-/// ADR19: the settings screen opens and closes in a 272 x 80 window with text sizing.
+/// ADR19: the settings screen opens and closes in a 272 x 80 window.
 #[test]
 fn the_settings_screen_opens_and_closes_in_a_272_by_80_window() {
-    let mut w = World::sized("idle", start() - 5_000, true, (272, 80), true);
+    let mut w = World::sized("idle", start() - 5_000, true, (272, 80), false);
     w.tick_at(start());
     w.advance(2_000);
     w.press(Key::Char('s'));
@@ -135,7 +130,7 @@ fn the_settings_screen_opens_and_closes_in_a_272_by_80_window() {
     w.press(Key::Esc);
     w.advance(1_000);
     assert!(w.term.screen.find("sea ice follows").is_none());
-    assert!(w.term.screen.find(&spaced("harbour")).is_some());
+    assert!(w.term.screen.find("harbour").is_some());
 }
 
 /// R16: when the window of a finished session gains focus the ship is looked at and anchors,

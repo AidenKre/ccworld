@@ -263,7 +263,7 @@ fn settled_view(
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        let frame = composer.compose(&input, cols, rows, caps);
+        let frame = composer.compose(&input, cols, rows);
         let mut out = Vec::new();
         diff(prev.as_ref(), &frame, caps, &mut out);
         if let (true, Some(p)) = (i >= SETTLE_FRAMES, prev.as_ref()) {
@@ -313,9 +313,10 @@ fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
     changed.iter().sum::<u64>() * 1000 / (changed.len() as u64 * cells)
 }
 
-/// Pinned means, in tenths of a percent of the cells, of the settled full fleet.
-const PIN_FINE: u64 = 63;
-/// As `PIN_FINE`, for the coarse size.
+/// Pinned means, in tenths of a percent of the cells, of the settled full fleet in a 272 x 80
+/// window, which shows the same harbour as 136 x 40 with more sea round it.
+const PIN_FINE: u64 = 31;
+/// As `PIN_FINE`, for the 136 x 40 window.
 const PIN_COARSE: u64 = 78;
 
 #[test]
@@ -427,7 +428,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let frame = composer.compose(&input, COLS, ROWS);
         let mut out = Vec::new();
         let cells = diff(prev.as_ref(), &frame, caps, &mut out) as u64;
         assert_eq!(

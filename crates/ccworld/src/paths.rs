@@ -86,6 +86,11 @@ impl Paths {
         self.state_dir.join("debug")
     }
 
+    /// ccworld's resource profiles, one file per run (docs/decisions/0053).
+    pub fn profile_dir(&self) -> PathBuf {
+        self.state_dir.join("profile")
+    }
+
     /// ccworld's statusline snapshots.
     pub fn statusline_dir(&self) -> PathBuf {
         self.state_dir.join("statusline")

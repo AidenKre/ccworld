@@ -27,14 +27,17 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # A pull request is compared with its target branch. A push is compared with the commit
-  # the branch pointed at before. scripts/ci-base.sh turns these into one ref.
+  # A pull request is compared with the target commit of the merge commit it checks out, the
+  # same in every job (PR_HEAD identifies that merge commit), or else with its target branch.
+  # A push is compared with the commit the branch pointed at before. scripts/ci-base.sh turns
+  # these into one ref.
   BASE_REF: ${{ github.base_ref }}
+  PR_HEAD: ${{ github.event.pull_request.head.sha }}
   BEFORE: ${{ github.event.before }}
 
 jobs:
-  # Lists the change's mutants and picks how many runners test them: one per 60 mutants, from
-  # 1 to 16 (docs/decisions/0012). Listing parses the source and builds nothing.
+  # Lists the change's mutants and picks how many runners test them: one per 36 mutants, from
+  # 1 to 40 (docs/decisions/0067). Listing parses the source and builds nothing.
   mutants-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10

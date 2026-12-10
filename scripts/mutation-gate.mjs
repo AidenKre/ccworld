@@ -37,12 +37,15 @@ const plan = process.argv.includes('--plan');
 const min = Number(arg('--min'));
 if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
 
-// Mutants per shard, and the most shards one change may take. On the free 4-vCPU runners a
-// 149-mutant shard took 36 minutes to past the 60-minute job limit (15 to over 24 s a mutant,
-// 2026-12-03), so 60 mutants stay under 30 minutes even at the slowest rate seen. Sixteen
-// leaves room on the account's 20 concurrent runners for test-macos and other pull requests.
-const PER_SHARD = 60;
-const MAX_SHARDS = 16;
+// Mutants per shard, and the most shards one change may take, chosen so that even a slow shard
+// finishes in about 45 of the job's 60 minutes (docs/decisions/0067). In CI run 48408707205
+// (1,418 mutants, 16 shards of 83 to 89) only two shards finished, at 38 and 39 s a mutant;
+// the cancelled ones had reached at most 55 to 73 s a mutant, slowed by missed mutants (a full
+// test run each) and timeouts (190 to 310 s each). Setup and the unmutated baseline took up to
+// 4 minutes. 36 mutants at 73 s is 44 minutes, 48 with setup. Forty shards are two waves on the
+// account's 20 concurrent runners; a change of more than 1,440 mutants gets bigger shards.
+const PER_SHARD = 36;
+const MAX_SHARDS = 40;
 
 // Each mutant's build reuses the one before (incremental), and is optimised a little (opt-level
 // 1, which keeps debug assertions and overflow checks, so a mutant fails the same tests). On a

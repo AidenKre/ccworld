@@ -5,6 +5,8 @@ use super::*;
 use crate::testutil::gone_pid;
 use std::cell::Cell;
 
+mod command;
+
 /// What one press did: its answer, and how often each way of reaching a tab was called.
 struct Press {
     answer: Result<Outcome, Reason>,
@@ -30,6 +32,17 @@ impl World {
 
     /// Presses the keeper key for `profile`, with a terminal that gives `focus` for a focus.
     fn press(&self, profile: &Profile, focus: &Result<Outcome, Reason>) -> Press {
+        self.press_at(profile, focus, NOW, "/bin:/usr/bin")
+    }
+
+    /// [`press`](Self::press) at time `now` with `path` as the PATH of the environment.
+    fn press_at(
+        &self,
+        profile: &Profile,
+        focus: &Result<Outcome, Reason>,
+        now: u64,
+        path: &str,
+    ) -> Press {
         let (opened, focused) = (Cell::new(0), Cell::new(0));
         let open_tab = |_: &TabRequest, _: &mut dyn FnMut() -> Result<TabProgram, String>| {
             opened.set(opened.get() + 1);
@@ -42,13 +55,13 @@ impl World {
         };
         // `ps` has to be found: the liveness of the named session is asked of it.
         let mut env = self.env.clone();
-        env.insert("PATH".to_string(), "/bin:/usr/bin".to_string());
+        env.insert("PATH".to_string(), path.to_string());
         let keeper = Keeper {
             env: &env,
             focus_tab: &focus_tab,
             ..self.keeper(&open_tab)
         };
-        let answer = keeper.open_or_focus(profile, NOW);
+        let answer = keeper.open_or_focus(profile, now);
         Press {
             answer,
             opened: opened.get(),
@@ -149,4 +162,37 @@ fn the_file_is_read_again_at_each_press() {
     w.session(std::process::id(), "mine-2");
     let third = w.press(&profile, &Ok(Outcome::Focused));
     assert_eq!((third.opened, third.focused), (0, 1));
+}
+
+#[test]
+fn when_it_cannot_be_told_whether_the_keeper_runs_the_press_starts_nothing() {
+    let w = World::new();
+    w.session(std::process::id(), "mine-1");
+    w.tmp.write("ids/keeper", "mine-1\n");
+    let program = w.script("owner/start", "#!/bin/sh\ntouch \"$1\"\n");
+    let ran = w.tmp.path().join("ran");
+    let own = w.adopting("ids/keeper");
+    let with_command = Profile {
+        command: Some(Ok(vec![text(&program), text(&ran)])),
+        ..w.adopting("ids/keeper")
+    };
+    // No `ps` on this PATH, so the named session's process cannot be looked up.
+    for profile in [&own, &with_command] {
+        let press = w.press_at(profile, &Ok(Outcome::Focused), NOW, "");
+        let words = press.answer.unwrap_err().to_string();
+        assert!(words.contains("cannot tell whether the keeper"), "{words}");
+        assert!(words.contains("ps failed"), "{words}");
+        assert_eq!((press.opened, press.focused), (0, 0));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!ran.exists(), "the command was not run");
+    assert!(!w.paths.state_dir.exists(), "nothing was prepared");
+}
+
+#[test]
+fn a_file_that_names_nothing_needs_no_ps() {
+    let w = World::new();
+    w.tmp.write("ids/blank", "\n");
+    let press = w.press_at(&w.adopting("ids/blank"), &Ok(Outcome::Focused), NOW, "");
+    assert_eq!(press.answer, Ok(Outcome::Opened));
 }

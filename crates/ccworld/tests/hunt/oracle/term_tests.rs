@@ -106,20 +106,20 @@ fn a_fault_changes_nothing_the_oracle_knows() {
 }
 
 #[test]
-fn only_the_coarse_picture_is_spoken_for() {
-    for (size, scaled, speaks) in [
-        ((272, 80), true, false),
-        ((272, 80), false, true),
-        ((271, 80), true, true),
-        ((272, 79), true, true),
-        ((135, 40), true, false),
+fn every_window_that_holds_the_picture_is_spoken_for() {
+    for (size, speaks) in [
+        ((272, 80), true),
+        ((271, 80), true),
+        ((137, 41), true),
+        ((136, 40), true),
+        ((135, 40), false),
+        ((136, 39), false),
     ] {
         let mut o = Oracle::new(size);
-        o.set_caps(ccworld_term::Caps { text_scale: scaled });
         assert_eq!(
             known_after(&mut o, &[start(0)]).is_some(),
             speaks,
-            "{size:?} {scaled}"
+            "{size:?}"
         );
     }
 }

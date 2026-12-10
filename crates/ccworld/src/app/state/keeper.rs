@@ -10,6 +10,7 @@ use ccworld_term::{Outcome, Reason};
 
 use super::App;
 use crate::claude::settings_gen::Profile;
+use crate::debug::{self, Level, field};
 use crate::keeper_launch::Answer;
 
 /// Starts an attempt to open the keeper with a profile at a time in milliseconds, and returns
@@ -63,7 +64,12 @@ impl App {
         let line = match waiting.try_recv() {
             Ok(answer) => keeper_line(&answer),
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => "keeper not opened: the attempt failed".to_owned(),
+            Err(TryRecvError::Disconnected) => {
+                debug::log(Level::Warn, "keeper", "answer", || {
+                    vec![field("outcome", "lost")]
+                });
+                "keeper not opened: the attempt failed".to_owned()
+            }
         };
         self.keeper_wait = None;
         self.keeper_said = Some(line.clone());

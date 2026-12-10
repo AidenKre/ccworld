@@ -2,6 +2,7 @@
 
 Date: 2026-12-07
 Status: accepted; that a walk key never ends on the lighthouse is superseded by 0041
+Superseded in part by 0064: `o` selects the lighthouse and `L` is not used; Enter there is the only way to open the keeper.
 
 ## Context
 

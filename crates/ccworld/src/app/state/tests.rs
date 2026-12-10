@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ccworld_term::{Caps, Input, Key};
+use ccworld_term::{Input, Key};
 
 use super::*;
 use crate::app::fake::FakeTerminal;
@@ -13,6 +13,7 @@ use crate::prefs::SeaIce;
 use crate::testutil::TempDir;
 use crate::ui::compose::ComposeInput;
 
+mod debug_log;
 mod hidden;
 mod keeper;
 mod rename;
@@ -89,7 +90,7 @@ fn app(names: &Path) -> App {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        app.composer.compose(&input, 136, 40, Caps::default());
+        app.composer.compose(&input, 136, 40);
     }
     assert_eq!(app.composer.positions().len(), 3);
     app
@@ -165,22 +166,21 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // b lies in the first row, a in the second with the lighthouse, c in the third.
+        // b lies in the first row, a in the second, c in the third.
         (Key::Char('j'), Some("c")),
         (Key::Down, Some("b")),
-        // The run began on a, so j aims for a's column and does not stop on the lighthouse.
+        // The run began on a, so j aims for a's column.
         (Key::Char('j'), Some("a")),
-        (Key::Char('l'), None),
+        (Key::Char('l'), Some("a")),
         (Key::Char('k'), Some("b")),
         (Key::Up, Some("c")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
-        expected.walk(
+        expected.step_dir(
             dir_of(key).unwrap(),
             app.composer.berths(),
             app.composer.unberthed(),
-            app.composer.lighthouse().unwrap(),
         );
         press(&mut app, &mut term, &[key]);
         assert_eq!(app.selection.get(), want, "{key:?}");
@@ -191,8 +191,10 @@ fn j_k_and_arrows_move_by_drawn_position() {
 }
 
 #[test]
-fn a_key_that_is_not_j_or_k_makes_the_next_j_aim_for_the_ship_it_stands_on() {
-    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), None)] {
+fn a_key_that_is_not_j_or_k_still_lets_the_next_j_walk_on_from_the_ship_it_stands_on() {
+    // Each of the three ships is alone in its row, so the column aimed for cannot show here; the
+    // column itself is decided in `ui::select`.
+    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("a"))] {
         let dir = TempDir::new("app-goal");
         let mut app = app(&dir.path().join("names.json"));
         let mut term = term();

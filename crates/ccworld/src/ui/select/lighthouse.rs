@@ -1,6 +1,6 @@
-//! The lighthouse as the one thing besides a ship that can be selected: how it is picked, how
-//! the walk keys cross it (docs/decisions/0036, 0041), and Tab's stop on it for the keeper
-//! (docs/decisions/0043).
+//! The lighthouse as the one thing besides a ship that can be selected: how it is picked
+//! (docs/decisions/0064), how a walk key leaves it for the ship that was selected, and Tab's
+//! stop on it for the keeper (docs/decisions/0043).
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
 
@@ -35,7 +35,8 @@ impl Selection {
         self.lamp
     }
 
-    /// Selects the lighthouse, or if it is selected goes back to the ship that was.
+    /// Selects the lighthouse, or if it is selected goes back to the ship that was: what `o`
+    /// does.
     pub fn toggle_lighthouse(&mut self) {
         self.lamp = !self.lamp;
         self.goal = None;
@@ -53,58 +54,49 @@ impl Selection {
         self.goal = None;
     }
 
-    /// [`Selection::step_dir`] over a picture whose lighthouse is the cell at `lamp`. With two
-    /// ships or more a key can end on it; with one or none no key leaves a ship for it.
-    pub fn walk(
-        &mut self,
-        dir: Dir,
-        ships: &[(String, i32, i32)],
-        unberthed: Option<&(String, i32, i32)>,
-        lamp: (i32, i32),
-    ) {
-        self.step_grid(dir, ships, unberthed, Some(lamp));
-    }
-
-    /// One walk key over `ships`, with the lighthouse's cell if the picture has one.
+    /// One walk key over `ships`. From a selected lighthouse the key only goes back to the ship
+    /// that was selected, or picks the first ship when that one has gone; the next key moves
+    /// on. No key ever ends on the lighthouse while there is a ship.
     pub(super) fn step_grid(
         &mut self,
         dir: Dir,
         ships: &[(String, i32, i32)],
         unberthed: Option<&(String, i32, i32)>,
-        lamp: Option<(i32, i32)>,
     ) {
+        // With no ship to go to the lighthouse stays selected.
+        if ships.is_empty() {
+            return;
+        }
+        let from_lamp = self.lamp;
+        self.lamp = false;
         let mut points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
-        let lamp = lamp.filter(|_| self.lamp || ships.len() >= 2);
-        points.extend(lamp);
-        let lamp_at = lamp.map(|_| ships.len());
-        let from = if self.lamp {
-            lamp_at
-        } else {
-            let ghost = unberthed.filter(|u| Some(u.0.as_str()) == self.get());
-            let held = ships.iter().position(|s| Some(s.0.as_str()) == self.get());
-            held.or_else(|| {
-                ghost.map(|u| {
-                    points.push((u.1, u.2));
-                    points.len() - 1
-                })
+        let ghost = unberthed.filter(|u| Some(u.0.as_str()) == self.get());
+        let held = ships.iter().position(|s| Some(s.0.as_str()) == self.get());
+        let from = held.or_else(|| {
+            ghost.map(|u| {
+                points.push((u.1, u.2));
+                points.len() - 1
             })
-        };
+        });
         let Some(from) = from else {
             if let Some(first) = ships.first() {
                 self.pick(&first.0);
             }
             return;
         };
+        // The owner's rule (docs/decisions/0064): leaving the lighthouse is a step of its own.
+        // The lighthouse never holds a column to aim for, so there is none to forget.
+        if from_lamp {
+            return;
+        }
         let vertical = matches!(dir, Dir::Up | Dir::Down);
         let goal = if vertical {
             self.goal.unwrap_or(points[from].0)
         } else {
             points[from].0
         };
-        match nearest_at(from, dir, &points, goal) {
-            Some(to) if Some(to) == lamp_at => self.lamp = true,
-            Some(to) => self.pick(&ships[to].0),
-            None => {}
+        if let Some(to) = nearest_at(from, dir, &points, goal) {
+            self.pick(&ships[to].0);
         }
         // After the move, which clears it: a run of `j` and `k` keeps aiming for its first column.
         self.goal = vertical.then_some(goal);

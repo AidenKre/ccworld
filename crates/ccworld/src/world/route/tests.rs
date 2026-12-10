@@ -3,7 +3,7 @@ use crate::world::fixed::{Fx, fx, hypot};
 use crate::world::geo::{CX, CY, ISLETS, land};
 use crate::world::layout::{ANCHORAGE, FISHING, PIER, Slot};
 
-fn all_slots() -> Vec<Slot> {
+pub(super) fn all_slots() -> Vec<Slot> {
     PIER.iter()
         .chain(&ANCHORAGE)
         .chain(&FISHING)
@@ -38,7 +38,7 @@ fn arc_of(r: &Route, p: (Fx, Fx)) -> Fx {
     panic!("({}, {}) is not on the route", p.0, p.1);
 }
 
-fn check_route(g: &SeaGrid, from: (Fx, Fx), to: (Fx, Fx)) {
+pub(super) fn check_route(g: &SeaGrid, from: (Fx, Fx), to: (Fx, Fx)) {
     let r = g.route(from, to);
     let name = format!(
         "({}, {}) -> ({}, {})",

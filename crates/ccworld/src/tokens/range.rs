@@ -10,6 +10,10 @@
 
 use std::collections::BTreeSet;
 
+mod breakdown;
+
+pub use breakdown::{Period, When, breakdown};
+
 use super::{History, Label, OffsetAt, Tally, day_start, local_day};
 
 /// A span of time, as the table counts it.
@@ -93,6 +97,15 @@ impl Range {
     #[must_use]
     pub fn prev(self) -> Range {
         Range(self.0.saturating_sub(1))
+    }
+
+    /// How many hours before the current one it reaches, for a range summed from hours; its
+    /// hours then number one more than this.
+    pub fn hours_back(self) -> Option<u64> {
+        match STEPS[self.0].0 {
+            Span::Hours(n) => Some(n),
+            _ => None,
+        }
     }
 
     /// Whether it is summed from hourly totals, as every range up to 7 days is.
@@ -225,7 +238,7 @@ pub fn query(
 }
 
 /// `part` of `whole` in thousandths, rounded to the nearest; `None` when `whole` is 0.
-fn permille(part: u64, whole: u64) -> Option<u16> {
+pub(crate) fn permille(part: u64, whole: u64) -> Option<u16> {
     if whole == 0 {
         return None;
     }

@@ -76,14 +76,15 @@ impl Selection {
 
     /// Moves over the grid of ships; `ships` holds (id, x, row y) in picture pixels. A
     /// selected ship that is not among them is `unberthed`, with the spot it is taken to
-    /// stand on: the walk starts there.
+    /// stand on: the walk starts there. The lighthouse is no cell: a selected one is left for
+    /// the ship that was selected, and the move starts from it.
     pub fn step_dir(
         &mut self,
         dir: Dir,
         ships: &[(String, i32, i32)],
         unberthed: Option<&(String, i32, i32)>,
     ) {
-        self.step_grid(dir, ships, unberthed, None);
+        self.step_grid(dir, ships, unberthed);
     }
 
     /// Moves along the attention queue, wrapping; from outside it, enters at the head (forward)
