@@ -38,6 +38,15 @@ pub const ENTER: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h
 /// colours, so the shell gets back the screen it had.
 pub const LEAVE: &[u8] = b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m";
 
+/// Sets the kitty user variable `ccworld` to `1` on this window, so a key mapping can match it
+/// with `var:ccworld` (docs/decisions/0091). Written after `ENTER` by the full-screen
+/// terminal only: commands that print and exit never set it.
+pub const MARK: &[u8] = b"\x1b]1337;SetUserVar=ccworld=MQ==\x07";
+
+/// Removes the variable `MARK` set. Written after `LEAVE` on every path that gives the screen
+/// back.
+pub const UNMARK: &[u8] = b"\x1b]1337;SetUserVar=ccworld\x07";
+
 /// Runs `program` with `args` and returns its standard output once it exits with status 0.
 /// Its standard input is this process's own when `stdin_tty` is true (so `stty` acts on the
 /// terminal), else empty; its standard error is discarded.

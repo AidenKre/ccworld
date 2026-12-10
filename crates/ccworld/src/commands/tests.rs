@@ -472,3 +472,14 @@ fn run_clears_the_approval_saved_for_the_keepers_directory_if_it_exists() {
         assert_eq!(!left.contains("SendMessage"), cleared, "{named:?}");
     }
 }
+
+#[test]
+fn commands_that_print_and_exit_write_no_window_mark() {
+    let w = World::new();
+    for args in [&["tokens"][..], &["usage"], &["bench", "--frames", "1"]] {
+        let done = run(&w, "", args);
+        let all = format!("{}{}", done.out, done.err);
+        assert!(!all.contains("1337"), "{args:?}: {all:?}");
+        assert!(!all.contains('\u{1b}'), "{args:?}: {all:?}");
+    }
+}

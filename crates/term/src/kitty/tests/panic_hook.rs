@@ -2,7 +2,7 @@
 //! text on the screen the loop is drawing, must make the next frame repaint it all once, and
 //! must still be reported; a panic on the owning thread puts the terminal back first.
 
-use super::{LEAVE, Out, SAVED, Stty, glyph, parts};
+use super::{LEAVE, Out, SAVED, Stty, UNMARK, glyph, parts};
 use crate::diff::diff;
 use crate::kitty::Kitty;
 use crate::{Caps, Frame, Terminal};
@@ -91,8 +91,8 @@ fn a_panic_on_another_thread_is_written_out_once_the_terminal_is_put_back() {
     let before = out.len();
     drop(kitty);
     let tail = String::from_utf8(out.bytes().get(before..).unwrap().to_vec()).unwrap();
-    let (leave, message) = tail.split_at(LEAVE.len());
-    assert_eq!(leave.as_bytes(), LEAVE);
+    let (leave, message) = tail.split_at(LEAVE.len() + UNMARK.len());
+    assert_eq!(leave.as_bytes(), [LEAVE, UNMARK].concat());
     assert!(message.contains("lost worker"), "{message:?}");
 }
 
