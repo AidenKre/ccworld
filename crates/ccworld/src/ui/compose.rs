@@ -292,16 +292,8 @@ impl Composer {
         if let Some(at) = self.pressed_ms {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
         }
-        let (w, h) = (canvas.width(), canvas.height());
         let said = answer_rows(self.keeper_answer.as_deref(), size.0);
-        let bar_rows = 1 + i32::try_from(said.len()).unwrap_or(0);
-        canvas.rect((0, 0), (w - 1, bar_rows * cell.1 - 1), SHADE, BAR_ALPHA);
-        canvas.rect(
-            (0, h - PANEL_ROWS * cell.1),
-            (w - 1, h - 1),
-            SHADE,
-            PANEL_ALPHA,
-        );
+        let rows = shade_bars(canvas, cell, 1 + i32::try_from(said.len()).unwrap_or(0));
         let in_view = || placed.iter().zip(&drawn).zip(&seen).filter(|(_, s)| **s);
         let (labelled, boxes): (Vec<&Placed>, Vec<LabelBox>) = in_view()
             .map(|((p, d), _)| {
@@ -321,9 +313,6 @@ impl Composer {
         (self.berths, self.unberthed) =
             walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
         let on_light = (&light, self.light_selected);
-        // Pixel rows the marker keeps between: under the bar and the keeper's answer, above the
-        // panel.
-        let rows = (bar_rows * cell.1, h - PANEL_ROWS * cell.1 - 1);
         let marker = if self.light_selected {
             Some(Marker::round(lighthouse_body(&pic, lamp), pic.k, rows))
         } else {
@@ -362,6 +351,17 @@ impl Composer {
         self.encoder.encode(canvas, frame, 0, 0);
         overlay_text(frame, canvas, &cells, 1, 0, 0);
     }
+}
+
+/// Darkens the top `bar_rows` rows of text cells of `cell` pixels (the top bar and the keeper's
+/// answer) and the panel's rows at the bottom of `canvas`. Returns the pixel rows between the
+/// two, which the selection marker keeps to.
+fn shade_bars(canvas: &mut Canvas, cell: (i32, i32), bar_rows: i32) -> (i32, i32) {
+    let (w, h) = (canvas.width(), canvas.height());
+    canvas.rect((0, 0), (w - 1, bar_rows * cell.1 - 1), SHADE, BAR_ALPHA);
+    let panel = h - PANEL_ROWS * cell.1;
+    canvas.rect((0, panel), (w - 1, h - 1), SHADE, PANEL_ALPHA);
+    (bar_rows * cell.1, panel - 1)
 }
 
 /// The box of what is drawn of the selected ship, `None` when it is not in the picture. `drawn`
