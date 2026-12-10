@@ -17,9 +17,10 @@ apart from the text alone.
 `ccworld keeper-hook sent` splits a trailing ` [ref]` off `to`: a space, `[`, a ref of 1 to 128
 bytes of `A-Z a-z 0-9 _ -` (`is_token`), and `]` at the very end, with a name of more than
 spaces before it. Only the last such part is split. The name is the `target`, and the ref goes
-in a `"ref"` key after it; a line with no ref has no `"ref"` key, so lines written before this
-record still read the same. Any other `to` is all target: `name [two words]`, `name[r7]`,
-`name []` and ` [r7]` are kept whole.
+in a `"ref"` key after it, a key this record adds to the ledger line described by record 0032;
+a line with no ref has no `"ref"` key, so lines written before this record still read the same.
+Any other `to` is all target: `name [two words]`, `name[r7]`, `name []` and ` [r7]` are kept
+whole.
 
 A session whose own name ends in a space and a bracketed token, such as `skiff [r7]`, is
 recorded as target `skiff` with ref `r7`. That is accepted: such names are rare, telling them
