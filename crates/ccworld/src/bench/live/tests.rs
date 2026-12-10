@@ -156,7 +156,7 @@ fn run_live_refuses_a_run_longer_than_the_cap() {
         sessions: 1,
         transcript_bytes: 1,
     };
-    let err = run_live(dir.path(), &spec, &mut Vec::new()).unwrap_err();
+    let err = run_live(dir.path(), &spec, None, &mut Vec::new()).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     assert!(!dir.path().join(".claude").exists());
 }
@@ -170,7 +170,7 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
         transcript_bytes: 64 << 10,
     };
     let mut out = Vec::new();
-    let report = run_live(dir.path(), &spec, &mut out).unwrap();
+    let report = run_live(dir.path(), &spec, None, &mut out).unwrap();
     let line = String::from_utf8(out).unwrap();
     assert_eq!(line.lines().count(), 1);
     for label in ["first frame ms", "frames", "bytes", "late ticks"] {

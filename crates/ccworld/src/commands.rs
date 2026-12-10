@@ -16,7 +16,7 @@ use ccworld_term::{OpenArgs, Terminal, find_program};
 use crate::app::run::run;
 use crate::app::slow::Slow;
 use crate::app::sources::{Probe, Sources};
-use crate::bench::live::{LiveSpec, run_live};
+use crate::bench::live::{LiveSpec, paths_of, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
 use crate::claude::settings_gen::rules::rule_file;
@@ -27,9 +27,10 @@ use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
+use crate::profile::MAX_FILE_BYTES;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
-use crate::sys::ensure_private_dir;
+use crate::sys::{ensure_private_dir, read_capped};
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
@@ -461,7 +462,20 @@ fn bench(ctx: &mut Ctx, frames: u32, live_secs: Option<u32>) -> u8 {
     if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&root) {
         return fail(ctx, &format!("ccworld: live bench failed: {e}"));
     }
-    let result = run_live(&root, &spec, ctx.stdout);
+    let started = profile_cmd::start(ctx, &paths_of(&root), false, None);
+    if let Err(reason) = &started {
+        remove_all(&root);
+        return fail(ctx, reason);
+    }
+    let profiler = started.unwrap_or_default();
+    let counters = profiler.as_ref().map(crate::profile::Guard::counters);
+    let run_file = profiler.as_ref().map(|guard| guard.path().to_path_buf());
+    let result = run_live(&root, &spec, counters, ctx.stdout);
+    profile_cmd::end(profiler); // writes the final summary, read next
+    let text = run_file.and_then(|p| read_capped(&p, MAX_FILE_BYTES).ok().flatten());
+    if let Some(line) = text.as_deref().and_then(|t| t.lines().last()) {
+        say(ctx.stdout, &format!("profile: {line}"));
+    }
     remove_all(&root);
     match result {
         Ok(_) => 0,
