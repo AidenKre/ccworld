@@ -1,4 +1,4 @@
-//! Opening the keeper from the harbour: the one action that the `o` key and Enter on the
+//! Opening the keeper from the harbour: the one action that the `L` key and Enter on the
 //! lighthouse both run, and the status line its answer becomes. The attempt runs elsewhere
 //! and its answer is taken by a later tick, so no frame waits for the terminal.
 //!

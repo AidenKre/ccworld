@@ -257,7 +257,7 @@ fn while_the_table_is_open_the_map_keys_do_nothing() {
     press(
         &mut app,
         &mut term,
-        &[Key::Char('s'), Key::Char('o'), Key::Char('r'), Key::Tab],
+        &[Key::Char('s'), Key::Char('L'), Key::Char('r'), Key::Tab],
     );
     assert!(!app.settings_open());
     assert!(app.usage_open());

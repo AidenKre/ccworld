@@ -1,4 +1,4 @@
-//! Tests for opening the keeper: `o` selects the lighthouse and Enter there starts one attempt,
+//! Tests for opening the keeper: `L` selects the lighthouse and Enter there starts one attempt,
 //! over a fake that records what it was asked and never opens anything.
 
 use std::cell::RefCell;
@@ -36,26 +36,26 @@ fn recording(dir: &TempDir) -> (App, Rc<RefCell<Asked>>) {
 }
 
 #[test]
-fn o_selects_the_lighthouse_and_starts_nothing_and_enter_after_it_starts_one_attempt() {
+fn shift_l_selects_the_lighthouse_and_starts_nothing_and_enter_after_it_starts_one_attempt() {
     let dir = TempDir::new("app-keeper-key");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
     select(&mut app, "b");
-    press(&mut app, &mut term, &[Key::Char('o')]);
+    press(&mut app, &mut term, &[Key::Char('L')]);
     assert!(app.selection.on_lighthouse());
-    assert_eq!(asked.borrow().calls.len(), 0, "o only selects");
+    assert_eq!(asked.borrow().calls.len(), 0, "L only selects");
     press(&mut app, &mut term, &[Key::Enter]);
     assert_eq!(asked.borrow().calls.len(), 1);
     assert_eq!(asked.borrow().calls[0].1, NOW);
     assert!(app.selection.on_lighthouse());
     assert_eq!(term.switches, Vec::<u32>::new());
-    press(&mut app, &mut term, &[Key::Char('o')]);
-    assert_eq!(app.selection.get(), Some("b"), "o again goes back");
+    press(&mut app, &mut term, &[Key::Char('L')]);
+    assert_eq!(app.selection.get(), Some("b"), "L again goes back");
     assert_eq!(asked.borrow().calls.len(), 1, "and starts nothing");
 }
 
 #[test]
-fn enter_on_a_ship_starts_no_attempt_and_o_is_not_enter() {
+fn enter_on_a_ship_starts_no_attempt_and_l_is_not_enter() {
     let dir = TempDir::new("app-keeper-ship-enter");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
@@ -72,7 +72,7 @@ fn selecting_the_lighthouse_opens_nothing_and_enter_there_starts_one_attempt() {
     let (mut app, asked) = recording(&dir);
     let mut term = term();
     select(&mut app, "b");
-    press(&mut app, &mut term, &[Key::Char('o')]);
+    press(&mut app, &mut term, &[Key::Char('L')]);
     assert!(app.selection.on_lighthouse());
     assert_eq!(asked.borrow().calls.len(), 0);
     press(&mut app, &mut term, &[Key::Char('r')]);
@@ -91,7 +91,7 @@ fn a_press_while_an_attempt_is_under_way_starts_nothing_until_it_is_answered() {
     press(
         &mut app,
         &mut term,
-        &[Key::Char('o'), Key::Enter, Key::Enter],
+        &[Key::Char('L'), Key::Enter, Key::Enter],
     );
     assert_eq!(asked.borrow().calls.len(), 1);
     app.poll_keeper(NOW);
@@ -143,7 +143,7 @@ fn an_attempt_that_ends_without_an_answer_is_reported_and_can_be_made_again() {
     let dir = TempDir::new("app-keeper-lost");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Enter]);
     asked.borrow_mut().answers.clear();
     app.poll_keeper(NOW);
     assert_eq!(
@@ -159,7 +159,7 @@ fn an_app_given_no_way_to_open_the_keeper_says_so() {
     let dir = TempDir::new("app-keeper-none");
     let mut app = app(&dir.path().join("names.json"));
     let mut term = term();
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Enter]);
     app.poll_keeper(NOW);
     let want = format!("keeper not opened: {}", Reason::Unsupported);
     assert_eq!(app.flash(NOW), Some(want.as_str()));
@@ -171,7 +171,7 @@ fn an_edit_of_the_settings_file_counts_for_the_very_next_attempt() {
     let (mut app, asked) = recording(&dir);
     let mut term = term();
     dir.write("settings.json", r#"{"keeper":{"dir":"/srv/agent"}}"#);
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Enter]);
     assert_eq!(asked.borrow().calls[0].0, PathBuf::from("/srv/agent"));
 }
 
@@ -193,24 +193,24 @@ fn the_other_keys_open_no_keeper_and_neither_does_a_dialog_or_a_small_window() {
         Key::Tab,
         Key::BackTab,
         Key::Char(' '),
-        Key::Char('L'),
+        Key::Char('o'),
     ];
     press(&mut app, &mut term, &walking);
     assert!(!app.selection.on_lighthouse(), "no other key selects it");
     select(&mut app, "b");
     press(&mut app, &mut term, &[Key::Enter]);
     assert_eq!(term.switches, [12], "Enter on a ship still switches");
-    press(&mut app, &mut term, &[Key::Char('r'), Key::Char('o')]);
-    assert_eq!(app.rename.as_ref().map(|r| r.buffer.as_str()), Some("bo"));
+    press(&mut app, &mut term, &[Key::Char('r'), Key::Char('L')]);
+    assert_eq!(app.rename.as_ref().map(|r| r.buffer.as_str()), Some("bL"));
     press(
         &mut app,
         &mut term,
-        &[Key::Esc, Key::Char('s'), Key::Char('o')],
+        &[Key::Esc, Key::Char('s'), Key::Char('L')],
     );
     assert!(app.settings_open());
     press(&mut app, &mut term, &[Key::Esc]);
     term.size = (135, 39);
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Enter]);
     assert_eq!(asked.borrow().calls.len(), 0);
     assert!(
         !app.selection.on_lighthouse(),
@@ -244,7 +244,7 @@ fn a_press_rings_the_lamp_from_the_time_on_the_animation_clock() {
     let mut term = term();
     app.anim_ms = 6_000;
     let calm = frame_at(&mut app, 6_200);
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Enter]);
     assert_ne!(frame_at(&mut app, 6_200), calm);
 }
 
@@ -265,26 +265,35 @@ fn finishing_waits_for_the_attempt_under_way() {
     }));
     app.finish_keeper();
     assert!(!done.load(Ordering::SeqCst), "nothing to wait for");
-    press(&mut app, &mut term(), &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term(), &[Key::Char('L'), Key::Enter]);
     app.finish_keeper();
     assert!(done.load(Ordering::SeqCst));
 }
 
 #[test]
-fn l_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_selected() {
+fn o_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_selected() {
     let dir = TempDir::new("app-keeper-back");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
     select(&mut app, "b");
-    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('L')]);
+    press(&mut app, &mut term, &[Key::Char('o'), Key::Char('o')]);
     assert_eq!(app.selection.get(), Some("b"));
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Char('L')]);
-    assert!(app.selection.on_lighthouse(), "L does not leave it either");
+    assert!(!app.selection.on_lighthouse());
+    assert_eq!(app.flash(NOW), None, "o says nothing");
+    assert!(!app.settings_open() && !app.usage_open() && app.rename.is_none());
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('o')]);
+    assert!(app.selection.on_lighthouse(), "o does not leave it either");
+    assert_eq!(app.flash(NOW), None, "o on the lighthouse says nothing");
+    assert_eq!(
+        asked.borrow().calls.len(),
+        0,
+        "o on the lighthouse opens nothing"
+    );
     press(&mut app, &mut term, &[Key::Char('l')]);
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("b"));
     // `a` is the ship in the row below `b`: the first `j` only goes back to `b`.
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Char('j')]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('j')]);
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("b"));
     press(&mut app, &mut term, &[Key::Char('j')]);
@@ -297,7 +306,7 @@ fn an_attempt_lost_without_an_answer_is_written_at_warn() {
     let dir = TempDir::new("app-keeper-lost-log");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
-    press(&mut app, &mut term, &[Key::Char('o'), Key::Enter]);
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Enter]);
     asked.borrow_mut().answers.clear();
     let got = crate::debug::capture::capture(crate::debug::Level::Warn, || {
         app.poll_keeper(NOW);

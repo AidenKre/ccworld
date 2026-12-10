@@ -79,7 +79,7 @@ fn default_profile_directory_is_what_the_settings_screen_of_a_run_shows() {
     assert!(shown);
 }
 
-/// The scripted terminal, which presses `o` and then Enter, and `q` only once a frame says what
+/// The scripted terminal, which presses `L` and then Enter, and `q` only once a frame says what
 /// became of them: shows one of `answers`.
 #[derive(Clone)]
 struct Waits {
@@ -125,7 +125,7 @@ impl Terminal for Waits {
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
         match polls {
-            2 => vec![Input::Key(Key::Char('o'))],
+            2 => vec![Input::Key(Key::Char('L'))],
             3 => vec![Input::Key(Key::Enter)],
             _ => vec![],
         }
@@ -156,7 +156,7 @@ impl Terminal for Waits {
     }
 }
 
-/// A run of the fleet in which `o` and then Enter are pressed once and the run ends when a frame shows one of
+/// A run of the fleet in which `L` and then Enter are pressed once and the run ends when a frame shows one of
 /// `answers`; returns the terminal, with every frame drawn.
 pub(super) fn open_keeper_until(w: &World, answers: &[&str]) -> Shared {
     let waits = Waits {
