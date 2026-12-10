@@ -1,3 +1,5 @@
+mod ice_start;
+
 use super::*;
 use crate::testutil::TempDir;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};

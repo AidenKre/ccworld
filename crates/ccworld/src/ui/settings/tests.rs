@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod ice_start;
 mod keeper;
 
 fn opened() -> SettingsScreen {
@@ -66,11 +67,11 @@ fn changed(a: ScreenAction) -> Prefs {
 fn k_from_the_first_row_wraps_to_the_last_and_j_wraps_back() {
     let mut s = opened();
     assert_eq!(s.key(Key::Char('k')), ScreenAction::None);
-    assert_eq!(s.row, 2);
+    assert_eq!(s.row, 3);
     assert_eq!(s.key(Key::Char('j')), ScreenAction::None);
     assert_eq!(s.row, 0);
     s.key(Key::Up);
-    assert_eq!(s.row, 2);
+    assert_eq!(s.row, 3);
     s.key(Key::Down);
     assert_eq!(s.row, 0);
 }
@@ -99,6 +100,7 @@ fn enter_space_right_and_left_act_like_l_and_h() {
 #[test]
 fn notifications_toggle_and_leave_sea_ice_alone() {
     let mut s = opened();
+    s.key(Key::Down);
     s.key(Key::Down);
     let p = changed(s.key(Key::Char('l')));
     assert!(!p.notifications);
@@ -136,7 +138,7 @@ fn set_prefs_replaces_the_values_and_keeps_the_row() {
 #[test]
 fn the_box_is_centred_with_its_rows_readable() {
     let f = drawn(&opened(), &info("/srv/h/a.json", None, &[]));
-    let h = 17;
+    let h = 18;
     assert_eq!((X, Y), ((136 - 56) / 2, (40 - h) / 2));
     assert_eq!(line(&f, X, Y, 56), format!("┌{}┐", "─".repeat(54)));
     assert_eq!(line(&f, X, Y + h - 1, 56), format!("└{}┘", "─".repeat(54)));
@@ -146,10 +148,14 @@ fn the_box_is_centred_with_its_rows_readable() {
     );
     assert_eq!(
         line(&f, X + 2, Y + 3, 52).trim_end(),
+        "  ice starts at   75% of the limit"
+    );
+    assert_eq!(
+        line(&f, X + 2, Y + 4, 52).trim_end(),
         "  notifications   on"
     );
-    assert_eq!(line(&f, X + 2, Y + 13, 52).trim_end(), "file: ~/a.json");
-    assert_eq!(line(&f, X + 2, Y + 15, 52).trim_end(), KEYS);
+    assert_eq!(line(&f, X + 2, Y + 14, 52).trim_end(), "file: ~/a.json");
+    assert_eq!(line(&f, X + 2, Y + 16, 52).trim_end(), KEYS);
     assert_eq!(line(&f, X, Y + 4, 1), "│");
     assert_eq!(line(&f, X + 55, Y + 4, 1), "│");
 }
@@ -184,7 +190,7 @@ fn a_hint_sits_beside_its_value_in_quiet() {
     assert_eq!(style_at(&f, X + 35, Y + 2).fg, tone_rgb(Tone::Quiet));
     assert_eq!(
         line(&f, X + 2, Y + 3, 52).trim_end(),
-        "  notifications   on"
+        "  ice starts at   75% of the limit"
     );
 }
 
@@ -204,12 +210,12 @@ fn a_problem_shows_in_danger_under_the_file_line_and_none_leaves_it_blank() {
     let s = opened();
     let f = drawn(&s, &info("p", Some("settings file is not valid JSON"), &[]));
     assert_eq!(
-        line(&f, X + 2, Y + 14, 52).trim_end(),
+        line(&f, X + 2, Y + 15, 52).trim_end(),
         "settings file is not valid JSON"
     );
-    assert_eq!(style_at(&f, X + 2, Y + 14).fg, tone_rgb(Tone::Danger));
+    assert_eq!(style_at(&f, X + 2, Y + 15).fg, tone_rgb(Tone::Danger));
     let f = drawn(&s, &info("p", None, &[]));
-    assert_eq!(line(&f, X + 2, Y + 14, 52).trim(), "");
+    assert_eq!(line(&f, X + 2, Y + 15, 52).trim(), "");
 }
 
 #[test]
@@ -228,7 +234,7 @@ fn a_path_under_home_shows_a_tilde_and_other_paths_are_kept() {
 fn a_long_path_is_cut_from_the_left() {
     let long = format!("/srv/h/{}/settings.json", "d".repeat(80));
     let f = drawn(&opened(), &info(&long, None, &[]));
-    let text = line(&f, X + 2, Y + 13, 52);
+    let text = line(&f, X + 2, Y + 14, 52);
     assert!(text.starts_with("file: …"), "{text}");
     assert!(text.ends_with("/settings.json"));
     assert_eq!(width(&text), 52);
@@ -247,11 +253,11 @@ fn left_truncation_never_splits_a_wide_char() {
 fn a_wide_char_in_the_path_covers_the_next_cell() {
     let f = drawn(&opened(), &info("/x/名前", None, &[]));
     assert_eq!(
-        f.get(X + 2 + 6 + 3, Y + 13)
+        f.get(X + 2 + 6 + 3, Y + 14)
             .map(|c| matches!(c, Cell::Glyph { ch: '名', .. })),
         Some(true)
     );
-    assert_eq!(f.get(X + 2 + 6 + 4, Y + 13), Some(Cell::Covered));
+    assert_eq!(f.get(X + 2 + 6 + 4, Y + 14), Some(Cell::Covered));
 }
 
 /// What the screen leaves of a blank frame of the size.
@@ -268,17 +274,17 @@ fn a_frame_too_small_for_the_box_is_left_untouched() {
     assert_eq!(drawn_in(136, 16), blank(136, 16));
     assert_eq!(drawn_in(10, 3), blank(10, 3));
     // One column or one row short of the box.
-    assert_eq!(drawn_in(55, 17), blank(55, 17));
-    assert_eq!(drawn_in(56, 16), blank(56, 16));
+    assert_eq!(drawn_in(55, 18), blank(55, 18));
+    assert_eq!(drawn_in(56, 17), blank(56, 17));
 }
 
 #[test]
 fn a_frame_just_big_enough_for_the_box_gets_all_four_corners() {
-    let f = drawn_in(56, 17);
+    let f = drawn_in(56, 18);
     assert_eq!(line(&f, 0, 0, 1), "┌");
     assert_eq!(line(&f, 55, 0, 1), "┐");
-    assert_eq!(line(&f, 0, 16, 1), "└");
-    assert_eq!(line(&f, 55, 16, 1), "┘");
+    assert_eq!(line(&f, 0, 17, 1), "└");
+    assert_eq!(line(&f, 55, 17, 1), "┘");
 }
 
 #[test]
@@ -290,7 +296,7 @@ fn cells_outside_the_box_are_untouched() {
         (X - 1, Y),
         (X + 56, Y),
         (X, Y - 1),
-        (X, Y + 17),
+        (X, Y + 18),
         (135, 39),
     ] {
         assert_eq!(f.get(c, r), untouched.get(c, r), "({c},{r})");

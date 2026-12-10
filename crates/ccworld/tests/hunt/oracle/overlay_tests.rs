@@ -54,6 +54,7 @@ fn settings_keys_change_the_rows_and_wrap() {
         key('s'),
         key('l'),
         key('j'),
+        key('j'),
         key(' '),
         key('j'),
         key('l'),
@@ -63,6 +64,7 @@ fn settings_keys_change_the_rows_and_wrap() {
     let o = settled(&steps);
     assert_eq!(o.persisted(), Some((SeaIce::Auto, false)));
     assert!(!o.persisted_safety());
+    assert_eq!(o.persisted_ice_start(), 75);
     let o = settled(&[
         key('s'),
         press(Key::Right),
@@ -79,6 +81,25 @@ fn settings_keys_change_the_rows_and_wrap() {
     ];
     let o = settled(&up_twice);
     assert_eq!(o.persisted(), Some((SeaIce::Auto, false)));
+    assert!(o.persisted_safety());
+}
+
+#[test]
+fn the_ice_start_row_steps_by_five_and_wraps_both_ways() {
+    let on_row = |c: char, times: usize| {
+        let mut steps = vec![key('s'), key('j')];
+        steps.extend((0..times).map(|_| key(c)));
+        settled(&steps).persisted_ice_start()
+    };
+    assert_eq!(on_row('l', 0), 75);
+    assert_eq!(on_row('l', 1), 80);
+    assert_eq!(on_row('h', 2), 65);
+    assert_eq!(on_row('l', 4), 95);
+    assert_eq!(on_row('l', 5), 0);
+    assert_eq!(on_row('h', 15), 0);
+    assert_eq!(on_row('h', 16), 95);
+    let o = settled(&[key('s'), key('j'), key('l')]);
+    assert_eq!(o.persisted(), Some((SeaIce::Auto, true)));
     assert!(o.persisted_safety());
 }
 

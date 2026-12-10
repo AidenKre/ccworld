@@ -32,6 +32,8 @@ pub(super) enum Screen {
 pub(super) struct Prefs {
     /// Which limit the sea ice follows.
     pub(super) sea_ice: SeaIce,
+    /// The share of the limit used, in percent, at which the sea ice starts to form.
+    pub(super) ice_start: u8,
     /// Whether notifications are sent.
     pub(super) notifications: bool,
     /// Whether the keeper's safety is on.
@@ -43,13 +45,15 @@ impl Prefs {
     pub(super) fn new() -> Prefs {
         Prefs {
             sea_ice: SeaIce::Auto,
+            ice_start: 75,
             notifications: true,
             safety: true,
         }
     }
 
     /// The settings screen's row `row` changed forward or back (spec R43: sea ice cycles
-    /// auto, 5-hour, 7-day; notifications and the keeper's safety flip).
+    /// auto, 5-hour, 7-day; the ice start steps by 5 through 0 to 95 and wraps; notifications
+    /// and the keeper's safety flip).
     fn change(&mut self, row: u8, forward: bool) {
         match row {
             0 => {
@@ -59,14 +63,25 @@ impl Prefs {
                     (SeaIce::SevenDay, true) | (SeaIce::FiveHour, false) => SeaIce::Auto,
                 };
             }
-            1 => self.notifications = !self.notifications,
+            1 => {
+                let at = u16::from(self.ice_start);
+                let next = if forward {
+                    (at / 5 + 1) * 5
+                } else if at == 0 {
+                    95
+                } else {
+                    (at.div_ceil(5) - 1) * 5
+                };
+                self.ice_start = u8::try_from(next).ok().filter(|n| *n <= 95).unwrap_or(0);
+            }
+            2 => self.notifications = !self.notifications,
             _ => self.safety = !self.safety,
         }
     }
 }
 
 /// Rows on the settings screen.
-const ROWS: u8 = 3;
+const ROWS: u8 = 4;
 
 impl Oracle {
     /// Whether a dialog covers the picture, so that the screen shows no labels.
@@ -86,6 +101,12 @@ impl Oracle {
     /// speaks for the files.
     pub(crate) fn persisted_safety(&self) -> bool {
         self.prefs.safety
+    }
+
+    /// Where the settings file must have the sea ice start, while [`Self::persisted`] speaks
+    /// for the files.
+    pub(crate) fn persisted_ice_start(&self) -> u8 {
+        self.prefs.ice_start
     }
 
     /// Whether the app must have been asked to quit by `step`, as the keys of the open screen

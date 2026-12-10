@@ -98,6 +98,7 @@ fn a_save_over_a_half_saved_file_leaves_what_the_fixed_file_holds() {
     press(&mut app, &mut term, &[Key::Char('l')], START + 400);
     let want = Prefs {
         sea_ice: SeaIce::SevenDay,
+        ice_start: 75,
         notifications: true,
         keeper: Profile {
             model: "new".to_string(),
@@ -136,7 +137,7 @@ fn a_choice_that_could_not_be_saved_stays_and_goes_with_the_next_save() {
     press(
         &mut app,
         &mut term,
-        &[Key::Char('j'), Key::Char('l')],
+        &[Key::Char('j'), Key::Char('j'), Key::Char('l')],
         START + 200,
     );
     assert!(!app.prefs().notifications);

@@ -110,6 +110,7 @@ fn keeper_story(composer: &mut Composer, i: u64) -> Frame {
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     composer.compose(&input, COLS, ROWS)
 }
@@ -163,6 +164,7 @@ fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     composer.compose(&input, COLS, ROWS)
 }

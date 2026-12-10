@@ -327,11 +327,13 @@ impl Case {
         let prefs = PrefsFile::load(self.paths.prefs_file()).prefs();
         let disk = persist::Expected {
             sea_ice: prefs.sea_ice,
+            ice_start: prefs.ice_start,
             notifications: prefs.notifications,
             safety: prefs.keeper.safety,
         };
         let want = persist::Expected {
             sea_ice,
+            ice_start: self.oracle.persisted_ice_start(),
             notifications,
             safety: self.oracle.persisted_safety(),
         };

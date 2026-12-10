@@ -167,6 +167,7 @@ fn compose_story(
             offset_at: &|_| 0,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         let frame = composer.compose(&input, COLS, ROWS);
         each(composer, &input, &frame);

@@ -27,34 +27,34 @@ fn limit() -> PlanLimit {
 #[test]
 fn the_ice_follows_the_chosen_window_and_auto_prefers_the_five_hour_one() {
     let both = usage(Some(61), Some(23));
-    assert_eq!(ice_share(Some(&both), None, SeaIce::Auto), 610);
-    assert_eq!(ice_share(Some(&both), None, SeaIce::FiveHour), 610);
-    assert_eq!(ice_share(Some(&both), None, SeaIce::SevenDay), 230);
+    assert_eq!(ice_share(Some(&both), None, SeaIce::Auto, 0), 610);
+    assert_eq!(ice_share(Some(&both), None, SeaIce::FiveHour, 0), 610);
+    assert_eq!(ice_share(Some(&both), None, SeaIce::SevenDay, 0), 230);
 }
 
 #[test]
 fn a_plan_without_a_five_hour_limit_falls_back_to_weekly_on_auto_only() {
     let weekly = usage(None, Some(23));
-    assert_eq!(ice_share(Some(&weekly), None, SeaIce::Auto), 230);
-    assert_eq!(ice_share(Some(&weekly), None, SeaIce::FiveHour), 0);
-    assert_eq!(ice_share(Some(&weekly), None, SeaIce::SevenDay), 230);
+    assert_eq!(ice_share(Some(&weekly), None, SeaIce::Auto, 0), 230);
+    assert_eq!(ice_share(Some(&weekly), None, SeaIce::FiveHour, 0), 0);
+    assert_eq!(ice_share(Some(&weekly), None, SeaIce::SevenDay, 0), 230);
     let hourly = usage(Some(40), None);
-    assert_eq!(ice_share(Some(&hourly), None, SeaIce::SevenDay), 0);
+    assert_eq!(ice_share(Some(&hourly), None, SeaIce::SevenDay, 0), 0);
 }
 
 #[test]
 fn unknown_usage_shows_no_ice_and_a_plan_limit_shows_full_ice() {
     for choice in [SeaIce::Auto, SeaIce::FiveHour, SeaIce::SevenDay] {
-        assert_eq!(ice_share(None, None, choice), 0);
-        assert_eq!(ice_share(None, Some(&limit()), choice), 1000);
+        assert_eq!(ice_share(None, None, choice, 0), 0);
+        assert_eq!(ice_share(None, Some(&limit()), choice, 0), 1000);
         let low = usage(Some(1), Some(1));
-        assert_eq!(ice_share(Some(&low), Some(&limit()), choice), 1000);
+        assert_eq!(ice_share(Some(&low), Some(&limit()), choice, 0), 1000);
     }
 }
 
 #[test]
 fn the_ice_is_full_at_one_hundred_percent_and_stays_full_beyond() {
-    let share = |pct| ice_share(Some(&usage(Some(pct), None)), None, SeaIce::Auto);
+    let share = |pct| ice_share(Some(&usage(Some(pct), None)), None, SeaIce::Auto, 0);
     for pct in [100, 101, 150, u32::MAX] {
         assert_eq!(share(pct), 1000, "{pct}");
     }
@@ -215,4 +215,81 @@ fn the_shade_leaves_with_the_last_of_the_ice() {
     let f = at(&mut c, None, 100_000);
     assert_eq!(c.ice_shown(), 0);
     assert!(shows_ice(&f, 0, 100_000, false), "no shade on open water");
+}
+
+/// The share at `start` with the 5-hour window `pct` used.
+fn share_from(start: u8, pct: u32) -> u16 {
+    ice_share(Some(&usage(Some(pct), None)), None, SeaIce::Auto, start)
+}
+
+#[test]
+fn no_ice_forms_until_the_start_and_it_is_full_at_one_hundred() {
+    for (start, pct, want) in [
+        (0, 0, 0),
+        (0, 1, 10),
+        (0, 50, 500),
+        (0, 100, 1000),
+        (75, 0, 0),
+        (75, 74, 0),
+        (75, 75, 0),
+        (75, 76, 40),
+        (75, 80, 200),
+        (75, 95, 800),
+        (75, 99, 960),
+        (75, 100, 1000),
+        (90, 89, 0),
+        (90, 90, 0),
+        (90, 91, 100),
+        (90, 95, 500),
+        (90, 100, 1000),
+        (99, 50, 0),
+        (99, 99, 0),
+        (99, 100, 1000),
+        (99, 250, 1000),
+    ] {
+        assert_eq!(share_from(start, pct), want, "start {start}, used {pct}");
+    }
+}
+
+#[test]
+fn a_start_of_zero_is_the_share_used() {
+    for pct in 0..=100 {
+        assert_eq!(share_from(0, pct), u16::try_from(pct * 10).unwrap());
+    }
+}
+
+#[test]
+fn a_start_past_the_largest_is_taken_as_the_largest() {
+    for start in [100, 200, u8::MAX] {
+        assert_eq!(share_from(start, 99), 0, "{start}");
+        assert_eq!(share_from(start, 100), 1000, "{start}");
+    }
+}
+
+#[test]
+fn the_start_leaves_the_plan_limit_full_and_unknown_usage_empty() {
+    for start in [0, 75, 90, 99] {
+        assert_eq!(ice_share(None, None, SeaIce::Auto, start), 0);
+        let low = usage(Some(1), None);
+        assert_eq!(
+            ice_share(Some(&low), Some(&limit()), SeaIce::Auto, start),
+            1000
+        );
+        let weekly = usage(None, Some(95));
+        assert_eq!(ice_share(Some(&weekly), None, SeaIce::FiveHour, start), 0);
+    }
+}
+
+#[test]
+fn the_scene_gets_the_share_past_the_start() {
+    let v = empty_at(Some(95));
+    for (start, want) in [(0, 950), (75, 800), (90, 500), (99, 0)] {
+        let mut c = Composer::new();
+        let i = ComposeInput {
+            ice_start: start,
+            ..input(&v, None)
+        };
+        c.compose(&i, 136, 40);
+        assert_eq!(c.ice_shown(), want, "{start}");
+    }
 }

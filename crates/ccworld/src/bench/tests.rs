@@ -281,6 +281,7 @@ pub(super) fn settled_for(
             offset_at: offset,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         let frame = composer.compose(&input, cols, rows);
         let mut out = Vec::new();
@@ -447,6 +448,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
             offset_at: offset,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         let frame = composer.compose(&input, COLS, ROWS);
         let mut out = Vec::new();

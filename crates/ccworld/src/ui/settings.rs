@@ -7,6 +7,8 @@ mod keeper;
 
 use ccworld_term::{Cell, Frame, Key, MAX_SCALE, Rgb, Style};
 
+#[cfg(doc)]
+use crate::prefs::ICE_START_MAX;
 use crate::prefs::{Prefs, SeaIce};
 use crate::text::{clean, truncate, width};
 use crate::ui::compose::tone_rgb;
@@ -31,12 +33,32 @@ const KEYS: &str = "j k move · h l change · esc close";
 /// One setting: its words and how a key changes it.
 struct Row {
     label: &'static str,
-    value: fn(&Prefs) -> &'static str,
+    value: fn(&Prefs) -> String,
     change: fn(&mut Prefs, bool),
 }
 
 /// How many rows there are.
-const ROW_COUNT: u16 = 3;
+const ROW_COUNT: u16 = 4;
+
+/// How far one key moves where the sea ice starts, in percent.
+const ICE_START_STEP: u8 = 5;
+
+/// The largest start the row offers; the file may hold up to [`ICE_START_MAX`].
+const ICE_START_TOP: u8 = 95;
+
+/// The next step of the ice start from `start`, wrapping round like the other rows: a value
+/// between steps, as a hand-edited file may give, moves to the step on the side pressed.
+fn step_ice_start(start: u8, forward: bool) -> u8 {
+    let below = start - start % ICE_START_STEP;
+    match (forward, start) {
+        (true, s) if s >= ICE_START_TOP => 0,
+        (true, _) => below + ICE_START_STEP,
+        (false, 0) => ICE_START_TOP,
+        (false, s) if s > ICE_START_TOP => ICE_START_TOP,
+        (false, s) if s == below => below - ICE_START_STEP,
+        (false, _) => below,
+    }
+}
 
 /// `s` in cells, as a column offset; cleaned text never comes near the limit.
 fn cells(s: &str) -> u16 {
@@ -48,9 +70,9 @@ const ROWS: [Row; ROW_COUNT as usize] = [
     Row {
         label: "sea ice follows",
         value: |p| match p.sea_ice {
-            SeaIce::Auto => "auto (5-hour if your plan has one)",
-            SeaIce::FiveHour => "5-hour limit",
-            SeaIce::SevenDay => "7-day limit",
+            SeaIce::Auto => "auto (5-hour if your plan has one)".to_string(),
+            SeaIce::FiveHour => "5-hour limit".to_string(),
+            SeaIce::SevenDay => "7-day limit".to_string(),
         },
         change: |p, forward| {
             p.sea_ice = match (p.sea_ice, forward) {
@@ -61,16 +83,25 @@ const ROWS: [Row; ROW_COUNT as usize] = [
         },
     },
     Row {
+        label: "ice starts at",
+        value: |p| format!("{}% of the limit", p.ice_start),
+        change: |p, forward| p.ice_start = step_ice_start(p.ice_start, forward),
+    },
+    Row {
         label: "notifications",
-        value: |p| if p.notifications { "on" } else { "off" },
+        value: |p| on_off(p.notifications),
         change: |p, _| p.notifications = !p.notifications,
     },
     Row {
         label: "keeper safety",
-        value: |p| if p.keeper.safety { "on" } else { "off" },
+        value: |p| on_off(p.keeper.safety),
         change: |p, _| p.keeper.safety = !p.keeper.safety,
     },
 ];
+
+fn on_off(on: bool) -> String {
+    if on { "on" } else { "off" }.to_string()
+}
 
 /// What a key did to the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,7 +212,7 @@ impl SettingsScreen {
         };
         let label = format!("{marker} {:<w$}", ROWS[i].label, w = LABEL_W);
         put(frame, col, row, &label, label_tone);
-        let value = truncate(&clean((ROWS[i].value)(&self.prefs)), INNER - width(&label));
+        let value = truncate(&clean(&(ROWS[i].value)(&self.prefs)), INNER - width(&label));
         let value_col = col + cells(&label);
         put(frame, value_col, row, &value, Tone::Alert);
         if let Some(Some(hint)) = info.hints.get(i) {
