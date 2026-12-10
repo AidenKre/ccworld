@@ -2,7 +2,10 @@
 //! that is on open water, rowing straight to it when the straight row is open too and round
 //! whatever is in the way when it is not. A dory whose usual spot is blocked takes the open spot
 //! beside its ship nearest the usual one that a way over open water reaches, clear of its ship
-//! and its crewmates. A dory with no open water in reach has no plan and is never drawn.
+//! and its crewmates. Past the picture's edge is not open water, so a dory whose usual spot
+//! would cut it, or its lantern's glow, off fishes inside the picture instead, on its ship's
+//! inner side when nowhere nearer is open. A dory with no open water in reach has no plan and
+//! is never drawn.
 //!
 //! Plans depend on the ship's place alone, so each is worked out once and remembered.
 //!
@@ -66,6 +69,14 @@ const REACH: i32 = GAP_X + 3 * (BOAT_W + GAP_X);
 const SLOT_DEPTH: i32 = PITCH_Y * 3 / 2;
 /// How much room, in pixels, a way round an obstacle may take beyond the spots tried.
 const DETOUR: i32 = 24;
+/// How far above or below the waterline a spot in place of a blocked one may lie when none
+/// nearer is open, in world units: four rows.
+const WIDE_ROWS: i32 = 4 * PITCH_Y;
+/// How far from the hull's end a spot in place of a blocked one may lie when none nearer is
+/// open, in world units: as far as the sixth column of slots. With `WIDE_ROWS` it holds every
+/// dory of a ship whose outer side the picture's edge cuts off, as a sloop's in the bottom
+/// right corner of a 136 x 40 window is, on its inner side.
+const WIDE_REACH: i32 = REACH + 2 * (BOAT_W + GAP_X);
 
 /// The plans of `ship`'s dories at `view`'s zoom on `water`, which must be `view`'s own: the
 /// plans are remembered by view.
@@ -141,9 +152,9 @@ impl<'a> Planner<'a> {
         let (bx0, _) = view.to_screen(ship.x - half_width(hull), ship.y);
         let (bx1, _) = view.to_screen(ship.x + half_width(hull), ship.y);
         let body = (bx0, i32::MIN / 2, bx1, wl + 2 + 3 * view.k);
-        let far = half_width(hull) + fx(REACH + BOAT_W);
-        let (lx, ty) = view.to_screen(ship.x - far, ship.y - fx(2 * PITCH_Y));
-        let (rx, by) = view.to_screen(ship.x + far, ship.y + fx(3 * PITCH_Y));
+        let far = half_width(hull) + fx(WIDE_REACH + BOAT_W);
+        let (lx, ty) = view.to_screen(ship.x - far, ship.y - fx(WIDE_ROWS));
+        let (rx, by) = view.to_screen(ship.x + far, ship.y + fx(WIDE_ROWS));
         let window = (
             lx - DETOUR,
             ty - DETOUR,
@@ -279,7 +290,8 @@ impl<'a> Planner<'a> {
     /// The open spot that is clear of the ship, of `taken` and of `held` and reached over open
     /// water from the end of the hull on its side (or the other end when the dory's own cannot
     /// reach it), with the way to it. Spots within the slots' own reach on the dory's side come
-    /// first, then any beside the ship. Within each, a spot it can row to in a straight line
+    /// first, then any beside the ship, then any in a wider area round it (`WIDE_REACH`,
+    /// `WIDE_ROWS`), which a ship whose other side the picture's edge cuts off needs. Within each, a spot it can row to in a straight line
     /// comes first; among those, and among the rest when there is none, the one with the fewest
     /// steps rowed plus pixels from `usual`, then the highest and the leftmost, so a spot across
     /// a breakwater does not win over one beside the ship.
@@ -299,8 +311,10 @@ impl<'a> Planner<'a> {
         let slots = (own, (-fx(SLOT_DEPTH), fx(SLOT_DEPTH)));
         let far = half + fx(REACH + BOAT_W);
         let beside = ((-far, far), (-fx(2 * PITCH_Y), fx(3 * PITCH_Y)));
+        let wider = half + fx(WIDE_REACH + BOAT_W);
+        let wide = ((-wider, wider), (-fx(WIDE_ROWS), fx(WIDE_ROWS)));
         let held: Vec<_> = held.iter().map(|&p| self.box_at(p)).collect();
-        [slots, beside]
+        [slots, beside, wide]
             .into_iter()
             .find_map(|area| self.nearest_in(area, usual, taken, &held))
     }
@@ -313,7 +327,6 @@ impl<'a> Planner<'a> {
         taken: &[(i32, i32, i32, i32)],
         held: &[(i32, i32, i32, i32)],
     ) -> Option<Moved> {
-        let room = drift_room(self.view);
         let step = usize::try_from(STEP).unwrap_or(1);
         let tries = (x0 / fx(1)..=x1 / fx(1)).step_by(step).flat_map(|cx| {
             (y0 / fx(1)..=y1 / fx(1))
@@ -327,7 +340,7 @@ impl<'a> Planner<'a> {
             let b = self.box_at(at);
             if meet(b, self.body)
                 || taken.iter().chain(held).any(|t| meet(b, *t))
-                || !clear(self.view, self.water, at, room)
+                || !self.open().at(self.view, at)
             {
                 continue;
             }

@@ -8,7 +8,9 @@ use crate::diff::diff;
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
-use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size, write_all_blocking};
+use crate::tty::{
+    ENTER, LEAVE, MARK, Runner, UNMARK, restore, save_and_raw, size, write_all_blocking,
+};
 use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
 use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
@@ -208,7 +210,7 @@ impl Kitty {
         if let Some(size) = size(kitty.runner.as_ref()) {
             kitty.size = size;
         }
-        write_all_blocking(&mut kitty.out, &[ENTER, PROBE].concat())?;
+        write_all_blocking(&mut kitty.out, &[ENTER, MARK, PROBE].concat())?;
         let cols = kitty.probe(parts.probe_timeout);
         kitty.caps.text_scale = scale_supported(&cols);
         Ok(kitty)
@@ -448,20 +450,20 @@ fn read_out(incoming: &mpsc::Receiver<Incoming>, quiet: Duration, wait: Duration
     while begun.elapsed() < wait && incoming.recv_timeout(quiet).is_ok() {}
 }
 
-/// Writes `LEAVE` to `out`, then restores `saved` with `runner` when there is one. Failures
+/// Writes `LEAVE` and `UNMARK` to `out`, then restores `saved` with `runner` when there is one. Failures
 /// are passed over: nothing can be done about them, and the restore must still be tried.
 pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
     put_back_after(out, runner, saved, || {});
 }
 
-/// `put_back`, running `settle` after `LEAVE` is written and before the settings come back.
+/// `put_back`, running `settle` after `LEAVE` and `UNMARK` are written and before the settings come back.
 fn put_back_after(
     out: &mut dyn Write,
     runner: &dyn Runner,
     saved: Option<&str>,
     settle: impl FnOnce(),
 ) {
-    match write_all_blocking(out, LEAVE) {
+    match write_all_blocking(out, &[LEAVE, UNMARK].concat()) {
         Ok(()) | Err(_) => {}
     }
     settle();

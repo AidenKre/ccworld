@@ -6,7 +6,7 @@ use crate::diff::diff;
 use crate::kitty::{Incoming, Kitty, Parts};
 use crate::notify::notification_bytes;
 use crate::textsize::PROBE;
-use crate::tty::{ENTER, LEAVE};
+use crate::tty::{ENTER, LEAVE, MARK, UNMARK};
 use crate::{Frame, Notification, Terminal};
 use std::io::{self, Write};
 use std::sync::Arc;
@@ -74,7 +74,10 @@ fn drop_still_writes_leave_when_the_tty_would_block_at_first() {
     let (kitty, busy, stty, _tx) = started_busy();
     busy.left.store(3, Ordering::SeqCst);
     drop(kitty);
-    assert_eq!(busy.out.bytes(), [ENTER, PROBE, LEAVE].concat());
+    assert_eq!(
+        busy.out.bytes(),
+        [ENTER, MARK, PROBE, LEAVE, UNMARK].concat()
+    );
     assert_eq!(stty.calls().last().map(String::as_str), Some(SAVED));
 }
 
@@ -93,7 +96,7 @@ fn a_frame_is_presented_whole_when_the_tty_would_block_at_first() {
 #[test]
 fn start_writes_enter_and_the_probe_when_the_tty_would_block_at_first() {
     let (_kitty, busy, _stty, _tx) = started_busy_with(3);
-    assert_eq!(busy.out.bytes(), [ENTER, PROBE].concat());
+    assert_eq!(busy.out.bytes(), [ENTER, MARK, PROBE].concat());
 }
 
 #[test]

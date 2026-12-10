@@ -17,7 +17,7 @@ use std::time::Duration;
 use ccworld::commands::{Ctx, run_args};
 use ccworld_term::kitty::{Incoming, Kitty, Parts};
 use ccworld_term::textsize::PROBE;
-use ccworld_term::tty::{ENTER, LEAVE, Runner};
+use ccworld_term::tty::{ENTER, LEAVE, MARK, Runner, UNMARK};
 use ccworld_term::{Caps, Frame, Input, Key, Notification, OpenArgs, Terminal};
 
 /// A scratch directory, removed on drop.
@@ -280,16 +280,16 @@ fn a_panic_inside_the_terminal_still_gives_the_terminal_back() {
     s.panic_at = Some(1);
     // The real terminal rides along, so that what puts the screen back is its own drop.
     s.held = Some(Box::new(real_terminal(&out, &stty)));
-    let env = home_env(&dir.0);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     // Whether the run lets the panic out or turns it into an exit code is not the point.
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_with(env, true, Some(s), &[])
+        run_with(home_env(&dir.0), true, Some(s), &[])
     }));
     std::panic::set_hook(previous);
     drop(caught);
-    assert_eq!(*out.0.lock().unwrap(), [ENTER, PROBE, LEAVE].concat());
+    let screen = [ENTER, MARK, PROBE, LEAVE, UNMARK].concat();
+    assert_eq!(*out.0.lock().unwrap(), screen);
     assert_eq!(
         *stty.0.lock().unwrap(),
         ["-g", "raw -echo", "size", SAVED],

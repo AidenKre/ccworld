@@ -12,10 +12,12 @@
 
 mod api_error;
 pub mod cache;
+pub mod marks;
 mod reader;
 mod subagents;
 #[cfg(test)]
 mod tests;
+pub mod tools;
 pub mod usage;
 
 use std::mem;

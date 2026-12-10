@@ -14,11 +14,14 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::{History, Label, Labels, Ledger, Position, count, count_compaction};
+use super::spend::Helper;
+use super::{History, Labels, Ledger, Position};
 use crate::claude::transcript::all_agent_files;
-use crate::claude::transcript::usage::{ReplyReader, compaction};
+use crate::claude::transcript::usage::ReplyReader;
 use crate::jsonl::{MAX_LINE, Tail};
 
+mod lines;
+mod notes;
 mod pass;
 use pass::Disk;
 pub use pass::{Pass, Settings};
@@ -105,6 +108,10 @@ pub enum Reach {
 struct Live {
     tail: Tail,
     reader: ReplyReader,
+    /// The helper whose transcript it is, for a subagent's file.
+    helper: Option<Helper>,
+    /// The tools of the calls read lately, for their results.
+    calls: lines::RecentCalls,
     /// The file's modification time at the last read.
     written_ms: u64,
 }
@@ -128,6 +135,12 @@ pub struct Collector {
     last: Option<Progress>,
     /// The labels of the live sessions, given to the history at every pass.
     wanted: Labels,
+    /// The working directory each session's repository was last looked for in, so that a
+    /// directory is looked up once, not at every reply. Never saved.
+    looked_in: BTreeMap<String, String>,
+    /// Whether to look for repositories at all. Off for a caller with little time: the look
+    /// walks parent directories, which can stall on a dead network mount.
+    find_repos: bool,
 }
 
 impl Collector {
@@ -140,7 +153,15 @@ impl Collector {
             disk: Disk::default(),
             last: None,
             wanted: Labels::new(),
+            looked_in: BTreeMap::new(),
+            find_repos: true,
         }
+    }
+
+    /// Sets whether replies lead to a search for the repository of their working directory
+    /// (on by default). Off, the names held stay as they are and no directory is touched.
+    pub fn find_repos(&mut self, on: bool) {
+        self.find_repos = on;
     }
 
     /// How far the last cycle got, for a pass that failed after it; `None` before the first.
@@ -315,6 +336,8 @@ impl Collector {
                 Tail::resume(file.path.clone(), at.ino, at.offset)
             },
             reader: ReplyReader::new(file.subagent, at.stream),
+            helper: file.subagent.then(|| lines::helper(&file.path)),
+            calls: lines::RecentCalls::default(),
             written_ms: file.mtime_ms,
         });
         live.written_ms = file.mtime_ms;
@@ -328,29 +351,21 @@ impl Collector {
             let moved = live.tail.offset().saturating_sub(before);
             bytes += moved;
             for line in lines {
-                let Some(reply) = live.reader.line(&line) else {
-                    if let Some(mark) = compaction(&line) {
-                        counted |= count_compaction(
-                            &mut self.history,
-                            &mut self.ledger,
-                            &file.path,
-                            &file.session,
-                            &mark,
-                        );
-                    }
-                    continue;
+                let mut into = lines::Into {
+                    history: &mut self.history,
+                    ledger: &mut self.ledger,
+                    looked_in: &mut self.looked_in,
+                    find_repos: self.find_repos,
                 };
-                let admitted = count(
-                    &mut self.history,
-                    &mut self.ledger,
-                    &file.path,
-                    &file.session,
-                    &reply,
+                counted |= lines::take(
+                    &mut into,
+                    file,
+                    &mut live.reader,
+                    &mut at.started,
+                    live.helper.as_ref(),
+                    &mut live.calls,
+                    &line,
                 );
-                if let (true, Some(folder)) = (admitted, reply.cwd_folder) {
-                    note_folder(&mut self.history, &file.session, folder);
-                }
-                counted |= admitted;
             }
             if moved == 0 || live.tail.offset() >= file.len || bytes >= left || clock() >= until_ms
             {
@@ -380,20 +395,6 @@ impl Collector {
             changed,
             finished,
         }
-    }
-}
-
-/// Sets the folder of `session` when it is not that already.
-fn note_folder(history: &mut History, session: &str, folder: String) {
-    let known = history.sessions.get(session);
-    if known.is_none_or(|held| held.label.folder != folder) {
-        history.label(
-            session,
-            Label {
-                folder,
-                ..Label::default()
-            },
-        );
     }
 }
 
@@ -485,6 +486,12 @@ fn mtime_ms(meta: &Metadata) -> Option<u64> {
 }
 
 #[cfg(test)]
+mod fields_tests;
+#[cfg(test)]
 mod order_tests;
 #[cfg(test)]
+mod spend_tests;
+#[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tool_tests;

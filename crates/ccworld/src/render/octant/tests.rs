@@ -1,5 +1,5 @@
 //! Tests of the octant encoder: the glyph table against the shapes the glyphs draw, the colour
-//! split, the cell grid at the frame's edges, and label text at scale 1 and 2.
+//! split, the cell grid at the frame's edges, and label text.
 
 use std::collections::BTreeSet;
 
@@ -298,38 +298,35 @@ fn text_backing_is_the_rounded_mean_halved() {
         }
     });
     // Red sums to 828 over 8 pixels: 51.75 rounds to 52. Blue: 8 / 16 = 0.5 rounds up.
-    assert_eq!(text_backing(&c, 0, 0, 1), Rgb::new(52, 10, 1));
-    assert_eq!(text_backing(&c, 1, 1, 1), Rgb::new(128, 128, 128));
-    let c = canvas(4, 8, |x, _| grey(u8::from(x == 0)));
-    // 8 of 32 pixels are 1: 8 / 64 rounds down.
-    assert_eq!(text_backing(&c, 0, 0, 2), BLACK);
+    assert_eq!(text_backing(&c, 0, 0), Rgb::new(52, 10, 1));
+    assert_eq!(text_backing(&c, 1, 1), Rgb::new(128, 128, 128));
+    let c = canvas(4, 8, |x, y| grey(u8::from(x == 0 && y < 2)));
+    // 2 of 8 pixels are 1: 2 / 16 rounds down.
+    assert_eq!(text_backing(&c, 0, 0), BLACK);
 }
 
 #[test]
-fn text_backing_at_scale_two_averages_a_four_by_eight_box() {
+fn text_backing_names_the_box_of_its_own_cell() {
     let c = canvas(
         8,
         16,
-        |x, y| if x >= 4 && y >= 8 { grey(90) } else { WHITE },
+        |x, y| if x >= 2 && y >= 4 { grey(90) } else { WHITE },
     );
-    assert_eq!(text_backing(&c, 1, 1, 2), grey(45));
-    assert_eq!(text_backing(&c, 0, 0, 2), grey(128));
-    // At scale 1 the same cell numbers name the box at (2, 4).
-    assert_eq!(text_backing(&c, 1, 1, 1), grey(128));
-    assert_eq!(text_backing(&c, 3, 3, 1), grey(45));
+    assert_eq!(text_backing(&c, 0, 0), grey(128));
+    assert_eq!(text_backing(&c, 1, 1), grey(45));
+    assert_eq!(text_backing(&c, 3, 3), grey(45));
 }
 
 #[test]
 fn text_backing_counts_only_pixels_on_the_canvas() {
     let c = canvas(3, 6, |x, _| if x == 2 { grey(200) } else { WHITE });
-    assert_eq!(text_backing(&c, 1, 0, 1), grey(100));
-    assert_eq!(text_backing(&c, 2, 0, 1), BLACK);
-    assert_eq!(text_backing(&c, u16::MAX, u16::MAX, u16::MAX), BLACK);
-    assert_eq!(text_backing(&c, 0, 0, 0), text_backing(&c, 0, 0, 1));
+    assert_eq!(text_backing(&c, 1, 0), grey(100));
+    assert_eq!(text_backing(&c, 2, 0), BLACK);
+    assert_eq!(text_backing(&c, u16::MAX, u16::MAX), BLACK);
 }
 
 #[test]
-fn text_at_scale_one_is_a_glyph_on_the_darkened_picture() {
+fn text_is_a_glyph_at_its_own_cell_on_the_darkened_picture() {
     let c = canvas(8, 8, |x, _| if x < 4 { grey(100) } else { grey(60) });
     let mut f = Frame::new(6, 4, glyph('.', RED, RED));
     let t = TextCell {
@@ -339,14 +336,14 @@ fn text_at_scale_one_is_a_glyph_on_the_darkened_picture() {
         fg: AMBER,
         bold: true,
     };
-    overlay_text(&mut f, &c, &[t], 1, 1, 1);
+    overlay_text(&mut f, &c, &[t]);
     let want = Style {
         fg: AMBER,
         bg: grey(30),
         bold: true,
     };
     assert_eq!(
-        f.get(3, 2),
+        f.get(2, 1),
         Some(Cell::Glyph {
             ch: 'a',
             style: want
@@ -362,52 +359,18 @@ fn text_at_scale_one_is_a_glyph_on_the_darkened_picture() {
 }
 
 #[test]
-fn text_at_scale_zero_is_drawn_at_scale_one() {
-    let c = canvas(4, 4, |_, _| grey(80));
-    let mut f = Frame::new(2, 1, glyph('.', RED, RED));
+fn text_in_the_last_column_and_row_is_drawn() {
+    let c = canvas(4, 8, |_, _| grey(80));
+    let mut f = Frame::new(2, 2, glyph('.', RED, RED));
     let t = TextCell {
         col: 1,
-        row: 0,
+        row: 1,
         ch: 'z',
         fg: WHITE,
         bold: false,
     };
-    overlay_text(&mut f, &c, &[t], 0, 0, 0);
-    assert_eq!(f.get(1, 0), Some(glyph('z', WHITE, grey(40))));
-}
-
-#[test]
-fn text_at_scale_two_is_one_scaled_char_covering_its_block() {
-    let c = canvas(
-        8,
-        16,
-        |x, y| if x >= 4 && y >= 8 { grey(90) } else { WHITE },
-    );
-    let mut f = Frame::new(6, 6, glyph('.', RED, RED));
-    let t = TextCell {
-        col: 1,
-        row: 1,
-        ch: 'b',
-        fg: AMBER,
-        bold: false,
-    };
-    overlay_text(&mut f, &c, &[t], 2, 1, 0);
-    let want = Cell::Scaled {
-        ch: 'b',
-        scale: 2,
-        style: style(AMBER, grey(45)),
-    };
-    assert_eq!(f.get(3, 2), Some(want));
-    for (col, row) in [(4, 2), (3, 3), (4, 3)] {
-        assert_eq!(f.get(col, row), Some(Cell::Covered));
-    }
-    assert_eq!(
-        f.cells()
-            .iter()
-            .filter(|c| **c == glyph('.', RED, RED))
-            .count(),
-        32
-    );
+    overlay_text(&mut f, &c, &[t]);
+    assert_eq!(f.get(1, 1), Some(glyph('z', WHITE, grey(40))));
 }
 
 #[test]
@@ -421,10 +384,11 @@ fn a_wide_char_covers_the_cell_to_its_right() {
         fg: WHITE,
         bold: false,
     };
-    overlay_text(&mut f, &c, &[t], 1, 1, 0);
-    assert_eq!(f.get(2, 0), Some(glyph('界', WHITE, grey(40))));
-    assert_eq!(f.get(3, 0), Some(Cell::Covered));
-    assert_eq!(f.get(1, 0), Some(glyph('.', RED, RED)));
+    overlay_text(&mut f, &c, &[t]);
+    assert_eq!(f.get(1, 0), Some(glyph('界', WHITE, grey(40))));
+    assert_eq!(f.get(2, 0), Some(Cell::Covered));
+    assert_eq!(f.get(0, 0), Some(glyph('.', RED, RED)));
+    assert_eq!(f.get(3, 0), Some(glyph('.', RED, RED)));
 }
 
 #[test]
@@ -439,42 +403,15 @@ fn a_wide_char_is_never_put_in_the_last_column() {
         fg: WHITE,
         bold: false,
     };
-    overlay_text(&mut f, &c, &[t], 1, 0, 0);
+    overlay_text(&mut f, &c, &[t]);
     assert_eq!(f, before);
-    overlay_text(&mut f, &c, &[TextCell { col: 2, ..t }], 1, 0, 0);
+    overlay_text(&mut f, &c, &[TextCell { col: 2, ..t }]);
     assert_eq!(f.get(2, 0), Some(glyph('界', WHITE, grey(40))));
     assert_eq!(f.get(3, 0), Some(Cell::Covered));
 }
 
 #[test]
-fn a_wide_char_at_scale_two_stays_narrow_on_a_blank_block() {
-    let c = canvas(8, 8, |_, _| grey(80));
-    let mut f = Frame::new(6, 3, glyph('.', RED, RED));
-    let t = TextCell {
-        col: 0,
-        row: 0,
-        ch: '界',
-        fg: WHITE,
-        bold: false,
-    };
-    overlay_text(&mut f, &c, &[t], 2, 1, 1);
-    let blank = glyph(' ', grey(40), grey(40));
-    assert_eq!(f.get(1, 1), Some(glyph('界', WHITE, grey(40))));
-    assert_eq!(f.get(2, 1), Some(Cell::Covered));
-    for (col, row) in [(3, 1), (4, 1), (1, 2), (2, 2), (3, 2), (4, 2)] {
-        assert_eq!(f.get(col, row), Some(blank), "({col}, {row})");
-    }
-    assert_eq!(
-        f.cells()
-            .iter()
-            .filter(|c| **c == glyph('.', RED, RED))
-            .count(),
-        10
-    );
-}
-
-#[test]
-fn text_far_off_the_frame_is_dropped() {
+fn text_off_the_frame_is_dropped() {
     let c = canvas(4, 4, |_, _| grey(80));
     let mut f = Frame::new(2, 2, glyph('.', RED, RED));
     let before = f.clone();
@@ -485,14 +422,62 @@ fn text_far_off_the_frame_is_dropped() {
         fg: WHITE,
         bold: false,
     };
-    overlay_text(&mut f, &c, &[t], 2, 0, 0);
-    overlay_text(&mut f, &c, &[TextCell { ch: '界', ..t }], 2, 0, 0);
-    overlay_text(&mut f, &c, &[TextCell { col: 0, ..t }], 1, u16::MAX, 0);
+    overlay_text(&mut f, &c, &[t]);
+    overlay_text(&mut f, &c, &[TextCell { ch: '界', ..t }]);
     let below = TextCell {
         col: 0,
         row: 9,
         ..t
     };
-    overlay_text(&mut f, &c, &[below], 1, 0, 0);
+    overlay_text(&mut f, &c, &[below]);
+    overlay_text(&mut f, &c, &[TextCell { ch: '界', ..below }]);
     assert_eq!(f, before);
+}
+
+#[test]
+fn each_text_cell_takes_the_backing_under_its_own_cell() {
+    let c = canvas(4, 8, |x, y| if x >= 2 && y >= 4 { grey(90) } else { WHITE });
+    let mut f = Frame::new(2, 2, glyph('.', RED, RED));
+    let t = TextCell {
+        col: 0,
+        row: 0,
+        ch: 'p',
+        fg: WHITE,
+        bold: false,
+    };
+    overlay_text(
+        &mut f,
+        &c,
+        &[
+            t,
+            TextCell {
+                col: 1,
+                row: 1,
+                ch: 'q',
+                ..t
+            },
+        ],
+    );
+    assert_eq!(f.get(0, 0), Some(glyph('p', WHITE, grey(128))));
+    assert_eq!(f.get(1, 1), Some(glyph('q', WHITE, grey(45))));
+    assert_eq!(f.get(1, 0), Some(glyph('.', RED, RED)));
+    assert_eq!(f.get(0, 1), Some(glyph('.', RED, RED)));
+}
+
+#[test]
+fn a_wide_char_on_a_lower_row_covers_only_its_own_row() {
+    let c = canvas(8, 12, |_, _| grey(80));
+    let mut f = Frame::new(4, 3, glyph('.', RED, RED));
+    let t = TextCell {
+        col: 0,
+        row: 2,
+        ch: '界',
+        fg: WHITE,
+        bold: false,
+    };
+    overlay_text(&mut f, &c, &[t]);
+    assert_eq!(f.get(0, 2), Some(glyph('界', WHITE, grey(40))));
+    assert_eq!(f.get(1, 2), Some(Cell::Covered));
+    assert_eq!(f.get(0, 1), Some(glyph('.', RED, RED)));
+    assert_eq!(f.get(1, 1), Some(glyph('.', RED, RED)));
 }

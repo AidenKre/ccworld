@@ -5,6 +5,8 @@
 //! Must not know: sessions, files, cells, where a subagent count comes from.
 
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod fleet_tests;
 #[cfg(test)]
 mod harbour_tests;

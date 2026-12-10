@@ -78,6 +78,7 @@ fn a_current_transcript_gives_each_reply_once_with_all_four_kinds() {
         subagent: false,
         top_up: false,
         cwd_folder: Some("alpha".to_owned()),
+        cwd: Some("/work/alpha".to_owned()),
         model: Some("claude-x".to_owned()),
     };
     let second = Reply {

@@ -1,4 +1,4 @@
-# 0089. The water map belongs to the scene
+# 0094. The water map belongs to the scene
 
 Date: 2026-12-10
 Status: accepted
@@ -20,8 +20,9 @@ the land mask a second time, and every point a search asked about locked and sca
   covers them, and it goes when the scene does: a resize drops it with the old scene. It is
   passed down (`&Water`) to the plans, the searches and `clear`; nothing looks it up.
 - It keeps only the rows a dory on the sea can reach, one bit a pixel. Anything off those rows
-  or off the picture's sides counts as covered, so no spot or way runs where the dory would be
-  cut off.
+  or off the picture's sides counts as covered, and `clear` keeps the lantern's glow, which
+  reaches past the bow, inside the sides too, so no spot or way runs where the dory or its glow
+  would be cut off.
 - A dory with no open water in reach still counts toward the fleet cap (`FLEET_DORIES`) and
   toward its ship's subagents, but has no plan and is not drawn.
 

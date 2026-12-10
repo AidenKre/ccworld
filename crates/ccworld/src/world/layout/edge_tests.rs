@@ -5,7 +5,7 @@
 //! their share of the sea as it grows taller.
 
 use super::{EDGE_ROOM, FISHING, ROWS, Slot, Spread, fishing_slots, full_move, slot};
-use crate::world::dory::{DoryPhase, FLEET_DORIES};
+use crate::world::dory::{DoryPhase, FLEET_DORIES, MAX_DORIES, Water, dory_rest_points};
 use crate::world::effects::ShipFx;
 use crate::world::extent::{Rect, ship_reach};
 use crate::world::fixed::{Fx, fx};
@@ -24,70 +24,88 @@ fn sweep() -> Vec<(u16, u16)> {
     sizes
 }
 
-/// Whether `s` is in the outer column of its side.
-fn outer(s: &Slot) -> bool {
-    (s.x - CX).abs() == fx(222)
+/// A working ship of `rig` at `slot` with its first `dories` dories out.
+fn working(key: u64, slot: &Slot, rig: Rig, dories: usize) -> ShipDraw {
+    let mut fx = ShipFx::default();
+    fx.crew.phases[..dories].fill(DoryPhase::Out);
+    let look = ShipLook {
+        rig,
+        sails: Sails::Set,
+        ports_lit: 0,
+        ports_red: false,
+        flag: None,
+        masthead: None,
+        seed: key,
+    };
+    ShipDraw {
+        look,
+        x: slot.x,
+        y: slot.y,
+        mirror: slot.mirror,
+        wake: false,
+        cable: false,
+        phase: 0,
+        key,
+        fx,
+    }
 }
 
-/// The box of the largest ship with the fleet's dories all out, from its waterline's middle,
-/// and the top of its sprite from there, measured on the slots of a 272 x 80 window: the most
-/// that a working ship covers on either side.
-fn reach() -> (Rect, i32) {
-    let view = View::sized(272, 80);
-    let draws: Vec<ShipDraw> = (0_u64..)
-        .zip(fishing_slots(&view))
-        .map(|(key, s)| {
-            let mut fx = ShipFx::default();
-            fx.crew.phases[..FLEET_DORIES].fill(DoryPhase::Out);
-            let look = ShipLook {
-                rig: Rig::Ship,
-                sails: Sails::Set,
-                ports_lit: 0,
-                ports_red: false,
-                flag: None,
-                masthead: None,
-                seed: key,
-            };
-            ShipDraw {
-                look,
-                x: s.x,
-                y: s.y,
-                mirror: s.mirror,
-                wake: false,
-                cable: false,
-                phase: 0,
-                key,
-                fx,
-            }
-        })
-        .collect();
+/// The reach of every ship of `draws` in `view`, painted in one scene, and the top row of its
+/// sprite.
+fn reaches(view: View, draws: &[ShipDraw]) -> Vec<(Rect, i32)> {
     let mut scene = Scene::for_view(view);
     let (_, painted) = scene.paint(&SceneInput {
         t_ms: 0,
-        ships: &draws,
+        ships: draws,
         spotlight: None,
         alarm: false,
         ice: 0,
     });
-    let mut most = Rect {
+    draws
+        .iter()
+        .zip(&painted)
+        .map(|(d, w)| (ship_reach(&view, scene.water(), d, w, &[]), w.top))
+        .collect()
+}
+
+/// The box of the largest ship with the fleet's dories all out, from its waterline's middle,
+/// the same box with every dory aboard, and the top of its sprite from there, measured on the
+/// slots of a 272 x 80 window: the most that a working ship covers on either side.
+fn reach() -> (Rect, Rect, i32) {
+    let view = View::sized(272, 80);
+    let slots = fishing_slots(&view);
+    let with = |dories: usize| -> Vec<ShipDraw> {
+        (0_u64..)
+            .zip(&slots)
+            .map(|(key, s)| working(key, s, Rig::Ship, dories))
+            .collect()
+    };
+    let (out, aboard) = (with(FLEET_DORIES), with(0));
+    let zero = Rect {
         x0: 0,
         y0: 0,
         x1: 0,
         y1: 0,
     };
+    let (mut most, mut bare) = (zero, zero);
     let mut top = 0;
-    for (d, w) in draws.iter().zip(&painted) {
+    let from = |d: &ShipDraw, r: Rect| {
         let (px, py) = view.to_screen(d.x, d.y);
-        let r = ship_reach(&view, scene.water(), d, w, &[]);
-        most = most.union(Rect {
+        Rect {
             x0: r.x0 - px,
             y0: r.y0 - py,
             x1: r.x1 - px,
             y1: r.y1 - py,
-        });
-        top = top.min(w.top - py);
+        }
+    };
+    for (d, (r, sprite_top)) in out.iter().zip(reaches(view, &out)) {
+        most = most.union(from(d, r));
+        top = top.min(sprite_top - view.to_screen(d.x, d.y).1);
     }
-    (most, top)
+    for (d, (r, _)) in aboard.iter().zip(reaches(view, &aboard)) {
+        bare = bare.union(from(d, r));
+    }
+    (most, bare, top)
 }
 
 #[test]
@@ -130,9 +148,10 @@ fn partner(slots: &[Slot; 12], i: usize) -> Option<&Slot> {
 
 #[test]
 fn the_first_six_lie_close_to_the_side_edges_with_nothing_cut_off() {
-    let (most, top) = reach();
+    let (most, aboard, top) = reach();
     // The fleet's six dories reach 52 world units out and their glow a little more.
     assert!(most.x0 <= -32 && most.x1 >= 30, "{most:?}");
+    assert!(aboard.x0 > most.x0 && aboard.x1 < most.x1, "{aboard:?}");
     let small = View::sized(136, 40);
     let base = from_side(&small, &FISHING[6]);
     assert_eq!(base / 256, 39, "the outer column at 136 x 40");
@@ -149,13 +168,14 @@ fn the_first_six_lie_close_to_the_side_edges_with_nothing_cut_off() {
         for (i, slot) in got.iter().enumerate() {
             let at = format!("{cols}x{rows} slot {i}");
             let (px, py) = view.to_screen(slot.x, slot.y);
-            // The outer column where it lies at 136 x 40 lets dories reach past the edge.
-            if !outer(slot) {
-                assert!(
-                    px + most.x0 >= 0 && px + most.x1 < view.w,
-                    "{at}: x {px} cut off"
-                );
-            }
+            // No ship is cut off at any slot. Its dories go wherever the picture has room for
+            // them, on its inner side when the edge leaves none on the other, so where they lie
+            // depends on the window: they are checked where they are drawn, in
+            // `no_working_ship_or_its_dories_is_cut_off_at_the_sides`.
+            assert!(
+                px + aboard.x0 >= 0 && px + aboard.x1 < view.w,
+                "{at}: x {px} cut off"
+            );
             assert!(
                 py + most.y0 >= view.hz && py + most.y1 <= view.bottom,
                 "{at}: y {py} cut off"
@@ -342,4 +362,57 @@ fn the_middle_rows_move_in_step_with_a_taller_window() {
     for (rows, pair) in (40..).zip(heights.windows(9)) {
         assert!(pair[8] < pair[0], "x {rows} to x {}", rows + 8);
     }
+}
+
+/// Asserts that no working ship of `view` is cut off at the sides with every dory out and that
+/// every dory has a place; returns how many ships it checked.
+fn cut_off_ships_checked(view: View) -> usize {
+    let mut checked = 0;
+    for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+        // The most dories a ship can have, every ship at once.
+        let draws: Vec<ShipDraw> = (0_u64..)
+            .zip(&fishing_slots(&view))
+            .map(|(key, s)| working(key, s, rig, MAX_DORIES))
+            .collect();
+        let water = Water::for_view(&view);
+        for ((i, d), (r, _)) in draws.iter().enumerate().zip(reaches(view, &draws)) {
+            let at = format!("{}x{} k{} slot {i} {rig:?}", view.w, view.h, view.k);
+            assert!(r.x0 >= 0 && r.x1 < view.w, "{at}: {r:?} cut off");
+            let placed = dory_rest_points(&view, &water, d).len();
+            assert_eq!(placed, MAX_DORIES, "{at}: dories with a place");
+            checked += 1;
+        }
+    }
+    checked
+}
+
+#[test]
+fn no_working_ship_or_its_dories_is_cut_off_at_the_sides() {
+    let views = [
+        View::new(1),
+        View::new(2),
+        View::sized(137, 40),
+        View::sized(137, 43),
+        View::sized(140, 60),
+        View::sized(150, 40),
+        View::sized(160, 50),
+        View::sized(168, 80),
+        View::sized(181, 60),
+        View::sized(200, 130),
+        View::sized(272, 80),
+        View::sized(273, 81),
+        View::sized(400, 130),
+        View::sized(500, 200),
+    ];
+    // One thread to a window: the four biggest windows alone take most of the time of the rest.
+    let checked: usize = std::thread::scope(|scope| {
+        let jobs: Vec<_> = views
+            .into_iter()
+            .map(|view| scope.spawn(move || cut_off_ships_checked(view)))
+            .collect();
+        jobs.into_iter()
+            .map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .sum()
+    });
+    assert_eq!(checked, 14 * 3 * 12);
 }

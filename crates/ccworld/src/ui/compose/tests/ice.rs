@@ -169,7 +169,7 @@ fn shows_ice(f: &Frame, ice: u16, t_ms: u64, shaded: bool) -> bool {
             let got = f.get(col, row);
             // A blank text cell is a space on its backing, which an encode never makes.
             let on_backing = matches!(got, Some(Cell::Glyph { style, .. })
-                if style.bg == text_backing(canvas, col, row, 1));
+                if style.bg == text_backing(canvas, col, row));
             if is_text(col, row) {
                 on_backing
             } else {

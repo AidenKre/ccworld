@@ -97,7 +97,14 @@ pub(super) fn token_totals(ctx: &mut Ctx, window: TokensWindow) -> u8 {
         from_s: chosen.from_s,
         until_s: chosen.until_s,
     };
-    let printed = report::line(&window, &table, &detail, age_ms, history.backfill_done);
+    let printed = report::line(
+        &window,
+        &table,
+        &detail,
+        &history,
+        age_ms,
+        history.backfill_done,
+    );
     say(ctx.stdout, &printed);
     0
 }

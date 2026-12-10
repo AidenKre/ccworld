@@ -13,7 +13,8 @@ use ccworld_term::Rgb;
 use super::super::canvas::Canvas;
 use super::super::geo::{LandMask, View};
 use super::super::scene::paint_solid_statics;
-use super::dory_box;
+use super::sprite::glow_reach;
+use super::{dory_box, dory_size};
 
 /// Pixels in one word of a row.
 const BITS: i32 = 64;
@@ -112,6 +113,32 @@ impl Water {
         })
     }
 
+    /// For the rows `y0..=y1`, how many of the columns left of each `x` (0 to the width) are
+    /// covered in any of them, so a box over these rows from `xa` to `xb` is covered where the
+    /// counts at `xb + 1` and `xa` differ. `None` when either row is off the kept rows, where
+    /// every box counts as covered.
+    fn covered_columns(&self, y0: i32, y1: i32) -> Option<Vec<u32>> {
+        if !self.rows.contains(&y0) || !self.rows.contains(&y1) {
+            return None;
+        }
+        let mut any = vec![0u64; self.words];
+        for y in y0..=y1 {
+            let row = usize::try_from(y - self.rows.start).unwrap_or(0) * self.words;
+            for (a, b) in any.iter_mut().zip(self.bits.iter().skip(row)) {
+                *a |= b;
+            }
+        }
+        let mut counts = Vec::with_capacity(usize::try_from(self.w).unwrap_or(0) + 1);
+        let mut n = 0;
+        counts.push(n);
+        for x in 0..self.w {
+            let word = any.get(usize::try_from(x / BITS).unwrap_or(0)).copied();
+            n += u32::from(word.is_some_and(|b| b >> (x % BITS) & 1 == 1));
+            counts.push(n);
+        }
+        Some(counts)
+    }
+
     /// The bytes the map holds.
     pub fn bytes(&self) -> usize {
         self.bits.len() * std::mem::size_of::<u64>()
@@ -130,10 +157,47 @@ fn reach_rows(view: &View) -> Range<i32> {
 
 /// Whether a dory at `at` (as `paint_dory` places it) with `room` pixels round its box across
 /// and down is on open water of `water`: its plank on a sea row however far it moves within
-/// the room, and nothing of the picture under it.
+/// the room, nothing of the picture under it, and its lantern's glow, which reaches past the
+/// bow, inside the picture's sides as well.
 pub(super) fn clear(view: &View, water: &Water, at: (i32, i32), room: (i32, i32)) -> bool {
     let (x0, y0, x1, y1) = dory_box(view, at);
-    view.on_sea_row(at.1 - room.1)
+    // The bow, and so the glow, may point either way.
+    let glow = glow_reach(dory_size(view));
+    x0 - room.0 - glow >= 0
+        && x1 + room.0 + glow < view.w
+        && view.on_sea_row(at.1 - room.1)
         && view.on_sea_row(at.1 + room.1)
         && !water.covered((x0 - room.0, y0 - room.1, x1 + room.0, y1 + room.1))
+}
+
+/// [`clear`] for the points `xs` of row `y`, in order, with the rows of every box read once for
+/// the whole row: the planner asks this of each point of a window round a ship, and asking
+/// [`clear`] point by point was most of a plan's cost.
+pub(super) fn clear_row(
+    view: &View,
+    water: &Water,
+    y: i32,
+    xs: Range<i32>,
+    room: (i32, i32),
+) -> Vec<bool> {
+    let (bx0, y0, bx1, y1) = dory_box(view, (0, y));
+    let glow = glow_reach(dory_size(view));
+    let (ya, yb) = (y0 - room.1, y1 + room.1);
+    let on_sea = view.on_sea_row(y - room.1) && view.on_sea_row(y + room.1);
+    // A negative room can make the box empty, which `covered` answers on its own terms.
+    let counts = (on_sea && room.0 >= 0 && ya <= yb)
+        .then(|| water.covered_columns(ya, yb))
+        .flatten();
+    let Some(counts) = counts else {
+        return xs.map(|x| clear(view, water, (x, y), room)).collect();
+    };
+    // A box reaching off the map's sides has no count at one end, and counts as covered.
+    let count = |x: i32| usize::try_from(x).ok().and_then(|i| counts.get(i).copied());
+    xs.map(|x| {
+        let (xa, xb) = (x + bx0 - room.0, x + bx1 + room.0);
+        xa - glow >= 0
+            && xb + glow < view.w
+            && count(xb + 1).zip(count(xa)).is_some_and(|(b, a)| a == b)
+    })
+    .collect()
 }

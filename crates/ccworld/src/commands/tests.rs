@@ -421,6 +421,7 @@ mod profile_report;
 mod subcommands;
 mod tokens;
 mod tokens_detail;
+mod tokens_spend;
 
 #[test]
 fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
@@ -471,5 +472,17 @@ fn run_clears_the_approval_saved_for_the_keepers_directory_if_it_exists() {
         run_on_terminal(&w, &script(quit_after_one_tick()));
         let left = crate::sys::read_capped(&rules, 4096).unwrap().unwrap();
         assert_eq!(!left.contains("SendMessage"), cleared, "{named:?}");
+    }
+}
+
+#[test]
+fn commands_that_print_and_exit_write_no_window_mark() {
+    let w = World::new();
+    for args in [&["tokens"][..], &["usage"], &["bench", "--frames", "1"]] {
+        let done = run(&w, "", args);
+        let all = format!("{}{}", done.out, done.err);
+        // `bench` prints its own frame measurements, which may hold other escapes.
+        assert!(!all.contains("\u{1b}]1337"), "{args:?}: {all:?}");
+        assert!(!all.contains("SetUserVar"), "{args:?}: {all:?}");
     }
 }
