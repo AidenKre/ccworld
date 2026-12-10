@@ -26,6 +26,7 @@ fn reply(id: &str, ts_s: u64, output: u64) -> Reply {
         subagent: false,
         top_up: false,
         cwd_folder: None,
+        model: None,
     }
 }
 

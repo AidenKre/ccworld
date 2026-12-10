@@ -24,6 +24,7 @@ fn reply(ts_s: u64) -> Reply {
         subagent: false,
         top_up: false,
         cwd_folder: None,
+        model: None,
     }
 }
 

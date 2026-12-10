@@ -188,6 +188,7 @@ fn history(n: usize) -> History {
                 },
                 hours: [(NOW_S / 3600 * 3600 - 3 * 3600, tally)].into(),
                 days: std::collections::BTreeMap::new(),
+                ..SessionHistory::default()
             },
         );
     }

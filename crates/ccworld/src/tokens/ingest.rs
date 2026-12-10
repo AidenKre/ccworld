@@ -14,9 +14,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::{History, Label, Ledger, Position, count};
+use super::{History, Label, Ledger, Position, count, count_compaction};
 use crate::claude::transcript::all_agent_files;
-use crate::claude::transcript::usage::ReplyReader;
+use crate::claude::transcript::usage::{ReplyReader, compaction};
 use crate::jsonl::{MAX_LINE, Tail};
 
 mod pass;
@@ -326,6 +326,15 @@ impl Collector {
             bytes += moved;
             for line in lines {
                 let Some(reply) = live.reader.line(&line) else {
+                    if let Some(mark) = compaction(&line) {
+                        counted |= count_compaction(
+                            &mut self.history,
+                            &mut self.ledger,
+                            &file.path,
+                            &file.session,
+                            &mark,
+                        );
+                    }
                     continue;
                 };
                 let admitted = count(

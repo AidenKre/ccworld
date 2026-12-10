@@ -31,7 +31,7 @@ fn session(label: Label, hours: &[(u64, Tally)]) -> SessionHistory {
     SessionHistory {
         label,
         hours: hours.iter().copied().collect(),
-        days: BTreeMap::new(),
+        ..SessionHistory::default()
     }
 }
 

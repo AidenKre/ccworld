@@ -40,6 +40,7 @@ fn reply(id: &str, output: u64) -> Reply {
         subagent: false,
         top_up: false,
         cwd_folder: None,
+        model: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn sample() -> (History, Ledger) {
         },
         hours: BTreeMap::from([(H, tally), (H + 3600, Tally::default())]),
         days: BTreeMap::from([(-1, tally), (20_000, tally)]),
+        ..SessionHistory::default()
     };
     let history = History {
         sessions: BTreeMap::from([

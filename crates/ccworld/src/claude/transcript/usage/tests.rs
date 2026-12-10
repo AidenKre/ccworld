@@ -78,6 +78,7 @@ fn a_current_transcript_gives_each_reply_once_with_all_four_kinds() {
         subagent: false,
         top_up: false,
         cwd_folder: Some("alpha".to_owned()),
+        model: Some("claude-x".to_owned()),
     };
     let second = Reply {
         id: "msg_02".to_owned(),
@@ -227,4 +228,63 @@ fn the_folder_is_the_last_part_of_the_working_directory() {
     assert_eq!(folder(r#""cwd":"","#), None);
     assert_eq!(folder(r#""cwd":3,"#), None);
     assert_eq!(folder(""), None);
+}
+
+#[test]
+fn a_reply_names_its_model_as_the_transcript_does_and_none_when_it_names_none() {
+    let model = |text: String| started().line(&text).map(|r| r.model);
+    let plain = line("msg_01", &usage(1, 0, 0, 1));
+    let named = plain.replace("claude-x", r"claude-y-2\u0007");
+    assert_eq!(model(named), Some(Some("claude-y-2".to_owned())));
+    assert_eq!(
+        model(plain.replace(r#""model":"claude-x","#, "")),
+        Some(None)
+    );
+    assert_eq!(model(plain.replace("claude-x", r"\u0007")), Some(None));
+    assert_eq!(model(plain.replace(r#""claude-x""#, "7")), Some(None));
+}
+
+/// A `compact_boundary` line as `claude::transcript` reads it; `meta` is its
+/// `compactMetadata` member, or nothing.
+fn boundary(meta: &str, time: &str) -> String {
+    format!(
+        r#"{{"parentUuid":null,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","isMeta":false,"timestamp":"{time}","uuid":"c1","level":"info"{meta}}}"#
+    )
+}
+
+#[test]
+fn a_compaction_is_known_by_its_mark_and_its_time() {
+    let meta = r#","compactMetadata":{"trigger":"manual","preTokens":150000}"#;
+    let mark = compaction(&boundary(meta, "2026-01-02T03:04:05.000Z"));
+    assert_eq!(
+        mark,
+        Some(Compaction {
+            key: r#"compact_boundary 2026-01-02T03:04:05.000Z {"trigger":"manual","preTokens":150000}"#
+                .to_owned(),
+            ts_ms: T,
+        })
+    );
+    let other = compaction(&boundary(meta, "2026-01-02T03:04:06.000Z"));
+    assert_ne!(other.map(|m| m.key), mark.map(|m| m.key));
+}
+
+#[test]
+fn a_line_that_is_not_a_whole_compaction_mark_is_not_counted() {
+    let meta = r#","compactMetadata":{"trigger":"auto"}"#;
+    let time = "2026-01-02T03:04:05.000Z";
+    let unmarked = [
+        boundary("", time),
+        boundary(r#","compactMetadata":"auto""#, time),
+        boundary(meta, "yesterday"),
+        boundary(meta, time).replace(r#""timestamp":"2026-01-02T03:04:05.000Z","#, ""),
+        boundary(meta, time).replace("compact_boundary", "turn_duration"),
+        boundary(meta, time).replace(r#""subtype":"compact_boundary","#, ""),
+        boundary(meta, time).replace(r#""type":"system""#, r#""type":"user""#),
+        r#"{"type":"user","message":{"content":"compact_boundary compactMetadata"}}"#.to_owned(),
+        r#"{"type":"system","subtype":"compact_boundary""#.to_owned(),
+    ];
+    for line in unmarked {
+        assert_eq!(compaction(&line), None, "{line}");
+    }
+    assert!(compaction(&boundary(meta, time)).is_some());
 }

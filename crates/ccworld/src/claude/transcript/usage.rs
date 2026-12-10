@@ -1,5 +1,6 @@
 //! Turns the lines of one transcript, a session's own or a subagent's, into the token counts
-//! of its replies: the four kinds, the time and whether the request was cold.
+//! of its replies: the four kinds, the model, the time and whether the request was cold; and
+//! finds the lines that mark a compaction.
 //!
 //! One reply spans several lines that share its `message.id`. In the transcripts looked at
 //! they all carry the same counts; should a later one carry more, only the increase is given,
@@ -52,6 +53,18 @@ pub struct Reply {
     pub top_up: bool,
     /// The last component of the line's `cwd`, never the path.
     pub cwd_folder: Option<String>,
+    /// `message.model` as the transcript names it, if it names one.
+    pub model: Option<String>,
+}
+
+/// A compaction, as one `compact_boundary` line marks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Compaction {
+    /// What the line is known by however many files hold a copy of it: its time and its
+    /// `compactMetadata`, which a resumed or forked session copies unchanged.
+    pub key: String,
+    /// When the line was written, in milliseconds since the epoch.
+    pub ts_ms: u64,
 }
 
 /// What a reader of one file must be told to resume it part way: which of its streams have
@@ -146,6 +159,7 @@ impl ReplyReader {
             subagent: self.subagent_file || sidechain,
             top_up,
             cwd_folder: folder.map(clean).filter(|f| !f.is_empty()),
+            model: model.map(clean).filter(|m| !m.is_empty()),
         })
     }
 
@@ -173,6 +187,28 @@ impl ReplyReader {
     pub fn state(&self) -> StreamState {
         self.state
     }
+}
+
+/// The compaction `line` marks: a `system` line of subtype `compact_boundary` with a
+/// `compactMetadata` object and a time, the mark `claude::transcript` reads a compaction's
+/// sizes from. `None` for every other line, and for a mark without its metadata or time,
+/// which is not counted rather than guessed at.
+pub fn compaction(line: &str) -> Option<Compaction> {
+    if line_type(line) != Some("system") {
+        return None;
+    }
+    let v = parse(line).ok()?;
+    if v.get("subtype")?.as_str()? != "compact_boundary" {
+        return None;
+    }
+    let meta = v
+        .get("compactMetadata")
+        .filter(|m| m.as_object().is_some())?;
+    let ts = v.get("timestamp")?.as_str()?;
+    Some(Compaction {
+        key: format!("compact_boundary {ts} {}", meta.to_compact()),
+        ts_ms: parse_iso_ms(ts)?,
+    })
 }
 
 /// Whether less than half of the request's input came from the cache; `None` when it had no
