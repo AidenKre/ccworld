@@ -371,6 +371,7 @@ fn run_keeper_hook(ctx: &mut Ctx, which: &KeeperHook) -> u8 {
                 let date_path = program(&ctx.env, "date");
                 let date = move |args: &[&str]| system_date(date_path.as_deref(), args);
                 Some(keeper::status(
+                    stdin,
                     &paths,
                     ctx.uid,
                     directory.as_deref(),

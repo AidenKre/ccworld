@@ -130,3 +130,16 @@ fn the_usage_note_is_withheld_for_a_path_it_cannot_state_truly_or_briefly() {
     let over = format!("/{}", "d".repeat(MAX_NOTE_CHARS - base + 1));
     assert_eq!(usage_note(Path::new(&over)), None);
 }
+
+#[test]
+fn the_session_id_is_read_only_when_it_is_a_token() {
+    let id = |payload: &str| session_id(payload);
+    assert_eq!(
+        id(r#"{"session_id":"k-1","prompt":"x"}"#).as_deref(),
+        Some("k-1")
+    );
+    assert_eq!(id(r#"{"session_id":"../etc/passwd"}"#), None);
+    assert_eq!(id(r#"{"session_id":7}"#), None);
+    assert_eq!(id(r#"{"prompt":"x"}"#), None);
+    assert_eq!(id("not json"), None);
+}
