@@ -57,7 +57,7 @@ fn a_changed_start_is_written_and_read_back() {
         ..f.prefs()
     };
     f.set(&p, uid(&dir)).unwrap();
-    let root = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    let root = parse(&crate::testutil::read(&path).unwrap()).unwrap();
     assert_eq!(root.get("ice_start").and_then(Value::as_u64), Some(40));
     assert_eq!(root.get("zz").and_then(Value::as_u64), Some(1));
     assert_eq!(PrefsFile::load(path).prefs().ice_start, 40);
@@ -73,7 +73,7 @@ fn an_unchanged_start_is_not_written_over_a_bad_value() {
         ..f.prefs()
     };
     f.set(&p, uid(&dir)).unwrap();
-    let root = parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    let root = parse(&crate::testutil::read(&path).unwrap()).unwrap();
     assert_eq!(root.get("ice_start").and_then(Value::as_str), Some("lots"));
     assert_eq!(f.prefs().ice_start, 75);
 }
