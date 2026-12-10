@@ -83,8 +83,9 @@ pub(crate) fn entries() -> Vec<Entry> {
             back over four seconds in ten steps, breaking up into floes.",
             check: &[
                 "the ice closes in from the edges of the sea, never on land or above the horizon",
-                "more ice means more of the limit used: each step pushes the edge further in",
-                "at full the fishing ships sit in the ice, while the harbour, pier and anchorage stay open",
+                "the open water left is one rounded pool round the island, with no straight sides",
+                "more ice means more of the limit used: each step shrinks the pool further",
+                "at full the whole sea is frozen, right up to the island, the pier and the anchorage",
                 "the edge is ragged but still: it never shimmers while the share holds",
                 "on reset the ice breaks up into loose floes that thin out and thaw back to open sea",
             ],
