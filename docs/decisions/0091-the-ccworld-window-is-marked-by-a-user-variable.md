@@ -11,7 +11,8 @@ window by title, by command line or by user variable.
 While the full screen is on, the window carries the user variable `ccworld` (`MARK`, written
 after `ENTER` and before the text-size probe). `UNMARK` is written after `LEAVE` on every path that
 gives the screen back, so quit, a signal and a panic remove it too. A key mapping matches
-`var:ccworld`.
+`var:^ccworld$`, anchored because kitty matches a variable by regular expression and an
+unanchored `var:ccworld` also selects the keeper's window, whose variable is `ccworld_keeper`.
 
 ## Alternatives
 - The title: ccworld's tab title changes, and any program in another window can set a
