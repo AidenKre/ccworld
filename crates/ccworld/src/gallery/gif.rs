@@ -51,10 +51,14 @@ fn channel(c: Rgb, axis: usize) -> u8 {
 impl Palette {
     /// Adds the colours of `px` not yet in the table; false once more than 256 would be needed.
     fn add(&mut self, px: &[Rgb]) -> bool {
+        let mut last = None;
         for &c in px {
-            if self.index.contains_key(&key(c)) {
+            // Neighbouring pixels are mostly equal, and a map lookup is dear in a debug build.
+            if last == Some(c) || self.index.contains_key(&key(c)) {
+                last = Some(c);
                 continue;
             }
+            last = Some(c);
             let Ok(i) = u8::try_from(self.colours.len()) else {
                 return false;
             };
@@ -92,8 +96,16 @@ impl Palette {
     }
 
     fn indices(&self, px: &[Rgb]) -> Vec<u8> {
+        let mut last: Option<(Rgb, u8)> = None;
         px.iter()
-            .map(|c| self.index.get(&key(*c)).copied().unwrap_or(0))
+            .map(|c| match last {
+                Some((l, i)) if l == *c => i,
+                _ => {
+                    let i = self.index.get(&key(*c)).copied().unwrap_or(0);
+                    last = Some((*c, i));
+                    i
+                }
+            })
             .collect()
     }
 }
@@ -101,8 +113,12 @@ impl Palette {
 /// Every distinct colour of `frames` with its pixel count, in key order.
 fn histogram(frames: &[&[Rgb]]) -> Vec<(Rgb, u64)> {
     let mut counts = BTreeMap::new();
-    for &c in frames.iter().copied().flatten() {
-        counts.entry(key(c)).or_insert((c, 0)).1 += 1;
+    for px in frames {
+        for run in px.chunk_by(|a, b| a == b) {
+            if let Some(&c) = run.first() {
+                counts.entry(key(c)).or_insert((c, 0)).1 += run.len() as u64;
+            }
+        }
     }
     counts.into_values().collect()
 }
@@ -138,10 +154,9 @@ fn mean(colours: &[(Rgb, u64)]) -> Rgb {
 /// and that entry.
 fn nearest(table: &[Rgb], c: Rgb) -> (u8, Rgb) {
     let mut best = (0, table.first().copied().unwrap_or_default(), u32::MAX);
+    let square = |a: u8, b: u8| u32::from(a.abs_diff(b)).pow(2);
     for (i, &t) in (0..=u8::MAX).zip(table) {
-        let d = (0..3)
-            .map(|axis| u32::from(channel(c, axis).abs_diff(channel(t, axis))).pow(2))
-            .sum();
+        let d = square(c.r, t.r) + square(c.g, t.g) + square(c.b, t.b);
         if d < best.2 {
             best = (i, t, d);
         }

@@ -73,6 +73,8 @@ pub struct Fleet {
     started_ms: u64,
     /// The pid of the keeper's session, as the last poll said.
     keeper: Option<u32>,
+    /// Whether the last poll said the user started that session outside ccworld.
+    adopted: bool,
 }
 
 impl Fleet {
@@ -164,6 +166,7 @@ impl Fleet {
         self.usage.clone_from(&snap.usage);
         self.hooks = snap.hooks_installed;
         self.keeper = snap.keeper;
+        self.adopted = snap.adopted;
         out.sort_by_key(Transition::since_ms);
         out
     }
@@ -190,6 +193,7 @@ impl Fleet {
                 name: KEEPER_NAME.to_owned(),
                 ..s
             }),
+            keeper_adopted: self.adopted,
             usage: self.usage.clone(),
             plan_limit: self.plan_limit.clone(),
             hooks_installed: self.hooks,
