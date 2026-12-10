@@ -110,7 +110,7 @@ fn put_writes_the_label_at_its_spot_and_counts_wide_chars_twice() {
         ("keeper".to_owned(), Tone::Bright),
         (" 漢".to_owned(), Tone::Text),
     ];
-    let (col, row, len) = put(&mut grid, &pic, &label, (2, 4), &[]);
+    let (col, row, len) = put(&mut grid, &pic, &label, 9, (2, 4), &[]);
     assert_eq!(len, 9);
     assert_eq!((col, row), spot(&pic, 9, (2, 4), 136));
     assert_eq!(grid.get(col, row), Some(('k', Tone::Bright)));
@@ -120,13 +120,26 @@ fn put_writes_the_label_at_its_spot_and_counts_wide_chars_twice() {
 }
 
 #[test]
+fn put_places_by_the_room_and_returns_the_width_of_the_words() {
+    let pic = View::sized(136, 40);
+    let label = vec![("keeper".to_owned(), Tone::Text)];
+    let (col, row) = spot(&pic, LEN, (2, 4), 136);
+    // A cell past the words but inside the room still moves it down.
+    let clear = [(col + LEN - 1, row)];
+    let mut grid = TextGrid::new(136, 40);
+    let at = put(&mut grid, &pic, &label, usize::from(LEN), (2, 4), &clear);
+    assert_eq!(at, (col, row + 1, 6));
+    assert_eq!(grid.get(col, row + 1), Some(('k', Tone::Text)));
+}
+
+#[test]
 fn put_moves_the_label_down_only_as_far_as_its_cells_touch_none_to_keep_clear() {
     let pic = View::sized(136, 40);
     let label = vec![("keeper working".to_owned(), Tone::Text)];
     let (col, row) = spot(&pic, LEN, (2, 4), 136);
     let at = |clear: &[(u16, u16)]| {
         let mut grid = TextGrid::new(136, 40);
-        let (c, r, _) = put(&mut grid, &pic, &label, (2, 4), clear);
+        let (c, r, _) = put(&mut grid, &pic, &label, usize::from(LEN), (2, 4), clear);
         assert_eq!(grid.get(c, r), Some(('k', Tone::Text)));
         (c, r)
     };
