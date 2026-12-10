@@ -11,7 +11,7 @@ use crate::Terminal;
 use crate::kitty::{Kitty, Parts, put_back, put_back_once};
 use crate::rc::Remote;
 use crate::testutil::TempDir;
-use crate::tty::{LEAVE, Runner, find_program};
+use crate::tty::{LEAVE, Runner, UNMARK, find_program};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -144,10 +144,10 @@ fn put_back_once_runs_once_and_only_on_its_own_thread() {
     assert!(!done.load(Ordering::SeqCst));
     let here = thread::current().id();
     put_back_once(&mut out, &stty, Some("500:5"), (&done, here));
-    assert_eq!(out, LEAVE);
+    assert_eq!(out, [LEAVE, UNMARK].concat());
     assert_eq!(*stty.calls.lock().unwrap(), ["500:5"]);
     put_back_once(&mut out, &stty, Some("500:5"), (&done, here));
-    assert_eq!(out, LEAVE);
+    assert_eq!(out, [LEAVE, UNMARK].concat());
     assert_eq!(stty.calls.lock().unwrap().len(), 1);
 }
 
@@ -156,11 +156,11 @@ fn put_back_leaves_the_full_screen_and_restores_the_saved_mode() {
     let stty = Stty::default();
     let mut out = Vec::new();
     put_back(&mut out, &stty, Some("500:5"));
-    assert_eq!(out, LEAVE);
+    assert_eq!(out, [LEAVE, UNMARK].concat());
     assert_eq!(*stty.calls.lock().unwrap(), ["500:5"]);
     let mut out = Vec::new();
     put_back(&mut out, &stty, None);
-    assert_eq!(out, LEAVE);
+    assert_eq!(out, [LEAVE, UNMARK].concat());
     assert_eq!(stty.calls.lock().unwrap().len(), 1);
 }
 

@@ -1,5 +1,5 @@
 //! `Screen`: a strict model of the terminal as ccworld's own output leaves it. It knows the
-//! frame diff's sequences, `tty::ENTER` and `tty::LEAVE`, and OSC 99 notices; any other
+//! frame diff's sequences, `tty::ENTER` and `tty::LEAVE`, `tty::MARK` and `tty::UNMARK`, and OSC 99 notices; any other
 //! sequence is an error, so the model also guards the output vocabulary. Writing any cell of
 //! a wide or enlarged character erases all of it, as kitty does.
 //!
@@ -65,6 +65,8 @@ pub struct Screen {
     title: Option<(String, String)>,
     /// Every char written as text, in order.
     typed: String,
+    /// Whether the `ccworld` user variable is set.
+    marked: bool,
 }
 
 impl Screen {
@@ -89,6 +91,7 @@ impl Screen {
             notices: Vec::new(),
             title: None,
             typed: String::new(),
+            marked: false,
         }
     }
 
@@ -148,6 +151,11 @@ impl Screen {
                 .map(|(col, _)| *col)?;
             Some((u16::try_from(row).ok()?, u16::try_from(col).ok()?))
         })
+    }
+
+    /// Whether the window carries the `ccworld` user variable.
+    pub fn marked(&self) -> bool {
+        self.marked
     }
 
     /// Whether the alternate screen is showing.
@@ -301,6 +309,14 @@ impl Screen {
                 (Some(ch), None) => self.put(ch, side, side),
                 _ => Err(format!("unknown OSC 66 text {text:?}")),
             }
+        } else if let Some(rest) = payload.strip_prefix("1337;SetUserVar=ccworld") {
+            // Exactly the value `tty::MARK` sets, base64 of `1`, or none to remove it.
+            match rest {
+                "=MQ==" => self.marked = true,
+                "" => self.marked = false,
+                _ => return Err(unknown()),
+            }
+            Ok(())
         } else if let Some(rest) = payload.strip_prefix("99;") {
             let (meta, text) = rest.split_once(';').ok_or_else(unknown)?;
             self.notice(meta, text)
