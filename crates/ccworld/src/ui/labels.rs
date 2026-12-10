@@ -380,6 +380,8 @@ impl Fleet<'_> {
 /// The label of a ship under way (`sailing`) slides and covers as an urgent one does: it passes
 /// hulls it cannot keep off, and only for the length of its voyage.
 ///
+/// A box past the last label gets no label, but every label keeps off it as off a ship.
+///
 /// The `keep` label is placed first and is never left out: with no free row it overwrites the
 /// one beside its hull. Then come labels in the alert tone, then in danger (each from the middle
 /// of the screen outward), then the others in input order.

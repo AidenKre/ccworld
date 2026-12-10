@@ -31,14 +31,14 @@ fn the_label_grid_has_the_size_it_is_asked_for() {
         waterline: 80,
         above: false,
     };
-    let g = label_grid(
+    let (g, _) = label_grid(
         &input(&v, None),
         None,
         &refs,
         &[b],
         (&b, false),
         None,
-        ((2, 4), (204, 60)),
+        (&View::sized(204, 60), (2, 4), (204, 60)),
     );
     assert_eq!((g.cols(), g.rows()), (204, 60));
     // The panel's top right corner is at the last column, 3 rows above the last one.

@@ -100,14 +100,14 @@ fn the_selection_marker_never_cuts_another_ships_label() {
         y1: selected.waterline,
     };
     let marker = Marker::round(body, 1, (cell.1, 36 * cell.1));
-    let g = label_grid(
+    let (g, _) = label_grid(
         &input(&v, Some("s2")),
         Some("s2"),
         &refs,
         &boxes,
         (&boxes[0], false),
         Some(marker),
-        (cell, (MIN_COLS, MIN_ROWS)),
+        (&View::sized(MIN_COLS, MIN_ROWS), cell, (MIN_COLS, MIN_ROWS)),
     );
     let blocked = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
     let whole =

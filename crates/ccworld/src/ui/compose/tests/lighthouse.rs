@@ -159,7 +159,7 @@ fn the_answer_is_drawn_on_shaded_rows_under_the_top_bar() {
 }
 
 #[test]
-fn a_running_keeper_is_labelled_by_the_lighthouse_and_its_panel_says_what_it_does() {
+fn a_running_keeper_is_labelled_on_the_island_and_its_panel_says_what_it_does() {
     let plain = two();
     let asks = Activity::Blocked {
         reason: BlockReason::Permission {
@@ -174,9 +174,9 @@ fn a_running_keeper_is_labelled_by_the_lighthouse_and_its_panel_says_what_it_doe
     let mut c = warmed(&v);
     let f = c.compose(&input(&v, None), 136, 40);
     let rows: Vec<String> = (1..36).map(|row| text(&f, row)).collect();
-    // Row 12: right above the lantern, whose roof is in row 13.
+    // Row 21: the middle of the island, under the tower's foot in row 20.
     let by = rows.iter().position(|r| r.contains("keeper permission 2m"));
-    assert_eq!(by.map(|i| i + 1), Some(12), "{rows:#?}");
+    assert_eq!(by.map(|i| i + 1), Some(21), "{rows:#?}");
     let none = warmed(&plain).compose(&input(&plain, None), 136, 40);
     assert!(!(1..36).any(|row| text(&none, row).contains("keeper")));
     c.select_lighthouse(true);
