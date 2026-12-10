@@ -3,6 +3,7 @@
 Date: 2026-12-08
 Status: accepted
 Superseded in part by 0070: the keeper's label sits across the middle of the lighthouse island, not by the lighthouse.
+Superseded in part by 0098: a working keeper's label shows its rate, not `keeper working`.
 
 ## Context
 

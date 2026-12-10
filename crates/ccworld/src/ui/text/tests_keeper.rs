@@ -38,7 +38,7 @@ fn words(label: &[Seg]) -> String {
 #[test]
 fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
     let label = |a| words(&keeper_label(&keeper(a), NOW_MS, &utc));
-    assert_eq!(label(Activity::Working), "keeper working");
+    assert_eq!(label(Activity::Working), "keeper 9 t/s");
     assert_eq!(label(Activity::Anchored { since_ms: 0 }), "keeper idle");
     let asks = Activity::Blocked {
         reason: BlockReason::Permission {
@@ -56,10 +56,34 @@ fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
     let mut busy = keeper(Activity::Working);
     busy.subagents = 2;
     let label = keeper_label(&busy, NOW_MS, &utc);
-    assert_eq!(words(&label), "keeper working · 2 agents");
-    assert_eq!(label[1], (" working".to_string(), Tone::Text));
+    assert_eq!(words(&label), "keeper 9 t/s · 2 agents");
+    assert_eq!(label[1], (" 9 t/s".to_string(), Tone::Text));
     let idle = keeper_label(&keeper(Activity::Anchored { since_ms: 0 }), NOW_MS, &utc);
     assert_eq!(idle[1], (" idle".to_string(), Tone::Quiet));
+}
+
+#[test]
+fn the_room_a_keepers_label_is_placed_by_ignores_its_figures_and_agents() {
+    let room = |tokens_per_sec, subagents| {
+        let busy = Session {
+            tokens_per_sec,
+            subagents,
+            ..keeper(Activity::Working)
+        };
+        keeper_room(&keeper_label(&busy, NOW_MS, &utc))
+    };
+    // "keeper NNN t/s".
+    assert_eq!((room(0, 0), room(4_200, 12)), (14, 14));
+    let idle = keeper_label(&keeper(Activity::Anchored { since_ms: 0 }), NOW_MS, &utc);
+    assert_eq!(keeper_room(&idle), "keeper idle".len());
+    // Two figures, each counted alike; the separator inside the limit's words stays in.
+    let limited = Activity::Limited {
+        resets_at_s: NOW_MS / 1000,
+        since_ms: NOW_MS,
+    };
+    let label = keeper_label(&keeper(limited), NOW_MS, &utc);
+    assert_eq!(words(&label), "keeper limit · resets 22:13");
+    assert_eq!(keeper_room(&label), words(&label).chars().count() + 2);
 }
 
 #[test]
