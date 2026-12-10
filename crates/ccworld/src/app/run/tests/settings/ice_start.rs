@@ -59,7 +59,7 @@ fn a_new_start_shows_on_the_next_frame_and_is_kept_across_a_restart() {
     assert_eq!(app.prefs().ice_start, 70);
     app.tick(&mut src, &mut term, now + 200).unwrap();
     assert_eq!(app.composer.ice_shown(), 333);
-    let text = fs::read_to_string(settings_path(&r)).unwrap();
+    let text = crate::testutil::read(settings_path(&r)).unwrap();
     assert!(text.contains("\"ice_start\": 70"), "{text}");
     let (mut again, mut src, mut term) = (r.app(), r.sources(), r.term());
     assert_eq!(again.prefs().ice_start, 70);
