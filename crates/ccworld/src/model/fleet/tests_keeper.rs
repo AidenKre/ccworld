@@ -116,3 +116,16 @@ fn a_blocked_keeper_is_a_transition_and_a_notice_like_a_ship() {
     assert_eq!(notices[0].session_id.as_deref(), Some("k"));
     assert_eq!(notices[0].pid, Some(KEEPER), "a click focuses the keeper");
 }
+
+#[test]
+fn the_view_says_whether_the_user_started_the_keeper() {
+    let mut f = fleet();
+    let files = [file("k", KEEPER, true, 1)];
+    f.update(&Snapshot {
+        adopted: true,
+        ..with_keeper(START, &files, vec![])
+    });
+    assert!(f.view(START).keeper_adopted);
+    f.update(&with_keeper(START + 1, &files, vec![]));
+    assert!(!f.view(START + 1).keeper_adopted);
+}

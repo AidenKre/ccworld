@@ -126,3 +126,29 @@ fn a_notice_about_the_keeper_names_it() {
     let (title, _) = notice_text(&notice, &view, NOW_MS / 1000, &utc);
     assert_eq!(title, "keeper needs you");
 }
+
+#[test]
+fn only_a_session_that_a_restart_could_help_is_told_it_has_no_hooks() {
+    let silent = |id: &str| Session {
+        id: id.into(),
+        hooks_seen: false,
+        ..keeper(Activity::Working)
+    };
+    let view = FleetView {
+        ships: vec![silent("s")],
+        keeper: Some(silent("k")),
+        hooks_installed: true,
+        ..FleetView::default()
+    };
+    let told = |view: &FleetView, id: &str| {
+        let session = view.session(id).expect("a session of the view");
+        words(&detail_lines(session, view, NOW_MS, &utc).1).contains("no hooks")
+    };
+    assert!(!told(&view, "k"), "a keeper ccworld launched");
+    assert!(told(&view, "s"), "a ship beside it");
+    let adopted = FleetView {
+        keeper_adopted: true,
+        ..view
+    };
+    assert!(told(&adopted, "k"), "it runs with the user's own settings");
+}

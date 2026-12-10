@@ -326,7 +326,10 @@ fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
     if let Some(p) = s.usage_share_pct {
         parts.push(format!("{p}% of usage"));
     }
-    if view.hooks_installed && !s.hooks_seen {
+    // A keeper ccworld launched may load none of the user's settings, hooks included, so a
+    // restart would not help it (docs/decisions/0026).
+    let launched = !view.keeper_adopted && view.keeper.as_ref().is_some_and(|k| k.id == s.id);
+    if view.hooks_installed && !s.hooks_seen && !launched {
         parts.push("no hooks in this session: restart it to see when it is blocked".to_string());
     }
     join(

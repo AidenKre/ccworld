@@ -225,3 +225,22 @@ fn a_running_keeper_is_labelled_on_the_island_and_its_panel_says_what_it_does() 
     );
     assert!(panel.contains("Enter: open the keeper"), "{panel}");
 }
+
+#[test]
+fn a_selected_launched_keeper_is_not_told_to_restart_for_hooks() {
+    let keeper = Session {
+        hooks_seen: false,
+        ..session("k", "keeper", Activity::Working)
+    };
+    let v = FleetView {
+        keeper: Some(keeper),
+        hooks_installed: true,
+        ..two()
+    };
+    let mut c = warmed(&v);
+    c.select_lighthouse(true);
+    let f = c.compose(&input(&v, None), 136, 40);
+    let body = text(&f, 38);
+    assert!(body.starts_with("│ 0 t/s · opus "), "{body}");
+    assert!(!body.contains("no hooks"), "{body}");
+}

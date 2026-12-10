@@ -229,6 +229,9 @@ pub struct FleetView {
     /// The keeper's session while it runs: the lighthouse stands for it, so it is not in
     /// `ships` (docs/decisions/0043).
     pub keeper: Option<Session>,
+    /// Whether `keeper` is a session the user started and named in the settings file, rather
+    /// than one ccworld launched (docs/decisions/0060).
+    pub keeper_adopted: bool,
     /// Plan usage, when known.
     pub usage: Option<Usage>,
     /// A plan limit in force, when any.
