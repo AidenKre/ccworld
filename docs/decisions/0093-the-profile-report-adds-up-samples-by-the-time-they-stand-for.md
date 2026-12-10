@@ -30,7 +30,7 @@ Percentiles of separate runs cannot be merged from the figures a run file keeps.
   so it can only lower the figure, which makes it the safer one to judge a budget on.
 - The verdict is on the "without" figure. A figure equal to its budget is met. Only figures
   with a budget in CONSTRAINTS.md have one (CPU mean 2%, frame mean 3 ms, frame p99 10 ms,
-  bytes per frame 40,000); the rest show `-`. The budgets are copies, in `profile::report::rows`.
+  bytes per frame 100,000); the rest show `-`. The budgets are copies, in `profile::report::rows`.
 - `profile clear` deletes only regular files named like a run (`run-<digits>.jsonl`), the
   same filter the sampler's pruning uses, after saying how many and how big, and asking on
   standard input unless `--yes`.

@@ -11,8 +11,9 @@ const CPU_MEAN_BUDGET: u64 = 200;
 const FRAME_MEAN_BUDGET_US: u64 = 3_000;
 /// 99th percentile of frame time in microseconds: "p99 at most 10 ms".
 const FRAME_P99_BUDGET_US: u64 = 10_000;
-/// Bytes per frame, mean: "mean under 40 KB = 40,000 B".
-const BYTES_PER_FRAME_BUDGET: u64 = 40_000;
+/// Bytes per frame, mean: "mean under 100 KB = 100,000 B" (the 40,000 B of the 272 x 80 bench
+/// test is that test's own cap, not the budget).
+const BYTES_PER_FRAME_BUDGET: u64 = 100_000;
 
 /// What a figure is counted in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

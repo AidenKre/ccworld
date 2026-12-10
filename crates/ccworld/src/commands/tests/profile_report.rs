@@ -97,7 +97,7 @@ fn the_json_form_is_the_same_rows_as_one_object() {
     );
     assert_eq!(
         figure("bytes_per_frame"),
-        r#"{"name":"bytes_per_frame","unit":"bytes","measured":1000,"without_profiler":null,"budget":40000,"verdict":"met"}"#
+        r#"{"name":"bytes_per_frame","unit":"bytes","measured":1000,"without_profiler":null,"budget":100000,"verdict":"met"}"#
     );
 }
 

@@ -66,7 +66,7 @@ fn report() -> Report {
         rss_peak_wo: Some(9),
         rss_own: Some(10),
         frame_mean_us: Some(3000),
-        bytes_per_frame: Some(40_000),
+        bytes_per_frame: Some(100_000),
         bytes_per_s: Some(12),
         ..Stats::default()
     };
@@ -100,7 +100,7 @@ fn the_rows_carry_each_figure_and_the_budgets_of_constraints_md() {
             ("rss_profiler", Some(10), None, None, none),
             ("frame_mean", Some(3000), None, Some(3000), met),
             ("frame_p99", Some(10_001), None, Some(10_000), Verdict::Over),
-            ("bytes_per_frame", Some(40_000), None, Some(40_000), met),
+            ("bytes_per_frame", Some(100_000), None, Some(100_000), met),
             ("bytes_per_s", Some(12), None, None, none),
         ]
     );
@@ -111,4 +111,33 @@ fn a_cpu_mean_over_two_percent_without_the_profiler_is_over() {
     let mut r = report();
     r.all.cpu_mean_wo = Some(201);
     assert_eq!(rows(&r)[0].verdict(), Verdict::Over);
+}
+
+/// The verdict of the row `key` when its figure is `value`, with `edit` setting the figure.
+fn verdict_at(key: &str, edit: impl Fn(&mut Report, u64), value: u64) -> Verdict {
+    let mut r = report();
+    edit(&mut r, value);
+    rows(&r)
+        .iter()
+        .find(|row| row.key == key)
+        .unwrap()
+        .verdict()
+}
+
+#[test]
+fn each_budget_is_met_at_its_edge_and_over_one_past_it() {
+    let bytes = |r: &mut Report, v| r.all.bytes_per_frame = Some(v);
+    assert_eq!(verdict_at("bytes_per_frame", bytes, 100_000), Verdict::Met);
+    assert_eq!(verdict_at("bytes_per_frame", bytes, 100_001), Verdict::Over);
+    // The 40,000 B cap of the bench test is not the budget.
+    assert_eq!(verdict_at("bytes_per_frame", bytes, 40_001), Verdict::Met);
+    let mean = |r: &mut Report, v| r.all.frame_mean_us = Some(v);
+    assert_eq!(verdict_at("frame_mean", mean, 3000), Verdict::Met);
+    assert_eq!(verdict_at("frame_mean", mean, 3001), Verdict::Over);
+    let p99 = |r: &mut Report, v| r.frame_p99_us = Some(v);
+    assert_eq!(verdict_at("frame_p99", p99, 10_000), Verdict::Met);
+    assert_eq!(verdict_at("frame_p99", p99, 10_001), Verdict::Over);
+    let cpu = |r: &mut Report, v| r.all.cpu_mean_wo = Some(v);
+    assert_eq!(verdict_at("cpu_mean", cpu, 200), Verdict::Met);
+    assert_eq!(verdict_at("cpu_mean", cpu, 201), Verdict::Over);
 }
