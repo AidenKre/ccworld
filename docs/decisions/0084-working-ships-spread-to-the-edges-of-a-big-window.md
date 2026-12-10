@@ -60,5 +60,9 @@ are as in 0058.
   windows up to 4000 x 1000).
 - In windows less than about 15 columns wider than 136, in windows 136 columns wide and taller
   than 40 rows, and in some up to 181 x 60 where an islet shortens the move, the outer column
-  has not moved out yet and lies 39 to 68 units from the edge; the first six lie there, and the
-  dories of a ship there reach past the side edge, as the outer column's do at 136 x 40.
+  has not moved out yet and lies 39 to 68 units from the edge; the first six lie there. The
+  ships do not move for their dories: a dory whose slot would put any of it, its lantern's glow
+  or its sway past the side edge fishes inside the picture instead, on its ship's inner side
+  when nowhere nearer is open (record 0049). The layout tests check every slot, the outer
+  column included, for a ship cut off at the sides, and the ship with all twelve dories out at
+  sample sizes from 136 x 40 to 272 x 80.
