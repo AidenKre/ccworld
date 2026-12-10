@@ -52,6 +52,9 @@ const MAX_SHARDS = 40;
 // 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
 // instead of 13 s. rust-cache switches incremental builds off for the whole CI job, so it is
 // switched back on here.
+// Debug information is kept to line tables, which backtraces need for file and line: with full
+// debug information a mutant's rebuild took 13.8 s instead of 11.1 s, the first build 109 s
+// instead of 84 s, and the target directory 3.0 GB instead of 1.5 GB (docs/decisions/0086).
 // A local run (MUTATION_JOBS set by `make pre-push`) also caps the cores of every build and test
 // run, because cargo-mutants' --jobs only limits how many mutants run at once.
 const localJobs = Number(process.env.MUTATION_JOBS) || 0;
@@ -59,6 +62,7 @@ const cargoEnv = {
   ...process.env,
   CARGO_INCREMENTAL: '1',
   CARGO_PROFILE_DEV_OPT_LEVEL: '1',
+  CARGO_PROFILE_DEV_DEBUG: 'line-tables-only',
   ...(localJobs
     ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs), NEXTEST_TEST_THREADS: String(localJobs) }
     : {}),

@@ -435,3 +435,14 @@ test('a local run caps the threads of nextest as well as of cargo test', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2');
 });
+
+test('cargo-mutants builds with line tables only, even where the environment asked for more', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_PROFILE_DEV_DEBUG: '2', MUTATION_SHARD: '0/1' });
+  assert.equal(r.status, 0, r.stderr);
+  const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
+  assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_DEV_DEBUG=')), ['CARGO_PROFILE_DEV_DEBUG=line-tables-only']);
+});
