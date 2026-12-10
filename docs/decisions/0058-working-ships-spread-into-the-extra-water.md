@@ -1,7 +1,7 @@
 # 0058. Working ships spread into the extra water of a bigger window
 
 Date: 2026-12-09
-Status: accepted
+Status: accepted; its spread rule (how far each fishing slot moves, and that the middle rows stay) is superseded by 0084
 
 ## Context
 
