@@ -108,11 +108,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  check-full:
-    needs: [mutants-plan, mutants]
-    # A skipped required check counts as passed, so this job runs whatever became of the
-    # shards, and fails when one of them did not finish.
-    if: ${{ always() }}
+  # Every check of check-full but mutation testing, on its own runner at the same time as the
+  # shards: it took 12 to 18 minutes, which check-full used to add after the slowest shard
+  # (docs/decisions/0086). Not required itself; check-full fails unless it passed.
+  full-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -121,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The guard, the coverage check and mutation testing compare against a base commit.
+          # The guard and the coverage check compare against a base commit.
           fetch-depth: 0
           persist-credentials: false
 
@@ -148,23 +147,40 @@ jobs:
       - name: Tests of the check scripts
         run: node --test scripts/*.test.mjs
 
+      # Changes to the bar are reported here and judged by the bar-review job.
+      - name: make check-full-checks
+        run: make check-full-checks BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
+
+  check-full:
+    needs: [mutants-plan, mutants, full-checks]
+    # A skipped required check counts as passed, so this job runs whatever became of the
+    # shards and of full-checks, and fails when any of them did not pass.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The mutation gate hashes the change's diff against the base to match the shards.
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mutants-shard-*
           path: ${{ runner.temp }}/mutants-shards
           merge-multiple: true
 
-      # Changes to the bar are reported here and judged by the bar-review job. Its mutants step
-      # sums the shards' records instead of running cargo-mutants again.
-      - name: make check-full
-        run: make check-full BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
+      # Sums the shards' records instead of running cargo-mutants again; builds nothing.
+      - name: make mutants
+        run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
 
-      - name: Every mutation shard finished
-        if: ${{ always() && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success') }}
+      - name: Every mutation shard and full-checks finished
+        if: ${{ always() && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success' || needs.full-checks.result != 'success') }}
         run: |
-          echo "mutation testing did not finish: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}" >&2
+          echo "check-full did not pass: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}, full-checks ${{ needs.full-checks.result }}" >&2
           exit 1
 
   # Only a pull request is still open to the owner's judgement; on main the change is merged.
