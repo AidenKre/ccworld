@@ -171,3 +171,29 @@ fn a_send_to_a_name_and_ref_keeps_them_apart() {
     };
     assert_eq!(sent(&text), Some(want));
 }
+
+#[test]
+fn a_send_whose_name_cleans_to_nothing_keeps_the_whole_to_as_its_target() {
+    let text = payload(
+        "SendMessage",
+        "{\"to\":\"\u{200b} [r7]\"}",
+        r#"{"msg_id":"m-1"}"#,
+    );
+    let want = Send {
+        target: " [r7]".to_string(),
+        reference: None,
+        msg_id: Some("m-1".to_string()),
+    };
+    assert_eq!(sent(&text), Some(want));
+}
+
+#[test]
+fn a_name_followed_by_two_spaces_and_a_ref_loses_its_trailing_space() {
+    let text = payload("SendMessage", r#"{"to":"skiff  [r7]"}"#, "{}");
+    let want = Send {
+        target: "skiff".to_string(),
+        reference: Some("r7".to_string()),
+        msg_id: None,
+    };
+    assert_eq!(sent(&text), Some(want));
+}

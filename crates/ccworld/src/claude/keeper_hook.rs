@@ -32,8 +32,9 @@ const MAX_TARGET: usize = 300;
 /// A message the keeper sent: whom to, and Claude Code's id for it. Never its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Send {
-    /// The address it was sent to, usually a session's name, without a trailing ` [ref]`
-    /// (docs/decisions/0067).
+    /// The address it was sent to, usually a session's name, cleaned, without a trailing
+    /// ` [ref]` or trailing spaces (docs/decisions/0067). When the name before the ref cleans to
+    /// nothing, the whole address, ref included, is the target and there is no ref.
     pub target: String,
     /// The ref cut from the end of the address, which picks one of several sessions of one
     /// name.
@@ -63,7 +64,14 @@ pub fn sent(payload: &str) -> Option<Send> {
     }
     let to = call.get("tool_input")?.get("to")?.as_str()?;
     let (name, reference) = split_ref(to);
-    let target = truncate(&clean(name), MAX_TARGET);
+    let named = clean(name);
+    // A name that cleans to nothing would lose the send; `to` whole still says where it went.
+    let (target, reference) = if named.trim().is_empty() {
+        (clean(to), None)
+    } else {
+        (named, reference)
+    };
+    let target = truncate(target.trim_end(), MAX_TARGET);
     if target.is_empty() {
         return None;
     }

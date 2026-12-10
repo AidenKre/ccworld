@@ -20,7 +20,9 @@ spaces before it. Only the last such part is split. The name is the `target`, an
 in a `"ref"` key after it, a key this record adds to the ledger line described by record 0032;
 a line with no ref has no `"ref"` key, so lines written before this record still read the same.
 Any other `to` is all target: `name [two words]`, `name[r7]`, `name []` and ` [r7]` are kept
-whole.
+whole. So is a `to` whose name cleans to nothing, such as a zero-width space before ` [r7]`:
+splitting it would leave no target, and the send would not be recorded at all. Spaces left at
+the end of the target, as in `name  [r7]`, are trimmed.
 
 A session whose own name ends in a space and a bracketed token, such as `skiff [r7]`, is
 recorded as target `skiff` with ref `r7`. That is accepted: such names are rare, telling them
