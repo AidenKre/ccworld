@@ -237,7 +237,19 @@ pub(super) fn render(
 
 /// Writes one sheet per registry entry and `INDEX.txt` into `dir`; returns the sheet count.
 pub fn run_sheets(dir: &Path) -> io::Result<usize> {
-    write_sheets(dir, &registry(), |e| (e.frames)())
+    write_sheets(dir, &registry(), frames_for_sheet)
+}
+
+/// The frames of `e`, rendered afresh.
+#[cfg(not(test))]
+fn frames_for_sheet(e: &Entry) -> Vec<RgbFrame> {
+    (e.frames)()
+}
+
+/// The frames of `e` from the render the gallery's tests share, so no test renders it twice.
+#[cfg(test)]
+fn frames_for_sheet(e: &Entry) -> Vec<RgbFrame> {
+    super::rendered::frames_of(e.name).to_vec()
 }
 
 /// The work of `run_sheets` for `entries`, whose frames `frames_of` supplies.
@@ -289,8 +301,7 @@ pub(super) fn write_sheets(
 #[cfg(test)]
 mod tests {
     use super::super::{Rgb, RgbFrame, registry};
-    use super::{Crop, Palette, crop_box, hex, modal, pick_frames, render, write_sheets};
-    use crate::gallery::rendered;
+    use super::{Crop, Palette, crop_box, hex, modal, pick_frames, render, run_sheets};
     use crate::gallery::sheet_sources::sources;
 
     const A: Rgb = Rgb::new(0, 0, 0);
@@ -469,8 +480,8 @@ mod tests {
     #[test]
     fn run_sheets_writes_a_sheet_per_entry_and_an_index() {
         let dir = std::env::temp_dir().join(format!("ccworld-sheets-{}", std::process::id()));
-        let n = write_sheets(&dir, &registry(), |e| rendered::frames_of(e.name).to_vec());
-        assert_eq!(n.unwrap_or(0), registry().len());
+        let n = run_sheets(&dir).unwrap_or(0);
+        assert_eq!(n, registry().len());
         let index = std::fs::read_to_string(dir.join("INDEX.txt")).unwrap_or_default();
         for e in registry() {
             assert!(index.contains(&format!("{}.txt", e.name)));
