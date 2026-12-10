@@ -1,6 +1,8 @@
-//! Tests for label placement and selection corners on boxes at the edge of the number range.
+//! Tests for label placement and the selection marker on boxes at the edge of the number range.
 
 use super::*;
+use crate::ui::marker::Marker;
+use crate::world::extent::Rect;
 
 fn seg(s: &str) -> Vec<Seg> {
     vec![(s.to_string(), Tone::Bright)]
@@ -36,15 +38,21 @@ fn a_label_for_an_extreme_box_lands_on_the_label_rows() {
 }
 
 #[test]
-fn corners_for_an_extreme_box_stay_on_the_grid() {
+fn a_marker_round_an_extreme_box_reserves_only_cells_of_the_grid() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let b = LabelBox {
+    let body = Rect {
         x0: i32::MAX,
-        top: i32::MIN,
+        y0: i32::MIN,
         x1: i32::MAX,
-        waterline: i32::MAX,
-        above: false,
+        y1: i32::MAX,
     };
-    corners(&mut g, &b, (1, 1));
-    assert!(g.cells().len() <= 4);
+    let marker = Marker::round(body, 2, (i32::MIN, i32::MAX));
+    marker.reserve(&mut g, (1, 1));
+    assert!(g.cells().len() <= usize::from(MIN_COLS) * usize::from(MIN_ROWS));
+    assert!(
+        marker
+            .cells((1, 1), (MIN_COLS, MIN_ROWS))
+            .iter()
+            .all(|&(c, r)| c < MIN_COLS && r < MIN_ROWS)
+    );
 }

@@ -1,7 +1,7 @@
 //! Tests that the picture fills the window: no cell of a frame is left black and blank, the
 //! top bar is on the first row and the panel's frame on the last, ships and the island keep
-//! their size in cells as the window grows, and a composer keeps one scene whatever the
-//! windows it has drawn.
+//! their size in cells as the window grows, the selection marker keeps between that window's
+//! bar and panel, and a composer keeps one scene whatever the windows it has drawn.
 
 use super::*;
 use crate::world::geo::{CX, CY};
@@ -80,6 +80,43 @@ fn ships_and_the_island_keep_their_size_in_cells_in_a_bigger_window() {
     let (pic, wide) = (View::sized(136, 40), View::sized(272, 80));
     assert_eq!(pic.label_cell(), wide.label_cell());
     assert_eq!(wide.to_screen(CX, CY).0, 2 * pic.to_screen(CX, CY).0);
+}
+
+#[test]
+fn in_a_big_window_the_marker_is_held_by_that_windows_panel_not_the_smallest_ones() {
+    let v = two();
+    let pic = View::sized(272, 80);
+    let mut scene = Scene::for_view(pic);
+    let mut harbour = Harbour::default();
+    harbour.resize(scene.view());
+    for t in WARM_UP {
+        ship_draws(&v, &mut harbour, t);
+    }
+    let sprites: Vec<_> = ship_draws(&v, &mut harbour, T0)
+        .placed
+        .iter()
+        .map(|p| p.draw.clone())
+        .collect();
+    let input_at = SceneInput {
+        t_ms: T0,
+        ships: &sprites,
+        spotlight: None,
+        alarm: false,
+        ice: 0,
+    };
+    let drawn = scene.paint(&input_at).1;
+    let mut c = warmed(&v);
+    c.compose(&input(&v, Some("s1")), 272, 80);
+    let marker = c.marker().expect("a marker round s1");
+    // Under the one row of the top bar, above the three of the panel, at this window's height.
+    assert_eq!(
+        marker,
+        Marker::round(drawn[0].body, 1, (4, 4 * (80 - 3) - 1))
+    );
+    // This ship lies below where the panel of a 136 x 40 window would start, and its brackets
+    // are whole there.
+    assert!(marker.outer.y0 > marker_rows(1).1, "{marker:?}");
+    assert_eq!(centre_gap(marker.outer, drawn[0].body), (0, 0));
 }
 
 #[test]

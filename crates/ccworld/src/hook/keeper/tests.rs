@@ -190,7 +190,17 @@ fn status_hook_gives_the_status_line_as_context() {
         config_dir: w.dir.path().join("config"),
     };
     let utc = |_: &[&str]| Some("+0000".to_owned());
-    let none = |w: &World| status(&paths, w.uid, None, Box::new(table(None)), NOW, &utc);
+    let none = |w: &World| {
+        status(
+            &mut io::empty(),
+            &paths,
+            w.uid,
+            None,
+            Box::new(table(None)),
+            NOW,
+            &utc,
+        )
+    };
     assert_eq!(
         none(&w),
         r#"{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"{\"sessions\":[],\"truncated\":false}"}}"#
@@ -220,6 +230,21 @@ fn send_hook_appends_one_ledger_line_without_text() {
     );
     let mode = fs::metadata(w.state.join(LEDGER)).unwrap().mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn send_hook_records_a_target_given_with_a_ref_under_its_name_and_the_ref_apart() {
+    let w = World::new();
+    for (to, time) in [("skiff [r7]", 5), ("skiff", 6), ("skiff [two words]", 7)] {
+        let payload = format!(r#"{{"tool_name":"SendMessage","tool_input":{{"to":"{to}"}}}}"#);
+        w.send(&payload, time);
+    }
+    assert_eq!(
+        w.ledger().unwrap(),
+        "{\"target\":\"skiff\",\"ref\":\"r7\",\"msg_id\":null,\"time\":5}\n\
+         {\"target\":\"skiff\",\"msg_id\":null,\"time\":6}\n\
+         {\"target\":\"skiff [two words]\",\"msg_id\":null,\"time\":7}\n"
+    );
 }
 
 #[test]

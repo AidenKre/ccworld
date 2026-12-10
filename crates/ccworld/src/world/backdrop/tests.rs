@@ -1,10 +1,12 @@
 //! Tests of the backdrop: where the sky ends, that the sea is blue, that the swell drifts east
 //! by the amount promised, and that every painter is a pure function of its inputs.
 
+use std::collections::BTreeSet;
+
 use ccworld_term::Rgb;
 
 use super::*;
-use crate::world::fixed::{ONE, fx};
+use crate::world::fixed::fx;
 use crate::world::geo::{LandMask, View};
 
 /// A canvas the size of `view`, painted with sky and sea at `t`.
@@ -110,7 +112,8 @@ fn the_moon_is_a_crescent_with_its_bite_on_the_right() {
 fn painting_is_pure_and_t_moves_only_the_aurora_and_the_swell() {
     for k in 1..=2 {
         let view = View::new(k);
-        let (a, b, again) = (scene(&view, 0), scene(&view, ONE), scene(&view, 0));
+        // One sea step apart: the sky and the glints hold between steps.
+        let (a, b, again) = (scene(&view, 0), scene(&view, fx(4)), scene(&view, 0));
         assert_eq!(a, again, "k={k}");
         let differing = a
             .pixels()
@@ -270,4 +273,151 @@ fn the_sky_and_sea_at_a_later_step_are_pinned() {
         sums,
         [11_599_333_538_619_960_685, 2_133_114_647_760_551_774]
     );
+}
+
+#[test]
+fn the_counts_at_272_by_160_pixels_are_the_art_s_and_a_fine_view_keeps_its_own() {
+    let coarse = View::sized(136, 40);
+    assert_eq!((star_count(&coarse), swell_count(&coarse)), (60, 600));
+    assert_eq!(coarse, View::new(1));
+    let fine = View::new(2);
+    assert_eq!((star_count(&fine), swell_count(&fine)), (240, 1580));
+}
+
+#[test]
+fn a_wider_picture_has_stars_and_streaks_in_proportion() {
+    // 408 x 160 pixels: 1.5 times as wide, as tall.
+    let wide = View::sized(204, 40);
+    assert_eq!((wide.w, wide.h), (408, 160));
+    assert_eq!((star_count(&wide), swell_count(&wide)), (90, 900));
+    // 544 x 320 pixels: twice as wide and as tall; the sea rows grow with the height.
+    let big = View::sized(272, 80);
+    assert_eq!(star_count(&big), 120);
+    assert_eq!(swell_count(&big), 600 * 544 * 282 / (272 * 122));
+}
+
+/// Every streak of `v` before any is thinned.
+fn all_streaks(v: &View) -> Vec<(i32, i32)> {
+    let mut rng = Rng::new(SWELL_SEED);
+    (0..swell_count(v))
+        .map(|_| {
+            let row = rng.range(v.hz + 2, v.bottom);
+            let left = rng.range(0, v.w);
+            rng.range(3, 9);
+            rng.below(100);
+            (left, row)
+        })
+        .collect()
+}
+
+#[test]
+fn a_picture_within_the_full_density_area_keeps_every_streak() {
+    for (cols, rows) in [(136, 40), (272, 80), (540, 160)] {
+        let v = View::sized(cols, rows);
+        assert!(full_density_box(&v).is_none(), "{cols}x{rows}");
+        let kept: Vec<_> = streaks(&v, 0).map(|(_, s)| s.at).collect();
+        assert_eq!(kept, all_streaks(&v), "{cols}x{rows}");
+    }
+}
+
+#[test]
+fn the_full_density_box_is_centred_with_the_full_area_and_the_pictures_shape() {
+    let v = View::sized(800, 240);
+    let Some((x0, y0, x1, y1)) = full_density_box(&v) else {
+        panic!("a picture past the full-density area has a box");
+    };
+    assert!(
+        (x0 - (v.w - x1)).abs() <= 1 && (y0 - (v.h - y1)).abs() <= 1,
+        "centred"
+    );
+    let area = i64::from(x1 - x0) * i64::from(y1 - y0);
+    let want = i64::try_from(FULL_DENSITY_CELLS * CELL_PIXELS).unwrap_or(0);
+    assert!((want - area).abs() * 100 < want, "{area} pixels for {want}");
+    let (bw, bh) = (i64::from(x1 - x0), i64::from(y1 - y0));
+    assert!((bw * i64::from(v.h) - bh * i64::from(v.w)).abs() < 2 * i64::from(v.w.max(v.h)));
+}
+
+#[test]
+fn past_the_full_density_area_the_far_streaks_are_thinned_and_the_near_ones_are_not() {
+    let v = View::sized(800, 240);
+    let (x0, y0, x1, y1) = full_density_box(&v).unwrap_or_default();
+    let inside = |&(x, y): &(i32, i32)| (x0..x1).contains(&x) && (y0..y1).contains(&y);
+    let all = all_streaks(&v);
+    let kept: Vec<_> = streaks(&v, 0).map(|(_, s)| s.at).collect();
+    let (in_all, in_kept) = (
+        all.iter().filter(|p| inside(p)).count(),
+        kept.iter().filter(|p| inside(p)).count(),
+    );
+    assert!(in_all > 100, "{in_all}");
+    assert_eq!(in_kept, in_all, "the full-density box loses nothing");
+    let (out_all, out_kept) = (all.len() - in_all, kept.len() - in_kept);
+    assert!(out_kept < out_all, "{out_kept} of {out_all}");
+    // The odds are the square of the full area over the picture's: 86,400 of 192,000 cells.
+    assert!(
+        (out_kept * 192_000 * 192_000).abs_diff(out_all * 86_400 * 86_400) * 10
+            < out_all * 192_000 * 192_000,
+        "{out_kept} of {out_all}"
+    );
+    assert!(kept.len() < all.len());
+}
+
+#[test]
+fn a_streak_outside_the_box_is_thinned_by_its_number_whatever_the_drift() {
+    let v = View::sized(800, 240);
+    let (x0, y0, x1, y1) = full_density_box(&v).unwrap_or_default();
+    let outside = |x: i32, y: i32| !((x0..x1).contains(&x) && (y0..y1).contains(&y));
+    let kept = |drift| streaks(&v, drift).map(|(i, _)| i).collect::<BTreeSet<_>>();
+    let (a, b) = (kept(0), kept(77));
+    let mut compared = 0;
+    for (i, (left, row)) in all_streaks(&v).into_iter().enumerate() {
+        let i = u32::try_from(i).unwrap_or(0);
+        if outside(left, row) && outside((left + 77).rem_euclid(v.w), row) {
+            compared += 1;
+            assert_eq!(a.contains(&i), b.contains(&i), "streak {i}");
+        }
+    }
+    assert!(compared > 1000, "{compared} streaks compared");
+    assert_ne!(a, b, "streaks crossing the box change");
+}
+
+#[test]
+fn the_aurora_holds_one_more_step_for_each_width_past_the_full_density_width() {
+    let hold = |cols| aurora_hold(&View::sized(cols, 40));
+    assert_eq!((hold(136), hold(540), hold(1080)), (1, 1, 1));
+    assert_eq!((hold(1081), hold(2000), hold(2160)), (2, 2, 2));
+    assert_eq!((hold(2161), hold(3000)), (3, 3));
+}
+
+/// The sky of `v` at `t` seconds, row by row.
+fn sky_at(v: &View, t: i32) -> Vec<Rgb> {
+    let c = scene(v, fx(t));
+    (0..v.hz)
+        .flat_map(|y| (0..v.w).map(move |x| (x, y)))
+        .map(|(x, y)| at(&c, x, y))
+        .collect()
+}
+
+#[test]
+fn a_sky_held_for_two_steps_repaints_the_aurora_every_eighth_second() {
+    let wide = View::sized(1100, 40);
+    assert_eq!(aurora_hold(&wide), 2);
+    assert_eq!(sky_at(&wide, 4), sky_at(&wide, 0));
+    assert_eq!(sky_at(&wide, 12), sky_at(&wide, 8));
+    assert_ne!(sky_at(&wide, 8), sky_at(&wide, 0));
+    let narrow = View::sized(136, 40);
+    assert_ne!(sky_at(&narrow, 4), sky_at(&narrow, 0));
+}
+
+#[test]
+fn the_glints_on_the_sea_are_held_with_the_aurora() {
+    // The row under the horizon holds the glints and no swell, which starts two rows down.
+    let first_sea_row = |v: &View, t: i32| -> Vec<Rgb> {
+        let c = scene(v, fx(t));
+        (0..v.w).map(|x| at(&c, x, v.hz + 1)).collect()
+    };
+    let wide = View::sized(1100, 40);
+    assert_eq!(first_sea_row(&wide, 4), first_sea_row(&wide, 0));
+    assert_ne!(first_sea_row(&wide, 8), first_sea_row(&wide, 0));
+    let narrow = View::sized(136, 40);
+    assert_ne!(first_sea_row(&narrow, 4), first_sea_row(&narrow, 0));
 }

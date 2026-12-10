@@ -1,3 +1,4 @@
+use crate::world::extent::Rect;
 use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
@@ -27,6 +28,12 @@ fn boxed() -> DrawnShip {
         x1: 180,
         waterline: 150,
         spot: (140, 145),
+        body: Rect {
+            x0: 100,
+            y0: 100,
+            x1: 180,
+            y1: 150,
+        },
     }
 }
 
@@ -208,6 +215,12 @@ fn a_ship_at_the_edge_draws_nothing_outside_the_canvas() {
             x1,
             waterline,
             spot: (x0, top),
+            body: Rect {
+                x0,
+                y0: top,
+                x1,
+                y1: waterline,
+            },
         };
         for ms in [0, 1_000, 3_000, 9_000] {
             let mut c = canvas(&view, BLACK);

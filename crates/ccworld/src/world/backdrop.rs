@@ -14,7 +14,7 @@ use ccworld_term::Rgb;
 use super::canvas::{Alpha, Canvas, mix};
 use super::fixed::{Fx, HALF, ONE, TAU, div, fx, mul, pow_table, round, sin};
 use super::geo::{ICE, LandMask, SKERRIES, SNOW, View};
-use super::rng::Rng;
+use super::rng::{Rng, hash2};
 
 /// Seed of the stars.
 const SKY_SEED: u64 = 7;
@@ -28,6 +28,34 @@ const BAR_ROWS: i32 = 4;
 /// 4 s, so each repaint moves the curtains about as far as a second did in the art. Every
 /// rate divided by it stays a whole number, so the aurora still repeats every 1608 s.
 const AURORA_SLOW: Fx = 4;
+/// Streaks the swell has at 272 x 160 pixels with k = 1: a third fewer than the art's
+/// 620 k^2 / s^0.6, because each one moves at every sea step and the repaint must leave most
+/// of the picture alone.
+const SWELL_AT_272_BY_122: u64 = 600;
+/// Streaks of a fine picture (k = 2), which only the gallery paints.
+const SWELL_FINE: u32 = 1580;
+/// Stars in a sky 272 pixels across.
+const STARS_AT_272: u64 = 60;
+/// The largest picture, in cells, whose swell has full density: 540 x 160, the largest window
+/// measured with a bench mean under 90,000 bytes a frame (80,536; record 0063). Past it a
+/// streak outside the centred rectangle of this area is kept with the square of the odds this
+/// area has against the picture's, so the far sea is animated more sparsely. The snowfall stops
+/// growing at this area, the alarm beam at its width and the aurora holds longer past it, so
+/// no window size passes the 100,000 byte mean (record 0063).
+pub const FULL_DENSITY_CELLS: u64 = 86_400;
+/// Pixels in a terminal cell, at one pixel per eighth of a cell (2 across, 4 down).
+const CELL_PIXELS: u64 = 8;
+/// The pixels of a picture of `FULL_DENSITY_CELLS` cells: the area past which the swell is
+/// thinned and the snowfall stops growing.
+pub const FULL_DENSITY_PIXELS: u64 = FULL_DENSITY_CELLS * CELL_PIXELS;
+/// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
+/// clock's period. A repaint changes about half the cells of the picture, so at one a second
+/// it alone took ambient churn past 10%.
+pub const SEA_STEP_S: u64 = 4;
+/// The width in pixels up to which the aurora is repainted at every sea step: 1080 cells.
+/// Each step rewrites a strip of cells per column, so past this width the aurora holds for
+/// one more step for each further width, and its bytes a frame stop growing (record 0063).
+const AURORA_FULL_WIDTH: i64 = 2160;
 /// Seconds the swell takes to drift k pixels east: 3, so it wraps round the 272 k pixel
 /// width every 816 s, which divides the scene clock's 54672 s.
 const SWELL_SECS_PER_PX: Fx = 3;
@@ -51,12 +79,27 @@ fn alpha(a: Fx) -> Alpha {
 /// glints, and the swell, at time `t` (seconds), over every row down to `view.bottom`.
 pub fn paint_sky_and_sea(c: &mut Canvas, view: &View, t: Fx) {
     sky(c, view);
-    aurora(c, view, t);
+    let held = aurora_time(view, t);
+    aurora(c, view, held);
     stars(c, view);
     moon(c, view);
     ridge(c, view);
-    sea(c, view, t);
+    sea(c, view, held);
     swell(c, view, t);
+}
+
+/// Sea steps the aurora of `v` holds between repaints: 1 up to `AURORA_FULL_WIDTH` pixels
+/// across, then one more for each further `AURORA_FULL_WIDTH`.
+pub fn aurora_hold(v: &View) -> u64 {
+    let w = i64::from(v.w).max(1);
+    u64::try_from((w + AURORA_FULL_WIDTH - 1) / AURORA_FULL_WIDTH).unwrap_or(1)
+}
+
+/// `t` rounded down to the start of the aurora's hold, so a wide sky repaints the aurora and
+/// the glints it casts on the sea as one that is no wider would.
+fn aurora_time(v: &View, t: Fx) -> Fx {
+    let hold = fx(i32::try_from(SEA_STEP_S * aurora_hold(v)).unwrap_or(i32::MAX));
+    t - t.rem_euclid(hold)
 }
 
 /// The curtains' brightness (0..=`ONE`) above column `u` (pixels at k = 1), drifting with `t`.
@@ -78,11 +121,18 @@ fn sky(c: &mut Canvas, v: &View) {
 fn stars(c: &mut Canvas, v: &View) {
     let mut rng = Rng::new(SKY_SEED);
     let star = Rgb::new(205, 214, 238);
-    for _ in 0..60 * v.k * v.k {
+    for _ in 0..star_count(v) {
         let x = rng.range(0, v.w);
         let y = rng.range(5 * v.k, v.hz - 6 * v.k);
         c.blend(x, y, star, alpha(rng.range(51, 205)));
     }
+}
+
+/// Stars of `v`: 60 at 272 pixels across, in proportion to the width, so a wider sky is as
+/// thick with them; a fine picture (k = 2) has them times k again.
+pub fn star_count(v: &View) -> u32 {
+    let n = STARS_AT_272 * u64::try_from(v.w * v.k).unwrap_or(0) / 272;
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// The moon's crescent, in front of the aurora.
@@ -176,18 +226,95 @@ fn sea(c: &mut Canvas, v: &View, t: Fx) {
     }
 }
 
-/// Short wave streaks that drift east k pixels every `SWELL_SECS_PER_PX` seconds.
-fn swell(c: &mut Canvas, v: &View, t: Fx) {
+/// Swell streaks of `v` at full density: 600 at 272 x 160 pixels, in proportion to the sea's
+/// area (width times the rows from the horizon to the last sea row, 122 there).
+pub fn swell_count(v: &View) -> u32 {
+    if v.k != 1 {
+        return SWELL_FINE;
+    }
+    let sea = u64::try_from(v.bottom - v.hz).unwrap_or(0);
+    let n = SWELL_AT_272_BY_122 * u64::try_from(v.w).unwrap_or(0) * sea / (272 * 122);
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The centred rectangle of `FULL_DENSITY_CELLS` cells in a picture of `v`'s shape, as
+/// `(x0, y0, x1, y1)` in pixels; `None` when the picture is no larger than that.
+fn full_density_box(v: &View) -> Option<(i32, i32, i32, i32)> {
+    let (w, h) = (u64::try_from(v.w).ok()?, u64::try_from(v.h).ok()?);
+    let (area, full) = (w * h, FULL_DENSITY_PIXELS);
+    if area <= full {
+        return None;
+    }
+    // Each side shrinks by the square root of the ratio, so the areas keep it.
+    let side = |n: u64| i32::try_from((n * n * full / area).isqrt()).unwrap_or(0);
+    let (bw, bh) = (side(w), side(h));
+    let (x0, y0) = ((v.w - bw) / 2, (v.h - bh) / 2);
+    Some((x0, y0, x0 + bw, y0 + bh))
+}
+
+/// Whether streak `i`, whose left end is at `at`, is drawn: always inside the full-density
+/// rectangle `full`, and outside it with the square of the odds of that rectangle's area to
+/// the picture's (two draws, both of which must pass), drawn from the streak's number so the
+/// same streaks stay. The square, because with the odds themselves the streaks kept outside
+/// grew to as many as the rectangle holds and, with the snow, passed the byte budget on an
+/// open sea (record 0063). The streak's own random draws are
+/// made either way, so a picture within the full-density area is what it always was.
+fn streak_kept(v: &View, full: Option<(i32, i32, i32, i32)>, i: u32, at: (i32, i32)) -> bool {
+    let Some((x0, y0, x1, y1)) = full else {
+        return true;
+    };
+    if (x0..x1).contains(&at.0) && (y0..y1).contains(&at.1) {
+        return true;
+    }
+    let area = u64::try_from(v.w * v.h).unwrap_or(1);
+    let id = i32::try_from(i).unwrap_or(0);
+    let passes = |n| (u64::from(hash2(SWELL_SEED, id, n)) * area) >> 32 < FULL_DENSITY_PIXELS;
+    passes(1) && passes(2)
+}
+
+/// One swell streak: its left end, its length and whether it is a dark one.
+struct Streak {
+    /// Left end (x) and row (y), in pixels.
+    at: (i32, i32),
+    /// Length in pixels.
+    len: i32,
+    /// Whether the streak is dark rather than light.
+    dark: bool,
+}
+
+/// The streaks of the swell drifted east by `drift` pixels that are kept, each with its number
+/// among all the streaks, which is what decides whether it is thinned.
+fn streaks(v: &View, drift: i32) -> impl Iterator<Item = (u32, Streak)> + '_ {
     let mut rng = Rng::new(SWELL_SEED);
-    // A third fewer streaks than the art's 620 k^2 / s^0.6: each one moves at every sea step,
-    // and the repaint must leave most of the picture alone.
-    let count = if v.k == 1 { 600 } else { 1580 };
-    let drift = (t * v.k).div_euclid(fx(SWELL_SECS_PER_PX));
-    for _ in 0..count {
+    let full = full_density_box(v);
+    (0..swell_count(v)).filter_map(move |i| {
         let row = rng.range(v.hz + 2, v.bottom);
         let left = (rng.range(0, v.w) + drift).rem_euclid(v.w);
         let len = round(mul(fx(rng.range(3, 9)), v.s)).max(2);
         let dark = rng.below(100) >= 72;
+        streak_kept(v, full, i, (left, row)).then_some((
+            i,
+            Streak {
+                at: (left, row),
+                len,
+                dark,
+            },
+        ))
+    })
+}
+
+/// Short wave streaks that drift east k pixels every `SWELL_SECS_PER_PX` seconds.
+fn swell(c: &mut Canvas, v: &View, t: Fx) {
+    let drift = (t * v.k).div_euclid(fx(SWELL_SECS_PER_PX));
+    for (
+        _,
+        Streak {
+            at: (left, row),
+            len,
+            dark,
+        },
+    ) in streaks(v, drift)
+    {
         let col = if dark {
             Rgb::new(3, 9, 22)
         } else {

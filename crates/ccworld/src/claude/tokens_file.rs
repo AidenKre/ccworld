@@ -13,9 +13,10 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod codec;
+pub mod report;
 
 /// The format written; a file of any other is set aside.
 pub const VERSION: u64 = 1;
@@ -126,6 +127,14 @@ pub fn read_saved(dir: &Path) -> Option<History> {
     codec::decode(&text).map(|(history, _)| history)
 }
 
+/// When the history in `dir` was last saved, in milliseconds since the epoch: its modification
+/// time. `None` when there is no file or its time cannot be read or is before the epoch.
+pub fn saved_at_ms(dir: &Path) -> Option<u64> {
+    let modified = fs::metadata(dir.join(FILE)).ok()?.modified().ok()?;
+    let since = modified.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
 /// Replaces the history in `dir` in one step; the stamp of what was written. Text longer than
 /// [`MAX_FILE`] is not written, since [`load`] would set such a file aside: the error is of
 /// kind `FileTooLarge`, the old file stays, and the caller goes on counting in memory.
@@ -174,5 +183,7 @@ fn prune(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod detail_tests;
 #[cfg(test)]
 mod tests;

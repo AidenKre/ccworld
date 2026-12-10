@@ -4,6 +4,7 @@ use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
 use super::super::effects::ShipFx;
+use super::super::extent::Rect;
 use super::super::fixed::{CLOCK_WRAP_MS, Fx, fx};
 use super::super::fleet_draw::{DrawnShip, ShipDraw};
 use super::super::geo::{View, land};
@@ -24,6 +25,12 @@ fn at_sea() -> DrawnShip {
         x1: 180,
         waterline: 270,
         spot: (160, 267),
+        body: Rect {
+            x0: 140,
+            y0: 230,
+            x1: 180,
+            y1: 270,
+        },
     }
 }
 
@@ -378,6 +385,12 @@ fn a_ship_ringed_by_land_draws_no_fish() {
         x1: x + 20,
         waterline: y,
         spot: (x, y),
+        body: Rect {
+            x0: x - 20,
+            y0: y - 40,
+            x1: x + 20,
+            y1: y,
+        },
     };
     let c = at(&drawn, &[], 3);
     for n in 0..400 {

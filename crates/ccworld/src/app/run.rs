@@ -132,6 +132,7 @@ impl App {
         self.reload_prefs(now_ms);
         self.poll_keeper(now_ms);
         self.poll_tokens();
+        self.send_token_labels(&view);
         self.refresh_usage(now_ms);
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);
@@ -213,6 +214,8 @@ impl App {
         timer.finish();
         if let Some(counters) = &self.profile {
             let context = profile::context(&view, term.size());
+            counters.set_token_table(self.usage_open());
+            counters.set_token_worker_busy(self.token_worker_busy());
             counters.record(timer.phases(), term.last_present(), context);
         }
         shown

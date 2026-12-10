@@ -234,3 +234,23 @@ fn the_label_of_a_ship_under_way_slides_before_it_gives_up_what_it_says() {
         assert_eq!(text_at(&g, col, 12, 13), said, "{sailing}");
     }
 }
+
+#[test]
+fn a_box_with_no_label_is_kept_clear_of_and_labelled_by_nothing() {
+    // The second box covers the first one's own label row, 21, and has no label.
+    let tower = LabelBox {
+        x0: 40,
+        top: 84,
+        x1: 60,
+        waterline: 87,
+        above: false,
+    };
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let at = place_labels(&mut g, &[below(40, 80)], &[seg("one")], (2, 4), None);
+    assert_eq!(at, [Some((21, 21))]);
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let at = place_labels(&mut g, &[below(40, 80), tower], &[seg("one")], (2, 4), None);
+    assert_eq!(at, [Some((21, 22))]);
+    assert_eq!(text_at(&g, 21, 22, 3), "one");
+    assert_eq!(g.cells().len(), 3);
+}

@@ -1,6 +1,7 @@
 //! Exact-pixel tests of the fire and flare against the written rules, and the real state path.
 
 use super::*;
+use crate::world::extent::Rect;
 
 /// A box wide enough that the three flames' glows and puffs never touch.
 fn wide() -> DrawnShip {
@@ -10,6 +11,12 @@ fn wide() -> DrawnShip {
         x1: 340,
         waterline: 150,
         spot: (180, 145),
+        body: Rect {
+            x0: 20,
+            y0: 100,
+            x1: 340,
+            y1: 150,
+        },
     }
 }
 

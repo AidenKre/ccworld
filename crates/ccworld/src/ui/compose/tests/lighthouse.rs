@@ -1,14 +1,20 @@
-//! Tests for the lighthouse in the composed frame: where its lamp is, the marks round it when
+//! Tests for the lighthouse in the composed frame: where its lamp is, the marker round it when
 //! it is selected, the ring when it is pressed and the rows of the keeper's answer.
 
 use super::*;
 use crate::ui::hud::answer_lines;
+use crate::world::geo::View;
+use crate::world::pulse::lighthouse_body;
 
-fn glyph(f: &Frame, col: u16, row: u16) -> Option<char> {
-    match f.get(col, row) {
-        Some(Cell::Glyph { ch, .. }) => Some(ch),
-        _ => None,
-    }
+/// The cells where `now` and `then` differ in what they show.
+fn unlike_cells(now: &Frame, then: &Frame) -> Vec<(u16, u16)> {
+    (0..40)
+        .flat_map(|row| (0..136).map(move |col| (col, row)))
+        .filter(|&(col, row)| {
+            let (got, want) = (now.get(col, row), then.get(col, row));
+            got != want && (shown(got).is_none() || shown(got) != shown(want))
+        })
+        .collect()
 }
 
 #[test]
@@ -23,23 +29,54 @@ fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
 }
 
 #[test]
-fn a_selected_lighthouse_has_corners_round_it_and_a_panel_of_its_own() {
+fn in_a_big_window_the_marker_keeps_between_that_windows_bar_and_panel() {
     let v = two();
     let mut c = warmed(&v);
-    let corners = [(65, 13, '┌'), (71, 13, '┐'), (65, 20, '└'), (71, 20, '┘')];
+    c.select_lighthouse(true);
+    c.compose(&input(&v, None), 272, 80);
+    let pic = View::sized(272, 80);
+    let lamp = Scene::for_view(pic).lamp();
+    // Under the one row of the top bar, above the three of the panel, at the window's height.
+    let rows = (4, 4 * (80 - 3) - 1);
+    assert_ne!(rows, marker_rows(1));
+    let want = Marker::round(lighthouse_body(&pic, lamp), 1, rows);
+    assert_eq!(c.marker(), Some(want));
+    assert_eq!(want.outer.x0 + want.outer.x1, 2 * lamp.0);
+}
+
+#[test]
+fn a_selected_lighthouse_has_a_marker_round_it_and_a_panel_of_its_own() {
+    let v = two();
+    let mut c = warmed(&v);
     let plain = c.compose(&input(&v, None), 136, 40);
-    for (col, row, mark) in corners {
-        assert_ne!(glyph(&plain, col, row), Some(mark), "{col},{row}");
-    }
+    assert_eq!(c.marker(), None);
     c.select_lighthouse(true);
     let f = c.compose(&input(&v, None), 136, 40);
-    for (col, row, mark) in corners {
-        assert_eq!(glyph(&f, col, row), Some(mark), "{col},{row}");
-    }
+    let marker = c.marker().expect("a marker round the lighthouse");
+    // The tower and lantern either side of the lamp are inside it, and it is centred on the
+    // tower.
+    let lamp = c.lighthouse().expect("the lamp");
+    assert!(marker.outer.x0 < lamp.0 - 3 && marker.outer.x1 > lamp.0 + 3);
+    assert_eq!(marker.outer.x0 + marker.outer.x1, 2 * lamp.0);
+    // It is round the tower itself, from the mast tip to the foot, not round the wider box the
+    // keeper's label stands over.
+    let lamp_px = crate::world::scene::Scene::new(1).lamp();
+    let body = lighthouse_body(&View::new(1), lamp_px);
+    assert_eq!(marker, Marker::round(body, 1, marker_rows(1)));
+    assert_eq!(
+        marker.outer.x1 - marker.outer.x0 + 1,
+        body.x1 - body.x0 + 1 + 8
+    );
+    assert!(marker.outer.x1 - marker.outer.x0 < 15);
+    let (col, row) = marker.cells((2, 4), (136, 40))[0];
+    assert_ne!(f.get(col, row), plain.get(col, row));
     assert!(text(&f, 37).contains("lighthouse"), "{}", text(&f, 37));
     assert!(text(&f, 38).contains("Enter: open the keeper"));
     c.select_lighthouse(false);
-    assert_eq!(c.compose(&input(&v, None), 136, 40), plain);
+    let back = c.compose(&input(&v, None), 136, 40);
+    // The same picture, though an encoder that drew other frames in between may show a cell as
+    // its glyph's complement.
+    assert_eq!(unlike_cells(&back, &plain), Vec::new());
 }
 
 #[test]
@@ -122,7 +159,7 @@ fn the_answer_is_drawn_on_shaded_rows_under_the_top_bar() {
 }
 
 #[test]
-fn a_running_keeper_is_labelled_by_the_lighthouse_and_its_panel_says_what_it_does() {
+fn a_running_keeper_is_labelled_on_the_island_and_its_panel_says_what_it_does() {
     let plain = two();
     let asks = Activity::Blocked {
         reason: BlockReason::Permission {
@@ -137,9 +174,9 @@ fn a_running_keeper_is_labelled_by_the_lighthouse_and_its_panel_says_what_it_doe
     let mut c = warmed(&v);
     let f = c.compose(&input(&v, None), 136, 40);
     let rows: Vec<String> = (1..36).map(|row| text(&f, row)).collect();
-    // Row 12: right above the lantern, whose roof is in row 13.
+    // Row 22: one under the middle of the island, clear of the lighthouse's bottom brackets.
     let by = rows.iter().position(|r| r.contains("keeper permission 2m"));
-    assert_eq!(by.map(|i| i + 1), Some(12), "{rows:#?}");
+    assert_eq!(by.map(|i| i + 1), Some(22), "{rows:#?}");
     let none = warmed(&plain).compose(&input(&plain, None), 136, 40);
     assert!(!(1..36).any(|row| text(&none, row).contains("keeper")));
     c.select_lighthouse(true);

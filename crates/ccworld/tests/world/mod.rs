@@ -27,7 +27,7 @@ use ccworld_term::{Input, Key, Terminal};
 pub(super) use super::rules::State;
 use super::rules::{Known, Tick, Watch};
 
-const COLS: u16 = 136;
+pub(super) const COLS: u16 = 136;
 const ROWS: u16 = 40;
 /// The panel's top border, which names the selected session and its state.
 pub(super) const PANEL_ROW: u16 = ROWS - 3;

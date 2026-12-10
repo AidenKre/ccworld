@@ -12,6 +12,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas};
+use super::extent::Rect;
 use super::fixed::Fx;
 use super::geo::View;
 use super::sprite::Sprite;
@@ -115,6 +116,18 @@ impl Shape {
             roof: at.1 + roof,
             tips: points.iter().map(|t| t + x0 + at.0).collect(),
         })
+    }
+
+    /// The box the grown crystal fills, inclusive, with the shape moved by `by`: its columns
+    /// and the rows from its highest tip to its bottom.
+    pub fn reach(&self, by: (i32, i32)) -> Rect {
+        let n = i32::try_from(self.tops.len()).unwrap_or(0);
+        Rect {
+            x0: self.x0 + by.0,
+            y0: self.tops.iter().copied().min().unwrap_or(self.roof) + by.1,
+            x1: self.x0 + n - 1 + by.0,
+            y1: self.bottom + by.1,
+        }
     }
 
     /// The same crystal moved by `by`.

@@ -4,6 +4,9 @@
 
 use std::path::PathBuf;
 
+mod tokens;
+pub use tokens::TokensWindow;
+
 /// What the command line asked ccworld to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -41,6 +44,8 @@ pub enum Command {
     Status,
     /// Print the saved plan usage as JSON.
     Usage,
+    /// Print the saved token totals per session over a window as JSON.
+    Tokens(TokensWindow),
     /// Measure frame cost.
     Bench {
         /// How many frames to draw.
@@ -103,6 +108,7 @@ usage: ccworld [command]
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
+  ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
   ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
@@ -126,6 +132,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "setup" => parse_setup(rest),
         "status" => parse_status(rest),
         "usage" => parse_usage(rest),
+        "tokens" => tokens::parse_tokens(rest).map(Command::Tokens),
         "bench" => parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }

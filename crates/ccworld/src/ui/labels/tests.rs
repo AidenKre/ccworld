@@ -435,38 +435,39 @@ fn extra_boxes_or_labels_are_ignored() {
 }
 
 #[test]
-fn corners_write_the_four_marks() {
+fn a_reserved_cell_draws_nothing_and_is_never_written_over() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let b = LabelBox {
-        x0: 40,
-        top: 40,
-        x1: 100,
-        waterline: 80,
-        above: false,
-    };
-    corners(&mut g, &b, (2, 4));
-    assert_eq!(text_at(&g, 19, 10, 2), "┌─");
-    assert_eq!(text_at(&g, 50, 10, 2), "─┐");
-    assert_eq!(text_at(&g, 19, 20, 2), "└─");
-    assert_eq!(text_at(&g, 50, 20, 2), "─┘");
-    assert_eq!(g.cells().len(), 8);
-    assert!(g.cells().iter().all(|c| c.3 == Tone::Alert));
+    g.reserve(19, 10);
+    assert_eq!(g.get(19, 10), Some((RESERVED, Tone::Dim)));
+    assert!(!g.is_free(19, 10, 1));
+    // A label running through it keeps its letters either side and leaves the cell as it was.
+    g.put(18, 10, &seg("abc"));
+    assert_eq!(text_at(&g, 18, 10, 3), "a\u{1}c");
+    assert_eq!(g.cells().len(), 3);
+    assert_eq!(g.cells().iter().filter(|c| c.2 == RESERVED).count(), 1);
 }
 
 #[test]
-fn corners_stay_inside_the_grid() {
+fn reserving_a_cell_that_holds_text_leaves_the_text() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let b = LabelBox {
-        x0: -20,
-        top: -20,
-        x1: 1000,
-        waterline: 4000,
-        above: false,
-    };
-    corners(&mut g, &b, (2, 4));
-    assert_eq!(text_at(&g, 0, 1, 2), "┌─");
-    assert_eq!(text_at(&g, 134, 1, 2), "─┐");
-    assert_eq!(g.cells().len(), 4, "the bottom marks are off the grid");
+    g.put(5, 3, &seg("hi"));
+    g.reserve(5, 3);
+    g.reserve(MIN_COLS, 3);
+    g.reserve(0, MIN_ROWS);
+    assert_eq!(text_at(&g, 5, 3, 2), "hi");
+    assert_eq!(g.cells().len(), 2);
+    assert_eq!(g.get(MIN_COLS, 3), None);
+}
+
+#[test]
+fn a_wide_char_beside_a_reserved_cell_is_not_split() {
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    g.reserve(11, 4);
+    let end = g.put(10, 4, &[("\u{4e2d}".to_string(), Tone::Bright)]);
+    assert_eq!(end, 11);
+    assert_eq!(g.get(10, 4), Some((' ', Tone::Bright)));
+    assert_eq!(g.get(11, 4), Some((RESERVED, Tone::Dim)));
+    assert_eq!(g.cells().len(), 2);
 }
 
 #[test]

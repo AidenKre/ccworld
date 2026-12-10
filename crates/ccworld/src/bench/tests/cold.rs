@@ -20,7 +20,7 @@ fn fleet_cost(age_ms: Option<u64>, cols: u16, rows: u16, text_scale: bool) -> (u
             tokens: 158_000,
         });
     }
-    let run = settled_view(&view, cols, rows, Caps { text_scale });
+    let run = settled_view(&view, cols, rows, Caps { text_scale }, None);
     let mean = run.1.iter().sum::<u64>() / run.1.len() as u64;
     (mean, mean_share_permille(&run))
 }

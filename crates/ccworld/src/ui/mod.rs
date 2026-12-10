@@ -7,6 +7,7 @@ pub mod compose;
 pub mod fx;
 pub mod hud;
 pub mod labels;
+pub mod marker;
 pub mod rename;
 pub mod select;
 pub mod settings;

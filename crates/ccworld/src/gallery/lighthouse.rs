@@ -35,12 +35,13 @@ pub(crate) fn entries() -> Vec<Entry> {
             Enter opens the keeper's tab there and o again goes back to the ship; the key just \
             pressed is named in the top bar.",
             check: &[
-                "pressed o appears, and the corners leave the ship and sit round the lighthouse, \
-                tower and lantern inside",
+                "pressed o appears, and the thin orange marker leaves the ship and sits round the \
+                lighthouse, tower and lantern inside, close to the tower and centred on it, with no \
+                stray dot by a corner",
                 "the panel then names the lighthouse and says Enter opens the keeper",
                 "pressed Enter appears, and one ring of light leaves the lamp, widens and fades away",
                 "keeper opened appears at the left of a row of its own under the top bar",
-                "pressed o appears again and the corners go back to the ship, which the panel names",
+                "pressed o appears again and the marker goes back to the ship, which the panel names",
             ],
             fps: 5,
             scale: 1,
@@ -53,10 +54,11 @@ pub(crate) fn entries() -> Vec<Entry> {
             then waits for an approval, then Tab selects the lighthouse.",
             check: &[
                 "three ships and no fourth: the keeper has no ship, berth or ship label",
-                "keeper working sits just above the lighthouse, in the style of a ship label",
+                "keeper working sits on a shaded band across the middle of the island, under the \
+                tower and clear of the lamp",
                 "it turns to keeper permission 2m in the alert colour and 1 need you lights up",
                 "the top bar says 3 sessions throughout, and its t/s includes the keeper's",
-                "corners then sit round the lighthouse and the panel says what the keeper waits for",
+                "the marker then sits round the lighthouse and the panel says what the keeper waits for",
             ],
             fps: 5,
             scale: 1,
@@ -180,6 +182,7 @@ mod tests {
 
     use super::*;
     use crate::gallery::registry;
+    use crate::ui::marker::Marker;
 
     fn row(f: &Frame, r: u16) -> String {
         (0..f.cols())
@@ -190,12 +193,9 @@ mod tests {
             .collect()
     }
 
-    /// The columns of the selection's top left corners.
-    fn corners(f: &Frame) -> Vec<(u16, u16)> {
-        (0..f.rows())
-            .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
-            .filter(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch: '┌', .. })))
-            .collect()
+    /// Whether `m` is a marker centred on the lamp at column `lamp` of the picture.
+    fn on_lamp(m: Option<Marker>, lamp: i32) -> bool {
+        m.is_some_and(|m| m.outer.x0 + m.outer.x1 == 2 * lamp)
     }
 
     #[test]
@@ -209,16 +209,18 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_move_to_the_lighthouse_and_the_line_follows_the_press() {
+    fn the_marker_moves_to_the_lighthouse_and_the_line_follows_the_press() {
         let view = view();
         let mut composer = warmed(&view);
-        let story: Vec<Frame> = (0..FRAMES)
-            .map(|i| story(&mut composer, &view, i))
-            .collect();
+        let (story, marks): (Vec<Frame>, Vec<Option<Marker>>) = (0..FRAMES)
+            .map(|i| (story(&mut composer, &view, i), composer.marker()))
+            .unzip();
+        let lamp = composer.lighthouse().expect("the lamp").0;
         let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
-        assert_ne!(corners(at(0)), [(65, 13)]);
-        assert_eq!(corners(at(0)).len(), 1);
-        assert_eq!(corners(at(SELECT)), [(65, 13)]);
+        let mark = |i: u64| marks[usize::try_from(i).unwrap_or(0)];
+        assert!(mark(0).is_some());
+        assert!(!on_lamp(mark(0), lamp));
+        assert!(on_lamp(mark(SELECT), lamp));
         assert!(row(at(SELECT - 1), 38).contains("Enter: switch to it"));
         assert!(row(at(SELECT), 38).contains("Enter: open the keeper"));
         assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
@@ -227,24 +229,25 @@ mod tests {
         assert!(row(at(SELECT), 0).contains("pressed o"));
         assert!(row(at(PRESS), 0).contains("pressed Enter"));
         assert!(row(at(BACK), 0).contains("pressed o"));
-        assert_eq!(corners(at(BACK - 1)), [(65, 13)]);
-        assert_ne!(corners(at(BACK)), [(65, 13)]);
+        assert!(on_lamp(mark(BACK - 1), lamp));
+        assert!(mark(BACK).is_some() && !on_lamp(mark(BACK), lamp));
         assert!(row(at(BACK), 38).contains("Enter: switch to it"));
     }
 
     #[test]
     fn the_keeper_is_labelled_by_the_lighthouse_and_asks_through_it() {
         let mut composer = warmed(&keeper_view(0));
-        let story: Vec<Frame> = (0..KEEPER_FRAMES)
-            .map(|i| keeper_story(&mut composer, i))
-            .collect();
+        let (story, marks): (Vec<Frame>, Vec<Option<Marker>>) = (0..KEEPER_FRAMES)
+            .map(|i| (keeper_story(&mut composer, i), composer.marker()))
+            .unzip();
+        let lamp = composer.lighthouse().expect("the lamp").0;
         let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
         let rows = |f: &Frame| (1..36).map(|r| row(f, r)).collect::<Vec<_>>().join("\n");
         assert!(rows(at(0)).contains("keeper working"), "{}", rows(at(0)));
         assert!(rows(at(ASKS)).contains("keeper permission 2m"));
         assert!(row(at(0), 0).contains("3 sessions") && row(at(0), 0).contains("0 need you"));
         assert!(row(at(ASKS), 0).contains("3 sessions · 160 t/s · 1 need you"));
-        assert_eq!(corners(at(TAB)), [(65, 13)]);
+        assert!(on_lamp(marks[usize::try_from(TAB).unwrap_or(0)], lamp));
         assert!(
             row(at(TAB), 38).contains("SendMessage"),
             "{}",

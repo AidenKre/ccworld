@@ -13,10 +13,11 @@ use ccworld_term::{Frame, Key, Terminal};
 
 use super::App;
 use crate::clock::day_month;
-use crate::tokens::History;
+use crate::model::types::FleetView;
 use crate::tokens::ingest::Progress;
 use crate::tokens::range::{Period, Range, Table, breakdown, query};
 use crate::tokens::worker::{Feed, Snapshot};
+use crate::tokens::{History, Label, Labels};
 use crate::ui::tokens::{TokensAction, TokensScreen, TokensView};
 
 /// What a table was made from: when this is as it was, so is the table.
@@ -79,6 +80,34 @@ impl App {
         }
     }
 
+    /// Gives the worker the label of each live session in `view` when they changed since they
+    /// were last given: the name the table shows for it, and the keeper's mark. The keeper's
+    /// session has no name of its own to give.
+    pub(crate) fn send_token_labels(&mut self, view: &FleetView) {
+        let Some(feed) = &self.token_feed else {
+            return;
+        };
+        let named = view.ships.iter().map(|ship| {
+            let label = Label {
+                name: ship.name.clone(),
+                ..Label::default()
+            };
+            (ship.id.clone(), label)
+        });
+        let keeper = view.keeper.iter().map(|keeper| {
+            let label = Label {
+                keeper: true,
+                ..Label::default()
+            };
+            (keeper.id.clone(), label)
+        });
+        let labels: Labels = named.chain(keeper).collect();
+        if labels != self.token_labels {
+            feed.label(labels.clone());
+            self.token_labels = labels;
+        }
+    }
+
     /// Stops the worker and waits for the pass it is in to end, so that nothing of it is left
     /// running.
     pub fn finish_tokens(&mut self) {
@@ -90,6 +119,12 @@ impl App {
     /// Whether the usage table is open.
     pub fn usage_open(&self) -> bool {
         self.usage.is_some()
+    }
+
+    /// Whether the token worker is reading transcripts: it was started and has not yet said
+    /// that every transcript is up to date. An app with no worker has none busy.
+    pub fn token_worker_busy(&self) -> bool {
+        matches!(self.token_progress(), Progress::Reading { .. })
     }
 
     /// Opens the usage table, on the default range.

@@ -1,9 +1,10 @@
 //! Stories for the states a fleet can be in: none, many, a plan waiting, an error, ended, and
 //! sessions that start and end while ccworld runs. It must not know how the world is built.
 
-use ccworld_term::Key;
+use ccworld::ui::marker::{DIM, FLARE, LIT};
+use ccworld_term::{Key, Rgb, Style};
 
-use super::world::{PANEL_ROW, PID, SID, State, World, sid, start};
+use super::world::{COLS, PANEL_ROW, PID, SID, State, World, sid, start};
 
 /// Hook payload for `event` with `extra` fields after the common ones.
 fn payload(w: &World, event: &str, extra: &str) -> String {
@@ -245,10 +246,10 @@ fn hook_for(id: &str, event: &str, extra: &str) -> String {
 }
 
 /// R32, R34: in a crowd where every ship waits on a permission and the selection moves about,
-/// no frame has the selection brackets touching the letters of a label: each blocked label is
+/// no frame has the selection marker touching the letters of a label: each blocked label is
 /// read whole, or not drawn.
 #[test]
-fn the_selection_brackets_never_cut_a_blocked_ships_label() {
+fn the_selection_marker_never_cuts_a_blocked_ships_label() {
     let mut w = World::new("idle", start() - 5_000, true);
     w.tick_at(start());
     w.advance(2_947);
@@ -276,33 +277,86 @@ fn the_selection_brackets_never_cut_a_blocked_ships_label() {
             w.press(Key::Char(['j', 'l', 'k', 'h'][(n / 25) % 4]));
         }
         w.advance(100);
-        for r in 1..PANEL_ROW {
-            let row = w.row(r);
-            selected_frames += usize::from(row.contains('┌'));
-            let rows = [(r, "no bracket beside a letter".to_string(), row.clone())];
-            assert!(
-                !cut_by_brackets(&row),
-                "{}",
-                w.brief("a bracket cuts a label", &rows)
-            );
-        }
+        let cells = w.term.screen.cells();
+        let (frame, cut) = frame_beside_text(cells, usize::from(COLS), usize::from(PANEL_ROW));
+        selected_frames += usize::from(frame);
+        assert!(!cut, "{}", w.brief("the marker touches a label", &[]));
     }
     assert!(selected_frames > 100, "the selection stays visible");
 }
 
-/// Whether a bracket mark of `row` touches a letter or digit of a label: the cell before a
-/// left mark or after a right mark is part of the text.
-fn cut_by_brackets(row: &str) -> bool {
-    let cells: Vec<char> = row.chars().collect();
-    let text = |at: Option<usize>| {
-        at.and_then(|i| cells.get(i))
-            .is_some_and(char::is_ascii_alphanumeric)
+/// Whether any cell above row `limit` of `cells` (`cols` wide) shows a colour of the selection
+/// marker's brackets, and whether such a cell has a letter or digit of a label in the cell
+/// beside it. The marker keeps a free cell between itself and every label. A cell shows its
+/// background, and its foreground only through a glyph: the encoder leaves a space in whatever
+/// foreground the terminal already holds, which a space never draws.
+fn frame_beside_text(
+    cells: &[Option<(char, Style, usize)>],
+    cols: usize,
+    limit: usize,
+) -> (bool, bool) {
+    let marker = [FLARE, LIT, DIM];
+    let line = |at: Option<usize>| {
+        matches!(at.and_then(|i| cells.get(i)), Some(Some((ch, st, _)))
+            if marker.contains(&st.bg) || (*ch != ' ' && marker.contains(&st.fg)))
     };
-    cells.iter().enumerate().any(|(i, c)| match c {
-        '┌' | '└' => text(i.checked_sub(1)) || text(Some(i + 2)),
-        '┐' | '┘' => text(i.checked_sub(2)) || text(Some(i + 1)),
-        _ => false,
-    })
+    let text = |at: Option<usize>| matches!(at.and_then(|i| cells.get(i)), Some(Some((ch, _, _))) if ch.is_ascii_alphanumeric());
+    let mut seen = false;
+    for at in 0..(limit * cols).min(cells.len()) {
+        if line(Some(at)) {
+            seen = true;
+            if text(at.checked_sub(1)) || text(Some(at + 1)) {
+                return (true, true);
+            }
+        }
+    }
+    (seen, false)
+}
+
+/// A space in a marker colour's foreground beside a label is blank sea and no cut, as at tick 35
+/// of the crowd above; a bracket's glyph or background in that colour beside a label is one.
+#[test]
+fn only_a_drawn_bracket_beside_a_label_counts_as_a_cut() {
+    let style = |fg, bg| Style {
+        fg,
+        bg,
+        bold: false,
+    };
+    let sea = Rgb::new(6, 16, 35);
+    let label = Some(('p', style(Rgb::new(240, 244, 250), Rgb::new(4, 8, 18)), 0));
+    let free = Some((' ', style(sea, sea), 0));
+    // One row: the cell under test right of the label, or a free cell further off.
+    let row = |ch: char, fg, bg, apart: bool| {
+        let cell = Some((ch, style(fg, bg), 0));
+        if apart {
+            [label, free, cell]
+        } else {
+            [free, label, cell]
+        }
+    };
+    let bracket = '\u{1CD27}';
+    assert_eq!(
+        frame_beside_text(&row(' ', FLARE, sea, false), 3, 1),
+        (false, false)
+    );
+    for colour in [FLARE, LIT, DIM] {
+        assert_eq!(
+            frame_beside_text(&row(bracket, colour, sea, false), 3, 1),
+            (true, true)
+        );
+        assert_eq!(
+            frame_beside_text(&row(' ', sea, colour, false), 3, 1),
+            (true, true)
+        );
+        assert_eq!(
+            frame_beside_text(&row(bracket, colour, sea, true), 3, 1),
+            (true, false)
+        );
+        assert_eq!(
+            frame_beside_text(&row(bracket, sea, sea, false), 3, 1),
+            (false, false)
+        );
+    }
 }
 
 /// R12 (owner-delegated default of 2026-12-06): with hooks, the session file going from

@@ -43,7 +43,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the api ship moves between the fishing grounds, the pier and the anchorage as its state changes",
                 "its label sits beside the hull and its wording changes with each state",
                 "the top bar counts the sessions and shows one that needs you while api is blocked or done, and zero once it is anchored",
-                "the selection corners stay round api and the spotlight lights it only while it is blocked",
+                "the selection marker stays round api and the spotlight lights it only while it is blocked",
                 "the panel at the bottom names api and its state, and nothing is drawn over the top bar",
             ],
             fps: 5,
@@ -56,9 +56,11 @@ pub(crate) fn entries() -> Vec<Entry> {
             what_it_shows: "The whole screen at the coarse size while the selection moves from \
                 one ship to the next, four ships in all.",
             check: &[
-                "the corners jump from ship to ship, one at a time, never two at once",
+                "the marker jumps from ship to ship, one at a time, never two at once",
+                "the marker is four thin orange corners, each pair level with the mast tops and the waterline and centred on the hull, with the bow tip standing out between them and not pulling them off-centre",
+                "once a second it flares brighter, rests, then steps a pixel nearer the ship; every phase stays a glowing orange and never darkens to brown",
                 "the panel at the bottom changes to the selected session each time",
-                "the labels stay where they are and no label is hidden by a corner",
+                "the labels stay where they are and no label is hidden by the marker",
                 "the three rigs, ship, sloop and brig, are told apart at a glance",
             ],
             fps: 5,
@@ -224,13 +226,6 @@ mod tests {
             .collect()
     }
 
-    /// The cell of the first selection corner, if any.
-    fn corner(f: &Frame) -> Option<(u16, u16)> {
-        (0..f.rows())
-            .flat_map(|r| (0..f.cols()).map(move |c| (c, r)))
-            .find(|&(c, r)| matches!(f.get(c, r), Some(Cell::Glyph { ch: '┌', .. })))
-    }
-
     fn view_at(n: u64) -> FleetView {
         fleet(vec![
             session("api", "opus", stage(n)),
@@ -267,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_move_one_ship_at_a_time() {
+    fn the_marker_moves_one_ship_at_a_time() {
         let view = fleet(
             VISITS
                 .iter()
@@ -277,7 +272,10 @@ mod tests {
         let mut c = warmed(&view);
         let spots: Vec<_> = VISITS
             .iter()
-            .map(|id| corner(&compose(&mut c, &view, id, 0)))
+            .map(|id| {
+                compose(&mut c, &view, id, 0);
+                c.marker()
+            })
             .collect();
         assert!(spots.iter().all(Option::is_some), "{spots:?}");
         for (i, a) in spots.iter().enumerate() {
@@ -292,15 +290,18 @@ mod tests {
     }
 
     #[test]
-    fn no_other_label_sits_between_the_corners_of_the_selected_ship() {
+    fn no_letter_sits_on_the_marker_of_the_selected_ship() {
         let view = selection_fleet();
         let mut c = warmed(&view);
         for id in VISITS {
             let f = compose(&mut c, &view, id, 0);
-            let (col, r) = corner(&f).expect("corners");
-            let top: String = row(&f, r).chars().skip(col as usize).collect();
-            let edge = top.split('┐').next().unwrap_or_default();
-            assert!(!edge.chars().any(char::is_alphanumeric), "{id}: {edge}");
+            let cells = c.marker().expect("a marker").cells((2, 4), (136, 40));
+            assert!(cells.len() >= 8, "{id}: {cells:?}");
+            for (col, r) in cells {
+                let on =
+                    matches!(f.get(col, r), Some(Cell::Glyph { ch, .. }) if ch.is_alphanumeric());
+                assert!(!on, "{id}: a letter at {col},{r}");
+            }
         }
     }
 

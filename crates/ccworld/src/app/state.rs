@@ -130,6 +130,8 @@ pub struct App {
     pub(crate) token_feed: Option<Feed>,
     /// The newest totals the worker sent.
     pub(crate) tokens: Option<Snapshot>,
+    /// The live sessions' labels as last given to the worker.
+    pub(crate) token_labels: crate::tokens::Labels,
     /// The usage table while it is open; keys go to it instead of the map.
     pub(crate) usage: Option<tokens::UsageBox>,
 }
@@ -184,6 +186,7 @@ impl App {
             profile: None,
             token_feed: None,
             tokens: None,
+            token_labels: crate::tokens::Labels::new(),
             usage: None,
         }
     }
