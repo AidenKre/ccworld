@@ -3,6 +3,7 @@
 //! must not know how the world is built.
 
 use ccworld::render::octant::octant_char;
+use ccworld::ui::marker;
 use ccworld_term::Key;
 
 use super::settle::{Effect, bound_s};
@@ -67,6 +68,29 @@ fn differing(a: &World, b: &World) -> Vec<(usize, usize)> {
     (cols..bottom)
         .filter(|&i| look(&x[i]) != look(&y[i]))
         .map(|i| (i / cols, i % cols))
+        .collect()
+}
+
+/// The (row, col) of every cell of the picture, between the bars, that shows a colour of the
+/// selection marker in `w`, with the cells round each: the brackets' cells, which change with
+/// the blink alone. The neighbours are taken too because a cell where a bar meets the beam's
+/// light is encoded in a blend of the two, and the bars are contiguous, so such a cell always
+/// touches one in the plain colour.
+fn bracket_cells(w: &World) -> Vec<(usize, usize)> {
+    let cols = 136;
+    let lit: Vec<_> = (0..5).map(|i| marker::colour(i * 200)).collect();
+    let cells = w.term.screen.cells();
+    (cols..usize::from(PANEL_ROW) * cols)
+        .filter(|&i| {
+            cells[i]
+                .as_ref()
+                .is_some_and(|(_, st, _)| lit.contains(&st.fg) || lit.contains(&st.bg))
+        })
+        .map(|i| (i / cols, i % cols))
+        .flat_map(|(row, col)| {
+            (row.saturating_sub(1)..=row + 1)
+                .flat_map(move |r| (col.saturating_sub(1)..=col + 1).map(move |c| (r, c)))
+        })
         .collect()
 }
 
@@ -165,14 +189,34 @@ fn the_spotlight_glides_to_the_next_waiting_ship_and_rests() {
     assert_eq!(differing(&a, &b), [], "{}", a.brief("worlds differ", &[]));
     a.press(Key::Tab);
     a.is_unknown();
-    let mut seen = Vec::new();
+    let (mut seen, mut brackets) = (Vec::new(), Vec::new());
     for _ in 0..12 {
         a.advance(200);
         b.advance(200);
         seen.push(differing(&a, &b));
+        brackets.push([bracket_cells(&a), bracket_cells(&b)].concat());
     }
-    for pair in seen[1..5].windows(2) {
-        assert_ne!(pair[0], pair[1], "{}", a.brief("the beam stood still", &[]));
+    assert!(
+        brackets.iter().all(|cells| !cells.is_empty()),
+        "no brackets"
+    );
+    // Both worlds' brackets blink in place, so their cells, in either frame of a pair, are left
+    // out: what still changes is the beam.
+    for i in 1..4 {
+        let blink = [&brackets[i][..], &brackets[i + 1][..]].concat();
+        let beam = |cells: &[(usize, usize)]| {
+            cells
+                .iter()
+                .filter(|c| !blink.contains(c))
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(
+            beam(&seen[i]),
+            beam(&seen[i + 1]),
+            "{}",
+            a.brief("the beam stood still", &[])
+        );
     }
     // The marker's blink repeats every 5 frames, so a beam at rest shows the same picture a
     // whole blink later.
