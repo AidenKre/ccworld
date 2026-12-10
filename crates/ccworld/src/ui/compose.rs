@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
+mod island;
 mod walk;
 
 use ccworld_term::{Cell, Frame, Rgb, Style};
@@ -18,6 +19,7 @@ use crate::ui::labels::{
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{OffsetAt, Seg, Tone, detail_lines, keeper_label, ship_label};
+use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
@@ -38,6 +40,9 @@ const PANEL_ALPHA: u16 = 220;
 /// Opacity of the shade under label text while there is sea ice: over the pale ice the quiet
 /// tone reached only 2.7:1, and this brings the worst case above 4:1.
 const ICE_TEXT_ALPHA: u16 = 96;
+/// Opacity of the shade under the keeper's label, which stands on snow and houses: there the
+/// text tone reached only 3.9:1 on the halved picture, and this brings it above 7:1.
+const ISLAND_TEXT_ALPHA: u16 = 96;
 
 /// Whether the window can hold the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,7 +314,14 @@ impl Composer {
         (self.berths, self.unberthed) =
             walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
         let on_light = (&light, self.light_selected);
-        let mut grid = label_grid(input, selected, &labelled, &boxes, on_light, (cell, size));
+        let (mut grid, named) = label_grid(
+            input,
+            selected,
+            &labelled,
+            &boxes,
+            on_light,
+            (&pic, cell, size),
+        );
         // Last, so that it is whole even where a label or a mark reached these rows.
         draw_answer(&mut grid, &said);
         let cells: Vec<TextCell> = grid
@@ -323,21 +335,38 @@ impl Composer {
                 bold: tone.is_bold(),
             })
             .collect();
-        if iced {
-            for glyph in cells.iter().filter(|t| t.ch != ' ') {
-                let left = i32::from(glyph.col) * cell.0;
-                let top = i32::from(glyph.row) * cell.1;
-                let corner = (left + cell.0 - 1, top + cell.1 - 1);
-                canvas.rect((left, top), corner, SHADE, ICE_TEXT_ALPHA);
-            }
-        }
+        shade_text(canvas, &cells, cell, (named, iced));
         self.encoder.encode(canvas, frame, 0, 0);
         overlay_text(frame, canvas, &cells, 1, 0, 0);
     }
 }
 
-/// The box of the lighthouse whose lamp is at `lamp`, with the keeper's label above it: the
-/// rows under the island are the berths', and a full harbour leaves the words no room there.
+/// Darkens the picture under the text `cells` of `cell` pixels: a band under the keeper's label
+/// where `named.0` puts it, and while `named.1` says there is sea ice, each other glyph's cell.
+fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i32), named: Named) {
+    let (named, iced) = named;
+    let on_name = |t: &TextCell| {
+        named.is_some_and(|(col, row, len)| t.row == row && (col..col + len).contains(&t.col))
+    };
+    if let Some((col, row, len)) = named {
+        let (left, top) = (i32::from(col) * cell.0, i32::from(row) * cell.1);
+        let corner = (left + i32::from(len) * cell.0 - 1, top + cell.1 - 1);
+        canvas.rect((left, top), corner, SHADE, ISLAND_TEXT_ALPHA);
+    }
+    if iced {
+        for glyph in cells.iter().filter(|t| t.ch != ' ' && !on_name(t)) {
+            let left = i32::from(glyph.col) * cell.0;
+            let top = i32::from(glyph.row) * cell.1;
+            let corner = (left + cell.0 - 1, top + cell.1 - 1);
+            canvas.rect((left, top), corner, SHADE, ICE_TEXT_ALPHA);
+        }
+    }
+}
+
+/// The keeper label's first cell and width while it runs, and whether there is sea ice.
+type Named = (Option<(u16, u16, u16)>, bool);
+
+/// The box of the lighthouse whose lamp is at `lamp`, for the corners round it.
 fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
     let (x0, top, x1, waterline) = lighthouse_box(pic, lamp);
     LabelBox {
@@ -369,17 +398,18 @@ fn scene_for(held: &mut Option<((u16, u16), Scene)>, size: (u16, u16)) -> &mut S
     scene
 }
 
-/// The text layer: top bar and panel, one label per ship of `placed`, the keeper's by the
-/// lighthouse at `light.0` while it runs, and corners on `selected`, or round the lighthouse
-/// with its panel while `light.1` says it is selected.
+/// The text layer: top bar and panel, the keeper's label across the island of picture `pic`
+/// while it runs, one label per ship of `placed`, and corners on `selected`, or round the
+/// lighthouse at `light.0` with its panel while `light.1` says it is selected. Also returns the
+/// keeper label's first cell and width, for the shade under it.
 fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
     light: (&LabelBox, bool),
-    (cell, (cols, rows)): ((i32, i32), (u16, u16)),
-) -> TextGrid {
+    (pic, cell, (cols, rows)): (&View, (i32, i32), (u16, u16)),
+) -> (TextGrid, Option<(u16, u16, u16)>) {
     let view = input.view;
     let mut grid = TextGrid::new(cols, rows);
     draw_hud(
@@ -394,6 +424,12 @@ fn label_grid(
         },
     );
     let (now_ms, offset_at) = (input.now_ms, input.offset_at);
+    // Before the corners, which may cut it but stay visible, and before the ship labels, which
+    // keep clear of it as of any taken cell.
+    let named = view
+        .keeper
+        .as_ref()
+        .map(|k| island::put(&mut grid, pic, &keeper_label(k, now_ms, offset_at), cell));
     if light.1 {
         let doing = view
             .keeper
@@ -402,7 +438,7 @@ fn label_grid(
         draw_lighthouse_panel(&mut grid, doing.as_deref());
         corners(&mut grid, light.0, cell);
     }
-    let mut labels: Vec<Vec<Seg>> = placed
+    let labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
         .collect();
@@ -415,19 +451,19 @@ fn label_grid(
         corners(&mut grid, b, cell);
     }
     let sailing: Vec<bool> = placed.iter().map(|p| p.draw.fx.underway).collect();
+    // While the keeper runs the lighthouse stands for it as a hull does for a ship, so ship labels
+    // keep off the tower; a box past the last label is avoided and given no label.
     let mut boxes = boxes.to_vec();
-    let lamp = view.keeper.as_ref().map(|k| {
+    if named.is_some() {
         boxes.push(*light.0);
-        labels.push(keeper_label(k, now_ms, offset_at));
-        boxes.len() - 1
-    });
+    }
     let marks = Marks {
         keep: chosen,
-        narrow: lamp,
         sailing: &sailing,
+        ..Marks::default()
     };
     place_labels_marked(&mut grid, &boxes, &labels, cell, marks);
-    grid
+    (grid, named)
 }
 
 /// An all-black window.

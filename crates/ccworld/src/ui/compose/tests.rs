@@ -11,6 +11,7 @@ mod berthless;
 mod fill;
 mod gap;
 mod ice;
+mod island;
 mod lighthouse;
 mod overlap;
 mod resize;

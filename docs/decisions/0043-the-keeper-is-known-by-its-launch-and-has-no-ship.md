@@ -2,6 +2,7 @@
 
 Date: 2026-12-08
 Status: accepted
+Superseded in part by 0068: the keeper's label sits across the middle of the lighthouse island, not by the lighthouse.
 
 ## Context
 

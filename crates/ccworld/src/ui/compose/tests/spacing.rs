@@ -1,9 +1,10 @@
 //! Tests that a full harbour stays readable: with twelve ships in any mix of areas, at both
-//! pixel sizes, no label is drawn over a ship, with or without the keeper's label and the
-//! lighthouse sharing those rows.
+//! pixel sizes, no ship label is drawn over a ship or the lighthouse, with or without the
+//! keeper's label on the island.
 
 use super::*;
 use crate::bench::full::full_fleet;
+use crate::ui::compose::island;
 use crate::ui::labels::{Marks, place_labels_marked};
 
 /// The animation clock at which every ship of a twelve-ship fleet lies in its slot: four calls
@@ -38,7 +39,8 @@ fn fleets() -> Vec<(&'static str, FleetView)> {
 
 /// Every ship's box and where `place_labels` puts each label, with the label's length in cells,
 /// once all twelve ships lie in their slots. A view with a keeper has a thirteenth of each, last:
-/// the lighthouse's box and the keeper's label.
+/// the lighthouse's box and the keeper's label, which goes on the island first, as `label_grid`
+/// puts it.
 fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
     let mut harbour = Harbour::default();
     for t in [0, 200, 400, 600, 800] {
@@ -68,21 +70,19 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
             above: p.label_above,
         })
         .collect();
-    let mut labels: Vec<Vec<Seg>> = placed
+    let labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
         .collect();
-    if let Some(keeper) = &v.keeper {
-        boxes.push(light_box(scene.view(), scene.lamp()));
-        labels.push(keeper_label(keeper, NOW_MS, &utc));
-    }
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let lamp = v.keeper.as_ref().map(|_| boxes.len() - 1);
-    let marks = Marks {
-        narrow: lamp,
-        ..Marks::default()
-    };
-    let at = place_labels_marked(&mut grid, &boxes, &labels, (2 * k, 4 * k), marks);
+    let named = v.keeper.as_ref().map(|keeper| {
+        let label = keeper_label(keeper, NOW_MS, &utc);
+        island::put(&mut grid, scene.view(), &label, (2 * k, 4 * k))
+    });
+    if named.is_some() {
+        boxes.push(light_box(scene.view(), scene.lamp()));
+    }
+    let at = place_labels_marked(&mut grid, &boxes, &labels, (2 * k, 4 * k), Marks::default());
     let spans = at
         .iter()
         .filter_map(|at| {
@@ -92,6 +92,7 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
                 .count();
             Some((col, row, u16::try_from(len).unwrap_or(u16::MAX)))
         })
+        .chain(named)
         .collect();
     (boxes, spans)
 }
@@ -180,8 +181,10 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
                 };
                 let (boxes, spans) = laid_out(&kept, k);
                 assert_eq!((boxes.len(), spans.len()), (13, 13), "{name} k={k}");
+                // The keeper's label stays where the island is, over whatever lies there; the
+                // ship labels keep off every ship and the lighthouse as before.
                 for (i, b) in boxes.iter().enumerate() {
-                    for &span in &spans {
+                    for &span in &spans[..12] {
                         assert!(
                             !covers(b, span, k),
                             "{name} k={k}: a label at {span:?} covers box {i} {b:?}"
@@ -190,19 +193,22 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
                 }
                 assert_eq!(said(&spans), said(&bare), "{name} k={k}");
                 assert_eq!(usize::from(spans[12].2), whole, "{name} k={k}");
-                // Above the tower or beside it, never down among the berths under it.
+                let len = spans[12].2;
+                let spot = island::spot(&View::new(k), len, (2 * k, 4 * k), MIN_COLS);
+                assert_eq!((spans[12].0, spans[12].1), spot, "{name} k={k}");
+                // Under the tower's foot, so never over the lamp.
                 let (top, foot) = (i32::from(spans[12].1) * 4 * k, boxes[12].waterline);
-                assert!(top < foot, "{name} k={k}: {:?}", spans[12]);
+                assert!(top > foot, "{name} k={k}: {:?}", spans[12]);
             }
         }
     }
 }
 
-/// The screen as composed, not only the layout above: in the bench harbour ships lie over the
-/// rows above the tower and east of it, so the words stand beside it, west of the lighthouse
-/// box and not cut.
+/// The screen as composed, not only the layout above: in the bench harbour, while its ships sail
+/// in and once they lie berthed round the island, the words stand whole on the same cells in
+/// the middle of the island, under the tower.
 #[test]
-fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
+fn the_composed_full_harbour_keeps_the_keepers_words_whole_on_the_island() {
     let v = FleetView {
         keeper: Some(session("k", "keeper", Activity::Working)),
         ..full_fleet(NOW_MS, true)
@@ -217,13 +223,12 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_by_the_lighthouse() {
         composer.compose(&at, 136, 40)
     });
     let (col, row, _) = spans[12];
-    let shown: String = text(&frames[5], row)
-        .chars()
-        .skip(col.into())
-        .take(14)
-        .collect();
-    assert_eq!(shown, "keeper working", "at {col},{row}");
-    // The words, 14 cells, end where the tower's box begins.
-    let end = i32::from(col) + 14;
-    assert_eq!(end, boxes[12].x0 / 2, "{col} {:?}", boxes[12]);
+    assert_eq!((col, row), (62, 21));
+    for (i, frame) in frames.iter().enumerate() {
+        let shown: String = text(frame, row).chars().skip(col.into()).take(14).collect();
+        assert_eq!(shown, "keeper working", "frame {i} at {col},{row}");
+    }
+    // The tower's box is 66 to 70, rows 13 to 20; the words are centred under it.
+    assert_eq!((boxes[12].x0 / 2, boxes[12].x1 / 2), (66, 70));
+    assert_eq!(boxes[12].waterline / 4, 20);
 }
