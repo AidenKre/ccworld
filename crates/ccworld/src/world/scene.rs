@@ -10,7 +10,7 @@ mod tests;
 
 use ccworld_term::Rgb;
 
-use super::backdrop::{paint_skerries, paint_sky_and_sea};
+use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
 use super::canvas::Canvas;
 use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
@@ -32,6 +32,30 @@ fn thaw_kept(n: u64) -> u16 {
 const THAW_STEPS: u64 = THAW_MS / THAW_STEP_MS;
 /// The smallest fall in the share that thaws instead of snapping: 10 points.
 const THAW_DROP: u16 = 100;
+
+/// Paints every layer that never moves: the land and its snow, the skerries and the drifting
+/// ice, the harbour works and the things standing on the land. Returns the lighthouse lamp, in
+/// screen pixels.
+pub fn paint_statics(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) {
+    paint_fixed(c, view, mask, true)
+}
+
+/// Paints the layers of [`paint_statics`] that stand out of the water, the same way: all but
+/// the drifting ice, which lies flat on it.
+pub fn paint_solid_statics(c: &mut Canvas, view: &View, mask: &LandMask) {
+    paint_fixed(c, view, mask, false);
+}
+
+/// [`paint_statics`], with the drifting ice only when `floes`.
+fn paint_fixed(c: &mut Canvas, view: &View, mask: &LandMask, floes: bool) -> (i32, i32) {
+    paint_snow(c, view, mask);
+    paint_rocks(c, view, mask);
+    if floes {
+        paint_floes(c, view, mask);
+    }
+    paint_harbour(c, view, mask);
+    paint_things(c, view, mask)
+}
 
 /// What changes from one frame to the next.
 #[derive(Clone, Copy, Debug)]
@@ -100,10 +124,7 @@ impl Scene {
         let mut sea = Canvas::new(view.w, view.h);
         paint_sky_and_sea(&mut sea, &view, 0);
         let mut all = sea.clone();
-        paint_snow(&mut all, &view, &mask);
-        paint_skerries(&mut all, &view, &mask);
-        paint_harbour(&mut all, &view, &mask);
-        let lamp = paint_things(&mut all, &view, &mask);
+        let lamp = paint_statics(&mut all, &view, &mask);
         let statics = all
             .pixels()
             .iter()

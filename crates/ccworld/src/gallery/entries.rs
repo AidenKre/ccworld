@@ -89,6 +89,7 @@ mod tests {
                 "cold-freeze",
                 "cold-freeze-close",
                 "compaction-sweep",
+                "dories-at-berths",
                 "dories",
                 "catch-levels",
                 "harbour-everything",
