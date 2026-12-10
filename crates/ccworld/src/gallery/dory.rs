@@ -1,11 +1,16 @@
 //! Gallery entries for dories: a working ship's subagents come and go, and the ship sails off,
-//! at the fine zoom and at the coarse one a real window shows.
+//! at the fine zoom and at the coarse one a real window shows; and ships berthed at the island
+//! lower dories among its breakwater, piers and wharves, in the whole window.
 //!
 //! Must not know: where the subagent count comes from.
 
-use ccworld_term::Rgb;
+use ccworld_term::{Frame, Rgb};
 
-use super::{Entry, RgbFrame};
+use super::compose::{CELL, COLS, FPS, NOW_MS, ROWS, WARM_MS, fleet, session, warmed};
+use super::{Entry, RgbFrame, raster};
+use crate::model::types::{Activity, BlockReason, FleetView, Session};
+use crate::prefs::SeaIce;
+use crate::ui::compose::{ComposeInput, Composer};
 use crate::world::dory::Crews;
 use crate::world::effects::ShipFx;
 use crate::world::fixed::fx;
@@ -29,26 +34,99 @@ const AWAY: i32 = 330;
 /// The ship's row in world units: south of the island, close enough to its piers that some spots fall on land.
 const LANE: i32 = 146;
 
+/// The subagents of each berthed ship in turn, and the frame each count begins at: none, then
+/// six across the four ships (the fleet's cap), then none again so every dory rows home.
+const BERTH_COUNTS: [(u64, [u32; 4]); 3] = [(0, [0; 4]), (3, [2, 2, 1, 1]), (33, [0; 4])];
+/// Frames of the berths entry: the last dory is aboard two seconds after the count falls.
+const BERTH_FRAMES: u64 = 46;
+
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
-    vec![Entry {
-        name: "dories",
-        title: "Dories",
-        what_it_shows: "A working ship near the island with one dory per live subagent: none, \
+    vec![
+        Entry {
+            name: "dories-at-berths",
+            title: "Dories at the berths",
+            what_it_shows: "The whole screen at 136 x 40 cells while four ships wait at the \
+                island's berths, by the breakwater, the finger piers and the wharves: their \
+                subagents start, six dories are lowered, fish, and row home when the subagents \
+                end.",
+            check: &[
+                "no dory is ever drawn over the land, the quay, the breakwater, a pier or a wharf, while it rows or while it fishes",
+                "a dory whose usual place is blocked fishes on open water beside its ship instead, without touching the ship or another dory",
+                "a dory rows round an obstacle between its ship and its spot, never through it, and never blinks out half-way",
+                "the dories of a ship out in open water sit where they always did",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: berth_frames,
+        },
+        Entry {
+            name: "dories",
+            title: "Dories",
+            what_it_shows: "A working ship near the island with one dory per live subagent: none, \
             then three, twelve, one, none, then three again, and the ship sails off with its \
             dories out. Above, the fine picture; below, the picture of a 136 x 40 window, \
             enlarged to the same size.",
-        check: &[
-            "there is one dory for each subagent, never more than six across the fleet",
-            "each dory is a small boat with a pale sail, a dark mast and a bright warm lantern at its bow, easy to tell from the ship, the snow and the water, in both pictures",
-            "a dory is lowered from the end of the hull on its own side and rows out; when a subagent ends, one rows back and is hauled aboard",
-            "the dories fish close round their ship, drift a little, never touch each other or the hull, and never sit on land",
-            "no dories are drawn while the ship sails",
-        ],
-        fps: 5,
-        scale: 3,
-        frames,
-    }]
+            check: &[
+                "there is one dory for each subagent, never more than six across the fleet",
+                "each dory is a small boat with a pale sail, a dark mast and a bright warm lantern at its bow, easy to tell from the ship, the snow and the water, in both pictures",
+                "a dory is lowered from the end of the hull on its own side and rows out; when a subagent ends, one rows back and is hauled aboard",
+                "the dories fish close round their ship, drift a little, never touch each other or the hull, and never sit on land",
+                "no dories are drawn while the ship sails",
+            ],
+            fps: 5,
+            scale: 3,
+            frames,
+        },
+    ]
+}
+
+/// The four berthed ships at frame `i`, each waiting for a permission, with their subagents.
+fn berth_view(i: u64) -> FleetView {
+    let counts = BERTH_COUNTS
+        .iter()
+        .rev()
+        .find(|(from, _)| i >= *from)
+        .map_or([0; 4], |(_, n)| *n);
+    let blocked = Activity::Blocked {
+        reason: BlockReason::Question,
+        since_ms: NOW_MS - 60_000,
+    };
+    let ships = ["api", "web", "docs", "ops"]
+        .iter()
+        .zip(["opus", "sonnet", "haiku", "opus"])
+        .zip(counts)
+        .map(|((id, model), subagents)| Session {
+            subagents,
+            ..session(id, model, blocked.clone())
+        })
+        .collect();
+    fleet(ships)
+}
+
+/// Frame `i` of the berths entry, over a composer that has drawn the ones before it.
+fn berth_story(composer: &mut Composer, i: u64) -> Frame {
+    let t = i * 1000 / FPS;
+    let view = berth_view(i);
+    let input = ComposeInput {
+        view: &view,
+        selected: None,
+        rename: None,
+        notices: &[],
+        now_ms: NOW_MS + t,
+        offset_at: &|_| 0,
+        t_ms: WARM_MS + t,
+        sea_ice: SeaIce::Auto,
+    };
+    composer.compose(&input, COLS, ROWS)
+}
+
+/// The whole berths story, in the whole window.
+fn berth_frames() -> Vec<RgbFrame> {
+    let mut composer = warmed(&berth_view(0));
+    (0..BERTH_FRAMES)
+        .map(|i| raster(&berth_story(&mut composer, i), CELL.0, CELL.1))
+        .collect()
 }
 
 /// Subagents, whether the ship sails, and its world x at frame `i`.
@@ -151,6 +229,33 @@ fn story_frames(k: i32) -> Vec<RgbFrame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_berthed_ships_wait_and_their_subagents_start_then_end() {
+        let counts =
+            |i: u64| -> Vec<u32> { berth_view(i).ships.iter().map(|s| s.subagents).collect() };
+        assert_eq!(counts(2), [0; 4]);
+        assert_eq!(counts(3), [2, 2, 1, 1]);
+        assert_eq!(counts(32), [2, 2, 1, 1]);
+        assert_eq!(counts(33), [0; 4]);
+        let view = berth_view(10);
+        assert_eq!(view.ships.len(), 4);
+        assert!(
+            view.ships
+                .iter()
+                .all(|s| matches!(s.activity, Activity::Blocked { .. }))
+        );
+        let frames = berth_frames();
+        assert_eq!(frames.len(), usize::try_from(BERTH_FRAMES).unwrap_or(0));
+        assert_eq!(
+            (frames[0].width, frames[0].height),
+            (COLS * CELL.0, ROWS * CELL.1)
+        );
+        assert_ne!(
+            frames[2], frames[20],
+            "dories are out in the middle of the story"
+        );
+    }
 
     #[test]
     fn the_subagent_counts_follow_the_story() {
