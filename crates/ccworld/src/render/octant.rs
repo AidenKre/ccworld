@@ -241,18 +241,16 @@ fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawi
     best.1
 }
 
-/// The colour behind label cell (`col`, `row`) at scale `k`: the mean of the 2k x 4k pixels
-/// under it, halved and rounded. Only pixels on the canvas count; black when none are. A `k`
-/// of 0 counts as 1.
-pub fn text_backing(canvas: &Canvas, col: u16, row: u16, k: u16) -> Rgb {
-    let k = i64::from(k.max(1));
+/// The colour behind label cell (`col`, `row`): the mean of the `PW` x `PH` pixels under it,
+/// halved and rounded. Only pixels on the canvas count; black when none are.
+pub fn text_backing(canvas: &Canvas, col: u16, row: u16) -> Rgb {
     let span = |start: i64, len: i64, size: i32| {
         let end = (start + len).min(i64::from(size));
         start.min(end)..end
     };
     let mut n = 0u64;
     let mut sum = [0u64; 3];
-    let (w, h) = (k * i64::from(PW), k * i64::from(PH));
+    let (w, h) = (i64::from(PW), i64::from(PH));
     for y in span(i64::from(row) * h, h, canvas.height()) {
         for x in span(i64::from(col) * w, w, canvas.width()) {
             let at = (i32::try_from(x), i32::try_from(y));
@@ -270,62 +268,24 @@ pub fn text_backing(canvas: &Canvas, col: u16, row: u16, k: u16) -> Rgb {
     Rgb::new(ch(sum[0]), ch(sum[1]), ch(sum[2]))
 }
 
-/// Writes each text cell over the picture, on its `text_backing`. At `k` = 1 a narrow char is
-/// a `Glyph` at (`col0 + col`, `row0 + row`); at `k` ≥ 2 it is enlarged with
-/// `Frame::put_scaled` at (`col0 + col * k`, `row0 + row * k`). A wide char is never enlarged:
-/// it is a `Glyph` with `Covered` to its right on a blank 2k x k block, and is left out when
-/// it would start in the last column. `k` runs from 1 to `MAX_SCALE`; 0 counts as 1.
-pub fn overlay_text(
-    frame: &mut Frame,
-    canvas: &Canvas,
-    cells: &[TextCell],
-    k: u16,
-    col0: u16,
-    row0: u16,
-) {
-    let k = k.max(1);
+/// Writes each text cell over the picture, on its `text_backing`, at its own column and row.
+/// A narrow char is a `Glyph`; a wide char is a `Glyph` with `Covered` to its right, and is left
+/// out when it would start in the last column. Control chars are skipped.
+pub fn overlay_text(frame: &mut Frame, canvas: &Canvas, cells: &[TextCell]) {
     for t in cells.iter().filter(|t| !t.ch.is_control()) {
-        let at = |origin: u16, i: u16| {
-            u16::try_from(u32::from(origin) + u32::from(i) * u32::from(k)).ok()
-        };
-        let (Some(col), Some(row)) = (at(col0, t.col), at(row0, t.row)) else {
-            continue;
-        };
         let style = Style {
             fg: t.fg,
-            bg: text_backing(canvas, t.col, t.row, k),
+            bg: text_backing(canvas, t.col, t.row),
             bold: t.bold,
         };
         if text::width(t.ch.encode_utf8(&mut [0; 4])) > 1 {
-            put_wide(frame, (col, row), k, t.ch, style);
-        } else if k == 1 {
-            frame.set(col, row, Cell::Glyph { ch: t.ch, style });
+            // A wide char needs its right-hand cell, so the last column cannot hold one.
+            if u32::from(t.col) + 1 < u32::from(frame.cols()) {
+                frame.set(t.col, t.row, Cell::Glyph { ch: t.ch, style });
+                frame.set(t.col + 1, t.row, Cell::Covered);
+            }
         } else {
-            let scale = u8::try_from(k).unwrap_or(u8::MAX);
-            frame.put_scaled(col, row, t.ch, scale, style);
+            frame.set(t.col, t.row, Cell::Glyph { ch: t.ch, style });
         }
     }
-}
-
-/// Draws wide `ch` unenlarged at `at`, with `Covered` to its right, on a 2k x k block of
-/// blank cells in `style.bg`; nothing when `at` is in the last column.
-fn put_wide(frame: &mut Frame, at: (u16, u16), k: u16, ch: char, style: Style) {
-    let (col, row) = at;
-    if u32::from(col) + 1 >= u32::from(frame.cols()) {
-        return;
-    }
-    let blank = Cell::Glyph {
-        ch: ' ',
-        style: Style {
-            fg: style.bg,
-            ..style
-        },
-    };
-    for r in row..row.saturating_add(k) {
-        for c in col..col.saturating_add(k.saturating_mul(2)) {
-            frame.set(c, r, blank);
-        }
-    }
-    frame.set(col, row, Cell::Glyph { ch, style });
-    frame.set(col + 1, row, Cell::Covered);
 }

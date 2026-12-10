@@ -10,7 +10,7 @@ use super::super::geo::{LandMask, View};
 use super::super::scene::paint_solid_statics;
 use super::plan::drift_room;
 use super::sprite::glow_reach;
-use super::water::{Water, clear};
+use super::water::{Water, clear, clear_row};
 use super::{dory_box, dory_size};
 
 /// The water of `view`, read once per view on this thread: tests ask for it thousands of times.
@@ -139,4 +139,33 @@ fn a_box_across_several_words_finds_a_covered_pixel_in_any_of_them() {
             assert!(!water.covered((at + 1, 0, 199, 1)), "{at}");
         }
     }
+}
+
+#[test]
+fn a_row_at_once_answers_as_each_point_does() {
+    // A picture's own water, a strip of covered columns narrower than the picture and a
+    // scatter of covered pixels; each room the planner uses, and rooms that empty the box.
+    let view = View::new(2);
+    let scatter = Water::from_rows(view.w - 9, 30..view.h - 4, |x, y| (x * 7 + y * 3) % 23 == 0);
+    let strip = Water::from_rows(view.w - 30, 0..view.h, |x, _| (100..104).contains(&x));
+    for water in [Water::for_view(&view), scatter, strip, Water::default()] {
+        for room in [drift_room(&view), (5, 2), (0, 0), (-20, 0), (0, -20)] {
+            for y in -2..view.h + 2 {
+                let xs = -30..view.w + 30;
+                let each: Vec<bool> = xs
+                    .clone()
+                    .map(|x| clear(&view, &water, (x, y), room))
+                    .collect();
+                assert_eq!(
+                    clear_row(&view, &water, y, xs, room),
+                    each,
+                    "{room:?} row {y}"
+                );
+            }
+        }
+    }
+    let open = Water::from_rows(view.w, 0..view.h, |_, _| false);
+    let y = i32::midpoint(view.hz, view.bottom);
+    let row = clear_row(&view, &open, y, 0..view.w, (0, 0));
+    assert!(row.iter().any(|&c| c) && !row.iter().all(|&c| c));
 }

@@ -121,6 +121,57 @@ The hook runs in Claude Code's process, not ccworld's, and never has a log; prob
 
 `ccworld debug path` prints where the log is and which file is newest. `ccworld debug tail [N]` prints the last N lines (default 50) in a readable form, with control characters shown as `?`.
 
+## The resource profiler
+
+`ccworld --profile` (or `ccworld run --profile`, or `CCWORLD_PROFILE=1`) records what ccworld itself uses while you work, so that `ccworld profile report` can say how much that is. It is off unless you ask, and then no thread, directory or file exists; when off, a frame costs one test. The hook, the status line and the keeper's hooks never start it.
+
+Once a second a thread of its own writes one line to `~/.local/state/ccworld/profile/run-<start time>.jsonl` (under `$CCWORLD_STATE_DIR` or `$XDG_STATE_HOME` if you set them): CPU use and resident memory of the process (from `/proc`, or from `ps` every 10 seconds where there is no `/proc`), the frame loop's timing in four phases (poll, notify, compose, present), bytes and cells written, and what the harbour looked like: ships, how many are working or waiting, the window size, whether the keeper and the token table are open. It records numbers and flags only: no session names, paths or text. A summary line is added every minute and at the end, so a run that is killed still leaves one. A file stops growing at 4 MiB by dropping its oldest samples one in two, and the newest 50 runs are kept. With `--debug` as well, the log's own busy time is recorded too. The profiler times its own work and says so in every sample, so a report can show ccworld with and without it.
+
+```
+ccworld profile report [--last N | --since 7d] [--json]
+ccworld profile clear [--yes]
+```
+
+`report` reads every stored run, or the newest N (`--last`), or those started within an age (`--since`, in `h`, `d` or `w`: `36h`, `7d`, `2w`); the two together are an error. With no runs it says so and exits 0. It prints:
+
+- the time covered, and how many runs were left out for having no samples;
+- CPU (mean, p95 and max of one-second windows, or ten-second ones with `ps`), resident memory (mean and peak), frame time (mean and p99), bytes per frame and per second, each beside its budget from `CONSTRAINTS.md` and `met` or `over`. A figure equal to its budget is met. Only those four have a budget; the others show `-`;
+- tables by ships on the map (0, 1 to 3, 4 to 8, 9 or more) and by idle or busy (at least one ship working);
+- each phase's share of frame time.
+
+Samples count for the time they stand for, so a run thinned to save space weighs what it covered; frame and byte figures per frame count for their frames. CPU and memory are shown as measured and "without profiler": the sampler's time and the debug log's busy time are taken off the CPU, and the profiler's own buffers off the memory, and the profiler's share has a line of its own. Both are estimates: the sampler's time is wall-clock time, which is at least the CPU it used, and its memory is its own count of its buffers (`docs/decisions/0053`), so the "without" figures are a little low, and the verdict is judged on them. The p99 is the highest of any run's own (a run killed in its first minute has none), so it is an upper bound. `--json` prints the same figures as one JSON object, percent being times 100.
+
+`clear` says how many runs and bytes it will delete and asks on standard input; `--yes` skips the question. It deletes only files in the profile directory named like a run (`run-` and digits, `.jsonl`) and nothing else.
+
+### What the profiler costs
+
+Measured 2026-12-10 on a Linux cloud machine with 4 cores (Intel Xeon at 2.30 GHz, Linux 6.18, rustc 1.100.1, release build), with nothing else running. Every figure comes from the commands below; the same workload with the profiler off and on, three runs of each, alternating. `ccworld bench --live 60` runs the real app for 60 seconds over 20 synthetic sessions, and with `CCWORLD_PROFILE=1` it starts the profiler over that run and prints the run file's final summary as a `profile:` line. `--frames 1` keeps the bench's own frame measurement, which runs first, short. The bench draws to a terminal that is not there, so the profiler's byte counts read 0 and only its CPU, memory and timing figures mean anything.
+
+```
+cargo build --release
+rustc --version; nproc; grep -m1 'model name' /proc/cpuinfo
+TIMEFORMAT='cpu user+sys: %U+%S s'
+for i in 1 2 3; do
+  cat /proc/loadavg                                                          # load before each run
+  time target/release/ccworld bench --frames 1 --live 60                     # off
+  cat /proc/loadavg
+  time CCWORLD_PROFILE=1 target/release/ccworld bench --frames 1 --live 60   # on
+done
+```
+
+CPU of the whole process is the `time` line (user + system, which includes the bench's own frame measurement before the live part). The other rows are members of the `profile:` line, percent being times 100: `cpu_mean_pct_x100`, `cpu_net_pct_x100` (the sampler's time taken out), `span_self_wall_us`, `rss_mean`, `self_rss_est`, `frame_mean_us` and `frame_p99_us`. The load average at the start of the six runs was 1.18, 0.43, 0.22, 0.08, 0.03 and 0.04 (first number of `/proc/loadavg`).
+
+| | profiler off | profiler on |
+|---|---|---|
+| user + system CPU of the whole process, 3 runs | 1.98, 1.94, 1.92 s | 2.06, 1.86, 1.98 s |
+| live part: CPU mean as measured | | 0.96%, 0.94%, 0.99% |
+| the same without the profiler (sampler's time taken out) | | 0.95%, 0.93%, 0.98% |
+| the sampler's own time, wall clock, over about 59 s | | 8.9, 9.9, 8.6 ms |
+| live part: resident memory mean; the profiler's own estimate of its buffers | | 14.77, 14.74, 14.81 MB; 22.8, 22.5, 22.5 KB |
+| live part: frame time mean and p99 (poll, compose and present) | | 3.2 ms and 5.6 ms, 2.9 and 6.1, 3.2 and 6.1 |
+
+The whole-process CPU of the two columns differs by less than the runs differ among themselves (1.92 to 1.98 s off, 1.86 to 2.06 s on), so the table shows no measurable difference. The figure that can be read is the sampler's own wall-clock time, about 9 ms in a minute, an upper bound of what its thread used. The frame time is the whole tick, poll included, as the report shows it; the budget in `CONSTRAINTS.md` is for compose and diff alone, so the report's `frame time` rows are stricter than that budget. The whole-process memory and the effect of the profiler on `ccworld bench --frames 200` are not in the table: no command here measures them.
+
 ## The keeper
 
 The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own that tells you what your other sessions are doing and passes your instructions on to them. It spends your usage, so read this section before you open it.

@@ -417,9 +417,11 @@ fn run_drops_the_terminal_before_writing_an_error() {
 
 mod keeper;
 mod keeper_command;
+mod profile_report;
 mod subcommands;
 mod tokens;
 mod tokens_detail;
+mod tokens_spend;
 
 #[test]
 fn run_with_only_one_stream_a_terminal_prints_usage_and_does_not_open() {
