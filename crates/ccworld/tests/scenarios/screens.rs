@@ -242,8 +242,12 @@ fn a_changed_setting_is_saved_and_kept_after_a_restart() {
     w.press(Key::Char('l'));
     w.advance(1_000);
     w.shows("5-hour limit");
-    // Notifications sit two rows down, below where the ice starts.
+    w.shows("75% of the limit");
     w.press(Key::Char('j'));
+    w.press(Key::Char('l'));
+    w.advance(1_000);
+    w.shows("80% of the limit");
+    // Notifications sit one row below where the ice starts.
     w.press(Key::Char('j'));
     w.press(Key::Enter);
     w.advance(1_000);
@@ -263,6 +267,7 @@ fn a_changed_setting_is_saved_and_kept_after_a_restart() {
     w.press(Key::Char('s'));
     w.advance(2_000);
     w.shows("7-day limit");
+    w.shows("80% of the limit");
     w.shows("off");
     w.press(Key::Char('q'));
     w.advance(1_000);
