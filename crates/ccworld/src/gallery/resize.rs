@@ -91,6 +91,7 @@ fn frames() -> Vec<RgbFrame> {
                 offset_at: offset,
                 t_ms,
                 sea_ice: SeaIce::Auto,
+                ice_start: 0,
             };
             let (cols, rows) = size_at(i);
             let shot = raster(&composer.compose(&input, cols, rows), CELL.0, CELL.1);

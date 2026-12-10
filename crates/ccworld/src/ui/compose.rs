@@ -10,7 +10,7 @@ mod walk;
 use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
-use crate::prefs::SeaIce;
+use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::{answer_lines, draw_answer};
@@ -97,13 +97,22 @@ pub struct ComposeInput<'a> {
     pub t_ms: u64,
     /// Which plan limit the sea ice follows.
     pub sea_ice: SeaIce,
+    /// The share of that limit used, in percent, at which the sea ice starts to form.
+    pub ice_start: u8,
 }
 
-/// The share of the chosen limit used, 0 to 1000, for the sea ice: full once a plan limit is
-/// hit, nothing while usage is unknown or the chosen window does not exist. `Auto` follows
-/// the 5-hour window and falls back to the 7-day one for plans without it.
+/// The sea ice for the chosen limit, 0 to 1000: nothing while the share used is at most
+/// `start` percent, full at 100, and in proportion between them (docs/decisions/0085); full
+/// once a plan limit is hit, nothing while usage is unknown or the chosen window does not
+/// exist. `Auto` follows the 5-hour window and falls back to the 7-day one for plans without
+/// it. A `start` of 100 or more is taken as 99.
 #[must_use]
-pub fn ice_share(usage: Option<&Usage>, plan_limit: Option<&PlanLimit>, choice: SeaIce) -> u16 {
+pub fn ice_share(
+    usage: Option<&Usage>,
+    plan_limit: Option<&PlanLimit>,
+    choice: SeaIce,
+    start: u8,
+) -> u16 {
     if plan_limit.is_some() {
         return ICE_FULL;
     }
@@ -113,8 +122,10 @@ pub fn ice_share(usage: Option<&Usage>, plan_limit: Option<&PlanLimit>, choice: 
         SeaIce::FiveHour => u.five_hour.as_ref(),
         SeaIce::SevenDay => u.seven_day.as_ref(),
     };
+    let start = u32::from(start.min(ICE_START_MAX));
     window.map_or(0, |w| {
-        u16::try_from(w.used_pct.min(100) * 10).unwrap_or(ICE_FULL)
+        let over = w.used_pct.min(100).saturating_sub(start);
+        u16::try_from(over * u32::from(ICE_FULL) / (100 - start)).unwrap_or(ICE_FULL)
     })
 }
 
@@ -276,7 +287,12 @@ impl Composer {
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, selected, lit)
             .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
-        let share = ice_share(view.usage.as_ref(), view.plan_limit.as_ref(), input.sea_ice);
+        let share = ice_share(
+            view.usage.as_ref(),
+            view.plan_limit.as_ref(),
+            input.sea_ice,
+            input.ice_start,
+        );
         let drawn = scene
             .paint(&SceneInput {
                 t_ms: input.t_ms,

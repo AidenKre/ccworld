@@ -84,6 +84,7 @@ fn input<'a>(v: &'a FleetView, selected: Option<&'a str>) -> ComposeInput<'a> {
         offset_at: &utc,
         t_ms: T0,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     }
 }
 

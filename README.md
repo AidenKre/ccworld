@@ -17,7 +17,7 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 | ![One ship going through its states: out at sea under full sail, then done with a lantern at the masthead, then anchored, then flying a red flag, then frosted by the plan limit.](docs/media/done.gif) | ![A ship fires a red flare, then burns where it lies with flames and a glow on the water.](docs/media/error.gif) |
 | **Done and anchored.** A finished turn furls the sails and hangs a lantern at the masthead. An anchored ship has furled sails and no lantern. | **Error.** A failed turn fires a red flare, and the ship burns until the session works again. |
 | ![The harbour at night as the lighthouse lamp turns red and two red beams sweep round the island and the sea.](docs/media/plan-limit.gif) | ![Four thin orange brackets blinking round the selected ship and jumping from ship to ship, with the panel at the bottom naming the selected session.](docs/media/selection.gif) |
-| **Plan limit.** When your plan's limit is hit, the lamp turns red and two beams sweep round. Sea ice closes in as you use up the limit and thaws when it resets. | **Selection and focus.** Move between ships with the keys; thin orange brackets blink round the selected one, stepping in a pixel every second. The panel names the session, its branch and its model. Enter switches to its window. |
+| **Plan limit.** When your plan's limit is hit, the lamp turns red and two beams sweep round. Sea ice starts to form once you have used 75% of the limit (you can choose where), closes in fully at the limit and thaws when it resets. | **Selection and focus.** Move between ships with the keys; thin orange brackets blink round the selected one, stepping in a pixel every second. The panel names the session, its branch and its model. Enter switches to its window. |
 
 Beside each ship is a label with the session's name and one figure for what it is doing: tokens per second while it works, what it waits for and how long, how long ago it finished, `error`, or when the plan limit resets. While the session has subagents the label ends with how many, in any state: `api 41 t/s · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
 
@@ -54,6 +54,16 @@ This puts `ccworld` in `~/.cargo/bin`. Install it somewhere permanent: the hooks
 
 To undo it, run `ccworld setup --remove`. It puts the settings file back byte for byte. If you edited the file after setup, it takes out only ccworld's entries and says that it reformatted the file. Run it before you uninstall ccworld.
 
+### A key that jumps to ccworld
+
+While ccworld runs, its kitty window carries the user variable `ccworld`. Add one line to `kitty.conf` and that key brings you to ccworld from any tab:
+
+```
+map cmd+shift+h remote_control !focus-window --match var:^ccworld$
+```
+
+A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control`, with or without the `!`. The `!` only tells kitty to ignore the error when no window matches, so with ccworld not running the key does nothing. kitty matches a variable by regular expression, so the pattern is anchored: plain `var:ccworld` would also select the keeper's window, whose variable is `ccworld_keeper`. ccworld removes the variable when it exits, on a quit, a signal or a panic. A process that is killed outright or crashes hard cannot, and leaves the variable on its window, so the key then focuses that window until it is closed or the variable is cleared. Why a variable and not the title: [record 0091](docs/decisions/0091-the-ccworld-window-is-marked-by-a-user-variable.md).
+
 ## Use
 
 Run `ccworld` in a kitty window that is large enough (see Requirements).
@@ -61,16 +71,16 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 | Key | Action |
 |---|---|
 | `h` `l` or Left, Right | Move along the row to the next ship that way, going round at its end |
-| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is not on the walk: only `o` selects it ([record 0064](docs/decisions/0064-o-selects-the-lighthouse-and-the-walk-keys-never-do.md)) |
+| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is not on the walk: only `L` (Shift-l) selects it ([record 0086](docs/decisions/0086-shift-l-selects-the-lighthouse-and-o-is-left-free.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
-| `o` | Select the lighthouse; again to go back to the ship. A walk key while it is selected only goes back to that ship; the next one moves from there |
+| `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected only goes back to that ship; the next one moves from there |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
 
-The settings screen has three rows: which limit the sea ice follows (auto, 5-hour or 7-day), whether notifications are sent, and the keeper's safety. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
+The settings screen has four rows: which limit the sea ice follows (auto, 5-hour or 7-day), the share of that limit at which the ice starts to form (0% to 95% in steps of 5, 75% by default; below it there is no ice, and from it to 100% the ice grows from none to full), whether notifications are sent, and the keeper's safety. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
 
 The token usage table (`u`) lists every session with tokens in the range, ended ones too: its name and folder, whether it is live, output, its share of all output, input, cache write, cache read, the share of requests that found the cache cold, and the output of its subagents, with a total row. Counts read as `412k` and `1.2M`. `[` and `]` step the range from 1 hour to 12 months and all time (5 hours at first), `j` `k` move the row, `h` `l` choose the sort column (largest first, output at first) and `Enter` goes to a live session's window; on an ended session it says why it cannot. `d` shows the chosen session's totals period by period over the same range: one row for each hour (newest first) for ranges up to 7 days, one for each local day for longer ones, with the same columns and a total, and nothing for a period with no tokens; `[` `]` change the range there, `j` `k` scroll, `d` or `Esc` go back to the table on the same row and `u` closes it ([record 0057](docs/decisions/0057-a-sessions-periods-are-worked-out-from-the-same-history.md)). The table keeps up with new totals while it is open. It reads the totals ccworld keeps in `tokens/` ([record 0045](docs/decisions/0045-token-totals-live-in-a-history-file-of-ccworlds-own.md)): until the first reading of the transcripts has finished its title says how many files are read and that the rows are incomplete, and a range longer than the history says where the data starts. It never deletes a transcript and does not touch Claude Code's `cleanupPeriodDays`. It is drawn only in a window of at least 136 columns by 40 rows ([record 0046](docs/decisions/0046-the-token-table-is-a-box-over-the-picture-kept-by-id.md)).
 
@@ -117,7 +127,7 @@ The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own
 
 ### Opening it
 
-Press `o` to select the lighthouse and then `Enter`. The first `Enter` starts `claude` in a new tab, and an `Enter` while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
+Press `L` to select the lighthouse and then `Enter`. The first `Enter` starts `claude` in a new tab, and an `Enter` while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
 
 The keeper has no ship: the lighthouse stands for it. While it runs, a label across the middle of the lighthouse island, like the island's name, says what it is doing (`keeper working`, `keeper permission 2m`; [record 0070](docs/decisions/0070-the-keepers-label-names-the-island.md)), and with the lighthouse selected the panel says it in full. A keeper waiting for you counts in the top bar's "need you", `Tab` stops on the lighthouse, and you get a notification as for a ship. Its tokens count in the top bar's t/s and in each ship's share of usage, but it is not counted as a session. ccworld knows the keeper by the process it launched, not by its name or folder, so a session of yours named `keeper` keeps its ship, and the keeper is still known after ccworld restarts, after `/clear` in it, and when another ccworld window opened it ([record 0043](docs/decisions/0043-the-keeper-is-known-by-its-launch-and-has-no-ship.md)).
 
@@ -175,7 +185,7 @@ If you start your keeper from your own script, with your own flags, settings and
 {"keeper": {"session_file": "/srv/agent/keeper-session-id"}}
 ```
 
-`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `Enter` on the lighthouse (after `o`) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
+`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `Enter` on the lighthouse (after `L`) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
 
 A file that is missing, empty, unreadable, not text or over 4096 bytes, or names a session that is not running, means no such keeper, and everything is as without the field. When ccworld cannot look up whether the named session runs (no `ps`), the press says so and starts nothing. The file is read again at each press and at each refresh of the session list, so a restart that writes a new id is followed within a second. ccworld never writes the file, never reads the session's transcript, and adds no hook or setting to it ([record 0060](docs/decisions/0060-a-keeper-started-outside-ccworld-is-named-by-a-session-file.md)).
 
@@ -211,7 +221,7 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 
 - A target in bypass-permissions mode. Claude Code's documentation says it holds the message for approval and drops it after five minutes by default.
 - A sender in bypass-permissions mode. The documentation says a target that prompts holds its message unless it is set to accept it.
-- Pressing `o` and then Enter, to open the keeper from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
+- Pressing `L` and then Enter, to open the keeper from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
 - The size limits above, and the replacement of a `CLAUDE.md` that is only whitespace.
 - A keeper started with safety off.
 - Recording with voice mode in the keeper.

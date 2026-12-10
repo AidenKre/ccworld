@@ -1,6 +1,6 @@
-//! The gallery entries for the lighthouse: picking and pressing it (`o` moves the selection from
+//! The gallery entries for the lighthouse: picking and pressing it (`L` moves the selection from
 //! a ship on to it, Enter opens the keeper, the ring leaves the lamp and the status line says
-//! what happened, `o` again goes back to the ship), and the keeper's session shown by it rather
+//! what happened, `L` again goes back to the ship), and the keeper's session shown by it rather
 //! than as a ship.
 //!
 //! Must not know: how the frame is drawn, or how the keeper is opened.
@@ -14,13 +14,13 @@ use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
-/// The frame at which `o` sends the selection from a ship to the lighthouse.
+/// The frame at which `L` sends the selection from a ship to the lighthouse.
 const SELECT: u64 = 6;
 /// The frame at which Enter, on the lighthouse, opens the keeper.
 const PRESS: u64 = 14;
 /// The frame at which the answer arrives and its line shows.
 const ANSWER: u64 = PRESS + 2;
-/// The frame at which `o` again sends the selection back to the ship.
+/// The frame at which `L` again sends the selection back to the ship.
 const BACK: u64 = PRESS + 10;
 /// Frames in all.
 const FRAMES: u64 = BACK + 4;
@@ -31,17 +31,17 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry {
             name: "lighthouse-press",
             title: "Lighthouse press",
-            what_it_shows: "The whole screen at the coarse size while o selects the lighthouse, \
-            Enter opens the keeper's tab there and o again goes back to the ship; the key just \
+            what_it_shows: "The whole screen at the coarse size while L selects the lighthouse, \
+            Enter opens the keeper's tab there and L again goes back to the ship; the key just \
             pressed is named in the top bar.",
             check: &[
-                "pressed o appears, and the thin orange marker leaves the ship and sits round the \
+                "pressed L appears, and the thin orange marker leaves the ship and sits round the \
                 lighthouse, tower and lantern inside, close to the tower and centred on it, with no \
                 stray dot by a corner",
                 "the panel then names the lighthouse and says Enter opens the keeper",
                 "pressed Enter appears, and one ring of light leaves the lamp, widens and fades away",
                 "keeper opened appears at the left of a row of its own under the top bar",
-                "pressed o appears again and the marker goes back to the ship, which the panel names",
+                "pressed L appears again and the marker goes back to the ship, which the panel names",
             ],
             fps: 5,
             scale: 1,
@@ -110,6 +110,7 @@ fn keeper_story(composer: &mut Composer, i: u64) -> Frame {
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     composer.compose(&input, COLS, ROWS)
 }
@@ -147,7 +148,7 @@ fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
     }
     composer.say_keeper((i >= ANSWER).then(|| keeper_line(&Ok(Outcome::Opened))));
     let notices: Vec<String> = match i {
-        SELECT..PRESS | BACK.. => Some("pressed o"),
+        SELECT..PRESS | BACK.. => Some("pressed L"),
         PRESS..BACK => Some("pressed Enter"),
         _ => None,
     }
@@ -163,6 +164,7 @@ fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
         offset_at: &|_| 0,
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     composer.compose(&input, COLS, ROWS)
 }
@@ -226,9 +228,9 @@ mod tests {
         assert!(!row(at(ANSWER - 1), 1).contains("keeper opened"));
         assert!(row(at(ANSWER), 1).contains("keeper opened"));
         assert!(!row(at(SELECT - 1), 0).contains("pressed"));
-        assert!(row(at(SELECT), 0).contains("pressed o"));
+        assert!(row(at(SELECT), 0).contains("pressed L"));
         assert!(row(at(PRESS), 0).contains("pressed Enter"));
-        assert!(row(at(BACK), 0).contains("pressed o"));
+        assert!(row(at(BACK), 0).contains("pressed L"));
         assert!(on_lamp(mark(BACK - 1), lamp));
         assert!(mark(BACK).is_some() && !on_lamp(mark(BACK), lamp));
         assert!(row(at(BACK), 38).contains("Enter: switch to it"));

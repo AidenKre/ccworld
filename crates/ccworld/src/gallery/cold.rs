@@ -138,6 +138,7 @@ fn frame(composer: &mut Composer, view: &FleetView, i: u64) -> RgbFrame {
         offset_at: &|_| 0,
         t_ms: WARM_MS + i * 200,
         sea_ice: SeaIce::Auto,
+        ice_start: 0,
     };
     let f = composer.compose(&input, super::compose::COLS, super::compose::ROWS);
     raster(&f, CELL.0, CELL.1)

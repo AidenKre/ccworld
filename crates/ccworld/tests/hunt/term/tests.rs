@@ -2,7 +2,7 @@
 
 use super::*;
 use ccworld_term::Key;
-use ccworld_term::tty::LEAVE;
+use ccworld_term::tty::{LEAVE, UNMARK};
 
 #[test]
 fn a_resize_gives_a_fresh_screen_and_tells_the_app() {
@@ -56,7 +56,11 @@ fn closing_leaves_the_alternate_screen() {
     let mut t = HuntTerm::new(30, 10);
     t.close();
     assert!(!t.screen.alt_screen());
-    assert_eq!(t.writes.last().map(Vec::as_slice), Some(LEAVE));
+    assert!(!t.screen.marked());
+    assert_eq!(
+        t.writes.last().map(Vec::as_slice),
+        Some([LEAVE, UNMARK].concat().as_slice())
+    );
 }
 
 fn polled(t: &mut HuntTerm) -> Vec<Input> {

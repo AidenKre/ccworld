@@ -31,6 +31,13 @@ fn moves(o: &mut Oracle, steps: &[Step]) -> Vec<bool> {
         .collect()
 }
 
+/// A fresh oracle whose ice starts to form at once, so every percent of usage shows.
+fn from_zero() -> Oracle {
+    let mut o = fresh();
+    o.prefs.ice_start = 0;
+    o
+}
+
 fn fresh() -> Oracle {
     let mut o = Oracle::new((136, 40));
     assert!(!o.ice_moved(), "the first look has nothing to compare");
@@ -49,7 +56,7 @@ fn a_snapshot_that_raises_the_ice_moves_it_once() {
 
 #[test]
 fn a_snapshot_the_app_cannot_read_leaves_the_ice_alone() {
-    let mut o = fresh();
+    let mut o = from_zero();
     let bad = |text: &str| Step::Snapshot {
         slot: 0,
         text: text.to_string(),
@@ -69,7 +76,7 @@ fn a_snapshot_the_app_cannot_read_leaves_the_ice_alone() {
 
 #[test]
 fn the_newest_snapshot_in_any_slot_decides() {
-    let mut o = fresh();
+    let mut o = from_zero();
     let other = Step::Snapshot {
         slot: 1,
         text: format!(
@@ -124,6 +131,29 @@ fn another_sea_ice_choice_moves_the_ice_that_is_shown() {
     assert_eq!(said, [true, false, false]);
     let said = moves(&mut o, &[Step::Press(Key::Char(' '))]);
     assert_eq!(said, [true]);
+}
+
+#[test]
+fn the_ice_forms_only_past_the_start_and_a_new_start_moves_it() {
+    let mut o = fresh();
+    let said = moves(
+        &mut o,
+        &[snap(1, 60, LATER), snap(2, 75, LATER), snap(3, 76, LATER)],
+    );
+    assert_eq!(said, [false, false, true]);
+    let said = moves(
+        &mut o,
+        &[
+            Step::Press(Key::Char('s')),
+            Step::Press(Key::Char('j')),
+            Step::Press(Key::Char('l')),
+            Step::Press(Key::Char('l')),
+            Step::Press(Key::Char('h')),
+            Step::Press(Key::Char('h')),
+        ],
+    );
+    // Starts of 80 and 85 both leave 76% short of the ice; a start of 75 does not.
+    assert_eq!(said, [false, false, true, false, false, true]);
 }
 
 #[test]

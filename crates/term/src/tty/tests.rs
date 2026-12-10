@@ -3,8 +3,8 @@
 mod write;
 
 use super::{
-    ENTER, LEAVE, Runner, SttyRunner, find_program, restore, run_with_deadline, save_and_raw, size,
-    spawn_reader,
+    ENTER, LEAVE, MARK, Runner, SttyRunner, UNMARK, find_program, restore, run_with_deadline,
+    save_and_raw, size, spawn_reader,
 };
 use std::io::{self, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -285,6 +285,19 @@ fn enter_and_leave_are_pinned() {
         LEAVE,
         b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
     );
+}
+
+#[test]
+fn mark_and_unmark_are_pinned() {
+    assert_eq!(MARK, b"\x1b]1337;SetUserVar=ccworld=MQ==\x07");
+    assert_eq!(UNMARK, b"\x1b]1337;SetUserVar=ccworld\x07");
+}
+
+#[test]
+fn enter_and_leave_carry_no_window_mark() {
+    let has = |bytes: &[u8]| bytes.windows(4).any(|w| w == b"1337");
+    assert!(!has(ENTER));
+    assert!(!has(LEAVE));
 }
 
 #[test]

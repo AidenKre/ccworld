@@ -237,14 +237,22 @@ fn a_changed_setting_is_saved_and_kept_after_a_restart() {
     w.advance(1_000);
     w.shows("sea ice follows");
     w.shows("auto (5-hour if your plan has one)");
+    w.shows("ice starts at");
     w.shows("notifications");
     w.press(Key::Char('l'));
     w.advance(1_000);
     w.shows("5-hour limit");
+    w.shows("75% of the limit");
+    w.press(Key::Char('j'));
+    w.press(Key::Char('l'));
+    w.advance(1_000);
+    w.shows("80% of the limit");
+    // Notifications sit one row below where the ice starts.
     w.press(Key::Char('j'));
     w.press(Key::Enter);
     w.advance(1_000);
     w.shows("off");
+    w.press(Key::Char('k'));
     w.press(Key::Char('k'));
     w.press(Key::Char('h'));
     w.press(Key::Char('h'));
@@ -259,6 +267,7 @@ fn a_changed_setting_is_saved_and_kept_after_a_restart() {
     w.press(Key::Char('s'));
     w.advance(2_000);
     w.shows("7-day limit");
+    w.shows("80% of the limit");
     w.shows("off");
     w.press(Key::Char('q'));
     w.advance(1_000);

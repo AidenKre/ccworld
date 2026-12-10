@@ -11,6 +11,7 @@ use crate::model::types::{Usage, UsageWindow};
 use crate::prefs::{Prefs, SeaIce};
 use crate::statusline::encode_snapshot;
 
+mod ice_start;
 mod keeper;
 
 /// What the screen's first row says, and so whether the box is in the frame.
@@ -199,7 +200,13 @@ fn a_notice_decided_while_off_is_never_sent_later() {
     let (r, mut app, mut src, mut term) = asked_with("set-off", false);
     assert_eq!(app.held, Vec::new());
     assert_eq!(term.fake.focus_asks, Vec::<Vec<u32>>::new());
-    let toggle = [Key::Char('s'), Key::Char('j'), Key::Char('l'), Key::Esc];
+    let toggle = [
+        Key::Char('s'),
+        Key::Char('j'),
+        Key::Char('j'),
+        Key::Char('l'),
+        Key::Esc,
+    ];
     press(&mut app, &mut term, &toggle, START + 300);
     assert!(app.prefs().notifications);
     app.tick(&mut src, &mut term, START + 1_200).unwrap();
@@ -220,7 +227,13 @@ fn a_notice_decided_while_off_is_never_sent_later() {
 fn turning_notifications_off_drops_the_notices_being_held() {
     let (_r, mut app, mut src, mut term) = asked_with("set-drop", true);
     assert_eq!(app.held.len(), 1);
-    let off = [Key::Char('s'), Key::Char('j'), Key::Char('l'), Key::Esc];
+    let off = [
+        Key::Char('s'),
+        Key::Char('j'),
+        Key::Char('j'),
+        Key::Char('l'),
+        Key::Esc,
+    ];
     press(&mut app, &mut term, &off, START + 250);
     app.handle(&Input::Focused { pids: vec![] }, &mut term, START + 300);
     app.tick(&mut src, &mut term, START + 400).unwrap();
@@ -284,6 +297,8 @@ fn the_five_hour_hint_needs_known_usage_without_that_window() {
 #[test]
 fn choosing_the_seven_day_limit_changes_the_next_frames_ice() {
     let r = rig("set-ice");
+    // From 0, so that the ice is the share used, as the numbers below read it.
+    r.dir.write("state/settings.json", r#"{"ice_start":0}"#);
     r.session(11, "a");
     r.hooks();
     let snap = StatuslineSnapshot {

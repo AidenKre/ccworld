@@ -299,9 +299,13 @@ fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
     // The pier's three western berths cannot pair with its five eastern ones to the end.
     for (area, table) in AREAS {
         let pairs = if area == Area::Pier { 2 } else { 4 };
-        for w in table.chunks(2).take(pairs) {
+        for (i, w) in table.chunks(2).take(pairs).enumerate() {
             assert_ne!(w[0].x < CX, w[1].x < CX, "{area:?} {w:?}");
-            assert_ne!(w[0].y < CY, w[1].y < CY, "{area:?} {w:?}");
+            // The fifth and sixth working ships take the north row on both sides and the
+            // seventh and eighth the south row, so the first six fill every side and row.
+            let same_half = area == Area::Fishing && i >= 2;
+            let same = (w[0].y < CY) == (w[1].y < CY);
+            assert_eq!(same, same_half, "{area:?} {w:?}");
         }
     }
 }

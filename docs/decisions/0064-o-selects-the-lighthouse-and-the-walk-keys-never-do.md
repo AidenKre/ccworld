@@ -2,6 +2,7 @@
 
 Date: 2026-12-09
 Status: accepted
+Superseded in part by 0086: `L` selects the lighthouse and `o` does nothing; the walk keys still never do.
 
 ## Context
 

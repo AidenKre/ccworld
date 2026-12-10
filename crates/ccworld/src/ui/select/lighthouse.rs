@@ -1,5 +1,5 @@
 //! The lighthouse as the one thing besides a ship that can be selected: how it is picked
-//! (docs/decisions/0064), how a walk key leaves it for the ship that was selected, and Tab's
+//! (docs/decisions/0064, 0086), how a walk key leaves it for the ship that was selected, and Tab's
 //! stop on it for the keeper (docs/decisions/0043).
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
@@ -35,7 +35,7 @@ impl Selection {
         self.lamp
     }
 
-    /// Selects the lighthouse, or if it is selected goes back to the ship that was: what `o`
+    /// Selects the lighthouse, or if it is selected goes back to the ship that was: what `L`
     /// does.
     pub fn toggle_lighthouse(&mut self) {
         self.lamp = !self.lamp;

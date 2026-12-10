@@ -98,6 +98,7 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
                 offset_at: &|_| 0,
                 t_ms,
                 sea_ice: SeaIce::Auto,
+                ice_start: 0,
             };
             let frame = composer.compose(&input, COLS, ROWS);
             each(&selection, raster(&frame, CELL.0, CELL.1));

@@ -38,6 +38,15 @@ fn kind(line: &Value) -> &str {
     line.get("kind").and_then(Value::as_str).unwrap()
 }
 
+/// Whether the file holds a complete sample line. Only a line ending in a newline counts, because
+/// the sampler appends each line in one write and a read can land partway through it.
+fn a_whole_sample_is_in(path: &Path) -> bool {
+    fs::read_to_string(path)
+        .unwrap()
+        .split_inclusive('\n')
+        .any(|line| line.ends_with('\n') && kind(&parse(line).unwrap()) == "sample")
+}
+
 #[test]
 fn the_profiler_is_asked_for_by_the_flag_or_by_the_variable_being_one() {
     assert!(!wanted(false, None));
@@ -181,7 +190,11 @@ fn nothing_of_the_machine_or_the_person_is_in_a_run_file() {
     settings.dir = runs;
     let guard = start(Some(settings)).unwrap().unwrap();
     let path = guard.path().to_path_buf();
-    thread::sleep(Duration::from_millis(50));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !a_whole_sample_is_in(&path) {
+        assert!(Instant::now() < deadline, "no sample came");
+        thread::sleep(Duration::from_millis(5));
+    }
     drop(guard);
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.lines().count() >= 3);

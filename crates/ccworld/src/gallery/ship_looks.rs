@@ -7,6 +7,7 @@ use super::{Entry, Rgb, RgbFrame};
 use crate::model::types::{Activity, BlockReason, Context, FleetView, Session};
 use crate::ui::ships::{Harbour, ship_draws, spotlight_target};
 use crate::world::canvas::Canvas;
+use crate::world::dory::Water;
 use crate::world::fixed::{Fx, ONE};
 use crate::world::fleet_draw::{SpriteCache, paint_fleet_cached};
 use crate::world::geo::{LandMask, SNOW, View};
@@ -133,6 +134,7 @@ fn caption(canvas: &mut Canvas, text: &str) {
 fn frames() -> Vec<RgbFrame> {
     let view = View::new(2);
     let (base, lamp) = backdrop(&view);
+    let water = Water::for_view(&view);
     let mut harbour = Harbour::default();
     // Kept across the frames, as the scene keeps it, so a flag is seen running up.
     let mut sprites = SpriteCache::default();
@@ -153,7 +155,7 @@ fn frames() -> Vec<RgbFrame> {
             // 250 ms is 64 in 1/256 s; the frames stay inside one second and a half.
             let t = 64 * Fx::try_from(i).unwrap_or(0);
             let mut canvas = base.clone();
-            let boxes = paint_fleet_cached(&mut canvas, &view, &draws, t, &mut sprites);
+            let boxes = paint_fleet_cached(&mut canvas, &view, &water, &draws, t, &mut sprites);
             let lit = spotlight_target(&fleet, None, |_| true);
             paint_lamp(&mut canvas, &view, lamp, lit.is_some(), ONE);
             if let Some(b) = lit.and_then(|n| boxes.get(n)) {

@@ -8,7 +8,7 @@
 #[cfg(test)]
 mod tests;
 
-use super::dory::{dory_box, dory_margin, dory_rest_points};
+use super::dory::{Water, dory_box, dory_margin, dory_rest_points};
 use super::fixed::fx;
 use super::fleet_draw::{DrawnShip, ShipDraw};
 use super::geo::View;
@@ -39,7 +39,7 @@ impl Rect {
     }
 }
 
-/// The box of the ship `draw` whose sprite is at `drawn`: the sprite with room for its bob,
+/// The box of the ship `draw` whose sprite is at `drawn`, its dories on `water` (`view`'s own): the sprite with room for its bob,
 /// shadow and reflection, the flag, the lanterns' glow and the fire's smoke, the ice collar,
 /// and every dory it has out with the room it drifts in. `extra` holds boxes of anything else
 /// that belongs to the ship, such as a cover of ice that reaches past the sprite; the box
@@ -52,7 +52,13 @@ impl Rect {
 /// The flare of a ship that has just caught fire is left out: it flies up and fades within
 /// four seconds and is not a mark of the ship's state.
 #[must_use]
-pub fn ship_reach(view: &View, draw: &ShipDraw, drawn: &DrawnShip, extra: &[Rect]) -> Rect {
+pub fn ship_reach(
+    view: &View,
+    water: &Water,
+    draw: &ShipDraw,
+    drawn: &DrawnShip,
+    extra: &[Rect],
+) -> Rect {
     let k = view.k;
     // The collar of ice reaches 4 world units past both ends and the shadow 5 pixels past the
     // stern; the bob moves the hull by up to a pixel per zoom step.
@@ -72,7 +78,7 @@ pub fn ship_reach(view: &View, draw: &ShipDraw, drawn: &DrawnShip, extra: &[Rect
     };
     // A dory's box, with the room its lantern's glow and the sway of the water take.
     let room = dory_margin(view);
-    dory_rest_points(view, draw)
+    dory_rest_points(view, water, draw)
         .into_iter()
         .map(|at| {
             let (x0, y0, x1, y1) = dory_box(view, at);

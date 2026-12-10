@@ -2,9 +2,9 @@ use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
 use super::super::fixed::{Fx, fx};
-use super::super::geo::{LandMask, View};
+use super::super::geo::{CX, CY, LandMask, View};
 use super::super::layout::{ANCHORAGE, FISHING, PIER};
-use super::{BAND, CRACK, FILL, ICE_FULL, RIM, ice_layer, is_iced, thaw_layer, within};
+use super::{BAND, CRACK, FILL, ICE_FULL, RIM, Shape, ice_layer, is_iced, thaw_layer, within};
 
 /// Every sea pixel of `view`: rows below the horizon down to the last sea row, not land.
 fn sea_pixels(view: &View, mask: &LandMask) -> Vec<(i32, i32)> {
@@ -51,15 +51,53 @@ fn no_share_is_no_ice_anywhere() {
     );
 }
 
+/// Views of several window sizes at both zooms.
+fn views() -> Vec<View> {
+    let sized = [
+        (80, 24),
+        (100, 30),
+        (136, 40),
+        (137, 43),
+        (200, 60),
+        (272, 80),
+        (400, 50),
+    ];
+    let mut all = vec![View::new(1), View::new(2)];
+    all.extend(sized.iter().map(|&(c, r)| View::sized(c, r)));
+    all
+}
+
+/// The open sea at `share`: every sea pixel the ice leaves clear.
+fn open_sea(view: &View, mask: &LandMask, share: u16) -> Vec<(i32, i32)> {
+    let sea = sea_pixels(view, mask);
+    sea.into_iter()
+        .filter(|&p| !iced_px(view, share, p))
+        .collect()
+}
+
 #[test]
-fn full_ice_covers_the_fishing_grounds_and_leaves_the_harbour_open() {
+fn full_ice_freezes_every_sea_pixel_at_every_size_and_both_zooms() {
+    for view in views() {
+        let mask = LandMask::new(&view);
+        let layer = ice_layer(&view, &mask, ICE_FULL);
+        for (x, y) in sea_pixels(&view, &mask) {
+            assert!(iced_px(&view, ICE_FULL, (x, y)), "{x},{y} of {view:?}");
+            let p = at(&layer, &view, x, y);
+            assert!(p == Some(FILL) || p == Some(CRACK), "{x},{y}: {p:?}");
+        }
+    }
+}
+
+#[test]
+fn full_ice_closes_the_harbour_and_the_fishing_grounds() {
     for k in [1, 2] {
         let view = View::new(k);
-        for s in FISHING {
-            assert!(is_iced(&view, ICE_FULL, s.x, s.y), "fishing {s:?}");
+        for s in FISHING.iter().chain(&ANCHORAGE).chain(&PIER) {
+            assert!(is_iced(&view, ICE_FULL, s.x, s.y), "{s:?}");
         }
+        // On the way there the harbour, nearer the island, is still open water.
         for s in ANCHORAGE.iter().chain(&PIER) {
-            assert!(!is_iced(&view, ICE_FULL, s.x, s.y), "open {s:?}");
+            assert!(!is_iced(&view, 300, s.x, s.y), "open at 300: {s:?}");
         }
     }
 }
@@ -75,74 +113,159 @@ fn a_share_past_full_is_full() {
 }
 
 #[test]
-fn full_ice_reaches_its_marks_on_each_side_give_or_take_the_ragged_edge() {
+fn the_pool_edge_crosses_the_centre_row_at_its_radius_give_or_take_the_ragged_edge() {
     let view = View::new(1);
-    let iced = |wx: i32, wy: i32| is_iced(&view, ICE_FULL, fx(wx), fx(wy));
-    // Marks: x 15 from the left, 278 from the right, y 8 from the horizon, 192 from the
-    // bottom; the edge strays at most 4 world units either way.
-    assert!(iced(10, 100) && !iced(20, 100), "left");
-    assert!(iced(283, 100) && !iced(273, 100), "right");
-    assert!(iced(136, 3) && !iced(136, 13), "top");
-    assert!(iced(136, 197) && !iced(136, 187), "bottom");
+    let shape = Shape::new(&view);
+    for share in [200, 500, 800, 950, 980] {
+        // On the centre row the ellipse distance is the straight one.
+        let r = Fx::try_from(shape.radius(share)).unwrap_or(0);
+        let iced = |dx: Fx| is_iced(&view, u16::try_from(share).unwrap_or(0), CX + dx, CY);
+        let stray = fx(5);
+        assert!(iced(-r - stray) && !iced(-r + stray), "left at {share}");
+        assert!(iced(r + stray) && !iced(r - stray), "right at {share}");
+    }
+    assert_eq!(shape.radius(0), shape.far);
+    assert_eq!(shape.radius(950), i64::from(fx(80)));
+    assert_eq!(shape.radius(1000), 0);
 }
 
 #[test]
-fn the_reach_grows_in_proportion_to_the_share() {
-    let view = View::new(1);
-    // The left edge is at world x -125.6; half the 140.6 reach ends near -55.
-    assert!(is_iced(&view, 500, fx(-62), fx(100)));
-    assert!(!is_iced(&view, 500, fx(-48), fx(100)));
-    assert!(is_iced(&view, 100, fx(-118), fx(100)));
-    assert!(!is_iced(&view, 100, fx(-104), fx(100)));
+fn the_open_water_shrinks_at_every_step_to_nothing_at_full() {
+    for view in [View::new(1), View::new(2), View::sized(272, 80)] {
+        let mask = LandMask::new(&view);
+        let open: Vec<usize> = (0..=20)
+            .map(|i| open_sea(&view, &mask, i * 50).len())
+            .collect();
+        assert!(open.windows(2).all(|w| w[0] > w[1]), "{open:?}");
+        assert_eq!(open[20], 0);
+        // Steadily: no step of 5% up to the coast takes more than a fifth of the sea.
+        let sea = sea_pixels(&view, &mask).len();
+        assert!(open.windows(2).all(|w| (w[0] - w[1]) * 5 < sea), "{open:?}");
+    }
+}
+
+/// The open pixels' extent along row `y`, or down column `x`: the first and last.
+fn extent(open: &[(i32, i32)], row: Option<i32>, col: Option<i32>) -> Option<(i32, i32)> {
+    let on: Vec<i32> = open
+        .iter()
+        .filter_map(|&(x, y)| match (row, col) {
+            (Some(r), _) if y == r => Some(x),
+            (_, Some(c)) if x == c => Some(y),
+            _ => None,
+        })
+        .collect();
+    Some((*on.iter().min()?, *on.iter().max()?))
 }
 
 #[test]
-fn the_corners_are_rounded_into_the_open_water() {
-    let view = View::new(1);
-    // Just outside both straight edges near the top-left corner: open on either edge alone
-    // (x 25 is clear of 15 + 4, y 12.5 of 8 + 4), iced by the corner's rounding.
-    let (wx, wy): (Fx, Fx) = (fx(25), fx(12) + 128);
-    assert!(is_iced(&view, ICE_FULL, wx, wy));
-    assert!(
-        !is_iced(&view, ICE_FULL, wx, fx(40)),
-        "far from the top edge"
-    );
-    assert!(
-        !is_iced(&view, ICE_FULL, fx(60), wy),
-        "far from the left edge"
-    );
+fn the_pool_is_round_and_centred_on_the_island_with_no_straight_sides() {
+    for view in views() {
+        let mask = LandMask::new(&view);
+        let (cx, cy) = view.to_screen(CX, CY);
+        for share in [500, 650, 800, 900] {
+            let open = open_sea(&view, &mask, share);
+            // Centred: as far to either side of the island's centre, and above and below it.
+            let (x0, x1) = extent(&open, Some(cy), None).unwrap();
+            assert!(((cx - x0) - (x1 - cx)).abs() <= 6, "{x0} {x1} at {share}");
+            let (y0, y1) = extent(&open, None, Some(cx)).unwrap();
+            assert!(((cy - y0) - (y1 - cy)).abs() <= 6, "{y0} {y1} at {share}");
+            // Round: three quarters of the way to the top and bottom the pool is much
+            // narrower than across the middle, and three quarters of the way to the sides
+            // much shorter; a rectangle, rounded at the corners or not, is not.
+            let wide = x1 - x0;
+            for y in [cy - (cy - y0) * 3 / 4, cy + (y1 - cy) * 3 / 4] {
+                let (a, b) = extent(&open, Some(y), None).unwrap();
+                assert!(
+                    (b - a) * 10 < wide * 8,
+                    "row {y}: {a}..{b} of {wide} at {share}"
+                );
+            }
+            let tall = y1 - y0;
+            for x in [cx - (cx - x0) * 3 / 4, cx + (x1 - cx) * 3 / 4] {
+                let (a, b) = extent(&open, None, Some(x)).unwrap();
+                assert!(
+                    (b - a) * 10 < tall * 8,
+                    "col {x}: {a}..{b} of {tall} at {share}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_open_water_is_one_pool() {
+    for view in [View::new(1), View::new(2), View::sized(200, 60)] {
+        let mask = LandMask::new(&view);
+        // Past 900 the pool is smaller than the island, which cuts what is left of it.
+        for share in [100, 400, 700, 900] {
+            let open = open_sea(&view, &mask, share);
+            let set: std::collections::HashSet<(i32, i32)> = open.iter().copied().collect();
+            let mut seen = std::collections::HashSet::from([open[0]]);
+            let mut todo = vec![open[0]];
+            while let Some((x, y)) = todo.pop() {
+                for (dx, dy) in [
+                    (1, 0),
+                    (-1, 0),
+                    (0, 1),
+                    (0, -1),
+                    (1, 1),
+                    (1, -1),
+                    (-1, 1),
+                    (-1, -1),
+                ] {
+                    let q = (x + dx, y + dy);
+                    if set.contains(&q) && seen.insert(q) {
+                        todo.push(q);
+                    }
+                }
+            }
+            assert_eq!(seen.len(), open.len(), "{share} in {view:?}");
+        }
+    }
 }
 
 #[test]
 fn more_share_ices_strictly_more_and_never_thaws_a_pixel() {
-    let view = View::new(1);
-    let mask = LandMask::new(&view);
-    let sea = sea_pixels(&view, &mask);
-    let counts: Vec<usize> = [0, 250, 500, 750, 1000]
-        .iter()
-        .map(|&s| sea.iter().filter(|&&p| iced_px(&view, s, p)).count())
-        .collect();
-    assert!(counts.windows(2).all(|w| w[0] < w[1]), "{counts:?}");
-    assert_eq!(counts[0], 0);
-    for &p in &sea {
-        if iced_px(&view, 500, p) {
-            assert!(iced_px(&view, 750, p), "{p:?}");
+    for view in views() {
+        let mask = LandMask::new(&view);
+        let sea = sea_pixels(&view, &mask);
+        let mut before = vec![false; sea.len()];
+        let mut count = 0;
+        let step = if view.w == 272 { 10 } else { 100 };
+        for share in (0..=ICE_FULL).step_by(step) {
+            let now: Vec<bool> = sea.iter().map(|&p| iced_px(&view, share, p)).collect();
+            for (i, (&b, &n)) in before.iter().zip(&now).enumerate() {
+                assert!(!b || n, "{:?} opens at {share} in {view:?}", sea[i]);
+            }
+            // Strictly more at every hundred; the finer steps near full may change nothing.
+            let c = now.iter().filter(|&&n| n).count();
+            assert!(
+                share % 100 != 0 || share == 0 || c > count,
+                "{c} at {share} in {view:?}"
+            );
+            if share % 100 == 0 {
+                count = c;
+            }
+            before = now;
         }
     }
 }
 
 #[test]
 fn the_layer_draws_only_on_sea_and_paints_every_iced_sea_pixel() {
-    let view = View::new(1);
-    let mask = LandMask::new(&view);
-    let layer = ice_layer(&view, &mask, ICE_FULL);
-    for y in 0..view.h {
-        for x in 0..view.w {
-            let p = at(&layer, &view, x, y);
-            let sea = (view.hz + 1..=view.bottom).contains(&y) && !mask.is_land(x, y);
-            assert!(sea || p.is_none(), "{x},{y} is not sea");
-            if sea && iced_px(&view, ICE_FULL, (x, y)) {
-                assert!(p.is_some(), "{x},{y} is iced but bare");
+    for view in views() {
+        let mask = LandMask::new(&view);
+        for share in [300, 900, ICE_FULL] {
+            let layer = ice_layer(&view, &mask, share);
+            for y in 0..view.h {
+                for x in 0..view.w {
+                    let p = at(&layer, &view, x, y);
+                    let sea = (view.hz + 1..=view.bottom).contains(&y) && !mask.is_land(x, y);
+                    assert!(sea || p.is_none(), "{x},{y} is not sea");
+                    if sea && iced_px(&view, share, (x, y)) {
+                        assert!(p.is_some(), "{x},{y} is iced but bare");
+                    }
+                }
             }
         }
     }
@@ -236,7 +359,10 @@ fn the_layer_at_600_is_pinned_at_both_sizes() {
             pasted(&view, &ice_layer(&view, &LandMask::new(&view), 600)).checksum()
         })
         .collect();
-    assert_eq!(sums, [6_195_560_655_924_470_607, 8_378_136_551_783_710_303]);
+    assert_eq!(
+        sums,
+        [7_567_375_838_952_125_933, 16_819_289_613_094_426_109]
+    );
     let view = View::new(1);
     let layer = ice_layer(&view, &LandMask::new(&view), 600);
     assert_eq!(at(&layer, &view, 5, 100), Some(FILL), "pack fill");
@@ -254,5 +380,5 @@ fn the_floes_strewn_by_a_thaw_are_pinned_in_number() {
         let l = thaw_layer(&view, &mask, 300, 900, kept);
         l.iter().filter(|p| p.is_some()).count()
     };
-    assert_eq!([drawn(256), drawn(128), drawn(0)], [8737, 7838, 6783]);
+    assert_eq!([drawn(256), drawn(128), drawn(0)], [10587, 7998, 4807]);
 }

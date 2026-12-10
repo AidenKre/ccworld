@@ -235,6 +235,8 @@ fn measure_at(frames: u32, profile: Profile, cols: u16, rows: u16) -> Vec<Sample
             offset_at: offset,
             t_ms,
             sea_ice: SeaIce::Auto,
+            // The ice of the share used, as when the costs in CONSTRAINTS.md were measured.
+            ice_start: 0,
         };
         out.clear();
         let start = Instant::now();

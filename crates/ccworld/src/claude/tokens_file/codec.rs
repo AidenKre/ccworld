@@ -9,7 +9,8 @@
 use super::VERSION;
 use crate::claude::transcript::usage::is_model_name;
 use crate::tokens::{
-    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, StreamState, Tally,
+    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, StreamState,
+    Tally,
 };
 use ccworld_json::{Value, parse};
 use std::collections::BTreeMap;
@@ -71,7 +72,7 @@ fn session(s: &SessionHistory) -> Value {
         .iter()
         .map(|(k, d)| (k.to_string(), detail(d)));
     let day_detail = s.day_detail.iter().map(|(k, d)| (k.to_string(), detail(d)));
-    object(vec![
+    let mut members = vec![
         ("name", s.label.name.as_str().into()),
         ("folder", s.label.folder.as_str().into()),
         ("keeper", s.label.keeper.into()),
@@ -84,7 +85,72 @@ fn session(s: &SessionHistory) -> Value {
                 ("days", Value::Object(day_detail.collect())),
             ]),
         ),
-    ])
+    ];
+    if let Some(more) = extras(s) {
+        members.push(("more", more));
+    }
+    if !s.repo.is_empty() {
+        members.push(("repo", s.repo.as_str().into()));
+    }
+    let counted = !s.hours.is_empty() || !s.days.is_empty();
+    match s.start {
+        Start::Known(size) => members.push(("start", size.into())),
+        Start::Unseen if counted => members.push(("start", false.into())),
+        Start::Lost | Start::Unseen => {}
+    }
+    object(members)
+}
+
+/// `{"hours":{"<h>":[cold_write, sub_in, sub_cw, sub_cr]},"days":{...}}` for the buckets whose
+/// detail holds any of the four, in members the detail array has no room for; `None` when no
+/// bucket does.
+fn extras(s: &SessionHistory) -> Option<Value> {
+    let (hours, days) = (extra_part(&s.hour_detail), extra_part(&s.day_detail));
+    let none = |v: &Value| v.as_object().is_some_and(<[_]>::is_empty);
+    (!none(&hours) || !none(&days)).then(|| object(vec![("hours", hours), ("days", days)]))
+}
+
+fn extra_part<K: ToString>(details: &BTreeMap<K, Detail>) -> Value {
+    let kept = details.iter().filter(|(_, d)| extra(d) != [0; 4]);
+    let numbers = |d: &Detail| Value::Array(extra(d).into_iter().map(Value::from).collect());
+    Value::Object(kept.map(|(k, d)| (k.to_string(), numbers(d))).collect())
+}
+
+/// The four numbers of a detail that are kept apart from its array.
+fn extra(d: &Detail) -> [u64; 4] {
+    [
+        d.cold_write,
+        d.subagent_input,
+        d.subagent_cache_write,
+        d.subagent_cache_read,
+    ]
+}
+
+/// Sets the four numbers of each bucket `v` names on its detail, making one where the bucket
+/// has none (a file read by an older ccworld and saved again has the numbers but no models).
+fn read_extras<K: FromStr + Ord>(v: &Value, details: &mut BTreeMap<K, Detail>) -> Option<()> {
+    for (key, numbers) in v.as_object()? {
+        let n: Vec<u64> = numbers
+            .as_array()?
+            .iter()
+            .map(Value::as_u64)
+            .collect::<Option<_>>()?;
+        let [
+            cold_write,
+            subagent_input,
+            subagent_cache_write,
+            subagent_cache_read,
+        ] = n[..]
+        else {
+            return None;
+        };
+        let held = details.entry(key.parse().ok()?).or_default();
+        held.cold_write = cold_write;
+        held.subagent_input = subagent_input;
+        held.subagent_cache_write = subagent_cache_write;
+        held.subagent_cache_read = subagent_cache_read;
+    }
+    Some(())
 }
 
 fn read_session(v: &Value) -> Option<SessionHistory> {
@@ -102,6 +168,21 @@ fn read_session(v: &Value) -> Option<SessionHistory> {
         s.hour_detail = buckets(d.get("hours")?, read_detail)?;
         s.day_detail = buckets(d.get("days")?, read_detail)?;
     }
+    if let Some(more) = v.get("more") {
+        read_extras(more.get("hours")?, &mut s.hour_detail)?;
+        read_extras(more.get("days")?, &mut s.day_detail)?;
+    }
+    if let Some(repo) = v.get("repo") {
+        s.repo = repo.as_str()?.to_string();
+    }
+    let counted = !s.hours.is_empty() || !s.days.is_empty();
+    s.start = match v.get("start") {
+        Some(Value::Bool(false)) => Start::Unseen,
+        Some(size) => Start::Known(size.as_u64()?),
+        // Saved before the size was kept: its first reply, if any, was counted without it.
+        None if counted => Start::Lost,
+        None => Start::Unseen,
+    };
     fit_models(&s.hours, &mut s.hour_detail);
     fit_models(&s.days, &mut s.day_detail);
     Some(s)
@@ -182,6 +263,7 @@ fn read_detail(v: &Value) -> Option<Detail> {
         requests: requests.as_u64()?,
         compactions: compactions.as_u64()?,
         models,
+        ..Detail::default()
     })
 }
 

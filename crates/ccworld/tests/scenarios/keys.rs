@@ -101,26 +101,27 @@ fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     }
 }
 
-/// `o` selects the lighthouse and the panel names it; a walk key only goes back to the ship that
-/// was selected, and the next one moves from there; `o` again goes back to that ship; `L` does
+/// `L` selects the lighthouse and the panel names it; a walk key only goes back to the ship that
+/// was selected, and the next one moves from there; `L` again goes back to that ship; `o` does
 /// nothing.
 #[test]
-fn o_selects_the_lighthouse_and_a_walk_key_or_o_leaves_it() {
+fn shift_l_selects_the_lighthouse_and_a_walk_key_or_l_leaves_it() {
     let mut w = three();
     let at = chosen(&w);
-    for key in [Key::Char('L'), Key::Char('o')] {
-        w.press(key);
-        w.advance(400);
-    }
-    w.sees(PANEL_ROW, "lighthouse");
+    w.press(Key::Char('o'));
+    w.advance(400);
+    assert_eq!(chosen(&w), at, "o leaves {at} selected");
     w.press(Key::Char('L'));
     w.advance(400);
     w.sees(PANEL_ROW, "lighthouse");
     w.press(Key::Char('o'));
     w.advance(400);
+    w.sees(PANEL_ROW, "lighthouse");
+    w.press(Key::Char('L'));
+    w.advance(400);
     assert_eq!(chosen(&w), at);
     let moved = from(at, Key::Down);
-    w.press(Key::Char('o'));
+    w.press(Key::Char('L'));
     w.press(Key::Char('j'));
     w.advance(400);
     assert_eq!(

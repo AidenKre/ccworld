@@ -116,6 +116,7 @@ fn frames_at(size: (u16, u16)) -> Vec<RgbFrame> {
             offset_at: offset,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         composer.compose(&input, size.0, size.1)
     };
@@ -195,9 +196,9 @@ mod tests {
         assert_eq!(
             got,
             [
-                18_399_771_300_353_390_357,
-                18_123_769_355_490_239_340,
-                16_331_060_009_721_236_568
+                1_001_114_866_523_427_637,
+                2_699_694_050_711_009_390,
+                16_221_642_971_477_555_977
             ]
         );
     }

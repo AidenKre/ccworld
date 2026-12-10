@@ -28,6 +28,12 @@ from its spot to the right, into the hull.
 - A dory is lowered from, and hauled to, the farthest reach of the ship's sprite on its own
   side: half the hull plus the 13 units of bowsprit or stern, not the end of the hull.
 - The box a frame must hold for a dory is its sprite box, plus the glow's reach and the sway.
+- No part of a dory, its lantern's glow or its sway is ever outside the picture, at any window
+  size (issue #280). A slot that would put any of it past an edge counts as blocked, as land
+  does (record 0094), and the dory takes the nearest open spot it can row to: beside its ship,
+  in practice on the inner side, and, when that has no room left, as far as six columns out and
+  four rows up or down. The ship never moves for it, and the dory is still drawn wherever such
+  water is in reach.
 
 ## Alternatives
 
@@ -43,3 +49,9 @@ from its spot to the right, into the hull.
   meet; only the dories of one ship are kept apart.
 - A dory over land is left out and still counts as out, as before; its whole box is checked,
   not three rows of it.
+- A ship close to a side edge, as the outer column of fishing slots is at 136 x 40, fishes all
+  its dories on its inner side, where they can meet the dories and sprite of the ship in the
+  next column. A test (`world/dory/edge_tests.rs`) walks every fishing, anchorage and pier
+  slot, every rig, both headings and every moment of a trip with all twelve dories out, at
+  136 x 40 at both zooms and in windows from 137 to 200 columns and 60 to 130 rows, and finds
+  no dory pixel outside the picture and every dory drawn.

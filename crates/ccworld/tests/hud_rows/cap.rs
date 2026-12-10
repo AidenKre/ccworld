@@ -58,6 +58,7 @@ fn drawn(view: &FleetView, selected: Option<&str>) -> (usize, Vec<String>) {
             offset_at: &utc,
             t_ms,
             sea_ice: SeaIce::Auto,
+            ice_start: 0,
         };
         composer.compose(&input, 136, 40);
         most = most.max(composer.positions().len());

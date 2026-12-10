@@ -43,9 +43,10 @@ impl Ice {
         };
     }
 
-    /// The ice each choice shows at `now_ms`: the newest snapshot's usage, less the windows that
-    /// reset by then, and the whole sea when a plan limit holds.
-    fn targets(&self, now_ms: u64, limited: bool) -> [u16; 3] {
+    /// The ice each choice shows at `now_ms` with the ice starting at `start` percent: the newest
+    /// snapshot's usage, less the windows that reset by then, and the whole sea when a plan limit
+    /// holds.
+    fn targets(&self, now_ms: u64, limited: bool, start: u8) -> [u16; 3] {
         let newest = self.files.values().max_by_key(|s| (s.ts_ms, &s.session_id));
         let mut usage = newest.map_or_else(Usage::default, |s| s.usage.clone());
         for w in [&mut usage.five_hour, &mut usage.seven_day] {
@@ -61,7 +62,7 @@ impl Ice {
             if limited {
                 ccworld::world::ice::ICE_FULL
             } else {
-                ice_share(usage, None, c)
+                ice_share(usage, None, c, start)
             }
         })
     }
@@ -70,10 +71,16 @@ impl Ice {
 impl Oracle {
     /// Whether the ice the sea shows moved since the last look, which makes a one-shot event for
     /// rule 6. When the settings are beyond the oracle the choice is unknown, so a move of any
-    /// choice's ice counts.
+    /// choice's ice counts, and so is the start: a start of 0 moves the ice on every change of
+    /// usage that moves it at any start.
     pub(crate) fn ice_moved(&mut self) -> bool {
         let limited = self.slots.iter().any(|s| s.state() == Some(State::Limit));
-        let now = self.ice.targets(self.now, limited);
+        let start = if self.screen.is_some() {
+            self.prefs.ice_start
+        } else {
+            0
+        };
+        let now = self.ice.targets(self.now, limited, start);
         let at = CHOICES
             .iter()
             .position(|c| *c == self.prefs.sea_ice)

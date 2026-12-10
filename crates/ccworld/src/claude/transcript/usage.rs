@@ -56,6 +56,9 @@ pub struct Reply {
     pub top_up: bool,
     /// The last component of the line's `cwd`, never the path.
     pub cwd_folder: Option<String>,
+    /// The line's `cwd`, kept only to look for the repository it is in; never saved or
+    /// printed.
+    pub cwd: Option<String>,
     /// `message.model` as the transcript names it, if it names one.
     pub model: Option<String>,
 }
@@ -162,6 +165,7 @@ impl ReplyReader {
             subagent: self.subagent_file || sidechain,
             top_up,
             cwd_folder: folder.map(clean).filter(|f| !f.is_empty()),
+            cwd: cwd.filter(|c| !c.is_empty()).map(str::to_owned),
             model: model.map(clean).filter(|m| is_model_name(m)),
         })
     }
