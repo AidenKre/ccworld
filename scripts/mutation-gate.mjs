@@ -6,7 +6,7 @@
 // a "missed mutant", and it means the tests run that code without checking what it does.
 // This script only builds the diff, runs cargo-mutants on it and applies the minimum score.
 //
-// CI splits one run across runners (docs/decisions/0012). With --plan it lists the change's
+// CI splits one run across runners (docs/decisions/0012, 0067). With --plan it lists the change's
 // mutants and prints, as a JSON list, the shard numbers CI should run. With MUTATION_SHARD=k/n
 // in the environment it runs cargo-mutants' shard k (0 to n-1) and only records the counts in
 // target/mutants-shards/shard-k.json; with MUTATION_SHARDS_FROM=<dir> it runs nothing and
@@ -40,7 +40,7 @@ if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <perc
 // Mutants per shard, and the most shards one change may take, chosen so that even a slow shard
 // finishes in about 45 of the job's 60 minutes (docs/decisions/0067). In CI run 48408707205
 // (1,418 mutants, 16 shards of 83 to 89) only two shards finished, at 38 and 39 s a mutant;
-// the cancelled ones had reached at most 55 to 73 s a mutant, slowed by missed mutants (a full
+// the cancelled ones had reached at most 45 to 73 s a mutant, slowed by missed mutants (a full
 // test run each) and timeouts (190 to 310 s each). Setup and the unmutated baseline took up to
 // 4 minutes. 36 mutants at 73 s is 44 minutes, 48 with setup. Forty shards are two waves on the
 // account's 20 concurrent runners; a change of more than 1,440 mutants gets bigger shards.
