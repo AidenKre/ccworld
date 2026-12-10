@@ -195,7 +195,7 @@ impl Rig {
     fn next(&self) -> Input {
         match self.rx.recv_timeout(WAIT).unwrap() {
             Incoming::Reply(input) => input,
-            Incoming::Bytes(b) => panic!("unexpected bytes {b:?}"),
+            Incoming::Bytes(b, _) => panic!("unexpected bytes {b:?}"),
         }
     }
 

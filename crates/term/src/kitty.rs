@@ -47,8 +47,10 @@ pub const REMOTE_OFF: &str = "window switching is not set up";
 /// remote call. Both share a channel so that `poll_input` wakes for either.
 #[derive(Debug)]
 pub enum Incoming {
-    /// Raw bytes from standard input, to be decoded.
-    Bytes(Vec<u8>),
+    /// Raw bytes from standard input, to be decoded, with the time the reader thread read
+    /// them: a queued chunk is taken later, and only the read time shows how far apart two
+    /// keys were typed.
+    Bytes(Vec<u8>, Instant),
     /// An answer that is already an `Input`, passed through as it is.
     Reply(Input),
 }
@@ -156,7 +158,7 @@ pub struct Kitty {
     last: PresentStats,
     /// Inputs not yet returned by `poll_input`.
     pending: VecDeque<Input>,
-    /// When bytes last arrived on standard input.
+    /// When the reader thread read the last chunk of standard input.
     last_bytes: Instant,
     /// Makes the remote calls, or `None` when remote control is not set up.
     worker: Option<Worker>,
@@ -266,10 +268,17 @@ impl Kitty {
     }
 
     /// Decodes `msg` into `pending`. Cursor reports go to `reports`, or are dropped without it.
-    fn take(&mut self, msg: Incoming, reports: Option<&mut Vec<u16>>) {
+    fn take(&mut self, msg: Incoming, mut reports: Option<&mut Vec<u16>>) {
         match msg {
-            Incoming::Bytes(bytes) => {
-                self.last_bytes = Instant::now();
+            Incoming::Bytes(bytes, read) => {
+                // A pause this long before the read ends whatever is pending, even when the
+                // chunk sat queued through a slow tick, so a lone Escape is not joined to the
+                // next key.
+                if read.saturating_duration_since(self.last_bytes) >= IDLE {
+                    let inputs = self.decoder.flush();
+                    self.keep(inputs, reports.as_deref_mut());
+                }
+                self.last_bytes = read;
                 let inputs = self.decoder.feed(&bytes);
                 self.keep(inputs, reports);
             }
