@@ -83,9 +83,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0086).
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-mutants@27.1.0
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
 
       # Cargo starts every test binary through prlimit, which caps its address space (and that
       # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its

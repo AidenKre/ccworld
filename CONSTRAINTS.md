@@ -24,8 +24,8 @@ In Claude Code the first two stages run by themselves (`.claude/settings.json` c
 
 Tools: the Rust toolchain pinned in `rust-toolchain.toml` (installed by `rustup toolchain
 install`), Node 18 or later (for the scripts in `scripts/`), and `cargo-llvm-cov`,
-`cargo-mutants`, `cargo-deny`, `gitleaks` and `diff-cover`
-(`brew install cargo-llvm-cov cargo-mutants cargo-deny gitleaks`, then
+`cargo-mutants`, `cargo-nextest` (which runs the tests of each mutant), `cargo-deny`, `gitleaks`
+and `diff-cover` (`brew install cargo-llvm-cov cargo-mutants cargo-nextest cargo-deny gitleaks`, then
 `uv tool install diff-cover` or `pipx install diff-cover`). A missing tool fails the check;
 it never counts as a pass.
 
