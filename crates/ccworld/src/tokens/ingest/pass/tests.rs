@@ -11,6 +11,7 @@ use super::*;
 use crate::testutil::TempDir;
 use crate::tokens::ingest::tests::{append, big, line, sum, text};
 use crate::tokens::ingest::{Collector, KEEP_MS};
+use crate::tokens::{Label, Labels};
 
 /// 2026-01-02T03:04:05Z in milliseconds, and a time long after the fixtures.
 const T0: u64 = crate::tokens::ingest::tests::T0;
@@ -320,4 +321,119 @@ fn a_pass_that_may_not_backfill_reads_nothing_until_the_first_reading_is_made() 
     let pass = hook.run(&hasty, &big(), LATE, &|_| Some(0), &|| 0).unwrap();
     assert_eq!(pass.progress, Some(Progress::Ready));
     assert_eq!(sum(&hook, "s1").counts.output, 5 + 6);
+}
+
+fn named(name: &str) -> Label {
+    Label {
+        name: name.to_owned(),
+        ..Label::default()
+    }
+}
+
+fn keeper() -> Label {
+    Label {
+        keeper: true,
+        ..Label::default()
+    }
+}
+
+fn labels(of: &[(&str, Label)]) -> Labels {
+    of.iter()
+        .map(|(id, label)| ((*id).to_owned(), label.clone()))
+        .collect()
+}
+
+/// The labels in the history file as it is saved now.
+fn saved_label(h: &Home, session: &str) -> Label {
+    let saved = tokens_file::read_saved(&h.tokens_dir()).unwrap();
+    saved.sessions[session].label.clone()
+}
+
+#[test]
+fn an_ended_session_and_an_ended_keeper_keep_their_labels_through_a_reload() {
+    let h = home("pass-labels");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    h.transcript("p/k.jsonl", &[line("m2", 6)]);
+    let mut c = fresh();
+    c.want_labels(labels(&[("s1", named("api")), ("k", keeper())]));
+    h.run(&mut c, &big(), LATE).unwrap();
+    // Both have ended: a collector started afresh is told of no live session.
+    let mut c = fresh();
+    h.run(&mut c, &big(), LATE).unwrap();
+    let held = &c.history().sessions;
+    assert_eq!(
+        held["s1"].label,
+        Label {
+            name: "api".to_owned(),
+            folder: "alpha".to_owned(),
+            keeper: false,
+        }
+    );
+    assert_eq!(
+        held["k"].label,
+        Label {
+            name: String::new(),
+            folder: "alpha".to_owned(),
+            keeper: true,
+        }
+    );
+    assert_eq!(saved_label(&h, "s1").name, "api");
+    assert!(saved_label(&h, "k").keeper);
+}
+
+#[test]
+fn a_rename_replaces_the_saved_name_and_an_empty_name_does_not() {
+    let h = home("pass-rename");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut c = fresh();
+    c.want_labels(labels(&[("s1", named("api"))]));
+    h.run(&mut c, &big(), LATE).unwrap();
+    c.want_labels(labels(&[("s1", named(""))]));
+    h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(saved_label(&h, "s1").name, "api");
+    c.want_labels(labels(&[("s1", named("docs"))]));
+    let pass = h.run(&mut c, &big(), LATE).unwrap();
+    assert!(pass.changed);
+    assert_eq!(saved_label(&h, "s1").name, "docs");
+}
+
+#[test]
+fn a_name_is_saved_once_and_only_when_saves_are_due() {
+    let h = home("pass-label-writes");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut c = fresh();
+    let spaced = h.settings(60_000);
+    let run =
+        |c: &mut Collector, now_ms| c.run(&spaced, &big(), now_ms, &|_| Some(0), &|| 0).unwrap();
+    c.want_labels(labels(&[("s1", named("api"))]));
+    run(&mut c, LATE);
+    let first = tokens_file::stamp(&h.tokens_dir());
+    assert_eq!(saved_label(&h, "s1").name, "api");
+    // A rename waits for the next save that is due.
+    c.want_labels(labels(&[("s1", named("docs"))]));
+    assert!(run(&mut c, LATE + 1).changed);
+    assert_eq!(tokens_file::stamp(&h.tokens_dir()), first);
+    assert_eq!(saved_label(&h, "s1").name, "api");
+    run(&mut c, LATE + 60_000);
+    let second = tokens_file::stamp(&h.tokens_dir());
+    assert_ne!(second, first);
+    assert_eq!(saved_label(&h, "s1").name, "docs");
+    // The same name at every later pass changes nothing and writes nothing.
+    for n in 2..5 {
+        c.want_labels(labels(&[("s1", named("docs"))]));
+        let pass = run(&mut c, LATE + 60_000 * n);
+        assert!(!pass.changed);
+        assert_eq!(tokens_file::stamp(&h.tokens_dir()), second);
+    }
+}
+
+#[test]
+fn a_label_for_a_session_with_no_totals_adds_no_session() {
+    let h = home("pass-label-silent");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut c = fresh();
+    c.want_labels(labels(&[("s1", named("api")), ("quiet", named("new"))]));
+    h.run(&mut c, &big(), LATE).unwrap();
+    let saved = tokens_file::read_saved(&h.tokens_dir()).unwrap();
+    assert_eq!(saved.sessions.keys().collect::<Vec<_>>(), ["s1"]);
 }

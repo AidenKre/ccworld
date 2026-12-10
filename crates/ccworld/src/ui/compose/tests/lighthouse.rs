@@ -174,9 +174,9 @@ fn a_running_keeper_is_labelled_on_the_island_and_its_panel_says_what_it_does() 
     let mut c = warmed(&v);
     let f = c.compose(&input(&v, None), 136, 40);
     let rows: Vec<String> = (1..36).map(|row| text(&f, row)).collect();
-    // Row 21: the middle of the island, under the tower's foot in row 20.
+    // Row 22: one under the middle of the island, clear of the lighthouse's bottom brackets.
     let by = rows.iter().position(|r| r.contains("keeper permission 2m"));
-    assert_eq!(by.map(|i| i + 1), Some(21), "{rows:#?}");
+    assert_eq!(by.map(|i| i + 1), Some(22), "{rows:#?}");
     let none = warmed(&plain).compose(&input(&plain, None), 136, 40);
     assert!(!(1..36).any(|row| text(&none, row).contains("keeper")));
     c.select_lighthouse(true);

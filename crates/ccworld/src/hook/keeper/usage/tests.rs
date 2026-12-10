@@ -6,6 +6,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -82,7 +83,7 @@ impl Home {
     }
 
     fn refresh(&self) -> Option<String> {
-        let file = refresh(&self.paths, self.uid, &self.builtin(), NOW, &utc())?;
+        let file = refresh(&self.paths, self.uid, &self.builtin(), None, NOW, &utc())?;
         Some(fs::read_to_string(file).unwrap())
     }
 
@@ -219,7 +220,10 @@ fn a_keeper_directory_that_is_not_the_built_in_one_gets_nothing() {
     let h = home("usage-custom");
     h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     // The built-in directory does not exist: the keeper runs somewhere else.
-    assert_eq!(refresh(&h.paths, h.uid, &h.builtin(), NOW, &utc()), None);
+    assert_eq!(
+        refresh(&h.paths, h.uid, &h.builtin(), None, NOW, &utc()),
+        None
+    );
     assert!(!builtin_profile(&h.paths).directory.exists());
     assert!(!h.paths.state_dir.exists(), "no work is done for nothing");
 }
@@ -231,13 +235,21 @@ fn a_keeper_run_in_another_directory_gets_nothing_though_the_built_in_one_exists
     h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     let own = h.tmp.path().join("mine");
     ensure_private_dir(&own, h.uid).unwrap();
-    assert_eq!(refresh(&h.paths, h.uid, &own, NOW, &utc()), None);
+    assert_eq!(refresh(&h.paths, h.uid, &own, None, NOW, &utc()), None);
     assert!(!builtin.join("usage.md").exists());
     assert!(!own.join("usage.md").exists());
     assert!(!h.paths.state_dir.exists(), "no work is done for nothing");
     let none = |_: &[u32], _: u64| Some(BTreeMap::new());
     for directory in [Some(own.as_path()), None] {
-        let said = status(&h.paths, h.uid, directory, Box::new(none), NOW, &utc());
+        let said = status(
+            &mut io::empty(),
+            &h.paths,
+            h.uid,
+            directory,
+            Box::new(none),
+            NOW,
+            &utc(),
+        );
         assert!(!said.contains("usage.md"), "{said}");
     }
     assert!(!builtin.join("usage.md").exists());
@@ -279,7 +291,7 @@ fn a_reading_cut_short_by_its_budget_says_the_totals_may_be_behind() {
         bytes: 1,
         until_ms: NOW + READ_MS,
     };
-    let file = refresh_within(&h.paths, h.uid, &dir, NOW, &utc(), &budget).unwrap();
+    let file = refresh_within(&h.paths, h.uid, &dir, None, NOW, &utc(), &budget).unwrap();
     let said = fs::read_to_string(file).unwrap();
     assert!(said.contains("up to a minute behind"), "{said}");
     assert!(!said.contains("Incomplete"), "{said}");
@@ -302,7 +314,7 @@ fn a_young_link_where_the_summary_goes_is_replaced_and_not_followed() {
     std::os::unix::fs::symlink(&elsewhere, dir.join("usage.md")).unwrap();
     // The link and its target were made a moment ago, so only the kind of file keeps the
     // summary from being taken for a fresh one.
-    let file = refresh(&h.paths, h.uid, &dir, real_now(), &utc()).unwrap();
+    let file = refresh(&h.paths, h.uid, &dir, None, real_now(), &utc()).unwrap();
     let said = fs::read_to_string(file).unwrap();
     assert!(said.contains("No token usage has been recorded"), "{said}");
     assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not for ccworld");
@@ -315,7 +327,10 @@ fn a_young_directory_where_the_summary_goes_is_not_taken_for_one() {
     let h = home("usage-dir");
     let dir = h.keeper();
     fs::create_dir(dir.join("usage.md")).unwrap();
-    assert_eq!(refresh(&h.paths, h.uid, &dir, real_now(), &utc()), None);
+    assert_eq!(
+        refresh(&h.paths, h.uid, &dir, None, real_now(), &utc()),
+        None
+    );
     assert!(dir.join("usage.md").is_dir());
 }
 
@@ -324,7 +339,10 @@ fn a_keeper_directory_open_to_others_is_not_written_into() {
     let h = home("usage-open");
     let dir = h.keeper();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(refresh(&h.paths, h.uid, &h.builtin(), NOW, &utc()), None);
+    assert_eq!(
+        refresh(&h.paths, h.uid, &h.builtin(), None, NOW, &utc()),
+        None
+    );
     assert!(!dir.join("usage.md").exists());
 }
 
@@ -333,6 +351,7 @@ fn the_context_names_the_file_when_it_was_written_and_not_otherwise() {
     let h = home("usage-context");
     let none = |_: &[u32], _: u64| Some(BTreeMap::new());
     let without = status(
+        &mut io::empty(),
         &h.paths,
         h.uid,
         Some(&h.builtin()),
@@ -343,6 +362,7 @@ fn the_context_names_the_file_when_it_was_written_and_not_otherwise() {
     assert!(!without.contains("usage.md"), "{without}");
     let dir = h.keeper();
     let with = status(
+        &mut io::empty(),
         &h.paths,
         h.uid,
         Some(&h.builtin()),
@@ -392,7 +412,47 @@ fn the_summary_is_still_written_when_date_gives_nothing() {
     h.transcript("p/s1.jsonl", &[line("m1", 5)]);
     h.first_reading();
     let nothing = |_: &[&str]| None;
-    let file = refresh(&h.paths, h.uid, &h.builtin(), NOW, &nothing).unwrap();
+    let file = refresh(&h.paths, h.uid, &h.builtin(), None, NOW, &nothing).unwrap();
     let said = fs::read_to_string(file).unwrap();
     assert!(said.contains("| s1 |"), "{said}");
+}
+
+#[test]
+fn the_keepers_own_prompt_saves_its_session_as_the_keeper() {
+    let h = home("usage-keeper-mark");
+    h.keeper();
+    h.transcript("p/k.jsonl", &[line("m1", 5)]);
+    h.transcript("p/s1.jsonl", &[line("m2", 6)]);
+    h.first_reading();
+    let none = |_: &[u32], _: u64| Some(BTreeMap::new());
+    let payload = r#"{"hook_event_name":"UserPromptSubmit","session_id":"k","prompt":"hi"}"#;
+    let said = status(
+        &mut payload.as_bytes(),
+        &h.paths,
+        h.uid,
+        Some(&h.builtin()),
+        Box::new(none),
+        NOW,
+        &utc(),
+    );
+    assert!(said.contains("usage.md"), "{said}");
+    // No ccworld is running: what the next one loads has the mark.
+    let saved = tokens_file::read_saved(&tokens_file::dir(&h.paths.state_dir)).unwrap();
+    assert!(saved.sessions["k"].label.keeper);
+    assert!(!saved.sessions["s1"].label.keeper);
+    assert_eq!(saved.sessions["k"].label.name, "");
+}
+
+#[test]
+fn a_refresh_marks_the_keeper_it_is_given_and_no_other() {
+    let h = home("usage-keeper-given");
+    let dir = h.keeper();
+    h.transcript("p/k.jsonl", &[line("m1", 5)]);
+    h.first_reading();
+    let history = || tokens_file::read_saved(&tokens_file::dir(&h.paths.state_dir)).unwrap();
+    refresh(&h.paths, h.uid, &dir, None, NOW, &utc()).unwrap();
+    assert!(!history().sessions["k"].label.keeper);
+    fs::remove_file(dir.join("usage.md")).unwrap();
+    refresh(&h.paths, h.uid, &dir, Some("k"), NOW, &utc()).unwrap();
+    assert!(history().sessions["k"].label.keeper);
 }

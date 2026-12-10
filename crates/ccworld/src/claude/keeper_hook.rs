@@ -10,7 +10,7 @@ use ccworld_json::Value;
 use ccworld_json::write::quote;
 
 use super::settings_gen::SEND_TOOL;
-use crate::events::is_token;
+use crate::events::{is_token, valid_session_id};
 use crate::status::MAX_STATUS_CHARS;
 use crate::text::{clean, truncate};
 
@@ -95,6 +95,14 @@ fn split_ref(to: &str) -> (&str, Option<&str>) {
         .and_then(|inner| inner.rsplit_once(" ["))
         .filter(|(name, r)| is_token(r) && !name.trim().is_empty())
         .map_or((to, None), |(name, r)| (name, Some(r)))
+}
+
+/// The id of the session a hook's payload comes from, if it is one ([`valid_session_id`]).
+#[must_use]
+pub fn session_id(payload: &str) -> Option<String> {
+    let root = ccworld_json::parse(payload).ok()?;
+    let id = root.get("session_id")?.as_str()?;
+    valid_session_id(id).then(|| id.to_owned())
 }
 
 /// The sentence that tells the keeper where ccworld's token usage summary is, so that a keeper

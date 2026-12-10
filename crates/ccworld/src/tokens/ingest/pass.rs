@@ -9,7 +9,7 @@ use std::path::Path;
 use super::{Budget, Collector, FileMeta, Progress, Reach, scan};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
-use crate::tokens::{FOLD_LOOKUPS, History, Ledger, TryOffsetAt};
+use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, TryOffsetAt};
 
 /// Where a pass looks and writes.
 pub struct Settings<'a> {
@@ -52,6 +52,13 @@ pub(super) struct Disk {
 }
 
 impl Collector {
+    /// Sets the labels of the live sessions, by id. Each pass gives them, under the lock, to
+    /// the sessions the history holds, as [`History::relabel`] does: a label that changes
+    /// nothing saves nothing, and one that does is saved as a new total would be.
+    pub fn want_labels(&mut self, labels: Labels) {
+        self.wanted = labels;
+    }
+
     /// Saves what a pass left unsaved because of `save_every_ms`, if the file is still as
     /// this writer left it; when another writer saved since, what is held is dropped and read
     /// again later. Called when the worker stops.
@@ -158,6 +165,12 @@ impl Collector {
                 .history
                 .fold_within(now_ms / 1000, offset_at, FOLD_LOOKUPS)
         {
+            cycle.totals_changed = true;
+            cycle.dirty = true;
+        }
+        // After the reading, so that a session whose first reply this pass counted is named
+        // in the same save.
+        if self.history.relabel(&self.wanted) {
             cycle.totals_changed = true;
             cycle.dirty = true;
         }

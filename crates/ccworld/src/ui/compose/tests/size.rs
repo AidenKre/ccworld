@@ -36,7 +36,7 @@ fn the_label_grid_has_the_size_it_is_asked_for() {
         None,
         &refs,
         &[b],
-        (&b, false),
+        (&b, false, &nowhere()),
         None,
         (&View::sized(204, 60), (2, 4), (204, 60)),
     );

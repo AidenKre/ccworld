@@ -148,6 +148,17 @@ fn marker_rows(k: i32) -> (i32, i32) {
     (4 * k, 4 * k * (i32::from(MIN_ROWS) - 3) - 1)
 }
 
+/// A lighthouse marker wholly above the picture, so it touches no cell of the label grid.
+fn nowhere() -> Marker {
+    let body = Rect {
+        x0: -100,
+        y0: -100,
+        x1: -90,
+        y1: -90,
+    };
+    Marker::round(body, 1, (-200, -50))
+}
+
 /// The doubled difference between the middles of `a` and `b`, along x and y: at most 2 when
 /// they are within a pixel of each other.
 fn centre_gap(a: Rect, b: Rect) -> (i32, i32) {

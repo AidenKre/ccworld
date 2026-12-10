@@ -28,16 +28,32 @@ pub(super) fn spot(pic: &View, len: u16, cell: (i32, i32), cols: u16) -> (u16, u
     (to_u16(col), to_u16(cy.div_euclid(ch)))
 }
 
-/// Writes `label` at its [`spot`] in `grid` and returns that cell with the label's width.
+/// The row at or below `row` on which `len` cells from column `col` touch none of `clear`.
+fn below(clear: &[(u16, u16)], col: u16, len: u16, row: u16) -> u16 {
+    let end = col.saturating_add(len);
+    let hit = |r: u16| {
+        clear
+            .iter()
+            .any(|&(c, cr)| cr == r && (col..end).contains(&c))
+    };
+    (row..=u16::MAX).find(|&r| !hit(r)).unwrap_or(row)
+}
+
+/// Writes `label` in `grid` at its [`spot`], or as few rows under it as keep it off every cell
+/// of `clear`, and returns that cell with the label's width. `clear` holds the cells of the
+/// lighthouse's selection brackets whether or not it is selected, so the label never covers
+/// them and never moves when the selection does.
 pub(super) fn put(
     grid: &mut TextGrid,
     pic: &View,
     label: &[Seg],
     cell: (i32, i32),
+    clear: &[(u16, u16)],
 ) -> (u16, u16, u16) {
     let len = label.iter().map(|(text, _)| width(text)).sum::<usize>();
     let len = u16::try_from(len).unwrap_or(u16::MAX);
     let (col, row) = spot(pic, len, cell, grid.cols());
+    let row = below(clear, col, len, row);
     grid.put(col, row, label);
     (col, row, len)
 }

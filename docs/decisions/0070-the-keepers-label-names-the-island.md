@@ -14,14 +14,17 @@ ship's. The owner asked for it to sit on the middle of the island instead, as th
 ## Decision
 
 - While the keeper runs, its label is written across the middle of the island before any other
-  label: on the cell row through the middle of the island's body (`geo::BODY`), centred on that
-  middle, moved in only as far as a grid edge needs. At 136 x 40 "keeper working" takes row 21,
-  columns 62 to 75; at 272 x 80, row 40, columns 130 to 143. That row is under the tower's foot,
-  so the label never covers the lamp.
+  label: centred on the middle of the island's body (`geo::BODY`), moved in only as far as a grid
+  edge needs, on the cell row through that middle or, where the cells of the lighthouse's
+  selection brackets lie on that row, on the first row below them. At 136 x 40 and 272 x 80 the
+  brackets' bottom bars fall on the middle row, so "keeper working" takes row 22, columns 62 to
+  75, and row 41, columns 130 to 143: one row down, still on the island. The brackets' cells are
+  counted whether or not the lighthouse is selected, so the label does not jump when it is.
 - Its cells follow from the window's size and the label's width alone, so ships coming and going
   never move it. Ship labels keep clear of it as of any taken cell, and keep off the tower as
-  they did while the keeper runs. Corner marks are drawn after it, so a selection stays visible
-  where its corner falls on the label's row.
+  they did while the keeper runs. The marker's cells are reserved after it and never cover text,
+  so a ship's bracket that falls on the label's row is hidden there and shows only its other
+  cells; the lighthouse's own brackets never fall there, as above.
 - It is drawn on a shaded band (the top bar's shade at the opacity used for text over sea ice):
   over snow and houses the text tone reached only 3.9:1, and 7.1:1 with the band.
 
@@ -32,6 +35,8 @@ ship's. The owner asked for it to sit on the middle of the island instead, as th
   rows are covered by the masts of the berthed ships, so it would wander off the island in a full
   harbour.
 - **Pick the free island row nearest the middle each frame.** It would still move with ships.
+- **Paint the lighthouse's brackets over the label on the middle row.** The bottom bars would
+  cut through the words, and shrinking the brackets would change the marker's look on ships.
 - **No shade, as for ship labels.** Over the snow the words were hard to read.
 
 ## Consequences

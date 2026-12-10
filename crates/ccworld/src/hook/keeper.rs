@@ -61,11 +61,12 @@ pub fn approval(
 /// taken for the present one.
 ///
 /// The token usage summary of a keeper started in `directory` is refreshed first
-/// ([`usage::refresh`]), and when it was written the context ends with a sentence naming its
-/// file. A hook given no `directory` writes none. `date`
-/// gives the time zone.
+/// ([`usage::refresh`]), with the session the payload on `stdin` comes from marked as the
+/// keeper, and when it was written the context ends with a sentence naming its file. A hook
+/// given no `directory` writes none. `date` gives the time zone.
 #[must_use]
 pub fn status(
+    stdin: &mut dyn Read,
     paths: &Paths,
     uid: u32,
     directory: Option<&Path>,
@@ -75,8 +76,11 @@ pub fn status(
 ) -> String {
     let mut text = crate::status::report(paths, uid, probe, now_ms)
         .unwrap_or_else(|reason| format!("ccworld status is unavailable: {reason}"));
+    let keeper = payload(stdin).and_then(|text| keeper_hook::session_id(&text));
     let note = directory
-        .and_then(|directory| usage::refresh(paths, uid, directory, now_ms, date))
+        .and_then(|directory| {
+            usage::refresh(paths, uid, directory, keeper.as_deref(), now_ms, date)
+        })
         .and_then(|file| keeper_hook::usage_note(&file));
     if let Some(note) = note {
         text.push('\n');

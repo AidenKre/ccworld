@@ -51,6 +51,7 @@ fn history(sessions: &[(&str, &str, u64)]) -> History {
                 },
                 hours: [(HOUR_S - 3600, tally)].into(),
                 days: std::collections::BTreeMap::new(),
+                ..SessionHistory::default()
             },
         );
     }
