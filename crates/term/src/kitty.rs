@@ -10,7 +10,7 @@ use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
 use crate::tty::{ENTER, LEAVE, Runner, restore, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
-use crate::{Caps, Frame, Input, Notification, Terminal};
+use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
 use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
 use std::collections::VecDeque;
 use std::io::{self, Write};
@@ -47,8 +47,10 @@ pub const REMOTE_OFF: &str = "window switching is not set up";
 /// remote call. Both share a channel so that `poll_input` wakes for either.
 #[derive(Debug)]
 pub enum Incoming {
-    /// Raw bytes from standard input, to be decoded.
-    Bytes(Vec<u8>),
+    /// Raw bytes from standard input, to be decoded, with the time the reader thread read
+    /// them: a queued chunk is taken later, and only the read time shows how far apart two
+    /// keys were typed.
+    Bytes(Vec<u8>, Instant),
     /// An answer that is already an `Input`, passed through as it is.
     Reply(Input),
 }
@@ -152,9 +154,11 @@ pub struct Kitty {
     saved: Option<String>,
     /// Reused for each frame's bytes.
     buf: Vec<u8>,
+    /// What the last frame wrote.
+    last: PresentStats,
     /// Inputs not yet returned by `poll_input`.
     pending: VecDeque<Input>,
-    /// When bytes last arrived on standard input.
+    /// When the reader thread read the last chunk of standard input.
     last_bytes: Instant,
     /// Makes the remote calls, or `None` when remote control is not set up.
     worker: Option<Worker>,
@@ -188,6 +192,7 @@ impl Kitty {
             size: FALLBACK_SIZE,
             saved: None,
             buf: Vec::new(),
+            last: PresentStats::default(),
             pending: VecDeque::new(),
             last_bytes: Instant::now(),
             worker: None,
@@ -263,10 +268,17 @@ impl Kitty {
     }
 
     /// Decodes `msg` into `pending`. Cursor reports go to `reports`, or are dropped without it.
-    fn take(&mut self, msg: Incoming, reports: Option<&mut Vec<u16>>) {
+    fn take(&mut self, msg: Incoming, mut reports: Option<&mut Vec<u16>>) {
         match msg {
-            Incoming::Bytes(bytes) => {
-                self.last_bytes = Instant::now();
+            Incoming::Bytes(bytes, read) => {
+                // A pause this long before the read ends whatever is pending, even when the
+                // chunk sat queued through a slow tick, so a lone Escape is not joined to the
+                // next key.
+                if read.saturating_duration_since(self.last_bytes) >= IDLE {
+                    let inputs = self.decoder.flush();
+                    self.keep(inputs, reports.as_deref_mut());
+                }
+                self.last_bytes = read;
                 let inputs = self.decoder.feed(&bytes);
                 self.keep(inputs, reports);
             }
@@ -350,7 +362,11 @@ impl Terminal for Kitty {
             self.prev = None;
         }
         self.buf.clear();
-        diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        let cells = diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        self.last = PresentStats {
+            bytes: self.buf.len() as u64,
+            cells: cells as u64,
+        };
         if self.buf.is_empty() {
             return Ok(());
         }
@@ -362,6 +378,10 @@ impl Terminal for Kitty {
             (Ok(()), None) => self.prev = Some(frame.clone()),
         }
         written
+    }
+
+    fn last_present(&self) -> PresentStats {
+        self.last
     }
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {

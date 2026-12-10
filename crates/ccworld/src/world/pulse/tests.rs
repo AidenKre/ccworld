@@ -54,3 +54,55 @@ fn the_box_runs_from_above_the_lantern_to_the_foot_of_the_tower() {
     let fine = View::new(2);
     assert_eq!(lighthouse_box(&fine, (274, 120)), (266, 103, 282, 162));
 }
+
+/// The box of what the scene paints over the sea round the lighthouse, from the mast tip down to
+/// the rail (the island's snow lies below it) and no further than 12 columns from its lamp:
+/// the lantern, roof, mast and rail.
+fn painted_lighthouse(k: i32) -> (Rect, (i32, i32)) {
+    use super::super::geo::LandMask;
+    use super::super::things::paint_things;
+    let view = View::new(k);
+    let mask = LandMask::new(&view);
+    let mut c = Canvas::new(view.w, view.h);
+    let sea = Rgb::new(10, 20, 40);
+    c.rect((0, 0), (view.w - 1, view.h - 1), sea, 256);
+    let lamp = paint_things(&mut c, &view, &mask);
+    let body = lighthouse_body(&view, lamp);
+    let tall = view.len(fx(37), 1);
+    let mut found: Option<Rect> = None;
+    for y in 0..body.y1 - tall {
+        for x in lamp.0 - 12..=lamp.0 + 12 {
+            if c.get(x, y).is_some_and(|p| p != sea) {
+                let here = Rect {
+                    x0: x,
+                    y0: y,
+                    x1: x,
+                    y1: y,
+                };
+                found = Some(found.map_or(here, |f| f.union(here)));
+            }
+        }
+    }
+    (found.expect("a lighthouse is painted"), lamp)
+}
+
+#[test]
+fn the_body_is_the_tower_from_the_mast_tip_to_the_foot_and_centred_on_the_lamp() {
+    for k in [1, 2] {
+        let (painted, lamp) = painted_lighthouse(k);
+        let body = lighthouse_body(&View::new(k), lamp);
+        // Over the rail the scene paints the lantern's roof and the mast: the box starts at the
+        // mast's tip and is as wide as the rail.
+        assert_eq!(
+            (body.y0, body.x0, body.x1),
+            (painted.y0, painted.x0, painted.x1),
+            "k={k}"
+        );
+        assert_eq!(body.x0 + body.x1, 2 * lamp.0, "k={k}");
+        // And it is a good deal narrower than the box the keeper's label stands over.
+        let (b0, _, b1, _) = lighthouse_box(&View::new(k), lamp);
+        assert!(body.x1 - body.x0 < b1 - b0, "k={k}");
+        // The foot is the box's base, the tower's own last row.
+        assert_eq!(body.y1, lighthouse_box(&View::new(k), lamp).3, "k={k}");
+    }
+}

@@ -10,6 +10,12 @@
 
 use std::collections::BTreeSet;
 
+mod breakdown;
+mod detail;
+pub use detail::{details, details_hours};
+
+pub use breakdown::{Period, When, breakdown};
+
 use super::{History, Label, OffsetAt, Tally, day_start, local_day};
 
 /// A span of time, as the table counts it.
@@ -83,6 +89,18 @@ impl Range {
         STEPS[self.0].1
     }
 
+    /// The step whose [`Range::label`] is `label`; `None` for any other text.
+    pub fn named(label: &str) -> Option<Range> {
+        Range::ALL.into_iter().find(|range| range.label() == label)
+    }
+
+    /// The first instant it sums at `now_s`, in seconds since the epoch: a whole hour, or the
+    /// start of a local day. `None` for `all`, which has no beginning.
+    pub fn starts_at(self, now_s: u64, offset_at: OffsetAt) -> Option<u64> {
+        let window = Window::of(self, now_s, offset_at);
+        window.bounded.then_some(window.hours_from_s)
+    }
+
     /// The next longer step; the longest stays.
     #[must_use]
     pub fn next(self) -> Range {
@@ -93,6 +111,15 @@ impl Range {
     #[must_use]
     pub fn prev(self) -> Range {
         Range(self.0.saturating_sub(1))
+    }
+
+    /// How many hours before the current one it reaches, for a range summed from hours; its
+    /// hours then number one more than this.
+    pub fn hours_back(self) -> Option<u64> {
+        match STEPS[self.0].0 {
+            Span::Hours(n) => Some(n),
+            _ => None,
+        }
     }
 
     /// Whether it is summed from hourly totals, as every range up to 7 days is.
@@ -136,6 +163,8 @@ pub struct Table {
 struct Window {
     /// Hourly totals from this instant on, in seconds since the epoch.
     hours_from_s: u64,
+    /// Hourly totals before this instant only.
+    hours_until_s: u64,
     /// Day totals from this local day on, if the range takes day totals.
     days_from: Option<i64>,
     /// Whether the range has a beginning at all.
@@ -150,6 +179,7 @@ impl Window {
         match STEPS[range.0].0 {
             Span::Hours(n) => Window {
                 hours_from_s: hour.saturating_sub(n * 3600),
+                hours_until_s: u64::MAX,
                 days_from: None,
                 bounded: true,
             },
@@ -157,12 +187,14 @@ impl Window {
                 let first = local_day(now_s, offset_at).saturating_sub_unsigned(n - 1);
                 Window {
                     hours_from_s: day_start(first, offset_at),
+                    hours_until_s: u64::MAX,
                     days_from: Some(first),
                     bounded: true,
                 }
             }
             Span::All => Window {
                 hours_from_s: 0,
+                hours_until_s: u64::MAX,
                 days_from: Some(i64::MIN),
                 bounded: false,
             },
@@ -180,12 +212,43 @@ pub fn query(
     live: &BTreeSet<String>,
     offset_at: OffsetAt,
 ) -> Table {
-    let window = Window::of(range, now_s, offset_at);
+    sum(
+        history,
+        &Window::of(range, now_s, offset_at),
+        live,
+        offset_at,
+    )
+}
+
+/// Sums the hourly totals of `history` from `from_s` up to `until_s` into a [`Table`], as
+/// [`query`] does for a range. An hour counts when it starts in `from_s..until_s`, so a bound
+/// that is not a whole hour takes in the hour it falls in, or leaves it out, accordingly. Day
+/// totals are never summed: a caller that needs time already folded into days uses [`query`].
+pub fn query_hours(
+    history: &History,
+    from_s: u64,
+    until_s: u64,
+    live: &BTreeSet<String>,
+    offset_at: OffsetAt,
+) -> Table {
+    let window = Window {
+        hours_from_s: from_s,
+        hours_until_s: until_s,
+        days_from: None,
+        bounded: true,
+    };
+    sum(history, &window, live, offset_at)
+}
+
+/// Sums `history` over `window`; see [`query`].
+fn sum(history: &History, window: &Window, live: &BTreeSet<String>, offset_at: OffsetAt) -> Table {
     let mut rows = Vec::new();
     let mut total = Tally::default();
     for (id, session) in &history.sessions {
         let mut tally = Tally::default();
-        for part in session.hours.range(window.hours_from_s..).map(|(_, t)| t) {
+        // `BTreeMap::range` panics on an end before the start.
+        let hours = window.hours_from_s..window.hours_until_s.max(window.hours_from_s);
+        for part in session.hours.range(hours).map(|(_, t)| t) {
             tally.add(part);
         }
         for part in window
@@ -225,7 +288,7 @@ pub fn query(
 }
 
 /// `part` of `whole` in thousandths, rounded to the nearest; `None` when `whole` is 0.
-fn permille(part: u64, whole: u64) -> Option<u16> {
+pub(crate) fn permille(part: u64, whole: u64) -> Option<u16> {
     if whole == 0 {
         return None;
     }

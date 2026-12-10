@@ -2,6 +2,8 @@
 //! smallest window.
 
 use super::*;
+use crate::ui::marker::Marker;
+use crate::world::extent::Rect;
 
 const COLS_204: u16 = 204;
 const ROWS_60: u16 = 60;
@@ -46,21 +48,22 @@ fn a_label_past_column_136_stays_where_it_is_wished() {
 }
 
 #[test]
-fn corners_of_a_box_at_the_right_edge_stop_at_column_202() {
+fn a_marker_at_the_right_edge_reserves_cells_up_to_column_203_and_no_further() {
     let mut g = TextGrid::new(COLS_204, ROWS_60);
-    let b = LabelBox {
+    let body = Rect {
         x0: 380,
-        top: 40,
+        y0: 40,
         x1: 406,
-        waterline: 80,
-        above: false,
+        y1: 80,
     };
-    corners(&mut g, &b, CELL);
-    assert_eq!(text_at(&g, 202, 10, 2), "─┐");
-    assert_eq!(text_at(&g, 202, 20, 2), "─┘");
-    assert_eq!(g.get(201, 10), None);
-    assert_eq!(g.cells().len(), 8);
-    assert!(g.cells().iter().all(|&(col, _, _, _)| col < COLS_204));
+    Marker::round(body, 1, (4, 220)).reserve(&mut g, CELL);
+    let cols: Vec<u16> = g.cells().iter().map(|c| c.0).collect();
+    assert_eq!(cols.iter().max(), Some(&(COLS_204 - 1)));
+    assert!(g.cells().iter().all(|c| c.0 < COLS_204 && c.1 < ROWS_60));
+    assert!(g.cells().iter().all(|c| c.2 == RESERVED));
+    // The top right bracket's arm is cut by the edge: its columns 202 and 203 are kept free.
+    assert!(cols.contains(&202) && cols.contains(&203));
+    assert!(g.cells().len() >= 8, "{}", g.cells().len());
 }
 
 #[test]

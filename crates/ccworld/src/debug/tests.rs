@@ -46,6 +46,7 @@ fn levels_are_named_for_the_line_and_ordered_by_noise() {
 
 #[test]
 fn asking_for_no_log_makes_no_file_no_thread_and_no_logger() {
+    let _turn = capture::exclusive();
     let dir = TempDir::new("debug-off");
     assert!(start(None).unwrap().is_none());
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);

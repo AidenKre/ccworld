@@ -31,7 +31,7 @@ fn a_fork_born_after_its_original_does_not_take_the_replies_they_share() {
     let of = |name: &str| files.iter().find(|f| f.session == name).unwrap();
     assert!(of("orig").born_ms < of("fork").born_ms);
     assert!(of("orig").mtime_ms > of("fork").mtime_ms);
-    assert!(fork.exists());
+    assert_eq!(of("fork").path, fork);
     let mut c = collector();
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     assert_eq!(sum(&c, "orig").counts.output, 5 + 6 + 8);
@@ -105,4 +105,27 @@ fn only_the_cursors_of_unlisted_files_are_asked_about() {
     assert_eq!(*asked.borrow(), std::slice::from_ref(&c_file));
     let kept: Vec<&PathBuf> = c.ledger().cursors().keys().collect();
     assert_eq!(kept, [&a, &b]);
+}
+
+#[test]
+fn a_compaction_copied_into_a_fork_is_credited_to_its_original_once() {
+    let tmp = TempDir::new("ord-compact");
+    let mark = r#"{"type":"system","subtype":"compact_boundary","timestamp":"2026-01-02T03:04:05.000Z","uuid":"c1","compactMetadata":{"trigger":"manual","preTokens":9}}"#;
+    let orig = tmp.write("p/a/orig.jsonl", &text(&[line("m1", 5)]));
+    let mut c = collector();
+    cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
+    append(&orig, &text(&[mark.to_owned()]));
+    let after = cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
+    assert!(after.totals_changed && after.dirty);
+    sleep(Duration::from_millis(20));
+    tmp.write("p/a/fork.jsonl", &text(&[line("m1", 5), mark.to_owned()]));
+    let forked = cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
+    assert!(!forked.totals_changed);
+    let compactions = |session: &str| -> u64 {
+        c.history()
+            .sessions
+            .get(session)
+            .map_or(0, |s| s.hour_detail.values().map(|d| d.compactions).sum())
+    };
+    assert_eq!((compactions("orig"), compactions("fork")), (1, 0));
 }

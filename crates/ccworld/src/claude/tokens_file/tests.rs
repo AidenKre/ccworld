@@ -40,6 +40,7 @@ fn reply(id: &str, output: u64) -> Reply {
         subagent: false,
         top_up: false,
         cwd_folder: None,
+        model: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn sample() -> (History, Ledger) {
         },
         hours: BTreeMap::from([(H, tally), (H + 3600, Tally::default())]),
         days: BTreeMap::from([(-1, tally), (20_000, tally)]),
+        ..SessionHistory::default()
     };
     let history = History {
         sessions: BTreeMap::from([
@@ -120,6 +122,7 @@ fn a_saved_history_loads_as_it_was() {
     assert_eq!(stamp_saved.0, meta.ino());
     let modified = meta.modified().unwrap().duration_since(UNIX_EPOCH).unwrap();
     assert_eq!(stamp_saved.2, u64::try_from(modified.as_millis()).unwrap());
+    assert_eq!(saved_at_ms(&d), Some(stamp_saved.2));
     assert_eq!(meta.permissions().mode() & 0o777, 0o600);
     assert_eq!(load(&held, &d, 1).unwrap(), Loaded::Ok(history, ledger));
     let text = fs::read_to_string(d.join(FILE)).unwrap();
@@ -134,6 +137,7 @@ fn a_missing_file_starts_empty_and_nothing_is_set_aside() {
     let (d, held) = locked(&tmp);
     assert_eq!(load(&held, &d, 1).unwrap(), Loaded::Missing);
     assert_eq!(stamp(&d), None);
+    assert_eq!(saved_at_ms(&d), None);
     assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
 }
 
@@ -262,6 +266,19 @@ fn the_lock_is_held_until_dropped_and_a_wait_gives_up() {
     assert!(lock(&d, uid(&tmp) + 1, 0).is_err());
 }
 
+/// A child forked by another test holds a copy of every descriptor until it execs, and the
+/// lock belongs to the open file description that copy shares (issue #271).
+#[test]
+fn dropping_the_lock_releases_it_while_a_copy_of_its_file_is_still_open() {
+    let tmp = TempDir::new("tokens-lock-copy");
+    let d = dir(tmp.path());
+    let first = lock(&d, uid(&tmp), 0).unwrap().unwrap();
+    let copy = first.file.try_clone().unwrap();
+    drop(first);
+    assert!(lock(&d, uid(&tmp), 0).unwrap().is_some());
+    drop(copy);
+}
+
 #[test]
 fn a_restart_mid_file_counts_nothing_twice() {
     let tmp = TempDir::new("tokens-restart");
@@ -365,4 +382,24 @@ fn a_huge_wait_is_clamped_instead_of_overflowing_the_deadline() {
     let tmp = TempDir::new("tokens-wait");
     let d = dir(tmp.path());
     assert!(lock(&d, uid(&tmp), u64::MAX).unwrap().is_some());
+}
+
+#[test]
+fn a_saved_history_is_read_without_the_lock_and_a_bad_one_is_left_alone() {
+    let tmp = TempDir::new("tf-saved");
+    let (dir, held) = locked(&tmp);
+    assert!(read_saved(&dir).is_none(), "no file yet");
+    let (history, ledger) = sample();
+    save(&held, &dir, &history, &ledger).unwrap();
+    // The lock is still held, as by a worker in the middle of a pass.
+    assert_eq!(read_saved(&dir), Some(history));
+    fs::write(dir.join(FILE), "{not json").unwrap();
+    assert!(read_saved(&dir).is_none());
+    assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "{not json");
+    assert!(!dir.read_dir().unwrap().any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("history.json.bad")
+    }));
 }

@@ -8,12 +8,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-pub use crate::claude::transcript::usage::{Counts, Reply, StreamState};
+pub use crate::claude::transcript::usage::{Compaction, Counts, Reply, StreamState};
 
 mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 pub mod ingest;
 pub mod range;
+pub mod summary;
 pub mod worker;
 
 /// How long totals stay hourly, in seconds: 8 days, so a 7-day range is always whole.
@@ -36,14 +37,51 @@ pub struct Tally {
 impl Tally {
     /// Adds `other` field by field.
     pub fn add(&mut self, other: &Tally) {
-        let (a, b) = (&mut self.counts, &other.counts);
-        a.input = a.input.saturating_add(b.input);
-        a.cache_write = a.cache_write.saturating_add(b.cache_write);
-        a.cache_read = a.cache_read.saturating_add(b.cache_read);
-        a.output = a.output.saturating_add(b.output);
+        add_counts(&mut self.counts, &other.counts);
         self.cold = self.cold.saturating_add(other.cold);
         self.counted = self.counted.saturating_add(other.counted);
         self.subagent_output = self.subagent_output.saturating_add(other.subagent_output);
+    }
+}
+
+/// Adds `b` to `a` kind by kind.
+pub fn add_counts(a: &mut Counts, b: &Counts) {
+    a.input = a.input.saturating_add(b.input);
+    a.cache_write = a.cache_write.saturating_add(b.cache_write);
+    a.cache_read = a.cache_read.saturating_add(b.cache_read);
+    a.output = a.output.saturating_add(b.output);
+}
+
+/// What a bucket holds beside its [`Tally`], counted only by versions that know it: a bucket
+/// saved before has none, so a [`Detail`] says nothing about the time before it was kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Detail {
+    /// Replies counted, each once; a top-up is not one.
+    pub requests: u64,
+    /// Compactions marked in the transcripts, each once.
+    pub compactions: u64,
+    /// The four kinds by the model the transcript names. What the bucket's [`Tally`] holds
+    /// beyond their sum was counted before models were kept, or of a reply that named none.
+    pub models: BTreeMap<String, Counts>,
+}
+
+impl Detail {
+    /// Adds `other` field by field, model by model.
+    pub fn add(&mut self, other: &Detail) {
+        self.requests = self.requests.saturating_add(other.requests);
+        self.compactions = self.compactions.saturating_add(other.compactions);
+        for (model, counts) in &other.models {
+            add_counts(self.models.entry(model.clone()).or_default(), counts);
+        }
+    }
+
+    /// The four kinds of every model it names, summed.
+    pub fn known(&self) -> Counts {
+        let mut sum = Counts::default();
+        for counts in self.models.values() {
+            add_counts(&mut sum, counts);
+        }
+        sum
     }
 }
 
@@ -58,6 +96,25 @@ pub struct Label {
     pub keeper: bool,
 }
 
+impl Label {
+    /// Takes `other`'s name and folder where they are not empty and its keeper mark, as
+    /// [`History::label`] does. Whether anything changed.
+    pub fn merge(&mut self, other: &Label) -> bool {
+        let before = self.clone();
+        self.keeper |= other.keeper;
+        if !other.name.is_empty() {
+            self.name.clone_from(&other.name);
+        }
+        if !other.folder.is_empty() {
+            self.folder.clone_from(&other.folder);
+        }
+        *self != before
+    }
+}
+
+/// Labels by session id: what the app knows of its live sessions, for the history to keep.
+pub type Labels = BTreeMap<String, Label>;
+
 /// One session's history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionHistory {
@@ -67,6 +124,11 @@ pub struct SessionHistory {
     pub hours: BTreeMap<u64, Tally>,
     /// Older totals by local date, as days since 1970-01-01.
     pub days: BTreeMap<i64, Tally>,
+    /// The [`Detail`] of the hours, by the same keys as `hours`. A compaction with no reply in
+    /// its hour has a detail and no tally.
+    pub hour_detail: BTreeMap<u64, Detail>,
+    /// The [`Detail`] of the days, by the same keys as `days`.
+    pub day_detail: BTreeMap<i64, Detail>,
 }
 
 /// All sessions' totals: what the table, the range query and the keeper's summary read.
@@ -94,11 +156,25 @@ impl History {
             tally.subagent_output = reply.counts.output;
         }
         let hour = reply.ts_ms / 1000 / 3600 * 3600;
-        self.session(session)
-            .hours
-            .entry(hour)
-            .or_default()
-            .add(&tally);
+        let held = self.session(session);
+        held.hours.entry(hour).or_default().add(&tally);
+        let detail = held.hour_detail.entry(hour).or_default();
+        if !reply.top_up {
+            detail.requests = detail.requests.saturating_add(1);
+        }
+        if let Some(model) = &reply.model {
+            add_counts(
+                detail.models.entry(model.clone()).or_default(),
+                &reply.counts,
+            );
+        }
+    }
+
+    /// Adds `compaction` to `session` in the hour of its time.
+    pub fn add_compaction(&mut self, session: &str, compaction: &Compaction) {
+        let hour = compaction.ts_ms / 1000 / 3600 * 3600;
+        let detail = self.session(session).hour_detail.entry(hour).or_default();
+        detail.compactions = detail.compactions.saturating_add(1);
     }
 
     /// Sets the name and folder of `session`. An empty name or folder leaves the one held, so
@@ -113,6 +189,38 @@ impl History {
         if !label.folder.is_empty() {
             held.folder = label.folder;
         }
+    }
+
+    /// A copy with each session's label, hours and days and no `hour_detail` or
+    /// `day_detail`: what the screen reads. Only `tokens --json` reads the detail, and from the
+    /// saved file, so copying it into every snapshot would cost for nothing.
+    #[must_use]
+    pub fn without_detail(&self) -> History {
+        let sessions = self.sessions.iter().map(|(id, s)| {
+            let kept = SessionHistory {
+                label: s.label.clone(),
+                hours: s.hours.clone(),
+                days: s.days.clone(),
+                ..SessionHistory::default()
+            };
+            (id.clone(), kept)
+        });
+        History {
+            sessions: sessions.collect(),
+            backfill_done: self.backfill_done,
+        }
+    }
+
+    /// Gives each session the history holds the label `labels` has for it, as
+    /// [`Label::merge`] does; a session with no totals yet is not added. Whether any changed.
+    pub fn relabel(&mut self, labels: &Labels) -> bool {
+        let mut changed = false;
+        for (id, label) in labels {
+            if let Some(held) = self.sessions.get_mut(id) {
+                changed |= held.label.merge(label);
+            }
+        }
+        changed
     }
 
     /// Marks `session` as the keeper.
@@ -206,6 +314,18 @@ impl Ledger {
         new
     }
 
+    /// Whether the compaction known by `key`, just read from `file`, is to be counted: only if
+    /// no file has shown it. It is noted as held by `file` either way, as a reply is, and
+    /// leaves the reply a top-up may follow as it was.
+    pub fn admit_compaction(&mut self, file: &Path, key: &str) -> bool {
+        let id = id_hash(key);
+        let new = !self.seen(id);
+        if self.cursor(file).ids.insert(id) {
+            *self.refs.entry(id).or_insert(0) += 1;
+        }
+        new
+    }
+
     /// Drops the cursor, and so the ids, of every file not in `present`. `present` must list
     /// every transcript that exists: a file left out of a failed or partial scan loses its
     /// ids, and its replies are counted again when it is next read.
@@ -252,12 +372,30 @@ pub fn count(
     counted
 }
 
-/// FNV-1a 64 of a message id: all that is kept of it.
+/// Counts `compaction`, read from `file`, into `session` if [`Ledger::admit_compaction`] says
+/// so; whether it did.
+pub fn count_compaction(
+    history: &mut History,
+    ledger: &mut Ledger,
+    file: &Path,
+    session: &str,
+    compaction: &Compaction,
+) -> bool {
+    let counted = ledger.admit_compaction(file, &compaction.key);
+    if counted {
+        history.add_compaction(session, compaction);
+    }
+    counted
+}
+
+/// FNV-1a 64 of a message id or a compaction's key: all that is kept of it.
 pub fn id_hash(id: &str) -> u64 {
     id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
     })
 }
 
+#[cfg(test)]
+mod detail_tests;
 #[cfg(test)]
 mod tests;

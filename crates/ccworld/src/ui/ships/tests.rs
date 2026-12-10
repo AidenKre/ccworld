@@ -372,3 +372,41 @@ fn every_placed_ship_carries_its_key_and_its_effects() {
     assert_eq!(harbour.fx.len(), 0);
     assert_eq!((gone.placed.len(), gone.ghosts.len()), (0, 2));
 }
+
+#[test]
+fn a_resize_puts_working_ships_in_their_spread_slots_at_once_without_sailing() {
+    let ships: Vec<Session> = (0..4)
+        .map(|i| session(&format!("w{i}"), Activity::Working))
+        .collect();
+    let v = view(ships);
+    let mut harbour = Harbour::default();
+    for at in (0..=SETTLED).step_by(200) {
+        ship_draws(&v, &mut harbour, at);
+    }
+    let small = ship_draws(&v, &mut harbour, SETTLED + 200).placed;
+    assert_eq!(harbour.motion.underway(), 0);
+    let big = View::sized(272, 80);
+    harbour.resize(&big);
+    let found = ship_draws(&v, &mut harbour, SETTLED + 400);
+    assert_eq!(harbour.motion.underway(), 0, "nothing sails on a resize");
+    assert_eq!(found.ghosts.len(), 0);
+    let slots = crate::world::layout::fishing_slots(&big);
+    for (i, (p, before)) in found.placed.iter().zip(&small).enumerate() {
+        let slot = slots[i];
+        assert_eq!(
+            (p.draw.x, p.draw.y),
+            (slot.x, slot.y),
+            "ship {i} lies in its new slot"
+        );
+        assert_ne!((p.draw.x, p.draw.y), (before.draw.x, before.draw.y));
+        assert_eq!(
+            p.berth,
+            (slot.x, slot.row),
+            "the walk sees the row, not the moved y"
+        );
+    }
+    harbour.resize(&View::new(1));
+    let back = ship_draws(&v, &mut harbour, SETTLED + 600).placed;
+    assert_eq!(harbour.motion.underway(), 0);
+    assert_eq!(back, small);
+}

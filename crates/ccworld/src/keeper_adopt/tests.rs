@@ -96,9 +96,12 @@ fn a_running_process_is_the_keeper_a_gone_one_is_not() {
     let me = std::process::id();
     let live = [session(me, "mine", None)];
     let got = running(&file, &live, now_s(), false, ps().as_deref());
-    assert_eq!(got, Some(me));
+    assert_eq!(got, Ok(Some(me)));
     let dead = [session(gone_pid(), "mine", None)];
-    assert_eq!(running(&file, &dead, now_s(), false, ps().as_deref()), None);
+    assert_eq!(
+        running(&file, &dead, now_s(), false, ps().as_deref()),
+        Ok(None)
+    );
 }
 
 #[test]
@@ -108,7 +111,7 @@ fn another_session_that_runs_is_not_the_one_named() {
     let files = [session(std::process::id(), "other", None)];
     assert_eq!(
         running(&file, &files, now_s(), false, ps().as_deref()),
-        None
+        Ok(None)
     );
 }
 
@@ -130,8 +133,8 @@ fn a_reused_pid_is_not_the_session() {
     let (same, stale) = (at(now_s()), at(now_s() - 86_400));
     child.kill().unwrap();
     child.wait().unwrap();
-    assert_eq!(same, Some(pid));
-    assert_eq!(stale, None, "the file says it started a day ago");
+    assert_eq!(same, Ok(Some(pid)));
+    assert_eq!(stale, Ok(None), "the file says it started a day ago");
 }
 
 #[test]
@@ -140,9 +143,51 @@ fn nothing_is_alive_when_the_file_names_nothing_or_ps_cannot_run() {
     let files = [session(std::process::id(), "mine", None)];
     let blank = dir.write("blank", "\n");
     assert_eq!(
-        running(&blank, &files, now_s(), false, ps().as_deref()),
-        None
+        running(&blank, &files, now_s(), false, None),
+        Ok(None),
+        "a file that names nothing needs no probe"
     );
     let named = dir.write("keeper-id", "mine\n");
-    assert_eq!(running(&named, &files, now_s(), false, None), None);
+    assert_eq!(
+        running(&named, &files, now_s(), false, None),
+        Err(ProbeFailed),
+        "a probe that cannot run is not an answer of none"
+    );
+}
+
+#[test]
+fn a_file_that_is_not_utf8_names_nothing() {
+    let dir = TempDir::new("adopt");
+    let file = dir.path().join("keeper-id");
+    std::fs::write(&file, b"mine\n\xff\xfe").unwrap();
+    assert_eq!(session_id(&file), None);
+}
+
+#[test]
+fn a_link_to_the_file_is_read_as_the_file() {
+    let dir = TempDir::new("adopt");
+    let real = dir.write("real/keeper-id", "mine\n");
+    let link = dir.path().join("keeper-id");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert_eq!(session_id(&link).as_deref(), Some("mine"));
+    let dangling = dir.path().join("dangling");
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), &dangling).unwrap();
+    assert_eq!(session_id(&dangling), None);
+}
+
+#[test]
+fn a_file_longer_than_the_size_read_names_nothing_however_good_its_first_line() {
+    let dir = TempDir::new("adopt");
+    let size = 4096;
+    let padded = |len: usize| format!("mine\n{}", "x".repeat(len - "mine\n".len()));
+    let file = dir.write("keeper-id", &padded(size));
+    assert_eq!(
+        session_id(&file).as_deref(),
+        Some("mine"),
+        "exactly the limit"
+    );
+    let file = dir.write("keeper-id", &padded(size + 1));
+    assert_eq!(session_id(&file), None, "one byte over");
+    let file = dir.write("keeper-id", &padded(3 * size));
+    assert_eq!(session_id(&file), None, "far over");
 }

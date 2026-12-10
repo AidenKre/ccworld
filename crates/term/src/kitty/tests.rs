@@ -3,10 +3,12 @@
 
 mod busy;
 mod drain;
+mod escape;
 mod leave;
 mod panic_hook;
 mod resize;
 mod signals;
+mod stats;
 
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;
@@ -113,7 +115,8 @@ fn parts(out: &Out, stty: &Stty) -> (Parts, Sender<Incoming>) {
 }
 
 fn bytes(tx: &Sender<Incoming>, b: &[u8]) {
-    tx.send(Incoming::Bytes(b.to_vec())).unwrap();
+    tx.send(Incoming::Bytes(b.to_vec(), Instant::now()))
+        .unwrap();
 }
 
 /// The cursor reports kitty sends back for `PROBE` when it scales text.

@@ -1,13 +1,15 @@
 //! Gallery entries for the label grid: ship labels finding free rows, and the selection
-//! brackets following the selection.
+//! marker's cells following the selection.
 //!
 //! Must not know: sessions or the real ship art; ships here are plain blocks.
 
 use ccworld_term::{Cell, Frame, Style};
 
 use super::{Entry, Rgb, RgbFrame, raster};
-use crate::ui::labels::{COVERED, LabelBox, MIN_COLS, MIN_ROWS, TextGrid, corners, place_labels};
+use crate::ui::labels::{COVERED, LabelBox, MIN_COLS, MIN_ROWS, RESERVED, TextGrid, place_labels};
+use crate::ui::marker::{LIT, Marker};
 use crate::ui::text::{Seg, Tone};
+use crate::world::extent::Rect;
 
 /// One label cell in picture pixels, as the real screen uses at its smallest scale.
 const CELL: (i32, i32) = (2, 4);
@@ -75,15 +77,16 @@ pub(crate) fn entries() -> Vec<Entry> {
             frames: overlap_frames,
         },
         Entry {
-            name: "selection-corners",
-            title: "Selection corners",
-            what_it_shows: "Three ships side by side; the corner brackets move from one to \
-                the next as the selection changes.",
+            name: "selection-clearance",
+            title: "Labels keep clear of the selection marker",
+            what_it_shows: "Three ships side by side with their labels; the cells the \
+                selection marker's four brackets lie on, drawn as solid blocks, move from one \
+                ship to the next.",
             check: &[
-                "exactly one ship has brackets in every frame",
-                "the brackets sit just outside the hull, at its top and waterline",
-                "the brackets are drawn in the alert colour, bold",
-                "the brackets jump straight to the next ship, with no trail left behind",
+                "exactly one ship has four groups of blocks, one at each corner of its hull, in every frame",
+                "the groups sit just outside the hull, at its top and waterline",
+                "no label, its own or a neighbour's, has a letter on a block",
+                "the blocks jump straight to the next ship, with no trail left behind",
             ],
             fps: 4,
             scale: 1,
@@ -139,6 +142,17 @@ fn picture(grid: &TextGrid, hulls: &[i32]) -> RgbFrame {
         };
         let cell = if ch == COVERED {
             Cell::Covered
+        } else if ch == RESERVED {
+            // The cells of the selection marker, as solid blocks: no label may touch them.
+            let solid = Style {
+                fg: LIT,
+                bg: LIT,
+                bold: false,
+            };
+            Cell::Glyph {
+                ch: ' ',
+                style: solid,
+            }
         } else {
             Cell::Glyph { ch, style }
         };
@@ -235,7 +249,14 @@ fn selection_frames() -> Vec<RgbFrame> {
         .map(|i| {
             let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
             place_labels(&mut grid, &boxes, &labels, CELL, None);
-            corners(&mut grid, &boxes[i / SELECTION_HOLD], CELL);
+            let b = &boxes[i / SELECTION_HOLD];
+            let body = Rect {
+                x0: b.x0,
+                y0: b.top,
+                x1: b.x1,
+                y1: b.waterline,
+            };
+            Marker::round(body, 1, (CELL.1, 36 * CELL.1)).reserve(&mut grid, CELL);
             picture(&grid, &cols)
         })
         .collect()
@@ -248,6 +269,7 @@ mod tests {
         HULL, MIN_COLS, MIN_ROWS, SEA, TextGrid, entries, overlap_frames, picture,
         selection_frames, tone_rgb,
     };
+    use crate::ui::marker::LIT;
     use crate::ui::text::Tone;
 
     fn at(f: &RgbFrame, x: u16, y: u16) -> Rgb {
@@ -318,7 +340,7 @@ mod tests {
     }
 
     #[test]
-    fn the_selection_brackets_sit_on_one_ship_at_a_time() {
+    fn the_selection_marker_sits_on_one_ship_at_a_time() {
         let frames = selection_frames();
         assert_eq!(frames.len(), 12);
         // Ship one's hull: columns 10 to 23, rows 12 to 14, so pixels x 60..144, y 108..135.
@@ -329,7 +351,7 @@ mod tests {
         assert_eq!(at(f, 144, 134), SEA);
         assert_eq!(at(f, 60, 107), SEA);
         assert_eq!(at(f, 60, 135), SEA);
-        let alert = tone_rgb(Tone::Alert);
+        let alert = LIT;
         let has_alert = |f: &RgbFrame, x0: u16, x1: u16| {
             (x0..x1).any(|x| (0..f.height).any(|y| at(f, x, y) == alert))
         };
@@ -342,7 +364,7 @@ mod tests {
     #[test]
     fn the_entries_are_named() {
         let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
-        assert_eq!(names, ["labels-overlap", "selection-corners"]);
+        assert_eq!(names, ["labels-overlap", "selection-clearance"]);
         assert_eq!(entries().len(), 2);
     }
 }

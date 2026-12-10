@@ -1,23 +1,22 @@
 //! Tests of the walk over every way the harbour fills: which cell each key goes to, that every
-//! ship and the lighthouse can be reached, and that keys undo each other where the cells line up.
+//! ship can be reached and no key ends on the lighthouse, and that keys undo each other where
+//! the cells line up.
 
 use std::collections::BTreeSet;
 
 use super::super::{Dir, Selection};
-use crate::world::fixed::fx;
-use crate::world::layout::{Area, Layout, ROWS};
+use crate::world::layout::{Area, Layout};
 use crate::world::rng::Rng;
 use crate::world::scene::Scene;
 
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Down, Dir::Up, Dir::Right];
 
-/// One harbour as the walk keys see it: (id, x, row y) of each ship, and the lighthouse's cell.
+/// One harbour as the walk keys see it: (id, x, row y) of each ship.
 struct Harbour {
     ships: Vec<(String, i32, i32)>,
-    lamp: (i32, i32),
 }
 
-/// A cell of the grid: a ship's id, or `None` for the lighthouse.
+/// A cell of the grid: a ship's id, or `None` for the lighthouse, which is no cell of it.
 type Cell = Option<String>;
 
 /// The selection on `cell`.
@@ -31,39 +30,43 @@ fn on(cell: &Cell) -> Selection {
 }
 
 impl Harbour {
-    /// Where `key` goes from `cell`.
+    /// Where `key` goes from `cell`, which is never the lighthouse.
     fn step(&self, cell: &Cell, key: Dir) -> Cell {
         let mut s = on(cell);
-        s.walk(key, &self.ships, None, self.lamp);
+        s.step_dir(key, &self.ships, None);
+        assert!(
+            !s.on_lighthouse(),
+            "{key:?} from {cell:?} ended on the lighthouse"
+        );
         s.get().map(str::to_owned)
     }
 
-    /// The (x, y) of `cell`.
+    /// The (x, y) of the ship `cell`.
     fn at(&self, cell: &Cell) -> (i32, i32) {
-        cell.as_ref().map_or(self.lamp, |id| {
-            let s = self.ships.iter().find(|s| &s.0 == id).expect("a ship");
-            (s.1, s.2)
-        })
+        let id = cell.as_ref().expect("a ship, not the lighthouse");
+        let s = self.ships.iter().find(|s| &s.0 == id).expect("a ship");
+        (s.1, s.2)
     }
 
-    /// Every cell a key can end on: the ships, and the lighthouse when there are two or more.
+    /// Every cell a key can end on: the ships.
     fn cells(&self) -> Vec<Cell> {
-        let lamp = (self.ships.len() >= 2).then_some(None);
-        self.ships
-            .iter()
-            .map(|s| Some(s.0.clone()))
-            .chain(lamp)
-            .collect()
+        self.ships.iter().map(|s| Some(s.0.clone())).collect()
     }
 
-    /// Every cell reached from `start` by any run of the four keys.
+    /// Every ship reached from `start` by any run of the four keys.
     fn reached(&self, mut s: Selection, unberthed: Option<&(String, i32, i32)>) -> Vec<Cell> {
         let mut seen: Vec<Cell> = Vec::new();
         let mut queue = vec![s.clone()];
         while let Some(from) = queue.pop() {
             for key in DIRS {
                 s = from.clone();
-                s.walk(key, &self.ships, unberthed, self.lamp);
+                s.step_dir(key, &self.ships, unberthed);
+                // With no ship in the picture the lighthouse stays as it is.
+                let stays = self.ships.is_empty();
+                assert!(
+                    stays || !s.on_lighthouse(),
+                    "{key:?} ended on the lighthouse"
+                );
                 let cell = s.get().map(str::to_owned);
                 let known = self.cells().contains(&cell);
                 if known && !seen.contains(&cell) {
@@ -98,11 +101,7 @@ fn harbour(scene: &Scene, (pier, anchored, fishing): (usize, usize, usize)) -> H
             (w.0.clone(), x, y)
         })
         .collect();
-    let row = scene.view().to_screen(0, fx(ROWS[1])).1;
-    Harbour {
-        ships,
-        lamp: (scene.lamp().0, row),
-    }
+    Harbour { ships }
 }
 
 /// Every filling at rest, by how many ships each area holds: 1 to 12 ships in all.
@@ -207,7 +206,7 @@ fn j_and_k_undo_each_other_where_the_columns_line_up() {
 }
 
 #[test]
-fn every_ship_and_the_lighthouse_are_reachable_from_every_start() {
+fn every_ship_is_reachable_from_every_start_the_lighthouse_included() {
     for (n, h) in harbours().iter().enumerate() {
         let mut starts = h.cells();
         starts.push(None);
@@ -219,7 +218,7 @@ fn every_ship_and_the_lighthouse_are_reachable_from_every_start() {
             };
             let got = h.reached(on(&start), None);
             let missed: Vec<_> = want.iter().filter(|c| !got.contains(c)).collect();
-            // One ship and no lighthouse cell: nothing to walk to, and nothing to miss.
+            // One ship alone: nothing to walk to, and nothing to miss.
             let alone = h.ships.len() == 1 && start.is_some();
             assert!(
                 alone || missed.is_empty(),
@@ -235,8 +234,10 @@ fn a_selected_ship_with_no_slot_reaches_every_ship() {
     for &filling in &fillings() {
         let h = harbour(&scene, filling);
         // Where the composer says such a ship stands: the last slot of its area.
+        let mut layout = crate::world::layout::Layout::new();
+        layout.set_view(scene.view());
         for area in [Area::Pier, Area::Anchorage, Area::Fishing] {
-            let slot = crate::world::layout::last_slot(area);
+            let slot = layout.last_slot(area);
             let (x, y) = scene.view().to_screen(slot.x, slot.y);
             let ghost = ("ghost".to_string(), x, y);
             let got = h.reached(on(&Some("ghost".to_string())), Some(&ghost));

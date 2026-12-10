@@ -27,7 +27,7 @@ use ccworld_term::{Input, Key, Terminal};
 pub(super) use super::rules::State;
 use super::rules::{Known, Tick, Watch};
 
-const COLS: u16 = 136;
+pub(super) const COLS: u16 = 136;
 const ROWS: u16 = 40;
 /// The panel's top border, which names the selected session and its state.
 pub(super) const PANEL_ROW: u16 = ROWS - 3;
@@ -301,8 +301,7 @@ impl World {
         {
             self.truth = self.later.take().map(|(_, _, known)| known);
         }
-        // A story's terminal never says a window is focused; its caps are the ones the fake reports.
-        self.watch.set_caps(self.term.caps());
+        // A story's terminal never says a window is focused.
         self.watch.all_focused(false);
         let tick = Tick {
             writes: &self.term.writes[self.fed..],

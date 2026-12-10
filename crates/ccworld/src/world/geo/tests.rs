@@ -180,6 +180,36 @@ fn view_sizes_follow_k() {
 }
 
 #[test]
+fn the_smallest_window_has_the_view_of_k_one() {
+    assert_eq!(View::sized(136, 40), View::new(1));
+}
+
+#[test]
+fn a_window_is_all_picture_with_the_island_where_it_was() {
+    let v = View::sized(204, 60);
+    assert_eq!(
+        (v.k, v.s, v.w, v.h, v.hz, v.bottom),
+        (1, 133, 408, 240, 26, 228)
+    );
+    // 26 + (228 - 26) * 60 / 122 = 125, the row the island's anchor keeps its share of the sea at.
+    assert_eq!(v.anchor_y, 125);
+    assert_eq!(v.to_screen(CX, CY), (204, 125));
+    assert_eq!(View::sized(137, 41).to_screen(CX, CY), (137, 87));
+    assert_eq!(View::sized(137, 41).bottom, 152);
+    assert_eq!(v.label_cell(), (2, 4));
+}
+
+#[test]
+fn to_world_inverts_to_screen_in_a_window() {
+    let v = View::sized(204, 60);
+    assert_eq!(v.to_world(204, 125), (CX, CY));
+    let (x, y) = v.to_screen(fx(120), fx(40));
+    let (bx, by) = v.to_world(x, y);
+    assert!((bx - fx(120)).abs() <= 2 * ONE);
+    assert!((by - fx(40)).abs() <= 2 * ONE);
+}
+
+#[test]
 fn centre_maps_to_screen_middle() {
     assert_eq!(View::new(1).to_screen(CX, CY), (136, 86));
     assert_eq!(View::new(2).to_screen(CX, CY), (272, 172));
@@ -323,4 +353,13 @@ fn everything_that_stands_on_land_is_on_land() {
         .map(|(x, y)| (x / 256, y / 256))
         .collect();
     assert_eq!(wet, []);
+}
+
+#[test]
+fn a_shaft_reaches_two_fifths_of_the_width_up_to_the_longest_reach() {
+    let reach = |cols| View::sized(cols, 40).beam_reach();
+    assert_eq!((reach(136), reach(272)), (108, 217));
+    assert_eq!((reach(539), reach(540)), (431, BEAM_REACH_MAX));
+    assert_eq!((reach(680), reach(1000)), (BEAM_REACH_MAX, BEAM_REACH_MAX));
+    assert_eq!(View::new(2).beam_reach(), 217);
 }

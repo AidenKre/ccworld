@@ -13,6 +13,7 @@ use crate::claude::keeper_hook::{self, ALLOW};
 use crate::claude::settings::{shell_quote, valid_exe};
 use crate::claude::settings_gen::HookCommands;
 use crate::claude::settings_gen::run_record::{Starts, approval_saved};
+use crate::clock::DateFn;
 use crate::events::ledger;
 use crate::paths::Paths;
 use crate::sys::ensure_private_dir;
@@ -28,7 +29,7 @@ pub fn commands(exe: &Path, directory: &Path) -> Result<HookCommands, String> {
         .ok_or("the keeper's directory is not an absolute path in UTF-8")?;
     Ok(HookCommands {
         approval: format!("{exe} keeper-hook approval {}", shell_quote(directory)),
-        status: format!("{exe} keeper-hook status"),
+        status: format!("{exe} keeper-hook status {}", shell_quote(directory)),
         send_record: format!("{exe} keeper-hook sent"),
     })
 }
@@ -58,10 +59,33 @@ pub fn approval(
 /// The `UserPromptSubmit` hook: the line `ccworld status --json` would print, as context. A
 /// status that cannot be had is said so, with its reason, so that an earlier picture is not
 /// taken for the present one.
+///
+/// The token usage summary of a keeper started in `directory` is refreshed first
+/// ([`usage::refresh`]), with the session the payload on `stdin` comes from marked as the
+/// keeper, and when it was written the context ends with a sentence naming its file. A hook
+/// given no `directory` writes none. `date` gives the time zone.
 #[must_use]
-pub fn status(paths: &Paths, uid: u32, probe: Probe, now_ms: u64) -> String {
-    let text = crate::status::report(paths, uid, probe, now_ms)
+pub fn status(
+    stdin: &mut dyn Read,
+    paths: &Paths,
+    uid: u32,
+    directory: Option<&Path>,
+    probe: Probe,
+    now_ms: u64,
+    date: &DateFn,
+) -> String {
+    let mut text = crate::status::report(paths, uid, probe, now_ms)
         .unwrap_or_else(|reason| format!("ccworld status is unavailable: {reason}"));
+    let keeper = payload(stdin).and_then(|text| keeper_hook::session_id(&text));
+    let note = directory
+        .and_then(|directory| {
+            usage::refresh(paths, uid, directory, keeper.as_deref(), now_ms, date)
+        })
+        .and_then(|file| keeper_hook::usage_note(&file));
+    if let Some(note) = note {
+        text.push('\n');
+        text.push_str(&note);
+    }
     keeper_hook::prompt_context(&text)
 }
 
@@ -73,7 +97,8 @@ pub fn record_send(stdin: &mut dyn Read, state_dir: &Path, uid: u32, now_ms: u64
         return;
     };
     // The hook has nowhere to report a failure without disturbing the keeper's session.
-    match ledger::append(state_dir, uid, &send.target, send.msg_id.as_deref(), now_ms) {
+    let to = (send.target.as_str(), send.reference.as_deref());
+    match ledger::append(state_dir, uid, to, send.msg_id.as_deref(), now_ms) {
         Ok(()) | Err(_) => {}
     }
 }
@@ -88,6 +113,8 @@ fn payload(stdin: &mut dyn Read) -> Option<String> {
     }
     String::from_utf8(bytes).ok()
 }
+
+pub mod usage;
 
 #[cfg(test)]
 mod tests;

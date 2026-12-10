@@ -18,6 +18,7 @@ use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 pub mod live;
+pub mod sizes;
 
 pub(crate) mod full;
 
@@ -205,6 +206,11 @@ fn measure(frames: u32) -> Vec<Sample> {
 /// fleet's last ship turns blocked as the recorded frames begin, so it sails to the pier
 /// while they are timed.
 fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
+    measure_at(frames, profile, COLS, ROWS)
+}
+
+/// As `measure_profile`, in a window of `cols` x `rows` cells.
+fn measure_at(frames: u32, profile: Profile, cols: u16, rows: u16) -> Vec<Sample> {
     let (before, after) = match profile {
         Profile::Basic => (synthetic_fleet(NOW_MS), synthetic_fleet(NOW_MS)),
         Profile::Full => (
@@ -232,7 +238,7 @@ fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
         };
         out.clear();
         let start = Instant::now();
-        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let frame = composer.compose(&input, cols, rows);
         let cells = diff(prev.as_ref(), &frame, caps, &mut out);
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));
@@ -249,7 +255,8 @@ fn time_us(f: impl FnOnce()) -> u64 {
 }
 
 /// Runs the benchmark and writes the report to `out`: a line for `frames` frames after
-/// `STARTUP_FRAMES` start-up frames, then a line for the start-up frames.
+/// `STARTUP_FRAMES` start-up frames, a line for the start-up frames, the two lines of the full
+/// fleet and a line for each window size of [`sizes::SIZES`].
 pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
     let all = measure(STARTUP_FRAMES + frames);
     let (startup, samples) = all.split_at(STARTUP_FRAMES as usize);
@@ -296,6 +303,7 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         report.startup_bytes.max,
     )?;
     write_full(frames, out)?;
+    sizes::write_sizes(&sizes::measure_sizes(frames), out)?;
     Ok(report)
 }
 

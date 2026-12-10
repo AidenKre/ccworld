@@ -21,10 +21,7 @@ use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
 use super::weather::paint_snowfall;
 
-/// Seconds the sky, sea and aurora hold between repaints, starting from 0; it divides the
-/// clock's period. A repaint changes about half the cells of the picture, so at one a second
-/// it alone took ambient churn past 10%.
-pub const SEA_STEP_S: u64 = 4;
+pub use super::backdrop::SEA_STEP_S;
 
 /// How many of the floes a thaw has not yet melted at step `n`, out of 256.
 fn thaw_kept(n: u64) -> u16 {
@@ -94,7 +91,11 @@ pub struct Scene {
 impl Scene {
     /// The scene at pixel multiplier `k` (clamped to 1..=2), with its static layer painted.
     pub fn new(k: i32) -> Scene {
-        let view = View::new(k);
+        Scene::for_view(View::new(k))
+    }
+
+    /// The scene of `view`, with its static layer painted.
+    pub fn for_view(view: View) -> Scene {
         let mask = LandMask::new(&view);
         let mut sea = Canvas::new(view.w, view.h);
         paint_sky_and_sea(&mut sea, &view, 0);

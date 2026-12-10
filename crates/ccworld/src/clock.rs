@@ -259,6 +259,30 @@ pub fn weekday(epoch_s: u64, offset_s: i32) -> &'static str {
     NAMES[usize::try_from((day + 3).rem_euclid(7)).unwrap_or(0)]
 }
 
+/// The local date as "3 Nov".
+pub fn day_month(epoch_s: u64, offset_s: i32) -> String {
+    const NAMES: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    // Civil date from days since 1970-01-01, counted from 1 March so the leap day ends a year.
+    let shifted = local_split(epoch_s, offset_s).0 + 719_468;
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * march_month + 2) / 5 + 1;
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
+    format!(
+        "{day} {}",
+        NAMES[usize::try_from(month - 1).unwrap_or(0).min(11)]
+    )
+}
+
 /// Whether both instants fall on the same local calendar day.
 pub fn same_local_day(a_s: u64, b_s: u64, offset_s: i32) -> bool {
     local_split(a_s, offset_s).0 == local_split(b_s, offset_s).0

@@ -10,7 +10,6 @@ use crate::model::types::{
 };
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
-use ccworld_term::Caps;
 
 /// Wall-clock milliseconds each frame of the time-lapse stands for: ten seconds, so twelve
 /// minutes pass in 72 frames, 14.4 s at five a second.
@@ -40,7 +39,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the freeze builds slowly from the waterline up, and only the ships whose time is near",
                 "the ship stays visible inside the ice: rig, hull and lit ports show through",
                 "the blocked, the errored and the done ship still read as such: flag, fire, spotlight and lantern on top",
-                "labels and the selection corners are where they were, and none is hidden by ice",
+                "the thin orange brackets stand outside the whole block of ice of the selected ship, from the first of it, centred on its hull, and never cut through a point; labels are where they were, none hidden by ice",
                 "the warm ships, and the small conversation, never freeze and keep bobbing; an iced ship holds still",
             ],
             fps: 5,
@@ -140,12 +139,7 @@ fn frame(composer: &mut Composer, view: &FleetView, i: u64) -> RgbFrame {
         t_ms: WARM_MS + i * 200,
         sea_ice: SeaIce::Auto,
     };
-    let f = composer.compose(
-        &input,
-        super::compose::COLS,
-        super::compose::ROWS,
-        Caps::default(),
-    );
+    let f = composer.compose(&input, super::compose::COLS, super::compose::ROWS);
     raster(&f, CELL.0, CELL.1)
 }
 

@@ -86,8 +86,9 @@ pub(crate) fn step_kind(step: &Step) -> &'static str {
     }
 }
 
-/// How the picture treats a window: `small` shows only a notice (under 136 x 40), `fine` draws
-/// the finer picture (272 x 80 and up), `picture` is between.
+/// How big a window is: `small` shows only a notice (under 136 x 40), `fine` is 272 x 80 and up,
+/// `picture` is between. The picture fills all three alike; the classes keep the harbour's old
+/// size steps in view, as the hunt's window sizes still cluster there.
 pub(crate) fn size_class(cols: u16, rows: u16) -> &'static str {
     if cols < 136 || rows < 40 {
         "small"

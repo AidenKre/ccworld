@@ -150,7 +150,7 @@ impl SettingsScreen {
         }
         let (x, y) = ((frame.cols() - BOX_W) / 2, (frame.rows() - h) / 2);
         clear_blocks(frame, (x, y), (BOX_W, h));
-        draw_box(frame, x, y, h);
+        draw_box(frame, (x, y), (BOX_W, h));
         for i in 0..ROW_COUNT {
             self.draw_row(frame, (x + INSET, y + 2 + i), usize::from(i), info);
         }
@@ -229,7 +229,7 @@ fn left_truncate(s: &str, max: usize) -> String {
 
 /// Writes `text` from (`col`, `row`), a wide char taking its cell and the one after. A wide
 /// char of the frame that the text cuts in two loses both halves.
-fn put(frame: &mut Frame, col: u16, row: u16, text: &str, tone: Tone) {
+pub(super) fn put(frame: &mut Frame, col: u16, row: u16, text: &str, tone: Tone) {
     let style = Style {
         fg: tone_rgb(tone),
         bg: BG,
@@ -282,7 +282,7 @@ fn in_block(frame: &Frame, col: u16, row: u16) -> bool {
 /// Replaces with spaces every enlarged character whose block touches the `(w, h)` rectangle at
 /// `(x, y)`, the whole block, because the terminal erases a block when only part of it is
 /// written and a `Covered` cell left without its origin is never drawn.
-fn clear_blocks(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
+pub(super) fn clear_blocks(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
     let reach = u16::from(MAX_SCALE) - 1;
     for r in y.saturating_sub(reach)..(y + h).min(frame.rows()) {
         for c in x.saturating_sub(reach)..(x + w).min(frame.cols()) {
@@ -300,18 +300,18 @@ fn clear_blocks(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
     }
 }
 
-/// Fills the box and draws its border.
-fn draw_box(frame: &mut Frame, x: u16, y: u16, h: u16) {
-    let blank = " ".repeat(usize::from(BOX_W));
+/// Fills the `(w, h)` box at `(x, y)` and draws its border.
+pub(super) fn draw_box(frame: &mut Frame, (x, y): (u16, u16), (w, h): (u16, u16)) {
+    let blank = " ".repeat(usize::from(w));
     for r in 0..h {
         put(frame, x, y + r, &blank, Tone::Text);
     }
-    let bar = "─".repeat(usize::from(BOX_W) - 2);
+    let bar = "─".repeat(usize::from(w) - 2);
     put(frame, x, y, &format!("┌{bar}┐"), Tone::Dim);
     put(frame, x, y + h - 1, &format!("└{bar}┘"), Tone::Dim);
     for r in 1..h - 1 {
         put(frame, x, y + r, "│", Tone::Dim);
-        put(frame, x + BOX_W - 1, y + r, "│", Tone::Dim);
+        put(frame, x + w - 1, y + r, "│", Tone::Dim);
     }
 }
 

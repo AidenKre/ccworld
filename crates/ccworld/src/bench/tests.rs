@@ -7,6 +7,7 @@ use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
 mod cold;
+mod marker;
 
 #[test]
 fn stats_small_set() {
@@ -79,7 +80,14 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 4);
+    assert_eq!(text.lines().count(), 4 + sizes::SIZES.len());
+    for (cols, rows) in sizes::SIZES {
+        let label = format!("size {cols}x{rows} · scene µs ");
+        assert!(
+            text.lines().any(|l| l.starts_with(&label)),
+            "missing {label}"
+        );
+    }
     for label in [
         "frames 3",
         "frame µs",
@@ -234,21 +242,39 @@ const COUNTED_FRAMES: u32 = 50;
 
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
-fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
-    settled_view(&full_fleet(NOW_MS, true), cols, rows, caps)
+pub(super) fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+    settled_view(&full_fleet(NOW_MS, true), cols, rows, caps, None)
 }
 
-/// `settled` for any fleet.
-fn settled_view(view: &FleetView, cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+/// `settled` for any fleet, with ship number `pick` of it selected, if any.
+fn settled_view(
+    view: &FleetView,
+    cols: u16,
+    rows: u16,
+    caps: Caps,
+    pick: Option<usize>,
+) -> (Vec<u64>, Vec<u64>, u64) {
+    settled_for(view, (cols, rows), caps, COUNTED_FRAMES, pick)
+}
+
+/// `settled_view` over `counted` frames: a whole number of periods of every effect (a repaint
+/// of the sky every 20 frames, up to four of them where it is held) makes the mean exact.
+pub(super) fn settled_for(
+    view: &FleetView,
+    (cols, rows): (u16, u16),
+    caps: Caps,
+    counted: u32,
+    pick: Option<usize>,
+) -> (Vec<u64>, Vec<u64>, u64) {
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
     let (mut changed, mut bytes) = (Vec::new(), Vec::new());
-    for i in 0..SETTLE_FRAMES + COUNTED_FRAMES {
+    for i in 0..SETTLE_FRAMES + counted {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
             view,
-            selected: None,
+            selected: pick.map(|p| view.ships[p].id.as_str()),
             rename: None,
             notices: &[],
             now_ms,
@@ -256,7 +282,7 @@ fn settled_view(view: &FleetView, cols: u16, rows: u16, caps: Caps) -> (Vec<u64>
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        let frame = composer.compose(&input, cols, rows, caps);
+        let frame = composer.compose(&input, cols, rows);
         let mut out = Vec::new();
         diff(prev.as_ref(), &frame, caps, &mut out);
         if let (true, Some(p)) = (i >= SETTLE_FRAMES, prev.as_ref()) {
@@ -306,9 +332,11 @@ fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
     changed.iter().sum::<u64>() * 1000 / (changed.len() as u64 * cells)
 }
 
-/// Pinned means, in tenths of a percent of the cells, of the settled full fleet.
-const PIN_FINE: u64 = 63;
-/// As `PIN_FINE`, for the coarse size.
+/// Pinned means, in tenths of a percent of the cells, of the settled full fleet in a 272 x 80
+/// window, which shows the same harbour as 136 x 40 with four times the sea round it, and
+/// stars, swell and snow in proportion to the area.
+const PIN_FINE: u64 = 48;
+/// As `PIN_FINE`, for the 136 x 40 window.
 const PIN_COARSE: u64 = 78;
 
 #[test]
@@ -331,7 +359,7 @@ fn twelve_ships_frozen_in_crystal_hold_the_byte_and_cell_budgets() {
         });
     }
     for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
-        let run = settled_view(&view, cols, rows, Caps { text_scale });
+        let run = settled_view(&view, cols, rows, Caps { text_scale }, None);
         let mean = run.1.iter().sum::<u64>() / run.1.len() as u64;
         assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
         let share = mean_share_permille(&run);
@@ -420,7 +448,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
             t_ms,
             sea_ice: SeaIce::Auto,
         };
-        let frame = composer.compose(&input, COLS, ROWS, caps);
+        let frame = composer.compose(&input, COLS, ROWS);
         let mut out = Vec::new();
         let cells = diff(prev.as_ref(), &frame, caps, &mut out) as u64;
         assert_eq!(

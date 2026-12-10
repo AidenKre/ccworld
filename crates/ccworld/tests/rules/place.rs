@@ -1,13 +1,12 @@
 //! Where the picture is in a window, for the rules that read the top bar, the labels and the
 //! panel: the whole screen for a hand-built one, and for the app's own window the place the
-//! drawn cells show, held to the size and centring the app promises.
+//! drawn cells show, held to the size the app promises: the whole window.
 //!
 //! Must not know: sessions, or how a run is driven.
 
 use ccworld::ui::compose::{Fit, fit};
-use ccworld::ui::labels::{MIN_COLS, MIN_ROWS};
+use ccworld_term::Rgb;
 use ccworld_term::testutil::Screen;
-use ccworld_term::{Caps, Rgb};
 
 /// A block of cells: where it starts and how big it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,17 +47,15 @@ pub(crate) enum Placed {
     Notice,
 }
 
-/// What the window of `size` shows on a terminal that supports `caps`. The app says whether the
-/// picture fits and how big it is; the cells drawn say where it stands, and it must be centred.
-pub(crate) fn locate(screen: &Screen, size: (usize, usize), caps: Caps) -> Result<Placed, String> {
+/// What the window of `size` shows. The app says whether the picture fits; the cells drawn say
+/// how big it is, and it must be the whole window.
+pub(crate) fn locate(screen: &Screen, size: (usize, usize)) -> Result<Placed, String> {
     let (cols, rows) = size;
     let wide = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-    let k = match fit(wide(cols), wide(rows), caps) {
-        Fit::TooSmall => return notice_only(screen, size).map(|()| Placed::Notice),
-        Fit::Coarse => 1,
-        Fit::Fine => 2,
-    };
-    let want = (usize::from(MIN_COLS) * k, usize::from(MIN_ROWS) * k);
+    if fit(wide(cols), wide(rows)) == Fit::TooSmall {
+        return notice_only(screen, size).map(|()| Placed::Notice);
+    }
+    let want = (cols, rows);
     let Some(drawn) = painted(screen, cols) else {
         return Err(format!(
             "rule 4: nothing is drawn in a {cols} x {rows} window that fits the picture"
@@ -69,7 +66,7 @@ pub(crate) fn locate(screen: &Screen, size: (usize, usize), caps: Caps) -> Resul
     if (drawn.cols, drawn.rows) != want || left.abs_diff(right) > 1 || top.abs_diff(bottom) > 1 {
         return Err(format!(
             "rule 4: the picture is {} x {} at ({left}, {top}) in a {cols} x {rows} window, \
-             expected {} x {} centred",
+             expected {} x {} filling it",
             drawn.cols, drawn.rows, want.0, want.1
         ));
     }

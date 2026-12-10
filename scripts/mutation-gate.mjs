@@ -6,7 +6,7 @@
 // a "missed mutant", and it means the tests run that code without checking what it does.
 // This script only builds the diff, runs cargo-mutants on it and applies the minimum score.
 //
-// CI splits one run across runners (docs/decisions/0012). With --plan it lists the change's
+// CI splits one run across runners (docs/decisions/0012, 0067). With --plan it lists the change's
 // mutants and prints, as a JSON list, the shard numbers CI should run. With MUTATION_SHARD=k/n
 // in the environment it runs cargo-mutants' shard k (0 to n-1) and only records the counts in
 // target/mutants-shards/shard-k.json; with MUTATION_SHARDS_FROM=<dir> it runs nothing and
@@ -37,18 +37,24 @@ const plan = process.argv.includes('--plan');
 const min = Number(arg('--min'));
 if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
 
-// Mutants per shard, and the most shards one change may take. On the free 4-vCPU runners a
-// 149-mutant shard took 36 minutes to past the 60-minute job limit (15 to over 24 s a mutant,
-// 2026-12-03), so 60 mutants stay under 30 minutes even at the slowest rate seen. Sixteen
-// leaves room on the account's 20 concurrent runners for test-macos and other pull requests.
-const PER_SHARD = 60;
-const MAX_SHARDS = 16;
+// Mutants per shard, and the most shards one change may take, chosen so that even a slow shard
+// finishes in about 45 of the job's 60 minutes (docs/decisions/0067). In CI run 48408707205
+// (1,418 mutants, 16 shards of 83 to 89) only two shards finished, at 38 and 39 s a mutant;
+// the cancelled ones had reached at most 45 to 73 s a mutant, slowed by missed mutants (a full
+// test run each) and timeouts (190 to 310 s each). Setup and the unmutated baseline took up to
+// 4 minutes. 36 mutants at 73 s is 44 minutes, 48 with setup. Forty shards are two waves on the
+// account's 20 concurrent runners; a change of more than 1,440 mutants gets bigger shards.
+const PER_SHARD = 36;
+const MAX_SHARDS = 40;
 
 // Each mutant's build reuses the one before (incremental), and is optimised a little (opt-level
 // 1, which keeps debug assertions and overflow checks, so a mutant fails the same tests). On a
 // 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
 // instead of 13 s. rust-cache switches incremental builds off for the whole CI job, so it is
 // switched back on here.
+// Debug information is kept to line tables, which backtraces need for file and line: with full
+// debug information a mutant's rebuild took 13.8 s instead of 11.1 s, the first build 109 s
+// instead of 84 s, and the target directory 3.0 GB instead of 1.5 GB (docs/decisions/0087).
 // A local run (MUTATION_JOBS set by `make pre-push`) also caps the cores of every build and test
 // run, because cargo-mutants' --jobs only limits how many mutants run at once.
 const localJobs = Number(process.env.MUTATION_JOBS) || 0;
@@ -56,7 +62,10 @@ const cargoEnv = {
   ...process.env,
   CARGO_INCREMENTAL: '1',
   CARGO_PROFILE_DEV_OPT_LEVEL: '1',
-  ...(localJobs ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs) } : {}),
+  CARGO_PROFILE_DEV_DEBUG: 'line-tables-only',
+  ...(localJobs
+    ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs), NEXTEST_TEST_THREADS: String(localJobs) }
+    : {}),
 };
 // A local run with more mutants than this would run past about 15 minutes at the rate measured
 // on 2026-12-04 (4.7 s a mutant with two jobs, 270 mutants in 21 minutes), so it exits 3
@@ -67,6 +76,35 @@ const SECONDS_PER_MUTANT = 6;
 // the estimate below is per mutant and leaves them out.
 const BASELINE_MINUTES = 3;
 const TOO_BIG = 3;
+
+// Whether any of `files` may give rustdoc a doctest: a code block in a doc comment (fenced, or
+// indented after a blank doc line), a block doc comment or a doc attribute (which can include
+// a Markdown file). It errs towards yes, which only costs speed; a doctest it missed would
+// silently go untested.
+const mayHoldDoctests = (files) => {
+  if (files === null) return true;
+  for (const file of files.split('\n').filter(Boolean)) {
+    let text;
+    try {
+      text = readFileSync(file, 'utf8');
+    } catch {
+      return true;
+    }
+    let afterBlank = true;
+    for (const line of text.split('\n')) {
+      if (/#!?\[.*\bdoc\b|\/\*\*[^*/]|\/\*\*$|\/\*!/.test(line)) return true;
+      const doc = /^\s*\/\/[/!](?!\/)(.*)$/.exec(line);
+      if (!doc) {
+        afterBlank = true;
+        continue;
+      }
+      const content = doc[1].replace(/^ /, '');
+      if (/```|~~~/.test(content) || (afterBlank && /^( {4}|\t)/.test(content))) return true;
+      afterBlank = content.trim() === '';
+    }
+  }
+  return false;
+};
 
 const git = (args, { diffExit = false } = {}) => {
   try {
@@ -239,9 +277,14 @@ writeFileSync('target/mutants.diff', diff);
 // MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
 const jobs = String(Math.min(4, localJobs || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
 const shardFlags = shardMatch ? ['--shard', shardArg] : [];
+// The tests run under nextest (docs/decisions/0087): a caught mutant stops at its first failing
+// test instead of finishing that test binary, and every binary's tests share one pool of threads.
+// nextest runs no doctests, so a tree that may hold one is tested with cargo test, as before.
+const testTool = mayHoldDoctests(git(['ls-files', '-co', '--exclude-standard', '--', '*.rs'])) ? 'cargo' : 'nextest';
+if (testTool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
 const run = spawnSync(
   'cargo',
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--all-features', '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--test-tool', testTool, '--all-features', '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);

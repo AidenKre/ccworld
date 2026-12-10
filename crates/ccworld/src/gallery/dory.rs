@@ -1,6 +1,9 @@
-//! Gallery entry for dories: a working ship's subagents come and go, and the ship sails off.
+//! Gallery entries for dories: a working ship's subagents come and go, and the ship sails off,
+//! at the fine zoom and at the coarse one a real window shows.
 //!
 //! Must not know: where the subagent count comes from.
+
+use ccworld_term::Rgb;
 
 use super::{Entry, RgbFrame};
 use crate::world::dory::Crews;
@@ -33,11 +36,13 @@ pub(crate) fn entries() -> Vec<Entry> {
         title: "Dories",
         what_it_shows: "A working ship near the island with one dory per live subagent: none, \
             then three, twelve, one, none, then three again, and the ship sails off with its \
-            dories out.",
+            dories out. Above, the fine picture; below, the picture of a 136 x 40 window, \
+            enlarged to the same size.",
         check: &[
             "there is one dory for each subagent, never more than six across the fleet",
-            "a dory is lowered from the stern side and rows out; when a subagent ends, one rows back and is hauled aboard",
-            "the dories fish close round their ship, drift a little, and never sit on land",
+            "each dory is a small boat with a pale sail, a dark mast and a bright warm lantern at its bow, easy to tell from the ship, the snow and the water, in both pictures",
+            "a dory is lowered from the farthest reach of the ship's bowsprit or stern on its own side and rows out; when a subagent ends, one rows back and is hauled aboard",
+            "the dories fish close round their ship, drift a little, never touch each other or the hull, and never sit on land",
             "no dories are drawn while the ship sails",
         ],
         fps: 5,
@@ -92,10 +97,30 @@ fn clock(i: u64) -> u64 {
     i * FRAME_MS
 }
 
-/// The story as frames, cropped to the ship and the sea round it.
+/// The story as frames: the fine picture cropped to the ship and the sea round it, and under
+/// it the coarse picture of the same place, each of its pixels doubled to match.
 fn frames() -> Vec<RgbFrame> {
-    let mut scene = Scene::new(2);
+    let (fine, coarse) = (story_frames(2), story_frames(1));
+    fine.into_iter()
+        .zip(coarse)
+        .map(|(mut top, low)| {
+            let wide = usize::from(low.width);
+            for row in low.px.chunks(wide) {
+                let doubled: Vec<Rgb> = row.iter().flat_map(|&p| [p, p]).collect();
+                top.px.extend_from_slice(&doubled);
+                top.px.extend_from_slice(&doubled);
+            }
+            top.height += low.height * 2;
+            top
+        })
+        .collect()
+}
+
+/// The story as frames at pixel multiplier `k`, cropped to 192 x 105 world pixels.
+fn story_frames(k: i32) -> Vec<RgbFrame> {
+    let mut scene = Scene::new(k);
     let mut crews = Crews::new();
+    let (w, h) = (192 * k, 105 * k);
     (0..FRAMES)
         .map(|i| {
             let t_ms = clock(i);
@@ -109,14 +134,14 @@ fn frames() -> Vec<RgbFrame> {
                 ice: 0,
             });
             let mut px = Vec::new();
-            for y in 90..300 {
-                for x in 160..544 {
+            for y in 45 * k..45 * k + h {
+                for x in 80 * k..80 * k + w {
                     px.push(canvas.get(x, y).unwrap_or_default());
                 }
             }
             RgbFrame {
-                width: 384,
-                height: 210,
+                width: u16::try_from(w).unwrap_or(0),
+                height: u16::try_from(h).unwrap_or(0),
                 px,
             }
         })
@@ -157,7 +182,7 @@ mod tests {
         let all = frames();
         let n = |i: u64| usize::try_from(i).unwrap_or(0);
         assert_eq!(all.len(), n(FRAMES));
-        assert_eq!(all[0].px.len(), 384 * 210);
+        assert_eq!(all[0].px.len(), 384 * 420);
         let differs = |a: u64, b: u64| all[n(a)] != all[n(b)];
         assert!(differs(4, 25), "dories appear for three subagents");
         assert!(differs(25, 55), "and for twelve");
@@ -166,5 +191,23 @@ mod tests {
             differs(115, 119),
             "the last three are lowered before sailing"
         );
+    }
+
+    #[test]
+    fn the_coarse_picture_hangs_under_the_fine_one_at_the_same_size() {
+        let all = frames();
+        let (fine, coarse) = (story_frames(2), story_frames(1));
+        assert_eq!((all[0].width, all[0].height), (384, 420));
+        assert_eq!(all[0].px.len(), 384 * 420);
+        assert_eq!(all[7].px[..384 * 210], fine[7].px[..]);
+        // The first row of the lower half is the first coarse row with every pixel doubled.
+        assert_eq!(all[7].px[384 * 210], coarse[7].px[0]);
+        assert_eq!(all[7].px[384 * 210 + 1], coarse[7].px[0]);
+        assert_eq!(all[7].px[384 * 211], coarse[7].px[0]);
+        assert_ne!(
+            coarse[4], coarse[25],
+            "dories appear at the coarse zoom too"
+        );
+        assert_ne!(coarse[115], coarse[119]);
     }
 }

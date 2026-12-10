@@ -261,14 +261,16 @@ const planRun = (dir, bin) =>
     env: { PATH: `${bin}:${process.env.PATH}` },
   });
 
-test('the plan gives one shard for every 60 mutants, at least one and at most 16', () => {
+test('the plan gives one shard for every 36 mutants, at least one and at most 40', () => {
   const cases = [
     [1, [0]],
-    [60, [0]],
-    [61, [0, 1]],
-    [600, [...Array(10).keys()]],
-    [960, [...Array(16).keys()]],
-    [5000, [...Array(16).keys()]],
+    [36, [0]],
+    [37, [0, 1]],
+    [600, [...Array(17).keys()]],
+    [1418, [...Array(40).keys()]],
+    [1440, [...Array(40).keys()]],
+    [1441, [...Array(40).keys()]],
+    [5000, [...Array(40).keys()]],
   ];
   for (const [count, shards] of cases) {
     const dir = repo();
@@ -376,4 +378,71 @@ test('a local run passes its cap to every build and test run', () => {
   const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2 2');
+});
+
+// A stand-in cargo that records its arguments and finds no mutants; returns how the tests ran.
+const testToolOf = (files) => {
+  const dir = repo();
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${dir}/args"\n`, { mode: 0o755 });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  return { tool: /--test-tool (\S+)/.exec(readFileSync(join(dir, 'args'), 'utf8'))?.[1], stdout: r.stdout };
+};
+
+test('the tests run under nextest when no doc comment can hold a doctest', () => {
+  const plain = [
+    '//! A module.',
+    '/// A function; ```code``` would be a fence, and so are the lines below if they were doc.',
+    '// ```',
+    '//// ```',
+    '/// a paragraph',
+    '///     with a deeper line that continues it',
+    'fn f() { let _ = "src/**/x"; }',
+  ].join('\n');
+  const { tool, stdout } = testToolOf({ 'new.rs': '/// One.\nfn f() {}\n', 'other.rs': plain.replace('```code```', 'code') });
+  assert.equal(tool, 'nextest');
+  assert.doesNotMatch(stdout, /doctest/);
+});
+
+test('a doc comment that may hold a doctest keeps the tests under cargo test', () => {
+  const doctests = {
+    fenced: '/// x\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n',
+    tilde: '//! ~~~\n//! 1;\n//! ~~~\n',
+    indented: '/// x\n///\n///     assert!(true);\nfn f() {}\n',
+    'indented first': '///     assert!(true);\nfn f() {}\n',
+    attribute: '#![doc = include_str!("README.md")]\n',
+    'block comment': '/** x */\nfn f() {}\n',
+    'block comment, opened alone': '/**\n x\n */\nfn f() {}\n',
+    'inner block comment': '/*! x */\n',
+  };
+  for (const [name, text] of Object.entries(doctests)) {
+    const { tool, stdout } = testToolOf({ 'new.rs': 'fn g() {}\n', 'lib.rs': text });
+    assert.equal(tool, 'cargo', name);
+    assert.match(stdout, /may hold a doctest, which nextest would not run; testing with cargo test/, name);
+  }
+});
+
+test('a local run caps the threads of nextest as well as of cargo test', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$NEXTEST_TEST_THREADS" > "${dir}/env"\n`, { mode: 0o755 });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_JOBS: '2' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2');
+});
+
+test('cargo-mutants builds with line tables only, even where the environment asked for more', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_PROFILE_DEV_DEBUG: '2', MUTATION_SHARD: '0/1' });
+  assert.equal(r.status, 0, r.stderr);
+  const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
+  assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_DEV_DEBUG=')), ['CARGO_PROFILE_DEV_DEBUG=line-tables-only']);
 });

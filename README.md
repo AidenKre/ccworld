@@ -16,8 +16,8 @@ The picture is drawn in text cells, so it runs in a terminal and needs no GUI. I
 | **Working.** Sails set and foam at the stern. Fish and gulls gather around a ship in proportion to the tokens per second it and its subagents produce, and a dory goes out for each subagent. | **Blocked and asking.** A session that needs a permission, an answer or a plan approval sails to the pier. The beam lights it until you answer. |
 | ![One ship going through its states: out at sea under full sail, then done with a lantern at the masthead, then anchored, then flying a red flag, then frosted by the plan limit.](docs/media/done.gif) | ![A ship fires a red flare, then burns where it lies with flames and a glow on the water.](docs/media/error.gif) |
 | **Done and anchored.** A finished turn furls the sails and hangs a lantern at the masthead. An anchored ship has furled sails and no lantern. | **Error.** A failed turn fires a red flare, and the ship burns until the session works again. |
-| ![The harbour at night as the lighthouse lamp turns red and two red beams sweep round the island and the sea.](docs/media/plan-limit.gif) | ![A selection frame jumping from ship to ship, with the panel at the bottom naming the selected session.](docs/media/selection.gif) |
-| **Plan limit.** When your plan's limit is hit, the lamp turns red and two beams sweep round. Sea ice closes in as you use up the limit and thaws when it resets. | **Selection and focus.** Move between ships with the keys. The panel names the session, its branch and its model. Enter switches to its window. |
+| ![The harbour at night as the lighthouse lamp turns red and two red beams sweep round the island and the sea.](docs/media/plan-limit.gif) | ![Four thin orange brackets blinking round the selected ship and jumping from ship to ship, with the panel at the bottom naming the selected session.](docs/media/selection.gif) |
+| **Plan limit.** When your plan's limit is hit, the lamp turns red and two beams sweep round. Sea ice closes in as you use up the limit and thaws when it resets. | **Selection and focus.** Move between ships with the keys; thin orange brackets blink round the selected one, stepping in a pixel every second. The panel names the session, its branch and its model. Enter switches to its window. |
 
 Beside each ship is a label with the session's name and one figure for what it is doing: tokens per second while it works, what it waits for and how long, how long ago it finished, `error`, or when the plan limit resets. While the session has subagents the label ends with how many, in any state: `api 41 t/s · 3 agents`. Where ships crowd, the count is left off before any ship loses its name or figure.
 
@@ -61,20 +61,22 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 | Key | Action |
 |---|---|
 | `h` `l` or Left, Right | Move along the row to the next ship that way, going round at its end |
-| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is a cell of the second row ([record 0041](docs/decisions/0041-the-walk-keys-move-over-a-grid-of-ship-rows.md)) |
+| `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is not on the walk: only `o` selects it ([record 0064](docs/decisions/0064-o-selects-the-lighthouse-and-the-walk-keys-never-do.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
-| `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper |
-| `L` | Select the lighthouse; again to go back to the ship |
-| `o` | Open the keeper in a kitty tab, or focus the tab it is in |
+| `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
+| `o` | Select the lighthouse; again to go back to the ship. A walk key while it is selected only goes back to that ship; the next one moves from there |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
+| `u` | Open the token usage table; `u` or `Esc` closes it |
 | `q` or `Ctrl-C` | Quit |
 
 The settings screen has three rows: which limit the sea ice follows (auto, 5-hour or 7-day), whether notifications are sent, and the keeper's safety. Use `j` `k` to pick a row, `h` `l` to change it and `Esc` to close. Changes are saved to `~/.config/ccworld/settings.json`.
 
+The token usage table (`u`) lists every session with tokens in the range, ended ones too: its name and folder, whether it is live, output, its share of all output, input, cache write, cache read, the share of requests that found the cache cold, and the output of its subagents, with a total row. Counts read as `412k` and `1.2M`. `[` and `]` step the range from 1 hour to 12 months and all time (5 hours at first), `j` `k` move the row, `h` `l` choose the sort column (largest first, output at first) and `Enter` goes to a live session's window; on an ended session it says why it cannot. `d` shows the chosen session's totals period by period over the same range: one row for each hour (newest first) for ranges up to 7 days, one for each local day for longer ones, with the same columns and a total, and nothing for a period with no tokens; `[` `]` change the range there, `j` `k` scroll, `d` or `Esc` go back to the table on the same row and `u` closes it ([record 0057](docs/decisions/0057-a-sessions-periods-are-worked-out-from-the-same-history.md)). The table keeps up with new totals while it is open. It reads the totals ccworld keeps in `tokens/` ([record 0045](docs/decisions/0045-token-totals-live-in-a-history-file-of-ccworlds-own.md)): until the first reading of the transcripts has finished its title says how many files are read and that the rows are incomplete, and a range longer than the history says where the data starts. It never deletes a transcript and does not touch Claude Code's `cleanupPeriodDays`. It is drawn only in a window of at least 136 columns by 40 rows ([record 0046](docs/decisions/0046-the-token-table-is-a-box-over-the-picture-kept-by-id.md)).
+
 The screen also shows [the keeper's profile](#the-profile).
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage`, a rounded whole number, and `resets_at`, in Unix epoch seconds, and `age_ms`, in milliseconds, or `{}` when none is saved; a state directory other users can read is refused with `{}` and one line on standard error), and `ccworld bench` measures how long a frame takes to draw. [The debug log](#the-debug-log) has its own commands.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage`, a rounded whole number, and `resets_at`, in Unix epoch seconds, and `age_ms`, in milliseconds, or `{}` when none is saved; a state directory other users can read is refused with `{}` and one line on standard error), `ccworld tokens --json` prints the token totals (below, under Token totals) per session over a window, and `ccworld bench` measures how long a frame takes to draw. [The debug log](#the-debug-log) has its own commands.
 
 ## The debug log
 
@@ -84,21 +86,46 @@ The log is kept on your machine only, in `~/.local/state/ccworld/debug/` (under 
 
 What is in it: when ccworld started and stopped and why, the version, window size and directories, and panics with their message (cut to 200 characters, as a panic message can quote what the program was handling) and backtrace. What is never in it: what you typed, prompts, replies, tool input or output, or the names you gave sessions. Session ids are cut to 8 characters, paths show `~` for your home directory, and files are named by a short hash. Check a log before you share it all the same.
 
+The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace` adds the rest):
+
+| Area and event | Level | Fields |
+|---|---|---|
+| `app` `resize` | info | `cols`, `rows` |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
+| `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
+| `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |
+| `sessions` `poll` | trace | `sessions`, `alive`, `events`, `transcripts` (counts) |
+| `app` `frame_overrun` | debug | a frame over 10 ms: `total_us` and the time of each phase (`poll_us`, `notify_us`, `compose_us`, `present_us`) |
+| `layout` `slot` | debug | `id`, `from`, `to` (`area/number` or `none`) |
+| `cold` `band` | debug | `id`, `from` (`warm`, `freezing`, `cold`, or `new`), `to`, `amount` (0 to 256) |
+| `keeper` `open` | info | `folder` (the folder's name only), `safe` |
+| `keeper` `answer` | info or warn | `outcome` (`opened`, `focused`, `not_opened`, `lost`), `reason` (a kind such as `unsupported`, `failed`; never its words) |
+| `transcript` `read_failed` | warn | `file` (8 hex digits of a hash of the path), `kind` (an I/O error kind such as `PermissionDenied`); written once for a file that stays unreadable |
+| `transcript` `bad_line` | warn | `file`, `line`, `kind` (`not_an_object` or `no_type`); the line itself is never written |
+| `events` `read_failed`, `bad_line` | warn | as for transcripts; a line's `kind` is `undecodable`, `too_long` or `other_session` |
+
+`line` counts the lines ccworld has read from the file since it began on it (a transcript is read from its last 2 MiB), so it is a place in what was read, not always the file's own line number.
+
+The hook runs in Claude Code's process, not ccworld's, and never has a log; problems with the event files are written by ccworld when it reads them.
+
 `ccworld debug path` prints where the log is and which file is newest. `ccworld debug tail [N]` prints the last N lines (default 50) in a readable form, with control characters shown as `?`.
 
 ## The keeper
 
-The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own that tells you what your other sessions are doing and passes your instructions on to them. It spends your usage, so read this section before you press the key.
+The lighthouse opens the keeper: a Claude Code session in a kitty tab of its own that tells you what your other sessions are doing and passes your instructions on to them. It spends your usage, so read this section before you open it.
 
 ### Opening it
 
-Press `o`, or press `L` to select the lighthouse and then `Enter`. The first press starts `claude` in a new tab, and a press while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
+Press `o` to select the lighthouse and then `Enter`. The first `Enter` starts `claude` in a new tab, and an `Enter` while that keeper is running focuses its tab. ccworld says whether it opened or focused the keeper, or why it could not. It needs `claude` on your `PATH` and the two `kitty.conf` lines from [Set up](#set-up).
 
-The keeper has no ship: the lighthouse stands for it. While it runs, a label by the lighthouse says what it is doing (`keeper working`, `keeper permission 2m`), and with the lighthouse selected the panel says it in full. A keeper waiting for you counts in the top bar's "need you", `Tab` stops on the lighthouse, and you get a notification as for a ship. Its tokens count in the top bar's t/s and in each ship's share of usage, but it is not counted as a session. ccworld knows the keeper by the process it launched, not by its name or folder, so a session of yours named `keeper` keeps its ship, and the keeper is still known after ccworld restarts, after `/clear` in it, and when another ccworld window opened it ([record 0043](docs/decisions/0043-the-keeper-is-known-by-its-launch-and-has-no-ship.md)).
+The keeper has no ship: the lighthouse stands for it. While it runs, a label across the middle of the lighthouse island, like the island's name, says what it is doing (`keeper working`, `keeper permission 2m`; [record 0070](docs/decisions/0070-the-keepers-label-names-the-island.md)), and with the lighthouse selected the panel says it in full. A keeper waiting for you counts in the top bar's "need you", `Tab` stops on the lighthouse, and you get a notification as for a ship. Its tokens count in the top bar's t/s and in each ship's share of usage, but it is not counted as a session. ccworld knows the keeper by the process it launched, not by its name or folder, so a session of yours named `keeper` keeps its ship, and the keeper is still known after ccworld restarts, after `/clear` in it, and when another ccworld window opened it ([record 0043](docs/decisions/0043-the-keeper-is-known-by-its-launch-and-has-no-ship.md)).
 
-With each prompt the keeper is given what `ccworld status --json` prints: each session's id, name, folder name, state and the time since it last changed, with no titles and no transcript text. It can list sessions and send them messages. With safety on, as it is by default, it has no shell, no web tools and no MCP servers, and your own settings and hooks are not loaded, except your status line and voice mode ([below](#the-profile)). The built-in keeper also has `Read` and `Edit`, for a notes file: ccworld lets it edit that one file without asking, and its instructions, not ccworld, tell it to read no other.
+With each prompt the keeper is given what `ccworld status --json` prints: each session's id, name, folder name, state and the time since it last changed, with no titles and no transcript text. It can list sessions and send them messages. With safety on, as it is by default, it has no shell, no web tools and no MCP servers, and your own settings and hooks are not loaded, except your status line and voice mode ([below](#the-profile)). The built-in keeper also has `Read` and `Edit`, for a notes file: ccworld lets it edit that one file without asking, and its instructions, not ccworld, tell it to read no other file than that and `usage.md` ([below](#the-keeper)).
 
-The built-in keeper's `CLAUDE.md`, `notes.md` and two skills are in `keeper/` in ccworld's settings directory. While the profile uses that directory, ccworld writes them when it starts, whether or not you open the keeper. Your edits are kept, a deleted file comes back, and a newer ccworld does not update a file that is there.
+The built-in keeper's `CLAUDE.md`, `notes.md` and three skills are in `keeper/` in ccworld's settings directory. While the profile uses that directory, ccworld writes them when it starts, whether or not you open the keeper. Your edits are kept, a deleted file comes back, and a newer ccworld does not update a file that is there.
+
+**Token usage.** Before each prompt the keeper's hook refreshes `usage.md` in that `keeper/` directory and tells the keeper where it is, so you can ask it about tokens: how much each session used over the last 5 hours, 24 hours, 7 days, 4 weeks or all time, how big your transcripts are, and what `cleanupPeriodDays` is set to, which decides how long Claude Code keeps a transcript before deleting it. The file holds session ids, names, folder names and numbers, never a path or anything said in a session, and the refresh takes about a fifth of a second on a history of 800 transcripts (bounded to about a second while ccworld is busy reading), and is skipped when the file is under 30 seconds old. It reads nothing for the first time: until ccworld has run long enough to read your transcripts once, the file says the totals are incomplete. ccworld only reads `cleanupPeriodDays` from your `settings.json`; it never changes it and never deletes a transcript. Nothing is written for a keeper started in a directory of your own (`dir` in the settings), even if you used the built-in one before, and nothing is promised there; a keeper started before this version carries no directory in its hook and gets the file after a restart. A `usage` skill in that directory (written when ccworld starts, and added to a keeper you already have without touching its other files) tells the keeper to read `usage.md`, to say when the totals are incomplete, and to answer plainly when there is no data. It also explains `cleanupPeriodDays`: Claude Code deletes transcripts older than that many days (30 if the setting is not set) each time it starts, after which those sessions cannot be resumed, while ccworld's own totals are kept. The keeper never suggests 0, and never deletes or edits a transcript or the setting. To keep sessions longer, set `"cleanupPeriodDays"` to a number of days in `~/.claude/settings.json` yourself; it applies the next time Claude Code starts. The skill adds no tool and no permission rule. A `CLAUDE.md` you already have is not rewritten and still says the keeper reads no other file, so the keeper may decline until you delete that file and let ccworld write the new one. Whether a keeper with safety on may read `usage.md` without asking has not been checked ([record 0050](docs/decisions/0050-the-keepers-usage-summary-is-a-file-its-hook-refreshes.md)).
 
 ### Cost and approvals
 
@@ -130,8 +157,9 @@ How the keeper is started is the `keeper` object in `~/.config/ccworld/settings.
 | `args` | Further arguments for `claude`. With safety on, only `--effort`, `--append-system-prompt`, `--system-prompt`, `--fallback-model`, `--verbose` and `--debug`; with any other, or with a `name` or `model` that starts with `-`, the keeper is not started. | none |
 | `safety` | The restrictions below. The settings screen (`s`) also switches it. | `true` |
 | `session_file` | A keeper you started yourself, [below](#a-keeper-you-start-yourself) | none |
+| `command` | A program of your own that the key runs, [below](#a-command-of-your-own) | none |
 
-A change applies from the keeper's next start. A press while the keeper is running only focuses it, so close its tab first.
+A change applies from the keeper's next start. `Enter` on the lighthouse while the keeper is running only focuses it, so close its tab first.
 
 With `safety` on, ccworld loads none of your setting sources, limits the tools to `SendMessage` and `ListAgents` (plus `Read` and `Edit` in the built-in directory), allows no MCP servers, sets the default permission mode, turns auto memory off and has every send ask, until you choose "don't ask again". It appends the directory's `CLAUDE.md` to the system prompt (and, in the built-in directory, the two skills), where it shows in the process list. If that file is missing, empty or only whitespace, the built-in instructions are used. A `CLAUDE.md` of your own replaces them, including their rules about instructions found in other sessions' text.
 
@@ -147,9 +175,19 @@ If you start your keeper from your own script, with your own flags, settings and
 {"keeper": {"session_file": "/srv/agent/keeper-session-id"}}
 ```
 
-`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `o` (or `Enter` on the lighthouse) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
+`session_file` is an absolute path (`~` is not expanded, and a relative path is ignored). The first line of that file is the id of a Claude Code session, which your script writes. While that session is running, ccworld treats it as the keeper: the lighthouse shows it in the keeper's place and it has no ship, and `Enter` on the lighthouse (after `o`) focuses its tab and starts nothing. `ccworld status --json` lists it, with `"keeper": true` on it; no other session has that member. ccworld finds the tab by the user variable `ccworld_keeper` on its window, so have your script set it, for example with kitty's `set-user-vars` remote command. If no tab carries it, the press says that the keeper runs outside ccworld and starts nothing.
 
-A file that is missing, empty or unreadable, or names a session that is not running, means no such keeper, and everything is as without the field. The file is read again at each press and at each refresh of the session list, so a restart that writes a new id is followed within a second. ccworld never writes the file, never reads the session's transcript, and adds no hook or setting to it ([record 0060](docs/decisions/0060-a-keeper-started-outside-ccworld-is-named-by-a-session-file.md)).
+A file that is missing, empty, unreadable, not text or over 4096 bytes, or names a session that is not running, means no such keeper, and everything is as without the field. When ccworld cannot look up whether the named session runs (no `ps`), the press says so and starts nothing. The file is read again at each press and at each refresh of the session list, so a restart that writes a new id is followed within a second. ccworld never writes the file, never reads the session's transcript, and adds no hook or setting to it ([record 0060](docs/decisions/0060-a-keeper-started-outside-ccworld-is-named-by-a-session-file.md)).
+
+### A command of your own
+
+Instead of letting ccworld start `claude`, a profile may give a `command`: a program and its arguments. With no live keeper (see above), `Enter` on the lighthouse runs it once, detached, in `dir`, and starts nothing else; ccworld does not wait for it, and opening a tab is up to the command.
+
+```json
+{"keeper": {"dir": "/srv/agent", "session_file": "/srv/agent/keeper-session-id", "command": ["/srv/agent/start-keeper", "--resume"]}}
+```
+
+The program is found as `claude` is: on `PATH`, where an absolute path also works. The arguments are passed as they are, with no shell, so `~` and `$VAR` are not expanded. ccworld gives it its own environment, no input and no output. A program that is not found, or a `dir` that does not exist (a command never creates one, and never runs in ccworld's own keeper directory, so set `dir` to a directory of yours), shows an error and runs nothing. `command` has to be a list of strings whose first is not empty, and only your own settings file can give it; a `command` that is not, is not ignored but refused with "keeper command in settings is invalid", and nothing is started. After a start, `Enter` on the lighthouse refuses to start it again for 10 seconds, saying how long is left, so a held key starts one process. With a `command` ccworld does none of its launch work: no settings file, no hooks, no `--session-id`, no instructions, and it never reads or changes `.claude/settings.local.json` in `dir`, at the key, at its start or at its quit. `model`, `name`, `args` and `safety` are ignored, because the command owns them. A press with a live keeper from `session_file` only focuses it ([record 0061](docs/decisions/0061-a-keeper-command-is-run-as-written-and-nothing-else-is-done.md)).
 
 ### Limits
 
@@ -173,7 +211,7 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 
 - A target in bypass-permissions mode. Claude Code's documentation says it holds the message for approval and drops it after five minutes by default.
 - A sender in bypass-permissions mode. The documentation says a target that prompts holds its message unless it is set to accept it.
-- Pressing `o` or opening it from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
+- Pressing `o` and then Enter, to open the keeper from the lighthouse with a real Claude Code session. The keys were checked with a stand-in program, and real sessions were started through ccworld's launch code by a small driver program.
 - The size limits above, and the replacement of a `CLAUDE.md` that is only whitespace.
 - A keeper started with safety off.
 - Recording with voice mode in the keeper.
@@ -181,10 +219,10 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 
 ### Known issues
 
-ccworld keeps a record of the keeper's sends (target, message id and time, never the text) in `keeper-sent.jsonl` in its state directory. It does not show that a message was delivered.
+ccworld keeps a record of the keeper's sends (target, the ref that picks one of several sessions of the target's name when the keeper gave one, message id and time, never the text) in `keeper-sent.jsonl` in its state directory. It does not show that a message was delivered.
 
-- A message the target holds is still recorded as sent ([#187](https://github.com/AidenKre/ccworld/issues/187)).
-- A target the keeper wrote as `name [ref]` is recorded in that form, which does not match the session's name ([#188](https://github.com/AidenKre/ccworld/issues/188)).
+- A message the target holds is still recorded as sent: a line means the message was accepted for the target's inbox, not that it arrived ([record 0068](docs/decisions/0068-a-ledger-line-means-the-message-was-accepted-not-delivered.md)).
+- A target the keeper wrote as `name [ref]` is recorded as `name`, with the ref in a key of its own ([record 0069](docs/decisions/0069-a-ledger-line-keeps-a-trailing-ref-apart-from-the-target.md)).
 
 ## Good to know
 
@@ -194,7 +232,9 @@ ccworld keeps a record of the keeper's sends (target, message id and time, never
 
 **Where state lives.** ccworld writes to `~/.local/state/ccworld` (`$CCWORLD_STATE_DIR`, else `$XDG_STATE_HOME/ccworld`): `events/` (the hook lines), `statusline/` (usage snapshots, which `ccworld usage --json` reads without changing), `names.json` (your renames), `setup/` (the copies `ccworld setup --remove` restores from), `tokens/` (your token totals, below) and, for [the keeper](#the-keeper), `keeper-settings.json`, `keeper-run.json`, `ccworld_keeper.tab` and `keeper-sent.jsonl`. Its settings are in `~/.config/ccworld/settings.json` (`$CCWORLD_CONFIG_DIR`, else `$XDG_CONFIG_HOME/ccworld`), with the built-in keeper's files in `keeper/` beside it. Run `ccworld setup --remove` before you delete the state directory. ccworld refuses a state directory that other users can read or write (`chmod 700` it).
 
-**Token totals.** While it runs, ccworld reads Claude Code's transcripts in the background, a few megabytes at a time, and keeps its own totals of the tokens each session used, per hour for the last eight days and per day beyond that, in `tokens/history.json` ([record 0045](docs/decisions/0045-token-totals-live-in-a-history-file-of-ccworlds-own.md)). The first run reads every transcript that still exists; the window opens at once and does not wait for it. Afterwards only new lines are read, including those of sessions that have ended, and a transcript Claude Code later deletes keeps its totals. The file holds numbers, session ids, folder names and the paths of the transcripts it has read, never what was said. With no transcripts and no totals ccworld writes nothing. Nothing shows these totals yet.
+**Token totals.** While it runs, ccworld reads Claude Code's transcripts in the background, a few megabytes at a time, and keeps its own totals of the tokens each session used, per hour for the last eight days and per day beyond that, in `tokens/history.json` ([record 0045](docs/decisions/0045-token-totals-live-in-a-history-file-of-ccworlds-own.md)). The first run reads every transcript that still exists; the window opens at once and does not wait for it. Afterwards only new lines are read, including those of sessions that have ended, and a transcript Claude Code later deletes keeps its totals. The file holds numbers, session ids, folder names and the paths of the transcripts it has read, never what was said. With no transcripts and no totals ccworld writes nothing.
+
+`ccworld tokens --json` prints these totals for another program to read, one line per call ([record 0081](docs/decisions/0081-tokens-json-prints-saved-totals-per-session-over-one-window.md)). Give it exactly one window: `--range STEP`, a step of the token table (`1h` to `24h`, `2d` to `7d`, `2w`, `3w`, `4w`, `2mo`, `3mo`, `6mo`, `12mo` or `all`); `--since S`, optionally with `--until S`, in Unix epoch seconds; or `--plan-window`, the seven days up to the reset of the seven-day plan window saved from the status line. It prints the window it summed (`kind`, `range` for a range, `from` and `until` in epoch seconds; any window but a range starts at the whole hour its start falls in and ends at the end of the hour its end falls in), `age_ms` (how long ago the totals were saved), `complete` (false until the first reading of every transcript has finished), `short` (the window reaches back before the totals begin) and `sessions`, most output first: each with `id`, `name`, `folder`, `keeper`, `input`, `cache_write`, `cache_read`, `output` and `subagent_output`. A subagent's tokens are already inside its session's four totals; `subagent_output` is the part of `output` subagents wrote. Then `cold` and `judged` (requests found cold, and those that could be judged, as the table's cold share counts them), `requests` (replies counted, each once), `compactions` (each compaction once, from the transcript's `compact_boundary` mark), and `models`: the four kinds by the model the transcript names, which add up to the session's four totals; what was counted before ccworld kept models, or names no model, is under `unknown`, and requests and compactions are counted only from that version on ([record 0082](docs/decisions/0082-the-history-keeps-requests-compactions-and-models-beside-its-tallies.md)). It never prints a path or anything that was said, writes nothing and reads no transcript, so the totals are only as fresh as the last save: they are updated only while ccworld runs or when [the keeper](#the-keeper) is prompted. A window that starts more than eight days back, where the totals are kept per day, is refused with one line on standard error and exit status 1, as are a window that ends before it starts and `--plan-window` when no seven-day window is saved; `--range` reaches the older totals. With no totals saved it prints `{}` and one line on standard error, and a state directory other users can read is refused the same way.
 
 **Environment variables.** ccworld reads these and nothing else from its environment:
 
@@ -223,8 +263,7 @@ or run `reset`.
 
 - kitty, on macOS or Linux. ccworld finds kitty through its remote-control socket, so a session inside tmux or screen cannot be switched to.
 - Claude Code, with the hooks from `ccworld setup`.
-- A window of at least 136 x 40 cells. Below that ccworld shows a message instead of the harbour.
-- Two picture modes, chosen at start. The fine mode needs 272 x 80 cells and a kitty that supports text sizing (OSC 66; ccworld probes for it at start and checks no version). It draws labels at twice the size. Otherwise ccworld runs in the coarse mode at 136 x 40 cells, with the same picture and plain labels.
+- A window of at least 136 x 40 cells; the harbour fills it at any larger size, so a bigger window or a smaller font shows more sea round the same island and ships. It follows a resize on the next tick, and a resize puts every ship in its place at once instead of sailing it there. In a bigger window the working ships lie farther out in the extra water, while the stopped ones stay beside the island. Past 540 x 160 cells the snow, the alarm beam and the aurora stop growing with the window and the far swell thins, so output stays under 100 KB a frame up to 4000 x 1000 cells, the largest window supported. Below that size ccworld shows a message instead of the harbour.
 
 ## How it works
 

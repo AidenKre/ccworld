@@ -60,6 +60,26 @@ impl Sprite {
         &self.px
     }
 
+    /// The smallest box holding every painted pixel, as inclusive (left, top, right, bottom);
+    /// `None` when nothing is painted.
+    pub fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        self.bounds_in((0, self.w - 1))
+    }
+
+    /// The smallest box holding every painted pixel in the columns `columns.0` to `columns.1`,
+    /// both included, as (left, top, right, bottom); `None` when none of them is painted.
+    pub fn bounds_in(&self, columns: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+        let (c0, c1) = (columns.0.max(0), columns.1.min(self.w - 1));
+        let mut seen = (0..self.h)
+            .flat_map(|y| (c0..=c1).map(move |x| (x, y)))
+            .filter(|&(x, y)| self.get(x, y).is_some());
+        let first = seen.next()?;
+        Some(seen.fold(
+            (first.0, first.1, first.0, first.1),
+            |(x0, y0, x1, y1), (x, y)| (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
+        ))
+    }
+
     /// Draws a one-pixel line, both ends included, with the pixels `fixed::line_points`
     /// would give. Only the part inside the sprite is walked, so far-off ends cost nothing.
     pub fn line(&mut self, p0: (i32, i32), p1: (i32, i32), colour: Rgb) {
@@ -187,6 +207,40 @@ mod tests {
 
     fn count(s: &Sprite) -> usize {
         s.pixels().iter().flatten().count()
+    }
+
+    #[test]
+    fn the_painted_bounds_are_the_box_of_the_painted_pixels_only() {
+        let mut s = Sprite::new(10, 8);
+        assert_eq!(s.bounds(), None);
+        s.put(4, 3, RED);
+        assert_eq!(s.bounds(), Some((4, 3, 4, 3)));
+        s.put(2, 6, RED);
+        s.put(7, 1, BLACK);
+        assert_eq!(s.bounds(), Some((2, 1, 7, 6)));
+        // Turned round, the box is the mirror image of the same pixels.
+        assert_eq!(s.flip_h().bounds(), Some((2, 1, 7, 6)));
+        let mut lop = Sprite::new(10, 8);
+        lop.put(1, 0, RED);
+        lop.put(3, 5, RED);
+        assert_eq!(lop.bounds(), Some((1, 0, 3, 5)));
+        assert_eq!(lop.flip_h().bounds(), Some((6, 0, 8, 5)));
+    }
+
+    #[test]
+    fn the_bounds_in_columns_leave_out_the_pixels_of_other_columns() {
+        let mut s = Sprite::new(10, 8);
+        assert_eq!(s.bounds_in((0, 9)), None);
+        s.put(2, 6, RED);
+        s.put(4, 3, RED);
+        s.put(8, 0, BLACK);
+        assert_eq!(s.bounds_in((0, 9)), s.bounds());
+        assert_eq!(s.bounds_in((2, 4)), Some((2, 3, 4, 6)));
+        assert_eq!(s.bounds_in((3, 7)), Some((4, 3, 4, 3)));
+        assert_eq!(s.bounds_in((5, 7)), None);
+        // Columns outside the sprite are ignored and a backwards range holds nothing.
+        assert_eq!(s.bounds_in((-5, 20)), s.bounds());
+        assert_eq!(s.bounds_in((4, 2)), None);
     }
 
     #[test]

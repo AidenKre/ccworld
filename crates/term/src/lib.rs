@@ -125,6 +125,15 @@ pub struct Notification {
     pub body: String,
 }
 
+/// What one `Terminal::present` wrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PresentStats {
+    /// Bytes sent to the terminal; 0 when the frame matched the one on screen.
+    pub bytes: u64,
+    /// Cells the diff drew again.
+    pub cells: u64,
+}
+
 /// The terminal as the app sees it. One adapter implements it for the real terminal; tests
 /// implement it with a fake.
 pub trait Terminal {
@@ -140,6 +149,11 @@ pub trait Terminal {
 
     /// Shows `frame`, writing only what differs from the frame shown last.
     fn present(&mut self, frame: &Frame) -> io::Result<()>;
+
+    /// What the last `present` wrote. A terminal that does not count says nothing was written.
+    fn last_present(&self) -> PresentStats {
+        PresentStats::default()
+    }
 
     /// Sends a desktop notification. An id that is empty or holds a character outside
     /// `[A-Za-z0-9_-]` is rejected with `io::ErrorKind::InvalidInput` and nothing is sent; the
@@ -201,7 +215,9 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
     let (tx, incoming) = std::sync::mpsc::channel();
     let bytes = tx.clone();
     tty::spawn_reader(io::stdin(), move |b| {
-        bytes.send(kitty::Incoming::Bytes(b)).is_ok()
+        bytes
+            .send(kitty::Incoming::Bytes(b, std::time::Instant::now()))
+            .is_ok()
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
     let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;
@@ -212,7 +228,7 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Caps, Cell, Frame, Input, Notification, Terminal};
+    use super::{Caps, Cell, Frame, Input, Notification, PresentStats, Terminal};
     use std::io;
     use std::time::Duration;
 
@@ -260,6 +276,7 @@ mod tests {
         assert!(t.caps().text_scale);
         assert_eq!(t.remote_status(), None);
         assert_eq!(t.signalled(), None);
+        assert_eq!(t.last_present(), PresentStats::default());
         t.present(&Frame::new(2, 1, Cell::Covered)).unwrap();
         let (id, title, body) = (String::new(), String::new(), String::new());
         t.notify(&Notification { id, title, body }).unwrap();

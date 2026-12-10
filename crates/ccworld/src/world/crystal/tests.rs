@@ -144,3 +144,37 @@ fn a_shape_moved_is_the_shape_made_there() {
     let here = Shape::around(&s, (0, 0), 2).unwrap();
     assert_eq!(here.moved((7, -3)), Shape::around(&s, (7, -3), 2).unwrap());
 }
+
+#[test]
+fn the_reach_is_the_box_of_every_pixel_a_full_crystal_paints() {
+    let view = View::new(1);
+    let s = ship(Rig::Brig);
+    let shape = Shape::around(&s, (0, 0), 1).unwrap();
+    let mut blank = Canvas::new(80, 60);
+    blank.rect((0, 0), (79, 59), Rgb::new(10, 20, 40), 256);
+    let mut grown = blank.clone();
+    paint_crystal(&mut grown, &view, &shape, (20, 10), FULL, (5, 0));
+    let w = usize::try_from(blank.width()).unwrap_or(1);
+    let mut inked = (0..blank.pixels().len())
+        .filter(|&i| blank.pixels()[i] != grown.pixels()[i])
+        .map(|i| {
+            (
+                i32::try_from(i % w).unwrap_or(0),
+                i32::try_from(i / w).unwrap_or(0),
+            )
+        });
+    let first = inked.next().unwrap();
+    let (x0, y0, x1, y1) = inked.fold((first.0, first.1, first.0, first.1), |b, (x, y)| {
+        (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y))
+    });
+    let reach = shape.reach((20, 10));
+    assert_eq!((reach.x0, reach.y0, reach.x1, reach.y1), (x0, y0, x1, y1));
+    assert_eq!(
+        shape.reach((0, 0)),
+        Shape::around(&s, (0, 0), 1).unwrap().reach((0, 0))
+    );
+    assert_eq!(
+        shape.reach((7, -3)),
+        Shape::around(&s, (7, -3), 1).unwrap().reach((0, 0))
+    );
+}

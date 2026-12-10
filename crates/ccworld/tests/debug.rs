@@ -240,7 +240,16 @@ fn run_takes_the_flag_too_and_the_variable_asks_for_a_log_without_it() {
         let done = run(&home, &extra, &args, None).unwrap();
         assert_eq!(done.code, 0, "{tag}: {}", done.stderr);
         let lines = log_lines(&home.debug_dir()).unwrap();
-        assert_eq!(lines.len(), 2, "{tag}: {lines:?}");
+        // At trace the quit key itself is a line, between startup and quit.
+        let key =
+            r#""level":"trace","area":"keys","event":"key","fields":{"key":"q","mode":"fleet"}"#;
+        let want = if tag == "trace" { 3 } else { 2 };
+        assert_eq!(lines.len(), want, "{tag}: {lines:?}");
+        assert_eq!(
+            lines.iter().any(|l| l.contains(key)),
+            tag == "trace",
+            "{tag}"
+        );
         let level = if tag == "trace" {
             r#""level":"trace""#
         } else {

@@ -1,6 +1,7 @@
 //! The world's fixed geography and the camera in fixed point: which world point is land, and
-//! the world to screen transform at both pixel sizes, so every art layer places things the
-//! same way. One-pixel differences from the float art are accepted (ADR 0003).
+//! the world to screen transform at both pixel sizes and at the size of a window, so every art
+//! layer places things the same way. One-pixel differences from the float art are accepted (ADR
+//! 0003).
 //!
 //! Must not know: sessions, files, cells, painting.
 
@@ -105,7 +106,13 @@ pub struct View {
     pub hz: i32,
     /// The last sea row.
     pub bottom: i32,
+    /// The picture row of the island's anchor point, where `to_screen` puts world y = `CY`.
+    pub anchor_y: i32,
 }
+
+/// The longest a shaft reaches, in pixels: 0.4 of the width of a picture of the full-density
+/// area (540 cells, 1080 pixels across; record 0063).
+pub const BEAM_REACH_MAX: i32 = 432;
 
 impl View {
     /// The view for pixel multiplier `k`, clamped to 1..=2.
@@ -118,13 +125,31 @@ impl View {
             h: 160 * k,
             hz: 26 * k,
             bottom: 160 * k - 12 * k,
+            anchor_y: 86 * k,
+        }
+    }
+
+    /// The view of a window of `cols` x `rows` cells at one pixel per eighth of a cell: the
+    /// picture is the whole window, `2 * cols` x `4 * rows` pixels, and the island keeps the
+    /// size it has at 136 x 40 cells, so a bigger window shows more sea round it.
+    pub fn sized(cols: u16, rows: u16) -> View {
+        let (w, h) = (2 * i32::from(cols), 4 * i32::from(rows));
+        let (hz, bottom) = (26, h - 12);
+        View {
+            k: 1,
+            s: 133,
+            w,
+            h,
+            hz,
+            bottom,
+            anchor_y: hz + (bottom - hz) * 60 / 122,
         }
     }
 
     /// The screen pixel a world point lands on.
     pub fn to_screen(&self, wx: Fx, wy: Fx) -> (i32, i32) {
         let x = fx(self.w / 2) + mul(wx - CX, self.s);
-        let y = fx(86 * self.k) + mul(wy - CY, self.s);
+        let y = fx(self.anchor_y) + mul(wy - CY, self.s);
         (round(x), round(y))
     }
 
@@ -133,11 +158,18 @@ impl View {
         round(mul(v, self.s)).max(lo)
     }
 
+    /// How far a lighthouse shaft reaches, in pixels: 0.4 of the width, and at most
+    /// `BEAM_REACH_MAX`. Each turn of the beam rewrites the cells of both shafts, so a shaft
+    /// that grew with the window would grow the bytes of a frame with its square.
+    pub fn beam_reach(&self) -> i32 {
+        (self.w * 2 / 5).min(BEAM_REACH_MAX)
+    }
+
     /// The world point at the centre of a screen pixel's top-left corner.
     pub fn to_world(&self, x: i32, y: i32) -> (Fx, Fx) {
         (
             CX + div(fx(x - self.w / 2), self.s),
-            CY + div(fx(y - 86 * self.k), self.s),
+            CY + div(fx(y - self.anchor_y), self.s),
         )
     }
 
