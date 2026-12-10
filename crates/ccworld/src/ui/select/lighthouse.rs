@@ -4,7 +4,7 @@
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
 
-use super::grid::nearest_at;
+use super::grid::nearest;
 use super::{Dir, Selection};
 use crate::model::types::{Activity, FleetView};
 
@@ -39,19 +39,20 @@ impl Selection {
     /// does.
     pub fn toggle_lighthouse(&mut self) {
         self.lamp = !self.lamp;
-        self.goal = None;
+        self.trail.clear();
     }
 
-    /// Forgets the column `j` and `k` aim for, as any key but those two does.
-    pub fn forget_column(&mut self) {
-        self.goal = None;
+    /// Ends the run of walk keys, so the next one moves on instead of going back: what any key
+    /// but a walk key does.
+    pub fn forget_run(&mut self) {
+        self.trail.clear();
     }
 
     /// Selects the ship `id`.
     pub(super) fn pick(&mut self, id: &str) {
         self.id = Some(id.to_owned());
         self.lamp = false;
-        self.goal = None;
+        self.trail.clear();
     }
 
     /// One walk key over `ships`. From a selected lighthouse the key only goes back to the ship
@@ -85,20 +86,22 @@ impl Selection {
             return;
         };
         // The owner's rule (docs/decisions/0064): leaving the lighthouse is a step of its own.
-        // The lighthouse never holds a column to aim for, so there is none to forget.
+        // Toggling the lighthouse ended the run, so there is none to go back along.
         if from_lamp {
             return;
         }
-        let vertical = matches!(dir, Dir::Up | Dir::Down);
-        let goal = if vertical {
-            self.goal.unwrap_or(points[from].0)
-        } else {
-            points[from].0
-        };
-        if let Some(to) = nearest_at(from, dir, &points, goal) {
-            self.pick(&ships[to].0);
+        if let Some((left, came)) = self.trail.pop() {
+            if came == dir.opposite() && ships.iter().any(|s| s.0 == left) {
+                self.id = Some(left);
+                return;
+            }
+            self.trail.push((left, came));
         }
-        // After the move, which clears it: a run of `j` and `k` keeps aiming for its first column.
-        self.goal = vertical.then_some(goal);
+        if let Some(to) = nearest(from, dir, &points) {
+            let mut trail = std::mem::take(&mut self.trail);
+            trail.extend(self.id.clone().map(|id| (id, dir)));
+            self.pick(&ships[to].0);
+            self.trail = trail;
+        }
     }
 }

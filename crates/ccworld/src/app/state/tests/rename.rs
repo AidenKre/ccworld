@@ -58,12 +58,13 @@ fn escape_closes_the_editor_and_writes_nothing() {
     assert_eq!(app.rename, None);
     assert!(!path.exists());
     assert_eq!(ship_name(&app, "b"), "b");
-    // `a` is the ship of the row between the two, and the walk never stops on the lighthouse.
+    // `c` lies straight below `b`, past the lighthouse, which is no stop of the walk; `a`, far
+    // to the east, is passed over though its row lies between them.
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert!(!app.selection.on_lighthouse());
-    assert_eq!(app.selection.get(), Some("a"));
-    press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("c"));
+    press(&mut app, &mut term, &[Key::Char('k')]);
+    assert_eq!(app.selection.get(), Some("b"));
 }
 
 #[test]

@@ -23,6 +23,29 @@ pub enum Dir {
     Right,
 }
 
+impl Dir {
+    /// The way back.
+    #[must_use]
+    pub fn opposite(self) -> Dir {
+        match self {
+            Dir::Left => Dir::Right,
+            Dir::Down => Dir::Up,
+            Dir::Up => Dir::Down,
+            Dir::Right => Dir::Left,
+        }
+    }
+
+    /// One step this way on the picture, as (x, y).
+    fn unit(self) -> (i64, i64) {
+        match self {
+            Dir::Left => (-1, 0),
+            Dir::Down => (0, 1),
+            Dir::Up => (0, -1),
+            Dir::Right => (1, 0),
+        }
+    }
+}
+
 /// Indices into `view.ships` of the ships needing attention, in visiting order: blocked, then
 /// errored, then done, each longest waiting first. Limited ships are not attention cases.
 pub fn attention_queue(view: &FleetView) -> Vec<usize> {
@@ -36,9 +59,9 @@ pub struct Selection {
     id: Option<String>,
     /// The lighthouse is selected instead; `id` keeps the ship to go back to.
     lamp: bool,
-    /// The column a run of `j` and `k` aims for: where the run began. Any other change of the
-    /// selection clears it.
-    goal: Option<i32>,
+    /// The run of walk keys so far: each ship it left, with the key that left it. The opposite
+    /// key goes back to the last of them. Any other change of the selection clears it.
+    trail: Vec<(String, Dir)>,
 }
 
 impl Selection {
@@ -63,21 +86,23 @@ impl Selection {
             .copied()
             .or(if view.ships.is_empty() { None } else { Some(0) });
         self.id = pick.map(|i| view.ships[i].id.clone());
-        self.goal = None;
+        self.trail.clear();
     }
 
     /// Follows a session whose process took the new id `to` in place of `from`.
     pub fn follow(&mut self, from: &str, to: &str) {
         if self.id.as_deref() == Some(from) {
             self.id = Some(to.to_owned());
-            self.goal = None;
+            self.trail.clear();
         }
     }
 
-    /// Moves over the grid of ships; `ships` holds (id, x, row y) in picture pixels. A
-    /// selected ship that is not among them is `unberthed`, with the spot it is taken to
-    /// stand on: the walk starts there. The lighthouse is no cell: a selected one is left for
-    /// the ship that was selected, and the move starts from it.
+    /// Moves to the ship `dir` points at (`grid::nearest`), or, straight after a walk key the
+    /// other way, back to the ship that key left; `ships` holds (id, x, y) of each ship where it
+    /// is drawn, in picture pixels. A selected ship that is not among them is `unberthed`,
+    /// with the spot it is taken to stand on: the walk starts there. The lighthouse is no stop
+    /// of the walk: a selected one is left for the ship that was selected, and the move starts
+    /// from it.
     pub fn step_dir(
         &mut self,
         dir: Dir,
@@ -108,7 +133,7 @@ impl Selection {
             self.pick(&view.ships[i].id);
         } else {
             self.lamp = true;
-            self.goal = None;
+            self.trail.clear();
         }
     }
 }
@@ -222,65 +247,95 @@ mod tests {
     }
 
     #[test]
-    fn nearest_left_and_right_never_leave_the_row() {
-        let pts = [(0, 0), (15, 1), (6, 8)];
-        assert_eq!(nearest(0, Dir::Right, &pts), None);
-        // A nearer ship on another row does not draw the key off this one.
-        let pts = [(0, 0), (20, 0), (6, 6)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+    fn nearest_never_goes_round_from_an_edge() {
+        assert_eq!(nearest(5, Dir::Right, &GRID), None);
+        assert_eq!(nearest(3, Dir::Left, &GRID), None);
+        assert_eq!(nearest(1, Dir::Up, &GRID), None);
+        assert_eq!(nearest(7, Dir::Down, &GRID), None);
     }
 
     #[test]
-    fn nearest_ties_go_west_and_then_to_the_lower_index() {
-        let pts = [(10, 0), (15, 5), (5, 5)];
+    fn nearest_takes_the_ship_straight_below_over_a_nearer_row_off_to_the_side() {
+        // A working ship with one straight below it, and a ship of the row between them far
+        // off to the side: the picture's nearest ship down, not the next row's.
+        let pts = [(0, 0), (60, 30), (0, 56)];
         assert_eq!(nearest(0, Dir::Down, &pts), Some(2));
-        let pts = [(0, 0), (10, 5), (10, 5)];
-        assert_eq!(nearest(0, Dir::Down, &pts), Some(1));
+        assert_eq!(nearest(2, Dir::Up, &pts), Some(0));
     }
 
     #[test]
-    fn nearest_wraps_from_each_edge_to_the_same_row_or_column() {
-        assert_eq!(nearest(5, Dir::Right, &GRID), Some(3));
-        assert_eq!(nearest(3, Dir::Left, &GRID), Some(5));
-        assert_eq!(nearest(1, Dir::Up, &GRID), Some(7));
-        assert_eq!(nearest(7, Dir::Down, &GRID), Some(1));
+    fn nearest_does_not_stay_on_a_row_when_a_ship_lies_nearer_that_way() {
+        let pts = [(0, 0), (200, 0), (40, 6)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
     }
 
     #[test]
-    fn nearest_wrap_prefers_the_same_row_over_the_nearer_far_ship() {
-        let pts = [(290, 30), (-61, 30), (-62, 150)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
-        // Down from the last row goes round to the first, whatever its column.
-        let pts = [(30, 290), (150, -62), (30, -61)];
+    fn nearest_measures_the_way_along_plus_the_way_across() {
+        // Straight on at 67 beats 45 on and 28 across (73), though that one is nearer as the
+        // crow flies; 45 on and 20 across (65) beats both.
+        assert_eq!(
+            nearest(0, Dir::Left, &[(0, 0), (-67, 0), (-45, 28)]),
+            Some(1)
+        );
+        assert_eq!(
+            nearest(0, Dir::Left, &[(0, 0), (-67, 0), (-45, 20)]),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn nearest_goes_further_off_the_line_only_when_nothing_lies_within_45_degrees() {
+        // 10 up and 100 across is the only ship up: it is taken.
+        assert_eq!(nearest(0, Dir::Up, &[(0, 0), (100, -10)]), Some(1));
+        // A ship within 45 degrees wins however far it is.
+        let pts = [(0, 0), (100, -10), (30, -400)];
+        assert_eq!(nearest(0, Dir::Up, &pts), Some(2));
+        // Exactly 45 degrees is within, so it beats a ship further off the line.
+        assert_eq!(nearest(0, Dir::Up, &[(0, 0), (50, -50), (60, -5)]), Some(1));
+        let pts = [(0, 0), (11, -10), (0, -40)];
+        assert_eq!(nearest(0, Dir::Up, &pts), Some(2));
+    }
+
+    #[test]
+    fn nearest_ties_go_to_the_ship_less_off_the_line_then_by_index() {
+        // Both 20 along and across together; the one less across wins.
+        assert_eq!(nearest(0, Dir::Down, &[(0, 0), (8, 12), (2, 18)]), Some(2));
+        let pts = [(10, 0), (5, 5), (15, 5)];
         assert_eq!(nearest(0, Dir::Down, &pts), Some(1));
+        assert_eq!(nearest(0, Dir::Down, &[(0, 0), (5, 5), (5, 5)]), Some(1));
+        assert_eq!(nearest(0, Dir::Up, &[(0, 9), (5, 4), (5, 4)]), Some(2));
     }
 
     #[test]
     fn nearest_walks_ships_on_one_spot_in_index_order() {
         let pts = [(5, 5); 3];
-        for (from, right, left) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
-            assert_eq!(nearest(from, Dir::Right, &pts), Some(right), "{from}");
-            assert_eq!(nearest(from, Dir::Left, &pts), Some(left), "{from}");
+        for (from, right, left) in [
+            (0, Some(1), None),
+            (1, Some(2), Some(0)),
+            (2, None, Some(1)),
+        ] {
+            assert_eq!(nearest(from, Dir::Right, &pts), right, "{from}");
+            assert_eq!(nearest(from, Dir::Down, &pts), right, "{from}");
+            assert_eq!(nearest(from, Dir::Left, &pts), left, "{from}");
+            assert_eq!(nearest(from, Dir::Up, &pts), left, "{from}");
         }
     }
 
     #[test]
-    fn nearest_wrap_takes_the_far_end_of_a_shared_row() {
-        let pts = [(100, 0), (-50, 0), (-80, 0)];
+    fn same_column_is_not_right() {
+        let pts = [(5, 0), (5, 10)];
+        assert_eq!(nearest(0, Dir::Right, &pts), None);
+        let pts = [(5, 0), (5, 10), (6, 90)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
     }
 
     #[test]
-    fn nearest_takes_a_row_to_be_one_y_exactly() {
-        let pts = [(100, 0), (-50, 0), (-80, 1)];
-        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
-        assert_eq!(nearest(2, Dir::Right, &pts), None);
-    }
-
-    #[test]
-    fn nearest_wrap_breaks_a_full_tie_off_the_line_by_the_lower_index() {
-        let pts = [(-50, 10), (100, 10), (-50, 10)];
-        assert_eq!(nearest(1, Dir::Right, &pts), Some(0));
+    fn nearest_walks_a_column_with_up_and_down_alone() {
+        let pts = [(5, 0), (5, 10), (5, 20)];
+        assert_eq!(nearest(0, Dir::Right, &pts), None);
+        assert_eq!(nearest(1, Dir::Down, &pts), Some(2));
+        assert_eq!(nearest(2, Dir::Down, &pts), None);
+        assert_eq!(nearest(1, Dir::Up, &pts), Some(0));
     }
 
     #[test]
@@ -290,20 +345,11 @@ mod tests {
     }
 
     #[test]
-    fn same_column_is_not_right() {
-        let pts = [(5, 0), (5, 10)];
-        assert_eq!(nearest(0, Dir::Right, &pts), None);
-        let pts = [(5, 0), (5, 10), (6, 90)];
-        assert_eq!(nearest(0, Dir::Right, &pts), None);
-    }
-
-    #[test]
-    fn nearest_walks_a_column_with_up_and_down_alone() {
-        let pts = [(5, 0), (5, 10), (5, 20)];
-        assert_eq!(nearest(0, Dir::Right, &pts), None);
-        assert_eq!(nearest(1, Dir::Down, &pts), Some(2));
-        assert_eq!(nearest(2, Dir::Down, &pts), Some(0));
-        assert_eq!(nearest(1, Dir::Up, &pts), Some(0));
+    fn opposite_turns_each_way_round() {
+        for (dir, back) in [(Dir::Left, Dir::Right), (Dir::Up, Dir::Down)] {
+            assert_eq!(dir.opposite(), back);
+            assert_eq!(back.opposite(), dir);
+        }
     }
 
     #[test]
@@ -389,7 +435,7 @@ mod tests {
         s.step_dir(Dir::Right, &ships, None);
         assert_eq!(s.get(), Some("s5"));
         s.step_dir(Dir::Right, &ships, None);
-        assert_eq!(s.get(), Some("s3"));
+        assert_eq!(s.get(), Some("s5"), "the walk does not go round");
     }
 
     #[test]
@@ -404,7 +450,7 @@ mod tests {
             (Dir::Left, "a"),
             (Dir::Right, "b"),
             (Dir::Down, "c"),
-            (Dir::Up, "c"),
+            (Dir::Up, "g"),
         ] {
             let mut s = sel("g");
             s.step_dir(dir, &ships, Some(&ghost));

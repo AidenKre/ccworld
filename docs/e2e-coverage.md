@@ -16,13 +16,13 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
 | Fleet keys | h j k l and the arrows name four directions | R40 | src/app/state/tests.rs::map_keys_and_arrows_name_the_four_directions | unit |
-| Fleet keys | j/k/h/l move over the grid of drawn ships | R40 | src/app/state/tests.rs::j_k_and_arrows_move_by_drawn_position | unit |
-| Fleet keys | h l along the row, j k to the next row, nearest column and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_left_and_right_never_leave_the_row, nearest_ties_go_west_and_then_to_the_lower_index; src/ui/select/grid/tests.rs::h_and_l_go_round_the_row_and_undo_each_other, j_and_k_go_to_the_next_row_and_the_nearest_column, every_ship_is_reachable_from_every_start_the_lighthouse_included | unit |
-| Fleet keys | wrapping at each edge | R40 | src/ui/select.rs::nearest_wraps_from_each_edge_to_the_same_row_or_column | unit |
+| Fleet keys | j/k/h/l move to the nearest ship drawn that way | R40 | src/app/state/tests.rs::j_k_and_arrows_move_by_drawn_position | unit |
+| Fleet keys | the nearest ship that way, within 45 degrees first, and ties | R40 | src/ui/select.rs::nearest_from_centre_in_each_direction, nearest_measures_the_way_along_plus_the_way_across, nearest_ties_go_to_the_ship_less_off_the_line_then_by_index; src/ui/select/grid/tests.rs::every_key_goes_the_way_it_points_or_nowhere_and_never_round, a_key_takes_the_nearest_ship_that_lies_more_that_way_than_sideways, every_ship_is_reachable_from_every_start_the_lighthouse_included | unit |
+| Fleet keys | no going round at an edge; the opposite key goes back | R40 | src/ui/select.rs::nearest_never_goes_round_from_an_edge; src/ui/select/grid/tests.rs::the_opposite_key_goes_back_to_the_ship_the_last_key_left | unit |
 | Fleet keys | one ship only: a key changes nothing | R40 | src/ui/select.rs::nearest_single_point_or_bad_index_is_none | unit |
 | Fleet keys | empty fleet: keys do nothing, panel says so | R40 | src/ui/select.rs::ensure_falls_back_to_first_then_clears; src/ui/hud/tests.rs::no_selection_shows_the_empty_fleet_text | unit |
 | Fleet keys | selection moves when its ship vanishes | R40 | src/ui/select.rs::ensure_moves_to_queue_head_when_id_vanished | unit |
-| Fleet keys | the arrows walk as h j k l, and each direction key goes to a named ship, wrapping | R40 | tests/scenarios/keys.rs::the_arrows_walk_as_h_j_k_and_l_do, each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps | scenario |
+| Fleet keys | the arrows walk as h j k l, and each direction key goes to a named ship, never round | R40 | tests/scenarios/keys.rs::the_arrows_walk_as_h_j_k_and_l_do, each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_never_round | scenario |
 | Fleet keys | one ship or none: direction keys change nothing | R40 | tests/scenarios/keys.rs::with_one_ship_every_direction_key_keeps_it_selected, with_no_ship_the_arrows_do_nothing | scenario |
 | Fleet keys | arrow keys through a real terminal | R40 | scripts/e2e_pty_cases.py::case_arrows (CSI and SS3 forms follow the h j k l walk of four sessions); scripts/e2e-pty.py::case_navigation | pty |
 | Fleet keys | Tab walks the attention queue (Blocked, Error, Done, oldest first) | R41 | src/app/state/tests.rs::tab_and_back_tab_walk_the_attention_queue; src/ui/select.rs::queue_orders_blocked_error_done_oldest_first | unit |

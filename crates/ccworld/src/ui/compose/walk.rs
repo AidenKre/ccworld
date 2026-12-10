@@ -1,4 +1,5 @@
-//! The cells the walk keys move over, as one frame shows them: each ship by the slot it holds.
+//! Where the walk keys start from a selected ship that one frame does not show: the ships it
+//! shows are walked from where they are drawn, so only this one needs a spot made up.
 //!
 //! Must not know: files, terminal bytes, which key goes where.
 
@@ -7,44 +8,31 @@ use crate::ui::ships::{Placed, area_for};
 use crate::world::geo::View;
 use crate::world::layout::{Area, Layout};
 
-/// A ship's id with the x and row y of its cell, in picture pixels.
-type Cell = (String, i32, i32);
+/// A ship's id with an x and y in picture pixels.
+type Spot = (String, i32, i32);
 
-/// The cells of the `placed` ships that are `seen` in picture `pic`, and the cell of the
-/// `selected` ship when it is not one of them: the slot it holds, else the last of its zone.
-pub(super) fn cells(
+/// The spot of the `selected` ship when `shown` (the ships the frame draws) does not hold it:
+/// where the slot it holds lies in picture `pic`, else where the last slot of its zone in
+/// `layout` does.
+/// `None` when nothing is selected, the selected ship is shown, or it is no ship of `view`.
+pub(super) fn unshown(
     view: &FleetView,
     selected: Option<&str>,
     placed: &[Placed],
-    seen: &[bool],
-    pic: &View,
-    layout: &Layout,
-) -> (Vec<Cell>, Option<Cell>) {
-    let id_of = |p: &Placed| view.ships[p.ship_idx].id.as_str();
-    let cell = |id: &str, (wx, wy)| {
-        let (x, y) = pic.to_screen(wx, wy);
-        (id.to_owned(), x, y)
-    };
-    let shown: Vec<Cell> = placed
-        .iter()
-        .zip(seen)
-        .filter(|(_, seen)| **seen)
-        .map(|(p, _)| cell(id_of(p), p.berth))
-        .collect();
-    let unshown = selected
-        .filter(|id| !shown.iter().any(|c| c.0 == *id))
-        .and_then(|id| {
-            let ship = view.ships.iter().find(|s| s.id == id)?;
-            let held = placed.iter().find(|p| id_of(p) == id);
-            let berth = held.map_or_else(
-                || {
-                    let zone = ship.activity.zone().map_or(Area::Anchorage, area_for);
-                    let last = layout.last_slot(zone);
-                    (last.x, last.row)
-                },
-                |p| p.berth,
-            );
-            Some(cell(id, berth))
-        });
-    (shown, unshown)
+    shown: &[Spot],
+    (pic, layout): (&View, &Layout),
+) -> Option<Spot> {
+    let id = selected.filter(|id| !shown.iter().any(|c| c.0 == *id))?;
+    let ship = view.ships.iter().find(|s| s.id == id)?;
+    let held = placed.iter().find(|p| view.ships[p.ship_idx].id == id);
+    let (wx, wy) = held.map_or_else(
+        || {
+            let zone = ship.activity.zone().map_or(Area::Anchorage, area_for);
+            let last = layout.last_slot(zone);
+            (last.x, last.y)
+        },
+        |p| p.berth,
+    );
+    let (x, y) = pic.to_screen(wx, wy);
+    Some((id.to_owned(), x, y))
 }

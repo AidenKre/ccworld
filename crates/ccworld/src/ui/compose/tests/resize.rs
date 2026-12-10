@@ -1,5 +1,5 @@
 //! Tests for a window resized under a fleet: the dories and the spotlight follow the snapped
-//! ships, and the walk keys still see the working ships of a row as one line.
+//! ships, and the walk keys see the working ships where the bigger window draws them.
 
 use super::sailing::{sailed, warm_harbour};
 use super::*;
@@ -85,7 +85,7 @@ fn the_spotlight_rests_on_the_blocked_ship_in_the_frame_after_a_resize() {
 }
 
 #[test]
-fn the_walk_sees_the_north_working_ships_as_one_row_in_a_spread_window() {
+fn the_walk_sees_the_working_ships_where_a_spread_window_draws_them() {
     let v = crowd();
     let mut c = warmed(&v);
     c.compose(&input(&v, None), 136, 40);
@@ -99,25 +99,23 @@ fn the_walk_sees_the_north_working_ships_as_one_row_in_a_spread_window() {
     );
     let pic = View::sized(272, 80);
     let row = |i: usize| pic.to_screen(0, fx(ROWS[i])).1;
-    let cells: Vec<(i32, i32)> = c.berths().iter().map(|b| (b.1, b.2)).collect();
-    let name = |id: &str| c.berths().iter().position(|b| b.0 == id).expect(id);
-    // w5 and w6 hold the north row of the fishing grounds, w1 and w3 the row below it.
-    let (north, below) = (name("w5"), name("w3"));
-    assert_eq!(cells[north].1, row(0));
-    assert_eq!(cells[name("w6")].1, row(0));
-    assert_eq!(cells[below].1, row(1));
-    let next = nearest(north, Dir::Down, &cells).expect("a row below");
+    let spots: Vec<(i32, i32)> = c.positions().iter().map(|p| (p.1, p.2)).collect();
+    let name = |id: &str| c.positions().iter().position(|p| p.0 == id).expect(id);
+    // w5 and w6 hold the north row of the fishing grounds, w1 and w3 the row below it; a big
+    // window draws both rows higher than the rows of the island they share a number with.
+    let (north, below) = (name("w5"), name("w1"));
+    assert!(spots[north].1 < row(0) - 20, "{:?}", spots[north]);
+    assert!(spots[below].1 < row(1) - 20, "{:?}", spots[below]);
+    assert_eq!(spots[name("w6")].1, spots[north].1);
     assert_eq!(
-        cells[next].1,
-        row(1),
-        "Down from the north row goes to the next row"
+        nearest(north, Dir::Up, &spots),
+        None,
+        "nothing is drawn above"
     );
-    let side = nearest(north, Dir::Right, &cells).expect("the other north ship");
-    assert_eq!(cells[side].1, row(0), "Right stays in the row");
-    // w5 lies at the east edge, so Left goes across the sea to w6 at the west edge.
-    assert_eq!(nearest(north, Dir::Left, &cells), Some(name("w6")));
-    assert!(
-        cells[name("w6")].0 < cells[north].0,
-        "w6 is seen left of w5"
-    );
+    assert_eq!(nearest(north, Dir::Down, &spots), Some(below));
+    // w5 and w6 lie at the east and west edges, and b1 lies between them, lower down but
+    // nearer either way than across the whole sea.
+    let pier = name("b1");
+    assert_eq!(nearest(north, Dir::Left, &spots), Some(pier));
+    assert_eq!(nearest(name("w6"), Dir::Right, &spots), Some(pier));
 }

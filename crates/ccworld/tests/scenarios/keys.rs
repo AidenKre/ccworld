@@ -75,23 +75,24 @@ fn from(name: &str, key: Key) -> &'static str {
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
-    // A key that does nothing, so the column the Down presses of the walk here aimed for is
-    // forgotten and `key` goes by where `name` stands.
+    // A key that does nothing ends the run, so `key` moves on from `name` and does not go back
+    // the way the walk here came.
     w.press(Key::Char('x'));
     w.press(key);
     w.advance(400);
     chosen(&w)
 }
 
-/// R40: each direction key goes to the cell of the grid that way, going round at the edges.
-/// The lighthouse is no cell. `lantern` is alone in the first row, `anchorage` alone in the
-/// second and `harbour` alone in the last; rows are (from, right, left, up, down).
+/// R40: each direction key goes to the nearest ship drawn that way, and does nothing at an
+/// edge (docs/decisions/0095). The lighthouse is no stop. `lantern` lies north of the island,
+/// `anchorage` out east and lower, `harbour` out west and lowest; rows are (from, right, left,
+/// up, down).
 #[test]
-fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
+fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_never_round() {
     let table = [
-        ("lantern", "lantern", "lantern", "harbour", "anchorage"),
-        ("anchorage", "anchorage", "anchorage", "lantern", "harbour"),
-        ("harbour", "harbour", "harbour", "anchorage", "lantern"),
+        ("lantern", "anchorage", "harbour", "lantern", "harbour"),
+        ("anchorage", "anchorage", "lantern", "lantern", "harbour"),
+        ("harbour", "anchorage", "harbour", "lantern", "harbour"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");

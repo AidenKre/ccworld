@@ -138,12 +138,10 @@ pub struct Composer {
     /// Which slot each session holds and when its effects began.
     harbour: Harbour,
     /// (id, x, y) of the spotlight spot of every placed ship in the picture, in picture
-    /// pixels.
+    /// pixels: also where the walk keys see each ship.
     positions: Vec<(String, i32, i32)>,
-    /// (id, x, row y) of each ship of `positions`, by the slot it holds, in picture pixels.
-    berths: Vec<(String, i32, i32)>,
-    /// (id, x, row y) of the selected ship when it is not in the picture: the slot it holds,
-    /// or the last of its zone, from where the walk keys start.
+    /// (id, x, y) of the selected ship when it is not in the picture: the slot it holds, or
+    /// the last of its zone, from where the walk keys start.
     unberthed: Option<(String, i32, i32)>,
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
@@ -192,7 +190,6 @@ impl Composer {
     /// The frame for `input` in a `cols` x `rows` window.
     pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16) -> Frame {
         self.positions.clear();
-        self.berths.clear();
         self.unberthed = None;
         self.lamp = None;
         self.marker = None;
@@ -205,17 +202,11 @@ impl Composer {
     }
 
     /// The spot of each placed ship in the last frame as (id, x, y) in picture pixels; ships
-    /// sailing off, and ships less than half in the picture, are not in it.
+    /// sailing off, and ships less than half in the picture, are not in it. A ship under way is
+    /// where it was drawn, not where it is going. The walk keys move over these.
     #[must_use]
     pub fn positions(&self) -> &[(String, i32, i32)] {
         &self.positions
-    }
-
-    /// (id, x, row y) of every ship drawn in the last frame, in picture pixels, by the slot it
-    /// holds: where it lies, or where it is sailing to. The walk keys move over these.
-    #[must_use]
-    pub fn berths(&self) -> &[(String, i32, i32)] {
-        &self.berths
     }
 
     /// The selected ship of the last frame when it was not in the picture, with the slot it
@@ -330,8 +321,8 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        (self.berths, self.unberthed) =
-            walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
+        let at = (&pic, &self.harbour.layout);
+        self.unberthed = walk::unshown(view, selected, &placed, &self.positions, at);
         let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
         let on_light = (&light, self.light_selected, &lit);
         let marker = if self.light_selected {

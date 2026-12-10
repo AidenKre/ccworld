@@ -54,16 +54,15 @@ const HOLD: u64 = 4;
 pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "grid-walk",
-        title: "The cursor on its grid",
+        title: "The cursor walk",
         what_it_shows: "A full pier and four ships fishing while h, j, k and l are pressed in turn; the key just \
             pressed is named at the top of the screen.",
         check: &[
-            "l and h keep to one row, and l goes round from its east end to its west end",
-            "the corners never go to the lighthouse: it is no stop of the walk",
-            "j and k go one row down or up, to the ship nearest the column the run began in",
-            "k then j, and j then k, always come back to the ship they started on, also when the row above or below has no ship in that column",
-            "three k and then three j visit the same three cells in the reverse order, the going round from the first row to the last included",
-            "from the last row j goes round to the first",
+            "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
+            "the lighthouse is never a stop of the walk",
+            "k then j, j then k, and l, k, j, h each come back to the ship they started on",
+            "a key with no ship that way leaves the selection where it is: nothing goes round from one edge to the other",
+            "three k stop at the top ship, and three j then come back down the same way to the fishing ship",
         ],
         fps: 5,
         scale: 1,
@@ -81,7 +80,7 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
     for step in 0..=KEYS.len() {
         let key = step.checked_sub(1).map(|i| KEYS[i]);
         if let Some((_, dir)) = key {
-            selection.step_dir(dir, composer.berths(), composer.unberthed());
+            selection.step_dir(dir, composer.positions(), composer.unberthed());
         }
         let notices: Vec<String> = key
             .map(|k| format!("pressed {}", k.0))
@@ -119,19 +118,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_story_returns_to_where_each_vertical_run_began() {
+    fn the_story_goes_back_the_way_each_run_came_and_stops_at_the_edges() {
         let mut held = Vec::new();
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
         assert_eq!(held.len(), 68);
         // Before any key, then k and j: up to p1 and back to p2.
         assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
-        // j to the fishing row, k back, l along the row, then k and j: p4 to p1 and back.
+        // j down to a fishing ship, k back, l to p4, then k and j: p4 to p1 and back.
         assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
-        // h goes back along the row; j, j round from the fishing row to the first.
-        assert_eq!(chosen[8..11], ["p2", "w3", "p1"]);
-        // Three k and three j retrace the same three cells, the lighthouse never among them.
-        assert_eq!(chosen[11..], ["w3", "p2", "p1", "p2", "w3", "p1"]);
+        // h goes back to p2, where l came from; j, j to the fishing ship, then nothing below.
+        assert_eq!(chosen[8..11], ["p2", "w3", "w3"]);
+        // Three k stop at p1, three j come back the same way, the lighthouse never among them.
+        assert_eq!(chosen[11..], ["p2", "p1", "p1", "p2", "w3", "w3"]);
         assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }
