@@ -368,7 +368,7 @@ impl Composer {
             .collect();
         shade_text(canvas, &cells, cell, (named, iced));
         self.encoder.encode(canvas, frame, 0, 0);
-        overlay_text(frame, canvas, &cells, 1, 0, 0);
+        overlay_text(frame, canvas, &cells);
     }
 }
 

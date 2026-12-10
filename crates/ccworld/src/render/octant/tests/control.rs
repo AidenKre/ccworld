@@ -18,7 +18,7 @@ fn a_control_char_leaves_the_cell_it_would_cover_alone() {
         ch: '\0',
         ..wide
     };
-    overlay_text(&mut f, &c, &[wide, nul], 1, 0, 0);
+    overlay_text(&mut f, &c, &[wide, nul]);
     assert_eq!(f.get(0, 0), Some(glyph('界', WHITE, grey(40))));
     assert_eq!(f.get(1, 0), Some(Cell::Covered));
 }
