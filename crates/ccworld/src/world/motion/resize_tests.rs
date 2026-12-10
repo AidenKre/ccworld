@@ -58,7 +58,7 @@ fn a_resize_moors_ships_that_wait_for_a_route_and_ships_still_sailing_in() {
 
 #[test]
 fn a_resize_drops_the_ghosts() {
-    let ships = fleet(&[PIER[0], ANCHORAGE[3]]);
+    let ships = fleet(&[PIER[3], ANCHORAGE[3]]);
     let mut m = settled(&ships);
     let ghosts = m.advance(&mut ships[..1].to_vec(), T0 + 200);
     assert_eq!((ghosts.len(), m.ghosts()), (1, 1));
@@ -75,15 +75,15 @@ fn a_ship_that_comes_after_a_resize_sails_in_from_the_new_edge() {
     m.resize(&view);
     let left = sail_edges(&view).0;
     assert_ne!(left, SAIL_EDGE_LEFT);
-    let late = vec![at(0, FISHING[0]), at(1, PIER[0])];
+    let late = vec![at(0, FISHING[0]), at(1, PIER[3])];
     let d = step(&mut m, late, T0 + 200);
-    assert_eq!((d[1].x, d[1].y), (left, PIER[0].y));
+    assert_eq!((d[1].x, d[1].y), (left, PIER[3].y));
     assert_eq!(m.grid, Some(SeaGrid::for_view(&view)));
 }
 
 #[test]
 fn a_ship_that_goes_after_a_resize_sails_off_past_the_new_edge() {
-    let ships = fleet(&[PIER[0]]);
+    let ships = fleet(&[PIER[3]]);
     let mut m = settled(&ships);
     m.resize(&wide());
     step(&mut m, ships.clone(), T0 + 200);

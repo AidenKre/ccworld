@@ -1,20 +1,27 @@
+mod moor;
+mod queue;
 mod spread;
 
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot};
+use super::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, ROWS, Slot, URGENT};
 use crate::world::fixed::{Fx, fx, hypot};
 use crate::world::geo::{CX, CY, View, land};
 use crate::world::shore::{BREAKWATER, WHARVES};
 
 /// Every area with its slots, in number order.
-const AREAS: [(Area, &[Slot]); 3] = [
+const AREAS: [(Area, &[Slot]); 4] = [
     (Area::Fishing, &FISHING),
     (Area::Anchorage, &ANCHORAGE),
-    (Area::Pier, &PIER),
+    (Area::Pier, &URGENT),
+    (Area::Calm, &CALM),
 ];
+
+/// The areas with room for a dozen ships, where no ship waits for another place.
+const ROOMY: [(Area, &[Slot]); 2] = [(Area::Fishing, &FISHING), (Area::Anchorage, &ANCHORAGE)];
 
 fn all_slots() -> Vec<(Area, Slot)> {
     let mut v = Vec::new();
-    v.extend(PIER.iter().map(|&s| (Area::Pier, s)));
+    v.extend(CALM.iter().map(|&s| (Area::Calm, s)));
+    v.extend(URGENT.iter().map(|&s| (Area::Pier, s)));
     v.extend(ANCHORAGE.iter().map(|&s| (Area::Anchorage, s)));
     v.extend(FISHING.iter().map(|&s| (Area::Fishing, s)));
     v
@@ -118,7 +125,15 @@ fn every_stopped_slot_lies_a_band_of_open_water_from_every_fishing_slot() {
 fn every_slot_lies_on_one_of_the_rows() {
     let rows: Vec<Fx> = ROWS.iter().map(|&y| fx(y)).collect();
     for (area, s) in all_slots() {
-        assert!(rows.contains(&s.y), "{area:?} slot {s:?} is off the rows");
+        assert!(rows.contains(&s.row), "{area:?} slot {s:?} is off the rows");
+        // A berth stands where its hull meets the dock, a few units off the row the walk keys
+        // count it in; every other slot stands on its row.
+        let reach = if matches!(area, Area::Calm | Area::Pier) {
+            fx(12)
+        } else {
+            0
+        };
+        assert!((s.y - s.row).abs() <= reach, "{area:?} slot {s:?}");
     }
     assert!(ROWS.windows(2).all(|w| w[1] - w[0] >= 48), "{ROWS:?}");
     for side in [-1, 1] {
@@ -179,15 +194,15 @@ fn same_call_twice_gives_the_same_slots() {
 
 #[test]
 fn a_ship_leaving_an_area_is_replaced_by_the_highest_number_alone() {
-    for (area, table) in AREAS {
+    for (area, table) in ROOMY {
         let ids = ids(5);
         let mut l = Layout::new();
         let mut areas = vec![Some(area); 5];
         let first = call(&mut l, &ids, &areas);
-        areas[1] = Some(if area == Area::Pier {
-            Area::Fishing
+        areas[1] = Some(if area == Area::Fishing {
+            Area::Anchorage
         } else {
-            Area::Pier
+            Area::Fishing
         });
         let after = call(&mut l, &ids, &areas);
         assert_eq!(after[0], first[0], "{area:?}");
@@ -234,7 +249,7 @@ fn a_ship_at_sea_stays_put_when_a_lower_one_leaves_unless_it_is_the_highest() {
 
 #[test]
 fn an_arrival_takes_the_freed_number_and_nobody_else_moves() {
-    for (area, table) in AREAS {
+    for (area, table) in ROOMY {
         let ids = ids(5);
         let mut l = Layout::new();
         let a = [Some(area); 5];
@@ -250,7 +265,7 @@ fn an_arrival_takes_the_freed_number_and_nobody_else_moves() {
 
 #[test]
 fn ships_leaving_together_are_replaced_from_the_top_into_the_lowest_gaps() {
-    for (area, table) in AREAS {
+    for (area, table) in ROOMY {
         let ids = ids(6);
         let mut l = Layout::new();
         let _ = call(&mut l, &ids, &[Some(area); 6]);
@@ -266,7 +281,7 @@ fn ships_leaving_together_are_replaced_from_the_top_into_the_lowest_gaps() {
 fn the_highest_number_leaving_moves_nobody() {
     let ids = ids(4);
     let mut l = Layout::new();
-    let a = [Some(Area::Pier); 4];
+    let a = [Some(Area::Anchorage); 4];
     let first = call(&mut l, &ids, &a);
     let after = call(&mut l, &ids[..3], &a[..3]);
     assert_eq!(after, first[..3]);
@@ -276,34 +291,40 @@ fn the_highest_number_leaving_moves_nobody() {
 fn a_ship_with_no_area_takes_a_gap_when_it_is_the_highest() {
     let ids = ids(3);
     let mut l = Layout::new();
-    let _ = call(&mut l, &ids, &[Some(Area::Pier); 3]);
+    let _ = call(&mut l, &ids, &[Some(Area::Anchorage); 3]);
     // The first goes to sea; the last has errored, so it wants no area of its own.
-    let after = call(&mut l, &ids, &[Some(Area::Fishing), Some(Area::Pier), None]);
-    assert_eq!(after[1..], [Some(PIER[1]), Some(PIER[0])]);
+    let after = call(
+        &mut l,
+        &ids,
+        &[Some(Area::Fishing), Some(Area::Anchorage), None],
+    );
+    assert_eq!(after[1..], [Some(ANCHORAGE[1]), Some(ANCHORAGE[0])]);
 }
 
 #[test]
-fn a_ship_that_found_the_pier_full_gets_the_berth_that_frees() {
-    let ids = ids(9);
+fn a_ship_that_found_the_fishing_grounds_full_gets_the_slot_that_frees() {
+    let ids = ids(13);
     let mut l = Layout::new();
-    let a = [Some(Area::Pier); 9];
+    let a = [Some(Area::Fishing); 13];
     let first = call(&mut l, &ids, &a);
-    assert_eq!(first[8], None);
+    assert_eq!(first[12], None);
     let after = call(&mut l, &ids[1..], &a[1..]);
-    assert_eq!(after[7], Some(PIER[0]));
-    assert_eq!(after[..7], first[1..8]);
+    assert_eq!(after[11], Some(FISHING[0]));
+    assert_eq!(after[..11], first[1..12]);
 }
 
 #[test]
 fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
-    // The pier's three western berths cannot pair with its five eastern ones to the end.
-    for (area, table) in AREAS {
-        let pairs = if area == Area::Pier { 2 } else { 4 };
+    // The calm dock lies along one breakwater, mostly east of the island's middle: its numbers
+    // are spread along the dock instead (`calm_numbers_spread_along_the_dock`).
+    for (area, table) in AREAS.iter().copied().filter(|a| a.0 != Area::Calm) {
+        let pairs = if area == Area::Pier { 1 } else { 4 };
         for (i, w) in table.chunks(2).take(pairs).enumerate() {
             assert_ne!(w[0].x < CX, w[1].x < CX, "{area:?} {w:?}");
             // The fifth and sixth working ships take the north row on both sides and the
-            // seventh and eighth the south row, so the first six fill every side and row.
-            let same_half = area == Area::Fishing && i >= 2;
+            // seventh and eighth the south row, so the first six fill every side and row. Both
+            // wharves lie north of the island's middle.
+            let same_half = (area == Area::Fishing && i >= 2) || area == Area::Pier;
             let same = (w[0].y < CY) == (w[1].y < CY);
             assert_eq!(same, same_half, "{area:?} {w:?}");
         }
@@ -343,20 +364,16 @@ fn areas_never_mix() {
 }
 
 #[test]
-fn eight_pier_ships_fill_the_pier_and_a_ninth_gets_none() {
-    let ids = ids(9);
-    let areas = vec![Some(Area::Pier); 9];
-    let got = call(&mut Layout::new(), &ids, &areas);
-    let placed: Vec<Slot> = got[..8].iter().flatten().copied().collect();
-    assert_eq!(placed.len(), 8);
-    assert!(placed.iter().all(|s| PIER.contains(s)));
-    let distinct: Vec<Slot> = PIER
-        .iter()
-        .copied()
-        .filter(|s| placed.contains(s))
-        .collect();
-    assert_eq!(distinct.len(), 8);
-    assert_eq!(got[8], None);
+fn a_dock_holds_its_berths_and_the_ships_that_do_not_fit_wait_in_the_anchorage() {
+    for (area, table) in [(Area::Pier, &URGENT[..]), (Area::Calm, &CALM[..])] {
+        let n = table.len() + 3;
+        let ids = ids(n);
+        let got = call(&mut Layout::new(), &ids, &vec![Some(area); n]);
+        let (berthed, waiting) = got.split_at(table.len());
+        assert_eq!(berthed, table.iter().map(|&s| Some(s)).collect::<Vec<_>>());
+        let wait: Vec<Option<Slot>> = ANCHORAGE[..3].iter().map(|&s| Some(s)).collect();
+        assert_eq!(waiting, wait, "{area:?}");
+    }
 }
 
 #[test]
@@ -382,15 +399,16 @@ fn a_ship_with_no_area_keeps_its_slot_and_a_new_one_anchors() {
 
 #[test]
 fn a_moved_ship_with_no_free_slot_is_unplaced_and_frees_its_old_one() {
-    let ids = ids(9);
+    let ids = ids(13);
     let mut l = Layout::new();
-    let mut areas = vec![Some(Area::Pier); 8];
+    let mut areas = vec![Some(Area::Fishing); 12];
     areas.push(Some(Area::Anchorage));
     let first = call(&mut l, &ids, &areas);
     assert!(first.iter().all(Option::is_some));
-    // The anchorage ship moves to the full pier: nothing is free, so it is not placed.
-    areas[8] = Some(Area::Pier);
-    assert_eq!(call(&mut l, &ids, &areas)[8], None);
+    // The anchorage ship moves to the full fishing grounds: nothing is free, so it is not placed.
+    areas[12] = Some(Area::Fishing);
+    assert_eq!(call(&mut l, &ids, &areas)[12], None);
+    assert_eq!(l.held(&ids[12]), None);
 }
 
 #[test]

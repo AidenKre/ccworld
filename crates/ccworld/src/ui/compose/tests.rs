@@ -281,25 +281,44 @@ fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
 
 #[test]
 fn a_ship_without_a_slot_does_not_shift_the_others() {
-    let mut ships: Vec<Session> = (1..=8)
-        .map(|i| session(&format!("s{i}"), &format!("n{i}"), blocked(10 + i)))
+    // New errors lie in the anchorage, which has twelve slots; blocked and done ships would
+    // wait there too, but only once their docks are full.
+    let failed = |i: u64| Activity::Error {
+        message: "x".into(),
+        since_ms: 10 + i,
+    };
+    let mut ships: Vec<Session> = (1..=12)
+        .map(|i| session(&format!("s{i}"), &format!("n{i}"), failed(i)))
         .collect();
-    let mut c = warmed(&view(ships.clone()));
-    let mut harbour = Harbour::default();
-    // A second before `T0`, so the beam has finished swinging to the ship it ends on.
     let settled = view(ships.clone());
+    // `WARM_UP` sets nine ships off; a fourth call sets off the other three.
+    let mut c = Composer::new();
+    let mut harbour = Harbour::default();
+    for t_ms in [0, 200, 400, 600] {
+        c.compose(
+            &ComposeInput {
+                t_ms,
+                ..input(&settled, None)
+            },
+            136,
+            40,
+        );
+        ship_draws(&settled, &mut harbour, t_ms);
+    }
+    // A second before `T0`, so the beam has finished swinging to the ship it ends on.
     let earlier = ComposeInput {
         t_ms: T0 - 1_000,
         ..input(&settled, None)
     };
     c.compose(&earlier, 136, 40);
     reference(&mut harbour, &settled, 1);
-    // The ninth blocked ship comes first in the list but the pier is full.
-    ships.insert(0, session("s0", "n0", blocked(99)));
+    // The thirteenth ship comes first in the list but the anchorage is full.
+    ships.insert(0, session("s0", "n0", failed(99)));
     let v = view(ships);
     let f = c.compose(&input(&v, Some("s8")), 136, 40);
     let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
-    assert_eq!(ids, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
+    let want: Vec<String> = (1..=12).map(|i| format!("s{i}")).collect();
+    assert_eq!(ids, want);
     let (placed, drawn) = reference(&mut harbour, &v, 1);
     assert_eq!(placed.iter().map(|p| p.ship_idx).min(), Some(1));
     for (i, p) in placed.iter().enumerate() {
@@ -316,9 +335,10 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
         );
     }
     let marker = c.marker().expect("a marker round s8");
-    assert!(shows_marked(&f, &placed, Some(7), marker));
-    assert!(!shows_marked(&f, &placed, Some(6), marker));
-    assert!(!shows_picture(&f, &placed, Some(7)));
+    // No ship is blocked, so no beam is drawn: the picture is the scene and the marker.
+    assert!(shows_marked(&f, &placed, None, marker));
+    assert!(!shows_marked(&f, &placed, Some(7), marker));
+    assert!(!shows_picture(&f, &placed, None));
     assert_eq!(
         c.marker(),
         Some(Marker::round(drawn[7].body, 1, marker_rows(1)))

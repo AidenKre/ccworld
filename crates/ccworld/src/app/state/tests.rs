@@ -167,14 +167,17 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // b lies in the first row, a in the second, c in the third.
-        (Key::Char('j'), Some("c")),
-        (Key::Down, Some("b")),
-        // The run began on a, so j aims for a's column.
-        (Key::Char('j'), Some("a")),
-        (Key::Char('l'), Some("a")),
-        (Key::Char('k'), Some("b")),
-        (Key::Up, Some("c")),
+        // c and a lie in the first row, b in the second.
+        (Key::Char('j'), Some("b")),
+        // Down from the last row goes round to the first, and the run began on a, so it aims
+        // for a's column.
+        (Key::Down, Some("a")),
+        (Key::Char('j'), Some("b")),
+        // b is alone in its row, so l has nowhere to go.
+        (Key::Char('l'), Some("b")),
+        // The run begins again on b, whose column is nearer c's than a's.
+        (Key::Char('k'), Some("c")),
+        (Key::Up, Some("b")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
@@ -193,9 +196,10 @@ fn j_k_and_arrows_move_by_drawn_position() {
 
 #[test]
 fn a_key_that_is_not_j_or_k_still_lets_the_next_j_walk_on_from_the_ship_it_stands_on() {
-    // Each of the three ships is alone in its row, so the column aimed for cannot show here; the
-    // column itself is decided in `ui::select`.
-    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("a"))] {
+    // `a` and `c` share a row, so the column aimed for shows here: the run that began on `a` goes
+    // back to it, and any other key forgets that column, so the next `j` aims for the column of
+    // `b`, which is nearer `c`'s.
+    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("c"))] {
         let dir = TempDir::new("app-goal");
         let mut app = app(&dir.path().join("names.json"));
         let mut term = term();

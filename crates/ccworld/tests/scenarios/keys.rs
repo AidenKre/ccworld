@@ -15,7 +15,8 @@ const NAMES: [&str; 3] = ["harbour", "lantern", "anchorage"];
 
 /// A world with `lantern` idle and the other two working, ten seconds in, `lantern` selected.
 fn three() -> World {
-    // The working ships lie out east and west of the idle one, on three different rows.
+    // The working ships lie out east and west, the idle one at the calm dock between them, on
+    // three different rows.
     let mut w = World::new("busy", start() - 5_000, true);
     w.other_session(42, &sid(1), "lantern", "idle", start() - 5_000);
     w.other_session(43, &sid(2), "anchorage", "busy", start() - 5_000);
@@ -84,14 +85,15 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the cell of the grid that way, going round at the edges.
-/// The lighthouse is no cell. `lantern` is alone in the first row, `anchorage` alone in the
-/// second and `harbour` alone in the last; rows are (from, right, left, up, down).
+/// The lighthouse is no cell. `anchorage` is alone in the first row, `lantern` (idle, so at the
+/// calm dock) alone in the second and `harbour` alone in the last; rows are (from, right, left,
+/// up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        ("lantern", "lantern", "lantern", "harbour", "anchorage"),
-        ("anchorage", "anchorage", "anchorage", "lantern", "harbour"),
-        ("harbour", "harbour", "harbour", "anchorage", "lantern"),
+        ("anchorage", "anchorage", "anchorage", "harbour", "lantern"),
+        ("lantern", "lantern", "lantern", "anchorage", "harbour"),
+        ("harbour", "harbour", "harbour", "lantern", "anchorage"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");

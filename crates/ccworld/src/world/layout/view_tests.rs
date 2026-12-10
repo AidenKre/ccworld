@@ -1,5 +1,5 @@
 use super::{
-    ANCHORAGE, Area, FISHING, Layout, PIER, Spread, fishing_slots, full_move, spread_slots,
+    ANCHORAGE, Area, CALM, FISHING, Layout, Spread, URGENT, fishing_slots, full_move, spread_slots,
 };
 use crate::world::fixed::hypot;
 use crate::world::geo::View;
@@ -37,7 +37,8 @@ fn the_slots_of_the_smallest_window_are_the_old_ones() {
     let laid = laid(&small);
     assert_eq!(laid.last_slot(Area::Fishing), FISHING[11]);
     assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
-    assert_eq!(laid.last_slot(Area::Pier), PIER[7]);
+    assert_eq!(laid.last_slot(Area::Pier), URGENT[URGENT.len() - 1]);
+    assert_eq!(laid.last_slot(Area::Calm), CALM[CALM.len() - 1]);
 }
 
 #[test]
@@ -104,7 +105,8 @@ fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
         );
         let laid = laid(&view);
         assert_eq!(laid.last_slot(Area::Fishing), fishing_slots(&view)[11]);
-        assert_eq!(laid.last_slot(Area::Pier), PIER[7]);
+        assert_eq!(laid.last_slot(Area::Pier), URGENT[URGENT.len() - 1]);
+        assert_eq!(laid.last_slot(Area::Calm), CALM[CALM.len() - 1]);
         assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
     }
 }

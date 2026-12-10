@@ -37,6 +37,23 @@ fn fleets() -> Vec<(&'static str, FleetView)> {
     ]
 }
 
+/// Both docks full, ships waiting in the anchorage for them, and some at sea: four done ships on
+/// the calm dock, two blocked on the wharves, three anchored and two more blocked waiting, and
+/// one working. The labels of the calm dock lie where the wharves' rigging stands over them.
+fn docks() -> FleetView {
+    let mut ships = twelve(&Activity::Done { since_ms: NOW_MS });
+    let at = |ships: &mut [Session], from: usize, to: usize, activity: Activity| {
+        for s in &mut ships[from..to] {
+            s.activity = activity.clone();
+        }
+    };
+    at(&mut ships, 4, 6, blocked(30));
+    at(&mut ships, 6, 9, Activity::Anchored { since_ms: NOW_MS });
+    at(&mut ships, 9, 11, blocked(40));
+    at(&mut ships, 11, 12, Activity::Working);
+    view(ships)
+}
+
 /// Every ship's box and where `place_labels` puts each label, with the label's length in cells,
 /// once all twelve ships lie in their slots. A view with a keeper has a thirteenth of each, last:
 /// the lighthouse's box and the keeper's label, which goes on the island first, as `label_grid`
@@ -113,8 +130,10 @@ fn covers(b: &LabelBox, (col, row, len): (u16, u16, u16), k: i32) -> bool {
 
 #[test]
 fn no_label_is_drawn_over_a_ship_with_twelve_in_the_harbour() {
+    let mut all = fleets();
+    all.push(("docks", docks()));
     for k in [1, 2] {
-        for (name, v) in fleets() {
+        for (name, v) in all.clone() {
             let (boxes, spans) = laid_out(&v, k);
             assert_eq!(spans.len(), 12, "{name} k={k}: every label is drawn");
             for (i, b) in boxes.iter().enumerate() {

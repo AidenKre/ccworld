@@ -276,7 +276,7 @@ fn mole_point(i: i32) -> (Fx, Fx) {
 }
 
 /// The screen pixels of the breakwater's stone: round caps along the mole curve.
-fn mole_pixels(view: &View, mask: &LandMask) -> BTreeSet<(i32, i32)> {
+pub fn mole_pixels(view: &View, mask: &LandMask) -> BTreeSet<(i32, i32)> {
     let mut set = BTreeSet::new();
     for i in 0..MOLE_STEPS {
         let (wx, wy) = mole_point(i);
@@ -320,6 +320,17 @@ fn mole(c: &mut Canvas, view: &View, mask: &LandMask) {
         view.len(fx(5), 3),
         128,
     );
+}
+
+/// The screen pixels a wharf covers: the capping row above its deck and the deck itself, from
+/// its west end to its east end.
+pub fn wharf_pixels(view: &View, (wx0, wx1, wy): (Fx, Fx, Fx)) -> BTreeSet<(i32, i32)> {
+    let (xa, y) = view.to_screen(wx0, wy);
+    let (xb, _) = view.to_screen(wx1, wy);
+    let thick = if view.s >= 230 { 2 } else { 1 };
+    (xa..=xb)
+        .flat_map(|x| (y - 1..y + thick).map(move |row| (x, row)))
+        .collect()
 }
 
 /// A timber wharf running east-west at world `(west x, east x, y)`.

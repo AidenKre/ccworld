@@ -4,14 +4,19 @@
 
 use std::collections::BTreeMap;
 
-use super::super::{ANCHORAGE, Area, FISHING, Layout, PIER, Slot};
+use super::super::{ANCHORAGE, Area, FISHING, Layout, Slot, URGENT};
 use crate::world::geo::{CX, CY};
 
+/// The areas whose numbers lie evenly round the island. The calm dock lies along the
+/// breakwater instead.
 const AREAS: [(Area, &[Slot]); 3] = [
     (Area::Fishing, &FISHING),
     (Area::Anchorage, &ANCHORAGE),
-    (Area::Pier, &PIER),
+    (Area::Pier, &URGENT),
 ];
+
+/// The areas where a ship holds the slot it is sent to, never one it waits for.
+const PLAIN: [(Area, &[Slot]); 2] = [(Area::Fishing, &FISHING), (Area::Anchorage, &ANCHORAGE)];
 
 /// Every n at which one half of `table` is more than one ahead of the other although the other
 /// still has a free slot, or only because the other is full: (avoidable, forced).
@@ -43,15 +48,14 @@ fn the_first_n_slots_of_an_area_lie_evenly_west_and_east() {
     for (area, table) in AREAS {
         let (avoidable, forced) = lopsided(table, |s| s.x < CX);
         assert_eq!(avoidable, Vec::<usize>::new(), "{area:?}");
-        // The pier has three berths west of the island's middle and five east of it.
-        let want: &[usize] = if area == Area::Pier { &[8] } else { &[] };
-        assert_eq!(forced, want, "{area:?}");
+        assert_eq!(forced, Vec::<usize>::new(), "{area:?}");
     }
 }
 
 #[test]
 fn the_first_n_slots_of_an_area_lie_evenly_north_and_south() {
-    for (area, table) in AREAS {
+    // Both wharves lie north of the island's middle, so the urgent dock has no south to even.
+    for (area, table) in PLAIN {
         let (avoidable, forced) = lopsided(table, |s| s.y < CY);
         // The sixth working ship takes the north row on the west side, so that six working
         // ships hold one slot of every side and row (issue #280): the north and middle rows
@@ -164,7 +168,7 @@ fn any_run_of_arrivals_and_departures_leaves_no_gap_and_moves_one_ship_a_departu
         for tick in 0..60 {
             for _ in 0..changes {
                 let ship = draws.below(names.len());
-                areas[ship] = AREAS.get(draws.below(4)).map(|a| a.0);
+                areas[ship] = PLAIN.get(draws.below(3)).map(|a| a.0);
             }
             let fleet: Vec<(&str, Option<Area>)> = names
                 .iter()
@@ -175,7 +179,7 @@ fn any_run_of_arrivals_and_departures_leaves_no_gap_and_moves_one_ship_a_departu
             let got = layout.place(&fleet);
             let after = numbers(&fleet, &got);
             let at = format!("seed {seed} tick {tick}");
-            for (area, table) in AREAS {
+            for (area, table) in PLAIN {
                 let wanting = fleet.iter().filter(|s| s.1 == Some(area)).count();
                 let mut held: Vec<usize> = after
                     .values()

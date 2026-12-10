@@ -11,7 +11,7 @@ mod tests;
 mod trace;
 
 use crate::debug::{self, Level};
-use crate::model::types::{Activity, Context, FleetView, Session, Zone};
+use crate::model::types::{Activity, Context, FleetView, Session};
 use crate::ui::cold::Bands;
 use crate::ui::fx::FxClock;
 use crate::world::dory::Crews;
@@ -49,14 +49,27 @@ pub fn rig_for_model(model: Option<&str>) -> Rig {
     }
 }
 
-/// The area of the scene a zone lies in.
+/// The area of the scene a ship in `activity` is sent to: out at sea while it works, the urgent
+/// dock while it is blocked, the calm dock once it has stopped. `None` for an error, which keeps
+/// the place it had.
 #[must_use]
-pub fn area_for(zone: Zone) -> Area {
-    match zone {
-        Zone::Fishing => Area::Fishing,
-        Zone::Anchorage => Area::Anchorage,
-        Zone::Pier => Area::Pier,
+pub fn area_for(activity: &Activity) -> Option<Area> {
+    match activity {
+        Activity::Working => Some(Area::Fishing),
+        Activity::Blocked { .. } => Some(Area::Pier),
+        Activity::Done { .. } | Activity::Anchored { .. } | Activity::Limited { .. } => {
+            Some(Area::Calm)
+        }
+        Activity::Error { .. } => None,
     }
+}
+
+/// How soon a ship that arrives in `activity` is served at its dock: a ship that has just
+/// finished (done) before one that is anchored or limited. It is what the layout is told on the
+/// day the ship arrives and never again, so a done ship that is then seen and anchored keeps it.
+#[must_use]
+pub fn arrival_rank(activity: &Activity) -> u8 {
+    u8::from(matches!(activity, Activity::Done { .. }))
 }
 
 /// FNV-1a 64 of the id's bytes: the same id looks and bobs the same on every run.
@@ -134,15 +147,24 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
     let shown: Vec<usize> = (0..view.ships.len())
         .filter(|&i| !view.hidden.contains(&view.ships[i].id))
         .collect();
-    let wanted: Vec<(&str, Option<Area>)> = shown
+    let wanted: Vec<(&str, Option<Area>, u8)> = shown
         .iter()
         .map(|&i| &view.ships[i])
-        .map(|s| (s.id.as_str(), s.activity.zone().map(area_for)))
+        .map(|s| {
+            (
+                s.id.as_str(),
+                area_for(&s.activity),
+                arrival_rank(&s.activity),
+            )
+        })
         .collect();
-    let before = debug::enabled(Level::Debug).then(|| trace::held(&harbour.layout, &wanted));
-    let slots = harbour.layout.place(&wanted);
+    let named = || -> Vec<(&str, Option<Area>)> {
+        wanted.iter().map(|&(id, area, _)| (id, area)).collect()
+    };
+    let before = debug::enabled(Level::Debug).then(|| trace::held(&harbour.layout, &named()));
+    let slots = harbour.layout.place_ranked(&wanted);
     if let Some(before) = before {
-        trace::report(&wanted, &before, &trace::held(&harbour.layout, &wanted));
+        trace::report(&named(), &before, &trace::held(&harbour.layout, &named()));
     }
     let mut placed: Vec<Placed> = shown
         .iter()
@@ -151,6 +173,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
             let s = &view.ships[ship_idx];
             let slot = slot?;
             let look = ship_look(s);
+            let lies_in = harbour.layout.held(&s.id).map(|(area, _)| area);
             Some(Placed {
                 ship_idx,
                 draw: ShipDraw {
@@ -163,12 +186,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     y: slot.y,
                     mirror: slot.mirror,
                     wake: matches!(s.activity, Activity::Working),
-                    cable: matches!(
-                        s.activity,
-                        Activity::Done { .. }
-                            | Activity::Anchored { .. }
-                            | Activity::Limited { .. }
-                    ),
+                    cable: lies_in == Some(Area::Anchorage),
                 },
                 label_above: slot.label_above,
                 berth: (slot.x, slot.row),

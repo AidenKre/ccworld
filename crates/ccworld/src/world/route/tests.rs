@@ -66,10 +66,10 @@ pub(super) fn check_route(g: &SeaGrid, from: (Fx, Fx), to: (Fx, Fx)) {
 fn every_slot_reaches_three_others_and_both_edges_over_open_water() {
     let g = SeaGrid::new();
     let slots = all_slots();
-    assert_eq!(slots.len(), 32);
+    assert_eq!(slots.len(), 29);
     for (i, s) in slots.iter().enumerate() {
         for step in [5, 11, 19] {
-            let t = slots[(i + step) % 32];
+            let t = slots[(i + step) % slots.len()];
             check_route(&g, (s.x, s.y), (t.x, t.y));
         }
         check_route(&g, (SAIL_EDGE_LEFT, s.y), (s.x, s.y));
@@ -105,8 +105,8 @@ fn at_runs_from_the_start_to_the_end_and_clamps_past_it() {
 fn positions_move_forward_along_the_route() {
     let g = SeaGrid::new();
     for (a, b) in [
-        (FISHING[8], PIER[6]),
-        (PIER[5], ANCHORAGE[1]),
+        (FISHING[8], PIER[2]),
+        (PIER[3], ANCHORAGE[1]),
         (FISHING[2], FISHING[3]),
     ] {
         let r = g.route((a.x, a.y), (b.x, b.y));
@@ -166,7 +166,7 @@ fn a_route_is_never_shorter_than_the_straight_line() {
     let g = SeaGrid::new();
     let slots = all_slots();
     for (i, s) in slots.iter().enumerate() {
-        let t = slots[(i + 7) % 32];
+        let t = slots[(i + 7) % slots.len()];
         let r = g.route((s.x, s.y), (t.x, t.y));
         let straight = hypot(t.x - s.x, t.y - s.y);
         assert!(fx(r.len_units()) + fx(1) >= straight, "{i}");
@@ -204,7 +204,7 @@ fn the_east_fishing_grounds_reach_the_middle_berth_within_the_length_bound() {
     let b = nearest(&PIER, (CX, CY + fx(40)));
     assert_eq!(
         ((a.x, a.y), (b.x, b.y)),
-        ((fx(358), fx(65)), (fx(116), fx(119)))
+        ((fx(358), fx(65)), (fx(168), fx(125) + 64))
     );
     let r = g.route((a.x, a.y), (b.x, b.y));
     let straight = hypot(b.x - a.x, b.y - a.y);
@@ -220,7 +220,7 @@ fn the_east_fishing_grounds_reach_the_middle_berth_within_the_length_bound() {
 #[test]
 fn the_east_fishing_grounds_reach_the_west_wharf_round_the_island() {
     let g = SeaGrid::new();
-    let (a, b) = ((FISHING[3].x, FISHING[3].y), (PIER[5].x, PIER[5].y));
+    let (a, b) = ((FISHING[0].x, FISHING[0].y), (PIER[3].x, PIER[3].y));
     assert!(crosses_land(a, b), "the island lies between them");
     let r = g.route(a, b);
     let straight = hypot(b.0 - a.0, b.1 - a.1);
@@ -239,7 +239,7 @@ fn the_east_fishing_grounds_reach_the_west_wharf_round_the_island() {
 fn the_same_request_gives_the_same_route_and_grid() {
     let (g1, g2) = (SeaGrid::new(), SeaGrid::new());
     assert_eq!(g1, g2);
-    let (a, b) = ((FISHING[6].x, FISHING[6].y), (PIER[7].x, PIER[7].y));
+    let (a, b) = ((FISHING[6].x, FISHING[6].y), (PIER[2].x, PIER[2].y));
     assert_eq!(g1.route(a, b), g2.route(a, b));
 }
 
@@ -248,7 +248,7 @@ fn a_star_expands_each_cell_at_most_once() {
     let g = SeaGrid::new();
     let slots = all_slots();
     for (i, s) in slots.iter().enumerate() {
-        let t = slots[(i + 11) % 32];
+        let t = slots[(i + 11) % slots.len()];
         let mut seen = vec![0u8; g.open.len()];
         let r = g.route_with((s.x, s.y), (t.x, t.y), &mut |c| seen[c] += 1);
         assert!(!r.fallback());
@@ -454,21 +454,23 @@ fn routes_round_the_island_are_pinned() {
     // Pinned so a change to the search, its costs or the string pulling shows up here; a
     // new pin needs the gallery's `sea-routes` looked at again.
     let g = SeaGrid::new();
-    let (a, b) = (FISHING[3], PIER[5]);
+    let (a, b) = (FISHING[3], PIER[3]);
     let south = g.route((a.x, a.y), (b.x, b.y));
     let corners = [
         (78848, 44288),
-        (23552, 35420),
-        (7168, 20060),
-        (7168, 18012),
-        (8704, 16640),
+        (67584, 27228),
+        (61440, 18012),
+        (39936, 13916),
+        (18432, 13916),
+        (14336, 18012),
+        (14848, 18752),
     ];
     assert_eq!(south.points(), &corners);
-    assert_eq!(south.len_units(), 323);
+    assert_eq!(south.len_units(), 319);
     // The mole closes the inner harbour to the west, so the way in is round its east end.
-    let (a, b) = (ANCHORAGE[8], PIER[2]);
+    let (a, b) = (ANCHORAGE[8], PIER[0]);
     let east = g.route((a.x, a.y), (b.x, b.y));
     assert_eq!(east.points().len(), 5);
-    assert_eq!(east.len_units(), 323);
+    assert_eq!(east.len_units(), 316);
     assert_eq!(east.points()[1], (62464, 18012));
 }

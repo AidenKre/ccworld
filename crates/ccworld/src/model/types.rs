@@ -64,19 +64,21 @@ pub enum Activity {
     },
 }
 
-/// Where a ship lies on the map.
+/// The part of the harbour a state belongs to. Where a ship lies is the layout's to say
+/// (`world::layout`): it sends a stopped ship to the calm dock and a blocked one to the urgent
+/// dock, and keeps in the anchorage only the ships that do not fit their dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Zone {
     /// Working at sea.
     Fishing,
-    /// At rest in the anchorage.
+    /// Stopped: done, anchored or limited.
     Anchorage,
-    /// Waiting at the pier.
+    /// Waiting for the person: blocked.
     Pier,
 }
 
 impl Activity {
-    /// The zone this activity puts a ship in; `None` for `Error`, which keeps the zone it had.
+    /// The zone this activity belongs to; `None` for `Error`, which keeps the place it had.
     #[must_use]
     pub fn zone(&self) -> Option<Zone> {
         match self {

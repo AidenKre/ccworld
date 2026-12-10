@@ -2,35 +2,47 @@
 //! which. The first n numbers of an area lie spread round the island, and its n ships hold
 //! them with no gap, at the cost of at most one ship moving for each that leaves.
 //!
-//! An area's slots never spill into another area; a ship with no free slot is not placed. In a
-//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`) and
-//! the first six working ships take the slots nearest the side edges; the berths and the
-//! anchorage stay beside the island.
+//! There are two docks, and neither takes the other's ships: the calm dock, the gray
+//! breakwater south of the island, and the urgent one, the wooden wharves west and east of it.
+//! The anchorage takes only the ships that do not fit the dock they want, and gives them up
+//! to it as berths free (`queue`). An area's slots never spill into another area; a ship with
+//! no free slot is not placed. In a window bigger than 136 x 40 the fishing slots move out into
+//! the extra water (`Spread`) and the first six working ships take the slots nearest the side
+//! edges; the berths and the anchorage stay beside the island.
 //!
 //! Must not know: sessions, files, cells.
 
+mod docks;
 #[cfg(test)]
 mod edge_tests;
+mod queue;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod view_tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::fixed::{Fx, fx};
 use super::geo::{CX, View};
 use super::route::open_at;
+
+pub use docks::{CALM, PIER, URGENT};
+use queue::Held;
 
 /// Where a ship lies, by what it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Area {
     /// Out at sea, away from the island: working.
     Fishing,
-    /// Near the island: done or anchored.
+    /// Near the island: the ships that do not fit the dock they want, and those with no dock.
     Anchorage,
-    /// Tied up at the wharves and the breakwater: blocked.
+    /// The urgent dock: tied up at the wooden wharves west and east of the island, for the
+    /// ships that came back to be asked something: blocked.
     Pier,
+    /// The calm dock: tied up along the gray breakwater south of the island, for the ships
+    /// that have finished: done, anchored or limited.
+    Calm,
 }
 
 /// One place a ship can lie.
@@ -64,20 +76,6 @@ const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
         row: fx(y),
     }
 }
-
-/// The berths, in number order. Numbers go round the island in turn (south-west, north-east,
-/// south-east, north-west), inner berths first. Three berths lie west of the island's middle
-/// and five east, so only the last number leaves the sides two apart.
-pub const PIER: [Slot; 8] = [
-    slot(116, ROWS[2], false, false),
-    slot(200, ROWS[1], true, false),
-    slot(157, ROWS[2], true, false),
-    slot(75, ROWS[1], false, false),
-    slot(198, ROWS[2], true, false),
-    slot(34, ROWS[1], false, false),
-    slot(238, ROWS[2], true, false),
-    slot(240, ROWS[1], true, false),
-];
 
 /// The anchorage, one slot for every ship the scene can hold, in number order: north-west,
 /// south-east, north-east, south-west in turn, from the middle outward.
@@ -256,15 +254,16 @@ fn slots(area: Area) -> &'static [Slot] {
     match area {
         Area::Fishing => &FISHING,
         Area::Anchorage => &ANCHORAGE,
-        Area::Pier => &PIER,
+        Area::Pier => &URGENT,
+        Area::Calm => &CALM,
     }
 }
 
 /// Which ship holds which slot.
 #[derive(Clone, Debug)]
 pub struct Layout {
-    /// The area each known id is in, and the number of the slot it holds there.
-    held: BTreeMap<String, (Area, usize)>,
+    /// What each known id holds: where it lies, which number, and the area it wants.
+    held: BTreeMap<String, Held>,
     /// The view the fishing slots were made for, if any.
     view: Option<View>,
     /// The fishing slots of that view.
@@ -297,38 +296,12 @@ impl Layout {
         }
     }
 
-    /// Slots for `ships` (id and wanted area), in the same order. `None` keeps the held area,
-    /// or the anchorage for a new id. After the call the n ids holding a slot of an area hold
-    /// its first n. Ids missing from the call, or sent elsewhere, release theirs first; then
-    /// new, moved and waiting ids take the lowest free numbers in call order; then, while a
-    /// gap remains, the highest number moves into the lowest gap. So no ship moves twice, and
-    /// one that stays moves only for a departure no arrival made up for. An id with no free
-    /// slot gets `None`.
+    /// `place_ranked` with every ship of rank 0, so the ships of a call are served in the order
+    /// they are listed.
     pub fn place(&mut self, ships: &[(&str, Option<Area>)]) -> Vec<Option<Slot>> {
-        let wanted: Vec<(&str, Area)> = ships
-            .iter()
-            .map(|&(id, area)| {
-                let held = self.held.get(id).map(|&(a, _)| a);
-                (id, area.or(held).unwrap_or(Area::Anchorage))
-            })
-            .collect();
-        // Releases before arrivals, so a newcomer can take any slot freed in the same call.
-        self.held
-            .retain(|id, held| wanted.contains(&(id.as_str(), held.0)));
-        for &(id, area) in &wanted {
-            if !self.held.contains_key(id)
-                && let Some(number) = self.free_number(area)
-            {
-                self.held.insert(id.to_string(), (area, number));
-            }
-        }
-        for area in [Area::Fishing, Area::Anchorage, Area::Pier] {
-            self.fill_gaps(area);
-        }
-        wanted
-            .iter()
-            .map(|&(id, _)| self.held.get(id).map(|&(a, i)| self.slot(a, i)))
-            .collect()
+        let ranked: Vec<(&str, Option<Area>, u8)> =
+            ships.iter().map(|&(id, area)| (id, area, 0)).collect();
+        self.place_ranked(&ranked)
     }
 
     /// The last slot of `area` in the current view, where a ship of that area with no slot is
@@ -347,36 +320,15 @@ impl Layout {
         }
     }
 
-    /// The area and slot number `id` holds, or `None` when it holds none.
+    /// The area and slot number `id` holds, or `None` when it holds none. A ship that waits in
+    /// the anchorage for a berth holds an anchorage slot.
     pub fn held(&self, id: &str) -> Option<(Area, usize)> {
-        self.held.get(id).copied()
+        self.held.get(id).map(|h| (h.area, h.number))
     }
 
-    /// The numbers held in `area`.
-    fn taken(&self, area: Area) -> BTreeSet<usize> {
-        self.held
-            .values()
-            .filter(|&&(a, _)| a == area)
-            .map(|&(_, i)| i)
-            .collect()
-    }
-
-    /// The lowest number of `area` nobody holds.
-    fn free_number(&self, area: Area) -> Option<usize> {
-        let taken = self.taken(area);
-        (0..slots(area).len()).find(|i| !taken.contains(i))
-    }
-
-    /// Moves the highest numbers of `area` down into its gaps, the highest into the lowest.
-    fn fill_gaps(&mut self, area: Area) {
-        let taken = self.taken(area);
-        let gaps = (0..taken.len()).filter(|i| !taken.contains(i));
-        for (&from, to) in taken.iter().rev().zip(gaps) {
-            for held in self.held.values_mut() {
-                if *held == (area, from) {
-                    held.1 = to;
-                }
-            }
-        }
+    /// The area `id` is to lie in when it can: where it lies, or the dock it waits for in the
+    /// anchorage. `None` for an id that holds nothing.
+    pub fn wants(&self, id: &str) -> Option<Area> {
+        self.held.get(id).map(|h| h.want)
     }
 }

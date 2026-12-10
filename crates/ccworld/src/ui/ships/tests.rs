@@ -5,7 +5,7 @@ use ccworld_term::Rgb;
 use super::*;
 use crate::model::types::{BlockReason, Context};
 use crate::world::effects::ShipFx;
-use crate::world::layout::{FISHING, PIER};
+use crate::world::layout::{CALM, FISHING, PIER, URGENT};
 
 fn session(id: &str, activity: Activity) -> Session {
     Session {
@@ -80,29 +80,30 @@ fn blocked_shows_half_sails_and_a_yellow_flag() {
 }
 
 #[test]
-fn done_furls_with_a_gold_lantern_and_a_cable() {
+fn done_furls_with_a_gold_lantern_and_lies_at_the_dock_without_a_cable() {
     let p = one(Activity::Done { since_ms: 1 });
     assert_eq!(
         summary(&p),
-        (Sails::Furled, None, Some(LANTERN_DONE), false, true)
+        (Sails::Furled, None, Some(LANTERN_DONE), false, false)
     );
 }
 
 #[test]
-fn anchored_furls_with_a_cable() {
+fn anchored_furls_and_lies_at_the_dock_without_a_cable() {
     let p = one(Activity::Anchored { since_ms: 1 });
-    assert_eq!(summary(&p), (Sails::Furled, None, None, false, true));
+    assert_eq!(summary(&p), (Sails::Furled, None, None, false, false));
 }
 
 #[test]
-fn limited_furls_with_a_cable() {
+fn limited_furls_and_lies_at_the_dock_without_a_cable() {
     let p = one(Activity::Limited {
         resets_at_s: 9,
         since_ms: 1,
     });
-    assert_eq!(summary(&p), (Sails::Furled, None, None, false, true));
+    assert_eq!(summary(&p), (Sails::Furled, None, None, false, false));
 }
 
+/// A new session that errored lies in the anchorage, and so rides at a cable.
 #[test]
 fn error_shows_half_sails_and_a_red_flag() {
     let p = one(Activity::Error {
@@ -111,8 +112,34 @@ fn error_shows_half_sails_and_a_red_flag() {
     });
     assert_eq!(
         summary(&p),
-        (Sails::Half, Some(FLAG_ERROR), None, false, false)
+        (Sails::Half, Some(FLAG_ERROR), None, false, true)
     );
+}
+
+#[test]
+fn only_a_ship_in_the_anchorage_rides_at_a_cable() {
+    let ships: Vec<Session> = (0..=CALM.len())
+        .map(|i| session(&format!("s{i}"), Activity::Anchored { since_ms: 1 }))
+        .collect();
+    let cables = |ships: Vec<Session>| -> Vec<bool> {
+        let (v, mut harbour) = (view(ships), Harbour::default());
+        // Each call plans only a few voyages, so give the fifth ship's time to begin and end.
+        for t in [0, 200, 400, 600] {
+            ship_draws(&v, &mut harbour, t);
+        }
+        let settled = ship_draws(&v, &mut harbour, 60_000).placed;
+        settled.iter().map(|p| p.draw.cable).collect()
+    };
+    // Four berths at the calm dock; the fifth ship waits in the anchorage.
+    let mut want = vec![false; CALM.len()];
+    want.push(true);
+    assert_eq!(cables(ships), want);
+    let urgent: Vec<Session> = (0..=URGENT.len())
+        .map(|i| session(&format!("b{i}"), blocked(1)))
+        .collect();
+    let mut want = vec![false; URGENT.len()];
+    want.push(true);
+    assert_eq!(cables(urgent), want);
 }
 
 fn with_context(used: u64, point: Option<u64>) -> ShipLook {
@@ -158,10 +185,43 @@ fn rigs_follow_the_model_name() {
 }
 
 #[test]
-fn zones_map_to_areas() {
-    assert_eq!(area_for(Zone::Fishing), Area::Fishing);
-    assert_eq!(area_for(Zone::Anchorage), Area::Anchorage);
-    assert_eq!(area_for(Zone::Pier), Area::Pier);
+fn states_map_to_areas_and_an_error_keeps_its_place() {
+    let areas: Vec<_> = [
+        Activity::Working,
+        blocked(1),
+        Activity::Done { since_ms: 1 },
+        Activity::Anchored { since_ms: 1 },
+        Activity::Limited {
+            resets_at_s: 1,
+            since_ms: 1,
+        },
+        Activity::Error {
+            message: "x".into(),
+            since_ms: 1,
+        },
+    ]
+    .iter()
+    .map(area_for)
+    .collect();
+    assert_eq!(
+        areas,
+        [
+            Some(Area::Fishing),
+            Some(Area::Pier),
+            Some(Area::Calm),
+            Some(Area::Calm),
+            Some(Area::Calm),
+            None
+        ]
+    );
+}
+
+#[test]
+fn only_a_done_ship_arrives_with_rank() {
+    assert_eq!(arrival_rank(&Activity::Done { since_ms: 1 }), 1);
+    assert_eq!(arrival_rank(&Activity::Anchored { since_ms: 1 }), 0);
+    assert_eq!(arrival_rank(&Activity::Working), 0);
+    assert_eq!(arrival_rank(&blocked(1)), 0);
 }
 
 #[test]
@@ -179,15 +239,15 @@ fn the_phase_comes_from_the_seed() {
 }
 
 #[test]
-fn a_full_pier_leaves_the_ninth_ship_out_and_indices_stay_right() {
-    let ships: Vec<Session> = (0..=PIER.len())
-        .map(|i| session(&format!("s{i}"), blocked(i as u64)))
+fn full_fishing_grounds_leave_the_thirteenth_ship_out_and_indices_stay_right() {
+    let ships: Vec<Session> = (0..=FISHING.len())
+        .map(|i| session(&format!("s{i}"), Activity::Working))
         .collect();
     let mut harbour = Harbour::default();
     let placed = ship_draws(&view(ships), &mut harbour, 0).placed;
-    assert_eq!(placed.len(), PIER.len());
+    assert_eq!(placed.len(), FISHING.len());
     let idx: BTreeSet<usize> = placed.iter().map(|p| p.ship_idx).collect();
-    assert_eq!(idx.len(), PIER.len());
+    assert_eq!(idx.len(), FISHING.len());
     for p in &placed {
         assert_eq!(p.draw.look.seed, seed_for(&format!("s{}", p.ship_idx)));
     }
@@ -220,29 +280,29 @@ fn a_ship_past_the_cap_holds_no_slot_and_sails_off_when_it_loses_its_place() {
 
 #[test]
 fn hidden_ships_do_not_fill_a_zone() {
-    let ships: Vec<Session> = (0..=PIER.len())
-        .map(|i| session(&format!("s{i}"), blocked(i as u64)))
+    let ships: Vec<Session> = (0..=FISHING.len())
+        .map(|i| session(&format!("s{i}"), Activity::Working))
         .collect();
     let mut v = view(ships);
     v.hidden.insert("s0".to_owned());
     let mut harbour = Harbour::default();
     let placed = ship_draws(&v, &mut harbour, 0).placed;
-    // Nine blocked ships, one hidden: all eight berths go to the drawn ones.
-    assert_eq!(placed.len(), PIER.len());
+    // Thirteen working ships, one hidden: all twelve slots go to the drawn ones.
+    assert_eq!(placed.len(), FISHING.len());
     assert!(placed.iter().all(|p| p.ship_idx != 0));
 }
 
 #[test]
 fn an_unplaced_ship_does_not_shift_later_indices() {
-    let mut ships: Vec<Session> = (0..PIER.len())
-        .map(|i| session(&format!("s{i}"), blocked(i as u64)))
+    let mut ships: Vec<Session> = (0..FISHING.len())
+        .map(|i| session(&format!("s{i}"), Activity::Working))
         .collect();
-    ships.push(session("late", blocked(99)));
-    ships.push(session("w", Activity::Working));
+    ships.push(session("late", Activity::Working));
+    ships.push(session("b", blocked(99)));
     let mut harbour = Harbour::default();
     let placed = ship_draws(&view(ships), &mut harbour, 0).placed;
-    assert_eq!(placed.last().map(|p| p.ship_idx), Some(PIER.len() + 1));
-    assert!(placed.iter().all(|p| p.ship_idx != PIER.len()));
+    assert_eq!(placed.last().map(|p| p.ship_idx), Some(FISHING.len() + 1));
+    assert!(placed.iter().all(|p| p.ship_idx != FISHING.len()));
 }
 
 #[test]

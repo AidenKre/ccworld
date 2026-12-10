@@ -157,7 +157,8 @@ fn a_ship_that_leaves_sails_off_and_the_rest_of_the_fleet_stays_put() {
         assert_eq!(spot(end, id), spot(woke + 25, id), "{id} in place");
     }
     for p in &all[0] {
-        if ["w3", "a0", "a4"].contains(&p.0.as_str()) {
+        // `b3` waits in the anchorage for a wharf, and closes the gap that `a4` leaves in it.
+        if ["w3", "a0", "a4", "b3"].contains(&p.0.as_str()) {
             continue;
         }
         for (i, frame) in all.iter().enumerate() {

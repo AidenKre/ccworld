@@ -124,14 +124,14 @@ mod tests {
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
         assert_eq!(held.len(), 68);
-        // Before any key, then k and j: up to p1 and back to p2.
-        assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
-        // j to the fishing row, k back, l along the row, then k and j: p4 to p1 and back.
-        assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
-        // h goes back along the row; j, j round from the fishing row to the first.
-        assert_eq!(chosen[8..11], ["p2", "w3", "p1"]);
+        // Before any key, then k and j: up to p5 and back to p2.
+        assert_eq!(chosen[..3], ["p2", "p5", "p2"]);
+        // j to the row below, k back, l along the row, then k and j: p4 to p3 and back.
+        assert_eq!(chosen[3..8], ["p0", "p2", "p4", "p3", "p4"]);
+        // h goes back along the row; j, j round from the row below to the first.
+        assert_eq!(chosen[8..11], ["p2", "p0", "p5"]);
         // Three k and three j retrace the same three cells, the lighthouse never among them.
-        assert_eq!(chosen[11..], ["w3", "p2", "p1", "p2", "w3", "p1"]);
+        assert_eq!(chosen[11..], ["p0", "p2", "p5", "p2", "p0", "p5"]);
         assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }

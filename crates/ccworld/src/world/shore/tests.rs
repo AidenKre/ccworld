@@ -179,6 +179,37 @@ fn harbour_draws_at_every_wharf_and_leaves_the_sky() {
 }
 
 #[test]
+fn a_wharfs_pixels_are_its_cap_row_and_its_deck_from_end_to_end_and_all_painted() {
+    for (k, deck) in [(1, 1), (2, 2)] {
+        let (c, view, _) = painted(k, Layer::Harbour);
+        for &(x0, x1, wy) in WHARVES {
+            let ((xa, y), (xb, _)) = (view.to_screen(x0, wy), view.to_screen(x1, wy));
+            let pixels = wharf_pixels(&view, (x0, x1, wy));
+            // One row of cap above the deck, which is one row at the coarse zoom and two at the fine.
+            assert_eq!(
+                pixels.len(),
+                usize::try_from((xb - xa + 1) * (deck + 1)).unwrap_or(0)
+            );
+            let rows = pixels.iter().map(|p| p.1);
+            assert_eq!(
+                (rows.clone().min(), rows.max()),
+                (Some(y - 1), Some(y + deck - 1)),
+                "k={k}"
+            );
+            let cols = pixels.iter().map(|p| p.0);
+            assert_eq!(
+                (cols.clone().min(), cols.max()),
+                (Some(xa), Some(xb)),
+                "k={k}"
+            );
+            for &(x, row) in &pixels {
+                assert_ne!(px(&c, x, row), Rgb::default(), "k={k}: {x},{row} unpainted");
+            }
+        }
+    }
+}
+
+#[test]
 fn harbour_leaves_the_far_sea_alone() {
     let (c, view, _) = painted(1, Layer::Harbour);
     assert_eq!(px(&c, 4, view.hz + 12), Rgb::default());

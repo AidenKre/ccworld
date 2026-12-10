@@ -11,7 +11,8 @@ use crate::world::layout::{Area, Layout};
 type Cell = (String, i32, i32);
 
 /// The cells of the `placed` ships that are `seen` in picture `pic`, and the cell of the
-/// `selected` ship when it is not one of them: the slot it holds, else the last of its zone.
+/// `selected` ship when it is not one of them: the slot it holds, else the last of the area it
+/// lies in, or would lie in if it had a place.
 pub(super) fn cells(
     view: &FleetView,
     selected: Option<&str>,
@@ -38,8 +39,12 @@ pub(super) fn cells(
             let held = placed.iter().find(|p| id_of(p) == id);
             let berth = held.map_or_else(
                 || {
-                    let zone = ship.activity.zone().map_or(Area::Anchorage, area_for);
-                    let last = layout.last_slot(zone);
+                    let area = layout
+                        .held(id)
+                        .map(|(area, _)| area)
+                        .or_else(|| area_for(&ship.activity))
+                        .unwrap_or(Area::Anchorage);
+                    let last = layout.last_slot(area);
                     (last.x, last.row)
                 },
                 |p| p.berth,

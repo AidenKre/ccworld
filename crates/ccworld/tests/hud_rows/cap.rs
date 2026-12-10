@@ -96,9 +96,10 @@ fn thirteen_blocked_draw_twelve_and_hide_one() {
     assert_eq!(v.hidden.iter().collect::<Vec<_>>(), ["b00"]);
     assert!(text(&top_bar(&v, START + 100, &utc)).ends_with("13 need you · +1 hidden"));
     let (most, last) = drawn(&v, None);
-    // The pier has eight berths (R31): the cap counts ships, the berths still limit a zone.
+    // The wharves have two berths, and the blocked ships they cannot take wait in the anchorage
+    // (record 0095), so the cap, not the berths, limits what is drawn.
     assert!(
-        most <= 8 && !last.contains(&"b00".to_owned()),
+        most == MAX_SHIPS && !last.contains(&"b00".to_owned()),
         "{most} {last:?}"
     );
 }
