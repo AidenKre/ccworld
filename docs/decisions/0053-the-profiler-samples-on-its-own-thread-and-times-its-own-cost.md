@@ -77,9 +77,10 @@ gets them from `/usr/bin/time -l` outside the process, and the standard library 
   seconds (`JOIN_WAIT`), since the standard library cannot join with a limit and the thread
   says when it is done; past that the thread is left to end with the process, so quitting
   never waits on a stuck `ps` or write.
-- `token_table` and `token_worker_busy` exist on the record and are tested through
-  `Counters::set_token_table` and `set_token_worker_busy`, but the app does not call either
-  yet, so every run file carries false for both. Wiring them into the app is a follow-up (#270). A
+- `token_table` and `token_worker_busy` are set by the tick just before it records a frame,
+  from the app's own state at that moment: `token_table` is whether the usage table is open,
+  and `token_worker_busy` whether the token worker is still reading transcripts (started and
+  not yet reporting every one up to date; an app without a worker has none busy). A
   ship counts as waiting when its
   activity is `Blocked`, whatever it waits for (a permission, a question, a plan, or a reason
   the session file does not give), or `Done`, a turn the person has not looked at; `Anchored`,

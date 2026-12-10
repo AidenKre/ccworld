@@ -92,6 +92,12 @@ impl App {
         self.usage.is_some()
     }
 
+    /// Whether the token worker is reading transcripts: it was started and has not yet said
+    /// that every transcript is up to date. An app with no worker has none busy.
+    pub fn token_worker_busy(&self) -> bool {
+        matches!(self.token_progress(), Progress::Reading { .. })
+    }
+
     /// Opens the usage table, on the default range.
     pub(crate) fn open_usage(&mut self, now_ms: u64) {
         self.usage = Some(UsageBox {

@@ -213,6 +213,8 @@ impl App {
         timer.finish();
         if let Some(counters) = &self.profile {
             let context = profile::context(&view, term.size());
+            counters.set_token_table(self.usage_open());
+            counters.set_token_worker_busy(self.token_worker_busy());
             counters.record(timer.phases(), term.last_present(), context);
         }
         shown
