@@ -97,8 +97,9 @@ pub struct DrawnShip {
     /// columns, so no bowsprit, jib or bow rope; no bob, flag, shadow, reflection, wake, glow,
     /// ice collar or dory. Inside the sprite's box, which has room round the drawing, and what
     /// a mark round the ship is centred on. A ship with cold in its cache is the exception:
-    /// its box also holds the whole block of ice crystal, which stands out past the sprite's
-    /// box on the top and the sides, widened on both sides alike so its middle is the hull's.
+    /// its box is the grown block of ice crystal's joined to the hull's, so it holds the whole
+    /// block, which stands out past the sprite's box on the top and the sides, and its middle
+    /// is the block's, a little towards the bow of the hull's.
     pub body: Rect,
 }
 
