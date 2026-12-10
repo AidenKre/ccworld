@@ -1,11 +1,12 @@
 //! The water a dory may use: which pixels of the picture the land and its snow, the things
-//! standing on it, the skerries' rocks and the harbour works cover, read once per view from the
-//! very painting the scene shows, and whether a dory placed at a point, with room round it,
-//! touches any of them. Drifting ice lies flat on the water and is not in the way.
+//! standing on it, the skerries' rocks and the harbour works cover, read once with the scene
+//! from the very painting it shows, and whether a dory placed at a point, with room round it,
+//! touches any of them. Drifting ice lies flat on the water and is not in the way. Only the
+//! rows a dory on the sea can reach are kept, one bit a pixel.
 //!
-//! Must not know: ships, a dory's trip, time.
+//! Must not know: ships, a dory's trip, time, how long a scene is kept.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::ops::Range;
 
 use ccworld_term::Rgb;
 
@@ -14,107 +15,125 @@ use super::super::geo::{LandMask, View};
 use super::super::scene::paint_solid_statics;
 use super::dory_box;
 
-/// How many views' water is kept at once.
-const KEPT_VIEWS: usize = 4;
+/// Pixels in one word of a row.
+const BITS: i32 = 64;
 
-/// The covered pixels of one view, as sums over rectangles so a box is asked in four reads.
-#[derive(Debug)]
-pub(super) struct Water {
+/// The covered pixels of the rows of one picture a dory can reach, a bit each. Everything off
+/// those rows or off the picture's sides counts as covered, so no dory is placed or rowed
+/// where it would be cut off. The default holds no rows: everything is covered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Water {
     /// Picture width.
     w: i32,
-    /// Picture height.
-    h: i32,
-    /// At `y * (w + 1) + x`, how many covered pixels lie left of column `x` and above row `y`.
-    sums: Vec<u32>,
+    /// The picture rows kept.
+    rows: Range<i32>,
+    /// Words per kept row.
+    words: usize,
+    /// Row by row from `rows.start`, bit `x % 64` of word `x / 64` set where `x` is covered.
+    bits: Vec<u64>,
 }
 
 impl Water {
-    /// The water of `view`, built on first use. The last few views are kept: a window being
-    /// resized passes through many sizes, and a scene draws one at a time.
-    pub(super) fn of(view: &View) -> Arc<Water> {
-        static VIEWS: Mutex<Vec<(View, Arc<Water>)>> = Mutex::new(Vec::new());
-        let found = VIEWS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .find(|(v, _)| v == view)
-            .map(|(_, w)| Arc::clone(w));
-        if let Some(w) = found {
-            return w;
-        }
-        let made = Arc::new(Water::painted(view));
-        let mut views = VIEWS.lock().unwrap_or_else(PoisonError::into_inner);
-        if views.len() >= KEPT_VIEWS {
-            views.remove(0);
-        }
-        views.push((*view, Arc::clone(&made)));
-        made
+    /// The water of `view`, painted on its own canvases: for drawing without a scene.
+    pub fn for_view(view: &View) -> Water {
+        let mut a = Canvas::new(view.w, view.h);
+        let mut b = Canvas::new(view.w, view.h);
+        Water::painted(view, &LandMask::new(view), &mut a, &mut b)
     }
 
-    /// The water of `view` from [`picture_cover`].
-    fn painted(view: &View) -> Water {
-        Water::from_cover(view.w, view.h, &picture_cover(view))
+    /// The water of `view`, read from the solid statics painted with `mask` over two grounds
+    /// of different colour on `a` and `b`, each the picture's size: every pixel they paint
+    /// differently on the two, as a layer that blends over the sea changes at least one of
+    /// them. Leaves `a` and `b` painted over.
+    pub fn painted(view: &View, mask: &LandMask, a: &mut Canvas, b: &mut Canvas) -> Water {
+        let ground = |c: &mut Canvas, col: Rgb| {
+            c.rect((0, 0), (view.w - 1, view.h - 1), col, 256);
+            let blank = c.get(0, 0).unwrap_or(col);
+            paint_solid_statics(c, view, mask);
+            blank
+        };
+        let (ga, gb) = (
+            ground(a, Rgb::new(0, 0, 0)),
+            ground(b, Rgb::new(77, 133, 201)),
+        );
+        let (pa, pb) = (a.pixels(), b.pixels());
+        let width = usize::try_from(view.w).unwrap_or(0);
+        Water::from_rows(view.w, reach_rows(view), |x, y| {
+            let i = usize::try_from(y).unwrap_or(0) * width + usize::try_from(x).unwrap_or(0);
+            pa.get(i).is_some_and(|p| *p != ga) || pb.get(i).is_some_and(|p| *p != gb)
+        })
     }
 
-    /// The water of a `w` by `h` picture whose covered pixels are true in `cover`, row by row.
-    pub(super) fn from_cover(w: i32, h: i32, cover: &[bool]) -> Water {
-        let wide = usize::try_from(w + 1).unwrap_or(0);
-        let rows = usize::try_from(h).unwrap_or(0);
-        let mut sums = vec![0u32; wide * (rows + 1)];
-        for y in 0..rows {
-            let mut run = 0;
-            for x in 0..wide - 1 {
-                run += u32::from(cover.get(y * (wide - 1) + x).copied().unwrap_or(false));
-                sums[(y + 1) * wide + x + 1] = sums[y * wide + x + 1] + run;
+    /// The water of a `w` pixel wide picture over `rows`, `cover` saying whether each pixel
+    /// in them is covered.
+    pub(super) fn from_rows(w: i32, rows: Range<i32>, cover: impl Fn(i32, i32) -> bool) -> Water {
+        let words = usize::try_from((w.max(0) + BITS - 1) / BITS).unwrap_or(0);
+        let mut bits = Vec::with_capacity(words * rows.len());
+        for y in rows.clone() {
+            let row = bits.len();
+            bits.resize(row + words, 0);
+            for x in (0..w).filter(|&x| cover(x, y)) {
+                bits[row + usize::try_from(x / BITS).unwrap_or(0)] |= 1 << (x % BITS);
             }
         }
-        Water { w, h, sums }
+        Water {
+            w: w.max(0),
+            rows,
+            words,
+            bits,
+        }
     }
 
-    /// Whether any pixel of the inclusive box (left, top, right, bottom) is covered. Pixels
-    /// off the picture are not.
+    /// Whether any pixel of the inclusive box (left, top, right, bottom) is covered, or lies
+    /// off the kept rows or the picture's sides. An empty box is not covered.
     pub(super) fn covered(&self, (x0, y0, x1, y1): (i32, i32, i32, i32)) -> bool {
-        let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(self.w - 1), y1.min(self.h - 1));
         if x0 > x1 || y0 > y1 {
             return false;
         }
-        let at = |x: i32, y: i32| {
-            usize::try_from(y * (self.w + 1) + x)
-                .ok()
-                .and_then(|i| self.sums.get(i).copied())
-                .unwrap_or(0)
-        };
-        at(x1 + 1, y1 + 1) + at(x0, y0) > at(x0, y1 + 1) + at(x1 + 1, y0)
+        if x0 < 0 || x1 >= self.w || !self.rows.contains(&y0) || !self.rows.contains(&y1) {
+            return true;
+        }
+        let word = |x: i32| usize::try_from(x / BITS).unwrap_or(0);
+        // Bits x0 % 64 and up of the first word, and up to x1 % 64 of the last.
+        let low = u64::MAX << (x0 % BITS);
+        let high = u64::MAX >> (BITS - 1 - x1 % BITS);
+        (y0..=y1).any(|y| {
+            let row = usize::try_from(y - self.rows.start).unwrap_or(0) * self.words;
+            (word(x0)..=word(x1)).any(|i| {
+                let mut m = u64::MAX;
+                if i == word(x0) {
+                    m &= low;
+                }
+                if i == word(x1) {
+                    m &= high;
+                }
+                self.bits.get(row + i).is_some_and(|b| b & m != 0)
+            })
+        })
+    }
+
+    /// The bytes the map holds.
+    pub fn bytes(&self) -> usize {
+        self.bits.len() * std::mem::size_of::<u64>()
     }
 }
 
-/// Whether the static picture covers each pixel of `view` with something standing out of the
-/// water, row by row: every pixel the land, the skerries' rocks, the harbour works and the
-/// things paint differently on two grounds of different colour, as a layer that blends over
-/// the sea changes at least one of them. The drifting ice lies flat on the water and is left
-/// out.
-pub(super) fn picture_cover(view: &View) -> Vec<bool> {
-    let mask = LandMask::new(view);
-    let ground = |col: Rgb| {
-        let mut c = Canvas::new(view.w, view.h);
-        for y in 0..view.h {
-            c.hline(0, view.w - 1, y, col, 256);
-        }
-        let blank = c.pixels().to_vec();
-        paint_solid_statics(&mut c, view, &mask);
-        let changed: Vec<bool> = c.pixels().iter().zip(blank).map(|(p, b)| *p != b).collect();
-        changed
-    };
-    let (a, b) = (ground(Rgb::new(0, 0, 0)), ground(Rgb::new(77, 133, 201)));
-    a.iter().zip(b).map(|(a, b)| *a || b).collect()
+/// The rows a dory's box can reach with its plank on a sea row and the room `clear` asks for:
+/// `clear` turns down a plank whose room above or below leaves the sea rows, so no box it
+/// asks about reaches past these.
+fn reach_rows(view: &View) -> Range<i32> {
+    let (_, top, _, bottom) = dory_box(view, (0, 0));
+    let first = view.hz + 2;
+    let last = view.bottom - 3;
+    (first + top).min(first)..(last + bottom + 1).max(last + 1)
 }
 
 /// Whether a dory at `at` (as `paint_dory` places it) with `room` pixels round its box across
-/// and down is on open water: its plank on a sea row however far it moves within the room, and
-/// nothing of the picture under it.
-pub(super) fn clear(view: &View, at: (i32, i32), room: (i32, i32)) -> bool {
+/// and down is on open water of `water`: its plank on a sea row however far it moves within
+/// the room, and nothing of the picture under it.
+pub(super) fn clear(view: &View, water: &Water, at: (i32, i32), room: (i32, i32)) -> bool {
     let (x0, y0, x1, y1) = dory_box(view, at);
     view.on_sea_row(at.1 - room.1)
         && view.on_sea_row(at.1 + room.1)
-        && !Water::of(view).covered((x0 - room.0, y0 - room.1, x1 + room.0, y1 + room.1))
+        && !water.covered((x0 - room.0, y0 - room.1, x1 + room.0, y1 + room.1))
 }

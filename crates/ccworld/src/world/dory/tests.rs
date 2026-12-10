@@ -7,6 +7,7 @@ use super::super::fixed::{CLOCK_WRAP_MS, Fx};
 use super::super::fleet_draw::{DrawnShip, ShipDraw};
 use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len};
+use super::water_tests::water;
 use super::{
     BOB_MS, Crew, Crews, DRIFT_STEP_MS, DoryPhase, FLEET_DORIES, MAX_DORIES, ROW, ROW_MS, SWAY_MS,
     dory_box, dory_margin, dory_size, half_width, paint_dories, paint_dory, spot,
@@ -77,7 +78,14 @@ pub(super) fn dories(view: &View, s: &mut ShipDraw, phase: DoryPhase, t: Fx) -> 
     s.fx.crew = Crew {
         phases: [phase; MAX_DORIES],
     };
-    paint_dories(&mut black(view), view, s, &drawn_for(view, s), t)
+    paint_dories(
+        &mut black(view),
+        view,
+        &water(view),
+        s,
+        &drawn_for(view, s),
+        t,
+    )
 }
 
 pub(super) fn at_ms(ms: i32) -> Fx {
@@ -310,12 +318,12 @@ fn a_lowering_dory_starts_at_the_hull_and_is_half_way_after_a_second() {
         let stern = (edge, drawn.waterline);
         let mut one = ship(0, 3);
         one.fx.crew.phases[j] = DoryPhase::Lowering { ms: 0 };
-        let start = paint_dories(&mut black(&view), &view, &one, &drawn, 0);
+        let start = paint_dories(&mut black(&view), &view, &water(&view), &one, &drawn, 0);
         one.fx.crew.phases[j] = DoryPhase::Lowering { ms: 1_000 };
-        let mid = paint_dories(&mut black(&view), &view, &one, &drawn, 0);
+        let mid = paint_dories(&mut black(&view), &view, &water(&view), &one, &drawn, 0);
         let mut full = ship(0, 3);
         full.fx.crew.phases[j] = DoryPhase::Out;
-        let end = paint_dories(&mut black(&view), &view, &full, &drawn, 0);
+        let end = paint_dories(&mut black(&view), &view, &water(&view), &full, &drawn, 0);
         if let (Some(a), Some(m), Some(b)) = (start.first(), mid.first(), end.first()) {
             assert!(
                 (a.0 - stern.0).abs() <= 2 && (a.1 - stern.1).abs() <= 2,
@@ -337,7 +345,7 @@ fn a_hauled_dory_ends_at_the_hull_end_on_its_own_side() {
     for (j, edge) in [(0, drawn.spot.0 + half), (1, drawn.spot.0 - half - 13)] {
         s.fx.crew.phases = [DoryPhase::Aboard; MAX_DORIES];
         s.fx.crew.phases[j] = DoryPhase::Hauling { ms: 1_999 };
-        let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
+        let p = paint_dories(&mut black(&view), &view, &water(&view), &s, &drawn, 0);
         let end = p.first().copied().unwrap_or_default();
         assert!((end.0 - edge).abs() <= 2, "{j} {end:?}");
         assert!((end.1 - drawn.waterline).abs() <= 2, "{j} {end:?}");
@@ -409,7 +417,14 @@ fn the_picture_repeats_every_sixteen_seconds() {
         let mut s = ship(0, 4);
         s.fx.crew.phases[..5].fill(DoryPhase::Out);
         let mut c = black(&view);
-        paint_dories(&mut c, &view, &s, &drawn_for(&view, &s), at_ms(ms));
+        paint_dories(
+            &mut c,
+            &view,
+            &water(&view),
+            &s,
+            &drawn_for(&view, &s),
+            at_ms(ms),
+        );
         c.checksum()
     };
     assert_eq!(frame(3_000), frame(19_000));
@@ -467,7 +482,7 @@ fn a_mirrored_ship_lowers_its_dories_from_the_same_ends() {
     for (j, edge) in [(0, drawn.spot.0 + half), (1, drawn.spot.0 - half - 13)] {
         s.fx.crew.phases = [DoryPhase::Aboard; MAX_DORIES];
         s.fx.crew.phases[j] = DoryPhase::Lowering { ms: 0 };
-        let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
+        let p = paint_dories(&mut black(&view), &view, &water(&view), &s, &drawn, 0);
         assert_eq!(p.first().map(|p| p.0), Some(edge), "{j}");
     }
 }

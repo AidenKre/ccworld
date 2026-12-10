@@ -1,6 +1,7 @@
 //! Tests of the sprite cache: what it keeps from frame to frame and what it rebuilds.
 
 use super::super::canvas::Canvas;
+use super::super::dory::Water;
 use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, View};
 use super::super::ship::{Rig, Sails};
@@ -20,7 +21,7 @@ fn paint_cached(
     cache: &mut SpriteCache,
 ) -> (Canvas, Vec<DrawnShip>) {
     let mut c = canvas(view, SEA);
-    let boxes = paint_fleet_cached(&mut c, view, ships, t, cache);
+    let boxes = paint_fleet_cached(&mut c, view, &Water::for_view(view), ships, t, cache);
     (c, boxes)
 }
 

@@ -8,34 +8,40 @@ use std::collections::VecDeque;
 
 use super::super::geo::View;
 use super::plan::drift_room;
-use super::water::clear;
+use super::water::{Water, clear};
 
 /// Which points of a window a drifting dory may lie at, worked out once: the searches and
 /// the straight rows ask the same points many times over.
-pub(super) struct Open {
+pub(super) struct Open<'a> {
+    /// The water the points are open on.
+    water: &'a Water,
     /// The window: left, top, width, height.
     pub(super) window: (i32, i32, i32, i32),
     /// Whether each point of the window is open, row by row.
-    pub(super) open: Vec<bool>,
+    pub(super) free: Vec<bool>,
 }
 
-impl Open {
-    /// The open points of `window`.
-    pub(super) fn new(view: &View, window: (i32, i32, i32, i32)) -> Open {
+impl<'a> Open<'a> {
+    /// The open points of `window` on `water`.
+    pub(super) fn new(view: &View, water: &'a Water, window: (i32, i32, i32, i32)) -> Open<'a> {
         let (wx, wy, ww, wh) = window;
         let room = drift_room(view);
         let open = (wy..wy + wh)
             .flat_map(|y| (wx..wx + ww).map(move |x| (x, y)))
-            .map(|p| clear(view, p, room))
+            .map(|p| clear(view, water, p, room))
             .collect();
-        Open { window, open }
+        Open {
+            water,
+            window,
+            free: open,
+        }
     }
 
     /// Whether a dory with its drift may lie at `p`; a point off the window is asked afresh.
     pub(super) fn at(&self, view: &View, p: (i32, i32)) -> bool {
         match index(self.window, p) {
-            Some(i) => self.open.get(i).copied().unwrap_or(false),
-            None => clear(view, p, drift_room(view)),
+            Some(i) => self.free.get(i).copied().unwrap_or(false),
+            None => clear(view, self.water, p, drift_room(view)),
         }
     }
 }
@@ -94,7 +100,7 @@ impl Reach {
                 let Some(i) = reach.index(p) else {
                     continue;
                 };
-                if reach.from[i] == usize::MAX && open.open.get(i).copied().unwrap_or(false) {
+                if reach.from[i] == usize::MAX && open.free.get(i).copied().unwrap_or(false) {
                     reach.from[i] = here;
                     reach.steps[i] = reach.steps[here] + 1;
                     queue.push_back(p);

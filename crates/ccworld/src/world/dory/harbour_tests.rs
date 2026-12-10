@@ -8,7 +8,7 @@ use super::super::fleet_draw::{DrawnShip, ShipDraw, paint_fleet};
 use super::super::geo::View;
 use super::super::layout::{ANCHORAGE, PIER, Slot};
 use super::super::ship::{Rig, Sails, ShipLook};
-use super::water::picture_cover;
+use super::water_tests::{picture_cover, water};
 use super::{Crew, DRIFT_STEP_MS, DoryPhase, MAX_DORIES, ROW, SWAY_MS, dory_box, paint_dories};
 
 /// A ship of `rig` lying at `slot`, facing the other way when `mirror`, with every dory in
@@ -63,7 +63,7 @@ fn dory_faults(
     ms: u64,
 ) -> Vec<String> {
     let t = i32::try_from(ms * 256 / 1000).unwrap_or(0);
-    let points = paint_dories(c, view, ship, drawn, t);
+    let points = paint_dories(c, view, &water(view), ship, drawn, t);
     let mut hits = Vec::new();
     if points.len() != MAX_DORIES {
         hits.push(format!("{} of {MAX_DORIES} dories drawn", points.len()));

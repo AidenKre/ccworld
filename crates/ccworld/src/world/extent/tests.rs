@@ -28,7 +28,7 @@ fn the_union_of_two_boxes_holds_both() {
     assert_eq!(a.union(a), a);
 }
 
-use super::super::dory::{DoryPhase, dory_box, dory_margin, dory_size};
+use super::super::dory::{DoryPhase, Water, dory_box, dory_margin, dory_size};
 use super::super::effects::{OLD_MS, ShipFx};
 use super::super::scene::{Scene, SceneInput};
 use super::super::ship::{Rig, Sails, ShipLook};
@@ -76,6 +76,7 @@ fn reach_of(k: i32, fx: ShipFx, extra: &[Rect]) -> Rect {
     let view = View::new(k);
     ship_reach(
         &view,
+        &Water::for_view(&view),
         &draw_at(&view, (120 * k, 140 * k), fx),
         &SPRITE,
         extra,
@@ -108,7 +109,8 @@ fn each_dory_out_has_room_for_its_bow_lantern_and_its_drift() {
     fx.crew.phases[0] = DoryPhase::Out;
     let view = View::new(2);
     let draw = draw_at(&view, (120 * 2, 140 * 2), fx);
-    let (x, y) = dory_rest_points(&view, &draw)[0];
+    let water = Water::for_view(&view);
+    let (x, y) = dory_rest_points(&view, &water, &draw)[0];
     // The boat's own box, 13 by 11 pixels at this zoom, with five pixels of lantern glow and
     // three of sway round it: the hull is put far away on the sides not under test, so the dory
     // alone sets the box.
@@ -129,9 +131,9 @@ fn each_dory_out_has_room_for_its_bow_lantern_and_its_drift() {
             y1: at + 1,
         },
     };
-    let from_low = ship_reach(&view, &draw, &far(1_000), &[]);
+    let from_low = ship_reach(&view, &water, &draw, &far(1_000), &[]);
     assert_eq!((from_low.x0, from_low.y0), (bx0 - room, by0 - room));
-    let from_high = ship_reach(&view, &draw, &far(-1_000), &[]);
+    let from_high = ship_reach(&view, &water, &draw, &far(-1_000), &[]);
     assert_eq!((from_high.x1, from_high.y1), (bx1 + room, by1 + room));
     // A dory aboard is part of the hull.
     let mut aboard = ShipFx::default();
@@ -197,9 +199,10 @@ fn everything_a_resting_ship_draws_lies_inside_its_reach() {
     ] {
         let view = View::new(k);
         let ship = draw_at(&view, (60 * k, 140 * k), fx);
+        let water = Water::for_view(&view);
         for t_ms in [0, 700, 1_900, 2_600, 9_100] {
             let (changed, sprite, _) = ink(k, t_ms, &ship);
-            let reach = ship_reach(&view, &ship, &sprite, &[]);
+            let reach = ship_reach(&view, &water, &ship, &sprite, &[]);
             for &(x, y) in &changed {
                 assert!(
                     (reach.x0..=reach.x1).contains(&x) && (reach.y0..=reach.y1).contains(&y),

@@ -9,7 +9,8 @@ use super::super::ship::{Rig, hull_len};
 use super::harbour_tests::{moored, trip};
 use super::plan::{Plan, Way, drift_room, plans};
 use super::tests::{black, drawn_for, ship};
-use super::water::{Water, clear, picture_cover};
+use super::water::clear;
+use super::water_tests::{from_cover, picture_cover, water};
 use super::{
     DoryPhase, MAX_DORIES, dory_box, dory_rest_points, drift, half_width, lerp, paint_dories, spot,
 };
@@ -32,7 +33,7 @@ fn meet(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
 
 /// The plan of every dory, each of which must have one.
 fn every_plan(view: &View, s: &super::super::fleet_draw::ShipDraw) -> Vec<Plan> {
-    plans(view, s)
+    plans(view, &water(view), s)
         .iter()
         .map(|p| p.clone().expect("open water is in reach"))
         .collect()
@@ -114,12 +115,15 @@ fn a_way_runs_round_the_breakwaters_tip_on_open_water_at_every_step() {
         let step = ((w[1].0 - w[0].0).abs(), (w[1].1 - w[0].1).abs());
         assert!(step.0 <= 1 && step.1 <= 1, "{w:?}");
     }
-    assert!(way.iter().all(|&q| clear(&view, q, drift_room(&view))));
+    assert!(
+        way.iter()
+            .all(|&q| clear(&view, &water(&view), q, drift_room(&view)))
+    );
     let drawn = drawn_for(&view, &s);
     let mut one = s.clone();
     one.fx.crew.phases = [DoryPhase::Aboard; MAX_DORIES];
     one.fx.crew.phases[11] = DoryPhase::Lowering { ms: 1_000 };
-    let mid = paint_dories(&mut black(&view), &view, &one, &drawn, 0);
+    let mid = paint_dories(&mut black(&view), &view, &water(&view), &one, &drawn, 0);
     assert_eq!(mid, vec![way[(way.len() - 1) / 2]]);
 }
 
@@ -155,7 +159,7 @@ fn on_the_open_sea_every_dory_is_where_it_always_was() {
                 let mut one = s.clone();
                 one.fx.crew.phases = [phase; MAX_DORIES];
                 let t = i32::try_from(ms * 256 / 1000).unwrap_or(0);
-                let got = paint_dories(&mut black(&view), &view, &one, &drawn, t);
+                let got = paint_dories(&mut black(&view), &view, &water(&view), &one, &drawn, t);
                 // The scene clock reaches the dories in 1/256 s.
                 let clock = u64::try_from(t).unwrap_or(0) * 1000 / 256;
                 let want: Vec<(i32, i32)> = (0..MAX_DORIES)
@@ -193,26 +197,29 @@ fn a_ship_with_no_open_water_in_reach_shows_no_dory_for_the_whole_trip() {
         row: 0,
     };
     let s = moored(Rig::Sloop, inland, false, 9, DoryPhase::Out);
-    assert!(plans(&view, &s).iter().all(Option::is_none));
-    assert_eq!(dory_rest_points(&view, &s), Vec::new());
+    assert!(plans(&view, &water(&view), &s).iter().all(Option::is_none));
+    assert_eq!(dory_rest_points(&view, &water(&view), &s), Vec::new());
     let drawn = drawn_for(&view, &s);
     for (phase, ms) in trip() {
         let mut one = s.clone();
         one.fx.crew.phases = [phase; MAX_DORIES];
         let mut c = black(&view);
         let t = i32::try_from(ms * 256 / 1000).unwrap_or(0);
-        assert_eq!(paint_dories(&mut c, &view, &one, &drawn, t), Vec::new());
+        assert_eq!(
+            paint_dories(&mut c, &view, &water(&view), &one, &drawn, t),
+            Vec::new()
+        );
         assert_eq!(c.pixels(), black(&view).pixels());
     }
 }
 
 #[test]
-fn the_water_counts_covered_pixels_in_any_box_and_none_off_the_picture() {
+fn the_water_counts_covered_pixels_in_any_box_and_all_off_the_picture() {
     // A 4 by 3 picture with two covered pixels, at (1, 0) and (3, 2).
     let mut cover = vec![false; 12];
     cover[1] = true;
     cover[11] = true;
-    let water = Water::from_cover(4, 3, &cover);
+    let water = from_cover(4, 3, &cover);
     assert!(water.covered((1, 0, 1, 0)));
     assert!(water.covered((3, 2, 3, 2)));
     assert!(water.covered((0, 0, 3, 2)));
@@ -221,8 +228,8 @@ fn the_water_counts_covered_pixels_in_any_box_and_none_off_the_picture() {
     assert!(!water.covered((0, 0, 0, 2)));
     assert!(!water.covered((2, 0, 3, 1)));
     assert!(!water.covered((0, 1, 2, 2)));
-    assert!(!water.covered((4, 0, 9, 2)));
-    assert!(!water.covered((0, 3, 3, 9)));
+    assert!(water.covered((4, 0, 9, 2)));
+    assert!(water.covered((0, 3, 3, 9)));
     assert!(!water.covered((2, 2, 1, 1)));
 }
 
@@ -231,13 +238,18 @@ fn the_water_of_each_zoom_is_the_picture_of_that_zoom() {
     for k in [1, 2] {
         let view = View::new(k);
         let cover = picture_cover(&view);
-        let water = Water::of(&view);
+        let water = water(&view);
         let lit = cover.iter().filter(|&&b| b).count();
         assert!(lit > 0 && lit < cover.len());
         for (i, &b) in cover.iter().enumerate().step_by(7) {
             let i = i32::try_from(i).unwrap_or(0);
             let (x, y) = (i % view.w, i / view.w);
-            assert_eq!(water.covered((x, y, x, y)), b, "k{k} {x},{y}");
+            // A row no dory reaches is not kept and counts as covered.
+            if view.on_sea_row(y) {
+                assert_eq!(water.covered((x, y, x, y)), b, "k{k} {x},{y}");
+            } else {
+                assert!(water.covered((x, y, x, y)) || !b, "k{k} {x},{y}");
+            }
         }
     }
 }

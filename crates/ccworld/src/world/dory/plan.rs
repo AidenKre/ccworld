@@ -16,7 +16,7 @@ use super::super::fleet_draw::ShipDraw;
 use super::super::geo::View;
 use super::super::ship::hull_len;
 use super::search::{Open, Reach, index, line};
-use super::water::clear;
+use super::water::{Water, clear};
 use super::{BOAT_W, GAP_X, MAX_DORIES, PITCH_Y, dory_box, dory_size, half_width, spot};
 
 /// How a dory rows between the hull and its spot.
@@ -67,8 +67,9 @@ const SLOT_DEPTH: i32 = PITCH_Y * 3 / 2;
 /// How much room, in pixels, a way round an obstacle may take beyond the spots tried.
 const DETOUR: i32 = 24;
 
-/// The plans of `ship`'s dories at `view`'s zoom.
-pub(super) fn plans(view: &View, ship: &ShipDraw) -> Plans {
+/// The plans of `ship`'s dories at `view`'s zoom on `water`, which must be `view`'s own: the
+/// plans are remembered by view.
+pub(super) fn plans(view: &View, water: &Water, ship: &ShipDraw) -> Plans {
     static SEEN: Mutex<Vec<(Key, Plans)>> = Mutex::new(Vec::new());
     let rig = hull_len(ship.look.rig);
     let key = (*view, ship.key, ship.x, ship.y, rig);
@@ -81,7 +82,7 @@ pub(super) fn plans(view: &View, ship: &ShipDraw) -> Plans {
     if let Some(p) = found {
         return p;
     }
-    let made: Plans = Arc::new(Planner::new(view, ship).all());
+    let made: Plans = Arc::new(Planner::new(view, water, ship).all());
     let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     if seen.len() >= REMEMBERED {
         seen.remove(0);
@@ -110,6 +111,8 @@ fn grow(b: (i32, i32, i32, i32), by: (i32, i32)) -> (i32, i32, i32, i32) {
 struct Planner<'a> {
     /// The camera.
     view: &'a View,
+    /// The water of the view.
+    water: &'a Water,
     /// The ship.
     ship: &'a ShipDraw,
     /// The ship's hull length.
@@ -121,7 +124,7 @@ struct Planner<'a> {
     /// The window searched for ways.
     window: (i32, i32, i32, i32),
     /// The open points of the window, worked out when first needed.
-    open: OnceCell<Open>,
+    open: OnceCell<Open<'a>>,
     /// The reach from each start, searched when first needed; `None` inside when the start is
     /// itself blocked.
     reach: [OnceCell<Option<Reach>>; 2],
@@ -129,7 +132,7 @@ struct Planner<'a> {
 
 impl<'a> Planner<'a> {
     /// The planner of `ship`.
-    fn new(view: &'a View, ship: &'a ShipDraw) -> Planner<'a> {
+    fn new(view: &'a View, water: &'a Water, ship: &'a ShipDraw) -> Planner<'a> {
         let hull = hull_len(ship.look.rig);
         let (sx, wl) = view.to_screen(ship.x, ship.y);
         let half = view.len(half_width(hull), 5);
@@ -149,6 +152,7 @@ impl<'a> Planner<'a> {
         );
         Planner {
             view,
+            water,
             ship,
             hull,
             starts,
@@ -172,7 +176,7 @@ impl<'a> Planner<'a> {
         let mut plans = Vec::with_capacity(MAX_DORIES);
         for (j, &(ox, oy, right)) in usual.iter().enumerate() {
             let rest = self.rest((ox, oy));
-            let free = clear(self.view, rest, room) && !self.meets(&moved, rest);
+            let free = clear(self.view, self.water, rest, room) && !self.meets(&moved, rest);
             let kept = free.then(|| self.way_to((ox, oy))).flatten();
             let plan = if let Some(way) = kept {
                 Some(Plan {
@@ -185,7 +189,7 @@ impl<'a> Planner<'a> {
                 let held: Vec<_> = usual[j + 1..]
                     .iter()
                     .map(|&(x, y, _)| self.rest((x, y)))
-                    .filter(|&p| clear(self.view, p, room))
+                    .filter(|&p| clear(self.view, self.water, p, room))
                     .collect();
                 self.instead((ox, oy), &taken, &held)
                     .map(|(off, way)| Plan {
@@ -232,7 +236,7 @@ impl<'a> Planner<'a> {
         // row round to the nearest pixel.
         let (rx, ry) = drift_room(self.view);
         let row_room = (rx + 2, ry + 1);
-        let straight = line(from, to).all(|p| clear(self.view, p, row_room));
+        let straight = line(from, to).all(|p| clear(self.view, self.water, p, row_room));
         if straight {
             return Some(Way::Straight);
         }
@@ -262,8 +266,9 @@ impl<'a> Planner<'a> {
     }
 
     /// The open points of the window.
-    fn open(&self) -> &Open {
-        self.open.get_or_init(|| Open::new(self.view, self.window))
+    fn open(&self) -> &Open<'a> {
+        self.open
+            .get_or_init(|| Open::new(self.view, self.water, self.window))
     }
 
     /// The way round from the start on `side` to `to`, if it is reached.
@@ -322,7 +327,7 @@ impl<'a> Planner<'a> {
             let b = self.box_at(at);
             if meet(b, self.body)
                 || taken.iter().chain(held).any(|t| meet(b, *t))
-                || !clear(self.view, at, room)
+                || !clear(self.view, self.water, at, room)
             {
                 continue;
             }

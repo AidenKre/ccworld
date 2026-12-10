@@ -4,6 +4,7 @@
 use super::super::geo::View;
 use super::super::ship::{Rig, hull_len};
 use super::tests::{at_ms, black, dories, drawn_for, ship};
+use super::water_tests::water;
 use super::{DoryPhase, drift, paint_dories, spot};
 
 const BLACK: ccworld_term::Rgb = ccworld_term::Rgb::new(0, 0, 0);
@@ -23,7 +24,7 @@ fn aboard_dories_draw_nothing() {
     let view = View::new(2);
     let s = ship(0, 4);
     let mut c = black(&view);
-    let pts = paint_dories(&mut c, &view, &s, &drawn_for(&view, &s), 0);
+    let pts = paint_dories(&mut c, &view, &water(&view), &s, &drawn_for(&view, &s), 0);
     assert_eq!(pts.len(), 0);
     assert!(c.pixels().iter().all(|p| *p == BLACK));
 }

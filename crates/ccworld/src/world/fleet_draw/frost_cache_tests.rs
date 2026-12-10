@@ -3,6 +3,7 @@
 use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
+use super::super::dory::Water;
 use super::super::effects::ShipFx;
 use super::super::fixed::{Fx, fx};
 use super::super::frost::{FREEZE_MS, frost_share};
@@ -40,7 +41,14 @@ fn paint(view: &View, ship: &ShipDraw, t: Fx, cache: Option<&mut SpriteCache>) -
     let mut c = Canvas::new(view.w, view.h);
     c.rect((0, 0), (view.w - 1, view.h - 1), Rgb::new(10, 20, 40), 256);
     match cache {
-        Some(cache) => paint_fleet_cached(&mut c, view, std::slice::from_ref(ship), t, cache),
+        Some(cache) => paint_fleet_cached(
+            &mut c,
+            view,
+            &Water::for_view(view),
+            std::slice::from_ref(ship),
+            t,
+            cache,
+        ),
         None => paint_fleet(&mut c, view, std::slice::from_ref(ship), t),
     };
     c

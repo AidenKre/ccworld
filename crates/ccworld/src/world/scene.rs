@@ -12,6 +12,7 @@ use ccworld_term::Rgb;
 
 use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
 use super::canvas::Canvas;
+use super::dory::Water;
 use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
@@ -83,6 +84,8 @@ pub struct Scene {
     lamp: (i32, i32),
     /// Which pixels are land, for the ice.
     mask: LandMask,
+    /// Where a dory may lie: of this view, so it goes when the scene does.
+    water: Water,
     /// Every pixel the land, harbour and things cover, row-major; `None` shows the sea.
     statics: Vec<Option<Rgb>>,
     /// The sea ice of `ice_key`, row-major; empty when there is none.
@@ -131,17 +134,25 @@ impl Scene {
             .zip(sea.pixels())
             .map(|(&p, &s)| (p != s).then_some(p))
             .collect();
+        // The two grounds the water is read from are painted on the frame's canvases, so the
+        // build holds no third picture.
+        let mut frame = all;
+        let mut base = sea.clone();
+        let water = Water::painted(&view, &mask, &mut frame, &mut base);
+        frame.copy_from(&sea);
+        base.copy_from(&sea);
         Scene {
             view,
             lamp,
             mask,
+            water,
             statics,
             ice: Vec::new(),
             ice_key: (0, 0, 0),
             thaw: None,
             ice_builds: 0,
-            base: sea.clone(),
-            frame: sea.clone(),
+            base,
+            frame,
             sea,
             sea_second: None,
             sprites: SpriteCache::default(),
@@ -153,6 +164,11 @@ impl Scene {
     /// The camera of this scene.
     pub fn view(&self) -> &View {
         &self.view
+    }
+
+    /// Where the dories of this scene may lie.
+    pub fn water(&self) -> &Water {
+        &self.water
     }
 
     /// The lighthouse lamp, in screen pixels: where the spotlight starts.
@@ -249,7 +265,14 @@ impl Scene {
         }
         let frame = &mut self.frame;
         frame.copy_from(&self.base);
-        let drawn = paint_fleet_cached(frame, &self.view, input.ships, t, &mut self.sprites);
+        let drawn = paint_fleet_cached(
+            frame,
+            &self.view,
+            &self.water,
+            input.ships,
+            t,
+            &mut self.sprites,
+        );
         let target = input
             .spotlight
             .and_then(|i| Some((input.ships.get(i)?.key, drawn.get(i)?.spot)));

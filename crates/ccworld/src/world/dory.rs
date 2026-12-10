@@ -19,6 +19,8 @@ mod sprite;
 mod tests;
 mod water;
 #[cfg(test)]
+mod water_tests;
+#[cfg(test)]
 mod way_tests;
 
 use std::collections::BTreeMap;
@@ -30,6 +32,7 @@ use super::geo::View;
 use super::rng::hash2;
 use super::ship::hull_len;
 use plan::{Way, plans};
+pub use water::Water;
 
 /// The most dories drawn for one ship.
 pub const MAX_DORIES: usize = 12;
@@ -313,18 +316,19 @@ fn follow(along: &[(i32, i32)], out: (i32, i32), ms: u16) -> (i32, i32) {
 
 /// Whether every dory of `ship` is aboard. A ship under way keeps them all aboard and moves
 /// every frame, and working out the plans of each place it passes was most of a frame's cost.
-fn all_aboard(ship: &ShipDraw) -> bool {
+pub fn all_aboard(ship: &ShipDraw) -> bool {
     ship.fx.crew.phases.iter().all(|p| *p == DoryPhase::Aboard)
 }
 
 /// Where each dory of `ship` that is not aboard and has open water in reach keeps to, as the
 /// point [`paint_dory`] is given (left edge, top plank) when it is not drifting: the same on every
-/// frame, so a box built from these does not shake with the sway of the water.
-pub fn dory_rest_points(view: &View, ship: &ShipDraw) -> Vec<(i32, i32)> {
+/// frame, so a box built from these does not shake with the sway of the water. `water` is
+/// `view`'s own.
+pub fn dory_rest_points(view: &View, water: &Water, ship: &ShipDraw) -> Vec<(i32, i32)> {
     if all_aboard(ship) {
         return Vec::new();
     }
-    let plans = plans(view, ship);
+    let plans = plans(view, water, ship);
     ship.fx
         .crew
         .phases
@@ -339,9 +343,11 @@ pub fn dory_rest_points(view: &View, ship: &ShipDraw) -> Vec<(i32, i32)> {
 /// Draws the dories of `ship`, whose sprite is at `drawn`, at scene time `t` (1/256 s), and
 /// returns the screen point of each one drawn. Every dory keeps to open water while it rows and
 /// fishes; one with no open water in reach is never drawn, though it still counts as out.
+/// `water` is `view`'s own.
 pub fn paint_dories(
     c: &mut Canvas,
     view: &View,
+    water: &Water,
     ship: &ShipDraw,
     drawn: &DrawnShip,
     t: Fx,
@@ -355,7 +361,7 @@ pub fn paint_dories(
     if all_aboard(ship) {
         return Vec::new();
     }
-    let plans = plans(view, ship);
+    let plans = plans(view, water, ship);
     let mut points = Vec::new();
     for ((j, phase), plan) in ship.fx.crew.phases.iter().enumerate().zip(plans.iter()) {
         let Some(plan) = plan.as_ref().filter(|_| *phase != DoryPhase::Aboard) else {
