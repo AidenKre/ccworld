@@ -223,6 +223,21 @@ fn send_hook_appends_one_ledger_line_without_text() {
 }
 
 #[test]
+fn send_hook_records_a_target_given_with_a_ref_under_its_name_and_the_ref_apart() {
+    let w = World::new();
+    for (to, time) in [("skiff [r7]", 5), ("skiff", 6), ("skiff [two words]", 7)] {
+        let payload = format!(r#"{{"tool_name":"SendMessage","tool_input":{{"to":"{to}"}}}}"#);
+        w.send(&payload, time);
+    }
+    assert_eq!(
+        w.ledger().unwrap(),
+        "{\"target\":\"skiff\",\"ref\":\"r7\",\"msg_id\":null,\"time\":5}\n\
+         {\"target\":\"skiff\",\"msg_id\":null,\"time\":6}\n\
+         {\"target\":\"skiff [two words]\",\"msg_id\":null,\"time\":7}\n"
+    );
+}
+
+#[test]
 fn send_hook_rotates_a_full_ledger() {
     let w = World::new();
     ensure_private_dir(&w.state, w.uid).unwrap();

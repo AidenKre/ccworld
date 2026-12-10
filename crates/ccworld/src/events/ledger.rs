@@ -16,7 +16,9 @@ use crate::sys;
 pub const LEDGER: &str = "keeper-sent.jsonl";
 
 /// Appends `{"target":..,"msg_id":..,"time":..}` to the ledger in `state_dir`, with `msg_id`
-/// null when there is none and `time` in milliseconds since the epoch.
+/// null when there is none and `time` in milliseconds since the epoch. A `reference`, the ref
+/// that picked one of several sessions named `target`, goes in as `"ref"` after `target`, and
+/// the key is left out without one (docs/decisions/0067).
 ///
 /// `state_dir` must pass [`sys::ensure_private_dir`] for `uid`. The file is created with mode
 /// 0600 and the line goes out in one `write`; a ledger past [`super::ROTATE_AT`] is first
@@ -24,7 +26,7 @@ pub const LEDGER: &str = "keeper-sent.jsonl";
 pub fn append(
     state_dir: &Path,
     uid: u32,
-    target: &str,
+    (target, reference): (&str, Option<&str>),
     msg_id: Option<&str>,
     time_ms: u64,
 ) -> io::Result<()> {
@@ -33,8 +35,9 @@ pub fn append(
     let rotated = state_dir.join(format!("{LEDGER}.1"));
     let mut file = rotate_if_full(open_append(&path)?, &path, &rotated)?;
     let id = msg_id.map_or_else(|| "null".to_string(), quote);
+    let reference = reference.map_or_else(String::new, |r| format!(",\"ref\":{}", quote(r)));
     let line = format!(
-        "{{\"target\":{},\"msg_id\":{id},\"time\":{time_ms}}}\n",
+        "{{\"target\":{}{reference},\"msg_id\":{id},\"time\":{time_ms}}}\n",
         quote(target)
     );
     write_line(&mut file, &line)

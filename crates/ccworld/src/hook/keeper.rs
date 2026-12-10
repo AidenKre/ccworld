@@ -93,7 +93,8 @@ pub fn record_send(stdin: &mut dyn Read, state_dir: &Path, uid: u32, now_ms: u64
         return;
     };
     // The hook has nowhere to report a failure without disturbing the keeper's session.
-    match ledger::append(state_dir, uid, &send.target, send.msg_id.as_deref(), now_ms) {
+    let to = (send.target.as_str(), send.reference.as_deref());
+    match ledger::append(state_dir, uid, to, send.msg_id.as_deref(), now_ms) {
         Ok(()) | Err(_) => {}
     }
 }

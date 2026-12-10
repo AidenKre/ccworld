@@ -222,7 +222,7 @@ These were run live with throwaway sessions on Claude Code 2.1.339, kitty 0.51.1
 ccworld keeps a record of the keeper's sends (target, message id and time, never the text) in `keeper-sent.jsonl` in its state directory. It does not show that a message was delivered.
 
 - A message the target holds is still recorded as sent ([#187](https://github.com/AidenKre/ccworld/issues/187)).
-- A target the keeper wrote as `name [ref]` is recorded in that form, which does not match the session's name ([#188](https://github.com/AidenKre/ccworld/issues/188)).
+- A target the keeper wrote as `name [ref]` is recorded as `name`, with the ref in a key of its own ([record 0067](docs/decisions/0067-a-ledger-line-keeps-a-trailing-ref-apart-from-the-target.md)).
 
 ## Good to know
 

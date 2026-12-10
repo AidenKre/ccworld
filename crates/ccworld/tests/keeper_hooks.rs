@@ -231,7 +231,7 @@ fn send_hook_command_records_the_id_and_ref_of_a_full_result() {
     let ledger = home.0.join(".local/state/ccworld/keeper-sent.jsonl");
     let lines = fs::read_to_string(ledger).unwrap();
     let id = "00000000-0000-4000-8000-000000000001";
-    let want = format!(r#"{{"target":"skiff [0a1b2c]","msg_id":"{id}","time":"#);
+    let want = format!(r#"{{"target":"skiff","ref":"0a1b2c","msg_id":"{id}","time":"#);
     assert!(lines.starts_with(&want), "{lines}");
     assert_eq!(lines.lines().count(), 1, "{lines}");
 }
