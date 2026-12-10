@@ -38,6 +38,7 @@ fn a_send_keeps_its_target_and_id_and_no_text() {
     );
     let want = Send {
         target: "skiff".to_string(),
+        reference: None,
         msg_id: Some("m-1".to_string()),
     };
     assert_eq!(sent(&text), Some(want));
@@ -54,6 +55,7 @@ fn a_result_without_an_id_still_gives_the_target() {
         let text = payload("SendMessage", r#"{"to":"skiff"}"#, response);
         let want = Send {
             target: "skiff".to_string(),
+            reference: None,
             msg_id: None,
         };
         assert_eq!(sent(&text), Some(want), "{response}");
@@ -129,4 +131,43 @@ fn the_usage_note_is_withheld_for_a_path_it_cannot_state_truly_or_briefly() {
     assert!(usage_note(Path::new(&fits)).is_some());
     let over = format!("/{}", "d".repeat(MAX_NOTE_CHARS - base + 1));
     assert_eq!(usage_note(Path::new(&over)), None);
+}
+
+#[test]
+fn a_trailing_ref_is_split_from_the_name() {
+    assert_eq!(split_ref("skiff [a1-b_2]"), ("skiff", Some("a1-b_2")));
+    assert_eq!(split_ref("old skiff [r7]"), ("old skiff", Some("r7")));
+    assert_eq!(split_ref("skiff [x] [r7]"), ("skiff [x]", Some("r7")));
+}
+
+#[test]
+fn a_target_without_a_ref_is_all_name() {
+    for to in [
+        "skiff",
+        "skiff [two words]",
+        "skiff []",
+        "skiff[r7]",
+        "skiff [r7] ",
+        "skiff [r7",
+        " [r7]",
+        "[r7]",
+        "skiff [r.7]",
+    ] {
+        assert_eq!(split_ref(to), (to, None), "{to}");
+    }
+}
+
+#[test]
+fn a_send_to_a_name_and_ref_keeps_them_apart() {
+    let text = payload(
+        "SendMessage",
+        r#"{"to":"skiff [r7]"}"#,
+        r#"{"msg_id":"m-1"}"#,
+    );
+    let want = Send {
+        target: "skiff".to_string(),
+        reference: Some("r7".to_string()),
+        msg_id: Some("m-1".to_string()),
+    };
+    assert_eq!(sent(&text), Some(want));
 }

@@ -215,7 +215,9 @@ pub fn open(args: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
     let (tx, incoming) = std::sync::mpsc::channel();
     let bytes = tx.clone();
     tty::spawn_reader(io::stdin(), move |b| {
-        bytes.send(kitty::Incoming::Bytes(b)).is_ok()
+        bytes
+            .send(kitty::Incoming::Bytes(b, std::time::Instant::now()))
+            .is_ok()
     })?;
     let worker = worker::Worker::spawn(worker::system_parts(args.env, args.own_uid, tx));
     let parts = kitty::Parts::stdout(incoming, Box::new(stty()?))?;

@@ -23,7 +23,10 @@ impl Runner for Watching {
             return Ok("saved\n".to_string());
         }
         if args == ["saved"] {
-            let line = match self.tx.try_send(Incoming::Bytes(Vec::new())) {
+            let line = match self
+                .tx
+                .try_send(Incoming::Bytes(Vec::new(), Instant::now()))
+            {
                 Ok(()) => "read out first",
                 Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => "restored first",
             };
@@ -50,7 +53,9 @@ fn input_queued_at_exit_is_read_out_before_the_settings_are_restored() {
     };
     let kitty = Kitty::start(parts).unwrap();
     // A focus report that arrived as the person quit.
-    report.send(Incoming::Bytes(b"\x1b[O".to_vec())).unwrap();
+    report
+        .send(Incoming::Bytes(b"\x1b[O".to_vec(), Instant::now()))
+        .unwrap();
     drop(kitty);
     assert_eq!(*log.lock().unwrap(), ["read out first"]);
 }
@@ -59,7 +64,12 @@ fn input_queued_at_exit_is_read_out_before_the_settings_are_restored() {
 fn a_held_key_cannot_keep_the_exit_waiting_past_the_wait_limit() {
     // The sender blocks until its message is taken, so input never goes quiet.
     let (tx, incoming) = mpsc::sync_channel(1);
-    let sender = thread::spawn(move || while tx.send(Incoming::Bytes(b"k".to_vec())).is_ok() {});
+    let sender = thread::spawn(move || {
+        while tx
+            .send(Incoming::Bytes(b"k".to_vec(), Instant::now()))
+            .is_ok()
+        {}
+    });
     let begun = Instant::now();
     read_out(
         &incoming,
