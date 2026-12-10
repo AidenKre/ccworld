@@ -28,7 +28,7 @@ fn the_union_of_two_boxes_holds_both() {
     assert_eq!(a.union(a), a);
 }
 
-use super::super::dory::{DoryPhase, dory_size};
+use super::super::dory::{DoryPhase, dory_box, dory_margin, dory_size};
 use super::super::effects::{OLD_MS, ShipFx};
 use super::super::scene::{Scene, SceneInput};
 use super::super::ship::{Rig, Sails, ShipLook};
@@ -109,9 +109,13 @@ fn each_dory_out_has_room_for_its_bow_lantern_and_its_drift() {
     let view = View::new(2);
     let draw = draw_at(&view, (120 * 2, 140 * 2), fx);
     let (x, y) = dory_rest_points(&view, &draw)[0];
-    // Seven pixels long, a trail of foam six pixels behind, three pixels of sway and the glow:
-    // the hull is put far away on the sides not under test, so the dory alone sets the box.
-    assert_eq!(dory_size(&view), 7);
+    // The boat's own box, 13 by 11 pixels at this zoom, with five pixels of lantern glow and
+    // three of sway round it: the hull is put far away on the sides not under test, so the dory
+    // alone sets the box.
+    assert_eq!(dory_size(&view), 13);
+    let (bx0, by0, bx1, by1) = dory_box(&view, (x, y));
+    let room = dory_margin(&view);
+    assert_eq!((bx1 - bx0 + 1, by1 - by0 + 1, room), (13, 11, 8));
     let far = |at: i32| DrawnShip {
         x0: at,
         top: at,
@@ -126,9 +130,9 @@ fn each_dory_out_has_room_for_its_bow_lantern_and_its_drift() {
         },
     };
     let from_low = ship_reach(&view, &draw, &far(1_000), &[]);
-    assert_eq!((from_low.x0, from_low.y0), (x - 9, y - 7));
+    assert_eq!((from_low.x0, from_low.y0), (bx0 - room, by0 - room));
     let from_high = ship_reach(&view, &draw, &far(-1_000), &[]);
-    assert_eq!((from_high.x1, from_high.y1), (x + 16, y + 13));
+    assert_eq!((from_high.x1, from_high.y1), (bx1 + room, by1 + room));
     // A dory aboard is part of the hull.
     let mut aboard = ShipFx::default();
     aboard.crew.phases[0] = DoryPhase::Aboard;

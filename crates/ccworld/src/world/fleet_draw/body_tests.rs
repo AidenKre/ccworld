@@ -252,6 +252,34 @@ fn the_marker_is_centred_on_the_hull_and_the_bow_tip_clears_its_sides() {
     }
 }
 
+#[test]
+fn dories_out_do_not_widen_the_body_the_marker_is_centred_on() {
+    use crate::world::dory::{Crew, DoryPhase, MAX_DORIES};
+    for k in [1, 2] {
+        let view = View::new(k);
+        let alone = plain(&view, Rig::Ship, Sails::Set, false);
+        let mut crewed = alone.clone();
+        crewed.fx.crew = Crew {
+            phases: [DoryPhase::Out; MAX_DORIES],
+        };
+        let (with_a, bare_a, without, w) = paint_with_and_without(k, &alone);
+        let (with_c, bare_c, drawn, _) = paint_with_and_without(k, &crewed);
+        assert_eq!(drawn.body, without.body, "k={k}");
+        assert_eq!(drawn.body, expected_body(&view, &crewed, &drawn), "k={k}");
+        // The dories are drawn, so the test would notice a body that took them in.
+        let ink_a = changed_box(&with_a, &bare_a, w, i32::MAX).expect("drawn");
+        let ink_c = changed_box(&with_c, &bare_c, w, i32::MAX).expect("drawn");
+        assert_ne!(ink_c, ink_a, "k={k}: the dories add pixels to the picture");
+        assert!(
+            ink_c.x0 < ink_a.x0
+                || ink_c.x1 > ink_a.x1
+                || ink_c.y0 < ink_a.y0
+                || ink_c.y1 > ink_a.y1,
+            "k={k}: {ink_c:?} within {ink_a:?}"
+        );
+    }
+}
+
 /// The pixels where `a` and `b` differ, as `(x, y)`, over a picture `w` pixels wide.
 fn differing(a: &[Rgb], b: &[Rgb], w: i32) -> Vec<(i32, i32)> {
     let w = usize::try_from(w).unwrap_or(1);

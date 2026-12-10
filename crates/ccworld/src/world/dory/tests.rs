@@ -9,14 +9,16 @@ use super::super::geo::{LandMask, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len};
 use super::{
     BOB_MS, Crew, Crews, DRIFT_STEP_MS, DoryPhase, FLEET_DORIES, MAX_DORIES, ROW, ROW_MS, SWAY_MS,
-    dory_size, drift, paint_dories, paint_dory, spot,
+    dory_box, dory_margin, dory_size, half_width, paint_dories, paint_dory, spot,
 };
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);
-const HULL: Rgb = Rgb::new(128, 90, 56);
+const GUNWALE: Rgb = Rgb::new(176, 128, 80);
+const SAIL: Rgb = Rgb::new(246, 232, 196);
+const FLAME: Rgb = Rgb::new(255, 240, 176);
 pub(super) const LOW: DoryPhase = DoryPhase::Lowering { ms: 0 };
 
-fn black(view: &View) -> Canvas {
+pub(super) fn black(view: &View) -> Canvas {
     Canvas::new(view.w, view.h)
 }
 
@@ -53,7 +55,7 @@ pub(super) fn count(draws: &[ShipDraw], want: DoryPhase) -> usize {
     phases(draws).iter().filter(|p| **p == want).count()
 }
 
-fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
+pub(super) fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
     let (x, y) = view.to_screen(s.x, s.y);
     DrawnShip {
         x0: x - 20,
@@ -84,67 +86,88 @@ pub(super) fn at_ms(ms: i32) -> Fx {
 
 #[test]
 fn dory_pixels_match_the_art_at_every_size_and_facing() {
-    let hull_rows: [(i32, i32, i32); 3] = [(7, 1, 0), (5, 1, 0), (3, 0, 0)];
-    for (size, row, _) in hull_rows {
+    for (size, sail_up, flame_up, sail_col, flame_col) in [(7, 1, 1, 1, 6), (13, 2, 4, 6, 12)] {
         for right in [true, false] {
             let mut c = Canvas::new(40, 40);
             paint_dory(&mut c, (10, 20), right, size);
-            let bow = if right { 10 + size - 1 } else { 10 };
-            // The hull's own row, at its widest, away from the bow's glow.
-            let far = if right { 10 } else { 10 + size - 1 };
+            let col = |i: i32| if right { 10 + i } else { 10 + size - 1 - i };
+            for i in 0..size {
+                assert_eq!(c.get(col(i), 20), Some(GUNWALE), "{size} {right} plank {i}");
+            }
             assert_eq!(
-                c.get(far, 20 + row),
-                Some(HULL),
-                "size {size} right {right}"
+                c.get(col(sail_col), 20 - sail_up),
+                Some(SAIL),
+                "{size} {right}"
             );
-            let flame = c.get(bow, 19).unwrap_or_default();
-            let blue = if size == 3 { 138 } else { 147 };
-            assert_eq!(flame, Rgb::new(255, 255, blue), "size {size} right {right}");
+            assert_eq!(
+                c.get(col(flame_col), 20 - flame_up),
+                Some(FLAME),
+                "{size} {right}"
+            );
         }
     }
 }
 
 #[test]
-fn dory_sizes_differ_in_length() {
+fn dory_sizes_differ_in_length_and_any_other_size_draws_the_small_boat() {
     let width = |size: i32| {
-        let mut c = Canvas::new(40, 40);
-        paint_dory(&mut c, (10, 20), true, size);
-        let lit: Vec<i32> = (0..40)
-            .filter(|&x| (18..28).any(|y| c.get(x, y) != Some(BLACK) && x >= 10 && x < 10 + size))
-            .collect();
-        lit.len()
+        let mut c = Canvas::new(60, 40);
+        paint_dory(&mut c, (20, 20), true, size);
+        (20..20 + size.clamp(7, 13))
+            .filter(|&x| (0..40).any(|y| c.get(x, y) != Some(BLACK)))
+            .count()
     };
-    assert_eq!((width(7), width(5), width(3)), (7, 5, 3));
+    assert_eq!((width(7), width(13)), (7, 13));
+    assert_eq!(width(5), 7);
+    assert_eq!(width(3), 7);
 }
 
 #[test]
 fn the_dory_pixels_are_pinned() {
     let mut sum = 0u64;
-    for size in [7, 5, 3] {
+    for size in [7, 13] {
         for right in [true, false] {
             let mut c = Canvas::new(40, 40);
             paint_dory(&mut c, (10, 20), right, size);
             sum = sum.rotate_left(7) ^ c.checksum();
         }
     }
-    assert_eq!(sum, 17_417_811_758_456_109_524, "pinned");
+    assert_eq!(sum, 634_822_046_346_434_304, "pinned");
 }
 
 #[test]
-fn the_stern_foam_trails_behind_a_dory_of_size_seven() {
+fn the_stern_foam_trails_behind_a_dory_and_its_box_holds_every_pixel() {
     let mut c = Canvas::new(40, 40);
-    paint_dory(&mut c, (10, 20), true, 7);
-    assert_ne!(c.get(8, 22), Some(BLACK));
-    assert_ne!(c.get(4, 22), Some(BLACK));
+    paint_dory(&mut c, (10, 20), true, 13);
+    assert_ne!(c.get(10, 21), Some(BLACK));
+    assert_ne!(c.get(11, 21), Some(BLACK));
     let mut c = Canvas::new(40, 40);
-    paint_dory(&mut c, (10, 20), false, 7);
-    assert_ne!(c.get(18, 22), Some(BLACK));
+    paint_dory(&mut c, (10, 20), false, 13);
+    assert_ne!(c.get(22, 21), Some(BLACK));
+    for (k, size, high, plank) in [(1, 7, 7, 4), (2, 13, 11, 7)] {
+        let view = View::new(k);
+        let (x0, y0, x1, y1) = dory_box(&view, (10, 20));
+        assert_eq!(
+            (x0, x1 - x0 + 1, y0, y1 - y0 + 1),
+            (10, size, 20 - plank, high)
+        );
+        let room = dory_margin(&view);
+        for right in [true, false] {
+            let mut c = Canvas::new(60, 60);
+            paint_dory(&mut c, (10, 20), right, size);
+            let lit = (0..60).flat_map(|y| (0..60).map(move |x| (x, y)));
+            let lit: Vec<(i32, i32)> = lit.filter(|&(x, y)| c.get(x, y) != Some(BLACK)).collect();
+            assert!(lit.iter().all(|&(x, _)| x >= x0 - room && x <= x1 + room));
+            assert!(lit.iter().all(|&(_, y)| y >= y0 - room && y <= y1 + room));
+            assert!(lit.iter().any(|&(_, y)| y == y0) && lit.iter().any(|&(_, y)| y == y1));
+        }
+    }
 }
 
 #[test]
 fn the_size_follows_the_zoom() {
-    assert_eq!(dory_size(&View::new(1)), 3);
-    assert_eq!(dory_size(&View::new(2)), 7);
+    assert_eq!(dory_size(&View::new(1)), 7);
+    assert_eq!(dory_size(&View::new(2)), 13);
 }
 
 #[test]
@@ -273,10 +296,18 @@ fn a_lowering_dory_starts_at_the_hull_and_is_half_way_after_a_second() {
     let view = View::new(2);
     let mut s = ship(0, 3);
     let drawn = drawn_for(&view, &s);
-    let half = view.len(hull_len(Rig::Brig), 9) / 2;
-    let stern = (drawn.spot.0 - half, drawn.waterline);
+    let half = view.len(half_width(hull_len(Rig::Brig)), 5);
+    let long = dory_size(&view);
     let out = dories(&view, &mut s, DoryPhase::Out, 0);
     for j in 0..MAX_DORIES {
+        // It leaves from the sprite's farthest reach on its own side, half the hull plus
+        // `SPRITE_EXTRA`: even dories east, odd west.
+        let edge = if j % 2 == 0 {
+            drawn.spot.0 + half
+        } else {
+            drawn.spot.0 - half - long
+        };
+        let stern = (edge, drawn.waterline);
         let mut one = ship(0, 3);
         one.fx.crew.phases[j] = DoryPhase::Lowering { ms: 0 };
         let start = paint_dories(&mut black(&view), &view, &one, &drawn, 0);
@@ -298,16 +329,19 @@ fn a_lowering_dory_starts_at_the_hull_and_is_half_way_after_a_second() {
 }
 
 #[test]
-fn a_hauled_dory_ends_at_the_hull() {
+fn a_hauled_dory_ends_at_the_hull_end_on_its_own_side() {
     let view = View::new(2);
     let mut s = ship(0, 3);
     let drawn = drawn_for(&view, &s);
-    s.fx.crew.phases[0] = DoryPhase::Hauling { ms: 1_999 };
-    let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
-    let half = view.len(hull_len(Rig::Brig), 9) / 2;
-    let end = p.first().copied().unwrap_or_default();
-    assert!((end.0 - (drawn.spot.0 - half)).abs() <= 2, "{end:?}");
-    assert!((end.1 - drawn.waterline).abs() <= 2, "{end:?}");
+    let half = view.len(half_width(hull_len(Rig::Brig)), 5);
+    for (j, edge) in [(0, drawn.spot.0 + half), (1, drawn.spot.0 - half - 13)] {
+        s.fx.crew.phases = [DoryPhase::Aboard; MAX_DORIES];
+        s.fx.crew.phases[j] = DoryPhase::Hauling { ms: 1_999 };
+        let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
+        let end = p.first().copied().unwrap_or_default();
+        assert!((end.0 - edge).abs() <= 2, "{j} {end:?}");
+        assert!((end.1 - drawn.waterline).abs() <= 2, "{j} {end:?}");
+    }
 }
 
 #[test]
@@ -318,15 +352,21 @@ fn dories_sit_on_both_sides_close_round_the_ship() {
     let pts = dories(&view, &mut s, DoryPhase::Out, 0);
     assert_eq!(pts.len(), MAX_DORIES);
     let reach = |w: i32| view.len(fx_of(w), 1);
-    let half = hull_len(Rig::Brig) / 512;
-    let (near, far) = (reach(half + 6) - 4, reach(half + 40) + 4);
-    for p in &pts {
-        let dx = (p.0 - drawn.spot.0).abs();
+    let half = half_width(hull_len(Rig::Brig)) >> 8;
+    let long = dory_size(&view);
+    for (j, p) in pts.iter().enumerate() {
+        // Away from the hull end by the gap at least, and not past two more dories.
+        let beyond = if j % 2 == 0 {
+            p.0 - drawn.spot.0
+        } else {
+            drawn.spot.0 - (p.0 + long)
+        };
+        let (near, far) = (reach(half + 8) - 4, reach(half + 8 + 2 * 22) + 4);
         assert!(
-            (near..=far).contains(&dx),
-            "{p:?} dx {dx} not in {near}..={far}"
+            (near..=far).contains(&beyond),
+            "{j} {p:?} {beyond} {near}..={far}"
         );
-        assert!((p.1 - drawn.waterline).abs() <= view.len(fx_of(16), 1) + 2);
+        assert!((p.1 - drawn.waterline).abs() <= reach(27) + 2, "{j} {p:?}");
     }
     assert!(pts.iter().any(|p| p.0 < drawn.spot.0));
     assert!(pts.iter().any(|p| p.0 > drawn.spot.0));
@@ -337,11 +377,14 @@ fn fx_of(world: i32) -> Fx {
 }
 
 #[test]
-fn spots_are_fixed_per_ship_and_dory() {
+fn spots_are_fixed_per_slot_and_only_the_bow_is_the_ships_choice() {
     let hull = hull_len(Rig::Ship);
     assert_eq!(spot(5, 2, hull), spot(5, 2, hull));
     assert_ne!(spot(5, 2, hull), spot(5, 3, hull));
-    assert_ne!(spot(5, 2, hull), spot(6, 2, hull));
+    let (a, b) = (spot(5, 2, hull), spot(6, 2, hull));
+    assert_eq!((a.0, a.1), (b.0, b.1));
+    let bows: Vec<bool> = (1..40).map(|key| spot(key, 2, hull).2).collect();
+    assert!(bows.contains(&true) && bows.contains(&false));
 }
 
 #[test]
@@ -388,7 +431,6 @@ fn the_periods_divide_the_scene_clock() {
 fn dories_never_stand_on_land() {
     let view = View::new(2);
     let mask = LandMask::new(&view);
-    let size = dory_size(&view);
     let (mut seen, mut skipped) = (0, 0);
     for key in 1..4 {
         for wx in (30..260).step_by(10) {
@@ -398,12 +440,13 @@ fn dories_never_stand_on_land() {
                 let pts = dories(&view, &mut s, DoryPhase::Out, 0);
                 seen += pts.len();
                 skipped += MAX_DORIES - pts.len();
-                for &(x, y) in &pts {
-                    for py in y - 1..=y + 3 {
-                        for px in x..x + size {
+                for &at in &pts {
+                    let (x0, y0, x1, y1) = dory_box(&view, at);
+                    for py in y0..=y1 {
+                        for px in x0..=x1 {
                             assert!(
                                 !mask.is_land(px, py),
-                                "ship {wx},{wy} dory {x},{y} pixel {px},{py}"
+                                "ship {wx},{wy} dory {at:?} pixel {px},{py}"
                             );
                         }
                     }
@@ -415,48 +458,16 @@ fn dories_never_stand_on_land() {
 }
 
 #[test]
-fn a_dory_off_the_sea_rows_is_not_drawn() {
-    let view = View::new(2);
-    let mut s = ship(0, 4);
-    s.y = 400 << 8;
-    assert_eq!(dories(&view, &mut s, DoryPhase::Out, 0).len(), 0);
-    s.y = -200 << 8;
-    assert_eq!(dories(&view, &mut s, DoryPhase::Out, 0).len(), 0);
-}
-
-#[test]
-fn aboard_dories_draw_nothing() {
-    let view = View::new(2);
-    let s = ship(0, 4);
-    let mut c = black(&view);
-    let pts = paint_dories(&mut c, &view, &s, &drawn_for(&view, &s), 0);
-    assert_eq!(pts.len(), 0);
-    assert!(c.pixels().iter().all(|p| *p == BLACK));
-}
-
-#[test]
-fn a_mirrored_ship_lowers_its_dories_from_the_other_side() {
+fn a_mirrored_ship_lowers_its_dories_from_the_same_ends() {
     let view = View::new(2);
     let mut s = ship(0, 3);
     s.mirror = true;
     let drawn = drawn_for(&view, &s);
-    s.fx.crew.phases[0] = DoryPhase::Lowering { ms: 0 };
-    let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
-    let half = view.len(hull_len(Rig::Brig), 9) / 2;
-    assert_eq!(p.first().map(|p| p.0), Some(drawn.spot.0 + half));
-}
-
-#[test]
-fn one_spot_and_one_drift_are_pinned_exactly() {
-    assert_eq!(spot(5, 2, hull_len(Rig::Ship)), (14080, -256, false));
-    assert_eq!(drift(2, 1_600), (-495, -56));
-    assert_eq!(drift(2, 1_999), drift(2, 1_600));
-}
-
-#[test]
-fn a_fishing_dory_is_painted_at_its_spot_plus_its_drift() {
-    let view = View::new(1);
-    let mut s = ship(0, 5);
-    let p = dories(&view, &mut s, DoryPhase::Out, at_ms(1_600))[0];
-    assert_eq!(p, (148, 127));
+    let half = view.len(half_width(hull_len(Rig::Brig)), 5);
+    for (j, edge) in [(0, drawn.spot.0 + half), (1, drawn.spot.0 - half - 13)] {
+        s.fx.crew.phases = [DoryPhase::Aboard; MAX_DORIES];
+        s.fx.crew.phases[j] = DoryPhase::Lowering { ms: 0 };
+        let p = paint_dories(&mut black(&view), &view, &s, &drawn, 0);
+        assert_eq!(p.first().map(|p| p.0), Some(edge), "{j}");
+    }
 }

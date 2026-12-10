@@ -7,10 +7,10 @@ use super::{Crews, DoryPhase, FLEET_DORIES, fair_shares, spot};
 #[test]
 fn spots_on_both_sides_and_bow_directions_are_pinned() {
     let hull = hull_len(Rig::Ship);
-    assert_eq!(spot(5, 0, hull), (6656, 3584, false));
-    assert_eq!(spot(5, 3, hull), (-10496, -1536, true));
-    assert_eq!(spot(5, 4, hull), (7424, 4096, true));
-    assert_eq!(spot(5, 5, hull), (-7424, 3072, true));
+    assert_eq!(spot(5, 0, hull), (9728, 0, false));
+    assert_eq!(spot(5, 3, hull), (-13312, 4608, true));
+    assert_eq!(spot(5, 4, hull), (9728, -4608, true));
+    assert_eq!(spot(5, 5, hull), (-13312, -4608, true));
 }
 
 #[test]
@@ -18,9 +18,9 @@ fn the_sway_moves_a_fishing_dory_both_ways_along_the_ship() {
     let view = View::new(2);
     let mut s = ship(0, 5);
     let mut at = |ms| dories(&view, &mut s, DoryPhase::Out, at_ms(ms))[0];
-    assert_eq!(at(0), (296, 253));
-    assert_eq!(at(4_000), (298, 253));
-    assert_eq!(at(12_000), (293, 253));
+    assert_eq!(at(0), (308, 239));
+    assert_eq!(at(4_000), (311, 239));
+    assert_eq!(at(12_000), (306, 239));
 }
 
 #[test]
