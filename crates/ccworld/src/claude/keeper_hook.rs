@@ -4,6 +4,8 @@
 //! Must not know: the state directory, which approvals count, or how a session's state is
 //! found. No message text is returned from anything read here.
 
+use std::path::Path;
+
 use ccworld_json::Value;
 use ccworld_json::write::quote;
 
@@ -15,9 +17,14 @@ use crate::text::{clean, truncate};
 /// The answer to a `PermissionRequest` that lets the call run without a prompt.
 pub const ALLOW: &str = r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#;
 
-/// The most characters of context [`prompt_context`] passes on: under 8,000, well inside the
-/// 10,000 or so at which Claude Code cuts (docs/decisions/0025).
-pub const MAX_CONTEXT_CHARS: usize = MAX_STATUS_CHARS - 1;
+/// The most characters [`usage_note`] takes, so that the status line, which has its own limit,
+/// is never cut to make room for it.
+pub const MAX_NOTE_CHARS: usize = 1_000;
+
+/// The most characters of context [`prompt_context`] passes on: under 9,000, well inside the
+/// 10,000 or so at which Claude Code cuts (docs/decisions/0025). The status line and the
+/// usage note each fit in their own part of it.
+pub const MAX_CONTEXT_CHARS: usize = MAX_STATUS_CHARS + MAX_NOTE_CHARS - 1;
 
 /// The most cells kept of a target; Claude Code takes no longer one.
 const MAX_TARGET: usize = 300;
@@ -60,6 +67,20 @@ pub fn sent(payload: &str) -> Option<Send> {
         .filter(|id| is_token(id))
         .map(str::to_string);
     Some(Send { target, msg_id })
+}
+
+/// The sentence that tells the keeper where ccworld's token usage summary is, so that a keeper
+/// whose instructions predate it can still be asked about token use. `None` when `file` is not
+/// plain printable text or the sentence would pass [`MAX_NOTE_CHARS`]: a path that had to be
+/// cleaned would name a file that is not there.
+#[must_use]
+pub fn usage_note(file: &Path) -> Option<String> {
+    let path = file.to_str().filter(|p| clean(p) == *p)?;
+    let note = format!(
+        "ccworld's token usage summary, just refreshed, is the file {path}. When you are asked \
+         about token use, usage or the size of transcripts, you may read that one file."
+    );
+    (note.chars().count() < MAX_NOTE_CHARS).then_some(note)
 }
 
 /// The answer to a `UserPromptSubmit` that adds `text` to what the model reads, cut to

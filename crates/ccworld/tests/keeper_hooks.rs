@@ -182,7 +182,7 @@ fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
         dont_ask_again();
         assert_eq!(ask(), ALLOW, "{started_in}");
 
-        quit(&state, std::process::id());
+        quit(&state, std::process::id(), &[]);
         assert!(!held(), "{started_in}: quitting takes the rule out");
         dont_ask_again();
         assert_eq!(ask(), "", "{started_in}: saved while ccworld is down");
@@ -193,6 +193,28 @@ fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
         dont_ask_again();
         assert_eq!(ask(), ALLOW, "{started_in}: chosen again");
     }
+}
+
+#[test]
+fn status_hook_command_writes_the_usage_summary_for_the_built_in_keeper_only() {
+    let home = Home::new("usage").unwrap();
+    let builtin = home.0.join(".config/ccworld/keeper");
+    ccworld::sys::ensure_private_dir(&builtin, owner(&home.0)).unwrap();
+    let run = |directory: &Path| {
+        let hooks = commands(exe(), directory).unwrap();
+        quiet(&home.shell(&hooks.status, r#"{"prompt":"hello"}"#).unwrap())
+    };
+    // The built-in directory exists, but this keeper runs in a directory of its own.
+    let said = run(&home.keeper());
+    assert!(!said.contains("usage.md"), "{said}");
+    assert!(!builtin.join("usage.md").exists());
+    let said = run(&builtin);
+    assert!(said.contains("usage.md"), "{said}");
+    let written = fs::read_to_string(builtin.join("usage.md")).unwrap();
+    assert!(
+        written.contains("No token usage has been recorded"),
+        "{written}"
+    );
 }
 
 #[test]
@@ -251,7 +273,7 @@ fn send_hook_command_records_the_target_and_prints_nothing() {
 fn keeper_hook_with_unknown_arguments_or_no_home_exits_0_silently() {
     let home = Home::new("unknown").unwrap();
     let ccworld = format!("'{}' keeper-hook", exe().display());
-    for args in ["", " approval", " bogus", " status extra"] {
+    for args in ["", " approval", " bogus", " status a b"] {
         let out = home.shell(&format!("{ccworld}{args}"), SEND).unwrap();
         assert_eq!(quiet(&out), "", "{args}");
     }

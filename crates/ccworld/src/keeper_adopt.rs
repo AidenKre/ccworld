@@ -12,11 +12,13 @@ use crate::events::valid_session_id;
 use crate::procs::{alive, probe_starts};
 use crate::sys::read_capped;
 
-/// The most bytes read of the file: an id is a few dozen, and the rest is not looked at.
+/// The most bytes the file may have: an id is a few dozen. A longer file is not one the owner's
+/// script wrote for this, and names nothing.
 const MAX_FILE: u64 = 4096;
 
 /// The session id on the first line of `file`; `None` when the file is missing, unreadable,
-/// blank, or its first line is not something that may name a session. Read afresh at every
+/// longer than 4096 bytes, not UTF-8, blank, or its first line is not something that may
+/// name a session. Read afresh at every
 /// call: the owner's script may rewrite it at any time.
 #[must_use]
 pub fn session_id(file: &Path) -> Option<String> {
@@ -32,26 +34,32 @@ pub fn pid_of(id: &str, live: &[SessionFile]) -> Option<u32> {
     live.iter().rfind(|f| f.session_id == id).map(|f| f.pid)
 }
 
+/// The probe of the system's processes could not run, so nothing is known of any pid.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProbeFailed;
+
 /// The pid of the session `file` names if its process is alive, asked of the system now:
-/// among `files`, by [`alive`] and [`probe_starts`] as the lighthouse does.
-#[must_use]
+/// among `files`, by [`alive`] and [`probe_starts`] as the lighthouse does. `Err` when the
+/// file names a session and the probe could not run, which is not the same as no process.
 pub fn running(
     file: &Path,
     files: &[SessionFile],
     now_s: u64,
     proc_exists: bool,
     ps: Option<&Path>,
-) -> Option<u32> {
-    let id = session_id(file)?;
+) -> Result<Option<u32>, ProbeFailed> {
+    let Some(id) = session_id(file) else {
+        return Ok(None);
+    };
     let named: Vec<&SessionFile> = files.iter().filter(|f| f.session_id == id).collect();
     let pids: Vec<u32> = named.iter().map(|f| f.pid).collect();
-    let starts = probe_starts(&pids, now_s, proc_exists, ps)?;
+    let starts = probe_starts(&pids, now_s, proc_exists, ps).ok_or(ProbeFailed)?;
     let wanted: Vec<(u32, Option<u64>)> = named
         .iter()
         .map(|f| (f.pid, f.started_at_ms.map(|ms| ms / 1000)))
         .collect();
     let live: BTreeSet<u32> = alive(&wanted, &starts);
-    named.iter().rfind(|f| live.contains(&f.pid)).map(|f| f.pid)
+    Ok(named.iter().rfind(|f| live.contains(&f.pid)).map(|f| f.pid))
 }
 
 #[cfg(test)]

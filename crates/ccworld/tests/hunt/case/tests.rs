@@ -294,7 +294,7 @@ fn a_refused_frame_ends_the_run_and_the_terminal_is_given_back() {
 }
 
 #[test]
-fn a_terminal_that_scales_text_keeps_every_rule_in_a_fine_window() {
+fn a_terminal_that_scales_text_keeps_every_rule_in_a_big_window() {
     let steps = [
         Step::Fault(Fault::TextScale),
         Step::Start { slot: 0, name: 0 },
@@ -315,11 +315,11 @@ fn a_terminal_that_scales_text_keeps_every_rule_in_a_fine_window() {
     ];
     let _ = take_judged();
     assert_eq!(run_case(&steps), None);
-    // The fine picture is found and held to rule 4 on every tick; the model is read again once the
-    // window is back to the coarse picture.
+    // The picture fills every window it fits, so the model is read and rule 4 held in the big window
+    // as in the small one.
     let tally = take_judged().tally;
     assert!(tally.fleet > 40 && tally.judged >= 1, "{tally:?}");
-    assert!(tally.judged * 3 < tally.fleet, "{tally:?}");
+    assert!(tally.judged >= tally.fleet, "{tally:?}");
 }
 
 #[test]

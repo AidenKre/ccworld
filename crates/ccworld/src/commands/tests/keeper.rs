@@ -79,14 +79,16 @@ fn default_profile_directory_is_what_the_settings_screen_of_a_run_shows() {
     assert!(shown);
 }
 
-/// The scripted terminal, which presses `q` only once a frame says what became of `o`.
+/// The scripted terminal, which presses `o` and then Enter, and `q` only once a frame says what
+/// became of them: shows one of `answers`.
 #[derive(Clone)]
 struct Waits {
     shared: Shared,
     polls: Rc<Cell<u32>>,
+    answers: Vec<String>,
 }
 
-fn shows(frame: &ccworld_term::Frame, want: &str) -> bool {
+pub(super) fn shows(frame: &ccworld_term::Frame, want: &str) -> bool {
     (0..frame.rows()).any(|row| {
         let line: String = (0..frame.cols())
             .filter_map(|col| match frame.get(col, row) {
@@ -110,23 +112,22 @@ impl Terminal for Waits {
     fn poll_input(&mut self, _: std::time::Duration) -> Vec<Input> {
         let polls = self.polls.get() + 1;
         self.polls.set(polls);
-        let want = format!("keeper not opened: {}", ccworld_term::Reason::Unsupported);
         let answered = self
             .shared
             .term
             .borrow()
             .frames
             .last()
-            .is_some_and(|f| shows(f, &want));
+            .is_some_and(|f| self.answers.iter().any(|want| shows(f, want)));
         // The cap ends a run that never answers, and the assertion then fails it.
         if answered || polls > 5_000 {
             return vec![Input::Key(Key::Char('q'))];
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
-        if polls == 2 {
-            vec![Input::Key(Key::Char('o'))]
-        } else {
-            vec![]
+        match polls {
+            2 => vec![Input::Key(Key::Char('o'))],
+            3 => vec![Input::Key(Key::Enter)],
+            _ => vec![],
         }
     }
 
@@ -155,12 +156,13 @@ impl Terminal for Waits {
     }
 }
 
-#[test]
-fn the_keeper_key_in_a_run_of_the_fleet_says_why_it_cannot_open_a_tab_here() {
-    let w = World::new();
+/// A run of the fleet in which `o` and then Enter are pressed once and the run ends when a frame shows one of
+/// `answers`; returns the terminal, with every frame drawn.
+pub(super) fn open_keeper_until(w: &World, answers: &[&str]) -> Shared {
     let waits = Waits {
         shared: script(vec![]),
         polls: Rc::default(),
+        answers: answers.iter().map(ToString::to_string).collect(),
     };
     waits.shared.term.borrow_mut().size = (136, 40);
     let open = |_: &OpenArgs| -> io::Result<Box<dyn Terminal>> { Ok(Box::new(waits.clone())) };
@@ -188,4 +190,14 @@ fn the_keeper_key_in_a_run_of_the_fleet_says_why_it_cannot_open_a_tab_here() {
     };
     assert_eq!(run_args(&[], &mut ctx), 0);
     assert!(waits.polls.get() <= 5_000, "no answer was shown");
+    waits.shared.clone()
+}
+
+#[test]
+fn the_keeper_key_in_a_run_of_the_fleet_says_why_it_cannot_open_a_tab_here() {
+    let w = World::new();
+    let want = format!("keeper not opened: {}", ccworld_term::Reason::Unsupported);
+    let shared = open_keeper_until(&w, &[&want]);
+    let term = shared.term.borrow();
+    assert!(term.frames.last().is_some_and(|f| shows(f, &want)));
 }

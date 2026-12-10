@@ -108,7 +108,7 @@ impl Oracle {
 
     /// Whether the window is too small for the picture, so that only the size message is drawn.
     fn hidden(&self) -> bool {
-        fit(self.size.0, self.size.1, self.caps) == Fit::TooSmall
+        fit(self.size.0, self.size.1) == Fit::TooSmall
     }
 
     /// A key was pressed. It moves the selection, opens a dialog, edits one or closes one.

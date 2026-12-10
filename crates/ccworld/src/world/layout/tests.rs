@@ -390,6 +390,18 @@ fn a_moved_ship_with_no_free_slot_is_unplaced_and_frees_its_old_one() {
 }
 
 #[test]
+fn held_says_which_area_and_number_an_id_holds_and_none_for_a_stranger() {
+    let mut l = Layout::new();
+    assert_eq!(l.held("a"), None);
+    l.place(&[("a", Some(Area::Pier)), ("b", Some(Area::Fishing))]);
+    assert_eq!(l.held("a"), Some((Area::Pier, 0)));
+    assert_eq!(l.held("b"), Some((Area::Fishing, 0)));
+    assert_eq!(l.held("c"), None);
+    l.place(&[("b", Some(Area::Fishing))]);
+    assert_eq!(l.held("a"), None);
+}
+
+#[test]
 fn the_default_layout_is_empty() {
     let mut l = Layout::default();
     assert_eq!(l.place(&[]), Vec::<Option<Slot>>::new());

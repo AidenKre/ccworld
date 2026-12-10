@@ -22,7 +22,7 @@ mod transcript;
 mod view;
 
 use ccworld::app::run::TICK_MS;
-use ccworld_term::{Caps, Key};
+use ccworld_term::Key;
 
 use self::machine::{Agent, Event, Kind, Machine, Source};
 use self::overlay::{Prefs, Screen};
@@ -87,8 +87,6 @@ pub(crate) struct Oracle {
     moved: bool,
     /// The screen's size.
     size: (u16, u16),
-    /// What the terminal supports, which decides when the picture fits.
-    caps: Caps,
     /// The stray session files that make a ship: ticks the screen still needs, and whether the
     /// ship is there.
     strays: [StrayShip; STRAYS],
@@ -120,7 +118,6 @@ impl Oracle {
             wait: 0,
             moved: false,
             size,
-            caps: Caps::default(),
             now: resets_ms() - LIMIT_LASTS_MS,
             strays: [StrayShip::default(); STRAYS],
             screen: Some(Screen::Map),

@@ -31,7 +31,7 @@ fn a_fork_born_after_its_original_does_not_take_the_replies_they_share() {
     let of = |name: &str| files.iter().find(|f| f.session == name).unwrap();
     assert!(of("orig").born_ms < of("fork").born_ms);
     assert!(of("orig").mtime_ms > of("fork").mtime_ms);
-    assert!(fork.exists());
+    assert_eq!(of("fork").path, fork);
     let mut c = collector();
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     assert_eq!(sum(&c, "orig").counts.output, 5 + 6 + 8);

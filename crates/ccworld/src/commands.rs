@@ -16,27 +16,20 @@ use ccworld_term::{OpenArgs, Terminal, find_program};
 use crate::app::run::run;
 use crate::app::slow::Slow;
 use crate::app::sources::{Probe, Sources};
-use crate::app::state::{App, AppParts};
 use crate::bench::live::{LiveSpec, run_live};
 use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
+use crate::claude::settings_gen::rules::rule_file;
 use crate::claude::settings_gen::run_record::{prepare, quit};
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
 use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
-use crate::keeper_launch::Launcher;
-use crate::keeper_profile::{builtin_profile, install};
-use crate::model::fleet::Fleet;
-use crate::model::notify::Notifier;
-use crate::names_file::NamesFile;
 use crate::paths::Paths;
-use crate::prefs::PrefsFile;
 use crate::procs::probe_starts;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
 use crate::sys::ensure_private_dir;
-use crate::tokens::worker::Worker;
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
@@ -108,7 +101,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         }
         Command::Help => usage(ctx),
         Command::Run { .. } if !(ctx.stdin_tty && ctx.stdout_tty) => usage(ctx),
-        Command::Run { debug } => run_fleet(ctx, debug),
+        Command::Run { debug, profile } => run_fleet(ctx, debug, profile),
         Command::DebugPath => debug_cmd::path(ctx),
         Command::DebugTail { lines } => debug_cmd::tail(ctx, lines),
         Command::Hook => hook(ctx, &run_hook),
@@ -210,8 +203,9 @@ fn mark_running(
 }
 
 /// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown, with a
-/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one.
-fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
+/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one, and a profile if `profile_flag`
+/// or `CCWORLD_PROFILE` does.
+fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     let Some(paths) = Paths::from_env(&ctx.env) else {
         return fail(ctx, "ccworld: HOME is not set to an absolute path");
     };
@@ -225,6 +219,13 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         Ok(log) => log,
         Err(reason) => return fail(ctx, &reason),
     };
+    let profiler = match profile_cmd::start(ctx, &paths, profile_flag, debug_log.as_ref()) {
+        Ok(profiler) => profiler,
+        Err(reason) => {
+            debug_cmd::end(debug_log, "the profiler could not be started");
+            return fail(ctx, &reason);
+        }
+    };
     let args = OpenArgs {
         env: &ctx.env,
         own_uid: ctx.uid,
@@ -234,6 +235,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     let mut term = match (ctx.open)(&args) {
         Ok(term) => term,
         Err(e) => {
+            profile_cmd::end(profiler);
             debug_cmd::end(debug_log, "the terminal could not be opened");
             return fail(ctx, &format!("ccworld: {e}"));
         }
@@ -246,40 +248,10 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
         debug_cmd::startup(log, &paths, term.as_ref(), level);
     }
     let started = (ctx.now_ms)();
-    let date = program(&ctx.env, "date");
     let proc_exists = ctx.proc_exists;
-    let prefs = PrefsFile::load(paths.prefs_file()).with_builtin(builtin_profile(&paths));
-    let profile = prefs.prefs().keeper;
-    // Looked for before the files are written: a directory made only now holds no approval,
-    // and looking for its rule file would climb into whatever holds it.
-    let saved_in = Some(profile.directory.clone()).filter(|d| d.is_dir());
     let state_dir = paths.state_dir.clone();
-    let names = NamesFile::load(paths.names_file());
-    // Nothing can be said about a failure over the fleet. A launch of the keeper tries again
-    // and gives the reason.
-    install(&profile, &paths, ctx.uid).ok();
-    let launcher = Launcher {
-        paths: paths.clone(),
-        env: ctx.env.clone(),
-        uid: ctx.uid,
-        proc_exists,
-        exe: ctx.exe.clone(),
-        open_tab: ccworld_term::open_or_focus,
-        focus_tab: ccworld_term::focus_marked,
-    };
-    let tokens = Worker::new(paths.clone(), ctx.uid, date.clone()).start();
-    let app = App::new(AppParts {
-        fleet: Fleet::new(names.all(), started),
-        names,
-        notifier: Notifier::new(started),
-        started_ms: started,
-        date: Box::new(move |args| system_date(date.as_deref(), args)),
-        prefs,
-        uid: ctx.uid,
-        home: paths.home.to_string_lossy().into_owned(),
-    });
-    let mut app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
-    app = app.with_tokens(tokens);
+    let fleet_app::Built { mut app, saved_in } =
+        fleet_app::build(ctx, &paths, profiler.as_ref(), started);
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
@@ -299,7 +271,16 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool) -> u8 {
     // An attempt to open the keeper records this run too, so it ends before the record goes.
     app.finish_keeper();
     app.finish_tokens();
-    quit(&state_dir, std::process::id());
+    // A command may have been named since the approval was cleared; its directory is not opened.
+    let keeper = app.prefs().keeper;
+    let spare: Vec<PathBuf> = keeper
+        .command
+        .iter()
+        .map(|_| rule_file(&keeper.directory))
+        .collect();
+    quit(&state_dir, std::process::id(), &spare);
+    // The profiler ends first, so its last summary can still read the log's busy time.
+    profile_cmd::end(profiler);
     // Before a signal ends the process, which would lose what is still queued.
     debug_cmd::end(debug_log, &debug_cmd::quit_reason(&result, signalled));
     match result {
@@ -386,7 +367,18 @@ fn run_keeper_hook(ctx: &mut Ctx, which: &KeeperHook) -> u8 {
                 keeper::approval(stdin, state, ctx.uid, directory, now_ms, &starts)
                     .map(str::to_string)
             }
-            KeeperHook::Status => Some(keeper::status(&paths, ctx.uid, Box::new(starts), now_ms)),
+            KeeperHook::Status { directory } => {
+                let date_path = program(&ctx.env, "date");
+                let date = move |args: &[&str]| system_date(date_path.as_deref(), args);
+                Some(keeper::status(
+                    &paths,
+                    ctx.uid,
+                    directory.as_deref(),
+                    Box::new(starts),
+                    now_ms,
+                    &date,
+                ))
+            }
             KeeperHook::Sent => {
                 keeper::record_send(stdin, state, ctx.uid, now_ms);
                 None
@@ -481,6 +473,8 @@ fn remove_all(dir: &Path) {
 }
 
 mod debug_cmd;
+mod fleet_app;
+mod profile_cmd;
 #[cfg(test)]
 mod tests;
 mod usage_cmd;

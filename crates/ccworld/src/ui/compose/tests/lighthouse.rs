@@ -22,20 +22,36 @@ fn the_lamp_is_known_only_after_a_frame_with_a_picture() {
     let v = two();
     let mut c = Composer::new();
     assert_eq!(c.lighthouse(), None);
-    c.compose(&input(&v, None), 136, 40, NONE);
+    c.compose(&input(&v, None), 136, 40);
     assert_eq!(c.lighthouse(), Some((137, 75)));
-    c.compose(&input(&v, None), 135, 40, NONE);
+    c.compose(&input(&v, None), 135, 40);
     assert_eq!(c.lighthouse(), None);
+}
+
+#[test]
+fn in_a_big_window_the_marker_keeps_between_that_windows_bar_and_panel() {
+    let v = two();
+    let mut c = warmed(&v);
+    c.select_lighthouse(true);
+    c.compose(&input(&v, None), 272, 80);
+    let pic = View::sized(272, 80);
+    let lamp = Scene::for_view(pic).lamp();
+    // Under the one row of the top bar, above the three of the panel, at the window's height.
+    let rows = (4, 4 * (80 - 3) - 1);
+    assert_ne!(rows, marker_rows(1));
+    let want = Marker::round(lighthouse_body(&pic, lamp), 1, rows);
+    assert_eq!(c.marker(), Some(want));
+    assert_eq!(want.outer.x0 + want.outer.x1, 2 * lamp.0);
 }
 
 #[test]
 fn a_selected_lighthouse_has_a_marker_round_it_and_a_panel_of_its_own() {
     let v = two();
     let mut c = warmed(&v);
-    let plain = c.compose(&input(&v, None), 136, 40, NONE);
+    let plain = c.compose(&input(&v, None), 136, 40);
     assert_eq!(c.marker(), None);
     c.select_lighthouse(true);
-    let f = c.compose(&input(&v, None), 136, 40, NONE);
+    let f = c.compose(&input(&v, None), 136, 40);
     let marker = c.marker().expect("a marker round the lighthouse");
     // The tower and lantern either side of the lamp are inside it, and it is centred on the
     // tower.
@@ -57,7 +73,7 @@ fn a_selected_lighthouse_has_a_marker_round_it_and_a_panel_of_its_own() {
     assert!(text(&f, 37).contains("lighthouse"), "{}", text(&f, 37));
     assert!(text(&f, 38).contains("Enter: open the keeper"));
     c.select_lighthouse(false);
-    let back = c.compose(&input(&v, None), 136, 40, NONE);
+    let back = c.compose(&input(&v, None), 136, 40);
     // The same picture, though an encoder that drew other frames in between may show a cell as
     // its glyph's complement.
     assert_eq!(unlike_cells(&back, &plain), Vec::new());
@@ -71,11 +87,11 @@ fn a_press_rings_the_lamp_for_a_while_and_no_longer() {
         t_ms,
         ..input(&v, None)
     };
-    let before = c.compose(&later(T0), 136, 40, NONE);
-    let after = c.compose(&later(T0 + 1_200), 136, 40, NONE);
+    let before = c.compose(&later(T0), 136, 40);
+    let after = c.compose(&later(T0 + 1_200), 136, 40);
     c.press_lighthouse(T0);
-    assert_ne!(c.compose(&later(T0), 136, 40, NONE), before);
-    assert_eq!(c.compose(&later(T0 + 1_200), 136, 40, NONE), after);
+    assert_ne!(c.compose(&later(T0), 136, 40), before);
+    assert_eq!(c.compose(&later(T0 + 1_200), 136, 40), after);
 }
 
 #[test]
@@ -101,7 +117,7 @@ fn an_answer_takes_one_row_or_two_and_keeps_its_start_and_end() {
 fn the_answer_is_drawn_on_shaded_rows_under_the_top_bar() {
     let v = two();
     let mut c = warmed(&v);
-    let plain = c.compose(&input(&v, None), 136, 40, NONE);
+    let plain = c.compose(&input(&v, None), 136, 40);
     let changed = |f: &Frame| -> Vec<u16> {
         (0..40)
             .filter(|&row| (0..136).any(|col| f.get(col, row) != plain.get(col, row)))
@@ -110,17 +126,17 @@ fn the_answer_is_drawn_on_shaded_rows_under_the_top_bar() {
     // The far right of a row holds no words, so only the shade can change it.
     let shaded = |f: &Frame, row| (120..136).any(|col| f.get(col, row) != plain.get(col, row));
     c.say_keeper(Some("keeper opened".to_owned()));
-    let one = c.compose(&input(&v, None), 136, 40, NONE);
+    let one = c.compose(&input(&v, None), 136, 40);
     assert_eq!(changed(&one), [1]);
     assert!(shaded(&one, 1));
     assert!(text(&one, 1).contains("keeper opened"), "{}", text(&one, 1));
     c.say_keeper(Some(format!("{} the end", "word ".repeat(30))));
-    let two_rows = c.compose(&input(&v, None), 136, 40, NONE);
+    let two_rows = c.compose(&input(&v, None), 136, 40);
     assert_eq!(changed(&two_rows), [1, 2]);
     assert!(shaded(&two_rows, 2));
     assert!(text(&two_rows, 2).contains("the end"));
     c.say_keeper(None);
-    let gone = c.compose(&input(&v, None), 136, 40, NONE);
+    let gone = c.compose(&input(&v, None), 136, 40);
     assert!(!text(&gone, 1).contains("word"), "{}", text(&gone, 1));
     assert!(!text(&gone, 2).contains("the end"), "{}", text(&gone, 2));
     // No shade stays. The encoder remembers which of a cell's two colours was the foreground,
@@ -156,15 +172,15 @@ fn a_running_keeper_is_labelled_by_the_lighthouse_and_its_panel_says_what_it_doe
         ..two()
     };
     let mut c = warmed(&v);
-    let f = c.compose(&input(&v, None), 136, 40, NONE);
+    let f = c.compose(&input(&v, None), 136, 40);
     let rows: Vec<String> = (1..36).map(|row| text(&f, row)).collect();
     // Row 12: right above the lantern, whose roof is in row 13.
     let by = rows.iter().position(|r| r.contains("keeper permission 2m"));
     assert_eq!(by.map(|i| i + 1), Some(12), "{rows:#?}");
-    let none = warmed(&plain).compose(&input(&plain, None), 136, 40, NONE);
+    let none = warmed(&plain).compose(&input(&plain, None), 136, 40);
     assert!(!(1..36).any(|row| text(&none, row).contains("keeper")));
     c.select_lighthouse(true);
-    let f = c.compose(&input(&v, None), 136, 40, NONE);
+    let f = c.compose(&input(&v, None), 136, 40);
     let panel = text(&f, 38);
     assert!(panel.contains("SendMessage"), "{panel}");
     assert!(

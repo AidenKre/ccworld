@@ -22,6 +22,7 @@ fn mine() -> Profile {
         safety: true,
         notes: None,
         session_file: None,
+        command: None,
     }
 }
 

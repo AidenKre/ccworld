@@ -6,6 +6,9 @@
 
 #[cfg(test)]
 mod tests;
+mod trace;
+
+pub use trace::Bands;
 
 use crate::model::types::{CacheClock, FleetView, Session};
 use crate::ui::ships::Placed;

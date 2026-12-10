@@ -1,12 +1,12 @@
 //! Assembles one terminal frame from the fleet: the harbour picture with the ships in their
-//! slots, labels, the selection marker, top bar and panel over it, centred in the window.
+//! slots, labels, the selection marker, top bar and panel over it, filling the whole window.
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
 mod text;
 mod walk;
 
-use ccworld_term::{Caps, Cell, Frame, Rgb, Style};
+use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::SeaIce;
@@ -41,28 +41,21 @@ const PANEL_ALPHA: u16 = 220;
 /// Opacity of the shade under label text while there is sea ice: over the pale ice the quiet
 /// tone reached only 2.7:1, and this brings the worst case above 4:1.
 const ICE_TEXT_ALPHA: u16 = 96;
-/// The size in cells of the text layer, whatever the window: the smallest window's.
-const TEXT_SIZE: (u16, u16) = (MIN_COLS, MIN_ROWS);
 
-/// How big a picture the window can hold.
+/// Whether the window can hold the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
-    /// 272 x 80 cells, labels at text scale 2.
-    Fine,
-    /// 136 x 40 cells.
-    Coarse,
-    /// Neither fits: only a message is shown.
+    /// At least 136 x 40 cells: the picture fills the window, whatever its size.
+    Fits,
+    /// Smaller: only a message is shown.
     TooSmall,
 }
 
-/// The picture size for a window of `cols` x `rows` cells: fine needs twice the coarse size
-/// and text scaling, coarse needs 136 x 40.
+/// Whether a window of `cols` x `rows` cells holds the picture, which needs 136 x 40.
 #[must_use]
-pub fn fit(cols: u16, rows: u16, caps: Caps) -> Fit {
-    if cols >= MIN_COLS * 2 && rows >= MIN_ROWS * 2 && caps.text_scale {
-        Fit::Fine
-    } else if cols >= MIN_COLS && rows >= MIN_ROWS {
-        Fit::Coarse
+pub fn fit(cols: u16, rows: u16) -> Fit {
+    if cols >= MIN_COLS && rows >= MIN_ROWS {
+        Fit::Fits
     } else {
         Fit::TooSmall
     }
@@ -124,8 +117,9 @@ pub fn ice_share(usage: Option<&Usage>, plan_limit: Option<&PlanLimit>, choice: 
 /// Builds frames and remembers where each ship was drawn.
 #[derive(Debug, Default)]
 pub struct Composer {
-    /// One scene per pixel multiplier used so far.
-    scenes: Vec<(i32, Scene)>,
+    /// The scene of the window size last drawn, with that size; replaced when the size changes,
+    /// so dragging a window edge never keeps one scene per size passed through.
+    scene: Option<((u16, u16), Scene)>,
     /// Which slot each session holds and when its effects began.
     harbour: Harbour,
     /// (id, x, y) of the spotlight spot of every placed ship in the picture, in picture
@@ -139,8 +133,8 @@ pub struct Composer {
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
     encoder: Encoder,
-    /// The lighthouse's cell of the walk in the last frame: its x and the second row, in
-    /// picture pixels; `None` if no picture.
+    /// The lamp's x and the second row, in picture pixels, in the last frame; `None` if no
+    /// picture.
     lamp: Option<(i32, i32)>,
     /// Whether the lighthouse is marked as selected.
     light_selected: bool,
@@ -181,20 +175,17 @@ impl Composer {
     }
 
     /// The frame for `input` in a `cols` x `rows` window.
-    pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16, caps: Caps) -> Frame {
+    pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16) -> Frame {
         self.positions.clear();
         self.berths.clear();
         self.unberthed = None;
         self.lamp = None;
         self.marker = None;
-        let k: u16 = match fit(cols, rows, caps) {
-            Fit::Fine => 2,
-            Fit::Coarse => 1,
-            Fit::TooSmall => return too_small(cols, rows),
-        };
+        if fit(cols, rows) == Fit::TooSmall {
+            return too_small(cols, rows);
+        }
         let mut frame = blank(cols, rows);
-        let origin = ((cols - MIN_COLS * k) / 2, (rows - MIN_ROWS * k) / 2);
-        self.draw(input, k, &mut frame, origin);
+        self.draw(input, &mut frame);
         frame
     }
 
@@ -220,8 +211,8 @@ impl Composer {
         self.unberthed.as_ref()
     }
 
-    /// The lighthouse as the walk keys see it in the last frame: the lamp's x and the row
-    /// beside the tower, in picture pixels; `None` when that frame had no picture.
+    /// The lamp's x and the row beside the tower in the last frame, in picture pixels; `None`
+    /// when that frame had no picture. The walk keys do not use it: the lighthouse is no cell.
     #[must_use]
     pub fn lighthouse(&self) -> Option<(i32, i32)> {
         self.lamp
@@ -253,16 +244,20 @@ impl Composer {
     /// The share of sea ice the last frame drew, for tests of what the app feeds in.
     #[cfg(test)]
     pub(crate) fn ice_shown(&self) -> u16 {
-        self.scenes.first().map_or(0, |(_, s)| s.ice_shown())
+        self.scene.as_ref().map_or(0, |(_, s)| s.ice_shown())
     }
 
-    /// Paints the picture and the text over it into `frame`, picture's top left at `origin`.
-    fn draw(&mut self, input: &ComposeInput, k: u16, frame: &mut Frame, origin: (u16, u16)) {
+    /// Paints the picture and the text over it into `frame`, which the picture fills.
+    fn draw(&mut self, input: &ComposeInput, frame: &mut Frame) {
         let view = input.view;
+        let size = (frame.cols(), frame.rows());
+        let scene = scene_for(&mut self.scene, size);
+        // Before the ships move: a new size snaps them to their slots instead of sailing them.
+        self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
         chill(&mut placed, view, input.now_ms);
+        self.harbour.bands.note(&placed, view);
         let sprites = with_crews(&mut self.harbour.crews, &placed, ghosts, input.t_ms);
-        let scene = scene_for(&mut self.scenes, i32::from(k));
         let cell = scene.view().label_cell();
         let seen: Vec<bool> = placed
             .iter()
@@ -298,7 +293,7 @@ impl Composer {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
         }
         let (w, h) = (canvas.width(), canvas.height());
-        let said = answer_rows(self.keeper_answer.as_deref(), TEXT_SIZE.0);
+        let said = answer_rows(self.keeper_answer.as_deref(), size.0);
         let bar_rows = 1 + i32::try_from(said.len()).unwrap_or(0);
         canvas.rect((0, 0), (w - 1, bar_rows * cell.1 - 1), SHADE, BAR_ALPHA);
         canvas.rect(
@@ -323,7 +318,8 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        (self.berths, self.unberthed) = walk::cells(view, selected, &placed, &seen, &pic);
+        (self.berths, self.unberthed) =
+            walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
         let on_light = (&light, self.light_selected);
         // Pixel rows the marker keeps between: under the bar and the keeper's answer, above the
         // panel.
@@ -342,7 +338,7 @@ impl Composer {
             &boxes,
             on_light,
             marker,
-            (cell, TEXT_SIZE),
+            (cell, size),
         );
         // Last, so that it is whole even where a label reached these rows.
         draw_answer(&mut grid, &said);
@@ -363,8 +359,8 @@ impl Composer {
         if iced {
             shade_text(canvas, &cells, cell);
         }
-        self.encoder.encode(canvas, frame, origin.0, origin.1);
-        overlay_text(frame, canvas, &cells, k, origin.0, origin.1);
+        self.encoder.encode(canvas, frame, 0, 0);
+        overlay_text(frame, canvas, &cells, 1, 0, 0);
     }
 }
 
@@ -418,13 +414,12 @@ fn in_picture(pic: &View, d: &ShipDraw) -> bool {
     (0..pic.w).contains(&pic.to_screen(d.x, d.y).0)
 }
 
-/// The scene for pixel multiplier `k`, made on first use.
-fn scene_for(scenes: &mut Vec<(i32, Scene)>, k: i32) -> &mut Scene {
-    let at = scenes.iter().position(|(n, _)| *n == k).unwrap_or_else(|| {
-        scenes.push((k, Scene::new(k)));
-        scenes.len() - 1
-    });
-    &mut scenes[at].1
+/// The scene of a window `size` in cells, built when there is none or it was for another size.
+fn scene_for(held: &mut Option<((u16, u16), Scene)>, size: (u16, u16)) -> &mut Scene {
+    let current = held.take().filter(|(was, _)| *was == size);
+    let (_, scene) = held
+        .insert(current.unwrap_or_else(|| (size, Scene::for_view(View::sized(size.0, size.1)))));
+    scene
 }
 
 /// An all-black window.

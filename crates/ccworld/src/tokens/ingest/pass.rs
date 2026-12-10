@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::{Budget, Collector, Progress, Reach, scan};
+use super::{Budget, Collector, FileMeta, Progress, Reach, scan};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
 use crate::tokens::{FOLD_LOOKUPS, History, Ledger, TryOffsetAt};
@@ -23,6 +23,10 @@ pub struct Settings<'a> {
     /// one live session changes it every few seconds. A save is also made at the first pass
     /// that has something, and when the first reading of the transcripts ends.
     pub save_every_ms: u64,
+    /// Whether to read the transcripts when the history is not yet marked as read in full. A
+    /// caller with little time, the keeper's hook, sets this false: it then reads nothing
+    /// until the worker has made the first reading, and reports the pass as still reading.
+    pub backfill: bool,
 }
 
 /// What [`Collector::run`] did.
@@ -96,6 +100,20 @@ impl Collector {
         clock: &dyn Fn() -> u64,
     ) -> io::Result<Pass> {
         let files = scan(&settings.paths.projects_dir());
+        self.run_listed(&files, settings, budget, now_ms, offset_at, clock)
+    }
+
+    /// [`Collector::run`] over a listing of the transcripts the caller made already, so that
+    /// a caller that needs the listing too does not walk the directories twice.
+    pub fn run_listed(
+        &mut self,
+        files: &[FileMeta],
+        settings: &Settings,
+        budget: &Budget,
+        now_ms: u64,
+        offset_at: TryOffsetAt,
+        clock: &dyn Fn() -> u64,
+    ) -> io::Result<Pass> {
         let dir = tokens_file::dir(&settings.paths.state_dir);
         if files.is_empty()
             && tokens_file::stamp(&dir).is_none()
@@ -124,8 +142,17 @@ impl Collector {
             self.disk.too_big = false;
             changed = true;
         }
+        if !settings.backfill && !self.history().backfill_done {
+            return Ok(Pass {
+                progress: Some(Progress::Reading {
+                    done: 0,
+                    found: files.len(),
+                }),
+                changed,
+            });
+        }
         let was_done = self.history().backfill_done;
-        let mut cycle = self.cycle(&files, budget, now_ms, clock);
+        let mut cycle = self.cycle(files, budget, now_ms, clock);
         if cycle.reach != Reach::Partial
             && self
                 .history
