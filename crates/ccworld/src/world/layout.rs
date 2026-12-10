@@ -76,21 +76,23 @@ pub const PIER: [Slot; 8] = [
     slot(240, ROWS[1], true, false),
 ];
 
-/// The anchorage, one slot for every ship the scene can hold, in number order: north-west,
-/// south-east, north-east, south-west in turn, from the middle outward.
+/// The anchorage, one slot for every ship the scene can hold, in number order: north-east,
+/// south-west, north-west, south-east in turn; in each quarter the second slot out from the
+/// middle, then the outer one, then the inner one, so up to four ships have open water between
+/// any two of a row (docs/decisions/0083).
 pub const ANCHORAGE: [Slot; 12] = [
-    slot(116, ROWS[0], false, true),
-    slot(157, ROWS[3], true, false),
-    slot(157, ROWS[0], true, true),
-    slot(116, ROWS[3], false, false),
-    slot(75, ROWS[0], false, true),
-    slot(198, ROWS[3], true, false),
     slot(198, ROWS[0], true, true),
     slot(75, ROWS[3], false, false),
-    slot(34, ROWS[0], false, true),
-    slot(238, ROWS[3], true, false),
+    slot(75, ROWS[0], false, true),
+    slot(198, ROWS[3], true, false),
     slot(238, ROWS[0], true, true),
     slot(34, ROWS[3], false, false),
+    slot(34, ROWS[0], false, true),
+    slot(238, ROWS[3], true, false),
+    slot(157, ROWS[0], true, true),
+    slot(116, ROWS[3], false, false),
+    slot(116, ROWS[0], false, true),
+    slot(157, ROWS[3], true, false),
 ];
 
 /// The fishing grounds, out at sea on both sides of the island, in number order: two columns a

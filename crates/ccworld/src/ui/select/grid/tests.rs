@@ -251,4 +251,22 @@ fn a_selected_ship_with_no_slot_reaches_every_ship() {
     }
 }
 
+#[test]
+fn the_first_four_ships_at_anchor_walk_as_a_square() {
+    let h = harbour(&Scene::new(1), (0, 4, 0));
+    let a = |i: usize| Some(format!("Anchorage{i}"));
+    for (from, key, to) in [
+        (0, Dir::Right, 2),
+        (2, Dir::Right, 0),
+        (2, Dir::Left, 0),
+        (3, Dir::Right, 1),
+        (0, Dir::Down, 3),
+        (2, Dir::Down, 1),
+        (1, Dir::Up, 2),
+        (3, Dir::Up, 0),
+    ] {
+        assert_eq!(h.step(&a(from), key), a(to), "{key:?} from {from}");
+    }
+}
+
 mod column;

@@ -1,3 +1,4 @@
+mod anchorage;
 mod spread;
 
 use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot};
@@ -307,8 +308,8 @@ fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
 }
 
 #[test]
-fn the_first_slot_of_an_area_is_the_nearest_the_island() {
-    for (area, table) in AREAS {
+fn the_first_slot_of_the_pier_and_the_fishing_grounds_is_the_nearest_the_island() {
+    for (area, table) in [AREAS[0], AREAS[2]] {
         let nearest = table.iter().map(dist_to_centre).min();
         assert_eq!(Some(dist_to_centre(&table[0])), nearest, "{area:?}");
     }
