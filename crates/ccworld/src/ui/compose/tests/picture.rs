@@ -84,7 +84,7 @@ pub(super) fn shows_scene_marked(
             let got = f.get(col, row);
             shown(got) == shown(expect.get(col, row))
                 || matches!(got, Some(Cell::Glyph { style, .. })
-                    if style.bg == text_backing(canvas, col, row, 1))
+                    if style.bg == text_backing(canvas, col, row))
         })
     })
 }

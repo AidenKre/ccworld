@@ -6,8 +6,9 @@
 //!
 //! Must not know: where the file is, locks, what is counted.
 
-use super::VERSION;
+use super::{VERSION, spend_codec};
 use crate::claude::transcript::usage::is_model_name;
+use crate::tokens::Starter;
 use crate::tokens::{
     Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, StreamState,
     Tally,
@@ -86,6 +87,9 @@ fn session(s: &SessionHistory) -> Value {
             ]),
         ),
     ];
+    members.extend(
+        spend_codec::encode(&s.hour_detail, &s.day_detail, &s.read_files).map(|v| ("spend", v)),
+    );
     if let Some(more) = extras(s) {
         members.push(("more", more));
     }
@@ -167,6 +171,9 @@ fn read_session(v: &Value) -> Option<SessionHistory> {
     if let Some(d) = v.get("detail") {
         s.hour_detail = buckets(d.get("hours")?, read_detail)?;
         s.day_detail = buckets(d.get("days")?, read_detail)?;
+    }
+    if let Some(spent) = v.get("spend") {
+        s.read_files = spend_codec::decode(spent, &mut s.hour_detail, &mut s.day_detail)?;
     }
     if let Some(more) = v.get("more") {
         read_extras(more.get("hours")?, &mut s.hour_detail)?;
@@ -315,7 +322,7 @@ fn read_tally(v: &Value) -> Option<Tally> {
 fn cursor(c: &Cursor) -> Value {
     let at = &c.at;
     let ids = c.ids.iter().map(|id| Value::from(format!("{id:016x}")));
-    object(vec![
+    let mut members = vec![
         ("ino", at.ino.into()),
         ("len", at.len.into()),
         ("mtime", at.mtime_ms.into()),
@@ -324,7 +331,13 @@ fn cursor(c: &Cursor) -> Value {
         ("first_side", at.stream.first_seen_sidechain.into()),
         ("session", at.session.as_str().into()),
         ("ids", Value::Array(ids.collect())),
-    ])
+    ];
+    // Left out when nothing is known, so that a file with no prompt read is as before.
+    if at.started != [Starter::Other; 2] {
+        let started = at.started.iter().map(|s| Value::from(s.name()));
+        members.push(("started", Value::Array(started.collect())));
+    }
+    object(members)
 }
 
 fn read_cursor(v: &Value) -> Option<Cursor> {
@@ -345,10 +358,25 @@ fn read_cursor(v: &Value) -> Option<Cursor> {
                 first_seen_sidechain: flag("first_side")?,
             },
             session: v.get("session")?.as_str()?.to_string(),
+            started: read_started(v.get("started")),
         },
         ids: ids.collect::<Option<_>>()?,
         last_counted: None,
     })
+}
+
+/// The starters of a cursor's two streams; [`Starter::Other`] for one an older file or a
+/// damaged member does not give.
+fn read_started(v: Option<&Value>) -> [Starter; 2] {
+    let mut started = [Starter::Other; 2];
+    let given = v.and_then(Value::as_array).unwrap_or_default();
+    for (slot, n) in started.iter_mut().zip(given) {
+        let named = Starter::ALL
+            .into_iter()
+            .find(|s| n.as_str() == Some(s.name()));
+        *slot = named.unwrap_or_default();
+    }
+    started
 }
 
 fn object(members: Vec<(&str, Value)>) -> Value {

@@ -2,6 +2,7 @@
 //! missing, empty or unfinished, a state directory others can read, no saved plan window, and
 //! what the line must never hold.
 
+use super::tokens_spend::{NO_SPEND, example_spend};
 use super::*;
 use crate::claude::tokens_file;
 use crate::tokens::{
@@ -114,7 +115,7 @@ fn row(id: &str, name: &str, folder: &str, keeper: bool, t: [u64; 5]) -> String 
         )
     };
     format!(
-        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_input":0,"subagent_cache_write":0,"subagent_cache_read":0,"subagent_output":{},"cold":0,"cold_write":0,"judged":0,"requests":0,"compactions":0,"models":{models}}}"#,
+        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_input":0,"subagent_cache_write":0,"subagent_cache_read":0,"subagent_output":{},"cold":0,"cold_write":0,"judged":0,"requests":0,"compactions":0,"models":{models},{NO_SPEND}}}"#,
         t[0], t[1], t[2], t[3], t[4]
     )
 }
@@ -435,6 +436,7 @@ fn example_history() -> History {
         subagent_input: 3,
         subagent_cache_write: 4,
         subagent_cache_read: 5,
+        spend: example_spend(),
     };
     let session = SessionHistory {
         label: Label {
