@@ -32,7 +32,7 @@ check-task: check-fast lint docs test-changed secrets
 # coverage runs every test test-changed would, so check-full does not run them twice.
 check-full: check-full-checks mutants
 # Everything in check-full but mutation testing. CI runs it on its own runner while the mutation
-# shards run, and check-full's job there only sums the shards (docs/decisions/0086).
+# shards run, and check-full's job there only sums the shards (docs/decisions/0087).
 check-full-checks: check-fast lint docs coverage secrets deps
 
 # Before the first push of a pull request: check-task, then mutation testing of the diff alone, at

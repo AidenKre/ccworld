@@ -1,4 +1,4 @@
-# 0086. Mutants run under nextest with line tables, and check-full's checks run beside the shards
+# 0087. Mutants run under nextest with line tables, and check-full's checks run beside the shards
 
 Date: 2026-12-10
 Status: accepted; adds to 0012 and 0067, whose shard sizes and build settings stand
