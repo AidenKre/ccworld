@@ -25,6 +25,7 @@ fn reply(id: &str, counts: Counts) -> Reply {
         subagent: false,
         top_up: false,
         cwd_folder: None,
+        cwd: None,
         model: Some("claude-x".to_owned()),
     }
 }

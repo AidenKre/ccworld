@@ -3,27 +3,29 @@
 //!
 //! Must not know: which files there are, budgets, the file format of the history, pixels.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::FileMeta;
+use super::notes::{note_folder, note_repo};
 use crate::claude::transcript::marks::{Starter, helper_meta, prompt};
 use crate::claude::transcript::usage::{ReplyReader, compaction};
 use crate::tokens::spend::Helper;
-use crate::tokens::{History, Label, Ledger, count, count_compaction, id_hash};
+use crate::tokens::{History, Ledger, count, count_compaction, id_hash};
 
 /// Counts what `line`, read from `file` by `reader`, adds into `history`; whether any total
 /// changed. `started` holds the latest prompt's starter of the file's own stream and of its
 /// inline sidechain, and is moved on by a prompt line. `helper` is the helper whose file it
 /// is, if it is a subagent's.
 pub(super) fn take(
-    history: &mut History,
-    ledger: &mut Ledger,
+    into: &mut Into<'_>,
     file: &FileMeta,
     reader: &mut ReplyReader,
     started: &mut [Starter; 2],
     helper: Option<&Helper>,
     line: &str,
 ) -> bool {
+    let (history, ledger) = (&mut *into.history, &mut *into.ledger);
     let Some(reply) = reader.line(line) else {
         if let Some(mark) = compaction(line) {
             return count_compaction(history, ledger, &file.path, &file.session, &mark);
@@ -42,7 +44,21 @@ pub(super) fn take(
     if let Some(folder) = reply.cwd_folder {
         note_folder(history, &file.session, folder);
     }
+    if let Some(cwd) = reply.cwd {
+        note_repo(history, into.looked_in, &file.session, cwd);
+    }
     true
+}
+
+/// What a line is counted into: the history, the ledger, and where the repository of each
+/// session was last looked for.
+pub(super) struct Into<'a> {
+    /// The totals.
+    pub(super) history: &'a mut History,
+    /// The ids that make counting exactly-once.
+    pub(super) ledger: &'a mut Ledger,
+    /// By session, the working directory its repository was last looked for in.
+    pub(super) looked_in: &'a mut BTreeMap<String, String>,
 }
 
 /// The helper whose transcript is at `path`: known by a hash of its file name, with the kind
@@ -54,19 +70,5 @@ pub(super) fn helper(path: &Path) -> Helper {
         key: format!("{:016x}", id_hash(name.as_deref().unwrap_or(""))),
         label: meta.label,
         model: meta.model,
-    }
-}
-
-/// Sets the folder of `session` when it is not that already.
-fn note_folder(history: &mut History, session: &str, folder: String) {
-    let known = history.sessions.get(session);
-    if known.is_none_or(|held| held.label.folder != folder) {
-        history.label(
-            session,
-            Label {
-                folder,
-                ..Label::default()
-            },
-        );
     }
 }

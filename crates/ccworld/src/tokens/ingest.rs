@@ -21,6 +21,7 @@ use crate::claude::transcript::usage::ReplyReader;
 use crate::jsonl::{MAX_LINE, Tail};
 
 mod lines;
+mod notes;
 mod pass;
 use pass::Disk;
 pub use pass::{Pass, Settings};
@@ -132,6 +133,9 @@ pub struct Collector {
     last: Option<Progress>,
     /// The labels of the live sessions, given to the history at every pass.
     wanted: Labels,
+    /// The working directory each session's repository was last looked for in, so that a
+    /// directory is looked up once, not at every reply. Never saved.
+    looked_in: BTreeMap<String, String>,
 }
 
 impl Collector {
@@ -144,6 +148,7 @@ impl Collector {
             disk: Disk::default(),
             last: None,
             wanted: Labels::new(),
+            looked_in: BTreeMap::new(),
         }
     }
 
@@ -333,9 +338,13 @@ impl Collector {
             let moved = live.tail.offset().saturating_sub(before);
             bytes += moved;
             for line in lines {
+                let mut into = lines::Into {
+                    history: &mut self.history,
+                    ledger: &mut self.ledger,
+                    looked_in: &mut self.looked_in,
+                };
                 counted |= lines::take(
-                    &mut self.history,
-                    &mut self.ledger,
+                    &mut into,
                     file,
                     &mut live.reader,
                     &mut at.started,
@@ -461,6 +470,8 @@ fn mtime_ms(meta: &Metadata) -> Option<u64> {
     u64::try_from(since.as_millis()).ok()
 }
 
+#[cfg(test)]
+mod fields_tests;
 #[cfg(test)]
 mod order_tests;
 #[cfg(test)]

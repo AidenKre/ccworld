@@ -2,9 +2,12 @@
 //! missing, empty or unfinished, a state directory others can read, no saved plan window, and
 //! what the line must never hold.
 
+use super::tokens_spend::{NO_SPEND, example_spend};
 use super::*;
 use crate::claude::tokens_file;
-use crate::tokens::{Counts, Cursor, History, Label, Ledger, Position, SessionHistory, Tally};
+use crate::tokens::{
+    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, Tally,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The start of the hour the tests' clock (1,700,000,000 s) is in.
@@ -112,21 +115,10 @@ fn row(id: &str, name: &str, folder: &str, keeper: bool, t: [u64; 5]) -> String 
         )
     };
     format!(
-        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_output":{},"cold":0,"judged":0,"requests":0,"compactions":0,"models":{models},{NO_SPEND}}}"#,
+        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_input":0,"subagent_cache_write":0,"subagent_cache_read":0,"subagent_output":{},"cold":0,"cold_write":0,"judged":0,"requests":0,"compactions":0,"models":{models},{NO_SPEND}}}"#,
         t[0], t[1], t[2], t[3], t[4]
     )
 }
-
-/// The `helpers`, `context` and `started_by` of a row whose requests were counted before
-/// they were kept: none of them, all zero.
-pub(super) const NO_SPEND: &str = concat!(
-    r#""helpers":[],"context":{"under_50k":0,"from_50k":0,"from_100k":0,"over_150k":0,"#,
-    r#""largest":0},"started_by":{"user":{"requests":0,"input":0,"cache_write":0,"#,
-    r#""cache_read":0,"output":0},"session":{"requests":0,"input":0,"cache_write":0,"#,
-    r#""cache_read":0,"output":0},"task":{"requests":0,"input":0,"cache_write":0,"#,
-    r#""cache_read":0,"output":0},"other":{"requests":0,"input":0,"cache_write":0,"#,
-    r#""cache_read":0,"output":0}}"#
-);
 
 fn tokens(w: &World, window: &[&str]) -> Done {
     let mut args = vec!["tokens", "--json"];
@@ -421,4 +413,61 @@ fn it_writes_nothing_reads_no_transcript_and_prints_no_path() {
         assert!(!done.out.contains("alpha"), "{}", done.out);
     }
     assert_eq!(listing(w.dir.path()), before);
+}
+
+/// The line record 0081 shows as its example: a session that has every field.
+fn example_history() -> History {
+    let mut tally = tally(10, 20, 300, 40, 15);
+    tally.cold = 1;
+    tally.counted = 4;
+    let detail = Detail {
+        requests: 5,
+        compactions: 1,
+        models: BTreeMap::from([(
+            "claude-alpha".to_owned(),
+            Counts {
+                input: 10,
+                cache_write: 20,
+                cache_read: 300,
+                output: 40,
+            },
+        )]),
+        cold_write: 7,
+        subagent_input: 3,
+        subagent_cache_write: 4,
+        subagent_cache_read: 5,
+        spend: example_spend(),
+    };
+    let session = SessionHistory {
+        label: Label {
+            name: "harbour".to_string(),
+            folder: "shipyard".to_string(),
+            keeper: false,
+        },
+        hours: BTreeMap::from([(H, tally), (H - 2 * 3600, self::tally(1, 2, 3, 5, 0))]),
+        // An empty day long before the window, so that the history reaches back past it.
+        days: BTreeMap::from([(i64::try_from(H / 86_400).unwrap() - 9, Tally::default())]),
+        hour_detail: BTreeMap::from([(H, detail)]),
+        repo: "fleet".to_owned(),
+        start: Start::Known(4096),
+        ..SessionHistory::default()
+    };
+    History {
+        sessions: BTreeMap::from([(ONE.to_string(), session)]),
+        backfill_done: true,
+    }
+}
+
+#[test]
+fn the_example_line_of_record_0081_is_the_line_printed() {
+    let w = World::new();
+    save(&w, &example_history());
+    let done = tokens(&w, &["--range", "5h"]);
+    assert_eq!((done.code, done.err.as_str()), (0, ""));
+    let record = include_str!(
+        "../../../../../docs/decisions/0081-tokens-json-prints-saved-totals-per-session-over-one-window.md"
+    );
+    let (_, after) = record.split_once("```json\n").unwrap();
+    let (example, _) = after.split_once("\n```").unwrap();
+    assert_eq!(done.out, format!("{example}\n"));
 }

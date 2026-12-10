@@ -198,7 +198,7 @@ fn a_marker_word_in_the_text_is_neither_saved_nor_printed() {
         from_s: None,
         until_s: now_s,
     };
-    let line = report::line(&window, &table, &detail, None, true);
+    let line = report::line(&window, &table, &detail, c.history(), None, true);
     assert!(line.contains(r#""label":"Plan""#), "{line}");
     assert!(!line.contains(MARKER), "{line}");
 }

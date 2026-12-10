@@ -14,7 +14,7 @@ tally is not seven numbers or a `detail` entry is not three elements, so neither
 ## Decision
 
 Each bucket's `Detail` gains a `Spend` (`tokens::spend`), folded and summed with it. It is
-saved in a new member of the session's object, beside `detail`, left out while no bucket of
+saved in a new member of the session's object, beside `detail` and record 0090's `more`, left out while no bucket of
 the session has one:
 
 `"spend":{"hours":{"<UTC hour start s>":S},"days":{"<local day>":S}}`, where
