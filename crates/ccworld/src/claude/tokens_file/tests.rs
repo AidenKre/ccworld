@@ -262,6 +262,19 @@ fn the_lock_is_held_until_dropped_and_a_wait_gives_up() {
     assert!(lock(&d, uid(&tmp) + 1, 0).is_err());
 }
 
+/// A child forked by another test holds a copy of every descriptor until it execs, and the
+/// lock belongs to the open file description that copy shares (issue #271).
+#[test]
+fn dropping_the_lock_releases_it_while_a_copy_of_its_file_is_still_open() {
+    let tmp = TempDir::new("tokens-lock-copy");
+    let d = dir(tmp.path());
+    let first = lock(&d, uid(&tmp), 0).unwrap().unwrap();
+    let copy = first.file.try_clone().unwrap();
+    drop(first);
+    assert!(lock(&d, uid(&tmp), 0).unwrap().is_some());
+    drop(copy);
+}
+
 #[test]
 fn a_restart_mid_file_counts_nothing_twice() {
     let tmp = TempDir::new("tokens-restart");

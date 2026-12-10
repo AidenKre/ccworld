@@ -55,8 +55,19 @@ pub type Stamp = (u64, u64, u64);
 /// The exclusive right to load and save the history, until dropped.
 #[derive(Debug)]
 pub struct Lock {
-    /// The open lock file; closing it releases the lock.
-    _file: File,
+    /// The open lock file.
+    file: File,
+}
+
+/// Unlocks before the file closes. The lock belongs to the open file description, which a
+/// child forked elsewhere in the process shares until it execs, so closing alone could leave
+/// it held (issue #271).
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Nothing more can be done here; the close that follows still releases it once every
+        // copy of the descriptor is gone.
+        self.file.unlock().ok();
+    }
 }
 
 /// `<state>/tokens`.
@@ -77,7 +88,7 @@ pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
     let until = Instant::now() + Duration::from_millis(wait_ms.min(MAX_WAIT_MS));
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(Some(Lock { _file: file })),
+            Ok(()) => return Ok(Some(Lock { file })),
             Err(TryLockError::Error(e)) => return Err(e),
             Err(TryLockError::WouldBlock) if Instant::now() >= until => return Ok(None),
             Err(TryLockError::WouldBlock) => sleep(RETRY),
