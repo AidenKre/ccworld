@@ -15,11 +15,11 @@ window that no terminal on the owner's machines reaches is not worth more code.
 
 ## Decision
 
-4000 x 1000 cells is the largest window ccworld supports. The output-bytes and changed-cells budgets
-in `CONSTRAINTS.md` are kept at every size up to it; those two were measured at 4000 x 1000
-by a one-off harness, not by a bench. Frame cost, memory and CPU were measured only at much
-smaller sizes (272 x 80 and below) and are not shown to hold there. Above it nothing is promised, and no work is done to make a larger
-window cheaper.
+4000 x 1000 cells is the largest window ccworld supports. The output-bytes and changed-cells
+budgets in `CONSTRAINTS.md` are kept at every size up to it; those two were measured at
+4000 x 1000 by a one-off harness, not by a bench. Frame cost and memory were measured up to
+408 x 120 cells, and CPU at 272 x 80, so none of them is shown to hold at 4000 x 1000. Above
+it nothing is promised, and no work is done to make a larger window cheaper.
 
 ## Alternatives
 
