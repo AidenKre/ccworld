@@ -64,7 +64,7 @@ Run `ccworld` in a kitty window that is large enough (see Requirements).
 | `j` `k` or Down, Up | Move to the next row with a ship, going round, to the ship nearest the column the run of `j` and `k` began in, so `k` then `j` always comes back. The lighthouse is not on the walk: only `o` selects it ([record 0064](docs/decisions/0064-o-selects-the-lighthouse-and-the-walk-keys-never-do.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
-| `o` | Select the lighthouse; again to go back to the ship. A walk key while it is selected leaves it for that ship and moves from there |
+| `o` | Select the lighthouse; again to go back to the ship. A walk key while it is selected only goes back to that ship; the next one moves from there |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |

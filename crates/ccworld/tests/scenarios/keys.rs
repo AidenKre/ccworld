@@ -101,8 +101,9 @@ fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     }
 }
 
-/// `o` selects the lighthouse and the panel names it; a walk key leaves it for the ship that was
-/// selected and moves from there; `o` again goes back to that ship; `L` does nothing.
+/// `o` selects the lighthouse and the panel names it; a walk key only goes back to the ship that
+/// was selected, and the next one moves from there; `o` again goes back to that ship; `L` does
+/// nothing.
 #[test]
 fn o_selects_the_lighthouse_and_a_walk_key_or_o_leaves_it() {
     let mut w = three();
@@ -122,7 +123,14 @@ fn o_selects_the_lighthouse_and_a_walk_key_or_o_leaves_it() {
     w.press(Key::Char('o'));
     w.press(Key::Char('j'));
     w.advance(400);
-    assert_eq!(chosen(&w), moved, "j from the lighthouse moves from {at}");
+    assert_eq!(
+        chosen(&w),
+        at,
+        "j from the lighthouse only goes back to {at}"
+    );
+    w.press(Key::Char('j'));
+    w.advance(400);
+    assert_eq!(chosen(&w), moved, "the next j moves from {at}");
 }
 
 /// R40: with one ship the arrows and letters change nothing, and no window is asked for.

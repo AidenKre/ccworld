@@ -37,23 +37,61 @@ fn toggling_selects_the_lighthouse_and_then_the_ship_that_was() {
 }
 
 #[test]
-fn from_the_lighthouse_a_key_goes_to_the_ship_that_was_selected_and_moves_from_it() {
+fn from_the_lighthouse_a_key_only_goes_back_to_the_ship_that_was_selected() {
     for start in round() {
         for dir in DIRS {
+            let mut s = on(&start.0);
+            s.toggle_lighthouse();
+            s.step_dir(dir, &round(), None);
+            assert!(!s.on_lighthouse(), "{} {dir:?}", start.0);
+            assert_eq!(s, on(&start.0), "{} {dir:?}", start.0);
+            assert_eq!(s.get(), Some(start.0.as_str()), "{} {dir:?}", start.0);
+        }
+    }
+    let ghost = ("gone".to_string(), 100, 100);
+    let mut s = on("gone");
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Right, &round(), Some(&ghost));
+    assert_eq!(s.get(), Some("gone"), "an unberthed ship is still there");
+}
+
+#[test]
+fn the_next_walk_key_after_going_back_moves_from_that_ship() {
+    for start in round() {
+        for (back, dir) in DIRS.iter().zip(DIRS.iter().rev()) {
             let mut by_lamp = on(&start.0);
             by_lamp.toggle_lighthouse();
-            by_lamp.step_dir(dir, &round(), None);
+            by_lamp.step_dir(*back, &round(), None);
+            by_lamp.step_dir(*dir, &round(), None);
             let mut direct = on(&start.0);
-            direct.step_dir(dir, &round(), None);
-            assert!(!by_lamp.on_lighthouse(), "{} {dir:?}", start.0);
-            assert_eq!(by_lamp, direct, "{} {dir:?}", start.0);
-            assert!(by_lamp.get().is_some(), "{} {dir:?}", start.0);
+            direct.step_dir(*dir, &round(), None);
+            assert_eq!(by_lamp, direct, "{} {back:?} {dir:?}", start.0);
         }
     }
     let mut s = on("west");
     s.toggle_lighthouse();
     s.step_dir(Dir::Right, &round(), None);
+    assert_eq!(s.get(), Some("west"));
+    s.step_dir(Dir::Right, &round(), None);
     assert_eq!(s.get(), Some("east"));
+}
+
+#[test]
+fn j_then_k_from_the_lighthouse_goes_back_and_then_up_from_that_ship() {
+    let mut s = on("b");
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Down, &two_rows(), None);
+    assert_eq!(
+        (s.get(), s.goal),
+        (Some("b"), None),
+        "j only goes back to b"
+    );
+    s.step_dir(Dir::Up, &two_rows(), None);
+    assert_eq!(
+        (s.get(), s.goal),
+        (Some("d"), Some(100)),
+        "k moves up from b"
+    );
 }
 
 #[test]

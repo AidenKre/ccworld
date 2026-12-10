@@ -1,6 +1,6 @@
 //! The lighthouse as the one thing besides a ship that can be selected: how it is picked
-//! (docs/decisions/0064), how a walk key leaves it, and Tab's stop on it for the keeper
-//! (docs/decisions/0043).
+//! (docs/decisions/0064), how a walk key leaves it for the ship that was selected, and Tab's
+//! stop on it for the keeper (docs/decisions/0043).
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
 
@@ -54,8 +54,9 @@ impl Selection {
         self.goal = None;
     }
 
-    /// One walk key over `ships`. A selected lighthouse is left first, for the ship that was
-    /// selected, and the key moves on from there: no key ever ends on the lighthouse.
+    /// One walk key over `ships`. From a selected lighthouse the key only goes back to the ship
+    /// that was selected, or picks the first ship when that one has gone; the next key moves
+    /// on. No key ever ends on the lighthouse while there is a ship.
     pub(super) fn step_grid(
         &mut self,
         dir: Dir,
@@ -66,6 +67,7 @@ impl Selection {
         if ships.is_empty() {
             return;
         }
+        let from_lamp = self.lamp;
         self.lamp = false;
         let mut points: Vec<(i32, i32)> = ships.iter().map(|s| (s.1, s.2)).collect();
         let ghost = unberthed.filter(|u| Some(u.0.as_str()) == self.get());
@@ -82,6 +84,11 @@ impl Selection {
             }
             return;
         };
+        // The owner's rule (docs/decisions/0064): leaving the lighthouse is a step of its own.
+        // The lighthouse never holds a column to aim for, so there is none to forget.
+        if from_lamp {
+            return;
+        }
         let vertical = matches!(dir, Dir::Up | Dir::Down);
         let goal = if vertical {
             self.goal.unwrap_or(points[from].0)

@@ -23,18 +23,19 @@ select, then Enter.
 - Chosen by the coordinator, not asked: `L` does nothing, and the toggle is not given to another
   key. `Tab` keeps its stop on the lighthouse while the keeper needs attention (0043). A mouse
   click on the lighthouse is unchanged.
-- Chosen by the coordinator: a walk key pressed while the lighthouse is selected leaves it,
-  goes to the ship that was selected, and moves from there, as if the lighthouse had never
-  been selected. With no ship to go back to (none was selected, or it has since gone) the key
-  selects the first ship. With no ship in the picture the lighthouse stays selected. This is
-  the simplest rule that keeps one answer for each key: a walk key moves from a ship, always.
+- Decided by the owner on 2026-12-09: a walk key pressed while the lighthouse is selected only
+  goes back to the ship that was selected, and does not move on from it; the next walk key
+  moves from that ship. With no ship to go back to (none was selected, or it has since gone)
+  the key selects the first ship. With no ship in the picture the lighthouse stays selected.
+  Leaving the lighthouse is one step, so a key never jumps past the ship the eye is expecting.
 - The key hint on the bottom border reads `o lighthouse` and the keys help of the README says
   `o` selects it and Enter opens the keeper.
 
 ## Alternatives
 
-- **A walk key from the lighthouse only goes back to the ship.** Then `o` and a walk key would
-  be the same for one case and two different keys for the rest; moving on costs nothing extra.
+- **A walk key from the lighthouse goes back to the ship and moves on from it**, as if the
+  lighthouse had never been selected. This was the coordinator's first choice; the owner chose
+  the single step instead.
 - **Keep `L` as a second key for the same toggle.** Two keys for one thing, and the help line
   would name both.
 - **Keep the lighthouse a cell and add `o`.** The owner's reason for the change is that the walk

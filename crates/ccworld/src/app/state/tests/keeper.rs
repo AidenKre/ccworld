@@ -280,13 +280,14 @@ fn l_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_sel
     assert_eq!(app.selection.get(), Some("b"));
     press(&mut app, &mut term, &[Key::Char('o'), Key::Char('L')]);
     assert!(app.selection.on_lighthouse(), "L does not leave it either");
-    // `b` is alone in its row, so `l` goes back to it and no further.
     press(&mut app, &mut term, &[Key::Char('l')]);
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("b"));
-    // `a` is the ship in the row below `b`.
+    // `a` is the ship in the row below `b`: the first `j` only goes back to `b`.
     press(&mut app, &mut term, &[Key::Char('o'), Key::Char('j')]);
     assert!(!app.selection.on_lighthouse());
+    assert_eq!(app.selection.get(), Some("b"));
+    press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     assert_eq!(asked.borrow().calls.len(), 0);
 }
