@@ -210,6 +210,12 @@ fn put(c: &mut Canvas, mask: &LandMask, at: (i32, i32), col: Rgb, a: Alpha) {
 
 /// Paints the skerries and the drifting ice on open sea; never changes a land pixel.
 pub fn paint_skerries(c: &mut Canvas, view: &View, mask: &LandMask) {
+    paint_rocks(c, view, mask);
+    paint_floes(c, view, mask);
+}
+
+/// Paints the skerries' rocks alone, as [`paint_skerries`] does.
+pub fn paint_rocks(c: &mut Canvas, view: &View, mask: &LandMask) {
     for &(wx, wy, w0) in &SKERRIES {
         let (sx, sy) = view.to_screen(wx, wy);
         let w = view.len(w0, 4);
@@ -233,6 +239,10 @@ pub fn paint_skerries(c: &mut Canvas, view: &View, mask: &LandMask) {
             put(c, mask, (sx + i, sy + depth), Rgb::new(190, 208, 232), 128);
         }
     }
+}
+
+/// Paints the drifting ice alone, as [`paint_skerries`] does: thin floes lying on the water.
+pub fn paint_floes(c: &mut Canvas, view: &View, mask: &LandMask) {
     for &(wx, wy, w0) in &ICE {
         let (x, y) = view.to_screen(wx, wy);
         let w = view.len(w0, 3);
