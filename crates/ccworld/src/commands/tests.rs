@@ -479,7 +479,8 @@ fn commands_that_print_and_exit_write_no_window_mark() {
     for args in [&["tokens"][..], &["usage"], &["bench", "--frames", "1"]] {
         let done = run(&w, "", args);
         let all = format!("{}{}", done.out, done.err);
-        assert!(!all.contains("1337"), "{args:?}: {all:?}");
-        assert!(!all.contains('\u{1b}'), "{args:?}: {all:?}");
+        // `bench` prints its own frame measurements, which may hold other escapes.
+        assert!(!all.contains("\u{1b}]1337"), "{args:?}: {all:?}");
+        assert!(!all.contains("SetUserVar"), "{args:?}: {all:?}");
     }
 }
