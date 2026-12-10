@@ -427,3 +427,19 @@ fn writing_into_an_enlarged_char_low_on_the_screen_erases_all_of_it() {
     assert_eq!(s.cells().iter().filter(|c| c.is_some()).count(), 1);
     assert_eq!(s.row_text(11), "  y");
 }
+
+#[test]
+fn the_window_mark_is_set_and_removed_and_any_other_value_is_an_error() {
+    use crate::tty::{MARK, UNMARK};
+    let mut screen = Screen::new(4, 2);
+    assert!(!screen.marked());
+    screen.play(MARK);
+    assert!(screen.marked());
+    screen.play(UNMARK);
+    assert!(!screen.marked());
+    assert!(
+        screen
+            .try_play(b"\x1b]1337;SetUserVar=ccworld=Mg==\x07")
+            .is_err()
+    );
+}
