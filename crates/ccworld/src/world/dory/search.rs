@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 
 use super::super::geo::View;
 use super::plan::drift_room;
-use super::water::{Water, clear};
+use super::water::{Water, clear, clear_row};
 
 /// Which points of a window a drifting dory may lie at, worked out once: the searches and
 /// the straight rows ask the same points many times over.
@@ -27,8 +27,7 @@ impl<'a> Open<'a> {
         let (wx, wy, ww, wh) = window;
         let room = drift_room(view);
         let open = (wy..wy + wh)
-            .flat_map(|y| (wx..wx + ww).map(move |x| (x, y)))
-            .map(|p| clear(view, water, p, room))
+            .flat_map(|y| clear_row(view, water, y, wx..wx + ww, room))
             .collect();
         Open {
             water,
@@ -53,6 +52,18 @@ pub(super) fn index((wx, wy, ww, wh): (i32, i32, i32, i32), (x, y): (i32, i32)) 
         .then(|| usize::try_from((y - wy) * ww + (x - wx)).ok())
         .flatten()
 }
+
+/// The steps of the search, in the order it takes them.
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
 
 /// Which screen points a dory can reach from one start, by breadth-first steps over open water.
 pub(super) struct Reach {
@@ -83,27 +94,28 @@ impl Reach {
         };
         reach.from[s] = s;
         reach.steps[s] = 0;
-        let mut queue = VecDeque::from([start]);
-        while let Some((x, y)) = queue.pop_front() {
-            let here = reach.index((x, y)).unwrap_or(s);
-            for (dx, dy) in [
-                (1, 0),
-                (-1, 0),
-                (0, 1),
-                (0, -1),
-                (1, 1),
-                (1, -1),
-                (-1, 1),
-                (-1, -1),
-            ] {
-                let p = (x + dx, y + dy);
-                let Some(i) = reach.index(p) else {
+        // Indices and coordinates within the window: the search visits every open point of a
+        // window round a ship, and this loop was most of a plan's cost.
+        let (ww, wh) = (window.2, window.3);
+        let mut queue = VecDeque::from([s]);
+        while let Some(here) = queue.pop_front() {
+            let Ok(at) = i32::try_from(here) else {
+                continue;
+            };
+            let (col, row) = (at % ww, at / ww);
+            let next = reach.steps[here] + 1;
+            for (dx, dy) in NEIGHBOURS {
+                let (nx, ny) = (col + dx, row + dy);
+                if nx < 0 || ny < 0 || nx >= ww || ny >= wh {
+                    continue;
+                }
+                let Ok(near) = usize::try_from(ny * ww + nx) else {
                     continue;
                 };
-                if reach.from[i] == usize::MAX && open.free.get(i).copied().unwrap_or(false) {
-                    reach.from[i] = here;
-                    reach.steps[i] = reach.steps[here] + 1;
-                    queue.push_back(p);
+                if reach.from[near] == usize::MAX && open.free.get(near).copied().unwrap_or(false) {
+                    reach.from[near] = here;
+                    reach.steps[near] = next;
+                    queue.push_back(near);
                 }
             }
         }

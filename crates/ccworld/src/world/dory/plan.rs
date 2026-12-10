@@ -327,7 +327,6 @@ impl<'a> Planner<'a> {
         taken: &[(i32, i32, i32, i32)],
         held: &[(i32, i32, i32, i32)],
     ) -> Option<Moved> {
-        let room = drift_room(self.view);
         let step = usize::try_from(STEP).unwrap_or(1);
         let tries = (x0 / fx(1)..=x1 / fx(1)).step_by(step).flat_map(|cx| {
             (y0 / fx(1)..=y1 / fx(1))
@@ -341,7 +340,7 @@ impl<'a> Planner<'a> {
             let b = self.box_at(at);
             if meet(b, self.body)
                 || taken.iter().chain(held).any(|t| meet(b, *t))
-                || !clear(self.view, self.water, at, room)
+                || !self.open().at(self.view, at)
             {
                 continue;
             }
