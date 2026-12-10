@@ -77,7 +77,13 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let named = v.keeper.as_ref().map(|keeper| {
         let label = keeper_label(keeper, NOW_MS, &utc);
-        island::put(&mut grid, scene.view(), &label, (2 * k, 4 * k))
+        let lit = Marker::round(
+            lighthouse_body(scene.view(), scene.lamp()),
+            k,
+            marker_rows(k),
+        );
+        let clear = lit.cells((2 * k, 4 * k), (MIN_COLS, MIN_ROWS));
+        island::put(&mut grid, scene.view(), &label, (2 * k, 4 * k), &clear)
     });
     if named.is_some() {
         boxes.push(light_box(scene.view(), scene.lamp()));
@@ -195,7 +201,12 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
                 assert_eq!(usize::from(spans[12].2), whole, "{name} k={k}");
                 let len = spans[12].2;
                 let spot = island::spot(&View::new(k), len, (2 * k, 4 * k), MIN_COLS);
-                assert_eq!((spans[12].0, spans[12].1), spot, "{name} k={k}");
+                // One row under the island's middle, clear of the lighthouse's bottom brackets.
+                assert_eq!(
+                    (spans[12].0, spans[12].1),
+                    (spot.0, spot.1 + 1),
+                    "{name} k={k}"
+                );
                 // Under the tower's foot, so never over the lamp.
                 let (top, foot) = (i32::from(spans[12].1) * 4 * k, boxes[12].waterline);
                 assert!(top > foot, "{name} k={k}: {:?}", spans[12]);
@@ -223,7 +234,7 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_on_the_island() {
         composer.compose(&at, 136, 40)
     });
     let (col, row, _) = spans[12];
-    assert_eq!((col, row), (62, 21));
+    assert_eq!((col, row), (62, 22));
     for (i, frame) in frames.iter().enumerate() {
         let shown: String = text(frame, row).chars().skip(col.into()).take(14).collect();
         assert_eq!(shown, "keeper working", "frame {i} at {col},{row}");

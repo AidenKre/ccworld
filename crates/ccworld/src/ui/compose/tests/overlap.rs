@@ -105,7 +105,7 @@ fn the_selection_marker_never_cuts_another_ships_label() {
         Some("s2"),
         &refs,
         &boxes,
-        (&boxes[0], false),
+        (&boxes[0], false, &nowhere()),
         Some(marker),
         (&View::sized(MIN_COLS, MIN_ROWS), cell, (MIN_COLS, MIN_ROWS)),
     );

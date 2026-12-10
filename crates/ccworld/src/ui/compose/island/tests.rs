@@ -110,11 +110,31 @@ fn put_writes_the_label_at_its_spot_and_counts_wide_chars_twice() {
         ("keeper".to_owned(), Tone::Bright),
         (" 漢".to_owned(), Tone::Text),
     ];
-    let (col, row, len) = put(&mut grid, &pic, &label, (2, 4));
+    let (col, row, len) = put(&mut grid, &pic, &label, (2, 4), &[]);
     assert_eq!(len, 9);
     assert_eq!((col, row), spot(&pic, 9, (2, 4), 136));
     assert_eq!(grid.get(col, row), Some(('k', Tone::Bright)));
     assert_eq!(grid.get(col + 7, row), Some(('漢', Tone::Text)));
     assert_eq!(grid.get(col + 9, row), None);
     assert_eq!(grid.get(col - 1, row), None);
+}
+
+#[test]
+fn put_moves_the_label_down_only_as_far_as_its_cells_touch_none_to_keep_clear() {
+    let pic = View::sized(136, 40);
+    let label = vec![("keeper working".to_owned(), Tone::Text)];
+    let (col, row) = spot(&pic, LEN, (2, 4), 136);
+    let at = |clear: &[(u16, u16)]| {
+        let mut grid = TextGrid::new(136, 40);
+        let (c, r, _) = put(&mut grid, &pic, &label, (2, 4), clear);
+        assert_eq!(grid.get(c, r), Some(('k', Tone::Text)));
+        (c, r)
+    };
+    // Cells just off either end of the label, or on other rows, leave it where it is.
+    let beside = [(col - 1, row), (col + LEN, row), (col, row + 2)];
+    assert_eq!(at(&beside), (col, row));
+    // Its first and last cells each move it, and a second row taken moves it two.
+    assert_eq!(at(&[(col, row)]), (col, row + 1));
+    assert_eq!(at(&[(col + LEN - 1, row)]), (col, row + 1));
+    assert_eq!(at(&[(col + 3, row), (col + 5, row + 1)]), (col, row + 2));
 }

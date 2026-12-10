@@ -14,13 +14,14 @@ use crate::world::geo::View;
 /// The text layer: top bar and panel, the keeper's label across the island of picture `pic`
 /// while it runs, one label per ship of `placed`, and the cells of `marker`, the brackets round
 /// the selection, kept free of text. While `light.1` says the lighthouse at `light.0` is selected
-/// it has its panel. Also returns the keeper label's first cell and width, for the shade under it.
+/// it has its panel; `light.2` is the lighthouse's own marker, whose cells the keeper's label
+/// keeps off whether or not it is selected. Also returns the keeper label's first cell and width, for the shade under it.
 pub(super) fn label_grid(
     input: &ComposeInput,
     selected: Option<&str>,
     placed: &[&Placed],
     boxes: &[LabelBox],
-    light: (&LabelBox, bool),
+    light: (&LabelBox, bool, &Marker),
     marker: Option<Marker>,
     (pic, cell, (cols, rows)): (&View, (i32, i32), (u16, u16)),
 ) -> (TextGrid, Option<(u16, u16, u16)>) {
@@ -39,12 +40,13 @@ pub(super) fn label_grid(
     );
     let (now_ms, offset_at) = (input.now_ms, input.offset_at);
     // Before the marker's cells, which never cover text, so the island's name stays whole when
-    // the lighthouse or a ship by it is selected; before the ship labels, which keep clear of it
-    // as of any taken cell.
-    let named = view
-        .keeper
-        .as_ref()
-        .map(|k| island::put(&mut grid, pic, &keeper_label(k, now_ms, offset_at), cell));
+    // a ship by it is selected; below the lighthouse's own brackets, which would otherwise be
+    // lost under it; before the ship labels, which keep clear of it as of any taken cell.
+    let lit = light.2.cells(cell, (cols, rows));
+    let named = view.keeper.as_ref().map(|k| {
+        let words = keeper_label(k, now_ms, offset_at);
+        island::put(&mut grid, pic, &words, cell, &lit)
+    });
     if light.1 {
         let doing = view
             .keeper

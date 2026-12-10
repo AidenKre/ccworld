@@ -316,9 +316,10 @@ impl Composer {
             .collect();
         (self.berths, self.unberthed) =
             walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
-        let on_light = (&light, self.light_selected);
+        let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
+        let on_light = (&light, self.light_selected, &lit);
         let marker = if self.light_selected {
-            Some(Marker::round(lighthouse_body(&pic, lamp), pic.k, rows))
+            Some(lit)
         } else {
             selected_body(&placed, &seen, &drawn, view, selected)
                 .map(|body| Marker::round(body, pic.k, rows))
