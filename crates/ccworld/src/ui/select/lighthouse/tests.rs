@@ -89,7 +89,7 @@ fn j_then_k_from_the_lighthouse_goes_back_and_then_up_from_that_ship() {
     s.step_dir(Dir::Up, &staggered(), None);
     assert_eq!(
         (s.get(), s.trail.clone()),
-        (Some("d"), vec![("b".to_string(), Dir::Up)]),
+        (Some("d"), vec![("b".to_string(), Dir::Up, false)]),
         "k moves up from b"
     );
 }
@@ -234,7 +234,7 @@ fn climbed() -> Selection {
     let mut s = on("b");
     s.step_dir(Dir::Up, &staggered(), None);
     assert_eq!(s.get(), Some("d"));
-    assert_eq!(s.trail, [("b".to_string(), Dir::Up)]);
+    assert_eq!(s.trail, [("b".to_string(), Dir::Up, false)]);
     s
 }
 
@@ -300,7 +300,7 @@ fn going_back_to_a_ship_that_has_gone_moves_on_instead_and_tab_ends_the_run() {
     let without_b = ships(&[("a", 0, 100), ("d", 40, 40)]);
     s.step_dir(Dir::Down, &without_b, None);
     assert_eq!(s.get(), Some("a"), "b is gone: j moves on from d");
-    assert_eq!(s.trail.len(), 2, "and the run goes on from there");
+    assert_eq!(s.trail.len(), 1, "and a new run starts there");
     let mut keeper = view(&[("a", Activity::Working)]).ships[0].clone();
     keeper.activity = Activity::Done { since_ms: 1 };
     let mut v = view(&[("a", Activity::Working)]);

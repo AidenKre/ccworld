@@ -4,12 +4,15 @@
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
 
-use super::grid::nearest;
+use super::grid::{lies, nearest};
 use super::{Dir, Selection};
 use crate::model::types::{Activity, FleetView};
 
 #[cfg(test)]
 mod tests;
+
+/// The most steps a run of walk keys remembers, so that a held key cannot grow it without end.
+const RUN_KEPT: usize = 32;
 
 /// Where Tab stops, in visiting order as [`super::attention_queue`] orders ships: an index into
 /// `view.ships`, or `None` for the lighthouse while the keeper's session needs attention.
@@ -90,16 +93,27 @@ impl Selection {
         if from_lamp {
             return;
         }
-        if let Some((left, came)) = self.trail.pop() {
-            if came == dir.opposite() && ships.iter().any(|s| s.0 == left) {
-                self.id = Some(left);
+        if let Some((left, came, round)) = self.trail.last()
+            && *came == dir.opposite()
+        {
+            // A resize or a ship that changed state can put the ship left anywhere. A step
+            // that came round is against its way back from the start, so it is undone only
+            // while the same key would still make it.
+            let back = ships.iter().position(|s| s.0 == *left).is_some_and(|l| {
+                lies(points[from], points[l], dir)
+                    || *round && nearest(l, *came, &points) == Some(from)
+            });
+            if back {
+                self.id = self.trail.pop().map(|step| step.0);
                 return;
             }
-            self.trail.push((left, came));
+            self.trail.clear();
         }
         if let Some(to) = nearest(from, dir, &points) {
+            let round = !lies(points[from], points[to], dir);
             let mut trail = std::mem::take(&mut self.trail);
-            trail.extend(self.id.clone().map(|id| (id, dir)));
+            trail.extend(self.id.clone().map(|id| (id, dir, round)));
+            trail.drain(..trail.len().saturating_sub(RUN_KEPT));
             self.pick(&ships[to].0);
             self.trail = trail;
         }

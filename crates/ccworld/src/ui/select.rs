@@ -59,9 +59,10 @@ pub struct Selection {
     id: Option<String>,
     /// The lighthouse is selected instead; `id` keeps the ship to go back to.
     lamp: bool,
-    /// The run of walk keys so far: each ship it left, with the key that left it. The opposite
-    /// key goes back to the last of them. Any other change of the selection clears it.
-    trail: Vec<(String, Dir)>,
+    /// The latest steps of the run of walk keys: each ship left, the key that left it, and
+    /// whether that key came round from the far edge. Any other change of the selection clears
+    /// it.
+    trail: Vec<(String, Dir, bool)>,
 }
 
 impl Selection {
@@ -98,8 +99,9 @@ impl Selection {
     }
 
     /// Moves to the ship `dir` points at (`grid::nearest`), or, straight after a walk key the
-    /// other way, back to the ship that key left; `ships` holds (id, x, y) of each ship where it
-    /// is drawn, in picture pixels. A selected ship that is not among them is `unberthed`,
+    /// other way, back to the ship that key left if it still lies this way or that key would
+    /// still come round from it to here; `ships` holds (id, x, y) of each ship where it is
+    /// drawn, in picture pixels. A selected ship that is not among them is `unberthed`,
     /// with the spot it is taken to stand on: the walk starts there. The lighthouse is no stop
     /// of the walk: a selected one is left for the ship that was selected, and the move starts
     /// from it.
