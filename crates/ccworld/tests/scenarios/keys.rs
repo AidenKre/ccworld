@@ -83,16 +83,16 @@ fn from(name: &str, key: Key) -> &'static str {
     chosen(&w)
 }
 
-/// R40: each direction key goes to the nearest ship drawn that way, and does nothing at an
-/// edge (docs/decisions/0095). The lighthouse is no stop. `lantern` lies north of the island,
+/// R40: each direction key goes to the nearest ship drawn that way, and at an edge comes round
+/// from the far one (docs/decisions/0095). The lighthouse is no stop. `lantern` lies north of the island,
 /// `anchorage` out east and lower, `harbour` out west and lowest; rows are (from, right, left,
 /// up, down).
 #[test]
-fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_never_round() {
+fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_wraps() {
     let table = [
-        ("lantern", "anchorage", "harbour", "lantern", "harbour"),
-        ("anchorage", "anchorage", "lantern", "lantern", "harbour"),
-        ("harbour", "anchorage", "harbour", "lantern", "harbour"),
+        ("lantern", "anchorage", "harbour", "harbour", "harbour"),
+        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        ("harbour", "anchorage", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");

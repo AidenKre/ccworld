@@ -61,8 +61,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
             "the lighthouse is never a stop of the walk",
             "k then j, j then k, and l, k, j, h each come back to the ship they started on",
-            "a key with no ship that way leaves the selection where it is: nothing goes round from one edge to the other",
-            "three k stop at the top ship, and three j then come back down the same way to the fishing ship",
+            "a key with no ship that way comes round from the far edge: j at the bottom goes to a ship at the top",
+            "three k after coming round retrace the way down, and three j go down and round again",
         ],
         fps: 5,
         scale: 1,
@@ -118,7 +118,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_story_goes_back_the_way_each_run_came_and_stops_at_the_edges() {
+    fn the_story_goes_back_the_way_each_run_came_and_comes_round_at_the_edges() {
         let mut held = Vec::new();
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
@@ -127,10 +127,11 @@ mod tests {
         assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
         // j down to a fishing ship, k back, l to p4, then k and j: p4 to p1 and back.
         assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
-        // h goes back to p2, where l came from; j, j to the fishing ship, then nothing below.
-        assert_eq!(chosen[8..11], ["p2", "w3", "w3"]);
-        // Three k stop at p1, three j come back the same way, the lighthouse never among them.
-        assert_eq!(chosen[11..], ["p2", "p1", "p1", "p2", "w3", "w3"]);
+        // h goes back to p2, where l came from; j to the fishing ship, j round to the top.
+        assert_eq!(chosen[8..11], ["p2", "w3", "w0"]);
+        // Three k retrace the way down and on, three j go down and round again; the lighthouse
+        // is never among them.
+        assert_eq!(chosen[11..], ["w3", "p2", "p1", "p2", "w3", "w0"]);
         assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }

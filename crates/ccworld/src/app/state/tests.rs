@@ -174,16 +174,17 @@ fn j_k_and_arrows_move_by_drawn_position() {
     let steps = [
         // b lies north of c, and a east of both, between them in height.
         (Key::Char('j'), Some("c")),
-        // Nothing lies below c, and the walk does not go round.
-        (Key::Down, Some("c")),
-        // Straight after j, k goes back to the ship j left.
-        (Key::Char('k'), Some("a")),
+        // Nothing lies below c, so Down comes round to b at the top.
+        (Key::Down, Some("b")),
+        // Straight after Down, k goes back to the ship Down left.
+        (Key::Char('k'), Some("c")),
         (Key::Char('l'), Some("a")),
         (Key::Char('k'), Some("b")),
-        (Key::Up, Some("b")),
-        // j goes back to a, where k came from, though c lies straight below b.
-        (Key::Char('j'), Some("a")),
-        (Key::Down, Some("c")),
+        // Nothing lies above b: round to c at the bottom, then j goes back.
+        (Key::Up, Some("c")),
+        (Key::Char('j'), Some("b")),
+        // Down after k goes back to a, where k came from, though c lies straight below b.
+        (Key::Down, Some("a")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();

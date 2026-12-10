@@ -109,8 +109,8 @@ fn the_walk_sees_the_working_ships_where_a_spread_window_draws_them() {
     assert_eq!(spots[name("w6")].1, spots[north].1);
     assert_eq!(
         nearest(north, Dir::Up, &spots),
-        None,
-        "nothing is drawn above"
+        Some(name("w4")),
+        "nothing is drawn above: round to the south ship of its column"
     );
     assert_eq!(nearest(north, Dir::Down, &spots), Some(below));
     // w5 and w6 lie at the east and west edges, and b1 lies between them, lower down but

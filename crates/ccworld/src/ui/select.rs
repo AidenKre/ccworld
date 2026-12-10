@@ -247,11 +247,16 @@ mod tests {
     }
 
     #[test]
-    fn nearest_never_goes_round_from_an_edge() {
-        assert_eq!(nearest(5, Dir::Right, &GRID), None);
-        assert_eq!(nearest(3, Dir::Left, &GRID), None);
-        assert_eq!(nearest(1, Dir::Up, &GRID), None);
-        assert_eq!(nearest(7, Dir::Down, &GRID), None);
+    fn nearest_goes_round_from_an_edge_to_the_same_row_or_column() {
+        assert_eq!(nearest(5, Dir::Right, &GRID), Some(3));
+        assert_eq!(nearest(3, Dir::Left, &GRID), Some(5));
+        assert_eq!(nearest(1, Dir::Up, &GRID), Some(7));
+        assert_eq!(nearest(7, Dir::Down, &GRID), Some(1));
+        // From a corner both outward keys come round, each to the far end of its own line.
+        assert_eq!(nearest(6, Dir::Left, &GRID), Some(8));
+        assert_eq!(nearest(6, Dir::Down, &GRID), Some(0));
+        assert_eq!(nearest(2, Dir::Right, &GRID), Some(0));
+        assert_eq!(nearest(2, Dir::Up, &GRID), Some(8));
     }
 
     #[test]
@@ -310,9 +315,9 @@ mod tests {
     fn nearest_walks_ships_on_one_spot_in_index_order() {
         let pts = [(5, 5); 3];
         for (from, right, left) in [
-            (0, Some(1), None),
+            (0, Some(1), Some(2)),
             (1, Some(2), Some(0)),
-            (2, None, Some(1)),
+            (2, Some(0), Some(1)),
         ] {
             assert_eq!(nearest(from, Dir::Right, &pts), right, "{from}");
             assert_eq!(nearest(from, Dir::Down, &pts), right, "{from}");
@@ -322,19 +327,21 @@ mod tests {
     }
 
     #[test]
-    fn same_column_is_not_right() {
+    fn same_column_is_not_right_but_right_still_comes_round_to_the_nearest() {
         let pts = [(5, 0), (5, 10)];
-        assert_eq!(nearest(0, Dir::Right, &pts), None);
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
         let pts = [(5, 0), (5, 10), (6, 90)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
     }
 
     #[test]
     fn nearest_walks_a_column_with_up_and_down_alone() {
+        // One column: Left and Right come round onto the line itself, to the nearest ship.
         let pts = [(5, 0), (5, 10), (5, 20)];
-        assert_eq!(nearest(0, Dir::Right, &pts), None);
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        assert_eq!(nearest(2, Dir::Left, &pts), Some(1));
         assert_eq!(nearest(1, Dir::Down, &pts), Some(2));
-        assert_eq!(nearest(2, Dir::Down, &pts), None);
+        assert_eq!(nearest(2, Dir::Down, &pts), Some(0));
         assert_eq!(nearest(1, Dir::Up, &pts), Some(0));
     }
 
@@ -435,7 +442,7 @@ mod tests {
         s.step_dir(Dir::Right, &ships, None);
         assert_eq!(s.get(), Some("s5"));
         s.step_dir(Dir::Right, &ships, None);
-        assert_eq!(s.get(), Some("s5"), "the walk does not go round");
+        assert_eq!(s.get(), Some("s3"), "the walk comes round");
     }
 
     #[test]
@@ -450,7 +457,7 @@ mod tests {
             (Dir::Left, "a"),
             (Dir::Right, "b"),
             (Dir::Down, "c"),
-            (Dir::Up, "g"),
+            (Dir::Up, "c"),
         ] {
             let mut s = sel("g");
             s.step_dir(dir, &ships, Some(&ghost));

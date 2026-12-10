@@ -9,15 +9,14 @@ use ccworld_term::Key;
 
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Down, Dir::Up, Dir::Right];
 
-/// R40: two ships on the very same spot still reach each other, so neither strands the
-/// selection: Right and Down go on to the later one, Left and Up back to the earlier one.
+/// R40: two ships on the very same spot still reach each other with every key, so neither
+/// strands the selection.
 #[test]
 fn ships_on_one_spot_reach_each_other_in_every_direction() {
     let pts = [(40, 12), (40, 12)];
     for dir in DIRS {
-        let on = matches!(dir, Dir::Right | Dir::Down);
-        assert_eq!(nearest(0, dir, &pts), on.then_some(1), "{dir:?} from 0");
-        assert_eq!(nearest(1, dir, &pts), (!on).then_some(0), "{dir:?} from 1");
+        assert_eq!(nearest(0, dir, &pts), Some(1), "{dir:?} from 0");
+        assert_eq!(nearest(1, dir, &pts), Some(0), "{dir:?} from 1");
     }
 }
 
@@ -35,9 +34,9 @@ fn extreme_coordinates_keep_their_directions() {
     assert_eq!(nearest(0, Dir::Left, &pts), Some(2));
     assert_eq!(nearest(0, Dir::Down, &pts), Some(3));
     assert_eq!(nearest(0, Dir::Up, &pts), Some(4));
-    // From the far right nothing lies further right, and the walk does not go round.
-    assert_eq!(nearest(1, Dir::Right, &pts), None);
-    assert_eq!(nearest(2, Dir::Left, &pts), None);
+    // From the far right nothing lies further right: the walk comes round to the far left.
+    assert_eq!(nearest(1, Dir::Right, &pts), Some(2));
+    assert_eq!(nearest(2, Dir::Left, &pts), Some(1));
 }
 
 /// R40: a ship one pixel to the side is ahead, not on the selected ship's line.

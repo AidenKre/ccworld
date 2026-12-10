@@ -107,13 +107,13 @@ fn from_the_lighthouse_with_no_ship_to_go_back_to_a_key_picks_the_first_ship() {
 }
 
 #[test]
-fn a_walk_passes_the_lighthouse_and_stops_at_the_edge() {
+fn a_walk_passes_the_lighthouse_and_comes_round_at_the_edge() {
     let mut s = on("west");
     s.step_dir(Dir::Right, &round(), None);
     assert_eq!(s.get(), Some("east"), "the lamp is no stop of the walk");
     s.forget_run();
     s.step_dir(Dir::Right, &round(), None);
-    assert_eq!(s.get(), Some("east"), "nothing lies east of east");
+    assert_eq!(s.get(), Some("west"), "east of east comes round to west");
     for dir in DIRS {
         let mut s = on("west");
         s.step_dir(dir, &ships(&[("west", 40, 100)]), None);
@@ -245,7 +245,11 @@ fn the_opposite_key_goes_back_to_the_ship_the_run_left() {
     assert_eq!(s.get(), Some("b"), "j goes back to b, not to the nearer a");
     assert_eq!(s.trail, []);
     s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(s.get(), Some("b"), "and then on as usual: nothing below b");
+    assert_eq!(
+        s.get(),
+        Some("d"),
+        "then on: nothing below b, so round to d"
+    );
 }
 
 #[test]

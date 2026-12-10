@@ -149,8 +149,8 @@ fn harbours() -> Vec<Harbour> {
 }
 
 #[test]
-fn every_key_goes_the_way_it_points_or_nowhere_and_never_round() {
-    let mut nowhere = 0;
+fn every_key_goes_the_way_it_points_or_comes_round_from_the_far_edge() {
+    let mut round = 0;
     for (n, h) in harbours().iter().enumerate() {
         for from in h.cells() {
             for key in DIRS {
@@ -159,20 +159,22 @@ fn every_key_goes_the_way_it_points_or_nowhere_and_never_round() {
                     .cells()
                     .iter()
                     .any(|c| along_across(h.at(&from), h.at(c), key).0 > 0);
+                // With two ships or more every key moves.
+                assert_eq!(to == from, h.ships.len() == 1, "{n}: {key:?} from {from:?}");
                 if to == from {
-                    nowhere += 1;
-                    assert!(
-                        !ahead,
-                        "{n}: {key:?} from {from:?} stayed with a ship that way"
-                    );
                     continue;
                 }
                 let (along, _) = along_across(h.at(&from), h.at(&to), key);
-                assert!(along > 0, "{n}: {key:?} from {from:?} went to {to:?}");
+                assert_eq!(
+                    along > 0,
+                    ahead,
+                    "{n}: {key:?} from {from:?} went to {to:?}"
+                );
+                round += usize::from(!ahead);
             }
         }
     }
-    assert!(nowhere > 1_000, "{nowhere}");
+    assert!(round > 1_000, "{round}");
 }
 
 #[test]
@@ -303,6 +305,29 @@ fn nearest_on_the_spots_of_a_harbour_matches_the_walk_from_a_fresh_selection() {
             let key = DIRS[usize::try_from(rng.below(4)).unwrap_or(0)];
             let want = nearest(i, key, &points).map(|k| h.ships[k].0.clone());
             assert_eq!(want.or_else(|| from.clone()), h.step(from, key));
+        }
+    }
+}
+
+#[test]
+fn ships_all_in_one_row_or_column_still_move_with_every_key() {
+    for line in [[(0, 50), (30, 50), (90, 50)], [(50, 0), (50, 30), (50, 90)]] {
+        let h = Harbour {
+            ships: (0..3)
+                .map(|i| (format!("s{i}"), line[i].0, line[i].1))
+                .collect(),
+        };
+        let id = |i: usize| Some(format!("s{i}"));
+        // Across the line a key comes round onto the line itself, to the nearest ship.
+        let (back, on) = if line[0].1 == line[1].1 {
+            (Dir::Up, Dir::Down)
+        } else {
+            (Dir::Left, Dir::Right)
+        };
+        for key in [back, on] {
+            assert_eq!(h.step(&id(0), key), id(1), "{key:?}");
+            assert_eq!(h.step(&id(2), key), id(1), "{key:?}");
+            assert_eq!(h.step(&id(1), key), id(0), "{key:?}");
         }
     }
 }

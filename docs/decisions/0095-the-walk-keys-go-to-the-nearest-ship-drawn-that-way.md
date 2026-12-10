@@ -27,8 +27,13 @@ where the ships are drawn. Under the grid:
 The walk keys move over the ships where the last frame drew them (`Composer::positions`). A
 key goes to the ship that lies that way with the least distance along the key plus distance
 across it, taking first the ships that lie more that way than sideways (within 45 degrees),
-and the others only when there is none. With nothing that way the key does nothing; the walk
-never goes round. A key pressed straight after the opposite key goes back to the ship that key
+and the others only when there is none. With nothing that way the key comes round from the far
+edge, as the owner asked on trying the rule: the ship is taken to stand one pixel behind the
+rearmost ship, and of all the others the least distance along plus across wins, so Left at the
+west edge lands on an eastern ship near its height and Down at the bottom on a top ship near
+its column. With two ships or more every key moves, in corners too; where all ships share one
+row, Up and Down come round onto the row itself and go to the nearest ship on it (and likewise
+Left and Right in one column), so the key does something rather than nothing. A key pressed straight after the opposite key goes back to the ship that key
 left, so a run of keys is retraced by the opposite keys in reverse order. Any other key and any
 other change of the selection ends the run. The lighthouse stays off the walk, and a key from
 it still only goes back to the ship that was selected (0064, 0086). A selected ship that is not
@@ -40,8 +45,8 @@ Measured on the same presses (against the key / passing over a much nearer ship 
 63 degrees off the key / not undone by the opposite key / ships some start cannot reach):
 
 - **The grid of 0041**: 3,461 / 1,882 / 1,231 / 0 / 0.
-- **The same rule with going round**: 2,160 / 190 / 1,036 / 0 / 0. Going round is most of
-  what felt wrong, and the way back no longer needs it.
+- **The same rule without going round**: 0 / 190 / 1,036 / 0 / 0, but a key at an edge or
+  in a corner does nothing; the owner wants it to come round.
 - **Nearest by straight-line distance within 45 degrees**: 0 / 0 / 1,036 / 0 / 0, but in 105
   presses it takes a diagonal ship over one almost straight on and a quarter further away,
   such as the next pier berth down instead of the one level with it.
@@ -53,15 +58,17 @@ Measured on the same presses (against the key / passing over a much nearer ship 
   nothing while a ship lies within 45 degrees.
 - **The same rule with no way back**: 2,612 presses not undone by the opposite key.
 
-The chosen rule scores 0 / 190 / 1,036 / 0 / 0. The 190 are almost all one case: the next
+The chosen rule, with going round, scores 2,160 / 190 / 1,036 / 0 / 0: every one of the
+2,160 is a press with nothing that way, coming round. Without going round it scored 0 there,
+and the owner chose going round. The 190 are almost all one case: the next
 pier berth level with the ship (67 pixels) over a staggered one below it (53 pixels, 28 down).
 
 ## Consequences
 
 - A key always moves the way it points, and if any ship lies that way some key reaches it;
   every ship can be reached from every other.
-- A key at the edge of the harbour does nothing; to get across, the person presses the other
-  way. Holding a key runs to the edge and stops.
+- A key at the edge of the harbour comes round to the far side, and the opposite key straight
+  after goes back. Holding a key cycles round the harbour.
 - About one press in ten goes more sideways than the key, when nothing lies within 45
   degrees: Up from the top ship of a column goes to the nearest ship higher up, however far
   across. A dead key there was the alternative, and it left ships unreachable.
