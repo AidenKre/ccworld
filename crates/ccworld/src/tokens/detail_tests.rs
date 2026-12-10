@@ -157,6 +157,7 @@ fn a_fold_moves_the_detail_with_its_hour_and_adds_to_the_day() {
         requests: 3,
         compactions: 1,
         models: BTreeMap::from([("claude-alpha".to_owned(), counts(0, 0, 0, 2))]),
+        ..Detail::default()
     };
     let s = h.sessions.get_mut("s1").unwrap();
     s.day_detail.insert(day, held);
@@ -169,6 +170,7 @@ fn a_fold_moves_the_detail_with_its_hour_and_adds_to_the_day() {
             requests: 4,
             compactions: 2,
             models: BTreeMap::from([("claude-alpha".to_owned(), counts(1, 2, 30, 7))]),
+            ..Detail::default()
         }
     );
 }
@@ -179,6 +181,7 @@ fn details_add_and_stop_at_the_largest_number() {
         requests: u64::MAX,
         compactions: 1,
         models: BTreeMap::from([("m".to_owned(), counts(1, 1, 1, u64::MAX))]),
+        ..Detail::default()
     };
     let b = Detail {
         requests: 1,
@@ -187,6 +190,7 @@ fn details_add_and_stop_at_the_largest_number() {
             ("m".to_owned(), counts(1, 2, 3, 4)),
             ("n".to_owned(), counts(5, 0, 0, 0)),
         ]),
+        ..Detail::default()
     };
     a.add(&b);
     assert_eq!(a.requests, u64::MAX);

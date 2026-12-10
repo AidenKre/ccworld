@@ -14,12 +14,14 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::{History, Label, Labels, Ledger, Position, count, count_compaction};
+use super::{History, Labels, Ledger, Position, count, count_compaction};
 use crate::claude::transcript::all_agent_files;
 use crate::claude::transcript::usage::{ReplyReader, compaction};
 use crate::jsonl::{MAX_LINE, Tail};
 
+mod notes;
 mod pass;
+use notes::{note_folder, note_repo};
 use pass::Disk;
 pub use pass::{Pass, Settings};
 
@@ -128,6 +130,9 @@ pub struct Collector {
     last: Option<Progress>,
     /// The labels of the live sessions, given to the history at every pass.
     wanted: Labels,
+    /// The working directory each session's repository was last looked for in, so that a
+    /// directory is looked up once, not at every reply. Never saved.
+    looked_in: BTreeMap<String, String>,
 }
 
 impl Collector {
@@ -140,6 +145,7 @@ impl Collector {
             disk: Disk::default(),
             last: None,
             wanted: Labels::new(),
+            looked_in: BTreeMap::new(),
         }
     }
 
@@ -350,6 +356,9 @@ impl Collector {
                 if let (true, Some(folder)) = (admitted, reply.cwd_folder) {
                     note_folder(&mut self.history, &file.session, folder);
                 }
+                if let (true, Some(cwd)) = (admitted, reply.cwd) {
+                    note_repo(&mut self.history, &mut self.looked_in, &file.session, cwd);
+                }
                 counted |= admitted;
             }
             if moved == 0 || live.tail.offset() >= file.len || bytes >= left || clock() >= until_ms
@@ -380,20 +389,6 @@ impl Collector {
             changed,
             finished,
         }
-    }
-}
-
-/// Sets the folder of `session` when it is not that already.
-fn note_folder(history: &mut History, session: &str, folder: String) {
-    let known = history.sessions.get(session);
-    if known.is_none_or(|held| held.label.folder != folder) {
-        history.label(
-            session,
-            Label {
-                folder,
-                ..Label::default()
-            },
-        );
     }
 }
 
@@ -484,6 +479,8 @@ fn mtime_ms(meta: &Metadata) -> Option<u64> {
     u64::try_from(since.as_millis()).ok()
 }
 
+#[cfg(test)]
+mod fields_tests;
 #[cfg(test)]
 mod order_tests;
 #[cfg(test)]

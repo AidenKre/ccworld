@@ -63,6 +63,15 @@ pub struct Detail {
     /// The four kinds by the model the transcript names. What the bucket's [`Tally`] holds
     /// beyond their sum was counted before models were kept, or of a reply that named none.
     pub models: BTreeMap<String, Counts>,
+    /// The cache-write tokens of the requests counted in [`Tally::cold`]. Kept only from the
+    /// version that added it: nothing says what earlier hours held.
+    pub cold_write: u64,
+    /// The part of the tally's `input` that subagents used; kept as `cold_write` is.
+    pub subagent_input: u64,
+    /// The part of the tally's `cache_write` that subagents used; kept as `cold_write` is.
+    pub subagent_cache_write: u64,
+    /// The part of the tally's `cache_read` that subagents used; kept as `cold_write` is.
+    pub subagent_cache_read: u64,
 }
 
 impl Detail {
@@ -70,6 +79,14 @@ impl Detail {
     pub fn add(&mut self, other: &Detail) {
         self.requests = self.requests.saturating_add(other.requests);
         self.compactions = self.compactions.saturating_add(other.compactions);
+        self.cold_write = self.cold_write.saturating_add(other.cold_write);
+        self.subagent_input = self.subagent_input.saturating_add(other.subagent_input);
+        self.subagent_cache_write = self
+            .subagent_cache_write
+            .saturating_add(other.subagent_cache_write);
+        self.subagent_cache_read = self
+            .subagent_cache_read
+            .saturating_add(other.subagent_cache_read);
         for (model, counts) in &other.models {
             add_counts(self.models.entry(model.clone()).or_default(), counts);
         }
@@ -115,6 +132,18 @@ impl Label {
 /// Labels by session id: what the app knows of its live sessions, for the history to keep.
 pub type Labels = BTreeMap<String, Label>;
 
+/// What a session's first reply outside subagents was, as the history holds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Start {
+    /// No such reply has been counted yet.
+    #[default]
+    Unseen,
+    /// Its input, cache write and cache read, summed: how large the session started.
+    Known(u64),
+    /// It was counted before this was kept, so it is not known, and no later reply stands in.
+    Lost,
+}
+
 /// One session's history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionHistory {
@@ -129,6 +158,10 @@ pub struct SessionHistory {
     pub hour_detail: BTreeMap<u64, Detail>,
     /// The [`Detail`] of the days, by the same keys as `days`.
     pub day_detail: BTreeMap<i64, Detail>,
+    /// The name of the git repository its working directory is in; empty when unknown.
+    pub repo: String,
+    /// How large the session started.
+    pub start: Start,
 }
 
 /// All sessions' totals: what the table, the range query and the keeper's summary read.
@@ -158,9 +191,23 @@ impl History {
         let hour = reply.ts_ms / 1000 / 3600 * 3600;
         let held = self.session(session);
         held.hours.entry(hour).or_default().add(&tally);
+        if held.start == Start::Unseen && !reply.subagent && !reply.top_up {
+            let c = &reply.counts;
+            let size = c.input.saturating_add(c.cache_write);
+            held.start = Start::Known(size.saturating_add(c.cache_read));
+        }
         let detail = held.hour_detail.entry(hour).or_default();
         if !reply.top_up {
             detail.requests = detail.requests.saturating_add(1);
+        }
+        if tally.cold > 0 {
+            detail.cold_write = detail.cold_write.saturating_add(reply.counts.cache_write);
+        }
+        if reply.subagent {
+            let c = &reply.counts;
+            detail.subagent_input = detail.subagent_input.saturating_add(c.input);
+            detail.subagent_cache_write = detail.subagent_cache_write.saturating_add(c.cache_write);
+            detail.subagent_cache_read = detail.subagent_cache_read.saturating_add(c.cache_read);
         }
         if let Some(model) = &reply.model {
             add_counts(
@@ -175,6 +222,13 @@ impl History {
         let hour = compaction.ts_ms / 1000 / 3600 * 3600;
         let detail = self.session(session).hour_detail.entry(hour).or_default();
         detail.compactions = detail.compactions.saturating_add(1);
+    }
+
+    /// Sets the repository name of `session`; an empty one leaves the name held.
+    pub fn set_repo(&mut self, session: &str, repo: &str) {
+        if !repo.is_empty() {
+            repo.clone_into(&mut self.session(session).repo);
+        }
     }
 
     /// Sets the name and folder of `session`. An empty name or folder leaves the one held, so
@@ -397,5 +451,7 @@ pub fn id_hash(id: &str) -> u64 {
 
 #[cfg(test)]
 mod detail_tests;
+#[cfg(test)]
+mod fields_tests;
 #[cfg(test)]
 mod tests;
