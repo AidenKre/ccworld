@@ -21,7 +21,7 @@ use super::canvas::Canvas;
 use super::catch::paint_catch;
 use super::crystal::{Shape, paint_crystal};
 use super::distress::{paint_fire, paint_flare};
-use super::dory::paint_dories;
+use super::dory::{Water, all_aboard, paint_dories};
 use super::effects::ShipFx;
 use super::extent::Rect;
 use super::fixed::{Fx, ONE, TAU, fx, mul, round, sin};
@@ -290,20 +290,34 @@ impl Placed<'_> {
 }
 
 /// Draws `ships`, far ones first so near ones cover them, and returns their boxes in input
-/// order.
+/// order. The water the dories keep to is read afresh, and only when a dory is out.
 pub fn paint_fleet(
     canvas: &mut Canvas,
     view: &View,
     ships: &[ShipDraw],
     time: Fx,
 ) -> Vec<DrawnShip> {
-    paint_fleet_cached(canvas, view, ships, time, &mut SpriteCache::default())
+    let water = if ships.iter().all(all_aboard) {
+        Water::default()
+    } else {
+        Water::for_view(view)
+    };
+    paint_fleet_cached(
+        canvas,
+        view,
+        &water,
+        ships,
+        time,
+        &mut SpriteCache::default(),
+    )
 }
 
-/// `paint_fleet`, reusing the sprites in `cache` and leaving in it the ones this frame used.
+/// `paint_fleet` with the dories on `water`, `view`'s own, reusing the sprites in `cache` and
+/// leaving in it the ones this frame used.
 pub fn paint_fleet_cached(
     canvas: &mut Canvas,
     view: &View,
+    water: &Water,
     ships: &[ShipDraw],
     time: Fx,
     cache: &mut SpriteCache,
@@ -320,7 +334,7 @@ pub fn paint_fleet_cached(
         let hoist = cache.hoist(draw.key, look.flag, time);
         let mut built = cache.take(view.len(hull_len(draw.look.rig), 9), draw, look);
         let d = ship_on_sea(canvas, view, draw, &mut built, (time, hoist.raised(time)));
-        dories[i] = paint_dories(canvas, view, draw, &d, time);
+        dories[i] = paint_dories(canvas, view, water, draw, &d, time);
         drawn[i] = Some(d);
         used.push(built);
         hoists.push(hoist);

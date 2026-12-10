@@ -1,4 +1,4 @@
-hero gif=7e7873505875a07e frames=0716ee85f78f8d54
+hero gif=be76025fd7d7836a frames=2bd5ef22cbab4f9c
 working gif=427ac11d143cace7 frames=beea58028721d5a7
 blocked gif=6f29cb043d68351c frames=18fc54520f4a8ec6
 done gif=7f563ce209ac0a30 frames=294a788efde34798

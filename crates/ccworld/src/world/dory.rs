@@ -7,21 +7,32 @@
 #[cfg(test)]
 mod fleet_tests;
 #[cfg(test)]
+mod harbour_tests;
+#[cfg(test)]
 mod placing_tests;
+mod plan;
 #[cfg(test)]
 mod room_tests;
+mod search;
 mod sprite;
 #[cfg(test)]
 mod tests;
+mod water;
+#[cfg(test)]
+mod water_tests;
+#[cfg(test)]
+mod way_tests;
 
 use std::collections::BTreeMap;
 
 use super::canvas::Canvas;
 use super::fixed::{Fx, fx, mul, sin};
 use super::fleet_draw::{DrawnShip, ShipDraw};
-use super::geo::{View, land};
+use super::geo::View;
 use super::rng::hash2;
 use super::ship::hull_len;
+use plan::{Way, plans};
+pub use water::Water;
 
 /// The most dories drawn for one ship.
 pub const MAX_DORIES: usize = 12;
@@ -288,30 +299,55 @@ fn lerp(from: (i32, i32), to: (i32, i32), ms: u16) -> (i32, i32) {
     (along(from.0, to.0), along(from.1, to.1))
 }
 
-/// Where each dory of `ship` that is not aboard keeps to, as the point [`paint_dory`] is given (left
-/// edge, top plank) when it is not drifting: the same on every frame, so a box built from these does
-/// not shake with the sway of the water.
-pub fn dory_rest_points(view: &View, ship: &ShipDraw) -> Vec<(i32, i32)> {
-    let hull = hull_len(ship.look.rig);
+/// `along` moved `ms` of `ROW_MS` of the way from its first point to its last, and then by `ms`
+/// of `ROW_MS` of the way from its last point to `out`: a way round obstacles, ending at a spot
+/// at rest, with the drift at the spot coming in as the dory nears it.
+fn follow(along: &[(i32, i32)], out: (i32, i32), ms: u16) -> (i32, i32) {
+    let Some(&rest) = along.last() else {
+        return out;
+    };
+    let last = i32::try_from(along.len() - 1).unwrap_or(0);
+    let i = usize::try_from(last * i32::from(ms) / i32::from(ROW)).unwrap_or(0);
+    let at = along.get(i).copied().unwrap_or(rest);
+    let (dx, dy) = (out.0 - rest.0, out.1 - rest.1);
+    let part = |d: i32| d * i32::from(ms) / i32::from(ROW);
+    (at.0 + part(dx), at.1 + part(dy))
+}
+
+/// Whether every dory of `ship` is aboard. A ship under way keeps them all aboard and moves
+/// every frame, and working out the plans of each place it passes was most of a frame's cost.
+pub fn all_aboard(ship: &ShipDraw) -> bool {
+    ship.fx.crew.phases.iter().all(|p| *p == DoryPhase::Aboard)
+}
+
+/// Where each dory of `ship` that is not aboard and has open water in reach keeps to, as the
+/// point [`paint_dory`] is given (left edge, top plank) when it is not drifting: the same on every
+/// frame, so a box built from these does not shake with the sway of the water. `water` is
+/// `view`'s own.
+pub fn dory_rest_points(view: &View, water: &Water, ship: &ShipDraw) -> Vec<(i32, i32)> {
+    if all_aboard(ship) {
+        return Vec::new();
+    }
+    let plans = plans(view, water, ship);
     ship.fx
         .crew
         .phases
         .iter()
-        .enumerate()
-        .filter(|(_, phase)| **phase != DoryPhase::Aboard)
-        .map(|(j, _)| {
-            let (ox, oy, _) = spot(ship.key, j, hull);
-            view.to_screen(ship.x + ox, ship.y + oy)
-        })
+        .zip(plans.iter())
+        .filter(|(phase, _)| **phase != DoryPhase::Aboard)
+        .filter_map(|(_, plan)| plan.as_ref())
+        .map(|p| view.to_screen(ship.x + p.off.0, ship.y + p.off.1))
         .collect()
 }
 
 /// Draws the dories of `ship`, whose sprite is at `drawn`, at scene time `t` (1/256 s), and
-/// returns the screen point of each one drawn. A dory over land or off the open sea is
-/// left out; it still counts as out.
+/// returns the screen point of each one drawn. Every dory keeps to open water while it rows and
+/// fishes; one with no open water in reach is never drawn, though it still counts as out.
+/// `water` is `view`'s own.
 pub fn paint_dories(
     c: &mut Canvas,
     view: &View,
+    water: &Water,
     ship: &ShipDraw,
     drawn: &DrawnShip,
     t: Fx,
@@ -322,12 +358,16 @@ pub fn paint_dories(
     let hull = hull_len(ship.look.rig);
     let half = view.len(half_width(hull), 5);
     let mid = drawn.spot.0;
+    if all_aboard(ship) {
+        return Vec::new();
+    }
+    let plans = plans(view, water, ship);
     let mut points = Vec::new();
-    for (j, phase) in ship.fx.crew.phases.iter().enumerate() {
-        if *phase == DoryPhase::Aboard {
+    for ((j, phase), plan) in ship.fx.crew.phases.iter().enumerate().zip(plans.iter()) {
+        let Some(plan) = plan.as_ref().filter(|_| *phase != DoryPhase::Aboard) else {
             continue;
-        }
-        let (ox, oy, right) = spot(ship.key, j, hull);
+        };
+        let (ox, oy) = plan.off;
         let (sway, bob) = drift(j, ms);
         let out = view.to_screen(ship.x + ox + sway, ship.y + oy + bob);
         // It is lowered from, and hauled to, the farthest reach of the ship's sprite on its own
@@ -337,27 +377,15 @@ pub fn paint_dories(
         } else {
             mid - half - (x1 - x0 + 1)
         };
-        let at = match *phase {
-            DoryPhase::Lowering { ms } => lerp((edge, drawn.waterline), out, ms),
-            DoryPhase::Hauling { ms } => lerp(out, (edge, drawn.waterline), ms),
+        let at = match (&plan.way, *phase) {
+            (Way::Straight, DoryPhase::Lowering { ms }) => lerp((edge, drawn.waterline), out, ms),
+            (Way::Straight, DoryPhase::Hauling { ms }) => lerp(out, (edge, drawn.waterline), ms),
+            (Way::Round(along), DoryPhase::Lowering { ms }) => follow(along, out, ms),
+            (Way::Round(along), DoryPhase::Hauling { ms }) => follow(along, out, ROW - ms),
             _ => out,
         };
-        if on_water(view, at) {
-            paint_dory(c, at, right, size);
-            points.push(at);
-        }
+        paint_dory(c, at, plan.right, size);
+        points.push(at);
     }
     points
-}
-
-/// Whether a dory at `at` lies on open sea: its plank on a sea row and none of its box on land.
-fn on_water(view: &View, at: (i32, i32)) -> bool {
-    let (x0, top, x1, bottom) = dory_box(view, at);
-    view.on_sea_row(at.1)
-        && (x0..=x1).all(|px| {
-            (top..=bottom).all(|py| {
-                let (wx, wy) = view.to_world(px, py);
-                land(wx, wy).is_none()
-            })
-        })
 }

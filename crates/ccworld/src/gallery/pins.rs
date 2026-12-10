@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 50] {
+fn specs() -> [Spec; 51] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -95,6 +95,7 @@ fn specs() -> [Spec; 50] {
             (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
             false
         ),
+        spec!("dories-at-berths", true, false),
         spec!("dories", true, false),
         spec!("catch-levels", true, false),
         spec!("harbour-everything", false, false),
@@ -294,6 +295,7 @@ entry_tests! {
     cold_freeze: "cold-freeze",
     cold_freeze_close: "cold-freeze-close",
     compaction_sweep: "compaction-sweep",
+    dories_at_berths: "dories-at-berths",
     dories: "dories",
     catch_levels: "catch-levels",
     harbour_everything: "harbour-everything",

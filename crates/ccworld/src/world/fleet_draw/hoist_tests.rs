@@ -4,6 +4,7 @@
 use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
+use super::super::dory::Water;
 use super::super::effects::ShipFx;
 use super::super::fixed::{Fx, ONE, fx};
 use super::super::geo::{CX, CY, View};
@@ -60,7 +61,7 @@ fn marks(c: &Canvas, colour: Rgb) -> Vec<(i32, i32)> {
 /// Paints `ships` at `t` through `cache`.
 fn cached(view: &View, ships: &[ShipDraw], t: Fx, cache: &mut SpriteCache) -> Canvas {
     let mut c = canvas(view);
-    paint_fleet_cached(&mut c, view, ships, t, cache);
+    paint_fleet_cached(&mut c, view, &Water::for_view(view), ships, t, cache);
     c
 }
 

@@ -78,7 +78,7 @@ fn reach() -> (Rect, i32) {
     let mut top = 0;
     for (d, w) in draws.iter().zip(&painted) {
         let (px, py) = view.to_screen(d.x, d.y);
-        let r = ship_reach(&view, d, w, &[]);
+        let r = ship_reach(&view, scene.water(), d, w, &[]);
         most = most.union(Rect {
             x0: r.x0 - px,
             y0: r.y0 - py,
