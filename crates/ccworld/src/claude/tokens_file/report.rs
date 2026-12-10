@@ -11,6 +11,8 @@ use ccworld_json::Value;
 use crate::tokens::range::Table;
 use crate::tokens::{Counts, Detail};
 
+mod spend;
+
 /// The model the tokens a bucket holds beyond its named models are shown under.
 pub const UNKNOWN_MODEL: &str = "unknown";
 
@@ -49,7 +51,7 @@ pub fn line(
     let sessions = table.rows.iter().map(|row| {
         let (label, tally) = (&row.label, &row.tally);
         let detail = details.get(&row.session).unwrap_or(&none);
-        Value::Object(vec![
+        let mut fields = vec![
             member("id", row.session.as_str().into()),
             member("name", label.name.as_str().into()),
             member("folder", label.folder.as_str().into()),
@@ -64,7 +66,9 @@ pub fn line(
             member("requests", detail.requests.into()),
             member("compactions", detail.compactions.into()),
             member("models", models(&tally.counts, detail)),
-        ])
+        ];
+        fields.extend(spend::members(&detail.spend));
+        Value::Object(fields)
     });
     let mut members = vec![member("window", Value::Object(shown))];
     members.extend(age_ms.map(|ms| member("age_ms", ms.into())));
@@ -160,7 +164,13 @@ mod tests {
                 r#""folder":"dock \"b\"","keeper":true,"input":1,"cache_write":2,"#,
                 r#""cache_read":3,"output":4,"subagent_output":5,"cold":8,"judged":9,"#,
                 r#""requests":0,"compactions":0,"models":{"unknown":{"input":1,"#,
-                r#""cache_write":2,"cache_read":3,"output":4}}}]}"#
+                r#""cache_write":2,"cache_read":3,"output":4}},"helpers":[],"context":{"#,
+                r#""under_50k":0,"from_50k":0,"from_100k":0,"over_150k":0,"largest":0},"#,
+                r#""started_by":{"user":{"requests":0,"input":0,"cache_write":0,"#,
+                r#""cache_read":0,"output":0},"session":{"requests":0,"input":0,"#,
+                r#""cache_write":0,"cache_read":0,"output":0},"task":{"requests":0,"input":0,"#,
+                r#""cache_write":0,"cache_read":0,"output":0},"other":{"requests":0,"input":0,"#,
+                r#""cache_write":0,"cache_read":0,"output":0}}}]}"#
             )
         );
     }
@@ -222,22 +232,24 @@ mod tests {
                 ("claude-a".to_owned(), kinds(1, 1, 0, 3)),
                 ("claude-b".to_owned(), kinds(0, 1, 2, 0)),
             ]),
+            ..Detail::default()
         };
         let whole = Detail {
             requests: 1,
             compactions: 0,
             models: BTreeMap::from([("claude-a".to_owned(), kinds(1, 2, 3, 4))]),
+            ..Detail::default()
         };
         let details = BTreeMap::from([("s1".to_owned(), split), ("s2".to_owned(), whole)]);
         let printed = line(&window, &table, &details, Some(0), true);
         assert!(printed.contains(concat!(
             r#""requests":3,"compactions":2,"models":{"claude-a":{"input":1,"cache_write":1,"#,
             r#""cache_read":0,"output":3},"claude-b":{"input":0,"cache_write":1,"cache_read":2,"#,
-            r#""output":0},"unknown":{"input":0,"cache_write":0,"cache_read":1,"output":1}}}"#
+            r#""output":0},"unknown":{"input":0,"cache_write":0,"cache_read":1,"output":1}},"#
         )));
         assert!(printed.contains(concat!(
             r#""requests":1,"compactions":0,"models":{"claude-a":{"input":1,"cache_write":2,"#,
-            r#""cache_read":3,"output":4}}}]"#
+            r#""cache_read":3,"output":4}},"helpers":[]"#
         )));
     }
 }

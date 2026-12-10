@@ -74,7 +74,12 @@ fn two_models_a_reply_read_twice_and_a_copied_compaction_print_once_each() {
         r#""subagent_output":0,"cold":1,"judged":2,"requests":3,"compactions":1,"#,
         r#""models":{"claude-alpha":{"input":2003,"cache_write":200,"cache_read":2000,"#,
         r#""output":42},"claude-beta":{"input":5,"cache_write":100,"cache_read":1000,"#,
-        r#""output":20}}}"#
+        r#""output":20}},"helpers":[],"context":{"under_50k":3,"from_50k":0,"from_100k":0,"#,
+        r#""over_150k":0,"largest":3100},"started_by":{"user":{"requests":0,"input":0,"#,
+        r#""cache_write":0,"cache_read":0,"output":0},"session":{"requests":0,"input":0,"#,
+        r#""cache_write":0,"cache_read":0,"output":0},"task":{"requests":0,"input":0,"#,
+        r#""cache_write":0,"cache_read":0,"output":0},"other":{"requests":3,"input":2008,"#,
+        r#""cache_write":300,"cache_read":3000,"output":62}}}"#
     );
     assert!(
         done.out.contains(&format!(r#""sessions":[{session}]}}"#)),
@@ -103,14 +108,15 @@ fn a_history_saved_before_the_detail_prints_its_tokens_as_unknown() {
     let before = stat();
     let done = tokens(&w, &["--range", "1h"]);
     assert_eq!((done.code, done.err.as_str()), (0, ""));
-    assert!(
-        done.out.contains(concat!(
+    let expected = format!(
+        "{}{}}}]",
+        concat!(
             r#""input":1,"cache_write":2,"cache_read":30,"output":5,"subagent_output":2,"#,
             r#""cold":1,"judged":3,"requests":0,"compactions":0,"models":{"unknown":"#,
-            r#"{"input":1,"cache_write":2,"cache_read":30,"output":5}}}]"#
-        )),
-        "{}",
-        done.out
+            r#"{"input":1,"cache_write":2,"cache_read":30,"output":5}},"#
+        ),
+        super::tokens::NO_SPEND
     );
+    assert!(done.out.contains(&expected), "{}", done.out);
     assert_eq!(stat(), before);
 }

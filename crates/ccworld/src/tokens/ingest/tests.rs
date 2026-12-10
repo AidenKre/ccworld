@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 use crate::testutil::TempDir;
-use crate::tokens::{Ledger, Tally, id_hash};
+use crate::tokens::{Label, Ledger, Tally, id_hash};
 
 /// 2026-01-02T03:04:05Z in milliseconds: the time every fixture line carries.
 pub(crate) const T0: u64 = 1_767_323_045_000;

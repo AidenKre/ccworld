@@ -12,6 +12,7 @@
 
 mod api_error;
 pub mod cache;
+pub mod marks;
 mod reader;
 mod subagents;
 #[cfg(test)]

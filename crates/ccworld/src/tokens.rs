@@ -8,12 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+pub use crate::claude::transcript::marks::Starter;
 pub use crate::claude::transcript::usage::{Compaction, Counts, Reply, StreamState};
 
 mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 pub mod ingest;
 pub mod range;
+pub mod spend;
 pub mod summary;
 pub mod worker;
 
@@ -63,6 +65,8 @@ pub struct Detail {
     /// The four kinds by the model the transcript names. What the bucket's [`Tally`] holds
     /// beyond their sum was counted before models were kept, or of a reply that named none.
     pub models: BTreeMap<String, Counts>,
+    /// Where the requests went: helpers, context sizes and what started them.
+    pub spend: spend::Spend,
 }
 
 impl Detail {
@@ -73,6 +77,7 @@ impl Detail {
         for (model, counts) in &other.models {
             add_counts(self.models.entry(model.clone()).or_default(), counts);
         }
+        self.spend.add(&other.spend);
     }
 
     /// The four kinds of every model it names, summed.
@@ -246,6 +251,9 @@ pub struct Position {
     pub offset: u64,
     /// Which of its streams have had their first request.
     pub stream: StreamState,
+    /// What started the requests that follow, in its own stream and in its inline sidechain:
+    /// the kind of the latest prompt read in each.
+    pub started: [Starter; 2],
     /// The session its replies count towards.
     pub session: String,
 }

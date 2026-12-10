@@ -112,10 +112,21 @@ fn row(id: &str, name: &str, folder: &str, keeper: bool, t: [u64; 5]) -> String 
         )
     };
     format!(
-        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_output":{},"cold":0,"judged":0,"requests":0,"compactions":0,"models":{models}}}"#,
+        r#"{{"id":"{id}","name":"{name}","folder":"{folder}","keeper":{keeper},"input":{},"cache_write":{},"cache_read":{},"output":{},"subagent_output":{},"cold":0,"judged":0,"requests":0,"compactions":0,"models":{models},{NO_SPEND}}}"#,
         t[0], t[1], t[2], t[3], t[4]
     )
 }
+
+/// The `helpers`, `context` and `started_by` of a row whose requests were counted before
+/// they were kept: none of them, all zero.
+pub(super) const NO_SPEND: &str = concat!(
+    r#""helpers":[],"context":{"under_50k":0,"from_50k":0,"from_100k":0,"over_150k":0,"#,
+    r#""largest":0},"started_by":{"user":{"requests":0,"input":0,"cache_write":0,"#,
+    r#""cache_read":0,"output":0},"session":{"requests":0,"input":0,"cache_write":0,"#,
+    r#""cache_read":0,"output":0},"task":{"requests":0,"input":0,"cache_write":0,"#,
+    r#""cache_read":0,"output":0},"other":{"requests":0,"input":0,"cache_write":0,"#,
+    r#""cache_read":0,"output":0}}"#
+);
 
 fn tokens(w: &World, window: &[&str]) -> Done {
     let mut args = vec!["tokens", "--json"];

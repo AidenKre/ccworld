@@ -84,6 +84,7 @@ fn sample() -> (History, Ledger) {
                 first_seen_sidechain: false,
             },
             session: "s1".into(),
+            started: [crate::tokens::Starter::Task, crate::tokens::Starter::User],
         },
         ids: BTreeSet::from([0, 1, u64::MAX]),
         last_counted: None,

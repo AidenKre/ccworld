@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod codec;
 pub mod report;
+mod spend_codec;
 
 /// The format written; a file of any other is set aside.
 pub const VERSION: u64 = 1;
