@@ -5,6 +5,7 @@
 #[cfg(test)]
 pub mod fake;
 pub mod run;
+mod sight;
 pub mod slow;
 pub mod sources;
 pub mod state;

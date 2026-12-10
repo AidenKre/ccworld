@@ -403,6 +403,10 @@ impl Terminal for Kitty {
         self.worker.iter().for_each(|w| w.ask_focused(pids));
     }
 
+    fn request_visibility(&mut self) {
+        self.worker.iter().for_each(Worker::ask_hidden);
+    }
+
     fn remote_status(&self) -> Option<String> {
         match &self.worker {
             Some(worker) => worker.status(),

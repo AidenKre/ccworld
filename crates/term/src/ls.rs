@@ -28,8 +28,10 @@ pub struct Window {
 pub struct Tab {
     /// Kitty's id for the tab.
     pub id: u64,
-    /// Whether this is the active tab of its OS window.
+    /// Whether this is the active tab of the OS window that has keyboard focus.
     pub is_focused: bool,
+    /// Whether this is the tab showing in its OS window, focused or not.
+    pub is_active: bool,
     /// The tab's windows, in kitty's order.
     pub windows: Vec<Window>,
 }
@@ -73,11 +75,9 @@ fn member_items<'a>(v: &'a Value, key: &str) -> std::slice::Iter<'a, Value> {
     v.get(key).map_or([].iter(), items)
 }
 
-/// The `is_focused` member, false unless it is `true`.
-fn focused(v: &Value) -> bool {
-    v.get("is_focused")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+/// The member `key`, false unless it is `true`.
+fn flag(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// The `pid` member, if it is a number that fits a pid.
@@ -93,7 +93,7 @@ fn id(v: &Value) -> Option<u64> {
 fn os_window(v: &Value) -> Option<OsWindow> {
     Some(OsWindow {
         id: id(v)?,
-        is_focused: focused(v),
+        is_focused: flag(v, "is_focused"),
         tabs: member_items(v, "tabs").filter_map(tab).collect(),
     })
 }
@@ -101,7 +101,8 @@ fn os_window(v: &Value) -> Option<OsWindow> {
 fn tab(v: &Value) -> Option<Tab> {
     Some(Tab {
         id: id(v)?,
-        is_focused: focused(v),
+        is_focused: flag(v, "is_focused"),
+        is_active: flag(v, "is_active"),
         windows: member_items(v, "windows").filter_map(window).collect(),
     })
 }
@@ -109,7 +110,7 @@ fn tab(v: &Value) -> Option<Tab> {
 fn window(v: &Value) -> Option<Window> {
     Some(Window {
         id: id(v)?,
-        is_focused: focused(v),
+        is_focused: flag(v, "is_focused"),
         pid: pid(v),
         foreground_pids: member_items(v, "foreground_processes")
             .filter_map(pid)
@@ -132,7 +133,7 @@ mod tests {
 
     const TWO: &str = r#"[
       {"id": 1, "is_focused": true, "platform_window_id": 99, "tabs": [
-        {"id": 2, "is_focused": true, "title": "a", "windows": [
+        {"id": 2, "is_focused": true, "is_active": true, "title": "a", "windows": [
           {"id": 3, "is_focused": true, "pid": 100, "cwd": "/x",
            "foreground_processes": [{"pid": 101, "cmdline": ["claude"]}, {"pid": 102}]},
           {"id": 4, "is_focused": false, "pid": 200}
@@ -159,6 +160,7 @@ mod tests {
         let tab = Tab {
             id: 2,
             is_focused: true,
+            is_active: true,
             windows: vec![w3, w4],
         };
         vec![
@@ -209,6 +211,7 @@ mod tests {
         let tab = Tab {
             id: 8,
             is_focused: false,
+            is_active: false,
             windows: vec![w9],
         };
         let want = vec![OsWindow {
@@ -242,6 +245,7 @@ mod tests {
         let tab = Tab {
             id: 4,
             is_focused: false,
+            is_active: false,
             windows: vec![w5, w6],
         };
         let want = vec![
