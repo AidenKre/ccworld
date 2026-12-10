@@ -6,16 +6,19 @@ Status: accepted
 ## Context
 
 The harbour now fills any window of at least 136 x 40 cells (0054), and the cost of a frame
-grows with the window. The budgets in `CONSTRAINTS.md` (mean output of 100,000 bytes a frame,
-changed cells, scene build time) have to hold at every size the app is expected to meet. Past
+grows with the window. The budgets in `CONSTRAINTS.md` that grow with the window (mean output
+of 100,000 bytes a frame, changed cells a frame) have to hold at every size the app is
+expected to meet. Scene build time has no limit there, only "must not grow". Past
 the benched sizes the mean first rose above 100,000 bytes (119,544 at 680 x 200, 299,135 at
 1000 x 400), until density scaling (0063) brought it to 93,690 at 4000 x 1000. The cost of a
 window that no terminal on the owner's machines reaches is not worth more code.
 
 ## Decision
 
-4000 x 1000 cells is the largest window ccworld supports. Every budget in `CONSTRAINTS.md` is
-kept and measured up to it. Above it nothing is promised, and no work is done to make a larger
+4000 x 1000 cells is the largest window ccworld supports. The output-bytes and changed-cells budgets
+in `CONSTRAINTS.md` are kept at every size up to it; those two were measured at 4000 x 1000
+by a one-off harness, not by a bench. Frame cost, memory and CPU were measured only at much
+smaller sizes (272 x 80 and below) and are not shown to hold there. Above it nothing is promised, and no work is done to make a larger
 window cheaper.
 
 ## Alternatives
