@@ -96,6 +96,25 @@ pub struct Label {
     pub keeper: bool,
 }
 
+impl Label {
+    /// Takes `other`'s name and folder where they are not empty and its keeper mark, as
+    /// [`History::label`] does. Whether anything changed.
+    pub fn merge(&mut self, other: &Label) -> bool {
+        let before = self.clone();
+        self.keeper |= other.keeper;
+        if !other.name.is_empty() {
+            self.name.clone_from(&other.name);
+        }
+        if !other.folder.is_empty() {
+            self.folder.clone_from(&other.folder);
+        }
+        *self != before
+    }
+}
+
+/// Labels by session id: what the app knows of its live sessions, for the history to keep.
+pub type Labels = BTreeMap<String, Label>;
+
 /// One session's history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionHistory {
@@ -189,6 +208,18 @@ impl History {
             sessions: sessions.collect(),
             backfill_done: self.backfill_done,
         }
+    }
+
+    /// Gives each session the history holds the label `labels` has for it, as
+    /// [`Label::merge`] does; a session with no totals yet is not added. Whether any changed.
+    pub fn relabel(&mut self, labels: &Labels) -> bool {
+        let mut changed = false;
+        for (id, label) in labels {
+            if let Some(held) = self.sessions.get_mut(id) {
+                changed |= held.label.merge(label);
+            }
+        }
+        changed
     }
 
     /// Marks `session` as the keeper.

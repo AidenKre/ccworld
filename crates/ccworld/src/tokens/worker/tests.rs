@@ -10,6 +10,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use super::*;
 use crate::testutil::TempDir;
 use crate::tokens::ingest::tests::{append, line, text};
+use crate::tokens::{Label, Labels};
 
 const QUICK: Timing = Timing {
     backfill_nap: Duration::from_millis(5),
@@ -313,4 +314,40 @@ fn a_date_that_fails_settles_nothing_and_is_asked_again_later() {
     feed.finish();
     assert_eq!(output(&after), 12);
     assert!(after.history.sessions.values().all(|s| s.hours.is_empty()));
+}
+
+#[test]
+fn names_and_the_keeper_given_to_the_feed_are_saved_and_shown_after_a_restart() {
+    let (_tmp, paths, uid) = home("worker-labels");
+    transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);
+    transcript(&paths, "p/k.jsonl", &[line("m2", 6)]);
+    let mut feed = started(&paths, uid, None);
+    feed.label(Labels::from([
+        (
+            "s1".to_owned(),
+            Label {
+                name: "api".to_owned(),
+                ..Label::default()
+            },
+        ),
+        (
+            "k".to_owned(),
+            Label {
+                keeper: true,
+                ..Label::default()
+            },
+        ),
+    ]));
+    let labelled = |s: &Snapshot| {
+        let sessions = &s.history.sessions;
+        sessions.get("s1").is_some_and(|s| s.label.name == "api")
+            && sessions.get("k").is_some_and(|s| s.label.keeper)
+    };
+    until(&feed, labelled);
+    feed.finish();
+    // Both sessions have ended; the next ccworld is told nothing of them.
+    let mut feed = started(&paths, uid, None);
+    let reloaded = until(&feed, |s| s.progress == Progress::Ready);
+    assert!(labelled(&reloaded), "{:?}", reloaded.history.sessions);
+    feed.finish();
 }

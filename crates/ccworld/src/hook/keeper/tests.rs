@@ -190,7 +190,17 @@ fn status_hook_gives_the_status_line_as_context() {
         config_dir: w.dir.path().join("config"),
     };
     let utc = |_: &[&str]| Some("+0000".to_owned());
-    let none = |w: &World| status(&paths, w.uid, None, Box::new(table(None)), NOW, &utc);
+    let none = |w: &World| {
+        status(
+            &mut io::empty(),
+            &paths,
+            w.uid,
+            None,
+            Box::new(table(None)),
+            NOW,
+            &utc,
+        )
+    };
     assert_eq!(
         none(&w),
         r#"{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"{\"sessions\":[],\"truncated\":false}"}}"#

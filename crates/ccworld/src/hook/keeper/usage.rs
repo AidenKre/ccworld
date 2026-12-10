@@ -22,7 +22,7 @@ use crate::paths::Paths;
 use crate::sys::{ensure_private_dir, write_atomic};
 use crate::tokens::ingest::{Budget, Collector, FileMeta, Pass, Progress, Settings, scan};
 use crate::tokens::summary::{self, Facts, Sizes, State};
-use crate::tokens::{History, Ledger};
+use crate::tokens::{History, Label, Labels, Ledger};
 
 /// How long the hook waits for the history's lock, in milliseconds: the worker holds it for a
 /// pass of about 150 ms at the most.
@@ -91,10 +91,14 @@ impl<'a> Zone<'a> {
 ///
 /// A summary written less than [`FRESH_MS`] before `now_ms` is kept as it is, and named: the
 /// hook runs before every prompt, and a minute-old picture answers as well.
+///
+/// `keeper` is the keeper's own session: the history this refresh saves marks it as the
+/// keeper, so the mark is kept even when no ccworld is running to give it.
 pub fn refresh(
     paths: &Paths,
     uid: u32,
     directory: &Path,
+    keeper: Option<&str>,
     now_ms: u64,
     date: &DateFn,
 ) -> Option<PathBuf> {
@@ -102,7 +106,7 @@ pub fn refresh(
         bytes: READ_BYTES,
         until_ms: now_ms.saturating_add(READ_MS),
     };
-    refresh_within(paths, uid, directory, now_ms, date, &budget)
+    refresh_within(paths, uid, directory, keeper, now_ms, date, &budget)
 }
 
 /// [`refresh`] reading within `budget`.
@@ -110,6 +114,7 @@ fn refresh_within(
     paths: &Paths,
     uid: u32,
     directory: &Path,
+    keeper: Option<&str>,
     now_ms: u64,
     date: &DateFn,
     budget: &Budget,
@@ -127,7 +132,22 @@ fn refresh_within(
     }
     let zone = Zone::new(date, now_ms / 1000);
     let files = scan(&paths.projects_dir());
-    let (history, state) = collect(paths, uid, now_ms, started, &zone, &files, budget);
+    let mut collector = Collector::new(History::default(), Ledger::default());
+    if let Some(keeper) = keeper {
+        let mark = Label {
+            keeper: true,
+            ..Label::default()
+        };
+        collector.want_labels(Labels::from([(keeper.to_owned(), mark)]));
+    }
+    let settings = Settings {
+        paths,
+        uid,
+        lock_wait_ms: LOCK_WAIT_MS,
+        save_every_ms: 0,
+        backfill: false,
+    };
+    let (history, state) = collect(collector, &settings, now_ms, started, &zone, &files, budget);
     let cleanup = cleanup_setting::read(&paths.settings_file());
     let facts = Facts {
         state,
@@ -156,11 +176,11 @@ fn is_fresh(file: &Path, now_ms: u64) -> bool {
         && written.is_some_and(|at| now_ms.checked_sub(at).is_some_and(|age| age < FRESH_MS))
 }
 
-/// The history as far as the hook can bring it up to date within `budget`, and how current
-/// that is. `files` are the transcripts there are.
+/// The history as far as `collector` can bring it up to date under `settings` within `budget`,
+/// and how current that is. `files` are the transcripts there are.
 fn collect(
-    paths: &Paths,
-    uid: u32,
+    mut collector: Collector,
+    settings: &Settings,
     now_ms: u64,
     started: Instant,
     zone: &Zone,
@@ -168,23 +188,8 @@ fn collect(
     budget: &Budget,
 ) -> (History, State) {
     let found = files.len();
-    let mut collector = Collector::new(History::default(), Ledger::default());
-    let settings = Settings {
-        paths,
-        uid,
-        lock_wait_ms: LOCK_WAIT_MS,
-        save_every_ms: 0,
-        backfill: false,
-    };
     let clock = || now_ms.saturating_add(elapsed_ms(started));
-    let ran = collector.run_listed(
-        files,
-        &settings,
-        budget,
-        now_ms,
-        &|s| zone.try_at(s),
-        &clock,
-    );
+    let ran = collector.run_listed(files, settings, budget, now_ms, &|s| zone.try_at(s), &clock);
     match ran {
         Ok(Pass {
             progress: Some(Progress::NoData),
@@ -204,7 +209,7 @@ fn collect(
         }
         // The lock was busy: what was last saved is whole, and a little behind.
         Ok(Pass { progress: None, .. }) => {
-            let dir = tokens_file::dir(&paths.state_dir);
+            let dir = tokens_file::dir(&settings.paths.state_dir);
             match tokens_file::read_saved(&dir) {
                 Some(history) if history.backfill_done => (history, State::Behind),
                 _ => (History::default(), unread(found)),

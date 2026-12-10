@@ -417,3 +417,51 @@ fn a_fold_asks_the_offset_only_about_hours_near_the_cutoff_or_older() {
     assert!(!h.fold(now, &at));
     assert_eq!(asked.borrow().len(), 1 + 4);
 }
+
+#[test]
+fn a_merge_says_whether_it_changed_the_label_and_never_wipes_or_unmarks() {
+    let mut held = Label::default();
+    let named = Label {
+        name: "api".to_owned(),
+        folder: "alpha".to_owned(),
+        keeper: true,
+    };
+    assert!(held.merge(&named));
+    assert_eq!(held, named);
+    assert!(!held.merge(&named), "the same label again changes nothing");
+    assert!(
+        !held.merge(&Label::default()),
+        "an empty one changes nothing"
+    );
+    assert_eq!(held, named);
+    let renamed = Label {
+        name: "docs".to_owned(),
+        ..Label::default()
+    };
+    assert!(held.merge(&renamed));
+    assert_eq!(held.name, "docs");
+    assert_eq!(held.folder, "alpha");
+    assert!(held.keeper);
+    let moved = Label {
+        folder: "beta".to_owned(),
+        ..Label::default()
+    };
+    assert!(held.merge(&moved));
+    assert_eq!((held.name.as_str(), held.folder.as_str()), ("docs", "beta"));
+}
+
+#[test]
+fn a_relabel_names_only_the_sessions_held_and_says_whether_any_changed() {
+    let mut h = History::default();
+    h.add("s1", &reply("m1", H, 1));
+    let api = Label {
+        name: "api".to_owned(),
+        ..Label::default()
+    };
+    let labels: Labels = [("s1".to_owned(), api.clone()), ("quiet".to_owned(), api)].into();
+    assert!(h.relabel(&labels));
+    assert_eq!(h.sessions.keys().collect::<Vec<_>>(), ["s1"]);
+    assert_eq!(h.sessions["s1"].label.name, "api");
+    assert!(!h.relabel(&labels));
+    assert!(!h.relabel(&Labels::new()));
+}
