@@ -1,4 +1,4 @@
-# 0067. A ledger line keeps a trailing ` [ref]` apart from the target
+# 0069. A ledger line keeps a trailing ` [ref]` apart from the target
 
 Date: 2026-12-10
 Status: accepted

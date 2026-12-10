@@ -33,7 +33,7 @@ const MAX_TARGET: usize = 300;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Send {
     /// The address it was sent to, usually a session's name, cleaned, without a trailing
-    /// ` [ref]` or trailing spaces (docs/decisions/0067). When the name before the ref cleans to
+    /// ` [ref]` or trailing spaces (docs/decisions/0069). When the name before the ref cleans to
     /// nothing, the whole address, ref included, is the target and there is no ref.
     pub target: String,
     /// The ref cut from the end of the address, which picks one of several sessions of one
@@ -87,7 +87,7 @@ pub fn sent(payload: &str) -> Option<Send> {
 }
 
 /// `to` split into the name and a trailing ` [ref]`, the form Claude Code takes to pick one of
-/// several sessions of one name (docs/decisions/0067). Split only when the brackets end `to`,
+/// several sessions of one name (docs/decisions/0069). Split only when the brackets end `to`,
 /// follow a space, hold a token ([`is_token`]) and leave a name of more than spaces; any other
 /// `to` is all name. A name that itself ends in a space and a bracketed token is split too.
 fn split_ref(to: &str) -> (&str, Option<&str>) {

@@ -19,7 +19,7 @@ pub const LEDGER: &str = "keeper-sent.jsonl";
 /// Appends `{"target":..,"msg_id":..,"time":..}` to the ledger in `state_dir`, with `msg_id`
 /// null when there is none and `time` in milliseconds since the epoch. A `reference`, the ref
 /// that picked one of several sessions named `target`, goes in as `"ref"` after `target`, and
-/// the key is left out without one (docs/decisions/0067).
+/// the key is left out without one (docs/decisions/0069).
 ///
 /// `state_dir` must pass [`sys::ensure_private_dir`] for `uid`. The file is created with mode
 /// 0600 and the line goes out in one `write`; a ledger past [`super::ROTATE_AT`] is first

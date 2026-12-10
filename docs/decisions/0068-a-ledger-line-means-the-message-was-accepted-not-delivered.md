@@ -5,7 +5,7 @@ Status: accepted
 
 ## Context
 
-`ccworld keeper-hook sent` writes a ledger line (0032, 0067) when a `SendMessage` result does not
+`ccworld keeper-hook sent` writes a ledger line (0032, 0069) when a `SendMessage` result does not
 say it failed. On Claude Code 2.1.339 a send to a target whose `crossSessionInbound` is `hold`
 returns `success: true` and a `msg_id`, as a delivered send does (0037). A
 `[Cross-session delivery notice]` naming that `msg_id` arrives in the sender later, as a
