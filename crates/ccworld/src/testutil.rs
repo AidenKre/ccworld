@@ -24,8 +24,25 @@ impl TempDir {
     ///
     /// If the directory cannot be made; the message names `tag`.
     pub fn new(tag: &str) -> TempDir {
+        TempDir::under(&std::env::temp_dir(), tag)
+    }
+
+    /// As [`TempDir::new`], with no `.git` in it or above it, for a test that expects to find
+    /// no repository: under `/tmp` when `std::env::temp_dir()` lies inside one.
+    ///
+    /// # Panics
+    ///
+    /// If both lie inside a repository, or the directory cannot be made.
+    pub fn outside_repositories(tag: &str) -> TempDir {
+        let roots = [std::env::temp_dir(), PathBuf::from("/tmp")];
+        let root = first_outside_repositories(&roots)
+            .unwrap_or_else(|| panic!("TempDir for {tag}: a repository holds each of {roots:?}"));
+        TempDir::under(root, tag)
+    }
+
+    fn under(root: &Path, tag: &str) -> TempDir {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("ccw-{}-{n}", std::process::id()));
+        let path = root.join(format!("ccw-{}-{n}", std::process::id()));
         // A directory of this name can only be left over from an earlier process with our pid.
         match fs::remove_dir_all(&path) {
             Ok(()) | Err(_) => {}
@@ -85,6 +102,14 @@ pub fn gone_pid() -> u32 {
     pid
 }
 
+/// The first of `roots` that has no `.git`, file or folder, in it or above it.
+fn first_outside_repositories(roots: &[PathBuf]) -> Option<&Path> {
+    roots
+        .iter()
+        .map(PathBuf::as_path)
+        .find(|root| !root.ancestors().any(|a| a.join(".git").exists()))
+}
+
 impl Drop for TempDir {
     fn drop(&mut self) {
         // Cleanup failing must not fail a test that already passed.
@@ -104,6 +129,20 @@ fn each_temp_dir_is_a_new_directory_of_its_own() {
     let prefix = format!("ccw-{}-", std::process::id());
     let name = a.path().file_name().unwrap().to_str().unwrap();
     assert!(name.starts_with(&prefix), "unexpected name {name}");
+}
+
+#[test]
+fn a_root_inside_a_repository_is_passed_over() {
+    let tmp = TempDir::outside_repositories("roots");
+    // A checkout has a `.git` folder, a linked worktree a `.git` file.
+    tmp.write("checkout/.git/HEAD", "");
+    tmp.write("linked/.git", "");
+    let below = tmp.write("checkout/target/tmp/f", "");
+    let below = below.parent().unwrap().to_path_buf();
+    let clean = tmp.path().join("clean");
+    let roots = [below, tmp.path().join("linked"), clean.clone()];
+    assert_eq!(first_outside_repositories(&roots), Some(clean.as_path()));
+    assert_eq!(first_outside_repositories(&roots[..2]), None);
 }
 
 #[test]

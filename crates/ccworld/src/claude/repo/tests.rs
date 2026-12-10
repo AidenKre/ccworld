@@ -71,7 +71,7 @@ fn a_git_file_for_a_submodule_names_the_folder_holding_it() {
 
 #[test]
 fn no_repository_gives_none() {
-    let tmp = TempDir::new("repo-none");
+    let tmp = TempDir::outside_repositories("repo-none");
     let dir = tmp.path().join("plain");
     mkdir(&dir);
     assert_eq!(name_of(&dir), None);
