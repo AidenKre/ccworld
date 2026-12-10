@@ -14,7 +14,7 @@ use std::path::Path;
 use super::motion_sheets::render_motion;
 use super::sheet_lookup::Lookup;
 use super::sheet_sources::sources;
-use super::{Rgb, RgbFrame, registry};
+use super::{Entry, Rgb, RgbFrame, registry};
 
 /// The command that writes the sheets, printed at the top of each one.
 pub const COMMAND: &str =
@@ -237,6 +237,15 @@ pub(super) fn render(
 
 /// Writes one sheet per registry entry and `INDEX.txt` into `dir`; returns the sheet count.
 pub fn run_sheets(dir: &Path) -> io::Result<usize> {
+    write_sheets(dir, &registry(), |e| (e.frames)())
+}
+
+/// The work of `run_sheets` for `entries`, whose frames `frames_of` supplies.
+pub(super) fn write_sheets(
+    dir: &Path,
+    entries: &[Entry],
+    frames_of: impl Fn(&Entry) -> Vec<RgbFrame>,
+) -> io::Result<usize> {
     fs::create_dir_all(dir)?;
     let mut index = format!(
         "# art sheets index\n# command: {COMMAND}\n# each sheet, then the source file:function that draws it\n\n# SHEETS (real size, a few frames each)\n"
@@ -244,9 +253,8 @@ pub fn run_sheets(dir: &Path) -> io::Result<usize> {
     let mut anims = String::from(
         "\n# ANIMATIONS (motion sheets: every tick listed with changed px and bbox, maps of the changed region)\n",
     );
-    let entries = registry();
-    for e in &entries {
-        let all = (e.frames)();
+    for e in entries {
+        let all = frames_of(e);
         let big = all.first().is_some_and(|f| f.px.len() > BIG_AREA);
         let picked = pick_frames(all.len(), if big { 3 } else { 4 });
         let shown: Vec<&RgbFrame> = picked.iter().filter_map(|i| all.get(*i)).collect();
@@ -281,7 +289,8 @@ pub fn run_sheets(dir: &Path) -> io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::super::{Rgb, RgbFrame, registry};
-    use super::{Crop, Palette, crop_box, hex, modal, pick_frames, render, run_sheets};
+    use super::{Crop, Palette, crop_box, hex, modal, pick_frames, render, write_sheets};
+    use crate::gallery::rendered;
     use crate::gallery::sheet_sources::sources;
 
     const A: Rgb = Rgb::new(0, 0, 0);
@@ -460,8 +469,8 @@ mod tests {
     #[test]
     fn run_sheets_writes_a_sheet_per_entry_and_an_index() {
         let dir = std::env::temp_dir().join(format!("ccworld-sheets-{}", std::process::id()));
-        let n = run_sheets(&dir).unwrap_or(0);
-        assert_eq!(n, registry().len());
+        let n = write_sheets(&dir, &registry(), |e| rendered::frames_of(e.name).to_vec());
+        assert_eq!(n.unwrap_or(0), registry().len());
         let index = std::fs::read_to_string(dir.join("INDEX.txt")).unwrap_or_default();
         for e in registry() {
             assert!(index.contains(&format!("{}.txt", e.name)));

@@ -36,6 +36,8 @@ mod motion_sheets;
 mod pins;
 mod raster;
 mod readme;
+#[cfg(test)]
+mod rendered;
 mod resize;
 mod route;
 mod samples;
