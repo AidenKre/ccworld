@@ -232,3 +232,53 @@ fn ship_counts_fall_in_buckets_at_their_edges() {
     let states = report.states.clone().map(|b| (b.time_ms, b.frame_mean_us));
     assert_eq!(states, [(4000, Some(350)), (2000, Some(700))]);
 }
+
+/// The report as it was made when every run was read before any was added up.
+fn all_runs_at_once(dir: &TempDir) -> Report {
+    let picked = files::list(&profile_dir(dir));
+    let loaded: Vec<read::Run> = picked.iter().filter_map(|p| read::load(p)).collect();
+    let mut all = figures::Acc::default();
+    let mut buckets: [figures::Acc; 4] = Default::default();
+    let mut states: [figures::Acc; 2] = Default::default();
+    for sample in loaded.iter().flat_map(|r| &r.samples) {
+        all.add(sample);
+        buckets[bucket_of(sample.ships)].add(sample);
+        states[usize::from(sample.working > 0)].add(sample);
+    }
+    Report {
+        runs: loaded.len() as u64,
+        skipped: (picked.len() - loaded.len()) as u64,
+        all: all.stats(),
+        buckets: buckets.map(|a| a.stats()),
+        states: states.map(|a| a.stats()),
+        frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
+    }
+}
+
+#[test]
+fn adding_each_run_as_it_is_read_gives_what_adding_them_all_together_gives() {
+    let dir = TempDir::new("report-streamed");
+    let busy = |s: &mut S, i: u64| {
+        s.cpu = Some((100 * i, 1));
+        s.rss = Some(1_000_000 * i);
+        s.bytes = 700 * i;
+        s.fmean = 300 + i;
+        s.ships = i * 3;
+        s.working = i % 2;
+        s.self_wall = 5_000;
+        s.est = 100_000;
+    };
+    let mut first = seconds(100, 5, busy);
+    first.push(summary(5, 9000));
+    write_run(&dir, 100, &first);
+    let mut second = seconds(200, 7, |s, i| busy(s, 8 - i));
+    second.push(summary(7, 12_000));
+    write_run(&dir, 200, &second);
+    write_run(&dir, 300, &[header(300, 1000)]);
+    write_run(&dir, 400, &seconds(400, 3, busy));
+    let report = build(&profile_dir(&dir), Select::All, 0).unwrap();
+    assert_eq!(report, all_runs_at_once(&dir));
+    assert_eq!((report.runs, report.skipped), (3, 1));
+    assert_eq!(report.frame_p99_us, Some(12_000));
+    assert_eq!(report.all.time_ms, 15_000);
+}

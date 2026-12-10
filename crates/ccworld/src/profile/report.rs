@@ -14,7 +14,6 @@ use std::path::Path;
 
 pub use clear::{Doomed, doomed, remove};
 use figures::{Acc, Stats};
-use read::Run;
 pub use render::{json, text};
 pub use rows::{Row, Verdict};
 
@@ -98,12 +97,16 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     if picked.is_empty() {
         return None;
     }
-    let loaded: Vec<Run> = picked.iter().filter_map(|p| read::load(p)).collect();
-    let skipped = (picked.len() - loaded.len()) as u64;
     let mut all = Acc::default();
     let mut buckets: [Acc; 4] = Default::default();
     let mut states: [Acc; 2] = Default::default();
-    for run in &loaded {
+    let mut runs = 0u64;
+    let mut frame_p99_us = None;
+    // One run is added up and dropped before the next is read: a file may hold a megabytes of
+    // samples, and keeping every run's would grow with the number of files.
+    for run in picked.iter().filter_map(|p| read::load(p)) {
+        runs += 1;
+        frame_p99_us = frame_p99_us.max(run.frame_p99_us);
         for sample in &run.samples {
             all.add(sample);
             buckets[bucket_of(sample.ships)].add(sample);
@@ -111,12 +114,12 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         }
     }
     Some(Report {
-        runs: loaded.len() as u64,
-        skipped,
+        runs,
+        skipped: picked.len() as u64 - runs,
         all: all.stats(),
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
-        frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
+        frame_p99_us,
     })
 }
 
