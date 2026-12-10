@@ -244,6 +244,37 @@ fn a_reply_names_its_model_as_the_transcript_does_and_none_when_it_names_none() 
     assert_eq!(model(plain.replace(r#""claude-x""#, "7")), Some(None));
 }
 
+#[test]
+fn a_model_name_too_long_or_of_other_characters_is_no_model() {
+    let model = |name: &str| {
+        let text = line("msg_01", &usage(1, 0, 0, 1)).replace("claude-x", name);
+        started().line(&text).map(|r| r.model)
+    };
+    let longest = "a".repeat(MAX_MODEL_NAME);
+    assert_eq!(model(&longest), Some(Some(longest.clone())));
+    assert_eq!(model(&format!("{longest}b")), Some(None));
+    assert_eq!(model(&"m".repeat(4 << 20)), Some(None));
+    let every = "Az09._:@/-";
+    assert_eq!(model(every), Some(Some(every.to_owned())));
+    for refused in ["claude x", "claude?", "claudé", "a,b", "a+b"] {
+        assert_eq!(model(refused), Some(None), "{refused}");
+    }
+}
+
+#[test]
+fn a_model_name_is_one_to_sixty_four_bytes_of_the_allowed_characters() {
+    assert_eq!(MAX_MODEL_NAME, 64);
+    assert!(!is_model_name(""));
+    assert!(is_model_name("x"));
+    assert!(is_model_name(&"9".repeat(64)));
+    assert!(!is_model_name(&"9".repeat(65)));
+    for b in 0..=u8::MAX {
+        let name = char::from(b).to_string();
+        let allowed = b.is_ascii_alphanumeric() || b"._:@/-".contains(&b);
+        assert_eq!(is_model_name(&name), allowed, "{b}");
+    }
+}
+
 /// A `compact_boundary` line as `claude::transcript` reads it; `meta` is its
 /// `compactMetadata` member, or nothing.
 fn boundary(meta: &str, time: &str) -> String {

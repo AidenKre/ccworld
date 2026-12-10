@@ -1,11 +1,13 @@
 //! The history file's JSON, version 1 (docs/decisions/0045, 0082). Unknown fields are
 //! ignored; a known one of the wrong shape makes the whole file unreadable, since totals kept
 //! without their ids, or ids without their totals, would miscount for ever. A session's
-//! `detail` may be missing, as in a file saved before it was kept.
+//! `detail` may be missing, as in a file saved before it was kept. A model name ccworld would
+//! not have kept is dropped, its tokens left to no model.
 //!
 //! Must not know: where the file is, locks, what is counted.
 
 use super::VERSION;
+use crate::claude::transcript::usage::is_model_name;
 use crate::tokens::{
     Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, StreamState, Tally,
 };
@@ -168,11 +170,14 @@ fn read_detail(v: &Value) -> Option<Detail> {
     let [requests, compactions, models] = v.as_array()? else {
         return None;
     };
-    let models = models
+    let mut models: BTreeMap<String, Counts> = models
         .as_object()?
         .iter()
         .map(|(m, c)| Some((m.clone(), read_kinds(c)?)))
         .collect::<Option<_>>()?;
+    // A name ccworld would not have kept is dropped, so a file edited by hand cannot grow the
+    // history past its cap; its tokens are then counted with no model.
+    models.retain(|m, _| is_model_name(m));
     Some(Detail {
         requests: requests.as_u64()?,
         compactions: compactions.as_u64()?,

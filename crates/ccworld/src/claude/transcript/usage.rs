@@ -22,6 +22,9 @@ use crate::text::clean;
 /// Their lines are together in the transcripts looked at; inline sidechains can interleave.
 const REMEMBERED: usize = 32;
 
+/// The longest model name kept, in bytes. The names looked at are under 40.
+pub const MAX_MODEL_NAME: usize = 64;
+
 /// Token counts of one request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -159,7 +162,7 @@ impl ReplyReader {
             subagent: self.subagent_file || sidechain,
             top_up,
             cwd_folder: folder.map(clean).filter(|f| !f.is_empty()),
-            model: model.map(clean).filter(|m| !m.is_empty()),
+            model: model.map(clean).filter(|m| is_model_name(m)),
         })
     }
 
@@ -209,6 +212,17 @@ pub fn compaction(line: &str) -> Option<Compaction> {
         key: format!("compact_boundary {ts} {}", meta.to_compact()),
         ts_ms: parse_iso_ms(ts)?,
     })
+}
+
+/// Whether `name` is kept as a model name: 1 to [`MAX_MODEL_NAME`] bytes of ASCII letters,
+/// digits and `._:@/-`. A name is copied into every hour and day its replies fall in, so a
+/// longer one, which a line of several MiB can hold, could grow the history past the size it
+/// is saved at; its tokens are counted with no model instead.
+pub fn is_model_name(name: &str) -> bool {
+    (1..=MAX_MODEL_NAME).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:@/-".contains(&b))
 }
 
 /// Whether less than half of the request's input came from the cache; `None` when it had no

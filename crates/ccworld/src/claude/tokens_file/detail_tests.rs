@@ -128,3 +128,26 @@ fn models_that_hold_more_than_their_tally_are_dropped_and_the_rest_is_kept() {
     assert!(loaded.sessions["s1"].day_detail[&20_453].models.is_empty());
     assert!(!loaded.sessions["s1"].days.contains_key(&20_453));
 }
+
+#[test]
+fn a_model_name_ccworld_would_not_keep_is_dropped_on_loading() {
+    let (history, ledger) = with_detail();
+    let good = encode(&history, &ledger).unwrap();
+    let long = "m".repeat(65);
+    for (n, name) in [long.as_str(), "", "two words", "claude?"]
+        .iter()
+        .enumerate()
+    {
+        let text = good.replace(r#""claude-alpha":"#, &format!(r#""{name}":"#));
+        assert_ne!(text, good, "case {n} changed nothing");
+        let (loaded, _) = decode(&text).unwrap();
+        let d = &loaded.sessions["s1"].hour_detail[&1_767_322_800];
+        assert!(d.models.is_empty(), "case {n}");
+        assert_eq!(d.requests, 4, "case {n}");
+    }
+    let longest = "m".repeat(64);
+    let text = good.replace("claude-alpha", &longest);
+    let (loaded, _) = decode(&text).unwrap();
+    let models = &loaded.sessions["s1"].hour_detail[&1_767_322_800].models;
+    assert_eq!(models[&longest], counts(1, 2, 20, 4));
+}

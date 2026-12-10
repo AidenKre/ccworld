@@ -27,7 +27,11 @@ the session's object; the tallies and the version (1) are unchanged:
 - **Models** are `message.model` as the transcript names it (control characters removed). A
   top-up adds to its reply's model. Only named models are kept: whatever a bucket's tally
   holds beyond their sum is `unknown`, so the parts always add up to the totals. That covers
-  everything counted before this change and any reply that names no model.
+  everything counted before this change and any reply that names no model. A name is kept only
+  if it is 1 to 64 bytes of ASCII letters, digits and `._:@/-`, when read from a transcript and
+  when loaded from the file: a name is copied into every hour and day its replies fall in, and
+  one line of several MiB could otherwise grow the file past its 64 MiB cap, after which it is
+  never saved again. Any other name counts as `unknown`.
 - **Compactions** are `system` lines of subtype `compact_boundary` that carry a
   `compactMetadata` object and a `timestamp`: the mark `claude::transcript` already reads a
   compaction's sizes from (`apply_system`, with its hand-written fixtures). Claude Code's
