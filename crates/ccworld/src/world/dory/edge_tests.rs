@@ -99,13 +99,15 @@ fn edge_faults(view: &View, moments: &[(DoryPhase, u64)]) -> Vec<String> {
 /// The window sizes swept, in cells: every seventh width from 137 to 200 columns, each at 40
 /// rows and at a height from 60 to 130 rows that changes with the width, and 136 columns at 60
 /// and 130 rows. The outer column of fishing slots lies nearest the side edge in the narrower
-/// of these, before it has moved out.
+/// of these, before it has moved out. Four far bigger windows follow, so that no size above the
+/// sweep is left out.
 fn sweep() -> Vec<View> {
     let wide = (137..=200)
         .step_by(7)
         .zip((60..=130).step_by(10).cycle())
         .flat_map(|(c, r)| [(c, 40), (c, r)]);
     wide.chain([(136, 60), (136, 130)])
+        .chain([(137, 43), (273, 81), (400, 130), (500, 200)])
         .map(|(c, r)| View::sized(c, r))
         .collect()
 }
@@ -177,7 +179,7 @@ fn no_dory_reaches_outside_the_picture_at_136_by_40_at_any_moment() {
 #[test]
 fn no_dory_reaches_outside_the_picture_in_any_window_size() {
     let views = sweep();
-    assert_eq!(views.len(), 22);
+    assert_eq!(views.len(), 26);
     let faults = all_faults(&views, &moments(50));
     assert!(
         faults.is_empty(),

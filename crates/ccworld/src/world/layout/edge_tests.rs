@@ -364,12 +364,35 @@ fn the_middle_rows_move_in_step_with_a_taller_window() {
     }
 }
 
+/// Asserts that no working ship of `view` is cut off at the sides with every dory out and that
+/// every dory has a place; returns how many ships it checked.
+fn cut_off_ships_checked(view: View) -> usize {
+    let mut checked = 0;
+    for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+        // The most dories a ship can have, every ship at once.
+        let draws: Vec<ShipDraw> = (0_u64..)
+            .zip(&fishing_slots(&view))
+            .map(|(key, s)| working(key, s, rig, MAX_DORIES))
+            .collect();
+        let water = Water::for_view(&view);
+        for ((i, d), (r, _)) in draws.iter().enumerate().zip(reaches(view, &draws)) {
+            let at = format!("{}x{} k{} slot {i} {rig:?}", view.w, view.h, view.k);
+            assert!(r.x0 >= 0 && r.x1 < view.w, "{at}: {r:?} cut off");
+            let placed = dory_rest_points(&view, &water, d).len();
+            assert_eq!(placed, MAX_DORIES, "{at}: dories with a place");
+            checked += 1;
+        }
+    }
+    checked
+}
+
 #[test]
 fn no_working_ship_or_its_dories_is_cut_off_at_the_sides() {
     let views = [
         View::new(1),
         View::new(2),
         View::sized(137, 40),
+        View::sized(137, 43),
         View::sized(140, 60),
         View::sized(150, 40),
         View::sized(160, 50),
@@ -377,24 +400,19 @@ fn no_working_ship_or_its_dories_is_cut_off_at_the_sides() {
         View::sized(181, 60),
         View::sized(200, 130),
         View::sized(272, 80),
+        View::sized(273, 81),
+        View::sized(400, 130),
+        View::sized(500, 200),
     ];
-    let mut checked = 0;
-    for view in views {
-        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
-            // The most dories a ship can have, every ship at once.
-            let draws: Vec<ShipDraw> = (0_u64..)
-                .zip(&fishing_slots(&view))
-                .map(|(key, s)| working(key, s, rig, MAX_DORIES))
-                .collect();
-            let water = Water::for_view(&view);
-            for ((i, d), (r, _)) in draws.iter().enumerate().zip(reaches(view, &draws)) {
-                let at = format!("{}x{} k{} slot {i} {rig:?}", view.w, view.h, view.k);
-                assert!(r.x0 >= 0 && r.x1 < view.w, "{at}: {r:?} cut off");
-                let placed = dory_rest_points(&view, &water, d).len();
-                assert_eq!(placed, MAX_DORIES, "{at}: dories with a place");
-                checked += 1;
-            }
-        }
-    }
-    assert_eq!(checked, 10 * 3 * 12);
+    // One thread to a window: the four biggest windows alone take most of the time of the rest.
+    let checked: usize = std::thread::scope(|scope| {
+        let jobs: Vec<_> = views
+            .into_iter()
+            .map(|view| scope.spawn(move || cut_off_ships_checked(view)))
+            .collect();
+        jobs.into_iter()
+            .map(|j| j.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .sum()
+    });
+    assert_eq!(checked, 14 * 3 * 12);
 }
