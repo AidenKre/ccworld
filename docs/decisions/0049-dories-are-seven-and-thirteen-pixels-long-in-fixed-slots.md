@@ -30,7 +30,7 @@ from its spot to the right, into the hull.
 - The box a frame must hold for a dory is its sprite box, plus the glow's reach and the sway.
 - No part of a dory, its lantern's glow or its sway is ever outside the picture, at any window
   size (issue #280). A slot that would put any of it past an edge counts as blocked, as land
-  does (record 0089), and the dory takes the nearest open spot it can row to: beside its ship,
+  does (record 0094), and the dory takes the nearest open spot it can row to: beside its ship,
   in practice on the inner side, and, when that has no room left, as far as six columns out and
   four rows up or down. The ship never moves for it, and the dory is still drawn wherever such
   water is in reach.
