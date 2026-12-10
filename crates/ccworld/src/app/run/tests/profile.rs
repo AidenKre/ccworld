@@ -6,7 +6,7 @@ use super::*;
 use crate::profile::Counters;
 use std::sync::Arc;
 
-const ID: &str = "tkxk8m01-0000-4000-8000-000000000001";
+const ID: &str = "prfl9c3m-0000-4000-8000-000000000001";
 
 fn session(r: &Rig) {
     r.session(51, ID);

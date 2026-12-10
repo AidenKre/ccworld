@@ -5,7 +5,7 @@ use super::*;
 use crate::profile::Counters;
 use std::sync::Arc;
 
-const ID: &str = "tkxk8m01-0000-4000-8000-000000000002";
+const ID: &str = "hdnw4q7x-0000-4000-8000-000000000001";
 
 #[test]
 fn a_hidden_tab_draws_nothing_until_focus_returns_and_then_at_once() {
@@ -44,6 +44,7 @@ fn a_hidden_tab_draws_nothing_until_focus_returns_and_then_at_once() {
 fn the_loop_draws_in_the_same_turn_as_the_answer_that_ends_a_pause() {
     for back in [Input::FocusGained, Input::Visibility { hidden: false }] {
         let r = rig("run-hidden-loop");
+        r.session(62, ID);
         let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
         // The first poll returns at once; each later batch arrives half way through its wait.
         term.fake.inputs.extend([
@@ -58,5 +59,7 @@ fn the_loop_draws_in_the_same_turn_as_the_answer_that_ends_a_pause() {
         // not at the tick due at 400.
         let at: Vec<u64> = term.presented_at.iter().map(|t| t - START).collect();
         assert_eq!(at, [0, 300], "{back:?}");
+        // Well inside the shortest voyage, so only placing it can have ended the sail in.
+        assert_eq!(app.composer.underway(), 0, "{back:?}");
     }
 }
