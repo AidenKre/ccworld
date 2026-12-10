@@ -445,7 +445,19 @@ fn each_text_cell_takes_the_backing_under_its_own_cell() {
         fg: WHITE,
         bold: false,
     };
-    overlay_text(&mut f, &c, &[t, TextCell { col: 1, row: 1, ch: 'q', ..t }]);
+    overlay_text(
+        &mut f,
+        &c,
+        &[
+            t,
+            TextCell {
+                col: 1,
+                row: 1,
+                ch: 'q',
+                ..t
+            },
+        ],
+    );
     assert_eq!(f.get(0, 0), Some(glyph('p', WHITE, grey(128))));
     assert_eq!(f.get(1, 1), Some(glyph('q', WHITE, grey(45))));
     assert_eq!(f.get(1, 0), Some(glyph('.', RED, RED)));
