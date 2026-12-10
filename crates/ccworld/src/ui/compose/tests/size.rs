@@ -37,6 +37,7 @@ fn the_label_grid_has_the_size_it_is_asked_for() {
         &refs,
         &[b],
         (&b, false),
+        None,
         ((2, 4), (204, 60)),
     );
     assert_eq!((g.cols(), g.rows()), (204, 60));

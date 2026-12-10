@@ -7,6 +7,7 @@ use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
 
 mod cold;
+mod marker;
 
 #[test]
 fn stats_small_set() {
@@ -235,11 +236,17 @@ const COUNTED_FRAMES: u32 = 50;
 /// The full fleet at `cols` x `rows`, settled: per counted frame, the cells that differ from
 /// the frame before and the bytes `diff` writes; and the cells in a frame.
 fn settled(cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
-    settled_view(&full_fleet(NOW_MS, true), cols, rows, caps)
+    settled_view(&full_fleet(NOW_MS, true), cols, rows, caps, None)
 }
 
-/// `settled` for any fleet.
-fn settled_view(view: &FleetView, cols: u16, rows: u16, caps: Caps) -> (Vec<u64>, Vec<u64>, u64) {
+/// `settled` for any fleet, with ship number `pick` of it selected, if any.
+fn settled_view(
+    view: &FleetView,
+    cols: u16,
+    rows: u16,
+    caps: Caps,
+    pick: Option<usize>,
+) -> (Vec<u64>, Vec<u64>, u64) {
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
@@ -248,7 +255,7 @@ fn settled_view(view: &FleetView, cols: u16, rows: u16, caps: Caps) -> (Vec<u64>
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
             view,
-            selected: None,
+            selected: pick.map(|p| view.ships[p].id.as_str()),
             rename: None,
             notices: &[],
             now_ms,
@@ -332,7 +339,7 @@ fn twelve_ships_frozen_in_crystal_hold_the_byte_and_cell_budgets() {
         });
     }
     for (cols, rows, text_scale) in [(272, 80, true), (136, 40, false)] {
-        let run = settled_view(&view, cols, rows, Caps { text_scale });
+        let run = settled_view(&view, cols, rows, Caps { text_scale }, None);
         let mean = run.1.iter().sum::<u64>() / run.1.len() as u64;
         assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
         let share = mean_share_permille(&run);

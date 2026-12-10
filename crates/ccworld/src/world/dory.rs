@@ -290,6 +290,24 @@ fn lerp(from: (i32, i32), to: (i32, i32), ms: u16) -> (i32, i32) {
     (along(from.0, to.0), along(from.1, to.1))
 }
 
+/// Where each dory of `ship` that is not aboard keeps to, as the top-left screen pixel it is
+/// drawn at when it is not drifting: the same on every frame, so a box built from these does
+/// not shake with the sway of the water.
+pub fn dory_rest_points(view: &View, ship: &ShipDraw) -> Vec<(i32, i32)> {
+    let hull = hull_len(ship.look.rig);
+    ship.fx
+        .crew
+        .phases
+        .iter()
+        .enumerate()
+        .filter(|(_, phase)| **phase != DoryPhase::Aboard)
+        .map(|(j, _)| {
+            let (ox, oy, _) = spot(ship.key, j, hull);
+            view.to_screen(ship.x + ox, ship.y + oy)
+        })
+        .collect()
+}
+
 /// Draws the dories of `ship`, whose sprite is at `drawn`, at scene time `t` (1/256 s), and
 /// returns the screen point of each one drawn. A dory over land or off the open sea is
 /// left out; it still counts as out.

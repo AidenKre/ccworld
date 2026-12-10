@@ -9,6 +9,7 @@ pub mod crystal;
 pub mod distress;
 pub mod dory;
 pub mod effects;
+pub mod extent;
 pub mod fixed;
 pub mod fleet_draw;
 pub mod frost;
