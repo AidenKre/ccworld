@@ -2,8 +2,8 @@
 
 Date: 2026-12-10
 Status: accepted
-Supersedes in part 0043, the label's wording for a working keeper, and 0070, that the label's
-cells follow from its own width.
+Supersedes in part 0043, the label's wording for a working keeper, 0060, that ccworld does not
+read an adopted keeper's transcript, and 0070, that the label's cells follow from its own width.
 
 ## Context
 
