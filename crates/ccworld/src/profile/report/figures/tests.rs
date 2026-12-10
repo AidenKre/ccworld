@@ -215,3 +215,29 @@ fn a_ratio_rounds_to_the_nearest() {
     assert_eq!(ratio(1, 0), None);
     assert_eq!(ratio(u128::MAX, 1), Some(u64::MAX));
 }
+
+#[test]
+fn a_hostile_run_file_adds_up_without_overflowing() {
+    let hostile = Sample {
+        dt_ms: u64::MAX,
+        interval_ms: 1,
+        cpu_pct_x100: Some(u64::MAX),
+        cpu_window_s: Some(u64::MAX),
+        rss: Some(u64::MAX),
+        frames: u64::MAX,
+        bytes: u64::MAX,
+        frame_mean_us: u64::MAX,
+        phase_mean_us: [u64::MAX; PHASES],
+        ships: u64::MAX,
+        working: u64::MAX,
+        self_wall_us: u64::MAX,
+        self_rss_est: u64::MAX,
+        log_busy_us: u64::MAX,
+    };
+    let s = stats_of(&[hostile.clone(), hostile]);
+    assert_eq!(s.time_ms, u64::MAX);
+    assert_eq!(s.frame_mean_us, Some(1));
+    assert_eq!(s.rss_peak, Some(u64::MAX));
+    // Saturated sums are no longer in proportion, but each share stays a share.
+    assert!(s.phase_share.iter().all(|p| p.is_some_and(|p| p <= 10_000)));
+}

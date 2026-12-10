@@ -70,8 +70,13 @@ pub struct Acc {
 
 /// `a / b` rounded to nearest; `None` for no weight.
 fn ratio(a: u128, b: u128) -> Option<u64> {
-    let q = a.checked_add(b / 2)?.checked_div(b)?;
+    let q = a.saturating_add(b / 2).checked_div(b)?;
     Some(u64::try_from(q).unwrap_or(u64::MAX))
+}
+
+/// Adds `a * b` to `sum`, stopping at the largest number there is.
+fn bump(sum: &mut u128, a: u128, b: u128) {
+    *sum = sum.saturating_add(a.saturating_mul(b));
 }
 
 /// The value below which `p` percent of the weight lies (nearest rank); `None` for no weight.
@@ -93,17 +98,19 @@ impl Acc {
         if w == 0 {
             return;
         }
-        self.time += w;
+        self.time = self.time.saturating_add(w);
         self.add_cpu(s, w);
         self.add_rss(s, w);
-        let frames = w * u128::from(s.frames);
-        self.frame_sums[0] += frames;
-        self.frame_sums[1] += frames * u128::from(s.frame_mean_us);
-        self.frame_sums[2] += w * u128::from(s.bytes);
+        // A run file is read from disk and may say anything, so every product of two of its
+        // numbers saturates instead of wrapping or panicking.
+        let frames = w.saturating_mul(u128::from(s.frames));
+        bump(&mut self.frame_sums[0], frames, 1);
+        bump(&mut self.frame_sums[1], frames, u128::from(s.frame_mean_us));
+        bump(&mut self.frame_sums[2], w, u128::from(s.bytes));
         let per_s = u128::from(s.bytes) * 1000 / u128::from(s.interval_ms.max(1));
-        self.frame_sums[3] += w * per_s;
+        bump(&mut self.frame_sums[3], w, per_s);
         for (sum, mean) in self.phases.iter_mut().zip(s.phase_mean_us) {
-            *sum += frames * u128::from(mean);
+            bump(sum, frames, u128::from(mean));
         }
     }
 
@@ -126,10 +133,10 @@ impl Acc {
         let weight = u64::try_from(w).unwrap_or(u64::MAX);
         self.cpu.push((pct, without, weight));
         let own = own.min(pct);
-        self.cpu_sums[0] += w;
-        self.cpu_sums[1] += w * u128::from(pct);
-        self.cpu_sums[2] += w * u128::from(own);
-        self.cpu_sums[3] += w * u128::from(without);
+        bump(&mut self.cpu_sums[0], w, 1);
+        bump(&mut self.cpu_sums[1], w, u128::from(pct));
+        bump(&mut self.cpu_sums[2], w, u128::from(own));
+        bump(&mut self.cpu_sums[3], w, u128::from(without));
     }
 
     /// The memory of one sample, if it carries any.
@@ -138,10 +145,14 @@ impl Acc {
             return;
         };
         let without = rss.saturating_sub(s.self_rss_est);
-        self.rss_sums[0] += w;
-        self.rss_sums[1] += w * u128::from(rss);
-        self.rss_sums[2] += w * u128::from(s.self_rss_est.min(rss));
-        self.rss_sums[3] += w * u128::from(without);
+        bump(&mut self.rss_sums[0], w, 1);
+        bump(&mut self.rss_sums[1], w, u128::from(rss));
+        bump(
+            &mut self.rss_sums[2],
+            w,
+            u128::from(s.self_rss_est.min(rss)),
+        );
+        bump(&mut self.rss_sums[3], w, u128::from(without));
         let (peak, peak_wo) = self.rss_peak.unwrap_or((0, 0));
         self.rss_peak = Some((peak.max(rss), peak_wo.max(without)));
     }
@@ -153,7 +164,7 @@ impl Acc {
         let without_pts: Vec<(u64, u64)> = self.cpu.iter().map(|(_, o, w)| (*o, *w)).collect();
         let [rw, rss, rss_own, rss_wo] = self.rss_sums;
         let [frames, frame_us, bytes, per_s] = self.frame_sums;
-        let phase_total: u128 = self.phases.iter().sum();
+        let phase_total = self.phases.iter().fold(0u128, |t, p| t.saturating_add(*p));
         Stats {
             time_ms: u64::try_from(self.time).unwrap_or(u64::MAX),
             cpu_mean: ratio(measured, cw),
@@ -173,7 +184,7 @@ impl Acc {
             bytes_per_s: ratio(per_s, self.time),
             phase_share: self
                 .phases
-                .map(|p| ratio(p * u128::from(PCT_SCALE), phase_total)),
+                .map(|p| ratio(p.saturating_mul(u128::from(PCT_SCALE)), phase_total)),
         }
     }
 }
