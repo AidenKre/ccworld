@@ -155,22 +155,29 @@ fn every_key_goes_the_way_it_points_or_comes_round_from_the_far_edge() {
         for from in h.cells() {
             for key in DIRS {
                 let to = h.step(&from, key);
-                let ahead = h
-                    .cells()
-                    .iter()
-                    .any(|c| along_across(h.at(&from), h.at(c), key).0 > 0);
+                // A ship lies the way of the key when it is further along it and at most
+                // twice as far across.
+                let lies = |c: &Cell| {
+                    let (along, across) = along_across(h.at(&from), h.at(c), key);
+                    along > 0 && across <= 2 * along
+                };
+                let ahead = h.cells().iter().any(lies);
                 // With two ships or more every key moves.
                 assert_eq!(to == from, h.ships.len() == 1, "{n}: {key:?} from {from:?}");
                 if to == from {
                     continue;
                 }
-                let (along, _) = along_across(h.at(&from), h.at(&to), key);
-                assert_eq!(
-                    along > 0,
-                    ahead,
-                    "{n}: {key:?} from {from:?} went to {to:?}"
-                );
-                round += usize::from(!ahead);
+                if ahead {
+                    assert!(lies(&to), "{n}: {key:?} from {from:?} went to {to:?}");
+                    continue;
+                }
+                round += 1;
+                // Round from one pixel behind the rearmost ship, to the least along plus across.
+                let measure = |c: &Cell| along_across(h.at(&from), h.at(c), key);
+                let rear = h.cells().iter().map(|c| measure(c).0).min().unwrap_or(0);
+                let cost = |c: &Cell| measure(c).0 - rear + 1 + measure(c).1;
+                let best = h.cells().iter().filter(|c| **c != from).map(cost).min();
+                assert_eq!(Some(cost(&to)), best, "{n}: {key:?} from {from:?}");
             }
         }
     }
@@ -333,3 +340,4 @@ fn ships_all_in_one_row_or_column_still_move_with_every_key() {
 }
 
 mod column;
+mod reach;

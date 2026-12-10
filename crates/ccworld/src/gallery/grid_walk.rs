@@ -14,19 +14,19 @@ use crate::ui::select::{Dir, Selection};
 const KEYS: [(char, Dir); 16] = [
     ('k', Dir::Up),
     ('j', Dir::Down),
-    ('j', Dir::Down),
-    ('k', Dir::Up),
     ('l', Dir::Right),
     ('k', Dir::Up),
     ('j', Dir::Down),
     ('h', Dir::Left),
+    ('l', Dir::Right),
+    ('l', Dir::Right),
+    ('k', Dir::Up),
+    ('j', Dir::Down),
     ('j', Dir::Down),
     ('j', Dir::Down),
     ('k', Dir::Up),
     ('k', Dir::Up),
     ('k', Dir::Up),
-    ('j', Dir::Down),
-    ('j', Dir::Down),
     ('j', Dir::Down),
 ];
 
@@ -60,9 +60,9 @@ pub(crate) fn entries() -> Vec<Entry> {
         check: &[
             "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
             "the lighthouse is never a stop of the walk",
-            "k then j, j then k, and l, k, j, h each come back to the ship they started on",
+            "k then j, and l, k, j, h each come back to the ship they started on",
             "a key with no ship that way comes round from the far edge: j at the bottom goes to a ship at the top",
-            "three k after coming round retrace the way down, and three j go down and round again",
+            "three k after coming round retrace the way down, and the last j goes back down",
         ],
         fps: 5,
         scale: 1,
@@ -125,13 +125,12 @@ mod tests {
         assert_eq!(held.len(), 68);
         // Before any key, then k and j: up to p1 and back to p2.
         assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
-        // j down to a fishing ship, k back, l to p4, then k and j: p4 to p1 and back.
-        assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
-        // h goes back to p2, where l came from; j to the fishing ship, j round to the top.
-        assert_eq!(chosen[8..11], ["p2", "w3", "w0"]);
-        // Three k retrace the way down and on, three j go down and round again; the lighthouse
-        // is never among them.
-        assert_eq!(chosen[11..], ["w3", "p2", "p1", "p2", "w3", "w0"]);
+        // l east to p4, then k and j: up to p1 and back. h goes back to p2, where l came from.
+        assert_eq!(chosen[3..7], ["p4", "p1", "p4", "p2"]);
+        // l twice and k, then j three times: down to a fishing ship and round to the top.
+        assert_eq!(chosen[7..13], ["p4", "p6", "p7", "p6", "w3", "w0"]);
+        // Three k retrace the way down and j goes back; the lighthouse is never among them.
+        assert_eq!(chosen[13..], ["w3", "p6", "p7", "p6"]);
         assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }

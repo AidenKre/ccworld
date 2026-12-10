@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn nearest_goes_further_off_the_line_only_when_nothing_lies_within_45_degrees() {
-        // 10 up and 100 across is the only ship up: it is taken.
+        // With one other ship, however far across, coming round lands on it.
         assert_eq!(nearest(0, Dir::Up, &[(0, 0), (100, -10)]), Some(1));
         // A ship within 45 degrees wins however far it is.
         let pts = [(0, 0), (100, -10), (30, -400)];
@@ -331,6 +331,8 @@ mod tests {
         let pts = [(5, 0), (5, 10)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
         let pts = [(5, 0), (5, 10), (6, 90)];
+        assert_eq!(nearest(0, Dir::Right, &pts), Some(1));
+        let pts = [(5, 0), (5, 10), (50, 90)];
         assert_eq!(nearest(0, Dir::Right, &pts), Some(2));
     }
 

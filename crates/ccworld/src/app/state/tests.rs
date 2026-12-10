@@ -114,7 +114,8 @@ fn press(app: &mut App, term: &mut FakeTerminal, keys: &[Key]) {
 fn select(app: &mut App, id: &str) {
     let view = app.fleet.view(NOW);
     let mut term = term();
-    // "b" lies straight above "c" and "a" far east of both: k, l, h and j go round all three.
+    // "b" lies straight above "c" and "a" far east of both: from a fresh app these keys reach
+    // "a" and then "b".
     let keys = [
         Key::Char('k'),
         Key::Char('l'),
@@ -172,18 +173,18 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // b lies north of c, and a east of both, between them in height.
-        (Key::Char('j'), Some("c")),
-        // Nothing lies below c, so Down comes round to b at the top.
-        (Key::Down, Some("b")),
-        // Straight after Down, k goes back to the ship Down left.
-        (Key::Char('k'), Some("c")),
-        (Key::Char('l'), Some("a")),
-        (Key::Char('k'), Some("b")),
-        // Nothing lies above b: round to c at the bottom, then j goes back.
-        (Key::Up, Some("c")),
+        // b lies north of c, and a far east of both, between them in height: c is too far
+        // across to be down from a, so j comes round to b at the top.
         (Key::Char('j'), Some("b")),
-        // Down after k goes back to a, where k came from, though c lies straight below b.
+        (Key::Down, Some("c")),
+        // Straight after Down, k goes back to the ship Down left.
+        (Key::Char('k'), Some("b")),
+        (Key::Char('l'), Some("a")),
+        // Nothing lies near enough above a: round to c at the bottom.
+        (Key::Char('k'), Some("c")),
+        (Key::Up, Some("b")),
+        (Key::Char('j'), Some("c")),
+        // And back along the k that came round from a, though a is drawn above c.
         (Key::Down, Some("a")),
     ];
     for (key, want) in steps {
@@ -203,14 +204,15 @@ fn j_k_and_arrows_move_by_drawn_position() {
 
 #[test]
 fn a_key_that_is_not_a_walk_key_ends_the_run_so_j_moves_on_from_the_ship_it_stands_on() {
-    // Straight after k, j goes back to a; after another key it goes to c, straight below b.
-    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("c"))] {
+    // k comes round from a to c. Straight after it, j goes back to a; after another key it
+    // comes round from c to b.
+    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("b"))] {
         let dir = TempDir::new("app-goal");
         let mut app = app(&dir.path().join("names.json"));
         let mut term = term();
         select(&mut app, "a");
         press(&mut app, &mut term, &[Key::Char('k')]);
-        assert_eq!(app.selection.get(), Some("b"));
+        assert_eq!(app.selection.get(), Some("c"));
         press(&mut app, &mut term, between.as_slice());
         press(&mut app, &mut term, &[Key::Char('j')]);
         assert_eq!(app.selection.get(), want, "{between:?}");
