@@ -53,7 +53,11 @@ fn the_first_n_slots_of_an_area_lie_evenly_west_and_east() {
 fn the_first_n_slots_of_an_area_lie_evenly_north_and_south() {
     for (area, table) in AREAS {
         let (avoidable, forced) = lopsided(table, |s| s.y < CY);
-        assert_eq!(avoidable, Vec::<usize>::new(), "{area:?}");
+        // The sixth working ship takes the north row on the west side, so that six working
+        // ships hold one slot of every side and row (issue #280): the north and middle rows
+        // are both north of the island's middle.
+        let uneven: &[usize] = if area == Area::Fishing { &[6] } else { &[] };
+        assert_eq!(avoidable, uneven, "{area:?}");
         // The fishing grounds have eight slots north of the island's middle and four south.
         let want: &[usize] = if area == Area::Fishing {
             &[10, 11, 12]

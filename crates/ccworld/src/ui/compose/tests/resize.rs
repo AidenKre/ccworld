@@ -101,10 +101,10 @@ fn the_walk_sees_the_north_working_ships_as_one_row_in_a_spread_window() {
     let row = |i: usize| pic.to_screen(0, fx(ROWS[i])).1;
     let cells: Vec<(i32, i32)> = c.berths().iter().map(|b| (b.1, b.2)).collect();
     let name = |id: &str| c.berths().iter().position(|b| b.0 == id).expect(id);
-    // w5 and w7 hold the north row of the fishing grounds, w1 and w3 the row below it.
+    // w5 and w6 hold the north row of the fishing grounds, w1 and w3 the row below it.
     let (north, below) = (name("w5"), name("w3"));
     assert_eq!(cells[north].1, row(0));
-    assert_eq!(cells[name("w7")].1, row(0));
+    assert_eq!(cells[name("w6")].1, row(0));
     assert_eq!(cells[below].1, row(1));
     let next = nearest(north, Dir::Down, &cells).expect("a row below");
     assert_eq!(
@@ -114,4 +114,10 @@ fn the_walk_sees_the_north_working_ships_as_one_row_in_a_spread_window() {
     );
     let side = nearest(north, Dir::Right, &cells).expect("the other north ship");
     assert_eq!(cells[side].1, row(0), "Right stays in the row");
+    // w5 lies at the east edge, so Left goes across the sea to w6 at the west edge.
+    assert_eq!(nearest(north, Dir::Left, &cells), Some(name("w6")));
+    assert!(
+        cells[name("w6")].0 < cells[north].0,
+        "w6 is seen left of w5"
+    );
 }
