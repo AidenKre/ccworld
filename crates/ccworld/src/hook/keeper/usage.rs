@@ -133,6 +133,8 @@ fn refresh_within(
     let zone = Zone::new(date, now_ms / 1000);
     let files = scan(&paths.projects_dir());
     let mut collector = Collector::new(History::default(), Ledger::default());
+    // The hook answers within a second, and a repository lookup is not held to that budget.
+    collector.find_repos(false);
     if let Some(keeper) = keeper {
         let mark = Label {
             keeper: true,

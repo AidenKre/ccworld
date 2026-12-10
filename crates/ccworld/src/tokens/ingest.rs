@@ -133,6 +133,9 @@ pub struct Collector {
     /// The working directory each session's repository was last looked for in, so that a
     /// directory is looked up once, not at every reply. Never saved.
     looked_in: BTreeMap<String, String>,
+    /// Whether to look for repositories at all. Off for a caller with little time: the look
+    /// walks parent directories, which can stall on a dead network mount.
+    find_repos: bool,
 }
 
 impl Collector {
@@ -146,7 +149,14 @@ impl Collector {
             last: None,
             wanted: Labels::new(),
             looked_in: BTreeMap::new(),
+            find_repos: true,
         }
+    }
+
+    /// Sets whether replies lead to a search for the repository of their working directory
+    /// (on by default). Off, the names held stay as they are and no directory is touched.
+    pub fn find_repos(&mut self, on: bool) {
+        self.find_repos = on;
     }
 
     /// How far the last cycle got, for a pass that failed after it; `None` before the first.
@@ -356,7 +366,7 @@ impl Collector {
                 if let (true, Some(folder)) = (admitted, reply.cwd_folder) {
                     note_folder(&mut self.history, &file.session, folder);
                 }
-                if let (true, Some(cwd)) = (admitted, reply.cwd) {
+                if let (true, true, Some(cwd)) = (admitted, self.find_repos, reply.cwd) {
                     note_repo(&mut self.history, &mut self.looked_in, &file.session, cwd);
                 }
                 counted |= admitted;

@@ -127,3 +127,30 @@ fn the_size_is_the_first_reply_and_a_copy_read_later_does_not_move_it() {
     assert!(copy.exists());
     assert_eq!(c.history().sessions["s1"].start, Start::Known(33));
 }
+
+#[test]
+fn a_collector_told_not_to_look_for_repositories_looks_nowhere_and_keeps_the_name_held() {
+    let tmp = TempDir::new("ing-repo-off");
+    let root = tmp.path();
+    let repo = root.join("fleet");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    let file = tmp.write("p/a/s1.jsonl", &text(&[at("m1", root, (1, 2, 30))]));
+    let mut c = collector();
+    c.find_repos(false);
+    cycle(&mut c, &root.join("p"), &big(), LATE);
+    assert_eq!(repo_of(&c, "s1"), "");
+    assert!(c.looked_in.is_empty());
+
+    // A name found before stays, and a directory with a repository is still not looked in.
+    c.history.set_repo("s1", "held");
+    append(&file, &text(&[at("m2", &repo, (1, 2, 30))]));
+    cycle(&mut c, &root.join("p"), &big(), LATE);
+    assert_eq!(repo_of(&c, "s1"), "held");
+    assert!(c.looked_in.is_empty());
+
+    // Turned on again, the next new directory is looked in.
+    c.find_repos(true);
+    append(&file, &text(&[at("m3", &repo, (1, 2, 30))]));
+    cycle(&mut c, &root.join("p"), &big(), LATE);
+    assert_eq!(repo_of(&c, "s1"), "fleet");
+}
