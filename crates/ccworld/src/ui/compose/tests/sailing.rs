@@ -3,6 +3,7 @@
 //! half in the picture gets no label, marker, position or spotlight.
 
 use super::*;
+use crate::ui::select::{Dir, Selection};
 use crate::world::dory::DoryPhase;
 use crate::world::fixed::Fx;
 use crate::world::geo::View;
@@ -320,4 +321,50 @@ fn the_walk_sees_a_sailing_ship_where_it_is_drawn() {
     let (x, y) = Scene::new(1).view().to_screen(sea.x, sea.y);
     assert_eq!(fresh.positions(), []);
     assert_eq!(fresh.unberthed(), Some(&("s2".to_string(), x, y)));
+}
+
+#[test]
+fn a_walk_key_pressed_while_a_ship_is_under_way_goes_to_where_it_is_seen() {
+    // s1 sails in to the pier and s3 fills its place at the far side of the sea.
+    let fleet = |first| {
+        view(vec![
+            session("s1", "api", first),
+            session("s2", "web", Activity::Working),
+            session("s3", "docs", Activity::Working),
+        ])
+    };
+    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
+    let mut c = warmed(&calm);
+    let up_from_s2 = |c: &mut Composer, t_ms| {
+        c.compose(
+            &ComposeInput {
+                t_ms,
+                ..input(&v, Some("s2"))
+            },
+            136,
+            40,
+        );
+        let mut s = Selection::default();
+        s.ensure(&view(vec![session("s2", "web", Activity::Working)]));
+        s.step_dir(Dir::Up, c.positions(), c.unberthed());
+        let s3 = c.positions().iter().find(|p| p.0 == "s3").cloned();
+        (s.get().map(str::to_owned), s3.expect("s3 is drawn"))
+    };
+    c.compose(
+        &ComposeInput {
+            t_ms: T0 + 200,
+            ..input(&v, Some("s2"))
+        },
+        136,
+        40,
+    );
+    let (mid, seen) = up_from_s2(&mut c, T0 + 1_400);
+    let (settled, berth) = up_from_s2(&mut c, T0 + 8_000);
+    assert!(seen.1 + 100 < berth.1, "{seen:?} on the way to {berth:?}");
+    assert_eq!(
+        mid.as_deref(),
+        Some("s3"),
+        "drawn up and to the right of s2"
+    );
+    assert_eq!(settled.as_deref(), Some("s1"), "s3 now lies far across");
 }
