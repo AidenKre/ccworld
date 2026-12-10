@@ -9,6 +9,8 @@
 //! Must not know: sessions, files, cells.
 
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod view_tests;
@@ -94,18 +96,21 @@ pub const ANCHORAGE: [Slot; 12] = [
 ];
 
 /// The fishing grounds, out at sea on both sides of the island, in number order: two columns a
-/// side, beyond a band of open water from every berth and anchorage slot. Numbers go north-east,
-/// south-west, north-west, south-east in turn; east leads because the harbour's mouth faces it,
-/// so the first ship at sea has the shortest sail in. The south has four slots to the north's
-/// eight, so the last three numbers are all north.
+/// side, beyond a band of open water from every berth and anchorage slot. The first six numbers
+/// take the inner column of every side and row, so up to six working ships never lie side by
+/// side: middle east, south west, middle west, south east, north east, north west. East leads
+/// because the harbour's mouth faces it, so the first ship at sea has the shortest sail in.
+/// The outer column follows: south west, south east, middle east, middle west, north east,
+/// north west. The south has four slots to the north's eight, so the last three numbers are
+/// all north.
 pub const FISHING: [Slot; 12] = [
     slot(308, ROWS[1], true, false),
     slot(-36, ROWS[3], false, false),
     slot(-36, ROWS[1], false, false),
     slot(308, ROWS[3], true, false),
     slot(308, ROWS[0], true, true),
-    slot(-86, ROWS[3], false, false),
     slot(-36, ROWS[0], false, true),
+    slot(-86, ROWS[3], false, false),
     slot(358, ROWS[3], true, false),
     slot(358, ROWS[1], true, false),
     slot(-86, ROWS[1], false, false),
@@ -140,48 +145,78 @@ impl Spread {
     }
 }
 
-/// The most a fishing slot moves with `spread`: out by half of `ex`, and a north or south one
-/// up or down by half of `ey_up` or `ey_down`; the middle rows do not move vertically.
+/// How far inside the left or right edge of the picture the outer column of fishing slots
+/// lies once the window is wide enough to move it, in world units. A ship with the fleet's six
+/// dories out, their glow and sway included, reaches 33 pixels (64 units) to either side of its
+/// middle; 68 leaves two pixels for rounding. At 136 x 40 the outer column lies 40 units inside
+/// the edge, so it stays put until the window shows 28 more units on each side.
+const EDGE_ROOM: i32 = 68;
+
+/// How far the middle of a fishing slot lies from the island's middle across, at most: the
+/// outer column's, at 136 x 40.
+fn outer_reach() -> Fx {
+    FISHING.iter().map(|s| (s.x - CX).abs()).max().unwrap_or(0)
+}
+
+/// The most a fishing slot moves with `spread`. Across, the outer column moves out until it
+/// lies `EDGE_ROOM` inside the edge, never in, and the inner column half as far, so the two
+/// columns of a side move apart. Down, the rows are stretched with the sea: the north row
+/// moves up by `ey_up`, the south row down by `ey_down`, and a row between by the share of
+/// both that its place between them gives, so every row keeps its distance from the sea's
+/// edge in its own proportion.
 fn full_move(slot: &Slot, spread: &Spread) -> (Fx, Fx) {
-    let dx = spread.ex / 2;
-    let dy = if slot.row == fx(ROWS[0]) {
-        -spread.ey_up / 2
-    } else if slot.row == fx(ROWS[3]) {
-        spread.ey_down / 2
+    let base_room = (CX - View::new(1).to_world(0, 0).0) - outer_reach();
+    let outer = (spread.ex - (fx(EDGE_ROOM) - base_room)).max(0);
+    let dx = if (slot.x - CX).abs() >= outer_reach() {
+        outer
     } else {
-        0
+        outer / 2
     };
+    let (top, span) = (fx(ROWS[0]), fx(ROWS[3] - ROWS[0]));
+    let stretch =
+        i64::from(spread.ey_up + spread.ey_down) * i64::from(slot.row - top) / i64::from(span);
+    let dy = i32::try_from(stretch).unwrap_or(0) - spread.ey_up;
     (if slot.x < CX { -dx } else { dx }, dy)
 }
 
 /// How many equal parts a move is cut into when it has to be shortened.
 const MOVE_PARTS: i32 = 16;
 
-/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` says. The slots
-/// of one side and row (the two columns that share a row) make the same move, so they stay
-/// as far apart as they are at 136 x 40; if the whole move would land one of them on land, a
-/// skerry, an islet or the works (`route::open_at`), the group's move is cut to the last
-/// sixteenth at which all of them lie on open water. At 136 x 40 they are `FISHING`. A slot
-/// keeps its number, mirror, label side and row.
+/// The fishing slots in `view`: each moves out as far as `Spread::of(view)` and `full_move`
+/// say. The slots of one side and row (the two columns that share a row) are cut together:
+/// if the whole move would land one of them on land, a skerry, an islet or the works
+/// (`route::open_at`), the group keeps the furthest sixteenth of the move across at which
+/// some sixteenth of the move down puts all of them on open water, and of those the furthest
+/// down. The move across is the one kept whole first because it is what takes the ships to the
+/// edges; the islets that close a slot lie in its row, below it. At 136 x 40 the slots are
+/// `FISHING`. A slot keeps its number, mirror, label side and row.
 #[must_use]
 pub fn fishing_slots(view: &View) -> [Slot; 12] {
     let spread = Spread::of(view);
+    let moved = |s: &Slot, (kx, ky): (i32, i32)| {
+        let (dx, dy) = full_move(s, &spread);
+        (s.x + dx * kx / MOVE_PARTS, s.y + dy * ky / MOVE_PARTS)
+    };
+    let parts = || {
+        (0..=MOVE_PARTS)
+            .rev()
+            .flat_map(|kx| (0..=MOVE_PARTS).rev().map(move |ky| (kx, ky)))
+    };
     FISHING.map(|base| {
-        let (dx, dy) = full_move(&base, &spread);
         let group = || {
             FISHING
                 .iter()
                 .filter(|s| (s.x < CX) == (base.x < CX) && s.row == base.row)
         };
-        let all_open = |k: i32| {
-            group().all(|s| open_at(view, s.x + dx * k / MOVE_PARTS, s.y + dy * k / MOVE_PARTS))
+        let all_open = |k: (i32, i32)| {
+            group().all(|s| {
+                let (x, y) = moved(s, k);
+                open_at(view, x, y)
+            })
         };
-        let k = (0..=MOVE_PARTS).rev().find(|&k| all_open(k)).unwrap_or(0);
-        Slot {
-            x: base.x + dx * k / MOVE_PARTS,
-            y: base.y + dy * k / MOVE_PARTS,
-            ..base
-        }
+        let k = parts().find(|&k| all_open(k)).unwrap_or((0, 0));
+        let (x, y) = moved(&base, k);
+        Slot { x, y, ..base }
     })
 }
 

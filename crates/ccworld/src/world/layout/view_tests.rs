@@ -108,13 +108,20 @@ fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
 }
 
 #[test]
-fn the_north_and_south_rows_move_apart_and_the_middle_ones_do_not() {
+fn the_north_and_south_rows_move_apart_and_the_middle_rows_keep_their_share_between() {
     let view = View::sized(272, 80);
     let slots = fishing_slots(&view);
     let moved = |i: usize| slots[i].y - FISHING[i].y;
-    assert!(moved(4) < 0 && moved(6) < 0, "north goes up");
-    assert!(moved(1) > 0 || moved(3) > 0, "south goes down");
-    assert_eq!((moved(0), moved(2)), (0, 0), "the middle rows stay");
+    assert!(moved(4) < 0 && moved(5) < 0, "north goes up");
+    assert!(moved(1) > 0 && moved(3) > 0, "south goes down");
+    // The middle row lies 48 / 156 of the way from the north row to the south row; the sea
+    // grows about as much above as below, so that share takes it up.
+    assert!(
+        moved(0) < 0 && moved(0) == moved(2),
+        "the middle rows go up together"
+    );
+    let share = i64::from(slots[0].y - slots[4].y) * 156 * 256 / i64::from(slots[3].y - slots[4].y);
+    assert!((share - 48 * 256).abs() <= 256, "{}", share / 256);
 }
 
 /// Asserts every fishing slot of `cols` x `rows` is open water for a hull and in the picture.
@@ -245,13 +252,22 @@ fn no_two_fishing_slots_come_closer_than_they_are_at_136_by_40() {
     }
 }
 
+/// The sixteenth `k` of `d` that `m` is, the largest when several give the same move, as
+/// the search tries the largest first. Written out here so a change of the constant is noticed.
+fn sixteenth(d: i32, m: i32) -> Option<i32> {
+    (0..=16).rev().find(|k| d * k / 16 == m)
+}
+
 #[test]
-fn a_shortened_move_is_the_furthest_sixteenth_at_which_the_whole_group_is_open() {
-    let mut cut = 0;
-    let sizes = WAS_CLOSED
-        .iter()
-        .chain(&WAS_CROWDED)
-        .chain(&[(204, 60), (272, 80), (400, 120)]);
+fn a_shortened_move_keeps_the_furthest_sixteenth_across_then_down_at_which_the_group_is_open() {
+    let mut cut = (0, 0);
+    let sizes = WAS_CLOSED.iter().chain(&WAS_CROWDED).chain(&[
+        (170, 44),
+        (181, 46),
+        (204, 60),
+        (272, 80),
+        (400, 120),
+    ]);
     for &(cols, rows) in sizes {
         let (view, s) = (View::sized(cols, rows), spread(cols, rows));
         let got = fishing_slots(&view);
@@ -261,42 +277,56 @@ fn a_shortened_move_is_the_furthest_sixteenth_at_which_the_whole_group_is_open()
                 continue;
             }
             let (mx, my) = (got[i].x - base.x, got[i].y - base.y);
-            // The sixteenth, written out here so a change of the constant is noticed.
-            let k = (0..=16).find(|k| (dx * k / 16, dy * k / 16) == (mx, my));
-            let k = k.unwrap_or_else(|| panic!("{cols}x{rows} slot {i}: not a sixteenth"));
+            let at = format!("{cols}x{rows} slot {i}");
+            let kx = sixteenth(dx, mx).unwrap_or_else(|| panic!("{at}: not a sixteenth across"));
+            let ky = sixteenth(dy, my).unwrap_or_else(|| panic!("{at}: not a sixteenth down"));
             let group: Vec<_> = FISHING
                 .iter()
                 .filter(|o| (o.x < 136 * 256) == (base.x < 136 * 256) && o.row == base.row)
                 .collect();
-            let open = |k: i32| {
-                group
-                    .iter()
-                    .all(|o| open_at(&view, o.x + dx * k / 16, o.y + dy * k / 16))
+            let open = |kx: i32, ky: i32| {
+                group.iter().all(|o| {
+                    let (dx, dy) = full_move(o, &s);
+                    open_at(&view, o.x + dx * kx / 16, o.y + dy * ky / 16)
+                })
             };
-            assert!(open(k), "{cols}x{rows} slot {i} at {k}/16 is closed");
+            assert!(open(kx, ky), "{at} at {kx}/16, {ky}/16 is closed");
+            let further = (kx + 1..=16).flat_map(|x| (0..=16).map(move |y| (x, y)));
+            let lower = (ky + 1..=16).map(|y| (kx, y));
             assert!(
-                (k + 1..=16).all(|more| !open(more)),
-                "{cols}x{rows} slot {i}: {k}/16 is not the furthest"
+                further.chain(lower).all(|(x, y)| !open(x, y)),
+                "{at}: {kx}/16, {ky}/16 is not the furthest"
             );
-            cut += usize::from(k < 16);
+            cut.0 += usize::from(kx < 16);
+            cut.1 += usize::from(ky < 16);
         }
     }
-    assert!(cut > 0, "some move was shortened");
+    assert!(cut.0 > 0 && cut.1 > 0, "some move was shortened each way");
 }
 
 #[test]
-fn the_south_east_ships_at_193_by_47_keep_their_distance_on_a_shortened_move() {
-    let view = View::sized(193, 47);
+fn the_south_ships_at_193_by_47_move_apart_and_only_the_south_west_is_cut_short_down() {
+    let (view, s) = (View::sized(193, 47), spread(193, 47));
     let got = fishing_slots(&view);
-    let (inner, outer) = (got[3], got[7]);
+    let whole = |i: usize| full_move(&FISHING[i], &s);
+    let moved = |i: usize| (got[i].x - FISHING[i].x, got[i].y - FISHING[i].y);
+    for (inner, outer) in [(3, 7), (1, 6)] {
+        assert_eq!(got[outer].y, got[inner].y, "the group moves down together");
+        assert!(
+            (got[outer].x - got[inner].x).abs() > (FISHING[outer].x - FISHING[inner].x).abs(),
+            "the columns move apart"
+        );
+    }
     assert_eq!(
-        outer.x - inner.x,
-        FISHING[7].x - FISHING[3].x,
-        "the group moves together"
+        (moved(3), moved(7)),
+        (whole(3), whole(7)),
+        "south-east whole"
     );
-    assert_eq!(outer.y, inner.y);
-    assert!(
-        inner.x > FISHING[3].x && inner.x - FISHING[3].x < spread(193, 47).ex / 2,
-        "cut short"
+    assert_eq!(
+        (moved(1).0, moved(6).0),
+        (whole(1).0, whole(6).0),
+        "across whole"
     );
+    // The islet at (-96, 194) closes the whole move down.
+    assert!(0 < moved(6).1 && moved(6).1 < whole(6).1, "cut short down");
 }
