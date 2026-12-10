@@ -1,0 +1,65 @@
+# 0081. `ccworld tokens --json` prints the saved token totals per session over one window
+
+Date: 2026-12-10
+Status: accepted
+
+## Context
+
+Scripts that report token use would otherwise read Claude Code's transcripts a second time.
+ccworld already keeps per-session totals in `tokens/history.json` (record 0045): hourly for
+eight days, then per local day. The token table sums them over its steps (`tokens/range.rs`).
+Scripts will parse what the command prints, so its shape is an interface. Record 0062 set the
+pattern for `usage --json`.
+
+## Decision
+
+`ccworld tokens --json` and exactly one window: `--range STEP` (a step of the token table:
+`1h` to `24h`, `2d` to `7d`, `2w` to `4w`, `2mo`, `3mo`, `6mo`, `12mo`, `all`), `--since S
+[--until S]` (Unix epoch seconds; up to now without `--until`), or `--plan-window` (the seven
+days up to the saved `resets_at` of the seven-day plan window). It prints one line, exit 0:
+
+```json
+{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","keeper":false,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_output":15}]}
+```
+
+- `window` names the window summed: `kind` (`range`, `since` or `plan_window`), `range` for a
+  range, `from` and `until` in epoch seconds. `from` is left out for `all`. A range is summed
+  as the table sums it, so a day step starts at a local midnight; `until` is the end of the
+  current hour.
+- Any other window starts at the whole hour its start falls in and ends at the end of the hour
+  its end falls in: the history holds whole hours, so an hour counts whole or not at all. A
+  start before the hourly history (the first whole hour eight days back) is refused, because
+  older time is folded into local days that cannot be cut at an hour; `--range` reaches it.
+- `age_ms` is how long ago the history file was saved. `complete` is false until the first
+  reading of every transcript has finished. `short` is true when the window reaches back before
+  the history begins.
+- `sessions` are those with anything in the window, most output first, then by id: `id`,
+  `name` (empty when unnamed), `folder` (the last component of the working directory, or
+  empty), `keeper`, and `input`, `cache_write`, `cache_read`, `output` and `subagent_output`.
+  Subagents' tokens are already inside their session's four totals; `subagent_output` is the
+  part of `output` they wrote.
+- With no history, no state directory or no usable `HOME` it prints `{}` and `ccworld: no
+  token history is saved` on standard error, exit 0. A state or `tokens` directory open to
+  other users prints `{}` and `ccworld: state directory is not private to you; token history
+  not read`, exit 0.
+- A window refused (before the hourly history, ending before it starts, or no seven-day plan
+  window saved) prints nothing on standard output, one line on standard error, exit 1.
+- It reads the history as last saved, without its lock, and reads no transcript. It writes,
+  locks and sets aside nothing, so the totals are as fresh as the last save: ccworld saves
+  while it runs, and the keeper's hook when the keeper is prompted.
+
+## Alternatives
+
+- **Reading the transcripts or updating the history first.** It would make the command slow,
+  make it a writer that must take the lock, and duplicate the worker. Out of scope; `age_ms`
+  tells the script how fresh the numbers are.
+- **Summing day totals for an arbitrary window.** A day cannot be cut at an hour, so the
+  totals would silently cover more time than asked. Refusing says so.
+- **Rounding `--since` up instead of down.** It would drop the tokens of the hour the start
+  falls in, and the output names the window used either way.
+- **A total row.** A script can add the rows; a second sum is a second place to get wrong.
+
+## Consequences
+
+New fields may be added; a script should ignore ones it does not know. Renaming or removing
+one breaks scripts, so it needs a new decision.

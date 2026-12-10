@@ -16,6 +16,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 mod codec;
+pub mod report;
 
 /// The format written; a file of any other is set aside.
 pub const VERSION: u64 = 1;
