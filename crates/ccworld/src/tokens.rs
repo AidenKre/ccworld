@@ -8,12 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+pub use crate::claude::transcript::marks::Starter;
 pub use crate::claude::transcript::usage::{Compaction, Counts, Reply, StreamState};
 
 mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 pub mod ingest;
 pub mod range;
+pub mod spend;
 pub mod summary;
 pub mod worker;
 
@@ -63,6 +65,8 @@ pub struct Detail {
     /// The four kinds by the model the transcript names. What the bucket's [`Tally`] holds
     /// beyond their sum was counted before models were kept, or of a reply that named none.
     pub models: BTreeMap<String, Counts>,
+    /// Where the requests went: helpers, context sizes and what started them.
+    pub spend: spend::Spend,
     /// The cache-write tokens of the requests counted in [`Tally::cold`]. Kept only from the
     /// version that added it: nothing says what earlier hours held.
     pub cold_write: u64,
@@ -90,6 +94,7 @@ impl Detail {
         for (model, counts) in &other.models {
             add_counts(self.models.entry(model.clone()).or_default(), counts);
         }
+        self.spend.add(&other.spend);
     }
 
     /// The four kinds of every model it names, summed.
@@ -162,6 +167,9 @@ pub struct SessionHistory {
     pub repo: String,
     /// How large the session started.
     pub start: Start,
+    /// The hash of each file its `Read` calls read, at most [`spend::MAX_READ_FILES`]: what
+    /// tells a repeated read. Never a path.
+    pub read_files: BTreeSet<u64>,
 }
 
 /// All sessions' totals: what the table, the range query and the keeper's summary read.
@@ -300,6 +308,9 @@ pub struct Position {
     pub offset: u64,
     /// Which of its streams have had their first request.
     pub stream: StreamState,
+    /// What started the requests that follow, in its own stream and in its inline sidechain:
+    /// the kind of the latest prompt read in each.
+    pub started: [Starter; 2],
     /// The session its replies count towards.
     pub session: String,
 }
@@ -372,6 +383,12 @@ impl Ledger {
     /// no file has shown it. It is noted as held by `file` either way, as a reply is, and
     /// leaves the reply a top-up may follow as it was.
     pub fn admit_compaction(&mut self, file: &Path, key: &str) -> bool {
+        self.admit_key(file, key)
+    }
+
+    /// Whether the mark known by `key` (a tool call or result), just read from `file`, is to
+    /// be counted, as [`Ledger::admit_compaction`] decides for a compaction.
+    pub fn admit_key(&mut self, file: &Path, key: &str) -> bool {
         let id = id_hash(key);
         let new = !self.seen(id);
         if self.cursor(file).ids.insert(id) {

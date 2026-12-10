@@ -11,6 +11,8 @@ use ccworld_json::Value;
 use crate::tokens::range::Table;
 use crate::tokens::{Counts, Detail, History, Start};
 
+mod spend;
+
 /// The model the tokens a bucket holds beyond its named models are shown under.
 pub const UNKNOWN_MODEL: &str = "unknown";
 
@@ -81,6 +83,7 @@ pub fn line(
             member("compactions", detail.compactions.into()),
             member("models", models(&tally.counts, detail)),
         ]);
+        shown.extend(spend::members(&detail.spend));
         Value::Object(shown)
     });
     let mut members = vec![member("window", Value::Object(shown))];
@@ -185,7 +188,13 @@ mod tests {
                 r#""cache_read":3,"output":4,"subagent_input":0,"subagent_cache_write":0,"#,
                 r#""subagent_cache_read":0,"subagent_output":5,"cold":8,"cold_write":0,"judged":9,"#,
                 r#""requests":0,"compactions":0,"models":{"unknown":{"input":1,"#,
-                r#""cache_write":2,"cache_read":3,"output":4}}}]}"#
+                r#""cache_write":2,"cache_read":3,"output":4}},"helpers":[],"context":{"#,
+                r#""under_50k":0,"from_50k":0,"from_100k":0,"over_150k":0,"largest":0},"#,
+                r#""started_by":{"user":{"requests":0,"input":0,"cache_write":0,"#,
+                r#""cache_read":0,"output":0},"session":{"requests":0,"input":0,"#,
+                r#""cache_write":0,"cache_read":0,"output":0},"task":{"requests":0,"input":0,"#,
+                r#""cache_write":0,"cache_read":0,"output":0},"other":{"requests":0,"input":0,"#,
+                r#""cache_write":0,"cache_read":0,"output":0}},"tools":{},"repeat_reads":0}]}"#
             )
         );
     }
@@ -281,11 +290,11 @@ mod tests {
         assert!(printed.contains(concat!(
             r#""requests":3,"compactions":2,"models":{"claude-a":{"input":1,"cache_write":1,"#,
             r#""cache_read":0,"output":3},"claude-b":{"input":0,"cache_write":1,"cache_read":2,"#,
-            r#""output":0},"unknown":{"input":0,"cache_write":0,"cache_read":1,"output":1}}}"#
+            r#""output":0},"unknown":{"input":0,"cache_write":0,"cache_read":1,"output":1}},"#
         )));
         assert!(printed.contains(concat!(
             r#""requests":1,"compactions":0,"models":{"claude-a":{"input":1,"cache_write":2,"#,
-            r#""cache_read":3,"output":4}}}]"#
+            r#""cache_read":3,"output":4}},"helpers":[]"#
         )));
     }
 

@@ -21,7 +21,7 @@ line snapshot that has one, so a newer snapshot with only a five-hour window doe
 It prints one line, exit 0:
 
 ```json
-{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","repo":"fleet","keeper":false,"start_context":4096,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_input":3,"subagent_cache_write":4,"subagent_cache_read":5,"subagent_output":15,"cold":1,"cold_write":7,"judged":4,"requests":5,"compactions":1,"models":{"claude-alpha":{"input":10,"cache_write":20,"cache_read":300,"output":40},"unknown":{"input":1,"cache_write":2,"cache_read":3,"output":5}}}]}
+{"window":{"kind":"range","range":"5h","from":1699981200,"until":1700002800},"age_ms":10000,"complete":true,"short":false,"sessions":[{"id":"11111111-2222-3333-4444-555555555555","name":"harbour","folder":"shipyard","repo":"fleet","keeper":false,"start_context":4096,"input":11,"cache_write":22,"cache_read":303,"output":45,"subagent_input":3,"subagent_cache_write":4,"subagent_cache_read":5,"subagent_output":15,"cold":1,"cold_write":7,"judged":4,"requests":5,"compactions":1,"models":{"claude-alpha":{"input":10,"cache_write":20,"cache_read":300,"output":40},"unknown":{"input":1,"cache_write":2,"cache_read":3,"output":5}},"helpers":[{"label":"Explore","model":"claude-alpha","input":3,"cache_write":4,"cache_read":5,"output":15,"requests":1}],"context":{"under_50k":3,"from_50k":1,"from_100k":1,"over_150k":0,"largest":120000},"started_by":{"user":{"requests":4,"input":7,"cache_write":16,"cache_read":295,"output":25},"session":{"requests":0,"input":0,"cache_write":0,"cache_read":0,"output":0},"task":{"requests":1,"input":3,"cache_write":4,"cache_read":5,"output":15},"other":{"requests":0,"input":0,"cache_write":0,"cache_read":0,"output":0}},"tools":{"Read":{"calls":3,"result_tokens":12000,"large_results":1}},"repeat_reads":1}]}
 ```
 
 - `window` names the window summed: `kind` (`range`, `since` or `plan_window`), `range` for a
@@ -52,7 +52,12 @@ It prints one line, exit 0:
   names it, whose parts add up to the four totals, with whatever no model accounts for under
   `unknown` (left out when nothing is). How these are kept, and why older hours have none of
   them, is record 0082; what `repo`, `start_context`, `cold_write` and the three `subagent_`
-  fields mean, and what time before them lacks, is record 0090.
+  fields mean, and what time before them lacks, is record 0090. Last come `helpers` (one
+  object per helper with its `label`, `model`, four kinds and `requests`), `context` (requests
+  by the size of their context, and the `largest`) and `started_by` (requests and four kinds by
+  what started them: `user`, `session`, `task`, `other`), `tools` (by tool name: `calls`,
+  `result_tokens` and `large_results`) and `repeat_reads` (reads of a file already read);
+  record 0092 says what they mean and what time before them lacks.
 - With no history, no state directory or no usable `HOME` it prints `{}` and `ccworld: no
   token history is saved` on standard error, exit 0. A state or `tokens` directory open to
   other users prints `{}` and `ccworld: state directory is not private to you; token history
