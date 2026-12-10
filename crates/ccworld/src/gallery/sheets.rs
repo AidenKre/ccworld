@@ -230,19 +230,12 @@ pub(super) fn render(
 
 /// Writes one sheet per registry entry and `INDEX.txt` into `dir`; returns the sheet count.
 pub fn run_sheets(dir: &Path) -> io::Result<usize> {
-    write_sheets(dir, &registry(), frames_for_sheet)
+    write_sheets(dir, &registry(), fresh_frames)
 }
 
-/// The frames of `e`, rendered afresh.
-#[cfg(not(test))]
-fn frames_for_sheet(e: &Entry) -> Vec<RgbFrame> {
+/// The frames of `e`, rendered by the entry itself.
+fn fresh_frames(e: &Entry) -> Vec<RgbFrame> {
     (e.frames)()
-}
-
-/// The frames of `e` from the render the gallery's tests share, so no test renders it twice.
-#[cfg(test)]
-fn frames_for_sheet(e: &Entry) -> Vec<RgbFrame> {
-    super::rendered::frames_of(e.name).to_vec()
 }
 
 /// The work of `run_sheets` for `entries`, whose frames `frames_of` supplies.
@@ -296,8 +289,11 @@ mod run_tests;
 #[cfg(test)]
 mod tests {
     use super::super::{Rgb, RgbFrame, registry};
-    use super::{Crop, Palette, crop_box, hex, modal, pick_frames, render, run_sheets};
+    use super::{
+        Crop, Palette, crop_box, hex, modal, pick_frames, render, run_sheets, write_sheets,
+    };
     use crate::gallery::sheet_sources::sources;
+    use crate::gallery::{rendered, samples};
 
     const A: Rgb = Rgb::new(0, 0, 0);
     const B: Rgb = Rgb::new(255, 0, 0);
@@ -326,23 +322,6 @@ mod tests {
         assert_eq!(modal(&[&f]), A);
         let g = frame(2, &[C, C, B, B]);
         assert_eq!(modal(&[&g]), C);
-    }
-
-    #[test]
-    fn the_crop_is_the_foreground_box_plus_one_pixel() {
-        // 6 x 5, one lit pixel at (3, 2).
-        let mut px = vec![A; 30];
-        px[2 * 6 + 3] = B;
-        let f = frame(6, &px);
-        assert_eq!(
-            crop_box(&[&f], A),
-            Crop {
-                x0: 2,
-                y0: 1,
-                x1: 5,
-                y1: 4
-            }
-        );
     }
 
     #[test]
@@ -473,9 +452,29 @@ mod tests {
     }
 
     #[test]
-    fn run_sheets_writes_a_sheet_per_entry_and_an_index() {
+    fn run_sheets_draws_a_sheet_from_the_entry_s_own_render() {
+        let dir = std::env::temp_dir().join(format!("ccworld-run-sheets-{}", std::process::id()));
+        // A directory where the first entry's motion sheet goes stops the run after one
+        // render: rendering the whole registry here would cost every mutation run that again.
+        std::fs::create_dir_all(dir.join("test-pattern.motion.txt")).ok();
+        assert!(run_sheets(&dir).is_err());
+        let own = samples::test_pattern();
+        let shown = [&own[0], &own[7], &own[15], &own[23]];
+        let picked: (&[usize], usize) = (&[0, 7, 15, 23], 24);
+        let sheet = std::fs::read_to_string(dir.join("test-pattern.txt")).unwrap_or_default();
+        assert_eq!(
+            sheet,
+            render(("test-pattern", "Test pattern"), &shown, picked)
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_sheet_writer_writes_a_sheet_per_entry_and_an_index() {
         let dir = std::env::temp_dir().join(format!("ccworld-sheets-{}", std::process::id()));
-        let n = run_sheets(&dir).unwrap_or(0);
+        // The shared render, so that no entry is drawn twice in one test process.
+        let n =
+            write_sheets(&dir, &registry(), |e| rendered::frames_of(e.name).to_vec()).unwrap_or(0);
         assert_eq!(n, registry().len());
         let index = std::fs::read_to_string(dir.join("INDEX.txt")).unwrap_or_default();
         for e in registry() {

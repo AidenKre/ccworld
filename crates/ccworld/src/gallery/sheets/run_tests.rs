@@ -25,6 +25,23 @@ fn run_lengths_add_up_per_colour_across_runs() {
 }
 
 #[test]
+fn the_crop_is_the_foreground_box_plus_one_pixel() {
+    // 6 x 5, one lit pixel at (3, 2).
+    let mut px = vec![A; 30];
+    px[2 * 6 + 3] = B;
+    let f = frame(6, &px);
+    assert_eq!(
+        crop_box(&[&f], A),
+        Crop {
+            x0: 2,
+            y0: 1,
+            x1: 5,
+            y1: 4
+        }
+    );
+}
+
+#[test]
 fn the_crop_spans_the_lit_pixels_of_several_rows() {
     // 7 x 6: lit at (4, 1) and (2, 3); the box is columns 2..=4, rows 1..=3, grown by one.
     let mut px = vec![A; 42];
