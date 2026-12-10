@@ -12,6 +12,7 @@ use std::fs;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod app;
 mod memory;
 mod summary;
 
