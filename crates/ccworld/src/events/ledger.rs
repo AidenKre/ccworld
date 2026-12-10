@@ -1,5 +1,6 @@
 //! The keeper's ledger of sent messages: one line each of whom, which and when, in the state
-//! directory (docs/decisions/0032). Bounded as an event file is.
+//! directory (docs/decisions/0032). Bounded as an event file is. A line means Claude Code
+//! accepted the message for the target's inbox, not that it was delivered (0068).
 //!
 //! Must not know: Claude Code's hook JSON, or where the state directory is. It takes no
 //! message text.
