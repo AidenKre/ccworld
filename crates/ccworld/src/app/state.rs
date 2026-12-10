@@ -316,7 +316,7 @@ impl App {
                 let view = self.fleet.view(now_ms);
                 self.selection.step_queue(key == Key::Tab, &view);
             }
-            Key::Char('o') => self.selection.toggle_lighthouse(),
+            Key::Char('L') => self.selection.toggle_lighthouse(),
             Key::Enter if self.selection.on_lighthouse() => self.open_keeper(now_ms),
             Key::Enter => {
                 if let Some(id) = selected

@@ -462,9 +462,9 @@ fn the_empty_fleet_row_is_filled_to_the_border() {
 
 #[test]
 fn the_help_line_names_the_lighthouse_key_and_no_other() {
-    let named = KEYS_HINT.contains(" · r rename · o lighthouse · s settings · ");
-    assert!(named && !KEYS_HINT.contains("L lighthouse"), "{KEYS_HINT}");
-    assert!(row_text(&blocked_grid(), 39).contains("o lighthouse"));
+    let named = KEYS_HINT.contains(" · r rename · L lighthouse · s settings · ");
+    assert!(named && !KEYS_HINT.contains("o lighthouse"), "{KEYS_HINT}");
+    assert!(row_text(&blocked_grid(), 39).contains("L lighthouse"));
 }
 
 #[test]
