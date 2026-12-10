@@ -470,8 +470,8 @@ fn write_entries_writes_a_gif_per_entry_and_the_page_the_same_every_time() {
 #[test]
 fn every_registered_entry_renders_the_same_frames_and_a_gif_of_them_every_time() {
     for e in registry() {
-        let (a, b) = ((e.frames)(), (e.frames)());
-        assert_eq!(a, b, "{}: frames differ between renders", e.name);
+        let (a, b) = (super::rendered::frames_of(e.name), (e.frames)());
+        assert_eq!(a, b.as_slice(), "{}: frames differ between renders", e.name);
         // One frame stands for the entry; the encoder's determinism is tested in gif/tests.rs.
         let first = [upscale(&a[0], e.scale)];
         let gif = encode_gif(&first, delay_cs(e.fps));

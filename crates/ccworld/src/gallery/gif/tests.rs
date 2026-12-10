@@ -2,7 +2,7 @@
 //! decoder in `gallery/tests.rs`.
 
 use super::super::tests::{dark_gradient, decode_lzw, errors, grey, noise, parse};
-use super::{Palette, encode_gif, lzw, median_cut, nearest, widest};
+use super::{Palette, encode_gif, histogram, lzw, median_cut, nearest, widest};
 use crate::gallery::{Rgb, RgbFrame};
 
 /// A frame of random colours: thousands of them, too many for any 256-entry table to keep
@@ -215,4 +215,25 @@ fn lzw_of_nothing_is_clear_then_end() {
     // 256 and 257 in nine bits each, least significant bit first.
     assert_eq!(lzw(&[]), [0x00, 0x03, 0x02]);
     assert_eq!(decode_lzw(&lzw(&[])), Vec::<u8>::new());
+}
+
+#[test]
+fn the_histogram_counts_each_colour_over_runs_and_frames() {
+    let (a, b) = (grey(1), grey(9));
+    let first = [a, a, a, b, b, a];
+    let second = [b, a];
+    let out = histogram(&[&first, &second, &[]]);
+    assert_eq!(out, [(a, 5), (b, 3)]);
+}
+
+#[test]
+fn nearest_sums_the_squared_distance_of_all_three_channels() {
+    // Each channel alone would rank the table differently from their sum.
+    let table = [Rgb::new(3, 3, 3), Rgb::new(0, 0, 5), Rgb::new(4, 0, 0)];
+    assert_eq!(nearest(&table, Rgb::new(0, 0, 0)), (2, Rgb::new(4, 0, 0)));
+    assert_eq!(nearest(&table, Rgb::new(2, 2, 2)), (0, Rgb::new(3, 3, 3)));
+    let table = [Rgb::new(0, 2, 2), Rgb::new(2, 0, 0)];
+    assert_eq!(nearest(&table, Rgb::new(0, 0, 0)), (1, Rgb::new(2, 0, 0)));
+    let table = [Rgb::new(2, 2, 0), Rgb::new(0, 0, 3)];
+    assert_eq!(nearest(&table, Rgb::new(0, 0, 0)), (0, Rgb::new(2, 2, 0)));
 }
