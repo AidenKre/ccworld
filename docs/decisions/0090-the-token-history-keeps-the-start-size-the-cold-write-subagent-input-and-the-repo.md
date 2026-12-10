@@ -52,10 +52,13 @@ where one is not 0; a bucket with them and no detail array gets one on loading. 
 Nothing is read again from the past. Hours counted before this version have no `cold_write`
 and no subagent input, cache write or cache read (they read 0), and a window reaching back
 over the upgrade undercounts them; the totals and their `subagent_output` are unchanged. A
-session that began before the change has no `start_context`; its `repo` appears when its next
-reply is counted. A history saved before this change loads with every total unchanged, and
-saved again by this version it is the same file with the members added only where there is
-something to say.
+session that began before the change has no `start_context`; its `repo` appears when its
+next reply is counted. A session whose replies were read only by the keeper's prompt hook
+has no `repo` until it replies again while ccworld is running, and one that never replies
+again keeps none. The hook counts transcript lines but does not look for the repository,
+because walking folders would hold up the user's prompt. A history saved before this change
+loads with every total unchanged, and saved again by this version it is the same file with
+the members added only where there is something to say.
 
 ## Alternatives
 
