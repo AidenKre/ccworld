@@ -86,8 +86,8 @@ pub(super) fn token_totals(ctx: &mut Ctx, window: TokensWindow) -> u8 {
             )
         }
     };
-    let saved_ms = tokens_file::stamp(&tokens_file::dir(&paths.state_dir)).map(|(_, _, ms)| ms);
-    let age_ms = clock_ms.saturating_sub(saved_ms.unwrap_or(clock_ms));
+    let saved_ms = tokens_file::saved_at_ms(&tokens_file::dir(&paths.state_dir));
+    let age_ms = saved_ms.map(|ms| clock_ms.saturating_sub(ms));
     let window = report::Window {
         kind: chosen.kind,
         range: chosen.range.map(Range::label),

@@ -122,6 +122,7 @@ fn a_saved_history_loads_as_it_was() {
     assert_eq!(stamp_saved.0, meta.ino());
     let modified = meta.modified().unwrap().duration_since(UNIX_EPOCH).unwrap();
     assert_eq!(stamp_saved.2, u64::try_from(modified.as_millis()).unwrap());
+    assert_eq!(saved_at_ms(&d), Some(stamp_saved.2));
     assert_eq!(meta.permissions().mode() & 0o777, 0o600);
     assert_eq!(load(&held, &d, 1).unwrap(), Loaded::Ok(history, ledger));
     let text = fs::read_to_string(d.join(FILE)).unwrap();
@@ -136,6 +137,7 @@ fn a_missing_file_starts_empty_and_nothing_is_set_aside() {
     let (d, held) = locked(&tmp);
     assert_eq!(load(&held, &d, 1).unwrap(), Loaded::Missing);
     assert_eq!(stamp(&d), None);
+    assert_eq!(saved_at_ms(&d), None);
     assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
 }
 

@@ -27,8 +27,8 @@ pub struct Window {
     pub until_s: u64,
 }
 
-/// The line, without its newline: `window`, `age_ms`, `complete` (the first reading is
-/// done), `short` and `sessions`, one object per row of `table` in its order with the id, the
+/// The line, without its newline: `window`, `age_ms` (left out when `age_ms` is `None`: the
+/// file's time could not be read), `complete` (the first reading is done), `short` and `sessions`, one object per row of `table` in its order with the id, the
 /// label, the five totals, the cold and judged requests, and from `details` (by session id)
 /// the request and compaction counts and the four kinds by model, whose parts add up to the
 /// row's four totals. Only numbers, ids, names, folder names and model names: no path, no
@@ -37,7 +37,7 @@ pub fn line(
     window: &Window,
     table: &Table,
     details: &BTreeMap<String, Detail>,
-    age_ms: u64,
+    age_ms: Option<u64>,
     complete: bool,
 ) -> String {
     let member = |key: &str, value: Value| (key.to_string(), value);
@@ -66,14 +66,14 @@ pub fn line(
             member("models", models(&tally.counts, detail)),
         ])
     });
-    Value::Object(vec![
-        member("window", Value::Object(shown)),
-        member("age_ms", age_ms.into()),
+    let mut members = vec![member("window", Value::Object(shown))];
+    members.extend(age_ms.map(|ms| member("age_ms", ms.into())));
+    members.extend([
         member("complete", complete.into()),
         member("short", table.short.into()),
         member("sessions", Value::Array(sessions.collect())),
-    ])
-    .to_compact()
+    ]);
+    Value::Object(members).to_compact()
 }
 
 /// The four kinds of `total` by model: those `detail` names, and what is left under
@@ -153,7 +153,7 @@ mod tests {
             until_s: 7200,
         };
         assert_eq!(
-            line(&window, &table, &BTreeMap::new(), 12, false),
+            line(&window, &table, &BTreeMap::new(), Some(12), false),
             concat!(
                 r#"{"window":{"kind":"since","from":3600,"until":7200},"age_ms":12,"#,
                 r#""complete":false,"short":true,"sessions":[{"id":"s1","name":"tab\there","#,
@@ -180,9 +180,16 @@ mod tests {
             until_s: 3600,
         };
         assert_eq!(
-            line(&window, &table, &BTreeMap::new(), 0, true),
+            line(&window, &table, &BTreeMap::new(), Some(0), true),
             concat!(
                 r#"{"window":{"kind":"range","range":"all","until":3600},"age_ms":0,"#,
+                r#""complete":true,"short":false,"sessions":[]}"#
+            )
+        );
+        assert_eq!(
+            line(&window, &table, &BTreeMap::new(), None, true),
+            concat!(
+                r#"{"window":{"kind":"range","range":"all","until":3600},"#,
                 r#""complete":true,"short":false,"sessions":[]}"#
             )
         );
@@ -222,7 +229,7 @@ mod tests {
             models: BTreeMap::from([("claude-a".to_owned(), kinds(1, 2, 3, 4))]),
         };
         let details = BTreeMap::from([("s1".to_owned(), split), ("s2".to_owned(), whole)]);
-        let printed = line(&window, &table, &details, 0, true);
+        let printed = line(&window, &table, &details, Some(0), true);
         assert!(printed.contains(concat!(
             r#""requests":3,"compactions":2,"models":{"claude-a":{"input":1,"cache_write":1,"#,
             r#""cache_read":0,"output":3},"claude-b":{"input":0,"cache_write":1,"cache_read":2,"#,

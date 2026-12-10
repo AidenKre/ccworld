@@ -302,6 +302,20 @@ fn an_unfinished_first_reading_is_named() {
 }
 
 #[test]
+fn a_history_whose_time_cannot_be_read_has_no_age() {
+    let w = World::new();
+    save(&w, &history(true));
+    let file = tokens_file::dir(&w.state()).join("history.json");
+    let before_epoch = UNIX_EPOCH - Duration::from_secs(5);
+    let opened = fs::File::options().write(true).open(file).unwrap();
+    opened.set_modified(before_epoch).unwrap();
+    let done = tokens(&w, &["--range", "1h"]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(!done.out.contains("age_ms"), "{}", done.out);
+    assert!(done.out.contains(r#"},"complete":true,"#), "{}", done.out);
+}
+
+#[test]
 fn an_empty_history_has_no_sessions_and_says_it_is_short_of_nothing() {
     let w = World::new();
     save(&w, &History::default());
