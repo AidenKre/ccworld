@@ -193,6 +193,9 @@ fn kitty_routes_switches_and_focus_checks_to_its_worker() {
     assert_eq!(term.poll_input(WAIT), [switched(10, Ok(()))]);
     term.request_focused(&[10]);
     assert_eq!(term.poll_input(WAIT), [focused(&[10])]);
+    term.request_visibility();
+    let seen = crate::Input::Visibility { hidden: false };
+    assert_eq!(term.poll_input(WAIT), [seen]);
 }
 
 #[test]

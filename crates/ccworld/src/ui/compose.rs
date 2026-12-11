@@ -245,6 +245,11 @@ impl Composer {
         self.marker
     }
 
+    /// Draws the next frame as [`Harbour::settle`] says: for a picture nobody could see.
+    pub fn settle(&mut self) {
+        self.harbour.settle();
+    }
+
     /// Shows the keeper's answer, or nothing, from the next frame on: on rows of its own under
     /// the top bar, where nothing the bar holds can cut it.
     pub fn say_keeper(&mut self, answer: Option<String>) {
@@ -254,6 +259,12 @@ impl Composer {
     /// Sends a ring of light out from the lamp, starting at `t_ms` on the animation clock.
     pub fn press_lighthouse(&mut self, t_ms: u64) {
         self.pressed_ms = Some(t_ms);
+    }
+
+    /// Ships the last frame drew sailing, for tests of what the app asks of the picture.
+    #[cfg(test)]
+    pub(crate) fn underway(&self) -> usize {
+        self.harbour.motion.underway()
     }
 
     /// The share of sea ice the last frame drew, for tests of what the app feeds in.

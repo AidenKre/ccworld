@@ -12,24 +12,25 @@ use std::time::UNIX_EPOCH;
 
 use ccworld_json::{Value, parse};
 
-use super::{RATE_SPAN_MS, READ_BUDGET, line_type};
+use super::rate::{self, Counted};
+use super::{READ_BUDGET, line_type};
 use crate::clock::parse_iso_ms;
 use crate::jsonl::Tail;
 
 /// Milliseconds between looks through the folder: each costs a `stat` per file in it.
 const SCAN_MS: u64 = 5_000;
-/// A file not written for this long is not followed. Longer than the rate's span, so nothing
-/// such a file holds could still count.
+/// A file not written for this long is not newly followed. Longer than the rate's span, so
+/// nothing already in such a file could still count.
 const FRESH_MS: u64 = 60_000;
+/// A file already followed is dropped only once it has been quiet this long. Nothing is written
+/// while a reply is generated, and its line must arrive on the same tail to count as new.
+const KEPT_MS: u64 = 600_000;
 /// The most files followed at once; the latest written win.
 const MAX_FOLLOWED: usize = 32;
 /// Folders looked into below `subagents`: `workflows/<run>/`.
 const MAX_DEPTH: u8 = 2;
 /// Bytes of each file replayed when it is first followed.
 const REPLAY: u64 = 1 << 20;
-/// How long a counted reply's id is remembered, so that neither its later lines nor a file
-/// followed a second time count it again.
-const REMEMBER_MS: u64 = 600_000;
 
 /// The folder of the subagent transcripts of the session whose own transcript is
 /// `transcript`: `<transcript without .jsonl>/subagents`. It may not exist.
@@ -55,8 +56,8 @@ pub(super) struct Subagents {
     scanned_ms: Option<u64>,
     /// The files followed now.
     files: BTreeMap<PathBuf, Tail>,
-    /// Time of each reply counted lately, by `message.id`.
-    counted: BTreeMap<String, u64>,
+    /// The replies the rate has taken.
+    counted: Counted,
 }
 
 impl Subagents {
@@ -66,14 +67,14 @@ impl Subagents {
             dir: subagents_dir(transcript),
             scanned_ms: None,
             files: BTreeMap::new(),
-            counted: BTreeMap::new(),
+            counted: Counted::new(),
         }
     }
 
-    /// Adds to `output` a (`ts_ms`, output tokens) sample for each reply newly seen inside
-    /// the rate's span, and drops the samples that have left it; true when one was added.
-    /// A file that cannot be read adds nothing.
-    pub(super) fn poll(&mut self, now_ms: u64, output: &mut Vec<(u64, u64)>) -> bool {
+    /// Adds to `samples` what [`rate::count`] takes of each reply newly read, and drops the
+    /// samples that have left the rate's span; true when one was added. A file that cannot be
+    /// read adds nothing.
+    pub(super) fn poll(&mut self, now_ms: u64, samples: &mut Vec<(u64, u64)>) -> bool {
         if self
             .scanned_ms
             .is_none_or(|at| now_ms.abs_diff(at) >= SCAN_MS)
@@ -81,29 +82,29 @@ impl Subagents {
             self.scanned_ms = Some(now_ms);
             self.scan(now_ms);
         }
-        let from = now_ms.saturating_sub(RATE_SPAN_MS);
-        output.retain(|(ts, _)| *ts > from);
-        let forget = now_ms.saturating_sub(REMEMBER_MS);
-        self.counted.retain(|_, ts| *ts > forget);
-        let before = output.len();
+        rate::forget(&mut self.counted, samples, now_ms);
+        let mut added = false;
         for tail in self.files.values_mut() {
+            let arrived = tail.ino().is_some();
             for line in tail.read_lines(READ_BUDGET).unwrap_or_default() {
                 let Some((id, ts, tokens)) = reply(&line) else {
                     continue;
                 };
-                if self.counted.insert(id, ts).is_none() && ts > from {
-                    output.push((ts, tokens));
-                }
+                let said = (Some(id), ts, tokens);
+                added |= rate::count(&mut self.counted, samples, said, arrived, now_ms);
             }
         }
-        output.len() > before
+        added
     }
 
-    /// Follows the files written lately, keeping the place in those already followed.
+    /// Follows the files written lately and those followed that have not been quiet long,
+    /// keeping the place in those already followed.
     fn scan(&mut self, now_ms: u64) {
         let mut found = Vec::new();
         walk(&self.dir, MAX_DEPTH, &mut |path, at, _| {
-            if at.saturating_add(FRESH_MS) >= now_ms {
+            let followed = self.files.contains_key(&path);
+            let quiet = if followed { KEPT_MS } else { FRESH_MS };
+            if at.saturating_add(quiet) >= now_ms {
                 found.push((at, path));
             }
         });

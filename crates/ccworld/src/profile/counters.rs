@@ -138,6 +138,12 @@ impl Counters {
         }
         self.frame_max.fetch_max(total, relaxed);
         self.frame_buckets[bucket(total)].fetch_add(1, relaxed);
+        self.set_context(context);
+    }
+
+    /// Records the workflow as it stands without counting a frame, for a tick that drew none.
+    pub fn set_context(&self, context: Context) {
+        let relaxed = Ordering::Relaxed;
         self.ships.store(context.ships, relaxed);
         self.keeper.store(context.keeper, relaxed);
         self.cols.store(context.cols, relaxed);

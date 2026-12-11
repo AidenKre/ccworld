@@ -1,0 +1,65 @@
+//! Tests that nothing is drawn while the picture is out of sight, that the rest of a tick goes
+//! on, and that the picture is back at once.
+
+use super::*;
+use crate::profile::Counters;
+use std::sync::Arc;
+
+const ID: &str = "hdnw4q7x-0000-4000-8000-000000000001";
+
+#[test]
+fn a_hidden_tab_draws_nothing_until_focus_returns_and_then_at_once() {
+    let r = rig("run-hidden");
+    r.hooks();
+    r.session(61, ID);
+    let counters = Arc::new(Counters::new());
+    let mut app = r.app().with_profile(Arc::clone(&counters));
+    let (mut src, mut term) = (r.sources(), r.term());
+    app.tick(&mut src, &mut term, START).unwrap();
+    app.handle(&Input::FocusLost, &mut term, START);
+    // Unfocused but not known to be hidden: still drawing, and asking.
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    assert_eq!((term.fake.frames.len(), term.fake.visibility_asks), (2, 1));
+    assert_eq!(app.composer.underway(), 1, "the ship is sailing in");
+
+    app.handle(&Input::Visibility { hidden: true }, &mut term, START + 250);
+    r.ev(ID, START + 300, "PermissionRequest");
+    counters.take();
+    for k in 2..16 {
+        app.tick(&mut src, &mut term, START + k * 200).unwrap();
+    }
+    assert_eq!(term.fake.frames.len(), 2, "paused");
+    assert_eq!(term.fake.notes.len(), 1, "notices still go out");
+    let got = counters.take();
+    assert_eq!((got.frames, got.bytes), (0, 0));
+    assert_eq!((got.context.ships, got.context.waiting), (1, 1));
+
+    app.handle(&Input::FocusGained, &mut term, START + 3_100);
+    app.tick(&mut src, &mut term, START + 3_100).unwrap();
+    assert_eq!(term.fake.frames.len(), 3);
+    assert_eq!(app.composer.underway(), 0, "placed, not sailing");
+}
+
+#[test]
+fn the_loop_draws_in_the_same_turn_as_the_answer_that_ends_a_pause() {
+    for back in [Input::FocusGained, Input::Visibility { hidden: false }] {
+        let r = rig("run-hidden-loop");
+        r.session(62, ID);
+        let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+        // The first poll returns at once; each later batch arrives half way through its wait.
+        term.fake.inputs.extend([
+            vec![],
+            vec![Input::FocusLost],
+            vec![Input::Visibility { hidden: true }],
+            vec![],
+            vec![back.clone()],
+        ]);
+        r.run(&mut app, &mut src, &mut term, 3).unwrap();
+        // The second tick, at 200, is paused. The answer arrives at 300 and is drawn then,
+        // not at the tick due at 400.
+        let at: Vec<u64> = term.presented_at.iter().map(|t| t - START).collect();
+        assert_eq!(at, [0, 300], "{back:?}");
+        // Well inside the shortest voyage, so only placing it can have ended the sail in.
+        assert_eq!(app.composer.underway(), 0, "{back:?}");
+    }
+}
