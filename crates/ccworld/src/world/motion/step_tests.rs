@@ -34,6 +34,7 @@ fn longest_step(view: &View) -> i32 {
 #[test]
 fn a_voyage_steps_as_far_in_every_window_size_and_no_further_at_double_zoom() {
     let small = longest_step(&View::new(1));
+    assert!(small > 0);
     // The routes are planned on one lattice in world units, so a bigger window shows more sea
     // round the island and leaves the voyages between the slots as they are.
     assert_eq!(longest_step(&View::sized(204, 60)), small);

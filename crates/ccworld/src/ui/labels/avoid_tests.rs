@@ -282,6 +282,47 @@ fn a_label_slides_past_a_tower_beside_its_hull_and_over_a_box_half_as_wide_it_do
 }
 
 #[test]
+fn a_tower_exactly_at_the_labels_reach_counts_and_one_pixel_past_does_not() {
+    // The reach is the hull's 20 pixels on each side plus the label's seven cells of 2 pixels:
+    // from x 20 the right edge reaches 20 + 20 + 14 = 54, from x 0 the left one reaches -20.
+    let tower = |x0, x1| LabelBox {
+        x0,
+        top: 0,
+        x1,
+        waterline: 80,
+        above: false,
+    };
+    // A wide ship over the label's usual columns, 1 to 7, in every row it tries, rows 18 to 24.
+    // Only when no row is clear does the label slide, and then it takes the first column past
+    // the ship's right edge at x 16, which is column 9.
+    let blocker = LabelBox {
+        x0: -10,
+        top: 68,
+        x1: 16,
+        waterline: 111,
+        above: false,
+    };
+    let label = [seg("sevench")];
+    let at = |t| {
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+        place_labels(&mut g, &[below(0, 80), blocker, t], &label, (2, 4), None)
+    };
+    assert_eq!(at(tower(54, 58)), [Some((9, 21))], "x0 = 54 is in reach");
+    assert_eq!(
+        at(tower(55, 59)),
+        [Some((1, 21))],
+        "x0 = 55 is one pixel past"
+    );
+    // On the left the reach runs back 20 pixels from x 0, to x -20.
+    assert_eq!(at(tower(-24, -20)), [Some((9, 21))], "x1 = -20 is in reach");
+    assert_eq!(
+        at(tower(-25, -21)),
+        [Some((1, 21))],
+        "x1 = -21 is one pixel past"
+    );
+}
+
+#[test]
 fn a_tower_far_from_a_label_does_not_make_it_slide() {
     // The label's usual spot, cells 1 to 7 of row 21, runs into the blocker, a hull half as
     // wide as the ship's own, so it is no tower; sliding right 10 cells would clear it.
