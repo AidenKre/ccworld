@@ -112,6 +112,13 @@ impl Harbour {
         self.layout.set_view(view);
         self.motion.resize(view);
     }
+
+    /// Has the next frame show the harbour as it is: every ship at its slot, none sailing,
+    /// and no effect that began unseen played as new.
+    pub fn settle(&mut self) {
+        self.motion.settle();
+        self.fx.settle();
+    }
 }
 
 /// The ships of one frame.

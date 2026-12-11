@@ -86,6 +86,12 @@ pub enum Input {
     FocusGained,
     /// The terminal window lost focus.
     FocusLost,
+    /// The answer to `Terminal::request_visibility`.
+    Visibility {
+        /// True only when the app's window is known to be behind another tab of its OS window;
+        /// false when it is showing and whenever that cannot be told.
+        hidden: bool,
+    },
     /// The person clicked the notification sent with this id.
     NotificationClicked {
         /// The id given in `Notification::id`.
@@ -174,6 +180,12 @@ pub trait Terminal {
     /// pending call's pids. While `remote_status` is `Some` an answer may never come, so
     /// callers wait with a deadline of their own.
     fn request_focused(&mut self, pids: &[u32]);
+
+    /// Asks whether the app's own window is out of sight behind another tab. Returns at once;
+    /// the answer arrives from a later `poll_input` as `Input::Visibility`. At most one
+    /// question is in flight: a call made while one is pending is dropped. A terminal that
+    /// cannot tell may never answer, which is what the default does.
+    fn request_visibility(&mut self) {}
 
     /// `None` while switching windows works; otherwise plain words, fit to show as a notice,
     /// saying why it does not.
