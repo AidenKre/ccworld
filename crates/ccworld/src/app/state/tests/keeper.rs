@@ -272,7 +272,7 @@ fn finishing_waits_for_the_attempt_under_way() {
 }
 
 #[test]
-fn o_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_selected() {
+fn o_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_way() {
     let dir = TempDir::new("app-keeper-back");
     let (mut app, asked) = recording(&dir);
     let mut term = term();
@@ -292,13 +292,13 @@ fn o_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_sel
     );
     press(&mut app, &mut term, &[Key::Char('l')]);
     assert!(!app.selection.on_lighthouse());
-    assert_eq!(app.selection.get(), Some("b"));
-    // `a` is the ship in the row below `b`: the first `j` only goes back to `b`.
-    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('j')]);
-    assert!(!app.selection.on_lighthouse());
-    assert_eq!(app.selection.get(), Some("b"));
-    press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
+    // `L` and `L` keep the ship the lamp gave.
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('L')]);
+    assert!(!app.selection.on_lighthouse());
+    assert_eq!(app.selection.get(), Some("a"));
+    press(&mut app, &mut term, &[Key::Char('L'), Key::Char('j')]);
+    assert_eq!(app.selection.get(), Some("c"));
     assert_eq!(asked.borrow().calls.len(), 0);
 }
 

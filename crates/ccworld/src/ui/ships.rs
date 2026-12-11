@@ -31,7 +31,7 @@ pub struct Placed {
     pub draw: ShipDraw,
     /// Whether its label sits above the hull.
     pub label_above: bool,
-    /// World x of the slot it holds and the y of its row, where it is or is sailing to.
+    /// World x and y of the slot it holds, where it is or is sailing to.
     pub berth: (Fx, Fx),
 }
 
@@ -178,7 +178,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     ),
                 },
                 label_above: slot.label_above,
-                berth: (slot.x, slot.row),
+                berth: (slot.x, slot.y),
             })
         })
         .collect();

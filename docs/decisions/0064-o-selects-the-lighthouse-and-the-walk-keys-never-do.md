@@ -3,6 +3,8 @@
 Date: 2026-12-09
 Status: accepted
 Superseded in part by 0086: `L` selects the lighthouse and `o` does nothing; the walk keys still never do.
+Superseded in part by 0095: the grid, its goal column and its going round are gone; the walk keys still never end on the lighthouse.
+Superseded in part by 0095: a walk key from the lighthouse goes to the ship that way, not back to the ship that was selected.
 
 ## Context
 

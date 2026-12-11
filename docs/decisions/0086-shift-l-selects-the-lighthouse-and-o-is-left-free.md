@@ -2,6 +2,7 @@
 
 Date: 2026-12-10
 Status: accepted
+Superseded in part by 0095: a walk key from the lighthouse goes to the ship that way, not back to the ship that was selected.
 
 ## Context
 
