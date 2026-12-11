@@ -6,7 +6,7 @@ use crate::testutil::TempDir;
 use crate::tokens::{
     Counts, Cursor, Label, Position, Reply, SessionHistory, StreamState, Tally, count,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::thread;
@@ -87,7 +87,7 @@ fn sample() -> (History, Ledger) {
             session: "s1".into(),
             started: [crate::tokens::Starter::Task, crate::tokens::Starter::User],
         },
-        ids: BTreeSet::from([0, 1, u64::MAX]),
+        ids: [0, 1, u64::MAX].into_iter().collect(),
         last_counted: None,
     };
     let side = Cursor {

@@ -346,7 +346,7 @@ fn write_cursor(c: &Cursor, out: &mut impl Write) -> io::Result<()> {
     // The object is left open: the ids and starters are members of it too.
     write!(out, "{},\"ids\":[", head.strip_suffix('}').unwrap_or(&head))?;
     let mut between = "";
-    for id in &c.ids {
+    for id in c.ids.iter() {
         write!(out, "{between}\"{id:016x}\"")?;
         between = ",";
     }

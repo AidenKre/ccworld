@@ -5,7 +5,7 @@
 //!
 //! Must not know: how transcripts are found or read, the file format, pixels.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub use crate::claude::transcript::marks::Starter;
@@ -13,6 +13,9 @@ pub use crate::claude::transcript::usage::{Compaction, Counts, Reply, StreamStat
 
 mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
+mod ids;
+pub use ids::IdSet;
+use ids::Known;
 pub mod ingest;
 pub mod range;
 pub mod spend;
@@ -321,7 +324,7 @@ pub struct Cursor {
     /// Where reading has got to.
     pub at: Position,
     /// [`id_hash`] of every reply read from the file, counted here or elsewhere.
-    pub ids: BTreeSet<u64>,
+    pub ids: IdSet,
     /// The reply last read from this file, if it was counted: a top-up counts only after it.
     /// Not saved: a reader resumed part way has forgotten every reply, so the first thing it
     /// gives is never a top-up.
@@ -333,18 +336,15 @@ pub struct Cursor {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
     cursors: BTreeMap<PathBuf, Cursor>,
-    /// How many cursors hold each id, so a lookup does not visit every cursor.
-    refs: HashMap<u64, u32>,
+    /// The ids of every cursor, so a lookup does not visit every one.
+    known: Known,
 }
 
 impl Ledger {
     /// A ledger of `cursors`, as loaded.
     pub fn from_cursors(cursors: BTreeMap<PathBuf, Cursor>) -> Ledger {
-        let mut refs = HashMap::new();
-        for id in cursors.values().flat_map(|cursor| &cursor.ids) {
-            *refs.entry(*id).or_insert(0) += 1;
-        }
-        Ledger { cursors, refs }
+        let known = known_in(&cursors);
+        Ledger { cursors, known }
     }
 
     /// Every cursor, by file.
@@ -359,7 +359,7 @@ impl Ledger {
 
     /// Some file listed has shown the reply.
     pub fn seen(&self, id_hash: u64) -> bool {
-        self.refs.contains_key(&id_hash)
+        self.known.holds(id_hash)
     }
 
     /// Whether `reply`, just read from `file`, is to be counted. It is noted as held by
@@ -374,7 +374,7 @@ impl Ledger {
         let cursor = self.cursor(file);
         cursor.last_counted = new.then_some(id);
         if cursor.ids.insert(id) {
-            *self.refs.entry(id).or_insert(0) += 1;
+            self.known.insert(id);
         }
         new
     }
@@ -392,7 +392,7 @@ impl Ledger {
         let id = id_hash(key);
         let new = !self.seen(id);
         if self.cursor(file).ids.insert(id) {
-            *self.refs.entry(id).or_insert(0) += 1;
+            self.known.insert(id);
         }
         new
     }
@@ -401,30 +401,23 @@ impl Ledger {
     /// every transcript that exists: a file left out of a failed or partial scan loses its
     /// ids, and its replies are counted again when it is next read.
     pub fn forget_missing(&mut self, present: &BTreeSet<PathBuf>) {
-        let gone: Vec<PathBuf> = self
-            .cursors
-            .keys()
-            .filter(|file| !present.contains(*file))
-            .cloned()
-            .collect();
-        for file in gone {
-            let Some(cursor) = self.cursors.remove(&file) else {
-                continue;
-            };
-            for id in cursor.ids {
-                if let Some(n) = self.refs.get_mut(&id) {
-                    *n -= 1;
-                    if *n == 0 {
-                        self.refs.remove(&id);
-                    }
-                }
-            }
+        let before = self.cursors.len();
+        self.cursors.retain(|file, _| present.contains(file));
+        if self.cursors.len() != before {
+            // Built again rather than counted down: files go rarely, and a count of the files
+            // holding each id would cost more memory than the ids. The old one goes first.
+            self.known = Known::default();
+            self.known = known_in(&self.cursors);
         }
     }
 
     fn cursor(&mut self, file: &Path) -> &mut Cursor {
         self.cursors.entry(file.to_path_buf()).or_default()
     }
+}
+
+fn known_in(cursors: &BTreeMap<PathBuf, Cursor>) -> Known {
+    cursors.values().flat_map(|c| c.ids.iter()).collect()
 }
 
 /// Counts `reply`, read from `file`, into `session` if [`Ledger::admit`] says so; whether it
