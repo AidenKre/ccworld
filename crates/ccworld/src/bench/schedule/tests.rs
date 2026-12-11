@@ -109,6 +109,17 @@ fn the_budgets_are_judged_on_periods_and_a_second_is_only_recorded() {
 }
 
 #[test]
+fn a_periods_share_is_rounded_up_from_the_sum_of_its_cells() {
+    // 435,300 cells in 200 periods: 2,176.5 a period, 10.002% of 272 x 80.
+    let mut samples = vec![(0, 2_176, 0); 100];
+    samples.extend([(0, 2_177, 0); 100]);
+    let figures = Cost::of(Schedule::Fps5, &samples).figures("w", 21_760);
+    let share = |key| figures.iter().find(|f| f.key == key).unwrap().value;
+    assert_eq!(share("changed_cells"), 1_001);
+    assert_eq!(share("cells_per_second"), 5_002);
+}
+
+#[test]
 fn the_period_and_second_lines_carry_their_numbers() {
     let cost = Cost::of(Schedule::Fps10, &[(7, 100, 1_000), (5, 23, 500)]);
     let mut out = Vec::new();

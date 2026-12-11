@@ -35,6 +35,11 @@ fn a_size_measures_its_frames_and_its_scene() {
     assert!(r.scene_us > 0 && r.rss_kb > 0);
     assert!(r.bytes.mean > 0 && r.changed_cells.mean > 0 && r.frame_us.max > 0);
     assert!(r.changed_cells.max <= 136 * 40);
+    // Rounded from the sum, so at or just above the share of the rounded-down mean.
+    let floored = (r.changed_cells.mean * 10_000).div_ceil(136 * 40);
+    let figures = r.figures();
+    let share = figures.iter().find(|f| f.key == "changed_cells").unwrap();
+    assert!((floored..=floored + 2).contains(&share.value));
 }
 
 #[test]

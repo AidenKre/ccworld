@@ -84,6 +84,12 @@ pub struct Cost {
     pub second_bytes: u64,
     /// Frames a second.
     pub fps: u64,
+    /// Cells written by all the frames.
+    pub cells: u64,
+    /// Periods the frames fill, a last short one included.
+    pub periods: u64,
+    /// Frames measured.
+    pub frames: u64,
 }
 
 impl Cost {
@@ -104,7 +110,20 @@ impl Cost {
             second_cells: a_second(total.1),
             second_bytes: a_second(total.2),
             fps: schedule.fps(),
+            cells: total.1,
+            periods: periods.len() as u64,
+            frames: samples.len() as u64,
         }
+    }
+
+    /// The mean share of a window of `window` cells changed per period.
+    fn period_share(&self, window: u64) -> u64 {
+        figure::share_x100(self.cells, self.periods, window)
+    }
+
+    /// The share of a window of `window` cells changed per second of the time covered.
+    fn second_share(&self, window: u64) -> u64 {
+        figure::share_x100(self.cells * self.fps, self.frames, window)
     }
 
     /// The figures of `scenario` in a window of `window` cells. The budgets stated per frame
@@ -115,9 +134,9 @@ impl Cost {
             p99: self.frame_p99_us,
             ..self.period_us
         };
-        let mut figures =
-            figure::steady(scenario, window, us, self.period_cells, self.period_bytes);
-        let share = figure::share_x100(self.second_cells, window);
+        let share = self.period_share(window);
+        let mut figures = figure::steady(scenario, share, us, self.period_cells, self.period_bytes);
+        let share = self.second_share(window);
         for (key, value, unit) in [
             ("bytes_per_second", self.second_bytes, Unit::Bytes),
             ("cells_per_second", share, Unit::PctX100),
@@ -131,7 +150,7 @@ impl Cost {
 
     /// Writes the line of the periods and the line of the seconds of `scenario`.
     pub fn write(&self, scenario: &str, window: u64, out: &mut dyn Write) -> io::Result<()> {
-        let period = figure::share_x100(self.period_cells.mean, window);
+        let period = self.period_share(window);
         writeln!(
             out,
             "period · {scenario} · bytes {}/{}/{} · changed cells {} ({}.{:02}%) · work µs {} · single frame µs p99 {}",
@@ -144,7 +163,7 @@ impl Cost {
             self.period_us.mean,
             self.frame_p99_us,
         )?;
-        let second = figure::share_x100(self.second_cells, window);
+        let second = self.second_share(window);
         writeln!(
             out,
             "second · {scenario} · bytes {} · changed cells {}.{:02}% · work µs {} · frames {}",
