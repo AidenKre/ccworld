@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::{Ctx, fail, profile_cmd, say, temp_dir};
 use crate::bench::figure::{
-    Figure, MEASUREMENTS, SECTIONS, Section, keep_smallest_times, write_verdicts,
+    Figure, MEASUREMENTS, Plan, SECTIONS, Section, keep_smallest_times, write_verdicts,
 };
 use crate::bench::live::{LiveSpec, paths_of, run_live};
 use crate::profile::MAX_FILE_BYTES;
@@ -25,8 +25,8 @@ type Live = fn(&mut Ctx, u32, bool) -> Result<Vec<Figure>, String>;
 /// What the command line asked for.
 #[derive(Clone, Copy)]
 pub(super) struct Asked {
-    /// Frames each section records.
-    pub frames: u32,
+    /// What each section measures.
+    pub plan: Plan,
     /// Seconds of live measurement, if requested.
     pub live_secs: Option<u32>,
     /// Judge the figures against the budgets.
@@ -49,7 +49,7 @@ fn bench_with(ctx: &mut Ctx, asked: Asked, sections: &[Section], live: Live) -> 
 /// Runs everything once, printing; with `--check` runs it again, silently, and writes the
 /// verdicts. True when one says `over`.
 fn measure(ctx: &mut Ctx, asked: Asked, sections: &[Section], live: Live) -> Result<bool, String> {
-    let mut figures = run_sections(sections, asked.frames, ctx.stdout)?;
+    let mut figures = run_sections(sections, asked.plan, ctx.stdout)?;
     if let Some(secs) = asked.live_secs {
         figures.extend(live(ctx, secs, true)?);
     }
@@ -57,7 +57,7 @@ fn measure(ctx: &mut Ctx, asked: Asked, sections: &[Section], live: Live) -> Res
         return Ok(false);
     }
     for _ in 1..MEASUREMENTS {
-        let mut again = run_sections(sections, asked.frames, &mut io::sink())?;
+        let mut again = run_sections(sections, asked.plan, &mut io::sink())?;
         if asked.live_secs.is_some() {
             again.extend(live(ctx, AGAIN_SECS, false)?);
         }
@@ -74,12 +74,12 @@ fn failed(e: &io::Error) -> String {
 /// The figures of every section, each printing to `out`.
 fn run_sections(
     sections: &[Section],
-    frames: u32,
+    plan: Plan,
     out: &mut dyn Write,
 ) -> Result<Vec<Figure>, String> {
     let mut figures = Vec::new();
     for section in sections {
-        figures.extend(section(frames, out).map_err(|e| failed(&e))?);
+        figures.extend(section(plan, out).map_err(|e| failed(&e))?);
     }
     Ok(figures)
 }

@@ -177,6 +177,12 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
         assert!(line.contains(label), "{label} missing from {line}");
     }
     assert_eq!(report.frames, 5);
+    let second = report.second_bytes;
+    assert!(line.contains(&format!(
+        "bytes per second {}/{}",
+        second.mean, second.worst
+    )));
+    assert!(second.mean > 0 && second.worst >= report.bytes.max);
     assert!(report.bytes.max > 0);
     assert!(line.contains(&format!("frames {}", report.frames)));
     let figures: Vec<_> = report
@@ -198,6 +204,8 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
             ("bytes_p99", report.bytes.p99, None),
             ("bytes_max", report.bytes.max, None),
             ("late_ticks", report.ticks_late, None),
+            ("bytes_per_second", report.second_bytes.mean, None),
+            ("bytes_worst_second", report.second_bytes.worst, None),
         ]
     );
     assert!(
@@ -212,4 +220,20 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
 fn the_bench_terminal_never_reports_a_signal_so_the_run_lasts_its_frames() {
     let t = NullTerminal::new(6, 3);
     assert_eq!(t.signalled(), None);
+}
+
+#[test]
+fn bytes_per_second_are_the_mean_over_the_time_covered_and_the_worst_second() {
+    // 1.4 s covered: the last frame at 1.2 s stands for one tick.
+    let got = per_second(&[0, 200, 999, 1_000, 1_200], &[100, 200, 300, 900, 500]);
+    assert_eq!(
+        got,
+        PerSecond {
+            mean: 2_000 * 1000 / 1_400,
+            worst: 1_400
+        }
+    );
+    let early = per_second(&[0, 999, 1_000], &[500, 600, 700]);
+    assert_eq!(early.worst, 1_100);
+    assert_eq!(per_second(&[], &[]), PerSecond::default());
 }

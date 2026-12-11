@@ -7,6 +7,7 @@ use std::io::{self, Write};
 
 use super::Stats;
 use super::budget::{self, ALL, Budget};
+use super::schedule::Schedule;
 
 /// What a figure is counted in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,11 +84,16 @@ impl Figure {
     }
 }
 
+/// `cells` of a window of `window` cells in hundredths of a percent, rounded up: a share
+/// rounded down would let a little over "at most" pass.
+pub fn share_x100(cells: u64, window: u64) -> u64 {
+    (cells * 10_000).div_ceil(window)
+}
+
 /// The figures of a line of steady-state frames in a window of `window` cells: the means and
 /// the p99 the budgets are stated for, and the rest of what the line prints.
 pub fn steady(scenario: &str, window: u64, us: Stats, cells: Stats, bytes: Stats) -> Vec<Figure> {
-    // Rounded up: a share rounded down would let a little over "at most" pass.
-    let share = (cells.mean * 10_000).div_ceil(window);
+    let share = share_x100(cells.mean, window);
     vec![
         Figure::judged(&budget::FRAME_MEAN, scenario, us.mean),
         Figure::judged(&budget::FRAME_P99, scenario, us.p99),
@@ -115,8 +121,17 @@ pub fn startup(scenario: &str, us: Stats, cells: Stats, bytes: Stats) -> Vec<Fig
     .to_vec()
 }
 
-/// A part of the bench: given the number of frames, prints its report and returns its figures.
-pub type Section = fn(u32, &mut dyn Write) -> io::Result<Vec<Figure>>;
+/// What every section is told to measure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// Ticks recorded: as many frames at 5 a second, twice as many at 10.
+    pub frames: u32,
+    /// How often frames are painted.
+    pub schedule: Schedule,
+}
+
+/// A part of the bench: measures as planned, prints its report and returns its figures.
+pub type Section = fn(Plan, &mut dyn Write) -> io::Result<Vec<Figure>>;
 
 /// Every section, in the order printed. A new measurement adds its module and one line here.
 pub const SECTIONS: &[Section] = &[super::frame_section];

@@ -112,12 +112,13 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Tokens(window) => tokens_cmd::token_totals(ctx, window),
         Command::Bench {
             frames,
+            schedule,
             live_secs,
             check,
         } => bench_cmd::bench(
             ctx,
             bench_cmd::Asked {
-                frames,
+                plan: crate::bench::figure::Plan { frames, schedule },
                 live_secs,
                 check,
             },
