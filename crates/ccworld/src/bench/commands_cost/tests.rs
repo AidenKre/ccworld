@@ -1,4 +1,5 @@
-//! Tests for the cost of the commands, over a made-up runner. The one real child is `true`.
+//! Tests for the cost of the commands, over a made-up runner. The real children are `sh`
+//! scripts that check their input, and `false`.
 
 use std::path::PathBuf;
 
@@ -60,8 +61,14 @@ fn a_payload_is_json_of_the_size_asked() {
 #[test]
 fn a_child_that_cannot_start_or_fails_is_an_error() {
     let dir = TempDir::new("cost-child");
-    let mut ok = child(Path::new("/usr/bin/true"), dir.path());
-    assert!(ok("hook", b"{}").unwrap() > Duration::ZERO);
+    let script = dir.path().join("reads-input.sh");
+    std::fs::write(&script, "read -r line\n[ \"$line\" = '{}' ]\n").unwrap();
+    let script = script.to_str().unwrap();
+    // `true` can exit before its input is written (a broken pipe), so the success case
+    // needs a child that reads its input. The script exits 0 only if the input arrived.
+    let sh = Path::new("/bin/sh");
+    assert!(crate::sys::time_run(sh, script, dir.path(), b"{}").unwrap() > Duration::ZERO);
+    assert!(crate::sys::time_run(sh, script, dir.path(), b"[]").is_err());
     let mut fails = child(Path::new("/usr/bin/false"), dir.path());
     assert!(fails("hook", b"").is_err());
     let missing = PathBuf::from("/nonexistent/ccworld");
