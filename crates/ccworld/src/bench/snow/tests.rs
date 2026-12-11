@@ -107,3 +107,20 @@ fn a_scenario_is_painted_with_the_snow_it_names() {
     let medium = cells("136x40/basic/open/medium/10fps");
     assert!(medium > off + 100, "{off} {medium}");
 }
+
+#[test]
+fn light_and_medium_snow_in_the_busy_harbour_keep_changed_cells_within_the_snow_budget() {
+    // The bench's default run: 100 recorded ticks at 10 frames a second, the full fleet over
+    // frozen sea, the harbour the snow is judged in.
+    for snow in ["light", "medium"] {
+        let name = format!("136x40/full/frozen/{snow}/10fps");
+        let figures = scenario::run(scenario::find(&name).unwrap(), 100, &mut Vec::new()).unwrap();
+        let cells = figures.iter().find(|f| f.key == "changed_cells").unwrap();
+        assert_eq!(cells.budget, Some(CHANGED_CELLS_SNOW.key), "{name}");
+        assert!(
+            cells.value > 0 && CHANGED_CELLS_SNOW.holds(cells.value),
+            "{name} {}",
+            cells.value
+        );
+    }
+}
