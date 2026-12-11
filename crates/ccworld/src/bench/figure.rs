@@ -152,6 +152,10 @@ pub type Section = fn(Plan, &mut dyn Write) -> io::Result<Vec<Figure>>;
 /// Every section, in the order printed. A new measurement adds its module and one line here.
 pub const SECTIONS: &[Section] = &[super::frame_section];
 
+/// The sections printed after [`SECTIONS`] by every run but a plain `bench --live`, whose
+/// process CPU is measured around the command and must not hold them.
+pub const OUTSIDE_LIVE: &[Section] = &[super::parts::section];
+
 /// How many times `--check` measures; a time is judged by the smallest.
 pub const MEASUREMENTS: u32 = 3;
 

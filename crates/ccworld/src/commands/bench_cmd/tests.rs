@@ -35,6 +35,7 @@ fn run(check: bool, live_secs: Option<u32>, sections: &[Section]) -> (u8, String
     };
     let with = With {
         sections,
+        outside_live: &[],
         row: NO_ROW,
         live: FAKE_LIVE,
     };
@@ -204,6 +205,7 @@ fn quick(check: bool, json: bool, live_secs: Option<u32>) -> (u8, String, String
     };
     let with = With {
         sections: &[broken],
+        outside_live: &[],
         row: NAMED_ROW,
         live: FAKE_LIVE,
     };
@@ -264,7 +266,8 @@ fn the_quick_bench_prints_json_with_the_figures_of_its_five_scenarios() {
     };
     let with = With {
         sections: SECTIONS,
-        row: scenario::run,
+        outside_live: &[],
+        row: crate::bench::scenario::run,
         live: FAKE_LIVE,
     };
     let (code, out, err) = run_with(asked, with);
@@ -301,6 +304,7 @@ fn the_matrix_is_taken_only_when_judged_read_or_chosen() {
         };
         let with = With {
             sections: &[],
+            outside_live: &[],
             row: NAMED_ROW,
             live: FAKE_LIVE,
         };
@@ -312,5 +316,39 @@ fn the_matrix_is_taken_only_when_judged_read_or_chosen() {
             lines_starting(&out, "row").len()
         };
         assert_eq!(taken, rows, "{check} {json} {matrix:?}");
+    }
+}
+
+#[test]
+fn only_a_plain_live_bench_leaves_out_the_sections_outside_it() {
+    const OUTSIDE: Section = |_, out| {
+        writeln!(out, "outside")?;
+        Ok(Vec::new())
+    };
+    for (live_secs, check, taken) in [
+        (None, false, true),
+        (Some(60), false, false),
+        (Some(60), true, true),
+    ] {
+        let asked = Asked {
+            plan: Plan {
+                frames: 7,
+                schedule: Schedule::Fps10,
+            },
+            live_secs,
+            check,
+            matrix: Matrix::Standard,
+            json: false,
+        };
+        let with = With {
+            sections: &[fine],
+            outside_live: &[OUTSIDE],
+            row: NO_ROW,
+            live: FAKE_LIVE,
+        };
+        let (_, out, _) = run_with(asked, with);
+        assert!(out.starts_with("report of 7\n"), "{out}");
+        let outside = !lines_starting(&out, "outside").is_empty();
+        assert_eq!(outside, taken, "{live_secs:?} {check}");
     }
 }
