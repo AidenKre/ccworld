@@ -20,7 +20,7 @@ use super::{COLS, ROWS, Stats, budget, jobs, stats};
 use crate::app::marks::{Marks, Times};
 use crate::app::run::{TICK_MS, run};
 use crate::app::slow::Slow;
-use crate::app::sources::{Probe, Sources};
+use crate::app::sources::Sources;
 use crate::app::state::{App, AppParts};
 use crate::clock::now_ms;
 use crate::model::fleet::Fleet;
@@ -28,11 +28,11 @@ use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
-use crate::procs::probe_starts;
 use crate::profile::{Counters, Reader};
 use crate::tokens::worker::Worker;
 
 mod chores;
+mod probe;
 mod state;
 
 use chores::{Chores, micros};
@@ -309,26 +309,6 @@ pub fn app_of(paths: &Paths, started: u64) -> App {
     })
 }
 
-/// The liveness probe of a live run: every synthetic pid is alive and started in `start_s`.
-/// The system is asked all the same, for what asking costs and as often as it is asked on this
-/// machine. Where asking starts a `ps`, the time it took is added to `children_us`: its CPU
-/// time is not the process's, and cannot be more than that time.
-fn probe_of(
-    proc_exists: bool,
-    ps: Option<PathBuf>,
-    start_s: u64,
-    children_us: Arc<AtomicU64>,
-) -> Probe {
-    Box::new(move |pids, now_s| {
-        let from = Instant::now();
-        drop(probe_starts(pids, now_s, proc_exists, ps.as_deref()));
-        if !proc_exists {
-            children_us.fetch_add(micros(from.elapsed()), Ordering::Relaxed);
-        }
-        Some(pids.iter().map(|&p| (p, start_s)).collect())
-    })
-}
-
 /// Runs the real app for `spec.secs` seconds on the real clock over the state `build_state`
 /// writes under `root` (which must not be a real home), and writes one report line to `out`.
 /// With `profile` the frame loop records each frame there, for a profiler the caller runs.
@@ -356,13 +336,16 @@ pub fn run_live(
     };
     let proc_exists = host.proc_exists;
     let children_us = Arc::new(AtomicU64::new(0));
-    let probe = probe_of(
+    let (probe, aside) = probe::probes(
         proc_exists,
         host.ps,
         start_second(started),
         Arc::clone(&children_us),
     );
     let mut sources = Sources::new(paths.clone(), probe, proc_exists, Slow::new(paths, uid));
+    if let Some(ask) = aside {
+        sources.ask_aside(ask);
+    }
     let born = Instant::now();
     let marks = Marks::new(Box::new(move || micros(born.elapsed())));
     app.mark_jobs(marks.clone());

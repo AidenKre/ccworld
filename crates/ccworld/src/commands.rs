@@ -14,7 +14,7 @@ use ccworld_term::{OpenArgs, Terminal, find_program};
 
 use crate::app::run::run;
 use crate::app::slow::Slow;
-use crate::app::sources::{Probe, Sources};
+use crate::app::sources::{Ask, Probe, Sources};
 use crate::claude::settings::valid_exe;
 use crate::claude::settings_gen::rules::rule_file;
 use crate::claude::settings_gen::run_record::{prepare, quit};
@@ -23,7 +23,7 @@ use crate::clock::system_date;
 use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::paths::Paths;
-use crate::procs::probe_starts;
+use crate::procs::{ask_starts, probe_starts};
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
 use crate::sys::ensure_private_dir;
@@ -277,8 +277,13 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     // Started after the keeper's files are written: syncing them can take longer than the
     // deadline `ps` has, and the first frame is not to be behind them while it runs.
     let ps = program(&ctx.env, "ps");
+    if let Some(ask) = liveness_aside(proc_exists, ps.clone()) {
+        sources.ask_aside(ask);
+    }
     let marking = mark_running(&state_dir, saved_in, proc_exists, ps, started);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
+    // A `ps` still unanswered ends with them; a signal passed on below runs no destructor.
+    drop(sources);
     let signalled = term.signalled();
     // The terminal goes back to the person before anything is written to standard error. The
     // signal handlers stay registered, so a second signal still ends the process.
@@ -314,6 +319,17 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
 fn liveness(ctx: &Ctx) -> Probe {
     let (proc_exists, ps) = (ctx.proc_exists, program(&ctx.env, "ps"));
     Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()))
+}
+
+/// How the fleet's periodic probes are started without a tick waiting for `ps`; `None` where
+/// `/proc` answers at once.
+fn liveness_aside(proc_exists: bool, ps: Option<PathBuf>) -> Option<Ask> {
+    (!proc_exists).then(|| -> Ask {
+        Box::new(move |pids, now_s| {
+            let mut asking = ask_starts(pids, now_s, ps.as_deref());
+            Box::new(move || asking.answer())
+        })
+    })
 }
 
 /// Prints the live sessions and their state as one line of JSON.

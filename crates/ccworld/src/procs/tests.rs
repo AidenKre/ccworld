@@ -1,5 +1,5 @@
 use super::*;
-use crate::testutil::TempDir;
+use crate::testutil::{TempDir, answered};
 
 #[test]
 fn etime_forms() {
@@ -155,4 +155,41 @@ fn proc_read_caps_are_inclusive() {
         let got = probe_proc(dir.path(), &[42]);
         assert_eq!(got.map_or(0, |m| m.len()), found, "pid +{extra}");
     }
+}
+
+#[test]
+fn a_ps_asked_aside_is_not_waited_for_and_answers_as_the_probe_does() {
+    let dir = TempDir::new("ask");
+    // It answers only once the test lets it, so an early answer would have waited.
+    let go = dir.path().join("go");
+    let body = format!(
+        "while [ ! -e '{}' ]; do sleep 0.01; done\necho '42 00:05'",
+        go.display()
+    );
+    let ps = dir.script("ps", &body);
+    let mut asking = ask_starts(&[42], 100, Some(&ps));
+    assert_eq!(asking.answer(), None);
+    assert_eq!(asking.ran(), Duration::ZERO);
+    dir.write("go", "");
+    let answer = answered(|| asking.answer());
+    assert_eq!(answer, Some(BTreeMap::from([(42, 95)])));
+    assert!(asking.ran() > Duration::ZERO);
+}
+
+#[test]
+fn a_ps_that_never_ends_says_nothing_once_its_deadline_passes() {
+    let dir = TempDir::new("ask-hang");
+    let ps = dir.script("ps", "exec sleep 30");
+    let mut asking = ask_starts(&[42], 100, Some(&ps));
+    assert_eq!(answered(|| asking.answer()), None);
+}
+
+#[test]
+fn asking_without_a_ps_or_about_nobody_answers_at_once() {
+    let missing = Path::new("/no/such/ps");
+    assert_eq!(ask_starts(&[42], 100, None).answer(), Some(None));
+    assert_eq!(ask_starts(&[42], 100, Some(missing)).answer(), Some(None));
+    let mut nobody = ask_starts(&[], 100, Some(missing));
+    assert_eq!(nobody.answer(), Some(Some(BTreeMap::new())));
+    assert_eq!(nobody.ran(), Duration::ZERO);
 }

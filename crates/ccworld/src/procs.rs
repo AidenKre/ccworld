@@ -145,16 +145,70 @@ fn probe_proc(root: &Path, pids: &[u32]) -> Option<BTreeMap<u32, u64>> {
     )
 }
 
+/// The arguments that ask `ps` once about all of `pids`.
+fn ps_args(list: &str) -> [&str; 4] {
+    ["-o", "pid=,etime=", "-p", list]
+}
+
+/// `pids` as `ps -p` takes them.
+fn pid_list(pids: &[u32]) -> String {
+    let list: Vec<String> = pids.iter().map(u32::to_string).collect();
+    list.join(",")
+}
+
 /// [`probe_starts`] asking `ps` once about all of `pids`.
 fn probe_ps(ps: &Path, pids: &[u32], now_s: u64) -> Option<BTreeMap<u32, u64>> {
-    let list: Vec<String> = pids.iter().map(u32::to_string).collect();
-    let list = list.join(",");
+    let list = pid_list(pids);
     // The exit status is not read: measured on macOS, `ps` exits 0 while any pid exists and
     // 1, printing nothing, when none does, and that empty answer means none is alive.
-    let args = ["-o", "pid=,etime=", "-p", &list];
-    sys::run_with_deadline(&ps.to_string_lossy(), &args, None, PS_DEADLINE)
+    sys::run_with_deadline(&ps.to_string_lossy(), &ps_args(&list), None, PS_DEADLINE)
         .ok()
         .map(|out| parse_ps_starts(&String::from_utf8_lossy(&out.stdout), now_s))
+}
+
+/// A [`probe_starts`] by `ps` that was started and has not been waited for. Dropping it ends
+/// the `ps`.
+pub struct Asking {
+    /// The `ps`; `None` when there was none to wait for.
+    ps: Option<sys::Started>,
+    /// The answer when there is no `ps`.
+    known: Option<BTreeMap<u32, u64>>,
+    /// The time the question was asked, in seconds since the epoch.
+    now_s: u64,
+}
+
+/// Starts finding what [`probe_starts`] finds where there is no `/proc`, and returns at once.
+#[must_use]
+pub fn ask_starts(pids: &[u32], now_s: u64, ps: Option<&Path>) -> Asking {
+    let started = ps.filter(|_| !pids.is_empty()).and_then(|ps| {
+        let list = pid_list(pids);
+        sys::start(&ps.to_string_lossy(), &ps_args(&list), None, PS_DEADLINE).ok()
+    });
+    Asking {
+        ps: started,
+        known: pids.is_empty().then(BTreeMap::new),
+        now_s,
+    }
+}
+
+impl Asking {
+    /// `None` while `ps` still runs, then what [`probe_starts`] would have returned. Never
+    /// waits.
+    pub fn answer(&mut self) -> Option<Option<BTreeMap<u32, u64>>> {
+        let Some(ps) = self.ps.as_mut() else {
+            return Some(self.known.clone());
+        };
+        let out = ps.try_finish()?;
+        Some(
+            out.ok()
+                .map(|out| parse_ps_starts(&String::from_utf8_lossy(&out.stdout), self.now_s)),
+        )
+    }
+
+    /// How long the `ps` that answered ran; zero when there was none.
+    pub fn ran(&self) -> Duration {
+        self.ps.as_ref().map_or(Duration::ZERO, sys::Started::ran)
+    }
 }
 
 #[cfg(test)]
