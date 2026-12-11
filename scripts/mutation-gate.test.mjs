@@ -467,3 +467,45 @@ test('cargo-mutants builds with line tables only, even where the environment ask
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
   assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_DEV_DEBUG=')), ['CARGO_PROFILE_DEV_DEBUG=line-tables-only']);
 });
+
+// Runs the gate on `files` with a stand-in cargo; returns its arguments and the ordering it wrote.
+const orderOf = (files) => {
+  const dir = repo();
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const bin = mkdtempSync(join(tmpdir(), 'order-cargo-'));
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${bin}/args"\n`, { mode: 0o755 });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  const config = join(dir, 'target/mutants-nextest.toml');
+  return { args: readFileSync(join(bin, 'args'), 'utf8'), config: existsSync(config) ? readFileSync(config, 'utf8') : null };
+};
+
+test('nextest runs the tests of the changed modules first, then those of their top modules', () => {
+  const { args, config } = orderOf({
+    'crates/a/src/world/snow/wind.rs': 'fn f() {}\n',
+    'crates/a/src/world/mod.rs': 'fn f() {}\n',
+    'crates/b/src/ui.rs': 'fn f() {}\n',
+    'crates/a/src/main.rs': 'fn f() {}\n',
+    'crates/a/tests/it.rs': 'fn f() {}\n',
+  });
+  assert.equal(
+    config,
+    "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world|world::snow::wind)::/)'\npriority = 100\n" +
+      "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world)::/)'\npriority = 50\n",
+  );
+  assert.match(args, /--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
+});
+
+test('a change outside any module, or tests under cargo test, leaves the order alone', () => {
+  for (const files of [
+    { 'crates/a/src/lib.rs': 'fn f() {}\n', 'crates/a/tests/it.rs': 'fn f() {}\n' },
+    { 'crates/a/src/world.rs': '/// ```\n/// 1;\n/// ```\nfn f() {}\n' },
+  ]) {
+    const { args, config } = orderOf(files);
+    assert.equal(config, null);
+    assert.doesNotMatch(args, /tool-config-file/);
+  }
+});
