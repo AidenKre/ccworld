@@ -74,11 +74,14 @@ impl Known {
 
 impl<'a> FromIterator<&'a u64> for Known {
     fn from_iter<T: IntoIterator<Item = &'a u64>>(ids: T) -> Known {
-        let mut known = Known::default();
-        for id in ids {
-            known.insert(*id);
+        // Sorted once a part, not inserted one by one: a load builds this from every id, in
+        // the keeper's hook too, which has little time.
+        let mut parts: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+        for &id in ids {
+            parts.entry(part(id)).or_default().push(id);
         }
-        known
+        let parts = parts.into_iter();
+        Known(parts.map(|(k, v)| (k, v.into_iter().collect())).collect())
     }
 }
 
