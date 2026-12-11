@@ -197,6 +197,8 @@ pub struct Motion {
     /// Whether the next `advance` snaps the ships again, after it has set their slots: a view
     /// that changed may have moved the slots too.
     resnap: bool,
+    /// Whether the next `advance` snaps every ship, new ones included.
+    settle: bool,
     /// Whether an `advance` has had a ship: the ships of the first such call sail in within
     /// `STARTUP_SAIL_MAX_MS`.
     started: bool,
@@ -211,6 +213,7 @@ impl Default for Motion {
             grid: None,
             poses: BTreeMap::new(),
             resnap: false,
+            settle: false,
             started: false,
         }
     }
@@ -235,6 +238,12 @@ impl Motion {
         self.grid = None;
         self.resnap = true;
         snap(&mut self.poses);
+    }
+
+    /// Has the next `advance` put every ship, one new to it included, straight at its slot and
+    /// forget the ghosts: for a picture drawn again after nobody could see it.
+    pub fn settle(&mut self) {
+        self.settle = true;
     }
 
     /// Moves each of `draws` from its slot (the target) to where the ship is at `t_ms`, and
@@ -278,6 +287,9 @@ impl Motion {
         for d in fresh {
             self.poses
                 .insert(d.key, Pose::sail_in(d, t_ms, sail_in_ms, edges));
+        }
+        if std::mem::take(&mut self.settle) {
+            snap(&mut self.poses);
         }
         drop_oldest_ghosts(&mut self.poses);
         plan(grid, &mut self.poses, t_ms);

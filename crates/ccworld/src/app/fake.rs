@@ -27,6 +27,8 @@ pub struct FakeTerminal {
     pub switches: Vec<u32>,
     /// The pids of every `request_focused` call, oldest first.
     pub focus_asks: Vec<Vec<u32>>,
+    /// How many `request_visibility` calls were made.
+    pub visibility_asks: usize,
     /// Reported by `remote_status`.
     pub remote: Option<String>,
     /// Reported by `signalled`.
@@ -67,6 +69,10 @@ impl Terminal for FakeTerminal {
 
     fn request_focused(&mut self, pids: &[u32]) {
         self.focus_asks.push(pids.to_vec());
+    }
+
+    fn request_visibility(&mut self) {
+        self.visibility_asks += 1;
     }
 
     fn remote_status(&self) -> Option<String> {
@@ -118,6 +124,8 @@ mod tests {
         t.present(&frame).unwrap();
         t.focus_session(7);
         t.request_focused(&[1, 2]);
+        t.request_visibility();
+        assert_eq!(t.visibility_asks, 1);
         assert_eq!(t.frames, [frame]);
         assert_eq!(t.switches, [7]);
         assert_eq!(t.focus_asks, [vec![1, 2]]);
