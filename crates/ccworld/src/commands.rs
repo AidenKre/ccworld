@@ -282,6 +282,8 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     }
     let marking = mark_running(&state_dir, saved_in, proc_exists, ps, started);
     let result = run(&mut app, &mut sources, term.as_mut(), ctx.now_ms, None);
+    // A `ps` still unanswered ends with them; a signal passed on below runs no destructor.
+    drop(sources);
     let signalled = term.signalled();
     // The terminal goes back to the person before anything is written to standard error. The
     // signal handlers stay registered, so a second signal still ends the process.
