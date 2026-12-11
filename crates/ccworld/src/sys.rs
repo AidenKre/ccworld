@@ -317,16 +317,31 @@ fn denied(path: &Path, problem: &str) -> io::Error {
 /// (so a planted link is never followed and concurrent writers never share one), synced,
 /// then renamed over `path`. The temp file is removed if any step fails.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    write_atomic_with(path, bytes, mode, true)
+    write_atomic_with(path, mode, true, |file| file.write_all(bytes))
 }
 
 /// [`write_atomic`] without the sync, for files that are rewritten constantly and lost
 /// without harm: a crash may leave the old content or an empty file, never a part.
 pub(crate) fn write_atomic_unsynced(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    write_atomic_with(path, bytes, mode, false)
+    write_atomic_with(path, mode, false, |file| file.write_all(bytes))
 }
 
-fn write_atomic_with(path: &Path, bytes: &[u8], mode: u32, sync: bool) -> io::Result<()> {
+/// [`write_atomic`] with the content written by `content`, so that a large file need not be
+/// built in memory first. An error from `content` is returned, and the old file stays.
+pub(crate) fn write_atomic_by(
+    path: &Path,
+    mode: u32,
+    content: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    write_atomic_with(path, mode, true, content)
+}
+
+fn write_atomic_with(
+    path: &Path,
+    mode: u32,
+    sync: bool,
+    content: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
     let Some(name) = path.file_name() else {
         return Err(ErrorKind::InvalidInput.into());
     };
@@ -334,7 +349,7 @@ fn write_atomic_with(path: &Path, bytes: &[u8], mode: u32, sync: bool) -> io::Re
     // The umask may have narrowed the mode given at creation.
     let written = file
         .set_permissions(Permissions::from_mode(mode))
-        .and_then(|()| file.write_all(bytes))
+        .and_then(|()| content(&mut file))
         .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
         .and_then(|()| fs::rename(&tmp, path));
     if written.is_ok() && sync {
