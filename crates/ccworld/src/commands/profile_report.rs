@@ -65,5 +65,7 @@ fn confirmed(ctx: &mut Ctx) -> bool {
     say(ctx.stdout, "Delete them? [y/N]");
     let mut answer = String::new();
     let read = BufReader::new((&mut *ctx.stdin).take(MAX_ANSWER)).read_line(&mut answer);
-    read.is_ok() && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+    // A line longer than the cap is cut: its first word is not the whole answer.
+    let whole = answer.ends_with('\n') || u64::try_from(answer.len()).is_ok_and(|n| n < MAX_ANSWER);
+    read.is_ok() && whole && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }

@@ -415,6 +415,7 @@ fn run_drops_the_terminal_before_writing_an_error() {
     );
 }
 
+mod cli_errors;
 mod keeper;
 mod keeper_command;
 mod liveness;

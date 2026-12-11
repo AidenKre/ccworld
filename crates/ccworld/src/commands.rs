@@ -194,7 +194,9 @@ fn program(env: &BTreeMap<String, String>, name: &str) -> Option<PathBuf> {
 
 /// The system temp directory as the environment names it.
 fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
+    // An empty value counts as unset, as in `main.rs`; "" would make bench's root relative.
     env.get("TMPDIR")
+        .filter(|d| !d.is_empty())
         .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
 }
 
