@@ -56,15 +56,52 @@ fn build_state_writes_valid_sessions_events_and_transcripts() {
     );
 }
 
+/// The ids of the replies in every file under `dir`.
+fn reply_ids(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        if e.path().is_dir() {
+            out.extend(reply_ids(&e.path()));
+        } else {
+            let text = fs::read_to_string(e.path()).unwrap();
+            out.extend(text.lines().map(|line| {
+                let after = line.split("\"id\":\"").nth(1).unwrap();
+                after.split('"').next().unwrap().to_string()
+            }));
+        }
+    }
+    out
+}
+
+#[test]
+fn no_reply_id_is_in_two_transcripts_even_as_they_grow() {
+    // Shared ids would be counted once and held once, which reads lighter than real use.
+    let dir = TempDir::new("live-ids");
+    let spec = LiveSpec {
+        sessions: 3,
+        transcript_bytes: 2048,
+        ..LiveSpec::default()
+    };
+    build_state(dir.path(), &spec, 5_000).unwrap();
+    let mut busy = Busy::new(dir.path(), &spec);
+    busy.write(6_000).unwrap();
+    let mut ids = reply_ids(&dir.path().join(".claude/projects"));
+    assert_eq!(ids.len(), 15, "4 replies and a new one in each of 3");
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 15, "{ids:?}");
+}
+
 #[test]
 fn a_transcript_is_whole_lines_of_numbered_replies() {
-    let text = transcript_text(LINE_BYTES as u64 * 2 + 1);
+    let text = transcript_text("s-1", LINE_BYTES as u64 * 2 + 1);
     assert_eq!(text.len(), LINE_BYTES * 3);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 3);
     for (n, line) in lines.iter().enumerate() {
         assert_eq!(line.len() + 1, LINE_BYTES);
-        assert!(line.contains(&format!("\"id\":\"m-{n}\"")), "{line}");
+        let id = format!("\"id\":\"msg_s-1_{n:016}\"");
+        assert!(line.contains(&id), "{line}");
     }
 }
 
@@ -283,7 +320,8 @@ fn a_busy_second_appends_lines_the_event_and_transcript_readers_accept() {
     busy.write(1_700_000_002_000).unwrap();
     let text = fs::read_to_string(path).unwrap();
     for n in 0..4 {
-        assert_eq!(text.matches(&format!("\"id\":\"m-{n}\"")).count(), 1);
+        let id = format!("\"id\":\"msg_live-001_{n:016}\"");
+        assert_eq!(text.matches(&id).count(), 1);
     }
 }
 
