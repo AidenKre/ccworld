@@ -140,10 +140,15 @@ fn prune(dir: &Path, keep: &Path, now_ms: u64) {
     }
 }
 
-/// The usage of the snapshot with the newest timestamp in `dir` that has a rate-limit window,
-/// with that timestamp; the greater session id wins a tie. Limits are account-wide and a
-/// session reports them only after its first reply, so a newer snapshot without windows must
-/// not hide an older one with them. When no snapshot has a window, the newest one is returned.
+/// The plan usage in `dir` and when it was read: the windows of the snapshot with the newest
+/// timestamp that has a rate-limit window (the greater session id wins a tie), each given the
+/// freshest reading of that window in any snapshot: a later reset time, then the higher
+/// percentage, then the later file. Windows are told apart by their exact reset time, which is
+/// the API's own epoch second and the same in every session for one window. The timestamp is
+/// the oldest of the readings kept. Limits are account-wide and a session reports them only
+/// after its first reply, so a newer snapshot without windows must not hide an older one with
+/// them, and a window the newest snapshot lacks is not taken from another. When no snapshot has
+/// a window, the newest one is returned.
 ///
 /// Damaged files, files that are not regular and files over [`MAX_SNAPSHOT`] are skipped.
 pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
@@ -157,11 +162,37 @@ pub fn latest_seven_day(dir: &Path) -> Option<UsageWindow> {
     latest_with(dir, |u| u.seven_day.is_some()).and_then(|(usage, _)| usage.seven_day)
 }
 
+/// One window as one snapshot read it, with the time of that snapshot.
+type Reading = (UsageWindow, u64);
+
+/// Whether `new` is a fresher reading of a window than `old`. A snapshot's timestamp is when
+/// its session last refreshed, not when it last heard from the plan: an idle session keeps
+/// rewriting the number of its last reply, so the newest file can hold the oldest reading. The
+/// window itself orders readings. A later reset time is a newer window; within one window the
+/// percentage never falls, so the higher one is the later; only a tie goes to the later file.
+fn fresher(new: &Reading, old: &Reading) -> bool {
+    let rank = |r: &Reading| (r.0.resets_at_s, r.0.used_pct, r.1);
+    rank(new) > rank(old)
+}
+
+/// Keeps in `slot` the fresher of its reading and `window` read at `ts_ms`.
+fn keep_fresher(slot: &mut Option<Reading>, window: Option<&UsageWindow>, ts_ms: u64) {
+    if let Some(w) = window {
+        let new = (w.clone(), ts_ms);
+        if slot.as_ref().is_none_or(|old| fresher(&new, old)) {
+            *slot = Some(new);
+        }
+    }
+}
+
 /// The usage and timestamp of the newest snapshot in `dir` for which `has` holds, or of the
-/// newest one when it holds for none; the greater session id wins a tie.
+/// newest one when it holds for none, with each of its windows replaced by the freshest reading
+/// of that window in `dir`; the greater session id wins a tie.
 fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
     let rank = |s: &StatuslineSnapshot| (has(&s.usage), s.ts_ms, s.session_id.clone());
     let mut best: Option<StatuslineSnapshot> = None;
+    let mut five_hour = None;
+    let mut seven_day = None;
     for entry in fs::read_dir(dir).ok()?.take(MAX_SCAN).flatten() {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "json") {
@@ -170,13 +201,29 @@ fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
         let Ok(Some(text)) = sys::read_capped(&path, MAX_SNAPSHOT) else {
             continue;
         };
-        if let Some(s) = decode_snapshot(&text)
-            && best.as_ref().is_none_or(|b| rank(&s) > rank(b))
-        {
-            best = Some(s);
+        if let Some(s) = decode_snapshot(&text) {
+            keep_fresher(&mut five_hour, s.usage.five_hour.as_ref(), s.ts_ms);
+            keep_fresher(&mut seven_day, s.usage.seven_day.as_ref(), s.ts_ms);
+            if best.as_ref().is_none_or(|b| rank(&s) > rank(b)) {
+                best = Some(s);
+            }
         }
     }
-    best.map(|s| (s.usage, s.ts_ms))
+    let best = best?;
+    let mut usage = best.usage;
+    let mut read_at: Option<u64> = None;
+    for (slot, fresh) in [
+        (&mut usage.five_hour, five_hour),
+        (&mut usage.seven_day, seven_day),
+    ] {
+        if slot.is_some()
+            && let Some((window, ts_ms)) = fresh
+        {
+            *slot = Some(window);
+            read_at = Some(read_at.map_or(ts_ms, |t| t.min(ts_ms)));
+        }
+    }
+    Some((usage, read_at.unwrap_or(best.ts_ms)))
 }
 
 /// The object `usage --json` prints, as one line without its newline: the windows of
@@ -185,7 +232,7 @@ fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
 /// taken. `{}` when no snapshot is saved or none has a window: there is then nothing to act on.
 ///
 /// Reads only. The windows are as saved, even one whose reset time has passed; the age and the
-/// reset time let the reader judge that.
+/// reset time let the reader judge that. `age_ms` is that of the oldest reading kept.
 pub fn usage_report(dir: &Path, now_ms: u64) -> String {
     let member = |key: &str, value: Value| (key.to_string(), value);
     let window = |key: &str, w: &Option<UsageWindow>| {
