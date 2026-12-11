@@ -212,7 +212,7 @@ fn the_profiler_counts_an_early_frame_and_what_it_wrote() {
 }
 
 #[test]
-fn the_cap_is_50_ms_up_to_272_by_80_and_grows_with_the_cells_to_a_tick() {
+fn the_cap_is_50_ms_for_small_windows_and_grows_with_the_cells() {
     let sizes = [
         (136, 40),
         (200, 40),

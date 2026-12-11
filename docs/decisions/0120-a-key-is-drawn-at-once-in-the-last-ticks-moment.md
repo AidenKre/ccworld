@@ -1,4 +1,4 @@
-# 0120. A key is drawn at once, in the last tick's moment, at most every 50 ms
+# 0120. A key is drawn at once, in the last tick's moment, at most every 50 ms, more in a big window
 
 Date: 2026-12-11
 Status: accepted
@@ -12,9 +12,9 @@ at the fastest macOS setting. The CPU budget is under 2% of a core.
 A key or a paste draws a frame at once, or one cap after the last frame drawn for a key. That
 frame is composed at the last tick's wall and animation times, so only what the key changed
 differs, and the ticks stay where they were (`app::run::redraw`). Keys are not queued: one
-flag says a frame is owed, and the frame shows all of them. The cap is 50 ms up to 272 x 80
-cells and the window's cells / 335 ms above it, to at most a tick: 64 ms at 272 x 80, 146 ms
-at 408 x 120. An early frame costs about 13 million instructions at 408 x 120 and 0.4 ms at
+flag says a frame is owed, and the frame shows all of them. The cap is 50 ms for every window
+up to 16,750 cells and the window's cells / 335 ms above that, to at most a tick: 64 ms at
+272 x 80 (21,760 cells), 146 ms at 408 x 120. An early frame costs about 13 million instructions at 408 x 120 and 0.4 ms at
 272 x 80, nearly all of it encoding and diffing, which grow with the cells.
 
 Measured with `ccworld bench --live 60 --size S`, 20 sessions, with a one-off patch (not kept)

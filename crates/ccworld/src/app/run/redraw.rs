@@ -23,8 +23,8 @@ pub(super) const KEY_FRAME_MIN_MS: u64 = 50;
 /// core that key frames take about the same at every size: 0.5% held at 30 ms repeat.
 const CELLS_PER_MS: u64 = 335;
 
-/// Least milliseconds between two frames drawn for keys in a window of `size` cells: the
-/// minimum up to 272 x 80, growing with the cells to at most a tick (docs/decisions/0120).
+/// Least milliseconds between two frames drawn for keys in a window of `size` cells: 50 up to
+/// 16,750 cells, then cells / 335, to at most a tick (docs/decisions/0120). 64 at 272 x 80.
 pub(super) fn key_frame_ms(size: (u16, u16)) -> u64 {
     let cells = u64::from(size.0) * u64::from(size.1);
     (cells / CELLS_PER_MS).clamp(KEY_FRAME_MIN_MS, TICK_MS)
