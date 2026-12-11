@@ -17,6 +17,8 @@ pub(crate) struct Sight {
     unfocused: bool,
     /// When the last question was asked; none while the next is due at once.
     asked_ms: Option<u64>,
+    /// A question is waiting for its answer; true once focus was gained after it was asked.
+    question: Option<bool>,
     /// When the terminal last said hidden; none while drawing.
     hidden_ms: Option<u64>,
     /// Drawing resumed after a pause and no frame has been drawn since.
@@ -33,15 +35,17 @@ impl Sight {
     pub(crate) fn focus_gained(&mut self) {
         self.unfocused = false;
         self.asked_ms = None;
+        self.question = self.question.map(|_| true);
         self.show();
     }
 
-    /// The terminal's answer at `now_ms`. A "hidden" that arrives once focus is back is old
-    /// and ignored.
+    /// The terminal's answer at `now_ms`. A "hidden" that arrives while focus is back, or
+    /// answers a question asked before focus was last gained, is old and ignored.
     pub(crate) fn answer(&mut self, hidden: bool, now_ms: u64) {
+        let outdated = self.question.take() == Some(true);
         if !hidden {
             self.show();
-        } else if self.unfocused {
+        } else if self.unfocused && !outdated {
             self.hidden_ms = Some(now_ms);
             self.resumed = false;
         }
@@ -63,6 +67,8 @@ impl Sight {
                 .is_none_or(|at| now_ms.abs_diff(at) >= CHECK_MS);
         if due {
             self.asked_ms = Some(now_ms);
+            // The terminal drops this one while another waits, whose answer comes instead.
+            self.question.get_or_insert(false);
         }
         due
     }
@@ -137,6 +143,29 @@ mod tests {
         assert!(!s.paused() && s.redraw_due());
         s.answer(true, T + 1);
         assert!(!s.paused(), "an old answer after the gain");
+    }
+
+    #[test]
+    fn the_answer_to_a_question_from_before_the_last_gain_does_not_pause() {
+        let mut s = Sight::default();
+        s.focus_lost();
+        assert!(s.check(T));
+        s.focus_gained();
+        s.focus_lost();
+        // The terminal holds one question at a time, so this one is dropped.
+        assert!(s.check(T + 100));
+        s.answer(true, T + 200);
+        assert!(!s.paused());
+        assert!(s.check(T + 100 + CHECK_MS));
+        s.answer(true, T + 200 + CHECK_MS);
+        assert!(s.paused(), "the next answer is current");
+
+        let mut s = paused();
+        s.focus_gained();
+        s.focus_lost();
+        assert!(s.check(T + 100));
+        s.answer(true, T + 200);
+        assert!(s.paused(), "nothing was waiting at the gain");
     }
 
     #[test]
