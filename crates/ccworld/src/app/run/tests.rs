@@ -9,6 +9,7 @@ mod late;
 mod notices;
 mod polled;
 mod profile;
+mod redraw;
 mod settings;
 mod signal;
 mod usage;
@@ -438,7 +439,8 @@ fn ticks_fall_200_ms_apart_even_when_input_arrives_between_them() {
         term.fake.inputs.push_back(vec![Input::Key(Key::Char('x'))]);
     }
     r.run(&mut app, &mut src, &mut term, 5).unwrap();
-    let want: Vec<u64> = (0..5).map(|k| START + k * TICK_MS).collect();
+    // The keys at 100 and 150 are drawn at once and the one at 175 by the tick, which stays put.
+    let want = [0, 100, 150, 200, 400, 600, 800].map(|t| START + t);
     assert_eq!(term.presented_at, want);
 }
 
