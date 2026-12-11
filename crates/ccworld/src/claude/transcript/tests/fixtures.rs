@@ -68,7 +68,7 @@ fn current_fixture() {
         branch: Some("main".into()),
         context_tokens: Some(20_000),
         output: vec![(ms(2), 40), (ms(5), 60)],
-        subagent_output: Vec::new(),
+        rate_samples: Vec::new(),
         last_unblock_ms: Some(ms(1)),
         last_turn_end_ms: Some(ms(10)),
         last_line_ms: Some(ms(10)),
@@ -128,7 +128,7 @@ fn damaged_fixture() {
 fn tokens_per_sec_counts_the_last_30_seconds() {
     let now = 1_000_000;
     let f = TranscriptFacts {
-        output: vec![(now - 40_000, 600), (now - 10_000, 300)],
+        rate_samples: vec![(now - 40_000, 600), (now - 10_000, 300)],
         ..Default::default()
     };
     assert_eq!(tokens_per_sec(&f, now), 10);
@@ -139,13 +139,13 @@ fn tokens_per_sec_counts_the_last_30_seconds() {
         (now + 1, 9000),
     ];
     let f = TranscriptFacts {
-        output: edges,
+        rate_samples: edges,
         ..Default::default()
     };
     assert_eq!(tokens_per_sec(&f, now), 3);
     assert_eq!(tokens_per_sec(&f, 0), 0);
     let f = TranscriptFacts {
-        output: vec![(now, u64::MAX)],
+        rate_samples: vec![(now, u64::MAX)],
         ..Default::default()
     };
     assert_eq!(tokens_per_sec(&f, now), u32::MAX);

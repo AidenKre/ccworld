@@ -13,6 +13,7 @@
 mod api_error;
 pub mod cache;
 pub mod marks;
+mod rate;
 mod reader;
 mod subagents;
 #[cfg(test)]
@@ -27,6 +28,7 @@ use ccworld_json::{Value, parse};
 use crate::clock::parse_iso_ms;
 use crate::text::clean;
 use api_error::api_error;
+pub use rate::tokens_per_sec;
 pub use reader::TranscriptReader;
 pub use subagents::{all_agent_files, subagents_dir};
 
@@ -40,8 +42,6 @@ pub const BIG_USER_LINE: usize = 64 * 1024;
 
 /// Bytes read from a transcript per poll.
 const READ_BUDGET: u64 = 4 * 1024 * 1024;
-/// The span `tokens_per_sec` averages over, in milliseconds.
-const RATE_SPAN_MS: u64 = 30_000;
 /// The start of the text Claude Code writes when the person interrupts a turn.
 const INTERRUPT: &str = "[Request interrupted by user";
 /// The model name Claude Code gives the lines it writes itself.
@@ -78,9 +78,10 @@ pub struct TranscriptFacts {
     pub context_tokens: Option<u64>,
     /// (`ts_ms`, output tokens) per reply, newest last.
     pub output: Vec<(u64, u64)>,
-    /// (`ts_ms`, output tokens) per recent reply of the session's subagents, in no order.
-    /// Only the rate counts them.
-    pub subagent_output: Vec<(u64, u64)>,
+    /// (`at_ms`, output tokens) per recent reply of the session and its subagents, in no
+    /// order, for the rate alone: `at_ms` is when the reply was first read if its line arrived
+    /// while the file was followed, else the line's time.
+    pub rate_samples: Vec<(u64, u64)>,
     /// Newest main-chain real prompt, or denial or interrupt tool result, in milliseconds.
     pub last_unblock_ms: Option<u64>,
     /// End of the last turn in milliseconds.
@@ -259,6 +260,16 @@ pub fn apply_line(
     now_ms: u64,
     last_id: &mut Option<String>,
 ) -> bool {
+    apply(f, line, now_ms, last_id).0
+}
+
+/// [`apply_line`], giving also the reply the line is the first to tell of, for the rate.
+fn apply(
+    f: &mut TranscriptFacts,
+    line: &str,
+    now_ms: u64,
+    last_id: &mut Option<String>,
+) -> (bool, Option<rate::Said>) {
     let before = (without_output(f), ends(&f.output));
     let members = Members::of(line);
     let ts = members.field("timestamp");
@@ -266,8 +277,9 @@ pub fn apply_line(
     if ts.is_some() {
         f.last_line_ms = ts;
     }
+    let mut said = None;
     match members.raw("type").and_then(plain_string) {
-        Some("assistant") => apply_assistant(f, line, ts, now_ms, last_id),
+        Some("assistant") => said = apply_assistant(f, line, ts, now_ms, last_id),
         Some("user") => {
             if let Some(ts) = ts.filter(|_| cache::sends_request(line, &members)) {
                 cache::note_user(f, ts);
@@ -281,21 +293,7 @@ pub fn apply_line(
         Some("system") => apply_system(f, line, ts),
         _ => {}
     }
-    before != (without_output(f), ends(&f.output))
-}
-
-/// Output tokens per second of the session and its subagents over the 30 s ending at
-/// `now_ms` (start excluded, end included).
-pub fn tokens_per_sec(f: &TranscriptFacts, now_ms: u64) -> u32 {
-    let from = now_ms.saturating_sub(RATE_SPAN_MS);
-    let sum: u64 = f
-        .output
-        .iter()
-        .chain(&f.subagent_output)
-        .filter(|(ts, _)| *ts > from && *ts <= now_ms)
-        .map(|(_, n)| n)
-        .sum();
-    u32::try_from(sum / (RATE_SPAN_MS / 1000)).unwrap_or(u32::MAX)
+    (before != (without_output(f), ends(&f.output)), said)
 }
 
 /// Output tokens of the replies at or after `since_ms`.
@@ -310,10 +308,10 @@ pub fn output_since(f: &TranscriptFacts, since_ms: u64) -> u64 {
 /// A copy of `f` without its samples, which would be costly to copy for every line.
 fn without_output(f: &mut TranscriptFacts) -> TranscriptFacts {
     let output = mem::take(&mut f.output);
-    let subagent_output = mem::take(&mut f.subagent_output);
+    let rate_samples = mem::take(&mut f.rate_samples);
     let copy = f.clone();
     f.output = output;
-    f.subagent_output = subagent_output;
+    f.rate_samples = rate_samples;
     copy
 }
 
@@ -347,12 +345,10 @@ fn apply_assistant(
     ts: Option<u64>,
     now_ms: u64,
     last_id: &mut Option<String>,
-) {
-    let Ok(v) = parse(line) else {
-        return;
-    };
+) -> Option<rate::Said> {
+    let v = parse(line).ok()?;
     if is_true(v.get("isSidechain")) {
-        return;
+        return None;
     }
     if let Some(branch) = v.get("gitBranch").and_then(Value::as_str) {
         f.branch = Some(clean(branch)).filter(|b| !b.is_empty());
@@ -362,35 +358,31 @@ fn apply_assistant(
             f.api_error = Some(api_error(&v, ts));
         }
         cache::note_failure(f);
-        return;
+        return None;
     }
-    let Some(msg) = v.get("message") else {
-        return;
-    };
+    let msg = v.get("message")?;
     let model = msg.get("model").and_then(Value::as_str);
     if model == Some(SYNTHETIC) {
-        return;
+        return None;
     }
     if let Some(model) = model {
         f.model = Some(clean(model));
     }
     let id = msg.get("id").and_then(Value::as_str).map(str::to_owned);
     if id.is_some() && id == *last_id {
-        return;
+        return None;
     }
-    *last_id = id;
-    let Some(usage) = msg.get("usage").filter(|u| u.as_object().is_some()) else {
-        return;
-    };
+    last_id.clone_from(&id);
+    let usage = msg.get("usage").filter(|u| u.as_object().is_some())?;
     let n = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
     let context = n("input_tokens")
         .saturating_add(n("cache_creation_input_tokens"))
         .saturating_add(n("cache_read_input_tokens"));
     f.context_tokens = Some(context);
-    if let Some(ts) = ts {
-        cache::note_reply(f, usage, ts, context);
-        push_sample(f, ts, n("output_tokens"), now_ms);
-    }
+    let ts = ts?;
+    cache::note_reply(f, usage, ts, context);
+    push_sample(f, ts, n("output_tokens"), now_ms);
+    Some((id, ts, n("output_tokens")))
 }
 
 /// Adds a sample, then drops those past the window and the cap.
