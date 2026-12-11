@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::*;
-use crate::app::run::redraw::KEY_FRAME_MS;
+use crate::app::run::redraw::{KEY_FRAME_MIN_MS as KEY_FRAME_MS, key_frame_ms};
 use crate::profile::Counters;
 
 /// A [`Term`] whose keys arrive at set times: a poll returns at the next one if it falls within
@@ -209,4 +209,40 @@ fn the_profiler_counts_an_early_frame_and_what_it_wrote() {
     run(&mut app, &mut src, &mut term, &move || now.get(), Some(2)).unwrap();
     let got = counters.take();
     assert_eq!((got.frames, got.bytes, got.cells), (3, 3 * 700, 3 * 9));
+}
+
+#[test]
+fn the_cap_is_50_ms_up_to_272_by_80_and_grows_with_the_cells_to_a_tick() {
+    let sizes = [
+        (136, 40),
+        (200, 40),
+        (272, 80),
+        (408, 120),
+        (680, 200),
+        (4000, 1000),
+    ];
+    let got: Vec<u64> = sizes.map(key_frame_ms).to_vec();
+    assert_eq!(got, [50, 50, 64, 146, 200, 200]);
+}
+
+#[test]
+fn in_a_big_window_a_held_key_is_drawn_no_closer_than_that_window_s_cap() {
+    let gap = key_frame_ms((408, 120));
+    let r = rig("redraw-big");
+    r.session(11, "a");
+    let (mut app, mut src) = (r.app(), r.sources());
+    let keys: Vec<(u64, Input)> = (0..20).map(|k| (215 + k * 30, key(Key::Right))).collect();
+    let mut term = Timed::new(&r, &keys);
+    term.term.fake.size = (408, 120);
+    let now = Rc::clone(&r.now);
+    run(&mut app, &mut src, &mut term, &move || now.get(), Some(4)).unwrap();
+    let early: Vec<u64> = term
+        .shown_at()
+        .into_iter()
+        .filter(|t| t % TICK_MS != 0)
+        .collect();
+    assert!(early.len() >= 3, "{early:?}");
+    for pair in early.windows(2) {
+        assert!(pair[1] - pair[0] >= gap, "{early:?}");
+    }
 }

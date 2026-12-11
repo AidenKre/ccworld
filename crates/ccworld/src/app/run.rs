@@ -27,7 +27,7 @@ use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
 use crate::ui::text::notice_text;
-use redraw::KeyFrames;
+use redraw::{KeyFrames, key_frame_ms};
 
 /// Milliseconds between ticks: 5 frames a second.
 pub const TICK_MS: u64 = 200;
@@ -358,8 +358,8 @@ fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
 /// is in sight again; ticks fall [`TICK_MS`] apart on `clock`. A tick
 /// that fell behind by more than a tick starts the count again from now, and so does a clock
 /// that stepped back, so no wait is ever longer than a tick.
-/// A key or paste is also drawn ahead of its tick, at once or one cap interval after the last
-/// frame drawn that way (docs/decisions/0120); the ticks fall when they did before.
+/// A key or paste is also drawn ahead of its tick, at once or one cap interval (50 ms, more in a
+/// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when they did before.
 pub fn run(
     app: &mut App,
     sources: &mut Sources,
@@ -376,7 +376,8 @@ pub fn run(
         if next > now + TICK_MS {
             next = now;
         }
-        let wait = keys.cut(next.saturating_sub(now), now);
+        let gap = key_frame_ms(term.size());
+        let wait = keys.cut(next.saturating_sub(now), now, gap);
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
@@ -400,7 +401,7 @@ pub fn run(
             if max_ticks.is_some_and(|m| ticks >= m) {
                 return Ok(());
             }
-        } else if keys.due(now) {
+        } else if keys.due(now, gap) {
             app.redraw(term)?;
         }
     }

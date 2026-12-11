@@ -9,15 +9,26 @@ use std::io;
 
 use ccworld_term::{Input, Terminal};
 
-use super::{NO_HOOKS, no_five_hour_hint, trace};
+use super::{NO_HOOKS, TICK_MS, no_five_hour_hint, trace};
 use crate::app::state::App;
 use crate::model::types::FleetView;
 use crate::ui::compose::{ComposeInput, Fit, fit};
 use crate::ui::settings::ScreenInfo;
 
-/// Least milliseconds between two frames drawn for keys. macOS repeats a held key every 30 ms
-/// at its fastest setting; docs/decisions/0120 has the measured cost behind the number.
-pub(super) const KEY_FRAME_MS: u64 = 50;
+/// Fewest milliseconds between two frames drawn for keys, which is as often as the fastest
+/// macOS key repeat (30 ms) can be drawn at 272 x 80 within the CPU budget.
+pub(super) const KEY_FRAME_MIN_MS: u64 = 50;
+/// Cells of the window for each millisecond between key frames. Encoding and diffing, most of
+/// a frame that moves nothing, cost in proportion to the cells, so this keeps the share of a
+/// core that key frames take about the same at every size: 0.5% held at 30 ms repeat.
+const CELLS_PER_MS: u64 = 335;
+
+/// Least milliseconds between two frames drawn for keys in a window of `size` cells: the
+/// minimum up to 272 x 80, growing with the cells to at most a tick (docs/decisions/0120).
+pub(super) fn key_frame_ms(size: (u16, u16)) -> u64 {
+    let cells = u64::from(size.0) * u64::from(size.1);
+    (cells / CELLS_PER_MS).clamp(KEY_FRAME_MIN_MS, TICK_MS)
+}
 
 /// Whether a key waits to be drawn ahead of the next tick, and when it may be. One flag, not a
 /// queue: however many keys arrive, the next frame shows them all.
@@ -40,18 +51,19 @@ impl KeyFrames {
         self.owed = false;
     }
 
-    /// `wait_ms`, the wait for the next tick, cut short for a frame that is owed sooner.
-    pub(super) fn cut(&self, wait_ms: u64, now_ms: u64) -> u64 {
+    /// `wait_ms`, the wait for the next tick, cut short for a frame that is owed sooner, with
+    /// `gap_ms` between frames for keys.
+    pub(super) fn cut(&self, wait_ms: u64, now_ms: u64, gap_ms: u64) -> u64 {
         if self.owed {
-            wait_ms.min(self.left(now_ms))
+            wait_ms.min(self.left(now_ms, gap_ms))
         } else {
             wait_ms
         }
     }
 
     /// Whether to draw the owed frame at `now_ms`; says so once per frame.
-    pub(super) fn due(&mut self, now_ms: u64) -> bool {
-        let due = self.owed && self.left(now_ms) == 0;
+    pub(super) fn due(&mut self, now_ms: u64, gap_ms: u64) -> bool {
+        let due = self.owed && self.left(now_ms, gap_ms) == 0;
         if due {
             self.owed = false;
             self.last_ms = Some(now_ms);
@@ -61,9 +73,9 @@ impl KeyFrames {
 
     /// Milliseconds until another frame may be drawn for a key; none after a clock that
     /// stepped back, so that no key waits for it to catch up.
-    fn left(&self, now_ms: u64) -> u64 {
+    fn left(&self, now_ms: u64, gap_ms: u64) -> u64 {
         let since = self.last_ms.and_then(|at| now_ms.checked_sub(at));
-        since.map_or(0, |since| KEY_FRAME_MS.saturating_sub(since))
+        since.map_or(0, |since| gap_ms.saturating_sub(since))
     }
 }
 
