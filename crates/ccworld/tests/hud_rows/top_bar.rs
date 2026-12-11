@@ -85,7 +85,7 @@ fn the_top_bar_counts_only_the_attention_queue() {
     assert_eq!(
         text(&bar),
         "plan limit · resets 13:05 · 5h 100% · resets 13:05 · 7d 23% · resets Fri 09:00 \
-         · 9 sessions · 0 t/s · 3 need you · +3 hidden"
+         · 9 sessions · 0/min · 3 need you · +3 hidden"
     );
 }
 
@@ -98,7 +98,7 @@ fn the_widest_realistic_top_bar_fits_whole() {
         .map(|i| session(&format!("s{i}"), blocked(BlockReason::Question, 1)))
         .collect();
     for s in &mut ships {
-        s.tokens_per_sec = 833;
+        s.tokens_per_min = 49_980;
     }
     let mut v = view_of(ships);
     v.total = 40;
@@ -114,7 +114,7 @@ fn the_widest_realistic_top_bar_fits_whole() {
     let grid = draw(&v, None, &[]);
     let row = row_text(&grid, 0);
     assert!(
-        row.contains("40 sessions · 9996 t/s · 12 need you · +28 hidden"),
+        row.contains("40 sessions · 599k/min · 12 need you · +28 hidden"),
         "{row}"
     );
     assert!(!row.contains('…'), "{row}");

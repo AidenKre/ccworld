@@ -131,7 +131,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
                 model: Some("opus".to_string()),
                 branch: Some("main".to_string()),
                 context: None,
-                tokens_per_sec: 40 + n,
+                tokens_per_min: (40 + n) * 60,
                 subagents: u32::from(n % 3 == 0),
                 turn_started_ms: Some(now_ms - 20_000),
                 doing: Some("editing a file".to_string()),

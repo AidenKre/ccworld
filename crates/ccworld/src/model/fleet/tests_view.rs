@@ -192,7 +192,7 @@ fn the_last_facts_and_point_stay_until_they_change() {
     assert_eq!(ship.model.as_deref(), Some("m"));
     assert_eq!(ship.branch.as_deref(), Some("main"));
     assert_eq!(ship.context.as_ref().unwrap().percent(), Some(40));
-    assert_eq!(ship.tokens_per_sec, 10);
+    assert_eq!(ship.tokens_per_min, 300);
     assert_eq!(ship.name, "a");
     assert!(!ship.hooks_seen);
 }

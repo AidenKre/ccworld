@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::claude::sessions::SessionFile;
-use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
+use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_min};
 use crate::events::EventLine;
 use crate::model::cap::hidden_ids;
 use crate::model::machine::{Step, Tracker};
@@ -451,7 +451,7 @@ impl Fleet {
                 used_tokens: used,
                 point_tokens: self.points.get(id).copied(),
             }),
-            tokens_per_sec: facts.map_or(0, |f| tokens_per_sec(f, now_ms)),
+            tokens_per_min: facts.map_or(0, |f| tokens_per_min(f, now_ms)),
             subagents: tracker.subagents(),
             turn_started_ms: tracker.turn_started_ms(),
             doing: tracker.doing().map(str::to_owned),

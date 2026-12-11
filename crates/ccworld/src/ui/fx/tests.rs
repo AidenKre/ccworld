@@ -11,7 +11,7 @@ fn session(id: &str, activity: Activity) -> Session {
         model: None,
         branch: None,
         context: None,
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
         doing: None,
@@ -67,12 +67,13 @@ fn burning(error_ms: u64) -> ShipFx {
 
 #[test]
 fn catch_levels_follow_the_thresholds() {
-    assert_eq!((CATCH_STEADY, CATCH_HEAVY), (30, 90));
-    let levels: Vec<u8> = [0, 1, 29, 30, 89, 90, u32::MAX]
+    // Per minute: 30 and 90 tokens a second.
+    assert_eq!((CATCH_STEADY, CATCH_HEAVY), (1_800, 5_400));
+    let levels: Vec<u8> = [0, 59, 60, 1_799, 1_800, 5_399, 5_400, u32::MAX]
         .into_iter()
         .map(catch_level)
         .collect();
-    assert_eq!(levels, [0, 1, 1, 2, 2, 3, 3]);
+    assert_eq!(levels, [0, 0, 1, 1, 2, 2, 3, 3]);
 }
 
 #[test]
@@ -262,7 +263,7 @@ fn pre_lit_is_unknown_without_a_context_or_a_compaction() {
 #[test]
 fn catch_and_subagents_copy_the_session() {
     let mut s = session("a", Activity::Working);
-    s.tokens_per_sec = 45;
+    s.tokens_per_min = 2_700;
     s.subagents = 17;
     let v = view(vec![s]);
     let mut clock = FxClock::new();

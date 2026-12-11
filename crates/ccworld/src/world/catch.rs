@@ -1,4 +1,4 @@
-//! The catch: tokens per second as fish splashing round a ship and its dories and gulls
+//! The catch: tokens per minute as fish splashing round a ship and its dories and gulls
 //! wheeling above its masts, at three coarse levels (1 slow, 2 steady, 3 heavy).
 //!
 //! Must not know: sessions, files, cells, where a level comes from.

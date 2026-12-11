@@ -23,7 +23,7 @@ fn session(activity: Activity) -> Session {
         model: None,
         branch: None,
         context: None,
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
         doing: None,
@@ -52,10 +52,10 @@ fn one(name: &str, text: &str, tone: Tone) -> Vec<Seg> {
 #[test]
 fn working_label_shows_speed() {
     let mut s = session(Activity::Working);
-    s.tokens_per_sec = 41;
-    assert_eq!(label(&s), one("api", " 41 t/s", Tone::Text));
-    s.tokens_per_sec = 0;
-    assert_eq!(label(&s), one("api", " 0 t/s", Tone::Text));
+    s.tokens_per_min = 41;
+    assert_eq!(label(&s), one("api", " 41/min", Tone::Text));
+    s.tokens_per_min = 0;
+    assert_eq!(label(&s), one("api", " 0/min", Tone::Text));
 }
 
 #[test]
@@ -162,13 +162,13 @@ fn top_bar_both_windows_and_counts() {
         seven_day: Some(win(10)),
     });
     let mut busy = session(Activity::Working);
-    busy.tokens_per_sec = 7;
+    busy.tokens_per_min = 7;
     v.ships = vec![busy, session(Activity::Done { since_ms: 0 })];
     let bar = top_bar(&v, NOW_MS, &utc);
     let joined = texts(&bar).concat();
     assert!(joined.starts_with("5h 61% · resets 11:00"));
     assert!(joined.contains("7d 10% · resets 11:00"));
-    assert!(joined.ends_with("2 sessions · 7 t/s · 1 need you"));
+    assert!(joined.ends_with("2 sessions · 7/min · 1 need you"));
     assert!(bar.contains(&("1 need you".to_string(), Tone::Alert)));
     assert!(bar.contains(&(" · ".to_string(), Tone::Dim)));
 }
@@ -314,12 +314,12 @@ fn line2(s: &Session, v: &FleetView) -> String {
 #[test]
 fn line_two_joins_known_parts() {
     let mut s = session(Activity::Working);
-    assert_eq!(line2(&s, &view()), "0 t/s");
+    assert_eq!(line2(&s, &view()), "0/min");
     s.context = Some(Context {
         used_tokens: 41_000,
         point_tokens: Some(100_000),
     });
-    s.tokens_per_sec = 12;
+    s.tokens_per_min = 12;
     s.subagents = 2;
     s.turn_started_ms = Some(NOW_MS - 840_000);
     s.branch = Some("main".into());
@@ -327,7 +327,7 @@ fn line_two_joins_known_parts() {
     s.usage_share_pct = Some(9);
     assert_eq!(
         line2(&s, &view()),
-        "context 41% · 12 t/s · 2 subagents · turn 14m · main · opus · 9% of usage"
+        "context 41% · 12/min · 2 subagents · turn 14m · main · opus · 9% of usage"
     );
     s.subagents = 1;
     assert!(line2(&s, &view()).contains("1 subagent ·"));
@@ -342,12 +342,12 @@ fn line_two_context_without_point() {
         used_tokens: 120_000,
         point_tokens: None,
     });
-    assert_eq!(line2(&s, &view()), "context 120k tokens · 0 t/s");
+    assert_eq!(line2(&s, &view()), "context 120k tokens · 0/min");
     s.context = Some(Context {
         used_tokens: 800,
         point_tokens: None,
     });
-    assert_eq!(line2(&s, &view()), "context 800 tokens · 0 t/s");
+    assert_eq!(line2(&s, &view()), "context 800 tokens · 0/min");
 }
 
 #[test]
@@ -356,11 +356,11 @@ fn hooks_hint_only_when_installed_and_unseen() {
     let mut v = view();
     let hint = "no hooks in this session: restart it to see when it is blocked";
     s.hooks_seen = false;
-    assert_eq!(line2(&s, &v), "0 t/s");
+    assert_eq!(line2(&s, &v), "0/min");
     v.hooks_installed = true;
-    assert_eq!(line2(&s, &v), format!("0 t/s · {hint}"));
+    assert_eq!(line2(&s, &v), format!("0/min · {hint}"));
     s.hooks_seen = true;
-    assert_eq!(line2(&s, &v), "0 t/s");
+    assert_eq!(line2(&s, &v), "0/min");
 }
 
 #[test]
@@ -491,6 +491,6 @@ fn cjk_is_cut_on_a_cell_boundary() {
     let mut s = session(Activity::Working);
     s.branch = Some("漢".repeat(100));
     let line = line2(&s, &view());
-    let two = line.strip_prefix("0 t/s · ").unwrap();
+    let two = line.strip_prefix("0/min · ").unwrap();
     assert!(crate::text::width(two) <= 120 && two.ends_with('…'));
 }

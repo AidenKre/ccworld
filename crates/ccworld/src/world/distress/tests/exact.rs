@@ -284,7 +284,7 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
         model: Some("opus".into()),
         branch: None,
         context: None,
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
         doing: None,

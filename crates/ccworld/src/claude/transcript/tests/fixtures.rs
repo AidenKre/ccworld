@@ -125,16 +125,16 @@ fn damaged_fixture() {
 }
 
 #[test]
-fn tokens_per_sec_counts_the_last_30_seconds() {
+fn tokens_per_min_counts_the_last_60_seconds() {
     let now = 1_000_000;
     let f = TranscriptFacts {
-        rate_samples: vec![(now - 40_000, 600), (now - 10_000, 300)],
+        rate_samples: vec![(now - 70_000, 600), (now - 40_000, 300)],
         ..Default::default()
     };
-    assert_eq!(tokens_per_sec(&f, now), 10);
+    assert_eq!(tokens_per_min(&f, now), 300);
     let edges = vec![
-        (now - 30_000, 3000),
-        (now - 29_999, 60),
+        (now - 60_000, 3000),
+        (now - 59_999, 60),
         (now, 30),
         (now + 1, 9000),
     ];
@@ -142,13 +142,13 @@ fn tokens_per_sec_counts_the_last_30_seconds() {
         rate_samples: edges,
         ..Default::default()
     };
-    assert_eq!(tokens_per_sec(&f, now), 3);
-    assert_eq!(tokens_per_sec(&f, 0), 0);
+    assert_eq!(tokens_per_min(&f, now), 90);
+    assert_eq!(tokens_per_min(&f, 0), 0);
     let f = TranscriptFacts {
         rate_samples: vec![(now, u64::MAX)],
         ..Default::default()
     };
-    assert_eq!(tokens_per_sec(&f, now), u32::MAX);
+    assert_eq!(tokens_per_min(&f, now), u32::MAX);
     let f = TranscriptFacts {
         output: vec![(5, 1), (9, 2), (10, 4), (11, 8)],
         ..Default::default()
