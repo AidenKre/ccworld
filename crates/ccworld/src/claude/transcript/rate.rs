@@ -38,7 +38,8 @@ pub fn tokens_per_min(f: &TranscriptFacts, now_ms: u64) -> u32 {
 }
 
 /// Adds to `samples` the (time it counts from, output tokens) of `said`, unless `counted` has
-/// its id or that time has left the span; true when added. `arrived` says its line was written
+/// its id or that time has left the span; true when added. A reply stamped [`REMEMBER_MS`] or
+/// longer ago is neither counted nor remembered. `arrived` says its line was written
 /// while the file was followed: it then counts from `now_ms`, when it is first read. A line that
 /// was already there counts at its own time.
 pub(super) fn count(
@@ -49,6 +50,11 @@ pub(super) fn count(
     now_ms: u64,
 ) -> bool {
     let (id, ts, tokens) = said;
+    // Too old to count, and `forget` would drop its id at the next poll. A replayed file holds
+    // thousands of such replies, and their ids alone were megabytes of footprint.
+    if now_ms.saturating_sub(ts) >= REMEMBER_MS {
+        return false;
+    }
     if id.is_some_and(|id| counted.insert(id, ts).is_some()) {
         return false;
     }

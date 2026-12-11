@@ -17,6 +17,7 @@ use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
+use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
 use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
@@ -248,23 +249,36 @@ impl Scene {
     /// order. The canvas is the scene's own and is painted over on the next call, so a
     /// caller may draw on it.
     pub fn paint(&mut self, input: &SceneInput) -> (&mut Canvas, Vec<DrawnShip>) {
+        self.paint_marked(input, &mut Marks::default())
+    }
+
+    /// [`Scene::paint`], leaving a mark in `marks` after each of its parts, from
+    /// [`Part::Sea`] to [`Part::Snow`].
+    pub fn paint_marked(
+        &mut self,
+        input: &SceneInput,
+        marks: &mut Marks,
+    ) -> (&mut Canvas, Vec<DrawnShip>) {
         let t = secs(input.t_ms);
         let whole = u64::try_from(floor(t)).unwrap_or(0);
         let second = whole - whole % SEA_STEP_S;
-        let iced = self.step_ice(input.ice, input.t_ms);
         let sea_moved = self.sea_second != Some(second);
         if sea_moved {
             let at = fx(i32::try_from(second).unwrap_or(0));
             paint_sky_and_sea(&mut self.sea, &self.view, at);
             self.sea_second = Some(second);
         }
+        marks.mark(Mark::of(sea_moved, Part::Sea));
+        let iced = self.step_ice(input.ice, input.t_ms);
         if sea_moved || iced {
             self.base.copy_from(&self.sea);
             self.base.paste(&self.ice, self.view.w, (0, 0));
             self.base.paste(&self.statics, self.view.w, (0, 0));
         }
+        marks.mark(Mark::of(sea_moved || iced, Part::Base));
         let frame = &mut self.frame;
         frame.copy_from(&self.base);
+        marks.mark(Mark::Ran(Part::Copy));
         let drawn = paint_fleet_cached(
             frame,
             &self.view,
@@ -273,6 +287,7 @@ impl Scene {
             t,
             &mut self.sprites,
         );
+        marks.mark(Mark::Ran(Part::Fleet));
         let target = input
             .spotlight
             .and_then(|i| Some((input.ships.get(i)?.key, drawn.get(i)?.spot)));
@@ -281,7 +296,9 @@ impl Scene {
             paint_spotlight(frame, &self.view, self.lamp, end);
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
+        marks.mark(Mark::Ran(Part::Light));
         paint_snowfall(frame, &self.view, t);
+        marks.mark(Mark::Ran(Part::Snow));
         (frame, drawn)
     }
 }

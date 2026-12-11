@@ -1,6 +1,6 @@
 //! The resource profiler (docs/decisions/0053): once a second it writes the process's CPU use
-//! and memory, the frame loop's timing and what the person is doing into a run file in
-//! ccworld's state directory, with a rolling summary so a killed run still leaves one. It is
+//! and memory (with its footprint where the machine can say it, docs/decisions/0117), the frame
+//! loop's timing and what the person is doing into a run file in ccworld's state directory, with a rolling summary so a killed run still leaves one. It is
 //! off unless asked for, and then it times its own work and the debug log's, so a report can
 //! say what ccworld uses with and without them.
 //!
@@ -35,10 +35,15 @@ pub use report::{
 };
 pub use sampler::SUMMARY_EVERY_US;
 
-use sampler::{Env, Plan, Sampler};
+use crate::bench::gauge::Footprint;
+use sampler::{Env, FootprintSource, Plan, Sampler};
 
 /// The name of the sampler's thread.
 pub const THREAD: &str = "ccworld-profile";
+/// Samples between two footprint readings that start a process (about 330 an hour, at some
+/// 100 million instructions each). Odd, so that thinning, which drops every second old sample,
+/// takes every second reading and never all of them.
+pub const FOOTPRINT_EVERY: u64 = 11;
 /// Between two samples.
 pub const INTERVAL: Duration = Duration::from_secs(1);
 /// The longest a dropped [`Guard`] waits for the sampler to write its last summary. The app
@@ -59,6 +64,8 @@ pub struct Settings {
     pub start_s: u64,
     /// Where the process's CPU time and memory come from.
     pub reader: Reader,
+    /// Where its footprint comes from; none records none.
+    pub footprint: Option<Footprint>,
     /// The debug log's busy nanoseconds, while a log runs.
     pub log_busy_ns: Option<Box<dyn Fn() -> u64 + Send>>,
     /// Between two samples; [`INTERVAL`] outside tests.
@@ -76,6 +83,7 @@ impl Settings {
             dir,
             start_s,
             reader,
+            footprint: None,
             log_busy_ns: None,
             interval: INTERVAL,
             max_bytes: MAX_FILE_BYTES,
@@ -116,6 +124,7 @@ pub fn start(settings: Option<Settings>) -> io::Result<Option<Guard>> {
         read_every: reader.every_s(),
         read_spawns: reader.spawns(),
         read: Box::new(move || reader.read()),
+        footprint: settings.footprint.map(footprint_source),
         log_busy_ns: settings.log_busy_ns,
     };
     let interval_ms = u64::try_from(settings.interval.as_millis()).unwrap_or(u64::MAX);
@@ -142,6 +151,16 @@ pub fn start(settings: Option<Settings>) -> io::Result<Option<Guard>> {
         thread: Some(thread),
         path,
     }))
+}
+
+/// How the sampler reads `footprint`: a file every sample, a program less often.
+fn footprint_source(footprint: Footprint) -> FootprintSource {
+    let spawns = footprint.spawns();
+    FootprintSource {
+        every: if spawns { FOOTPRINT_EVERY } else { 1 },
+        spawns,
+        read: Box::new(move || footprint.read()),
+    }
 }
 
 /// The sampler's thread: samples until stopped and writes the final summary, or, if the

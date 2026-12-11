@@ -14,6 +14,10 @@ const PHASES: [&str; 4] = ["poll", "notify", "compose", "present"];
 /// Said under the figures: why the 'without' ones are estimates (docs/decisions/0053).
 const ESTIMATE_NOTE: &str = "CPU and RSS 'without profiler' are estimates: the profiler's time is its wall-clock \
 time, at least the CPU it used, and its memory is its own estimate of its buffers (decision 0053).";
+/// Said after it: what the footprint rows do and do not hold (docs/decisions/0117).
+const FOOTPRINT_NOTE: &str = "Footprint is as measured, the profiler included. Where it takes the \
+footprint program, it is read every 11 samples, the calls' own wall time is the row above, and \
+that program's CPU is in no CPU figure (decision 0117).";
 
 /// A figure of `unit` for a person.
 fn show(unit: Unit, value: Option<u64>) -> String {
@@ -124,13 +128,14 @@ pub fn text(report: &Report) -> String {
             show(row.unit, row.measured),
             show(row.unit, row.without),
             row.budget.map_or("-".to_string(), |b| {
-                format!("<= {}", show(row.unit, Some(b)))
+                let sign = if b.at_limit { "<=" } else { "<" };
+                format!("{sign} {}", show(row.unit, Some(b.limit)))
             }),
             row.verdict().word().to_string(),
         ]);
     }
     out.push_str(&table(&cells));
-    write!(out, "\n{ESTIMATE_NOTE}\n").ok();
+    write!(out, "\n{ESTIMATE_NOTE}\n{FOOTPRINT_NOTE}\n").ok();
     out.push_str(&groups("By ships on the map", &BUCKETS, &report.buckets));
     out.push_str(&groups(
         "By what the ships are doing",
@@ -178,7 +183,7 @@ fn row_json(row: &Row) -> String {
         ("unit", string(row.unit.word())),
         ("measured", number(row.measured)),
         ("without_profiler", number(row.without)),
-        ("budget", number(row.budget)),
+        ("budget", number(row.budget.map(|b| b.limit))),
         ("verdict", string(row.verdict().word())),
     ])
 }

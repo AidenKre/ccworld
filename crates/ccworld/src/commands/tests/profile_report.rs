@@ -63,7 +63,7 @@ fn the_report_prints_the_text_of_the_runs() {
         .unwrap();
     assert_eq!(
         cpu.split_whitespace().collect::<Vec<_>>(),
-        ["CPU", "mean", "2.00%", "2.00%", "<=", "2.00%", "met"]
+        ["CPU", "mean", "2.00%", "2.00%", "<", "2.00%", "over"]
     );
     assert!(done.out.ends_with("  present  -\n"), "{}", done.out);
 }
@@ -88,7 +88,7 @@ fn the_json_form_is_the_same_rows_as_one_object() {
     };
     assert_eq!(
         figure("cpu_mean"),
-        r#"{"name":"cpu_mean","unit":"pct_x100","measured":200,"without_profiler":200,"budget":200,"verdict":"met"}"#
+        r#"{"name":"cpu_mean","unit":"pct_x100","measured":200,"without_profiler":200,"budget":200,"verdict":"over"}"#
     );
     // Two frames a second at a mean of 2000 us, 1000 bytes a frame.
     assert_eq!(

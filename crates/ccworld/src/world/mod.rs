@@ -16,6 +16,7 @@ pub mod frost;
 pub mod geo;
 pub mod ice;
 pub mod layout;
+pub mod mark;
 pub mod motion;
 pub mod pulse;
 pub mod rng;

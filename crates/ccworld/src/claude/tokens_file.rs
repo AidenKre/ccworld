@@ -6,10 +6,10 @@
 //!
 //! Must not know: how transcripts are read, what is counted, pixels.
 
-use crate::sys::{ensure_private_dir, read_capped_bytes, write_atomic};
+use crate::sys::{ensure_private_dir, read_capped_bytes, write_atomic_by};
 use crate::tokens::{History, Ledger};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, ErrorKind};
+use std::io::{self, BufWriter, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
@@ -137,8 +137,8 @@ pub fn saved_at_ms(dir: &Path) -> Option<u64> {
 }
 
 /// Replaces the history in `dir` in one step; the stamp of what was written. Text longer than
-/// [`MAX_FILE`] is not written, since [`load`] would set such a file aside: the error is of
-/// kind `FileTooLarge`, the old file stays, and the caller goes on counting in memory.
+/// [`MAX_FILE`] never replaces the file, since [`load`] would set such a file aside: the error
+/// is of kind `FileTooLarge`, the old file stays, and the caller goes on counting in memory.
 pub fn save(held: &Lock, dir: &Path, history: &History, ledger: &Ledger) -> io::Result<Stamp> {
     save_capped(held, dir, history, ledger, MAX_FILE)
 }
@@ -151,12 +151,36 @@ fn save_capped(
     ledger: &Ledger,
     cap: u64,
 ) -> io::Result<Stamp> {
-    let text = codec::encode(history, ledger)?;
-    if text.len() as u64 > cap {
-        return Err(ErrorKind::FileTooLarge.into());
-    }
-    write_atomic(&dir.join(FILE), text.as_bytes(), 0o600)?;
+    write_atomic_by(&dir.join(FILE), 0o600, |file| {
+        let mut out = Capped {
+            out: BufWriter::new(file),
+            left: cap,
+        };
+        codec::write(history, ledger, &mut out)?;
+        out.flush()
+    })?;
     stamp(dir).ok_or_else(|| ErrorKind::NotFound.into())
+}
+
+/// Refuses, as `FileTooLarge`, the write that would take its output past `left` bytes.
+struct Capped<W> {
+    out: W,
+    left: u64,
+}
+
+impl<W: Write> Write for Capped<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > self.left {
+            return Err(ErrorKind::FileTooLarge.into());
+        }
+        let written = self.out.write(bytes)?;
+        self.left -= written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
 }
 
 /// The stamp of the history in `dir`, if there is one.

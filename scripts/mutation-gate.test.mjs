@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,6 +122,7 @@ const fakeCargo = (reports) => {
     if (missed) writeFileSync(join(bin, `missed-${k}.txt`), missed.map((l) => l + '\n').join(''));
   }
   const script = `#!/bin/sh
+case "$*" in *--list*) exit 0 ;; esac
 echo "$*" >> "${bin}/args.log"
 k=all
 while [ $# -gt 0 ]; do [ "$1" = --shard ] && k=\${2%/*}; shift; done
@@ -162,6 +163,8 @@ test('four real shard runs sum to the same verdict as one unsharded run', () => 
     ['0/4', '1/4', '2/4', '3/4'],
   );
   assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
+  assert.ok(args.every((a) => a.includes('--sharding round-robin')));
+  assert.ok(args.every((a) => a.includes('--caught --unviable')));
 
   const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
   const whole = run(dir, env);
@@ -261,12 +264,25 @@ const planRun = (dir, bin) =>
     env: { PATH: `${bin}:${process.env.PATH}` },
   });
 
-test('the plan gives one shard for every 36 mutants, at least one and at most 40', () => {
+test('the plan aims at 6 mutants a shard within one wave of 15, then 36 a shard up to 40', () => {
   const cases = [
     [1, [0]],
-    [36, [0]],
-    [37, [0, 1]],
+    [6, [0]],
+    [7, [0, 1]],
+    [9, [0, 1]],
+    [10, [0, 1]],
+    [11, [0, 1]],
+    [45, [...Array(8).keys()]],
+    [84, [...Array(14).keys()]],
+    [85, [...Array(15).keys()]],
+    [88, [...Array(15).keys()]],
+    [90, [...Array(15).keys()]],
+    [150, [...Array(15).keys()]],
+    [151, [...Array(15).keys()]],
+    [540, [...Array(15).keys()]],
+    [541, [...Array(16).keys()]],
     [600, [...Array(17).keys()]],
+    [1421, [...Array(40).keys()]],
     [1418, [...Array(40).keys()]],
     [1440, [...Array(40).keys()]],
     [1441, [...Array(40).keys()]],
@@ -323,7 +339,7 @@ test('the plan needs no minimum, and a run still does', () => {
   assert.match(r.stderr, /--min <percent> is required/);
 });
 
-test('cargo-mutants builds incrementally at opt-level 1, even where CI switched incremental off', () => {
+test('cargo-mutants builds incrementally at opt-level 1 without local ThinLTO, even where CI switched incremental off', () => {
   const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
   writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
   const dir = repo();
@@ -331,7 +347,7 @@ test('cargo-mutants builds incrementally at opt-level 1, even where CI switched 
   const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_INCREMENTAL: '0', MUTATION_SHARD: '0/1', KEPT: 'yes' });
   assert.equal(r.status, 0, r.stderr);
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
-  for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'KEPT=yes']) assert.ok(env.includes(line), line);
+  for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'CARGO_PROFILE_DEV_LTO=off', 'KEPT=yes']) assert.ok(env.includes(line), line);
   assert.equal(env.filter((l) => l.startsWith('CARGO_INCREMENTAL=')).length, 1);
 });
 
@@ -349,6 +365,27 @@ test('MUTATION_JOBS caps the jobs cargo-mutants runs and never raises them', () 
   };
   assert.equal(jobsOf({ MUTATION_JOBS: '1' }), '1');
   assert.ok(Number(jobsOf({ MUTATION_JOBS: '99' })) <= 4);
+});
+
+test('a shard of fewer than 16 mutants runs one job, a longer one a job per two cores', () => {
+  const jobsOf = (count, of) => {
+    const dir = repo();
+    writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+    const bin = mkdtempSync(join(tmpdir(), 'jobs-cargo-'));
+    writeFileSync(
+      join(bin, 'cargo'),
+      `#!/bin/sh\ncase "$*" in *--list*) node -e 'console.log(JSON.stringify(Array(${count}).fill({})))';; *) echo "$@" > "${bin}/args";; esac\n`,
+      { mode: 0o755 },
+    );
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_SHARD: `0/${of}` });
+    assert.equal(r.status, 0, r.stderr);
+    return /--jobs (\d+)/.exec(readFileSync(join(bin, 'args'), 'utf8'))[1];
+  };
+  const perTwoCores = String(Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))));
+  assert.equal(jobsOf(150, 10), '1');
+  assert.equal(jobsOf(47, 5), '1');
+  assert.equal(jobsOf(160, 10), perTwoCores);
+  assert.equal(jobsOf(490, 15), perTwoCores);
 });
 
 test('a local run with more mutants than the cap exits 3 and runs none', () => {
@@ -407,6 +444,17 @@ test('the tests run under nextest when no doc comment can hold a doctest', () =>
   assert.doesNotMatch(stdout, /doctest/);
 });
 
+test('an attribute that only asks whether rustdoc is building adds no doctest', () => {
+  const conditions = {
+    cfg: '#[cfg(doc)]\nuse crate::Thing;\n',
+    negated: '#![cfg(not(doc))]\n',
+    'cfg_attr that adds no doc text': '#[cfg_attr(doc, allow(dead_code))]\nfn f() {}\n',
+  };
+  for (const [name, text] of Object.entries(conditions)) {
+    assert.equal(testToolOf({ 'lib.rs': text }).tool, 'nextest', name);
+  }
+});
+
 test('a doc comment that may hold a doctest keeps the tests under cargo test', () => {
   const doctests = {
     fenced: '/// x\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n',
@@ -414,6 +462,9 @@ test('a doc comment that may hold a doctest keeps the tests under cargo test', (
     indented: '/// x\n///\n///     assert!(true);\nfn f() {}\n',
     'indented first': '///     assert!(true);\nfn f() {}\n',
     attribute: '#![doc = include_str!("README.md")]\n',
+    'conditional attribute': '#[cfg_attr(doc, doc = include_str!("README.md"))]\nfn f() {}\n',
+    'conditional attribute over several lines': '#[cfg_attr(\n    doc,\n    doc = include_str!("README.md")\n)]\nfn f() {}\n',
+    'attribute list': '#[doc(alias = "g")]\nfn f() {}\n',
     'block comment': '/** x */\nfn f() {}\n',
     'block comment, opened alone': '/**\n x\n */\nfn f() {}\n',
     'inner block comment': '/*! x */\n',
@@ -445,4 +496,49 @@ test('cargo-mutants builds with line tables only, even where the environment ask
   assert.equal(r.status, 0, r.stderr);
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
   assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_DEV_DEBUG=')), ['CARGO_PROFILE_DEV_DEBUG=line-tables-only']);
+});
+
+// Runs the gate on `files` with a stand-in cargo; returns its arguments and the ordering it wrote.
+const orderOf = (files) => {
+  const dir = repo();
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const bin = mkdtempSync(join(tmpdir(), 'order-cargo-'));
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${bin}/args"\n`, { mode: 0o755 });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(r.status, 0, r.stderr);
+  const config = join(dir, 'target/mutants-nextest.toml');
+  return { args: readFileSync(join(bin, 'args'), 'utf8'), config: existsSync(config) ? readFileSync(config, 'utf8') : null };
+};
+
+test('nextest runs the tests of the changed modules first, then those of their top modules', () => {
+  const { args, config } = orderOf({
+    'crates/a/src/world/snow/wind.rs': 'fn f() {}\n',
+    'crates/a/src/world/mod.rs': 'fn f() {}\n',
+    'crates/b/src/ui.rs': 'fn f() {}\n',
+    'crates/a/src/main.rs': 'fn f() {}\n',
+    'crates/a/tests/it.rs': 'fn f() {}\n',
+    'crates/a/tests/data/anim/drifting-snow.txt': '1\n',
+    'crates/a/tests/data/other.txt': '1\n',
+  });
+  assert.equal(
+    config,
+    "[[profile.default.overrides]]\nfilter = 'test(/^(gallery::pins::drifting_snow)$/)'\npriority = 100\n" +
+      "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world|world::snow::wind)::/)'\npriority = 90\n" +
+      "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world)::/)'\npriority = 50\n",
+  );
+  assert.match(args, /--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
+});
+
+test('a change outside any module, or tests under cargo test, leaves the order alone', () => {
+  for (const files of [
+    { 'crates/a/src/lib.rs': 'fn f() {}\n', 'crates/a/tests/it.rs': 'fn f() {}\n' },
+    { 'crates/a/src/world.rs': '/// ```\n/// 1;\n/// ```\nfn f() {}\n' },
+  ]) {
+    const { args, config } = orderOf(files);
+    assert.equal(config, null);
+    assert.doesNotMatch(args, /tool-config-file/);
+  }
 });
