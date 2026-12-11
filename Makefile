@@ -66,9 +66,15 @@ test:
 test-changed:
 	$(HERMETIC) node scripts/test-changed.mjs --base $(BASE)
 
-# One test run produces both the verdict and the coverage report.
+# One test run produces both the verdict and the coverage report (docs/decisions/0103).
+# Opt-level 1, as the mutation gate uses, keeps debug assertions and overflow checks.
+# nextest gives every test its own process and so its own coverage counters: in one process the
+# lib tests' threads write the same counters, and on some runners that took the lib tests from
+# about 750 s to 1,700 s, past the full-checks job's 30 minute limit. Pooled, merging names keep
+# the profiles to a few files per binary instead of one per test process.
 coverage:
-	$(HERMETIC) cargo llvm-cov --all-features --locked --lcov --output-path $(LCOV)
+	$(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
+		cargo llvm-cov nextest --all-features --locked --lcov --output-path $(LCOV)
 	diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.
