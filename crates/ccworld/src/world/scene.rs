@@ -28,6 +28,12 @@ use super::weather::paint_snowfall;
 
 pub use super::backdrop::SEA_STEP_S;
 
+/// The second the sea step of `t_ms` starts at.
+fn sea_step(t_ms: u64) -> u64 {
+    let whole = u64::try_from(floor(secs(t_ms))).unwrap_or(0);
+    whole - whole % SEA_STEP_S
+}
+
 /// How many of the floes a thaw has not yet melted at step `n`, out of 256.
 fn thaw_kept(n: u64) -> u16 {
     u16::try_from(256 * THAW_STEPS.saturating_sub(n) / THAW_STEPS).unwrap_or(0)
@@ -109,6 +115,10 @@ pub struct Scene {
     /// The second of the clock `sea` was painted for, the start of a sea step; `None` before
     /// the first frame.
     sea_second: Option<u64>,
+    /// The step whose sea is in `base`; `sea` may already hold the next one's.
+    base_second: Option<u64>,
+    /// How long before a step its sea may be painted; 0 paints it when the step turns.
+    sea_lead_ms: u64,
     /// The frame handed out by `paint`.
     frame: Canvas,
     /// The ship sprites of the last frame: rebuilding them was most of a frame's cost.
@@ -163,6 +173,8 @@ impl Scene {
             frame,
             sea,
             sea_second: None,
+            base_second: None,
+            sea_lead_ms: 0,
             sprites: SpriteCache::default(),
             glide: None,
             beam: None,
@@ -177,6 +189,25 @@ impl Scene {
             self.snow = snow;
             self.drifting = None;
         }
+    }
+
+    /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea
+    /// early, so that the frame which turns the step does not pay for it too. No frame
+    /// changes. With a `lead_ms` of more than the time between paints, one falls inside.
+    pub fn paint_sea_ahead(&mut self, lead_ms: u64) {
+        self.sea_lead_ms = lead_ms;
+    }
+
+    /// Repaints the sea layer for the step starting at `second` unless it holds that one;
+    /// returns whether it did.
+    fn hold_sea(&mut self, second: u64) -> bool {
+        if self.sea_second == Some(second) {
+            return false;
+        }
+        let at = fx(i32::try_from(second).unwrap_or(0));
+        paint_sky_and_sea(&mut self.sea, &self.view, at);
+        self.sea_second = Some(second);
+        true
     }
 
     /// The camera of this scene.
@@ -200,7 +231,8 @@ impl Scene {
         self.beam
     }
 
-    /// The sky, sea and aurora of the sea step of the last `paint`.
+    /// The sky, sea and aurora of the sea step of the last `paint`, or of the next one after
+    /// a paint made ahead (see [`Scene::paint_sea_ahead`]).
     pub fn sea_layer(&self) -> &Canvas {
         &self.sea
     }
@@ -277,22 +309,25 @@ impl Scene {
         marks: &mut Marks,
     ) -> (&mut Canvas, Vec<DrawnShip>) {
         let t = secs(input.t_ms);
-        let whole = u64::try_from(floor(t)).unwrap_or(0);
-        let second = whole - whole % SEA_STEP_S;
-        let sea_moved = self.sea_second != Some(second);
-        if sea_moved {
-            let at = fx(i32::try_from(second).unwrap_or(0));
-            paint_sky_and_sea(&mut self.sea, &self.view, at);
-            self.sea_second = Some(second);
-        }
-        marks.mark(Mark::of(sea_moved, Part::Sea));
+        let second = sea_step(input.t_ms);
+        let turned = self.base_second != Some(second);
+        let ahead = sea_step(input.t_ms + self.sea_lead_ms);
+        let painted = if turned {
+            self.hold_sea(second)
+        } else {
+            ahead != second && self.hold_sea(ahead)
+        };
+        marks.mark(Mark::of(painted, Part::Sea));
         let iced = self.step_ice(input.ice, input.t_ms);
-        if sea_moved || iced {
+        if turned || iced {
+            // New ice on a frame that painted ahead: this step's sea has to come back.
+            self.hold_sea(second);
             self.base.copy_from(&self.sea);
             self.base.paste(&self.ice, self.view.w, (0, 0));
             self.base.paste(&self.statics, self.view.w, (0, 0));
+            self.base_second = Some(second);
         }
-        marks.mark(Mark::of(sea_moved || iced, Part::Base));
+        marks.mark(Mark::of(turned || iced, Part::Base));
         let frame = &mut self.frame;
         frame.copy_from(&self.base);
         marks.mark(Mark::Ran(Part::Copy));
