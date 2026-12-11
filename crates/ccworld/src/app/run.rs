@@ -1,7 +1,8 @@
 //! The tick and the main loop: input is read until the next tick is due, then the sources are
 //! polled, the fleet advanced, notices decided, held for a focus answer and sent, and a frame
-//! presented. Nothing on this path waits on the terminal: switches and focus checks are queued
-//! in the adapter and answered as input.
+//! presented. While the picture is out of sight no frame is composed or presented, and all the
+//! rest goes on (docs/decisions/0099). Nothing on this path waits on the terminal: switches,
+//! focus checks and visibility checks are queued in the adapter and answered as input.
 //!
 //! Must not know: file formats, escape bytes.
 
@@ -110,7 +111,8 @@ impl App {
 
     /// One tick at `now_ms`: polls `sources`, advances the fleet, holds new notices until a
     /// focus answer or [`HOLD_MS`] and sends those whose window is not focused, then presents a
-    /// frame. Fails only when the frame cannot be presented, which ends the app.
+    /// frame unless the picture is out of sight. Fails only when the frame cannot be presented,
+    /// which ends the app.
     pub fn tick(
         &mut self,
         sources: &mut Sources,
@@ -142,6 +144,7 @@ impl App {
         }
         let send = self.hold(notices, &focused, now_ms);
         self.ask_focus(&view, term, now_ms);
+        self.ask_visibility(term, now_ms);
         timer.end(trace::Phase::Poll);
 
         let secs = now_ms / 1000;
@@ -162,6 +165,14 @@ impl App {
                 self.notify_failed = true;
                 self.flash = Some((format!("could not send a notification: {e}"), now_ms));
             }
+        }
+        if self.sight.paused() {
+            self.offsets = offsets.into_inner();
+            self.end_tick(&view, term, &timer);
+            return Ok(());
+        }
+        if self.sight.take_resumed() {
+            self.composer.settle();
         }
         // The keeper's answer says what to do about a refusal, so it gets rows of its own
         // rather than the room the top bar leaves the notices.
@@ -212,14 +223,25 @@ impl App {
         timer.end(trace::Phase::Compose);
         let shown = term.present(&frame);
         timer.end(trace::Phase::Present);
+        self.end_tick(&view, term, &timer);
+        shown
+    }
+
+    /// Logs a slow tick and tells the profiler about this one. A paused tick drew no frame, so
+    /// it tells only what the harbour looked like.
+    fn end_tick(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
         timer.finish();
-        if let Some(counters) = &self.profile {
-            let context = profile::context(&view, term.size());
-            counters.set_token_table(self.usage_open());
-            counters.set_token_worker_busy(self.token_worker_busy());
+        let Some(counters) = &self.profile else {
+            return;
+        };
+        let context = profile::context(view, term.size());
+        counters.set_token_table(self.usage_open());
+        counters.set_token_worker_busy(self.token_worker_busy());
+        if self.sight.paused() {
+            counters.set_context(context);
+        } else {
             counters.record(timer.phases(), term.last_present(), context);
         }
-        shown
     }
 
     /// The animation's time at `now_ms`.
@@ -308,6 +330,14 @@ impl App {
         send
     }
 
+    /// Asks whether the picture is out of sight when that question is due, and lets a pause
+    /// nobody renewed end.
+    fn ask_visibility(&mut self, term: &mut dyn Terminal, now_ms: u64) {
+        if self.sight.check(now_ms) {
+            term.request_visibility();
+        }
+    }
+
     /// Asks which windows have focus when a held notice needs the answer, or at most once per
     /// [`FOCUS_POLL_MS`] while a session, a ship or the keeper's, is Done. One check at a time:
     /// the next waits for the answer, or gives the check up after [`ASK_DEADLINE_MS`], since
@@ -350,7 +380,8 @@ fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
 
 /// Runs `app` until it quits, the terminal is `signalled`, `max_ticks` ticks have run, or a
 /// frame cannot be presented.
-/// Input is read until the next tick is due; ticks fall [`TICK_MS`] apart on `clock`. A tick
+/// Input is read until the next tick is due, and a tick falls due at once when a hidden picture
+/// is in sight again; ticks fall [`TICK_MS`] apart on `clock`. A tick
 /// that fell behind by more than a tick starts the count again from now, and so does a clock
 /// that stepped back, so no wait is ever longer than a tick.
 pub fn run(
@@ -376,6 +407,9 @@ pub fn run(
             return Ok(());
         }
         let now = clock();
+        if app.sight.redraw_due() {
+            next = now;
+        }
         if now >= next {
             app.tick(sources, term, now)?;
             next = if now - next > TICK_MS {

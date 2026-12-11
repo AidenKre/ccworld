@@ -94,3 +94,18 @@ fn a_ship_that_goes_after_a_resize_sails_off_past_the_new_edge() {
     assert_eq!(m.advance(&mut Vec::new(), T0 + 400 + VOYAGE_MAX_MS), []);
     assert_eq!(m.ghosts(), 0);
 }
+
+#[test]
+fn after_a_settle_every_ship_lies_at_its_slot_new_ones_too_and_no_ghost_is_left() {
+    let mut m = settled(&fleet(&[FISHING[0], PIER[0]]));
+    m.settle();
+    // Ship 0 changed slots, ship 1 went and ship 2 came while nobody looked.
+    let now = vec![at(0, PIER[1]), at(2, ANCHORAGE[3])];
+    let mut drawn = now.clone();
+    assert_eq!(m.advance(&mut drawn, T0 + 60_000), []);
+    assert_eq!(drawn, now);
+    assert_eq!((m.len(), m.underway(), m.ghosts()), (2, 0, 0));
+    // Once only: the next change sails.
+    let next = vec![at(0, FISHING[1]), at(2, ANCHORAGE[3])];
+    assert_ne!(step(&mut m, next.clone(), T0 + 60_200), next);
+}

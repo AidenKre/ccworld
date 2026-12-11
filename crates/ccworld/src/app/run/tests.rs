@@ -2,6 +2,7 @@
 //! by its timeout, with sessions written by hand inside a `TempDir`.
 
 mod debug_log;
+mod hidden;
 mod keep;
 mod keeper;
 mod late;
@@ -102,6 +103,9 @@ impl Terminal for Term {
                 .inputs
                 .push_back(vec![Input::Focused { pids: vec![] }]);
         }
+    }
+    fn request_visibility(&mut self) {
+        self.fake.request_visibility();
     }
     fn last_present(&self) -> ccworld_term::PresentStats {
         ccworld_term::PresentStats {

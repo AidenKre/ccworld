@@ -3,7 +3,8 @@
 
 use super::{
     KittyEnv, MAX_PARENT_STEPS, ProcessInfo, WindowRef, kitty_env, parse_environ, parse_ppid,
-    parse_proc_stat_ppid, parse_proc_stat_start, parse_ps_env, parse_ps_started, window_for,
+    parse_proc_stat_ppid, parse_proc_stat_start, parse_ps_env, parse_ps_started, tab_hidden,
+    window_for,
 };
 use crate::ls::{OsWindow, Tab, Window};
 use std::cell::{Cell, RefCell};
@@ -55,6 +56,7 @@ fn two_os_windows() -> Vec<OsWindow> {
     let tab10 = Tab {
         id: 10,
         is_focused: true,
+        is_active: true,
         windows: vec![
             window(100, true, 500, &[501]),
             window(101, false, 600, &[601]),
@@ -63,11 +65,13 @@ fn two_os_windows() -> Vec<OsWindow> {
     let tab11 = Tab {
         id: 11,
         is_focused: false,
+        is_active: false,
         windows: vec![window(110, true, 700, &[701])],
     };
     let tab20 = Tab {
         id: 20,
         is_focused: true,
+        is_active: true,
         windows: vec![window(200, true, 800, &[801])],
     };
     vec![
@@ -351,6 +355,7 @@ fn chain(depth: u32) -> (Fake, Vec<OsWindow>) {
     let tab = Tab {
         id: 1,
         is_focused: true,
+        is_active: true,
         windows: vec![window(7, true, 1000 + depth, &[])],
     };
     let os = OsWindow {
@@ -401,4 +406,20 @@ fn the_whole_walk_shares_one_deadline_of_one_second() {
     assert!(ends.iter().all(|e| *e == ends[0]));
     let second = Duration::from_secs(1);
     assert!(ends[0] >= before + second && ends[0] <= after + second);
+}
+
+#[test]
+fn a_tab_is_hidden_only_behind_another_that_is_showing_in_its_os_window() {
+    let mut windows = two_os_windows();
+    // Pid 700 is in the tab behind; 701 is in its foreground group.
+    assert!(tab_hidden(700, &windows));
+    assert!(tab_hidden(701, &windows));
+    // 600 shares the showing tab as a split without focus; 800 shows in an unfocused window.
+    assert!(!tab_hidden(600, &windows));
+    assert!(!tab_hidden(800, &windows));
+    // No window holds it: not kitty's, or under tmux.
+    assert!(!tab_hidden(5, &windows));
+    // Nothing is said to be showing, as from a kitty whose `ls` lacks `is_active`.
+    windows[0].tabs[0].is_active = false;
+    assert!(!tab_hidden(700, &windows));
 }

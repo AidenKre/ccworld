@@ -2,10 +2,11 @@
 //! marker and bars land, and the index mapping when a ship has no slot.
 
 use super::*;
-use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
+use crate::model::types::{Activity, BlockReason, Compaction, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
 use crate::ui::labels::{TextGrid, place_labels};
 use crate::ui::text::{Seg, keeper_label, keeper_room, ship_label};
+use crate::world::effects::OLD_MS;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 
@@ -456,6 +457,38 @@ fn the_composer_times_effects_on_the_animation_clock_and_forgets_gone_ships() {
     assert_eq!(c.harbour.fx.len(), 1);
     let fx = c.harbour.fx.ship_fx(&v.ships[0], &v, 1_400);
     assert_eq!(fx.error_ms, Some(400));
+}
+
+#[test]
+fn effects_that_began_while_nothing_was_drawn_are_old_after_settling() {
+    let mut c = Composer::new();
+    let at = |v, t_ms| ComposeInput {
+        t_ms,
+        ..input(v, None)
+    };
+    let calm = two();
+    c.compose(&at(&calm, 0), 136, 40);
+    let hit = |since_ms| {
+        let activity = Activity::Error {
+            message: "x".into(),
+            since_ms,
+        };
+        let mut s = session("s2", "web", activity);
+        s.compaction = Some(Compaction {
+            at_ms: since_ms,
+            pre_tokens: None,
+        });
+        view(vec![s])
+    };
+    let unseen = hit(NOW_MS);
+    c.settle();
+    c.compose(&at(&unseen, 9_000), 136, 40);
+    let fx = c.harbour.fx.ship_fx(&unseen.ships[0], &unseen, 9_000);
+    assert_eq!((fx.error_ms, fx.compacted_ms), (Some(OLD_MS), None));
+    let seen = hit(NOW_MS + 1);
+    c.compose(&at(&seen, 9_200), 136, 40);
+    let fx = c.harbour.fx.ship_fx(&seen.ships[0], &seen, 9_200);
+    assert_eq!((fx.error_ms, fx.compacted_ms), (Some(0), Some(0)));
 }
 
 mod sailing;

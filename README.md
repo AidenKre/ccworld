@@ -44,7 +44,7 @@ This puts `ccworld` in `~/.cargo/bin`. Install it somewhere permanent: the hooks
    listen_on unix:kitty
    ```
 
-   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus, and sends a focus command when you press Enter. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
+   They take effect the next time you start kitty. ccworld never edits `kitty.conf` and never restarts kitty. It does talk to the running kitty over that socket: it asks for the window list to see which window has focus and, while its own window has no focus, whether its tab is hidden, and sends a focus command when you press Enter. Opening [the keeper](#the-keeper) focuses its tab, or starts a new one, first closing any leftover keeper window whose process has ended.
 
 2. Run `ccworld setup`. It lists what it will change in Claude Code's `settings.json` and asks before it writes anything. `--yes` skips the question.
    - It adds a hook for 14 events (session start and end, prompts, permission requests, stops, subagents, compaction and tool use). Each runs `ccworld hook` as an async command with a 10 second timeout.
@@ -67,6 +67,8 @@ A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control
 ## Use
 
 Run `ccworld` in a kitty window that is large enough (see Requirements).
+
+While another tab is in front of ccworld's, it draws nothing; sessions, notifications, token totals and the keeper go on, and the picture is back the moment you are, with every ship in its place. A window you can see is drawn whether or not it has focus, and so is one ccworld cannot tell about ([record 0099](docs/decisions/0099-nothing-is-drawn-while-ccworlds-tab-is-hidden.md)). To measure the saving, run `ccworld --profile` twice for a few minutes each, once with its tab in front and once with another tab in front, and compare the CPU figures of `ccworld profile report --last 1` after each.
 
 | Key | Action |
 |---|---|
