@@ -62,6 +62,7 @@ fn the_scenarios_and_json_are_read() {
         matrix_of(&["--quick", "--json"]),
         Ok((Matrix::Quick, true, five))
     );
+    assert_eq!(matrix_of(&["--snow"]), Ok((Matrix::Snow, false, five)));
     let name = "272x80/one/frozen/10fps";
     let one = Matrix::One(scenario::find(name).unwrap());
     assert_eq!(
@@ -76,7 +77,7 @@ fn the_scenarios_and_json_are_read() {
 
 #[test]
 fn a_bad_choice_of_scenarios_is_refused() {
-    let two = "choose one of --all, --quick and --scenario";
+    let two = "choose one of --all, --quick, --snow and --scenario";
     for rest in [
         &["--all", "--quick"][..],
         &["--quick", "--scenario", "136x40/one/open/5fps"],

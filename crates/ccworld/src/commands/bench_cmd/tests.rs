@@ -224,6 +224,8 @@ fn a_narrowed_run_takes_its_scenarios_and_no_section() {
             "row 136x40/full/frozen/10fps 7",
             "row 272x80/basic/open/10fps 7",
             "row 272x80/full/frozen/10fps 7",
+            "row 136x40/basic/open/medium/10fps 7",
+            "row 136x40/basic/frozen/medium/10fps 7",
         ]
     );
 }
@@ -232,8 +234,8 @@ fn a_narrowed_run_takes_its_scenarios_and_no_section() {
 fn check_judges_the_scenarios() {
     let (code, out, _) = quick(true, false, None);
     assert_eq!(code, 1);
-    assert_eq!(lines_starting(&out, "row").len(), 5);
-    assert_eq!(lines_starting(&out, "over").len(), 5);
+    assert_eq!(lines_starting(&out, "row").len(), 7);
+    assert_eq!(lines_starting(&out, "over").len(), 7);
 }
 
 #[test]
@@ -245,7 +247,7 @@ fn json_is_the_only_output_and_only_check_makes_it_fail() {
         assert_eq!(out.lines().count(), 1, "{out}");
         let json = ccworld_json::parse(&out).unwrap();
         let figures = json.get("figures").unwrap().as_array().unwrap();
-        assert_eq!(figures.len(), 6, "5 scenarios and the live bench");
+        assert_eq!(figures.len(), 8, "7 scenarios and the live bench");
         let live = LIVE.with(|l| l.borrow().clone());
         assert_eq!(live.len(), runs);
         assert_eq!(live[0], (5, false), "the live bench prints nothing");
@@ -253,7 +255,7 @@ fn json_is_the_only_output_and_only_check_makes_it_fail() {
 }
 
 #[test]
-fn the_quick_bench_prints_json_with_the_figures_of_its_five_scenarios() {
+fn the_quick_bench_prints_json_with_the_figures_of_its_seven_scenarios() {
     let asked = Asked {
         plan: Plan {
             frames: 1,
@@ -279,8 +281,9 @@ fn the_quick_bench_prints_json_with_the_figures_of_its_five_scenarios() {
         .filter(|f| f.get("key").and_then(|v| v.as_str()) == Some("bytes_per_frame"))
         .map(|f| f.get("scenario").unwrap().as_str().unwrap())
         .collect();
-    assert_eq!(bytes.len(), 5);
+    assert_eq!(bytes.len(), 7);
     assert_eq!(bytes[4], "272x80/full/frozen/5fps");
+    assert_eq!(bytes[6], "136x40/basic/frozen/medium/10fps");
 }
 
 #[test]
@@ -290,7 +293,7 @@ fn the_matrix_is_taken_only_when_judged_read_or_chosen() {
         (true, false, Matrix::Standard, 52),
         (false, true, Matrix::Standard, 52),
         (false, false, Matrix::All, 78),
-        (false, false, Matrix::Quick, 5),
+        (false, false, Matrix::Quick, 7),
     ] {
         let asked = Asked {
             plan: Plan {

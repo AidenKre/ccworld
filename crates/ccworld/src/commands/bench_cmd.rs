@@ -15,6 +15,7 @@ use crate::bench::figure::{
 use crate::bench::live::{LiveSpec, paths_of, run_live};
 use crate::bench::parts;
 use crate::bench::scenario::{Matrix, Scenario};
+use crate::bench::snow;
 use crate::profile::MAX_FILE_BYTES;
 use crate::sys::read_capped;
 
@@ -137,6 +138,7 @@ fn run_all(with: With, asked: Asked, out: &mut dyn Write) -> Result<Vec<Figure>,
         let row = (with.row)(scenario, asked.plan.frames, out);
         figures.extend(row.map_err(|e| failed(&e))?);
     }
+    snow::write_alone(&figures, out).map_err(|e| failed(&e))?;
     Ok(figures)
 }
 

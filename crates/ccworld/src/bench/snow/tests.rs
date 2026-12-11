@@ -1,0 +1,109 @@
+//! Tests of the snow axis: its scenarios, and the snow's own cost from made-up pairs.
+
+use super::*;
+use crate::bench::figure::Unit;
+use crate::bench::scenario::{self, Matrix};
+
+#[test]
+fn every_snow_is_measured_over_three_harbours_at_four_windows_and_both_rates() {
+    let names: Vec<String> = Matrix::Snow
+        .scenarios(Schedule::Fps5)
+        .iter()
+        .map(|s| s.name())
+        .collect();
+    assert_eq!(names.len(), 4 * 3 * 6 * 2);
+    for name in [
+        "136x40/basic/open/5fps",
+        "136x40/basic/open/off/10fps",
+        "204x60/basic/frozen/light/5fps",
+        "272x80/full/frozen/medium/10fps",
+        "408x120/full/frozen/extra/10fps",
+    ] {
+        assert!(names.iter().any(|n| n == name), "{name}");
+        assert_eq!(scenario::find(name).unwrap().name(), name);
+    }
+    assert!(!Matrix::Snow.with_sections());
+}
+
+/// The three figures of `scenario`.
+fn figures(scenario: &str, bytes: u64, cells: u64, work: u64) -> Vec<Figure> {
+    [
+        ("bytes_per_second", bytes, Unit::Bytes),
+        ("cells_per_second", cells, Unit::PctX100),
+        ("work_us_per_second", work, Unit::Us),
+    ]
+    .map(|(key, value, unit)| Figure::recorded(key, scenario, value, unit))
+    .to_vec()
+}
+
+#[test]
+fn the_snow_alone_is_the_scenario_less_its_twin_with_the_snow_off() {
+    let mut all = figures("1x1/basic/open/off/10fps", 60_000, 2_000, 3_000);
+    all.extend(figures(
+        "1x1/basic/open/medium/10fps",
+        160_001,
+        5_550,
+        4_500,
+    ));
+    all.extend(figures("1x1/basic/open/10fps", 70_000, 2_500, 3_100));
+    all.extend(figures("1x1/basic/open/off/5fps", 90_000, 3_000, 2_000));
+    all.extend(figures("1x1/basic/open/light/5fps", 80_000, 3_100, 2_000));
+    // A snow with no twin measured has no line.
+    all.extend(figures("1x1/full/frozen/heavy/5fps", 1, 1, 1));
+    let mut out = Vec::new();
+    write_alone(&all, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "snow alone · 1x1/basic/open/medium/10fps · bytes a second 100001 (21%) · changed cells a second 35.50% (71%) · work µs a second 1500 (10%)\n\
+         snow alone · 1x1/basic/open/light/5fps · bytes a second 0 (0%) · changed cells a second 1.00% (2%) · work µs a second 0 (0%)\n"
+    );
+}
+
+#[test]
+fn only_a_drifting_snow_has_a_twin() {
+    let twin = off_twin("136x40/full/frozen/extra/5fps");
+    assert_eq!(twin.as_deref(), Some("136x40/full/frozen/off/5fps"));
+    assert_eq!(off_twin("136x40/full/frozen/off/5fps"), None);
+    assert_eq!(off_twin("136x40/full/frozen/5fps"), None);
+    assert_eq!(off_twin("live 20 sessions"), None);
+}
+
+#[test]
+fn light_and_medium_may_change_more_cells_and_the_heavier_two_any_number() {
+    let judged = |snow| {
+        let mut all = [
+            Figure::judged(&CHANGED_CELLS, "s", 1_200),
+            Figure::judged(&BYTES_PER_FRAME, "s", 5),
+        ];
+        judge(snow, &mut all);
+        assert_eq!(all[1].budget, Some("bytes_per_frame"));
+        assert_eq!(all[0].key, "changed_cells");
+        all[0].budget
+    };
+    assert_eq!(
+        Snow::ALL.map(judged),
+        [
+            Some("changed_cells"),
+            Some("changed_cells"),
+            Some("changed_cells_snow"),
+            Some("changed_cells_snow"),
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn a_scenario_is_painted_with_the_snow_it_names() {
+    let cells = |name: &str| {
+        let figures = scenario::run(scenario::find(name).unwrap(), 3, &mut Vec::new()).unwrap();
+        figures
+            .iter()
+            .find(|f| f.key == "cells_mean")
+            .unwrap()
+            .value
+    };
+    let off = cells("136x40/basic/open/off/10fps");
+    let medium = cells("136x40/basic/open/medium/10fps");
+    assert!(medium > off + 100, "{off} {medium}");
+}

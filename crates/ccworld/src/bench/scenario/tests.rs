@@ -5,6 +5,7 @@ use super::*;
 use crate::bench::budget;
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::world::snowfall::Snow;
 
 fn names(matrix: Matrix, schedule: Schedule) -> Vec<String> {
     matrix
@@ -42,7 +43,7 @@ fn the_matrix_has_13_scenarios_at_each_of_4_windows_and_all_adds_two() {
 }
 
 #[test]
-fn the_quick_set_is_five_scenarios_and_only_it_and_one_skip_the_sections() {
+fn the_quick_set_is_seven_scenarios_and_only_it_and_one_skip_the_sections() {
     assert_eq!(
         names(Matrix::Quick, Schedule::Fps5),
         [
@@ -51,6 +52,8 @@ fn the_quick_set_is_five_scenarios_and_only_it_and_one_skip_the_sections() {
             "136x40/full/frozen/5fps",
             "272x80/basic/open/5fps",
             "272x80/full/frozen/5fps",
+            "136x40/basic/open/medium/10fps",
+            "136x40/basic/frozen/medium/10fps",
         ]
     );
     let one = find("204x60/four/half/10fps").unwrap();
@@ -150,9 +153,20 @@ fn every_quick_scenario_keeps_the_byte_and_cell_budgets_per_period() {
         let figures = run(scenario, 40, &mut out).unwrap();
         assert!(figures.iter().all(|f| f.scenario == name));
         let of = |key: &str| figures.iter().find(|f| f.key == key).unwrap().value;
-        assert_eq!(of("frames"), 40);
-        for budget in [budget::BYTES_PER_FRAME, budget::CHANGED_CELLS] {
-            let value = of(budget.key);
+        let a_tick = u64::from(scenario.schedule.frames_per_period());
+        assert_eq!(of("frames"), 40 * a_tick);
+        let cells = if scenario.snow == Snow::Medium {
+            budget::CHANGED_CELLS_SNOW
+        } else {
+            budget::CHANGED_CELLS
+        };
+        let judged_as = |key: &str| figures.iter().find(|f| f.key == key).unwrap().budget;
+        assert_eq!(judged_as("changed_cells"), Some(cells.key), "{name}");
+        for (key, budget) in [
+            ("bytes_per_frame", budget::BYTES_PER_FRAME),
+            ("changed_cells", cells),
+        ] {
+            let value = of(key);
             assert!(value > 0 && budget.holds(value), "{name} {value}");
             judged += 1;
         }
@@ -175,5 +189,5 @@ fn every_quick_scenario_keeps_the_byte_and_cell_budgets_per_period() {
         );
         assert!(line.ends_with(&ends), "{line}");
     }
-    assert_eq!(judged, 10);
+    assert_eq!(judged, 14);
 }
