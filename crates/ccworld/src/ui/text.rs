@@ -88,9 +88,9 @@ pub fn reset_text(resets_at_s: u64, now_s: u64, offset_at: OffsetAt) -> String {
 }
 
 /// What follows a rate's figure.
-const RATE_UNIT: &str = " t/min";
+const RATE_UNIT: &str = "/min";
 
-/// A rate of `n` tokens a minute as `840 t/min`, `1.4k t/min` or `14k t/min`. It is cut off,
+/// A rate of `n` tokens a minute as `840/min`, `1.4k/min` or `14k/min`. It is cut off,
 /// never rounded up, so no figure below a million is wider than `RATE_CELLS`.
 fn rate_text(n: u64) -> String {
     let figure = match n {

@@ -19,7 +19,7 @@ fn an_empty_fleet_says_so_in_the_bar_and_the_panel() {
     w.know(&[]);
     w.tick_at(start());
     w.advance(10_000);
-    w.sees(0, "usage unknown · 0 sessions · 0 t/min · 0 need you");
+    w.sees(0, "usage unknown · 0 sessions · 0/min · 0 need you");
     w.sees(PANEL_ROW + 1, "no Claude Code sessions running");
     w.press(Key::Tab);
     w.press(Key::Char('j'));
@@ -47,7 +47,7 @@ fn a_plan_waiting_for_approval_is_shown_counted_and_cleared_by_approval() {
     w.advance(3_000);
     w.shows("harbour plan");
     w.sees(PANEL_ROW, "plan ready for approval");
-    w.sees(0, "usage unknown · 1 session · 0 t/min · 1 need you");
+    w.sees(0, "usage unknown · 1 session · 0/min · 1 need you");
     let notices = w.term.screen.notices().to_vec();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].title, "harbour needs you");
@@ -117,7 +117,7 @@ fn a_failed_turn_shows_the_error_and_sends_one_notice() {
     w.advance(3_000);
     w.shows("harbour error");
     w.sees(PANEL_ROW, "error");
-    w.sees(0, "usage unknown · 1 session · 0 t/min · 1 need you");
+    w.sees(0, "usage unknown · 1 session · 0/min · 1 need you");
     w.advance(10_000);
     let notices = w.term.screen.notices().to_vec();
     assert_eq!(notices.len(), 1, "{notices:?}");
@@ -148,7 +148,7 @@ fn an_ended_session_leaves_the_bar_the_labels_and_the_panel() {
     w.know_when(0, "0 sessions", &[]);
     w.event();
     w.advance(3_000);
-    w.sees(0, "usage unknown · 0 sessions · 0 t/min · 0 need you");
+    w.sees(0, "usage unknown · 0 sessions · 0/min · 0 need you");
     w.sees(PANEL_ROW + 1, "no Claude Code sessions running");
     w.advance(30_000);
     assert!(

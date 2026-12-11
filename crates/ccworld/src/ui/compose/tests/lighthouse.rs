@@ -187,7 +187,7 @@ fn a_selected_running_keeper_has_the_two_panel_lines_of_a_selected_ship() {
     assert!(title.starts_with(begins), "{title}");
     // Every fact fits at the smallest window, the share of usage last.
     let body = text(&f, 38);
-    let facts = "│ context 45% · 4.2k t/min · 2 subagents · turn 3m · main · claude-sonnet-5-5 \
+    let facts = "│ context 45% · 4.2k/min · 2 subagents · turn 3m · main · claude-sonnet-5-5 \
                  · 18% of usage ";
     assert!(body.starts_with(facts), "{body}");
     assert!(body.ends_with("  Enter: open the keeper │"), "{body}");
@@ -241,6 +241,6 @@ fn a_selected_launched_keeper_is_not_told_to_restart_for_hooks() {
     c.select_lighthouse(true);
     let f = c.compose(&input(&v, None), 136, 40);
     let body = text(&f, 38);
-    assert!(body.starts_with("│ 0 t/min · opus "), "{body}");
+    assert!(body.starts_with("│ 0/min · opus "), "{body}");
     assert!(!body.contains("no hooks"), "{body}");
 }

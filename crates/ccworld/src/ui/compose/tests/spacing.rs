@@ -247,10 +247,10 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_on_the_island() {
         composer.compose(&at, 136, 40)
     });
     let (col, row, _) = spans[12];
-    assert_eq!((col, row), (60, 22));
+    assert_eq!((col, row), (61, 22));
     for (i, frame) in frames.iter().enumerate() {
-        let shown: String = text(frame, row).chars().skip(col.into()).take(16).collect();
-        assert_eq!(shown, "keeper 420 t/min", "frame {i} at {col},{row}");
+        let shown: String = text(frame, row).chars().skip(col.into()).take(14).collect();
+        assert_eq!(shown, "keeper 420/min", "frame {i} at {col},{row}");
     }
     // The tower's box is 66 to 70, rows 13 to 20; the words are centred under it.
     assert_eq!((boxes[12].x0 / 2, boxes[12].x1 / 2), (66, 70));

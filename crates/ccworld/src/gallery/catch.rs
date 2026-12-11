@@ -19,10 +19,10 @@ const FRAME_MS: u64 = 200;
 const FRAMES: u64 = 40;
 /// Each ship's world x, its label and its catch level, in order.
 const SHIPS: [(i32, &str, u8); 4] = [
-    (46, "0 T/MIN", 0),
-    (110, "1.2K T/MIN", 1),
-    (174, "3.6K T/MIN", 2),
-    (238, "7.2K T/MIN", 3),
+    (46, "0/MIN", 0),
+    (110, "1.2K/MIN", 1),
+    (174, "3.6K/MIN", 2),
+    (238, "7.2K/MIN", 3),
 ];
 /// The ships' row in world units, south of the island.
 const LANE: i32 = 178;

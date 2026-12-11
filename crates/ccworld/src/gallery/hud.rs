@@ -52,7 +52,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 producing nothing.",
             check: &[
                 "line one of the box says what the session is doing or asking",
-                "line two shows the known facts; in the last frame the speed reads 0 t/min",
+                "line two shows the known facts; in the last frame the speed reads 0/min",
                 "the box keeps its corners and borders in every frame",
                 "while renaming, the second row reads rename, the name, a colon and the typed text",
                 "the prompt hint reads Enter save, Esc cancel",
@@ -216,7 +216,7 @@ fn event_frames() -> Vec<RgbFrame> {
 }
 
 /// The panel for a blocked session, a working one, the rename prompt, the saved name and the
-/// same session at 0 t/min.
+/// same session at 0/min.
 fn rename_frames() -> Vec<RgbFrame> {
     let ships = || {
         vec![

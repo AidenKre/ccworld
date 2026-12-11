@@ -54,10 +54,10 @@ pub(crate) fn entries() -> Vec<Entry> {
             then waits for an approval, then Tab selects the lighthouse.",
             check: &[
                 "three ships and no fourth: the keeper has no ship, berth or ship label",
-                "keeper 2.4k t/min sits on a shaded band across the middle of the island, under the \
+                "keeper 2.4k/min sits on a shaded band across the middle of the island, under the \
                 tower and clear of the lamp",
                 "it turns to keeper permission 2m in the alert colour and 1 need you lights up",
-                "the top bar says 3 sessions throughout, and its t/min includes the keeper's",
+                "the top bar says 3 sessions throughout, and its rate includes the keeper's",
                 "the marker then sits round the lighthouse and the panel says what the keeper waits for",
             ],
             fps: 5,
@@ -245,10 +245,10 @@ mod tests {
         let lamp = composer.lighthouse().expect("the lamp").0;
         let at = |i: u64| &story[usize::try_from(i).unwrap_or(0)];
         let rows = |f: &Frame| (1..36).map(|r| row(f, r)).collect::<Vec<_>>().join("\n");
-        assert!(rows(at(0)).contains("keeper 2.4k t/min"), "{}", rows(at(0)));
+        assert!(rows(at(0)).contains("keeper 2.4k/min"), "{}", rows(at(0)));
         assert!(rows(at(ASKS)).contains("keeper permission 2m"));
         assert!(row(at(0), 0).contains("3 sessions") && row(at(0), 0).contains("0 need you"));
-        assert!(row(at(ASKS), 0).contains("3 sessions · 9.6k t/min · 1 need you"));
+        assert!(row(at(ASKS), 0).contains("3 sessions · 9.6k/min · 1 need you"));
         assert!(on_lamp(marks[usize::try_from(TAB).unwrap_or(0)], lamp));
         assert!(
             row(at(TAB), 37).contains("SendMessage"),

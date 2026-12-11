@@ -26,7 +26,7 @@ fn line_two_keeps_the_spec_order() {
     let (_, two) = detail_lines(&s, &view_of(vec![]), NOW_MS, &utc);
     assert_eq!(
         text(&two),
-        "context 41% · 12 t/min · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
+        "context 41% · 12/min · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
     );
 }
 
@@ -38,10 +38,10 @@ fn only_a_working_session_states_a_rate_of_zero() {
         s.tokens_per_min = rate;
         text(&detail_lines(&s, &view_of(vec![]), NOW_MS, &utc).1)
     };
-    assert_eq!(two(Activity::Working, 0), "0 t/min");
-    assert_eq!(two(Activity::Working, 7), "7 t/min");
+    assert_eq!(two(Activity::Working, 0), "0/min");
+    assert_eq!(two(Activity::Working, 7), "7/min");
     assert_eq!(two(Activity::Anchored { since_ms: 0 }, 0), "");
-    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 7), "7 t/min");
+    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 7), "7/min");
 }
 
 /// R37: line one for each state, with the exact spec wording.

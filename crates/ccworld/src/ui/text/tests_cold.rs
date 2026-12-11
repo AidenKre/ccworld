@@ -117,8 +117,5 @@ fn the_keepers_label_takes_the_cold_words_too() {
     );
     keeper.cache = None;
     keeper.tokens_per_min = 42;
-    assert_eq!(
-        words(&keeper_label(&keeper, NOW_MS, &utc)),
-        "keeper 42 t/min"
-    );
+    assert_eq!(words(&keeper_label(&keeper, NOW_MS, &utc)), "keeper 42/min");
 }

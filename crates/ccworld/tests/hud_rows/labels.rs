@@ -101,7 +101,7 @@ fn idle_labels_ignore_a_lingering_speed() {
     assert_eq!(label(&l), "a limit · resets 13:05");
     let mut w = session("a", Activity::Working);
     w.tokens_per_min = u32::MAX;
-    assert_eq!(label(&w), "a 4294967k t/min");
+    assert_eq!(label(&w), "a 4294967k/min");
 }
 
 /// R34 with R22: a hostile name reaches the label without escape, bidi or zero-width chars,
@@ -113,7 +113,7 @@ fn a_hostile_name_is_cleaned_in_the_label() {
         Activity::Working,
     );
     let shown = label(&s);
-    assert_eq!(shown, "ke[31mel? 0 t/min");
+    assert_eq!(shown, "ke[31mel? 0/min");
 }
 
 /// A session with `n` subagents.
@@ -127,8 +127,8 @@ fn crewed(activity: Activity, n: u32) -> Session {
 #[test]
 fn every_state_ends_in_the_number_of_agents() {
     let working = Activity::Working;
-    assert_eq!(label(&crewed(working.clone(), 1)), "a 0 t/min · 1 agent");
-    assert_eq!(label(&crewed(working, 3)), "a 0 t/min · 3 agents");
+    assert_eq!(label(&crewed(working.clone(), 1)), "a 0/min · 1 agent");
+    assert_eq!(label(&crewed(working, 3)), "a 0/min · 3 agents");
     let asking = blocked(BlockReason::Question, 40_000);
     assert_eq!(label(&crewed(asking, 2)), "a question 40s · 2 agents");
     let done = Activity::Done {

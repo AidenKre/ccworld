@@ -10,7 +10,7 @@ use super::{State, Tick, Watch};
 #[test]
 fn rule_5_only_blocked_and_error_entries_allow_a_repeat() {
     // R50: a finished turn sends no notice, so entering Done earns no repeat of one.
-    let need = "usage unknown · 1 session · 0 t/min · 1 need you";
+    let need = "usage unknown · 1 session · 0/min · 1 need you";
     let cases = [
         (
             State::Done,
