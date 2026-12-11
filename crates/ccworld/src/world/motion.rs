@@ -10,6 +10,8 @@
 #[cfg(test)]
 mod resize_tests;
 #[cfg(test)]
+mod step_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
