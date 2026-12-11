@@ -14,6 +14,10 @@ const PHASES: [&str; 4] = ["poll", "notify", "compose", "present"];
 /// Said under the figures: why the 'without' ones are estimates (docs/decisions/0053).
 const ESTIMATE_NOTE: &str = "CPU and RSS 'without profiler' are estimates: the profiler's time is its wall-clock \
 time, at least the CPU it used, and its memory is its own estimate of its buffers (decision 0053).";
+/// Said after it: what the footprint rows do and do not hold (docs/decisions/0117).
+const FOOTPRINT_NOTE: &str = "Footprint is as measured, the profiler included. Where it takes the \
+footprint program, it is read every 11 samples, the calls' own wall time is the row above, and \
+that program's CPU is in no CPU figure (decision 0117).";
 
 /// A figure of `unit` for a person.
 fn show(unit: Unit, value: Option<u64>) -> String {
@@ -131,7 +135,7 @@ pub fn text(report: &Report) -> String {
         ]);
     }
     out.push_str(&table(&cells));
-    write!(out, "\n{ESTIMATE_NOTE}\n").ok();
+    write!(out, "\n{ESTIMATE_NOTE}\n{FOOTPRINT_NOTE}\n").ok();
     out.push_str(&groups("By ships on the map", &BUCKETS, &report.buckets));
     out.push_str(&groups(
         "By what the ships are doing",

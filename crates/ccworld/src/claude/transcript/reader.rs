@@ -43,32 +43,29 @@ impl TranscriptReader {
     }
 
     /// Reads at most 4 MiB of new lines from each followed file; true when the facts
-    /// changed. A read error reads nothing.
+    /// changed. After a read error the lines read before it are kept, and the next poll goes
+    /// on from there.
     pub fn poll(&mut self, now_ms: u64) -> bool {
         // What the first read of a file finds was already there; what a later one finds arrived
         // while it was followed.
         let arrived = self.tail.ino().is_some();
-        let read = self.tail.read_lines(READ_BUDGET);
-        read_result("transcript", self.tail.path(), &mut self.failing, &read);
-        let lines = read.unwrap_or_default();
-        if debug::enabled(Level::Warn) {
-            let first = self.tail.lines_read().saturating_sub(lines.len() as u64);
-            for (n, line) in (first + 1..).zip(&lines) {
-                if let Some(kind) = line_problem(line) {
-                    bad_line("transcript", self.tail.path(), n, kind);
-                }
-            }
-        }
         rate::forget(&mut self.counted, &mut self.facts.rate_samples, now_ms);
+        let warned = debug::enabled(Level::Warn).then(|| self.tail.path().to_path_buf());
         let mut changed = false;
-        for line in &lines {
+        let read = self.tail.each_line(READ_BUDGET, &mut |n, line| {
+            if let Some(path) = &warned
+                && let Some(kind) = line_problem(line)
+            {
+                bad_line("transcript", path, n, kind);
+            }
             let (news, said) = apply(&mut self.facts, line, now_ms, &mut self.last_id);
             changed |= news;
             if let Some(said) = said {
                 let samples = &mut self.facts.rate_samples;
                 changed |= rate::count(&mut self.counted, samples, said, arrived, now_ms);
             }
-        }
+        });
+        read_result("transcript", self.tail.path(), &mut self.failing, &read);
         changed |= self.subagents.poll(now_ms, &mut self.facts.rate_samples);
         changed
     }

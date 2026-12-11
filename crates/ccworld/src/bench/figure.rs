@@ -221,8 +221,9 @@ fn unmeasured(figures: &[Figure]) -> impl Iterator<Item = &'static Budget> {
 
 /// Writes one JSON object on a line: `figures`, each with its `key`, `scenario`, `value`,
 /// `unit`, `limit` (the budget in words, or null) and `verdict`, and `not_measured`, the keys
-/// of the budgets that have no figure. Returns true when any verdict is `over`.
-pub fn write_json(figures: &[Figure], out: &mut dyn Write) -> io::Result<bool> {
+/// of the budgets that have no figure. Window sizes the live bench did not measure, if any, are
+/// in `sizes_not_measured`. Returns true when any verdict is `over`.
+pub fn write_json(figures: &[Figure], sizes: &[String], out: &mut dyn Write) -> io::Result<bool> {
     let mut over = false;
     write!(out, "{{\"figures\":[")?;
     for (i, figure) in figures.iter().enumerate() {
@@ -241,7 +242,12 @@ pub fn write_json(figures: &[Figure], out: &mut dyn Write) -> io::Result<bool> {
         )?;
     }
     let missing: Vec<String> = unmeasured(figures).map(|b| quote(b.key)).collect();
-    writeln!(out, "],\"not_measured\":[{}]}}", missing.join(","))?;
+    write!(out, "],\"not_measured\":[{}]", missing.join(","))?;
+    if !sizes.is_empty() {
+        let sizes: Vec<String> = sizes.iter().map(|s| quote(s)).collect();
+        write!(out, ",\"sizes_not_measured\":[{}]", sizes.join(","))?;
+    }
+    writeln!(out, "}}")?;
     Ok(over)
 }
 

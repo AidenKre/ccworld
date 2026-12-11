@@ -80,28 +80,21 @@ impl EventReader {
                 continue;
             }
             // An unreadable file is tried again at the next poll.
-            let read = followed.tail.read_lines(READ_CAP);
-            read_result("events", followed.tail.path(), &mut followed.failing, &read);
-            let Ok(lines) = read else {
-                continue;
-            };
-            let first = followed
-                .tail
-                .lines_read()
-                .saturating_sub(lines.len() as u64);
-            for (n, line) in (first + 1..).zip(lines) {
-                let event = parse(&line);
-                let kind = event_problem(&line, event.as_ref(), id);
-                if let Some(kind) = kind.filter(|_| debug::enabled(Level::Warn)) {
-                    bad_line("events", followed.tail.path(), n, kind);
+            let warned = debug::enabled(Level::Warn).then(|| followed.tail.path().to_path_buf());
+            let read = followed.tail.each_line(READ_CAP, &mut |n, line| {
+                let event = parse(line);
+                let kind = event_problem(line, event.as_ref(), id);
+                if let (Some(kind), Some(path)) = (kind, &warned) {
+                    bad_line("events", path, n, kind);
                 }
                 let Some(mut event) = event.filter(|_| kind.is_none()) else {
-                    continue;
+                    return;
                 };
                 event.seq = self.seq;
                 self.seq += 1;
                 out.push(event);
-            }
+            });
+            read_result("events", followed.tail.path(), &mut followed.failing, &read);
         }
         out.sort_by_key(|e| (e.ts_ms, e.seq));
         out

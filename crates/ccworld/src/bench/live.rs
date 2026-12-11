@@ -177,15 +177,19 @@ pub struct LiveSpec {
     pub transcript_bytes: u64,
     /// Whether every session gets one more line and one more event each second.
     pub busy: bool,
+    /// The window painted, in columns and rows.
+    pub size: (u16, u16),
 }
 
-/// What a command line may choose about the sessions of a live run.
+/// What a command line may choose about a live run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiveShape {
     /// Synthetic sessions.
     pub sessions: u32,
     /// Whether they keep working.
     pub busy: bool,
+    /// The one window size to run at, with nothing else measured.
+    pub size: Option<(u16, u16)>,
 }
 
 impl Default for LiveShape {
@@ -194,6 +198,7 @@ impl Default for LiveShape {
         LiveShape {
             sessions: spec.sessions,
             busy: spec.busy,
+            size: None,
         }
     }
 }
@@ -221,6 +226,7 @@ impl Default for LiveSpec {
             sessions: 20,
             transcript_bytes: 2 << 20,
             busy: false,
+            size: (COLS, ROWS),
         }
     }
 }
@@ -362,7 +368,7 @@ pub fn run_live(
     app.mark_jobs(marks.clone());
     sources.mark_jobs(marks.clone());
     let busy = spec.busy.then(|| Busy::new(root, spec));
-    let mut term = NullTerminal::new(COLS, ROWS);
+    let mut term = NullTerminal::new(spec.size.0, spec.size.1);
     term.chores = Some(Chores::new(Gauge::start(host.reader, host.footprint), busy));
     let from = Instant::now();
     let ticks = ticks_for(spec.secs);
@@ -413,10 +419,16 @@ pub fn run_live(
     Ok(report)
 }
 
-/// What reports call a run of `spec`.
-fn scenario_of(spec: &LiveSpec) -> String {
+/// What reports call a run of `spec`: the size is named when it is not the usual one.
+pub fn scenario_of(spec: &LiveSpec) -> String {
     let busy = if spec.busy { " busy" } else { "" };
-    format!("live {} sessions{busy}", spec.sessions)
+    let (cols, rows) = spec.size;
+    let size = if spec.size == LiveSpec::default().size {
+        String::new()
+    } else {
+        format!(" {cols}x{rows}")
+    };
+    format!("live {} sessions{busy}{size}", spec.sessions)
 }
 
 /// The figures of the numbers the line of a run of `spec` prints.

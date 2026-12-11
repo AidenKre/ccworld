@@ -27,10 +27,10 @@ pub fn paths_of(root: &Path) -> Paths {
     }
 }
 
-/// Assistant reply number `n`, [`LINE_BYTES`] long with its newline.
-fn transcript_line(n: u64) -> String {
+/// Assistant reply number `n` of session `session`, [`LINE_BYTES`] long with its newline.
+fn transcript_line(session: &str, n: u64) -> String {
     let head = format!(
-        "{{\"type\":\"assistant\",\"timestamp\":\"2026-12-01T12:00:00.000Z\",\"message\":{{\"id\":\"m-{n}\",\"model\":\"opus\",\"usage\":{{\"input_tokens\":{n},\"output_tokens\":7}}}},\"pad\":\""
+        "{{\"type\":\"assistant\",\"timestamp\":\"2026-12-01T12:00:00.000Z\",\"message\":{{\"id\":\"msg_{session}_{n:016}\",\"model\":\"opus\",\"usage\":{{\"input_tokens\":{n},\"output_tokens\":7}}}},\"pad\":\""
     );
     let pad = LINE_BYTES.saturating_sub(head.len() + 3);
     format!("{head}{}\"}}\n", "x".repeat(pad))
@@ -41,10 +41,12 @@ fn lines_in(bytes: u64) -> u64 {
     bytes.div_ceil(LINE_BYTES as u64)
 }
 
-/// A transcript of at least `bytes` bytes.
+/// A transcript of at least `bytes` bytes of session `session`.
 #[cfg(test)]
-pub(super) fn transcript_text(bytes: u64) -> String {
-    (0..lines_in(bytes)).map(transcript_line).collect()
+pub(super) fn transcript_text(session: &str, bytes: u64) -> String {
+    (0..lines_in(bytes))
+        .map(|n| transcript_line(session, n))
+        .collect()
 }
 
 /// The line of `event` of session `id` at `now_ms`.
@@ -98,7 +100,7 @@ pub fn write_session(
     make_parent(&transcript)?;
     let mut out = io::BufWriter::new(File::create(transcript)?);
     for n in 0..lines_in(transcript_bytes) {
-        out.write_all(transcript_line(n).as_bytes())?;
+        out.write_all(transcript_line(id, n).as_bytes())?;
     }
     out.flush()
 }
@@ -145,14 +147,14 @@ impl Busy {
 
     /// Appends one transcript line and one hook event, at `now_ms`, to every session.
     pub(super) fn write(&mut self, now_ms: u64) -> io::Result<()> {
-        let line = transcript_line(self.next);
-        self.next += 1;
         for i in 0..self.sessions {
             let id = id_of(i);
+            let line = transcript_line(&id, self.next);
             append(&transcript_of(&self.paths, &id), &line)?;
             let events = self.paths.events_dir().join(format!("{id}.jsonl"));
             append(&events, &event_line("PreToolUse", &id, now_ms))?;
         }
+        self.next += 1;
         Ok(())
     }
 }
