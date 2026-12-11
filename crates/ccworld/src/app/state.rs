@@ -134,6 +134,8 @@ pub struct App {
     pub(crate) token_feed: Option<Feed>,
     /// The newest totals the worker sent.
     pub(crate) tokens: Option<Snapshot>,
+    /// Whether the worker has said since this start that every transcript is up to date.
+    pub(crate) tokens_caught_up: bool,
     /// The live sessions' labels as last given to the worker.
     pub(crate) token_labels: crate::tokens::Labels,
     /// The usage table while it is open; keys go to it instead of the map.
@@ -193,6 +195,7 @@ impl App {
             marks: None,
             token_feed: None,
             tokens: None,
+            tokens_caught_up: false,
             token_labels: crate::tokens::Labels::new(),
             usage: None,
             sight: Sight::default(),

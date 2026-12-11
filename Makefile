@@ -58,17 +58,25 @@ lint:
 docs:
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items --all-features --locked --quiet
 
-# The plain test run, for platforms where only the tests are checked.
+# The plain test run, for platforms where only the tests are checked. nextest runs every test
+# binary's tests in one pool, and runs no doctests, so cargo test runs those.
 test:
-	$(HERMETIC) cargo test --all-features --locked
+	$(HERMETIC) cargo nextest run --all-features --locked
+	$(HERMETIC) cargo test --doc --all-features --locked
 
 # The unit tests of the changed modules and every integration test; see scripts/test-changed.mjs.
 test-changed:
 	$(HERMETIC) node scripts/test-changed.mjs --base $(BASE)
 
-# One test run produces both the verdict and the coverage report.
+# One test run produces both the verdict and the coverage report (docs/decisions/0103).
+# Opt-level 1, as the mutation gate uses, keeps debug assertions and overflow checks.
+# nextest gives every test its own process and so its own coverage counters: in one process the
+# lib tests' threads write the same counters, and on some runners that took the lib tests from
+# about 750 s to 1,700 s, past the full-checks job's 30 minute limit. Pooled, merging names keep
+# the profiles to a few files per binary instead of one per test process.
 coverage:
-	$(HERMETIC) cargo llvm-cov --all-features --locked --lcov --output-path $(LCOV)
+	$(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
+		cargo llvm-cov nextest --all-features --locked --lcov --output-path $(LCOV)
 	diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.

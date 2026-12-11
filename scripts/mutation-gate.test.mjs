@@ -407,6 +407,17 @@ test('the tests run under nextest when no doc comment can hold a doctest', () =>
   assert.doesNotMatch(stdout, /doctest/);
 });
 
+test('an attribute that only asks whether rustdoc is building adds no doctest', () => {
+  const conditions = {
+    cfg: '#[cfg(doc)]\nuse crate::Thing;\n',
+    negated: '#![cfg(not(doc))]\n',
+    'cfg_attr that adds no doc text': '#[cfg_attr(doc, allow(dead_code))]\nfn f() {}\n',
+  };
+  for (const [name, text] of Object.entries(conditions)) {
+    assert.equal(testToolOf({ 'lib.rs': text }).tool, 'nextest', name);
+  }
+});
+
 test('a doc comment that may hold a doctest keeps the tests under cargo test', () => {
   const doctests = {
     fenced: '/// x\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n',
@@ -414,6 +425,9 @@ test('a doc comment that may hold a doctest keeps the tests under cargo test', (
     indented: '/// x\n///\n///     assert!(true);\nfn f() {}\n',
     'indented first': '///     assert!(true);\nfn f() {}\n',
     attribute: '#![doc = include_str!("README.md")]\n',
+    'conditional attribute': '#[cfg_attr(doc, doc = include_str!("README.md"))]\nfn f() {}\n',
+    'conditional attribute over several lines': '#[cfg_attr(\n    doc,\n    doc = include_str!("README.md")\n)]\nfn f() {}\n',
+    'attribute list': '#[doc(alias = "g")]\nfn f() {}\n',
     'block comment': '/** x */\nfn f() {}\n',
     'block comment, opened alone': '/**\n x\n */\nfn f() {}\n',
     'inner block comment': '/*! x */\n',
