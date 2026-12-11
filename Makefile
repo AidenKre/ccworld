@@ -67,8 +67,11 @@ test-changed:
 	$(HERMETIC) node scripts/test-changed.mjs --base $(BASE)
 
 # One test run produces both the verdict and the coverage report.
+# Opt-level 1, as the mutation gate uses, keeps debug assertions and overflow checks. Unoptimised
+# and instrumented, the lib tests take about 750 s on CI's runners and have reached 1701 s, against
+# the full-checks job's 30 minute limit.
 coverage:
-	$(HERMETIC) cargo llvm-cov --all-features --locked --lcov --output-path $(LCOV)
+	$(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 cargo llvm-cov --all-features --locked --lcov --output-path $(LCOV)
 	diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.
