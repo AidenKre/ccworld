@@ -83,6 +83,9 @@ fn every_member_of_a_sample_is_read() {
         cpu_pct_x100: Some(250),
         cpu_window_s: Some(2),
         rss: Some(7),
+        footprint: None,
+        footprint_ms: 0,
+        footprint_call_us: 0,
         frames: 3,
         bytes: 4,
         frame_mean_us: 5,
@@ -147,4 +150,26 @@ fn a_sample_covers_no_more_time_than_passed_since_the_one_before() {
     ]);
     let covered: Vec<u64> = run.samples.iter().map(|s| s.interval_ms).collect();
     assert_eq!(covered, [1000, 1000, 1000, 300]);
+}
+
+#[test]
+fn a_footprint_stands_for_the_time_since_the_one_before_it() {
+    let line = |t_ms: u64, footprint: Option<u64>, calls: u64| {
+        let held = footprint.map_or_else(String::new, |f| format!(r#","footprint":{f}"#));
+        format!(r#"{{"kind":"sample","t_ms":{t_ms}{held},"self_footprint_wall_total_us":{calls}}}"#)
+    };
+    let run = parsed(&[
+        line(1000, Some(5), 40),
+        line(2000, None, 40),
+        line(12_000, Some(6), 100),
+    ]);
+    let got: Vec<(Option<u64>, u64, u64)> = run
+        .samples
+        .iter()
+        .map(|s| (s.footprint, s.footprint_ms, s.footprint_call_us))
+        .collect();
+    assert_eq!(
+        got,
+        [(Some(5), 1000, 40), (None, 0, 0), (Some(6), 11_000, 60)]
+    );
 }

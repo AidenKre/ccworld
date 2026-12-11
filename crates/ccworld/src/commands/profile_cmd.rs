@@ -5,6 +5,7 @@
 //! Must not know: what a run file holds.
 
 use super::{Ctx, program};
+use crate::bench::gauge::Footprint;
 use crate::debug::Guard as DebugGuard;
 use crate::paths::Paths;
 use crate::profile::{self, Guard, Reader, Settings};
@@ -32,6 +33,7 @@ pub(super) fn start(
     };
     let dir = paths.profile_dir();
     let mut settings = Settings::new(dir.clone(), (ctx.now_ms)() / 1000, reader);
+    settings.footprint = Footprint::system(ctx.proc_exists, program(&ctx.env, "footprint"));
     settings.log_busy_ns = debug.map(|guard| {
         let logger = guard.logger();
         Box::new(move || logger.busy_ns()) as Box<dyn Fn() -> u64 + Send>

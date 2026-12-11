@@ -233,11 +233,54 @@ fn a_hostile_run_file_adds_up_without_overflowing() {
         self_wall_us: u64::MAX,
         self_rss_est: u64::MAX,
         log_busy_us: u64::MAX,
+        footprint: Some(u64::MAX),
+        footprint_ms: u64::MAX,
+        footprint_call_us: u64::MAX,
     };
     let s = stats_of(&[hostile.clone(), hostile]);
     assert_eq!(s.time_ms, u64::MAX);
     assert_eq!(s.frame_mean_us, Some(1));
     assert_eq!(s.rss_peak, Some(u64::MAX));
+    assert_eq!(s.footprint_p99, Some(u64::MAX));
     // Saturated sums are no longer in proportion, but each share stays a share.
     assert!(s.phase_share.iter().all(|p| p.is_some_and(|p| p <= 10_000)));
+}
+
+/// A sample a second long whose footprint of `bytes` stands for `ms`.
+fn footprint(bytes: u64, ms: u64) -> Sample {
+    Sample {
+        footprint: Some(bytes),
+        footprint_ms: ms,
+        footprint_call_us: 500,
+        ..sample(1000)
+    }
+}
+
+#[test]
+fn footprint_mean_median_and_p99_weigh_each_reading_by_its_time() {
+    let s = stats_of(&[footprint(100, 1000), footprint(10, 9000)]);
+    assert_eq!(s.footprint_mean, Some(19));
+    assert_eq!((s.footprint_median, s.footprint_p99), (Some(10), Some(100)));
+    // 1000 us of calls in 2 s is 0.05% of a core.
+    assert_eq!(s.footprint_calls, Some(5));
+}
+
+#[test]
+fn an_even_split_of_the_weight_gives_the_middle_of_the_two() {
+    let readings = [40, 10, 30, 20].map(|bytes| footprint(bytes, 11_000));
+    assert_eq!(stats_of(&readings).footprint_median, Some(25));
+    assert_eq!(stats_of(&readings[..3]).footprint_median, Some(30));
+    let mut many = vec![footprint(1, 1000); 98];
+    many.extend([footprint(9, 1000), footprint(9, 1000)]);
+    assert_eq!(stats_of(&many).footprint_p99, Some(9));
+}
+
+#[test]
+fn samples_without_a_footprint_give_no_figure_for_it() {
+    let s = stats_of(&[sample(1000), sample(1000)]);
+    assert_eq!(
+        (s.footprint_mean, s.footprint_median, s.footprint_p99),
+        (None, None, None)
+    );
+    assert_eq!(s.footprint_calls, None);
 }

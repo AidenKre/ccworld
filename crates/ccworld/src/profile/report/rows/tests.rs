@@ -101,6 +101,10 @@ fn the_rows_carry_each_figure_and_the_budgets_of_constraints_md() {
             ("rss_mean", Some(6), Some(7), None, none),
             ("rss_peak", Some(8), Some(9), None, none),
             ("rss_profiler", Some(10), None, None, none),
+            ("footprint_mean", None, None, Some(15_000_000), none),
+            ("footprint_median", None, None, Some(15_000_000), none),
+            ("footprint_p99", None, None, Some(20_000_000), none),
+            ("footprint_calls", None, None, None, none),
             ("frame_mean", Some(3000), None, Some(3000), Verdict::Over),
             ("frame_p99", Some(10_001), None, Some(10_000), Verdict::Over),
             (
@@ -149,4 +153,25 @@ fn each_budget_judges_its_edge_by_its_own_wording() {
     let cpu = |r: &mut Report, v| r.all.cpu_mean_wo = Some(v);
     assert_eq!(verdict_at("cpu_mean", cpu, 199), Verdict::Met);
     assert_eq!(verdict_at("cpu_mean", cpu, 200), Verdict::Over);
+}
+
+#[test]
+fn the_footprint_rows_are_judged_as_measured_against_the_memory_budgets() {
+    let mut report = report();
+    report.all.footprint_mean = Some(14_999_999);
+    report.all.footprint_median = Some(15_000_000);
+    report.all.footprint_p99 = Some(19_999_999);
+    report.all.footprint_calls = Some(8);
+    let all = rows(&report);
+    let of = |key| {
+        let row = all.iter().find(|r| r.key == key).unwrap();
+        (row.measured, row.without, row.verdict())
+    };
+    assert_eq!(of("footprint_mean"), (Some(14_999_999), None, Verdict::Met));
+    assert_eq!(
+        of("footprint_median"),
+        (Some(15_000_000), None, Verdict::Over)
+    );
+    assert_eq!(of("footprint_p99"), (Some(19_999_999), None, Verdict::Met));
+    assert_eq!(of("footprint_calls"), (Some(8), None, Verdict::None));
 }

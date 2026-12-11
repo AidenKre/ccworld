@@ -208,3 +208,18 @@ fn nothing_of_the_machine_or_the_person_is_in_a_run_file() {
         assert!(!text.contains(secret), "{secret:?} in {text}");
     }
 }
+
+#[test]
+fn a_footprint_program_is_asked_every_11_samples_and_a_file_every_one() {
+    let tool = footprint_source(Footprint::Tool(PathBuf::from("/usr/bin/true")));
+    assert_eq!((tool.every, tool.spawns), (FOOTPRINT_EVERY, true));
+    assert_eq!(FOOTPRINT_EVERY, 11);
+    let dir = crate::testutil::TempDir::new("profile-footprint");
+    let status = dir.path().join("status");
+    std::fs::write(&status, "RssAnon: 3 kB\nVmSwap: 1 kB\n").unwrap();
+    let mut file = footprint_source(Footprint::Status(status));
+    assert_eq!(
+        (file.every, file.spawns, (file.read)()),
+        (1, false, Some(4096))
+    );
+}
