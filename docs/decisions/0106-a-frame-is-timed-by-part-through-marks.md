@@ -29,4 +29,5 @@ must not read the clock, and a frame nobody is timing must not pay for the timin
 ## Consequences
 - A new step of a frame needs a mark, or its time is counted in the part after it.
 - `bench` paints each scenario it reports twice: once for the frame figures and once for the
-  parts. A CPU time taken around `bench --live` holds both.
+  parts. A plain `bench --live` prints no parts, as it takes no matrix (0105): the process CPU in
+  `CONSTRAINTS.md` is measured around that command.

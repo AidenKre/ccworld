@@ -9,7 +9,8 @@ use std::path::Path;
 
 use super::{Ctx, fail, profile_cmd, say, temp_dir};
 use crate::bench::figure::{
-    Figure, MEASUREMENTS, Plan, SECTIONS, Section, keep_smallest_times, write_json, write_verdicts,
+    Figure, MEASUREMENTS, OUTSIDE_LIVE, Plan, SECTIONS, Section, keep_smallest_times, write_json,
+    write_verdicts,
 };
 use crate::bench::live::{LiveSpec, paths_of, run_live};
 use crate::bench::parts;
@@ -32,6 +33,8 @@ type Row = fn(Scenario, u32, &mut dyn Write) -> io::Result<Vec<Figure>>;
 struct With<'a> {
     /// The sections, taken when the matrix is not narrowed.
     sections: &'a [Section],
+    /// The sections a plain `bench --live` leaves out.
+    outside_live: &'a [Section],
     /// Measures a scenario of the matrix.
     row: Row,
     /// The live bench.
@@ -57,6 +60,7 @@ pub(super) struct Asked {
 pub(super) fn bench(ctx: &mut Ctx, asked: Asked) -> u8 {
     let with = With {
         sections: SECTIONS,
+        outside_live: OUTSIDE_LIVE,
         row: parts::row,
         live,
     };
@@ -118,7 +122,9 @@ fn takes_matrix(asked: Asked) -> bool {
 fn run_all(with: With, asked: Asked, out: &mut dyn Write) -> Result<Vec<Figure>, String> {
     let mut figures = Vec::new();
     if asked.matrix.with_sections() {
-        for section in with.sections {
+        let plain_live = asked.live_secs.is_some() && !takes_matrix(asked);
+        let outside = if plain_live { &[] } else { with.outside_live };
+        for section in with.sections.iter().chain(outside) {
             figures.extend(section(asked.plan, out).map_err(|e| failed(&e))?);
         }
     }
