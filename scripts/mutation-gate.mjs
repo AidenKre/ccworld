@@ -60,6 +60,9 @@ const MAX_SHARDS = 40;
 // Debug information is kept to line tables, which backtraces need for file and line: with full
 // debug information a mutant's rebuild took 13.8 s instead of 11.1 s, the first build 109 s
 // instead of 84 s, and the target directory 3.0 GB instead of 1.5 GB (docs/decisions/0087).
+// No local ThinLTO: at opt-level 1 rustc otherwise optimises across the crate's codegen units after
+// every one-line change, and rebuilding this crate and its tests took 28 s instead of 5.5 s
+// (docs/decisions/0111).
 // A local run (MUTATION_JOBS set by `make pre-push`) also caps the cores of every build and test
 // run, because cargo-mutants' --jobs only limits how many mutants run at once.
 const localJobs = Number(process.env.MUTATION_JOBS) || 0;
@@ -68,6 +71,7 @@ const cargoEnv = {
   CARGO_INCREMENTAL: '1',
   CARGO_PROFILE_DEV_OPT_LEVEL: '1',
   CARGO_PROFILE_DEV_DEBUG: 'line-tables-only',
+  CARGO_PROFILE_DEV_LTO: 'off',
   ...(localJobs
     ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs), NEXTEST_TEST_THREADS: String(localJobs) }
     : {}),

@@ -329,7 +329,7 @@ test('the plan needs no minimum, and a run still does', () => {
   assert.match(r.stderr, /--min <percent> is required/);
 });
 
-test('cargo-mutants builds incrementally at opt-level 1, even where CI switched incremental off', () => {
+test('cargo-mutants builds incrementally at opt-level 1 without local ThinLTO, even where CI switched incremental off', () => {
   const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
   writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
   const dir = repo();
@@ -337,7 +337,7 @@ test('cargo-mutants builds incrementally at opt-level 1, even where CI switched 
   const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_INCREMENTAL: '0', MUTATION_SHARD: '0/1', KEPT: 'yes' });
   assert.equal(r.status, 0, r.stderr);
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
-  for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'KEPT=yes']) assert.ok(env.includes(line), line);
+  for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'CARGO_PROFILE_DEV_LTO=off', 'KEPT=yes']) assert.ok(env.includes(line), line);
   assert.equal(env.filter((l) => l.startsWith('CARGO_INCREMENTAL=')).length, 1);
 });
 
