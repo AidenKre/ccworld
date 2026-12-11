@@ -3,34 +3,60 @@
 //! Must not know: what the bench measures.
 
 use super::{Command, number};
+use crate::bench::scenario::{self, Matrix};
 use crate::bench::schedule::Schedule;
 
-/// Reads `--frames N` and `--live SECS`, each with its range checked, `--fps 5|10` and
-/// `--check`.
+/// Reads `--frames N` and `--live SECS`, each with its range checked, `--fps 5|10`,
+/// `--check`, `--json`, and at most one of `--all`, `--quick` and `--scenario NAME`.
 pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
-    let (mut frames, mut live_secs, mut check) = (100, None, false);
-    let mut schedule = Schedule::default();
+    let (mut frames, mut live_secs, mut check, mut json) = (100, None, false, false);
+    let (mut fps, mut matrix) = (None, Matrix::Standard);
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--frames" => frames = number(it.next(), "--frames", 10_000)?,
             "--live" => live_secs = Some(number(it.next(), "--live", 3600)?),
             "--fps" => {
-                let fps = it.next().and_then(|v| v.parse().ok());
-                schedule = fps
-                    .and_then(Schedule::of_fps)
-                    .ok_or("--fps needs 5 or 10")?;
+                let asked = it.next().and_then(|v| v.parse().ok());
+                fps = Some(
+                    asked
+                        .and_then(Schedule::of_fps)
+                        .ok_or("--fps needs 5 or 10")?,
+                );
             }
             "--check" => check = true,
+            "--json" => json = true,
+            "--all" => matrix = only(matrix, Matrix::All)?,
+            "--quick" => matrix = only(matrix, Matrix::Quick)?,
+            "--scenario" => {
+                let name = it.next().ok_or("--scenario needs a name")?;
+                matrix = only(matrix, Matrix::One(scenario::find(name)?))?;
+            }
             other => return Err(format!("unknown argument '{other}' for 'bench'")),
         }
     }
+    if let Matrix::One(one) = matrix
+        && fps.is_some_and(|f| f != one.schedule)
+    {
+        return Err("--fps does not match the rate in the scenario's name".to_string());
+    }
     Ok(Command::Bench {
         frames,
-        schedule,
+        schedule: fps.unwrap_or_default(),
         live_secs,
         check,
+        matrix,
+        json,
     })
+}
+
+/// `next`, unless scenarios were already chosen.
+fn only(chosen: Matrix, next: Matrix) -> Result<Matrix, String> {
+    if chosen == Matrix::Standard {
+        Ok(next)
+    } else {
+        Err("choose one of --all, --quick and --scenario".to_string())
+    }
 }
 
 #[cfg(test)]

@@ -115,12 +115,16 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
             schedule,
             live_secs,
             check,
+            matrix,
+            json,
         } => bench_cmd::bench(
             ctx,
             bench_cmd::Asked {
                 plan: crate::bench::figure::Plan { frames, schedule },
                 live_secs,
                 check,
+                matrix,
+                json,
             },
         ),
     }

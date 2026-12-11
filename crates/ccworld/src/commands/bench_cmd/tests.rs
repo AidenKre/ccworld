@@ -23,6 +23,26 @@ fn no_terminal(_: &OpenArgs) -> io::Result<Box<dyn Terminal>> {
 
 /// The exit status, standard output and standard error of the bench over `sections`.
 fn run(check: bool, live_secs: Option<u32>, sections: &[Section]) -> (u8, String, String) {
+    let asked = Asked {
+        plan: Plan {
+            frames: 7,
+            schedule: Schedule::Fps10,
+        },
+        live_secs,
+        check,
+        matrix: Matrix::Standard,
+        json: false,
+    };
+    let with = With {
+        sections,
+        row: NO_ROW,
+        live: FAKE_LIVE,
+    };
+    run_with(asked, with)
+}
+
+/// The exit status, standard output and standard error of the bench as asked.
+fn run_with(asked: Asked, with: With) -> (u8, String, String) {
     let (mut out, mut err, mut input) = (Vec::new(), Vec::new(), io::empty());
     let mut ctx = Ctx {
         env: BTreeMap::new(),
@@ -38,21 +58,16 @@ fn run(check: bool, live_secs: Option<u32>, sections: &[Section]) -> (u8, String
         open: &no_terminal,
         end_by_signal: &|_| {},
     };
-    let asked = Asked {
-        plan: Plan {
-            frames: 7,
-            schedule: Schedule::Fps10,
-        },
-        live_secs,
-        check,
-    };
-    let code = bench_with(&mut ctx, asked, sections, FAKE_LIVE);
+    let code = bench_with(&mut ctx, asked, with);
     (
         code,
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
     )
 }
+
+/// A matrix that measures nothing.
+const NO_ROW: Row = |_, _, _| Ok(Vec::new());
 
 const FAKE_LIVE: Live = |ctx, secs, report| {
     LIVE.with(|l| l.borrow_mut().push((secs, report)));
@@ -163,4 +178,139 @@ fn a_section_that_fails_exits_1_and_says_why() {
     let (code, out, err) = run(true, None, &[broken]);
     assert_eq!((code, out.as_str()), (1, ""));
     assert_eq!(err, "ccworld: bench failed: no clock\n");
+}
+
+/// A scenario that says its name and is over the bytes budget.
+const NAMED_ROW: Row = |scenario, frames, out| {
+    writeln!(out, "row {} {frames}", scenario.name())?;
+    Ok(vec![Figure::judged(
+        &budget::BYTES_PER_FRAME,
+        &scenario.name(),
+        100_000,
+    )])
+};
+
+/// The bench over `NAMED_ROW`, a section and the live bench, with the quick set.
+fn quick(check: bool, json: bool, live_secs: Option<u32>) -> (u8, String, String) {
+    let asked = Asked {
+        plan: Plan {
+            frames: 7,
+            schedule: Schedule::Fps10,
+        },
+        live_secs,
+        check,
+        matrix: Matrix::Quick,
+        json,
+    };
+    let with = With {
+        sections: &[broken],
+        row: NAMED_ROW,
+        live: FAKE_LIVE,
+    };
+    run_with(asked, with)
+}
+
+#[test]
+fn a_narrowed_run_takes_its_scenarios_and_no_section() {
+    let (code, out, err) = quick(false, false, None);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        [
+            "row 136x40/basic/open/10fps 7",
+            "row 136x40/basic/frozen/10fps 7",
+            "row 136x40/full/frozen/10fps 7",
+            "row 272x80/basic/open/10fps 7",
+            "row 272x80/full/frozen/10fps 7",
+        ]
+    );
+}
+
+#[test]
+fn check_judges_the_scenarios() {
+    let (code, out, _) = quick(true, false, None);
+    assert_eq!(code, 1);
+    assert_eq!(lines_starting(&out, "row").len(), 5);
+    assert_eq!(lines_starting(&out, "over").len(), 5);
+}
+
+#[test]
+fn json_is_the_only_output_and_only_check_makes_it_fail() {
+    for (check, code, runs) in [(false, 0, 1), (true, 1, 3)] {
+        LIVE.with(|l| l.borrow_mut().clear());
+        let (got, out, _) = quick(check, true, Some(5));
+        assert_eq!(got, code);
+        assert_eq!(out.lines().count(), 1, "{out}");
+        let json = ccworld_json::parse(&out).unwrap();
+        let figures = json.get("figures").unwrap().as_array().unwrap();
+        assert_eq!(figures.len(), 6, "5 scenarios and the live bench");
+        let live = LIVE.with(|l| l.borrow().clone());
+        assert_eq!(live.len(), runs);
+        assert_eq!(live[0], (5, false), "the live bench prints nothing");
+    }
+}
+
+#[test]
+fn the_quick_bench_prints_json_with_the_figures_of_its_five_scenarios() {
+    let asked = Asked {
+        plan: Plan {
+            frames: 1,
+            schedule: Schedule::Fps5,
+        },
+        live_secs: None,
+        check: false,
+        matrix: Matrix::Quick,
+        json: true,
+    };
+    let with = With {
+        sections: SECTIONS,
+        row: scenario::run,
+        live: FAKE_LIVE,
+    };
+    let (code, out, err) = run_with(asked, with);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let json = ccworld_json::parse(&out).unwrap();
+    let figures = json.get("figures").unwrap().as_array().unwrap();
+    let bytes: Vec<&str> = figures
+        .iter()
+        .filter(|f| f.get("key").and_then(|v| v.as_str()) == Some("bytes_per_frame"))
+        .map(|f| f.get("scenario").unwrap().as_str().unwrap())
+        .collect();
+    assert_eq!(bytes.len(), 5);
+    assert_eq!(bytes[4], "272x80/full/frozen/5fps");
+}
+
+#[test]
+fn the_matrix_is_taken_only_when_judged_read_or_chosen() {
+    for (check, json, matrix, rows) in [
+        (false, false, Matrix::Standard, 0),
+        (true, false, Matrix::Standard, 52),
+        (false, true, Matrix::Standard, 52),
+        (false, false, Matrix::All, 78),
+        (false, false, Matrix::Quick, 5),
+    ] {
+        let asked = Asked {
+            plan: Plan {
+                frames: 7,
+                schedule: Schedule::Fps10,
+            },
+            live_secs: None,
+            check,
+            matrix,
+            json,
+        };
+        let with = With {
+            sections: &[],
+            row: NAMED_ROW,
+            live: FAKE_LIVE,
+        };
+        let (_, out, _) = run_with(asked, with);
+        let taken = if json {
+            let json = ccworld_json::parse(&out).unwrap();
+            json.get("figures").unwrap().as_array().unwrap().len()
+        } else {
+            lines_starting(&out, "row").len()
+        };
+        assert_eq!(taken, rows, "{check} {json} {matrix:?}");
+    }
 }

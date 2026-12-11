@@ -9,6 +9,7 @@ mod tokens;
 pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
 
+pub use crate::bench::scenario::Matrix;
 pub use crate::bench::schedule::Schedule;
 pub use crate::profile::Select;
 
@@ -61,6 +62,10 @@ pub enum Command {
         live_secs: Option<u32>,
         /// Fail on a broken budget.
         check: bool,
+        /// Which scenarios of the matrix to measure.
+        matrix: Matrix,
+        /// Print one JSON object instead of text.
+        json: bool,
     },
     /// Print what the stored profile runs add up to.
     ProfileReport {
@@ -97,7 +102,8 @@ usage: ccworld [command]
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
-  ccworld bench [--frames N] [--live SECS] [--fps 5|10] [--check]
+  ccworld bench [--frames N] [--live SECS] [--fps 5|10] [--check] [--json]
+                [--all | --quick | --scenario NAME]
                                 measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
@@ -230,7 +236,7 @@ fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, KeeperHook, Schedule, USAGE, keeper_hook, parse};
+    use super::{Command, KeeperHook, Matrix, Schedule, USAGE, keeper_hook, parse};
     use std::path::PathBuf;
 
     fn p(args: &[&str]) -> Result<Command, String> {
@@ -404,6 +410,8 @@ mod tests {
                 schedule: Schedule::Fps5,
                 live_secs,
                 check,
+                matrix: Matrix::Standard,
+                json: false,
             })
         };
         let bench = |frames, live_secs| with(frames, live_secs, false);

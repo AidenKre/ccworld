@@ -14,6 +14,7 @@ use ccworld_term::diff::diff;
 use ccworld_term::{Caps, Frame};
 
 use crate::bench::figure::{Figure, Plan, Unit};
+use crate::bench::scenario::Scenario;
 use crate::bench::schedule::{Cost, Schedule};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
@@ -22,6 +23,7 @@ use crate::ui::compose::{ComposeInput, Composer};
 pub mod budget;
 pub mod figure;
 pub mod live;
+pub mod scenario;
 pub mod schedule;
 pub mod sizes;
 
@@ -214,26 +216,20 @@ fn measure(frames: u32) -> Vec<Sample> {
 /// Paints `frames` frames of `profile`'s fleet at 5 a second.
 #[cfg(test)]
 fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
-    measure_at(frames, profile, COLS, ROWS, Schedule::Fps5)
+    measure_at(frames, Scenario::of(profile, COLS, ROWS, Schedule::Fps5))
 }
 
-/// Paints `ticks` ticks of `profile`'s fleet on `schedule` in a window of `cols` x `rows`
-/// cells, timing compose + diff for each frame. The full fleet's last ship turns blocked as
-/// the recorded frames begin, so it sails to the pier while they are timed.
-fn measure_at(
-    ticks: u32,
-    profile: Profile,
-    cols: u16,
-    rows: u16,
-    schedule: Schedule,
-) -> Vec<Sample> {
-    let (before, after) = match profile {
-        Profile::Basic => (synthetic_fleet(NOW_MS), synthetic_fleet(NOW_MS)),
-        Profile::Full => (
-            full::full_fleet(NOW_MS, false),
-            full::full_fleet(NOW_MS, true),
-        ),
-    };
+/// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame. The full fleet's
+/// last ship turns blocked as the recorded frames begin, so it sails to the pier while they
+/// are timed.
+fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
+    let (before, after) = (scenario.view(false), scenario.view(true));
+    let Scenario {
+        cols,
+        rows,
+        schedule,
+        ..
+    } = scenario;
     let caps = Caps { text_scale: true };
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
@@ -297,7 +293,7 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
 pub fn run_bench_at(plan: Plan, out: &mut dyn Write) -> io::Result<BenchReport> {
     let Plan { frames, schedule } = plan;
     let ticks = STARTUP_FRAMES + frames;
-    let all = measure_at(ticks, Profile::Basic, COLS, ROWS, schedule);
+    let all = measure_at(ticks, Scenario::of(Profile::Basic, COLS, ROWS, schedule));
     let (startup, samples) = split_startup(&all, schedule);
     let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
         stats(&mut of.iter().map(pick).collect::<Vec<_>>())
@@ -401,7 +397,8 @@ fn basic_figures(r: &BenchReport, cost: &Cost, startup_frames: u32) -> Vec<Figur
 /// its figures and its cost on the schedule.
 fn write_full(plan: Plan, out: &mut dyn Write) -> io::Result<(Vec<Figure>, Cost)> {
     let Plan { frames, schedule } = plan;
-    let all = measure_at(STARTUP_FRAMES + frames, Profile::Full, COLS, ROWS, schedule);
+    let full = Scenario::of(Profile::Full, COLS, ROWS, schedule);
+    let all = measure_at(STARTUP_FRAMES + frames, full);
     let (startup, samples) = split_startup(&all, schedule);
     let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
         stats(&mut of.iter().map(pick).collect::<Vec<_>>())

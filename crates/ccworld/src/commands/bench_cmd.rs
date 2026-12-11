@@ -1,5 +1,5 @@
-//! The `bench` command: runs the bench's sections, then the live bench if asked, and with
-//! `--check` judges what they measured.
+//! The `bench` command: runs the bench's sections, the matrix of scenarios and the live bench
+//! as asked, and with `--check` judges what they measured.
 //!
 //! Must not know: how a section measures, or what a budget is.
 
@@ -9,9 +9,10 @@ use std::path::Path;
 
 use super::{Ctx, fail, profile_cmd, say, temp_dir};
 use crate::bench::figure::{
-    Figure, MEASUREMENTS, Plan, SECTIONS, Section, keep_smallest_times, write_verdicts,
+    Figure, MEASUREMENTS, Plan, SECTIONS, Section, keep_smallest_times, write_json, write_verdicts,
 };
 use crate::bench::live::{LiveSpec, paths_of, run_live};
+use crate::bench::scenario::{self, Matrix, Scenario};
 use crate::profile::MAX_FILE_BYTES;
 use crate::sys::read_capped;
 
@@ -22,6 +23,20 @@ const AGAIN_SECS: u32 = 1;
 /// Runs the live bench once for the seconds given; the flag says whether it prints.
 type Live = fn(&mut Ctx, u32, bool) -> Result<Vec<Figure>, String>;
 
+/// Measures one scenario for the ticks given, printing its line.
+type Row = fn(Scenario, u32, &mut dyn Write) -> io::Result<Vec<Figure>>;
+
+/// What a run measures with.
+#[derive(Clone, Copy)]
+struct With<'a> {
+    /// The sections, taken when the matrix is not narrowed.
+    sections: &'a [Section],
+    /// Measures a scenario of the matrix.
+    row: Row,
+    /// The live bench.
+    live: Live,
+}
+
 /// What the command line asked for.
 #[derive(Clone, Copy)]
 pub(super) struct Asked {
@@ -31,39 +46,58 @@ pub(super) struct Asked {
     pub live_secs: Option<u32>,
     /// Judge the figures against the budgets.
     pub check: bool,
+    /// Which scenarios to measure.
+    pub matrix: Matrix,
+    /// Print one JSON object holding every figure and its verdict, and nothing else.
+    pub json: bool,
 }
 
 /// Measures; the exit status is 1 when a section fails or `--check` finds a budget broken.
 pub(super) fn bench(ctx: &mut Ctx, asked: Asked) -> u8 {
-    bench_with(ctx, asked, SECTIONS, live)
+    let with = With {
+        sections: SECTIONS,
+        row: scenario::run,
+        live,
+    };
+    bench_with(ctx, asked, with)
 }
 
-/// `bench` over the sections and live bench given.
-fn bench_with(ctx: &mut Ctx, asked: Asked, sections: &[Section], live: Live) -> u8 {
-    match measure(ctx, asked, sections, live) {
+/// `bench` over the sections, scenarios and live bench given.
+fn bench_with(ctx: &mut Ctx, asked: Asked, with: With) -> u8 {
+    match measure(ctx, asked, with) {
         Ok(over) => u8::from(over),
         Err(message) => fail(ctx, &message),
     }
 }
 
 /// Runs everything once, printing; with `--check` runs it again, silently, and writes the
-/// verdicts. True when one says `over`.
-fn measure(ctx: &mut Ctx, asked: Asked, sections: &[Section], live: Live) -> Result<bool, String> {
-    let mut figures = run_sections(sections, asked.plan, ctx.stdout)?;
+/// verdicts. True when `--check` was asked and one says `over`.
+fn measure(ctx: &mut Ctx, asked: Asked, with: With) -> Result<bool, String> {
+    let mut sink = io::sink();
+    let out: &mut dyn Write = if asked.json {
+        &mut sink
+    } else {
+        &mut *ctx.stdout
+    };
+    let mut figures = run_all(with, asked, out)?;
     if let Some(secs) = asked.live_secs {
-        figures.extend(live(ctx, secs, true)?);
+        figures.extend((with.live)(ctx, secs, !asked.json)?);
     }
-    if !asked.check {
-        return Ok(false);
-    }
-    for _ in 1..MEASUREMENTS {
-        let mut again = run_sections(sections, asked.plan, &mut io::sink())?;
+    for _ in 1..if asked.check { MEASUREMENTS } else { 1 } {
+        let mut again = run_all(with, asked, &mut io::sink())?;
         if asked.live_secs.is_some() {
-            again.extend(live(ctx, AGAIN_SECS, false)?);
+            again.extend((with.live)(ctx, AGAIN_SECS, false)?);
         }
         keep_smallest_times(&mut figures, &again);
     }
-    write_verdicts(&figures, ctx.stdout).map_err(|e| failed(&e))
+    let over = if asked.json {
+        write_json(&figures, ctx.stdout)
+    } else if asked.check {
+        write_verdicts(&figures, ctx.stdout)
+    } else {
+        Ok(false)
+    };
+    Ok(over.map_err(|e| failed(&e))? && asked.check)
 }
 
 /// What is said when the bench cannot run or print.
@@ -71,15 +105,30 @@ fn failed(e: &io::Error) -> String {
     format!("ccworld: bench failed: {e}")
 }
 
-/// The figures of every section, each printing to `out`.
-fn run_sections(
-    sections: &[Section],
-    plan: Plan,
-    out: &mut dyn Write,
-) -> Result<Vec<Figure>, String> {
+/// Whether the scenarios are measured. A plain `bench` or `bench --live` takes none: the
+/// matrix costs a start-up for each of its scenarios, and the process CPU of a live run is
+/// measured around the command.
+fn takes_matrix(asked: Asked) -> bool {
+    asked.check || asked.json || asked.matrix != Matrix::Standard
+}
+
+/// The figures of the sections, unless the matrix is narrowed, and of the scenarios taken,
+/// each printing to `out`.
+fn run_all(with: With, asked: Asked, out: &mut dyn Write) -> Result<Vec<Figure>, String> {
     let mut figures = Vec::new();
-    for section in sections {
-        figures.extend(section(plan, out).map_err(|e| failed(&e))?);
+    if asked.matrix.with_sections() {
+        for section in with.sections {
+            figures.extend(section(asked.plan, out).map_err(|e| failed(&e))?);
+        }
+    }
+    let scenarios = if takes_matrix(asked) {
+        asked.matrix.scenarios(asked.plan.schedule)
+    } else {
+        Vec::new()
+    };
+    for scenario in scenarios {
+        let row = (with.row)(scenario, asked.plan.frames, out);
+        figures.extend(row.map_err(|e| failed(&e))?);
     }
     Ok(figures)
 }
