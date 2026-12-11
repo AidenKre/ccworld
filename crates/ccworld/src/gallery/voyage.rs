@@ -186,7 +186,7 @@ pub(super) fn warmed(view: &FleetView) -> Composer {
     composer
 }
 
-/// The session's state at frame `i`: fishing, then the pier, the anchorage and fishing again,
+/// The session's state at frame `i`: fishing, then the pier, the gray dock and fishing again,
 /// each state since the first frame of its hold.
 fn activity(i: u64) -> Activity {
     let stage = i.saturating_sub(LEAD) / HOLD;
