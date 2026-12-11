@@ -229,8 +229,29 @@ fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i3
         .any(|s| x0 <= s.x1 && s.x0 <= x1 && y0 <= s.waterline && s.top <= y1)
 }
 
+/// How a label looks for its spot: the ships it must not cover, how many columns it may slide,
+/// whether it ends just before the box, and whether it flips to the other side of the hull.
+type How<'a> = (&'a [LabelBox], i32, bool, bool);
+
+/// The row just past the other side of `b`'s hull from its wished one, or `None` unless both
+/// that row and the wished one lie inside `room`: a label whose wished row the grid's edge
+/// moved is no longer beside its ship, and neither would its flip be.
+fn flip_row(b: &LabelBox, cell: (i32, i32), room: Room) -> Option<i32> {
+    let below = (b.waterline / cell.1).saturating_add(1);
+    let above = (b.top / cell.1).saturating_sub(1);
+    let (wished, other) = if b.above {
+        (above, below)
+    } else {
+        (below, above)
+    };
+    let inside = |r: i32| (FIRST_ROW..=room.last_row).contains(&r);
+    (inside(wished) && inside(other)).then_some(other)
+}
+
 /// The nearest row to the wished one where `segs` fits with an empty cell on each side and
 /// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
+/// With `flip` it tries only the row just past the other side of the hull (see [`flip_row`]),
+/// so the label stays beside its ship rather than drift from it.
 /// Within a row the label may start up to `slide` columns right or left of its usual one,
 /// which with `west` is the one that ends just before the box.
 fn free_spot(
@@ -238,11 +259,16 @@ fn free_spot(
     b: &LabelBox,
     segs: &[Seg],
     cell: (i32, i32),
-    (avoid, slide, west): (&[LabelBox], i32, bool),
+    (avoid, slide, west, flip): How<'_>,
 ) -> Option<(u16, u16)> {
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let room = Room::of(grid);
     let (col, base) = anchor(b, len, cell, room);
+    let rows: Vec<i32> = if flip {
+        flip_row(b, cell, room).into_iter().collect()
+    } else {
+        [0, 1, -1, 2, -2, 3, -3].map(|d| base + d).to_vec()
+    };
     let col = if west {
         to_u16(b.x0 / cell.0 - i32::from(len))
     } else {
@@ -254,9 +280,7 @@ fn free_spot(
             .chain((1..=slide).flat_map(|d| [d, -d]))
             .map(move |d| to_u16((i32::from(col) + d).min(max_col)))
     };
-    [0, 1, -1, 2, -2, 3, -3]
-        .into_iter()
-        .map(|d| base + d)
+    rows.into_iter()
         .filter(|r| (FIRST_ROW..=room.last_row).contains(r))
         .map(to_u16)
         .flat_map(|r| cols().map(move |c| (c, r)))
@@ -314,20 +338,25 @@ impl Fleet<'_> {
             let core = core(segs);
             let full = if whole[i] { &segs[..] } else { core };
             let name = &core[..core.len().min(1)];
-            let clear = (self.boxes, 0, false);
-            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0, false);
+            let clear = (self.boxes, 0, false, false);
+            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0, false, false);
             // Only a narrow box needs these: every row above or below it can run into a ship,
             // and so can all the room on one side of it.
             let narrow = self.narrow == Some(i);
             let aside = if narrow { slid } else { clear };
-            let across = (self.boxes, 0, narrow);
-            let over = (&[][..], 0, false);
+            let across = (self.boxes, 0, narrow, false);
+            // Before a label covers a ship it tries the other side of its own hull, anywhere
+            // along it.
+            let flipped = (self.boxes, slid.1, false, true);
+            let over = (&[][..], 0, false, false);
             let usual = [
                 (full, clear),
                 (core, clear),
                 (core, aside),
                 (core, across),
                 (name, clear),
+                (core, flipped),
+                (name, flipped),
                 (core, over),
                 (name, over),
             ];
@@ -338,6 +367,7 @@ impl Fleet<'_> {
                 (core, across),
                 (core, over),
                 (name, clear),
+                (name, flipped),
                 (name, over),
             ];
             let tries = if urgency(segs) < 2 || self.sailing.get(i) == Some(&true) {
