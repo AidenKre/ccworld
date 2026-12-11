@@ -6,6 +6,7 @@
 use crate::clock::{hhmm, same_local_day, weekday};
 use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
+use crate::text::width;
 pub use crate::text::{ago, clean, truncate};
 use crate::ui::cold::{self, Cold};
 
@@ -132,21 +133,36 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     out
 }
 
-/// The label by the lighthouse while the keeper runs: what [`ship_label`] says of its session,
-/// whose name is `keeper`, with `working` for the rate of a working one and `idle` for an
-/// anchored one, so the label always says what it is doing.
+/// The keeper's label while it runs: what [`ship_label`] says of its session, whose name is
+/// `keeper`, with `idle` added for an anchored one, so the label always says what it is doing.
 #[must_use]
 pub fn keeper_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     let mut out = ship_label(s, now_ms, offset_at);
-    if chill(s, now_ms).is_some() {
-        return out;
-    }
-    match s.activity {
-        Activity::Working => out[1] = seg(" working", Tone::Text),
-        Activity::Anchored { .. } => out.insert(1, seg(" idle", Tone::Quiet)),
-        _ => {}
+    if matches!(s.activity, Activity::Anchored { .. }) && chill(s, now_ms).is_none() {
+        out.insert(1, seg(" idle", Tone::Quiet));
     }
     out
+}
+
+/// Cells each figure of the keeper's label is placed as. Three is the rate of a busy session,
+/// and makes `keeper NNN t/s` as wide as the state words it is centred like.
+const FIGURE_CELLS: usize = 3;
+
+/// The width a [`keeper_label`] is placed by, which no changing figure alters: each run of
+/// digits counts as `FIGURE_CELLS` and the count of agents, which comes and goes, not at all.
+#[must_use]
+pub fn keeper_room(label: &[Seg]) -> usize {
+    let head: String = label
+        .iter()
+        .take_while(|(text, tone)| (text.as_str(), *tone) != (SEP, Tone::Dim))
+        .map(|(text, _)| text.as_str())
+        .collect();
+    let figures = head
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|run| !run.is_empty())
+        .count();
+    let words: String = head.chars().filter(|c| !c.is_ascii_digit()).collect();
+    width(&words) + figures * FIGURE_CELLS
 }
 
 /// `5h 61% · resets 13:05` as segments; the figure turns alert from 90%.
@@ -310,7 +326,10 @@ fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
     if let Some(p) = s.usage_share_pct {
         parts.push(format!("{p}% of usage"));
     }
-    if view.hooks_installed && !s.hooks_seen {
+    // A keeper ccworld launched may load none of the user's settings, hooks included, so a
+    // restart would not help it (docs/decisions/0026).
+    let launched = !view.keeper_adopted && view.keeper.as_ref().is_some_and(|k| k.id == s.id);
+    if view.hooks_installed && !s.hooks_seen && !launched {
         parts.push("no hooks in this session: restart it to see when it is blocked".to_string());
     }
     join(

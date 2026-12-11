@@ -105,18 +105,21 @@ pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
 }
 
 /// Writes the lighthouse's two panel rows over the ones [`draw_hud`] wrote with no session
-/// selected, for when the lighthouse is. `keeper` is what the keeper's session is doing, as
-/// the first line of a ship's panel says it, while it runs; else the panel says what the
-/// lighthouse is.
-pub fn draw_lighthouse_panel(grid: &mut TextGrid, keeper: Option<&[Seg]>) {
+/// selected, for when the lighthouse is. While the keeper runs `keeper` is its session's name
+/// and the two [`detail_lines`] of it, which take the places a selected ship's take; else the
+/// panel says what the lighthouse is. The hint is the lighthouse's either way.
+pub fn draw_lighthouse_panel(grid: &mut TextGrid, keeper: Option<(&str, &[Seg], &[Seg])>) {
     let (w, rows) = (usize::from(grid.cols()), grid.rows());
     if w < 40 || rows < 5 {
         return;
     }
-    grid.put(0, rows - 3, &title_row(w, LIGHT_NAME, None));
     let idle = [(LIGHT_TEXT.to_string(), Tone::Quiet)];
-    let content = keeper.unwrap_or(&idle);
-    grid.put(0, rows - 2, &boxed_row(w, content, LIGHT_HINT));
+    let (name, one, two) = match keeper {
+        Some((name, one, two)) => (name_of(name), Some(one), two),
+        None => (LIGHT_NAME.to_string(), None, idle.as_slice()),
+    };
+    grid.put(0, rows - 3, &title_row(w, &name, one));
+    grid.put(0, rows - 2, &boxed_row(w, two, LIGHT_HINT));
 }
 
 /// The keeper's answer as the rows it takes under the top bar of a grid `cols` wide: one, or

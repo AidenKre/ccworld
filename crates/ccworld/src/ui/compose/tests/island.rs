@@ -6,6 +6,14 @@ use super::*;
 use crate::ui::labels::RESERVED;
 use crate::ui::marker;
 
+/// The keeper at work at a three-figure rate, which its label shows in 14 cells.
+fn busy() -> Session {
+    Session {
+        tokens_per_sec: 420,
+        ..session("k", "keeper", Activity::Working)
+    }
+}
+
 /// Ships anchored above the lighthouse, four berthed round the island, one at sea, and the
 /// keeper working.
 fn harbour() -> FleetView {
@@ -22,7 +30,7 @@ fn harbour() -> FleetView {
         session("p4", "cli", blocked(40)),
         session("f1", "fisher", Activity::Working),
     ]);
-    v.keeper = Some(session("k", "keeper", Activity::Working));
+    v.keeper = Some(busy());
     v
 }
 
@@ -111,7 +119,7 @@ fn the_keepers_label_is_on_the_middle_of_the_island_while_ships_sail_and_lie_rou
         for (i, f) in frames.iter().enumerate() {
             assert_eq!(
                 cells(f, col, row, 14),
-                "keeper working",
+                "keeper 420 t/s",
                 "{size:?} frame {i}"
             );
         }
@@ -119,7 +127,7 @@ fn the_keepers_label_is_on_the_middle_of_the_island_while_ships_sail_and_lie_rou
         // One row up is where the lighthouse's bottom brackets go, which holds no words.
         assert!(!text(last, row - 1).contains("keeper"), "{size:?}");
         let found: Vec<u16> = (0..size.1)
-            .filter(|&r| text(last, r).contains("keeper working"))
+            .filter(|&r| text(last, r).contains("keeper 420 t/s"))
             .collect();
         assert_eq!(found, [row], "{size:?}");
     }
@@ -132,13 +140,13 @@ fn a_selected_berthed_ship_and_the_lighthouse_keep_their_markers_with_the_keeper
     let last = frames.last().unwrap();
     let ship = c.marker().expect("a marker round p2");
     assert_eq!(corners_shown(last, ship, T0), 4);
-    assert_eq!(cells(last, 62, 22, 14), "keeper working");
+    assert_eq!(cells(last, 62, 22, 14), "keeper 420 t/s");
     c.select_lighthouse(true);
     let lit = c.compose(&input(&v, None), 136, 40);
     let light = c.marker().expect("a marker round the lighthouse");
     assert_ne!(light, ship);
     assert_eq!(corners_shown(&lit, light, T0), 4);
-    assert_eq!(cells(&lit, 62, 22, 14), "keeper working");
+    assert_eq!(cells(&lit, 62, 22, 14), "keeper 420 t/s");
 }
 
 /// With the keeper running and the lighthouse selected, the whole window shows all four of its
@@ -159,9 +167,67 @@ fn the_lighthouse_brackets_and_the_keepers_label_both_show_whole() {
             let f = c.compose(&at, size.0, size.1);
             let light = c.marker().expect("a marker round the lighthouse");
             assert_eq!(corners_shown(&f, light, t_ms), 4, "{size:?} at {t_ms}");
-            assert_eq!(cells(&f, col, row, 14), "keeper working", "{size:?}");
+            assert_eq!(cells(&f, col, row, 14), "keeper 420 t/s", "{size:?}");
             let o = light.outer_in(marker::phase(t_ms));
             assert!(4 * i32::from(row) > o.y1, "{size:?}: {o:?}");
+        }
+    }
+}
+
+/// Gives the first cell of a keeper's label, as the text layer of a `size` window places it
+/// with the lighthouse's brackets where that window draws them. The scene is built once.
+fn label_starts(size: (u16, u16)) -> impl Fn(Session) -> (u16, u16) {
+    let pic = View::sized(size.0, size.1);
+    let lamp = Scene::for_view(pic).lamp();
+    let cell = pic.label_cell();
+    let rows = (cell.1, (i32::from(size.1) - PANEL_ROWS) * cell.1 - 1);
+    let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
+    let light = light_box(&pic, lamp);
+    move |keeper| {
+        let v = FleetView {
+            keeper: Some(keeper),
+            ..view(Vec::new())
+        };
+        let (_, named) = label_grid(
+            &input(&v, None),
+            None,
+            &[],
+            &[],
+            (&light, false, &lit),
+            None,
+            (&pic, cell, size),
+        );
+        let (col, row, _) = named.expect("a label");
+        (col, row)
+    }
+}
+
+/// The figures change from one second to the next, and a label that moved with their width
+/// would slide about the island.
+#[test]
+fn a_figure_changing_width_leaves_the_keepers_label_on_its_first_cell() {
+    let working = |tokens_per_sec, subagents| Session {
+        tokens_per_sec,
+        subagents,
+        ..session("k", "keeper", Activity::Working)
+    };
+    for (size, start) in [((136, 40), (62, 22)), ((272, 80), (130, 41))] {
+        let label_start = label_starts(size);
+        for rate in [0, 7, 42, 137, 4_200] {
+            for agents in [0, 1, 2, 12] {
+                let got = label_start(working(rate, agents));
+                assert_eq!(got, start, "{size:?}: {rate} t/s, {agents} agents");
+            }
+        }
+        // The age of a wait grows a digit, shrinks to a new unit and gains agents.
+        let waiting = |secs, subagents| Session {
+            subagents,
+            ..session("k", "keeper", blocked(secs))
+        };
+        let first = label_start(waiting(9, 0));
+        for (secs, agents) in [(10, 0), (59, 1), (60, 0), (600, 12), (7_200, 2)] {
+            let got = label_start(waiting(secs, agents));
+            assert_eq!(got, first, "{size:?}: {secs} s, {agents} agents");
         }
     }
 }
@@ -181,7 +247,7 @@ fn no_keeper_no_label_on_the_island() {
 }
 
 #[test]
-fn a_long_label_at_the_smallest_window_is_whole_and_centred_on_the_island() {
+fn a_long_label_at_the_smallest_window_is_whole_and_centred_without_its_agents() {
     let limited = Activity::Limited {
         resets_at_s: NOW_MS / 1000 + 3600,
         since_ms: NOW_MS,
@@ -198,10 +264,10 @@ fn a_long_label_at_the_smallest_window_is_whole_and_centred_on_the_island() {
     assert!(len > 30, "{words}");
     let (_, frames) = sail_in(&v, None, (136, 40));
     let last = frames.last().unwrap();
-    // The island's middle is pixel 137.5, so the words' middle is cell 68 or 69; the row is one
-    // under the middle's, clear of the lighthouse's bottom brackets.
-    let col = u16::try_from((137 - len) / 2 + 1).unwrap();
-    assert_eq!(cells(last, col, 22, len), words);
+    // The island's middle is pixel 137.5. "keeper limit · resets 01:00", its two figures counted
+    // as three cells each, is 29 cells, which start at 54; the agents follow to the right. The
+    // row is one under the middle's, clear of the lighthouse's bottom brackets.
+    assert_eq!(cells(last, 54, 22, len), words);
 }
 
 /// A selection marker that falls on the label's row leaves the label whole and keeps the rest of
@@ -209,7 +275,7 @@ fn a_long_label_at_the_smallest_window_is_whole_and_centred_on_the_island() {
 #[test]
 fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
     let v = FleetView {
-        keeper: Some(session("k", "keeper", Activity::Working)),
+        keeper: Some(busy()),
         ..view(vec![session("s1", "api", blocked(40))])
     };
     let (placed, _) = reference(&mut Harbour::default(), &v, 1);
@@ -249,7 +315,7 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
     let words: String = (62..76)
         .filter_map(|col| g.get(col, 21).map(|c| c.0))
         .collect();
-    assert_eq!(words, "keeper working");
+    assert_eq!(words, "keeper 420 t/s");
     let off_name = |&&(col, row): &&(u16, u16)| row != 21 || !(62..76).contains(&col);
     assert!(kept.iter().filter(off_name).count() > 0);
     for &(col, row) in kept.iter().filter(off_name) {

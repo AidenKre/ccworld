@@ -42,6 +42,7 @@ pub fn registry() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::registry;
+    use crate::gallery::rendered;
 
     #[test]
     fn the_registry_lists_every_entry_in_page_order() {
@@ -126,9 +127,9 @@ mod tests {
             assert!((3..=6).contains(&e.check.len()), "{n}: 3-6 check lines");
             assert!((1..=50).contains(&e.fps), "{n}: fps 1-50");
             assert!(e.scale >= 1, "{n}: scale");
-            let frames = (e.frames)();
+            let frames = rendered::frames_of(e.name);
             assert!(!frames.is_empty(), "{n}: no frames");
-            for f in &frames {
+            for f in frames {
                 assert_eq!(
                     (f.width, f.height),
                     (frames[0].width, frames[0].height),

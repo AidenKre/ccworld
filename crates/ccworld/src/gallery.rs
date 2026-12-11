@@ -36,6 +36,8 @@ mod motion_sheets;
 mod pins;
 mod raster;
 mod readme;
+#[cfg(test)]
+mod rendered;
 mod resize;
 mod route;
 mod samples;
@@ -43,6 +45,7 @@ mod scene;
 mod scene_reference;
 mod scene_table;
 mod settings;
+mod sheet_lookup;
 mod sheet_sources;
 mod sheets;
 mod ship_looks;

@@ -5,8 +5,9 @@
 
 use std::fmt::Write as _;
 
-use super::RgbFrame;
+use super::sheet_lookup::Lookup;
 use super::sheets::{COMMAND, Crop, Palette, hex, modal};
+use super::{Rgb, RgbFrame};
 
 /// Entries that get a map of every frame: the fire and the flags the owner flagged.
 const EVERY_FRAME: [&str; 4] = ["flare-fire", "ship-states", "ship-gunports", "freeze-over"];
@@ -22,22 +23,34 @@ pub(super) fn diff(before: &RgbFrame, after: &RgbFrame) -> (usize, Option<Crop>)
     let width = usize::from(before.width).max(1);
     let mut changed = 0;
     let mut bbox: Option<Crop> = None;
-    for (i, (old, new)) in before.px.iter().zip(&after.px).enumerate() {
-        if old == new {
+    let rows = before.px.chunks(width).zip(after.px.chunks(width));
+    for (row, (old, new)) in rows.enumerate() {
+        // Most rows of a tick are untouched; one pass tells, and only the rest are searched.
+        let differs = |pair: &(&Rgb, &Rgb)| pair.0 != pair.1;
+        let n = old.iter().zip(new).filter(differs).count();
+        let Some(left) = old.iter().zip(new).position(|p| differs(&p)) else {
             continue;
-        }
-        changed += 1;
-        let (col, row) = (i % width, i / width);
-        let hull = bbox.get_or_insert(Crop {
-            x0: col,
-            y0: row,
-            x1: col + 1,
-            y1: row + 1,
-        });
-        hull.x0 = hull.x0.min(col);
-        hull.y0 = hull.y0.min(row);
-        hull.x1 = hull.x1.max(col + 1);
-        hull.y1 = hull.y1.max(row + 1);
+        };
+        changed += n;
+        let right = old
+            .iter()
+            .zip(new)
+            .rposition(|p| differs(&p))
+            .unwrap_or(left);
+        bbox = Some(bbox.map_or(
+            Crop {
+                x0: left,
+                y0: row,
+                x1: right + 1,
+                y1: row + 1,
+            },
+            |h| Crop {
+                x0: h.x0.min(left),
+                y0: h.y0.min(row),
+                x1: h.x1.max(right + 1),
+                y1: h.y1.max(row + 1),
+            },
+        ));
     }
     (changed, bbox)
 }
@@ -186,6 +199,7 @@ pub(super) fn render_motion(name: &str, title: &str, fps: u16, frames: &[RgbFram
         writeln!(out, "#   {s} {} {n}", hex(*c)).ok();
     }
     writeln!(out, "\n## per tick changes\n{lines}").ok();
+    let mut symbols = Lookup::new(&palette);
     for (f, i) in shown.iter().zip(&ticks) {
         writeln!(
             out,
@@ -194,8 +208,7 @@ pub(super) fn render_motion(name: &str, title: &str, fps: u16, frames: &[RgbFram
         )
         .ok();
         for row in f.px.chunks(usize::from(f.width).max(1)) {
-            let line: String = row.iter().map(|p| palette.symbol(*p)).collect();
-            writeln!(out, "{line}").ok();
+            writeln!(out, "{}", symbols.text(row)).ok();
         }
         writeln!(out).ok();
     }
@@ -236,6 +249,37 @@ mod tests {
             })
         );
         assert_eq!(diff(&frame(&[3]), &frame(&[3])), (0, None));
+    }
+
+    #[test]
+    fn a_single_changed_pixel_is_boxed_to_exactly_itself() {
+        let (n, bbox) = diff(&frame(&[]), &frame(&[13]));
+        assert_eq!(n, 1);
+        assert_eq!(
+            bbox,
+            Some(Crop {
+                x0: 3,
+                y0: 2,
+                x1: 4,
+                y1: 3
+            })
+        );
+    }
+
+    #[test]
+    fn a_diff_counts_every_change_in_a_row_and_boxes_the_outermost() {
+        // Row 1 of the 5-wide frame, columns 1, 3 and 4 lit; column 2 is left as it was.
+        let (n, bbox) = diff(&frame(&[7]), &frame(&[6, 7, 8, 9]));
+        assert_eq!(n, 3);
+        assert_eq!(
+            bbox,
+            Some(Crop {
+                x0: 1,
+                y0: 1,
+                x1: 5,
+                y1: 2
+            })
+        );
     }
 
     #[test]

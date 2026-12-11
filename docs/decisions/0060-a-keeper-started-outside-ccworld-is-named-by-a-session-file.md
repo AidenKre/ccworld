@@ -2,6 +2,7 @@
 
 Date: 2026-12-09
 Status: accepted
+Superseded in part by 0098: ccworld reads an adopted keeper's transcript, as every live session's.
 
 ## Context
 

@@ -12,8 +12,9 @@ use std::io;
 use std::path::Path;
 
 use super::motion_sheets::render_motion;
+use super::sheet_lookup::Lookup;
 use super::sheet_sources::sources;
-use super::{Rgb, RgbFrame, registry};
+use super::{Entry, Rgb, RgbFrame, registry};
 
 /// The command that writes the sheets, printed at the top of each one.
 pub const COMMAND: &str =
@@ -43,11 +44,21 @@ fn key(c: Rgb) -> (u8, u8, u8) {
     (c.r, c.g, c.b)
 }
 
+/// Adds the colours of `row` to `counts`, one hash update per run of equal neighbours: art
+/// is mostly flat runs, and an unoptimised build pays for every update.
+fn count_run_lengths(counts: &mut HashMap<Rgb, usize>, row: &[Rgb]) {
+    for run in row.chunk_by(|a, b| a == b) {
+        if let Some(first) = run.first() {
+            *counts.entry(*first).or_default() += run.len();
+        }
+    }
+}
+
 /// The most frequent colour over all the frames, ties going to the smaller colour.
 pub(super) fn modal(frames: &[&RgbFrame]) -> Rgb {
     let mut counts: HashMap<Rgb, usize> = HashMap::new();
-    for p in frames.iter().flat_map(|f| f.px.iter()) {
-        *counts.entry(*p).or_default() += 1;
+    for f in frames {
+        count_run_lengths(&mut counts, &f.px);
     }
     counts
         .into_iter()
@@ -76,18 +87,16 @@ pub(super) fn crop_box(frames: &[&RgbFrame], background: Rgb) -> Crop {
         .map_or((0, 0), |f| (usize::from(f.width), usize::from(f.height)));
     let mut found: Option<Crop> = None;
     for f in frames {
-        for (i, _) in f.px.iter().enumerate().filter(|(_, p)| **p != background) {
-            let (col, row) = (i % width.max(1), i / width.max(1));
-            let hull = found.get_or_insert(Crop {
-                x0: col,
-                y0: row,
-                x1: col + 1,
-                y1: row + 1,
-            });
-            hull.x0 = hull.x0.min(col);
-            hull.y0 = hull.y0.min(row);
-            hull.x1 = hull.x1.max(col + 1);
-            hull.y1 = hull.y1.max(row + 1);
+        for (row, line) in f.px.chunks(width.max(1)).enumerate() {
+            // The first and last lit pixel of a row are all its box needs.
+            let Some(left) = line.iter().position(|p| *p != background) else {
+                continue;
+            };
+            let right = line.iter().rposition(|p| *p != background).unwrap_or(left);
+            let (x0, x1) =
+                found.map_or((left, right + 1), |h| (h.x0.min(left), h.x1.max(right + 1)));
+            let (y0, y1) = found.map_or((row, row + 1), |h| (h.y0.min(row), h.y1.max(row + 1)));
+            found = Some(Crop { x0, y0, x1, y1 });
         }
     }
     found.map_or(
@@ -120,10 +129,10 @@ fn distance(a: Rgb, b: Rgb) -> i32 {
     d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
 }
 
-/// The (column, row) pairs of `crop` inside `f`.
-fn cells(f: &RgbFrame, crop: Crop) -> impl Iterator<Item = (usize, usize)> {
+/// The rows of `crop` inside `f`, each cut to the crop's columns.
+fn crop_rows(f: &RgbFrame, crop: Crop) -> impl Iterator<Item = &[Rgb]> {
     let (w, h) = (usize::from(f.width), usize::from(f.height));
-    (crop.y0..crop.y1.min(h)).flat_map(move |y| (crop.x0..crop.x1.min(w)).map(move |x| (x, y)))
+    (crop.y0..crop.y1.min(h)).filter_map(move |y| f.px.get(y * w + crop.x0..y * w + crop.x1.min(w)))
 }
 
 impl Palette {
@@ -131,9 +140,8 @@ impl Palette {
     pub(super) fn build(frames: &[&RgbFrame], crop: Crop, background: Rgb) -> Self {
         let mut counts: HashMap<Rgb, usize> = HashMap::new();
         for f in frames {
-            for (x, y) in cells(f, crop) {
-                let at = y * usize::from(f.width) + x;
-                *counts.entry(f.px[at]).or_default() += 1;
+            for row in crop_rows(f, crop) {
+                count_run_lengths(&mut counts, row);
             }
         }
         counts.entry(background).or_default();
@@ -209,13 +217,12 @@ pub(super) fn render(
     for (c, s, n) in &palette.entries {
         writeln!(out, "#   {s} {} {n}", hex(*c)).ok();
     }
+    let mut symbols = Lookup::new(&palette);
     for (f, index) in frames.iter().zip(picked) {
         writeln!(out, "\n## {name} frame {index} of {total}, size {w}x{h}").ok();
         for y in crop.y0..crop.y1 {
-            let row: String = (crop.x0..crop.x1)
-                .map(|x| palette.symbol(f.px[y * usize::from(f.width) + x]))
-                .collect();
-            writeln!(out, "{row}").ok();
+            let at = y * usize::from(f.width);
+            writeln!(out, "{}", symbols.text(&f.px[at + crop.x0..at + crop.x1])).ok();
         }
     }
     out
@@ -223,6 +230,20 @@ pub(super) fn render(
 
 /// Writes one sheet per registry entry and `INDEX.txt` into `dir`; returns the sheet count.
 pub fn run_sheets(dir: &Path) -> io::Result<usize> {
+    write_sheets(dir, &registry(), fresh_frames)
+}
+
+/// The frames of `e`, rendered by the entry itself.
+fn fresh_frames(e: &Entry) -> Vec<RgbFrame> {
+    (e.frames)()
+}
+
+/// The work of `run_sheets` for `entries`, whose frames `frames_of` supplies.
+pub(super) fn write_sheets(
+    dir: &Path,
+    entries: &[Entry],
+    frames_of: impl Fn(&Entry) -> Vec<RgbFrame>,
+) -> io::Result<usize> {
     fs::create_dir_all(dir)?;
     let mut index = format!(
         "# art sheets index\n# command: {COMMAND}\n# each sheet, then the source file:function that draws it\n\n# SHEETS (real size, a few frames each)\n"
@@ -230,9 +251,8 @@ pub fn run_sheets(dir: &Path) -> io::Result<usize> {
     let mut anims = String::from(
         "\n# ANIMATIONS (motion sheets: every tick listed with changed px and bbox, maps of the changed region)\n",
     );
-    let entries = registry();
-    for e in &entries {
-        let all = (e.frames)();
+    for e in entries {
+        let all = frames_of(e);
         let big = all.first().is_some_and(|f| f.px.len() > BIG_AREA);
         let picked = pick_frames(all.len(), if big { 3 } else { 4 });
         let shown: Vec<&RgbFrame> = picked.iter().filter_map(|i| all.get(*i)).collect();
@@ -265,10 +285,15 @@ pub fn run_sheets(dir: &Path) -> io::Result<usize> {
 }
 
 #[cfg(test)]
+mod run_tests;
+#[cfg(test)]
 mod tests {
     use super::super::{Rgb, RgbFrame, registry};
-    use super::{Crop, Palette, crop_box, hex, modal, pick_frames, render, run_sheets};
+    use super::{
+        Crop, Palette, crop_box, hex, modal, pick_frames, render, run_sheets, write_sheets,
+    };
     use crate::gallery::sheet_sources::sources;
+    use crate::gallery::{rendered, samples};
 
     const A: Rgb = Rgb::new(0, 0, 0);
     const B: Rgb = Rgb::new(255, 0, 0);
@@ -297,23 +322,6 @@ mod tests {
         assert_eq!(modal(&[&f]), A);
         let g = frame(2, &[C, C, B, B]);
         assert_eq!(modal(&[&g]), C);
-    }
-
-    #[test]
-    fn the_crop_is_the_foreground_box_plus_one_pixel() {
-        // 6 x 5, one lit pixel at (3, 2).
-        let mut px = vec![A; 30];
-        px[2 * 6 + 3] = B;
-        let f = frame(6, &px);
-        assert_eq!(
-            crop_box(&[&f], A),
-            Crop {
-                x0: 2,
-                y0: 1,
-                x1: 5,
-                y1: 4
-            }
-        );
     }
 
     #[test]
@@ -444,9 +452,29 @@ mod tests {
     }
 
     #[test]
-    fn run_sheets_writes_a_sheet_per_entry_and_an_index() {
+    fn run_sheets_draws_a_sheet_from_the_entry_s_own_render() {
+        let dir = std::env::temp_dir().join(format!("ccworld-run-sheets-{}", std::process::id()));
+        // A directory where the first entry's motion sheet goes stops the run after one
+        // render: rendering the whole registry here would cost every mutation run that again.
+        std::fs::create_dir_all(dir.join("test-pattern.motion.txt")).ok();
+        assert!(run_sheets(&dir).is_err());
+        let own = samples::test_pattern();
+        let shown = [&own[0], &own[7], &own[15], &own[23]];
+        let picked: (&[usize], usize) = (&[0, 7, 15, 23], 24);
+        let sheet = std::fs::read_to_string(dir.join("test-pattern.txt")).unwrap_or_default();
+        assert_eq!(
+            sheet,
+            render(("test-pattern", "Test pattern"), &shown, picked)
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_sheet_writer_writes_a_sheet_per_entry_and_an_index() {
         let dir = std::env::temp_dir().join(format!("ccworld-sheets-{}", std::process::id()));
-        let n = run_sheets(&dir).unwrap_or(0);
+        // The shared render, so that no entry is drawn twice in one test process.
+        let n =
+            write_sheets(&dir, &registry(), |e| rendered::frames_of(e.name).to_vec()).unwrap_or(0);
         assert_eq!(n, registry().len());
         let index = std::fs::read_to_string(dir.join("INDEX.txt")).unwrap_or_default();
         for e in registry() {

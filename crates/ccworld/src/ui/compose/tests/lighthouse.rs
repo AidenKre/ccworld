@@ -2,6 +2,7 @@
 //! it is selected, the ring when it is pressed and the rows of the keeper's answer.
 
 use super::*;
+use crate::model::types::Context;
 use crate::ui::hud::answer_lines;
 use crate::world::geo::View;
 use crate::world::pulse::lighthouse_body;
@@ -159,6 +160,40 @@ fn the_answer_is_drawn_on_shaded_rows_under_the_top_bar() {
 }
 
 #[test]
+fn a_selected_running_keeper_has_the_two_panel_lines_of_a_selected_ship() {
+    let keeper = Session {
+        tokens_per_sec: 42,
+        subagents: 2,
+        turn_started_ms: Some(NOW_MS - 180_000),
+        doing: Some("Agent: review the build logs".into()),
+        context: Some(Context {
+            used_tokens: 90_000,
+            point_tokens: Some(200_000),
+        }),
+        branch: Some("main".into()),
+        model: Some("claude-sonnet-5-5".into()),
+        usage_share_pct: Some(18),
+        ..session("k", "keeper", Activity::Working)
+    };
+    let v = FleetView {
+        keeper: Some(keeper),
+        ..two()
+    };
+    let mut c = warmed(&v);
+    c.select_lighthouse(true);
+    let f = c.compose(&input(&v, None), 136, 40);
+    let title = text(&f, 37);
+    let begins = "╭─ keeper ── working: Agent: review the build logs ─";
+    assert!(title.starts_with(begins), "{title}");
+    // Every fact fits at the smallest window, the share of usage last.
+    let body = text(&f, 38);
+    let facts = "│ context 45% · 42 t/s · 2 subagents · turn 3m · main · claude-sonnet-5-5 \
+                 · 18% of usage ";
+    assert!(body.starts_with(facts), "{body}");
+    assert!(body.ends_with("  Enter: open the keeper │"), "{body}");
+}
+
+#[test]
 fn a_running_keeper_is_labelled_on_the_island_and_its_panel_says_what_it_does() {
     let plain = two();
     let asks = Activity::Blocked {
@@ -181,11 +216,31 @@ fn a_running_keeper_is_labelled_on_the_island_and_its_panel_says_what_it_does() 
     assert!(!(1..36).any(|row| text(&none, row).contains("keeper")));
     c.select_lighthouse(true);
     let f = c.compose(&input(&v, None), 136, 40);
+    let title = text(&f, 37);
+    assert!(title.contains("SendMessage"), "{title}");
     let panel = text(&f, 38);
-    assert!(panel.contains("SendMessage"), "{panel}");
     assert!(
         !panel.contains("a Claude Code session of its own"),
         "{panel}"
     );
     assert!(panel.contains("Enter: open the keeper"), "{panel}");
+}
+
+#[test]
+fn a_selected_launched_keeper_is_not_told_to_restart_for_hooks() {
+    let keeper = Session {
+        hooks_seen: false,
+        ..session("k", "keeper", Activity::Working)
+    };
+    let v = FleetView {
+        keeper: Some(keeper),
+        hooks_installed: true,
+        ..two()
+    };
+    let mut c = warmed(&v);
+    c.select_lighthouse(true);
+    let f = c.compose(&input(&v, None), 136, 40);
+    let body = text(&f, 38);
+    assert!(body.starts_with("│ 0 t/s · opus "), "{body}");
+    assert!(!body.contains("no hooks"), "{body}");
 }

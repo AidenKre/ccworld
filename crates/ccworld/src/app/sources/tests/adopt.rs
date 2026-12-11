@@ -1,7 +1,9 @@
 //! Which session is the keeper when the settings name a file holding its id: that live
 //! session, read afresh at each refresh, in front of the launch record's.
 
+use super::subagents::line;
 use super::*;
+use crate::model::fleet::Fleet;
 
 /// Writes `id` as the whole content of the file the keeper is named in, and returns its path.
 fn names(r: &Rig, id: &str) -> PathBuf {
@@ -65,6 +67,39 @@ fn a_file_named_later_is_read_at_the_next_poll() {
     assert_eq!(s.poll(NOW + 1).keeper, Some(11));
     s.adopt_from(None);
     assert_eq!(s.poll(NOW + 2).keeper, None);
+}
+
+#[test]
+fn the_keepers_rate_and_share_of_usage_follow_its_transcript_as_it_grows() {
+    for adopted in [true, false] {
+        let r = rig();
+        r.session(11, "s1", true);
+        r.session(12, "mine", true);
+        let mut s = r.sources(false);
+        if adopted {
+            s.adopt_from(Some(&names(&r, "mine")));
+        } else {
+            r.dir
+                .write("state/ccworld_keeper.tab", "mine\n12\nat noon\n");
+        }
+        // Ten seconds before NOW, so inside the rate's span.
+        let reply = |id: &str, message: &str, output| {
+            let at = "2023-11-14T22:14:50.000Z";
+            let text = line(false, message, at, "main-model", 5, output);
+            Rig::append(&r.derived_transcript(id), &text);
+        };
+        reply("s1", "ship", 300);
+        reply("mine", "first", 100);
+        let mut fleet = Fleet::new(BTreeMap::new(), STARTED_MS);
+        let mut figures = |now| {
+            fleet.update(&s.poll(now));
+            let keeper = fleet.view(now).keeper.expect("a keeper");
+            (keeper.tokens_per_sec, keeper.usage_share_pct)
+        };
+        assert_eq!(figures(NOW), (3, Some(25)), "adopted: {adopted}");
+        reply("mine", "second", 500);
+        assert_eq!(figures(NOW + 1000), (20, Some(66)), "adopted: {adopted}");
+    }
 }
 
 #[test]

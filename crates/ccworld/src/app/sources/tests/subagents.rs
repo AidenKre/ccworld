@@ -11,7 +11,7 @@ const RECENT: &str = "2023-11-14T22:14:50.000Z";
 const LONG_AGO: &str = "2023-11-14T22:00:00.000Z";
 
 /// A reply line as Claude Code writes it, in the main transcript or a subagent's.
-fn line(side: bool, id: &str, ts: &str, model: &str, input: u64, output: u64) -> String {
+pub(super) fn line(side: bool, id: &str, ts: &str, model: &str, input: u64, output: u64) -> String {
     format!(
         r#"{{"type":"assistant","isSidechain":{side},"timestamp":"{ts}","gitBranch":"{model}-branch","message":{{"id":"{id}","model":"{model}","usage":{{"input_tokens":{input},"output_tokens":{output}}}}}}}"#
     )
