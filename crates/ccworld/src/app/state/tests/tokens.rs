@@ -5,10 +5,11 @@
 use std::sync::Arc;
 
 use super::*;
+use crate::claude::transcript::TranscriptFacts;
 use crate::model::types::{Activity, FleetView, Session};
 use crate::tokens::ingest::Progress;
 use crate::tokens::worker::{Feed, Snapshot};
-use crate::tokens::{History, Label, Labels};
+use crate::tokens::{Counts, History, Label, Labels, Tally};
 
 fn snapshot(progress: Progress, earliest_s: u64) -> Snapshot {
     Snapshot {
@@ -127,4 +128,69 @@ fn an_app_with_no_worker_keeps_no_labels() {
     };
     app.send_token_labels(&view);
     assert!(app.token_labels.is_empty());
+}
+
+/// A snapshot in which each `(session, UTC hour start, output, subagents' part)` was written;
+/// `done` says every transcript has been read once.
+fn written(done: bool, hours: &[(&str, u64, u64, u64)]) -> Snapshot {
+    let mut history = History {
+        backfill_done: done,
+        ..History::default()
+    };
+    for &(id, hour, output, subagent_output) in hours {
+        let tally = Tally {
+            counts: Counts {
+                output,
+                ..Counts::default()
+            },
+            subagent_output,
+            ..Tally::default()
+        };
+        let session = history.sessions.entry(id.to_owned()).or_default();
+        session.hours.insert(hour, tally);
+    }
+    Snapshot {
+        history: Arc::new(history),
+        progress: Progress::Ready,
+        earliest_s: None,
+    }
+}
+
+#[test]
+fn the_share_of_usage_counts_what_subagents_wrote() {
+    let dir = TempDir::new("app-tokens-share");
+    let (send, feed) = Feed::from_sender();
+    let mut app = app(&dir.path().join("names.json")).with_tokens(feed);
+    let files = [file("a", 11, 1), file("b", 12, 2), file("c", 13, 3)];
+    let own = |tokens| TranscriptFacts {
+        output: vec![(NOW, tokens)],
+        ..TranscriptFacts::default()
+    };
+    app.fleet.update(&crate::model::types::Snapshot {
+        now_ms: NOW,
+        sessions: files.to_vec(),
+        transcripts: [("a".to_owned(), own(100)), ("b".to_owned(), own(300))].into(),
+        alive: files.iter().map(|f| f.pid).collect(),
+        ..crate::model::types::Snapshot::default()
+    });
+    let shares = |app: &App| {
+        let ships = app.fleet.view(NOW).ships;
+        let of = |id| ships.iter().find(|s| s.id == id).unwrap().usage_share_pct;
+        (of("a"), of("b"))
+    };
+    // `NOW` is in the hour from 97,200 s, and five hours before it in the one from 79,200 s.
+    let hours = [
+        ("a", 97_200, 700, 600),
+        ("b", 97_200, 200, 0),
+        ("b", 79_200, 100, 0),
+        ("b", 75_600, 5_000, 0),
+        ("ended", 97_200, 9_000, 0),
+    ];
+    // A history still being read for the first time says too little to go by.
+    send.send(written(false, &hours)).unwrap();
+    app.poll_tokens();
+    assert_eq!(shares(&app), (Some(25), Some(75)));
+    send.send(written(true, &hours)).unwrap();
+    app.poll_tokens();
+    assert_eq!(shares(&app), (Some(70), Some(30)));
 }

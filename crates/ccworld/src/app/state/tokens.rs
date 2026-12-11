@@ -72,11 +72,12 @@ impl App {
         self.tokens.as_ref()
     }
 
-    /// Takes the newest snapshot that has arrived.
+    /// Takes the newest snapshot that has arrived, and gives its totals to the fleet for the
+    /// shares of usage.
     pub(crate) fn poll_tokens(&mut self) {
-        let latest = self.token_feed.as_ref().and_then(Feed::latest);
-        if latest.is_some() {
-            self.tokens = latest;
+        if let Some(latest) = self.token_feed.as_ref().and_then(Feed::latest) {
+            self.fleet.take_history(Arc::clone(&latest.history));
+            self.tokens = Some(latest);
         }
     }
 
