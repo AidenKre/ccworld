@@ -181,6 +181,7 @@ fn the_last_facts_and_point_stay_until_they_change() {
         branch: Some("main".to_owned()),
         context_tokens: Some(40),
         output: vec![(START, 300)],
+        rate_samples: vec![(START, 300)],
         ..TranscriptFacts::default()
     };
     s.transcripts.insert("a".to_owned(), facts);

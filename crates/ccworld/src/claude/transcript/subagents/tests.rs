@@ -161,7 +161,7 @@ fn a_file_followed_again_does_not_count_its_replies_twice() {
     let mut r = rig();
     let path = r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
     r.poll(NOW);
-    written_at(&path, NOW - 100_000);
+    written_at(&path, NOW - 700_000);
     r.poll(NOW + 5_000);
     assert!(r.subagents.files.is_empty());
     written_at(&path, NOW);
@@ -179,13 +179,26 @@ fn samples_leave_with_the_rate_span() {
     assert_eq!(r.total(), 1);
     r.poll(NOW + 20_000);
     assert_eq!(r.output, []);
-    // One already outside the span when first read is never added.
+    // One already outside the span when its file is first followed is never added.
     r.append(
-        "agent-a.jsonl",
+        "agent-b.jsonl",
         &reply_line("old", "2023-11-14T22:14:00.000Z", 2),
     );
-    assert!(!r.poll(NOW + 21_000));
+    assert!(!r.poll(NOW + 25_000));
     assert_eq!(r.output, []);
+}
+
+#[test]
+fn a_followed_file_is_kept_until_it_has_been_quiet_for_ten_minutes() {
+    let mut r = rig();
+    let path = r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    r.poll(NOW);
+    written_at(&path, NOW - 595_000);
+    r.poll(NOW + 5_000);
+    assert_eq!(r.subagents.files.len(), 1);
+    written_at(&path, NOW - 590_001);
+    r.poll(NOW + 10_000);
+    assert!(r.subagents.files.is_empty());
 }
 
 #[test]
