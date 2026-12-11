@@ -37,9 +37,11 @@ const plan = process.argv.includes('--plan');
 const min = Number(arg('--min'));
 if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
 
-// A shard spends about 3 minutes on setup and the unmutated baseline before its first mutant, so
-// its time is that plus its mutants: shards are kept small, about SHARD_AIM mutants, to finish a
-// change early (docs/decisions/0110). No more than ONE_WAVE of them, because the account runs 20
+// A shard spends 2.3 to 3.7 minutes on setup and the unmutated baseline before its first mutant,
+// so its time is that plus its mutants: shards are kept small, about SHARD_AIM mutants, to finish a
+// change early (docs/decisions/0115). At 6 a shard with no missed mutant ends close to when the
+// coverage parts and the macOS tests do; over recent change sizes, a simulation of the measured
+// costs gained little at 5 and nothing below. No more than ONE_WAVE of them, because the account runs 20
 // jobs at once and the coverage parts and the macOS tests need theirs; a shard past that only
 // queues. A change too big for one wave gets one shard per PER_SHARD mutants, at most MAX_SHARDS,
 // so that even a slow shard finishes in about 45 of the job's 60 minutes (docs/decisions/0067).
@@ -47,7 +49,7 @@ if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <perc
 // and 39 s a mutant; the cancelled ones had reached at most 45 to 73 s a mutant, slowed by missed
 // mutants (a full test run each) and timeouts (190 to 310 s each). 36 mutants at 73 s is 44
 // minutes, 48 with setup.
-const SHARD_AIM = 10;
+const SHARD_AIM = 6;
 const ONE_WAVE = 15;
 const PER_SHARD = 36;
 const MAX_SHARDS = 40;
