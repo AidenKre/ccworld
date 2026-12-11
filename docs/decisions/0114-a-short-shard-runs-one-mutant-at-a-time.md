@@ -16,7 +16,8 @@ Mutant time of one shard, same runner:
 |-|-|-|
 | 9 (EPYC 9V74) | 242 s | 272 s |
 | 9 (EPYC 7763) | 296 s | 338 s |
-| 33 (EPYC 9V45, two runners) | 654 s | 573 s |
+| 33 (EPYC 9V74) | 459 s | 447 s |
+| 32 (Xeon 8370C) | 700 s | 700 s |
 
 On one runner 33 mutants took 398 s with two jobs and 453 s with three.
 
@@ -33,5 +34,7 @@ A shard of fewer than 16 mutants runs one job; a longer one runs a job per two c
 
 ## Consequences
 
-The break-even of 16 is interpolated from the table, not measured at that size. The gate lists the
-change's mutants once more in each shard, which builds nothing.
+Between 9 and 33 mutants the gain of one job shrinks from 30 to 42 s to nothing, and no size in
+between was measured. Long shards keep two jobs so that a hung mutant stalls only one of them,
+which is reasoning, not a measurement. The gate lists the change's mutants once more in each
+shard, which builds nothing.

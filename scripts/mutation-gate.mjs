@@ -54,7 +54,8 @@ const MAX_SHARDS = 40;
 
 // cargo-mutants' second job builds the tree from nothing before its first mutant (100 to 160 s in
 // CI), which a short shard does not earn back. Same runner, 9 mutants: 242 and 296 s with one job,
-// 272 and 338 s with two. 33 mutants: 573 s with two, 654 s with one. They break even near 16
+// 272 and 338 s with two. At 32 and 33 mutants the two were within 12 s of each other, so the exact
+// number here matters little; long shards keep two, so that a timeout stalls only one of them
 // (docs/decisions/0114).
 const TWO_JOBS_FROM = 16;
 
