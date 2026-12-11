@@ -139,5 +139,5 @@ fn a_held_key_remembers_only_the_latest_steps() {
     for _ in 0..32 {
         press(&mut s, &h, Dir::Left);
     }
-    assert!(s.trail.is_empty());
+    assert_eq!(s.trail.len(), 0);
 }

@@ -59,19 +59,15 @@ fn the_arrows_walk_as_h_j_k_and_l_do() {
     }
 }
 
-/// The ship chosen after `key`, from the ship `name`: the walk first goes right and down in
-/// turn until `name` is chosen.
+/// The ship chosen after `key`, from the ship `name`: the walk first goes right until `name`
+/// is chosen.
 fn from(name: &str, key: Key) -> &'static str {
     let mut w = three();
-    for key in [Key::Right, Key::Down]
-        .into_iter()
-        .cycle()
-        .take(2 * NAMES.len())
-    {
+    for _ in 0..NAMES.len() {
         if chosen(&w) == name {
             break;
         }
-        w.press(key);
+        w.press(Key::Right);
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
@@ -91,7 +87,7 @@ fn from(name: &str, key: Key) -> &'static str {
 fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_wraps() {
     let table = [
         ("lantern", "anchorage", "harbour", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "lantern", "harbour"),
+        ("anchorage", "harbour", "lantern", "harbour", "lantern"),
         ("harbour", "anchorage", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {

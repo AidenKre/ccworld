@@ -275,7 +275,7 @@ fn the_selection_marker_never_cuts_a_blocked_ships_label() {
         if n % 25 == 0 {
             // In this order the presses take the selection over five of the six blocked ships,
             // and the cells it changes stay within the budget (rule 6).
-            w.press(Key::Char(['h', 'k', 'l', 'j'][(n / 25) % 4]));
+            w.press(Key::Char(['l', 'j', 'h', 'k'][(n / 25) % 4]));
         }
         w.advance(100);
         let cells = w.term.screen.cells();

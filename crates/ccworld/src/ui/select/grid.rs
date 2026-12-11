@@ -27,7 +27,7 @@ pub(super) fn lies(from: (i32, i32), to: (i32, i32), dir: Dir) -> bool {
 }
 
 /// The point `dir` goes to from `points[from]`, each point the (x, y) a ship is drawn at in
-/// picture pixels, y growing downward. Only the points that lie that way ([`lies`]) count at
+/// picture pixels, y growing downward. Only the points that lie that way (`lies`) count at
 /// first. Of those, the ones that lie more that way than sideways (within 45 degrees of `dir`)
 /// come first, and only when there is none do the others. Among the ones that count, the
 /// least distance along `dir` plus distance across wins; then the least across; then the lower
