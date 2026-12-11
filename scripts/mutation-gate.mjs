@@ -79,8 +79,8 @@ const TOO_BIG = 3;
 
 // Whether any of `files` may give rustdoc a doctest: a code block in a doc comment (fenced, or
 // indented after a blank doc line), a block doc comment or a doc attribute (which can include
-// a Markdown file). It errs towards yes, which only costs speed; a doctest it missed would
-// silently go untested.
+// a Markdown file). A condition such as `#[cfg(doc)]` adds no doc text and does not count.
+// It errs towards yes, which only costs speed; a doctest it missed would silently go untested.
 const mayHoldDoctests = (files) => {
   if (files === null) return true;
   for (const file of files.split('\n').filter(Boolean)) {
@@ -92,7 +92,7 @@ const mayHoldDoctests = (files) => {
     }
     let afterBlank = true;
     for (const line of text.split('\n')) {
-      if (/#!?\[.*\bdoc\b|\/\*\*[^*/]|\/\*\*$|\/\*!/.test(line)) return true;
+      if (/#!?\[.*\bdoc\s*[=(]|^\s*doc\s*=|\/\*\*[^*/]|\/\*\*$|\/\*!/.test(line)) return true;
       const doc = /^\s*\/\/[/!](?!\/)(.*)$/.exec(line);
       if (!doc) {
         afterBlank = true;
