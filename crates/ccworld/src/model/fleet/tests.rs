@@ -59,6 +59,7 @@ pub(super) fn snap(now_ms: u64, files: &[SessionFile], events: Vec<EventLine>) -
 pub(super) fn output(samples: &[(u64, u64)]) -> TranscriptFacts {
     TranscriptFacts {
         output: samples.to_vec(),
+        rate_samples: samples.to_vec(),
         ..TranscriptFacts::default()
     }
 }

@@ -4,7 +4,8 @@
 //! An effect starts when ccworld first sees it, not at the event's own time: a rate-limit
 //! error can turn into `Error` up to a minute after its line and transcripts are read once a
 //! second, so event time would cut flares and sweeps short. What is already there on the
-//! first look is old, so nothing replays for what happened before ccworld opened.
+//! first look is old, so nothing replays for what happened before ccworld opened, and the
+//! same goes for the first look after a [`FxClock::settle`].
 //!
 //! Must not know: pixels, files.
 
@@ -65,7 +66,7 @@ struct Stamps {
 pub struct FxClock {
     /// Stamps by session id; only sessions of the last view.
     seen: BTreeMap<String, Stamps>,
-    /// True once the first view has been observed.
+    /// True once a view has been observed since the start or the last settle.
     started: bool,
 }
 
@@ -76,8 +77,15 @@ impl FxClock {
         FxClock::default()
     }
 
+    /// Has the next `observe` count every effect it has not seen as old: for a picture drawn
+    /// again after nobody could see it. Effects seen before keep their age.
+    pub fn settle(&mut self) {
+        self.started = false;
+    }
+
     /// Notes the effects of `view` at `t_ms` and forgets sessions not in it. On the first
-    /// call everything present counts as old.
+    /// call, and the first after [`FxClock::settle`], every effect not yet seen counts as
+    /// old.
     pub fn observe(&mut self, view: &FleetView, t_ms: u64) {
         let at = self.started.then_some(t_ms);
         self.seen

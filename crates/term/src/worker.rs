@@ -1,5 +1,7 @@
 //! Runs kitty remote calls on a worker thread, so a frame never waits on a socket: window
-//! switches and the focused-window check, each under one overall deadline. A focus check
+//! switches, the focused-window check and the check whether this process's own tab is hidden,
+//! each under one overall deadline. The last asks the main socket and has no backoff: it is
+//! only asked for while ccworld's window is without focus. A focus check
 //! reads each pid's kitty environment once and keeps it while the pid is asked about and its
 //! process start time stays the same, so a pid reused by another session is read again; a
 //! switch always reads it again and stores what it read.
@@ -21,12 +23,14 @@ use std::time::{Duration, Instant};
 use crate::Input;
 use crate::kitty::Incoming;
 use crate::locate::{
-    KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, window_for,
+    KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, tab_hidden, window_for,
 };
 use crate::ls::OsWindow;
 use crate::rc::{Remote, find_socket};
 use crate::tty::{find_program, run_with_deadline};
 
+#[cfg(test)]
+mod hidden_tests;
 #[cfg(test)]
 mod system_tests;
 #[cfg(test)]
@@ -83,6 +87,8 @@ enum Request {
     Switch(u32),
     /// Which of these pids sit in the focused window.
     Focused(Vec<u32>),
+    /// Whether this process's own tab is behind another.
+    Hidden,
 }
 
 /// The handle to the worker thread. Dropping it stops the thread once its current call ends.
@@ -95,6 +101,8 @@ pub struct Worker {
     status: Arc<Mutex<Option<String>>>,
     /// Set while a focus check is queued or running.
     in_flight: Arc<AtomicBool>,
+    /// Set while a hidden-tab check is queued or running.
+    asking_hidden: Arc<AtomicBool>,
 }
 
 impl Worker {
@@ -103,12 +111,14 @@ impl Worker {
     pub fn spawn(parts: WorkerParts) -> Worker {
         let status = Arc::new(Mutex::new(parts.remote.as_ref().err().cloned()));
         let in_flight = Arc::new(AtomicBool::new(false));
+        let asking_hidden = Arc::new(AtomicBool::new(false));
         let (requests, rx) = mpsc::channel();
         let reply = parts.reply.clone();
         let state = State {
             parts,
             status: Arc::clone(&status),
             in_flight: Arc::clone(&in_flight),
+            asking_hidden: Arc::clone(&asking_hidden),
             envs: HashMap::new(),
             backoff: BACKOFF_START,
             quiet_until: None,
@@ -124,6 +134,7 @@ impl Worker {
             reply,
             status,
             in_flight,
+            asking_hidden,
         }
     }
 
@@ -145,6 +156,15 @@ impl Worker {
         }
         if self.requests.send(Request::Focused(pids.to_vec())).is_err() {
             self.in_flight.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Queues a check of whether this process's tab is hidden, answered by one
+    /// `Input::Visibility`. Dropped while one is in flight or once the thread has stopped.
+    pub fn ask_hidden(&self) {
+        // A failed send leaves the flag set, which is right: no thread will ever answer.
+        if !self.asking_hidden.swap(true, Ordering::SeqCst) {
+            self.requests.send(Request::Hidden).ok();
         }
     }
 
@@ -179,6 +199,8 @@ struct State {
     status: Arc<Mutex<Option<String>>>,
     /// Shared with `Worker::ask_focused`.
     in_flight: Arc<AtomicBool>,
+    /// Shared with `Worker::ask_hidden`.
+    asking_hidden: Arc<AtomicBool>,
     /// Each pid's process start time (`None` when unknown) and kitty environment, written by a
     /// focus check or a switch and kept while the pid is in every focus check.
     envs: HashMap<u32, (Option<String>, KittyEnv)>,
@@ -210,6 +232,11 @@ impl State {
                     // Cleared before the answer goes, so the next ask is never dropped.
                     self.in_flight.store(false, Ordering::SeqCst);
                     Input::Focused { pids }
+                }
+                Request::Hidden => {
+                    let hidden = self.hidden();
+                    self.asking_hidden.store(false, Ordering::SeqCst);
+                    Input::Visibility { hidden }
                 }
             };
             let p = &self.parts;
@@ -279,6 +306,16 @@ impl State {
                 .window_id
         };
         remote.focus_window(id, left(end))
+    }
+
+    /// `tab_hidden` for this process, as the main socket's `ls` has it; false without a socket
+    /// or an answer. A main socket of another kitty holds no window of this pid.
+    fn hidden(&self) -> bool {
+        let Ok(remote) = &self.parts.remote else {
+            return false;
+        };
+        let windows = remote.ls(self.parts.focus_deadline);
+        windows.is_ok_and(|w| tab_hidden(std::process::id(), &w))
     }
 
     /// Those of `pids` whose window has focus, asking each kitty instance for its `ls` once.

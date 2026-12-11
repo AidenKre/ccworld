@@ -1,7 +1,7 @@
 # 0042. Subagent transcripts are followed only while fresh, and only for the rate
 
 Date: 2026-12-08
-Status: accepted
+Status: superseded by 0100
 
 ## Context
 

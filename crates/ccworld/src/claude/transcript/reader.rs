@@ -5,8 +5,9 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
+use super::rate::{self, Counted};
 use super::subagents::Subagents;
-use super::{READ_BUDGET, TranscriptFacts, apply_line, line_problem};
+use super::{READ_BUDGET, TranscriptFacts, apply, line_problem};
 use crate::debug::{self, Level};
 use crate::jsonl::Tail;
 use crate::jsonl::trace::{bad_line, read_result};
@@ -19,6 +20,8 @@ pub struct TranscriptReader {
     facts: TranscriptFacts,
     /// `message.id` of the last reply counted.
     last_id: Option<String>,
+    /// The session's own replies the rate has taken.
+    counted: Counted,
     /// The transcripts of the session's subagents.
     subagents: Subagents,
     /// The kind of the read error the last poll met, so it is told to the log once.
@@ -34,6 +37,7 @@ impl TranscriptReader {
             tail: Tail::from_end(path, replay_bytes),
             facts: TranscriptFacts::default(),
             last_id: None,
+            counted: Counted::new(),
             failing: None,
         }
     }
@@ -41,6 +45,9 @@ impl TranscriptReader {
     /// Reads at most 4 MiB of new lines from each followed file; true when the facts
     /// changed. A read error reads nothing.
     pub fn poll(&mut self, now_ms: u64) -> bool {
+        // What the first read of a file finds was already there; what a later one finds arrived
+        // while it was followed.
+        let arrived = self.tail.ino().is_some();
         let read = self.tail.read_lines(READ_BUDGET);
         read_result("transcript", self.tail.path(), &mut self.failing, &read);
         let lines = read.unwrap_or_default();
@@ -52,11 +59,17 @@ impl TranscriptReader {
                 }
             }
         }
+        rate::forget(&mut self.counted, &mut self.facts.rate_samples, now_ms);
         let mut changed = false;
         for line in &lines {
-            changed |= apply_line(&mut self.facts, line, now_ms, &mut self.last_id);
+            let (news, said) = apply(&mut self.facts, line, now_ms, &mut self.last_id);
+            changed |= news;
+            if let Some(said) = said {
+                let samples = &mut self.facts.rate_samples;
+                changed |= rate::count(&mut self.counted, samples, said, arrived, now_ms);
+            }
         }
-        changed |= self.subagents.poll(now_ms, &mut self.facts.subagent_output);
+        changed |= self.subagents.poll(now_ms, &mut self.facts.rate_samples);
         changed
     }
 

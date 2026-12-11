@@ -18,6 +18,7 @@ use std::sync::mpsc::Receiver;
 
 use ccworld_term::{Input, Key, Terminal};
 
+use crate::app::sight::Sight;
 use crate::clock::{DateFn, Offsets};
 use crate::keeper_launch::Answer;
 use crate::model::fleet::Fleet;
@@ -134,6 +135,8 @@ pub struct App {
     pub(crate) token_labels: crate::tokens::Labels,
     /// The usage table while it is open; keys go to it instead of the map.
     pub(crate) usage: Option<tokens::UsageBox>,
+    /// Whether the picture is out of sight, and so not drawn.
+    pub(crate) sight: Sight,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -188,6 +191,7 @@ impl App {
             tokens: None,
             token_labels: crate::tokens::Labels::new(),
             usage: None,
+            sight: Sight::default(),
         }
     }
 
@@ -256,6 +260,9 @@ impl App {
                     self.answered.extend(covered.collect::<Vec<u32>>());
                 }
             }
+            Input::FocusLost => self.sight.focus_lost(),
+            Input::FocusGained => self.sight.focus_gained(),
+            Input::Visibility { hidden } => self.sight.answer(*hidden, now_ms),
             _ => {}
         }
     }

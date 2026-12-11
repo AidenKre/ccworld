@@ -1,4 +1,5 @@
-//! Finds the kitty window that holds a pid, and whether that window has focus.
+//! Finds the kitty window that holds a pid, whether that window has focus, and whether its
+//! tab is out of sight.
 //!
 //! The method, cheapest first: `KITTY_WINDOW_ID` from the process's own environment; a
 //! window whose root or foreground processes include the pid; the window whose shell is an
@@ -274,6 +275,18 @@ pub fn window_for(
         window_id,
         focused,
         listen_on: env.listen_on.clone(),
+    })
+}
+
+/// Whether the window whose root or foreground processes include `pid` sits in a tab behind
+/// another tab that is showing in the same OS window. False when no window holds `pid`, or no
+/// tab there is said to be showing. The pid, not `KITTY_WINDOW_ID`, finds the window: under
+/// tmux or in a terminal started from kitty that variable names a window `pid` is not in.
+pub fn tab_hidden(pid: u32, windows: &[OsWindow]) -> bool {
+    let holds = |w: &Window| w.pid == Some(pid) || w.foreground_pids.contains(&pid);
+    windows.iter().any(|os| {
+        let mine = os.tabs.iter().find(|t| t.windows.iter().any(holds));
+        mine.is_some_and(|t| !t.is_active) && os.tabs.iter().any(|t| t.is_active)
     })
 }
 
