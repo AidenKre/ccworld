@@ -490,10 +490,13 @@ test('nextest runs the tests of the changed modules first, then those of their t
     'crates/b/src/ui.rs': 'fn f() {}\n',
     'crates/a/src/main.rs': 'fn f() {}\n',
     'crates/a/tests/it.rs': 'fn f() {}\n',
+    'crates/a/tests/data/anim/drifting-snow.txt': '1\n',
+    'crates/a/tests/data/other.txt': '1\n',
   });
   assert.equal(
     config,
-    "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world|world::snow::wind)::/)'\npriority = 100\n" +
+    "[[profile.default.overrides]]\nfilter = 'test(/^(gallery::pins::drifting_snow)$/)'\npriority = 100\n" +
+      "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world|world::snow::wind)::/)'\npriority = 90\n" +
       "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world)::/)'\npriority = 50\n",
   );
   assert.match(args, /--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
