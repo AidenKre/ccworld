@@ -52,6 +52,12 @@ const ONE_WAVE = 15;
 const PER_SHARD = 36;
 const MAX_SHARDS = 40;
 
+// cargo-mutants' second job builds the tree from nothing before its first mutant (100 to 160 s in
+// CI), which a short shard does not earn back. Same runner, 9 mutants: 242 and 296 s with one job,
+// 272 and 338 s with two. 33 mutants: 573 s with two, 654 s with one. They break even near 16
+// (docs/decisions/0114).
+const TWO_JOBS_FROM = 16;
+
 // Each mutant's build reuses the one before (incremental), and is optimised a little (opt-level
 // 1, which keeps debug assertions and overflow checks, so a mutant fails the same tests). On a
 // 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
@@ -276,17 +282,20 @@ if (localJobs && !shardMatch) {
   }
 }
 
+const perShard = shardMatch ? countMutants() / Number(shardMatch[2]) : Infinity;
+
 // A report left by an earlier run must never be read as this run's result.
 const outcomes = 'target/mutants.out/outcomes.json';
 mkdirSync('target', { recursive: true });
 rmSync('target/mutants.out', { recursive: true, force: true });
 writeFileSync('target/mutants.diff', diff);
 
-// Run one mutant per two cores, at most four. Serially, a 264-mutant change took 15 to over 30
+// Run one mutant per two cores, at most four, and one alone in a short shard. Serially, a 264-mutant change took 15 to over 30
 // minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
 // the tree, so more jobs than half the cores slow the builds down.
 // MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
-const jobs = String(Math.min(4, localJobs || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
+const mostJobs = perShard < TWO_JOBS_FROM ? 1 : Math.max(1, Math.floor(availableParallelism() / 2));
+const jobs = String(Math.min(4, localJobs || 4, mostJobs));
 // Round-robin deals the mutants out one by one. Slices keep a file's mutants together, and so its
 // missed and timed-out ones, the slowest (docs/decisions/0067); the longest shard of a run has been
 // 1.06 to 1.32 times the mean.

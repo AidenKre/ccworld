@@ -30,3 +30,7 @@ file's module (90) and of its top module (50), then the rest.
 Only the order changes. A mutant that survives, and the unmutated baseline, run every test. A
 mutant that no nearby test catches costs what it did before. A new `.config/nextest.toml` in the
 tree ranks above the gate's file, so a priority set there would win over this order.
+
+Measured on five shards of the 487-mutant change and two of a 46-mutant one: caught mutants took 0
+to 9 s of test on average, against 18 to 47 s, mutant time against the same runner's baseline test
+fell by about half on the larger change, and all verdicts were the same as in the original runs.

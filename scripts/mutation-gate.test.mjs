@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,6 +122,7 @@ const fakeCargo = (reports) => {
     if (missed) writeFileSync(join(bin, `missed-${k}.txt`), missed.map((l) => l + '\n').join(''));
   }
   const script = `#!/bin/sh
+case "$*" in *--list*) exit 0 ;; esac
 echo "$*" >> "${bin}/args.log"
 k=all
 while [ $# -gt 0 ]; do [ "$1" = --shard ] && k=\${2%/*}; shift; done
@@ -356,6 +357,27 @@ test('MUTATION_JOBS caps the jobs cargo-mutants runs and never raises them', () 
   };
   assert.equal(jobsOf({ MUTATION_JOBS: '1' }), '1');
   assert.ok(Number(jobsOf({ MUTATION_JOBS: '99' })) <= 4);
+});
+
+test('a shard of fewer than 16 mutants runs one job, a longer one a job per two cores', () => {
+  const jobsOf = (count, of) => {
+    const dir = repo();
+    writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
+    const bin = mkdtempSync(join(tmpdir(), 'jobs-cargo-'));
+    writeFileSync(
+      join(bin, 'cargo'),
+      `#!/bin/sh\ncase "$*" in *--list*) node -e 'console.log(JSON.stringify(Array(${count}).fill({})))';; *) echo "$@" > "${bin}/args";; esac\n`,
+      { mode: 0o755 },
+    );
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_SHARD: `0/${of}` });
+    assert.equal(r.status, 0, r.stderr);
+    return /--jobs (\d+)/.exec(readFileSync(join(bin, 'args'), 'utf8'))[1];
+  };
+  const perTwoCores = String(Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))));
+  assert.equal(jobsOf(150, 10), '1');
+  assert.equal(jobsOf(47, 5), '1');
+  assert.equal(jobsOf(160, 10), perTwoCores);
+  assert.equal(jobsOf(490, 15), perTwoCores);
 });
 
 test('a local run with more mutants than the cap exits 3 and runs none', () => {
