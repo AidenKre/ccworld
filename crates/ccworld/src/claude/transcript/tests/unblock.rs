@@ -243,3 +243,19 @@ fn other_line_types_read_the_same_past_the_big_line_size() {
         assert_eq!(run(&[reply, turn], ms(30)), want, "{len}");
     }
 }
+
+#[test]
+fn a_tool_result_without_a_tool_use_result_is_not_an_answer_on_either_side_of_the_big_size() {
+    // The result has no `toolUseResult` and no decision, so nobody answered it. A huge one
+    // must be judged as a short one is.
+    let make = |r: &str| {
+        user(
+            r#"[{"tool_use_id":"t1","type":"tool_result","content":"done"}]"#,
+            20,
+            r,
+        )
+    };
+    for len in [BIG_USER_LINE, BIG_USER_LINE + 1] {
+        assert_eq!(unblock(sized(&make, "", len)), None, "{len}");
+    }
+}
