@@ -84,14 +84,14 @@ fn from(name: &str, key: Key) -> &'static str {
 }
 
 /// R40: each direction key goes to the cell of the grid that way, going round at the edges.
-/// The lighthouse is no cell. `lantern` is alone in the first row, `anchorage` alone in the
+/// The lighthouse is no cell. `anchorage` is alone in the first row, `lantern` alone in the
 /// second and `harbour` alone in the last; rows are (from, right, left, up, down).
 #[test]
 fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     let table = [
-        ("lantern", "lantern", "lantern", "harbour", "anchorage"),
-        ("anchorage", "anchorage", "anchorage", "lantern", "harbour"),
-        ("harbour", "harbour", "harbour", "anchorage", "lantern"),
+        ("lantern", "lantern", "lantern", "anchorage", "harbour"),
+        ("anchorage", "anchorage", "anchorage", "harbour", "lantern"),
+        ("harbour", "harbour", "harbour", "lantern", "anchorage"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");
