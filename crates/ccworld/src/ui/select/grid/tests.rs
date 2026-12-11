@@ -84,7 +84,7 @@ impl Harbour {
 fn harbour(scene: &Scene, (pier, anchored, fishing): (usize, usize, usize)) -> Harbour {
     let wanted: Vec<(String, Option<Area>)> = [
         (Area::Pier, pier),
-        (Area::Anchorage, anchored),
+        (Area::Calm, anchored),
         (Area::Fishing, fishing),
     ]
     .into_iter()

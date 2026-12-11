@@ -4,7 +4,7 @@
 
 use super::{Entry, Rgb, RgbFrame};
 use crate::world::geo::{View, land};
-use crate::world::layout::{ANCHORAGE, Area, FISHING, Layout, PIER, Slot};
+use crate::world::layout::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, Slot};
 
 /// Open water.
 const SEA: Rgb = Rgb::new(10, 24, 44);
@@ -40,11 +40,11 @@ const STEPS: [[Option<Area>; 5]; 7] = [
         Some(Area::Fishing),
         None,
     ],
-    [None, Some(Area::Anchorage), None, None, Some(Area::Pier)],
-    [None, None, None, Some(Area::Anchorage), Some(Area::Pier)],
+    [None, Some(Area::Calm), None, None, Some(Area::Pier)],
+    [None, None, None, Some(Area::Calm), Some(Area::Pier)],
     // All out and all back at once, so every ship ends on the number it began with.
     [Some(Area::Fishing); 5],
-    [Some(Area::Anchorage); 5],
+    [Some(Area::Calm); 5],
 ];
 
 /// The gallery entries of this module.
@@ -78,7 +78,7 @@ fn backdrop(view: &View) -> Vec<Rgb> {
         }
     }
     let w = usize::try_from(view.w).unwrap_or(0);
-    for s in PIER.iter().chain(&ANCHORAGE).chain(&FISHING) {
+    for s in PIER.iter().chain(&CALM).chain(&ANCHORAGE).chain(&FISHING) {
         let (x, y) = view.to_screen(s.x, s.y);
         put(&mut px, view, w, (x, y), MARK);
     }

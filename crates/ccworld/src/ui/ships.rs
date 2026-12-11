@@ -49,12 +49,14 @@ pub fn rig_for_model(model: Option<&str>) -> Rig {
     }
 }
 
-/// The area of the scene a zone lies in.
+/// The area of the scene a ship in `zone` is sent to: a stopped ship to the gray dock, a
+/// blocked one to the wooden docks. The layout keeps it in the anchorage while its dock is
+/// full.
 #[must_use]
 pub fn area_for(zone: Zone) -> Area {
     match zone {
         Zone::Fishing => Area::Fishing,
-        Zone::Anchorage => Area::Anchorage,
+        Zone::Anchorage => Area::Calm,
         Zone::Pier => Area::Pier,
     }
 }
@@ -158,6 +160,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
             let s = &view.ships[ship_idx];
             let slot = slot?;
             let look = ship_look(s);
+            let waiting = harbour.layout.held(&s.id).map(|(area, _)| area) == Some(Area::Anchorage);
             Some(Placed {
                 ship_idx,
                 draw: ShipDraw {
@@ -170,12 +173,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     y: slot.y,
                     mirror: slot.mirror,
                     wake: matches!(s.activity, Activity::Working),
-                    cable: matches!(
-                        s.activity,
-                        Activity::Done { .. }
-                            | Activity::Anchored { .. }
-                            | Activity::Limited { .. }
-                    ),
+                    cable: waiting,
                 },
                 label_above: slot.label_above,
                 berth: (slot.x, slot.row),

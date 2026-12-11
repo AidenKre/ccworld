@@ -15,6 +15,7 @@ mod catch;
 mod cold;
 mod compose;
 mod distress;
+mod docks;
 mod dory;
 mod entries;
 mod everything;

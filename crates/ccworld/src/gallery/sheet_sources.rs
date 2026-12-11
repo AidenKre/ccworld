@@ -166,6 +166,13 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/catch.rs:paint_fish",
             "world/catch.rs:paint_gulls",
         ],
+        "dock-berths" => &[
+            "gallery/docks.rs:frames",
+            "world/layout/docks.rs:CALM",
+            "world/layout/docks.rs:PIER",
+            "world/layout/queue.rs:Layout::place",
+            "ui/labels.rs:free_spot",
+        ],
         "harbour-everything" => &[
             "gallery/everything.rs:frames",
             "world/scene.rs:Scene::paint",

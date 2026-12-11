@@ -36,8 +36,8 @@ fn the_slots_of_the_smallest_window_are_the_old_ones() {
     assert_eq!(fishing_slots(&small), FISHING);
     let laid = laid(&small);
     assert_eq!(laid.last_slot(Area::Fishing), FISHING[11]);
-    assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
-    assert_eq!(laid.last_slot(Area::Pier), PIER[7]);
+    assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[8]);
+    assert_eq!(laid.last_slot(Area::Pier), PIER[3]);
 }
 
 #[test]
@@ -104,8 +104,8 @@ fn fishing_slots_move_out_along_their_move_and_keep_everything_else() {
         );
         let laid = laid(&view);
         assert_eq!(laid.last_slot(Area::Fishing), fishing_slots(&view)[11]);
-        assert_eq!(laid.last_slot(Area::Pier), PIER[7]);
-        assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[11]);
+        assert_eq!(laid.last_slot(Area::Pier), PIER[3]);
+        assert_eq!(laid.last_slot(Area::Anchorage), ANCHORAGE[8]);
     }
 }
 
