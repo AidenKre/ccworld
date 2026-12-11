@@ -6,7 +6,7 @@ mod spot;
 
 use super::text::{Seg, Tone};
 use crate::text::width;
-use spot::{Room, anchor, free_spot, to_u16};
+use spot::{Room, anchor, free_spot, to_u16, tower_beside};
 
 /// Columns of the smallest window the harbour is drawn in.
 pub const MIN_COLS: u16 = 136;
@@ -237,9 +237,10 @@ impl Fleet<'_> {
             // The label of a narrow box needs these: every row above or below it can run into a
             // ship, and so can all the room on one side of it.
             let narrow = self.narrow == Some(i);
-            // A tower, a box much narrower than this hull, stands in the way of any label that
-            // starts beside it: such a label slides past it before it gives up what it says.
-            let tower = self.boxes.iter().any(|t| (t.x1 - t.x0) * 2 < b.x1 - b.x0);
+            // A tower, a box much narrower than this hull and within the label's reach, stands in
+            // the way of any label that starts beside it: such a label slides past it before it gives up what it says.
+            let len = u16::try_from(core.iter().map(|(t, _)| width(t)).sum::<usize>());
+            let tower = tower_beside(self.boxes, b, len.unwrap_or(u16::MAX), self.cell, room);
             let aside = if narrow || tower { slid } else { clear };
             let across = (self.boxes, 0, narrow, false);
             // Before a label covers a ship it tries the other side of its own hull, anywhere

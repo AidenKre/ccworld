@@ -280,3 +280,35 @@ fn a_label_slides_past_a_tower_beside_its_hull_and_over_a_box_half_as_wide_it_do
     let at = place_labels(&mut g, &boxes(52), &[seg("one")], (2, 4), None);
     assert_eq!(at, [Some((21, 21))]);
 }
+
+#[test]
+fn a_tower_far_from_a_label_does_not_make_it_slide() {
+    // The label's usual spot, cells 1 to 7 of row 21, runs into the blocker, a hull half as
+    // wide as the ship's own, so it is no tower; sliding right 10 cells would clear it.
+    let blocker = LabelBox {
+        x0: 10,
+        top: 0,
+        x1: 20,
+        waterline: 159,
+        above: false,
+    };
+    let tower = |x0| LabelBox {
+        x0,
+        top: 0,
+        x1: x0 + 4,
+        waterline: 159,
+        above: false,
+    };
+    let segs = vec![
+        ("ab".to_string(), Tone::Bright),
+        (" cdef".to_string(), Tone::Quiet),
+    ];
+    for (x0, at, said) in [(40, (11, 21), "ab cdef"), (400, (1, 21), "ab.....")] {
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+        let boxes = [below(0, 80), blocker, tower(x0)];
+        let labels = [segs.clone(), seg("x"), seg("y")];
+        let got = place_labels(&mut g, &boxes, &labels, (2, 4), None);
+        assert_eq!(got[0], Some(at), "tower at {x0}");
+        assert_eq!(text_at(&g, at.0, at.1, 7), said, "tower at {x0}");
+    }
+}

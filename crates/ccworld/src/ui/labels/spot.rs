@@ -43,6 +43,36 @@ pub(super) fn anchor(b: &LabelBox, len: u16, cell: (i32, i32), room: Room) -> (u
     (col, base)
 }
 
+/// Whether a box in `boxes` is a tower to the label of `len` cells beside the hull `b`: less than
+/// half as wide as that hull, and within the pixels the label can reach by sliding along the
+/// hull, in the rows it tries.
+pub(super) fn tower_beside(
+    boxes: &[LabelBox],
+    b: &LabelBox,
+    len: u16,
+    cell: (i32, i32),
+    room: Room,
+) -> bool {
+    let hull = b.x1.saturating_sub(b.x0);
+    let (_, base) = anchor(b, len, cell, room);
+    let top = base.saturating_sub(3).saturating_mul(cell.1);
+    let bottom = base
+        .saturating_add(4)
+        .saturating_mul(cell.1)
+        .saturating_sub(1);
+    let left = b.x0.saturating_sub(hull);
+    let right =
+        b.x1.saturating_add(hull)
+            .saturating_add(i32::from(len).saturating_mul(cell.0));
+    boxes.iter().any(|t| {
+        t.x1.saturating_sub(t.x0).saturating_mul(2) < hull
+            && t.x0 <= right
+            && left <= t.x1
+            && t.top <= bottom
+            && top <= t.waterline
+    })
+}
+
 /// Whether `len` cells from (`col`, `row`) cover no pixel of any box in `ships`.
 pub(super) fn clear_of(
     ships: &[LabelBox],
