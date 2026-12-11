@@ -457,3 +457,14 @@ fn a_sea_painted_ahead_changes_no_frame_and_spares_the_frame_that_turns_the_step
     // 4 s and 8 s repaint too, because the ice that changed just before took the early paint.
     assert_eq!(repainted, [0, 3_800, 4_000, 7_800, 8_000, 11_800]);
 }
+
+#[test]
+fn a_sea_painted_ahead_takes_the_last_time_of_the_clock() {
+    let (mut plain, mut ahead) = (Scene::new(1), Scene::new(1));
+    ahead.paint_sea_ahead(300);
+    // Twice, so that the second paint turns no step and looks ahead of one it already holds.
+    for _ in 0..2 {
+        let want = quiet(&mut plain, u64::MAX).checksum();
+        assert_eq!(quiet(&mut ahead, u64::MAX).checksum(), want);
+    }
+}
