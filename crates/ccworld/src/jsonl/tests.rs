@@ -1,7 +1,8 @@
 use super::*;
 use crate::testutil::TempDir;
+use std::cell::Cell;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn append(path: &Path, bytes: &[u8]) {
     let mut f = fs::OpenOptions::new()
@@ -380,4 +381,66 @@ c",
     .unwrap();
     assert_eq!(t.read_lines(1000).unwrap(), s(&["new"]));
     assert_eq!(t.lines_read(), 1);
+}
+
+/// A source that records how far into it has been read.
+struct Counted<'a> {
+    inner: io::Cursor<Vec<u8>>,
+    read: &'a Cell<usize>,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read.set(self.read.get() + n);
+        Ok(n)
+    }
+}
+
+impl Seek for Counted<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(to)
+    }
+}
+
+#[test]
+fn a_line_is_handed_over_before_the_rest_of_the_file_is_read() {
+    let text = "abcdefg\n".repeat(100_000).into_bytes();
+    let read = Cell::new(0);
+    let mut source = Counted {
+        inner: io::Cursor::new(text.clone()),
+        read: &read,
+    };
+    let mut tail = Tail::new(PathBuf::from("f"));
+    let mut ahead = Vec::new();
+    let moved = tail
+        .pump(&mut source, u64::MAX, &mut |n, line| {
+            assert_eq!(line, "abcdefg");
+            let done = usize::try_from(n).unwrap() * 8;
+            ahead.push(read.get() - done);
+        })
+        .unwrap();
+    assert_eq!(moved, text.len() as u64);
+    assert_eq!(tail.offset(), text.len() as u64);
+    assert_eq!(ahead.len(), 100_000);
+    assert!(ahead.iter().all(|&held| held <= 64 * 1024), "{}", ahead[0]);
+}
+
+#[test]
+fn lines_across_the_reads_of_a_file_arrive_whole_and_numbered() {
+    let lines: Vec<String> = ["a", "b", "c"].iter().map(|c| c.repeat(150_000)).collect();
+    let d = TempDir::new("jl");
+    let p = d.path().join("f");
+    append(
+        &p,
+        format!("{}\r\n{}\n{}\ntail", lines[0], lines[1], lines[2]).as_bytes(),
+    );
+    let mut tail = Tail::new(p);
+    let mut got = Vec::new();
+    tail.each_line(u64::MAX, &mut |n, line| got.push((n, line.to_string())))
+        .unwrap();
+    let want: Vec<(u64, String)> = (1..).zip(lines).collect();
+    assert_eq!(got, want);
+    assert_eq!(tail.offset() - tail.committed_offset(), 4);
+    assert_eq!(tail.lines_read(), 3);
 }
