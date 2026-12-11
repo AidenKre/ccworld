@@ -25,8 +25,12 @@ ship, and of all the others the least distance along plus across wins. With two 
 every key moves.
 
 Every press is judged only from where the ships are drawn at that moment; no earlier key is
-remembered. The lighthouse stays off the walk, and a key from it only goes back to the ship
-that was selected (0064, 0086). A selected ship that is not in the picture is walked from its
+remembered. The lighthouse stays off the walk: no key ends on it (0064, 0086). A key pressed while it is
+selected goes by the same rule from where the lighthouse is drawn (`Composer::lighthouse`), to
+a ship that way, coming round when there is none; `L` again goes back to the ship that was
+selected. The owner decided this on 2026-12-10, in place of 0064's step that only went back:
+"I want the cursor to move where you press, not back to the previously selected ship". With no
+ship in the picture the lighthouse stays selected. A selected ship that is not in the picture is walked from its
 slot, else from the last slot of its area.
 
 A way back (a key pressed straight after the opposite key returned to the ship that key left,

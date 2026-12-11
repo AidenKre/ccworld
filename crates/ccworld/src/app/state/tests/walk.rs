@@ -76,3 +76,20 @@ fn each_key_goes_by_where_the_ships_are_drawn_whatever_was_pressed_before() {
     );
     assert_eq!(from_east(&mut app, "jk"), ["south", "north"], "{drawn:?}");
 }
+
+#[test]
+fn off_the_lighthouse_each_key_goes_that_way_and_l_goes_back_to_the_ship_that_was() {
+    let dir = TempDir::new("app-walk-lamp");
+    let mut app = ring_app(&dir.path().join("names.json"));
+    let drawn = app.composer.positions().to_vec();
+    for (keys, want) in [
+        ("Lh", "west"),
+        ("Lj", "south"),
+        ("Lk", "north"),
+        ("Ll", "east"),
+    ] {
+        let walked = from_east(&mut app, keys);
+        assert_eq!(walked, ["lighthouse", want], "{keys}: {drawn:?}");
+    }
+    assert_eq!(from_east(&mut app, "LL"), ["lighthouse", "east"]);
+}

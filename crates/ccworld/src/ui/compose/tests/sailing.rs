@@ -346,7 +346,7 @@ fn a_walk_key_pressed_while_a_ship_is_under_way_goes_to_where_it_is_seen() {
         );
         let mut s = Selection::default();
         s.ensure(&view(vec![session("s2", "web", Activity::Working)]));
-        s.step_dir(Dir::Up, c.positions(), c.unberthed());
+        s.step_dir(Dir::Up, c.positions(), c.unberthed(), c.lighthouse());
         let s3 = c.positions().iter().find(|p| p.0 == "s3").cloned();
         (s.get().map(str::to_owned), s3.expect("s3 is drawn"))
     };

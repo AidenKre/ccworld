@@ -218,7 +218,7 @@ impl Composer {
     }
 
     /// The lamp's x and the row beside the tower in the last frame, in picture pixels; `None`
-    /// when that frame had no picture. The walk keys do not use it: the lighthouse is no cell.
+    /// when that frame had no picture. A walk key from a selected lighthouse starts here.
     #[must_use]
     pub fn lighthouse(&self) -> Option<(i32, i32)> {
         self.lamp

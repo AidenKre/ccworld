@@ -193,6 +193,7 @@ fn j_k_and_arrows_move_by_drawn_position() {
             dir_of(key).unwrap(),
             app.composer.positions(),
             app.composer.unberthed(),
+            app.composer.lighthouse(),
         );
         press(&mut app, &mut term, &[key]);
         assert_eq!(app.selection.get(), want, "{key:?}");

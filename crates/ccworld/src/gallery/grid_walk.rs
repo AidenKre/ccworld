@@ -10,24 +10,28 @@ use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 use crate::ui::select::{Dir, Selection};
 
-/// The keys pressed, in order.
-const KEYS: [(char, Dir); 16] = [
-    ('k', Dir::Up),
-    ('j', Dir::Down),
-    ('l', Dir::Right),
-    ('k', Dir::Up),
-    ('j', Dir::Down),
-    ('h', Dir::Left),
-    ('l', Dir::Right),
-    ('l', Dir::Right),
-    ('j', Dir::Down),
-    ('j', Dir::Down),
-    ('h', Dir::Left),
-    ('h', Dir::Left),
-    ('h', Dir::Left),
-    ('j', Dir::Down),
-    ('h', Dir::Left),
-    ('k', Dir::Up),
+/// The keys pressed, in order; `None` is `L`.
+const KEYS: [(char, Option<Dir>); 20] = [
+    ('k', Some(Dir::Up)),
+    ('j', Some(Dir::Down)),
+    ('l', Some(Dir::Right)),
+    ('k', Some(Dir::Up)),
+    ('j', Some(Dir::Down)),
+    ('h', Some(Dir::Left)),
+    ('l', Some(Dir::Right)),
+    ('l', Some(Dir::Right)),
+    ('j', Some(Dir::Down)),
+    ('j', Some(Dir::Down)),
+    ('h', Some(Dir::Left)),
+    ('h', Some(Dir::Left)),
+    ('h', Some(Dir::Left)),
+    ('j', Some(Dir::Down)),
+    ('h', Some(Dir::Left)),
+    ('k', Some(Dir::Up)),
+    ('L', None),
+    ('L', None),
+    ('L', None),
+    ('h', Some(Dir::Left)),
 ];
 
 /// A full harbour: eight blocked ships fill the pier, `p2` waiting longest so that the walk starts
@@ -55,14 +59,15 @@ pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "grid-walk",
         title: "The cursor walk",
-        what_it_shows: "A full pier and four ships fishing while h, j, k and l are pressed in turn; the key just \
-            pressed is named at the top of the screen.",
+        what_it_shows: "A full pier and four ships fishing while h, j, k, l and then L are pressed in turn; the key \
+            just pressed is named at the top of the screen.",
         check: &[
             "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
             "the lighthouse is never a stop of the walk",
             "the opposite key goes by the picture too: k then j at the start ends on a third ship, not the one it began on",
             "a key with no ship that way comes round from the far edge: the second j at the bottom goes to a ship higher up",
             "three h cross from the east side of the harbour towards the west",
+            "L selects the lighthouse and L again goes back; h from it then goes to a ship west of it",
         ],
         fps: 5,
         scale: 1,
@@ -80,7 +85,13 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
     for step in 0..=KEYS.len() {
         let key = step.checked_sub(1).map(|i| KEYS[i]);
         if let Some((_, dir)) = key {
-            selection.step_dir(dir, composer.positions(), composer.unberthed());
+            match dir {
+                Some(dir) => {
+                    let (ghost, lamp) = (composer.unberthed(), composer.lighthouse());
+                    selection.step_dir(dir, composer.positions(), ghost, lamp);
+                }
+                None => selection.toggle_lighthouse(),
+            }
         }
         let notices: Vec<String> = key
             .map(|k| format!("pressed {}", k.0))
@@ -122,7 +133,7 @@ mod tests {
         let mut held = Vec::new();
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
-        assert_eq!(held.len(), 68);
+        assert_eq!(held.len(), 84);
         // Before any key, then k and j: up to p1, and down to p4 rather than back to p2.
         assert_eq!(chosen[..3], ["p2", "p1", "p4"]);
         // l east to p6, k and j up and back down, h and l to p4 and back.
@@ -130,7 +141,9 @@ mod tests {
         // l out to a fishing ship, then j twice: down and round to the one above.
         assert_eq!(chosen[8..11], ["w0", "w3", "w0"]);
         // h three times back over the harbour, then j, h and k; never the lighthouse.
-        assert_eq!(chosen[11..], ["p7", "p1", "p3", "p0", "p5", "w1"]);
-        assert!(!held.iter().any(|h| h == "lighthouse"));
+        assert_eq!(chosen[11..17], ["p7", "p1", "p3", "p0", "p5", "w1"]);
+        assert!(!held[..68].iter().any(|h| h == "lighthouse"));
+        // L to the lighthouse, L back to w1, L again, then h goes west from the lamp.
+        assert_eq!(chosen[17..], ["lighthouse", "w1", "lighthouse", "p3"]);
     }
 }

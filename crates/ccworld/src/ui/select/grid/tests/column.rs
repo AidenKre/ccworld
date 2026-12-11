@@ -7,7 +7,7 @@ use super::*;
 fn run(h: &Harbour, start: &Cell, keys: &[Dir]) -> Cell {
     let mut s = on(start);
     for &key in keys {
-        s.step_dir(key, &h.ships, None);
+        s.step_dir(key, &h.ships, None, None);
     }
     s.get().map(str::to_owned)
 }
@@ -55,7 +55,7 @@ fn every_press_of_a_run_is_the_press_a_fresh_selection_would_make() {
             for step in 0..=rng.below(12) {
                 let before = s.get().map(str::to_owned);
                 let key = DIRS[usize::try_from(rng.below(4)).unwrap_or(0)];
-                s.step_dir(key, &h.ships, None);
+                s.step_dir(key, &h.ships, None, None);
                 let fresh = h.step(&before, key);
                 assert_eq!(s, on(&fresh), "{n}: {key:?} from {before:?}");
                 longest = longest.max(step);
@@ -75,9 +75,9 @@ fn after_a_resize_the_next_key_goes_by_the_new_picture() {
         for first in DIRS {
             for second in DIRS {
                 let mut s = on(&from);
-                s.step_dir(first, &wide.ships, None);
+                s.step_dir(first, &wide.ships, None, None);
                 let there = s.get().map(str::to_owned);
-                s.step_dir(second, &small.ships, None);
+                s.step_dir(second, &small.ships, None, None);
                 let fresh = small.step(&there, second);
                 assert_eq!(s, on(&fresh), "{first:?} from {from:?}, then {second:?}");
             }

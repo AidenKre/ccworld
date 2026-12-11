@@ -43,7 +43,7 @@ impl Harbour {
     /// Where `key` goes from `cell`, which is never the lighthouse.
     fn step(&self, cell: &Cell, key: Dir) -> Cell {
         let mut s = on(cell);
-        s.step_dir(key, &self.ships, None);
+        s.step_dir(key, &self.ships, None, None);
         assert!(
             !s.on_lighthouse(),
             "{key:?} from {cell:?} ended on the lighthouse"
@@ -70,7 +70,7 @@ impl Harbour {
         while let Some(from) = queue.pop() {
             for key in DIRS {
                 s = from.clone();
-                s.step_dir(key, &self.ships, unberthed);
+                s.step_dir(key, &self.ships, unberthed, Some((0, 0)));
                 // With no ship in the picture the lighthouse stays as it is.
                 let stays = self.ships.is_empty();
                 assert!(

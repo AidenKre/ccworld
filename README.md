@@ -75,7 +75,7 @@ While another tab is in front of ccworld's, it draws nothing; sessions, notifica
 | `h` `j` `k` `l` or the arrows | Move to the nearest ship drawn that way on the screen, preferring ships that lie more that way than sideways; a ship more than twice as far across as along does not count. With nothing that way the key comes round from the far edge, to the ship nearest in height or column. Each press goes only by where the ships are drawn, whatever was pressed before, so the opposite key does not always bring you back ([record 0095](docs/decisions/0095-the-walk-keys-go-to-the-nearest-ship-drawn-that-way.md)). The lighthouse is not on the walk: only `L` (Shift-l) selects it ([record 0086](docs/decisions/0086-shift-l-selects-the-lighthouse-and-o-is-left-free.md)) |
 | `Tab`, `Shift-Tab` | Next or previous session that needs you (blocked, then error, then done) |
 | `Enter` | Switch to the selected session's kitty window; on the lighthouse, open the keeper in a kitty tab, or focus the tab it is in |
-| `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected only goes back to that ship; the next one moves from there |
+| `L` | Select the lighthouse; again to go back to the ship. A walk key while it is selected goes to the ship that way as seen from the lighthouse |
 | `r` | Rename the selected session |
 | `s` | Open the settings screen |
 | `u` | Open the token usage table; `u` or `Esc` closes it |

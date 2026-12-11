@@ -85,14 +85,16 @@ impl Selection {
     /// are drawn now, whatever was pressed before; `ships` holds (id, x, y) of each ship where
     /// it is drawn, in picture pixels. A selected ship that is not among them is `unberthed`,
     /// with the spot it is taken to stand on: the walk starts there. The lighthouse is no stop
-    /// of the walk: a key on a selected one only goes back to the ship that was selected.
+    /// of the walk: a key on a selected one goes to the ship `dir` points at from `lamp`, and
+    /// does nothing while the picture has no lamp.
     pub fn step_dir(
         &mut self,
         dir: Dir,
         ships: &[(String, i32, i32)],
         unberthed: Option<&(String, i32, i32)>,
+        lamp: Option<(i32, i32)>,
     ) {
-        self.step_grid(dir, ships, unberthed);
+        self.step_grid(dir, ships, unberthed, lamp);
     }
 
     /// Moves along the attention queue, wrapping; from outside it, enters at the head (forward)
@@ -423,9 +425,9 @@ mod tests {
             .map(|(i, p)| (format!("s{i}"), p.0, p.1))
             .collect();
         let mut s = sel("s4");
-        s.step_dir(Dir::Right, &ships, None);
+        s.step_dir(Dir::Right, &ships, None, None);
         assert_eq!(s.get(), Some("s5"));
-        s.step_dir(Dir::Right, &ships, None);
+        s.step_dir(Dir::Right, &ships, None, None);
         assert_eq!(s.get(), Some("s3"), "the walk comes round");
     }
 
@@ -444,11 +446,11 @@ mod tests {
             (Dir::Up, "c"),
         ] {
             let mut s = sel("g");
-            s.step_dir(dir, &ships, Some(&ghost));
+            s.step_dir(dir, &ships, Some(&ghost), None);
             assert_eq!(s.get(), Some(want), "{dir:?}");
         }
         let mut s = sel("other");
-        s.step_dir(Dir::Right, &ships, Some(&ghost));
+        s.step_dir(Dir::Right, &ships, Some(&ghost), None);
         assert_eq!(s.get(), Some("a"));
     }
 
@@ -456,10 +458,10 @@ mod tests {
     fn step_dir_without_a_known_selection_takes_the_first() {
         let ships = vec![("p".to_string(), 1, 1), ("q".to_string(), 2, 2)];
         let mut s = Selection::default();
-        s.step_dir(Dir::Left, &ships, None);
+        s.step_dir(Dir::Left, &ships, None, None);
         assert_eq!(s.get(), Some("p"));
         let mut s = Selection::default();
-        s.step_dir(Dir::Left, &[], None);
+        s.step_dir(Dir::Left, &[], None, None);
         assert_eq!(s.get(), None);
     }
 }

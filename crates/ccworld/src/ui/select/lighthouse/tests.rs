@@ -5,6 +5,9 @@ use crate::model::types::{Activity, FleetView, Session};
 
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Down, Dir::Up, Dir::Right];
 
+/// Where the lamp stands.
+const LAMP: Option<(i32, i32)> = Some((100, 100));
+
 fn ships(at: &[(&str, i32, i32)]) -> Vec<(String, i32, i32)> {
     at.iter().map(|s| (s.0.to_string(), s.1, s.2)).collect()
 }
@@ -36,81 +39,96 @@ fn toggling_selects_the_lighthouse_and_then_the_ship_that_was() {
     assert_eq!(s.get(), Some("west"));
 }
 
+/// The selection after `L` on `id` and then `dir`, with the lamp in the middle of [`round`].
+fn off_the_lamp(id: &str, dir: Dir) -> Selection {
+    let mut s = on(id);
+    s.toggle_lighthouse();
+    s.step_dir(dir, &round(), None, LAMP);
+    s
+}
+
 #[test]
-fn from_the_lighthouse_a_key_only_goes_back_to_the_ship_that_was_selected() {
+fn from_the_lighthouse_a_key_goes_to_the_ship_that_way_from_the_lamp() {
+    let want = ["west", "south", "north", "east"];
     for start in round() {
-        for dir in DIRS {
-            let mut s = on(&start.0);
-            s.toggle_lighthouse();
-            s.step_dir(dir, &round(), None);
+        for (dir, to) in DIRS.into_iter().zip(want) {
+            let s = off_the_lamp(&start.0, dir);
             assert!(!s.on_lighthouse(), "{} {dir:?}", start.0);
-            assert_eq!(s, on(&start.0), "{} {dir:?}", start.0);
-            assert_eq!(s.get(), Some(start.0.as_str()), "{} {dir:?}", start.0);
+            assert_eq!(s, on(to), "{} {dir:?}", start.0);
         }
     }
+}
+
+#[test]
+fn l_again_goes_back_to_the_ship_that_was_selected() {
+    for start in round() {
+        let mut s = on(&start.0);
+        s.toggle_lighthouse();
+        assert_eq!(s.get(), None, "no ship while on the lighthouse");
+        s.toggle_lighthouse();
+        assert_eq!(s, on(&start.0));
+    }
+}
+
+#[test]
+fn the_next_walk_key_moves_from_the_ship_the_lamp_gave() {
+    let mut s = off_the_lamp("north", Dir::Left);
+    s.step_dir(Dir::Right, &round(), None, LAMP);
+    assert_eq!(s, on("east"), "east is level with west, the way it points");
+    s.toggle_lighthouse();
+    s.toggle_lighthouse();
+    assert_eq!(s, on("east"), "L and L keep the ship last walked to");
+}
+
+#[test]
+fn from_the_lamp_a_key_with_nothing_that_way_comes_round_from_the_far_edge() {
+    let above = ships(&[("far", 90, 10), ("near", 110, 80)]);
+    let mut s = Selection::default();
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Down, &above, None, LAMP);
+    assert_eq!(
+        s,
+        on("far"),
+        "nothing south of the lamp: round from the top"
+    );
+}
+
+#[test]
+fn from_the_lighthouse_the_ship_that_was_does_not_matter() {
+    let mut s = Selection::default();
+    s.toggle_lighthouse();
+    s.step_dir(Dir::Down, &round(), None, LAMP);
+    assert_eq!(s.get(), Some("south"));
     let ghost = ("gone".to_string(), 100, 100);
     let mut s = on("gone");
     s.toggle_lighthouse();
-    s.step_dir(Dir::Right, &round(), Some(&ghost));
-    assert_eq!(s.get(), Some("gone"), "an unberthed ship is still there");
+    s.step_dir(Dir::Left, &round(), Some(&ghost), LAMP);
+    assert_eq!(s.get(), Some("west"));
 }
 
 #[test]
-fn the_next_walk_key_after_going_back_moves_from_that_ship() {
-    for start in round() {
-        for (back, dir) in DIRS.iter().zip(DIRS.iter().rev()) {
-            let mut by_lamp = on(&start.0);
-            by_lamp.toggle_lighthouse();
-            by_lamp.step_dir(*back, &round(), None);
-            by_lamp.step_dir(*dir, &round(), None);
-            let mut direct = on(&start.0);
-            direct.step_dir(*dir, &round(), None);
-            assert_eq!(by_lamp, direct, "{} {back:?} {dir:?}", start.0);
-        }
+fn with_no_lamp_in_the_picture_the_lighthouse_stays_selected() {
+    for dir in DIRS {
+        let mut s = on("west");
+        s.toggle_lighthouse();
+        s.step_dir(dir, &round(), None, None);
+        assert!(s.on_lighthouse(), "{dir:?}");
     }
-    let mut s = on("west");
-    s.toggle_lighthouse();
-    s.step_dir(Dir::Right, &round(), None);
-    assert_eq!(s.get(), Some("west"));
-    s.step_dir(Dir::Right, &round(), None);
-    assert_eq!(s.get(), Some("east"));
-}
-
-#[test]
-fn j_then_k_from_the_lighthouse_goes_back_and_then_up_from_that_ship() {
-    let mut s = on("b");
-    s.toggle_lighthouse();
-    s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(s.get(), Some("b"), "j only goes back to b");
-    s.step_dir(Dir::Up, &staggered(), None);
-    assert_eq!(s.get(), Some("d"), "k moves up from b");
-}
-
-#[test]
-fn from_the_lighthouse_with_no_ship_to_go_back_to_a_key_picks_the_first_ship() {
-    let mut s = Selection::default();
-    s.toggle_lighthouse();
-    s.step_dir(Dir::Down, &round(), None);
-    assert_eq!(s.get(), Some("west"));
-    let mut s = on("gone");
-    s.toggle_lighthouse();
-    s.step_dir(Dir::Left, &round(), None);
-    assert_eq!(s.get(), Some("west"));
 }
 
 #[test]
 fn a_walk_passes_the_lighthouse_and_comes_round_at_the_edge() {
     let mut s = on("west");
-    s.step_dir(Dir::Right, &round(), None);
+    s.step_dir(Dir::Right, &round(), None, LAMP);
     assert_eq!(s.get(), Some("east"), "the lamp is no stop of the walk");
-    s.step_dir(Dir::Right, &round(), None);
+    s.step_dir(Dir::Right, &round(), None, LAMP);
     assert_eq!(s.get(), Some("west"), "east of east comes round to west");
     for dir in DIRS {
         let mut s = on("west");
-        s.step_dir(dir, &ships(&[("west", 40, 100)]), None);
+        s.step_dir(dir, &ships(&[("west", 40, 100)]), None, LAMP);
         assert_eq!(s.get(), Some("west"), "{dir:?}");
         let mut s = Selection::default();
-        s.step_dir(dir, &[], None);
+        s.step_dir(dir, &[], None, LAMP);
         assert!(!s.on_lighthouse(), "{dir:?}");
     }
 }
@@ -120,7 +138,7 @@ fn with_no_ship_in_the_picture_the_lighthouse_stays_selected() {
     for dir in DIRS {
         let mut s = Selection::default();
         s.toggle_lighthouse();
-        s.step_dir(dir, &[], None);
+        s.step_dir(dir, &[], None, LAMP);
         assert!(s.on_lighthouse(), "{dir:?}");
     }
 }
@@ -223,7 +241,7 @@ fn staggered() -> Vec<(String, i32, i32)> {
 /// `b` pressed `k` once: on `d`.
 fn climbed() -> Selection {
     let mut s = on("b");
-    s.step_dir(Dir::Up, &staggered(), None);
+    s.step_dir(Dir::Up, &staggered(), None, LAMP);
     assert_eq!(s.get(), Some("d"));
     s
 }
@@ -231,7 +249,7 @@ fn climbed() -> Selection {
 #[test]
 fn the_opposite_key_goes_to_the_nearest_ship_that_way_not_back() {
     let mut s = climbed();
-    s.step_dir(Dir::Down, &staggered(), None);
+    s.step_dir(Dir::Down, &staggered(), None, LAMP);
     assert_eq!(s.get(), Some("a"), "a is nearer below d than b is");
     assert_eq!(s, on("a"), "nothing of the way there is kept");
 }
@@ -239,11 +257,11 @@ fn the_opposite_key_goes_to_the_nearest_ship_that_way_not_back() {
 #[test]
 fn a_run_of_keys_leaves_nothing_behind_to_retrace() {
     let mut s = climbed();
-    s.step_dir(Dir::Left, &staggered(), None);
+    s.step_dir(Dir::Left, &staggered(), None, LAMP);
     assert_eq!(s, on("a"), "left of d");
-    s.step_dir(Dir::Right, &staggered(), None);
+    s.step_dir(Dir::Right, &staggered(), None, LAMP);
     assert_eq!(s, on("b"), "right of a: b lies level, d further up");
-    s.step_dir(Dir::Down, &staggered(), None);
+    s.step_dir(Dir::Down, &staggered(), None, LAMP);
     assert_eq!(s, on("d"), "nothing below b, so round to d");
 }
 
@@ -253,7 +271,7 @@ fn after_the_lighthouse_and_back_a_key_moves_as_it_would_have() {
     s.toggle_lighthouse();
     s.toggle_lighthouse();
     assert_eq!(s, on("d"));
-    s.step_dir(Dir::Down, &staggered(), None);
+    s.step_dir(Dir::Down, &staggered(), None, LAMP);
     assert_eq!(s.get(), Some("a"));
 }
 
@@ -263,7 +281,7 @@ fn after_the_list_changes_a_key_moves_from_the_ship_then_selected() {
     s.ensure(&view(&[("d", Activity::Working)]));
     assert_eq!(s, on("d"), "d is still there: nothing changed");
     s.ensure(&view(&[("b", Activity::Working)]));
-    s.step_dir(Dir::Up, &staggered(), None);
+    s.step_dir(Dir::Up, &staggered(), None, LAMP);
     assert_eq!(s.get(), Some("d"), "from b, which took d's place");
     s.follow("x", "y");
     assert_eq!(s.get(), Some("d"), "another ship's new id is not ours");
@@ -275,9 +293,9 @@ fn after_the_list_changes_a_key_moves_from_the_ship_then_selected() {
 fn a_ship_that_has_gone_is_not_walked_to_and_tab_goes_to_the_keeper() {
     let mut s = climbed();
     let without_b = ships(&[("a", 0, 100), ("d", 40, 40)]);
-    s.step_dir(Dir::Down, &without_b, None);
+    s.step_dir(Dir::Down, &without_b, None, LAMP);
     assert_eq!(s.get(), Some("a"));
-    s.step_dir(Dir::Right, &without_b, None);
+    s.step_dir(Dir::Right, &without_b, None, LAMP);
     assert_eq!(s.get(), Some("d"), "with b gone, d is the one to the right");
     let mut keeper = view(&[("a", Activity::Working)]).ships[0].clone();
     keeper.activity = Activity::Done { since_ms: 1 };
@@ -311,7 +329,7 @@ fn no_walk_key_ever_lands_on_the_lighthouse_over_fleets_of_one_to_twelve_ships()
             for first in 0..4_usize {
                 let mut s = on(&start.0);
                 for (i, key) in DIRS.iter().cycle().skip(first).take(24).enumerate() {
-                    s.step_dir(*key, &all, None);
+                    s.step_dir(*key, &all, None, LAMP);
                     assert!(!s.on_lighthouse(), "{n} ships, {} step {i}", start.0);
                     assert!(s.get().is_some(), "{n} ships, {} step {i}", start.0);
                     walked += 1;

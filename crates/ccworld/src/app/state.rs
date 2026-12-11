@@ -314,8 +314,8 @@ impl App {
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
             let ships = self.composer.positions();
-            self.selection
-                .step_dir(dir, ships, self.composer.unberthed());
+            let (ghost, lamp) = (self.composer.unberthed(), self.composer.lighthouse());
+            self.selection.step_dir(dir, ships, ghost, lamp);
             return;
         }
         let selected = self.selection.get().map(str::to_owned);
