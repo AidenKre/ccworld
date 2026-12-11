@@ -9,7 +9,8 @@ mod tokens;
 pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
 
-pub use crate::bench::scenario::Matrix;
+pub use crate::bench::live::LiveShape;
+use crate::bench::scenario::Matrix;
 pub use crate::bench::schedule::Schedule;
 pub use crate::profile::Select;
 
@@ -60,6 +61,8 @@ pub enum Command {
         schedule: Schedule,
         /// Seconds of live measurement, if requested.
         live_secs: Option<u32>,
+        /// The sessions of the live measurement.
+        shape: LiveShape,
         /// Fail on a broken budget.
         check: bool,
         /// Which scenarios of the matrix to measure.
@@ -102,7 +105,7 @@ usage: ccworld [command]
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
-  ccworld bench [--frames N] [--live SECS] [--fps 5|10] [--check] [--json]
+  ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
                 [--all | --quick | --scenario NAME]
                                 measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
@@ -236,7 +239,7 @@ fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, KeeperHook, Matrix, Schedule, USAGE, keeper_hook, parse};
+    use super::{Command, KeeperHook, LiveShape, Matrix, Schedule, USAGE, keeper_hook, parse};
     use std::path::PathBuf;
 
     fn p(args: &[&str]) -> Result<Command, String> {
@@ -409,6 +412,7 @@ mod tests {
                 frames,
                 schedule: Schedule::Fps5,
                 live_secs,
+                shape: LiveShape::default(),
                 check,
                 matrix: Matrix::Standard,
                 json: false,

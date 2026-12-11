@@ -3,6 +3,7 @@
 //!
 //! Must not know: file formats, escape bytes, focus.
 
+use crate::app::marks::{Job, Marks, mark};
 use crate::app::slow::{PointQuery, Slow};
 use crate::claude::sessions::{SessionFile, SessionReader, transcript_candidates};
 use crate::claude::transcript::{TranscriptFacts, TranscriptReader};
@@ -110,6 +111,8 @@ pub struct Sources {
     hooks_installed: bool,
     /// Points from the last slow run.
     points: BTreeMap<String, u64>,
+    /// Where each job's time is recorded; `None` unless somebody measures.
+    marks: Option<Marks>,
 }
 
 impl Sources {
@@ -139,7 +142,13 @@ impl Sources {
             usage: None,
             hooks_installed: false,
             points: BTreeMap::new(),
+            marks: None,
         }
+    }
+
+    /// Records the time of each job that runs from now on in `marks`.
+    pub fn mark_jobs(&mut self, marks: Marks) {
+        self.marks = Some(marks);
     }
 
     /// Names the file whose first line is the id of a keeper started outside ccworld, or none.
@@ -196,11 +205,14 @@ impl Sources {
         let files_due = due(self.files_at, now_ms, FILES_MS);
         let mut force_probe = false;
         if files_due {
+            let _mark = mark(self.marks.as_ref(), Job::SessionFiles);
             force_probe = self.read_files();
             self.files_at = Some(now_ms);
         }
+        let marked = mark(self.marks.as_ref(), Job::Events);
         let live = self.live_ids();
         let events = self.events.poll(now_ms, &live);
+        drop(marked);
         for e in &events {
             force_probe |= e.event == "SessionEnd";
         }
@@ -213,6 +225,7 @@ impl Sources {
         }
         let mut transcripts = BTreeMap::new();
         if files_due || force_probe {
+            let _mark = mark(self.marks.as_ref(), Job::Transcripts);
             self.follow_transcripts(now_ms, &mut transcripts);
         }
         (events, transcripts)
@@ -278,6 +291,7 @@ impl Sources {
         if !force && !due(self.probe_at, now_ms, every) {
             return;
         }
+        let _mark = mark(self.marks.as_ref(), Job::Liveness);
         self.probe_at = Some(now_ms);
         let pids: Vec<u32> = self.files.iter().map(|f| f.pid).collect();
         let starts = (self.probe)(&pids, now_ms / 1000);
@@ -366,6 +380,7 @@ impl Sources {
     /// Runs the usage, hooks flag, point and prune jobs when due.
     fn run_slow(&mut self, now_ms: u64) {
         if due(self.slow_at, now_ms, SLOW_MS) {
+            let _mark = mark(self.marks.as_ref(), Job::Slow);
             self.slow_at = Some(now_ms);
             self.usage = self.slow.usage(now_ms);
             self.hooks_installed = self.slow.hooks_installed();
@@ -388,6 +403,7 @@ impl Sources {
         // While a probe is failing, `alive` is stale or dropped, and no answer says a session
         // is dead: every session whose file is still on disk keeps its events, however old.
         if due(self.prune_at, now_ms, PRUNE_MS) {
+            let _mark = mark(self.marks.as_ref(), Job::Slow);
             self.prune_at = Some(now_ms);
             let keep = if self.probe_failures > 0 {
                 self.files.iter().map(|f| f.session_id.clone()).collect()

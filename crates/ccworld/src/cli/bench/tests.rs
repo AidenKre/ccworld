@@ -97,3 +97,30 @@ fn a_bad_choice_of_scenarios_is_refused() {
         Err("--fps does not match the rate in the scenario's name".to_string())
     );
 }
+
+/// The sessions `bench` with `rest` asks for, or why it cannot.
+fn shape_of(rest: &[&str]) -> Result<(u32, bool), String> {
+    let rest: Vec<String> = rest.iter().map(ToString::to_string).collect();
+    parse_bench(&rest).map(|command| match command {
+        Command::Bench { shape, .. } => (shape.sessions, shape.busy),
+        other => panic!("not a bench: {other:?}"),
+    })
+}
+
+#[test]
+fn sessions_takes_0_to_20_and_busy_is_off_unless_asked() {
+    assert_eq!(shape_of(&[]), Ok((20, false)));
+    assert_eq!(shape_of(&["--sessions", "0"]), Ok((0, false)));
+    assert_eq!(shape_of(&["--sessions", "20", "--busy"]), Ok((20, true)));
+    for rest in [
+        &["--sessions"][..],
+        &["--sessions", "21"],
+        &["--sessions", "x"],
+    ] {
+        assert_eq!(
+            shape_of(rest),
+            Err("--sessions needs a number from 0 to 20".to_string()),
+            "{rest:?}"
+        );
+    }
+}
