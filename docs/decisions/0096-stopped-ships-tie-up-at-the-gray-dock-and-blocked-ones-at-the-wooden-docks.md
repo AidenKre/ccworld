@@ -34,8 +34,14 @@ attempt (branch `claude/two-docks`, 3 + 2 berths, with ranks) was not taken.
 - A label that cannot sit on its usual side of its ship tries the other side before it drifts
   to the rows around (`ui::labels::free_spot`), so it stays right beside its ship.
 
+- A voyage takes 5 s at most (`motion::VOYAGE_MAX_MS`), the trip from the wooden docks round
+  the island to the gray dock included, so a ship sails faster on it: the voyage story allows
+  9 pixels a 200 ms step in the smallest window. The owner: that trip "should not be more than
+  5 seconds. We can increase the speed limit of the ship to account for that."
+
 ## Alternatives
 
+- **Let that one trip take longer than 5 s, keeping 8 pixels a step.** The owner chose speed.
 - **Ranks (done before anchored), as `claude/two-docks` had.** Not in the picture the owner
   chose; it moved seated ships out for arrivals.
 - **The far-side hull a pixel or two from the dock.** The far side's gap is to the masthead,

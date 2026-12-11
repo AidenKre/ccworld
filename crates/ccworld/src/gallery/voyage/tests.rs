@@ -61,7 +61,9 @@ fn the_ship_sails_in_small_steps_rests_in_each_slot_and_comes_back_to_where_it_b
     assert_eq!(rests.len(), 4, "three slots and back: {rests:?}");
     for w in spots.windows(2) {
         let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
-        assert!(dx.abs() <= 8 && dy.abs() <= 8, "a step of {dx}, {dy}");
+        // The wooden docks to the gray dock goes round the island and still takes 5 s at most,
+        // which needs 9 (docs/decisions/0096).
+        assert!(dx.abs() <= 9 && dy.abs() <= 9, "a step of {dx}, {dy}");
     }
     let moving = spots.windows(2).filter(|w| w[0] != w[1]).count();
     assert!(moving >= 30, "{moving} frames under way");
