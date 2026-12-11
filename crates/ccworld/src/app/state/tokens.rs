@@ -72,11 +72,17 @@ impl App {
         self.tokens.as_ref()
     }
 
-    /// Takes the newest snapshot that has arrived.
+    /// Takes the newest snapshot that has arrived. From the first that says every transcript is
+    /// up to date, each one's totals go to the fleet for the shares of usage.
     pub(crate) fn poll_tokens(&mut self) {
-        let latest = self.token_feed.as_ref().and_then(Feed::latest);
-        if latest.is_some() {
-            self.tokens = latest;
+        if let Some(latest) = self.token_feed.as_ref().and_then(Feed::latest) {
+            // A saved history is marked as having read everything, yet lacks what was written
+            // while ccworld was not running until this run has read it, oldest files first.
+            self.tokens_caught_up |= latest.progress == Progress::Ready;
+            if self.tokens_caught_up {
+                self.fleet.take_history(Arc::clone(&latest.history));
+            }
+            self.tokens = Some(latest);
         }
     }
 
