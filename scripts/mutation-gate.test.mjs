@@ -264,17 +264,25 @@ const planRun = (dir, bin) =>
     env: { PATH: `${bin}:${process.env.PATH}` },
   });
 
-test('the plan aims at 10 mutants a shard within one wave of 15, then 36 a shard up to 40', () => {
+test('the plan aims at 6 mutants a shard within one wave of 15, then 36 a shard up to 40', () => {
   const cases = [
     [1, [0]],
-    [10, [0]],
+    [6, [0]],
+    [7, [0, 1]],
+    [9, [0, 1]],
+    [10, [0, 1]],
     [11, [0, 1]],
-    [88, [...Array(9).keys()]],
+    [45, [...Array(8).keys()]],
+    [84, [...Array(14).keys()]],
+    [85, [...Array(15).keys()]],
+    [88, [...Array(15).keys()]],
+    [90, [...Array(15).keys()]],
     [150, [...Array(15).keys()]],
     [151, [...Array(15).keys()]],
     [540, [...Array(15).keys()]],
     [541, [...Array(16).keys()]],
     [600, [...Array(17).keys()]],
+    [1421, [...Array(40).keys()]],
     [1418, [...Array(40).keys()]],
     [1440, [...Array(40).keys()]],
     [1441, [...Array(40).keys()]],
