@@ -18,6 +18,7 @@ use std::sync::mpsc::Receiver;
 
 use ccworld_term::{Input, Key, Terminal};
 
+use crate::app::marks::Marks;
 use crate::app::sight::Sight;
 use crate::clock::{DateFn, Offsets};
 use crate::keeper_launch::Answer;
@@ -127,6 +128,8 @@ pub struct App {
     pub(crate) keeper_said: Option<String>,
     /// Where each frame's timing is recorded for the profiler; `None` while it is off.
     pub(crate) profile: Option<Arc<Counters>>,
+    /// Where each job's time is recorded; `None` unless somebody measures.
+    pub(crate) marks: Option<Marks>,
     /// The worker that reads transcripts into the token history, if one was started.
     pub(crate) token_feed: Option<Feed>,
     /// The newest totals the worker sent.
@@ -187,6 +190,7 @@ impl App {
             keeper_wait: None,
             keeper_said: None,
             profile: None,
+            marks: None,
             token_feed: None,
             tokens: None,
             token_labels: crate::tokens::Labels::new(),
@@ -200,6 +204,11 @@ impl App {
     pub fn with_profile(mut self, counters: Arc<Counters>) -> App {
         self.profile = Some(counters);
         self
+    }
+
+    /// Records the time of each tick and of each of its jobs from now on in `marks`.
+    pub fn mark_jobs(&mut self, marks: Marks) {
+        self.marks = Some(marks);
     }
 
     /// Applies one input. Never fails and never quits on its own: a failed switch or save only

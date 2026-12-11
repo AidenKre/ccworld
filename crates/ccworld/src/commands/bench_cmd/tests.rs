@@ -29,6 +29,7 @@ fn run(check: bool, live_secs: Option<u32>, sections: &[Section]) -> (u8, String
             schedule: Schedule::Fps10,
         },
         live_secs,
+        shape: LiveShape::default(),
         check,
         matrix: Matrix::Standard,
         json: false,
@@ -70,10 +71,10 @@ fn run_with(asked: Asked, with: With) -> (u8, String, String) {
 /// A matrix that measures nothing.
 const NO_ROW: Row = |_, _, _| Ok(Vec::new());
 
-const FAKE_LIVE: Live = |ctx, secs, report| {
-    LIVE.with(|l| l.borrow_mut().push((secs, report)));
+const FAKE_LIVE: Live = |_, spec, report, out| {
+    LIVE.with(|l| l.borrow_mut().push((spec.secs, report)));
     if report {
-        say(ctx.stdout, "live line");
+        say(out, "live line");
     }
     // The further runs are faster.
     let ms = if report { 600 } else { 400 };
@@ -199,6 +200,7 @@ fn quick(check: bool, json: bool, live_secs: Option<u32>) -> (u8, String, String
             schedule: Schedule::Fps10,
         },
         live_secs,
+        shape: LiveShape::default(),
         check,
         matrix: Matrix::Quick,
         json,
@@ -260,6 +262,7 @@ fn the_quick_bench_prints_json_with_the_figures_of_its_five_scenarios() {
             schedule: Schedule::Fps5,
         },
         live_secs: None,
+        shape: LiveShape::default(),
         check: false,
         matrix: Matrix::Quick,
         json: true,
@@ -298,6 +301,7 @@ fn the_matrix_is_taken_only_when_judged_read_or_chosen() {
                 schedule: Schedule::Fps10,
             },
             live_secs: None,
+            shape: LiveShape::default(),
             check,
             matrix,
             json,
@@ -336,6 +340,7 @@ fn only_a_plain_live_bench_leaves_out_the_sections_outside_it() {
                 schedule: Schedule::Fps10,
             },
             live_secs,
+            shape: LiveShape::default(),
             check,
             matrix: Matrix::Standard,
             json: false,

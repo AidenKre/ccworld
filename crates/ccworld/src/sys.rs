@@ -207,6 +207,35 @@ pub fn spawn_detached(
     Ok(())
 }
 
+/// Runs `program` with the one argument `arg`, `home` as its whole environment and `input` as
+/// its standard input, and says how long it took from start to exit. Its output is discarded.
+/// It is waited for without a deadline or a poll, which would be part of the time: this is for
+/// timing ccworld's own commands. A program that cannot be started or does not end with 0 is
+/// an `Err`.
+pub fn time_run(program: &Path, arg: &str, home: &Path, input: &[u8]) -> io::Result<Duration> {
+    let from = Instant::now();
+    let mut child = Command::new(program)
+        .arg(arg)
+        .env_clear()
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // The pipe closes when `stdin` is dropped, which is the child's end of input.
+    let written = child
+        .stdin
+        .take()
+        .map_or(Ok(()), |mut stdin| stdin.write_all(input));
+    let status = child.wait()?;
+    let took = from.elapsed();
+    written?;
+    if !status.success() {
+        return Err(io::Error::other(format!("{arg} ended with {status}")));
+    }
+    Ok(took)
+}
+
 /// Waits for `child` to exit, polling every [`POLL`]; at `end` kills and reaps it and fails
 /// with `TimedOut`.
 fn wait_until(child: &mut Child, end: Instant) -> io::Result<ExitStatus> {

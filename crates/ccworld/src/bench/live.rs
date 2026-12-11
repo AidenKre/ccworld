@@ -13,27 +13,33 @@ use std::time::{Duration, Instant};
 use ccworld_term::diff::diff;
 use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
 
-use super::budget;
 use super::figure::{Figure, Unit};
-use super::{COLS, ROWS, Stats, stats};
+use super::gauge::{Footprint, Gauge, Held, Used};
+use super::{COLS, ROWS, Stats, budget, jobs, stats};
+use crate::app::marks::{Marks, Times};
 use crate::app::run::{TICK_MS, run};
 use crate::app::slow::Slow;
 use crate::app::sources::{Probe, Sources};
 use crate::app::state::{App, AppParts};
-use crate::claude::sessions::transcript_candidates;
 use crate::clock::now_ms;
-use crate::events::{EventLine, encode};
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
-use crate::profile::Counters;
+use crate::procs::probe_starts;
+use crate::profile::{Counters, Reader};
+use crate::tokens::worker::Worker;
 
-/// Length of one synthetic transcript line, in bytes.
-const LINE_BYTES: usize = 512;
-/// First pid of the synthetic sessions; the probe never asks the system about them.
-const FIRST_PID: u32 = 40_000;
+mod chores;
+mod state;
+
+use chores::{Chores, micros};
+use state::Busy;
+#[cfg(test)]
+use state::{FIRST_PID, LINE_BYTES, transcript_text};
+pub use state::{build_state, paths_of, write_session};
+
 /// The longest run: the terminal keeps one count and one instant per frame, so a cap on the
 /// seconds is a cap on its memory (18,000 frames, under 0.5 MB) and the report needs no sampling.
 pub const MAX_SECS: u32 = 3600;
@@ -63,6 +69,8 @@ pub struct NullTerminal {
     first_ms: Option<u64>,
     /// True while a focus check waits for its answer.
     asked: bool,
+    /// What the bench does while the app waits.
+    chores: Option<Chores>,
 }
 
 impl NullTerminal {
@@ -79,6 +87,7 @@ impl NullTerminal {
             born: Instant::now(),
             first_ms: None,
             asked: false,
+            chores: None,
         }
     }
 
@@ -113,7 +122,11 @@ impl Terminal for NullTerminal {
         if std::mem::take(&mut self.asked) {
             return vec![Input::Focused { pids: Vec::new() }];
         }
-        std::thread::sleep(timeout);
+        let from = Instant::now();
+        if let Some(chores) = self.chores.as_mut().filter(|_| !timeout.is_zero()) {
+            chores.work(from);
+        }
+        std::thread::sleep(timeout.saturating_sub(from.elapsed()));
         Vec::new()
     }
 
@@ -161,6 +174,42 @@ pub struct LiveSpec {
     pub sessions: u32,
     /// Size of each session's transcript, in bytes.
     pub transcript_bytes: u64,
+    /// Whether every session gets one more line and one more event each second.
+    pub busy: bool,
+}
+
+/// What a command line may choose about the sessions of a live run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveShape {
+    /// Synthetic sessions.
+    pub sessions: u32,
+    /// Whether they keep working.
+    pub busy: bool,
+}
+
+impl Default for LiveShape {
+    fn default() -> LiveShape {
+        let spec = LiveSpec::default();
+        LiveShape {
+            sessions: spec.sessions,
+            busy: spec.busy,
+        }
+    }
+}
+
+/// What the live bench asks the machine; the default asks nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Host {
+    /// Reads the process's CPU time and resident memory.
+    pub reader: Option<Reader>,
+    /// Reads the process's memory footprint.
+    pub footprint: Option<Footprint>,
+    /// Whether `/proc` answers which processes are alive.
+    pub proc_exists: bool,
+    /// The `ps` that answers it elsewhere.
+    pub ps: Option<PathBuf>,
+    /// The `date` the token worker asks for the local day.
+    pub date: Option<PathBuf>,
 }
 
 impl Default for LiveSpec {
@@ -170,6 +219,7 @@ impl Default for LiveSpec {
             secs: 60,
             sessions: 20,
             transcript_bytes: 2 << 20,
+            busy: false,
         }
     }
 }
@@ -187,6 +237,10 @@ pub struct LiveReport {
     pub ticks_late: u64,
     /// Bytes per second of the run.
     pub second_bytes: PerSecond,
+    /// What each tick and each of its jobs took.
+    pub times: Times,
+    /// What the process used.
+    pub used: Used,
     /// A figure for every number the report's line prints.
     pub figures: Vec<Figure>,
 }
@@ -215,84 +269,6 @@ fn per_second(at_ms: &[u64], bytes: &[u64]) -> PerSecond {
     }
 }
 
-/// The paths of a synthetic home at `root`.
-pub fn paths_of(root: &Path) -> Paths {
-    Paths {
-        home: root.to_path_buf(),
-        claude_dir: root.join(".claude"),
-        state_dir: root.join("state"),
-        config_dir: root.join("config"),
-    }
-}
-
-/// A transcript of at least `bytes` bytes: assistant lines of [`LINE_BYTES`] each.
-fn transcript_text(bytes: u64) -> String {
-    let mut text = String::new();
-    let mut n = 0_u64;
-    while (text.len() as u64) < bytes {
-        let head = format!(
-            "{{\"type\":\"assistant\",\"message\":{{\"id\":\"m-{n}\",\"model\":\"opus\",\"usage\":{{\"input_tokens\":5,\"output_tokens\":7}}}},\"pad\":\""
-        );
-        let pad = LINE_BYTES.saturating_sub(head.len() + 3);
-        text.push_str(&head);
-        text.push_str(&"x".repeat(pad));
-        text.push_str("\"}\n");
-        n += 1;
-    }
-    text
-}
-
-/// Writes one synthetic session under `root`: its session file, an event file that says it
-/// started a turn, and a transcript of `transcript_bytes`. The session is started at
-/// `now_ms` and works in `/work/<id>`. Writing it again replaces the files with the same text.
-pub fn write_session(
-    root: &Path,
-    id: &str,
-    pid: u32,
-    transcript_bytes: u64,
-    now_ms: u64,
-) -> io::Result<()> {
-    let paths = paths_of(root);
-    let cwd = format!("/work/{id}");
-    let file = format!(
-        "{{\"pid\":{pid},\"sessionId\":\"{id}\",\"cwd\":\"{cwd}\",\"startedAt\":{now_ms},\"status\":\"busy\"}}"
-    );
-    let events = ["SessionStart", "UserPromptSubmit"].map(|event| {
-        encode(&EventLine {
-            ts_ms: now_ms,
-            event: event.to_string(),
-            session_id: id.to_string(),
-            ..EventLine::default()
-        })
-    });
-    let transcript = transcript_candidates(&paths.projects_dir(), Path::new(&cwd), id)[0].clone();
-    let writes: [(PathBuf, String); 3] = [
-        (paths.sessions_dir().join(format!("{pid}.json")), file),
-        (
-            paths.events_dir().join(format!("{id}.jsonl")),
-            events.concat(),
-        ),
-        (transcript, transcript_text(transcript_bytes)),
-    ];
-    for (path, text) in writes {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(path, text)?;
-    }
-    Ok(())
-}
-
-/// Writes the synthetic state of `spec` under `root`: `spec.sessions` session files, event
-/// files and transcripts, started at `now_ms`. Calling it twice leaves the same state.
-pub fn build_state(root: &Path, spec: &LiveSpec, now_ms: u64) -> io::Result<()> {
-    for i in 0..spec.sessions {
-        let id = format!("live-{i:03}");
-        write_session(root, &id, FIRST_PID + i, spec.transcript_bytes, now_ms)?;
-    }
-    Ok(())
-}
-
 /// The second a session started at `started_ms` is reported to have, as the probe answers it.
 fn start_second(started_ms: u64) -> u64 {
     started_ms / 1000
@@ -311,6 +287,21 @@ fn late_ticks(gaps_ms: &[u64]) -> u64 {
         .count() as u64
 }
 
+/// The app a live run drives, over the synthetic home at `paths`, started at `started` ms.
+pub fn app_of(paths: &Paths, started: u64) -> App {
+    let names = NamesFile::load(paths.names_file());
+    App::new(AppParts {
+        fleet: Fleet::new(names.all(), started),
+        names,
+        notifier: Notifier::new(started),
+        started_ms: started,
+        date: Box::new(|_| None),
+        prefs: PrefsFile::load(paths.prefs_file()),
+        uid: 0,
+        home: String::new(),
+    })
+}
+
 /// Runs the real app for `spec.secs` seconds on the real clock over the state `build_state`
 /// writes under `root` (which must not be a real home), and writes one report line to `out`.
 /// With `profile` the frame loop records each frame there, for a profiler the caller runs.
@@ -318,6 +309,7 @@ fn late_ticks(gaps_ms: &[u64]) -> u64 {
 pub fn run_live(
     root: &Path,
     spec: &LiveSpec,
+    host: Host,
     profile: Option<Arc<Counters>>,
     out: &mut dyn Write,
 ) -> io::Result<LiveReport> {
@@ -328,28 +320,42 @@ pub fn run_live(
     build_state(root, spec, started)?;
     let paths = paths_of(root);
     let uid = fs::metadata(root)?.uid();
-    let names = NamesFile::load(paths.names_file());
-    let app = App::new(AppParts {
-        fleet: Fleet::new(names.all(), started),
-        names,
-        notifier: Notifier::new(started),
-        started_ms: started,
-        date: Box::new(|_| None),
-        prefs: PrefsFile::load(paths.prefs_file()),
-        uid: 0,
-        home: String::new(),
-    });
+    // The token worker, as the real run has: its memory and CPU are the process's too.
+    let worker = Worker::new(paths.clone(), uid, host.date);
+    let app = app_of(&paths, started).with_tokens(worker.start());
     let mut app = match profile {
         Some(counters) => app.with_profile(counters),
         None => app,
     };
-    // Every synthetic pid is alive and started when its file says.
+    // Every synthetic pid is alive and started when its file says. The system is asked all
+    // the same, for what asking costs and as often as it is asked on this machine.
     let start_s = start_second(started);
-    let probe: Probe = Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, start_s)).collect()));
-    let mut sources = Sources::new(paths.clone(), probe, true, Slow::new(paths, uid));
+    let (proc_exists, ps) = (host.proc_exists, host.ps);
+    let probe: Probe = Box::new(move |pids, now_s| {
+        drop(probe_starts(pids, now_s, proc_exists, ps.as_deref()));
+        Some(pids.iter().map(|&p| (p, start_s)).collect())
+    });
+    let mut sources = Sources::new(paths.clone(), probe, proc_exists, Slow::new(paths, uid));
+    let born = Instant::now();
+    let marks = Marks::new(Box::new(move || micros(born.elapsed())));
+    app.mark_jobs(marks.clone());
+    sources.mark_jobs(marks.clone());
+    let busy = spec.busy.then(|| Busy::new(root, spec));
     let mut term = NullTerminal::new(COLS, ROWS);
+    term.chores = Some(Chores::new(Gauge::start(host.reader, host.footprint), busy));
+    let from = Instant::now();
     let ticks = ticks_for(spec.secs);
     run(&mut app, &mut sources, &mut term, &now_ms, Some(ticks))?;
+    let wall_us = micros(from.elapsed());
+    let used = match term.chores.take() {
+        Some(chores) => {
+            if let Some(e) = chores.failed {
+                return Err(e);
+            }
+            chores.gauge.finish(wall_us, chores.writing_us)
+        }
+        None => Used::default(),
+    };
 
     let gaps: Vec<u64> = term
         .at
@@ -370,9 +376,11 @@ pub fn run_live(
         bytes: stats(&mut term.per_frame),
         ticks_late,
         second_bytes,
+        times: marks.times(),
+        used,
         figures: Vec::new(),
     };
-    report.figures = live_figures(&report, spec.sessions);
+    report.figures = live_figures(&report, spec);
     writeln!(
         out,
         "live: first frame ms {} · frames {} · bytes {}/{}/{}/{} · late ticks {} · bytes per second {}/{}",
@@ -389,9 +397,15 @@ pub fn run_live(
     Ok(report)
 }
 
-/// The figures of a live run over `sessions` sessions.
-fn live_figures(r: &LiveReport, sessions: u32) -> Vec<Figure> {
-    let scenario = format!("live {sessions} sessions");
+/// What reports call a run of `spec`.
+fn scenario_of(spec: &LiveSpec) -> String {
+    let busy = if spec.busy { " busy" } else { "" };
+    format!("live {} sessions{busy}", spec.sessions)
+}
+
+/// The figures of the numbers the line of a run of `spec` prints.
+fn live_figures(r: &LiveReport, spec: &LiveSpec) -> Vec<Figure> {
+    let scenario = scenario_of(spec);
     let recorded = |key, value, unit| Figure::recorded(key, &scenario, value, unit);
     vec![
         Figure::judged(&budget::FIRST_FRAME, &scenario, r.first_frame_ms),
@@ -404,6 +418,49 @@ fn live_figures(r: &LiveReport, sessions: u32) -> Vec<Figure> {
         recorded("bytes_per_second", r.second_bytes.mean, Unit::Bytes),
         recorded("bytes_worst_second", r.second_bytes.worst, Unit::Bytes),
     ]
+}
+
+/// Writes what a run's one line leaves out (the job table, the whole tick, the CPU share and
+/// the memory) and returns the figures of those.
+pub fn write_details(
+    r: &LiveReport,
+    spec: &LiveSpec,
+    out: &mut dyn Write,
+) -> io::Result<Vec<Figure>> {
+    let scenario = scenario_of(spec);
+    jobs::write(&r.times, out)?;
+    let mut figures = jobs::figures(&r.times, &scenario);
+    let used = r.used;
+    if let Some(share) = used.cpu_x100 {
+        writeln!(out, "cpu: {}.{:02}% of a core", share / 100, share % 100)?;
+        figures.push(Figure::judged(&budget::CPU_MEAN, &scenario, share));
+    }
+    if let Some((end, max)) = used.rss_end.zip(used.rss_max) {
+        writeln!(out, "resident memory: end {end} B · largest {max} B")?;
+        for (key, bytes) in [("rss_end", end), ("rss_max", max)] {
+            figures.push(Figure::recorded(key, &scenario, bytes, Unit::Bytes));
+        }
+    }
+    if let Some(Held {
+        mean,
+        median,
+        p99,
+        samples,
+    }) = used.footprint
+    {
+        writeln!(
+            out,
+            "memory footprint: mean {mean} B · median {median} B · p99 {p99} B · {samples} samples"
+        )?;
+        for (budget, bytes) in [
+            (budget::FOOTPRINT_MEAN, mean),
+            (budget::FOOTPRINT_MEDIAN, median),
+            (budget::FOOTPRINT_P99, p99),
+        ] {
+            figures.push(Figure::judged(&budget, &scenario, bytes));
+        }
+    }
+    Ok(figures)
 }
 
 #[cfg(test)]
