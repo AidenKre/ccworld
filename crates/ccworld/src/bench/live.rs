@@ -185,8 +185,34 @@ pub struct LiveReport {
     pub bytes: Stats,
     /// Frames that came more than two ticks after the one before.
     pub ticks_late: u64,
+    /// Bytes per second of the run.
+    pub second_bytes: PerSecond,
     /// A figure for every number the report's line prints.
     pub figures: Vec<Figure>,
+}
+
+/// Bytes a second, over a run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PerSecond {
+    /// All the bytes over the time the frames cover.
+    pub mean: u64,
+    /// The bytes of the second that had the most.
+    pub worst: u64,
+}
+
+/// The bytes per second of frames presented `at_ms` after the first, in rising order, that
+/// wrote `bytes`. The last frame covers one tick.
+fn per_second(at_ms: &[u64], bytes: &[u64]) -> PerSecond {
+    let covered_ms = at_ms.last().map_or(TICK_MS, |&last| last + TICK_MS);
+    let frames: Vec<(u64, u64)> = at_ms.iter().copied().zip(bytes.iter().copied()).collect();
+    let worst = frames
+        .chunk_by(|a, b| a.0 / 1000 == b.0 / 1000)
+        .map(|second| second.iter().map(|f| f.1).sum())
+        .max();
+    PerSecond {
+        mean: bytes.iter().sum::<u64>() * 1000 / covered_ms,
+        worst: worst.unwrap_or(0),
+    }
 }
 
 /// The paths of a synthetic home at `root`.
@@ -331,17 +357,25 @@ pub fn run_live(
         .map(|w| u64::try_from(w[1].duration_since(w[0]).as_millis()).unwrap_or(u64::MAX))
         .collect();
     let ticks_late = late_ticks(&gaps);
+    let at_ms: Vec<u64> = term
+        .at
+        .iter()
+        .map(|at| u64::try_from(at.duration_since(term.at[0]).as_millis()).unwrap_or(u64::MAX))
+        .collect();
+    // Before `stats`, which sorts the bytes out of the order of their instants.
+    let second_bytes = per_second(&at_ms, &term.per_frame);
     let mut report = LiveReport {
         first_frame_ms: term.first_ms.unwrap_or(0),
         frames: term.frames,
         bytes: stats(&mut term.per_frame),
         ticks_late,
+        second_bytes,
         figures: Vec::new(),
     };
     report.figures = live_figures(&report, spec.sessions);
     writeln!(
         out,
-        "live: first frame ms {} · frames {} · bytes {}/{}/{}/{} · late ticks {}",
+        "live: first frame ms {} · frames {} · bytes {}/{}/{}/{} · late ticks {} · bytes per second {}/{}",
         report.first_frame_ms,
         report.frames,
         report.bytes.mean,
@@ -349,6 +383,8 @@ pub fn run_live(
         report.bytes.p99,
         report.bytes.max,
         report.ticks_late,
+        report.second_bytes.mean,
+        report.second_bytes.worst,
     )?;
     Ok(report)
 }
@@ -365,6 +401,8 @@ fn live_figures(r: &LiveReport, sessions: u32) -> Vec<Figure> {
         recorded("bytes_p99", r.bytes.p99, Unit::Bytes),
         recorded("bytes_max", r.bytes.max, Unit::Bytes),
         recorded("late_ticks", r.ticks_late, Unit::Count),
+        recorded("bytes_per_second", r.second_bytes.mean, Unit::Bytes),
+        recorded("bytes_worst_second", r.second_bytes.worst, Unit::Bytes),
     ]
 }
 

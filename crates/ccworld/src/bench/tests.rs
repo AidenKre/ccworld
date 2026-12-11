@@ -81,7 +81,7 @@ fn run_bench_writes_one_labelled_line() {
     let report = run_bench(3, &mut out).unwrap_or_default();
     assert_eq!(report.frames, 3);
     let text = String::from_utf8_lossy(&out);
-    assert_eq!(text.lines().count(), 4 + sizes::SIZES.len());
+    assert_eq!(text.lines().count(), 8 + 3 * sizes::SIZES.len());
     for (cols, rows) in sizes::SIZES {
         let label = format!("size {cols}x{rows} · scene µs ");
         assert!(

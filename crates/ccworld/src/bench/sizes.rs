@@ -7,8 +7,9 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use super::figure::{self, Figure, Unit};
-use super::{Profile, STARTUP_FRAMES, Stats, changed_share, measure_at, stats, time_us};
+use super::figure::{Figure, Unit};
+use super::schedule::{Cost, Schedule};
+use super::{Profile, STARTUP_FRAMES, Stats, measure_at, split_startup, stats, time_us};
 use crate::sys;
 use crate::world::geo::View;
 use crate::world::scene::Scene;
@@ -31,13 +32,12 @@ pub struct SizeReport {
     pub frame_us: Stats,
     /// Cells written per recorded frame.
     pub changed_cells: Stats,
-    /// Mean share of the window changed per recorded frame, in hundredths of a percent,
-    /// rounded up.
-    pub share_x100: u64,
     /// Bytes written per recorded frame.
     pub bytes: Stats,
     /// Resident memory of the process after the size, in kilobytes; 0 if it cannot be read.
     pub rss_kb: u64,
+    /// The recorded frames' cost per period and per second.
+    pub cost: Cost,
 }
 
 impl SizeReport {
@@ -51,16 +51,20 @@ impl SizeReport {
         u64::from(self.cols) * u64::from(self.rows)
     }
 
-    /// A figure for every number of the report's line.
+    /// What its figures and lines call the size.
+    fn scenario(&self) -> String {
+        format!("size {}x{}", self.cols, self.rows)
+    }
+
+    /// Writes the size's line per period and line per second.
+    pub fn write_cost(&self, out: &mut dyn Write) -> io::Result<()> {
+        self.cost.write(&self.scenario(), self.window(), out)
+    }
+
+    /// The figures of the size: its cost on the schedule, scene build time and memory.
     pub fn figures(&self) -> Vec<Figure> {
-        let scenario = format!("size {}x{}", self.cols, self.rows);
-        let mut figures = figure::steady(
-            &scenario,
-            self.share_x100,
-            self.frame_us,
-            self.changed_cells,
-            self.bytes,
-        );
+        let scenario = self.scenario();
+        let mut figures = self.cost.figures(&scenario, self.window());
         for (key, value, unit) in [
             ("scene_us", self.scene_us, Unit::Us),
             ("rss_kb", self.rss_kb, Unit::Kb),
@@ -104,12 +108,13 @@ pub fn peak_rss_kb() -> u64 {
         .unwrap_or(0)
 }
 
-/// Measures the full fleet at `cols` x `rows`: `frames` recorded frames after the start-up
-/// ones, and the scene build time and memory.
-pub fn measure_size(frames: u32, cols: u16, rows: u16) -> SizeReport {
+/// Measures the full fleet at `cols` x `rows` on `schedule`: `frames` recorded ticks after the
+/// start-up ones, and the scene build time and memory.
+pub fn measure_size(frames: u32, cols: u16, rows: u16, schedule: Schedule) -> SizeReport {
     let scene_us = time_us(|| drop(Scene::for_view(View::sized(cols, rows))));
-    let all = measure_at(STARTUP_FRAMES + frames, Profile::Full, cols, rows);
-    let recorded = &all[STARTUP_FRAMES as usize..];
+    let ticks = STARTUP_FRAMES + frames;
+    let all = measure_at(ticks, Profile::Full, cols, rows, schedule);
+    let (_, recorded) = split_startup(&all, schedule);
     let series = |pick: fn(&(u64, u64, u64)) -> u64| {
         stats(&mut recorded.iter().map(pick).collect::<Vec<_>>())
     };
@@ -119,17 +124,17 @@ pub fn measure_size(frames: u32, cols: u16, rows: u16) -> SizeReport {
         scene_us,
         frame_us: series(|s| s.0),
         changed_cells: series(|s| s.1),
-        share_x100: changed_share(recorded, u64::from(cols) * u64::from(rows)),
         bytes: series(|s| s.2),
         rss_kb: peak_rss_kb(),
+        cost: Cost::of(schedule, recorded),
     }
 }
 
 /// Measures every size of [`SIZES`], smallest first.
-pub fn measure_sizes(frames: u32) -> Vec<SizeReport> {
+pub fn measure_sizes(frames: u32, schedule: Schedule) -> Vec<SizeReport> {
     SIZES
         .iter()
-        .map(|&(cols, rows)| measure_size(frames, cols, rows))
+        .map(|&(cols, rows)| measure_size(frames, cols, rows, schedule))
         .collect()
 }
 

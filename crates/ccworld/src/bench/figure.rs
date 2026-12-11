@@ -7,6 +7,7 @@ use std::io::{self, Write};
 
 use super::Stats;
 use super::budget::{self, ALL, Budget};
+use super::schedule::Schedule;
 
 /// What a figure is counted in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,8 +122,17 @@ pub fn startup(scenario: &str, us: Stats, cells: Stats, bytes: Stats) -> Vec<Fig
     .to_vec()
 }
 
-/// A part of the bench: given the number of frames, prints its report and returns its figures.
-pub type Section = fn(u32, &mut dyn Write) -> io::Result<Vec<Figure>>;
+/// What every section is told to measure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// Ticks recorded: as many frames at 5 a second, twice as many at 10.
+    pub frames: u32,
+    /// How often frames are painted.
+    pub schedule: Schedule,
+}
+
+/// A part of the bench: measures as planned, prints its report and returns its figures.
+pub type Section = fn(Plan, &mut dyn Write) -> io::Result<Vec<Figure>>;
 
 /// Every section, in the order printed. A new measurement adds its module and one line here.
 pub const SECTIONS: &[Section] = &[super::frame_section];

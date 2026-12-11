@@ -13,7 +13,8 @@ use std::time::Instant;
 use ccworld_term::diff::diff;
 use ccworld_term::{Caps, Frame};
 
-use crate::bench::figure::{Figure, Unit};
+use crate::bench::figure::{Figure, Plan, Unit};
+use crate::bench::schedule::{Cost, Schedule};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
@@ -21,6 +22,7 @@ use crate::ui::compose::{ComposeInput, Composer};
 pub mod budget;
 pub mod figure;
 pub mod live;
+pub mod schedule;
 pub mod sizes;
 
 pub(crate) mod full;
@@ -204,19 +206,27 @@ pub enum Profile {
 }
 
 /// Paints `frames` frames of the basic fleet.
+#[cfg(test)]
 fn measure(frames: u32) -> Vec<Sample> {
     measure_profile(frames, Profile::Basic)
 }
 
-/// Paints `frames` frames of `profile`'s fleet, timing compose + diff for each. The full
-/// fleet's last ship turns blocked as the recorded frames begin, so it sails to the pier
-/// while they are timed.
+/// Paints `frames` frames of `profile`'s fleet at 5 a second.
+#[cfg(test)]
 fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
-    measure_at(frames, profile, COLS, ROWS)
+    measure_at(frames, profile, COLS, ROWS, Schedule::Fps5)
 }
 
-/// As `measure_profile`, in a window of `cols` x `rows` cells.
-fn measure_at(frames: u32, profile: Profile, cols: u16, rows: u16) -> Vec<Sample> {
+/// Paints `ticks` ticks of `profile`'s fleet on `schedule` in a window of `cols` x `rows`
+/// cells, timing compose + diff for each frame. The full fleet's last ship turns blocked as
+/// the recorded frames begin, so it sails to the pier while they are timed.
+fn measure_at(
+    ticks: u32,
+    profile: Profile,
+    cols: u16,
+    rows: u16,
+    schedule: Schedule,
+) -> Vec<Sample> {
     let (before, after) = match profile {
         Profile::Basic => (synthetic_fleet(NOW_MS), synthetic_fleet(NOW_MS)),
         Profile::Full => (
@@ -230,10 +240,12 @@ fn measure_at(frames: u32, profile: Profile, cols: u16, rows: u16) -> Vec<Sample
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();
-    for i in 0..frames {
-        let (t_ms, now_ms) = tick_times(i);
+    let per_period = schedule.frames_per_period();
+    for i in 0..ticks * per_period {
+        let (t_ms, now_ms) = schedule.instant(i);
+        let startup = i < STARTUP_FRAMES * per_period;
         let input = ComposeInput {
-            view: if i < STARTUP_FRAMES { &before } else { &after },
+            view: if startup { &before } else { &after },
             selected: None,
             rename: None,
             notices: &[],
@@ -255,13 +267,6 @@ fn measure_at(frames: u32, profile: Profile, cols: u16, rows: u16) -> Vec<Sample
     samples
 }
 
-/// The mean share of a window of `window` cells that the frames of `samples` changed, in
-/// hundredths of a percent.
-fn changed_share(samples: &[Sample], window: u64) -> u64 {
-    let cells = samples.iter().map(|s| s.1).sum();
-    figure::share_x100(cells, samples.len() as u64, window)
-}
-
 /// Microseconds `f` takes.
 fn time_us(f: impl FnOnce()) -> u64 {
     let start = Instant::now();
@@ -269,12 +274,31 @@ fn time_us(f: impl FnOnce()) -> u64 {
     u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
-/// Runs the benchmark and writes the report to `out`: a line for `frames` frames after
-/// `STARTUP_FRAMES` start-up frames, a line for the start-up frames, the two lines of the full
-/// fleet and a line for each window size of [`sizes::SIZES`].
+/// The start-up and the recorded samples of `all`.
+fn split_startup(all: &[Sample], schedule: Schedule) -> (&[Sample], &[Sample]) {
+    all.split_at((STARTUP_FRAMES * schedule.frames_per_period()) as usize)
+}
+
+/// A count of samples as the report holds it.
+fn count(samples: &[Sample]) -> u32 {
+    u32::try_from(samples.len()).unwrap_or(u32::MAX)
+}
+
+/// [`run_bench_at`] at 5 frames a second.
 pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
-    let all = measure(STARTUP_FRAMES + frames);
-    let (startup, samples) = all.split_at(STARTUP_FRAMES as usize);
+    let schedule = Schedule::Fps5;
+    run_bench_at(Plan { frames, schedule }, out)
+}
+
+/// Runs the benchmark as planned and writes the report to `out`: a line for the recorded
+/// frames after `STARTUP_FRAMES` start-up ticks, a line for the start-up frames, the two lines
+/// of the full fleet, a line for each window size of [`sizes::SIZES`], then the cost of each
+/// of those fleets and sizes per period and per second.
+pub fn run_bench_at(plan: Plan, out: &mut dyn Write) -> io::Result<BenchReport> {
+    let Plan { frames, schedule } = plan;
+    let ticks = STARTUP_FRAMES + frames;
+    let all = measure_at(ticks, Profile::Basic, COLS, ROWS, schedule);
+    let (startup, samples) = split_startup(&all, schedule);
     let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
         stats(&mut of.iter().map(pick).collect::<Vec<_>>())
     };
@@ -283,7 +307,7 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
     let small = small_json_lines();
     let json_small_us = time_us(|| small.iter().for_each(|l| drop(ccworld_json::parse(l))));
     let mut report = BenchReport {
-        frames,
+        frames: count(samples),
         frame_us: series(samples, |s| s.0),
         changed_cells: series(samples, |s| s.1),
         bytes: series(samples, |s| s.2),
@@ -310,7 +334,8 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
     )?;
     writeln!(
         out,
-        "start-up frames {STARTUP_FRAMES}, not in the line above · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
+        "start-up frames {}, not in the line above · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
+        startup.len(),
         report.startup_frame_us.mean,
         report.startup_frame_us.max,
         report.startup_cells.mean,
@@ -318,20 +343,27 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         report.startup_bytes.mean,
         report.startup_bytes.max,
     )?;
-    let share = changed_share(samples, u64::from(COLS) * u64::from(ROWS));
-    report.figures = basic_figures(&report, share);
-    report.figures.extend(write_full(frames, out)?);
-    let sizes = sizes::measure_sizes(frames);
+    let window = u64::from(COLS) * u64::from(ROWS);
+    let basic = Cost::of(schedule, samples);
+    report.figures = basic_figures(&report, &basic, count(startup));
+    let (figures, full) = write_full(plan, out)?;
+    report.figures.extend(figures);
+    let sizes = sizes::measure_sizes(frames, schedule);
     sizes::write_sizes(&sizes, out)?;
     report
         .figures
         .extend(sizes.iter().flat_map(sizes::SizeReport::figures));
+    basic.write("basic 272x80", window, out)?;
+    full.write("full 272x80", window, out)?;
+    for size in &sizes {
+        size.write_cost(out)?;
+    }
     Ok(report)
 }
 
 /// The frames and JSON timings as a bench section.
-fn frame_section(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
-    run_bench(frames, out).map(|report| report.figures)
+fn frame_section(plan: Plan, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
+    run_bench_at(plan, out).map(|report| report.figures)
 }
 
 /// How many frames a line counts, as a figure.
@@ -339,17 +371,12 @@ fn frame_count(scenario: &str, frames: u32) -> Figure {
     Figure::recorded("frames", scenario, u64::from(frames), Unit::Count)
 }
 
-/// The figures of the basic fleet's two lines.
-fn basic_figures(r: &BenchReport, share: u64) -> Vec<Figure> {
+/// The figures of the basic fleet: its cost on the schedule, the JSON timings and the
+/// start-up frames.
+fn basic_figures(r: &BenchReport, cost: &Cost, startup_frames: u32) -> Vec<Figure> {
     let (steady, startup) = ("basic 272x80", "basic 272x80 start-up");
     let mut figures = vec![frame_count(steady, r.frames)];
-    figures.extend(figure::steady(
-        steady,
-        share,
-        r.frame_us,
-        r.changed_cells,
-        r.bytes,
-    ));
+    figures.extend(cost.figures(steady, u64::from(COLS) * u64::from(ROWS)));
     figures.push(Figure::judged(
         &budget::JSON_LINE,
         "json 4MiB",
@@ -360,7 +387,7 @@ fn basic_figures(r: &BenchReport, share: u64) -> Vec<Figure> {
         "json 10k lines",
         r.json_small_us,
     ));
-    figures.push(frame_count(startup, STARTUP_FRAMES));
+    figures.push(frame_count(startup, startup_frames));
     figures.extend(figure::startup(
         startup,
         r.startup_frame_us,
@@ -370,10 +397,12 @@ fn basic_figures(r: &BenchReport, share: u64) -> Vec<Figure> {
     figures
 }
 
-/// Writes the two frame lines of the `full` profile, each starting with `full`.
-fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
-    let all = measure_profile(STARTUP_FRAMES + frames, Profile::Full);
-    let (startup, samples) = all.split_at(STARTUP_FRAMES as usize);
+/// Writes the two frame lines of the `full` profile, each starting with `full`, and returns
+/// its figures and its cost on the schedule.
+fn write_full(plan: Plan, out: &mut dyn Write) -> io::Result<(Vec<Figure>, Cost)> {
+    let Plan { frames, schedule } = plan;
+    let all = measure_at(STARTUP_FRAMES + frames, Profile::Full, COLS, ROWS, schedule);
+    let (startup, samples) = split_startup(&all, schedule);
     let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
         stats(&mut of.iter().map(pick).collect::<Vec<_>>())
     };
@@ -384,13 +413,20 @@ fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
     );
     writeln!(
         out,
-        "full · frames {frames} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{}",
-        us.mean, us.p99, cells.mean, cells.p95, bytes.mean, bytes.p95, bytes.max,
+        "full · frames {} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{}",
+        samples.len(),
+        us.mean,
+        us.p99,
+        cells.mean,
+        cells.p95,
+        bytes.mean,
+        bytes.p95,
+        bytes.max,
     )?;
-    let mut figures = vec![frame_count("full 272x80", frames)];
+    let mut figures = vec![frame_count("full 272x80", count(samples))];
     let window = u64::from(COLS) * u64::from(ROWS);
-    let share = changed_share(samples, window);
-    figures.extend(figure::steady("full 272x80", share, us, cells, bytes));
+    let cost = Cost::of(schedule, samples);
+    figures.extend(cost.figures("full 272x80", window));
     let (us, cells, bytes) = (
         series(startup, |s| s.0),
         series(startup, |s| s.1),
@@ -398,10 +434,16 @@ fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
     );
     writeln!(
         out,
-        "full · start-up frames {STARTUP_FRAMES} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
-        us.mean, us.max, cells.mean, cells.max, bytes.mean, bytes.max,
+        "full · start-up frames {} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
+        startup.len(),
+        us.mean,
+        us.max,
+        cells.mean,
+        cells.max,
+        bytes.mean,
+        bytes.max,
     )?;
-    figures.push(frame_count("full 272x80 start-up", STARTUP_FRAMES));
+    figures.push(frame_count("full 272x80 start-up", count(startup)));
     figures.extend(figure::startup("full 272x80 start-up", us, cells, bytes));
-    Ok(figures)
+    Ok((figures, cost))
 }

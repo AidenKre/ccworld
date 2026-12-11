@@ -9,6 +9,7 @@ use ccworld_term::{OpenArgs, Terminal};
 
 use super::*;
 use crate::bench::budget;
+use crate::bench::schedule::Schedule;
 
 thread_local! {
     /// How often the counting section ran, and what the live bench was asked.
@@ -38,7 +39,10 @@ fn run(check: bool, live_secs: Option<u32>, sections: &[Section]) -> (u8, String
         end_by_signal: &|_| {},
     };
     let asked = Asked {
-        frames: 7,
+        plan: Plan {
+            frames: 7,
+            schedule: Schedule::Fps10,
+        },
         live_secs,
         check,
     };
@@ -60,7 +64,9 @@ const FAKE_LIVE: Live = |ctx, secs, report| {
     Ok(vec![Figure::judged(&budget::FIRST_FRAME, "live", ms)])
 };
 
-fn fine(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
+fn fine(plan: Plan, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
+    let Plan { frames, schedule } = plan;
+    assert_eq!(schedule, Schedule::Fps10, "the sections get what was asked");
     writeln!(out, "report of {frames}")?;
     Ok(vec![
         Figure::judged(&budget::FRAME_MEAN, "a", 1),
@@ -86,7 +92,7 @@ const COUNTING: Section = |_, _| {
     Ok(vec![Figure::judged(&budget::FRAME_MEAN, "c", us)])
 };
 
-fn broken(_: u32, _: &mut dyn Write) -> io::Result<Vec<Figure>> {
+fn broken(_: Plan, _: &mut dyn Write) -> io::Result<Vec<Figure>> {
     Err(io::Error::other("no clock"))
 }
 

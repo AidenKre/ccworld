@@ -1,7 +1,8 @@
 //! Tests for figures, the smallest-of-3 rule and the verdict lines.
 
 use super::*;
-use crate::bench::{Profile, STARTUP_FRAMES, changed_share, measure_profile, run_bench};
+use crate::bench::schedule::Schedule;
+use crate::bench::{Profile, STARTUP_FRAMES, measure_profile, run_bench, run_bench_at};
 
 fn stats(mean: u64, p95: u64, p99: u64, max: u64) -> Stats {
     Stats {
@@ -175,7 +176,8 @@ fn the_bench_returns_a_figure_for_every_number_it_prints() {
         ("basic 272x80", Profile::Basic),
         ("full 272x80", Profile::Full),
     ] {
-        let share = changed_share(&recorded(profile), 272 * 80);
+        let cells = recorded(profile).iter().map(|s| s.1).sum();
+        let share = share_x100(cells, 3, 272 * 80);
         assert_eq!(of(scenario, "changed_cells"), share);
     }
     assert!(of("full 272x80 start-up", "cells_max") > 0);
@@ -190,5 +192,54 @@ fn the_bench_returns_a_figure_for_every_number_it_prints() {
         assert!(of(&scenario, "changed_cells") > 0);
         assert!(of(&scenario, "bytes_per_frame") > 0);
         assert!(of(&scenario, "frame_p99") > 0);
+    }
+}
+
+#[test]
+fn at_10_fps_the_bench_paints_twice_the_frames_and_judges_the_periods() {
+    let plan = Plan {
+        frames: 3,
+        schedule: Schedule::Fps10,
+    };
+    let mut out = Vec::new();
+    let report = run_bench_at(plan, &mut out).unwrap();
+    assert_eq!(report.frames, 6);
+    let text = String::from_utf8(out).unwrap();
+    for label in [
+        "frames 6 · ",
+        "start-up frames 60,",
+        "full · frames 6 · ",
+        "full · start-up frames 60 · ",
+    ] {
+        assert!(
+            text.lines().any(|l| l.starts_with(label)),
+            "{label}: {text}"
+        );
+    }
+    let of = |scenario: &str, key: &str| {
+        let found = report
+            .figures
+            .iter()
+            .find(|f| f.scenario == scenario && f.key == key);
+        found
+            .unwrap_or_else(|| panic!("no {key} for {scenario}"))
+            .value
+    };
+    assert_eq!(of("basic 272x80 start-up", "frames"), 60);
+    assert_eq!(of("full 272x80", "frames"), 6);
+    // Two frames to a period: its mean is twice the mean frame, but for rounding.
+    assert!(of("basic 272x80", "bytes_per_frame").abs_diff(2 * report.bytes.mean) <= 2);
+    let mut scenarios = vec!["basic 272x80".to_string(), "full 272x80".to_string()];
+    scenarios.extend(crate::bench::sizes::SIZES.map(|(c, r)| format!("size {c}x{r}")));
+    for scenario in scenarios {
+        assert_eq!(of(&scenario, "frames_per_second"), 10);
+        let bytes = of(&scenario, "bytes_per_frame");
+        let line = format!("period · {scenario} · bytes {bytes}/");
+        assert!(text.lines().any(|l| l.starts_with(&line)), "{line}");
+        let line = format!(
+            "second · {scenario} · bytes {} ·",
+            of(&scenario, "bytes_per_second")
+        );
+        assert!(text.lines().any(|l| l.starts_with(&line)), "{line}");
     }
 }
