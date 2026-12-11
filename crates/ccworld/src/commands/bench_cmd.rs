@@ -7,24 +7,27 @@ use std::io::{self, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
-use super::{Ctx, fail, profile_cmd, say, temp_dir};
+use super::{Ctx, fail, profile_cmd, program, say, temp_dir};
+use crate::bench::commands_cost;
 use crate::bench::figure::{
     Figure, MEASUREMENTS, OUTSIDE_LIVE, Plan, SECTIONS, Section, keep_smallest_times, write_json,
     write_verdicts,
 };
-use crate::bench::live::{LiveSpec, paths_of, run_live};
+use crate::bench::gauge::Footprint;
+use crate::bench::live::{Host, LiveShape, LiveSpec, paths_of, run_live, write_details};
 use crate::bench::parts;
 use crate::bench::scenario::{Matrix, Scenario};
 use crate::bench::snow;
-use crate::profile::MAX_FILE_BYTES;
+use crate::profile::{MAX_FILE_BYTES, Reader};
 use crate::sys::read_capped;
 
 /// The seconds of the further live runs of `--check`: only their times are used, and the one
 /// time of a live run, to the first frame, is over at its start.
 const AGAIN_SECS: u32 = 1;
 
-/// Runs the live bench once for the seconds given; the flag says whether it prints.
-type Live = fn(&mut Ctx, u32, bool) -> Result<Vec<Figure>, String>;
+/// Runs the live bench once as specified, printing to the writer; the flag says whether
+/// anything printed will be shown.
+type Live = fn(&mut Ctx, LiveSpec, bool, &mut dyn Write) -> Result<Vec<Figure>, String>;
 
 /// Measures one scenario for the ticks given, printing its line.
 type Row = fn(Scenario, u32, &mut dyn Write) -> io::Result<Vec<Figure>>;
@@ -49,6 +52,8 @@ pub(super) struct Asked {
     pub plan: Plan,
     /// Seconds of live measurement, if requested.
     pub live_secs: Option<u32>,
+    /// The sessions of the live measurement.
+    pub shape: LiveShape,
     /// Judge the figures against the budgets.
     pub check: bool,
     /// Which scenarios to measure.
@@ -79,6 +84,18 @@ fn bench_with(ctx: &mut Ctx, asked: Asked, with: With) -> u8 {
 /// Runs everything once, printing; with `--check` runs it again, silently, and writes the
 /// verdicts. True when `--check` was asked and one says `over`.
 fn measure(ctx: &mut Ctx, asked: Asked, with: With) -> Result<bool, String> {
+    let spec = |secs| LiveSpec {
+        secs,
+        sessions: asked.shape.sessions,
+        busy: asked.shape.busy,
+        ..LiveSpec::default()
+    };
+    // The live run is made first, while the process holds nothing of the other measurements,
+    // since its memory is one of its figures; what it prints is kept and shown after them.
+    let mut printed = Vec::new();
+    let live = asked
+        .live_secs
+        .map(|secs| (with.live)(ctx, spec(secs), !asked.json, &mut printed));
     let mut sink = io::sink();
     let out: &mut dyn Write = if asked.json {
         &mut sink
@@ -86,13 +103,19 @@ fn measure(ctx: &mut Ctx, asked: Asked, with: With) -> Result<bool, String> {
         &mut *ctx.stdout
     };
     let mut figures = run_all(with, asked, out)?;
-    if let Some(secs) = asked.live_secs {
-        figures.extend((with.live)(ctx, secs, !asked.json)?);
-    }
+    out.write_all(&printed).map_err(|e| failed(&e))?;
+    // A live run that failed is told of only now, after the reports that did come.
+    figures.extend(live.transpose()?.unwrap_or_default());
     for _ in 1..if asked.check { MEASUREMENTS } else { 1 } {
         let mut again = run_all(with, asked, &mut io::sink())?;
         if asked.live_secs.is_some() {
-            again.extend((with.live)(ctx, AGAIN_SECS, false)?);
+            let short = (with.live)(ctx, spec(AGAIN_SECS), false, &mut io::sink())?;
+            // A tick's figures over a second's five ticks are not those of the run.
+            again.extend(
+                short
+                    .into_iter()
+                    .filter(|f| !f.key.starts_with("tick_") && !f.key.starts_with("job_")),
+            );
         }
         keep_smallest_times(&mut figures, &again);
     }
@@ -142,14 +165,24 @@ fn run_all(with: With, asked: Asked, out: &mut dyn Write) -> Result<Vec<Figure>,
     Ok(figures)
 }
 
-/// Runs the app live over synthetic state in a directory of its own, removed afterwards. With
-/// `report` it prints the live line and, if profiling is on, the profile's last one.
-fn live(ctx: &mut Ctx, secs: u32, report: bool) -> Result<Vec<Figure>, String> {
+/// Runs the app live over synthetic state in a directory of its own, removed afterwards, and
+/// prints what it measured to `out`. With `report` the profiler runs too, if asked for, and
+/// its last line is printed.
+fn live(
+    ctx: &mut Ctx,
+    spec: LiveSpec,
+    report: bool,
+    out: &mut dyn Write,
+) -> Result<Vec<Figure>, String> {
     let failed = |e: io::Error| format!("ccworld: live bench failed: {e}");
     let root = temp_dir(&ctx.env).join(format!("ccworld-bench-{}", std::process::id()));
-    let spec = LiveSpec {
-        secs,
-        ..LiveSpec::default()
+    let ps = program(&ctx.env, "ps");
+    let host = Host {
+        reader: Reader::system(ctx.proc_exists, ps.as_deref()),
+        footprint: Footprint::system(ctx.proc_exists, program(&ctx.env, "footprint")),
+        proc_exists: ctx.proc_exists,
+        ps,
+        date: program(&ctx.env, "date"),
     };
     // `create` fails on a name that exists, so a directory or link another user planted at
     // the predictable name is never written through nor removed.
@@ -169,16 +202,24 @@ fn live(ctx: &mut Ctx, secs: u32, report: bool) -> Result<Vec<Figure>, String> {
     let profiler = started.unwrap_or_default();
     let counters = profiler.as_ref().map(crate::profile::Guard::counters);
     let run_file = profiler.as_ref().map(|guard| guard.path().to_path_buf());
-    let mut sink = io::sink();
-    let out: &mut dyn Write = if report { &mut *ctx.stdout } else { &mut sink };
-    let result = run_live(&root, &spec, counters, out);
+    let result = run_live(&root, &spec, host, counters, out).and_then(|r| {
+        let details = write_details(&r, &spec, out)?;
+        let mut figures = r.figures;
+        figures.extend(details);
+        // A debug build's times say nothing of the program that is installed.
+        if !cfg!(debug_assertions) {
+            let mut child = commands_cost::child(&ctx.exe, &root);
+            figures.extend(commands_cost::measure(&mut child, out)?);
+        }
+        Ok(figures)
+    });
     profile_cmd::end(profiler); // writes the final summary, read next
     let text = run_file.and_then(|p| read_capped(&p, MAX_FILE_BYTES).ok().flatten());
     if let Some(line) = text.as_deref().and_then(|t| t.lines().last()) {
-        say(ctx.stdout, &format!("profile: {line}"));
+        say(out, &format!("profile: {line}"));
     }
     remove_all(&root);
-    result.map(|r| r.figures).map_err(failed)
+    result.map_err(failed)
 }
 
 /// Removes `dir` and what is in it; one that is already gone is fine.

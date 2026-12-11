@@ -110,7 +110,21 @@ fn verdict_lines_name_the_figure_its_value_and_its_limit() {
         ]
     );
     assert_eq!(lines[3], "not measured · frame_p99 · at most 10000 us");
-    assert_eq!(lines.len(), 3 + ALL.len() - 2);
+    assert_eq!(lines.len(), 3 + ALL.len() + DECIDED.len() - 2);
+}
+
+#[test]
+fn a_memory_budget_with_no_figure_says_it_was_not_measured() {
+    let mut out = Vec::new();
+    write_verdicts(&[], &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    for line in [
+        "not measured · footprint_mean · under 15000000 B\n",
+        "not measured · footprint_median · under 15000000 B\n",
+        "not measured · footprint_p99 · under 20000000 B\n",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
 }
 
 #[test]
@@ -263,7 +277,8 @@ fn the_json_holds_every_figure_with_its_verdict() {
             r#"{"key":"frames","scenario":"c","value":7,"unit":"count","#,
             r#""limit":null,"verdict":"recorded"}],"#,
             r#""not_measured":["frame_p99","changed_cells_snow","bytes_per_frame","cpu_mean","#,
-            r#""first_frame","hook","json_line","json_lines"]}"#,
+            r#""first_frame","hook","json_line","json_lines","footprint_mean","footprint_median","#,
+            r#""footprint_p99"]}"#,
             "\n",
         )
     );

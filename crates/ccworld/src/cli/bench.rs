@@ -3,14 +3,17 @@
 //! Must not know: what the bench measures.
 
 use super::{Command, number};
+use crate::bench::live::LiveShape;
 use crate::bench::scenario::{self, Matrix};
 use crate::bench::schedule::Schedule;
 
 /// Reads `--frames N` and `--live SECS`, each with its range checked, `--fps 5|10`,
-/// `--check`, `--json`, and at most one of `--all`, `--quick`, `--snow` and `--scenario NAME`.
+/// `--sessions N` (0 to 20), `--busy`, `--check`, `--json`, and at most one of `--all`,
+/// `--quick`, `--snow` and `--scenario NAME`.
 pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
     let (mut frames, mut live_secs, mut check, mut json) = (100, None, false, false);
     let (mut fps, mut matrix) = (None, Matrix::Standard);
+    let mut shape = LiveShape::default();
     let mut it = rest.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -24,6 +27,13 @@ pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
                         .ok_or("--fps needs 5 or 10")?,
                 );
             }
+            "--sessions" => {
+                let asked: Option<u32> = it.next().and_then(|v| v.parse().ok());
+                shape.sessions = asked
+                    .filter(|&n| n <= LiveShape::default().sessions)
+                    .ok_or("--sessions needs a number from 0 to 20")?;
+            }
+            "--busy" => shape.busy = true,
             "--check" => check = true,
             "--json" => json = true,
             "--all" => matrix = only(matrix, Matrix::All)?,
@@ -45,6 +55,7 @@ pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
         frames,
         schedule: fps.unwrap_or_default(),
         live_secs,
+        shape,
         check,
         matrix,
         json,

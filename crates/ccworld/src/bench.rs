@@ -22,7 +22,10 @@ use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
 pub mod budget;
+pub mod commands_cost;
 pub mod figure;
+pub mod gauge;
+pub mod jobs;
 pub mod live;
 pub mod parts;
 pub mod scenario;

@@ -114,6 +114,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
             frames,
             schedule,
             live_secs,
+            shape,
             check,
             matrix,
             json,
@@ -122,6 +123,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
             bench_cmd::Asked {
                 plan: crate::bench::figure::Plan { frames, schedule },
                 live_secs,
+                shape,
                 check,
                 matrix,
                 json,
