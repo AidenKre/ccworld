@@ -2,6 +2,7 @@
 
 Date: 2026-12-10
 Status: accepted
+Superseded in part by 0098: the label's first cell does not follow from its own width.
 
 ## Context
 

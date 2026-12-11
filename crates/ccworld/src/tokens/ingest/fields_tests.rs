@@ -29,7 +29,7 @@ fn repo_of(c: &Collector, session: &str) -> String {
 
 #[test]
 fn each_kind_of_working_directory_gives_its_repository_name_or_none() {
-    let tmp = TempDir::new("ing-repo");
+    let tmp = TempDir::outside_repositories("ing-repo");
     let root = tmp.path();
     let plain = root.join("fleet");
     fs::create_dir_all(plain.join(".git")).unwrap();
@@ -67,7 +67,7 @@ fn each_kind_of_working_directory_gives_its_repository_name_or_none() {
 
 #[test]
 fn a_directory_is_looked_in_once_and_a_new_one_is_looked_in_again() {
-    let tmp = TempDir::new("ing-repo-once");
+    let tmp = TempDir::outside_repositories("ing-repo-once");
     let root = tmp.path();
     let (first, second) = (root.join("one"), root.join("two"));
     fs::create_dir_all(&first).unwrap();
@@ -93,7 +93,7 @@ fn a_directory_is_looked_in_once_and_a_new_one_is_looked_in_again() {
 
 #[test]
 fn a_reply_already_counted_elsewhere_does_not_look_for_a_repository() {
-    let tmp = TempDir::new("ing-repo-copy");
+    let tmp = TempDir::outside_repositories("ing-repo-copy");
     let root = tmp.path();
     let repo = root.join("fleet");
     fs::create_dir_all(repo.join(".git")).unwrap();

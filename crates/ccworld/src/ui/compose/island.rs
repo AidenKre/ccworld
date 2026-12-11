@@ -1,6 +1,7 @@
 //! Where the keeper's label goes: across the middle of the lighthouse island, so it reads as the
-//! island's name and not as one more ship's. Its cells follow from the window's size and the
-//! label's width alone, so ships coming and going never move it.
+//! island's name and not as one more ship's. Its first cell follows from the window's size and
+//! the room the caller places it by, so neither ships coming and going nor the words' own width
+//! moves it.
 //!
 //! Must not know: ships, sessions, how the label is worded or coloured.
 
@@ -39,21 +40,23 @@ fn below(clear: &[(u16, u16)], col: u16, len: u16, row: u16) -> u16 {
     (row..=u16::MAX).find(|&r| !hit(r)).unwrap_or(row)
 }
 
-/// Writes `label` in `grid` at its [`spot`], or as few rows under it as keep it off every cell
-/// of `clear`, and returns that cell with the label's width. `clear` holds the cells of the
-/// lighthouse's selection brackets whether or not it is selected, so the label never covers
-/// them and never moves when the selection does.
+/// Writes `label` in `grid` from the [`spot`] of `room` cells, or as few rows under it as keep
+/// those cells off every cell of `clear`, and returns that first cell with the label's own
+/// width. `clear` holds the cells of the lighthouse's selection brackets whether or not it is
+/// selected, so the label never covers them and never moves when the selection does.
 pub(super) fn put(
     grid: &mut TextGrid,
     pic: &View,
     label: &[Seg],
+    room: usize,
     cell: (i32, i32),
     clear: &[(u16, u16)],
 ) -> (u16, u16, u16) {
     let len = label.iter().map(|(text, _)| width(text)).sum::<usize>();
     let len = u16::try_from(len).unwrap_or(u16::MAX);
-    let (col, row) = spot(pic, len, cell, grid.cols());
-    let row = below(clear, col, len, row);
+    let room = u16::try_from(room).unwrap_or(u16::MAX);
+    let (col, row) = spot(pic, room, cell, grid.cols());
+    let row = below(clear, col, room, row);
     grid.put(col, row, label);
     (col, row, len)
 }

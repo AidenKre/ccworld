@@ -5,7 +5,7 @@ use super::*;
 use crate::model::types::{Activity, BlockReason, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
 use crate::ui::labels::{TextGrid, place_labels};
-use crate::ui::text::{Seg, keeper_label, ship_label};
+use crate::ui::text::{Seg, keeper_label, keeper_room, ship_label};
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 

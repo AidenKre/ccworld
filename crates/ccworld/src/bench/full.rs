@@ -70,6 +70,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
         hidden: BTreeSet::new(),
         total: SHIPS,
         keeper: None,
+        keeper_adopted: false,
         usage: None,
         plan_limit: Some(PlanLimit {
             window: "5-hour".to_string(),

@@ -147,6 +147,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
         hidden: BTreeSet::new(),
         total: 12,
         keeper: None,
+        keeper_adopted: false,
         usage: None,
         plan_limit: None,
         hooks_installed: true,
