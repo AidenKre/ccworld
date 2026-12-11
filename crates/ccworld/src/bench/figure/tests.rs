@@ -1,7 +1,7 @@
 //! Tests for figures, the smallest-of-3 rule and the verdict lines.
 
 use super::*;
-use crate::bench::run_bench;
+use crate::bench::{Profile, STARTUP_FRAMES, changed_share, measure_profile, run_bench};
 
 fn stats(mean: u64, p95: u64, p99: u64, max: u64) -> Stats {
     Stats {
@@ -43,10 +43,17 @@ fn steady_frames_judge_the_means_and_the_p99_only() {
 
 #[test]
 fn the_share_of_changed_cells_is_rounded_up() {
-    let cells = stats(2_177, 0, 0, 0);
-    let zero = Stats::default();
-    let figures = steady("w", 21_760, zero, cells, zero);
-    assert_eq!(figures[4].value, 1_001);
+    assert_eq!(share_x100(2_177, 1, 21_760), 1_001);
+    assert_eq!(share_x100(0, 0, 21_760), 0);
+}
+
+#[test]
+fn a_mean_half_a_cell_over_10_percent_is_over_the_budget() {
+    // 435,300 cells in 200 frames: 2,176.5 a frame, 10.002% of 272 x 80.
+    let share = share_x100(435_300, 200, 21_760);
+    assert_eq!(share, 1_001);
+    assert!(!budget::CHANGED_CELLS.holds(share));
+    assert_eq!(share_x100(435_200, 200, 21_760), 1_000);
 }
 
 #[test]
@@ -163,6 +170,14 @@ fn the_bench_returns_a_figure_for_every_number_it_prints() {
     assert_eq!(of("json 4MiB", "json_line"), report.json_big_us);
     assert_eq!(of("json 10k lines", "json_lines"), report.json_small_us);
     assert_eq!(of("full 272x80", "frames"), 3);
+    let recorded = |profile| measure_profile(STARTUP_FRAMES + 3, profile).split_off(30);
+    for (scenario, profile) in [
+        ("basic 272x80", Profile::Basic),
+        ("full 272x80", Profile::Full),
+    ] {
+        let share = changed_share(&recorded(profile), 272 * 80);
+        assert_eq!(of(scenario, "changed_cells"), share);
+    }
     assert!(of("full 272x80 start-up", "cells_max") > 0);
     let text = String::from_utf8(out).unwrap();
     for (cols, rows) in crate::bench::sizes::SIZES {

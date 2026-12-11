@@ -255,6 +255,13 @@ fn measure_at(frames: u32, profile: Profile, cols: u16, rows: u16) -> Vec<Sample
     samples
 }
 
+/// The mean share of a window of `window` cells that the frames of `samples` changed, in
+/// hundredths of a percent.
+fn changed_share(samples: &[Sample], window: u64) -> u64 {
+    let cells = samples.iter().map(|s| s.1).sum();
+    figure::share_x100(cells, samples.len() as u64, window)
+}
+
 /// Microseconds `f` takes.
 fn time_us(f: impl FnOnce()) -> u64 {
     let start = Instant::now();
@@ -311,7 +318,8 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         report.startup_bytes.mean,
         report.startup_bytes.max,
     )?;
-    report.figures = basic_figures(&report);
+    let share = changed_share(samples, u64::from(COLS) * u64::from(ROWS));
+    report.figures = basic_figures(&report, share);
     report.figures.extend(write_full(frames, out)?);
     let sizes = sizes::measure_sizes(frames);
     sizes::write_sizes(&sizes, out)?;
@@ -332,12 +340,12 @@ fn frame_count(scenario: &str, frames: u32) -> Figure {
 }
 
 /// The figures of the basic fleet's two lines.
-fn basic_figures(r: &BenchReport) -> Vec<Figure> {
+fn basic_figures(r: &BenchReport, share: u64) -> Vec<Figure> {
     let (steady, startup) = ("basic 272x80", "basic 272x80 start-up");
     let mut figures = vec![frame_count(steady, r.frames)];
     figures.extend(figure::steady(
         steady,
-        u64::from(COLS) * u64::from(ROWS),
+        share,
         r.frame_us,
         r.changed_cells,
         r.bytes,
@@ -381,7 +389,8 @@ fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
     )?;
     let mut figures = vec![frame_count("full 272x80", frames)];
     let window = u64::from(COLS) * u64::from(ROWS);
-    figures.extend(figure::steady("full 272x80", window, us, cells, bytes));
+    let share = changed_share(samples, window);
+    figures.extend(figure::steady("full 272x80", share, us, cells, bytes));
     let (us, cells, bytes) = (
         series(startup, |s| s.0),
         series(startup, |s| s.1),

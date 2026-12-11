@@ -83,11 +83,17 @@ impl Figure {
     }
 }
 
-/// The figures of a line of steady-state frames in a window of `window` cells: the means and
-/// the p99 the budgets are stated for, and the rest of what the line prints.
-pub fn steady(scenario: &str, window: u64, us: Stats, cells: Stats, bytes: Stats) -> Vec<Figure> {
-    // Rounded up: a share rounded down would let a little over "at most" pass.
-    let share = (cells.mean * 10_000).div_ceil(window);
+/// The mean share of a window of `window` cells changed by `frames` frames that wrote `cells`
+/// in all, in hundredths of a percent. Rounded up, and only once: a mean rounded down first
+/// would let a little over "at most" pass.
+pub fn share_x100(cells: u64, frames: u64, window: u64) -> u64 {
+    (cells * 10_000).div_ceil((frames * window).max(1))
+}
+
+/// The figures of a line of steady-state frames that changed a mean `share` of the window, as
+/// [`share_x100`] gives it: the means and the p99 the budgets are stated for, and the rest of
+/// what the line prints.
+pub fn steady(scenario: &str, share: u64, us: Stats, cells: Stats, bytes: Stats) -> Vec<Figure> {
     vec![
         Figure::judged(&budget::FRAME_MEAN, scenario, us.mean),
         Figure::judged(&budget::FRAME_P99, scenario, us.p99),

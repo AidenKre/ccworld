@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::figure::{self, Figure, Unit};
-use super::{Profile, STARTUP_FRAMES, Stats, measure_at, stats, time_us};
+use super::{Profile, STARTUP_FRAMES, Stats, changed_share, measure_at, stats, time_us};
 use crate::sys;
 use crate::world::geo::View;
 use crate::world::scene::Scene;
@@ -31,6 +31,9 @@ pub struct SizeReport {
     pub frame_us: Stats,
     /// Cells written per recorded frame.
     pub changed_cells: Stats,
+    /// Mean share of the window changed per recorded frame, in hundredths of a percent,
+    /// rounded up.
+    pub share_x100: u64,
     /// Bytes written per recorded frame.
     pub bytes: Stats,
     /// Resident memory of the process after the size, in kilobytes; 0 if it cannot be read.
@@ -53,7 +56,7 @@ impl SizeReport {
         let scenario = format!("size {}x{}", self.cols, self.rows);
         let mut figures = figure::steady(
             &scenario,
-            self.window(),
+            self.share_x100,
             self.frame_us,
             self.changed_cells,
             self.bytes,
@@ -116,6 +119,7 @@ pub fn measure_size(frames: u32, cols: u16, rows: u16) -> SizeReport {
         scene_us,
         frame_us: series(|s| s.0),
         changed_cells: series(|s| s.1),
+        share_x100: changed_share(recorded, u64::from(cols) * u64::from(rows)),
         bytes: series(|s| s.2),
         rss_kb: peak_rss_kb(),
     }
