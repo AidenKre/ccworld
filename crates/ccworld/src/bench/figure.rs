@@ -198,12 +198,14 @@ pub fn write_verdicts(figures: &[Figure], out: &mut dyn Write) -> io::Result<boo
     Ok(over)
 }
 
+/// Every budget a figure can be judged against.
+fn budgets() -> impl Iterator<Item = &'static Budget> {
+    ALL.iter().chain(&DECIDED)
+}
+
 /// `ok`, `over` or `recorded`, with the budget the figure is judged against, if any.
 fn verdict(figure: &Figure) -> (&'static str, Option<&'static Budget>) {
-    let budget = ALL
-        .iter()
-        .chain(&DECIDED)
-        .find(|b| Some(b.key) == figure.budget);
+    let budget = budgets().find(|b| Some(b.key) == figure.budget);
     let word = match budget {
         Some(b) if b.holds(figure.value) => "ok",
         Some(_) => "over",
@@ -214,8 +216,7 @@ fn verdict(figure: &Figure) -> (&'static str, Option<&'static Budget>) {
 
 /// The budgets no figure is judged against.
 fn unmeasured(figures: &[Figure]) -> impl Iterator<Item = &'static Budget> {
-    ALL.iter()
-        .filter(|b| !figures.iter().any(|f| f.budget == Some(b.key)))
+    budgets().filter(|b| !figures.iter().any(|f| f.budget == Some(b.key)))
 }
 
 /// Writes one JSON object on a line: `figures`, each with its `key`, `scenario`, `value`,

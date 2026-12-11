@@ -129,7 +129,7 @@ fn check_with_every_figure_inside_exits_0_after_the_report() {
         "{out}"
     );
     assert_eq!(out.matches("report of 7").count(), 1);
-    assert_eq!(lines_starting(&out, "not measured").len(), 8);
+    assert_eq!(lines_starting(&out, "not measured").len(), 11);
 }
 
 #[test]
