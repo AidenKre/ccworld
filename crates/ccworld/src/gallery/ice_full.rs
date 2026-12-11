@@ -100,7 +100,11 @@ fn fleet(pct: u32) -> FleetView {
             pid: 1,
             cwd: PathBuf::from("work"),
             name: id.to_string(),
-            tokens_per_sec: if activity == Activity::Working { 40 } else { 0 },
+            tokens_per_min: if activity == Activity::Working {
+                2_400
+            } else {
+                0
+            },
             activity,
             model: Some("opus".to_string()),
             branch: Some("main".to_string()),

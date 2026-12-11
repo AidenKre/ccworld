@@ -6,10 +6,10 @@ use super::*;
 use crate::ui::labels::RESERVED;
 use crate::ui::marker;
 
-/// The keeper at work at a three-figure rate, which its label shows in 14 cells.
+/// The keeper at work at a three-figure rate, which its label shows in 16 cells.
 fn busy() -> Session {
     Session {
-        tokens_per_sec: 420,
+        tokens_per_min: 420,
         ..session("k", "keeper", Activity::Working)
     }
 }
@@ -114,12 +114,12 @@ fn cells(f: &Frame, col: u16, row: u16, len: usize) -> String {
 fn the_keepers_label_is_on_the_middle_of_the_island_while_ships_sail_and_lie_round_it() {
     let v = harbour();
     // One row under the island's middle, clear of the lighthouse's bottom brackets.
-    for (size, (col, row)) in [((136, 40), (62, 22)), ((272, 80), (130, 41))] {
+    for (size, (col, row)) in [((136, 40), (60, 22)), ((272, 80), (128, 41))] {
         let (_, frames) = sail_in(&v, None, size);
         for (i, f) in frames.iter().enumerate() {
             assert_eq!(
-                cells(f, col, row, 14),
-                "keeper 420 t/s",
+                cells(f, col, row, 16),
+                "keeper 420 t/min",
                 "{size:?} frame {i}"
             );
         }
@@ -127,7 +127,7 @@ fn the_keepers_label_is_on_the_middle_of_the_island_while_ships_sail_and_lie_rou
         // One row up is where the lighthouse's bottom brackets go, which holds no words.
         assert!(!text(last, row - 1).contains("keeper"), "{size:?}");
         let found: Vec<u16> = (0..size.1)
-            .filter(|&r| text(last, r).contains("keeper 420 t/s"))
+            .filter(|&r| text(last, r).contains("keeper 420 t/min"))
             .collect();
         assert_eq!(found, [row], "{size:?}");
     }
@@ -140,13 +140,13 @@ fn a_selected_berthed_ship_and_the_lighthouse_keep_their_markers_with_the_keeper
     let last = frames.last().unwrap();
     let ship = c.marker().expect("a marker round p2");
     assert_eq!(corners_shown(last, ship, T0), 4);
-    assert_eq!(cells(last, 62, 22, 14), "keeper 420 t/s");
+    assert_eq!(cells(last, 60, 22, 16), "keeper 420 t/min");
     c.select_lighthouse(true);
     let lit = c.compose(&input(&v, None), 136, 40);
     let light = c.marker().expect("a marker round the lighthouse");
     assert_ne!(light, ship);
     assert_eq!(corners_shown(&lit, light, T0), 4);
-    assert_eq!(cells(&lit, 62, 22, 14), "keeper 420 t/s");
+    assert_eq!(cells(&lit, 60, 22, 16), "keeper 420 t/min");
 }
 
 /// With the keeper running and the lighthouse selected, the whole window shows all four of its
@@ -155,7 +155,7 @@ fn a_selected_berthed_ship_and_the_lighthouse_keep_their_markers_with_the_keeper
 #[test]
 fn the_lighthouse_brackets_and_the_keepers_label_both_show_whole() {
     let v = harbour();
-    for (size, (col, row)) in [((136, 40), (62, 22)), ((272, 80), (130, 41))] {
+    for (size, (col, row)) in [((136, 40), (60, 22)), ((272, 80), (128, 41))] {
         let (mut c, _) = sail_in(&v, None, size);
         c.select_lighthouse(true);
         for step in 0..marker::CYCLE_FRAMES {
@@ -167,7 +167,7 @@ fn the_lighthouse_brackets_and_the_keepers_label_both_show_whole() {
             let f = c.compose(&at, size.0, size.1);
             let light = c.marker().expect("a marker round the lighthouse");
             assert_eq!(corners_shown(&f, light, t_ms), 4, "{size:?} at {t_ms}");
-            assert_eq!(cells(&f, col, row, 14), "keeper 420 t/s", "{size:?}");
+            assert_eq!(cells(&f, col, row, 16), "keeper 420 t/min", "{size:?}");
             let o = light.outer_in(marker::phase(t_ms));
             assert!(4 * i32::from(row) > o.y1, "{size:?}: {o:?}");
         }
@@ -206,17 +206,17 @@ fn label_starts(size: (u16, u16)) -> impl Fn(Session) -> (u16, u16) {
 /// would slide about the island.
 #[test]
 fn a_figure_changing_width_leaves_the_keepers_label_on_its_first_cell() {
-    let working = |tokens_per_sec, subagents| Session {
-        tokens_per_sec,
+    let working = |tokens_per_min, subagents| Session {
+        tokens_per_min,
         subagents,
         ..session("k", "keeper", Activity::Working)
     };
-    for (size, start) in [((136, 40), (62, 22)), ((272, 80), (130, 41))] {
+    for (size, start) in [((136, 40), (60, 22)), ((272, 80), (128, 41))] {
         let label_start = label_starts(size);
-        for rate in [0, 7, 42, 137, 4_200] {
+        for rate in [0, 7, 42, 137, 999, 1_000, 4_200, 10_000, 999_999] {
             for agents in [0, 1, 2, 12] {
                 let got = label_start(working(rate, agents));
-                assert_eq!(got, start, "{size:?}: {rate} t/s, {agents} agents");
+                assert_eq!(got, start, "{size:?}: {rate} t/min, {agents} agents");
             }
         }
         // The age of a wait grows a digit, shrinks to a new unit and gains agents.
@@ -306,17 +306,17 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
         Some(marker),
         (&pic, (2, 4), (MIN_COLS, MIN_ROWS)),
     );
-    assert_eq!(named, Some((62, 21, 14)));
+    assert_eq!(named, Some((60, 21, 16)));
     let kept = marker.cells((2, 4), (MIN_COLS, MIN_ROWS));
     assert!(
         kept.iter()
-            .any(|&(col, row)| row == 21 && (62..76).contains(&col))
+            .any(|&(col, row)| row == 21 && (60..76).contains(&col))
     );
-    let words: String = (62..76)
+    let words: String = (60..76)
         .filter_map(|col| g.get(col, 21).map(|c| c.0))
         .collect();
-    assert_eq!(words, "keeper 420 t/s");
-    let off_name = |&&(col, row): &&(u16, u16)| row != 21 || !(62..76).contains(&col);
+    assert_eq!(words, "keeper 420 t/min");
+    let off_name = |&&(col, row): &&(u16, u16)| row != 21 || !(60..76).contains(&col);
     assert!(kept.iter().filter(off_name).count() > 0);
     for &(col, row) in kept.iter().filter(off_name) {
         assert_eq!(g.get(col, row).map(|c| c.0), Some(RESERVED), "{col},{row}");

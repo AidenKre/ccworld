@@ -17,7 +17,7 @@ fn session(id: &str, activity: Activity) -> Session {
         model: None,
         branch: None,
         context: None,
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
         doing: None,
@@ -339,7 +339,7 @@ fn every_placed_ship_carries_its_key_and_its_effects() {
     ship_draws(&view(calm.clone()), &mut harbour, 0);
     ship_draws(&view(calm), &mut harbour, SETTLED);
     let mut busy = session("a", Activity::Working);
-    busy.tokens_per_sec = 95;
+    busy.tokens_per_min = 5_700;
     busy.subagents = 3;
     let burning = Activity::Error {
         message: "x".into(),

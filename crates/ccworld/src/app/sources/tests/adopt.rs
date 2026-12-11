@@ -94,11 +94,11 @@ fn the_keepers_rate_and_share_of_usage_follow_its_transcript_as_it_grows() {
         let mut figures = |now| {
             fleet.update(&s.poll(now));
             let keeper = fleet.view(now).keeper.expect("a keeper");
-            (keeper.tokens_per_sec, keeper.usage_share_pct)
+            (keeper.tokens_per_min, keeper.usage_share_pct)
         };
-        assert_eq!(figures(NOW), (3, Some(25)), "adopted: {adopted}");
+        assert_eq!(figures(NOW), (100, Some(25)), "adopted: {adopted}");
         reply("mine", "second", 500);
-        assert_eq!(figures(NOW + 1000), (20, Some(66)), "adopted: {adopted}");
+        assert_eq!(figures(NOW + 1000), (600, Some(66)), "adopted: {adopted}");
     }
 }
 

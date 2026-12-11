@@ -92,7 +92,7 @@ fn a_working_session_shows_as_working_on_every_view() {
     w.is(State::Working);
     w.advance(30_000);
     w.sees(PANEL_ROW, "harbour ── working");
-    w.sees(0, "usage unknown · 1 session · 0 t/s · 0 need you");
+    w.sees(0, "usage unknown · 1 session · 0 t/min · 0 need you");
     assert_eq!(w.term.screen.notices(), []);
     assert!(
         w.term.screen.find("working").is_some(),
@@ -117,7 +117,7 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
     w.advance_to(asked + 40_000);
     w.is(State::Blocked);
     w.shows("harbour question 40s");
-    w.sees(0, "usage unknown · 1 session · 0 t/s · 1 need you");
+    w.sees(0, "usage unknown · 1 session · 0 t/min · 1 need you");
     let notices = w.term.screen.notices().to_vec();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].body, "question waiting");
@@ -136,7 +136,7 @@ fn a_question_is_shown_counted_and_notified_once_until_answered() {
         "{}",
         w.brief("question shown", &[])
     );
-    w.sees(0, "usage unknown · 1 session · 0 t/s · 0 need you");
+    w.sees(0, "usage unknown · 1 session · 0 t/min · 0 need you");
     assert_eq!(w.term.screen.notices(), notices);
 }
 
@@ -241,7 +241,7 @@ fn with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship() {
     w.is_unknown();
     w.advance_to(idle + 5_000);
     w.sees(PANEL_ROW, "harbour ── idle 0s");
-    w.sees(0, "usage unknown · 1 session · 0 t/s · 0 need you");
+    w.sees(0, "usage unknown · 1 session · 0 t/min · 0 need you");
 }
 
 /// A transcript `assistant` error line in Claude Code's key order, decoys first.
@@ -273,7 +273,7 @@ fn a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once()
     w.is(State::Limit);
     w.sees(
         0,
-        "plan limit · resets 05:00 · 1 session · 0 t/s · 0 need you",
+        "plan limit · resets 05:00 · 1 session · 0 t/min · 0 need you",
     );
     w.append_transcript(&line);
     w.advance(3_000);

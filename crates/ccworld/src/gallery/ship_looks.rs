@@ -87,7 +87,7 @@ fn session(activity: Activity) -> Session {
             used_tokens: 70,
             point_tokens: Some(100),
         }),
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
         doing: None,

@@ -126,7 +126,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Session states | more than fit: seen on screen | R35 | tests/scenarios/states.rs::more_sessions_than_fit_show_a_cap_and_count_the_hidden_ships | scenario |
 | Session states | many sessions leave memory flat | R60 | tests/soak.rs::a_thousand_sessions_leave_every_structure_sized_by_the_live_ones | scenario |
 | Session states | idle: working then 5 s idle anchors | R15 | tests/scenarios.rs::with_hooks_an_idle_file_and_no_event_for_5_s_anchors_the_ship | scenario |
-| Session states | working: sails, wake, `N t/s` label | R32, R34 | src/ui/ships/tests.rs::working_sets_sails_with_a_wake; src/ui/text/tests.rs::working_label_shows_speed | unit |
+| Session states | working: sails, wake, `N t/min` label | R32, R34 | src/ui/ships/tests.rs::working_sets_sails_with_a_wake; src/ui/text/tests.rs::working_label_shows_speed | unit |
 | Session states | working: panel lines one and two | R37 | src/ui/text/tests.rs::line_one_other_states, line_two_joins_known_parts | unit |
 | Session states | working through a story | R12, R34, R36 | tests/scenarios.rs::a_working_session_shows_as_working_on_every_view | scenario |
 | Session states | blocked on permission: label, pier, flag, panel, notice | R12, R32, R34, R37 | tests/scenarios.rs::a_permission_prompt_is_labelled_at_once_and_its_notice_hides_the_command | scenario |

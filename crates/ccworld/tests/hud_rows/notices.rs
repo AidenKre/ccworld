@@ -23,7 +23,7 @@ fn notices_sit_flush_right_cleaned_and_joined() {
     assert!(row.ends_with(&format!("{want}.")), "{row}");
     assert_eq!(grid.get(MIN_COLS - 2, 0).map(|c| c.1), Some(Tone::Alert));
     assert!(
-        row.contains("usage unknown · 0 sessions · 0 t/s · 0 need you...."),
+        row.contains("usage unknown · 0 sessions · 0 t/min · 0 need you...."),
         "{row}"
     );
 }

@@ -138,7 +138,7 @@ fn fleet_sessions_carry_their_fields() {
         let n = u32::try_from(i).unwrap_or(0);
         assert_eq!(s.pid, 1000 + n);
         assert_eq!(s.id, format!("bench-session-{i:02}"));
-        assert_eq!(s.tokens_per_sec, 40 + n);
+        assert_eq!(s.tokens_per_min, (40 + n) * 60);
         assert_eq!(s.subagents, u32::from(n % 3 == 0));
         assert_eq!(s.turn_started_ms, Some(now - 20_000));
     }
@@ -307,7 +307,7 @@ fn the_full_fleet_has_every_effect_on_at_once() {
     assert_eq!(n(|a| matches!(a, Activity::Blocked { .. })), 3);
     let crews: Vec<u32> = arrived.ships[..4].iter().map(|s| s.subagents).collect();
     assert_eq!(crews, [12, 8, 4, 2]);
-    assert!(arrived.ships[..4].iter().all(|s| s.tokens_per_sec >= 90));
+    assert!(arrived.ships[..4].iter().all(|s| s.tokens_per_min >= 5_400));
     assert!(arrived.plan_limit.is_some());
     let before = full_fleet(NOW_MS, false);
     assert_eq!(before.ships[VOYAGER].activity, Activity::Working);

@@ -13,8 +13,8 @@ const SHIPS: usize = 12;
 pub const VOYAGER: usize = 11;
 /// Subagents of the four working ships, one per ship: the catch's dories scale with them.
 const CREWS: [u32; 4] = [12, 8, 4, 2];
-/// Output speed of a working ship: from `CATCH_HEAVY`, so every catch is level 3.
-const TOKENS_PER_SEC: u32 = 120;
+/// Tokens per minute of a working ship: from `CATCH_HEAVY`, so every catch is level 3.
+const TOKENS_PER_MIN: u32 = 7_200;
 
 /// The activity of ship `i`: 4 working, 2 burning, 3 frozen, 3 blocked at the pier. Until
 /// `arrived`, the voyager is still working, so it sails to the pier when the flag turns true.
@@ -54,7 +54,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
                 model: Some("opus".to_string()),
                 branch: Some("main".to_string()),
                 context: None,
-                tokens_per_sec: if working { TOKENS_PER_SEC } else { 0 },
+                tokens_per_min: if working { TOKENS_PER_MIN } else { 0 },
                 subagents: CREWS.get(i).copied().unwrap_or(0),
                 turn_started_ms: Some(now_ms - 20_000),
                 doing: Some("editing a file".to_string()),

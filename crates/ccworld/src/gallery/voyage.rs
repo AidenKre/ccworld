@@ -125,7 +125,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
         model: Some("opus".to_string()),
         branch: Some("main".to_string()),
         context: None,
-        tokens_per_sec: 40,
+        tokens_per_min: 2_400,
         subagents: 0,
         turn_started_ms: None,
         doing: Some("the tests".to_string()),

@@ -43,13 +43,13 @@ fn sized_picture(size: (usize, usize), at: (usize, usize), over: &[(usize, &str)
 
 /// One working session called harbour, as the bar, a label and the panel say it.
 pub(super) fn harbour_working() -> Vec<(usize, &'static str)> {
-    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let top = "usage unknown · 1 session · 0 t/min · 0 need you";
     vec![(0, top), (4, "harbour"), (37, "harbour ── working")]
 }
 
 /// The bar, label and panel of one blocked session.
 fn harbour_blocked() -> Vec<(usize, &'static str)> {
-    let top = "usage unknown · 1 session · 0 t/s · 1 need you";
+    let top = "usage unknown · 1 session · 0 t/min · 1 need you";
     vec![
         (0, top),
         (4, "harbour question 3s"),
@@ -102,7 +102,7 @@ fn rules_2_to_4_read_the_picture_where_a_window_is_filled_by_it() {
 
 #[test]
 fn rule_4_reads_the_hud_of_a_picture_from_its_own_corner() {
-    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let top = "usage unknown · 1 session · 0 t/min · 0 need you";
     let overdrawn = top.replacen("unknown", "\u{2584}nknown", 1);
     let writes = [fills(150, &[(0, &overdrawn)])];
     fails(in_window((150, 40), &writes, None).1, "rule 4: the top bar");

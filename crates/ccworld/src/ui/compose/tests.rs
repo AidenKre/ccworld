@@ -41,7 +41,7 @@ fn session(id: &str, name: &str, activity: Activity) -> Session {
         model: Some("opus".into()),
         branch: None,
         context: None,
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
         doing: None,

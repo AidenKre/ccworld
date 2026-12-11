@@ -17,16 +17,18 @@ use crate::model::types::{Activity, FleetView, Session};
 use crate::world::dory::Crew;
 use crate::world::effects::{OLD_MS, ShipFx};
 
-/// Tokens per second from which the catch is steady.
-pub const CATCH_STEADY: u32 = 30;
-/// Tokens per second from which the catch is heavy.
-pub const CATCH_HEAVY: u32 = 90;
+/// Tokens per minute from which there is a catch at all: one a second.
+const CATCH_SLOW: u32 = 60;
+/// Tokens per minute from which the catch is steady: 30 a second.
+pub const CATCH_STEADY: u32 = 1_800;
+/// Tokens per minute from which the catch is heavy: 90 a second.
+pub const CATCH_HEAVY: u32 = 5_400;
 
 /// The catch for an output speed: 0 none, 1 slow, 2 steady, 3 heavy.
 #[must_use]
-pub fn catch_level(tokens_per_sec: u32) -> u8 {
-    match tokens_per_sec {
-        0 => 0,
+pub fn catch_level(tokens_per_min: u32) -> u8 {
+    match tokens_per_min {
+        t if t < CATCH_SLOW => 0,
         t if t < CATCH_STEADY => 1,
         t if t < CATCH_HEAVY => 2,
         _ => 3,
@@ -100,7 +102,7 @@ impl FxClock {
             frozen_ms: frozen(s, view)
                 .then(|| age(st.freeze, freeze_key(s), t_ms).unwrap_or(OLD_MS)),
             cold: 0,
-            catch: catch_level(s.tokens_per_sec),
+            catch: catch_level(s.tokens_per_min),
             subagents: s.subagents,
             compacted_ms: s.compaction.and_then(|c| age(st.compaction, c.at_ms, t_ms)),
             pre_lit: pre_lit(s),

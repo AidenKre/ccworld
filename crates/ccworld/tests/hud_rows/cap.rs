@@ -76,7 +76,7 @@ fn twenty_sessions_draw_twelve_and_count_eight_hidden() {
     assert_eq!((v.ships.len(), v.hidden.len(), v.total), (20, 8, 20));
     assert!(
         text(&top_bar(&v, START + 100, &utc))
-            .ends_with("20 sessions · 0 t/s · 8 need you · +8 hidden")
+            .ends_with("20 sessions · 0 t/min · 8 need you · +8 hidden")
     );
     let (most, last) = drawn(&v, None);
     assert_eq!(most, MAX_SHIPS, "never more than twelve");
@@ -170,7 +170,7 @@ fn the_cap_drops_limited_and_anchored_by_idle_time_together() {
     assert_eq!((v.ships.len(), v.hidden.len(), v.total), (13, 1, 13));
     assert!(
         text(&top_bar(&v, START + 100, &utc))
-            .ends_with("13 sessions · 0 t/s · 0 need you · +1 hidden")
+            .ends_with("13 sessions · 0 t/min · 0 need you · +1 hidden")
     );
 }
 

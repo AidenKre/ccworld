@@ -17,7 +17,7 @@ fn line_two_keeps_the_spec_order() {
         used_tokens: 41_000,
         point_tokens: Some(100_000),
     });
-    s.tokens_per_sec = 12;
+    s.tokens_per_min = 12;
     s.subagents = 2;
     s.turn_started_ms = Some(NOW_MS - 14 * 60_000);
     s.branch = Some("main".into());
@@ -26,7 +26,7 @@ fn line_two_keeps_the_spec_order() {
     let (_, two) = detail_lines(&s, &view_of(vec![]), NOW_MS, &utc);
     assert_eq!(
         text(&two),
-        "context 41% · 12 t/s · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
+        "context 41% · 12 t/min · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
     );
 }
 
@@ -35,13 +35,13 @@ fn line_two_keeps_the_spec_order() {
 fn only_a_working_session_states_a_rate_of_zero() {
     let two = |activity: Activity, rate: u32| {
         let mut s = session("a", activity);
-        s.tokens_per_sec = rate;
+        s.tokens_per_min = rate;
         text(&detail_lines(&s, &view_of(vec![]), NOW_MS, &utc).1)
     };
-    assert_eq!(two(Activity::Working, 0), "0 t/s");
-    assert_eq!(two(Activity::Working, 7), "7 t/s");
+    assert_eq!(two(Activity::Working, 0), "0 t/min");
+    assert_eq!(two(Activity::Working, 7), "7 t/min");
     assert_eq!(two(Activity::Anchored { since_ms: 0 }, 0), "");
-    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 7), "7 t/s");
+    assert_eq!(two(Activity::Anchored { since_ms: 0 }, 7), "7 t/min");
 }
 
 /// R37: line one for each state, with the exact spec wording.
