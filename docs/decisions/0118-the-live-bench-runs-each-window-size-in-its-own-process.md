@@ -1,4 +1,4 @@
-# 0116. The live bench runs each window size in its own process
+# 0118. The live bench runs each window size in its own process
 
 Date: 2026-12-11
 Status: accepted

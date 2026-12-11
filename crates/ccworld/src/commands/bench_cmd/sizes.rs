@@ -1,5 +1,5 @@
 //! The live bench at every window size: each size but the usual one is run by a process of its
-//! own, so that memory one size held is not counted against another (docs/decisions/0116), and
+//! own, so that memory one size held is not counted against another (docs/decisions/0118), and
 //! a line for each size says what it measured, or that it was not measured.
 //!
 //! Must not know: how a live run measures, or what a budget's number is.
