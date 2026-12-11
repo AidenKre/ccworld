@@ -234,10 +234,13 @@ impl Fleet<'_> {
             let name = &core[..core.len().min(1)];
             let clear = (self.boxes, 0, false, false);
             let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0, false, false);
-            // Only a narrow box needs these: every row above or below it can run into a ship,
-            // and so can all the room on one side of it.
+            // The label of a narrow box needs these: every row above or below it can run into a
+            // ship, and so can all the room on one side of it.
             let narrow = self.narrow == Some(i);
-            let aside = if narrow { slid } else { clear };
+            // A tower, a box much narrower than this hull, stands in the way of any label that
+            // starts beside it: such a label slides past it before it gives up what it says.
+            let tower = self.boxes.iter().any(|t| (t.x1 - t.x0) * 2 < b.x1 - b.x0);
+            let aside = if narrow || tower { slid } else { clear };
             let across = (self.boxes, 0, narrow, false);
             // Before a label covers a ship it tries the other side of its own hull, anywhere
             // along it.
@@ -300,6 +303,9 @@ impl Fleet<'_> {
 /// Everything from a label's first `Dim` segment on is an extra: it is shown only while no label
 /// shows less of what comes before it, or covers a ship, where it would not with no extras at
 /// all, and is left off first when its own label has no room.
+///
+/// A box less than half as wide as a label's own hull, such as the lighthouse's, is a tower: the
+/// label of a ship beside one slides along its hull to clear it before it gives up what it says.
 ///
 /// The label of a ship under way (`sailing`) slides and covers as an urgent one does: it passes
 /// hulls it cannot keep off, and only for the length of its voyage.

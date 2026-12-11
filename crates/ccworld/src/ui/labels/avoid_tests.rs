@@ -254,3 +254,29 @@ fn a_box_with_no_label_is_kept_clear_of_and_labelled_by_nothing() {
     assert_eq!(text_at(&g, 21, 22, 3), "one");
     assert_eq!(g.cells().len(), 3);
 }
+
+#[test]
+fn a_label_slides_past_a_tower_beside_its_hull_and_over_a_box_half_as_wide_it_does_not() {
+    // The tower stands on the first cells of the label's usual spot and across every row it
+    // could take: rows 17 to 27.
+    let tower = |x1| LabelBox {
+        x0: 42,
+        top: 70,
+        x1,
+        waterline: 110,
+        above: false,
+    };
+    let boxes = |x1| [below(40, 80), tower(x1)];
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let at = place_labels(&mut g, &boxes(47), &[seg("one")], (2, 4), None);
+    assert_eq!(
+        at,
+        [Some((24, 21))],
+        "the first spot to its right that is clear"
+    );
+    assert_eq!(text_at(&g, 24, 21, 3), "one");
+    // A box half as wide as the hull, 10 of 20 pixels, is no tower: the label covers it.
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let at = place_labels(&mut g, &boxes(52), &[seg("one")], (2, 4), None);
+    assert_eq!(at, [Some((21, 21))]);
+}
