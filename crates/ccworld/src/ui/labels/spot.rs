@@ -124,10 +124,10 @@ pub(super) fn free_spot(
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let room = Room::of(grid);
     let (col, base) = anchor(b, len, cell, room);
-    let rows: Vec<i32> = if flip {
-        flip_row(b, cell, room).into_iter().collect()
+    let rows = if flip {
+        [flip_row(b, cell, room), None, None, None, None, None, None]
     } else {
-        [0, 1, -1, 2, -2, 3, -3].map(|d| base + d).to_vec()
+        [0, 1, -1, 2, -2, 3, -3].map(|d| Some(base + d))
     };
     let col = if west {
         to_u16(b.x0 / cell.0 - i32::from(len))
@@ -141,6 +141,7 @@ pub(super) fn free_spot(
             .map(move |d| to_u16((i32::from(col) + d).min(max_col)))
     };
     rows.into_iter()
+        .flatten()
         .filter(|r| (FIRST_ROW..=room.last_row).contains(r))
         .map(to_u16)
         .flat_map(|r| cols().map(move |c| (c, r)))
