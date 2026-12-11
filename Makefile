@@ -58,9 +58,11 @@ lint:
 docs:
 	RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items --all-features --locked --quiet
 
-# The plain test run, for platforms where only the tests are checked.
+# The plain test run, for platforms where only the tests are checked. nextest runs every test
+# binary's tests in one pool, and runs no doctests, so cargo test runs those.
 test:
-	$(HERMETIC) cargo test --all-features --locked
+	$(HERMETIC) cargo nextest run --all-features --locked
+	$(HERMETIC) cargo test --doc --all-features --locked
 
 # The unit tests of the changed modules and every integration test; see scripts/test-changed.mjs.
 test-changed:
