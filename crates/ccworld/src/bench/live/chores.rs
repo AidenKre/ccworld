@@ -1,5 +1,7 @@
 //! What the live bench itself does while the app runs: once a second it reads the process
-//! and, for a busy run, writes more of the sessions.
+//! and, for a busy run, writes more of the sessions. The CPU of this work is counted with the
+//! app's: the standard library cannot tell the two apart, and a guess could report less than
+//! the app used.
 //!
 //! Must not know: the app, or what is made of the readings.
 
@@ -7,7 +9,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use super::state::Busy;
-use crate::bench::gauge::Gauge;
+use crate::bench::gauge::{Gauge, Used};
 use crate::clock::now_ms;
 
 /// The bench's own work, done between two ticks so that it overlaps neither: once a second it
@@ -18,13 +20,11 @@ pub(super) struct Chores {
     /// Seconds worked.
     second: u64,
     /// Reads the process.
-    pub(super) gauge: Gauge,
+    gauge: Gauge,
     /// Keeps the sessions working.
     busy: Option<Busy>,
-    /// Microseconds the writing took, which are not the app's.
-    pub(super) writing_us: u64,
     /// The first write that failed.
-    pub(super) failed: Option<io::Error>,
+    failed: Option<io::Error>,
 }
 
 impl Chores {
@@ -35,26 +35,36 @@ impl Chores {
             second: 0,
             gauge,
             busy,
-            writing_us: 0,
             failed: None,
         }
     }
 
-    /// Does the work of a second, if one is due at `now`.
+    /// Does the work of a second, if one is due at `now`; until the first is, reads the
+    /// footprint, which is when the app reads the most.
     pub(super) fn work(&mut self, now: Instant) {
         if now < self.due {
+            if self.second == 0 {
+                self.gauge.sample_start();
+            }
             return;
         }
         self.due += Duration::from_secs(1);
         self.second += 1;
-        if let Some(busy) = &mut self.busy {
-            let from = Instant::now();
-            if let Err(e) = busy.write(now_ms()) {
-                self.failed.get_or_insert(e);
-            }
-            self.writing_us += micros(from.elapsed());
+        if let Some(busy) = &mut self.busy
+            && let Err(e) = busy.write(now_ms())
+        {
+            self.failed.get_or_insert(e);
         }
         self.gauge.sample(self.second);
+    }
+
+    /// What the run of `wall_us` used, with `children_us` of CPU time of processes it
+    /// started, or the first write that failed.
+    pub(super) fn finish(self, wall_us: u64, children_us: u64) -> io::Result<Used> {
+        match self.failed {
+            Some(e) => Err(e),
+            None => Ok(self.gauge.finish(wall_us, children_us)),
+        }
     }
 }
 

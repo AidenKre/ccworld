@@ -76,11 +76,10 @@ fn parse_status(status: &str) -> Option<u64> {
 }
 
 /// The share of one core used between two readings of CPU time `wall_us` apart, in
-/// hundredths of a percent, rounded up. `not_ours_us` of the time is left out.
-fn share_x100(before_us: u64, after_us: u64, not_ours_us: u64, wall_us: u64) -> u64 {
-    let used = after_us
-        .saturating_sub(before_us)
-        .saturating_sub(not_ours_us);
+/// hundredths of a percent, rounded up. `children_us`, used by processes it started, which
+/// its own CPU time leaves out, is added.
+fn share_x100(before_us: u64, after_us: u64, children_us: u64, wall_us: u64) -> u64 {
+    let used = after_us.saturating_sub(before_us) + children_us;
     (used * 10_000).div_ceil(wall_us.max(1))
 }
 
@@ -137,6 +136,8 @@ pub struct Gauge {
     rss_max: Option<u64>,
     /// Footprint samples.
     samples: Vec<u64>,
+    /// Largest footprint read at the start of the run.
+    start: Option<u64>,
 }
 
 impl Gauge {
@@ -149,7 +150,17 @@ impl Gauge {
             cpu_from: first.map(|r| r.cpu_us),
             rss_max: first.map(|r| r.rss),
             samples: Vec::new(),
+            start: None,
         }
+    }
+
+    /// Reads the footprint at the start of the run, as often as wanted: the largest of these
+    /// readings counts as one sample, so a peak while starting is not missed and the many
+    /// readings do not outweigh the rest of the run.
+    pub fn sample_start(&mut self) {
+        self.start = self
+            .start
+            .max(self.footprint.as_ref().and_then(Footprint::read));
     }
 
     /// Takes the sample of second `second` of the run: the footprint every time, resident
@@ -164,16 +175,17 @@ impl Gauge {
         }
     }
 
-    /// Takes the last sample and says what the run of `wall_us` used, leaving `not_ours_us`
-    /// of CPU time out.
-    pub fn finish(mut self, wall_us: u64, not_ours_us: u64) -> Used {
+    /// Takes the last sample and says what the run of `wall_us` used, counting `children_us`
+    /// of CPU time of processes it started.
+    pub fn finish(mut self, wall_us: u64, children_us: u64) -> Used {
         let end = self.reader.as_ref().and_then(Reader::read);
         self.samples
             .extend(self.footprint.as_ref().and_then(Footprint::read));
+        self.samples.extend(self.start);
         let cpu = self
             .cpu_from
             .zip(end)
-            .map(|(from, end)| share_x100(from, end.cpu_us, not_ours_us, wall_us));
+            .map(|(from, end)| share_x100(from, end.cpu_us, children_us, wall_us));
         Used {
             cpu_x100: cpu,
             rss_end: end.map(|r| r.rss),

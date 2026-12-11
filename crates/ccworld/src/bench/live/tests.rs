@@ -347,3 +347,76 @@ fn the_figures_of_a_run_judge_memory_and_cpu_only_when_they_were_read() {
     assert!(text.contains("resident memory: end 7 B · largest 9 B\n"));
     assert!(text.ends_with("p99 21000000 B · 61 samples\n"), "{text}");
 }
+
+/// Writes the `/proc` files of a process that used `ticks` of CPU and holds `kb`.
+fn write_proc(root: &Path, ticks: u64, kb: u64) {
+    fs::create_dir_all(root.join("self")).unwrap();
+    let stat = format!("1 (x) R 0 0 0 0 0 0 0 0 0 0 {ticks} 0 0 0\n");
+    fs::write(root.join("self/stat"), stat).unwrap();
+    let status = format!("VmRSS: {kb} kB\nRssAnon: {kb} kB\nVmSwap: 0 kB\n");
+    fs::write(root.join("self/status"), status).unwrap();
+}
+
+#[test]
+fn the_time_of_the_busy_writes_is_never_taken_off_the_cpu_used() {
+    let dir = TempDir::new("live-writes");
+    let root = dir.path();
+    let spec = LiveSpec {
+        sessions: 20,
+        transcript_bytes: 1024,
+        busy: true,
+        ..LiveSpec::default()
+    };
+    build_state(root, &spec, 5_000).unwrap();
+    write_proc(root, 10, 1_000);
+    let gauge = Gauge::start(Some(Reader::proc(root)), None);
+    let mut chores = Chores::new(gauge, Some(Busy::new(root, &spec)));
+    chores.work(Instant::now() + Duration::from_secs(2));
+    write_proc(root, 11, 1_000);
+    // One tick of 10 ms in 10 ms is a whole core, however long the writes took.
+    let used = chores.finish(10_000, 0).unwrap();
+    assert_eq!(used.cpu_x100, Some(10_000));
+}
+
+#[test]
+fn the_largest_footprint_of_the_first_second_is_one_of_the_samples() {
+    let dir = TempDir::new("live-startup");
+    let root = dir.path();
+    write_proc(root, 0, 1_000);
+    let footprint = Footprint::Status(root.join("self/status"));
+    let mut chores = Chores::new(Gauge::start(None, Some(footprint)), None);
+    for kb in [2_000, 9_000, 3_000] {
+        write_proc(root, 0, kb);
+        chores.work(Instant::now());
+    }
+    write_proc(root, 0, 1_000);
+    let held = chores.finish(1_000, 0).unwrap().footprint.unwrap();
+    assert_eq!((held.samples, held.p99), (2, 9_000 * 1024));
+}
+
+#[test]
+fn the_cpu_of_the_liveness_probes_children_is_counted() {
+    let spec = LiveSpec {
+        secs: 1,
+        sessions: 1,
+        transcript_bytes: 1024,
+        busy: false,
+    };
+    // The process's own CPU time never moves, so any share is the children's.
+    let share = |proc_exists| {
+        let dir = TempDir::new("live-children");
+        let proc_root = dir.path().join("proc");
+        write_proc(&proc_root, 0, 1_000);
+        let host = Host {
+            reader: Some(Reader::proc(&proc_root)),
+            proc_exists,
+            ps: Some(PathBuf::from("/usr/bin/true")),
+            ..Host::default()
+        };
+        let report = run_live(dir.path(), &spec, host, None, &mut Vec::new()).unwrap();
+        report.used.cpu_x100.unwrap()
+    };
+    assert!(share(false) > 0);
+    // With `/proc` the probe starts no process.
+    assert_eq!(share(true), 0);
+}

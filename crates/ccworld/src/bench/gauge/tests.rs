@@ -10,8 +10,8 @@ fn cpu_share_is_the_time_used_over_the_time_passed_rounded_up() {
     // 600 ms of CPU in 60 s is 1% of a core.
     assert_eq!(share_x100(1_000_000, 1_600_000, 0, 60_000_000), 100);
     assert_eq!(share_x100(0, 600_001, 0, 60_000_000), 101);
-    // What the bench's own writer took is left out.
-    assert_eq!(share_x100(0, 900_000, 300_000, 60_000_000), 100);
+    // What the children took is added.
+    assert_eq!(share_x100(0, 600_000, 300_000, 60_000_000), 150);
     assert_eq!(share_x100(5, 0, 0, 1_000), 0);
     assert_eq!(share_x100(0, 0, 0, 0), 0);
 }
@@ -76,9 +76,9 @@ fn a_gauge_tells_cpu_resident_memory_and_footprint_of_a_run() {
     write_proc(root, 20, 3_000);
     gauge.sample(1);
     write_proc(root, 60, 2_000);
-    // Half a second of CPU in ten, of which 100 ms were not the process's.
+    // Half a second of CPU in ten, and 100 ms more of its children's.
     let used = gauge.finish(10_000_000, 100_000);
-    assert_eq!(used.cpu_x100, Some(400));
+    assert_eq!(used.cpu_x100, Some(600));
     assert_eq!(used.rss_end, Some(2_000 * 1024));
     assert_eq!(used.rss_max, Some(3_000 * 1024));
     let held = used.footprint.unwrap();

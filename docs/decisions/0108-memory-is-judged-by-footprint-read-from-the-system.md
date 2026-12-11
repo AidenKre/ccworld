@@ -20,3 +20,9 @@ reading, and a crate that calls `proc_pid_rusage` would be a new dependency.
 ## Consequences
 The macOS and Linux figures are close in meaning but are not one measure. The tool is started
 between two ticks, which adds a little to the CPU share the bench reports.
+
+The CPU share and the footprint err upwards. The writes of a busy run are counted as the
+app's, since the standard library has no per-thread CPU time. Where the liveness probe starts
+`ps`, the whole time of each call is added, since macOS gives no CPU time of a child without
+`libc`. In the first second the footprint is read at every wait and the largest reading is one
+sample.
