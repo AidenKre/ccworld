@@ -4,6 +4,7 @@ use ccworld_term::Caps;
 
 use super::super::tests::{settled, settled_for};
 use super::*;
+use crate::bench::budget::{BYTES_PER_FRAME, CHANGED_CELLS};
 
 #[test]
 fn the_sizes_rise_and_start_at_the_smallest_window() {
@@ -104,11 +105,11 @@ fn every_size_stays_under_the_byte_and_changed_cell_budgets_and_holds_its_pin() 
         let share = mean(&changed) * 1000 / cells;
         let mean_bytes = mean(&bytes);
         assert!(
-            mean_bytes < 100_000,
+            BYTES_PER_FRAME.holds(mean_bytes),
             "{cols}x{rows}: {mean_bytes} bytes a frame"
         );
         assert!(
-            share <= 100,
+            CHANGED_CELLS.holds(share * 10),
             "{cols}x{rows}: {share} per mille of the cells"
         );
         if let Some((_, pin)) = PINS.iter().find(|(size, _)| *size == (cols, rows)) {
@@ -133,7 +134,13 @@ fn a_window_past_the_benched_sizes_keeps_the_byte_budget_too() {
     let caps = Caps { text_scale: true };
     let (changed, bytes, cells) = settled_for(&view, (680, 200), caps, LARGE_COUNTED, None);
     let (mean_bytes, share) = (mean(&bytes), mean(&changed) * 1000 / cells);
-    assert!(mean_bytes < 100_000, "{mean_bytes} bytes a frame");
+    assert!(
+        BYTES_PER_FRAME.holds(mean_bytes),
+        "{mean_bytes} bytes a frame"
+    );
     assert!(mean_bytes > 60_000, "{mean_bytes} bytes a frame");
-    assert!(share <= 100, "{share} per mille of the cells");
+    assert!(
+        CHANGED_CELLS.holds(share * 10),
+        "{share} per mille of the cells"
+    );
 }

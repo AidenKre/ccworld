@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::budget::CHANGED_CELLS;
 use super::full::{VOYAGER, full_fleet};
 use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
@@ -364,7 +365,10 @@ fn twelve_ships_frozen_in_crystal_hold_the_byte_and_cell_budgets() {
         let mean = run.1.iter().sum::<u64>() / run.1.len() as u64;
         assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
         let share = mean_share_permille(&run);
-        assert!(share <= 100, "{cols}x{rows}: {share} per mille change");
+        assert!(
+            CHANGED_CELLS.holds(share * 10),
+            "{cols}x{rows}: {share} per mille"
+        );
     }
 }
 
@@ -374,7 +378,7 @@ fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
     assert_eq!(run.0.len(), COUNTED_FRAMES as usize);
     let share = mean_share_permille(&run);
     assert!(
-        share <= 100,
+        CHANGED_CELLS.holds(share * 10),
         "{share} per mille of the cells change per tick"
     );
     assert!(
@@ -388,7 +392,7 @@ fn coarse_ambient_changed_cells_are_pinned() {
     let run = settled(136, 40, Caps { text_scale: false });
     let share = mean_share_permille(&run);
     assert!(
-        share <= 100,
+        CHANGED_CELLS.holds(share * 10),
         "{share} per mille of the cells change per tick"
     );
     assert!(

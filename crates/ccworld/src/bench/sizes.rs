@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
+use super::figure::{self, Figure, Unit};
 use super::{Profile, STARTUP_FRAMES, Stats, measure_at, stats, time_us};
 use crate::sys;
 use crate::world::geo::View;
@@ -39,7 +40,31 @@ pub struct SizeReport {
 impl SizeReport {
     /// The mean share of the window's cells written per frame, in tenths of a percent.
     pub fn share_permille(&self) -> u64 {
-        self.changed_cells.mean * 1000 / (u64::from(self.cols) * u64::from(self.rows))
+        self.changed_cells.mean * 1000 / self.window()
+    }
+
+    /// The window's cells.
+    fn window(&self) -> u64 {
+        u64::from(self.cols) * u64::from(self.rows)
+    }
+
+    /// A figure for every number of the report's line.
+    pub fn figures(&self) -> Vec<Figure> {
+        let scenario = format!("size {}x{}", self.cols, self.rows);
+        let mut figures = figure::steady(
+            &scenario,
+            self.window(),
+            self.frame_us,
+            self.changed_cells,
+            self.bytes,
+        );
+        for (key, value, unit) in [
+            ("scene_us", self.scene_us, Unit::Us),
+            ("rss_kb", self.rss_kb, Unit::Kb),
+        ] {
+            figures.push(Figure::recorded(key, &scenario, value, unit));
+        }
+        figures
     }
 }
 

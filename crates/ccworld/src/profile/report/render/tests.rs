@@ -53,7 +53,7 @@ fn the_text_gives_the_runs_the_time_and_each_figure_with_its_verdict() {
         "ccworld profile report: 3 runs, 1 skipped for having no samples, 1h 02m 05s covered"
     );
     assert_eq!(got[2], "figure measured without profiler budget verdict");
-    assert_eq!(got[3], "CPU mean 1.50% 1.25% <= 2.00% met");
+    assert_eq!(got[3], "CPU mean 1.50% 1.25% < 2.00% met");
     assert_eq!(got[4], "CPU p95 of windows 3.00% 2.80% - -");
     assert_eq!(
         got[6],
@@ -61,9 +61,9 @@ fn the_text_gives_the_runs_the_time_and_each_figure_with_its_verdict() {
     );
     assert_eq!(got[7], "RSS mean 26.50 MB 26.40 MB - -");
     assert_eq!(got[8], "RSS peak 31.25 MB 31.15 MB - -");
-    assert_eq!(got[10], "Frame time mean 600 us - <= 3000 us met");
+    assert_eq!(got[10], "Frame time mean 600 us - < 3000 us met");
     assert_eq!(got[11], "Frame time p99 12000 us - <= 10000 us over");
-    assert_eq!(got[12], "Bytes per frame 39000 B - <= 100000 B met");
+    assert_eq!(got[12], "Bytes per frame 39000 B - < 100000 B met");
     assert_eq!(got[13], "Bytes per second 120000 B/s - - -");
     assert!(text.contains("are estimates"), "{text}");
     assert!(text.contains("decision 0053"), "{text}");

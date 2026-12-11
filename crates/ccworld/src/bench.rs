@@ -13,10 +13,13 @@ use std::time::Instant;
 use ccworld_term::diff::diff;
 use ccworld_term::{Caps, Frame};
 
+use crate::bench::figure::{Figure, Unit};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 
+pub mod budget;
+pub mod figure;
 pub mod live;
 pub mod sizes;
 
@@ -58,7 +61,7 @@ pub struct Stats {
 }
 
 /// Everything one benchmark run measured.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BenchReport {
     /// Frames painted.
     pub frames: u32,
@@ -78,6 +81,8 @@ pub struct BenchReport {
     pub startup_cells: Stats,
     /// Bytes written per start-up frame; not in `bytes`.
     pub startup_bytes: Stats,
+    /// A figure for every number the report prints.
+    pub figures: Vec<Figure>,
 }
 
 /// Mean and nearest-rank percentiles of `samples` (sorted in place); zeros when empty.
@@ -270,7 +275,7 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
     let json_big_us = time_us(|| drop(ccworld_json::parse(&big)));
     let small = small_json_lines();
     let json_small_us = time_us(|| small.iter().for_each(|l| drop(ccworld_json::parse(l))));
-    let report = BenchReport {
+    let mut report = BenchReport {
         frames,
         frame_us: series(samples, |s| s.0),
         changed_cells: series(samples, |s| s.1),
@@ -280,6 +285,7 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         startup_frame_us: series(startup, |s| s.0),
         startup_cells: series(startup, |s| s.1),
         startup_bytes: series(startup, |s| s.2),
+        figures: Vec::new(),
     };
     writeln!(
         out,
@@ -305,13 +311,59 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
         report.startup_bytes.mean,
         report.startup_bytes.max,
     )?;
-    write_full(frames, out)?;
-    sizes::write_sizes(&sizes::measure_sizes(frames), out)?;
+    report.figures = basic_figures(&report);
+    report.figures.extend(write_full(frames, out)?);
+    let sizes = sizes::measure_sizes(frames);
+    sizes::write_sizes(&sizes, out)?;
+    report
+        .figures
+        .extend(sizes.iter().flat_map(sizes::SizeReport::figures));
     Ok(report)
 }
 
+/// The frames and JSON timings as a bench section.
+fn frame_section(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
+    run_bench(frames, out).map(|report| report.figures)
+}
+
+/// How many frames a line counts, as a figure.
+fn frame_count(scenario: &str, frames: u32) -> Figure {
+    Figure::recorded("frames", scenario, u64::from(frames), Unit::Count)
+}
+
+/// The figures of the basic fleet's two lines.
+fn basic_figures(r: &BenchReport) -> Vec<Figure> {
+    let (steady, startup) = ("basic 272x80", "basic 272x80 start-up");
+    let mut figures = vec![frame_count(steady, r.frames)];
+    figures.extend(figure::steady(
+        steady,
+        u64::from(COLS) * u64::from(ROWS),
+        r.frame_us,
+        r.changed_cells,
+        r.bytes,
+    ));
+    figures.push(Figure::judged(
+        &budget::JSON_LINE,
+        "json 4MiB",
+        r.json_big_us,
+    ));
+    figures.push(Figure::judged(
+        &budget::JSON_LINES,
+        "json 10k lines",
+        r.json_small_us,
+    ));
+    figures.push(frame_count(startup, STARTUP_FRAMES));
+    figures.extend(figure::startup(
+        startup,
+        r.startup_frame_us,
+        r.startup_cells,
+        r.startup_bytes,
+    ));
+    figures
+}
+
 /// Writes the two frame lines of the `full` profile, each starting with `full`.
-fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<()> {
+fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<Vec<Figure>> {
     let all = measure_profile(STARTUP_FRAMES + frames, Profile::Full);
     let (startup, samples) = all.split_at(STARTUP_FRAMES as usize);
     let series = |of: &[Sample], pick: fn(&Sample) -> u64| {
@@ -327,6 +379,9 @@ fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<()> {
         "full · frames {frames} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{}",
         us.mean, us.p99, cells.mean, cells.p95, bytes.mean, bytes.p95, bytes.max,
     )?;
+    let mut figures = vec![frame_count("full 272x80", frames)];
+    let window = u64::from(COLS) * u64::from(ROWS);
+    figures.extend(figure::steady("full 272x80", window, us, cells, bytes));
     let (us, cells, bytes) = (
         series(startup, |s| s.0),
         series(startup, |s| s.1),
@@ -336,5 +391,8 @@ fn write_full(frames: u32, out: &mut dyn Write) -> io::Result<()> {
         out,
         "full · start-up frames {STARTUP_FRAMES} · frame µs {}/{} · changed cells {}/{} · bytes {}/{}",
         us.mean, us.max, cells.mean, cells.max, bytes.mean, bytes.max,
-    )
+    )?;
+    figures.push(frame_count("full 272x80 start-up", STARTUP_FRAMES));
+    figures.extend(figure::startup("full 272x80 start-up", us, cells, bytes));
+    Ok(figures)
 }

@@ -124,7 +124,8 @@ pub fn text(report: &Report) -> String {
             show(row.unit, row.measured),
             show(row.unit, row.without),
             row.budget.map_or("-".to_string(), |b| {
-                format!("<= {}", show(row.unit, Some(b)))
+                let sign = if b.at_limit { "<=" } else { "<" };
+                format!("{sign} {}", show(row.unit, Some(b.limit)))
             }),
             row.verdict().word().to_string(),
         ]);
@@ -178,7 +179,7 @@ fn row_json(row: &Row) -> String {
         ("unit", string(row.unit.word())),
         ("measured", number(row.measured)),
         ("without_profiler", number(row.without)),
-        ("budget", number(row.budget)),
+        ("budget", number(row.budget.map(|b| b.limit))),
         ("verdict", string(row.verdict().word())),
     ])
 }
