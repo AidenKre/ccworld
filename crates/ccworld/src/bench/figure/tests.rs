@@ -262,8 +262,8 @@ fn the_json_holds_every_figure_with_its_verdict() {
             r#""limit":"at most 10.00%","verdict":"over"},"#,
             r#"{"key":"frames","scenario":"c","value":7,"unit":"count","#,
             r#""limit":null,"verdict":"recorded"}],"#,
-            r#""not_measured":["frame_p99","bytes_per_frame","cpu_mean","first_frame","#,
-            r#""hook","json_line","json_lines"]}"#,
+            r#""not_measured":["frame_p99","changed_cells_snow","bytes_per_frame","cpu_mean","#,
+            r#""first_frame","hook","json_line","json_lines"]}"#,
             "\n",
         )
     );
