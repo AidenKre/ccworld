@@ -227,4 +227,5 @@ fn a_saved_history_gives_no_shares_until_this_run_has_caught_up() {
     assert_eq!(share_after(Progress::Ready, 700, 300), Some(70));
     // A transcript that appears later is read without the shares going back.
     assert_eq!(share_after(reading, 600, 400), Some(60));
+    assert_eq!(share_after(Progress::Ready, 200, 800), Some(20));
 }
