@@ -434,8 +434,8 @@ fn a_ship_removed_mid_voyage_stays_underway_while_its_ghost_waits_for_a_route() 
 
 #[test]
 fn one_ship_sails_off_and_one_sails_in_in_the_same_tick() {
-    let mut m = settled(&fleet(&ANCHORAGE));
-    let mut swapped = fleet(&ANCHORAGE);
+    let mut m = settled(&fleet(&FISHING));
+    let mut swapped = fleet(&FISHING);
     swapped[0] = at(12, ANCHORAGE[0]);
     let ghosts = m.advance(&mut swapped, T0 + 200);
     assert_eq!(ghosts.len(), 1);
@@ -472,8 +472,8 @@ fn a_ghost_whose_key_returns_sails_on_from_where_it_is() {
 #[test]
 fn at_most_twelve_ghosts_sail_off_and_the_oldest_goes_first() {
     assert_eq!(MAX_GHOSTS, 12);
-    let mut thirteen = fleet(&ANCHORAGE);
-    thirteen.push(at(12, FISHING[11]));
+    let mut thirteen = fleet(&FISHING);
+    thirteen.push(at(12, ANCHORAGE[0]));
     let mut m = settled(&thirteen);
     let first = m.advance(&mut [thirteen[0].clone()], T0 + 200);
     assert_eq!((first.len(), m.ghosts()), (12, 12));

@@ -15,11 +15,10 @@ const SIZE: (u16, u16) = (136, 40);
 const CELL: (u16, u16) = (6, 8);
 /// The wall clock of the fleet, in milliseconds since the epoch.
 const NOW_MS: u64 = 1_700_000_000_000;
-/// Milliseconds between frames: three times the main loop's, so the story plays at three
-/// times its speed and stays short.
-const FRAME_MS: u64 = 600;
+/// Milliseconds between frames: the main loop's tick.
+const FRAME_MS: u64 = 200;
 /// Frames each stage is shown for: six seconds, longer than the longest voyage to a berth.
-const HOLD: u64 = 10;
+const HOLD: u64 = 30;
 /// Ships that stop, done: one more than the gray dock's six berths.
 const DONE: usize = 7;
 /// The stage at which each ship stops, two at a time: the seven done ships, then the five
@@ -64,8 +63,8 @@ pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "dock-berths",
         title: "Ships filling the two docks",
-        what_it_shows: "Twelve ships at sea stop two at a time in the smallest window, at three \
-            times the real speed. Seven finish: the first six tie up at the gray dock, island side 1 to 3 from the shore end \
+        what_it_shows: "Twelve ships at sea stop two at a time in the smallest window. Seven \
+            finish: the first six tie up at the gray dock, island side 1 to 3 from the shore end \
             and then the outer side 4 to 6, and the seventh waits offshore. Five are blocked: \
             four tie up at the wooden docks (west top, east top, west bottom, east bottom) and \
             the fifth waits. Then a done ship and a blocked one go back to work, and the ship \

@@ -293,12 +293,13 @@ fn o_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_was_sel
     press(&mut app, &mut term, &[Key::Char('l')]);
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("b"));
-    // `a` is the ship in the row below `b`: the first `j` only goes back to `b`.
+    // `b` is in the south row: the first `j` only goes back to `b`, the next goes round to
+    // `c`, the ship of the north row nearest `b`'s column.
     press(&mut app, &mut term, &[Key::Char('L'), Key::Char('j')]);
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("b"));
     press(&mut app, &mut term, &[Key::Char('j')]);
-    assert_eq!(app.selection.get(), Some("a"));
+    assert_eq!(app.selection.get(), Some("c"));
     assert_eq!(asked.borrow().calls.len(), 0);
 }
 

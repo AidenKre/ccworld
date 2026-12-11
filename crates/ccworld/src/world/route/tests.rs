@@ -67,10 +67,10 @@ pub(super) fn check_route(g: &SeaGrid, from: (Fx, Fx), to: (Fx, Fx)) {
 fn every_slot_reaches_three_others_and_both_edges_over_open_water() {
     let g = SeaGrid::new();
     let slots = all_slots();
-    assert_eq!(slots.len(), 32);
+    assert_eq!(slots.len(), 31);
     for (i, s) in slots.iter().enumerate() {
         for step in [5, 11, 19] {
-            let t = slots[(i + step) % 32];
+            let t = slots[(i + step) % slots.len()];
             check_route(&g, (s.x, s.y), (t.x, t.y));
         }
         check_route(&g, (SAIL_EDGE_LEFT, s.y), (s.x, s.y));
@@ -167,7 +167,7 @@ fn a_route_is_never_shorter_than_the_straight_line() {
     let g = SeaGrid::new();
     let slots = all_slots();
     for (i, s) in slots.iter().enumerate() {
-        let t = slots[(i + 7) % 32];
+        let t = slots[(i + 7) % slots.len()];
         let r = g.route((s.x, s.y), (t.x, t.y));
         let straight = hypot(t.x - s.x, t.y - s.y);
         assert!(fx(r.len_units()) + fx(1) >= straight, "{i}");
@@ -205,7 +205,7 @@ fn the_east_fishing_grounds_reach_the_middle_berth_within_the_length_bound() {
     let b = nearest(&CALM, (CX, CY + fx(40)));
     assert_eq!(
         ((a.x, a.y), (b.x, b.y)),
-        ((fx(358), fx(65)), (fx(116), fx(119)))
+        ((fx(358), fx(65)), (fx(118), fx(125) + 64))
     );
     let r = g.route((a.x, a.y), (b.x, b.y));
     let straight = hypot(b.x - a.x, b.y - a.y);
@@ -249,7 +249,7 @@ fn a_star_expands_each_cell_at_most_once() {
     let g = SeaGrid::new();
     let slots = all_slots();
     for (i, s) in slots.iter().enumerate() {
-        let t = slots[(i + 11) % 32];
+        let t = slots[(i + 11) % slots.len()];
         let mut seen = vec![0u8; g.open.len()];
         let r = g.route_with((s.x, s.y), (t.x, t.y), &mut |c| seen[c] += 1);
         assert!(!r.fallback());
@@ -456,20 +456,22 @@ fn routes_round_the_island_are_pinned() {
     // new pin needs the gallery's `sea-routes` looked at again.
     let g = SeaGrid::new();
     let (a, b) = (FISHING[3], PIER[0]);
-    let south = g.route((a.x, a.y), (b.x, b.y));
+    let west = g.route((a.x, a.y), (b.x, b.y));
     let corners = [
         (78848, 44288),
-        (23552, 35420),
-        (7168, 20060),
-        (7168, 18012),
-        (8704, 16640),
+        (67584, 27228),
+        (61440, 18012),
+        (39936, 13916),
+        (16384, 13916),
+        (12288, 18012),
+        (13568, 18752),
     ];
-    assert_eq!(south.points(), &corners);
-    assert_eq!(south.len_units(), 323);
+    assert_eq!(west.points(), &corners);
+    assert_eq!(west.len_units(), 329);
     // The mole closes the inner harbour to the west, so the way in is round its east end.
     let (a, b) = (ANCHORAGE[8], CALM[1]);
     let east = g.route((a.x, a.y), (b.x, b.y));
-    assert_eq!(east.points().len(), 5);
-    assert_eq!(east.len_units(), 323);
-    assert_eq!(east.points()[1], (62464, 18012));
+    assert_eq!(east.points().len(), 4);
+    assert_eq!(east.len_units(), 318);
+    assert_eq!(east.points()[1], (63488, 35420));
 }

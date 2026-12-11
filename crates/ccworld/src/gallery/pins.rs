@@ -98,7 +98,7 @@ fn specs() -> [Spec; 52] {
         spec!("dories-at-berths", true, false),
         spec!("dories", true, false),
         spec!("catch-levels", true, false),
-        spec!("dock-berths", false, false),
+        spec!("dock-berths", true, false),
         spec!("harbour-everything", false, false),
         spec!("window-137x43", false, false),
         spec!("window-272x80", false, false),

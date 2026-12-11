@@ -30,8 +30,8 @@ const KEYS: [(char, Dir); 16] = [
     ('j', Dir::Down),
 ];
 
-/// A full harbour: eight blocked ships fill the pier, `p2` waiting longest so that the walk starts
-/// on it, and four working ones are out fishing.
+/// A full harbour: eight blocked ships, four at the wooden docks and four waiting offshore,
+/// `p2` waiting longest so that the walk starts on it, and four working ones out fishing.
 fn harbour() -> Vec<Session> {
     let mut out: Vec<Session> = (0..8_u64)
         .map(|i| {
@@ -55,7 +55,7 @@ pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "grid-walk",
         title: "The cursor on its grid",
-        what_it_shows: "A full pier and four ships fishing while h, j, k and l are pressed in turn; the key just \
+        what_it_shows: "Four blocked ships at the wooden docks, four waiting offshore and four fishing while h, j, k and l are pressed in turn; the key just \
             pressed is named at the top of the screen.",
         check: &[
             "l and h keep to one row, and l goes round from its east end to its west end",
@@ -124,14 +124,14 @@ mod tests {
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
         assert_eq!(held.len(), 68);
-        // Before any key, then k and j: up to p1 and back to p2.
-        assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
-        // j to the fishing row, k back, l along the row, then k and j: p4 to p1 and back.
-        assert_eq!(chosen[3..8], ["w3", "p2", "p4", "p1", "p4"]);
+        // Before any key, then k and j: up to p0 and back to p2.
+        assert_eq!(chosen[..3], ["p2", "p0", "p2"]);
+        // j to the fishing row, k back, l along the row, then k and j: p3 to p1 and back.
+        assert_eq!(chosen[3..8], ["w1", "p2", "p3", "p1", "p3"]);
         // h goes back along the row; j, j round from the fishing row to the first.
-        assert_eq!(chosen[8..11], ["p2", "w3", "p1"]);
+        assert_eq!(chosen[8..11], ["p2", "w1", "p6"]);
         // Three k and three j retrace the same three cells, the lighthouse never among them.
-        assert_eq!(chosen[11..], ["w3", "p2", "p1", "p2", "w3", "p1"]);
+        assert_eq!(chosen[11..], ["w1", "p2", "p0", "p2", "w1", "p6"]);
         assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }

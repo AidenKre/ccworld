@@ -1,5 +1,5 @@
 //! Gallery entries for voyages on the whole coarse screen: one ship, with its label, sails
-//! from the fishing grounds to a pier berth, on to the anchorage and back out; the fleet sails
+//! from the fishing grounds to a pier berth, on to the gray dock and back out; the fleet sails
 //! in at startup; the ships of sessions that go away sail off; a stopped ship fills a gap.
 //!
 //! Must not know: how a route is found or how long a voyage takes.
@@ -47,7 +47,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             title: "Ship voyage",
             what_it_shows: "The whole screen at the coarse size while one session goes Working, \
                 Blocked, Done and Working again, so its ship sails from the fishing grounds to \
-                a pier berth, on to the anchorage and back to the fishing grounds, label and all.",
+                a pier berth, on to the gray dock and back to the fishing grounds, label and all.",
             check: &[
                 "the ship never crosses land, a pier, a wharf or the breakwater",
                 "the new flag, lantern or sails show from the first frame of each voyage",

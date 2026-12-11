@@ -322,7 +322,9 @@ fn fiery_cells(frame: &Frame) -> usize {
         .cells()
         .iter()
         .filter(|cell| match cell {
-            Cell::Glyph { style, .. } => fiery(style.fg) || fiery(style.bg),
+            // A space shows no foreground: the encoder leaves it the colour of the cell it
+            // worked out before.
+            Cell::Glyph { ch, style, .. } => *ch != ' ' && fiery(style.fg) || fiery(style.bg),
             _ => false,
         })
         .count()

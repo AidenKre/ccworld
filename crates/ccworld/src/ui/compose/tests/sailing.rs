@@ -304,7 +304,7 @@ fn the_walk_counts_a_sailing_ship_at_the_slot_it_is_heading_for() {
     c.compose(&at(&v, T0 + 200), 136, 40);
     c.compose(&at(&v, T0 + 1_400), 136, 40);
     let berth = crate::world::layout::PIER[0];
-    let (x, y) = Scene::new(1).view().to_screen(berth.x, berth.y);
+    let (x, y) = Scene::new(1).view().to_screen(berth.x, berth.row);
     assert_eq!(c.berths()[0], ("s1".to_string(), x, y));
     assert_ne!((c.positions()[0].1, c.positions()[0].2), (x, y));
     assert_eq!(c.berths().len(), c.positions().len());

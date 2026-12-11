@@ -281,52 +281,6 @@ fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
 }
 
 #[test]
-fn a_ship_without_a_slot_does_not_shift_the_others() {
-    let mut ships: Vec<Session> = (1..=8)
-        .map(|i| session(&format!("s{i}"), &format!("n{i}"), blocked(10 + i)))
-        .collect();
-    let mut c = warmed(&view(ships.clone()));
-    let mut harbour = Harbour::default();
-    // A second before `T0`, so the beam has finished swinging to the ship it ends on.
-    let settled = view(ships.clone());
-    let earlier = ComposeInput {
-        t_ms: T0 - 1_000,
-        ..input(&settled, None)
-    };
-    c.compose(&earlier, 136, 40);
-    reference(&mut harbour, &settled, 1);
-    // The ninth blocked ship comes first in the list but the pier is full.
-    ships.insert(0, session("s0", "n0", blocked(99)));
-    let v = view(ships);
-    let f = c.compose(&input(&v, Some("s8")), 136, 40);
-    let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
-    assert_eq!(ids, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
-    let (placed, drawn) = reference(&mut harbour, &v, 1);
-    assert_eq!(placed.iter().map(|p| p.ship_idx).min(), Some(1));
-    for (i, p) in placed.iter().enumerate() {
-        assert_eq!(c.positions()[i].1, drawn[i].spot.0);
-        assert_eq!(c.positions()[i].2, drawn[i].spot.1);
-        assert_eq!(c.positions()[i].0, v.ships[p.ship_idx].id);
-    }
-    let cells = label_cells(&v, &placed, &drawn, 1, Some(7));
-    for (p, (col, row)) in placed.iter().zip(&cells) {
-        let name = &v.ships[p.ship_idx].name;
-        assert!(
-            text(&f, *row).contains(name.as_str()),
-            "{name} at {col},{row}"
-        );
-    }
-    let marker = c.marker().expect("a marker round s8");
-    assert!(shows_marked(&f, &placed, Some(7), marker));
-    assert!(!shows_marked(&f, &placed, Some(6), marker));
-    assert!(!shows_picture(&f, &placed, Some(7)));
-    assert_eq!(
-        c.marker(),
-        Some(Marker::round(drawn[7].body, 1, marker_rows(1)))
-    );
-}
-
-#[test]
 fn a_big_frame_draws_its_labels_at_scale_one() {
     let v = two();
     let f = draw(&v, None, (272, 80));

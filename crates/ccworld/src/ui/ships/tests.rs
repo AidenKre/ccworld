@@ -115,7 +115,9 @@ fn only_a_ship_waiting_offshore_for_a_berth_rides_at_anchor() {
     let mut harbour = Harbour::default();
     ship_draws(&v, &mut harbour, 0);
     ship_draws(&v, &mut harbour, SETTLED);
-    let placed = ship_draws(&v, &mut harbour, 2 * SETTLED).placed;
+    ship_draws(&v, &mut harbour, 2 * SETTLED);
+    // Eight ships set off over three frames (`ROUTES_PER_TICK`), so a fourth finds all in.
+    let placed = ship_draws(&v, &mut harbour, 3 * SETTLED).placed;
     let cabled: Vec<usize> = placed
         .iter()
         .filter(|p| p.draw.cable)
