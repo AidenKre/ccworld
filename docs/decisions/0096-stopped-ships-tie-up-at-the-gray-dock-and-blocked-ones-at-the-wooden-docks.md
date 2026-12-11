@@ -31,8 +31,19 @@ attempt (branch `claude/two-docks`, 3 + 2 berths, with ranks) was not taken.
   a ship in error is not called in. A waiting ship sent to the other dock keeps its anchorage
   number. With nobody waiting, 0040's rule closes the gap.
 - Only a ship lying in the anchorage rides at anchor (draws a cable).
-- A label that cannot sit on its usual side of its ship tries the other side before it drifts
-  to the rows around (`ui::labels::free_spot`), so it stays right beside its ship.
+- Label placement (`ui::labels`, `ui::labels::spot::free_spot`) tries, in order: the usual side
+  of the hull with the rows around it, nearest first, clear of every ship; then the name alone
+  there; then the other side of the hull (the "flip"), the whole label and then the name; and only
+  then a spot that covers a ship. A flip needs both the wished row and the other one inside the
+  grid, so a label never leaves its ship for an edge row. An urgent label (blocked, error, or a
+  ship under way) slides along its hull to stay clear and covers a ship before it gives up what
+  it says: it flips only its name, after the whole label would have covered a ship. Adding a
+  whole-label flip before that cover was tried: it breaks the gallery's crowd test
+  (`the_crowd_leaves_off_counts_and_keeps_every_reason`) and moves the pins of gap-fills,
+  labels-overlap, startup-sail-in, dock-berths and resize-snap, so it was not made.
+- A box less than half as wide as a label's own hull and within the label's reach (the lighthouse
+  while the keeper runs) is a tower: the label of a ship beside it slides along its hull to clear
+  it before it gives up what it says.
 
 - A voyage takes 5 s at most (`motion::VOYAGE_MAX_MS`), the trip from the wooden docks round
   the island to the gray dock included, so a ship sails faster on it: the voyage story allows
