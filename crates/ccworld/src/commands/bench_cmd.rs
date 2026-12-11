@@ -12,7 +12,8 @@ use crate::bench::figure::{
     Figure, MEASUREMENTS, Plan, SECTIONS, Section, keep_smallest_times, write_json, write_verdicts,
 };
 use crate::bench::live::{LiveSpec, paths_of, run_live};
-use crate::bench::scenario::{self, Matrix, Scenario};
+use crate::bench::parts;
+use crate::bench::scenario::{Matrix, Scenario};
 use crate::profile::MAX_FILE_BYTES;
 use crate::sys::read_capped;
 
@@ -56,7 +57,7 @@ pub(super) struct Asked {
 pub(super) fn bench(ctx: &mut Ctx, asked: Asked) -> u8 {
     let with = With {
         sections: SECTIONS,
-        row: scenario::run,
+        row: parts::row,
         live,
     };
     bench_with(ctx, asked, with)

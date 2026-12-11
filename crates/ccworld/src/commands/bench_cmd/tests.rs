@@ -264,7 +264,7 @@ fn the_quick_bench_prints_json_with_the_figures_of_its_five_scenarios() {
     };
     let with = With {
         sections: SECTIONS,
-        row: scenario::run,
+        row: crate::bench::scenario::run,
         live: FAKE_LIVE,
     };
     let (code, out, err) = run_with(asked, with);

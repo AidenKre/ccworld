@@ -1,7 +1,8 @@
 //! The `bench` subcommand: measures frame cost against the budgets.
 //!
-//! Paints frames of a synthetic fleet, diffs them and times JSON parsing. This is the one
-//! place that reads the clock to measure; results are integers (microseconds, cells, bytes).
+//! Paints frames of a synthetic fleet, diffs them and times JSON parsing. This module and the
+//! modules under it are the only ones that read the clock to measure; results are integers
+//! (microseconds, cells, bytes).
 //!
 //! Must not know: terminal bytes beyond their count.
 
@@ -23,6 +24,7 @@ use crate::ui::compose::{ComposeInput, Composer};
 pub mod budget;
 pub mod figure;
 pub mod live;
+pub mod parts;
 pub mod scenario;
 pub mod schedule;
 pub mod sizes;
@@ -219,23 +221,13 @@ fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
     measure_at(frames, Scenario::of(profile, COLS, ROWS, Schedule::Fps5))
 }
 
-/// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame. The full fleet's
-/// last ship turns blocked as the recorded frames begin, so it sails to the pier while they
-/// are timed.
-fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
+/// Hands `frame` the index and input of every frame of `ticks` ticks of `scenario`. The full
+/// fleet's last ship turns blocked as the recorded frames begin, so it sails to the pier while
+/// they are timed.
+fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &ComposeInput)) {
     let (before, after) = (scenario.view(false), scenario.view(true));
-    let Scenario {
-        cols,
-        rows,
-        schedule,
-        ..
-    } = scenario;
-    let caps = Caps { text_scale: true };
+    let schedule = scenario.schedule;
     let offset: &dyn Fn(u64) -> i32 = &|_| 0;
-    let mut composer = Composer::new();
-    let mut prev: Option<Frame> = None;
-    let mut out = Vec::new();
-    let mut samples = Vec::new();
     let per_period = schedule.frames_per_period();
     for i in 0..ticks * per_period {
         let (t_ms, now_ms) = schedule.instant(i);
@@ -252,14 +244,28 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
             // The ice of the share used, as when the costs in CONSTRAINTS.md were measured.
             ice_start: 0,
         };
+        frame(i, &input);
+    }
+}
+
+/// What every frame is diffed for.
+const CAPS: Caps = Caps { text_scale: true };
+
+/// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame.
+fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
+    let mut composer = Composer::new();
+    let mut prev: Option<Frame> = None;
+    let mut out = Vec::new();
+    let mut samples = Vec::new();
+    each_input(ticks, scenario, |_, input| {
         out.clear();
         let start = Instant::now();
-        let frame = composer.compose(&input, cols, rows);
-        let cells = diff(prev.as_ref(), &frame, caps, &mut out);
+        let frame = composer.compose(input, scenario.cols, scenario.rows);
+        let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));
         prev = Some(frame);
-    }
+    });
     samples
 }
 
