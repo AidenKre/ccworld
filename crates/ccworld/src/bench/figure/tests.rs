@@ -266,7 +266,7 @@ fn the_json_holds_every_figure_with_its_verdict() {
         Figure::recorded("frames", "c", 7, Unit::Count),
     ];
     let mut out = Vec::new();
-    assert!(write_json(&figures, &mut out).unwrap());
+    assert!(write_json(&figures, &[], &mut out).unwrap());
     assert_eq!(
         String::from_utf8(out).unwrap(),
         concat!(
@@ -283,7 +283,7 @@ fn the_json_holds_every_figure_with_its_verdict() {
         )
     );
     let mut out = Vec::new();
-    assert!(!write_json(&figures[..1], &mut out).unwrap());
+    assert!(!write_json(&figures[..1], &[], &mut out).unwrap());
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn every_unit_has_its_name_in_the_json() {
         (Unit::Count, "count"),
     ] {
         let mut out = Vec::new();
-        write_json(&[Figure::recorded("k", "s", 0, unit)], &mut out).unwrap();
+        write_json(&[Figure::recorded("k", "s", 0, unit)], &[], &mut out).unwrap();
         let json = ccworld_json::parse(&String::from_utf8(out).unwrap()).unwrap();
         let figure = &json.get("figures").unwrap().as_array().unwrap()[0];
         assert_eq!(figure.get("unit").unwrap().as_str(), Some(name));

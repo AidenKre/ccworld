@@ -1,5 +1,6 @@
 //! The `bench` command: runs the bench's sections, the matrix of scenarios and the live bench
-//! as asked, and with `--check` judges what they measured.
+//! as asked, with `--all` the live bench at every window size, and with `--check` judges what
+//! they measured.
 //!
 //! Must not know: how a section measures, or what a budget is.
 
@@ -19,6 +20,8 @@ use crate::bench::parts;
 use crate::bench::scenario::{Matrix, Scenario};
 use crate::profile::{MAX_FILE_BYTES, Reader};
 use crate::sys::read_capped;
+
+mod sizes;
 
 /// The seconds of the further live runs of `--check`: only their times are used, and the one
 /// time of a live run, to the first frame, is over at its start.
@@ -42,7 +45,12 @@ struct With<'a> {
     row: Row,
     /// The live bench.
     live: Live,
+    /// The live bench at another window size, in a process of its own.
+    size: SizeRun,
 }
+
+/// Runs the live bench of the specification and returns the figures of its memory and ticks.
+type SizeRun = fn(&mut Ctx, LiveSpec) -> Result<Vec<Figure>, String>;
 
 /// What the command line asked for.
 #[derive(Clone, Copy)]
@@ -68,6 +76,7 @@ pub(super) fn bench(ctx: &mut Ctx, asked: Asked) -> u8 {
         outside_live: OUTSIDE_LIVE,
         row: parts::row,
         live,
+        size: sizes::run,
     };
     bench_with(ctx, asked, with)
 }
@@ -87,6 +96,7 @@ fn measure(ctx: &mut Ctx, asked: Asked, with: With) -> Result<bool, String> {
         secs,
         sessions: asked.shape.sessions,
         busy: asked.shape.busy,
+        size: asked.shape.size.unwrap_or(LiveSpec::default().size),
         ..LiveSpec::default()
     };
     // The live run is made first, while the process holds nothing of the other measurements,
@@ -118,12 +128,24 @@ fn measure(ctx: &mut Ctx, asked: Asked, with: With) -> Result<bool, String> {
         }
         keep_smallest_times(&mut figures, &again);
     }
+    let live_spec = asked.live_secs.map(spec);
+    if let Some(spec) = live_spec.filter(|_| asked.matrix == Matrix::All) {
+        for size in sizes::others(spec) {
+            figures.extend((with.size)(ctx, size)?);
+        }
+    }
     let over = if asked.json {
-        write_json(&figures, ctx.stdout)
-    } else if asked.check {
-        write_verdicts(&figures, ctx.stdout)
+        let missing = live_spec.map(|spec| sizes::missing(&figures, spec));
+        write_json(&figures, &missing.unwrap_or_default(), ctx.stdout)
     } else {
-        Ok(false)
+        if let Some(spec) = live_spec {
+            sizes::write_table(&figures, spec, ctx.stdout).map_err(|e| failed(&e))?;
+        }
+        if asked.check {
+            write_verdicts(&figures, ctx.stdout)
+        } else {
+            Ok(false)
+        }
     };
     Ok(over.map_err(|e| failed(&e))? && asked.check)
 }
@@ -144,6 +166,10 @@ fn takes_matrix(asked: Asked) -> bool {
 /// each printing to `out`.
 fn run_all(with: With, asked: Asked, out: &mut dyn Write) -> Result<Vec<Figure>, String> {
     let mut figures = Vec::new();
+    // One window size asked for is a live run and nothing else.
+    if asked.shape.size.is_some() {
+        return Ok(figures);
+    }
     if asked.matrix.with_sections() {
         let plain_live = asked.live_secs.is_some() && !takes_matrix(asked);
         let outside = if plain_live { &[] } else { with.outside_live };
@@ -204,8 +230,9 @@ fn live(
         let details = write_details(&r, &spec, out)?;
         let mut figures = r.figures;
         figures.extend(details);
-        // A debug build's times say nothing of the program that is installed.
-        if !cfg!(debug_assertions) {
+        // A debug build's times say nothing of the program that is installed, and the
+        // commands cost the same at every window size.
+        if !cfg!(debug_assertions) && spec.size == LiveSpec::default().size {
             let mut child = commands_cost::child(&ctx.exe, &root);
             figures.extend(commands_cost::measure(&mut child, out)?);
         }
