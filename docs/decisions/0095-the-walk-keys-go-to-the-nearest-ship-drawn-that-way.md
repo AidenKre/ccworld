@@ -24,14 +24,19 @@ round from the far edge: the selected ship is taken to stand one pixel behind th
 ship, and of all the others the least distance along plus across wins. With two ships or more
 every key moves.
 
-A key pressed straight after the opposite key goes back to the ship that key left, if that
-ship still lies the way of the key pressed. A step that came round runs against its way back
-from the start, so it is also undone while the same key from that ship would still lead here.
-Otherwise (a resize, a ship that moved or left) the ordinary rule applies and a new run starts
-there. A run remembers its latest 32 steps. Any other key and any other change of the
-selection ends it. The lighthouse stays off the walk, and a key from it only goes back to the
-ship that was selected (0064, 0086). A selected ship that is not in the picture is walked from
-its slot, else from the last slot of its area.
+Every press is judged only from where the ships are drawn at that moment; no earlier key is
+remembered. The lighthouse stays off the walk, and a key from it only goes back to the ship
+that was selected (0064, 0086). A selected ship that is not in the picture is walked from its
+slot, else from the last slot of its area.
+
+A way back (a key pressed straight after the opposite key returned to the ship that key left,
+if it still lay that way) was built and removed after the owner tried it. In a window of 167
+x 54 a working ship lay east, an idle one south of the island, down and to the left of it,
+and another idle one north of the island. `j` from east went south. `l` from south went east,
+and `h` then went south again, because it undid the `l`, though the rule says north. `k` from
+there went east, undoing the older `j`, though the north ship lay almost straight above. The
+runs stacked, so the same key from the same ship went to different ships, and nothing on the
+screen said why.
 
 ## Alternatives
 
@@ -55,7 +60,8 @@ much nearer ship / ahead but more than 63 degrees off the key.
 - **One 60-degree cone** (no coming round): 0 / 8 / 902, but a ship up to 60 degrees off then
   competes evenly with one straight ahead: 965 presses end between 45 and 60 degrees, against
   226 under the chosen rule.
-- **No way back**: 2,510 presses of the chosen rule are not undone by the opposite key.
+- **A way back along the run**: presses are undone by the opposite key, 2,510 more of them
+  than without one, but a key then depends on what was pressed before it (above).
 
 The grid of 0041 and a rule grouping ships into rows by drawn height were not measured on
 this second set.
@@ -67,10 +73,14 @@ this second set.
   the key but too far across, and in 70 coming round, which weighs distance alone, still lands
   on such a ship.
 - About 3% of presses (308) go to a ship between 45 and 63 degrees off the key.
-- Every ship was reachable from every other in all the harbours measured and tested. This is
-  not proven for any set of spots.
-- The way back is state the picture does not show: `j` after `k` goes back where `k` came
-  from even when another ship lies nearer below.
+- The opposite key does not always bring you back. Measured on every filling at rest of 2
+  to 12 ships (431 fillings, ships at their slots) at 136 x 40, 167 x 54, 204 x 60, 272 x 80
+  and 400 x 120: 18,728 of 77,340 presses (24%; 23% to 27% by size) were not undone by the
+  opposite key, 13,376 of them after a press that found a ship its way and 5,352 after one
+  that came round.
+- A press from a given ship over a given picture always goes to the same ship.
+- Every ship was reachable from every ship and from the lighthouse in all the harbours
+  measured and tested. This is not proven for any set of spots.
 - Ships under way are walked where they are seen, so a key pressed while ships move can pick
   differently a moment later. The rule knows nothing of slots, rows or areas, so a new layout
   of the berths needs no change to it.

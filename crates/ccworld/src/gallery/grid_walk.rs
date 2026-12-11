@@ -20,14 +20,14 @@ const KEYS: [(char, Dir); 16] = [
     ('h', Dir::Left),
     ('l', Dir::Right),
     ('l', Dir::Right),
-    ('k', Dir::Up),
     ('j', Dir::Down),
     ('j', Dir::Down),
+    ('h', Dir::Left),
+    ('h', Dir::Left),
+    ('h', Dir::Left),
     ('j', Dir::Down),
+    ('h', Dir::Left),
     ('k', Dir::Up),
-    ('k', Dir::Up),
-    ('k', Dir::Up),
-    ('j', Dir::Down),
 ];
 
 /// A full harbour: eight blocked ships fill the pier, `p2` waiting longest so that the walk starts
@@ -60,9 +60,9 @@ pub(crate) fn entries() -> Vec<Entry> {
         check: &[
             "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
             "the lighthouse is never a stop of the walk",
-            "k then j, and l, k, j, h each come back to the ship they started on",
-            "a key with no ship that way comes round from the far edge: j at the bottom goes to a ship at the top",
-            "three k after coming round retrace the way down, and the last j goes back down",
+            "the opposite key goes by the picture too: k then j at the start ends on a third ship, not the one it began on",
+            "a key with no ship that way comes round from the far edge: the second j at the bottom goes to a ship higher up",
+            "three h cross from the east side of the harbour towards the west",
         ],
         fps: 5,
         scale: 1,
@@ -118,19 +118,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_story_goes_back_the_way_each_run_came_and_comes_round_at_the_edges() {
+    fn the_story_follows_the_picture_and_comes_round_at_the_edges() {
         let mut held = Vec::new();
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
         assert_eq!(held.len(), 68);
-        // Before any key, then k and j: up to p1 and back to p2.
-        assert_eq!(chosen[..3], ["p2", "p1", "p2"]);
-        // l east to p4, then k and j: up to p1 and back. h goes back to p2, where l came from.
-        assert_eq!(chosen[3..7], ["p4", "p1", "p4", "p2"]);
-        // l twice and k, then j three times: down to a fishing ship and round to the top.
-        assert_eq!(chosen[7..13], ["p4", "p6", "p7", "p6", "w3", "w0"]);
-        // Three k retrace the way down and j goes back; the lighthouse is never among them.
-        assert_eq!(chosen[13..], ["w3", "p6", "p7", "p6"]);
+        // Before any key, then k and j: up to p1, and down to p4 rather than back to p2.
+        assert_eq!(chosen[..3], ["p2", "p1", "p4"]);
+        // l east to p6, k and j up and back down, h and l to p4 and back.
+        assert_eq!(chosen[3..8], ["p6", "p7", "p6", "p4", "p6"]);
+        // l out to a fishing ship, then j twice: down and round to the one above.
+        assert_eq!(chosen[8..11], ["w0", "w3", "w0"]);
+        // h three times back over the harbour, then j, h and k; never the lighthouse.
+        assert_eq!(chosen[11..], ["p7", "p1", "p3", "p0", "p5", "w1"]);
         assert!(!held.iter().any(|h| h == "lighthouse"));
     }
 }

@@ -18,6 +18,7 @@ mod hidden;
 mod keeper;
 mod rename;
 mod tokens;
+mod walk;
 
 const START: u64 = 100_000_000;
 const NOW: u64 = START + 10;
@@ -177,15 +178,14 @@ fn j_k_and_arrows_move_by_drawn_position() {
         // across to be down from a, so j comes round to b at the top.
         (Key::Char('j'), Some("b")),
         (Key::Down, Some("c")),
-        // Straight after Down, k goes back to the ship Down left.
         (Key::Char('k'), Some("b")),
         (Key::Char('l'), Some("a")),
         // Nothing lies near enough above a: round to c at the bottom.
         (Key::Char('k'), Some("c")),
         (Key::Up, Some("b")),
         (Key::Char('j'), Some("c")),
-        // And back along the k that came round from a, though a is drawn above c.
-        (Key::Down, Some("a")),
+        // Nothing lies below c: round to b at the top, not back to a, where k came from.
+        (Key::Down, Some("b")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
@@ -203,11 +203,10 @@ fn j_k_and_arrows_move_by_drawn_position() {
 }
 
 #[test]
-fn a_key_that_is_not_a_walk_key_ends_the_run_so_j_moves_on_from_the_ship_it_stands_on() {
-    // k comes round from a to c. Straight after it, j goes back to a; after another key it
-    // comes round from c to b.
-    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("b"))] {
-        let dir = TempDir::new("app-goal");
+fn j_straight_after_k_moves_as_it_does_after_any_other_key() {
+    // k comes round from a to c, and j from c comes round to b, not back to a.
+    for between in [None, Some(Key::Char('x'))] {
+        let dir = TempDir::new("app-back");
         let mut app = app(&dir.path().join("names.json"));
         let mut term = term();
         select(&mut app, "a");
@@ -215,7 +214,7 @@ fn a_key_that_is_not_a_walk_key_ends_the_run_so_j_moves_on_from_the_ship_it_stan
         assert_eq!(app.selection.get(), Some("c"));
         press(&mut app, &mut term, between.as_slice());
         press(&mut app, &mut term, &[Key::Char('j')]);
-        assert_eq!(app.selection.get(), want, "{between:?}");
+        assert_eq!(app.selection.get(), Some("b"), "{between:?}");
     }
 }
 

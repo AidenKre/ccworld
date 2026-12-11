@@ -4,15 +4,12 @@
 //!
 //! Must not know: files, terminal bytes, what selecting the lighthouse does.
 
-use super::grid::{lies, nearest};
+use super::grid::nearest;
 use super::{Dir, Selection};
 use crate::model::types::{Activity, FleetView};
 
 #[cfg(test)]
 mod tests;
-
-/// The most steps a run of walk keys remembers, so that a held key cannot grow it without end.
-const RUN_KEPT: usize = 32;
 
 /// Where Tab stops, in visiting order as [`super::attention_queue`] orders ships: an index into
 /// `view.ships`, or `None` for the lighthouse while the keeper's session needs attention.
@@ -42,20 +39,12 @@ impl Selection {
     /// does.
     pub fn toggle_lighthouse(&mut self) {
         self.lamp = !self.lamp;
-        self.trail.clear();
-    }
-
-    /// Ends the run of walk keys, so the next one moves on instead of going back: what any key
-    /// but a walk key does.
-    pub fn forget_run(&mut self) {
-        self.trail.clear();
     }
 
     /// Selects the ship `id`.
     pub(super) fn pick(&mut self, id: &str) {
         self.id = Some(id.to_owned());
         self.lamp = false;
-        self.trail.clear();
     }
 
     /// One walk key over `ships`. From a selected lighthouse the key only goes back to the ship
@@ -89,33 +78,11 @@ impl Selection {
             return;
         };
         // The owner's rule (docs/decisions/0064): leaving the lighthouse is a step of its own.
-        // Toggling the lighthouse ended the run, so there is none to go back along.
         if from_lamp {
             return;
         }
-        if let Some((left, came, round)) = self.trail.last()
-            && *came == dir.opposite()
-        {
-            // A resize or a ship that changed state can put the ship left anywhere. A step
-            // that came round is against its way back from the start, so it is undone only
-            // while the same key would still make it.
-            let back = ships.iter().position(|s| s.0 == *left).is_some_and(|l| {
-                lies(points[from], points[l], dir)
-                    || *round && nearest(l, *came, &points) == Some(from)
-            });
-            if back {
-                self.id = self.trail.pop().map(|step| step.0);
-                return;
-            }
-            self.trail.clear();
-        }
         if let Some(to) = nearest(from, dir, &points) {
-            let round = !lies(points[from], points[to], dir);
-            let mut trail = std::mem::take(&mut self.trail);
-            trail.extend(self.id.clone().map(|id| (id, dir, round)));
-            trail.drain(..trail.len().saturating_sub(RUN_KEPT));
             self.pick(&ships[to].0);
-            self.trail = trail;
         }
     }
 }

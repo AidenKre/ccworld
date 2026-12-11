@@ -71,9 +71,6 @@ fn from(name: &str, key: Key) -> &'static str {
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
-    // A key that does nothing ends the run, so `key` moves on from `name` and does not go back
-    // the way the walk here came.
-    w.press(Key::Char('x'));
     w.press(key);
     w.advance(400);
     chosen(&w)

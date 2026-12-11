@@ -21,7 +21,7 @@ fn offset(from: (i32, i32), to: (i32, i32), dir: Dir) -> (i64, i64) {
 
 /// Whether `to` lies the way `dir` points from `from`: further along it, and at most
 /// [`ACROSS_PER_ALONG`] times as far across as along (about 63 degrees off it).
-pub(super) fn lies(from: (i32, i32), to: (i32, i32), dir: Dir) -> bool {
+fn lies(from: (i32, i32), to: (i32, i32), dir: Dir) -> bool {
     let (along, across) = offset(from, to, dir);
     along > 0 && across <= ACROSS_PER_ALONG * along
 }

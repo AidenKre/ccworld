@@ -1,6 +1,6 @@
 //! Tests of the walk over every way the harbour fills, at the coarse window and a big one: each
-//! key goes the way it points and to the nearest ship that way, every ship can be reached, no
-//! key ends on the lighthouse, and the opposite key goes back.
+//! key goes the way it points and to the nearest ship that way, every ship can be reached, and
+//! no key ends on the lighthouse.
 
 use super::super::{Dir, Selection};
 use super::nearest;
@@ -70,7 +70,6 @@ impl Harbour {
         while let Some(from) = queue.pop() {
             for key in DIRS {
                 s = from.clone();
-                s.forget_run();
                 s.step_dir(key, &self.ships, unberthed);
                 // With no ship in the picture the lighthouse stays as it is.
                 let stays = self.ships.is_empty();
@@ -214,30 +213,6 @@ fn a_key_takes_the_nearest_ship_that_lies_more_that_way_than_sideways() {
         }
     }
     assert!(in_cone > 15_000, "{in_cone}");
-}
-
-#[test]
-fn the_opposite_key_goes_back_to_the_ship_the_last_key_left() {
-    let mut moved = 0;
-    for (n, h) in harbours().iter().enumerate() {
-        for from in h.cells() {
-            for key in DIRS {
-                let mut s = on(&from);
-                s.step_dir(key, &h.ships, None);
-                if s.get() == from.as_deref() {
-                    continue;
-                }
-                moved += 1;
-                s.step_dir(key.opposite(), &h.ships, None);
-                assert_eq!(
-                    s.get(),
-                    from.as_deref(),
-                    "{n}: {key:?} and back from {from:?}"
-                );
-            }
-        }
-    }
-    assert!(moved > 15_000, "{moved}");
 }
 
 #[test]

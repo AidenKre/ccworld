@@ -308,7 +308,6 @@ impl App {
                 .step_dir(dir, ships, self.composer.unberthed());
             return;
         }
-        self.selection.forget_run();
         let selected = self.selection.get().map(str::to_owned);
         match key {
             Key::Char('q') | Key::CtrlC => self.quit = true,

@@ -24,17 +24,6 @@ pub enum Dir {
 }
 
 impl Dir {
-    /// The way back.
-    #[must_use]
-    pub fn opposite(self) -> Dir {
-        match self {
-            Dir::Left => Dir::Right,
-            Dir::Down => Dir::Up,
-            Dir::Up => Dir::Down,
-            Dir::Right => Dir::Left,
-        }
-    }
-
     /// One step this way on the picture, as (x, y).
     fn unit(self) -> (i64, i64) {
         match self {
@@ -59,10 +48,6 @@ pub struct Selection {
     id: Option<String>,
     /// The lighthouse is selected instead; `id` keeps the ship to go back to.
     lamp: bool,
-    /// The latest steps of the run of walk keys: each ship left, the key that left it, and
-    /// whether that key came round from the far edge. Any other change of the selection clears
-    /// it.
-    trail: Vec<(String, Dir, bool)>,
 }
 
 impl Selection {
@@ -87,24 +72,20 @@ impl Selection {
             .copied()
             .or(if view.ships.is_empty() { None } else { Some(0) });
         self.id = pick.map(|i| view.ships[i].id.clone());
-        self.trail.clear();
     }
 
     /// Follows a session whose process took the new id `to` in place of `from`.
     pub fn follow(&mut self, from: &str, to: &str) {
         if self.id.as_deref() == Some(from) {
             self.id = Some(to.to_owned());
-            self.trail.clear();
         }
     }
 
-    /// Moves to the ship `dir` points at (`grid::nearest`), or, straight after a walk key the
-    /// other way, back to the ship that key left if it still lies this way or that key would
-    /// still come round from it to here; `ships` holds (id, x, y) of each ship where it is
-    /// drawn, in picture pixels. A selected ship that is not among them is `unberthed`,
+    /// Moves to the ship `dir` points at (`grid::nearest`), judged only from where the ships
+    /// are drawn now, whatever was pressed before; `ships` holds (id, x, y) of each ship where
+    /// it is drawn, in picture pixels. A selected ship that is not among them is `unberthed`,
     /// with the spot it is taken to stand on: the walk starts there. The lighthouse is no stop
-    /// of the walk: a selected one is left for the ship that was selected, and the move starts
-    /// from it.
+    /// of the walk: a key on a selected one only goes back to the ship that was selected.
     pub fn step_dir(
         &mut self,
         dir: Dir,
@@ -135,7 +116,6 @@ impl Selection {
             self.pick(&view.ships[i].id);
         } else {
             self.lamp = true;
-            self.trail.clear();
         }
     }
 }
@@ -356,11 +336,11 @@ mod tests {
     }
 
     #[test]
-    fn opposite_turns_each_way_round() {
-        for (dir, back) in [(Dir::Left, Dir::Right), (Dir::Up, Dir::Down)] {
-            assert_eq!(dir.opposite(), back);
-            assert_eq!(back.opposite(), dir);
-        }
+    fn a_key_the_other_way_need_not_lead_back() {
+        // 1 lies down and left of 0, and 2 almost straight above 1.
+        let pts = [(100, 0), (50, 25), (45, -30)];
+        assert_eq!(nearest(0, Dir::Down, &pts), Some(1));
+        assert_eq!(nearest(1, Dir::Up, &pts), Some(2));
     }
 
     #[test]

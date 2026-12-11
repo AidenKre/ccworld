@@ -81,17 +81,9 @@ fn j_then_k_from_the_lighthouse_goes_back_and_then_up_from_that_ship() {
     let mut s = on("b");
     s.toggle_lighthouse();
     s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(
-        (s.get(), s.trail.len()),
-        (Some("b"), 0),
-        "j only goes back to b"
-    );
+    assert_eq!(s.get(), Some("b"), "j only goes back to b");
     s.step_dir(Dir::Up, &staggered(), None);
-    assert_eq!(
-        (s.get(), s.trail.clone()),
-        (Some("d"), vec![("b".to_string(), Dir::Up, false)]),
-        "k moves up from b"
-    );
+    assert_eq!(s.get(), Some("d"), "k moves up from b");
 }
 
 #[test]
@@ -111,7 +103,6 @@ fn a_walk_passes_the_lighthouse_and_comes_round_at_the_edge() {
     let mut s = on("west");
     s.step_dir(Dir::Right, &round(), None);
     assert_eq!(s.get(), Some("east"), "the lamp is no stop of the walk");
-    s.forget_run();
     s.step_dir(Dir::Right, &round(), None);
     assert_eq!(s.get(), Some("west"), "east of east comes round to west");
     for dir in DIRS {
@@ -229,85 +220,72 @@ fn staggered() -> Vec<(String, i32, i32)> {
     ships(&[("a", 0, 100), ("b", 100, 100), ("d", 40, 40)])
 }
 
-/// `b` pressed `k` once: on `d`, with `b` to go back to.
+/// `b` pressed `k` once: on `d`.
 fn climbed() -> Selection {
     let mut s = on("b");
     s.step_dir(Dir::Up, &staggered(), None);
     assert_eq!(s.get(), Some("d"));
-    assert_eq!(s.trail, [("b".to_string(), Dir::Up, false)]);
     s
 }
 
 #[test]
-fn the_opposite_key_goes_back_to_the_ship_the_run_left() {
+fn the_opposite_key_goes_to_the_nearest_ship_that_way_not_back() {
     let mut s = climbed();
     s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(s.get(), Some("b"), "j goes back to b, not to the nearer a");
-    assert_eq!(s.trail, []);
-    s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(
-        s.get(),
-        Some("d"),
-        "then on: nothing below b, so round to d"
-    );
+    assert_eq!(s.get(), Some("a"), "a is nearer below d than b is");
+    assert_eq!(s, on("a"), "nothing of the way there is kept");
 }
 
 #[test]
-fn a_key_that_is_not_a_walk_key_ends_the_run() {
+fn a_run_of_keys_leaves_nothing_behind_to_retrace() {
     let mut s = climbed();
     s.step_dir(Dir::Left, &staggered(), None);
-    assert_eq!(s.get(), Some("a"), "left of d");
-    assert_eq!(s.trail.len(), 2);
+    assert_eq!(s, on("a"), "left of d");
     s.step_dir(Dir::Right, &staggered(), None);
+    assert_eq!(s, on("b"), "right of a: b lies level, d further up");
     s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(s.get(), Some("b"), "l and j retrace h and k");
-    let mut s = climbed();
-    s.forget_run();
-    s.step_dir(Dir::Down, &staggered(), None);
-    assert_eq!(s.get(), Some("a"), "from d itself, a is the nearer");
+    assert_eq!(s, on("d"), "nothing below b, so round to d");
 }
 
 #[test]
-fn picking_another_ship_or_the_lighthouse_ends_the_run() {
-    let mut s = climbed();
-    s.pick("d");
-    assert_eq!(s.trail, []);
+fn after_the_lighthouse_and_back_a_key_moves_as_it_would_have() {
     let mut s = climbed();
     s.toggle_lighthouse();
-    assert_eq!(s.trail, []);
     s.toggle_lighthouse();
+    assert_eq!(s, on("d"));
     s.step_dir(Dir::Down, &staggered(), None);
     assert_eq!(s.get(), Some("a"));
 }
 
 #[test]
-fn the_list_changing_under_the_selection_ends_the_run() {
+fn after_the_list_changes_a_key_moves_from_the_ship_then_selected() {
     let mut s = climbed();
     s.ensure(&view(&[("d", Activity::Working)]));
-    assert_eq!(s.trail.len(), 1, "d is still there: nothing changed");
-    s.ensure(&view(&[("z", Activity::Working)]));
-    assert_eq!((s.get(), s.trail.len()), (Some("z"), 0));
-    let mut s = climbed();
+    assert_eq!(s, on("d"), "d is still there: nothing changed");
+    s.ensure(&view(&[("b", Activity::Working)]));
+    s.step_dir(Dir::Up, &staggered(), None);
+    assert_eq!(s.get(), Some("d"), "from b, which took d's place");
     s.follow("x", "y");
-    assert_eq!(s.trail.len(), 1, "another ship's new id is not ours");
+    assert_eq!(s.get(), Some("d"), "another ship's new id is not ours");
     s.follow("d", "e");
-    assert_eq!((s.get(), s.trail.len()), (Some("e"), 0));
+    assert_eq!(s, on("e"));
 }
 
 #[test]
-fn going_back_to_a_ship_that_has_gone_moves_on_instead_and_tab_ends_the_run() {
+fn a_ship_that_has_gone_is_not_walked_to_and_tab_goes_to_the_keeper() {
     let mut s = climbed();
     let without_b = ships(&[("a", 0, 100), ("d", 40, 40)]);
     s.step_dir(Dir::Down, &without_b, None);
-    assert_eq!(s.get(), Some("a"), "b is gone: j moves on from d");
-    assert_eq!(s.trail.len(), 1, "and a new run starts there");
+    assert_eq!(s.get(), Some("a"));
+    s.step_dir(Dir::Right, &without_b, None);
+    assert_eq!(s.get(), Some("d"), "with b gone, d is the one to the right");
     let mut keeper = view(&[("a", Activity::Working)]).ships[0].clone();
     keeper.activity = Activity::Done { since_ms: 1 };
     let mut v = view(&[("a", Activity::Working)]);
     v.keeper = Some(keeper);
     let mut s = climbed();
     s.step_queue(true, &v);
-    assert_eq!((s.on_lighthouse(), s.trail.len()), (true, 0));
+    assert!(s.on_lighthouse());
 }
 
 /// `n` ships spread over three rows and several columns, as a harbour of that many fills.
