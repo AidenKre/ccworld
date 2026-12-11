@@ -23,7 +23,7 @@ says which tab is showing.
   another tab there is. The pid finds the window, not `KITTY_WINDOW_ID`.
 - Hidden stops composing and presenting and nothing else. A focus report, an answer of
   anything but hidden, or 5 s without an answer starts drawing again, at once, with every ship
-  straight at its slot.
+  straight at its slot and every effect that began unseen counted as old.
 - Every doubt draws: no socket, no answer, an unreadable one, a pid in no window.
 - The app knows only `request_visibility` and a yes or no; kitty stays in the adapter.
 

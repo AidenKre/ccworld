@@ -245,9 +245,9 @@ impl Composer {
         self.marker
     }
 
-    /// Puts every ship of the next frame straight where it belongs, with none sailing.
+    /// Draws the next frame as [`Harbour::settle`] says: for a picture nobody could see.
     pub fn settle(&mut self) {
-        self.harbour.motion.settle();
+        self.harbour.settle();
     }
 
     /// Shows the keeper's answer, or nothing, from the next frame on: on rows of its own under
