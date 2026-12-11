@@ -1,7 +1,7 @@
 # 0098. A working keeper's label shows its rate and stays put
 
 Date: 2026-12-10
-Status: accepted
+Status: superseded in part by 0102
 Supersedes in part 0043, the label's wording for a working keeper, 0060, that ccworld does not
 read an adopted keeper's transcript, and 0070, that the label's cells follow from its own width.
 
