@@ -269,7 +269,7 @@ fn a_plan_limit_shows_its_reset_without_asking_for_attention_and_notifies_once()
     let line = rate_limit_line(2, resets);
     w.append_transcript(&line);
     w.advance(2_000);
-    w.shows("harbour limit · resets 05:00");
+    w.shows("harbour limit");
     w.is(State::Limit);
     w.sees(
         0,

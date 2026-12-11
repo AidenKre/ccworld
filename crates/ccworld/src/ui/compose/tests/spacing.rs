@@ -72,11 +72,11 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, &utc))
+        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let named = v.keeper.as_ref().map(|keeper| {
-        let label = keeper_label(keeper, NOW_MS, &utc);
+        let label = keeper_label(keeper, NOW_MS);
         let room = keeper_room(&label);
         let lit = Marker::round(
             lighthouse_body(scene.view(), scene.lamp()),
@@ -185,7 +185,7 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
             let (_, bare) = laid_out(&v, k);
             for doing in [Activity::Working, asks.clone()] {
                 let keeper = session("k", "keeper", doing);
-                let whole: usize = keeper_label(&keeper, NOW_MS, &utc)
+                let whole: usize = keeper_label(&keeper, NOW_MS)
                     .iter()
                     .map(|(text, _)| text.chars().count())
                     .sum();
@@ -207,7 +207,7 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
                 }
                 assert_eq!(said(&spans), said(&bare), "{name} k={k}");
                 assert_eq!(usize::from(spans[12].2), whole, "{name} k={k}");
-                let label = keeper_label(kept.keeper.as_ref().unwrap(), NOW_MS, &utc);
+                let label = keeper_label(kept.keeper.as_ref().unwrap(), NOW_MS);
                 let room = u16::try_from(keeper_room(&label)).unwrap();
                 let spot = island::spot(&View::new(k), room, (2 * k, 4 * k), MIN_COLS);
                 // One row under the island's middle, clear of the lighthouse's bottom brackets.

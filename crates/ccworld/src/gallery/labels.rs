@@ -183,14 +183,20 @@ fn drift(i: i32, steps: i32) -> (i32, i32) {
     (8 + t * 5 / 2, 112 - t * 5 / 2)
 }
 
-/// Frames of the plan limit: three limited ships side by side, as long a label as a slot is wide.
+/// Frames of the plan limit: three limited ships side by side, as long a label as a slot is wide:
+/// the names are long enough that "name limit" fills the 24 cells between one ship and the next.
 fn plan_limit_frames() -> Vec<RgbFrame> {
     let cols = [30, 54, 78];
     let boxes = cols.map(hull_box);
-    let labels = ["api", "web", "docs"].map(|n| {
+    let labels = [
+        "orders-api-service",
+        "web-frontend-proxy",
+        "documentation-sites",
+    ]
+    .map(|n| {
         vec![
             (n.to_string(), Tone::Quiet),
-            (" limit · resets 13:05".to_string(), Tone::Quiet),
+            (" limit".to_string(), Tone::Quiet),
         ]
     });
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);

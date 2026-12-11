@@ -45,7 +45,7 @@ pub(super) fn label_grid(
     // lost under it; before the ship labels, which keep clear of it as of any taken cell.
     let lit = light.2.cells(cell, (cols, rows));
     let named = view.keeper.as_ref().map(|k| {
-        let words = keeper_label(k, now_ms, offset_at);
+        let words = keeper_label(k, now_ms);
         let room = keeper_room(&words);
         island::put(&mut grid, pic, &words, room, cell, &lit)
     });
@@ -65,7 +65,7 @@ pub(super) fn label_grid(
     }
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
+        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms))
         .collect();
     let chosen = placed
         .iter()
