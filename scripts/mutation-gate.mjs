@@ -298,7 +298,9 @@ const testTool = mayHoldDoctests(git(['ls-files', '-co', '--exclude-standard', '
 if (testTool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
 const run = spawnSync(
   'cargo',
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--jobs', jobs, '--test-tool', testTool, '--all-features', '--', '--locked'],
+  // --caught and --unviable print every mutant with its build and test time, which is where a slow
+  // shard's time is read from.
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--all-features', '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);

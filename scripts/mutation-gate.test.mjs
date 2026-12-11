@@ -163,6 +163,7 @@ test('four real shard runs sum to the same verdict as one unsharded run', () => 
   );
   assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
   assert.ok(args.every((a) => a.includes('--sharding round-robin')));
+  assert.ok(args.every((a) => a.includes('--caught --unviable')));
 
   const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
   const whole = run(dir, env);
