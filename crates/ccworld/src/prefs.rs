@@ -173,8 +173,19 @@ fn link_target(path: &Path) -> io::Result<PathBuf> {
     }
     match fs::canonicalize(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            let to = fs::read_link(path)?;
-            let to = path.parent().map_or(to.clone(), |p| p.join(&to));
+            // Every dangling link on the way is followed, so the last target is written and no
+            // link in the chain is replaced. 40 is Linux's limit on the links one path may pass.
+            let mut to = path.to_path_buf();
+            for _ in 0..40 {
+                if !fs::symlink_metadata(&to).is_ok_and(|m| m.file_type().is_symlink()) {
+                    break;
+                }
+                let next = fs::read_link(&to)?;
+                to = to.parent().map_or(next.clone(), |p| p.join(&next));
+            }
+            if fs::symlink_metadata(&to).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(e);
+            }
             match to.parent().map(fs::canonicalize) {
                 Some(Ok(dir)) => Ok(dir.join(to.file_name().unwrap_or_default())),
                 _ => Err(e),

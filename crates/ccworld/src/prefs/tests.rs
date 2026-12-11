@@ -267,6 +267,34 @@ fn a_dangling_symlink_is_written_at_its_target() {
 }
 
 #[test]
+fn a_chain_of_dangling_symlinks_keeps_every_link_and_writes_the_last_target() {
+    let dir = TempDir::new("prefs");
+    let link = dir.path().join("settings.json");
+    let middle = dir.path().join("middle.json");
+    symlink("middle.json", &link).unwrap();
+    symlink("real.json", &middle).unwrap();
+    let mut f = PrefsFile::load(link.clone());
+    f.set(&seven_day(), uid(&dir)).unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::symlink_metadata(&middle)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(dir.path().join("real.json"))
+            .unwrap()
+            .contains("7d")
+    );
+}
+
+#[test]
 fn a_file_in_a_symlinked_config_directory_is_written_in_the_real_directory() {
     let dir = TempDir::new("prefs");
     let real = dir.path().join("real");
