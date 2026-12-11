@@ -60,7 +60,7 @@ pub const CHANGED_CELLS: Budget = at_most(
     Unit::PctX100,
     "mean at most 10% at every window size",
 );
-/// [`CHANGED_CELLS`] with the light or medium drifting snow (record 0111). The heavier two
+/// [`CHANGED_CELLS`] with the light or medium drifting snow (record 0112). The heavier two
 /// have no budget of changed cells; every other budget binds them.
 pub const CHANGED_CELLS_SNOW: Budget = at_most(
     "changed_cells_snow",

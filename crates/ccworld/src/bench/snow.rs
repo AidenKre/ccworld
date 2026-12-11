@@ -1,5 +1,5 @@
 //! The snow axis of the matrix: which scenarios `--snow` takes, and what each snow costs by
-//! itself, a scenario less its twin with the snow off (docs/decisions/0111).
+//! itself, a scenario less its twin with the snow off (docs/decisions/0112).
 //!
 //! Must not know: how a scenario is measured.
 

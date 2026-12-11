@@ -1,7 +1,7 @@
 //! The drifting snow: far, middle and near flakes that fall slowly, are pushed about by
 //! eddies and big gusts, and, but for the near ones, fade out where they meet the sea. Where
 //! a flake is depends on the picture, the level and the time alone; what is kept between
-//! frames only saves working the same wind out again (docs/decisions/0111).
+//! frames only saves working the same wind out again (docs/decisions/0112).
 //!
 //! Must not know: sessions, files, cells.
 
@@ -71,7 +71,7 @@ impl Snow {
     }
 
     /// Flakes in a picture of 272 x 160 pixels and the most in any picture; both 0 for a
-    /// snow that is not drifting. Measured with `ccworld bench --snow` (docs/decisions/0111):
+    /// snow that is not drifting. Measured with `ccworld bench --snow` (docs/decisions/0112):
     /// the first number of medium is what keeps the busiest harbour at 136 x 40 within 15%
     /// changed cells, and the second keeps its output within half the byte budget at every
     /// larger window of the matrix. Extra heavy's keep the output within the budget itself at
