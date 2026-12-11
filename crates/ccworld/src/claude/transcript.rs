@@ -28,7 +28,7 @@ use ccworld_json::{Value, parse};
 use crate::clock::parse_iso_ms;
 use crate::text::clean;
 use api_error::api_error;
-pub use rate::tokens_per_sec;
+pub use rate::tokens_per_min;
 pub use reader::TranscriptReader;
 pub use subagents::{all_agent_files, subagents_dir};
 

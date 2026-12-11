@@ -66,7 +66,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                     labels never touch or run into each other, each keeps an empty cell on \
                     either side, and a name stays under its own ship",
                 "a ship with subagents says how many at the end of its label, after a dim \
-                    dot: `alpha 212 t/s · 3 agents`",
+                    dot: `alpha 12k/min · 3 agents`",
                 "in the last frames the labels of ten blocked ships spread over the \
                     waterline row and the rows below: all ten show name and \
                     `permission 2m`, and only `3 agents` is left off the six that have no \
@@ -224,7 +224,7 @@ fn overlap_frames() -> Vec<RgbFrame> {
             let cols = [left, 60, right];
             let boxes = cols.map(hull_box);
             let labels = [
-                crewed(label("alpha", "212 t/s"), "3 agents"),
+                crewed(label("alpha", "12k/min"), "3 agents"),
                 label("beta", "done 3m"),
                 label("gamma", "idle"),
             ];
@@ -241,7 +241,7 @@ fn selection_frames() -> Vec<RgbFrame> {
     let cols = [10, 55, 100];
     let boxes = cols.map(hull_box);
     let labels = [
-        label("alpha", "212 t/s"),
+        label("alpha", "12k/min"),
         label("beta", "done 3m"),
         label("gamma", "idle"),
     ];

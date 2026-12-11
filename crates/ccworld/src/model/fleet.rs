@@ -18,9 +18,10 @@ mod tests_visit;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::claude::sessions::SessionFile;
-use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_sec};
+use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_min};
 use crate::events::EventLine;
 use crate::model::cap::hidden_ids;
 use crate::model::machine::{Step, Tracker};
@@ -29,6 +30,7 @@ use crate::model::types::{
     CacheClock, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
 use crate::text;
+use crate::tokens::History;
 
 pub use crate::model::cap::MAX_SHIPS;
 /// What the keeper's session is called wherever it is named: by the lighthouse, in its panel
@@ -56,6 +58,8 @@ pub struct Fleet {
     facts: BTreeMap<String, TranscriptFacts>,
     /// The last compaction point per live session.
     points: BTreeMap<String, u64>,
+    /// The newest token history, for the shares of usage.
+    history: Option<Arc<History>>,
     /// Events for ids with no session file yet, oldest first.
     pending: BTreeMap<String, VecDeque<EventLine>>,
     /// For a live pid whose session id changed, the id it had before: `/clear` and `/resume`
@@ -171,6 +175,12 @@ impl Fleet {
         out
     }
 
+    /// Takes the newest token history: once it has read every transcript, the shares of usage
+    /// are taken from it.
+    pub fn take_history(&mut self, history: Arc<History>) {
+        self.history = Some(history);
+    }
+
     /// The fleet at `now_ms`: every live ship by start time. The ones beyond [`MAX_SHIPS`] are
     /// named in `hidden` (see [`hidden_ids`]): they are not drawn but stay in `ships`, so Tab,
     /// the panel and the notices still reach them. The keeper's session is not a ship: it is
@@ -178,8 +188,8 @@ impl Fleet {
     #[must_use]
     pub fn view(&self, now_ms: u64) -> FleetView {
         let names = self.names();
-        let since = now_ms.saturating_sub(WINDOW_MS);
-        let total_out: u64 = self.facts.values().map(|f| output_since(f, since)).sum();
+        let live = self.files.keys();
+        let total_out: u64 = live.map(|id| self.share_output(id, now_ms)).sum();
         let (keeper, ships): (Vec<Session>, Vec<Session>) = self
             .live_ids()
             .iter()
@@ -399,6 +409,21 @@ impl Fleet {
         display_names(&inputs)
     }
 
+    /// The output of session `id` that its share of usage counts at `now_ms`. From the token
+    /// history, subagents included, by whole hours from the one five hours ago; its own replies
+    /// of the last five hours while there is no history that has read every transcript.
+    fn share_output(&self, id: &str, now_ms: u64) -> u64 {
+        let since = now_ms.saturating_sub(WINDOW_MS);
+        let Some(history) = self.history.as_deref().filter(|h| h.backfill_done) else {
+            return self.facts.get(id).map_or(0, |f| output_since(f, since));
+        };
+        let first_hour = since / 1000 / 3600 * 3600;
+        history.sessions.get(id).map_or(0, |session| {
+            let hours = session.hours.range(first_hour..);
+            hours.map(|(_, tally)| tally.counts.output).sum()
+        })
+    }
+
     /// Session `id` as the UI sees it; `total_out` is all live sessions' output in the window.
     fn session(
         &self,
@@ -410,8 +435,8 @@ impl Fleet {
         let file = self.files.get(id)?;
         let tracker = self.trackers.get(id)?;
         let facts = self.facts.get(id);
-        let share = facts.filter(|_| total_out > 0).map(|f| {
-            let mine = u128::from(output_since(f, now_ms.saturating_sub(WINDOW_MS)));
+        let share = facts.filter(|_| total_out > 0).map(|_| {
+            let mine = u128::from(self.share_output(id, now_ms));
             u32::try_from(mine * 100 / u128::from(total_out)).unwrap_or(100)
         });
         Some(Session {
@@ -426,7 +451,7 @@ impl Fleet {
                 used_tokens: used,
                 point_tokens: self.points.get(id).copied(),
             }),
-            tokens_per_sec: facts.map_or(0, |f| tokens_per_sec(f, now_ms)),
+            tokens_per_min: facts.map_or(0, |f| tokens_per_min(f, now_ms)),
             subagents: tracker.subagents(),
             turn_started_ms: tracker.turn_started_ms(),
             doing: tracker.doing().map(str::to_owned),

@@ -103,7 +103,7 @@ fn the_sessions_and_the_view_carry_their_numbers() {
     assert_eq!(b.turn_started_ms, Some(1_700_006_210_000));
     assert_eq!(b.doing.as_deref(), Some("npm test"));
     let w = working(1, "web", 41);
-    assert_eq!(w.tokens_per_sec, 41);
+    assert_eq!(w.tokens_per_min, 41);
     assert_eq!(w.turn_started_ms, Some(1_700_006_210_000));
     let v = view_of(vec![b, w], false);
     assert_eq!(v.total, 2);

@@ -85,7 +85,7 @@ fn the_keepers_output_counts_in_every_share_and_it_has_its_own() {
     let keeper = v.keeper.unwrap();
     assert_eq!(keeper.usage_share_pct, Some(75));
     assert!(
-        keeper.tokens_per_sec > 0,
+        keeper.tokens_per_min > 0,
         "its rate is there for the top bar"
     );
 }

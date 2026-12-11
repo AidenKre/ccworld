@@ -71,7 +71,7 @@ pub(super) fn fails(result: Result<(), String>, rule: &str) {
 
 /// A good screen for one working session called harbour.
 pub(super) fn working() -> Vec<Vec<u8>> {
-    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let top = "usage unknown · 1 session · 0/min · 0 need you";
     vec![paint(&[
         (0, top),
         (4, "harbour"),
@@ -93,7 +93,7 @@ fn rule_1_an_unknown_sequence_fails() {
 
 #[test]
 fn rule_2_a_blocked_session_needs_its_label_and_its_panel() {
-    let top = "usage unknown · 1 session · 0 t/s · 1 need you";
+    let top = "usage unknown · 1 session · 0/min · 1 need you";
     let all = [
         (0, top),
         (4, "harbour question 3s"),
@@ -117,16 +117,16 @@ fn rule_2_a_blocked_session_needs_its_label_and_its_panel() {
 #[test]
 fn rule_3_the_views_and_the_top_bar_agree() {
     let k = [known(State::Working)];
-    let two = "usage unknown · 2 sessions · 0 t/s · 0 need you";
+    let two = "usage unknown · 2 sessions · 0/min · 0 need you";
     let rows = [(0, two), (4, "harbour"), (PANEL, "harbour ── working")];
     fails(run(&[paint(&rows)], Some(&k)), "rule 3: top bar counts");
-    let need = "usage unknown · 1 session · 0 t/s · 1 need you";
+    let need = "usage unknown · 1 session · 0/min · 1 need you";
     let rows = [(0, need), (4, "harbour"), (PANEL, "harbour ── working")];
     fails(
         run(&[paint(&rows)], Some(&k)),
         "rule 3: top bar does not say 0",
     );
-    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let top = "usage unknown · 1 session · 0/min · 0 need you";
     let rows = [
         (0, top),
         (4, "harbour done 1s"),
@@ -143,7 +143,7 @@ fn rule_3_the_views_and_the_top_bar_agree() {
     ];
     fails(run(&[paint(&rows)], Some(&k)), "rule 3: the panel");
     let done = [known(State::Done)];
-    let need = "usage unknown · 1 session · 0 t/s · 1 need you";
+    let need = "usage unknown · 1 session · 0/min · 1 need you";
     let rows = [
         (0, need),
         (4, "harbour"),
@@ -170,7 +170,7 @@ fn rule_3_the_views_and_the_top_bar_agree() {
 #[test]
 fn rule_3_the_tail_of_a_longer_name_is_not_the_name() {
     // `bour question` is inside `harbour question`: another ship's label, not this one's.
-    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let top = "usage unknown · 1 session · 0/min · 0 need you";
     let idle = [Known::sure("bour", State::Idle, false)];
     let rows = [(0, top), (4, "harbour question 3s")];
     assert_eq!(run(&[paint(&rows)], Some(&idle)), Ok(()));
@@ -183,7 +183,7 @@ fn rule_3_the_tail_of_a_longer_name_is_not_the_name() {
 
 #[test]
 fn rule_4_a_picture_glyph_may_not_replace_hud_text() {
-    let top = "usage unknown · 1 session · 0 t/s · 0 need you";
+    let top = "usage unknown · 1 session · 0/min · 0 need you";
     // The sea shows through the blank cells around the bar and beside a notice.
     let mut good = paint(&[(0, top)]);
     good.extend_from_slice(b"\x1b[1;51Hnote");
@@ -297,7 +297,7 @@ fn rule_5_a_second_entry_into_blocked_allows_a_repeat() {
     assert_eq!(tick(&mut w, &first, State::Working), Ok(()));
     let blocked = [paint(&[(
         0,
-        "usage unknown · 1 session · 0 t/s · 1 need you",
+        "usage unknown · 1 session · 0/min · 1 need you",
     )])];
     let named = [(4, "harbour question 1s"), (PANEL, "harbour ── asks")];
     let again = [

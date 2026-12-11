@@ -51,7 +51,7 @@ fn a_writing_subagent_gives_a_quiet_session_a_rate() {
     let mut s = r.sources(false);
     let mut fleet = Fleet::new(BTreeMap::new(), STARTED_MS);
     fleet.update(&s.poll(NOW));
-    assert_eq!(ship(&fleet, "s1", NOW).tokens_per_sec, 0);
+    assert_eq!(ship(&fleet, "s1", NOW).tokens_per_min, 0);
 
     // One reply on two lines, in a file that appears while the session is quiet.
     let reply = line(true, "a1", RECENT, "side-model", 7000, 600);
@@ -59,7 +59,7 @@ fn a_writing_subagent_gives_a_quiet_session_a_rate() {
     Rig::append(&file, &reply);
     Rig::append(&file, &reply);
     fleet.update(&s.poll(NOW + 5_000));
-    assert_eq!(ship(&fleet, "s1", NOW + 5_000).tokens_per_sec, 20);
+    assert_eq!(ship(&fleet, "s1", NOW + 5_000).tokens_per_min, 600);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_subagent_changes_nothing_but_the_rate() {
     assert_eq!(snap.transcripts["s1"].api_error, None);
     fleet.update(&snap);
     let one = ship(&fleet, "s1", NOW);
-    assert_eq!(one.tokens_per_sec, 20);
+    assert_eq!(one.tokens_per_min, 600);
     assert_eq!(one.activity, before);
     assert_eq!(one.model.as_deref(), Some("main-model"));
     assert_eq!(one.branch.as_deref(), Some("main-model-branch"));
@@ -102,10 +102,10 @@ fn a_damaged_subagent_file_leaves_the_sessions_own_rate() {
     let mut s = r.sources(false);
     let mut fleet = Fleet::new(BTreeMap::new(), STARTED_MS);
     fleet.update(&s.poll(NOW));
-    assert_eq!(ship(&fleet, "s1", NOW).tokens_per_sec, 10);
+    assert_eq!(ship(&fleet, "s1", NOW).tokens_per_min, 300);
 
     let reply = line(true, "a2", RECENT, "side-model", 1, 600);
     Rig::append(&agent_file(&r, "s1", "agent-a2.jsonl"), &reply);
     fleet.update(&s.poll(NOW + 5_000));
-    assert_eq!(ship(&fleet, "s1", NOW + 5_000).tokens_per_sec, 30);
+    assert_eq!(ship(&fleet, "s1", NOW + 5_000).tokens_per_min, 900);
 }

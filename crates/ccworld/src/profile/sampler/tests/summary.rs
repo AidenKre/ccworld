@@ -249,3 +249,47 @@ fn no_line_names_a_path_or_holds_text_other_than_the_words_fixed_in_the_program(
         }
     }
 }
+
+#[test]
+fn frames_drawn_after_the_last_sample_are_in_a_last_sample_and_in_the_final_summary() {
+    let mut rig = rig(Options::default());
+    frame(&rig, [10, 0, 0, 0], 400, 3);
+    rig.step_at(1);
+    frame(&rig, [20, 0, 0, 0], 500, 4);
+    frame(&rig, [30, 0, 0, 0], 600, 5);
+    rig.now.store(SECOND + SECOND / 2, Ordering::SeqCst);
+    rig.sampler.finish();
+
+    let lines = rig.lines();
+    let kinds: Vec<&str> = lines
+        .iter()
+        .filter_map(|l| l.get("kind").and_then(Value::as_str))
+        .collect();
+    assert_eq!(kinds, ["run", "sample", "sample", "summary"]);
+    let (last, summary) = (&lines[2], &lines[3]);
+    assert_eq!(num(last, "t_ms"), Some(1_500));
+    assert_eq!(num(last, "frames"), Some(2));
+    assert_eq!(num(last, "bytes"), Some(1_100));
+    assert_eq!(num(last, "frame_max_us"), Some(30));
+    assert_eq!(num(last, "rss"), None);
+    assert_eq!(num(summary, "samples"), Some(2));
+    assert_eq!(num(summary, "frames"), Some(3));
+    assert_eq!(num(summary, "bytes"), Some(1_500));
+    assert_eq!(num(summary, "cells"), Some(12));
+    assert_eq!(num(summary, "frame_max_us"), Some(30));
+    // The last sample's cost is in the running total, and the summary has nothing more.
+    let samples = rig.of_kind("sample");
+    let cost: u64 = all(&samples, "self_wall_us").iter().sum();
+    assert_eq!(num(last, "self_wall_total_us"), Some(cost));
+    assert_eq!(num(summary, "self_wall_us"), Some(cost));
+}
+
+#[test]
+fn a_run_that_drew_nothing_since_its_last_sample_ends_without_another() {
+    let mut rig = rig(Options::default());
+    frame(&rig, [10, 0, 0, 0], 400, 3);
+    rig.step_at(1);
+    rig.sampler.finish();
+    assert_eq!(rig.of_kind("sample").len(), 1);
+    assert_eq!(num(&rig.of_kind("summary")[0], "samples"), Some(1));
+}
