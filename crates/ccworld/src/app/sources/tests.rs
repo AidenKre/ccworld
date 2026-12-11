@@ -14,6 +14,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::rc::Rc;
 
 mod adopt;
+mod aside;
 mod hook_paths;
 mod probe;
 mod shown;
