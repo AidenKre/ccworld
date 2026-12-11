@@ -34,6 +34,10 @@ use crate::world::scene::{Scene, SceneInput};
 use text::label_grid;
 use window::{blank, too_small};
 
+/// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
+/// frame before the step does that work and the frame that shows it does not.
+const SEA_LEAD_MS: u64 = 300;
+
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
 /// What the top bar and panel rows of the picture are darkened toward.
@@ -323,6 +327,7 @@ impl Composer {
             ice: share,
         };
         self.marks.mark(Mark::Ahead(Part::Fleet));
+        scene.paint_sea_ahead(SEA_LEAD_MS);
         let drawn = scene.paint_marked(&painted, &mut self.marks).1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
