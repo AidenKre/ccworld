@@ -26,7 +26,8 @@ HERMETIC = rm -rf "$(TEST_HOME)" && mkdir -p "$(TEST_HOME)" && env \
 	HOME="$(TEST_HOME)"
 
 # The one coverage run and the one verdict on it, whether the suite runs whole or in parts.
-COVERAGE_RUN = $(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
+COVERAGE_RUN = $(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_LTO=off \
+	LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
 	cargo llvm-cov nextest --all-features --locked --lcov
 COVERAGE_JUDGE = diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
@@ -76,7 +77,8 @@ test-changed:
 	$(HERMETIC) node scripts/test-changed.mjs --base $(BASE)
 
 # One test run produces both the verdict and the coverage report (docs/decisions/0103).
-# Opt-level 1, as the mutation gate uses, keeps debug assertions and overflow checks.
+# Opt-level 1, as the mutation gate uses, keeps debug assertions and overflow checks. Local ThinLTO
+# is off because it adds a fifth to the build and changes no line's verdict (docs/decisions/0116).
 # nextest gives every test its own process and so its own coverage counters: in one process the
 # lib tests' threads write the same counters, and on some runners that took the lib tests from
 # about 750 s to 1,700 s, past the full-checks job's 30 minute limit. Pooled, merging names keep
