@@ -194,3 +194,37 @@ fn the_share_of_usage_counts_what_subagents_wrote() {
     app.poll_tokens();
     assert_eq!(shares(&app), (Some(70), Some(30)));
 }
+
+#[test]
+fn a_saved_history_gives_no_shares_until_this_run_has_caught_up() {
+    let dir = TempDir::new("app-tokens-catch-up");
+    let (send, feed) = Feed::from_sender();
+    let mut app = app(&dir.path().join("names.json")).with_tokens(feed);
+    let files = [file("a", 11, 1), file("b", 12, 2)];
+    let own = |tokens| TranscriptFacts {
+        output: vec![(NOW, tokens)],
+        ..TranscriptFacts::default()
+    };
+    app.fleet.update(&crate::model::types::Snapshot {
+        now_ms: NOW,
+        sessions: files.to_vec(),
+        transcripts: [("a".to_owned(), own(100)), ("b".to_owned(), own(300))].into(),
+        alive: files.iter().map(|f| f.pid).collect(),
+        ..crate::model::types::Snapshot::default()
+    });
+    let mut share_after = |progress, a, b| {
+        let hours = [("a", 97_200, a, 0), ("b", 97_200, b, 0)];
+        send.send(Snapshot {
+            progress,
+            ..written(true, &hours)
+        })
+        .unwrap();
+        app.poll_tokens();
+        app.fleet.view(NOW).ships[0].usage_share_pct
+    };
+    let reading = Progress::Reading { done: 1, found: 3 };
+    assert_eq!(share_after(reading, 900, 100), Some(25));
+    assert_eq!(share_after(Progress::Ready, 700, 300), Some(70));
+    // A transcript that appears later is read without the shares going back.
+    assert_eq!(share_after(reading, 600, 400), Some(60));
+}

@@ -15,8 +15,10 @@ hour, its subagents' included, and is saved, so it survives a restart.
 
 This replaces what record 0042 says about `% of usage`. A running session's share is its output
 over the running sessions' output in the token history, from the start of the hour that was
-current five hours ago. Until the history has read every transcript once, and where there is no
-history, the share is the sessions' own replies over the last five hours, as before.
+current five hours ago. Until the history has read every transcript once and its reader has
+caught up since this start (a saved history lacks what was written while ccworld was not
+running), and where there is no history, the share is the sessions' own replies over the last
+five hours, as before.
 
 ## Alternatives
 
