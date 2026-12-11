@@ -179,6 +179,33 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
     assert_eq!(report.frames, 5);
     assert!(report.bytes.max > 0);
     assert!(line.contains(&format!("frames {}", report.frames)));
+    let figures: Vec<_> = report
+        .figures
+        .iter()
+        .map(|f| (f.key, f.value, f.budget))
+        .collect();
+    assert_eq!(
+        figures,
+        [
+            ("first_frame", report.first_frame_ms, Some("first_frame")),
+            ("frames", report.frames, None),
+            (
+                "bytes_per_frame",
+                report.bytes.mean,
+                Some("bytes_per_frame")
+            ),
+            ("bytes_p95", report.bytes.p95, None),
+            ("bytes_p99", report.bytes.p99, None),
+            ("bytes_max", report.bytes.max, None),
+            ("late_ticks", report.ticks_late, None),
+        ]
+    );
+    assert!(
+        report
+            .figures
+            .iter()
+            .all(|f| f.scenario == "live 3 sessions")
+    );
 }
 
 #[test]

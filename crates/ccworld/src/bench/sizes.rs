@@ -7,7 +7,8 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Profile, STARTUP_FRAMES, Stats, measure_at, stats, time_us};
+use super::figure::{self, Figure, Unit};
+use super::{Profile, STARTUP_FRAMES, Stats, changed_share, measure_at, stats, time_us};
 use crate::sys;
 use crate::world::geo::View;
 use crate::world::scene::Scene;
@@ -30,6 +31,9 @@ pub struct SizeReport {
     pub frame_us: Stats,
     /// Cells written per recorded frame.
     pub changed_cells: Stats,
+    /// Mean share of the window changed per recorded frame, in hundredths of a percent,
+    /// rounded up.
+    pub share_x100: u64,
     /// Bytes written per recorded frame.
     pub bytes: Stats,
     /// Resident memory of the process after the size, in kilobytes; 0 if it cannot be read.
@@ -39,7 +43,31 @@ pub struct SizeReport {
 impl SizeReport {
     /// The mean share of the window's cells written per frame, in tenths of a percent.
     pub fn share_permille(&self) -> u64 {
-        self.changed_cells.mean * 1000 / (u64::from(self.cols) * u64::from(self.rows))
+        self.changed_cells.mean * 1000 / self.window()
+    }
+
+    /// The window's cells.
+    fn window(&self) -> u64 {
+        u64::from(self.cols) * u64::from(self.rows)
+    }
+
+    /// A figure for every number of the report's line.
+    pub fn figures(&self) -> Vec<Figure> {
+        let scenario = format!("size {}x{}", self.cols, self.rows);
+        let mut figures = figure::steady(
+            &scenario,
+            self.share_x100,
+            self.frame_us,
+            self.changed_cells,
+            self.bytes,
+        );
+        for (key, value, unit) in [
+            ("scene_us", self.scene_us, Unit::Us),
+            ("rss_kb", self.rss_kb, Unit::Kb),
+        ] {
+            figures.push(Figure::recorded(key, &scenario, value, unit));
+        }
+        figures
     }
 }
 
@@ -91,6 +119,7 @@ pub fn measure_size(frames: u32, cols: u16, rows: u16) -> SizeReport {
         scene_us,
         frame_us: series(|s| s.0),
         changed_cells: series(|s| s.1),
+        share_x100: changed_share(recorded, u64::from(cols) * u64::from(rows)),
         bytes: series(|s| s.2),
         rss_kb: peak_rss_kb(),
     }

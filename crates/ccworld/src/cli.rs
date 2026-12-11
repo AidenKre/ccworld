@@ -2,6 +2,7 @@
 //!
 //! Must not know: rendering.
 
+mod bench;
 mod keeper;
 mod profile;
 mod tokens;
@@ -55,6 +56,8 @@ pub enum Command {
         frames: u32,
         /// Seconds of live measurement, if requested.
         live_secs: Option<u32>,
+        /// Fail on a broken budget.
+        check: bool,
     },
     /// Print what the stored profile runs add up to.
     ProfileReport {
@@ -91,7 +94,7 @@ usage: ccworld [command]
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
-  ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
+  ccworld bench [--frames N] [--live SECS] [--check]   measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
 
@@ -116,7 +119,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "status" => parse_status(rest),
         "usage" => parse_usage(rest),
         "tokens" => tokens::parse_tokens(rest).map(Command::Tokens),
-        "bench" => parse_bench(rest),
+        "bench" => bench::parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }
 }
@@ -208,20 +211,6 @@ fn parse_usage(rest: &[String]) -> Result<Command, String> {
         Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'usage'")),
         None => Err("'usage' needs --json".to_string()),
     }
-}
-
-/// Reads `--frames N` and `--live SECS`, each with its range checked.
-fn parse_bench(rest: &[String]) -> Result<Command, String> {
-    let (mut frames, mut live_secs) = (100, None);
-    let mut it = rest.iter();
-    while let Some(arg) = it.next() {
-        match arg.as_str() {
-            "--frames" => frames = number(it.next(), "--frames", 10_000)?,
-            "--live" => live_secs = Some(number(it.next(), "--live", 3600)?),
-            other => return Err(format!("unknown argument '{other}' for 'bench'")),
-        }
-    }
-    Ok(Command::Bench { frames, live_secs })
 }
 
 /// Parses a flag's value as a whole number in `1..=max`.
@@ -405,7 +394,15 @@ mod tests {
 
     #[test]
     fn bench_frames_and_live() {
-        let bench = |frames, live_secs| Ok(Command::Bench { frames, live_secs });
+        let with = |frames, live_secs, check| {
+            Ok(Command::Bench {
+                frames,
+                live_secs,
+                check,
+            })
+        };
+        let bench = |frames, live_secs| with(frames, live_secs, false);
+        assert_eq!(p(&["bench", "--check"]), with(100, None, true));
         assert_eq!(p(&["bench"]), bench(100, None));
         assert_eq!(p(&["bench", "--frames", "1"]), bench(1, None));
         assert_eq!(p(&["bench", "--frames", "10000"]), bench(10_000, None));

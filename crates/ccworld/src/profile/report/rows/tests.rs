@@ -1,4 +1,5 @@
-//! Tests for judging a figure against its budget: equal is met, the figure without the
+//! Tests for judging a figure against its budget: equal is judged by the budget's wording,
+//! the figure without the
 //! profiler is the one judged, and a figure with no budget is not judged.
 
 use super::*;
@@ -11,7 +12,7 @@ fn row(measured: Option<u64>, without: Option<u64>, budget: Option<u64>) -> Row 
         unit: Unit::Us,
         measured,
         without,
-        budget,
+        budget: budget.map(|limit| Budget { limit, ..FRAME_P99 }),
     }
 }
 
@@ -84,23 +85,31 @@ fn report() -> Report {
 fn the_rows_carry_each_figure_and_the_budgets_of_constraints_md() {
     let got: Vec<_> = rows(&report())
         .iter()
-        .map(|r| (r.key, r.measured, r.without, r.budget, r.verdict()))
+        .map(|r| {
+            let limit = r.budget.map(|b| b.limit);
+            (r.key, r.measured, r.without, limit, r.verdict())
+        })
         .collect();
-    let met = Verdict::Met;
     let none = Verdict::None;
     assert_eq!(
         got,
         [
-            ("cpu_mean", Some(300), Some(200), Some(200), met),
+            ("cpu_mean", Some(300), Some(200), Some(200), Verdict::Over),
             ("cpu_p95", Some(1), Some(2), None, none),
             ("cpu_max", Some(3), Some(4), None, none),
             ("cpu_profiler", Some(5), None, None, none),
             ("rss_mean", Some(6), Some(7), None, none),
             ("rss_peak", Some(8), Some(9), None, none),
             ("rss_profiler", Some(10), None, None, none),
-            ("frame_mean", Some(3000), None, Some(3000), met),
+            ("frame_mean", Some(3000), None, Some(3000), Verdict::Over),
             ("frame_p99", Some(10_001), None, Some(10_000), Verdict::Over),
-            ("bytes_per_frame", Some(100_000), None, Some(100_000), met),
+            (
+                "bytes_per_frame",
+                Some(100_000),
+                None,
+                Some(100_000),
+                Verdict::Over
+            ),
             ("bytes_per_s", Some(12), None, None, none),
         ]
     );
@@ -125,19 +134,19 @@ fn verdict_at(key: &str, edit: impl Fn(&mut Report, u64), value: u64) -> Verdict
 }
 
 #[test]
-fn each_budget_is_met_at_its_edge_and_over_one_past_it() {
+fn each_budget_judges_its_edge_by_its_own_wording() {
     let bytes = |r: &mut Report, v| r.all.bytes_per_frame = Some(v);
-    assert_eq!(verdict_at("bytes_per_frame", bytes, 100_000), Verdict::Met);
-    assert_eq!(verdict_at("bytes_per_frame", bytes, 100_001), Verdict::Over);
+    assert_eq!(verdict_at("bytes_per_frame", bytes, 99_999), Verdict::Met);
+    assert_eq!(verdict_at("bytes_per_frame", bytes, 100_000), Verdict::Over);
     // The 40,000 B cap of the bench test is not the budget.
     assert_eq!(verdict_at("bytes_per_frame", bytes, 40_001), Verdict::Met);
     let mean = |r: &mut Report, v| r.all.frame_mean_us = Some(v);
-    assert_eq!(verdict_at("frame_mean", mean, 3000), Verdict::Met);
-    assert_eq!(verdict_at("frame_mean", mean, 3001), Verdict::Over);
+    assert_eq!(verdict_at("frame_mean", mean, 2999), Verdict::Met);
+    assert_eq!(verdict_at("frame_mean", mean, 3000), Verdict::Over);
     let p99 = |r: &mut Report, v| r.frame_p99_us = Some(v);
     assert_eq!(verdict_at("frame_p99", p99, 10_000), Verdict::Met);
     assert_eq!(verdict_at("frame_p99", p99, 10_001), Verdict::Over);
     let cpu = |r: &mut Report, v| r.all.cpu_mean_wo = Some(v);
-    assert_eq!(verdict_at("cpu_mean", cpu, 200), Verdict::Met);
-    assert_eq!(verdict_at("cpu_mean", cpu, 201), Verdict::Over);
+    assert_eq!(verdict_at("cpu_mean", cpu, 199), Verdict::Met);
+    assert_eq!(verdict_at("cpu_mean", cpu, 200), Verdict::Over);
 }

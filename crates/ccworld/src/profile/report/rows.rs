@@ -1,19 +1,9 @@
-//! The report's figures, each beside its budget. The budgets are copies of the ones in
-//! CONSTRAINTS.md ("Measured, not yet enforced"); a change there is a change here.
+//! The report's figures, each beside its budget from the table in `bench::budget`.
 //!
 //! Must not know: files, or how a row is drawn.
 
 use super::Report;
-
-/// CPU mean, percent of a core times 100: "under 2%".
-const CPU_MEAN_BUDGET: u64 = 200;
-/// Mean frame time in microseconds: "mean under 3 ms".
-const FRAME_MEAN_BUDGET_US: u64 = 3_000;
-/// 99th percentile of frame time in microseconds: "p99 at most 10 ms".
-const FRAME_P99_BUDGET_US: u64 = 10_000;
-/// Bytes per frame, mean: "mean under 100 KB = 100,000 B" (the 40,000 B of the 272 x 80 bench
-/// test is that test's own cap, not the budget).
-const BYTES_PER_FRAME_BUDGET: u64 = 100_000;
+use crate::bench::budget::{BYTES_PER_FRAME, Budget, CPU_MEAN, FRAME_MEAN, FRAME_P99};
 
 /// What a figure is counted in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,9 +35,9 @@ impl Unit {
 /// Whether a figure is within its budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// At or under the budget.
+    /// Within the budget.
     Met,
-    /// Above it.
+    /// Not within it.
     Over,
     /// There is no budget, or no figure to judge.
     None,
@@ -77,16 +67,16 @@ pub struct Row {
     pub measured: Option<u64>,
     /// Without the profiler and the debug log; `None` for a figure they do not touch.
     pub without: Option<u64>,
-    /// The most it may be, from CONSTRAINTS.md.
-    pub budget: Option<u64>,
+    /// The budget CONSTRAINTS.md states for it.
+    pub budget: Option<Budget>,
 }
 
 impl Row {
-    /// Judged on the figure without the profiler where there is one. A figure equal to its
-    /// budget is met.
+    /// Judged on the figure without the profiler where there is one, by the budget's own
+    /// wording: a figure equal to an "under" budget is over.
     pub fn verdict(&self) -> Verdict {
         match (self.without.or(self.measured), self.budget) {
-            (Some(value), Some(budget)) if value <= budget => Verdict::Met,
+            (Some(value), Some(budget)) if budget.holds(value) => Verdict::Met,
             (Some(_), Some(_)) => Verdict::Over,
             _ => Verdict::None,
         }
@@ -110,7 +100,7 @@ fn split(
     (key, name): (&'static str, &'static str),
     unit: Unit,
     (measured, without): (Option<u64>, Option<u64>),
-    budget: Option<u64>,
+    budget: Option<Budget>,
 ) -> Row {
     Row {
         key,
@@ -134,7 +124,7 @@ pub fn rows(report: &Report) -> Vec<Row> {
             ("cpu_mean", "CPU mean"),
             Unit::PctX100,
             (a.cpu_mean, a.cpu_mean_wo),
-            Some(CPU_MEAN_BUDGET),
+            Some(CPU_MEAN),
         ),
         split(
             ("cpu_p95", "CPU p95 of windows"),
@@ -174,11 +164,11 @@ pub fn rows(report: &Report) -> Vec<Row> {
         ),
         with_budget(
             plain("frame_mean", "Frame time mean", Unit::Us, a.frame_mean_us),
-            FRAME_MEAN_BUDGET_US,
+            FRAME_MEAN,
         ),
         with_budget(
             plain("frame_p99", "Frame time p99", Unit::Us, report.frame_p99_us),
-            FRAME_P99_BUDGET_US,
+            FRAME_P99,
         ),
         with_budget(
             plain(
@@ -187,7 +177,7 @@ pub fn rows(report: &Report) -> Vec<Row> {
                 Unit::BytesSent,
                 a.bytes_per_frame,
             ),
-            BYTES_PER_FRAME_BUDGET,
+            BYTES_PER_FRAME,
         ),
         plain(
             "bytes_per_s",

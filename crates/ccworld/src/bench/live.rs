@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use ccworld_term::diff::diff;
 use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
 
+use super::budget;
+use super::figure::{Figure, Unit};
 use super::{COLS, ROWS, Stats, stats};
 use crate::app::run::{TICK_MS, run};
 use crate::app::slow::Slow;
@@ -173,7 +175,7 @@ impl Default for LiveSpec {
 }
 
 /// What one live run measured.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveReport {
     /// Milliseconds from the start of the run to the first frame presented.
     pub first_frame_ms: u64,
@@ -183,6 +185,8 @@ pub struct LiveReport {
     pub bytes: Stats,
     /// Frames that came more than two ticks after the one before.
     pub ticks_late: u64,
+    /// A figure for every number the report's line prints.
+    pub figures: Vec<Figure>,
 }
 
 /// The paths of a synthetic home at `root`.
@@ -327,12 +331,14 @@ pub fn run_live(
         .map(|w| u64::try_from(w[1].duration_since(w[0]).as_millis()).unwrap_or(u64::MAX))
         .collect();
     let ticks_late = late_ticks(&gaps);
-    let report = LiveReport {
+    let mut report = LiveReport {
         first_frame_ms: term.first_ms.unwrap_or(0),
         frames: term.frames,
         bytes: stats(&mut term.per_frame),
         ticks_late,
+        figures: Vec::new(),
     };
+    report.figures = live_figures(&report, spec.sessions);
     writeln!(
         out,
         "live: first frame ms {} · frames {} · bytes {}/{}/{}/{} · late ticks {}",
@@ -345,6 +351,21 @@ pub fn run_live(
         report.ticks_late,
     )?;
     Ok(report)
+}
+
+/// The figures of a live run over `sessions` sessions.
+fn live_figures(r: &LiveReport, sessions: u32) -> Vec<Figure> {
+    let scenario = format!("live {sessions} sessions");
+    let recorded = |key, value, unit| Figure::recorded(key, &scenario, value, unit);
+    vec![
+        Figure::judged(&budget::FIRST_FRAME, &scenario, r.first_frame_ms),
+        recorded("frames", r.frames, Unit::Count),
+        Figure::judged(&budget::BYTES_PER_FRAME, &scenario, r.bytes.mean),
+        recorded("bytes_p95", r.bytes.p95, Unit::Bytes),
+        recorded("bytes_p99", r.bytes.p99, Unit::Bytes),
+        recorded("bytes_max", r.bytes.max, Unit::Bytes),
+        recorded("late_ticks", r.ticks_late, Unit::Count),
+    ]
 }
 
 #[cfg(test)]

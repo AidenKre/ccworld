@@ -1,7 +1,7 @@
 # 0093. The profile report adds samples up by the time they stand for, and judges the figure without the profiler
 
 Date: 2026-12-10
-Status: accepted
+Status: superseded in part by 0103
 
 ## Context
 `ccworld profile report` (#242) answers "how much does ccworld use with my workflow" from the

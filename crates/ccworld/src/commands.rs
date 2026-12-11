@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, BufReader, Read, Write};
-use std::os::unix::fs::DirBuilderExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
@@ -16,8 +15,6 @@ use ccworld_term::{OpenArgs, Terminal, find_program};
 use crate::app::run::run;
 use crate::app::slow::Slow;
 use crate::app::sources::{Probe, Sources};
-use crate::bench::live::{LiveSpec, paths_of, run_live};
-use crate::bench::run_bench;
 use crate::claude::settings::valid_exe;
 use crate::claude::settings_gen::rules::rule_file;
 use crate::claude::settings_gen::run_record::{prepare, quit};
@@ -27,10 +24,9 @@ use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
-use crate::profile::MAX_FILE_BYTES;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
-use crate::sys::{ensure_private_dir, read_capped};
+use crate::sys::ensure_private_dir;
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
@@ -114,7 +110,18 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::ProfileClear { yes } => profile_report::clear(ctx, yes),
         Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Tokens(window) => tokens_cmd::token_totals(ctx, window),
-        Command::Bench { frames, live_secs } => bench(ctx, frames, live_secs),
+        Command::Bench {
+            frames,
+            live_secs,
+            check,
+        } => bench_cmd::bench(
+            ctx,
+            bench_cmd::Asked {
+                frames,
+                live_secs,
+                check,
+            },
+        ),
     }
 }
 
@@ -443,53 +450,7 @@ fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
     }
 }
 
-/// Measures frame cost, then, if asked, runs the app live over synthetic state in a
-/// directory of its own, removed afterwards.
-fn bench(ctx: &mut Ctx, frames: u32, live_secs: Option<u32>) -> u8 {
-    if let Err(e) = run_bench(frames, ctx.stdout) {
-        return fail(ctx, &format!("ccworld: bench failed: {e}"));
-    }
-    let Some(secs) = live_secs else {
-        return 0;
-    };
-    let root = temp_dir(&ctx.env).join(format!("ccworld-bench-{}", std::process::id()));
-    let spec = LiveSpec {
-        secs,
-        ..LiveSpec::default()
-    };
-    // `create` fails on a name that exists, so a directory or link another user planted at
-    // the predictable name is never written through nor removed.
-    if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&root) {
-        return fail(ctx, &format!("ccworld: live bench failed: {e}"));
-    }
-    let started = profile_cmd::start(ctx, &paths_of(&root), false, None);
-    if let Err(reason) = &started {
-        remove_all(&root);
-        return fail(ctx, reason);
-    }
-    let profiler = started.unwrap_or_default();
-    let counters = profiler.as_ref().map(crate::profile::Guard::counters);
-    let run_file = profiler.as_ref().map(|guard| guard.path().to_path_buf());
-    let result = run_live(&root, &spec, counters, ctx.stdout);
-    profile_cmd::end(profiler); // writes the final summary, read next
-    let text = run_file.and_then(|p| read_capped(&p, MAX_FILE_BYTES).ok().flatten());
-    if let Some(line) = text.as_deref().and_then(|t| t.lines().last()) {
-        say(ctx.stdout, &format!("profile: {line}"));
-    }
-    remove_all(&root);
-    match result {
-        Ok(_) => 0,
-        Err(e) => fail(ctx, &format!("ccworld: live bench failed: {e}")),
-    }
-}
-
-/// Removes `dir` and what is in it; one that is already gone is fine.
-fn remove_all(dir: &Path) {
-    match std::fs::remove_dir_all(dir) {
-        Ok(()) | Err(_) => {}
-    }
-}
-
+mod bench_cmd;
 mod debug_cmd;
 mod fleet_app;
 mod profile_cmd;

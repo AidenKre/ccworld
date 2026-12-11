@@ -137,7 +137,7 @@ ccworld profile clear [--yes]
 `report` reads every stored run, or the newest N (`--last`), or those started within an age (`--since`, in `h`, `d` or `w`: `36h`, `7d`, `2w`); the two together are an error. With no runs it says so and exits 0. It prints:
 
 - the time covered, and how many runs were left out for having no samples;
-- CPU (mean, p95 and max of one-second windows, or ten-second ones with `ps`), resident memory (mean and peak), frame time (mean and p99), bytes per frame and per second, each beside its budget from `CONSTRAINTS.md` and `met` or `over`. A figure equal to its budget is met. Only those four have a budget; the others show `-`;
+- CPU (mean, p95 and max of one-second windows, or ten-second ones with `ps`), resident memory (mean and peak), frame time (mean and p99), bytes per frame and per second, each beside its budget from `CONSTRAINTS.md` and `met` or `over`. A figure equal to an "at most" budget is met; one equal to an "under" budget (CPU, mean frame time, bytes per frame) is `over`. Only those four have a budget; the others show `-`;
 - tables by ships on the map (0, 1 to 3, 4 to 8, 9 or more) and by idle or busy (at least one ship working);
 - each phase's share of frame time.
 
