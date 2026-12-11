@@ -229,12 +229,10 @@ fn clear_of(ships: &[LabelBox], (col, row): (u16, u16), len: u16, cell: (i32, i3
         .any(|s| x0 <= s.x1 && s.x0 <= x1 && y0 <= s.waterline && s.top <= y1)
 }
 
-/// The row where `segs` fits with an empty cell on each side and covers none of the ships in
-/// `avoid`, as (col, row), or `None` when every row tried is taken: the wished one, then the
-/// one on the other side of the hull, then the rows around the wished one, nearest first. So
-/// a label flips to the other side of its ship before it drifts away from it. Within a row the
-/// label may start up to `slide` columns right or left of its usual one, which with `west` is
-/// the one that ends just before the box.
+/// The nearest row to the wished one where `segs` fits with an empty cell on each side and
+/// covers none of the ships in `avoid`, as (col, row), or `None` when every row around is taken.
+/// Within a row the label may start up to `slide` columns right or left of its usual one,
+/// which with `west` is the one that ends just before the box.
 fn free_spot(
     grid: &TextGrid,
     b: &LabelBox,
@@ -245,11 +243,6 @@ fn free_spot(
     let len = u16::try_from(segs.iter().map(|(t, _)| width(t)).sum::<usize>()).unwrap_or(u16::MAX);
     let room = Room::of(grid);
     let (col, base) = anchor(b, len, cell, room);
-    let flipped = LabelBox {
-        above: !b.above,
-        ..*b
-    };
-    let flip = anchor(&flipped, len, cell, room).1;
     let col = if west {
         to_u16(b.x0 / cell.0 - i32::from(len))
     } else {
@@ -261,9 +254,9 @@ fn free_spot(
             .chain((1..=slide).flat_map(|d| [d, -d]))
             .map(move |d| to_u16((i32::from(col) + d).min(max_col)))
     };
-    [base, flip]
+    [0, 1, -1, 2, -2, 3, -3]
         .into_iter()
-        .chain([1, -1, 2, -2, 3, -3].map(|d| base + d))
+        .map(|d| base + d)
         .filter(|r| (FIRST_ROW..=room.last_row).contains(r))
         .map(to_u16)
         .flat_map(|r| cols().map(move |c| (c, r)))
