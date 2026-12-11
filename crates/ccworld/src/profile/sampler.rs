@@ -149,13 +149,9 @@ impl Sampler {
         let raw = self.read();
         let work = (self.env.clock)().saturating_sub(t0);
         let cycle_us = work.saturating_add(self.pending_us);
-        self.spent.sampler = self.spent.sampler.saturating_add(cycle_us);
-        self.spent.log = self.log_busy_us();
+        self.spend(cycle_us);
         let reading = raw.map(|r| self.record(t0, r));
-        self.stats.interval(&iv);
-        let line = self.sample_line(t0, &iv, reading, cycle_us);
-        self.write(&line);
-        self.n += 1;
+        self.sample(t0, &iv, reading, cycle_us);
         let now = (self.env.clock)();
         if now.saturating_sub(self.summary_at_us) >= SUMMARY_EVERY_US {
             self.summary_at_us = now;
@@ -165,14 +161,21 @@ impl Sampler {
         self.pending_us = (self.env.clock)().saturating_sub(t0.saturating_add(work));
     }
 
-    /// Writes the last summary, which counts the work of the last cycle too. The time this
-    /// line itself takes is not counted anywhere.
+    /// Writes a last sample for the frames recorded since the one before, if there are any,
+    /// with no reading of the process, and then the last summary, which counts those frames and
+    /// the work of the last cycle too. The time these lines take to write is not counted
+    /// anywhere.
     pub fn finish(&mut self) {
-        let now = (self.env.clock)();
-        self.spent.sampler = self.spent.sampler.saturating_add(self.pending_us);
+        let t0 = (self.env.clock)();
+        let iv = self.counters.take();
+        let work = (self.env.clock)().saturating_sub(t0);
+        let cycle_us = work.saturating_add(self.pending_us);
         self.pending_us = 0;
-        self.spent.log = self.log_busy_us();
-        let line = self.summary(now, Ending::Quit);
+        self.spend(cycle_us);
+        if iv.frames > 0 {
+            self.sample(t0, &iv, None, cycle_us);
+        }
+        let line = self.summary(t0, Ending::Quit);
         self.write(&line);
     }
 
@@ -182,6 +185,27 @@ impl Sampler {
     pub fn finish_after_panic(&mut self) {
         let line = self.summary(self.last_us, Ending::Panic);
         self.write(&line);
+    }
+
+    /// Adds a cycle's cost to what the sampler has spent, and brings the log's up to date.
+    fn spend(&mut self, cycle_us: u64) {
+        self.spent.sampler = self.spent.sampler.saturating_add(cycle_us);
+        self.spent.log = self.log_busy_us();
+    }
+
+    /// Adds an interval to the figures of the run and writes its line, so that the sample lines
+    /// and the summaries agree.
+    fn sample(
+        &mut self,
+        at_us: u64,
+        iv: &Interval,
+        reading: Option<(Reading, Option<CpuUse>)>,
+        cycle_us: u64,
+    ) {
+        self.stats.interval(iv);
+        let line = self.sample_line(at_us, iv, reading, cycle_us);
+        self.write(&line);
+        self.n += 1;
     }
 
     /// Reads the process if this sample is one of those that does, and counts the time a child

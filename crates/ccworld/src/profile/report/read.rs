@@ -25,7 +25,8 @@ pub struct Sample {
     /// Milliseconds from the previous sample (from the start for the first): what the sample
     /// stands for when thinning has dropped the ones between.
     pub dt_ms: u64,
-    /// Milliseconds the sample's own figures cover: the run's interval.
+    /// Milliseconds the sample's own figures cover, taken to be the run's interval; the last
+    /// sample of a run that quit may cover less.
     pub interval_ms: u64,
     /// CPU use over the window, percent of a core times 100.
     pub cpu_pct_x100: Option<u64>,
