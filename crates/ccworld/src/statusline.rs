@@ -143,10 +143,12 @@ fn prune(dir: &Path, keep: &Path, now_ms: u64) {
 /// The plan usage in `dir` and when it was read: the windows of the snapshot with the newest
 /// timestamp that has a rate-limit window (the greater session id wins a tie), each given the
 /// freshest reading of that window in any snapshot: a later reset time, then the higher
-/// percentage, then the later file. The timestamp is the newest of the readings kept. Limits are account-wide and a session reports them only after
-/// its first reply, so a newer snapshot without windows must not hide an older one with them,
-/// and a window the newest snapshot lacks is not taken from another. When no snapshot has a
-/// window, the newest one is returned.
+/// percentage, then the later file. Windows are told apart by their exact reset time, which is
+/// the API's own epoch second and the same in every session for one window. The timestamp is
+/// the oldest of the readings kept. Limits are account-wide and a session reports them only
+/// after its first reply, so a newer snapshot without windows must not hide an older one with
+/// them, and a window the newest snapshot lacks is not taken from another. When no snapshot has
+/// a window, the newest one is returned.
 ///
 /// Damaged files, files that are not regular and files over [`MAX_SNAPSHOT`] are skipped.
 pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
@@ -218,7 +220,7 @@ fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
             && let Some((window, ts_ms)) = fresh
         {
             *slot = Some(window);
-            read_at = read_at.max(Some(ts_ms));
+            read_at = Some(read_at.map_or(ts_ms, |t| t.min(ts_ms)));
         }
     }
     Some((usage, read_at.unwrap_or(best.ts_ms)))
@@ -230,7 +232,7 @@ fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
 /// taken. `{}` when no snapshot is saved or none has a window: there is then nothing to act on.
 ///
 /// Reads only. The windows are as saved, even one whose reset time has passed; the age and the
-/// reset time let the reader judge that. `age_ms` is that of the newest reading kept.
+/// reset time let the reader judge that. `age_ms` is that of the oldest reading kept.
 pub fn usage_report(dir: &Path, now_ms: u64) -> String {
     let member = |key: &str, value: Value| (key.to_string(), value);
     let window = |key: &str, w: &Option<UsageWindow>| {
