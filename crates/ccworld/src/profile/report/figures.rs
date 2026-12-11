@@ -39,6 +39,14 @@ pub struct Stats {
     pub rss_peak: Option<u64>,
     /// Memory: the most seen less the estimate at that reading.
     pub rss_peak_wo: Option<u64>,
+    /// Footprint: mean, as measured (the profiler's part not taken off).
+    pub footprint_mean: Option<u64>,
+    /// Footprint: median.
+    pub footprint_median: Option<u64>,
+    /// Footprint: 99th percentile.
+    pub footprint_p99: Option<u64>,
+    /// The share of the time the footprint calls took, percent of a core times 100.
+    pub footprint_calls: Option<u64>,
     /// Mean frame time.
     pub frame_mean_us: Option<u64>,
     /// Bytes sent per frame, on average.
@@ -62,6 +70,10 @@ pub struct Acc {
     rss_sums: [u128; 4],
     /// Peak resident memory as measured, and without.
     rss_peak: Option<(u64, u64)>,
+    /// Footprint readings: (bytes, time each stands for).
+    footprint: Vec<(u64, u64)>,
+    /// Microseconds of footprint calls.
+    footprint_call_us: u128,
     /// Weighted frames, frame microseconds, bytes, bytes per second.
     frame_sums: [u128; 4],
     /// Weighted microseconds of each phase.
@@ -72,6 +84,22 @@ pub struct Acc {
 fn ratio(a: u128, b: u128) -> Option<u64> {
     let q = a.saturating_add(b / 2).checked_div(b)?;
     Some(u64::try_from(q).unwrap_or(u64::MAX))
+}
+
+/// The middle value by weight: the mean of the two when the weight splits evenly between them.
+fn median(points: &[(u64, u64)]) -> Option<u64> {
+    let mut sorted: Vec<(u64, u64)> = points.iter().copied().filter(|(_, w)| *w > 0).collect();
+    sorted.sort_unstable();
+    let total: u128 = sorted.iter().map(|(_, w)| u128::from(*w)).sum();
+    let mut seen = 0u128;
+    let mut lower = None;
+    sorted.iter().find_map(|(v, w)| {
+        seen += u128::from(*w);
+        if seen * 2 >= total {
+            lower.get_or_insert(*v);
+        }
+        (seen * 2 > total).then(|| u64::midpoint(lower.unwrap_or(*v), *v))
+    })
 }
 
 /// Adds `a * b` to `sum`, stopping at the largest number there is.
@@ -101,6 +129,12 @@ impl Acc {
         self.time = self.time.saturating_add(w);
         self.add_cpu(s, w);
         self.add_rss(s, w);
+        if let Some(bytes) = s.footprint {
+            self.footprint.push((bytes, s.footprint_ms));
+        }
+        self.footprint_call_us = self
+            .footprint_call_us
+            .saturating_add(u128::from(s.footprint_call_us));
         // A run file is read from disk and may say anything, so every product of two of its
         // numbers saturates instead of wrapping or panicking.
         let frames = w.saturating_mul(u128::from(s.frames));
@@ -165,7 +199,20 @@ impl Acc {
         let [rw, rss, rss_own, rss_wo] = self.rss_sums;
         let [frames, frame_us, bytes, per_s] = self.frame_sums;
         let phase_total = self.phases.iter().fold(0u128, |t, p| t.saturating_add(*p));
+        let (held, held_ms) = self
+            .footprint
+            .iter()
+            .fold((0u128, 0u128), |(sum, ms), (v, w)| {
+                let weighted = u128::from(*v).saturating_mul(u128::from(*w));
+                (sum.saturating_add(weighted), ms + u128::from(*w))
+            });
+        let calls = self.footprint_call_us.saturating_mul(u128::from(PCT_SCALE));
+        let footprint_calls = ratio(calls, self.time.saturating_mul(1000));
         Stats {
+            footprint_mean: ratio(held, held_ms),
+            footprint_median: median(&self.footprint),
+            footprint_p99: percentile(&self.footprint, 99),
+            footprint_calls: footprint_calls.filter(|_| !self.footprint.is_empty()),
             time_ms: u64::try_from(self.time).unwrap_or(u64::MAX),
             cpu_mean: ratio(measured, cw),
             cpu_mean_wo: ratio(without, cw),

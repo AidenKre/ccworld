@@ -39,6 +39,11 @@ impl Footprint {
         }
     }
 
+    /// Whether a reading starts a process.
+    pub fn spawns(&self) -> bool {
+        matches!(self, Footprint::Tool(_))
+    }
+
     /// This process's footprint now, in bytes; `None` when the source cannot say.
     pub fn read(&self) -> Option<u64> {
         match self {

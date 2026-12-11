@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod app;
+mod footprint;
 mod memory;
 mod summary;
 
@@ -39,6 +40,7 @@ pub(super) struct Options {
     pub(super) spawns: bool,
     pub(super) log_ns: Option<Arc<AtomicU64>>,
     pub(super) max_bytes: u64,
+    pub(super) footprint: Option<FootprintSource>,
 }
 
 impl Default for Options {
@@ -49,6 +51,7 @@ impl Default for Options {
             spawns: false,
             log_ns: None,
             max_bytes: 4 << 20,
+            footprint: None,
         }
     }
 }
@@ -69,6 +72,7 @@ pub(super) fn rig(options: Options) -> Rig {
         source: if options.spawns { "ps" } else { "proc" },
         read_every: options.every,
         read_spawns: options.spawns,
+        footprint: options.footprint,
         log_busy_ns: log_ns.map(|ns| -> Box<dyn Fn() -> u64 + Send> {
             Box::new(move || ns.load(Ordering::SeqCst))
         }),

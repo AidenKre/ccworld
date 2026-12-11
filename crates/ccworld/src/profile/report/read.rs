@@ -34,6 +34,13 @@ pub struct Sample {
     pub cpu_window_s: Option<u64>,
     /// Resident memory in bytes.
     pub rss: Option<u64>,
+    /// Memory footprint in bytes.
+    pub footprint: Option<u64>,
+    /// Milliseconds from the previous footprint reading (from the start for the first): what
+    /// a footprint stands for, since one is not read in every sample.
+    pub footprint_ms: u64,
+    /// The time footprint readings that started a process took since the previous sample.
+    pub footprint_call_us: u64,
     /// Frames drawn.
     pub frames: u64,
     /// Bytes sent to the terminal.
@@ -68,13 +75,36 @@ fn num(line: &Value, name: &str) -> Option<u64> {
     line.get(name).and_then(Value::as_u64)
 }
 
-/// The sample `line` holds, `prev_t_ms` and `prev_log_us` being those of the one before it.
-fn sample(line: &Value, interval_ms: u64, prev: &mut (u64, u64)) -> Sample {
-    let t_ms = num(line, "t_ms").unwrap_or(prev.0);
+/// What the samples before the next one add up to.
+#[derive(Default)]
+struct Before {
+    /// When the last one was taken.
+    t_ms: u64,
+    /// The debug log's running total.
+    log_us: u64,
+    /// When the footprint was last read.
+    footprint_t_ms: u64,
+    /// The running total of the footprint calls.
+    footprint_call_us: u64,
+}
+
+/// The sample `line` holds, `prev` being what the ones before it say.
+fn sample(line: &Value, interval_ms: u64, prev: &mut Before) -> Sample {
+    let t_ms = num(line, "t_ms").unwrap_or(prev.t_ms);
     let log_total = num(line, "log_busy_us");
-    let log_busy_us = log_total.map_or(0, |total| total.saturating_sub(prev.1));
-    let dt_ms = t_ms.saturating_sub(prev.0);
-    *prev = (t_ms.max(prev.0), log_total.unwrap_or(prev.1));
+    let log_busy_us = log_total.map_or(0, |total| total.saturating_sub(prev.log_us));
+    let dt_ms = t_ms.saturating_sub(prev.t_ms);
+    let footprint = num(line, "footprint");
+    let footprint_ms = footprint.map_or(0, |_| t_ms.saturating_sub(prev.footprint_t_ms));
+    let call_total = num(line, "self_footprint_wall_total_us");
+    let footprint_call_us =
+        call_total.map_or(0, |total| total.saturating_sub(prev.footprint_call_us));
+    prev.t_ms = t_ms.max(prev.t_ms);
+    prev.log_us = log_total.unwrap_or(prev.log_us);
+    prev.footprint_call_us = call_total.unwrap_or(prev.footprint_call_us);
+    if footprint.is_some() {
+        prev.footprint_t_ms = prev.t_ms;
+    }
     // The sample a run writes as it quits covers only the time since the one before.
     let interval_ms = if dt_ms > 0 {
         interval_ms.min(dt_ms)
@@ -88,6 +118,9 @@ fn sample(line: &Value, interval_ms: u64, prev: &mut (u64, u64)) -> Sample {
         cpu_pct_x100: num(line, "cpu_pct_x100"),
         cpu_window_s: num(line, "cpu_window_s"),
         rss: num(line, "rss"),
+        footprint,
+        footprint_ms,
+        footprint_call_us,
         frames: n("frames"),
         bytes: n("bytes"),
         frame_mean_us: n("frame_mean_us"),
@@ -111,7 +144,7 @@ fn parse_run(text: &str) -> Run {
     let mut interval_ms = DEFAULT_INTERVAL_MS;
     let mut samples = Vec::new();
     let mut summary: Option<Value> = None;
-    let mut prev = (0, 0);
+    let mut prev = Before::default();
     for line in text.lines().filter_map(|l| parse(l).ok()) {
         match line.get("kind").and_then(Value::as_str) {
             Some("run") => {
