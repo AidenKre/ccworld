@@ -113,19 +113,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Every check of check-full but mutation testing, on its own runner at the same time as the
-  # shards: it took 12 to 18 minutes, which check-full used to add after the slowest shard
-  # (docs/decisions/0087). Not required itself; check-full fails unless it passed.
+  # Every check of check-full but mutation testing, at the same time as the shards
+  # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
+  # into three parts, one per runner; the first part also runs the other checks (docs/decisions/0109).
+  # A part only writes its report; check-full adds them up and applies the minimum. Not required
+  # itself; check-full fails unless every part passed. A push to main runs it as one part: no one
+  # waits for it, and a few merges in a row would take the jobs open pull requests need.
   full-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3]') }}
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The guard and the coverage check compare against a base commit.
+          # The guard compares against a base commit.
           fetch-depth: 0
           persist-credentials: false
 
@@ -143,9 +150,9 @@ jobs:
       - name: Runner processor
         run: lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|NUMA node\(s\)|L3 cache):'
 
-      - name: Install diff-cover and gitleaks
+      - name: Install gitleaks
+        if: ${{ matrix.part == 1 }}
         run: |
-          pipx install diff-cover==11.0.5
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
           curl -sSfL -o "$archive" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
@@ -155,11 +162,23 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Tests of the check scripts
+        if: ${{ matrix.part == 1 }}
         run: node --test scripts/*.test.mjs
 
       # Changes to the bar are reported here and judged by the bar-review job.
-      - name: make check-full-checks
-        run: make check-full-checks BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
+      - name: make check-static
+        if: ${{ matrix.part == 1 }}
+        run: make check-static BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
+
+      - name: make coverage-part
+        run: make coverage-part COVERAGE_PART=${{ matrix.part }}/${{ strategy.job-total }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-part-${{ matrix.part }}
+          path: target/coverage-parts/lcov-${{ matrix.part }}-of-${{ strategy.job-total }}.info
+          if-no-files-found: error
+          retention-days: 7
 
   check-full:
     needs: [mutants-plan, mutants, full-checks]
@@ -171,11 +190,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The mutation gate hashes the change's diff against the base to match the shards.
+          # The mutation gate hashes the change's diff against the base to match the shards, and
+          # the coverage check compares against that base.
           fetch-depth: 0
           persist-credentials: false
 
-      - if: ${{ github.event_name != 'push' }}
+      - name: Install diff-cover
+        run: pipx install diff-cover==11.0.5
+
+      # merge-multiple puts every part's report in the one directory coverage-judge reads.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-part-*
+          path: target/coverage-parts
+          merge-multiple: true
+
+      - name: make coverage-judge
+        run: make coverage-judge BASE="$(scripts/ci-base.sh)"
+
+      # The mutation verdict is given even when coverage failed, so one run reports both.
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mutants-shard-*
@@ -184,7 +218,7 @@ jobs:
 
       # Sums the shards' records instead of running cargo-mutants again; builds nothing.
       - name: make mutants
-        if: ${{ github.event_name != 'push' }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
@@ -283,6 +317,14 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 20
+    # Optimised a little, which keeps debug assertions and overflow checks, because the drawing
+    # tests are many times slower without (docs/decisions/0107). Set for the whole job, not in
+    # the Makefile, so that rust-cache keys its cache on them. Without local ThinLTO the build is
+    # about a fifth shorter and the tests about 4% slower (docs/decisions/0116).
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_LTO: "off"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -292,6 +334,14 @@ jobs:
         run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest@0.9.152
+
+      # The build has taken from 49 to 217 s on one image; the processor is what is left to compare.
+      - name: Runner processor
+        run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
 
       - name: make test
         run: make test

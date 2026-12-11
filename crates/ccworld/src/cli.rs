@@ -2,12 +2,16 @@
 //!
 //! Must not know: rendering.
 
+mod bench;
 mod keeper;
 mod profile;
 mod tokens;
 pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
 
+pub use crate::bench::live::LiveShape;
+use crate::bench::scenario::Matrix;
+pub use crate::bench::schedule::Schedule;
 pub use crate::profile::Select;
 
 /// What the command line asked ccworld to do.
@@ -51,10 +55,20 @@ pub enum Command {
     Tokens(TokensWindow),
     /// Measure frame cost.
     Bench {
-        /// How many frames to draw.
+        /// How many ticks of frames to draw.
         frames: u32,
+        /// How often frames are drawn.
+        schedule: Schedule,
         /// Seconds of live measurement, if requested.
         live_secs: Option<u32>,
+        /// The sessions of the live measurement.
+        shape: LiveShape,
+        /// Fail on a broken budget.
+        check: bool,
+        /// Which scenarios of the matrix to measure.
+        matrix: Matrix,
+        /// Print one JSON object instead of text.
+        json: bool,
     },
     /// Print what the stored profile runs add up to.
     ProfileReport {
@@ -91,7 +105,9 @@ usage: ccworld [command]
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
-  ccworld bench [--frames N] [--live SECS]   measure frame cost (N 1-10000, SECS 1-3600)
+  ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
+                [--all | --quick | --snow | --scenario NAME]
+                                measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
 
@@ -116,7 +132,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "status" => parse_status(rest),
         "usage" => parse_usage(rest),
         "tokens" => tokens::parse_tokens(rest).map(Command::Tokens),
-        "bench" => parse_bench(rest),
+        "bench" => bench::parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }
 }
@@ -210,20 +226,6 @@ fn parse_usage(rest: &[String]) -> Result<Command, String> {
     }
 }
 
-/// Reads `--frames N` and `--live SECS`, each with its range checked.
-fn parse_bench(rest: &[String]) -> Result<Command, String> {
-    let (mut frames, mut live_secs) = (100, None);
-    let mut it = rest.iter();
-    while let Some(arg) = it.next() {
-        match arg.as_str() {
-            "--frames" => frames = number(it.next(), "--frames", 10_000)?,
-            "--live" => live_secs = Some(number(it.next(), "--live", 3600)?),
-            other => return Err(format!("unknown argument '{other}' for 'bench'")),
-        }
-    }
-    Ok(Command::Bench { frames, live_secs })
-}
-
 /// Parses a flag's value as a whole number in `1..=max`.
 fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
     let text = value.ok_or_else(|| format!("{flag} needs a number"))?;
@@ -237,7 +239,7 @@ fn number(value: Option<&String>, flag: &str, max: u32) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, KeeperHook, USAGE, keeper_hook, parse};
+    use super::{Command, KeeperHook, LiveShape, Matrix, Schedule, USAGE, keeper_hook, parse};
     use std::path::PathBuf;
 
     fn p(args: &[&str]) -> Result<Command, String> {
@@ -405,7 +407,19 @@ mod tests {
 
     #[test]
     fn bench_frames_and_live() {
-        let bench = |frames, live_secs| Ok(Command::Bench { frames, live_secs });
+        let with = |frames, live_secs, check| {
+            Ok(Command::Bench {
+                frames,
+                schedule: Schedule::Fps5,
+                live_secs,
+                shape: LiveShape::default(),
+                check,
+                matrix: Matrix::Standard,
+                json: false,
+            })
+        };
+        let bench = |frames, live_secs| with(frames, live_secs, false);
+        assert_eq!(p(&["bench", "--check"]), with(100, None, true));
         assert_eq!(p(&["bench"]), bench(100, None));
         assert_eq!(p(&["bench", "--frames", "1"]), bench(1, None));
         assert_eq!(p(&["bench", "--frames", "10000"]), bench(10_000, None));

@@ -4,10 +4,11 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Compaction, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::{TextGrid, place_labels};
+use crate::ui::labels::place_labels;
 use crate::ui::text::{Seg, keeper_label, keeper_room, ship_label};
 use crate::world::effects::OLD_MS;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
+use ccworld_term::Cell;
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 
 mod berthless;
@@ -19,6 +20,7 @@ mod lighthouse;
 mod overlap;
 mod picture;
 mod resize;
+mod sea_ahead;
 mod size;
 mod spacing;
 

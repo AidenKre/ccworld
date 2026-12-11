@@ -4,6 +4,8 @@ use ccworld_term::Caps;
 
 use super::super::tests::{settled, settled_for};
 use super::*;
+use crate::bench::budget::{BYTES_PER_FRAME, CHANGED_CELLS};
+use crate::bench::schedule::Schedule;
 
 #[test]
 fn the_sizes_rise_and_start_at_the_smallest_window() {
@@ -28,11 +30,16 @@ fn the_process_holds_some_memory() {
 
 #[test]
 fn a_size_measures_its_frames_and_its_scene() {
-    let r = measure_size(3, 136, 40);
+    let r = measure_size(3, 136, 40, Schedule::Fps5);
     assert_eq!((r.cols, r.rows), (136, 40));
     assert!(r.scene_us > 0 && r.rss_kb > 0);
     assert!(r.bytes.mean > 0 && r.changed_cells.mean > 0 && r.frame_us.max > 0);
     assert!(r.changed_cells.max <= 136 * 40);
+    // Rounded from the sum, so at or just above the share of the rounded-down mean.
+    let floored = (r.changed_cells.mean * 10_000).div_ceil(136 * 40);
+    let figures = r.figures();
+    let share = figures.iter().find(|f| f.key == "changed_cells").unwrap();
+    assert!((floored..=floored + 2).contains(&share.value));
 }
 
 #[test]
@@ -74,6 +81,7 @@ fn each_report_is_one_line_with_its_numbers() {
             max: 3000,
         },
         rss_kb: 4242,
+        ..SizeReport::default()
     };
     let mut out = Vec::new();
     assert!(write_sizes(&[r, r], &mut out).is_ok());
@@ -83,7 +91,7 @@ fn each_report_is_one_line_with_its_numbers() {
 
 #[test]
 fn measuring_all_sizes_gives_a_report_per_size_in_order() {
-    let reports = measure_sizes(1);
+    let reports = measure_sizes(1, Schedule::Fps5);
     let got: Vec<(u16, u16)> = reports.iter().map(|r| (r.cols, r.rows)).collect();
     assert_eq!(got, SIZES);
 }
@@ -104,11 +112,11 @@ fn every_size_stays_under_the_byte_and_changed_cell_budgets_and_holds_its_pin() 
         let share = mean(&changed) * 1000 / cells;
         let mean_bytes = mean(&bytes);
         assert!(
-            mean_bytes < 100_000,
+            BYTES_PER_FRAME.holds(mean_bytes),
             "{cols}x{rows}: {mean_bytes} bytes a frame"
         );
         assert!(
-            share <= 100,
+            CHANGED_CELLS.holds(share * 10),
             "{cols}x{rows}: {share} per mille of the cells"
         );
         if let Some((_, pin)) = PINS.iter().find(|(size, _)| *size == (cols, rows)) {
@@ -133,7 +141,13 @@ fn a_window_past_the_benched_sizes_keeps_the_byte_budget_too() {
     let caps = Caps { text_scale: true };
     let (changed, bytes, cells) = settled_for(&view, (680, 200), caps, LARGE_COUNTED, None);
     let (mean_bytes, share) = (mean(&bytes), mean(&changed) * 1000 / cells);
-    assert!(mean_bytes < 100_000, "{mean_bytes} bytes a frame");
+    assert!(
+        BYTES_PER_FRAME.holds(mean_bytes),
+        "{mean_bytes} bytes a frame"
+    );
     assert!(mean_bytes > 60_000, "{mean_bytes} bytes a frame");
-    assert!(share <= 100, "{share} per mille of the cells");
+    assert!(
+        CHANGED_CELLS.holds(share * 10),
+        "{share} per mille of the cells"
+    );
 }

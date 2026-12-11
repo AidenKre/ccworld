@@ -51,6 +51,7 @@ mod sheets;
 mod ship_looks;
 mod ship_sprite;
 mod sizes;
+mod snow;
 mod sweep;
 #[cfg(test)]
 mod tests;

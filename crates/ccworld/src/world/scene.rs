@@ -6,6 +6,8 @@
 //! Must not know: sessions, files, cells.
 
 #[cfg(test)]
+mod snow_tests;
+#[cfg(test)]
 mod tests;
 
 use ccworld_term::Rgb;
@@ -17,12 +19,20 @@ use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
+use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
+use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
 use super::weather::paint_snowfall;
 
 pub use super::backdrop::SEA_STEP_S;
+
+/// The second the sea step of `t_ms` starts at.
+fn sea_step(t_ms: u64) -> u64 {
+    let whole = u64::try_from(floor(secs(t_ms))).unwrap_or(0);
+    whole - whole % SEA_STEP_S
+}
 
 /// How many of the floes a thaw has not yet melted at step `n`, out of 256.
 fn thaw_kept(n: u64) -> u16 {
@@ -105,6 +115,10 @@ pub struct Scene {
     /// The second of the clock `sea` was painted for, the start of a sea step; `None` before
     /// the first frame.
     sea_second: Option<u64>,
+    /// The step whose sea is in `base`; `sea` may already hold the next one's.
+    base_second: Option<u64>,
+    /// How long before a step its sea may be painted; 0 paints it when the step turns.
+    sea_lead_ms: u64,
     /// The frame handed out by `paint`.
     frame: Canvas,
     /// The ship sprites of the last frame: rebuilding them was most of a frame's cost.
@@ -113,6 +127,10 @@ pub struct Scene {
     glide: Option<Glide>,
     /// Where the beam's end was drawn in the last frame; `None` if there was no beam.
     beam: Option<(i32, i32)>,
+    /// Which snow falls.
+    snow: Snow,
+    /// The drifting snow, built for the first frame that has it.
+    drifting: Option<Snowfall>,
 }
 
 impl Scene {
@@ -155,10 +173,41 @@ impl Scene {
             frame,
             sea,
             sea_second: None,
+            base_second: None,
+            sea_lead_ms: 0,
             sprites: SpriteCache::default(),
             glide: None,
             beam: None,
+            snow: Snow::Today,
+            drifting: None,
         }
+    }
+
+    /// Which snow falls from the next `paint` on.
+    pub fn set_snow(&mut self, snow: Snow) {
+        if snow != self.snow {
+            self.snow = snow;
+            self.drifting = None;
+        }
+    }
+
+    /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea
+    /// early, so that the frame which turns the step does not pay for it too. No frame
+    /// changes. With a `lead_ms` of more than the time between paints, one falls inside.
+    pub fn paint_sea_ahead(&mut self, lead_ms: u64) {
+        self.sea_lead_ms = lead_ms;
+    }
+
+    /// Repaints the sea layer for the step starting at `second` unless it holds that one;
+    /// returns whether it did.
+    fn hold_sea(&mut self, second: u64) -> bool {
+        if self.sea_second == Some(second) {
+            return false;
+        }
+        let at = fx(i32::try_from(second).unwrap_or(0));
+        paint_sky_and_sea(&mut self.sea, &self.view, at);
+        self.sea_second = Some(second);
+        true
     }
 
     /// The camera of this scene.
@@ -182,7 +231,8 @@ impl Scene {
         self.beam
     }
 
-    /// The sky, sea and aurora of the sea step of the last `paint`.
+    /// The sky, sea and aurora of the sea step of the last `paint`, or of the next one after
+    /// a paint made ahead (see [`Scene::paint_sea_ahead`]).
     pub fn sea_layer(&self) -> &Canvas {
         &self.sea
     }
@@ -248,23 +298,39 @@ impl Scene {
     /// order. The canvas is the scene's own and is painted over on the next call, so a
     /// caller may draw on it.
     pub fn paint(&mut self, input: &SceneInput) -> (&mut Canvas, Vec<DrawnShip>) {
+        self.paint_marked(input, &mut Marks::default())
+    }
+
+    /// [`Scene::paint`], leaving a mark in `marks` after each of its parts, from
+    /// [`Part::Sea`] to [`Part::Snow`].
+    pub fn paint_marked(
+        &mut self,
+        input: &SceneInput,
+        marks: &mut Marks,
+    ) -> (&mut Canvas, Vec<DrawnShip>) {
         let t = secs(input.t_ms);
-        let whole = u64::try_from(floor(t)).unwrap_or(0);
-        let second = whole - whole % SEA_STEP_S;
+        let second = sea_step(input.t_ms);
+        let turned = self.base_second != Some(second);
+        let ahead = sea_step(input.t_ms + self.sea_lead_ms);
+        let painted = if turned {
+            self.hold_sea(second)
+        } else {
+            ahead != second && self.hold_sea(ahead)
+        };
+        marks.mark(Mark::of(painted, Part::Sea));
         let iced = self.step_ice(input.ice, input.t_ms);
-        let sea_moved = self.sea_second != Some(second);
-        if sea_moved {
-            let at = fx(i32::try_from(second).unwrap_or(0));
-            paint_sky_and_sea(&mut self.sea, &self.view, at);
-            self.sea_second = Some(second);
-        }
-        if sea_moved || iced {
+        if turned || iced {
+            // New ice on a frame that painted ahead: this step's sea has to come back.
+            self.hold_sea(second);
             self.base.copy_from(&self.sea);
             self.base.paste(&self.ice, self.view.w, (0, 0));
             self.base.paste(&self.statics, self.view.w, (0, 0));
+            self.base_second = Some(second);
         }
+        marks.mark(Mark::of(turned || iced, Part::Base));
         let frame = &mut self.frame;
         frame.copy_from(&self.base);
+        marks.mark(Mark::Ran(Part::Copy));
         let drawn = paint_fleet_cached(
             frame,
             &self.view,
@@ -273,6 +339,7 @@ impl Scene {
             t,
             &mut self.sprites,
         );
+        marks.mark(Mark::Ran(Part::Fleet));
         let target = input
             .spotlight
             .and_then(|i| Some((input.ships.get(i)?.key, drawn.get(i)?.spot)));
@@ -281,7 +348,16 @@ impl Scene {
             paint_spotlight(frame, &self.view, self.lamp, end);
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
-        paint_snowfall(frame, &self.view, t);
+        marks.mark(Mark::Ran(Part::Light));
+        match self.snow {
+            Snow::Today => paint_snowfall(frame, &self.view, t),
+            Snow::Off => {}
+            level => self
+                .drifting
+                .get_or_insert_with(|| Snowfall::new(&self.view, level))
+                .paint(frame, input.t_ms),
+        }
+        marks.mark(Mark::Ran(Part::Snow));
         (frame, drawn)
     }
 }

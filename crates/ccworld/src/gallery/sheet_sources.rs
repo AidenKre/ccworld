@@ -83,6 +83,11 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
             "gallery/fleet_draw.rs:snow",
             "world/weather.rs:paint_snowfall",
         ],
+        "drifting-snow" => &[
+            "gallery/snow.rs:panels",
+            "world/snowfall.rs:Snowfall",
+            "world/snowfall/wind.rs",
+        ],
         "flare-fire" => &[
             "gallery/distress.rs:frames",
             "world/distress.rs:paint_flare",

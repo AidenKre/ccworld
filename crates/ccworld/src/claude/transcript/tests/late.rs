@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
+use crate::claude::transcript::rate::{Counted, count};
 use crate::testutil::TempDir;
 
 /// A session's own transcript and one subagent's beside it, each holding a prompt.
@@ -139,4 +140,21 @@ fn a_reply_stamped_over_five_minutes_ago_is_not_new_however_it_arrives() {
     put(&r.own, &said(false, "m2", 300, 102));
     put(&r.agent, &said(true, "a2", 600, 102));
     assert_eq!(r.rate(402), 900);
+}
+
+#[test]
+fn a_reply_too_old_to_ever_count_is_not_remembered() {
+    let (mut counted, mut samples) = (Counted::new(), Vec::new());
+    let now = 100_000_000;
+    for (id, age) in [
+        ("recent", 599_999),
+        ("ten minutes", 600_000),
+        ("old", 86_400_000),
+    ] {
+        let said = (Some(id.to_string()), now - age, 5);
+        assert!(!count(&mut counted, &mut samples, said, true, now));
+    }
+    // A replayed file holds thousands of old replies, and the next poll would drop their ids.
+    assert_eq!(counted.keys().collect::<Vec<_>>(), ["recent"]);
+    assert_eq!(samples, []);
 }

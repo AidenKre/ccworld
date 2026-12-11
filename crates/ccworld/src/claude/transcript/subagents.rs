@@ -72,8 +72,8 @@ impl Subagents {
     }
 
     /// Adds to `samples` what [`rate::count`] takes of each reply newly read, and drops the
-    /// samples that have left the rate's span; true when one was added. A file that cannot be
-    /// read adds nothing.
+    /// samples that have left the rate's span; true when one was added. A file whose read
+    /// fails adds only the replies read before the failure.
     pub(super) fn poll(&mut self, now_ms: u64, samples: &mut Vec<(u64, u64)>) -> bool {
         if self
             .scanned_ms
@@ -86,13 +86,14 @@ impl Subagents {
         let mut added = false;
         for tail in self.files.values_mut() {
             let arrived = tail.ino().is_some();
-            for line in tail.read_lines(READ_BUDGET).unwrap_or_default() {
-                let Some((id, ts, tokens)) = reply(&line) else {
-                    continue;
-                };
-                let said = (Some(id), ts, tokens);
-                added |= rate::count(&mut self.counted, samples, said, arrived, now_ms);
-            }
+            // An unreadable file is tried again at the next poll.
+            tail.each_line(READ_BUDGET, &mut |_, line| {
+                if let Some((id, ts, tokens)) = reply(line) {
+                    let said = (Some(id), ts, tokens);
+                    added |= rate::count(&mut self.counted, samples, said, arrived, now_ms);
+                }
+            })
+            .ok();
         }
         added
     }

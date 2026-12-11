@@ -4,11 +4,28 @@
 //! Must not know: any other module of this crate.
 
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// Calls `ask` until it has an answer, for something that runs beside the test.
+///
+/// # Panics
+///
+/// If there is none after 10 seconds.
+pub fn answered<T>(mut ask: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(answer) = ask() {
+            return answer;
+        }
+        assert!(Instant::now() < end, "no answer in 10 s");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
 
 /// A fresh directory under `std::env::temp_dir()`, removed with everything in it on drop.
 /// It is named `ccw-<pid>-<n>`, so a socket path inside it stays under the 100-byte limit
@@ -53,6 +70,17 @@ impl TempDir {
             .create(&path)
             .unwrap_or_else(|e| panic!("TempDir for {tag}: {e}"));
         TempDir { path }
+    }
+
+    /// A shell script of `body` at `rel` that its owner may run.
+    ///
+    /// # Panics
+    ///
+    /// If the file cannot be written or made executable.
+    pub fn script(&self, rel: &str, body: &str) -> PathBuf {
+        let file = self.write(rel, &format!("#!/bin/sh\n{body}\n"));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        file
     }
 
     /// The directory.

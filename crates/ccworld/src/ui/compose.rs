@@ -6,15 +6,16 @@
 mod island;
 mod text;
 mod walk;
+mod window;
 
-use ccworld_term::{Cell, Frame, Rgb, Style};
+use ccworld_term::{Frame, Rgb};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::{answer_lines, draw_answer};
-use crate::ui::labels::{LabelBox, MIN_COLS, MIN_ROWS, PANEL_ROWS, RESERVED};
+use crate::ui::labels::{LabelBox, MIN_COLS, MIN_ROWS, PANEL_ROWS, RESERVED, TextGrid};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -27,9 +28,16 @@ use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
+use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, lighthouse_box, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
+use crate::world::snowfall::Snow;
 use text::label_grid;
+use window::{blank, scene_for, too_small};
+
+/// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
+/// frame before the step does that work and the frame that shows it does not.
+const SEA_LEAD_MS: u64 = 300;
 
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -157,6 +165,10 @@ pub struct Composer {
     pressed_ms: Option<u64>,
     /// The keeper's answer while it shows.
     keeper_answer: Option<String>,
+    /// Who is told where each part of a frame ends.
+    marks: Marks,
+    /// Which snow falls.
+    snow: Snow,
 }
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
@@ -197,8 +209,19 @@ impl Composer {
             return too_small(cols, rows);
         }
         let mut frame = blank(cols, rows);
+        self.marks.mark(Mark::Ahead(Part::Encode));
         self.draw(input, &mut frame);
         frame
+    }
+
+    /// Lets `snow` fall from the next frame on.
+    pub fn set_snow(&mut self, snow: Snow) {
+        self.snow = snow;
+    }
+
+    /// Leaves `marks` at the parts of every frame from the next on; the cells stay the same.
+    pub fn set_marks(&mut self, marks: Marks) {
+        self.marks = marks;
     }
 
     /// The spot of each placed ship in the last frame as (id, x, y) in picture pixels; ships
@@ -269,6 +292,7 @@ impl Composer {
         let view = input.view;
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
+        scene.set_snow(self.snow);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
@@ -295,15 +319,16 @@ impl Composer {
             input.sea_ice,
             input.ice_start,
         );
-        let drawn = scene
-            .paint(&SceneInput {
-                t_ms: input.t_ms,
-                ships: &sprites,
-                spotlight,
-                alarm: view.plan_limit.is_some(),
-                ice: share,
-            })
-            .1;
+        let painted = SceneInput {
+            t_ms: input.t_ms,
+            ships: &sprites,
+            spotlight,
+            alarm: view.plan_limit.is_some(),
+            ice: share,
+        };
+        self.marks.mark(Mark::Ahead(Part::Fleet));
+        scene.paint_sea_ahead(SEA_LEAD_MS);
+        let drawn = scene.paint_marked(&painted, &mut self.marks).1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
         let (pic, lamp) = (*scene.view(), scene.lamp());
@@ -357,21 +382,28 @@ impl Composer {
         if let Some(m) = marker {
             m.paint(canvas, marker::phase(input.t_ms));
         }
-        let cells: Vec<TextCell> = grid
-            .cells()
-            .into_iter()
-            .map(|(col, row, ch, tone)| TextCell {
-                col,
-                row,
-                ch,
-                fg: tone_rgb(tone),
-                bold: tone.is_bold(),
-            })
-            .collect();
+        let cells = text_cells(&grid);
         shade_text(canvas, &cells, cell, (named, iced));
+        self.marks.mark(Mark::Ran(Part::Labels));
         self.encoder.encode(canvas, frame, 0, 0);
+        self.marks.mark(Mark::Ran(Part::Encode));
         overlay_text(frame, canvas, &cells);
+        self.marks.mark(Mark::Ran(Part::Overlay));
     }
+}
+
+/// The glyphs of `grid` in the colours of their tones.
+fn text_cells(grid: &TextGrid) -> Vec<TextCell> {
+    grid.cells()
+        .into_iter()
+        .map(|(col, row, ch, tone)| TextCell {
+            col,
+            row,
+            ch,
+            fg: tone_rgb(tone),
+            bold: tone.is_bold(),
+        })
+        .collect()
 }
 
 /// Darkens the top `bar_rows` rows of text cells of `cell` pixels (the top bar and the keeper's
@@ -452,40 +484,7 @@ fn in_picture(pic: &View, d: &ShipDraw) -> bool {
     (0..pic.w).contains(&pic.to_screen(d.x, d.y).0)
 }
 
-/// The scene of a window `size` in cells, built when there is none or it was for another size.
-fn scene_for(held: &mut Option<((u16, u16), Scene)>, size: (u16, u16)) -> &mut Scene {
-    let current = held.take().filter(|(was, _)| *was == size);
-    let (_, scene) = held
-        .insert(current.unwrap_or_else(|| (size, Scene::for_view(View::sized(size.0, size.1)))));
-    scene
-}
-
-/// An all-black window.
-fn blank(cols: u16, rows: u16) -> Frame {
-    let style = Style {
-        fg: tone_rgb(Tone::Text),
-        bg: BLACK,
-        bold: false,
-    };
-    Frame::new(cols, rows, Cell::Glyph { ch: ' ', style })
-}
-
-/// A black window with the size message on its middle row.
-fn too_small(cols: u16, rows: u16) -> Frame {
-    let mut frame = blank(cols, rows);
-    let text = format!("window too small: need {MIN_COLS} x {MIN_ROWS}, have {cols} x {rows}");
-    let len = u16::try_from(text.len()).unwrap_or(u16::MAX);
-    let start = cols.saturating_sub(len) / 2;
-    let style = Style {
-        fg: tone_rgb(Tone::Text),
-        bg: BLACK,
-        bold: false,
-    };
-    for (col, ch) in (start..cols).zip(text.chars()) {
-        frame.set(col, rows / 2, Cell::Glyph { ch, style });
-    }
-    frame
-}
-
+#[cfg(test)]
+mod snow_tests;
 #[cfg(test)]
 mod tests;

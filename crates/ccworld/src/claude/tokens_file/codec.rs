@@ -13,36 +13,48 @@ use crate::tokens::{
     Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, StreamState,
     Tally,
 };
+use ccworld_json::write::quote;
 use ccworld_json::{Value, parse};
 use std::collections::BTreeMap;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::str::FromStr;
 
-/// The file's text. `Err` if a transcript path is not UTF-8: saving the totals without that
-/// file's ids would count its replies again.
-pub(super) fn encode(history: &History, ledger: &Ledger) -> io::Result<String> {
-    let sessions = history
-        .sessions
-        .iter()
-        .map(|(id, s)| (id.clone(), session(s)))
-        .collect();
-    let mut files = Vec::new();
+/// Writes the file's text to `out`, a session or a file at a time and each id by itself: a
+/// tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
+/// a transcript path is not UTF-8: saving the totals without that file's ids would count its
+/// replies again.
+pub(super) fn write(history: &History, ledger: &Ledger, out: &mut impl Write) -> io::Result<()> {
+    write!(
+        out,
+        "{{\"version\":{VERSION},\"backfill_done\":{},\"sessions\":{{",
+        history.backfill_done
+    )?;
+    let mut between = "";
+    for (id, s) in &history.sessions {
+        let (key, value) = (quote(id), session(s).to_compact());
+        write!(out, "{between}{key}:{value}")?;
+        between = ",";
+    }
+    out.write_all(b"},\"files\":{")?;
+    between = "";
     for (path, c) in ledger.cursors() {
         let Some(path) = path.to_str() else {
             return Err(io::Error::new(ErrorKind::InvalidData, "path is not UTF-8"));
         };
-        files.push((path.to_string(), cursor(c)));
+        write!(out, "{between}{}:", quote(path))?;
+        write_cursor(c, out)?;
+        between = ",";
     }
-    let top = object(vec![
-        ("version", VERSION.into()),
-        ("backfill_done", history.backfill_done.into()),
-        ("sessions", Value::Object(sessions)),
-        ("files", Value::Object(files)),
-    ]);
-    let mut text = top.to_compact();
-    text.push('\n');
-    Ok(text)
+    out.write_all(b"}}\n")
+}
+
+/// What [`write()`] writes, as a string.
+#[cfg(test)]
+pub(super) fn encode(history: &History, ledger: &Ledger) -> io::Result<String> {
+    let mut text = Vec::new();
+    write(history, ledger, &mut text)?;
+    String::from_utf8(text).map_err(io::Error::other)
 }
 
 /// The history and ledger in `text`; `None` if it is not a version 1 file in every part.
@@ -319,10 +331,9 @@ fn read_tally(v: &Value) -> Option<Tally> {
     })
 }
 
-fn cursor(c: &Cursor) -> Value {
+fn write_cursor(c: &Cursor, out: &mut impl Write) -> io::Result<()> {
     let at = &c.at;
-    let ids = c.ids.iter().map(|id| Value::from(format!("{id:016x}")));
-    let mut members = vec![
+    let head = object(vec![
         ("ino", at.ino.into()),
         ("len", at.len.into()),
         ("mtime", at.mtime_ms.into()),
@@ -330,14 +341,23 @@ fn cursor(c: &Cursor) -> Value {
         ("first", at.stream.first_seen_main.into()),
         ("first_side", at.stream.first_seen_sidechain.into()),
         ("session", at.session.as_str().into()),
-        ("ids", Value::Array(ids.collect())),
-    ];
+    ])
+    .to_compact();
+    // The object is left open: the ids and starters are members of it too.
+    write!(out, "{},\"ids\":[", head.strip_suffix('}').unwrap_or(&head))?;
+    let mut between = "";
+    for id in c.ids.iter() {
+        write!(out, "{between}\"{id:016x}\"")?;
+        between = ",";
+    }
+    out.write_all(b"]")?;
     // Left out when nothing is known, so that a file with no prompt read is as before.
     if at.started != [Starter::Other; 2] {
         let started = at.started.iter().map(|s| Value::from(s.name()));
-        members.push(("started", Value::Array(started.collect())));
+        let started = Value::Array(started.collect()).to_compact();
+        write!(out, ",\"started\":{started}")?;
     }
-    object(members)
+    out.write_all(b"}")
 }
 
 fn read_cursor(v: &Value) -> Option<Cursor> {
@@ -387,3 +407,6 @@ fn object(members: Vec<(&str, Value)>) -> Value {
             .collect(),
     )
 }
+
+#[cfg(test)]
+mod tests;

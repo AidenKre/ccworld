@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use ccworld_term::{Input, Notification, Terminal};
 
+use crate::app::marks::{Job, mark};
 use crate::app::sources::Sources;
 use crate::app::state::App;
 use crate::debug::{self, Level};
@@ -109,6 +110,19 @@ impl App {
         self.handle(input, term, now_ms);
     }
 
+    /// The jobs of a tick that are not about the sessions' own files: a hand edit of the
+    /// settings, the keeper's answer and the token counts.
+    fn poll_extras(&mut self, view: &FleetView, now_ms: u64) {
+        self.reload_prefs(now_ms);
+        let marked = mark(self.marks.as_ref(), Job::Keeper);
+        self.poll_keeper(now_ms);
+        drop(marked);
+        let _mark = mark(self.marks.as_ref(), Job::Tokens);
+        self.poll_tokens();
+        self.send_token_labels(view);
+        self.refresh_usage(now_ms);
+    }
+
     /// One tick at `now_ms`: polls `sources`, advances the fleet, holds new notices until a
     /// focus answer or [`HOLD_MS`] and sends those whose window is not focused, then presents a
     /// frame unless the picture is out of sight. Fails only when the frame cannot be presented,
@@ -119,7 +133,8 @@ impl App {
         term: &mut dyn Terminal,
         now_ms: u64,
     ) -> io::Result<()> {
-        let mut timer = trace::FrameTimer::start_for(self.profile.is_some());
+        let mut timer =
+            trace::FrameTimer::start_for(self.profile.is_some() || self.marks.is_some());
         let t_ms = self.animation_ms(now_ms);
         let (transitions, mut focused) = match self.polled.take() {
             Some(polled) => polled,
@@ -131,11 +146,7 @@ impl App {
         self.keep_names(now_ms);
         let view = self.fleet.view(now_ms);
         self.selection.ensure(&view);
-        self.reload_prefs(now_ms);
-        self.poll_keeper(now_ms);
-        self.poll_tokens();
-        self.send_token_labels(&view);
-        self.refresh_usage(now_ms);
+        self.poll_extras(&view, now_ms);
         // `decide` runs even with notifications off so its once-only memory stays right.
         let mut notices = self.notifier.decide(&transitions, &view);
         if !self.prefs.notifications {
@@ -143,7 +154,9 @@ impl App {
             self.held.clear();
         }
         let send = self.hold(notices, &focused, now_ms);
+        let marked = mark(self.marks.as_ref(), Job::Focus);
         self.ask_focus(&view, term, now_ms);
+        drop(marked);
         self.ask_visibility(term, now_ms);
         timer.end(trace::Phase::Poll);
 
@@ -231,6 +244,9 @@ impl App {
     /// it tells only what the harbour looked like.
     fn end_tick(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
         timer.finish();
+        if let Some(marks) = &self.marks {
+            marks.end_tick(timer.phases().iter().sum());
+        }
         let Some(counters) = &self.profile else {
             return;
         };
@@ -263,6 +279,7 @@ impl App {
         if now_ms.saturating_sub(self.prefs_checked_ms) < PREFS_CHECK_MS {
             return;
         }
+        let _mark = mark(self.marks.as_ref(), Job::Settings);
         self.prefs_checked_ms = now_ms;
         self.take_prefs_change();
     }

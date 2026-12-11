@@ -63,6 +63,11 @@ fn render_each(count: usize, render: impl Fn(usize) -> Vec<RgbFrame> + Sync) -> 
 /// The frames of the registry entry called `name`, rendered by the first caller and shared
 /// after that. Empty for a name the registry does not hold.
 pub(super) fn frames_of(name: &str) -> &'static [RgbFrame] {
+    // Asked first, because under nextest each test is a process that would otherwise draw every
+    // entry only to find the name is none of them.
+    if !registry().iter().any(|e| e.name == name) {
+        return &[];
+    }
     RENDERED
         .get_or_init(render_all)
         .iter()

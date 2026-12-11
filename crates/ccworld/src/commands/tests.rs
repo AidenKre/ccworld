@@ -417,6 +417,7 @@ fn run_drops_the_terminal_before_writing_an_error() {
 
 mod keeper;
 mod keeper_command;
+mod liveness;
 mod profile_report;
 mod subcommands;
 mod tokens;

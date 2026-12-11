@@ -275,12 +275,24 @@ fn bench_writes_a_report_line_and_a_start_up_line() {
     let done = run(&w, "", &["bench", "--frames", "2"]);
     assert_eq!(done.code, 0);
     assert!(done.out.starts_with("frames 2 "), "{}", done.out);
-    assert_eq!(done.out.lines().count(), 4 + SIZES.len());
+    // The frames' lines, then a table of 12 lines of parts for each of the two fleets.
+    let frames = 8 + 3 * SIZES.len();
+    assert_eq!(done.out.lines().count(), frames + 2 * 12);
     let line = |n: usize| done.out.lines().nth(n).unwrap_or_default().to_string();
     assert!(line(1).starts_with("start-up frames 30"));
     assert!(line(2).starts_with("full · frames 2 "));
     assert!(line(3).starts_with("full · start-up frames 30"));
     assert!(line(4).starts_with("size 136x40 · scene µs "));
+    assert!(line(frames).starts_with("parts · basic 272x80 · "));
+    assert!(line(frames + 12).starts_with("parts · full 272x80 · "));
+}
+
+#[test]
+fn bench_at_10_fps_paints_two_frames_a_tick() {
+    let w = World::new();
+    let done = run(&w, "", &["bench", "--frames", "1", "--fps", "10"]);
+    assert_eq!(done.code, 0);
+    assert!(done.out.starts_with("frames 2 "), "{}", done.out);
 }
 
 #[test]

@@ -344,13 +344,7 @@ impl Collector {
         let (mut bytes, mut counted, mut failed) = (0, false, false);
         loop {
             let before = live.tail.offset();
-            let Ok(lines) = live.tail.read_lines(left - bytes) else {
-                failed = true;
-                break;
-            };
-            let moved = live.tail.offset().saturating_sub(before);
-            bytes += moved;
-            for line in lines {
+            let read = live.tail.each_line(left - bytes, &mut |_, line| {
                 let mut into = lines::Into {
                     history: &mut self.history,
                     ledger: &mut self.ledger,
@@ -364,8 +358,14 @@ impl Collector {
                     &mut at.started,
                     live.helper.as_ref(),
                     &mut live.calls,
-                    &line,
+                    line,
                 );
+            });
+            let moved = live.tail.offset().saturating_sub(before);
+            bytes += moved;
+            if read.is_err() {
+                failed = true;
+                break;
             }
             if moved == 0 || live.tail.offset() >= file.len || bytes >= left || clock() >= until_ms
             {

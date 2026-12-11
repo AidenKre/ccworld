@@ -1,5 +1,7 @@
 //! Tests for `sys`, each inside its own `TempDir`.
 
+mod started;
+
 use super::*;
 use crate::testutil::TempDir;
 use std::os::unix::fs::symlink;

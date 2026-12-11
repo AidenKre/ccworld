@@ -23,6 +23,10 @@ fn stats(time_ms: u64) -> Stats {
         bytes_per_frame: Some(39_000),
         bytes_per_s: Some(120_000),
         phase_share: [Some(500), Some(250), Some(4000), Some(5250)],
+        footprint_mean: Some(11_250_000),
+        footprint_median: Some(11_000_000),
+        footprint_p99: Some(20_500_000),
+        footprint_calls: Some(8),
     }
 }
 
@@ -53,7 +57,7 @@ fn the_text_gives_the_runs_the_time_and_each_figure_with_its_verdict() {
         "ccworld profile report: 3 runs, 1 skipped for having no samples, 1h 02m 05s covered"
     );
     assert_eq!(got[2], "figure measured without profiler budget verdict");
-    assert_eq!(got[3], "CPU mean 1.50% 1.25% <= 2.00% met");
+    assert_eq!(got[3], "CPU mean 1.50% 1.25% < 2.00% met");
     assert_eq!(got[4], "CPU p95 of windows 3.00% 2.80% - -");
     assert_eq!(
         got[6],
@@ -61,10 +65,15 @@ fn the_text_gives_the_runs_the_time_and_each_figure_with_its_verdict() {
     );
     assert_eq!(got[7], "RSS mean 26.50 MB 26.40 MB - -");
     assert_eq!(got[8], "RSS peak 31.25 MB 31.15 MB - -");
-    assert_eq!(got[10], "Frame time mean 600 us - <= 3000 us met");
-    assert_eq!(got[11], "Frame time p99 12000 us - <= 10000 us over");
-    assert_eq!(got[12], "Bytes per frame 39000 B - <= 100000 B met");
-    assert_eq!(got[13], "Bytes per second 120000 B/s - - -");
+    assert_eq!(got[10], "Footprint mean 11.25 MB - < 15.00 MB met");
+    assert_eq!(got[11], "Footprint median 11.00 MB - < 15.00 MB met");
+    assert_eq!(got[12], "Footprint p99 20.50 MB - < 20.00 MB over");
+    assert_eq!(got[13], "Footprint calls, wall time 0.08% - - -");
+    assert_eq!(got[14], "Frame time mean 600 us - < 3000 us met");
+    assert_eq!(got[15], "Frame time p99 12000 us - <= 10000 us over");
+    assert_eq!(got[16], "Bytes per frame 39000 B - < 100000 B met");
+    assert_eq!(got[17], "Bytes per second 120000 B/s - - -");
+    assert!(text.contains("decision 0117"), "{text}");
     assert!(text.contains("are estimates"), "{text}");
     assert!(text.contains("decision 0053"), "{text}");
 }
@@ -142,7 +151,7 @@ fn the_json_is_one_line_with_the_same_rows() {
             .contains("0053")
     );
     let figures = v.get("figures").and_then(Value::as_array).unwrap();
-    assert_eq!(figures.len(), 11);
+    assert_eq!(figures.len(), 15);
     let cpu = &figures[0];
     assert_eq!(cpu.get("name").and_then(Value::as_str), Some("cpu_mean"));
     assert_eq!(cpu.get("unit").and_then(Value::as_str), Some("pct_x100"));
@@ -150,7 +159,7 @@ fn the_json_is_one_line_with_the_same_rows() {
     assert_eq!(num(cpu, "without_profiler"), Some(125));
     assert_eq!(num(cpu, "budget"), Some(200));
     assert_eq!(cpu.get("verdict").and_then(Value::as_str), Some("met"));
-    let p99 = &figures[8];
+    let p99 = &figures[12];
     assert_eq!(p99.get("verdict").and_then(Value::as_str), Some("over"));
     assert_eq!(p99.get("without_profiler"), Some(&Value::Null));
     let by_ships = v.get("by_ships").and_then(Value::as_array).unwrap();

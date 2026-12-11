@@ -4,7 +4,9 @@
 //!
 //! The sampler times its own work with the same clock: counters, reading (a `ps` child
 //! included), encoding and writing. That time is written in every line and in every summary, so
-//! a report can show what the profiler cost.
+//! a report can show what the profiler cost. A footprint reading that starts a process is the
+//! exception: its time is kept apart (`self_footprint_wall_total_us`), because a report takes
+//! the sampler's time off the process's CPU, and a wait for another program is none of that CPU.
 //!
 //! Those figures are wall-clock time on the sampler's thread (`self_wall_*`), not CPU time:
 //! the standard library has no CPU clock and the crate takes no `libc`. Wall time is at least
@@ -43,8 +45,20 @@ pub struct Env {
     /// Whether a reading starts a process, whose time is then the child's and not the
     /// process's own.
     pub read_spawns: bool,
+    /// The process's memory footprint, where the machine can say it.
+    pub footprint: Option<FootprintSource>,
     /// The debug log's busy nanoseconds so far, while there is a log.
     pub log_busy_ns: Option<Box<dyn Fn() -> u64 + Send>>,
+}
+
+/// Where the footprint comes from and how often it is read.
+pub struct FootprintSource {
+    /// The footprint now, in bytes.
+    pub read: Box<dyn FnMut() -> Option<u64> + Send>,
+    /// Samples between readings.
+    pub every: u64,
+    /// Whether a reading starts a process.
+    pub spawns: bool,
 }
 
 /// Where a run is written and how.
@@ -70,6 +84,9 @@ struct CpuUse {
     window_s: u64,
 }
 
+/// What a sample read of the process: its CPU and resident memory, and its footprint.
+type Readings = (Option<(Reading, Option<CpuUse>)>, Option<u64>);
+
 /// Seconds between two readings when one is made every `read_every` samples `interval_ms`
 /// apart: the window a CPU figure is averaged over, 1 for `/proc` and 10 for `ps`.
 fn window_s(read_every: u64, interval_ms: u64) -> u64 {
@@ -92,6 +109,8 @@ pub struct Sampler {
     n: u64,
     /// What the profiler and the log have spent.
     spent: Accounts,
+    /// The time of the footprint readings that started a process.
+    footprint_us: u64,
     /// What the last cycle's encoding and writing cost, which no line it wrote could carry.
     pending_us: u64,
     /// When the last summary was written.
@@ -107,6 +126,7 @@ pub struct Sampler {
 impl Sampler {
     /// Starts a run: makes its file and writes the first line.
     pub fn open(plan: &Plan<'_>, counters: Arc<Counters>, mut env: Env) -> io::Result<Sampler> {
+        let footprint_every = env.footprint.as_ref().map(|f| f.every);
         let header = Line::new("run")
             .num("format", FORMAT)
             .word("ccworld", env!("CARGO_PKG_VERSION"))
@@ -115,6 +135,10 @@ impl Sampler {
             .num("summary_every_s", SUMMARY_EVERY_US / 1_000_000)
             .word("cpu_source", env.source)
             .num("cpu_every_s", window_s(env.read_every, plan.interval_ms))
+            .opt(
+                "footprint_every_s",
+                footprint_every.map(|every| window_s(every, plan.interval_ms)),
+            )
             .flag("debug", env.log_busy_ns.is_some())
             .done();
         let file = RunFile::create(plan.dir, plan.start_s, &header, plan.max_bytes, plan.keep)?;
@@ -127,6 +151,7 @@ impl Sampler {
             stats: Stats::new(),
             n: 0,
             spent: Accounts::default(),
+            footprint_us: 0,
             pending_us: 0,
             summary_at_us,
             last_us: summary_at_us,
@@ -147,11 +172,14 @@ impl Sampler {
         self.last_us = t0;
         let iv = self.counters.take();
         let raw = self.read();
+        let (footprint, apart_us) = self.read_footprint();
         let work = (self.env.clock)().saturating_sub(t0);
-        let cycle_us = work.saturating_add(self.pending_us);
+        let cycle_us = work
+            .saturating_sub(apart_us)
+            .saturating_add(self.pending_us);
         self.spend(cycle_us);
         let reading = raw.map(|r| self.record(t0, r));
-        self.sample(t0, &iv, reading, cycle_us);
+        self.sample(t0, &iv, (reading, footprint), cycle_us);
         let now = (self.env.clock)();
         if now.saturating_sub(self.summary_at_us) >= SUMMARY_EVERY_US {
             self.summary_at_us = now;
@@ -173,7 +201,7 @@ impl Sampler {
         self.pending_us = 0;
         self.spend(cycle_us);
         if iv.frames > 0 {
-            self.sample(t0, &iv, None, cycle_us);
+            self.sample(t0, &iv, (None, None), cycle_us);
         }
         let line = self.summary(t0, Ending::Quit);
         self.write(&line);
@@ -195,15 +223,9 @@ impl Sampler {
 
     /// Adds an interval to the figures of the run and writes its line, so that the sample lines
     /// and the summaries agree.
-    fn sample(
-        &mut self,
-        at_us: u64,
-        iv: &Interval,
-        reading: Option<(Reading, Option<CpuUse>)>,
-        cycle_us: u64,
-    ) {
+    fn sample(&mut self, at_us: u64, iv: &Interval, read: Readings, cycle_us: u64) {
         self.stats.interval(iv);
-        let line = self.sample_line(at_us, iv, reading, cycle_us);
+        let line = self.sample_line(at_us, iv, read, cycle_us);
         self.write(&line);
         self.n += 1;
     }
@@ -221,6 +243,25 @@ impl Sampler {
             self.spent.ps = self.spent.ps.saturating_add(child);
         }
         reading
+    }
+
+    /// Reads the footprint if this sample is one of those that does. Returns it with the
+    /// time to be kept out of the sampler's own: that of a reading that started a process.
+    fn read_footprint(&mut self) -> (Option<u64>, u64) {
+        let Some(source) = &mut self.env.footprint else {
+            return (None, 0);
+        };
+        if !self.n.is_multiple_of(source.every.max(1)) {
+            return (None, 0);
+        }
+        let started = (self.env.clock)();
+        let bytes = (source.read)();
+        if !source.spawns {
+            return (bytes, 0);
+        }
+        let took = (self.env.clock)().saturating_sub(started);
+        self.footprint_us = self.footprint_us.saturating_add(took);
+        (bytes, took)
     }
 
     /// Tells the figures of the run about a reading made at `at_us`, with what the profiler
@@ -257,7 +298,7 @@ impl Sampler {
         &self,
         at_us: u64,
         iv: &Interval,
-        reading: Option<(Reading, Option<CpuUse>)>,
+        (reading, footprint): Readings,
         cycle_us: u64,
     ) -> String {
         let ctx = iv.context;
@@ -268,6 +309,10 @@ impl Sampler {
                 .opt("cpu_pct_x100", used.map(|u| u.pct_x100))
                 .opt("cpu_window_s", used.map(|u| u.window_s))
                 .num("rss", reading.rss);
+        }
+        line = line.opt("footprint", footprint);
+        if self.env.footprint.is_some() {
+            line = line.num("self_footprint_wall_total_us", self.footprint_us);
         }
         let frames = iv.frames;
         let frame_us: u64 = iv.phase_sum.iter().sum();
