@@ -444,3 +444,24 @@ fn lines_across_the_reads_of_a_file_arrive_whole_and_numbered() {
     assert_eq!(tail.offset() - tail.committed_offset(), 4);
     assert_eq!(tail.lines_read(), 3);
 }
+
+#[test]
+fn characters_and_line_endings_split_by_a_chunk_edge_come_out_whole() {
+    let d = TempDir::new("jl");
+    // Two, three and four byte characters, then CRLF: each byte of them in turn is the first
+    // of the second chunk.
+    let tail = "\u{e9}\u{20ac}\u{1f600}\r\n";
+    for pad in CHUNK - tail.len()..=CHUNK {
+        let path = d.path().join(format!("{pad}.jsonl"));
+        let long = "a".repeat(pad);
+        append(&path, format!("{long}{tail}next\r\n").as_bytes());
+        let want = s(&[&format!("{long}\u{e9}\u{20ac}\u{1f600}"), "next"]);
+        let mut tail = Tail::new(path.clone());
+        assert_eq!(tail.read_lines(u64::MAX).unwrap(), want, "pad {pad}");
+        // The same when the budget, not the buffer, stops at the edge.
+        let mut tail = Tail::new(path);
+        let mut lines = tail.read_lines(CHUNK as u64).unwrap();
+        lines.extend(tail.read_lines(u64::MAX).unwrap());
+        assert_eq!(lines, want, "pad {pad}, in two reads");
+    }
+}

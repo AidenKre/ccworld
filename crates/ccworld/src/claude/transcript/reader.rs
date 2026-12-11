@@ -43,7 +43,8 @@ impl TranscriptReader {
     }
 
     /// Reads at most 4 MiB of new lines from each followed file; true when the facts
-    /// changed. A read error reads nothing.
+    /// changed. After a read error the lines read before it are kept, and the next poll goes
+    /// on from there.
     pub fn poll(&mut self, now_ms: u64) -> bool {
         // What the first read of a file finds was already there; what a later one finds arrived
         // while it was followed.
