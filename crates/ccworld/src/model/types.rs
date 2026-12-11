@@ -171,8 +171,8 @@ pub struct Session {
     pub branch: Option<String>,
     /// Context fill, when known.
     pub context: Option<Context>,
-    /// Recent output speed in tokens per second.
-    pub tokens_per_sec: u32,
+    /// Output tokens, its subagents' among them, in the last 60 seconds: tokens per minute.
+    pub tokens_per_min: u32,
     /// Running subagents.
     pub subagents: u32,
     /// Start of the current turn in milliseconds, while one runs.

@@ -175,16 +175,16 @@ fn samples_leave_with_the_rate_span() {
     let mut r = rig();
     r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
     r.poll(NOW);
-    r.poll(NOW + 19_999);
+    r.poll(NOW + 49_999);
     assert_eq!(r.total(), 1);
-    r.poll(NOW + 20_000);
+    r.poll(NOW + 50_000);
     assert_eq!(r.output, []);
     // One already outside the span when its file is first followed is never added.
     r.append(
         "agent-b.jsonl",
         &reply_line("old", "2023-11-14T22:14:00.000Z", 2),
     );
-    assert!(!r.poll(NOW + 25_000));
+    assert!(!r.poll(NOW + 55_000));
     assert_eq!(r.output, []);
 }
 

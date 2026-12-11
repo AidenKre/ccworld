@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use super::TranscriptFacts;
 
-/// The span `tokens_per_sec` averages over, in milliseconds.
-const SPAN_MS: u64 = 30_000;
+/// The span `tokens_per_min` counts over, in milliseconds: the minute of a per-minute rate.
+const SPAN_MS: u64 = 60_000;
 /// A line that arrives stamped longer ago than this is not a reply just finished but a file
 /// written anew, or one read after the machine slept, so it counts at its time.
 const LATE_MS: u64 = 300_000;
@@ -24,9 +24,9 @@ pub(super) type Counted = BTreeMap<String, u64>;
 /// A reply read from a line: (`message.id` if it has one, `ts_ms`, output tokens).
 pub(super) type Said = (Option<String>, u64, u64);
 
-/// Output tokens per second of the session and its subagents over the 30 s ending at
-/// `now_ms` (start excluded, end included).
-pub fn tokens_per_sec(f: &TranscriptFacts, now_ms: u64) -> u32 {
+/// Output tokens of the session and its subagents in the 60 s ending at `now_ms` (start
+/// excluded, end included): its rate in tokens per minute.
+pub fn tokens_per_min(f: &TranscriptFacts, now_ms: u64) -> u32 {
     let from = now_ms.saturating_sub(SPAN_MS);
     let sum: u64 = f
         .rate_samples
@@ -34,7 +34,7 @@ pub fn tokens_per_sec(f: &TranscriptFacts, now_ms: u64) -> u32 {
         .filter(|(at, _)| *at > from && *at <= now_ms)
         .map(|(_, n)| n)
         .sum();
-    u32::try_from(sum / (SPAN_MS / 1000)).unwrap_or(u32::MAX)
+    u32::try_from(sum).unwrap_or(u32::MAX)
 }
 
 /// Adds to `samples` the (time it counts from, output tokens) of `said`, unless `counted` has

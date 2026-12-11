@@ -52,7 +52,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 producing nothing.",
             check: &[
                 "line one of the box says what the session is doing or asking",
-                "line two shows the known facts; in the last frame the speed reads 0 t/s",
+                "line two shows the known facts; in the last frame the speed reads 0/min",
                 "the box keeps its corners and borders in every frame",
                 "while renaming, the second row reads rename, the name, a colon and the typed text",
                 "the prompt hint reads Enter save, Esc cancel",
@@ -75,7 +75,7 @@ fn session(i: usize, name: &str, activity: Activity) -> Session {
         model: Some("opus".to_string()),
         branch: Some("main".to_string()),
         context: None,
-        tokens_per_sec: 0,
+        tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: Some(NOW_MS - 190_000),
         doing: None,
@@ -102,10 +102,10 @@ fn blocked(i: usize, name: &str, command: &str) -> Session {
     s
 }
 
-/// A session that is working at `tps` tokens a second.
-fn working(i: usize, name: &str, tps: u32) -> Session {
+/// A session that is working at `rate` tokens a minute.
+fn working(i: usize, name: &str, rate: u32) -> Session {
     let mut s = session(i, name, Activity::Working);
-    s.tokens_per_sec = tps;
+    s.tokens_per_min = rate;
     s.doing = Some("editing src/main.rs".to_string());
     s
 }
@@ -185,9 +185,9 @@ fn picture(
 fn event_frames() -> Vec<RgbFrame> {
     let calm = || {
         vec![
-            working(0, "api", 52),
-            working(1, "web", 41),
-            working(2, "docs", 30),
+            working(0, "api", 3_120),
+            working(1, "web", 2_460),
+            working(2, "docs", 1_800),
         ]
     };
     let with = |blocked_ids: &[usize]| {
@@ -216,9 +216,14 @@ fn event_frames() -> Vec<RgbFrame> {
 }
 
 /// The panel for a blocked session, a working one, the rename prompt, the saved name and the
-/// same session at 0 t/s.
+/// same session at 0/min.
 fn rename_frames() -> Vec<RgbFrame> {
-    let ships = || vec![blocked(0, "api-server", "npm test"), working(1, "web", 41)];
+    let ships = || {
+        vec![
+            blocked(0, "api-server", "npm test"),
+            working(1, "web", 2_460),
+        ]
+    };
     let before = view_of(ships(), false);
     let mut after = view_of(ships(), false);
     after.ships[1].name = "web-shop".to_string();
@@ -230,7 +235,7 @@ fn rename_frames() -> Vec<RgbFrame> {
         frames.push(picture(&before, 1, Some(typed), &[]));
     }
     frames.push(picture(&after, 1, None, &[]));
-    after.ships[1].tokens_per_sec = 0;
+    after.ships[1].tokens_per_min = 0;
     frames.push(picture(&after, 1, None, &[]));
     frames
 }

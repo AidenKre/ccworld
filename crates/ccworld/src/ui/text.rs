@@ -87,6 +87,20 @@ pub fn reset_text(resets_at_s: u64, now_s: u64, offset_at: OffsetAt) -> String {
     }
 }
 
+/// What follows a rate's figure.
+const RATE_UNIT: &str = "/min";
+
+/// A rate of `n` tokens a minute as `840/min`, `1.4k/min` or `14k/min`. It is cut off,
+/// never rounded up, so no figure below a million is wider than `RATE_CELLS`.
+fn rate_text(n: u64) -> String {
+    let figure = match n {
+        0..=999 => n.to_string(),
+        1_000..=9_999 => format!("{}.{}k", n / 1000, n % 1000 / 100),
+        _ => format!("{}k", n / 1000),
+    };
+    format!("{figure}{RATE_UNIT}")
+}
+
 /// The label under a ship: its name, one figure that depends on what it is doing, and, while
 /// it has subagents, how many. The count comes last, after a `Dim` separator: that is the
 /// part [`place_labels`](crate::ui::labels::place_labels) leaves off first.
@@ -107,7 +121,10 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         (format!(" {}", cold::label_text(&c)), tone)
     });
     let figure = cold.or_else(|| match &s.activity {
-        Activity::Working => Some((format!(" {} t/s", s.tokens_per_sec), Tone::Text)),
+        Activity::Working => Some((
+            format!(" {}", rate_text(s.tokens_per_min.into())),
+            Tone::Text,
+        )),
         Activity::Anchored { .. } => None,
         Activity::Blocked { reason, since_ms } => Some((
             format!(" {} {}", block_word(reason), age(*since_ms)),
@@ -144,12 +161,14 @@ pub fn keeper_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     out
 }
 
-/// Cells each figure of the keeper's label is placed as. Three is the rate of a busy session,
-/// and makes `keeper NNN t/s` as wide as the state words it is centred like.
+/// Cells the keeper's label reserves for its rate's figure: `9.9k` and `999k` are the widest.
+const RATE_CELLS: usize = 4;
+/// Cells each other figure of the keeper's label, an age or a clock time, is placed as.
 const FIGURE_CELLS: usize = 3;
 
-/// The width a [`keeper_label`] is placed by, which no changing figure alters: each run of
-/// digits counts as `FIGURE_CELLS` and the count of agents, which comes and goes, not at all.
+/// The width a [`keeper_label`] is placed by, which no changing figure alters: a rate's figure
+/// counts as `RATE_CELLS`, each other run of digits as `FIGURE_CELLS`, and the count of agents,
+/// which comes and goes, not at all.
 #[must_use]
 pub fn keeper_room(label: &[Seg]) -> usize {
     let head: String = label
@@ -157,6 +176,10 @@ pub fn keeper_room(label: &[Seg]) -> usize {
         .take_while(|(text, tone)| (text.as_str(), *tone) != (SEP, Tone::Dim))
         .map(|(text, _)| text.as_str())
         .collect();
+    if let Some(before) = head.strip_suffix(RATE_UNIT) {
+        let words = before.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == 'k');
+        return width(words) + RATE_CELLS + width(RATE_UNIT);
+    }
     let figures = head
         .split(|c: char| !c.is_ascii_digit())
         .filter(|run| !run.is_empty())
@@ -210,8 +233,8 @@ pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     };
     groups.push(vec![seg(format!("{} {noun}", view.total), Tone::Text)]);
     // The keeper's session is not a ship, but its work and its questions count.
-    let tps: u64 = view.sessions().map(|s| u64::from(s.tokens_per_sec)).sum();
-    groups.push(vec![seg(format!("{tps} t/s"), Tone::Text)]);
+    let total: u64 = view.sessions().map(|s| u64::from(s.tokens_per_min)).sum();
+    groups.push(vec![seg(rate_text(total), Tone::Text)]);
     let need = view
         .sessions()
         .filter(|s| s.activity.needs_attention())
@@ -310,8 +333,8 @@ fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
         });
     }
     // A working session at 0 says so; elsewhere 0 is the ordinary state and tells nothing.
-    if s.tokens_per_sec > 0 || s.activity == Activity::Working {
-        parts.push(format!("{} t/s", s.tokens_per_sec));
+    if s.tokens_per_min > 0 || s.activity == Activity::Working {
+        parts.push(rate_text(s.tokens_per_min.into()));
     }
     match s.subagents {
         0 => {}
@@ -392,3 +415,5 @@ mod tests;
 mod tests_cold;
 #[cfg(test)]
 mod tests_keeper;
+#[cfg(test)]
+mod tests_rate;

@@ -1,7 +1,7 @@
 # 0100. The rate counts a reply from when its line is first read
 
 Date: 2026-12-10
-Status: accepted
+Status: superseded in part by 0102
 
 ## Context
 

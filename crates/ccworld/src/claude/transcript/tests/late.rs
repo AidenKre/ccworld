@@ -58,7 +58,7 @@ impl Rig {
     /// The rate after a poll at `sec`.
     fn rate(&mut self, sec: u64) -> u32 {
         self.reader.poll(ms(sec));
-        tokens_per_sec(self.reader.facts(), ms(sec))
+        tokens_per_min(self.reader.facts(), ms(sec))
     }
 }
 
@@ -67,9 +67,9 @@ fn a_late_subagent_reply_counts_from_when_it_is_first_read() {
     let mut r = rig();
     assert_eq!(r.rate(100), 0);
     put(&r.agent, &said(true, "a1", 600, 61));
-    assert_eq!(r.rate(101), 20);
-    assert_eq!(r.rate(130), 20);
-    assert_eq!(r.rate(131), 0);
+    assert_eq!(r.rate(101), 600);
+    assert_eq!(r.rate(160), 600);
+    assert_eq!(r.rate(161), 0);
 }
 
 #[test]
@@ -77,9 +77,9 @@ fn a_late_reply_of_the_session_counts_from_when_it_is_first_read() {
     let mut r = rig();
     assert_eq!(r.rate(100), 0);
     put(&r.own, &said(false, "m1", 900, 61));
-    assert_eq!(r.rate(101), 30);
-    assert_eq!(r.rate(130), 30);
-    assert_eq!(r.rate(131), 0);
+    assert_eq!(r.rate(101), 900);
+    assert_eq!(r.rate(160), 900);
+    assert_eq!(r.rate(161), 0);
     // The reply's own time is what the rest of the session is judged by.
     assert_eq!(r.reader.facts().output, vec![(ms(61), 900)]);
 }
@@ -93,19 +93,19 @@ fn a_subagent_quiet_for_minutes_is_still_followed_when_its_reply_lands() {
     assert_eq!(r.rate(300), 0);
     put(&r.agent, &said(true, "a1", 600, 250));
     written_at(&r.agent, ms(340));
-    assert_eq!(r.rate(345), 20);
+    assert_eq!(r.rate(345), 600);
 }
 
 #[test]
 fn replies_already_there_when_a_file_is_first_followed_count_at_their_time() {
     let mut r = rig();
-    put(&r.own, &said(false, "m1", 9000, 60));
+    put(&r.own, &said(false, "m1", 9000, 30));
     put(&r.own, &said(false, "m2", 300, 90));
-    put(&r.agent, &said(true, "a1", 9000, 60));
+    put(&r.agent, &said(true, "a1", 9000, 30));
     put(&r.agent, &said(true, "a2", 600, 90));
-    assert_eq!(r.rate(100), 30);
-    assert_eq!(r.rate(119), 30);
-    assert_eq!(r.rate(120), 0);
+    assert_eq!(r.rate(100), 900);
+    assert_eq!(r.rate(149), 900);
+    assert_eq!(r.rate(150), 0);
 }
 
 #[test]
@@ -115,17 +115,17 @@ fn a_reply_written_again_is_not_counted_again() {
     let lines = [said(false, "m1", 300, 99), said(true, "a1", 600, 99)];
     put(&r.own, &lines[0]);
     put(&r.agent, &lines[1]);
-    assert_eq!(r.rate(101), 30);
+    assert_eq!(r.rate(101), 900);
     put(&r.own, &lines[0]);
     put(&r.agent, &lines[1]);
-    assert_eq!(r.rate(102), 30);
+    assert_eq!(r.rate(102), 900);
     // A file put in the place of the old one is read again from its start.
     for (path, line) in [&r.own, &r.agent].into_iter().zip(&lines) {
         let new = path.with_extension("new");
         put(&new, line);
         fs::rename(&new, path).unwrap();
     }
-    assert_eq!(r.rate(103), 30);
+    assert_eq!(r.rate(103), 900);
 }
 
 #[test]
@@ -138,5 +138,5 @@ fn a_reply_stamped_over_five_minutes_ago_is_not_new_however_it_arrives() {
     // Five minutes old to the second is still a reply just finished.
     put(&r.own, &said(false, "m2", 300, 102));
     put(&r.agent, &said(true, "a2", 600, 102));
-    assert_eq!(r.rate(402), 30);
+    assert_eq!(r.rate(402), 900);
 }

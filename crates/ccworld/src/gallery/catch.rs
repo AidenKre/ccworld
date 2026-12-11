@@ -1,5 +1,5 @@
 //! Gallery entry for the catch: four working ships at catch levels 0 to 3, the third with
-//! two dories out, each labelled with its tokens per second.
+//! two dories out, each labelled with its tokens per minute.
 //!
 //! Must not know: how a session's speed becomes a level.
 
@@ -19,10 +19,10 @@ const FRAME_MS: u64 = 200;
 const FRAMES: u64 = 40;
 /// Each ship's world x, its label and its catch level, in order.
 const SHIPS: [(i32, &str, u8); 4] = [
-    (46, "0 T/S", 0),
-    (110, "20 T/S", 1),
-    (174, "60 T/S", 2),
-    (238, "120 T/S", 3),
+    (46, "0/MIN", 0),
+    (110, "1.2K/MIN", 1),
+    (174, "3.6K/MIN", 2),
+    (238, "7.2K/MIN", 3),
 ];
 /// The ships' row in world units, south of the island.
 const LANE: i32 = 178;
@@ -36,17 +36,17 @@ pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "catch-levels",
         title: "Catch levels",
-        what_it_shows: "Four working ships side by side at 0, 20, 60 and 120 tokens per \
-            second, each labelled: none, a slow catch, a steady catch and a heavy catch. Fish \
+        what_it_shows: "Four working ships side by side at 0, 1.2k, 3.6k and 7.2k tokens \
+            a minute, each labelled: none, a slow catch, a steady catch and a heavy catch. Fish \
             flick up as a short white arc on the water round each ship (and round the \
             dories of the third) and gulls wheel over the masts. Eight seconds, one turn of a gull.",
         check: &[
-            "more fish and gulls mean more tokens per second",
+            "more fish and gulls mean more tokens per minute",
             "the three levels are easy to tell apart, with one, two and four gulls",
             "a fish flicks up as a four-pixel white arc, the same white as the gulls, for one frame",
             "fish flick round each ship and round its dories, and more often at higher levels",
             "gulls circle over the masts and flap their wings",
-            "a ship at 0 tokens per second has no fish and no gulls",
+            "a ship at 0 tokens per minute has no fish and no gulls",
         ],
         fps: 5,
         scale: 3,
