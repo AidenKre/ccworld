@@ -65,6 +65,7 @@ fn each_job_of_a_tick_is_marked_only_when_it_runs() {
         sessions: 2,
         transcript_bytes: 2048,
         busy: false,
+        ..LiveSpec::default()
     };
     let started = 1_700_000_000_000;
     build_state(dir.path(), &spec, started).unwrap();

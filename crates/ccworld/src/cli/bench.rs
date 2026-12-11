@@ -8,7 +8,8 @@ use crate::bench::scenario::{self, Matrix};
 use crate::bench::schedule::Schedule;
 
 /// Reads `--frames N` and `--live SECS`, each with its range checked, `--fps 5|10`,
-/// `--sessions N` (0 to 20), `--busy`, `--check`, `--json`, and at most one of `--all`, `--quick` and `--scenario NAME`.
+/// `--sessions N` (0 to 20), `--busy`, `--check`, `--json`, and at most one of `--all`, `--quick`,
+/// `--scenario NAME` and `--size COLSxROWS`, which needs `--live`.
 pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
     let (mut frames, mut live_secs, mut check, mut json) = (100, None, false, false);
     let (mut fps, mut matrix) = (None, Matrix::Standard);
@@ -33,6 +34,7 @@ pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
                     .ok_or("--sessions needs a number from 0 to 20")?;
             }
             "--busy" => shape.busy = true,
+            "--size" => shape.size = Some(window(it.next())?),
             "--check" => check = true,
             "--json" => json = true,
             "--all" => matrix = only(matrix, Matrix::All)?,
@@ -42,6 +44,14 @@ pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
                 matrix = only(matrix, Matrix::One(scenario::find(name)?))?;
             }
             other => return Err(format!("unknown argument '{other}' for 'bench'")),
+        }
+    }
+    if shape.size.is_some() {
+        if live_secs.is_none() {
+            return Err("--size needs --live".to_string());
+        }
+        if matrix != Matrix::Standard {
+            return Err("--size does not go with --all, --quick or --scenario".to_string());
         }
     }
     if let Matrix::One(one) = matrix
@@ -58,6 +68,17 @@ pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
         matrix,
         json,
     })
+}
+
+/// The benched window size written as `COLSxROWS`; the error lists them.
+fn window(asked: Option<&String>) -> Result<(u16, u16), String> {
+    let name = |(cols, rows)| format!("{cols}x{rows}");
+    scenario::windows()
+        .find(|&size| asked.is_some_and(|a| *a == name(size)))
+        .ok_or_else(|| {
+            let names: Vec<String> = scenario::windows().map(name).collect();
+            format!("--size needs one of {}", names.join(" "))
+        })
 }
 
 /// `next`, unless scenarios were already chosen.

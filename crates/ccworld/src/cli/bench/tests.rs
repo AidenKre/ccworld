@@ -124,3 +124,39 @@ fn sessions_takes_0_to_20_and_busy_is_off_unless_asked() {
         );
     }
 }
+
+/// The shape `bench` with `rest` asks for, or why it cannot.
+fn window_of(rest: &[&str]) -> Result<LiveShape, String> {
+    let rest: Vec<String> = rest.iter().map(ToString::to_string).collect();
+    parse_bench(&rest).map(|command| match command {
+        Command::Bench { shape, .. } => shape,
+        other => panic!("not a bench: {other:?}"),
+    })
+}
+
+#[test]
+fn size_takes_a_benched_window_and_needs_live_alone() {
+    for (name, size) in [("136x40", (136, 40)), ("4000x1000", (4000, 1000))] {
+        let shape = window_of(&["--live", "5", "--size", name]).unwrap();
+        assert_eq!(shape.size, Some(size));
+    }
+    assert_eq!(window_of(&["--live", "5"]).unwrap().size, None);
+    for rest in [
+        &["--live", "5", "--size"][..],
+        &["--live", "5", "--size", "100x30"],
+        &["--live", "5", "--size", "136"],
+    ] {
+        let why = window_of(rest).unwrap_err();
+        assert!(why.starts_with("--size needs one of 136x40 "), "{why}");
+    }
+    assert_eq!(
+        window_of(&["--size", "136x40"]),
+        Err("--size needs --live".to_string())
+    );
+    for other in ["--all", "--quick"] {
+        assert_eq!(
+            window_of(&["--live", "5", "--size", "136x40", other]),
+            Err("--size does not go with --all, --quick or --scenario".to_string())
+        );
+    }
+}

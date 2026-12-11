@@ -39,6 +39,7 @@ fn build_state_writes_valid_sessions_events_and_transcripts() {
         sessions: 3,
         transcript_bytes: 4096,
         busy: false,
+        ..LiveSpec::default()
     };
     build_state(dir.path(), &spec, 1_700_000_000_000).unwrap();
     let files = read_sessions(&paths_of(dir.path()).sessions_dir());
@@ -100,6 +101,7 @@ fn build_state_twice_leaves_the_same_state() {
         sessions: 2,
         transcript_bytes: 1024,
         busy: false,
+        ..LiveSpec::default()
     };
     build_state(dir.path(), &spec, 5_000).unwrap();
     let first = sizes(dir.path());
@@ -160,6 +162,7 @@ fn run_live_refuses_a_run_longer_than_the_cap() {
         sessions: 1,
         transcript_bytes: 1,
         busy: false,
+        ..LiveSpec::default()
     };
     let err = run_live(dir.path(), &spec, Host::default(), None, &mut Vec::new()).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
@@ -174,6 +177,7 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
         sessions: 3,
         transcript_bytes: 64 << 10,
         busy: false,
+        ..LiveSpec::default()
     };
     let mut out = Vec::new();
     let report = run_live(dir.path(), &spec, Host::default(), None, &mut out).unwrap();
@@ -252,6 +256,7 @@ fn a_busy_second_appends_lines_the_event_and_transcript_readers_accept() {
         sessions: 2,
         transcript_bytes: 1024,
         busy: true,
+        ..LiveSpec::default()
     };
     build_state(dir.path(), &spec, 1_700_000_000_000).unwrap();
     let paths = paths_of(dir.path());
@@ -401,6 +406,7 @@ fn the_cpu_of_the_liveness_probes_children_is_counted() {
         sessions: 1,
         transcript_bytes: 1024,
         busy: false,
+        ..LiveSpec::default()
     };
     // The process's own CPU time never moves, so any share is the children's.
     let share = |proc_exists| {
@@ -419,4 +425,24 @@ fn the_cpu_of_the_liveness_probes_children_is_counted() {
     assert!(share(false) > 0);
     // With `/proc` the probe starts no process.
     assert_eq!(share(true), 0);
+}
+
+#[test]
+fn a_run_paints_the_window_it_is_given_and_its_figures_name_it() {
+    let run = |size| {
+        let dir = TempDir::new("live-size");
+        let spec = LiveSpec {
+            secs: 1,
+            sessions: 1,
+            transcript_bytes: 1024,
+            busy: true,
+            size,
+        };
+        run_live(dir.path(), &spec, Host::default(), None, &mut Vec::new()).unwrap()
+    };
+    let (small, usual) = (run((136, 40)), run(LiveSpec::default().size));
+    // The first frame writes the whole window, a quarter as large.
+    assert!(small.bytes.max * 2 < usual.bytes.max);
+    assert_eq!(small.figures[0].scenario, "live 1 sessions busy 136x40");
+    assert_eq!(usual.figures[0].scenario, "live 1 sessions busy");
 }

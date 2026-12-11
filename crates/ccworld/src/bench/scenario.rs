@@ -145,6 +145,11 @@ impl Scenario {
     }
 }
 
+/// Every window size the bench takes: those of [`SIZES`] and the two large ones.
+pub fn windows() -> impl Iterator<Item = (u16, u16)> {
+    SIZES.into_iter().chain(LARGE)
+}
+
 /// Which scenarios a run takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Matrix {
