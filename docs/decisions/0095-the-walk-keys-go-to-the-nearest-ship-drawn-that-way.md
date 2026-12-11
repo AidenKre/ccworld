@@ -17,8 +17,8 @@ ship lay that way. That harness was not kept, so these figures cannot be reprodu
 ## Decision
 
 The walk keys move over the ships where the last frame drew them (`Composer::positions`). A
-ship lies the way of a key when it is further along it and at most twice as far across as
-along (about 63 degrees; `grid::ACROSS_PER_ALONG`). Of those ships the key takes the least
+ship lies the way of a key when it is further along it and at most three times as far across
+as along (about 72 degrees; `grid::ACROSS_PER_ALONG`). Of those ships the key takes the least
 distance along plus across, the ones within 45 degrees first. With none that way the key comes
 round from the far edge: the selected ship is taken to stand one pixel behind the rearmost
 ship, and of all the others the least distance along plus across wins. With two ships or more
@@ -44,44 +44,49 @@ screen said why.
 
 ## Alternatives
 
-Measured on 10,400 presses over 300 harbours at rest (75 fleets of 2 to 12 ships at 136 x 40,
+The limits were first set at twice as far across (about 63 degrees) on a set of 10,400 presses.
+On 2026-12-11 the owner tried three times as far across and kept it: the keys "feel a little
+bit nicer". That harness was not kept, so the limits were measured again on a rebuilt one:
+7,440 presses over 300 harbours at rest (75 fleets of 2 to 12 ships, each at 136 x 40,
 204 x 60, 272 x 80 and 400 x 120), as: ended on a ship drawn the other way / passed over a
-much nearer ship / ahead but more than 63 degrees off the key.
+much nearer ship (a ship within 45 degrees at most 0.8 times as far) / ahead but more than
+72 degrees off the key. The first numbers cannot be compared with these.
 
-- **The chosen rule**: 3,074 / 96 / 70. Every one of the 3,074 is a press with nothing that
-  way, coming round.
-- **Any ship at all that lies further along, however far across**: 2,256 / 96 / 959. In a wide
+- **The chosen limit, three times across**: 2,293 / 62 / 72. Every one of the 2,293 is a press
+  with nothing that way, coming round.
+- **Twice across** (the first limit): 2,459 / 62 / 137. More presses come round in a small
+  window, and 137 of them land on a ship over 72 degrees off.
+- **Four times across**: 2,119 / 62 / 295. Fewer come round, but more land far to the side.
+- **Any ship at all that lies further along, however far across**: 1,832 / 62 / 654. In a wide
   window `k` went 355 pixels west for a ship 33 pixels higher. The owner: only take a ship if
   it is reasonably in that direction.
-- **A limit of three or four times across**: 2,777 / 96 / 413 and 2,617 / 96 / 594. Fewer
-  presses come round in a small window; a big one takes many more near-sideways ships.
-- **No coming round**: 0 / 96 / 959, but keys at an edge do nothing; the owner wants them to
+- **No coming round** (first set, any ship further along: 0 / 96 / 959), but keys at an edge do nothing; the owner wants them to
   come round.
-- **Nearest by straight-line distance within 45 degrees** (no coming round): 0 / 0 / 941, but
+- **Nearest by straight-line distance within 45 degrees** (no coming round; first set, 0 / 0 / 941), but
   it takes a diagonal ship over one almost straight on and a little further away.
-- **Along plus twice across**, the usual focus rule of desktop toolkits (no coming round):
-  0 / 450 / 1,243.
-- **One 60-degree cone** (no coming round): 0 / 8 / 902, but a ship up to 60 degrees off then
+- **Along plus twice across**, the usual focus rule of desktop toolkits (no coming round;
+  first set, 0 / 450 / 1,243).
+- **One 60-degree cone** (no coming round; first set, 0 / 8 / 902), but a ship up to 60 degrees off then
   competes evenly with one straight ahead: 965 presses end between 45 and 60 degrees, against
-  226 under the chosen rule.
-- **A way back along the run**: presses are undone by the opposite key, 2,510 more of them
-  than without one, but a key then depends on what was pressed before it (above).
+  226 under the first limit (first set).
+- **A way back along the run**: presses are undone by the opposite key (first set: 2,510 more of them
+  than without one), but a key then depends on what was pressed before it (above).
 
 The grid of 0041 and a rule grouping ships into rows by drawn height were not measured on
-this second set.
+either later set; the alternatives marked first set were not measured again.
 
 ## Consequences
 
 - A key moves the way it points when a ship lies that way. When none does it moves the other
-  way, round the harbour: 3,164 of the 10,400 presses. In 892 of those a ship is further along
-  the key but too far across, and in 70 coming round, which weighs distance alone, still lands
+  way, round the harbour: 2,365 of the 7,440 presses. In 533 of those a ship is further along
+  the key but too far across, and in 72 coming round, which weighs distance alone, still lands
   on such a ship.
-- About 3% of presses (308) go to a ship between 45 and 63 degrees off the key.
+- About 7% of presses (508) go to a ship between 45 and 72 degrees off the key.
 - The opposite key does not always bring you back. Measured on every filling at rest of 2
   to 12 ships (431 fillings, ships at their slots) at 136 x 40, 167 x 54, 204 x 60, 272 x 80
-  and 400 x 120: 18,728 of 77,340 presses (24%; 23% to 27% by size) were not undone by the
-  opposite key, 13,376 of them after a press that found a ship its way and 5,352 after one
-  that came round.
+  and 400 x 120: 20,348 of 77,340 presses (26%) were not undone by the opposite key,
+  15,392 of them after a press that found a ship its way and 4,956 after one that came round.
+  The same count at twice across was 18,728 (24%), 13,376 and 5,352.
 - A press from a given ship over a given picture always goes to the same ship.
 - Every ship was reachable from every ship and from the lighthouse in all the harbours
   measured and tested. This is not proven for any set of spots.

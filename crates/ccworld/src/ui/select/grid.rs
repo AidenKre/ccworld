@@ -9,7 +9,7 @@ use super::Dir;
 mod tests;
 
 /// How many times as far across as along a ship may lie and still be one a key points at.
-const ACROSS_PER_ALONG: i64 = 2;
+const ACROSS_PER_ALONG: i64 = 3;
 
 /// How far `to` lies from `from` along `dir`, and how far across it.
 fn offset(from: (i32, i32), to: (i32, i32), dir: Dir) -> (i64, i64) {
@@ -20,7 +20,7 @@ fn offset(from: (i32, i32), to: (i32, i32), dir: Dir) -> (i64, i64) {
 }
 
 /// Whether `to` lies the way `dir` points from `from`: further along it, and at most
-/// [`ACROSS_PER_ALONG`] times as far across as along (about 63 degrees off it).
+/// [`ACROSS_PER_ALONG`] times as far across as along (about 72 degrees off it).
 fn lies(from: (i32, i32), to: (i32, i32), dir: Dir) -> bool {
     let (along, across) = offset(from, to, dir);
     along > 0 && across <= ACROSS_PER_ALONG * along

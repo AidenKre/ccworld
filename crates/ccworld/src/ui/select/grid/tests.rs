@@ -155,10 +155,10 @@ fn every_key_goes_the_way_it_points_or_comes_round_from_the_far_edge() {
             for key in DIRS {
                 let to = h.step(&from, key);
                 // A ship lies the way of the key when it is further along it and at most
-                // twice as far across.
+                // three times as far across.
                 let lies = |c: &Cell| {
                     let (along, across) = along_across(h.at(&from), h.at(c), key);
-                    along > 0 && across <= 2 * along
+                    along > 0 && across <= 3 * along
                 };
                 let ahead = h.cells().iter().any(lies);
                 // With two ships or more every key moves.
