@@ -311,7 +311,7 @@ impl Scene {
         let t = secs(input.t_ms);
         let second = sea_step(input.t_ms);
         let turned = self.base_second != Some(second);
-        let ahead = sea_step(input.t_ms + self.sea_lead_ms);
+        let ahead = sea_step(input.t_ms.saturating_add(self.sea_lead_ms));
         let painted = if turned {
             self.hold_sea(second)
         } else {
