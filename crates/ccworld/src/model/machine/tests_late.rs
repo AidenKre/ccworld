@@ -1,7 +1,7 @@
 //! Tests of a result line that lands a poll after the turn's end it predates: the end stands
 //! (R12, events in time order; R16, Done and Error clear only by visiting or by working).
 
-use super::tests::{W, check_polls, done, quiet};
+use super::tests::{BUSY, W, check_polls, done, quiet, run_polls};
 use crate::model::types::Activity;
 
 #[test]
@@ -67,4 +67,48 @@ fn a_result_older_than_an_idle_note_leaves_done_alone() {
         "250 PostToolUse t=Bash",
         quiet(done(300)),
     );
+}
+
+#[test]
+fn a_late_prompt_older_than_the_turns_end_leaves_done_alone() {
+    check_polls(
+        "late prompt",
+        &["300 Stop"],
+        "250 UserPromptSubmit",
+        quiet(done(300)),
+    );
+}
+
+#[test]
+fn a_late_failure_older_than_the_turns_end_leaves_done_alone() {
+    check_polls(
+        "late failure",
+        &["300 Stop"],
+        "250 StopFailure e=boom",
+        quiet(done(300)),
+    );
+}
+
+#[test]
+fn a_late_subagent_start_older_than_the_turns_end_leaves_done_alone() {
+    check_polls(
+        "late subagent start",
+        &["300 Stop"],
+        "250 SubagentStart a=a1",
+        quiet(done(300)),
+    );
+}
+
+#[test]
+fn a_late_stop_older_than_the_turns_end_keeps_its_time() {
+    check_polls("late stop", &["300 Stop"], "250 Stop", quiet(done(300)));
+}
+
+#[test]
+fn a_subagent_start_older_than_its_own_stop_does_not_count() {
+    let (t, _) = run_polls(
+        BUSY,
+        &[&["200 SubagentStop a=a1"], &["100 SubagentStart a=a1"]],
+    );
+    assert_eq!(t.subagents(), 0);
 }
