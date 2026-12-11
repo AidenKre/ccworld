@@ -22,7 +22,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -51,6 +51,13 @@ const SHARD_AIM = 10;
 const ONE_WAVE = 15;
 const PER_SHARD = 36;
 const MAX_SHARDS = 40;
+
+// cargo-mutants' second job builds the tree from nothing before its first mutant (100 to 160 s in
+// CI), which a short shard does not earn back. Same runner, 9 mutants: 242 and 296 s with one job,
+// 272 and 338 s with two. At 32 and 33 mutants the two were within 12 s of each other, so the exact
+// number here matters little; long shards keep two, so that a timeout stalls only one of them
+// (docs/decisions/0114).
+const TWO_JOBS_FROM = 16;
 
 // Each mutant's build reuses the one before (incremental), and is optimised a little (opt-level
 // 1, which keeps debug assertions and overflow checks, so a mutant fails the same tests). On a
@@ -276,17 +283,20 @@ if (localJobs && !shardMatch) {
   }
 }
 
+const perShard = shardMatch ? countMutants() / Number(shardMatch[2]) : Infinity;
+
 // A report left by an earlier run must never be read as this run's result.
 const outcomes = 'target/mutants.out/outcomes.json';
 mkdirSync('target', { recursive: true });
 rmSync('target/mutants.out', { recursive: true, force: true });
 writeFileSync('target/mutants.diff', diff);
 
-// Run one mutant per two cores, at most four. Serially, a 264-mutant change took 15 to over 30
+// Run one mutant per two cores, at most four, and one alone in a short shard. Serially, a 264-mutant change took 15 to over 30
 // minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
 // the tree, so more jobs than half the cores slow the builds down.
 // MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
-const jobs = String(Math.min(4, localJobs || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
+const mostJobs = perShard < TWO_JOBS_FROM ? 1 : Math.max(1, Math.floor(availableParallelism() / 2));
+const jobs = String(Math.min(4, localJobs || 4, mostJobs));
 // Round-robin deals the mutants out one by one. Slices keep a file's mutants together, and so its
 // missed and timed-out ones, the slowest (docs/decisions/0067); the longest shard of a run has been
 // 1.06 to 1.32 times the mean.
@@ -296,11 +306,40 @@ const shardFlags = shardMatch ? ['--shard', shardArg, '--sharding', 'round-robin
 // nextest runs no doctests, so a tree that may hold one is tested with cargo test, as before.
 const testTool = mayHoldDoctests(git(['ls-files', '-co', '--exclude-standard', '--', '*.rs'])) ? 'cargo' : 'nextest';
 if (testTool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
+// Under nextest the tests likeliest to notice run first: the picture test of each gallery entry whose
+// pins the change moved, then the tests of each changed file's module, then those of its top module,
+// then the rest. A caught mutant stops at its first failing test, and in name order the tests of a
+// late module such as `world` ran only after nearly all the others. The order is all that changes: a
+// mutant that survives still runs every test (docs/decisions/0113).
+// A tool config file ranks below a .config/nextest.toml in the tree, so it overrides nothing there.
+const testsFirst = () => {
+  const changed = [...diff.matchAll(/^\+\+\+ b\/(?:\S*?\/)?src\/(\S+)\.rs$/gm)]
+    .map((m) => m[1].replace(/\/mod$/, '').split('/'))
+    .filter((parts) => !['lib', 'main'].includes(parts[0]) && parts.every((p) => /^\w+$/.test(p)));
+  const pins = ['diff', '--name-only', mergeBase, '--', '*/tests/data/anim/*.txt'];
+  const moved = [pins, ['ls-files', '--others', '--exclude-standard', '--', '*/tests/data/anim/*.txt']]
+    .flatMap((args) => (git(args) ?? '').split('\n'))
+    .map((f) => /([a-z0-9-]+)\.txt$/.exec(f)?.[1].replaceAll('-', '_'))
+    .filter(Boolean);
+  const tier = (names, end, priority) =>
+    names.length === 0
+      ? ''
+      : `[[profile.default.overrides]]\nfilter = 'test(/^(${[...new Set(names)].sort().join('|')})${end}/)'\npriority = ${priority}\n`;
+  const config =
+    tier(moved.map((n) => `gallery::pins::${n}`), '$', 100) +
+    tier(changed.map((p) => p.join('::')), '::', 90) +
+    tier(changed.map((p) => p[0]), '::', 50);
+  if (config === '') return [];
+  const file = resolve('target/mutants-nextest.toml');
+  writeFileSync(file, config);
+  return [`--cargo-test-arg=--tool-config-file=ccworld-gate:${file}`];
+};
+const order = testTool === 'nextest' ? testsFirst() : [];
 const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--all-features', '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--all-features', ...order, '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
