@@ -37,13 +37,18 @@ const plan = process.argv.includes('--plan');
 const min = Number(arg('--min'));
 if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
 
-// Mutants per shard, and the most shards one change may take, chosen so that even a slow shard
-// finishes in about 45 of the job's 60 minutes (docs/decisions/0067). In CI run 48408707205
-// (1,418 mutants, 16 shards of 83 to 89) only two shards finished, at 38 and 39 s a mutant;
-// the cancelled ones had reached at most 45 to 73 s a mutant, slowed by missed mutants (a full
-// test run each) and timeouts (190 to 310 s each). Setup and the unmutated baseline took up to
-// 4 minutes. 36 mutants at 73 s is 44 minutes, 48 with setup. Forty shards are two waves on the
-// account's 20 concurrent runners; a change of more than 1,440 mutants gets bigger shards.
+// A shard spends about 3 minutes on setup and the unmutated baseline before its first mutant, so
+// its time is that plus its mutants: shards are kept small, about SHARD_AIM mutants, to finish a
+// change early (docs/decisions/0110). No more than ONE_WAVE of them, because the account runs 20
+// jobs at once and the coverage parts and the macOS tests need theirs; a shard past that only
+// queues. A change too big for one wave gets one shard per PER_SHARD mutants, at most MAX_SHARDS,
+// so that even a slow shard finishes in about 45 of the job's 60 minutes (docs/decisions/0067).
+// In CI run 48408707205 (1,418 mutants, 16 shards of 83 to 89) only two shards finished, at 38
+// and 39 s a mutant; the cancelled ones had reached at most 45 to 73 s a mutant, slowed by missed
+// mutants (a full test run each) and timeouts (190 to 310 s each). 36 mutants at 73 s is 44
+// minutes, 48 with setup.
+const SHARD_AIM = 10;
+const ONE_WAVE = 15;
 const PER_SHARD = 36;
 const MAX_SHARDS = 40;
 
@@ -167,7 +172,9 @@ const countMutants = () => {
 
 if (plan) {
   const count = diff.trim() === '' ? 0 : countMutants();
-  const shards = Math.min(MAX_SHARDS, Math.max(1, Math.ceil(count / PER_SHARD)));
+  const aimed = Math.min(ONE_WAVE, Math.ceil(count / SHARD_AIM));
+  const needed = Math.min(MAX_SHARDS, Math.ceil(count / PER_SHARD));
+  const shards = Math.max(1, aimed, needed);
   console.error(`mutation-gate: ${count} mutants in the change, so ${shards} shard${shards === 1 ? '' : 's'}`);
   console.log(JSON.stringify([...Array(shards).keys()]));
   process.exit(0);
@@ -276,7 +283,10 @@ writeFileSync('target/mutants.diff', diff);
 // the tree, so more jobs than half the cores slow the builds down.
 // MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
 const jobs = String(Math.min(4, localJobs || 4, Math.max(1, Math.floor(availableParallelism() / 2))));
-const shardFlags = shardMatch ? ['--shard', shardArg] : [];
+// Round-robin deals the mutants out one by one. Slices keep a file's mutants together, and so its
+// missed and timed-out ones, the slowest (docs/decisions/0067); the longest shard of a run has been
+// 1.06 to 1.32 times the mean.
+const shardFlags = shardMatch ? ['--shard', shardArg, '--sharding', 'round-robin'] : [];
 // The tests run under nextest (docs/decisions/0087): a caught mutant stops at its first failing
 // test instead of finishing that test binary, and every binary's tests share one pool of threads.
 // nextest runs no doctests, so a tree that may hold one is tested with cargo test, as before.
