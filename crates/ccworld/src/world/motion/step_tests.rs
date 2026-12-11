@@ -16,13 +16,13 @@ fn longest_step(view: &View) -> i32 {
             let route = grid.route((from.x, from.y), (to.x, to.y));
             let ms = duration_ms(route.len_units());
             let frames = ms / 200;
-            let spots: Vec<(i32, i32)> = (0..=frames)
+            let path: Vec<(i32, i32)> = (0..=frames)
                 .map(|f| {
                     let p = route.at(u32::try_from(f * 1000 / frames.max(1)).unwrap_or(1000));
                     view.to_screen(p.x, p.y)
                 })
                 .collect();
-            for w in spots.windows(2) {
+            for w in path.windows(2) {
                 let st = (w[1].0 - w[0].0).abs().max((w[1].1 - w[0].1).abs());
                 most = most.max(st);
             }
