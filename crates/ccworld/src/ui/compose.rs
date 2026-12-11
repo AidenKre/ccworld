@@ -31,8 +31,9 @@ use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, lighthouse_box, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
+use crate::world::snowfall::Snow;
 use text::label_grid;
-use window::{blank, too_small};
+use window::{blank, scene_for, too_small};
 
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -164,6 +165,8 @@ pub struct Composer {
     keeper_answer: Option<String>,
     /// Who is told where each part of a frame ends.
     marks: Marks,
+    /// Which snow falls.
+    snow: Snow,
 }
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
@@ -208,6 +211,11 @@ impl Composer {
         self.marks.mark(Mark::Ahead(Part::Encode));
         self.draw(input, &mut frame);
         frame
+    }
+
+    /// Lets `snow` fall from the next frame on.
+    pub fn set_snow(&mut self, snow: Snow) {
+        self.snow = snow;
     }
 
     /// Leaves `marks` at the parts of every frame from the next on; the cells stay the same.
@@ -289,6 +297,7 @@ impl Composer {
         let view = input.view;
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
+        scene.set_snow(self.snow);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
@@ -479,13 +488,7 @@ fn in_picture(pic: &View, d: &ShipDraw) -> bool {
     (0..pic.w).contains(&pic.to_screen(d.x, d.y).0)
 }
 
-/// The scene of a window `size` in cells, built when there is none or it was for another size.
-fn scene_for(held: &mut Option<((u16, u16), Scene)>, size: (u16, u16)) -> &mut Scene {
-    let current = held.take().filter(|(was, _)| *was == size);
-    let (_, scene) = held
-        .insert(current.unwrap_or_else(|| (size, Scene::for_view(View::sized(size.0, size.1)))));
-    scene
-}
-
+#[cfg(test)]
+mod snow_tests;
 #[cfg(test)]
 mod tests;

@@ -6,6 +6,8 @@
 //! Must not know: sessions, files, cells.
 
 #[cfg(test)]
+mod snow_tests;
+#[cfg(test)]
 mod tests;
 
 use ccworld_term::Rgb;
@@ -19,6 +21,7 @@ use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
 use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
+use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
 use super::weather::paint_snowfall;
@@ -114,6 +117,10 @@ pub struct Scene {
     glide: Option<Glide>,
     /// Where the beam's end was drawn in the last frame; `None` if there was no beam.
     beam: Option<(i32, i32)>,
+    /// Which snow falls.
+    snow: Snow,
+    /// The drifting snow, built for the first frame that has it.
+    drifting: Option<Snowfall>,
 }
 
 impl Scene {
@@ -159,6 +166,16 @@ impl Scene {
             sprites: SpriteCache::default(),
             glide: None,
             beam: None,
+            snow: Snow::Today,
+            drifting: None,
+        }
+    }
+
+    /// Which snow falls from the next `paint` on.
+    pub fn set_snow(&mut self, snow: Snow) {
+        if snow != self.snow {
+            self.snow = snow;
+            self.drifting = None;
         }
     }
 
@@ -297,7 +314,14 @@ impl Scene {
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
         marks.mark(Mark::Ran(Part::Light));
-        paint_snowfall(frame, &self.view, t);
+        match self.snow {
+            Snow::Today => paint_snowfall(frame, &self.view, t),
+            Snow::Off => {}
+            level => self
+                .drifting
+                .get_or_insert_with(|| Snowfall::new(&self.view, level))
+                .paint(frame, input.t_ms),
+        }
         marks.mark(Mark::Ran(Part::Snow));
         (frame, drawn)
     }

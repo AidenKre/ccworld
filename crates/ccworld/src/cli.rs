@@ -106,7 +106,7 @@ usage: ccworld [command]
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
   ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
-                [--all | --quick | --scenario NAME]
+                [--all | --quick | --snow | --scenario NAME]
                                 measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
