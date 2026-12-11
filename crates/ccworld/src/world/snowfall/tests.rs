@@ -1,0 +1,187 @@
+//! Tests of the drifting snow: how many flakes, where they may be, how they move, and that
+//! what is kept between frames changes nothing.
+
+use super::*;
+
+/// The view of a 136 x 40 window: 272 x 160 pixels.
+fn view() -> View {
+    View::sized(136, 40)
+}
+
+/// Every flake in the air at `t_ms`.
+fn at(snow: &mut Snowfall, t_ms: u64) -> Vec<Drawn> {
+    let mut all = Vec::new();
+    snow.each(t_ms, |f| all.push(f));
+    all
+}
+
+/// The near flakes at `t_ms`: they never land, so they keep their order.
+fn near(snow: &mut Snowfall, t_ms: u64) -> Vec<Drawn> {
+    at(snow, t_ms).into_iter().filter(|f| f.tall).collect()
+}
+
+#[test]
+fn each_level_has_its_flakes_by_area_and_no_more_than_its_most() {
+    let counts = |v: &View| Snow::ALL.map(|s| s.count(v));
+    assert_eq!(counts(&view()), [0, 0, 485, 1455, 2910, 4000]);
+    assert_eq!(counts(&View::sized(204, 40)), [0, 0, 727, 2182, 4365, 6000]);
+    assert_eq!(
+        counts(&View::sized(2000, 600)),
+        [0, 0, 1100, 3300, 6600, 7800]
+    );
+    let words = Snow::ALL.map(Snow::word);
+    assert_eq!(words, ["today", "off", "light", "medium", "heavy", "extra"]);
+}
+
+#[test]
+fn a_level_that_does_not_drift_paints_nothing() {
+    for level in [Snow::Today, Snow::Off] {
+        let mut snow = Snowfall::new(&view(), level);
+        assert_eq!(at(&mut snow, 12_300), Vec::new(), "{level:?}");
+    }
+}
+
+#[test]
+fn flakes_stay_below_the_top_rows_and_inside_the_picture() {
+    let view = view();
+    let mut snow = Snowfall::new(&view, Snow::Medium);
+    for i in 0..200 {
+        for f in at(&mut snow, i * 700) {
+            assert!((0..view.w).contains(&f.x), "{f:?}");
+            assert!((4..view.bottom).contains(&f.y), "{f:?}");
+            assert!(f.alpha <= 256);
+        }
+    }
+}
+
+#[test]
+fn most_flakes_are_far_and_faint_and_few_near_and_tall() {
+    let mut snow = Snowfall::new(&view(), Snow::Medium);
+    let depth = |d: u8| snow.flakes.iter().filter(|f| f.depth == d).count();
+    let (far, middle, close) = (depth(0), depth(1), depth(2));
+    assert_eq!(far + middle + close, 1455);
+    assert!((970..1070).contains(&far), "{far}");
+    assert!((300..400).contains(&middle), "{middle}");
+    assert!((60..120).contains(&close), "{close}");
+    assert!(snow.flakes.windows(2).all(|w| w[0].depth <= w[1].depth));
+    let shown = at(&mut snow, 5_000);
+    assert!(shown.iter().filter(|f| f.tall).all(|f| f.alpha == 256));
+    assert!(
+        shown
+            .iter()
+            .all(|f| f.tall == (f.colour == DEPTHS[2].colour))
+    );
+    // The columns are dealt evenly: every eighth of the picture has its share.
+    let mut eighths = [0; 8];
+    for f in &snow.flakes {
+        eighths[usize::try_from(f.x0 * 8 / 272).unwrap()] += 1;
+    }
+    assert!(
+        eighths.iter().all(|n| (165..200).contains(n)),
+        "{eighths:?}"
+    );
+}
+
+#[test]
+fn a_flake_but_a_near_one_fades_out_where_it_meets_the_sea() {
+    let view = view();
+    let mut snow = Snowfall::new(&view, Snow::Medium);
+    let flakes = snow.flakes.len();
+    let mut in_air = 0;
+    let mut faded = 0;
+    for i in 0..100 {
+        let shown = at(&mut snow, i * 900);
+        in_air += shown.len();
+        for f in shown.iter().filter(|f| !f.tall) {
+            let full = if f.colour == DEPTHS[0].colour {
+                100
+            } else {
+                180
+            };
+            faded += usize::from(f.alpha < full);
+            assert!(f.y < view.bottom, "{f:?}");
+        }
+    }
+    // Landed flakes are not drawn: about 7 in 10 of each fall is.
+    let share = in_air * 100 / (flakes * 100);
+    assert!((65..82).contains(&share), "{share}");
+    assert!(faded > 1_000, "{faded}");
+}
+
+#[test]
+fn a_picture_holds_for_a_tenth_of_a_second_and_then_moves() {
+    let mut snow = Snowfall::new(&view(), Snow::Medium);
+    let first = at(&mut snow, 20_000);
+    assert_eq!(at(&mut snow, 20_099), first);
+    assert_ne!(at(&mut snow, 20_100), first);
+}
+
+#[test]
+fn a_near_flake_moves_at_most_two_pixels_from_one_frame_to_the_next() {
+    let view = view();
+    let mut snow = Snowfall::new(&view, Snow::Medium);
+    let mut last = near(&mut snow, 0);
+    let (mut steps, mut largest) = ([0u32; 3], 0);
+    for i in 1..600 {
+        let now = near(&mut snow, i * 100);
+        for (a, b) in last.iter().zip(&now) {
+            let dx = (a.x - b.x)
+                .rem_euclid(view.w)
+                .min((b.x - a.x).rem_euclid(view.w));
+            if b.y < a.y {
+                continue;
+            }
+            assert!(b.y - a.y <= 1, "{a:?} {b:?}");
+            largest = largest.max(dx);
+            steps[usize::try_from(dx.min(2)).unwrap()] += 1;
+        }
+        last = now;
+    }
+    assert!(largest <= 2, "{largest}");
+    assert!(steps[2] * 200 < steps[0] + steps[1], "{steps:?}");
+    assert!(steps[1] * 20 > steps[0], "the wind moves them: {steps:?}");
+}
+
+#[test]
+fn what_is_kept_between_frames_changes_nothing() {
+    let view = view();
+    let mut worn = Snowfall::new(&view, Snow::Medium);
+    let tenths = (0..40).map(|i| 30_000 + i * 100);
+    let fifths = (0..40).map(|i| 34_000 + i * 200);
+    let jumps = [90_000, 90_700, 1_000, 900, 0, 4_300_000_000, 100];
+    for t in tenths.chain(fifths).chain(jumps) {
+        let fresh = at(&mut Snowfall::new(&view, Snow::Medium), t);
+        assert_eq!(at(&mut worn, t), fresh, "t {t}");
+    }
+}
+
+#[test]
+fn any_instant_is_valid_and_the_clock_wraps() {
+    let mut snow = Snowfall::new(&view(), Snow::Medium);
+    for t in [0, 99, 1 << 32, (1 << 40) - 1, u64::MAX] {
+        assert!(at(&mut snow, t).len() > 900, "t {t}");
+    }
+    assert_eq!(at(&mut snow, (1 << 40) + 4_000), at(&mut snow, 4_000));
+}
+
+#[test]
+fn painting_blends_each_flake_and_the_pixel_below_a_near_one() {
+    let view = view();
+    let black = Canvas::new(view.w, view.h);
+    let mut painted = black.clone();
+    Snowfall::new(&view, Snow::Medium).paint(&mut painted, 8_000);
+    let mut want = black;
+    for f in at(&mut Snowfall::new(&view, Snow::Medium), 8_000) {
+        want.blend(f.x, f.y, f.colour, f.alpha);
+        if f.tall {
+            want.blend(f.x, f.y + 1, f.colour, f.alpha);
+        }
+    }
+    assert_eq!(painted.checksum(), want.checksum());
+}
+
+#[test]
+fn a_flake_is_64_bytes_so_the_heaviest_snow_stays_under_half_a_megabyte() {
+    assert!(size_of::<Flake>() <= 64, "{}", size_of::<Flake>());
+    assert!(size_of::<Flake>() * 7_800 < 512 * 1024);
+}
