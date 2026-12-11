@@ -5,6 +5,8 @@
 
 use std::io::{self, Write};
 
+use ccworld_json::write::quote;
+
 use super::Stats;
 use super::budget::{self, ALL, Budget};
 use super::schedule::Schedule;
@@ -32,6 +34,19 @@ impl Unit {
     /// True for a time, which other load can only lengthen.
     fn is_time(self) -> bool {
         matches!(self, Unit::Us | Unit::Ms)
+    }
+
+    /// What the JSON calls the unit.
+    fn name(self) -> &'static str {
+        match self {
+            Unit::Us => "us",
+            Unit::Ms => "ms",
+            Unit::Bytes => "bytes",
+            Unit::Kb => "kb",
+            Unit::Cells => "cells",
+            Unit::PctX100 => "pct_x100",
+            Unit::Count => "count",
+        }
     }
 
     /// `value` with its unit.
@@ -162,12 +177,7 @@ fn limit(budget: &Budget) -> String {
 pub fn write_verdicts(figures: &[Figure], out: &mut dyn Write) -> io::Result<bool> {
     let mut over = false;
     for figure in figures {
-        let budget = ALL.iter().find(|b| Some(b.key) == figure.budget);
-        let word = match budget {
-            Some(b) if b.holds(figure.value) => "ok",
-            Some(_) => "over",
-            None => "recorded",
-        };
+        let (word, budget) = verdict(figure);
         over |= word == "over";
         writeln!(
             out,
@@ -178,11 +188,52 @@ pub fn write_verdicts(figures: &[Figure], out: &mut dyn Write) -> io::Result<boo
             budget.map_or_else(|| "no limit".to_string(), limit),
         )?;
     }
-    for budget in &ALL {
-        if !figures.iter().any(|f| f.budget == Some(budget.key)) {
-            writeln!(out, "not measured · {} · {}", budget.key, limit(budget))?;
-        }
+    for budget in unmeasured(figures) {
+        writeln!(out, "not measured · {} · {}", budget.key, limit(budget))?;
     }
+    Ok(over)
+}
+
+/// `ok`, `over` or `recorded`, with the budget the figure is judged against, if any.
+fn verdict(figure: &Figure) -> (&'static str, Option<&'static Budget>) {
+    let budget = ALL.iter().find(|b| Some(b.key) == figure.budget);
+    let word = match budget {
+        Some(b) if b.holds(figure.value) => "ok",
+        Some(_) => "over",
+        None => "recorded",
+    };
+    (word, budget)
+}
+
+/// The budgets no figure is judged against.
+fn unmeasured(figures: &[Figure]) -> impl Iterator<Item = &'static Budget> {
+    ALL.iter()
+        .filter(|b| !figures.iter().any(|f| f.budget == Some(b.key)))
+}
+
+/// Writes one JSON object on a line: `figures`, each with its `key`, `scenario`, `value`,
+/// `unit`, `limit` (the budget in words, or null) and `verdict`, and `not_measured`, the keys
+/// of the budgets that have no figure. Returns true when any verdict is `over`.
+pub fn write_json(figures: &[Figure], out: &mut dyn Write) -> io::Result<bool> {
+    let mut over = false;
+    write!(out, "{{\"figures\":[")?;
+    for (i, figure) in figures.iter().enumerate() {
+        let (word, budget) = verdict(figure);
+        over |= word == "over";
+        write!(
+            out,
+            "{}{{\"key\":{},\"scenario\":{},\"value\":{},\"unit\":{},\"limit\":{},\"verdict\":{}}}",
+            if i == 0 { "" } else { "," },
+            quote(figure.key),
+            quote(&figure.scenario),
+            figure.value,
+            quote(figure.unit.name()),
+            budget.map_or_else(|| "null".to_string(), |b| quote(&limit(b))),
+            quote(word),
+        )?;
+    }
+    let missing: Vec<String> = unmeasured(figures).map(|b| quote(b.key)).collect();
+    writeln!(out, "],\"not_measured\":[{}]}}", missing.join(","))?;
     Ok(over)
 }
 

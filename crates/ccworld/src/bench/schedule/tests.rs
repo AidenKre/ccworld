@@ -2,6 +2,7 @@
 //! 8 frames in a small window.
 
 use super::*;
+use crate::bench::scenario::Scenario;
 use crate::bench::{NOW_MS, Profile, measure_at, tick_times};
 
 #[test]
@@ -134,13 +135,13 @@ fn the_period_and_second_lines_carry_their_numbers() {
 #[test]
 fn at_5_fps_a_periods_bytes_and_cells_are_the_samples_measured() {
     let cells_and_bytes = |s: &[Sample]| s.iter().map(|s| (s.1, s.2)).collect::<Vec<_>>();
-    let five = measure_at(8, Profile::Basic, 136, 40, Schedule::Fps5);
+    let five = measure_at(8, Scenario::of(Profile::Basic, 136, 40, Schedule::Fps5));
     assert_eq!(five.len(), 8);
     assert_eq!(
         cells_and_bytes(&Schedule::Fps5.periods(&five)),
         cells_and_bytes(&five)
     );
-    let ten = measure_at(8, Profile::Basic, 136, 40, Schedule::Fps10);
+    let ten = measure_at(8, Scenario::of(Profile::Basic, 136, 40, Schedule::Fps10));
     assert_eq!(ten.len(), 16, "8 ticks, two frames each");
     assert_eq!(Schedule::Fps10.periods(&ten).len(), 8);
     assert_eq!(cells_and_bytes(&ten)[0], cells_and_bytes(&five)[0]);

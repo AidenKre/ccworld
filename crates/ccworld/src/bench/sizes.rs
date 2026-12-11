@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::figure::{Figure, Unit};
+use super::scenario::Scenario;
 use super::schedule::{Cost, Schedule};
 use super::{Profile, STARTUP_FRAMES, Stats, measure_at, split_startup, stats, time_us};
 use crate::sys;
@@ -113,7 +114,8 @@ pub fn peak_rss_kb() -> u64 {
 pub fn measure_size(frames: u32, cols: u16, rows: u16, schedule: Schedule) -> SizeReport {
     let scene_us = time_us(|| drop(Scene::for_view(View::sized(cols, rows))));
     let ticks = STARTUP_FRAMES + frames;
-    let all = measure_at(ticks, Profile::Full, cols, rows, schedule);
+    let full = Scenario::of(Profile::Full, cols, rows, schedule);
+    let all = measure_at(ticks, full);
     let (_, recorded) = split_startup(&all, schedule);
     let series = |pick: fn(&(u64, u64, u64)) -> u64| {
         stats(&mut recorded.iter().map(pick).collect::<Vec<_>>())

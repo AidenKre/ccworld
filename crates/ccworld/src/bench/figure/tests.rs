@@ -243,3 +243,49 @@ fn at_10_fps_the_bench_paints_twice_the_frames_and_judges_the_periods() {
         assert!(text.lines().any(|l| l.starts_with(&line)), "{line}");
     }
 }
+
+#[test]
+fn the_json_holds_every_figure_with_its_verdict() {
+    let figures = [
+        Figure::judged(&budget::FRAME_MEAN, "a \"b\"", 1),
+        Figure::judged(&budget::CHANGED_CELLS, "c", 1_001),
+        Figure::recorded("frames", "c", 7, Unit::Count),
+    ];
+    let mut out = Vec::new();
+    assert!(write_json(&figures, &mut out).unwrap());
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        concat!(
+            r#"{"figures":[{"key":"frame_mean","scenario":"a \"b\"","value":1,"unit":"us","#,
+            r#""limit":"under 3000 us","verdict":"ok"},"#,
+            r#"{"key":"changed_cells","scenario":"c","value":1001,"unit":"pct_x100","#,
+            r#""limit":"at most 10.00%","verdict":"over"},"#,
+            r#"{"key":"frames","scenario":"c","value":7,"unit":"count","#,
+            r#""limit":null,"verdict":"recorded"}],"#,
+            r#""not_measured":["frame_p99","bytes_per_frame","cpu_mean","first_frame","#,
+            r#""hook","json_line","json_lines"]}"#,
+            "\n",
+        )
+    );
+    let mut out = Vec::new();
+    assert!(!write_json(&figures[..1], &mut out).unwrap());
+}
+
+#[test]
+fn every_unit_has_its_name_in_the_json() {
+    for (unit, name) in [
+        (Unit::Us, "us"),
+        (Unit::Ms, "ms"),
+        (Unit::Bytes, "bytes"),
+        (Unit::Kb, "kb"),
+        (Unit::Cells, "cells"),
+        (Unit::PctX100, "pct_x100"),
+        (Unit::Count, "count"),
+    ] {
+        let mut out = Vec::new();
+        write_json(&[Figure::recorded("k", "s", 0, unit)], &mut out).unwrap();
+        let json = ccworld_json::parse(&String::from_utf8(out).unwrap()).unwrap();
+        let figure = &json.get("figures").unwrap().as_array().unwrap()[0];
+        assert_eq!(figure.get("unit").unwrap().as_str(), Some(name));
+    }
+}
