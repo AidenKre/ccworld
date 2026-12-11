@@ -25,8 +25,8 @@ pub struct Sample {
     /// Milliseconds from the previous sample (from the start for the first): what the sample
     /// stands for when thinning has dropped the ones between.
     pub dt_ms: u64,
-    /// Milliseconds the sample's own figures cover, taken to be the run's interval; the last
-    /// sample of a run that quit may cover less.
+    /// Milliseconds the sample's own figures cover: the run's interval, or `dt_ms` where that
+    /// is shorter, as it is for the last sample of a run that quit.
     pub interval_ms: u64,
     /// CPU use over the window, percent of a core times 100.
     pub cpu_pct_x100: Option<u64>,
@@ -75,6 +75,12 @@ fn sample(line: &Value, interval_ms: u64, prev: &mut (u64, u64)) -> Sample {
     let log_busy_us = log_total.map_or(0, |total| total.saturating_sub(prev.1));
     let dt_ms = t_ms.saturating_sub(prev.0);
     *prev = (t_ms.max(prev.0), log_total.unwrap_or(prev.1));
+    // The sample a run writes as it quits covers only the time since the one before.
+    let interval_ms = if dt_ms > 0 {
+        interval_ms.min(dt_ms)
+    } else {
+        interval_ms
+    };
     let n = |name| num(line, name).unwrap_or(0);
     Sample {
         dt_ms,

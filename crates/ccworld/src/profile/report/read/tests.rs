@@ -133,3 +133,18 @@ fn load_reads_a_file_and_gives_nothing_for_a_missing_or_empty_one() {
     std::fs::write(&binary, [0xff, 0xfe, 0x0a]).unwrap();
     assert_eq!(load(&binary), None);
 }
+
+#[test]
+fn a_sample_covers_no_more_time_than_passed_since_the_one_before() {
+    // The last is what a run that quit 300 ms after a sample writes; the one at the same
+    // time as its predecessor has no time of its own to take.
+    let run = parsed(&[
+        header(1, 1000),
+        S::at(1000).line(),
+        S::at(3000).line(),
+        S::at(3000).line(),
+        S::at(3300).line(),
+    ]);
+    let covered: Vec<u64> = run.samples.iter().map(|s| s.interval_ms).collect();
+    assert_eq!(covered, [1000, 1000, 1000, 300]);
+}
