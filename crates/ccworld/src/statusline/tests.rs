@@ -406,3 +406,20 @@ fn write_keeps_the_newest_256_by_mtime() {
     assert!(names.contains(&"f046.json".to_string()));
     assert!(!names.contains(&"f045.json".to_string()));
 }
+
+#[test]
+fn an_absurd_reset_time_in_a_saved_file_is_unknown() {
+    let d = TempDir::new("sl-absurd-saved");
+    d.write(
+        "a.json",
+        &format!(
+            "{{\"v\":1,\"ts\":5,\"session\":\"a\",\
+             \"five_hour\":{{\"pct\":1,\"resets_at\":{}}},\
+             \"seven_day\":{{\"pct\":5,\"resets_at\":2000}}}}",
+            u64::MAX
+        ),
+    );
+    let usage = latest_usage(d.path()).unwrap().0;
+    assert_eq!(usage.five_hour, None);
+    assert_eq!(usage.seven_day, Some(win(5, 2000)));
+}

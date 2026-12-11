@@ -4,6 +4,7 @@
 //! Must not know: terminal bytes.
 
 use crate::claude::statusline_input::{StatuslineSnapshot, snapshot_from_json};
+use crate::clock::plausible_epoch_s;
 use crate::events::valid_session_id;
 use crate::model::types::{Usage, UsageWindow};
 use crate::sys;
@@ -68,7 +69,7 @@ fn decode_window(v: Option<&Value>) -> Option<UsageWindow> {
     let v = v?;
     Some(UsageWindow {
         used_pct: u32::try_from(v.get("pct")?.as_u64()?).ok()?,
-        resets_at_s: v.get("resets_at")?.as_u64()?,
+        resets_at_s: v.get("resets_at")?.as_u64().and_then(plausible_epoch_s)?,
     })
 }
 
