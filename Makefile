@@ -25,15 +25,22 @@ HERMETIC = rm -rf "$(TEST_HOME)" && mkdir -p "$(TEST_HOME)" && env \
 	CARGO_HOME="$${CARGO_HOME:-$$HOME/.cargo}" RUSTUP_HOME="$${RUSTUP_HOME:-$$HOME/.rustup}" \
 	HOME="$(TEST_HOME)"
 
-.PHONY: check-fast check-task check-full check-full-checks pre-push guard fmt lint docs test test-changed coverage mutants secrets deps
+# The one coverage run and the one verdict on it, whether the suite runs whole or in parts.
+COVERAGE_RUN = $(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
+	cargo llvm-cov nextest --all-features --locked --lcov
+COVERAGE_JUDGE = diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
+
+.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants secrets deps
 
 check-fast: guard fmt
 check-task: check-fast lint docs test-changed secrets
 # coverage runs every test test-changed would, so check-full does not run them twice.
 check-full: check-full-checks mutants
-# Everything in check-full but mutation testing. CI runs it on its own runner while the mutation
-# shards run, and check-full's job there only sums the shards (docs/decisions/0087).
-check-full-checks: check-fast lint docs coverage secrets deps
+# Everything in check-full but mutation testing. CI runs it beside the mutation shards: check-static
+# and the coverage parts on runners of their own (docs/decisions/0087, 0109), and check-full's job
+# there sums both.
+check-full-checks: check-static coverage
+check-static: check-fast lint docs secrets deps
 
 # Before the first push of a pull request: check-task, then mutation testing of the diff alone, at
 # the lowest priority and two jobs so the machine stays usable. Judged by CI's rule and minimum.
@@ -75,9 +82,24 @@ test-changed:
 # about 750 s to 1,700 s, past the full-checks job's 30 minute limit. Pooled, merging names keep
 # the profiles to a few files per binary instead of one per test process.
 coverage:
-	$(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
-		cargo llvm-cov nextest --all-features --locked --lcov --output-path $(LCOV)
-	diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
+	$(COVERAGE_RUN) --output-path $(LCOV)
+	$(COVERAGE_JUDGE)
+
+# CI splits the same run over several runners (docs/decisions/0109). Part k of n runs every n-th
+# test and writes its own report; coverage-judge adds all n up and judges the sum, and fails if
+# one is missing or measured other code.
+COVERAGE_PART ?=
+COVERAGE_PARTS ?= target/coverage-parts
+
+coverage-part:
+	mkdir -p "$(COVERAGE_PARTS)"
+	$(COVERAGE_RUN) --partition count:$(COVERAGE_PART) \
+		--output-path "$(COVERAGE_PARTS)/lcov-$(subst /,-of-,$(COVERAGE_PART)).info"
+
+coverage-judge:
+	mkdir -p $(dir $(LCOV))
+	node scripts/merge-lcov.mjs "$(COVERAGE_PARTS)" $(LCOV)
+	$(COVERAGE_JUDGE)
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.
 mutants:

@@ -162,6 +162,7 @@ test('four real shard runs sum to the same verdict as one unsharded run', () => 
     ['0/4', '1/4', '2/4', '3/4'],
   );
   assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
+  assert.ok(args.every((a) => a.includes('--sharding round-robin')));
 
   const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
   const whole = run(dir, env);
@@ -261,11 +262,16 @@ const planRun = (dir, bin) =>
     env: { PATH: `${bin}:${process.env.PATH}` },
   });
 
-test('the plan gives one shard for every 36 mutants, at least one and at most 40', () => {
+test('the plan aims at 10 mutants a shard within one wave of 15, then 36 a shard up to 40', () => {
   const cases = [
     [1, [0]],
-    [36, [0]],
-    [37, [0, 1]],
+    [10, [0]],
+    [11, [0, 1]],
+    [88, [...Array(9).keys()]],
+    [150, [...Array(15).keys()]],
+    [151, [...Array(15).keys()]],
+    [540, [...Array(15).keys()]],
+    [541, [...Array(16).keys()]],
     [600, [...Array(17).keys()]],
     [1418, [...Array(40).keys()]],
     [1440, [...Array(40).keys()]],
