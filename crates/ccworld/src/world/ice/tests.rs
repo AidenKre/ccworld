@@ -1,5 +1,7 @@
 use ccworld_term::Rgb;
 
+use super::WORKED_OUT;
+
 use super::super::canvas::Canvas;
 use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, LandMask, View};
@@ -447,4 +449,41 @@ fn the_distances_that_decide_a_zone_leave_a_margin_for_the_edge_to_stray_in() {
         "a margin wider than the radius decides nothing"
     );
     assert_eq!(tight.pack, None);
+}
+
+/// How many of `view`'s pixels `zones` works the spot out of.
+fn worked_out(view: &View, mask: &LandMask, share: u16, from: u16) -> (u64, u64) {
+    WORKED_OUT.with(|n| n.set(0));
+    zones_with(view, mask, share, from, true);
+    let all = u64::try_from(view.w * view.h).unwrap_or(1);
+    (WORKED_OUT.with(std::cell::Cell::get), all)
+}
+
+#[test]
+fn most_pixels_are_told_from_their_distance_and_only_the_ring_round_the_edge_is_worked_out() {
+    let view = View::sized(408, 120);
+    let mask = LandMask::new(&view);
+    // A share and a thaw whose rings sit well inside the window. Measured at 408 x 120: 6.8% of
+    // the pixels at 640; a shortcut that never fires works out all of them.
+    for (share, from, most) in [(640, 640, 12), (333, 333, 12), (640, 900, 40)] {
+        let (spots, all) = worked_out(&view, &mask, share, from);
+        assert!(spots * 100 < all * most, "{share} {from}: {spots} of {all}");
+    }
+    let (none, _) = worked_out(&view, &mask, 0, 0);
+    assert_eq!(none, 0, "no ice, no spot");
+}
+
+#[test]
+fn a_big_window_has_every_zone_as_the_full_rule_has_it() {
+    let view = View::sized(540, 160);
+    let mask = LandMask::new(&view);
+    for share in [0u16, 333, 640, 990] {
+        for from in [share, 1000] {
+            assert_eq!(
+                zones_with(&view, &mask, share, from, true),
+                zones_with(&view, &mask, share, from, false),
+                "540x160 share {share} from {from}"
+            );
+        }
+    }
 }

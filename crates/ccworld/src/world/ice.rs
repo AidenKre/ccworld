@@ -316,6 +316,12 @@ impl Sure {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many pixels the zones of this thread had to work the spot out of.
+    static WORKED_OUT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// What every pixel holds.
 fn zones(view: &View, mask: &LandMask, share: u16, from: u16) -> Vec<Zone> {
     zones_with(view, mask, share, from, true)
@@ -371,6 +377,8 @@ fn zones_with(
                 *z = Zone::Pack;
                 continue;
             }
+            #[cfg(test)]
+            WORKED_OUT.with(|n| n.set(n.get() + 1));
             let spot = spot(wx, wy);
             if outer.holds(&spot) {
                 let hit = fields
