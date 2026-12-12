@@ -4,7 +4,9 @@ use super::super::canvas::Canvas;
 use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, LandMask, View};
 use super::super::layout::{ANCHORAGE, FISHING, PIER};
-use super::{BAND, CRACK, FILL, ICE_FULL, RIM, Shape, ice_layer, is_iced, thaw_layer, within};
+use super::{
+    BAND, CRACK, FILL, ICE_FULL, RIM, Shape, ice_layer, is_iced, thaw_layer, within, zones_with,
+};
 
 /// Every sea pixel of `view`: rows below the horizon down to the last sea row, not land.
 fn sea_pixels(view: &View, mask: &LandMask) -> Vec<(i32, i32)> {
@@ -381,4 +383,26 @@ fn the_floes_strewn_by_a_thaw_are_pinned_in_number() {
         l.iter().filter(|p| p.is_some()).count()
     };
     assert_eq!([drawn(256), drawn(128), drawn(0)], [10587, 7998, 4807]);
+}
+
+/// Every pixel's zone, worked out from its spot and from its distance alone, over windows of
+/// several shapes and over shares, rises and thaws.
+#[test]
+fn the_distance_alone_tells_the_zone_where_it_is_trusted() {
+    let sizes = [(40u16, 12u16), (80, 24), (136, 40), (137, 43), (300, 90), (408, 120)];
+    let shares = [0u16, 1, 7, 100, 333, 640, 899, 950, 951, 990, 999, 1000];
+    for (cols, rows) in sizes {
+        let view = View::sized(cols, rows);
+        let mask = LandMask::new(&view);
+        for &share in &shares {
+            for &from in &[share, 1000, 640, 100] {
+                let from = from.max(share);
+                assert_eq!(
+                    zones_with(&view, &mask, share, from, true),
+                    zones_with(&view, &mask, share, from, false),
+                    "{cols}x{rows} share {share} from {from}"
+                );
+            }
+        }
+    }
 }

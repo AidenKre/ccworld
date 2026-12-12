@@ -205,7 +205,7 @@ pub fn ice_layer(view: &View, mask: &LandMask, share: u16) -> Vec<Option<Rgb>> {
 
 /// What a pixel holds: clear (land, sky or open water), pack ice, the band of loose floes
 /// outside it, or water a thaw has opened.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Zone {
     Clear,
     Pack,
@@ -235,26 +235,35 @@ pub fn thaw_layer(
     let mut out: Vec<Option<Rgb>> = (0..zones.len())
         .map(|i| {
             let (x, y) = xy(i);
-            let rim = open(x + 1, y) || open(x - 1, y) || open(x, y + 1) || open(x, y - 1);
-            (zones[i] == Zone::Pack).then_some(if rim { RIM } else { FILL })
+            (zones[i] == Zone::Pack).then(|| {
+                let rim = open(x + 1, y) || open(x - 1, y) || open(x, y + 1) || open(x, y - 1);
+                if rim { RIM } else { FILL }
+            })
         })
         .collect();
     // Odds per pixel, so a fine picture has as many cracks and floes as a coarse one.
     let area = u32::try_from(view.k * view.k).unwrap_or(1);
     for (i, &z) in zones.iter().enumerate() {
         let (x, y) = xy(i);
-        let h = hash2(SEEDS[1], x, y);
-        if z == Zone::Pack && h.is_multiple_of(CRACK_ODDS * area) {
-            // A straight crack of 3 to 8 pixels (times k), over the fill only.
-            let len = view.k * (3 + i32::try_from((h >> 8) % 6).unwrap_or(0));
-            let dy = i32::try_from((h >> 16) % 5).unwrap_or(2) - 2;
-            line_points((x, y), (x + len, y + dy * len / 4), &mut |x, y| {
-                if let Some(p) = at(x, y).and_then(|j| out.get_mut(j))
-                    && *p == Some(FILL)
-                {
-                    *p = Some(CRACK);
-                }
-            });
+        // Only pack ice cracks and only the other zones strew floes.
+        if z == Zone::Clear {
+            continue;
+        }
+        if z == Zone::Pack {
+            let h = hash2(SEEDS[1], x, y);
+            if h.is_multiple_of(CRACK_ODDS * area) {
+                // A straight crack of 3 to 8 pixels (times k), over the fill only.
+                let len = view.k * (3 + i32::try_from((h >> 8) % 6).unwrap_or(0));
+                let dy = i32::try_from((h >> 16) % 5).unwrap_or(2) - 2;
+                line_points((x, y), (x + len, y + dy * len / 4), &mut |x, y| {
+                    if let Some(p) = at(x, y).and_then(|j| out.get_mut(j))
+                        && *p == Some(FILL)
+                    {
+                        *p = Some(CRACK);
+                    }
+                });
+            }
+            continue;
         }
         let h = hash2(SEEDS[2], x, y);
         let loose = z == Zone::Loose && h.is_multiple_of(FLOE_ODDS * area);
@@ -275,8 +284,53 @@ pub fn thaw_layer(
     out
 }
 
-/// What every pixel holds. A pixel outside the widest field is not looked at again.
+/// The squared distances on the pool's ellipse beyond which a pixel's zone follows from its
+/// distance alone, without working out its spot (which costs two square roots a pixel and
+/// was most of the time of a layer).
+struct Sure {
+    /// Below this, and not too near the centre, the pixel is clear.
+    clear: u64,
+    /// From this on the pixel is pack ice; `None` when there is no pack ice.
+    pack: Option<u64>,
+}
+
+/// Nearer than this to the centre, in the units of x, a pixel is always worked out: the
+/// rounding of its two lengths is no longer small against the margins.
+const NEAR: u64 = 2_048;
+
+impl Sure {
+    /// What is sure of the pixels, given the widest field and the pack ice's.
+    ///
+    /// The edge strays at most `4 * ONE` from the radius along the bearing, and the length of
+    /// a spot is at least 0.4 of its distance on the ellipse (`STRETCH` is 5 to 2), so a spot
+    /// lies in the ice at least 3 stray units past the radius and outside it that far, plus the
+    /// grow, short of it. Each margin takes 1/128 of the radius for the rounding of the lengths.
+    fn new(outer: &Field, pack: Option<&Field>) -> Sure {
+        let stray = i64::from(4 * ONE) + 1;
+        let margin = |f: &Field, extra: i64| 3 * (stray + extra + f.radius / 128 + 16);
+        let squared = |d: i64| u64::try_from(d.max(0)).unwrap_or(0).pow(2);
+        Sure {
+            clear: squared(outer.radius - margin(outer, outer.grow)),
+            pack: pack.map(|f| squared(f.radius + margin(f, 0))),
+        }
+    }
+}
+
+/// What every pixel holds.
 fn zones(view: &View, mask: &LandMask, share: u16, from: u16) -> Vec<Zone> {
+    zones_with(view, mask, share, from, true)
+}
+
+/// [`zones`], working every pixel's spot out when not `trust_distance`, which is the rule the
+/// distances of [`Sure`] are tested against. A pixel outside the widest field is not looked at
+/// again.
+fn zones_with(
+    view: &View,
+    mask: &LandMask,
+    share: u16,
+    from: u16,
+    trust_distance: bool,
+) -> Vec<Zone> {
     let mut zones = vec![Zone::Clear; usize::try_from(view.w * view.h).unwrap_or(0)];
     let pool = Shape::new(view);
     let Some(outer) = Field::new(pool, share.max(from), BAND) else {
@@ -290,14 +344,31 @@ fn zones(view: &View, mask: &LandMask, share: u16, from: u16) -> Vec<Zone> {
             Zone::Thawed,
         ),
     ];
+    let sure = if trust_distance {
+        Sure::new(&outer, fields[0].0.as_ref())
+    } else {
+        Sure {
+            clear: 0,
+            pack: None,
+        }
+    };
     let cols: Vec<Fx> = (0..view.w).map(|x| view.to_world(x, 0).0).collect();
     for (y, row) in (0..).zip(zones.chunks_mut(cols.len().max(1))) {
         if !(view.hz < y && y <= view.bottom) {
             continue;
         }
         let wy = view.to_world(0, y).1;
+        let stretched = i64::from((wy - CY).saturating_mul(STRETCH.0) / STRETCH.1);
         for ((x, &wx), z) in (0..).zip(&cols).zip(row) {
             if mask.is_land(x, y) {
+                continue;
+            }
+            let oval = u64::try_from(i64::from(wx - CX).pow(2) + stretched.pow(2)).unwrap_or(0);
+            if NEAR * NEAR <= oval && oval < sure.clear {
+                continue;
+            }
+            if sure.pack.is_some_and(|from| oval >= from) {
+                *z = Zone::Pack;
                 continue;
             }
             let spot = spot(wx, wy);
