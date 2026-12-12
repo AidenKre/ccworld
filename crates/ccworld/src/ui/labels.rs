@@ -5,7 +5,7 @@
 
 mod wrap;
 
-use super::text::{Seg, Tone};
+use super::text::{Seg, Tone, fit};
 use crate::text::width;
 use wrap::wrap;
 
@@ -105,6 +105,21 @@ impl TextGrid {
         };
         if self.get(left, row).is_some() && !self.is_reserved(left, row) {
             self.set(left, row, (' ', Tone::Text));
+        }
+    }
+
+    /// Replaces the last cell of the text that ends two cells left of `col` with `…`, so the one
+    /// empty cell between that text and the one starting at `col` is not read as a space between
+    /// two words of one label. A wide char it breaks is blanked; an empty or reserved cell is
+    /// left as it is.
+    fn cut_before_gap(&mut self, col: u16, row: u16) {
+        let Some(last) = col.checked_sub(2) else {
+            return;
+        };
+        if let Some((_, tone)) = self.get(last, row)
+            && !self.is_reserved(last, row)
+        {
+            self.set(last, row, ('…', tone));
         }
     }
 
@@ -251,15 +266,35 @@ fn urgent(label: &[Seg]) -> bool {
         .any(|(_, tone)| matches!(tone, Tone::Alert | Tone::Danger | Tone::Good))
 }
 
+/// Whether a label gives its ship's state in words, whichever tone: the [`urgent`] ones and the
+/// quiet `limit`. Its name is not covered by a figure.
+fn stated(label: &[Seg]) -> bool {
+    urgent(label) || label.iter().skip(1).any(|(_, tone)| *tone == Tone::Quiet)
+}
+
+/// `line`, which starts at (`col`, `row`), cut with `…` before the first of the `names` spans
+/// it would reach, and empty when it starts inside one.
+fn clip(line: &[Seg], col: u16, row: u16, names: &[(u16, u16, u16)]) -> Vec<Seg> {
+    let room = names
+        .iter()
+        .filter(|&&(r, _, to)| r == row && to > col)
+        .map(|&(_, from, _)| usize::from(from.saturating_sub(col)))
+        .min();
+    room.map_or_else(|| line.to_vec(), |cells| fit(line, cells))
+}
+
 /// Writes one label per anchor, each at the one spot its own anchor gives, and returns where
 /// each label's first line starts, in input order. A label that does not fit on a line in the
 /// width of its slot goes on a second line below the first, and a line that still does not fit
 /// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. Labels may lie over each other:
 /// they are drawn from left to right, each over the one before, and the `top` label is drawn
 /// last. Every first line is drawn before any second line, so a state is never covered by
-/// another ship's name. A label that tells of a ship needing a person blanks the cell before its
-/// first one when another label's text is there, so its name never runs on from it. A cell the
-/// grid holds as [`RESERVED`] is never written.
+/// another ship's name, and the second line of a label that gives only a figure stops short of
+/// the name of a ship that states something, so a figure never cuts a name. A label that tells
+/// of a ship needing a person blanks the cell before its first one when another label's text is
+/// there, so its name never runs on from it. A state that starts one cell after another label's
+/// name cuts that name's last cell to `…`, so the two do not read as one. A cell the grid holds as [`RESERVED`] is never
+/// written.
 ///
 /// An anchor past the last label gets no label.
 pub fn place_labels(
@@ -283,6 +318,9 @@ pub fn place_labels(
     order.sort_by_key(|&i| hung[i].col);
     order.extend(top);
     let mut written: Vec<(u16, u16, u16)> = Vec::new();
+    // The first lines of the labels that state something, where a figure's second line stops
+    // short instead of covering a name that tells of a ship needing a person.
+    let mut names: Vec<(u16, u16, u16)> = Vec::new();
     for depth in 0..LINES {
         for &i in &order {
             let h = &hung[i];
@@ -290,13 +328,30 @@ pub fn place_labels(
                 continue;
             };
             let row = h.row.saturating_add(u16::try_from(depth).unwrap_or(0));
+            let loud = stated(&labels[i]);
+            let line = if depth > 0 && !loud {
+                clip(line, h.col, row, &names)
+            } else {
+                line.clone()
+            };
             // A label that tells of a waiting ship keeps its name a word of its own against
             // the label it lies over, and not against the scene's text.
             let after = |&(r, from, to): &(u16, u16, u16)| r == row && from < h.col && h.col <= to;
             if urgent(&labels[i]) && written.iter().any(after) {
                 grid.clear_before(h.col, row);
             }
-            written.push((row, h.col, grid.put(h.col, row, line)));
+            // A state starting one empty cell after another label's name reads as that name's
+            // own state, so the name is cut short to leave a wider gap.
+            let abuts =
+                |&(r, from, to): &(u16, u16, u16)| r == row && from < h.col && h.col == to + 1;
+            if depth > 0 && loud && written.iter().any(abuts) {
+                grid.cut_before_gap(h.col, row);
+            }
+            let end = grid.put(h.col, row, &line);
+            written.push((row, h.col, end));
+            if depth == 0 && loud {
+                names.push((row, h.col, end));
+            }
         }
     }
     hung.iter().map(|h| (h.col, h.row)).collect()
@@ -307,6 +362,9 @@ mod tests;
 
 #[cfg(test)]
 mod extreme_tests;
+
+#[cfg(test)]
+mod figure_tests;
 
 #[cfg(test)]
 mod grid_tests;
