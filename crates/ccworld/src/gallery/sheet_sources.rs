@@ -167,6 +167,13 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             COMPOSE,
         ],
         "compaction-sweep" => &["gallery/sweep.rs:frames", "world/sweep.rs", FLEET],
+        _ => dories_and_after(name),
+    }
+}
+
+/// The entries from `dories-at-berths` on.
+fn dories_and_after(name: &str) -> &'static [&'static str] {
+    match name {
         "dories-at-berths" => &[
             "gallery/dory.rs:berth_frames",
             "world/dory.rs:paint_dories",

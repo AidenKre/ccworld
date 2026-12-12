@@ -103,7 +103,7 @@ fn done_error_limited_anchored_labels() {
         label(&session(lim)),
         vec![
             ("api".to_string(), Tone::Quiet),
-            (" limit".to_string(), Tone::Quiet)
+            (" limit · resets 13:05".to_string(), Tone::Quiet)
         ]
     );
     let anc = Activity::Anchored { since_ms: 0 };

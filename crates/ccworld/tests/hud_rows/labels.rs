@@ -99,7 +99,7 @@ fn idle_labels_ignore_a_lingering_speed() {
         },
     );
     l.tokens_per_min = 99;
-    assert_eq!(label(&l), "a limit");
+    assert_eq!(label(&l), "a limit · resets 13:05");
     let mut w = session("a", Activity::Working);
     w.tokens_per_min = u32::MAX;
     assert_eq!(label(&w), "a 4294967k/min");
@@ -147,7 +147,10 @@ fn every_state_ends_in_the_number_of_agents() {
         resets_at_s: AT_1305,
         since_ms: 0,
     };
-    assert_eq!(label(&crewed(limited, 4)), "a limit · 4 agents");
+    assert_eq!(
+        label(&crewed(limited, 4)),
+        "a limit · resets 13:05 · 4 agents"
+    );
 }
 
 /// The separator is dim and the count plain, so neither reads as an alert.

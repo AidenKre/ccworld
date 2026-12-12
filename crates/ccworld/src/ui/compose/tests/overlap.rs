@@ -57,7 +57,7 @@ fn limited_ships_in_the_anchorage_hang_their_labels_at_their_own_spots() {
             let whole = plain(&labels[0]);
             assert!(
                 row_text(&g, col, row, whole.chars().count()) == whole
-                    || row_text(&g, col, row + 1, 6) == "limit.",
+                    || row_text(&g, col, row + 1, 5) == "limit",
                 "k={k} n={n}: the figure is on the first line or the second"
             );
         }
