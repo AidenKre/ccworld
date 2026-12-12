@@ -312,3 +312,67 @@ fn a_valid_object_without_logs_or_with_junk_inside_is_an_empty_export() {
         assert_eq!(records(ok.as_bytes()), Ok(vec![]), "{ok}");
     }
 }
+
+#[test]
+fn an_event_name_that_is_present_is_the_only_one_trusted() {
+    // A prompt event whose body or attribute claims to be an api_request writes nothing.
+    let attributes = [
+        text("event.name", "claude_code.api_request"),
+        int("input_tokens", 1),
+    ]
+    .join(",");
+    let in_body = format!(
+        r#"{{"eventName":"claude_code.user_prompt","body":{{"stringValue":"api_request"}},"attributes":[{attributes}]}}"#
+    );
+    let in_attribute =
+        format!(r#"{{"eventName":"claude_code.user_prompt","attributes":[{attributes}]}}"#);
+    for record in [in_body, in_attribute] {
+        assert_eq!(records(body(None, &[record]).as_bytes()), Ok(vec![]));
+    }
+    // An empty eventName is as good as none, and the body or attribute decides.
+    let empty = format!(r#"{{"eventName":"","attributes":[{attributes}]}}"#);
+    assert_eq!(lines(&body(None, &[empty])), [r#"{"input_tokens":1}"#]);
+    // An eventName of the right name is enough whatever the body says.
+    let right = format!(
+        r#"{{"eventName":"api_request","body":{{"stringValue":"other"}},"attributes":[{}]}}"#,
+        int("input_tokens", 1)
+    );
+    assert_eq!(lines(&body(None, &[right])), [r#"{"input_tokens":1}"#]);
+}
+
+#[test]
+fn a_text_value_over_256_bytes_is_left_out_and_one_of_256_is_kept() {
+    let at = "m".repeat(256);
+    let over = "m".repeat(257);
+    let line = |value: &str| one(&[text("event.name", "api_request"), text("model", value)]);
+    assert_eq!(
+        line(&at),
+        format!(r#"{{"ts":1700000000123,"model":"{at}"}}"#)
+    );
+    assert_eq!(line(&over), r#"{"ts":1700000000123}"#);
+    // Bytes, not characters: 129 two-byte characters are 258 bytes.
+    assert_eq!(line(&"\u{e9}".repeat(129)), r#"{"ts":1700000000123}"#);
+}
+
+#[test]
+fn a_job_over_128_bytes_is_left_out_and_one_of_128_is_kept() {
+    let with = |job: &str| {
+        let plain = record(&[text("event.name", "api_request")]);
+        lines(&body(Some(job), &[plain]))
+    };
+    let at = "j".repeat(128);
+    assert_eq!(
+        with(&at),
+        [format!(r#"{{"ts":1700000000123,"job":"{at}"}}"#)]
+    );
+    assert_eq!(with(&"j".repeat(129)), [r#"{"ts":1700000000123}"#]);
+}
+
+#[test]
+fn a_request_id_over_256_bytes_is_neither_written_nor_remembered() {
+    let found = records(api_request_body(&"r".repeat(257)).as_bytes()).unwrap();
+    assert_eq!(found[0].request_id, None);
+    assert!(!found[0].line.contains("request_id"), "{}", found[0].line);
+    let found = records(api_request_body(&"r".repeat(256)).as_bytes()).unwrap();
+    assert_eq!(found[0].request_id, Some("r".repeat(256)));
+}

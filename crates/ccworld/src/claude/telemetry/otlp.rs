@@ -13,6 +13,13 @@ const EVENT: &str = "claude_code.api_request";
 /// The same event without the product prefix, which `event.name` carries in some versions.
 const EVENT_SHORT: &str = "api_request";
 
+/// The longest text value kept; a longer one is left out, not cut, so a kept value is always
+/// whole. Ids and model names are far shorter.
+const MAX_TEXT: usize = 256;
+
+/// The longest `job` kept.
+const MAX_JOB: usize = 128;
+
 /// How an attribute's value is read.
 #[derive(Clone, Copy)]
 enum Kind {
@@ -73,7 +80,9 @@ pub fn records(body: &[u8]) -> Result<Vec<Record>, Malformed> {
     let mut kept = Vec::new();
     for resource in resources {
         let attributes = list(resource.get_path(&["resource", "attributes"]));
-        let job = find(attributes, "job").and_then(text_of);
+        let job = find(attributes, "job")
+            .and_then(text_of)
+            .filter(|job| job.len() <= MAX_JOB);
         for scope in list(resource.get("scopeLogs")) {
             for record in list(scope.get("logRecords")) {
                 if let Some(event) = event(record, job) {
@@ -120,13 +129,22 @@ fn whole(any: &Value) -> Option<u64> {
         .find_map(|form| any.get(form).and_then(count))
 }
 
-/// Whether the record is an `api_request`: its `eventName`, its body text or its `event.name`
-/// attribute says so.
+/// Whether the record is an `api_request`. Its `eventName` decides when it has a non-empty
+/// one: a record that names another event is never rescued by what its body or attributes
+/// say. Without one, its body text or its `event.name` attribute decides.
 fn is_api_request(record: &Value, attributes: &[Value]) -> bool {
     let named = |name: Option<&str>| matches!(name, Some(EVENT | EVENT_SHORT));
-    named(record.get("eventName").and_then(Value::as_str))
-        || named(record.get("body").and_then(text_of))
-        || named(find(attributes, "event.name").and_then(text_of))
+    match record
+        .get("eventName")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => named(Some(name)),
+        None => {
+            named(record.get("body").and_then(text_of))
+                || named(find(attributes, "event.name").and_then(text_of))
+        }
+    }
 }
 
 /// The line for one log record, or `None` when it is another event.
@@ -147,7 +165,9 @@ fn event(record: &Value, job: Option<&str>) -> Option<Record> {
             continue;
         };
         let value = match kind {
-            Kind::Text => text_of(any).map(Value::from),
+            Kind::Text => text_of(any)
+                .filter(|text| text.len() <= MAX_TEXT)
+                .map(Value::from),
             Kind::Whole => whole(any).map(Value::from),
         };
         if let Some(value) = value {
