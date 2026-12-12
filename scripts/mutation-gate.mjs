@@ -61,26 +61,17 @@ const MAX_SHARDS = 40;
 // (docs/decisions/0114).
 const TWO_JOBS_FROM = 16;
 
-// Each mutant's build reuses the one before (incremental), and is optimised a little (opt-level
-// 1, which keeps debug assertions and overflow checks, so a mutant fails the same tests). On a
-// 600-mutant change a mutant's rebuild took 1.0 s instead of 3.9 s and the slowest test 1.3 s
-// instead of 13 s. rust-cache switches incremental builds off for the whole CI job, so it is
-// switched back on here.
-// Debug information is kept to line tables, which backtraces need for file and line: with full
-// debug information a mutant's rebuild took 13.8 s instead of 11.1 s, the first build 109 s
-// instead of 84 s, and the target directory 3.0 GB instead of 1.5 GB (docs/decisions/0087).
-// No local ThinLTO: at opt-level 1 rustc otherwise optimises across the crate's codegen units after
-// every one-line change, and rebuilding this crate and its tests took 28 s instead of 5.5 s
-// (docs/decisions/0111).
+// Mutants are built with the `ci` profile of Cargo.toml, which the coverage run uses too; it says
+// why it is optimised, debugged and linked as it is. Each mutant's build reuses the one before
+// (incremental), which rust-cache switches off for the whole CI job, so it is switched back on
+// here. A CARGO_PROFILE_* variable from outside would quietly change what a mutant is built as, so
+// none is passed on.
 // A local run (MUTATION_JOBS set by `make pre-push`) also caps the cores of every build and test
 // run, because cargo-mutants' --jobs only limits how many mutants run at once.
 const localJobs = Number(process.env.MUTATION_JOBS) || 0;
 const cargoEnv = {
-  ...process.env,
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('CARGO_PROFILE_'))),
   CARGO_INCREMENTAL: '1',
-  CARGO_PROFILE_DEV_OPT_LEVEL: '1',
-  CARGO_PROFILE_DEV_DEBUG: 'line-tables-only',
-  CARGO_PROFILE_DEV_LTO: 'off',
   ...(localJobs
     ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs), NEXTEST_TEST_THREADS: String(localJobs) }
     : {}),
@@ -341,7 +332,7 @@ const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--all-features', ...order, '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...order, '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
