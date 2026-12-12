@@ -3,22 +3,20 @@ use std::collections::HashSet;
 use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
-use super::super::effects::ShipFx;
 use super::super::extent::Rect;
 use super::super::fixed::{CLOCK_WRAP_MS, Fx, fx};
-use super::super::fleet_draw::{DrawnShip, ShipDraw};
+use super::super::fleet_draw::DrawnShip;
 use super::super::geo::{View, land};
-use super::super::ship::{Rig, Sails, ShipLook};
 use super::{
     CatchAt, FISH, FISH_TICKS, GULL, GULL_STEP_TICKS, GULLS, HEAVY_FISH_TICKS, SHOW_TICKS,
-    TURN_TICKS, fish, gulls, paint_catch, paint_fish, paint_gulls, place, tick,
+    TURN_TICKS, fish, gulls, paint_fish, paint_gulls, place, tick,
 };
 
-const BLACK: Rgb = Rgb::new(0, 0, 0);
-type Dot = (i32, i32, Rgb, u16);
+pub(super) const BLACK: Rgb = Rgb::new(0, 0, 0);
+pub(super) type Dot = (i32, i32, Rgb, u16);
 
 /// A ship's box on open sea in the south-west of the picture.
-fn at_sea() -> DrawnShip {
+pub(super) fn at_sea() -> DrawnShip {
     DrawnShip {
         x0: 140,
         top: 230,
@@ -41,11 +39,11 @@ fn at_sea() -> DrawnShip {
 }
 
 /// The scene time of `ms` milliseconds.
-fn at_ms(ms: i32) -> Fx {
+pub(super) fn at_ms(ms: i32) -> Fx {
     ms * 256 / 1000
 }
 
-fn at<'a>(drawn: &'a DrawnShip, dories: &'a [(i32, i32)], level: u8) -> CatchAt<'a> {
+pub(super) fn at<'a>(drawn: &'a DrawnShip, dories: &'a [(i32, i32)], level: u8) -> CatchAt<'a> {
     CatchAt {
         drawn,
         dories,
@@ -54,13 +52,13 @@ fn at<'a>(drawn: &'a DrawnShip, dories: &'a [(i32, i32)], level: u8) -> CatchAt<
     }
 }
 
-fn fish_dots(view: &View, c: &CatchAt, t: Fx) -> Vec<Dot> {
+pub(super) fn fish_dots(view: &View, c: &CatchAt, t: Fx) -> Vec<Dot> {
     let mut out = Vec::new();
     fish(view, c, t, &mut |x, y, col, a| out.push((x, y, col, a)));
     out
 }
 
-fn gull_dots(view: &View, c: &CatchAt, t: Fx) -> Vec<(i32, i32)> {
+pub(super) fn gull_dots(view: &View, c: &CatchAt, t: Fx) -> Vec<(i32, i32)> {
     let mut out = Vec::new();
     gulls(view, c, t, &mut |x, y| out.push((x, y)));
     out
@@ -91,7 +89,7 @@ fn clusters(c: &Canvas) -> usize {
     groups
 }
 
-fn canvas(view: &View) -> Canvas {
+pub(super) fn canvas(view: &View) -> Canvas {
     Canvas::new(view.w, view.h)
 }
 
@@ -419,87 +417,4 @@ fn fish_are_never_drawn_off_the_sea_rows() {
     for n in 0..200 {
         assert_eq!(fish_dots(&view, &c, at_ms(n * 200)).len(), 0);
     }
-}
-
-/// The pixels a heavy ship draws at each of 100 ticks.
-fn frames(view: &View) -> Vec<HashSet<Dot>> {
-    let drawn = at_sea();
-    let dories = [(250, 240)];
-    let c = at(&drawn, &dories, 3);
-    (0..100)
-        .map(|n| {
-            let t = at_ms(n * 200);
-            let mut set: HashSet<Dot> = fish_dots(view, &c, t).into_iter().collect();
-            set.extend(
-                gull_dots(view, &c, t)
-                    .into_iter()
-                    .map(|(x, y)| (x, y, BLACK, 0)),
-            );
-            set
-        })
-        .collect()
-}
-
-#[test]
-fn a_heavy_ship_changes_few_pixels_between_frames_and_stays_in_its_box() {
-    for (k, bound) in [(1, 24), (2, 48)] {
-        let view = View::new(k);
-        let all = frames(&view);
-        let worst = all
-            .windows(2)
-            .map(|w| w[0].symmetric_difference(&w[1]).count())
-            .max()
-            .unwrap_or(0);
-        assert!(worst > 0 && worst <= bound, "k {k}: {worst}");
-        let reach = view.len(fx(30), 6);
-        for (x, y, _, _) in all.iter().flatten() {
-            let near_hull = (x - 160).abs() <= reach + 8 && *y > 190 && *y <= 270 + reach / 2 + 2;
-            let near_dory = (x - 250).abs() <= 8 && (y - 240).abs() <= 8;
-            assert!(near_hull || near_dory, "k {k}: {x},{y}");
-        }
-    }
-}
-
-#[test]
-fn paint_catch_draws_each_ship_by_its_own_key_and_level() {
-    let view = View::new(2);
-    let ship = |key: u64, catch: u8| ShipDraw {
-        look: ShipLook {
-            rig: Rig::Brig,
-            sails: Sails::Set,
-            ports_lit: 0,
-            ports_red: false,
-            flag: None,
-            masthead: None,
-            seed: key,
-        },
-        x: 0,
-        y: 0,
-        mirror: false,
-        wake: false,
-        cable: false,
-        phase: 0,
-        key,
-        fx: ShipFx {
-            catch,
-            ..ShipFx::default()
-        },
-    };
-    let ships = [ship(7, 3), ship(8, 0)];
-    let a = at_sea();
-    let b = DrawnShip {
-        x0: 400,
-        x1: 440,
-        ..a
-    };
-    let dories = [vec![(250, 240)], vec![]];
-    let mut together = canvas(&view);
-    let t = at_ms(1_000);
-    paint_catch(&mut together, &view, &ships, &[a, b], &dories, t);
-    let mut alone = canvas(&view);
-    let one = at(&a, &dories[0], 3);
-    paint_fish(&mut alone, &view, &one, t);
-    paint_gulls(&mut alone, &view, &one, t);
-    assert_eq!(together, alone);
-    assert!(together.pixels().iter().any(|p| *p != BLACK));
 }
