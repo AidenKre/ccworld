@@ -80,7 +80,7 @@ window the bytes mean at 408 x 120 is 100.8 KB with the growth against 78.9 KB w
 measured lower bound of what the growth writes (one scenario, by a one-off harness) is every cell the ice covers being written once: the 408 x 120 picture
 before the growth and after it differ in 47,134 cells (526 KB) against 13,120 (281 KB) without
 the growth; the growth wrote 50,000 more cells (483 KB more) in its frames, about 1.5 times
-that floor, because a cell is written when the loose floes reach it, again when the rim does,
+that lower bound, because a cell is written when the loose floes reach it, again when the rim does,
 and again when the fill does. The recorded frames of `ccworld bench`, which begin after the
 start-up, are unchanged.
 
