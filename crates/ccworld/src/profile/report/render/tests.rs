@@ -38,6 +38,7 @@ fn report() -> Report {
         all: stats(3_725_000),
         buckets: [stats(1000), stats(2000), Stats::default(), stats(4000)],
         states: [stats(5000), stats(6000)],
+        visibility: [stats(3_000_000), stats(725_000)],
         frame_p99_us: Some(12_000),
         run_builds: Vec::new(),
     }
@@ -246,4 +247,45 @@ fn an_object_and_an_array_are_compact_and_ordered() {
     );
     assert_eq!(array(Vec::new()), "[]");
     assert_eq!(array([number(None), number(Some(2))]), "[null,2]");
+}
+
+#[test]
+fn a_report_with_nothing_hidden_says_so_in_one_line_and_has_no_split() {
+    let mut r = report();
+    r.visibility = [stats(3_725_000), Stats::default()];
+    let text = text(&r);
+    assert!(
+        text.contains("\n0 s hidden: the picture was drawn the whole 1h 02m 05s covered.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("By whether the picture was drawn"), "{text}");
+}
+
+#[test]
+fn the_json_gives_the_hidden_time_and_the_figures_for_drawn_and_hidden() {
+    let v = parse(&json(&report())).unwrap();
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64);
+    assert_eq!(num(&v, "hidden_ms"), Some(725_000));
+    let split = v.get("by_visibility").and_then(Value::as_array).unwrap();
+    assert_eq!(split.len(), 2);
+    assert_eq!(
+        split[1].get("name").and_then(Value::as_str),
+        Some("hidden (nothing composed or drawn)")
+    );
+    let want = [
+        ("time_ms", 3_000_000),
+        ("cpu_mean_pct_x100", 125),
+        ("cpu_p95_pct_x100", 280),
+        ("rss_mean_bytes", 26_400_000),
+        ("footprint_mean_bytes", 11_250_000),
+        ("footprint_median_bytes", 11_000_000),
+        ("footprint_p99_bytes", 20_500_000),
+        ("frame_mean_us", 600),
+        ("bytes_per_frame", 39_000),
+        ("bytes_per_s", 120_000),
+    ];
+    for (k, n) in want {
+        assert_eq!(num(&split[0], k), Some(n), "{k}");
+    }
+    assert_eq!(num(&split[1], "time_ms"), Some(725_000));
 }

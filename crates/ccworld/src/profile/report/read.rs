@@ -45,6 +45,10 @@ pub struct Sample {
     pub footprint_call_us: u64,
     /// Frames drawn.
     pub frames: u64,
+    /// Whether the picture was hidden for most of the sample: more ticks drew nothing than
+    /// frames were drawn. A run written before the profiler counted hidden ticks has none, so
+    /// every sample of it reads as drawn.
+    pub hidden: bool,
     /// Bytes sent to the terminal.
     pub bytes: u64,
     /// Mean frame time in microseconds.
@@ -126,6 +130,7 @@ fn sample(line: &Value, interval_ms: u64, prev: &mut Before) -> Sample {
         footprint_ms,
         footprint_call_us,
         frames: n("frames"),
+        hidden: n("hidden_ticks") > n("frames"),
         bytes: n("bytes"),
         frame_mean_us: n("frame_mean_us"),
         phase_mean_us: MEAN.map(n),

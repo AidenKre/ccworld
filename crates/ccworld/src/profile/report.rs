@@ -52,6 +52,10 @@ pub struct Report {
     pub buckets: [Stats; 4],
     /// Idle, then busy (at least one ship working).
     pub states: [Stats; 2],
+    /// Drawn, then hidden: the time the picture was in sight, and the time ccworld's tab was
+    /// out of sight and nothing was composed or presented (decision 0099). Hidden time has
+    /// CPU and memory but no frames.
+    pub visibility: [Stats; 2],
     /// The worst 99th percentile of frame time of any run, in microseconds: the percentiles
     /// of separate runs cannot be merged, but the pooled one cannot be above the highest.
     pub frame_p99_us: Option<u64>,
@@ -61,6 +65,8 @@ pub struct Report {
 
 /// The names of the ship-count rows.
 pub const BUCKETS: [&str; 4] = ["0 ships", "1-3 ships", "4-8 ships", "9+ ships"];
+/// The names of the rows for time the picture was drawn and time it was hidden.
+pub const VISIBILITY: [&str; 2] = ["drawn", "hidden (nothing composed or drawn)"];
 /// The names of the idle and busy rows.
 pub const STATES: [&str; 2] = ["idle", "busy (a ship working)"];
 
@@ -111,6 +117,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     let mut all = Acc::default();
     let mut buckets: [Acc; 4] = Default::default();
     let mut states: [Acc; 2] = Default::default();
+    let mut visibility: [Acc; 2] = Default::default();
     let mut runs = 0u64;
     let mut frame_p99_us = None;
     let mut run_builds = Vec::new();
@@ -132,6 +139,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
             all.add(sample);
             buckets[bucket_of(sample.ships)].add(sample);
             states[usize::from(sample.working > 0)].add(sample);
+            visibility[usize::from(sample.hidden)].add(sample);
         }
     }
     Some(Report {
@@ -140,6 +148,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         all: all.stats(),
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
+        visibility: visibility.map(|a| a.stats()),
         frame_p99_us,
         run_builds,
     })

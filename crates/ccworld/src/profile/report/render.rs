@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use super::super::line::quote;
 use super::figures::Stats;
 use super::rows::{Row, Unit, rows};
-use super::{BUCKETS, Report, STATES};
+use super::{BUCKETS, Report, STATES, VISIBILITY};
 
 /// The phases of a frame, in the order the sampler times them.
 const PHASES: [&str; 4] = ["poll", "notify", "compose", "present"];
@@ -98,6 +98,58 @@ fn groups(title: &str, names: &[&str], stats: &[Stats]) -> String {
     )
 }
 
+/// The line saying how long the picture was hidden, and when any of it was, the drawn and
+/// hidden figures side by side so that a figure can be judged for the time it was in sight.
+fn visibility(report: &Report) -> String {
+    let [drawn, hidden] = &report.visibility;
+    let total = duration(report.all.time_ms);
+    if hidden.time_ms == 0 {
+        return format!("\n0 s hidden: the picture was drawn the whole {total} covered.\n");
+    }
+    let mut out = format!(
+        "\n{} s hidden ({} of {total}): nothing was composed or drawn then (decision 0099), so \
+that time has CPU and memory but no frames.\n",
+        hidden.time_ms / 1000,
+        duration(hidden.time_ms),
+    );
+    let head = [
+        "",
+        "time",
+        "CPU mean",
+        "CPU p95",
+        "RSS mean",
+        "footprint mean",
+        "footprint median",
+        "footprint p99",
+        "frame mean",
+        "per frame",
+        "per second",
+    ];
+    let mut cells = vec![head.map(String::from).to_vec()];
+    for (name, s) in VISIBILITY.iter().zip([drawn, hidden]) {
+        cells.push(vec![
+            (*name).to_string(),
+            duration(s.time_ms),
+            show(Unit::PctX100, s.cpu_mean_wo),
+            show(Unit::PctX100, s.cpu_p95_wo),
+            show(Unit::Bytes, s.rss_mean_wo),
+            show(Unit::Bytes, s.footprint_mean),
+            show(Unit::Bytes, s.footprint_median),
+            show(Unit::Bytes, s.footprint_p99),
+            show(Unit::Us, s.frame_mean_us),
+            show(Unit::BytesSent, s.bytes_per_frame),
+            show(Unit::BytesPerS, s.bytes_per_s),
+        ]);
+    }
+    write!(
+        out,
+        "\nBy whether the picture was drawn (CPU and RSS without the profiler)\n{}",
+        table(&cells)
+    )
+    .ok();
+    out
+}
+
 /// The report for a person.
 pub fn text(report: &Report) -> String {
     let skipped = if report.skipped > 0 {
@@ -142,6 +194,7 @@ pub fn text(report: &Report) -> String {
         &STATES,
         &report.states,
     ));
+    out.push_str(&visibility(report));
     out.push_str("\nShare of frame time\n");
     for (name, share) in PHASES.iter().zip(report.all.phase_share) {
         writeln!(out, "  {name:<8} {}", show(Unit::PctX100, share)).ok();
@@ -205,6 +258,26 @@ fn group_json(name: &str, s: &Stats) -> String {
     ])
 }
 
+/// The drawn and hidden time as two objects, with the footprint and the 95th percentile of CPU
+/// that a group of the other splits leaves out.
+fn visibility_json(report: &Report) -> String {
+    array(VISIBILITY.iter().zip(&report.visibility).map(|(n, s)| {
+        object(&[
+            ("name", string(n)),
+            ("time_ms", number(Some(s.time_ms))),
+            ("cpu_mean_pct_x100", number(s.cpu_mean_wo)),
+            ("cpu_p95_pct_x100", number(s.cpu_p95_wo)),
+            ("rss_mean_bytes", number(s.rss_mean_wo)),
+            ("footprint_mean_bytes", number(s.footprint_mean)),
+            ("footprint_median_bytes", number(s.footprint_median)),
+            ("footprint_p99_bytes", number(s.footprint_p99)),
+            ("frame_mean_us", number(s.frame_mean_us)),
+            ("bytes_per_frame", number(s.bytes_per_frame)),
+            ("bytes_per_s", number(s.bytes_per_s)),
+        ])
+    }))
+}
+
 /// The report as one line of JSON. Percent is times 100, as in the run files.
 pub fn json(report: &Report) -> String {
     let list = |names: &[&str], stats: &[Stats]| {
@@ -222,6 +295,8 @@ pub fn json(report: &Report) -> String {
         ("figures", array(rows(report).iter().map(row_json))),
         ("by_ships", list(&BUCKETS, &report.buckets)),
         ("by_activity", list(&STATES, &report.states)),
+        ("hidden_ms", number(Some(report.visibility[1].time_ms))),
+        ("by_visibility", visibility_json(report)),
         ("phases", array(phases)),
         (
             "run_builds",

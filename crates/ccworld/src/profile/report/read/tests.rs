@@ -101,6 +101,7 @@ fn every_member_of_a_sample_is_read() {
         footprint_ms: 0,
         footprint_call_us: 0,
         frames: 3,
+        hidden: false,
         bytes: 4,
         frame_mean_us: 5,
         phase_mean_us: [11, 0, 0, 44],
@@ -186,4 +187,24 @@ fn a_footprint_stands_for_the_time_since_the_one_before_it() {
         got,
         [(Some(5), 1000, 40), (None, 0, 0), (Some(6), 11_000, 60)]
     );
+}
+
+#[test]
+fn a_sample_is_hidden_when_more_ticks_drew_nothing_than_frames_were_drawn() {
+    let with = |frames, hidden| S {
+        frames,
+        hidden,
+        ..S::at(1000)
+    };
+    let run = parsed(&[
+        header(1, 1000),
+        with(0, Some(5)).line(),
+        with(2, Some(3)).line(),
+        with(2, Some(2)).line(),
+        with(5, Some(0)).line(),
+        with(5, None).line(),
+        with(0, None).line(),
+    ]);
+    let hidden: Vec<bool> = run.samples.iter().map(|s| s.hidden).collect();
+    assert_eq!(hidden, [true, true, false, false, false, false]);
 }
