@@ -13,6 +13,7 @@ mod redraw;
 mod settings;
 mod signal;
 mod snow;
+mod snow_pref;
 mod usage;
 
 use std::cell::Cell;

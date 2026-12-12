@@ -212,8 +212,10 @@ impl Composer {
 
     /// Lets `snow` fall from the next frame on.
     pub fn set_snow(&mut self, snow: Snow) {
-        self.snow = snow;
-        self.snowing.stop();
+        if snow != self.snow {
+            self.snow = snow;
+            self.snowing.stop();
+        }
     }
 
     /// Which snow falls.

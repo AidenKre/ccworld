@@ -16,6 +16,7 @@ use crate::claude::settings_gen::Profile;
 use crate::clock::Hours;
 use crate::sys::{ensure_private_dir, read_capped, write_atomic};
 use crate::text::{clean, truncate};
+use crate::world::snowfall::Snow;
 
 /// The largest settings file that is read.
 pub const MAX_FILE: u64 = 64 * 1024;
@@ -74,6 +75,8 @@ pub struct Prefs {
     pub notifications: bool,
     /// How the hour of every time shown is written.
     pub hours: Hours,
+    /// How much snow falls on the harbour (docs/decisions/0126).
+    pub snow: Snow,
     /// The keeper's launch profile: the file's fields laid over the built-in one, so what is
     /// shown is what is launched. Its directory is empty only where no built-in profile was
     /// given to [`PrefsFile::with_builtin`].
@@ -87,6 +90,7 @@ impl Default for Prefs {
             ice_start: ICE_START_DEFAULT,
             notifications: true,
             hours: Hours::TwentyFour,
+            snow: Snow::Normal,
             keeper: Profile::new(PathBuf::new()),
         }
     }
@@ -95,8 +99,8 @@ impl Default for Prefs {
 impl Prefs {
     /// What is in force after saving `chosen` failed, where `self` is the file as it now reads
     /// and `seen` the file as it read when the choice was made: `self`, with the sea ice, its
-    /// start, notifications and clock that `chosen` changed laid over it. The keeper's fields
-    /// stay the file's, because the keeper is launched from the file.
+    /// start, notifications, clock and snow that `chosen` changed laid over it. The keeper's
+    /// fields stay the file's, because the keeper is launched from the file.
     #[must_use]
     pub fn with_unsaved(mut self, seen: &Prefs, chosen: &Prefs) -> Prefs {
         if chosen.sea_ice != seen.sea_ice {
@@ -110,6 +114,9 @@ impl Prefs {
         }
         if chosen.hours != seen.hours {
             self.hours = chosen.hours;
+        }
+        if chosen.snow != seen.snow {
+            self.snow = chosen.snow;
         }
         self
     }
@@ -272,6 +279,11 @@ impl PrefsFile {
                 .and_then(Value::as_str)
                 .and_then(Hours::from_text)
                 .unwrap_or(default.hours),
+            snow: raw
+                .get("snow")
+                .and_then(Value::as_str)
+                .and_then(Snow::from_word)
+                .unwrap_or(default.snow),
             keeper: keeper::read(Some(raw), &default.keeper),
         }
     }
@@ -323,6 +335,9 @@ impl PrefsFile {
         if p.hours != seen.hours {
             next.set("clock", Value::from(p.hours.text()));
         }
+        if p.snow != seen.snow {
+            next.set("snow", Value::from(p.snow.word()));
+        }
         keeper::write(&mut next, &seen.keeper, &p.keeper)?;
         if next == *raw {
             return Ok(());
@@ -349,5 +364,7 @@ impl PrefsFile {
     }
 }
 
+#[cfg(test)]
+mod snow_tests;
 #[cfg(test)]
 mod tests;

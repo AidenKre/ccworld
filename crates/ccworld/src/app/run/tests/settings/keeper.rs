@@ -102,6 +102,7 @@ fn a_save_over_a_half_saved_file_leaves_what_the_fixed_file_holds() {
         ice_start: 75,
         notifications: true,
         hours: Hours::TwentyFour,
+        snow: crate::world::snowfall::Snow::Normal,
         keeper: Profile {
             model: "new".to_string(),
             name: "new".to_string(),
@@ -148,7 +149,12 @@ fn a_choice_that_could_not_be_saved_stays_and_goes_with_the_next_save() {
     press(
         &mut app,
         &mut term,
-        &[Key::Char('j'), Key::Char('j'), Key::Char('l')],
+        &[
+            Key::Char('j'),
+            Key::Char('j'),
+            Key::Char('j'),
+            Key::Char('l'),
+        ],
         START + 400,
     );
     let mut want = Prefs {
