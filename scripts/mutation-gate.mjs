@@ -12,23 +12,29 @@
 // target/mutants-shards/shard-k.json; with MUTATION_SHARDS_FROM=<dir> it runs nothing and
 // judges the sum of every shard's record. With none of these it runs and judges the whole change.
 //
-// MUTATION_BASELINE=skip tells the gate that cargo-mutants ran without its unmutated baseline. Then
-// nothing has shown that the tree builds, and a tree that does not compile makes every mutant
+// MUTATION_BASELINE=skip makes the gate run cargo-mutants without its unmutated baseline, with the
+// fixed test timeout below; a local run (MUTATION_JOBS) keeps its baseline all the same. CI then
+// proves the unmutated tree once instead of in every shard: --baseline-only copies the tree as
+// cargo-mutants does and builds and tests it with a mutant's commands. With the baseline skipped
+// nothing in the run itself has shown that the tree builds, and a tree that does not compile makes every mutant
 // unviable, so the summed shards, or an unsharded run, whose listed mutants are all unviable fail
 // instead of passing as empty. A shard still records and passes: a few mutants that are all
-// unviable can happen in one small shard, and check-full sums every shard.
+// unviable can happen in one small shard, and check-full sums every shard. Such a shard first
+// proves the unmutated tree on its own runner, because a runner that can build nothing looks the
+// same and its mutants would drop out of the score.
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
+//        node scripts/mutation-gate.mjs --baseline-only [--base <ref>]
 // Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
-//        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, or a plan printed
-//        1 the score is below the minimum, or the baseline was skipped and every mutant of the whole change was unviable
+//        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, a plan printed, or the unmutated tree passed
+//        1 the score is below the minimum, the unmutated tree failed, or the baseline was skipped and every mutant of the whole change was unviable
 //        2 the check could not run, or a shard's record is missing or does not match
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
-import { join, resolve } from 'node:path';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -40,16 +46,18 @@ const bail = (msg) => {
 };
 const base = arg('--base') ?? 'origin/main';
 const plan = process.argv.includes('--plan');
+const baselineOnly = process.argv.includes('--baseline-only');
 const min = Number(arg('--min'));
-if (!plan && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
+if (!plan && !baselineOnly && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
 
-// A shard spends 2.3 to 3.7 minutes on setup and the unmutated baseline before its first mutant,
+// A shard spends setup and a first build from nothing before its first mutant's tests (2.3 to 3.7
+// minutes when it also ran the unmutated tests, which is when SHARD_AIM was chosen),
 // so its time is that plus its mutants: shards are kept small, about SHARD_AIM mutants, to finish a
 // change early (docs/decisions/0115). At 6 a shard with no missed mutant ends close to when the
 // coverage parts and the macOS tests do; over recent change sizes, a simulation of the measured
 // costs gained little at 5 and nothing below. No more than ONE_WAVE of them, because the account runs 20
-// jobs at once and the coverage parts and the macOS tests need theirs; a shard past that only
-// queues. A change too big for one wave gets one shard per PER_SHARD mutants, at most MAX_SHARDS,
+// jobs at once and the coverage parts, the macOS tests and the unmutated run (mutants-baseline)
+// need theirs; a shard past that only queues. A change too big for one wave gets one shard per PER_SHARD mutants, at most MAX_SHARDS,
 // so that even a slow shard finishes in about 45 of the job's 60 minutes (docs/decisions/0067).
 // In CI run 48408707205 (1,418 mutants, 16 shards of 83 to 89) only two shards finished, at 38
 // and 39 s a mutant; the cancelled ones had reached at most 45 to 73 s a mutant, slowed by missed
@@ -82,6 +90,14 @@ const cargoEnv = {
     ? { CARGO_BUILD_JOBS: String(localJobs), RUST_TEST_THREADS: String(localJobs), NEXTEST_TEST_THREADS: String(localJobs) }
     : {}),
 };
+// The test timeout of a run without a baseline, in place of cargo-mutants' five times the
+// baseline's test time. Over 250 CI runs (1,118 shards) that came to at most 724 s. This stays at
+// least 1.1 times the largest seen: a timeout counts as caught, so a shorter one raises the score.
+const UNBASELINED_TIMEOUT_S = 900;
+// The unmutated tests of one package may take this long in --baseline-only, half the timeout above:
+// a mutant's tests share their runner with another's, and a suite near the timeout would count
+// mutants as caught that nothing noticed. The slowest seen took 145 s. The variable only shortens it.
+const BASELINE_LIMIT_S = Math.min(Number(process.env.MUTATION_BASELINE_LIMIT_S) || Infinity, UNBASELINED_TIMEOUT_S / 2);
 // A local run with more mutants than this would run past about 15 minutes at the rate measured
 // on 2026-12-04 (4.7 s a mutant with two jobs, 270 mutants in 21 minutes), so it exits 3
 // without sampling or skipping any.
@@ -157,8 +173,8 @@ const untracked = untrackedFiles
 const diff = tracked + untracked;
 const diffHash = createHash('sha256').update(diff).digest('hex');
 
-// How many mutants cargo-mutants would test for the diff, which it reads from target/mutants.diff.
-const countMutants = () => {
+// The mutants cargo-mutants would test for the diff, which it reads from target/mutants.diff.
+const listMutants = () => {
   mkdirSync('target', { recursive: true });
   writeFileSync('target/mutants.diff', diff);
   const list = spawnSync('cargo', ['mutants', '--list', '--json', '--in-diff', 'target/mutants.diff', '--all-features'], {
@@ -177,11 +193,11 @@ const countMutants = () => {
     bail('could not read the list of mutants: ' + e.message);
   }
   if (!Array.isArray(mutants)) bail('cargo mutants --list did not print a list');
-  return mutants.length;
+  return mutants;
 };
 
 if (plan) {
-  const count = diff.trim() === '' ? 0 : countMutants();
+  const count = diff.trim() === '' ? 0 : listMutants().length;
   const aimed = Math.min(ONE_WAVE, Math.ceil(count / SHARD_AIM));
   const needed = Math.min(MAX_SHARDS, Math.ceil(count / PER_SHARD));
   const shards = Math.max(1, aimed, needed);
@@ -190,12 +206,125 @@ if (plan) {
   process.exit(0);
 }
 
+// The tests run under nextest (docs/decisions/0087): a caught mutant stops at its first failing
+// test instead of finishing that test binary, and every binary's tests share one pool of threads.
+// nextest runs no doctests, so a tree that may hold one is tested with cargo test, as before.
+const chooseTestTool = () => {
+  const tool = mayHoldDoctests(git(['ls-files', '-co', '--exclude-standard', '--', '*.rs'])) ? 'cargo' : 'nextest';
+  if (tool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
+  return tool;
+};
+// Under nextest the tests likeliest to notice run first: the picture test of each gallery entry whose
+// pins the change moved, then the tests of each changed file's module, then those of its top module,
+// then the rest. A caught mutant stops at its first failing test, and in name order the tests of a
+// late module such as `world` ran only after nearly all the others. The order is all that changes: a
+// mutant that survives still runs every test (docs/decisions/0113).
+// The config also ends a test still running after 4 periods of 30 s, and nextest counts that as a
+// failure: a mutant that makes one test loop or wait forever is caught in two minutes instead of
+// holding its shard until the whole run times out. The limit is about ten times the longest test.
+// A tool config file ranks below a .config/nextest.toml in the tree, so it overrides nothing there.
+const PER_TEST_LIMIT = '[profile.default]\nslow-timeout = { period = "30s", terminate-after = 4 }\n';
+const toolConfig = () => {
+  const changed = [...diff.matchAll(/^\+\+\+ b\/(?:\S*?\/)?src\/(\S+)\.rs$/gm)]
+    .map((m) => m[1].replace(/\/mod$/, '').split('/'))
+    .filter((parts) => !['lib', 'main'].includes(parts[0]) && parts.every((p) => /^\w+$/.test(p)));
+  const pins = ['diff', '--name-only', mergeBase, '--', '*/tests/data/anim/*.txt'];
+  const moved = [pins, ['ls-files', '--others', '--exclude-standard', '--', '*/tests/data/anim/*.txt']]
+    .flatMap((args) => (git(args) ?? '').split('\n'))
+    .map((f) => /([a-z0-9-]+)\.txt$/.exec(f)?.[1].replaceAll('-', '_'))
+    .filter(Boolean);
+  const tier = (names, end, priority) =>
+    names.length === 0
+      ? ''
+      : `[[profile.default.overrides]]\nfilter = 'test(/^(${[...new Set(names)].sort().join('|')})${end}/)'\npriority = ${priority}\n`;
+  const config =
+    PER_TEST_LIMIT +
+    tier(moved.map((n) => `gallery::pins::${n}`), '$', 100) +
+    tier(changed.map((p) => p.join('::')), '::', 90) +
+    tier(changed.map((p) => p[0]), '::', 50);
+  mkdirSync('target', { recursive: true });
+  const file = resolve('target/mutants-nextest.toml');
+  writeFileSync(file, config);
+  return [`--tool-config-file=ccworld-gate:${file}`];
+};
+// What cargo-mutants 27.1.0 leaves out of the tree it copies (its src/copy_tree.rs): version
+// control directories and its own reports anywhere, the target directory at the top, and whatever
+// git ignores.
+const NOT_COPIED = new Set(['.git', '.hg', '.bzr', '.svn', '_darcs', '.jj', '.pijul', 'mutants.out', 'mutants.out.old']);
+const copyTree = () => {
+  const list = (args) => {
+    const out = git(['ls-files', '-z', '--exclude-standard', ...args]);
+    if (out === null) bail('could not list the files to copy');
+    return out.split('\0').filter(Boolean);
+  };
+  const ignored = new Set(list(['--cached', '--ignored']));
+  const to = mkdtempSync(join(tmpdir(), `cargo-mutants-${basename(top)}-`));
+  for (const file of list(['--cached', '--others'])) {
+    const parts = file.split('/');
+    if (ignored.has(file) || parts[0] === 'target' || parts.some((p) => NOT_COPIED.has(p))) continue;
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) continue;
+    const dest = join(to, file);
+    mkdirSync(dirname(dest), { recursive: true });
+    if (stat.isSymbolicLink()) symlinkSync(readlinkSync(file), dest);
+    else copyFileSync(file, dest);
+  }
+  return to;
+};
+
+// Builds and tests an unmutated copy of the tree as cargo-mutants 27.1.0 (its src/cargo.rs) builds
+// and tests a mutant of each package in `mutants`: one package at a time, with the same profile,
+// features, environment, nextest config and flags. cargo-mutants names a package as name@version;
+// the name alone selects the same workspace package. Returns what failed, or null.
+const proveUnmutated = (mutants) => {
+  if (mutants.some((m) => typeof m?.package !== 'string')) bail('cargo mutants --list named no package for a mutant');
+  const packages = [...new Set(mutants.map((m) => m.package))].sort();
+  if (packages.length === 0) return null;
+  const tool = chooseTestTool();
+  const runner = tool === 'nextest' ? ['nextest', 'run'] : ['test'];
+  const profile = tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci';
+  const testFlags = [...(tool === 'nextest' ? toolConfig() : []), '--locked'];
+  const env = { ...cargoEnv, INSTA_UPDATE: 'no', INSTA_FORCE_PASS: '0' };
+  const copy = copyTree();
+  try {
+    for (const name of packages) {
+      const flags = [profile, '--verbose', `--package=${name}`, '--all-features'];
+      const phases = [
+        ['build', [...runner, '--no-run', ...flags], undefined],
+        ['tests', [...runner, ...flags, ...testFlags], BASELINE_LIMIT_S * 1000],
+      ];
+      for (const [phase, args, timeout] of phases) {
+        const r = spawnSync('cargo', args, { cwd: copy, env, stdio: 'inherit', timeout });
+        if (r.error?.code === 'ETIMEDOUT') {
+          return `the tests of ${name} ran past ${BASELINE_LIMIT_S} s in an unmutated copy of the tree, too close to the ${UNBASELINED_TIMEOUT_S} s timeout of a mutant`;
+        }
+        if (r.error || r.status !== 0) return `the ${phase} of ${name} failed in an unmutated copy of the tree`;
+      }
+    }
+    return null;
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+};
+const failUnmutated = (failed) => {
+  if (failed === null) return;
+  console.error(`mutation-gate: ${failed}. No mutant's result means anything until this passes.`);
+  process.exit(1);
+};
+
+if (baselineOnly) {
+  const mutants = diff.trim() === '' ? [] : listMutants();
+  failUnmutated(proveUnmutated(mutants));
+  console.log(mutants.length === 0 ? 'mutation-gate: no mutants in the change, so nothing to prove' : 'mutation-gate: the unmutated tree passes as a mutant of it would be tested');
+  process.exit(0);
+}
+
 // A mutant that makes the tests hang was noticed, so it counts as caught. A mutant that does
 // not compile says nothing about the tests and is left out.
 // Summed shards have no missed.txt here, so their missed lines are printed with the verdict.
 const baselineMode = process.env.MUTATION_BASELINE ?? 'run';
 if (!['run', 'skip'].includes(baselineMode)) bail('MUTATION_BASELINE must be run or skip');
-const baselineSkipped = baselineMode === 'skip';
+const baselineSkipped = baselineMode === 'skip' && !localJobs;
 // Only a skipped baseline makes this a failure, and only where the whole change is judged. With
 // a baseline, a broken tree has already failed it, so mutants that are all unviable are just mutants that cannot compile.
 const brokenTree = ({ caught, missed, timeout, unviable }) => baselineSkipped && unviable > 0 && caught + missed + timeout === 0;
@@ -287,7 +416,7 @@ if (diff.trim() === '') {
 }
 
 if (localJobs && !shardMatch) {
-  const n = countMutants();
+  const n = listMutants().length;
   console.log(`mutation-gate: ${n} mutants, about ${Math.ceil((n * SECONDS_PER_MUTANT) / 60) + BASELINE_MINUTES} min`);
   if (n > LOCAL_MAX_MUTANTS) {
     console.error(`mutation-gate: more than ${LOCAL_MAX_MUTANTS} mutants is too big to run locally; split the change or tell the coordinator. Nothing was run or sampled.`);
@@ -295,7 +424,8 @@ if (localJobs && !shardMatch) {
   }
 }
 
-const perShard = shardMatch ? countMutants() / Number(shardMatch[2]) : Infinity;
+const listed = shardMatch ? listMutants() : [];
+const perShard = shardMatch ? listed.length / Number(shardMatch[2]) : Infinity;
 
 // A report left by an earlier run must never be read as this run's result.
 const outcomes = 'target/mutants.out/outcomes.json';
@@ -313,49 +443,14 @@ const jobs = String(Math.min(4, localJobs || 4, mostJobs));
 // missed and timed-out ones, the slowest (docs/decisions/0067); the longest shard of a run has been
 // 1.06 to 1.32 times the mean.
 const shardFlags = shardMatch ? ['--shard', shardArg, '--sharding', 'round-robin'] : [];
-// The tests run under nextest (docs/decisions/0087): a caught mutant stops at its first failing
-// test instead of finishing that test binary, and every binary's tests share one pool of threads.
-// nextest runs no doctests, so a tree that may hold one is tested with cargo test, as before.
-const testTool = mayHoldDoctests(git(['ls-files', '-co', '--exclude-standard', '--', '*.rs'])) ? 'cargo' : 'nextest';
-if (testTool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
-// Under nextest the tests likeliest to notice run first: the picture test of each gallery entry whose
-// pins the change moved, then the tests of each changed file's module, then those of its top module,
-// then the rest. A caught mutant stops at its first failing test, and in name order the tests of a
-// late module such as `world` ran only after nearly all the others. The order is all that changes: a
-// mutant that survives still runs every test (docs/decisions/0113).
-// The config also ends a test still running after 4 periods of 30 s, and nextest counts that as a
-// failure: a mutant that makes one test loop or wait forever is caught in two minutes instead of
-// holding its shard until the whole run times out. The limit is about ten times the longest test.
-// A tool config file ranks below a .config/nextest.toml in the tree, so it overrides nothing there.
-const PER_TEST_LIMIT = '[profile.default]\nslow-timeout = { period = "30s", terminate-after = 4 }\n';
-const toolConfig = () => {
-  const changed = [...diff.matchAll(/^\+\+\+ b\/(?:\S*?\/)?src\/(\S+)\.rs$/gm)]
-    .map((m) => m[1].replace(/\/mod$/, '').split('/'))
-    .filter((parts) => !['lib', 'main'].includes(parts[0]) && parts.every((p) => /^\w+$/.test(p)));
-  const pins = ['diff', '--name-only', mergeBase, '--', '*/tests/data/anim/*.txt'];
-  const moved = [pins, ['ls-files', '--others', '--exclude-standard', '--', '*/tests/data/anim/*.txt']]
-    .flatMap((args) => (git(args) ?? '').split('\n'))
-    .map((f) => /([a-z0-9-]+)\.txt$/.exec(f)?.[1].replaceAll('-', '_'))
-    .filter(Boolean);
-  const tier = (names, end, priority) =>
-    names.length === 0
-      ? ''
-      : `[[profile.default.overrides]]\nfilter = 'test(/^(${[...new Set(names)].sort().join('|')})${end}/)'\npriority = ${priority}\n`;
-  const config =
-    PER_TEST_LIMIT +
-    tier(moved.map((n) => `gallery::pins::${n}`), '$', 100) +
-    tier(changed.map((p) => p.join('::')), '::', 90) +
-    tier(changed.map((p) => p[0]), '::', 50);
-  const file = resolve('target/mutants-nextest.toml');
-  writeFileSync(file, config);
-  return [`--cargo-test-arg=--tool-config-file=ccworld-gate:${file}`];
-};
-const nextestFlags = testTool === 'nextest' ? toolConfig() : [];
+const testTool = chooseTestTool();
+const nextestFlags = testTool === 'nextest' ? toolConfig().map((flag) => `--cargo-test-arg=${flag}`) : [];
+const baselineFlags = baselineSkipped ? ['--baseline=skip', '--timeout', String(UNBASELINED_TIMEOUT_S)] : [];
 const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...nextestFlags, '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...nextestFlags, '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
@@ -380,6 +475,7 @@ if (shardMatch || baselineSkipped) {
   if (!Number.isInteger(unviable)) bail('unexpected report format in ' + outcomes);
 }
 if (shardMatch) {
+  if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(listed));
   const missedTxt = 'target/mutants.out/missed.txt';
   record({ caught, missed, timeout, unviable }, existsSync(missedTxt) ? readFileSync(missedTxt, 'utf8').split('\n').filter(Boolean) : []);
 }

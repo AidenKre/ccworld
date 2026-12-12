@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const GATE = fileURLToPath(new URL('./mutation-gate.mjs', import.meta.url));
@@ -664,4 +664,213 @@ test('an unsharded report without an unviable count cannot be judged when the ba
   assert.equal(skipped.status, 2);
   assert.match(skipped.stderr, /unexpected report format/);
   assert.equal(run(dir, env).status, 0);
+});
+
+// A stand-in cargo for a run that proves the unmutated tree. `--list` prints `mutants`, a
+// mutants run writes `outcomes`, and every build or test logs its arguments and environment and
+// the files of the tree it was started in; `then` is shell run at the end of it.
+const provingCargo = ({ mutants = [{ package: 'b' }, { package: 'a' }, { package: 'b' }], outcomes, then = '' } = {}) => {
+  const bin = mkdtempSync(join(tmpdir(), 'proof-cargo-'));
+  writeFileSync(join(bin, 'list.json'), JSON.stringify(mutants));
+  writeFileSync(join(bin, 'outcomes.json'), JSON.stringify(outcomes ?? {}));
+  const script = `#!/bin/sh
+case "$*" in
+  "mutants --list"*) cat "${bin}/list.json"; exit 0 ;;
+  mutants*) echo "$*" >> "${bin}/runs.log"; mkdir -p target/mutants.out; cp "${bin}/outcomes.json" target/mutants.out/; exit 0 ;;
+esac
+echo "$*" >> "${bin}/calls.log"
+pwd -P > "${bin}/cwd"
+find . \\( -type f -o -type l \\) | sort > "${bin}/files"
+env > "${bin}/env.log"
+if [ -f target/mutants-nextest.toml ]; then touch "${bin}/config-in-copy"; fi
+${then}
+`;
+  writeFileSync(join(bin, 'cargo'), script, { mode: 0o755 });
+  return bin;
+};
+const logOf = (bin, name) => (existsSync(join(bin, name)) ? readFileSync(join(bin, name), 'utf8').trim().split('\n') : []);
+
+const prove = (dir, bin, env = {}) =>
+  spawnSync('node', [GATE, '--baseline-only', '--base', 'HEAD'], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: `${bin}:${process.env.PATH}`, ...env },
+  });
+
+const changedRepo = () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  return dir;
+};
+
+test('the unmutated tree is built and tested one package at a time with the commands of a mutant', () => {
+  const dir = changedRepo();
+  const bin = provingCargo();
+  const r = prove(dir, bin, { CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_DEBUG: '2' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /the unmutated tree passes/);
+  const calls = logOf(bin, 'calls.log').map((c) => c.replace(/ccworld-gate:\S+\/target\/mutants-nextest\.toml/, 'CONFIG'));
+  assert.deepEqual(
+    calls,
+    ['a', 'b'].flatMap((p) => [
+      `nextest run --no-run --cargo-profile=ci --verbose --package=${p} --all-features`,
+      `nextest run --cargo-profile=ci --verbose --package=${p} --all-features --tool-config-file=CONFIG --locked`,
+    ]),
+  );
+  assert.equal(readFileSync(join(dir, 'target/mutants-nextest.toml'), 'utf8'), PER_TEST_LIMIT);
+  const env = logOf(bin, 'env.log');
+  for (const line of ['INSTA_UPDATE=no', 'INSTA_FORCE_PASS=0', 'CARGO_INCREMENTAL=1']) assert.ok(env.includes(line), line);
+  assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_')), []);
+});
+
+test('the unmutated tree is a copy without version control, ignored files, the top target or reports, removed after', () => {
+  const dir = repo();
+  const put = (name, text) => {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  };
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir, stdio: 'ignore' });
+  put('.gitignore', 'ignored.txt\n/target/\n*.log\n');
+  put('tracked.txt', 'as committed\n');
+  put('gone.txt', 'deleted later\n');
+  put('forced.log', 'tracked, yet ignored\n');
+  symlinkSync('tracked.txt', join(dir, 'link'));
+  git('add', '-A');
+  git('add', '-f', 'forced.log');
+  git('commit', '-qm', 'files');
+  rmSync(join(dir, 'gone.txt'));
+  put('tracked.txt', 'edited\n');
+  put('new.rs', 'fn f() -> bool { true }\n');
+  put('ignored.txt', 'x\n');
+  put('target/built', 'x\n');
+  put('mutants.out/outcomes.json', '{}');
+  put('deep/target/kept', 'only the top target is left out\n');
+
+  const bin = provingCargo({ then: 'cat tracked.txt > "${0%/*}/tracked"; test -L link && touch "${0%/*}/linked"' });
+  const r = prove(dir, bin);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(logOf(bin, 'files'), ['./.gitignore', './deep/target/kept', './link', './new.rs', './tracked.txt']);
+  assert.deepEqual(logOf(bin, 'tracked'), ['edited']);
+  assert.ok(existsSync(join(bin, 'linked')), 'the symlink was not copied as a link');
+  const [copy] = logOf(bin, 'cwd');
+  assert.notEqual(copy, realpathSync(dir));
+  assert.match(basename(copy), /^cargo-mutants-/);
+  assert.equal(existsSync(copy), false);
+  assert.equal(existsSync(join(bin, 'config-in-copy')), false);
+});
+
+test('an unmutated tree that does not build or test fails, and stops at the first failure', () => {
+  for (const [then, message, count] of [
+    ['case "$*" in *--no-run*) exit 101 ;; esac', /the build of a failed in an unmutated copy/, 1],
+    ['case "$*" in *--locked*) exit 100 ;; esac', /the tests of a failed in an unmutated copy/, 2],
+  ]) {
+    const bin = provingCargo({ then });
+    const r = prove(changedRepo(), bin);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, message);
+    assert.equal(logOf(bin, 'calls.log').length, count);
+    assert.equal(existsSync(logOf(bin, 'cwd')[0]), false);
+  }
+});
+
+test('unmutated tests that run too close to the timeout of a mutant fail', () => {
+  const bin = provingCargo({ then: 'case "$*" in *--locked*) exec sleep 20 ;; esac' });
+  const r = prove(changedRepo(), bin, { MUTATION_BASELINE_LIMIT_S: '1' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /the tests of a ran past 1 s .* 900 s timeout/);
+});
+
+test('a tree that may hold a doctest is proven with cargo test, with no nextest config', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), '/// ```\n/// 1;\n/// ```\nfn f() {}\n');
+  const bin = provingCargo({ mutants: [{ package: 'a' }] });
+  const r = prove(dir, bin);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(logOf(bin, 'calls.log'), [
+    'test --no-run --profile=ci --verbose --package=a --all-features',
+    'test --profile=ci --verbose --package=a --all-features --locked',
+  ]);
+});
+
+test('with no Rust change, or no mutant in it, there is nothing to prove and nothing is built', () => {
+  for (const dir of [repo(), changedRepo()]) {
+    const bin = provingCargo({ mutants: [] });
+    const r = prove(dir, bin);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /nothing to prove/);
+    assert.deepEqual(logOf(bin, 'calls.log'), []);
+  }
+});
+
+test('a list of mutants that names no package cannot prove the tree', () => {
+  const r = prove(changedRepo(), provingCargo({ mutants: [{ name: 'm' }] }));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /named no package/);
+});
+
+test('a skipped baseline runs mutants with the fixed timeout, which only a CI run does', () => {
+  const flags = (env) => {
+    const bin = provingCargo({ outcomes: { caught: 1, missed: 0, timeout: 0, unviable: 0 } });
+    const r = run(changedRepo(), { PATH: `${bin}:${process.env.PATH}`, ...env });
+    assert.equal(r.status, 0, r.stderr);
+    return logOf(bin, 'runs.log')[0];
+  };
+  for (const env of [{ MUTATION_SHARD: '0/1', MUTATION_BASELINE: 'skip' }, { MUTATION_BASELINE: 'skip' }]) {
+    assert.match(flags(env), / --baseline=skip --timeout 900 .*-- --locked$/);
+  }
+  for (const env of [{ MUTATION_SHARD: '0/1' }, {}, { MUTATION_BASELINE: 'run' }, { MUTATION_BASELINE: 'skip', MUTATION_JOBS: '2' }]) {
+    assert.doesNotMatch(flags(env), /--baseline|--timeout/, JSON.stringify(env));
+  }
+});
+
+test('the cargo test fallback for doctests gets the fixed timeout and no per-test limit', () => {
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), '/// ```\n/// 1;\n/// ```\nfn f() {}\n');
+  const bin = provingCargo({ outcomes: { caught: 1, missed: 0, timeout: 0, unviable: 0 } });
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_BASELINE: 'skip' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(logOf(bin, 'runs.log')[0], /--test-tool cargo .*--baseline=skip --timeout 900 -- --locked$/);
+});
+
+test('a shard that skipped the baseline and could judge nothing proves the tree before it records', () => {
+  const unviable = { caught: 0, missed: 0, timeout: 0, unviable: 2 };
+  const shardRun = (outcomes, env, then = '') => {
+    const dir = changedRepo();
+    const bin = provingCargo({ mutants: [{ package: 'a' }], outcomes, then });
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_SHARD: '0/1', ...env });
+    return { r, calls: logOf(bin, 'calls.log').length, recorded: existsSync(join(dir, 'target/mutants-shards/shard-0.json')) };
+  };
+  const skip = { MUTATION_BASELINE: 'skip' };
+
+  const broken = shardRun(unviable, skip, 'exit 101');
+  assert.equal(broken.r.status, 1, broken.r.stdout);
+  assert.match(broken.r.stderr, /the build of a failed in an unmutated copy/);
+  assert.equal(broken.recorded, false);
+
+  const sound = shardRun(unviable, skip);
+  assert.equal(sound.r.status, 0, sound.r.stderr);
+  assert.deepEqual([sound.calls, sound.recorded], [2, true]);
+
+  for (const [outcomes, env] of [[{ ...unviable, caught: 1 }, skip], [{ ...unviable, missed: 1 }, skip], [unviable, {}]]) {
+    const judged = shardRun(outcomes, env, 'exit 101');
+    assert.equal(judged.r.status, 0, judged.r.stderr);
+    assert.deepEqual([judged.calls, judged.recorded], [0, true]);
+  }
+});
+
+// The workflow is what makes a skipped baseline safe, so its wiring is pinned here.
+test('CI skips the baseline only where mutants-baseline proves the tree, and check-full requires it', () => {
+  const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+  const parts = read('.github/workflows/ci.yml').split(/^ {2}([a-z-]+):\n/m);
+  const job = (name) => parts[parts.indexOf(name) + 1];
+  const cap = 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --';
+  for (const name of ['mutants', 'mutants-baseline']) assert.ok(job(name).includes(cap), name);
+  assert.match(job('mutants'), /^ {10}MUTATION_BASELINE: skip$/m);
+  assert.match(job('mutants-baseline'), /run: make mutants-baseline BASE=/);
+  assert.match(job('mutants-baseline'), /^ {4}if: \$\{\{ github\.event_name != 'push' \}\}$/m);
+  assert.doesNotMatch(job('mutants-baseline'), /^ {4}needs:/m);
+  assert.match(job('check-full'), /^ {4}needs: \[mutants-plan, mutants, mutants-baseline, full-checks\]$/m);
+  assert.match(job('check-full'), /needs\.mutants-baseline\.result != 'success'/);
+  assert.match(job('check-full'), /MUTATION_SHARDS_FROM: .*\n.*#.*\n {10}MUTATION_BASELINE: skip$/m);
+  assert.match(read('Makefile'), /^mutants-baseline:\n\t\$\(HERMETIC\) node scripts\/mutation-gate\.mjs --base \$\(BASE\) --baseline-only$/m);
 });
