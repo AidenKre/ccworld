@@ -70,6 +70,13 @@ impl Snow {
         }
     }
 
+    /// Whether the snow has a layer that moves every 100 ms and so wants a frame between
+    /// two ticks: medium, heavy and extra heavy. Today's snow, off and light move with the
+    /// ticks, 200 ms apart (docs/decisions/0122).
+    pub fn is_fast(self) -> bool {
+        matches!(self, Snow::Medium | Snow::Heavy | Snow::ExtraHeavy)
+    }
+
     /// Flakes in a picture of 272 x 160 pixels and the most in any picture; both 0 for a
     /// snow that is not drifting. Measured with `ccworld bench --snow` (docs/decisions/0112):
     /// the first number of medium is what keeps the busiest harbour at 136 x 40 within 15%
@@ -250,6 +257,26 @@ impl Snowfall {
             canvas.blend(f.x, f.y, f.colour, f.alpha);
             if f.tall {
                 canvas.blend(f.x, f.y + 1, f.colour, f.alpha);
+            }
+        });
+    }
+
+    /// Paints the snow at `t_ms` onto `canvas` as [`Snowfall::paint`] does, and appends to
+    /// `undo` each pixel it blends as (x, y, colour before), in order: writing them back in
+    /// reverse takes the snow off again.
+    pub fn paint_logged(
+        &mut self,
+        canvas: &mut Canvas,
+        t_ms: u64,
+        undo: &mut Vec<(i32, i32, Rgb)>,
+    ) {
+        self.each(t_ms, |f| {
+            let rows = if f.tall { 2 } else { 1 };
+            for y in f.y..f.y + rows {
+                if let Some(was) = canvas.get(f.x, y) {
+                    undo.push((f.x, y, was));
+                    canvas.blend(f.x, y, f.colour, f.alpha);
+                }
             }
         });
     }
