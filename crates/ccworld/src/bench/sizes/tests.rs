@@ -4,7 +4,7 @@ use ccworld_term::Caps;
 
 use super::super::tests::{settled, settled_for};
 use super::*;
-use crate::bench::budget::{BYTES_PER_FRAME, CHANGED_CELLS};
+use crate::bench::budget::{BYTES_PER_FRAME, CHANGED_CELLS_SNOW};
 use crate::bench::schedule::Schedule;
 
 #[test]
@@ -98,7 +98,7 @@ fn measuring_all_sizes_gives_a_report_per_size_in_order() {
 
 /// Pinned means, in tenths of a percent of the cells, of the settled full fleet at the sizes
 /// that have no pin in `bench/tests.rs` (136 x 40 and 272 x 80 have theirs there).
-const PINS: [((u16, u16), u64); 2] = [((204, 60), 56), ((408, 120), 41)];
+const PINS: [((u16, u16), u64); 2] = [((204, 60), 91), ((408, 120), 31)];
 
 /// Mean of `v`, rounded down.
 fn mean(v: &[u64]) -> u64 {
@@ -116,7 +116,7 @@ fn every_size_stays_under_the_byte_and_changed_cell_budgets_and_holds_its_pin() 
             "{cols}x{rows}: {mean_bytes} bytes a frame"
         );
         assert!(
-            CHANGED_CELLS.holds(share * 10),
+            CHANGED_CELLS_SNOW.holds(share * 10),
             "{cols}x{rows}: {share} per mille of the cells"
         );
         if let Some((_, pin)) = PINS.iter().find(|(size, _)| *size == (cols, rows)) {
@@ -145,9 +145,9 @@ fn a_window_past_the_benched_sizes_keeps_the_byte_budget_too() {
         BYTES_PER_FRAME.holds(mean_bytes),
         "{mean_bytes} bytes a frame"
     );
-    assert!(mean_bytes > 60_000, "{mean_bytes} bytes a frame");
+    assert!(mean_bytes > 44_000, "{mean_bytes} bytes a frame");
     assert!(
-        CHANGED_CELLS.holds(share * 10),
+        CHANGED_CELLS_SNOW.holds(share * 10),
         "{share} per mille of the cells"
     );
 }

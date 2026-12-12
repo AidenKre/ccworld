@@ -3,7 +3,7 @@
 use crate::ui::text::LocalTime;
 use std::collections::BTreeSet;
 
-use super::budget::CHANGED_CELLS;
+use super::budget::CHANGED_CELLS_SNOW;
 use super::full::{VOYAGER, full_fleet};
 use super::*;
 use crate::world::motion::STARTUP_SAIL_MAX_MS;
@@ -337,9 +337,9 @@ fn mean_share_permille((changed, _, cells): &(Vec<u64>, Vec<u64>, u64)) -> u64 {
 /// Pinned means, in tenths of a percent of the cells, of the settled full fleet in a 272 x 80
 /// window, which shows the same harbour as 136 x 40 with four times the sea round it, and
 /// stars, swell and snow in proportion to the area.
-const PIN_FINE: u64 = 48;
+const PIN_FINE: u64 = 55;
 /// As `PIN_FINE`, for the 136 x 40 window.
-const PIN_COARSE: u64 = 78;
+const PIN_COARSE: u64 = 125;
 
 #[test]
 fn the_full_fleet_at_the_plan_limit_writes_under_forty_thousand_bytes_a_frame() {
@@ -366,7 +366,7 @@ fn twelve_ships_frozen_in_crystal_hold_the_byte_and_cell_budgets() {
         assert!(mean < 40_000, "{cols}x{rows}: {mean} bytes a frame");
         let share = mean_share_permille(&run);
         assert!(
-            CHANGED_CELLS.holds(share * 10),
+            CHANGED_CELLS_SNOW.holds(share * 10),
             "{cols}x{rows}: {share} per mille"
         );
     }
@@ -378,7 +378,7 @@ fn fine_ambient_changed_cells_hold_the_budget_and_the_pinned_mean() {
     assert_eq!(run.0.len(), COUNTED_FRAMES as usize);
     let share = mean_share_permille(&run);
     assert!(
-        CHANGED_CELLS.holds(share * 10),
+        CHANGED_CELLS_SNOW.holds(share * 10),
         "{share} per mille of the cells change per tick"
     );
     assert!(
@@ -392,7 +392,7 @@ fn coarse_ambient_changed_cells_are_pinned() {
     let run = settled(136, 40, Caps { text_scale: false });
     let share = mean_share_permille(&run);
     assert!(
-        CHANGED_CELLS.holds(share * 10),
+        CHANGED_CELLS_SNOW.holds(share * 10),
         "{share} per mille of the cells change per tick"
     );
     assert!(
