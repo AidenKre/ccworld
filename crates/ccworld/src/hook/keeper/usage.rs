@@ -19,6 +19,7 @@ use crate::claude::tokens_file;
 use crate::clock::{DateFn, Offsets};
 use crate::keeper_profile::builtin_profile;
 use crate::paths::Paths;
+use crate::prefs::PrefsFile;
 use crate::sys::{ensure_private_dir, write_atomic};
 use crate::tokens::ingest::{Budget, Collector, FileMeta, Pass, Progress, Settings, scan};
 use crate::tokens::summary::{self, Facts, Sizes, State};
@@ -156,6 +157,7 @@ fn refresh_within(
         sizes: Sizes::of(&files),
         cleanup: &cleanup,
         now_s: now_ms / 1000,
+        hours: PrefsFile::load(paths.prefs_file()).prefs().hours,
     };
     let text = summary::render(&history, &facts, &|s| zone.at(s));
     write_atomic(&file, text.as_bytes(), 0o600).ok()?;

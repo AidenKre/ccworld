@@ -132,7 +132,7 @@ impl App {
             rename: self.rename.as_ref(),
             notices: &words,
             now_ms,
-            local: LocalTime::new(&offset_at, now_offset_s),
+            local: LocalTime::new(&offset_at, now_offset_s, self.prefs.hours),
             t_ms,
             sea_ice: self.prefs.sea_ice,
             ice_start: self.prefs.ice_start,

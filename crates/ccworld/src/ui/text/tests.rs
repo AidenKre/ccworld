@@ -117,27 +117,6 @@ fn name_is_cleaned() {
     assert!(!label(&s)[0].0.contains('\u{1b}'));
 }
 
-#[test]
-fn reset_text_uses_offset_at_the_reset_instant() {
-    let offset = |t: u64| if t == AT_1305 { 3600 } else { 0 };
-    assert_eq!(
-        reset_text(AT_1305, DAY0 + 3600, LocalTime::new(&offset, 0)),
-        "resets 14:05"
-    );
-    let next = AT_1305 + 86_400;
-    assert_eq!(
-        reset_text(next, AT_1305, LocalTime::utc()),
-        "resets Thu 13:05"
-    );
-    // The offset in force now would put 23:30 UTC on the next local day; the reset's own does not.
-    let late = DAY0 + 23 * 3600 + 1800;
-    let by_instant = |t: u64| if t == late { 0 } else { 7200 };
-    assert_eq!(
-        reset_text(late, DAY0 + 20 * 3600, LocalTime::new(&by_instant, 7200)),
-        "resets 23:30"
-    );
-}
-
 fn view() -> FleetView {
     FleetView {
         total: 2,

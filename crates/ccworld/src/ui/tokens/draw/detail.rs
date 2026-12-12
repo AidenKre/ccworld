@@ -6,7 +6,7 @@
 use ccworld_term::Frame;
 
 use super::{Geometry, INSET, Line, TokensScreen, TokensView, cells};
-use crate::clock::{day_month, hhmm, weekday};
+use crate::clock::{Hours, day_month, time_of_day, weekday};
 use crate::text::{clean, truncate, width};
 use crate::tokens::range::{Period, Row, When, permille};
 use crate::tokens::{Label, Tally};
@@ -18,17 +18,19 @@ const KEYS: &str = "[ ] range · j k scroll · d/Esc back · u close";
 
 /// How a period is called: the weekday and the hour for an hour, with the date when the range
 /// holds an hour of the day twice, and the weekday and the date for a day.
-fn period_text(when: When, dated: bool) -> String {
+fn period_text(when: When, dated: bool, hours: Hours) -> String {
     match when {
         When::Hour { start_s, offset_s } if dated => format!(
             "{} {} {}",
             weekday(start_s, offset_s),
             day_month(start_s, offset_s),
-            hhmm(start_s, offset_s)
+            time_of_day(start_s, offset_s, hours)
         ),
-        When::Hour { start_s, offset_s } => {
-            format!("{} {}", weekday(start_s, offset_s), hhmm(start_s, offset_s))
-        }
+        When::Hour { start_s, offset_s } => format!(
+            "{} {}",
+            weekday(start_s, offset_s),
+            time_of_day(start_s, offset_s, hours)
+        ),
         When::Day(day) => {
             let s = u64::try_from(day.saturating_mul(86_400)).unwrap_or(0);
             format!("{} {}", weekday(s, 0), day_month(s, 0))
@@ -80,7 +82,7 @@ impl TokensScreen {
             .collect();
         for (line, period) in view.periods.iter().enumerate().skip(top).take(visible) {
             let at = (x, rows_y + cells(line - top));
-            let shown = Line::Period(&rows[line], period_text(period.when, dated));
+            let shown = Line::Period(&rows[line], period_text(period.when, dated, view.hours));
             self.draw_line(frame, at, g.session_w(), &shown);
         }
         if n == 0 {

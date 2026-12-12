@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use ccworld_term::{Cell, Frame, Key, Style};
 
 use super::{Entry, Rgb, RgbFrame, raster};
-use crate::clock::day_month;
+use crate::clock::{Hours, day_month};
 use crate::tokens::ingest::Progress;
 use crate::tokens::range::{Period, Range, Table, breakdown, query};
 use crate::tokens::{Counts, History, Label, SessionHistory, Tally};
@@ -214,7 +214,7 @@ fn shot(
     t: &(Table, Option<String>),
     progress: Progress,
 ) -> RgbFrame {
-    shot_with(screen, t, progress, &[])
+    shot_with(screen, t, progress, &[], Hours::TwentyFour)
 }
 
 /// [`shot`] with the periods of an open detail.
@@ -223,6 +223,7 @@ fn shot_with(
     t: &(Table, Option<String>),
     progress: Progress,
     periods: &[Period],
+    hours: Hours,
 ) -> RgbFrame {
     let mut f = behind();
     if let Some(s) = screen {
@@ -231,6 +232,7 @@ fn shot_with(
             progress,
             since: t.1.as_deref(),
             periods,
+            hours,
         };
         s.draw(&mut f, &view);
     }
@@ -359,17 +361,28 @@ fn press(screen: &mut TokensScreen, key: Key, n: usize) {
     }
 }
 
-/// The picture of `screen` as it is, or of the background alone.
-fn look(screen: &mut TokensScreen, shown: bool) -> RgbFrame {
+/// The picture of `screen` as it is, or of the background alone, with times written in `hours`.
+fn look(screen: &mut TokensScreen, shown: bool, hours: Hours) -> RgbFrame {
     let open = screen.detail_session().map(str::to_owned);
     let (t, periods) = detail_view(screen.range(), open.as_deref());
-    shot_with(shown.then_some(screen), &t, Progress::Ready, &periods)
+    shot_with(
+        shown.then_some(screen),
+        &t,
+        Progress::Ready,
+        &periods,
+        hours,
+    )
 }
 
 /// Before, open, the hours of the first session, six hours, two weeks (days), back, closed.
 fn hours_frames() -> Vec<RgbFrame> {
+    hours_story(Hours::TwentyFour)
+}
+
+/// [`hours_frames`] with the times written in `hours`.
+pub(super) fn hours_story(hours: Hours) -> Vec<RgbFrame> {
     let mut s = TokensScreen::open();
-    let mut out = vec![look(&mut s, false), look(&mut s, true)];
+    let mut out = vec![look(&mut s, false, hours), look(&mut s, true, hours)];
     for (key, n) in [
         (Key::Char('d'), 1),
         (Key::Char(']'), 1),
@@ -377,10 +390,10 @@ fn hours_frames() -> Vec<RgbFrame> {
         (Key::Char('d'), 1),
     ] {
         press(&mut s, key, n);
-        out.push(look(&mut s, true));
+        out.push(look(&mut s, true, hours));
     }
     press(&mut s, Key::Esc, 1);
-    out.push(look(&mut s, false));
+    out.push(look(&mut s, false, hours));
     out
 }
 

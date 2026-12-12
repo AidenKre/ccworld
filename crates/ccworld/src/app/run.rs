@@ -166,8 +166,12 @@ impl App {
         let date = &*self.date;
         let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
         for n in send {
-            let (title, body) =
-                notice_text(&n, &view, secs, LocalTime::new(&offset_at, now_offset_s));
+            let (title, body) = notice_text(
+                &n,
+                &view,
+                secs,
+                LocalTime::new(&offset_at, now_offset_s, self.prefs.hours),
+            );
             let note = Notification {
                 id: n.id,
                 title,

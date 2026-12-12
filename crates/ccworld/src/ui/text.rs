@@ -5,7 +5,7 @@
 
 mod local;
 
-use crate::clock::{hhmm, same_local_day, weekday};
+use crate::clock::{same_local_day, time_of_day, weekday};
 use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
 use crate::text::width;
@@ -75,12 +75,12 @@ fn join(groups: Vec<Vec<Seg>>) -> Vec<Seg> {
     out
 }
 
-/// `resets 13:05`, or `resets Fri 13:05` when that is not today. The time is in the offset in
+/// `resets 13:05` (or `resets 1:05 PM`), or `resets Fri 13:05` when that is not today. The time is in the offset in
 /// force at the reset, and "today" is judged with each instant in the offset of its own.
 #[must_use]
 pub fn reset_text(resets_at_s: u64, now_s: u64, local: LocalTime) -> String {
     let off = (local.offset_at)(resets_at_s);
-    let time = hhmm(resets_at_s, off);
+    let time = time_of_day(resets_at_s, off, local.hours);
     if same_local_day((resets_at_s, off), (now_s, local.now_offset_s)) {
         format!("resets {time}")
     } else {
@@ -411,6 +411,8 @@ mod tests;
 mod tests_cold;
 #[cfg(test)]
 mod tests_dst;
+#[cfg(test)]
+mod tests_hours;
 #[cfg(test)]
 mod tests_keeper;
 #[cfg(test)]

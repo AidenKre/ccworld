@@ -234,3 +234,48 @@ fn a_total_of_periods_with_no_output_has_no_share_instead_of_all_of_it() {
     let want = "..│   Total                                                               0              0            0        7.0k                0 │..";
     assert_eq!(line(&f, 35), want);
 }
+
+/// [`shown`] with the hours written as `hours` says.
+fn shown_in(hours: Hours, screen: &mut TokensScreen, table: &Table, periods: &[Period]) -> Frame {
+    let mut f = blank(136, 40);
+    let view = TokensView {
+        periods,
+        hours,
+        ..super::tests::view(table, Progress::Ready)
+    };
+    screen.draw(&mut f, &view);
+    f
+}
+
+#[test]
+fn hours_follow_the_clock_setting_with_and_without_the_date() {
+    let t = three();
+    let hour = |start_s| When::Hour {
+        start_s,
+        offset_s: 0,
+    };
+    let periods = [
+        period(hour(TUESDAY_TEN + 3600 * 3 + 300), 5),
+        period(hour(TUESDAY_TEN + 3600 * 14), 5),
+        period(hour(TUESDAY_TEN + 3600 * 14 - 36_000), 5),
+    ];
+    let mut s = TokensScreen::open();
+    s.key(Key::Char('d'), &t);
+    let f = shown_in(Hours::Twelve, &mut s, &t, &periods);
+    assert!(line(&f, 6).contains("Tue 1:05 PM"), "{}", line(&f, 6));
+    assert!(line(&f, 7).contains("Wed 12:00 AM"), "{}", line(&f, 7));
+    assert!(line(&f, 8).contains("Tue 2:00 PM"), "{}", line(&f, 8));
+    let f = shown_in(Hours::TwentyFour, &mut s, &t, &periods);
+    assert!(line(&f, 6).contains("Tue 13:05"), "{}", line(&f, 6));
+    assert!(line(&f, 7).contains("Wed 00:00"), "{}", line(&f, 7));
+    for press in 0..11 {
+        s.key(Key::Char(']'), &t);
+        let _ = press;
+    }
+    let f = shown_in(Hours::Twelve, &mut s, &t, &periods[..1]);
+    assert!(
+        line(&f, 6).contains("Tue 20 Jan 1:05 PM"),
+        "{}",
+        line(&f, 6)
+    );
+}

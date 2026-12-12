@@ -2,6 +2,7 @@
 
 use super::fleet::{START, file, fleet, quota, snap};
 use super::*;
+use ccworld::clock::Hours;
 use ccworld::ui::text::LocalTime;
 
 /// R36: the reset is named by day when it falls on another local day, judged in the local
@@ -17,14 +18,22 @@ fn a_reset_past_local_midnight_names_its_day_in_a_negative_offset() {
         five_hour: Some(win(61, reset)),
         seven_day: None,
     });
-    let bar = text(&top_bar(&v, now_ms, LocalTime::new(&minus5, -5 * 3600)));
+    let bar = text(&top_bar(
+        &v,
+        now_ms,
+        LocalTime::new(&minus5, -5 * 3600, Hours::TwentyFour),
+    ));
     assert!(bar.starts_with("5h 61% · resets Thu 01:00"), "{bar}");
     let same_evening = DAY0 + 86_400 + 4 * 3600;
     v.usage = Some(Usage {
         five_hour: Some(win(61, same_evening)),
         seven_day: None,
     });
-    let bar = text(&top_bar(&v, now_ms, LocalTime::new(&minus5, -5 * 3600)));
+    let bar = text(&top_bar(
+        &v,
+        now_ms,
+        LocalTime::new(&minus5, -5 * 3600, Hours::TwentyFour),
+    ));
     assert!(bar.starts_with("5h 61% · resets 23:00"), "{bar}");
 }
 
@@ -36,7 +45,11 @@ fn a_reset_before_the_epoch_in_local_time_does_not_break() {
         five_hour: Some(win(0, 0)),
         seven_day: Some(win(100, u64::MAX)),
     });
-    let bar = text(&top_bar(&v, NOW_MS, LocalTime::new(&|_| -3600, -3600)));
+    let bar = text(&top_bar(
+        &v,
+        NOW_MS,
+        LocalTime::new(&|_| -3600, -3600, Hours::TwentyFour),
+    ));
     assert!(
         bar.starts_with("5h 0% · resets Wed 23:00 · 7d 100% · resets "),
         "{bar}"
