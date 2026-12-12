@@ -88,7 +88,7 @@ impl Snow {
         match self {
             Snow::Off => (0, 0),
             Snow::Light => (485, 1100),
-            Snow::Normal => (1455, 3300),
+            Snow::Normal => (1400, 3300),
             Snow::Heavy => (2910, 6600),
             Snow::ExtraHeavy => (4000, 7800),
         }

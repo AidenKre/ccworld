@@ -23,8 +23,8 @@ fn near(snow: &mut Snowfall, t_ms: u64) -> Vec<Drawn> {
 #[test]
 fn each_level_has_its_flakes_by_area_and_no_more_than_its_most() {
     let counts = |v: &View| Snow::ALL.map(|s| s.count(v));
-    assert_eq!(counts(&view()), [0, 485, 1455, 2910, 4000]);
-    assert_eq!(counts(&View::sized(204, 40)), [0, 727, 2182, 4365, 6000]);
+    assert_eq!(counts(&view()), [0, 485, 1400, 2910, 4000]);
+    assert_eq!(counts(&View::sized(204, 40)), [0, 727, 2100, 4365, 6000]);
     assert_eq!(counts(&View::sized(2000, 600)), [0, 1100, 3300, 6600, 7800]);
     let words = Snow::ALL.map(Snow::word);
     assert_eq!(words, ["off", "light", "normal", "heavy", "extra"]);
@@ -65,7 +65,7 @@ fn most_flakes_are_far_and_faint_and_few_near_and_tall() {
     let mut snow = Snowfall::new(&view(), Snow::Normal);
     let depth = |d: u8| snow.flakes.iter().filter(|f| f.depth == d).count();
     let (far, middle, close) = (depth(0), depth(1), depth(2));
-    assert_eq!(far + middle + close, 1455);
+    assert_eq!(far + middle + close, 1400);
     assert!((970..1070).contains(&far), "{far}");
     assert!((300..400).contains(&middle), "{middle}");
     assert!((60..120).contains(&close), "{close}");
@@ -77,13 +77,13 @@ fn most_flakes_are_far_and_faint_and_few_near_and_tall() {
             .iter()
             .all(|f| f.tall == (f.colour == DEPTHS[2].colour))
     );
-    // The columns are dealt evenly: every eighth of the picture has its share.
+    // The columns are dealt evenly: every eighth of the picture has its share of the 1,400 (175).
     let mut eighths = [0; 8];
     for f in &snow.flakes {
         eighths[usize::try_from(f.x0 * 8 / 272).unwrap()] += 1;
     }
     assert!(
-        eighths.iter().all(|n| (165..200).contains(n)),
+        eighths.iter().all(|n| (159..193).contains(n)),
         "{eighths:?}"
     );
 }
@@ -226,19 +226,19 @@ fn flake_counts(view: &View) -> (u64, usize) {
 
 #[test]
 fn a_picture_of_272_by_160_pixels_has_the_art_s_flakes() {
-    assert_eq!(flake_counts(&view()), (1455, 1455));
+    assert_eq!(flake_counts(&view()), (1400, 1400));
 }
 
 #[test]
 fn a_picture_one_and_a_half_times_as_wide_has_one_and_a_half_times_the_flakes() {
     let wide = View::sized(204, 40);
     assert_eq!((wide.w, wide.h), (408, 160));
-    assert_eq!(flake_counts(&wide), (2182, 2182));
+    assert_eq!(flake_counts(&wide), (2100, 2100));
 }
 
 #[test]
 fn flakes_follow_the_area() {
-    assert_eq!(flake_counts(&View::sized(160, 40)).0, 1711);
+    assert_eq!(flake_counts(&View::sized(160, 40)).0, 1647);
     assert_eq!(flake_counts(&View::sized(272, 80)), (3300, 3300));
     assert_eq!(flake_counts(&View::sized(408, 120)), (3300, 3300));
     assert_eq!(flake_counts(&View::new(2)), (3300, 3300));
