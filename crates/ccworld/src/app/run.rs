@@ -361,7 +361,10 @@ fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
 /// that fell behind by more than a tick starts the count again from now, and so does a clock
 /// that stepped back, so no wait is ever longer than a tick.
 /// A key or paste is also drawn ahead of its tick, at once or one cap interval (50 ms, more in a
-/// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when they did before.
+/// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when
+/// they did before. A snow with a layer at 10 frames a second also has a frame 100 ms after each
+/// tick that moves the flakes only (docs/decisions/0123); a key's frame keeps the snow at the
+/// moment last shown.
 pub fn run(
     app: &mut App,
     sources: &mut Sources,

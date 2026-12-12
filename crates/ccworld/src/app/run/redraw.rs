@@ -1,6 +1,8 @@
 //! Drawing the frame, and the frame a key draws ahead of its tick: when one is owed and what
 //! it shows. An early frame is the last tick's moment again with the key's change in it, so the
-//! animation, the sailing, the sea and the snow move on ticks alone (docs/decisions/0120).
+//! animation, the sailing and the sea move on ticks alone (docs/decisions/0120). The snow does
+//! not go back: it keeps the moment last shown, which a snow frame may have moved on from the
+//! tick's (docs/decisions/0123).
 //!
 //! Must not know: file formats, escape bytes.
 
