@@ -1,10 +1,15 @@
 use ccworld_term::Rgb;
 
+use super::WORKED_OUT;
+
 use super::super::canvas::Canvas;
 use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, LandMask, View};
 use super::super::layout::{ANCHORAGE, FISHING, PIER};
-use super::{BAND, CRACK, FILL, ICE_FULL, RIM, Shape, ice_layer, is_iced, thaw_layer, within};
+use super::{
+    BAND, CRACK, FILL, Field, ICE_FULL, RIM, Shape, Sure, ice_layer, is_iced, thaw_layer, within,
+    zones_with,
+};
 
 /// Every sea pixel of `view`: rows below the horizon down to the last sea row, not land.
 fn sea_pixels(view: &View, mask: &LandMask) -> Vec<(i32, i32)> {
@@ -381,4 +386,104 @@ fn the_floes_strewn_by_a_thaw_are_pinned_in_number() {
         l.iter().filter(|p| p.is_some()).count()
     };
     assert_eq!([drawn(256), drawn(128), drawn(0)], [10587, 7998, 4807]);
+}
+
+/// Every pixel's zone, worked out from its spot and from its distance alone, over windows of
+/// several shapes and over shares, rises and thaws.
+#[test]
+fn the_distance_alone_tells_the_zone_where_it_is_trusted() {
+    let sizes = [
+        (40u16, 12u16),
+        (80, 24),
+        (136, 40),
+        (137, 43),
+        (300, 90),
+        (408, 120),
+    ];
+    let shares = [0u16, 1, 7, 100, 333, 640, 899, 950, 951, 990, 999, 1000];
+    for (cols, rows) in sizes {
+        let view = View::sized(cols, rows);
+        let mask = LandMask::new(&view);
+        for &share in &shares {
+            for &from in &[share, 1000, 640, 100] {
+                let from = from.max(share);
+                assert_eq!(
+                    zones_with(&view, &mask, share, from, true),
+                    zones_with(&view, &mask, share, from, false),
+                    "{cols}x{rows} share {share} from {from}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_distances_that_decide_a_zone_leave_a_margin_for_the_edge_to_stray_in() {
+    let outer = Field {
+        radius: 12_800,
+        grow: 3_072,
+    };
+    let pack = Field {
+        radius: 25_600,
+        grow: 0,
+    };
+    let sure = Sure::new(&outer, Some(&pack));
+    // 3 * (the stray 1,025 + the grow + 1/128 of the radius + 16) short of, or past, the radius.
+    assert_eq!(
+        sure.clear,
+        (12_800 - 3 * (1_025 + 3_072 + 100 + 16)) as u64 * 161
+    );
+    assert_eq!(
+        sure.pack,
+        Some((25_600 + 3 * (1_025 + 200 + 16)) as u64 * 29_323)
+    );
+    let tight = Sure::new(
+        &Field {
+            radius: 5_000,
+            grow: 3_072,
+        },
+        None,
+    );
+    assert_eq!(
+        tight.clear, 0,
+        "a margin wider than the radius decides nothing"
+    );
+    assert_eq!(tight.pack, None);
+}
+
+/// How many of `view`'s pixels `zones` works the spot out of.
+fn worked_out(view: &View, mask: &LandMask, share: u16, from: u16) -> (u64, u64) {
+    WORKED_OUT.with(|n| n.set(0));
+    zones_with(view, mask, share, from, true);
+    let all = u64::try_from(view.w * view.h).unwrap_or(1);
+    (WORKED_OUT.with(std::cell::Cell::get), all)
+}
+
+#[test]
+fn most_pixels_are_told_from_their_distance_and_only_the_ring_round_the_edge_is_worked_out() {
+    let view = View::sized(408, 120);
+    let mask = LandMask::new(&view);
+    // A share and a thaw whose rings sit well inside the window. Measured at 408 x 120: 6.8% of
+    // the pixels at 640; a shortcut that never fires works out all of them.
+    for (share, from, most) in [(640, 640, 12), (333, 333, 12), (640, 900, 40)] {
+        let (spots, all) = worked_out(&view, &mask, share, from);
+        assert!(spots * 100 < all * most, "{share} {from}: {spots} of {all}");
+    }
+    let (none, _) = worked_out(&view, &mask, 0, 0);
+    assert_eq!(none, 0, "no ice, no spot");
+}
+
+#[test]
+fn a_big_window_has_every_zone_as_the_full_rule_has_it() {
+    let view = View::sized(540, 160);
+    let mask = LandMask::new(&view);
+    for share in [0u16, 333, 640, 990] {
+        for from in [share, 1000] {
+            assert_eq!(
+                zones_with(&view, &mask, share, from, true),
+                zones_with(&view, &mask, share, from, false),
+                "540x160 share {share} from {from}"
+            );
+        }
+    }
 }

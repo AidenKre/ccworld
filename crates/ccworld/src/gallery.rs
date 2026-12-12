@@ -28,6 +28,7 @@ mod grid_walk;
 mod holds;
 mod hud;
 mod ice;
+mod ice_creep;
 mod ice_full;
 mod labels;
 mod layout;
