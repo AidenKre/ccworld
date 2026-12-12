@@ -174,6 +174,17 @@ pub(super) fn picture_at(
     notices: &[String],
     local: LocalTime<'_>,
 ) -> RgbFrame {
+    picture_when(view, selected, rename, notices, (local, NOW_MS))
+}
+
+/// [`picture_at`] with the clock at `at.1` milliseconds, for the time left to a reset.
+pub(super) fn picture_when(
+    view: &FleetView,
+    selected: usize,
+    rename: Option<&str>,
+    notices: &[String],
+    at: (LocalTime<'_>, u64),
+) -> RgbFrame {
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let editor = rename.map(|b| {
         let id = view.ships.get(selected).map_or("", |s| s.id.as_str());
@@ -186,8 +197,8 @@ pub(super) fn picture_at(
         selected: view.ships.get(selected),
         rename: editor.as_ref(),
         notices,
-        now_ms: NOW_MS,
-        local,
+        now_ms: at.1,
+        local: at.0,
     };
     draw_hud(&mut grid, &hud);
     raster(&to_frame(&grid), CELL.0, CELL.1)

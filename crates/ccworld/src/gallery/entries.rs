@@ -19,6 +19,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::settings::entries());
     all.extend(super::tokens::entries());
     all.extend(super::clock::entries());
+    all.extend(super::countdown::entries());
     all.extend(super::fleet_draw::entries());
     all.extend(super::snow::entries());
     all.extend(super::distress::entries());
@@ -74,6 +75,7 @@ mod tests {
                 "tokens-hours",
                 "clock-12-24",
                 "tokens-hours-12",
+                "reset-countdown",
                 "ship-motion",
                 "spotlight-beam",
                 "snowfall",
