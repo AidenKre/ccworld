@@ -3,7 +3,8 @@
 use super::fleet::{START, file, fleet, quota, snap};
 use super::*;
 use ccworld::clock::Hours;
-use ccworld::ui::text::LocalTime;
+use ccworld::ui::countdown::Counting;
+use ccworld::ui::text::{LocalTime, top_bar_counting};
 
 /// R36: the reset is named by day when it falls on another local day, judged in the local
 /// offset: 02:00 UTC Thursday is still Wednesday evening at UTC-5, and a 06:00 UTC reset then
@@ -153,6 +154,12 @@ fn the_top_bar_with_two_windows_and_twenty_sessions_fits_in_twelve_hours() {
     let bar = text(&top_bar(&v, NOW_MS, local));
     assert!(
         bar.contains("1:05 PM") && bar.contains("Fri 9:00 AM"),
+        "{bar}"
+    );
+    // Both countdowns fit as well, and the row shows them.
+    let bar = text(&top_bar_counting(&v, NOW_MS, local, Counting::LADDER[0]));
+    assert!(
+        bar.contains("(3h 05m 00s)") && bar.contains("(1d 23h 00m 00s)"),
         "{bar}"
     );
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);

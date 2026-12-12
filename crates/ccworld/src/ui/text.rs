@@ -11,6 +11,7 @@ use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow
 use crate::text::width;
 pub use crate::text::{ago, clean, truncate};
 use crate::ui::cold::{self, Cold};
+use crate::ui::countdown::{Counting, countdown};
 pub use local::{LocalTime, OffsetAt};
 
 /// How a piece of text is meant to look; the colours are chosen elsewhere.
@@ -190,23 +191,40 @@ pub fn keeper_room(label: &[Seg]) -> usize {
     width(&words) + figures * FIGURE_CELLS
 }
 
-/// `5h 61% · resets 13:05` as segments; the figure turns alert from 90%.
-fn window(label: &str, w: &UsageWindow, now_s: u64, local: LocalTime) -> Vec<Seg> {
+/// `5h 61% · resets 13:05` as segments, and ` (4h 03m 12s)` after it when `counting`; the figure
+/// turns alert from 90%.
+fn window(label: &str, w: &UsageWindow, now_s: u64, local: LocalTime, counting: bool) -> Vec<Seg> {
     let tone = if w.used_pct >= 90 {
         Tone::Alert
     } else {
         Tone::Text
     };
-    vec![
+    let mut out = vec![
         seg(format!("{label} {}%", w.used_pct), tone),
         seg(SEP, Tone::Dim),
         seg(reset_text(w.resets_at_s, now_s, local), Tone::Quiet),
-    ]
+    ];
+    if counting && let Some(left) = countdown(w.resets_at_s, now_s) {
+        out.push(seg(format!(" ({left})"), Tone::Quiet));
+    }
+    out
 }
 
 /// The line across the top: plan usage, then the fleet in numbers.
 #[must_use]
 pub fn top_bar(view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+    top_bar_counting(view, now_ms, local, Counting::NONE)
+}
+
+/// [`top_bar`] with the time left to each window of `counting` after its reset time. A window
+/// that has reset, or whose reset is not known, has none.
+#[must_use]
+pub fn top_bar_counting(
+    view: &FleetView,
+    now_ms: u64,
+    local: LocalTime,
+    counting: Counting,
+) -> Vec<Seg> {
     let secs = now_ms / 1000;
     let mut groups: Vec<Vec<Seg>> = Vec::new();
     if let Some(limit) = &view.plan_limit {
@@ -220,10 +238,10 @@ pub fn top_bar(view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let five = usage.and_then(|u| u.five_hour.as_ref());
     let seven = usage.and_then(|u| u.seven_day.as_ref());
     if let Some(w) = five {
-        groups.push(window("5h", w, secs, local));
+        groups.push(window("5h", w, secs, local, counting.five));
     }
     if let Some(w) = seven {
-        groups.push(window("7d", w, secs, local));
+        groups.push(window("7d", w, secs, local, counting.seven));
     }
     if five.is_none() && seven.is_none() && view.plan_limit.is_none() {
         groups.push(vec![seg("usage unknown", Tone::Quiet)]);
@@ -410,6 +428,8 @@ pub fn notice_text(n: &Notice, view: &FleetView, now_s: u64, local: LocalTime) -
 mod tests;
 #[cfg(test)]
 mod tests_cold;
+#[cfg(test)]
+mod tests_countdown;
 #[cfg(test)]
 mod tests_dst;
 #[cfg(test)]
