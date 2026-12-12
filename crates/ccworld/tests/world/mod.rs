@@ -131,10 +131,12 @@ pub(super) struct World {
     later: Option<(u16, String, Vec<Known>)>,
 }
 
-/// The column, in chars, `needle` first starts at in `row`.
-fn column_of(row: &str, needle: &str) -> Option<usize> {
-    let at = row.find(needle)?;
-    Some(row.char_indices().take_while(|&(i, _)| i < at).count())
+/// The columns, in chars, `needle` starts at in `row`: every one, as neighbouring labels can
+/// each hold the same word.
+fn columns_of(row: &str, needle: &str) -> Vec<usize> {
+    row.match_indices(needle)
+        .map(|(at, _)| row.char_indices().take_while(|&(i, _)| i < at).count())
+        .collect()
 }
 
 impl World {
@@ -419,11 +421,9 @@ impl World {
             .any(|(i, _)| {
                 let (head, tail) = want.split_at(i);
                 (1..ROWS - 4).any(|r| {
-                    let (a, b) = (
-                        column_of(&texts[usize::from(r)], head),
-                        column_of(&texts[usize::from(r) + 1], tail.trim_start()),
-                    );
-                    a.is_some() && a == b
+                    let a = columns_of(&texts[usize::from(r)], head);
+                    let b = columns_of(&texts[usize::from(r) + 1], tail.trim_start());
+                    a.iter().any(|col| b.contains(col))
                 })
             });
         let rows: Vec<_> = (1..ROWS - 3)
