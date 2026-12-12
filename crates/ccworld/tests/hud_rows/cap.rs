@@ -11,9 +11,10 @@ use ccworld::model::types::FleetView;
 use ccworld::prefs::SeaIce;
 use ccworld::ui::compose::{ComposeInput, Composer};
 use ccworld::ui::select::Selection;
+use ccworld::ui::text::LocalTime;
 
 use super::fleet::{START, ev, file, fleet, quota, snap};
-use super::{NOW_MS, draw, row_text, text, top_bar, utc};
+use super::{NOW_MS, draw, row_text, text, top_bar};
 
 fn ids(f: &Fleet, now_ms: u64) -> Vec<String> {
     f.view(now_ms).ships.into_iter().map(|s| s.id).collect()
@@ -55,7 +56,7 @@ fn drawn(view: &FleetView, selected: Option<&str>) -> (usize, Vec<String>) {
             rename: None,
             notices: &[],
             now_ms: NOW_MS,
-            offset_at: &utc,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,
@@ -75,7 +76,7 @@ fn twenty_sessions_draw_twelve_and_count_eight_hidden() {
     let v = f.view(START + 100);
     assert_eq!((v.ships.len(), v.hidden.len(), v.total), (20, 8, 20));
     assert!(
-        text(&top_bar(&v, START + 100, &utc))
+        text(&top_bar(&v, START + 100, LocalTime::utc()))
             .ends_with("20 sessions · 0/min · 8 need you · +8 hidden")
     );
     let (most, last) = drawn(&v, None);
@@ -94,7 +95,7 @@ fn thirteen_blocked_draw_twelve_and_hide_one() {
     let (f, _) = crowd(13, 0);
     let v = f.view(START + 100);
     assert_eq!(v.hidden.iter().collect::<Vec<_>>(), ["b00"]);
-    assert!(text(&top_bar(&v, START + 100, &utc)).ends_with("13 need you · +1 hidden"));
+    assert!(text(&top_bar(&v, START + 100, LocalTime::utc())).ends_with("13 need you · +1 hidden"));
     let (most, last) = drawn(&v, None);
     // Four tie up at the wooden docks and the others wait offshore, so every ship the cap
     // allows is drawn.
@@ -170,7 +171,7 @@ fn the_cap_drops_limited_and_anchored_by_idle_time_together() {
     assert!(!v.hidden.contains("anc"));
     assert_eq!((v.ships.len(), v.hidden.len(), v.total), (13, 1, 13));
     assert!(
-        text(&top_bar(&v, START + 100, &utc))
+        text(&top_bar(&v, START + 100, LocalTime::utc()))
             .ends_with("13 sessions · 0/min · 0 need you · +1 hidden")
     );
 }
@@ -213,5 +214,5 @@ fn twelve_ships_hide_nothing_and_say_nothing() {
     f.update(&snap(START, &files, vec![]));
     let v = f.view(START);
     assert_eq!((v.ships.len(), v.hidden.len()), (MAX_SHIPS, 0));
-    assert!(!text(&top_bar(&v, START, &utc)).contains("hidden"));
+    assert!(!text(&top_bar(&v, START, LocalTime::utc())).contains("hidden"));
 }

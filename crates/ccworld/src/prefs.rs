@@ -13,6 +13,7 @@ use std::time::SystemTime;
 use ccworld_json::{Value, parse};
 
 use crate::claude::settings_gen::Profile;
+use crate::clock::Hours;
 use crate::sys::{ensure_private_dir, read_capped, write_atomic};
 use crate::text::{clean, truncate};
 
@@ -71,6 +72,8 @@ pub struct Prefs {
     pub ice_start: u8,
     /// Whether notifications are sent.
     pub notifications: bool,
+    /// How the hour of every time shown is written.
+    pub hours: Hours,
     /// The keeper's launch profile: the file's fields laid over the built-in one, so what is
     /// shown is what is launched. Its directory is empty only where no built-in profile was
     /// given to [`PrefsFile::with_builtin`].
@@ -83,6 +86,7 @@ impl Default for Prefs {
             sea_ice: SeaIce::Auto,
             ice_start: ICE_START_DEFAULT,
             notifications: true,
+            hours: Hours::TwentyFour,
             keeper: Profile::new(PathBuf::new()),
         }
     }
@@ -91,8 +95,8 @@ impl Default for Prefs {
 impl Prefs {
     /// What is in force after saving `chosen` failed, where `self` is the file as it now reads
     /// and `seen` the file as it read when the choice was made: `self`, with the sea ice, its
-    /// start and notifications that `chosen` changed laid over it. The keeper's fields stay the file's,
-    /// because the keeper is launched from the file.
+    /// start, notifications and clock that `chosen` changed laid over it. The keeper's fields
+    /// stay the file's, because the keeper is launched from the file.
     #[must_use]
     pub fn with_unsaved(mut self, seen: &Prefs, chosen: &Prefs) -> Prefs {
         if chosen.sea_ice != seen.sea_ice {
@@ -103,6 +107,9 @@ impl Prefs {
         }
         if chosen.notifications != seen.notifications {
             self.notifications = chosen.notifications;
+        }
+        if chosen.hours != seen.hours {
+            self.hours = chosen.hours;
         }
         self
     }
@@ -260,6 +267,11 @@ impl PrefsFile {
                 .get("notifications")
                 .and_then(Value::as_bool)
                 .unwrap_or(default.notifications),
+            hours: raw
+                .get("clock")
+                .and_then(Value::as_str)
+                .and_then(Hours::from_text)
+                .unwrap_or(default.hours),
             keeper: keeper::read(Some(raw), &default.keeper),
         }
     }
@@ -307,6 +319,9 @@ impl PrefsFile {
         }
         if p.notifications != seen.notifications {
             next.set("notifications", Value::Bool(p.notifications));
+        }
+        if p.hours != seen.hours {
+            next.set("clock", Value::from(p.hours.text()));
         }
         keeper::write(&mut next, &seen.keeper, &p.keeper)?;
         if next == *raw {

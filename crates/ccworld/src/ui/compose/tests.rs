@@ -4,16 +4,21 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Compaction, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::place_labels;
-use crate::ui::text::{Seg, keeper_label, keeper_room, ship_label};
+use crate::ui::labels::{PANEL_ROWS, RESERVED, TextGrid, place_labels};
+use crate::ui::text::{LocalTime, Seg, keeper_label, keeper_room, ship_label};
+use crate::world::dory::Crews;
 use crate::world::effects::OLD_MS;
+use crate::world::extent::Rect;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
-use crate::world::geo::LIGHT;
+use crate::world::geo::{LIGHT, View};
 use ccworld_term::Cell;
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 
 mod berthless;
+mod countdown;
+mod creep;
 mod fill;
+mod frames;
 mod gap;
 mod ice;
 mod island;
@@ -30,10 +35,6 @@ const NOW_MS: u64 = 1_700_006_400_000;
 const T0: u64 = 6_000;
 /// The frames `warmed` composes before `T0`: three routes a call, so nine ships set off.
 const WARM_UP: [u64; 3] = [0, 200, 400];
-
-fn utc(_: u64) -> i32 {
-    0
-}
 
 fn session(id: &str, name: &str, activity: Activity) -> Session {
     Session {
@@ -85,7 +86,7 @@ fn input<'a>(v: &'a FleetView, selected: Option<&'a str>) -> ComposeInput<'a> {
         rename: None,
         notices: &[],
         now_ms: NOW_MS,
-        offset_at: &utc,
+        local: LocalTime::utc(),
         t_ms: T0,
         sea_ice: SeaIce::Auto,
         ice_start: 0,
@@ -199,7 +200,7 @@ fn label_cells(
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
+        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()))
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     if let Some(d) = selected.and_then(|i| drawn.get(i)) {
@@ -249,7 +250,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     assert!(text(&f, 39).contains("╰") && text(&f, 39).contains("╯"));
     let cells = label_cells(&v, &placed, &drawn, 1, Some(0));
     for (p, (col, row)) in placed.iter().zip(cells) {
-        let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS));
+        let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()));
         let got: String = (col..col + 40)
             .filter_map(|c| match f.get(c, row) {
                 Some(Cell::Glyph { ch, .. }) => Some(ch),

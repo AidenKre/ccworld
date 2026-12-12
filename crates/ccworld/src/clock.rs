@@ -245,10 +245,49 @@ fn local_split(epoch_s: u64, offset_s: i32) -> (i64, i64) {
     (local.div_euclid(86_400), local.rem_euclid(86_400))
 }
 
-/// The local time of day as "13:05", 24-hour.
-pub fn hhmm(epoch_s: u64, offset_s: i32) -> String {
+/// How the hour of a time of day is written: the setting every shown time follows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hours {
+    /// `13:05`.
+    #[default]
+    TwentyFour,
+    /// `1:05 PM`.
+    Twelve,
+}
+
+impl Hours {
+    /// The word the settings file keeps for this choice.
+    #[must_use]
+    pub fn text(self) -> &'static str {
+        match self {
+            Hours::TwentyFour => "24h",
+            Hours::Twelve => "12h",
+        }
+    }
+
+    /// The choice a settings file's word stands for, `None` for any other word.
+    #[must_use]
+    pub fn from_text(s: &str) -> Option<Hours> {
+        [Hours::TwentyFour, Hours::Twelve]
+            .into_iter()
+            .find(|h| h.text() == s)
+    }
+}
+
+/// The local time of day as `13:05`, or `1:05 PM` with no leading zero, as `hours` says. The
+/// one place a time of day is written, so that none can ignore the setting.
+#[must_use]
+pub fn time_of_day(epoch_s: u64, offset_s: i32, hours: Hours) -> String {
     let (_, sec) = local_split(epoch_s, offset_s);
-    format!("{:02}:{:02}", sec / 3600, sec % 3600 / 60)
+    let (hour, minute) = (sec / 3600, sec % 3600 / 60);
+    match hours {
+        Hours::TwentyFour => format!("{hour:02}:{minute:02}"),
+        Hours::Twelve => {
+            let clock_hour = if hour % 12 == 0 { 12 } else { hour % 12 };
+            let half = if hour < 12 { "AM" } else { "PM" };
+            format!("{clock_hour}:{minute:02} {half}")
+        }
+    }
 }
 
 /// The local weekday as "Mon".."Sun".
@@ -283,9 +322,11 @@ pub fn day_month(epoch_s: u64, offset_s: i32) -> String {
     )
 }
 
-/// Whether both instants fall on the same local calendar day.
-pub fn same_local_day(a_s: u64, b_s: u64, offset_s: i32) -> bool {
-    local_split(a_s, offset_s).0 == local_split(b_s, offset_s).0
+/// Whether two instants, each in the offset in force at it, fall on the same local calendar
+/// day. Each pair is an epoch second and its offset, because the offset can change between
+/// them.
+pub fn same_local_day((a_s, a_off): (u64, i32), (b_s, b_off): (u64, i32)) -> bool {
+    local_split(a_s, a_off).0 == local_split(b_s, b_off).0
 }
 
 #[cfg(test)]

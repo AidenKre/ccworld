@@ -8,6 +8,7 @@
 
 mod profile;
 mod redraw;
+mod snowing;
 #[cfg(test)]
 mod tests;
 mod trace;
@@ -26,8 +27,9 @@ use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
-use crate::ui::text::notice_text;
+use crate::ui::text::{LocalTime, notice_text};
 use redraw::{KeyFrames, key_frame_ms};
+use snowing::SnowFrames;
 
 /// Milliseconds between ticks: 5 frames a second.
 pub const TICK_MS: u64 = 200;
@@ -161,12 +163,17 @@ impl App {
         timer.end(trace::Phase::Poll);
 
         let secs = now_ms / 1000;
-        self.offsets.current(secs, &*self.date);
+        let now_offset_s = self.offsets.current(secs, &*self.date);
         let offsets = RefCell::new(std::mem::take(&mut self.offsets));
         let date = &*self.date;
         let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
         for n in send {
-            let (title, body) = notice_text(&n, &view, secs, &offset_at);
+            let (title, body) = notice_text(
+                &n,
+                &view,
+                secs,
+                LocalTime::new(&offset_at, now_offset_s, self.prefs.hours),
+            );
             let note = Notification {
                 id: n.id,
                 title,
@@ -359,7 +366,10 @@ fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
 /// that fell behind by more than a tick starts the count again from now, and so does a clock
 /// that stepped back, so no wait is ever longer than a tick.
 /// A key or paste is also drawn ahead of its tick, at once or one cap interval (50 ms, more in a
-/// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when they did before.
+/// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when
+/// they did before. A snow with a layer at 10 frames a second also has a frame 100 ms after each
+/// tick that moves the flakes only (docs/decisions/0123); a key's frame keeps the snow at the
+/// moment last shown.
 pub fn run(
     app: &mut App,
     sources: &mut Sources,
@@ -370,6 +380,7 @@ pub fn run(
     let mut next = clock();
     let mut ticks = 0;
     let mut keys = KeyFrames::default();
+    let mut snow = SnowFrames::default();
     loop {
         let now = clock();
         // The wall clock can step back (an NTP step after wake, a corrected clock).
@@ -377,7 +388,7 @@ pub fn run(
             next = now;
         }
         let gap = key_frame_ms(term.size());
-        let wait = keys.cut(next.saturating_sub(now), now, gap);
+        let wait = snow.cut(keys.cut(next.saturating_sub(now), now, gap), now);
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
@@ -392,6 +403,7 @@ pub fn run(
         if now >= next {
             app.tick(sources, term, now)?;
             keys.shown();
+            snow.after_tick(clock(), app.wants_snow_frames(term));
             next = if now - next > TICK_MS {
                 now + TICK_MS
             } else {
@@ -403,6 +415,8 @@ pub fn run(
             }
         } else if keys.due(now, gap) {
             app.redraw(term)?;
+        } else if snow.due(now) {
+            app.snow_frame(term, now)?;
         }
     }
 }

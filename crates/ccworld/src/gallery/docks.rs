@@ -8,6 +8,7 @@ use crate::bench::full::full_fleet;
 use crate::model::types::{Activity, BlockReason, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 
 /// Window size in cells: the smallest window the harbour fills.
 const SIZE: (u16, u16) = (136, 40);
@@ -85,7 +86,6 @@ pub(crate) fn entries() -> Vec<Entry> {
 
 /// Every stage, each held for `HOLD` frames.
 fn frames() -> Vec<RgbFrame> {
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     (0..STAGES * HOLD)
         .map(|i| {
@@ -97,7 +97,7 @@ fn frames() -> Vec<RgbFrame> {
                 rename: None,
                 notices: &[],
                 now_ms: NOW_MS + t_ms,
-                offset_at: offset,
+                local: LocalTime::utc(),
                 t_ms,
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,

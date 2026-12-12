@@ -9,6 +9,7 @@ use crate::model::types::{Activity, BlockReason, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
 use crate::ui::select::{Dir, Selection};
+use crate::ui::text::LocalTime;
 
 /// The keys pressed, in order; `None` is `L`.
 const KEYS: [(char, Option<Dir>); 20] = [
@@ -105,7 +106,7 @@ fn walk_story(mut each: impl FnMut(&Selection, RgbFrame)) {
                 rename: None,
                 notices: &notices,
                 now_ms: NOW_MS + t_ms - WARM_MS,
-                offset_at: &|_| 0,
+                local: LocalTime::utc(),
                 t_ms,
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,

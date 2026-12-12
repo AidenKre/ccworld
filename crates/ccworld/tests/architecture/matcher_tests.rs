@@ -230,3 +230,74 @@ fn a_violation_names_file_line_and_rule() {
         }]
     );
 }
+
+const CLOCK: &str = "crates/ccworld/src/clock.rs";
+const CALLER: &str = "crates/ccworld/src/ui/text.rs";
+
+#[test]
+fn a_hand_made_time_of_day_is_caught_outside_the_clock() {
+    for p in [
+        "format!(\"{:02}:{:02}\", h, m)",
+        "format!(\"{hour:02}:{minute:02}\")",
+        "format!(\"{}:{:02}\")",
+        "date(&[\"+%H:%M\"])",
+        "strftime(\"%I:%M %p\")",
+        "date(&[\"+%R\"])",
+        "date(&[\"+%M\"])",
+        "strftime(\"%p\")",
+        "date(&[\"+%r\"])",
+        "date(&[\"+%X\"])",
+        "date(&[\"+%-H\"])",
+    ] {
+        assert_eq!(
+            rules_hit(CALLER, p),
+            ["time of day only through the clock"],
+            "{p}"
+        );
+        assert_clean(CLOCK, p);
+    }
+}
+
+#[test]
+fn other_padded_numbers_and_percentages_are_not_times() {
+    for p in [
+        "format!(\"{}.{:02}%\", a, b)",
+        "format!(\"{}h {:02}m {:02}s\", h, m, s)",
+        "format!(\"bench-session-{i:02}\")",
+        "format!(\"{name}: {value}\")",
+    ] {
+        assert_clean(CALLER, p);
+    }
+}
+
+#[test]
+fn a_caller_that_picks_its_own_hours_is_caught() {
+    for p in [
+        "time_of_day(t, off, Hours::TwentyFour)",
+        "let h = crate::clock::Hours::Twelve;",
+    ] {
+        assert_eq!(
+            rules_hit(CALLER, p),
+            ["hours chosen only by the setting"],
+            "{p}"
+        );
+        assert_clean("crates/ccworld/src/prefs.rs", p);
+        assert_clean("crates/ccworld/src/ui/text/local.rs", p);
+    }
+    assert_clean(CALLER, "time_of_day(t, off, local.hours)");
+    assert_clean(CALLER, "// Hours::Twelve is chosen in the settings");
+}
+
+#[test]
+fn the_utc_clock_is_kept_to_the_bench_gallery_and_tests() {
+    let rule = ["UTC clock only in bench, gallery and tests"];
+    assert_eq!(rules_hit(CALLER, "let l = LocalTime::utc();"), rule);
+    for p in [
+        "crates/ccworld/src/bench.rs",
+        "crates/ccworld/src/gallery/clock.rs",
+        "crates/ccworld/src/ui/text/tests_dst.rs",
+    ] {
+        assert_clean(p, "let l = LocalTime::utc();");
+    }
+    assert_clean(CALLER, "let l = LocalTime::new(&off, 0, hours);");
+}

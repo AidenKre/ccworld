@@ -31,7 +31,7 @@ fn last(term: &Term) -> String {
 }
 
 /// The totals of sessions `(id, name, output)`, each with its output in the previous hour.
-fn history(sessions: &[(&str, &str, u64)]) -> History {
+pub(super) fn history(sessions: &[(&str, &str, u64)]) -> History {
     let mut h = History::default();
     for (id, name, output) in sessions {
         let tally = Tally {
@@ -58,7 +58,7 @@ fn history(sessions: &[(&str, &str, u64)]) -> History {
     h
 }
 
-fn snapshot(history: History, progress: Progress) -> Snapshot {
+pub(super) fn snapshot(history: History, progress: Progress) -> Snapshot {
     Snapshot {
         history: Arc::new(history),
         progress,
@@ -67,7 +67,7 @@ fn snapshot(history: History, progress: Progress) -> Snapshot {
 }
 
 /// An app with sessions `a` (pid 11) and `b` (pid 12) live, and a feed to send snapshots to.
-fn fixture(name: &str) -> (Rig, App, std::sync::mpsc::Sender<Snapshot>) {
+pub(super) fn fixture(name: &str) -> (Rig, App, std::sync::mpsc::Sender<Snapshot>) {
     let r = rig(name);
     r.session(11, "a");
     r.session(12, "b");

@@ -77,13 +77,13 @@ pub(super) fn label_grid(
             rename: input.rename,
             notices: input.notices,
             now_ms: input.now_ms,
-            offset_at: input.offset_at,
+            local: input.local,
         },
     );
-    let (now_ms, offset_at) = (input.now_ms, input.offset_at);
+    let (now_ms, local) = (input.now_ms, input.local);
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms))
+        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, local))
         .collect();
     let chosen = placed
         .iter()
@@ -93,7 +93,7 @@ pub(super) fn label_grid(
     // lighthouse's own brackets, which would otherwise be lost under it.
     let lit = light.1.cells(cell, (cols, rows));
     let named = view.keeper.as_ref().map(|k| {
-        let words = keeper_label(k, now_ms);
+        let words = keeper_label(k, now_ms, local);
         let room = keeper_room(&words);
         island::put(&mut grid, pic, &words, room, cell, &lit)
     });
@@ -101,7 +101,7 @@ pub(super) fn label_grid(
         let doing = view
             .keeper
             .as_ref()
-            .map(|k| (k.name.as_str(), detail_lines(k, view, now_ms, offset_at)));
+            .map(|k| (k.name.as_str(), detail_lines(k, view, now_ms, local)));
         let panel = doing
             .as_ref()
             .map(|(name, (one, two))| (*name, one.as_slice(), two.as_slice()));

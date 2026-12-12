@@ -1,6 +1,7 @@
 //! R34: the label under each ship, at the edges of its figure and with hostile names.
 
 use super::*;
+use ccworld::ui::text::LocalTime;
 
 /// R34: the wait in a label counts whole seconds, then whole minutes from 60 s, then whole
 /// hours: one millisecond short of a boundary still reads the smaller unit.
@@ -61,7 +62,7 @@ fn labels_never_leak_the_message_tool_or_command() {
         },
     );
     assert_eq!(
-        ship_label(&err, NOW_MS),
+        ship_label(&err, NOW_MS, LocalTime::utc()),
         vec![
             ("a".to_string(), Tone::Bright),
             (" error".to_string(), Tone::Danger)
@@ -86,7 +87,10 @@ fn labels_never_leak_the_message_tool_or_command() {
 fn idle_labels_ignore_a_lingering_speed() {
     let mut a = session("a", Activity::Anchored { since_ms: 0 });
     a.tokens_per_min = 99;
-    assert_eq!(ship_label(&a, NOW_MS), vec![("a".to_string(), Tone::Quiet)]);
+    assert_eq!(
+        ship_label(&a, NOW_MS, LocalTime::utc()),
+        vec![("a".to_string(), Tone::Quiet)]
+    );
     let mut l = session(
         "a",
         Activity::Limited {
@@ -151,7 +155,7 @@ fn every_state_ends_in_the_number_of_agents() {
 fn the_agent_count_follows_a_dim_separator() {
     let s = crewed(blocked(BlockReason::Plan, 5_000), 2);
     assert_eq!(
-        ship_label(&s, NOW_MS),
+        ship_label(&s, NOW_MS, LocalTime::utc()),
         vec![
             ("a".to_string(), Tone::Bright),
             (" plan 5s".to_string(), Tone::Alert),

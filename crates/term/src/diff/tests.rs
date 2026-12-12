@@ -2,6 +2,7 @@
 //! checks a diff leaves the screen as a full paint would, and control characters never reaching
 //! the terminal.
 
+mod cells;
 mod equivalence;
 mod pen;
 mod screen;

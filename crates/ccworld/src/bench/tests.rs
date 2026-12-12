@@ -1,5 +1,6 @@
 //! Tests for the benchmark frame: statistics, the synthetic inputs and the report line.
 
+use crate::ui::text::LocalTime;
 use std::collections::BTreeSet;
 
 use super::budget::CHANGED_CELLS;
@@ -267,7 +268,6 @@ pub(super) fn settled_for(
     counted: u32,
     pick: Option<usize>,
 ) -> (Vec<u64>, Vec<u64>, u64) {
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut prev: Option<Frame> = None;
     let (mut changed, mut bytes) = (Vec::new(), Vec::new());
@@ -279,7 +279,7 @@ pub(super) fn settled_for(
             rename: None,
             notices: &[],
             now_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,
@@ -438,8 +438,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
     let view = |arrived| full_fleet(NOW_MS, arrived);
     let (before, after) = (view(false), view(true));
     let caps = Caps { text_scale: true };
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
-    let mut composer = Composer::new();
+    let mut composer = Composer::new().creeping();
     let mut prev: Option<Frame> = None;
     for i in 0..frames {
         let (t_ms, now_ms) = tick_times(i);
@@ -449,7 +448,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
             rename: None,
             notices: &[],
             now_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,

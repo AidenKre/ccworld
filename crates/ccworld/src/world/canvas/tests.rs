@@ -448,3 +448,26 @@ fn vgrad_with_extreme_rows_finishes_and_clips() {
     d.vgrad(i32::MAX, i32::MIN, &[(0, RED)]);
     assert_eq!(lit(&d), 0);
 }
+
+#[test]
+fn a_block_copied_from_another_canvas_is_clipped_to_both() {
+    let mut from = Canvas::new(6, 8);
+    from.rect((0, 0), (5, 7), Rgb::new(9, 8, 7), 256);
+    let mut to = Canvas::new(4, 6);
+    to.copy_block(&from, (2, 4), (2, 4));
+    for y in 0..6 {
+        for x in 0..4 {
+            let inside = (2..4).contains(&x) && (4..6).contains(&y);
+            let want = if inside {
+                Rgb::new(9, 8, 7)
+            } else {
+                Rgb::default()
+            };
+            assert_eq!(to.get(x, y), Some(want), "({x}, {y})");
+        }
+    }
+    to.copy_block(&from, (-3, -3), (4, 4));
+    assert_eq!(to.get(0, 0), Some(Rgb::new(9, 8, 7)));
+    assert_eq!(to.get(1, 0), Some(Rgb::default()));
+    assert_eq!(to.get(0, 1), Some(Rgb::default()));
+}

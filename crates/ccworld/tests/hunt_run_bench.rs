@@ -14,6 +14,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ccworld::build::BUILD;
 use ccworld::commands::{Ctx, run_args};
 use ccworld_term::kitty::{Incoming, Kitty, Parts};
 use ccworld_term::textsize::PROBE;
@@ -175,11 +176,8 @@ fn script(size: (u16, u16), inputs: Vec<Vec<Input>>) -> (Script, Rc<RefCell<Seen
 }
 
 fn usage_text() -> String {
-    format!(
-        "ccworld {}\n{}\n",
-        env!("CARGO_PKG_VERSION"),
-        ccworld::cli::USAGE
-    )
+    let v = format!("ccworld {} ({BUILD})", env!("CARGO_PKG_VERSION"));
+    format!("{v}\n{}\n", ccworld::cli::USAGE)
 }
 
 #[test]

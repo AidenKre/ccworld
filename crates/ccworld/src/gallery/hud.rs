@@ -3,6 +3,7 @@
 //!
 //! Must not know: the real picture behind the text, where sessions come from.
 
+use crate::ui::text::LocalTime;
 use std::path::PathBuf;
 
 use ccworld_term::{Cell, Frame, Style};
@@ -103,14 +104,14 @@ fn blocked(i: usize, name: &str, command: &str) -> Session {
 }
 
 /// A session that is working at `rate` tokens a minute.
-fn working(i: usize, name: &str, rate: u32) -> Session {
+pub(super) fn working(i: usize, name: &str, rate: u32) -> Session {
     let mut s = session(i, name, Activity::Working);
     s.tokens_per_min = rate;
     s.doing = Some("editing src/main.rs".to_string());
     s
 }
 
-fn view_of(ships: Vec<Session>, limit: bool) -> FleetView {
+pub(super) fn view_of(ships: Vec<Session>, limit: bool) -> FleetView {
     FleetView {
         total: ships.len(),
         ships,
@@ -162,6 +163,28 @@ fn picture(
     rename: Option<&str>,
     notices: &[String],
 ) -> RgbFrame {
+    picture_at(view, selected, rename, notices, LocalTime::utc())
+}
+
+/// [`picture`] with the times written as `local` says.
+pub(super) fn picture_at(
+    view: &FleetView,
+    selected: usize,
+    rename: Option<&str>,
+    notices: &[String],
+    local: LocalTime<'_>,
+) -> RgbFrame {
+    picture_when(view, selected, rename, notices, (local, NOW_MS))
+}
+
+/// [`picture_at`] with the clock at `at.1` milliseconds, for the time left to a reset.
+pub(super) fn picture_when(
+    view: &FleetView,
+    selected: usize,
+    rename: Option<&str>,
+    notices: &[String],
+    at: (LocalTime<'_>, u64),
+) -> RgbFrame {
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let editor = rename.map(|b| {
         let id = view.ships.get(selected).map_or("", |s| s.id.as_str());
@@ -174,8 +197,8 @@ fn picture(
         selected: view.ships.get(selected),
         rename: editor.as_ref(),
         notices,
-        now_ms: NOW_MS,
-        offset_at: &|_| 0,
+        now_ms: at.1,
+        local: at.0,
     };
     draw_hud(&mut grid, &hud);
     raster(&to_frame(&grid), CELL.0, CELL.1)

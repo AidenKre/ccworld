@@ -8,6 +8,7 @@ use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 use crate::world::snowfall::{FRAME_MS, Snow};
 
 /// Frames shown: six seconds, enough for a big gust to cross.
@@ -63,7 +64,7 @@ fn panels() -> Vec<RgbFrame> {
                 rename: None,
                 notices: &[],
                 now_ms: NOW_MS + t,
-                offset_at: &|_| 0,
+                local: LocalTime::utc(),
                 t_ms: WARM_MS + t,
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,

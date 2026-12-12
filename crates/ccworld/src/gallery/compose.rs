@@ -3,6 +3,7 @@
 //!
 //! Must not know: how the frames become a GIF, or where sessions come from.
 
+use crate::ui::text::LocalTime;
 use std::path::PathBuf;
 
 use ccworld_term::Frame;
@@ -102,7 +103,7 @@ fn compose(composer: &mut Composer, view: &FleetView, selected: &str, i: u64) ->
         rename: None,
         notices: &[],
         now_ms: NOW_MS + t,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
         ice_start: 0,
@@ -120,7 +121,7 @@ pub(super) fn warmed(view: &FleetView) -> Composer {
             rename: None,
             notices: &[],
             now_ms: NOW_MS + t_ms - WARM_MS,
-            offset_at: &|_| 0,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,
@@ -325,7 +326,7 @@ mod tests {
             rename: None,
             notices: &[],
             now_ms: NOW_MS + 10_000,
-            offset_at: &|_| 0,
+            local: LocalTime::utc(),
             t_ms: WARM_MS + 10_000,
             sea_ice: SeaIce::Auto,
             ice_start: 0,

@@ -5,6 +5,7 @@ use std::os::unix::fs::MetadataExt;
 
 use super::*;
 use crate::claude::settings_gen::Profile;
+use crate::clock::Hours;
 
 #[test]
 fn a_save_keeps_a_keeper_hand_edit_not_yet_picked_up_and_then_shows_it() {
@@ -100,6 +101,7 @@ fn a_save_over_a_half_saved_file_leaves_what_the_fixed_file_holds() {
         sea_ice: SeaIce::SevenDay,
         ice_start: 75,
         notifications: true,
+        hours: Hours::TwentyFour,
         keeper: Profile {
             model: "new".to_string(),
             name: "new".to_string(),
@@ -146,7 +148,7 @@ fn a_choice_that_could_not_be_saved_stays_and_goes_with_the_next_save() {
     press(
         &mut app,
         &mut term,
-        &[Key::Char('j'), Key::Char('l')],
+        &[Key::Char('j'), Key::Char('j'), Key::Char('l')],
         START + 400,
     );
     let mut want = Prefs {

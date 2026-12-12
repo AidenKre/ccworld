@@ -10,6 +10,7 @@ use crate::model::types::{
 };
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 
 /// Wall-clock milliseconds each frame of the time-lapse stands for: ten seconds, so twelve
 /// minutes pass in 72 frames, 14.4 s at five a second.
@@ -135,7 +136,7 @@ fn frame(composer: &mut Composer, view: &FleetView, i: u64) -> RgbFrame {
         rename: None,
         notices: &[],
         now_ms: NOW_MS + wall,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
         t_ms: WARM_MS + i * 200,
         sea_ice: SeaIce::Auto,
         ice_start: 0,

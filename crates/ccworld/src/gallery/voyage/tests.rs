@@ -202,8 +202,7 @@ fn the_cap_hides_the_longest_idle_anchored_ship_once_there_are_thirteen() {
         view.hidden,
         std::collections::BTreeSet::from(["a0".to_owned()])
     );
-    let utc = |_: u64| 0;
-    let bar: String = crate::ui::text::top_bar(&view, NOW_MS, &utc)
+    let bar: String = crate::ui::text::top_bar(&view, NOW_MS, LocalTime::utc())
         .iter()
         .map(|(t, _)| t.as_str())
         .collect();

@@ -3,6 +3,7 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Usage, UsageWindow};
 use crate::ui::labels::{COVERED, MIN_COLS, MIN_ROWS};
+use crate::ui::text::LocalTime;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 
@@ -80,7 +81,7 @@ fn draw_on(
         rename,
         notices,
         now_ms: NOW_MS,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
     };
     draw_hud(grid, &hud);
 }

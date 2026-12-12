@@ -22,6 +22,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
+mod touched;
+
 #[cfg(test)]
 mod tests;
 
@@ -380,6 +382,10 @@ impl Terminal for Kitty {
             (Ok(()), None) => self.prev = Some(frame.clone()),
         }
         written
+    }
+
+    fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
+        touched::present(self, frame, cells)
     }
 
     fn last_present(&self) -> PresentStats {

@@ -232,22 +232,52 @@ fn at_evicts_the_oldest_after_sixteen() {
     assert_eq!(log.borrow().len(), 18);
 }
 
+const H24: Hours = Hours::TwentyFour;
+const H12: Hours = Hours::Twelve;
+
 #[test]
-fn hhmm_formats_and_wraps() {
-    assert_eq!(hhmm(0, 0), "00:00");
-    assert_eq!(hhmm(3600 * 13 + 300, 0), "13:05");
-    assert_eq!(hhmm(3600 * 13 + 300, -3600), "12:05");
-    assert_eq!(hhmm(1800, -3600), "23:30");
-    assert_eq!(hhmm(86_399, 0), "23:59");
-    assert_eq!(hhmm(86_399, 3600), "00:59");
+fn the_24_hour_time_formats_and_wraps() {
+    assert_eq!(time_of_day(0, 0, H24), "00:00");
+    assert_eq!(time_of_day(3600 * 13 + 300, 0, H24), "13:05");
+    assert_eq!(time_of_day(3600 * 13 + 300, -3600, H24), "12:05");
+    assert_eq!(time_of_day(1800, -3600, H24), "23:30");
+    assert_eq!(time_of_day(86_399, 0, H24), "23:59");
+    assert_eq!(time_of_day(86_399, 3600, H24), "00:59");
+}
+
+#[test]
+fn the_12_hour_time_has_no_leading_zero_and_names_the_half_day() {
+    assert_eq!(time_of_day(0, 0, H12), "12:00 AM");
+    assert_eq!(time_of_day(60, 0, H12), "12:01 AM");
+    assert_eq!(time_of_day(3600 + 300, 0, H12), "1:05 AM");
+    assert_eq!(time_of_day(3600 * 11 + 3540, 0, H12), "11:59 AM");
+    assert_eq!(time_of_day(3600 * 12, 0, H12), "12:00 PM");
+    assert_eq!(time_of_day(3600 * 13 + 300, 0, H12), "1:05 PM");
+    assert_eq!(time_of_day(86_399, 0, H12), "11:59 PM");
+    assert_eq!(time_of_day(3600 * 13 + 300, -3600, H12), "12:05 PM");
+    assert_eq!(time_of_day(1800, -3600, H12), "11:30 PM");
+    assert_eq!(time_of_day(86_399, 3600, H12), "12:59 AM");
+}
+
+#[test]
+fn the_hours_choice_is_written_and_read_as_a_word() {
+    assert_eq!(Hours::default(), H24);
+    for hours in [H24, H12] {
+        assert_eq!(Hours::from_text(hours.text()), Some(hours));
+    }
+    assert_eq!(Hours::from_text("24h"), Some(H24));
+    assert_eq!(Hours::from_text("12h"), Some(H12));
+    assert_eq!(Hours::from_text("24"), None);
+    assert_eq!(Hours::from_text(""), None);
 }
 
 #[test]
 fn the_largest_timestamp_does_not_overflow_in_any_zone() {
     for offset in [i32::MIN, -43_200, 0, 3600, 50_400, i32::MAX] {
-        assert_eq!(hhmm(u64::MAX, offset).len(), 5);
+        assert_eq!(time_of_day(u64::MAX, offset, H24).len(), 5);
+        assert!((7..=8).contains(&time_of_day(u64::MAX, offset, H12).len()));
         assert_eq!(weekday(u64::MAX, offset).len(), 3);
-        assert!(same_local_day(u64::MAX, u64::MAX - 1, offset));
+        assert!(same_local_day((u64::MAX, offset), (u64::MAX - 1, offset)));
     }
 }
 
@@ -278,10 +308,13 @@ fn weekday_cycles_and_follows_offset() {
 
 #[test]
 fn same_local_day_at_midnight() {
-    assert!(same_local_day(0, 86_399, 0));
-    assert!(!same_local_day(86_399, 86_400, 0));
-    assert!(same_local_day(86_399, 86_400, -1));
-    assert!(same_local_day(86_398, 86_399, -1));
+    assert!(same_local_day((0, 0), (86_399, 0)));
+    assert!(!same_local_day((86_399, 0), (86_400, 0)));
+    assert!(same_local_day((86_399, -1), (86_400, -1)));
+    assert!(same_local_day((86_398, -1), (86_399, -1)));
+    // Each instant counts in the offset of its own.
+    assert!(!same_local_day((82_800, 0), (86_400, 3600)));
+    assert!(same_local_day((82_800, 3600), (86_400, 0)));
 }
 
 #[test]

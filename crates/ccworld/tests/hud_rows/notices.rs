@@ -1,7 +1,9 @@
 //! R38: the notices beside the top bar.
 
 use ccworld::app::run::NO_HOOKS;
+use ccworld::ui::countdown::Counting;
 use ccworld::ui::hud::MIN_NOTICE_COLS;
+use ccworld::ui::text::{LocalTime, top_bar_counting};
 
 use super::*;
 
@@ -49,19 +51,24 @@ fn row_of(v: &FleetView, cols: u16, rows: u16, notices: &[String]) -> String {
         rename: None,
         notices,
         now_ms: NOW_MS,
-        offset_at: &utc,
+        local: LocalTime::utc(),
     };
     draw_hud(&mut grid, &hud);
     row_text(&grid, 0)
 }
 
 /// R38: beside the widest usage bar the no-hooks notice is shown whole, never cut, at 136
-/// columns and at 272.
+/// columns and at 272. The 136-column row has no room for the seven-day window's countdown beside
+/// the notice and keeps the five-hour window's; at 272 both stay.
 #[test]
 fn the_no_hooks_notice_is_whole_beside_the_widest_bar() {
     let v = widest_bar();
-    let bar = text(&top_bar(&v, NOW_MS, &utc));
-    for (cols, rows) in [(MIN_COLS, MIN_ROWS), (2 * MIN_COLS, 2 * MIN_ROWS)] {
+    let local = LocalTime::utc();
+    for ((cols, rows), counting) in [
+        ((MIN_COLS, MIN_ROWS), Counting::LADDER[1]),
+        ((2 * MIN_COLS, 2 * MIN_ROWS), Counting::LADDER[0]),
+    ] {
+        let bar = text(&top_bar_counting(&v, NOW_MS, local, counting));
         let row = row_of(&v, cols, rows, &[NO_HOOKS.to_string()]);
         assert!(row.starts_with(&format!(".{bar}")), "{row}");
         assert!(row.ends_with(&format!("{NO_HOOKS}.")), "{row}");
@@ -89,7 +96,7 @@ fn a_notice_never_overwrites_the_bar() {
 #[test]
 fn a_notice_with_too_little_room_is_dropped_whole() {
     let v = widest_bar();
-    let bar = text(&top_bar(&v, NOW_MS, &utc));
+    let bar = text(&top_bar(&v, NOW_MS, LocalTime::utc()));
     // The bar starts at column 1 and the panel's border takes the last column (2 in all); the
     // notice keeps 3 blank columns from the bar, then needs MIN_NOTICE_COLS.
     let (padding, gap) = (2, 3);

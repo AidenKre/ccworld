@@ -8,6 +8,7 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 use super::*;
 use crate::world::canvas::Canvas;
 
+mod cells;
 mod control;
 mod encoder;
 mod split;

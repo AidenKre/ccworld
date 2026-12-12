@@ -9,6 +9,7 @@ use super::{Entry, Rgb, RgbFrame, raster};
 use crate::model::types::FleetView;
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 
 /// The big window in cells; the picture is held in a canvas of this size, so the small window
 /// shows as a smaller picture with black round it.
@@ -77,7 +78,6 @@ fn size_at(i: u64) -> (u16, u16) {
 /// The recorded frames: the fleet before the last ship's voyage, then after it.
 fn frames() -> Vec<RgbFrame> {
     let (before, after): (FleetView, FleetView) = (fleet(false), fleet(true));
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     (0..FRAMES)
         .map(|i| {
@@ -88,7 +88,7 @@ fn frames() -> Vec<RgbFrame> {
                 rename: None,
                 notices: &[],
                 now_ms: NOW_MS + t_ms,
-                offset_at: offset,
+                local: LocalTime::utc(),
                 t_ms,
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,

@@ -12,8 +12,10 @@
 
 mod backdrop;
 mod catch;
+mod clock;
 mod cold;
 mod compose;
+mod countdown;
 mod distress;
 mod docks;
 mod dory;
@@ -28,6 +30,7 @@ mod grid_walk;
 mod holds;
 mod hud;
 mod ice;
+mod ice_creep;
 mod ice_full;
 mod labels;
 mod layout;

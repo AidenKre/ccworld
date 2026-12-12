@@ -304,14 +304,13 @@ fn composed(c: &mut Composer, activity: Activity, t_ms: u64) -> Frame {
         ships: vec![s],
         ..FleetView::default()
     };
-    let offset = |_: u64| 0;
     let input = ComposeInput {
         view: &v,
         selected: None,
         rename: None,
         notices: &[],
         now_ms: 1_700_006_400_000,
-        offset_at: &offset,
+        local: crate::ui::text::LocalTime::utc(),
         t_ms,
         sea_ice: crate::prefs::SeaIce::Auto,
         ice_start: 0,

@@ -5,9 +5,11 @@
 //! Must not know: files, terminal bytes, colours, notice wording (it places the strings it is
 //! given) or where the picture ends.
 
+mod bar;
+
 use super::labels::TextGrid;
 use super::rename::RenameState;
-use super::text::{OffsetAt, SEP, Seg, Tone, cells, detail_lines, fit, top_bar, truncate};
+use super::text::{LocalTime, SEP, Seg, Tone, cells, detail_lines, fit, truncate};
 use crate::model::types::{FleetView, Session};
 use crate::text::{clean, width};
 
@@ -23,8 +25,8 @@ pub struct Hud<'a> {
     pub notices: &'a [String],
     /// The clock, in milliseconds.
     pub now_ms: u64,
-    /// UTC offset in force at an instant.
-    pub offset_at: OffsetAt<'a>,
+    /// The local time zone.
+    pub local: LocalTime<'a>,
 }
 
 /// The keys, shown centred on the panel's bottom border.
@@ -70,7 +72,7 @@ pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
     let top = rows - 3;
     let lines = hud
         .selected
-        .map(|s| detail_lines(s, hud.view, hud.now_ms, hud.offset_at));
+        .map(|s| detail_lines(s, hud.view, hud.now_ms, hud.local));
     let name = hud
         .selected
         .map_or_else(|| "ccworld".to_string(), |s| name_of(&s.name));
@@ -131,21 +133,19 @@ pub fn draw_answer(grid: &mut TextGrid, lines: &[String]) {
 /// Row 0: the bar from column 1, the notices flush right.
 fn draw_top(grid: &mut TextGrid, hud: &Hud) {
     let w = grid.cols();
-    let bar = fit(
-        &top_bar(hud.view, hud.now_ms, hud.offset_at),
-        usize::from(w) - 2,
-    );
-    let end = grid.put(1, 0, &bar);
     let notices: Vec<String> = hud
         .notices
         .iter()
         .map(|n| clean(n))
         .filter(|n| !n.is_empty())
         .collect();
+    let notice = notices.join(SEP);
+    let bar = fit(&bar::bar_for(hud, w, &notice), usize::from(w) - 2);
+    let end = grid.put(1, 0, &bar);
     if notices.is_empty() {
         return;
     }
-    if let Some((start, text)) = place_notice(end, w - 1, &notices.join(SEP)) {
+    if let Some((start, text)) = place_notice(end, w - 1, &notice) {
         grid.put(start, 0, &[(text, Tone::Alert)]);
     }
 }

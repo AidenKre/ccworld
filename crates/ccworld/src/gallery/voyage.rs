@@ -4,6 +4,7 @@
 //!
 //! Must not know: how a route is found or how long a voyage takes.
 
+use crate::ui::text::LocalTime;
 use std::path::PathBuf;
 
 use ccworld_term::Frame;
@@ -164,7 +165,7 @@ fn compose_story(
             rename: None,
             notices: &[],
             now_ms: NOW_MS + t_ms - WARM_MS,
-            offset_at: &|_| 0,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,

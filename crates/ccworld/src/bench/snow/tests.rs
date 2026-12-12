@@ -124,3 +124,43 @@ fn light_and_medium_snow_in_the_busy_harbour_keep_changed_cells_within_the_snow_
         );
     }
 }
+
+#[test]
+fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_no_more_than_a_tick()
+ {
+    use crate::ui::compose::Composer;
+    for snow in [Snow::Medium, Snow::ExtraHeavy] {
+        for sea in [Sea::Open, Sea::Frozen] {
+            let scenario = Scenario {
+                cols: 136,
+                rows: 40,
+                fleet: Fleet::Basic,
+                sea,
+                schedule: Schedule::Fps10,
+                snow,
+            };
+            let got = crate::bench::measure_at(6, scenario);
+            // The first frame between ticks: the whole compose before it is the same as the
+            // app's, so the two must agree to the byte.
+            let mut whole = Composer::new().creeping();
+            whole.set_snow(snow);
+            let mut prev: Option<ccworld_term::Frame> = None;
+            let mut want = Vec::new();
+            crate::bench::each_input(2, scenario, |_, input| {
+                let mut out = Vec::new();
+                let frame = whole.compose(input, 136, 40);
+                let cells =
+                    ccworld_term::diff::diff(prev.as_ref(), &frame, crate::bench::CAPS, &mut out);
+                want.push((cells as u64, out.len() as u64));
+                prev = Some(frame);
+            });
+            assert_eq!((got[1].1, got[1].2), want[1], "{snow:?} {sea:?}");
+            for pair in got.chunks(2).skip(1) {
+                assert!(
+                    pair[1].1 > 0 && pair[1].2 <= pair[0].2,
+                    "{snow:?} {sea:?}: {pair:?}"
+                );
+            }
+        }
+    }
+}

@@ -82,6 +82,11 @@ pub struct App {
     pub(crate) anim_ms: u64,
     /// The wall-clock reading `anim_ms` was last advanced to; none before the first tick.
     pub(crate) anim_at_ms: Option<u64>,
+    /// The last frame shown, as what a snow frame draws into; kept only while the snow is one
+    /// that has such frames and no box (settings screen, token table) is in the frame.
+    pub(crate) shown: Option<ccworld_term::Frame>,
+    /// The moment of the snow in the last frame drawn, on the animation clock; it never goes back.
+    pub(crate) snow_ms: u64,
     /// Set once the person asked to quit.
     pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
@@ -162,7 +167,7 @@ impl App {
             fleet: parts.fleet,
             names: parts.names,
             notifier: parts.notifier,
-            composer: Composer::new(),
+            composer: Composer::new().creeping(),
             selection: Selection::default(),
             rename: None,
             offsets: Offsets::new(),
@@ -170,6 +175,8 @@ impl App {
             started_ms: parts.started_ms,
             anim_ms: 0,
             anim_at_ms: None,
+            shown: None,
+            snow_ms: 0,
             quit: false,
             flash: None,
             pending_switch: BTreeMap::new(),
@@ -357,8 +364,8 @@ impl App {
     }
 
     /// A key while the settings screen is open. A change is applied at once and saved. A save
-    /// that fails is reported; sea ice and notifications stay as chosen until the file is next
-    /// read, and the keeper's fields show what the file says.
+    /// that fails is reported; sea ice, notifications and the clock stay as chosen until the file
+    /// is next read, and the keeper's fields show what the file says.
     fn handle_settings(&mut self, key: Key, now_ms: u64) {
         let Some(screen) = self.settings.as_mut() else {
             return;

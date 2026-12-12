@@ -7,6 +7,7 @@ use crate::bench::full::full_fleet;
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 
 /// Window size in cells: the smallest window the harbour fills.
 const COLS: u16 = 136;
@@ -105,7 +106,6 @@ pub(crate) fn entries() -> Vec<Entry> {
 /// The fleet of a story, in a window `size` cells big.
 fn frames_at(size: (u16, u16)) -> Vec<RgbFrame> {
     let (before, after) = (fleet(false), fleet(true));
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut shot = |i: u64| {
         let t_ms = i * FRAME_MS;
@@ -115,7 +115,7 @@ fn frames_at(size: (u16, u16)) -> Vec<RgbFrame> {
             rename: None,
             notices: &[],
             now_ms: NOW_MS + t_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,
@@ -198,9 +198,9 @@ mod tests {
         assert_eq!(
             got,
             [
-                838_120_159_164_868_336,
-                889_348_857_984_065_611,
-                869_058_500_290_320_453
+                17_170_173_901_624_818_651,
+                3_209_071_324_319_747_476,
+                4_456_415_262_863_676_362
             ]
         );
     }

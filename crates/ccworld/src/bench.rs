@@ -6,12 +6,13 @@
 //!
 //! Must not know: terminal bytes beyond their count.
 
+use crate::ui::text::LocalTime;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use ccworld_term::diff::diff;
+use ccworld_term::diff::{diff, diff_cells};
 use ccworld_term::{Caps, Frame};
 
 use crate::bench::figure::{Figure, Plan, Unit};
@@ -232,7 +233,6 @@ fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
 fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &ComposeInput)) {
     let (before, after) = (scenario.view(false), scenario.view(true));
     let schedule = scenario.schedule;
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let per_period = schedule.frames_per_period();
     for i in 0..ticks * per_period {
         let (t_ms, now_ms) = schedule.instant(i);
@@ -243,7 +243,7 @@ fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &Compos
             rename: None,
             notices: &[],
             now_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             // The ice of the share used, as when the costs in CONSTRAINTS.md were measured.
@@ -258,16 +258,32 @@ const CAPS: Caps = Caps { text_scale: true };
 
 /// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame.
 fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
-    let mut composer = Composer::new();
+    // As the app's composer is: the ice of the start-up frames grows in.
+    let mut composer = Composer::new().creeping();
     composer.set_snow(scenario.snow);
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();
-    each_input(ticks, scenario, |_, input| {
+    let per_period = scenario.schedule.frames_per_period();
+    each_input(ticks, scenario, |i, input| {
         out.clear();
+        // The app draws the frame between ticks as a snow frame when the snow has one.
+        let mut copy = prev
+            .clone()
+            .filter(|_| i % per_period != 0 && scenario.snow.is_fast());
         let start = Instant::now();
-        let frame = composer.compose(input, scenario.cols, scenario.rows);
-        let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
+        let fast = copy.as_mut().and_then(|f| {
+            let cells = composer.snow_frame(input.t_ms, f)?;
+            diff_cells(prev.as_ref()?, f, &cells, CAPS, &mut out)
+        });
+        let (frame, cells) = if let (Some(cells), Some(frame)) = (fast, copy) {
+            (frame, cells)
+        } else {
+            out.clear();
+            let frame = composer.compose(input, scenario.cols, scenario.rows);
+            let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
+            (frame, cells)
+        };
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));
         prev = Some(frame);

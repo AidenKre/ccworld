@@ -7,6 +7,7 @@ mod keeper;
 
 use ccworld_term::{Cell, Frame, Key, MAX_SCALE, Rgb, Style};
 
+use crate::clock::Hours;
 #[cfg(doc)]
 use crate::prefs::ICE_START_MAX;
 use crate::prefs::{Prefs, SeaIce};
@@ -38,7 +39,7 @@ struct Row {
 }
 
 /// How many rows there are.
-const ROW_COUNT: u16 = 4;
+const ROW_COUNT: u16 = 5;
 
 /// How far one key moves where the sea ice starts, in percent.
 const ICE_START_STEP: u8 = 5;
@@ -91,6 +92,19 @@ const ROWS: [Row; ROW_COUNT as usize] = [
         label: "notifications",
         value: |p| on_off(p.notifications),
         change: |p, _| p.notifications = !p.notifications,
+    },
+    Row {
+        label: "clock",
+        value: |p| match p.hours {
+            Hours::TwentyFour => "24-hour (13:05)".to_string(),
+            Hours::Twelve => "12-hour (1:05 PM)".to_string(),
+        },
+        change: |p, _| {
+            p.hours = match p.hours {
+                Hours::TwentyFour => Hours::Twelve,
+                Hours::Twelve => Hours::TwentyFour,
+            };
+        },
     },
     Row {
         label: "keeper safety",

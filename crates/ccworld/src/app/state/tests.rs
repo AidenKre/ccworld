@@ -1,3 +1,4 @@
+use crate::ui::text::LocalTime;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -87,7 +88,7 @@ fn app(names: &Path) -> App {
             rename: None,
             notices: &[],
             now_ms: NOW,
-            offset_at: &|_| 0,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,

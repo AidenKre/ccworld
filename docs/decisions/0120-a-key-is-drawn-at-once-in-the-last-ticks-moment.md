@@ -1,7 +1,7 @@
 # 0120. A key is drawn at once, in the last tick's moment, at most every 50 ms, more in a big window
 
 Date: 2026-12-11
-Status: accepted
+Status: accepted; superseded in part by 0123 (the snow moves between ticks, and a key's frame keeps it at the moment last shown)
 
 ## Context
 A key press caused no frame: its effect appeared at the next tick, up to 200 ms later and

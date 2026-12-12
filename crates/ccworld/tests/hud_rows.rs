@@ -10,6 +10,7 @@ use ccworld::model::types::{
 };
 use ccworld::ui::hud::{Hud, draw_hud};
 use ccworld::ui::labels::{COVERED, MIN_COLS, MIN_ROWS, TextGrid};
+use ccworld::ui::text::LocalTime;
 use ccworld::ui::text::{Seg, Tone, ship_label, top_bar};
 
 /// R34: the label under each ship.
@@ -48,10 +49,6 @@ const NOW_S: u64 = DAY0 + 10 * 3600;
 const NOW_MS: u64 = NOW_S * 1000;
 const AT_1305: u64 = DAY0 + 13 * 3600 + 300;
 
-fn utc(_: u64) -> i32 {
-    0
-}
-
 fn session(name: &str, activity: Activity) -> Session {
     Session {
         id: format!("id-{name}"),
@@ -85,7 +82,7 @@ fn text(segs: &[Seg]) -> String {
 }
 
 fn label(s: &Session) -> String {
-    text(&ship_label(s, NOW_MS))
+    text(&ship_label(s, NOW_MS, LocalTime::utc()))
 }
 
 fn win(used_pct: u32, resets_at_s: u64) -> UsageWindow {
@@ -112,7 +109,7 @@ fn draw(view: &FleetView, selected: Option<&Session>, notices: &[String]) -> Tex
         rename: None,
         notices,
         now_ms: NOW_MS,
-        offset_at: &utc,
+        local: LocalTime::utc(),
     };
     draw_hud(&mut grid, &hud);
     grid

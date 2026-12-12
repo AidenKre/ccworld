@@ -1,19 +1,22 @@
 //! Drawing the frame, and the frame a key draws ahead of its tick: when one is owed and what
 //! it shows. An early frame is the last tick's moment again with the key's change in it, so the
-//! animation, the sailing, the sea and the snow move on ticks alone (docs/decisions/0120).
+//! animation, the sailing and the sea move on ticks alone (docs/decisions/0120). The snow does
+//! not go back: it keeps the moment last shown, which a snow frame may have moved on from the
+//! tick's (docs/decisions/0123).
 //!
 //! Must not know: file formats, escape bytes.
 
 use std::cell::RefCell;
 use std::io;
 
-use ccworld_term::{Input, Terminal};
+use ccworld_term::{Frame, Input, Terminal};
 
 use super::{NO_HOOKS, TICK_MS, no_five_hour_hint, trace};
 use crate::app::state::App;
 use crate::model::types::FleetView;
 use crate::ui::compose::{ComposeInput, Fit, fit};
 use crate::ui::settings::ScreenInfo;
+use crate::ui::text::LocalTime;
 
 /// Fewest milliseconds between two frames drawn for keys, which is as often as the fastest
 /// macOS key repeat (30 ms) can be drawn at 272 x 80 within the CPU budget.
@@ -120,6 +123,8 @@ impl App {
             .collect();
         timer.end(trace::Phase::Notify);
         let secs = now_ms / 1000;
+        // Cached, so a frame never runs `date` for it; `at` does for a reset it has not seen.
+        let now_offset_s = self.offsets.current(secs, &*self.date);
         let offsets = RefCell::new(std::mem::take(&mut self.offsets));
         let date = &*self.date;
         let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
@@ -129,7 +134,7 @@ impl App {
             rename: self.rename.as_ref(),
             notices: &words,
             now_ms,
-            offset_at: &offset_at,
+            local: LocalTime::new(&offset_at, now_offset_s, self.prefs.hours),
             t_ms,
             sea_ice: self.prefs.sea_ice,
             ice_start: self.prefs.ice_start,
@@ -137,9 +142,26 @@ impl App {
         let (cols, rows) = term.size();
         self.composer
             .select_lighthouse(self.selection.on_lighthouse());
-        let mut frame = self.composer.compose(&input, cols, rows);
+        // The snow keeps the moment of the last frame when a key draws between ticks.
+        let snow_ms = self.snow_ms.max(t_ms);
+        let mut frame = self.composer.compose_snowed(&input, snow_ms, cols, rows);
+        self.snow_ms = snow_ms;
         // R30: below the minimum window only the size message is shown, so no box over it.
         let room = fit(cols, rows) != Fit::TooSmall;
+        self.draw_boxes(view, &mut frame, room);
+        let boxed = room && (self.settings.is_some() || self.usage_open());
+        self.offsets = offsets.into_inner();
+        timer.end(trace::Phase::Compose);
+        let shown = term.present(&frame);
+        timer.end(trace::Phase::Present);
+        // Only a snow frame reads it back, and it patches a frame without a box: for any other
+        // snow it would be a second copy of what the terminal adapter already holds.
+        self.shown = (self.composer.snow().is_fast() && !boxed).then_some(frame);
+        shown
+    }
+
+    /// Draws the settings screen and the token table over `frame` when `room` is left for them.
+    pub(super) fn draw_boxes(&mut self, view: &FleetView, frame: &mut Frame, room: bool) {
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
@@ -149,15 +171,10 @@ impl App {
                 problem: self.prefs_file.problem(),
                 hints: &hints,
             };
-            screen.draw(&mut frame, &info);
+            screen.draw(frame, &info);
         }
         if room {
-            self.draw_usage(&mut frame);
+            self.draw_usage(frame);
         }
-        self.offsets = offsets.into_inner();
-        timer.end(trace::Phase::Compose);
-        let shown = term.present(&frame);
-        timer.end(trace::Phase::Present);
-        shown
     }
 }
