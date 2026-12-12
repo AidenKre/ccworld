@@ -31,12 +31,12 @@ run's file name and build, in text and as the `run_builds` array in JSON.
   CONSTRAINTS.md reserves for the owner. The standard library is enough.
 
 ## Consequences
-Runs can be compared by build, and an old run is still readable: its build shows as
-`unknown`, never as an error. The field name and the `unknown` value are now part of the run
-file format; a later writer must keep them or write a new record. The dirty mark is as of the build script's last run. The script reruns when `.git/HEAD`,
-the index, the ref store (`refs` and `packed-refs`), or anything under `crates/` or the
-workspace `Cargo.toml` changes. An edit anywhere else in the repository (docs, scripts, CI
-files) reruns nothing, so the mark stays stale until a watched path changes: a binary built
-from a tree whose only edits are there reads as clean. A tarball or a copy without `.git`
-always reads `unknown`, which is the reason to revisit this if release binaries need a
-commit name.
+Runs can be compared by build, and an old run is still readable: its build shows as `unknown`,
+never as an error. The field name and the `unknown` value are now part of the run file format;
+a later writer must keep them or write a new record. The dirty mark is as of the build script's
+last run. The script reruns when this checkout's HEAD, the index, the ref store (`refs` and
+`packed-refs`), or anything under `crates/` or the workspace `Cargo.toml` changes. An edit
+anywhere else in the repository (docs, scripts, CI files) reruns nothing, so the mark stays
+stale until a watched path changes: a binary built from a tree whose only edits are there reads
+as clean. A tarball or a copy without `.git` always reads `unknown`, which is the reason to
+revisit this if release binaries need a commit name.
