@@ -2,6 +2,8 @@
 
 use super::fleet::{START, file, fleet, quota, snap};
 use super::*;
+use ccworld::clock::Hours;
+use ccworld::ui::text::LocalTime;
 
 /// R36: the reset is named by day when it falls on another local day, judged in the local
 /// offset: 02:00 UTC Thursday is still Wednesday evening at UTC-5, and a 06:00 UTC reset then
@@ -16,14 +18,22 @@ fn a_reset_past_local_midnight_names_its_day_in_a_negative_offset() {
         five_hour: Some(win(61, reset)),
         seven_day: None,
     });
-    let bar = text(&top_bar(&v, now_ms, &minus5));
+    let bar = text(&top_bar(
+        &v,
+        now_ms,
+        LocalTime::new(&minus5, -5 * 3600, Hours::TwentyFour),
+    ));
     assert!(bar.starts_with("5h 61% · resets Thu 01:00"), "{bar}");
     let same_evening = DAY0 + 86_400 + 4 * 3600;
     v.usage = Some(Usage {
         five_hour: Some(win(61, same_evening)),
         seven_day: None,
     });
-    let bar = text(&top_bar(&v, now_ms, &minus5));
+    let bar = text(&top_bar(
+        &v,
+        now_ms,
+        LocalTime::new(&minus5, -5 * 3600, Hours::TwentyFour),
+    ));
     assert!(bar.starts_with("5h 61% · resets 23:00"), "{bar}");
 }
 
@@ -35,7 +45,11 @@ fn a_reset_before_the_epoch_in_local_time_does_not_break() {
         five_hour: Some(win(0, 0)),
         seven_day: Some(win(100, u64::MAX)),
     });
-    let bar = text(&top_bar(&v, NOW_MS, &|_| -3600));
+    let bar = text(&top_bar(
+        &v,
+        NOW_MS,
+        LocalTime::new(&|_| -3600, -3600, Hours::TwentyFour),
+    ));
     assert!(
         bar.starts_with("5h 0% · resets Wed 23:00 · 7d 100% · resets "),
         "{bar}"
@@ -77,7 +91,7 @@ fn the_top_bar_counts_only_the_attention_queue() {
         five_hour: Some(win(100, AT_1305)),
         seven_day: Some(win(23, DAY0 + 2 * 86_400 + 9 * 3600)),
     });
-    let bar = top_bar(&v, NOW_MS, &utc);
+    let bar = top_bar(&v, NOW_MS, LocalTime::utc());
     assert_eq!(
         bar[0],
         ("plan limit · resets 13:05".to_string(), Tone::Danger)
@@ -120,6 +134,42 @@ fn the_widest_realistic_top_bar_fits_whole() {
     assert!(!row.contains('…'), "{row}");
 }
 
+/// The 12-hour form is wider than the 24-hour one, so it gets its own width check: two windows
+/// (the 7-day reset on a weekday) and a realistic 20-session fleet still fit on the 136-column row.
+#[test]
+fn the_top_bar_with_two_windows_and_twenty_sessions_fits_in_twelve_hours() {
+    let mut ships: Vec<Session> = (0..20)
+        .map(|i| session(&format!("s{i}"), blocked(BlockReason::Question, 1)))
+        .collect();
+    for s in &mut ships {
+        s.tokens_per_min = 49_980;
+    }
+    let mut v = view_of(ships);
+    v.usage = Some(Usage {
+        five_hour: Some(win(100, AT_1305)),
+        seven_day: Some(win(100, DAY0 + 2 * 86_400 + 9 * 3600)),
+    });
+    let local = LocalTime::utc().with_hours(Hours::Twelve);
+    let bar = text(&top_bar(&v, NOW_MS, local));
+    assert!(
+        bar.contains("1:05 PM") && bar.contains("Fri 9:00 AM"),
+        "{bar}"
+    );
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let hud = Hud {
+        view: &v,
+        selected: None,
+        rename: None,
+        notices: &[],
+        now_ms: NOW_MS,
+        local,
+    };
+    draw_hud(&mut grid, &hud);
+    let row = row_text(&grid, 0);
+    assert!(row.contains(&bar), "{row}");
+    assert!(!row.contains('…'), "{row}");
+}
+
 /// R36: the plan limit shows until the reset instant and is gone at it, to the millisecond.
 #[test]
 fn the_plan_limit_ends_exactly_at_its_reset() {
@@ -132,10 +182,10 @@ fn the_plan_limit_ends_exactly_at_its_reset() {
     let before = reset_s * 1000 - 1;
     f.update(&snap(before, &files, vec![]));
     let v = f.view(before);
-    assert!(text(&top_bar(&v, before, &utc)).starts_with("plan limit · resets "));
+    assert!(text(&top_bar(&v, before, LocalTime::utc())).starts_with("plan limit · resets "));
     let at = reset_s * 1000;
     f.update(&snap(at, &files, vec![]));
     let v = f.view(at);
     assert_eq!(v.plan_limit, None);
-    assert!(!text(&top_bar(&v, at, &utc)).contains("plan limit"));
+    assert!(!text(&top_bar(&v, at, LocalTime::utc())).contains("plan limit"));
 }

@@ -456,3 +456,24 @@ fn a_refresh_marks_the_keeper_it_is_given_and_no_other() {
     refresh(&h.paths, h.uid, &dir, Some("k"), NOW, &utc()).unwrap();
     assert!(history().sessions["k"].label.keeper);
 }
+
+#[test]
+fn the_time_written_follows_ccworlds_clock_setting() {
+    let h = home("usage-clock");
+    h.keeper();
+    let file = h.paths.prefs_file();
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    // NOW is 03:05 UTC on a Friday.
+    let said = h.refresh().unwrap();
+    assert!(said.contains("Written Fri 03:05 local time."), "{said}");
+    for (body, wanted) in [
+        (r#"{"clock":"12h"}"#, "Written Fri 3:05 AM local time."),
+        (r#"{"clock":"24h"}"#, "Written Fri 03:05 local time."),
+        (r#"{"clock":"noon"}"#, "Written Fri 03:05 local time."),
+    ] {
+        fs::write(&file, body).unwrap();
+        fs::remove_file(h.keeper().join(summary::FILE)).unwrap();
+        let said = h.refresh().unwrap();
+        assert!(said.contains(wanted), "{body}: {said}");
+    }
+}

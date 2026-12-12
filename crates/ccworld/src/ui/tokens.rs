@@ -11,6 +11,7 @@ pub mod num;
 use ccworld_term::Key;
 
 use self::cols::sort_key;
+use crate::clock::Hours;
 use crate::tokens::ingest::Progress;
 use crate::tokens::range::{Period, Range, Row, Table};
 
@@ -73,6 +74,8 @@ pub struct TokensView<'a> {
     pub since: Option<&'a str>,
     /// The periods of the session whose detail is open, newest first; empty when none is.
     pub periods: &'a [Period],
+    /// How the hour of a period's time is written.
+    pub hours: Hours,
 }
 
 /// One session's periods, shown in place of the table.

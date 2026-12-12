@@ -6,6 +6,7 @@
 //!
 //! Must not know: terminal bytes beyond their count.
 
+use crate::ui::text::LocalTime;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -232,7 +233,6 @@ fn measure_profile(frames: u32, profile: Profile) -> Vec<Sample> {
 fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &ComposeInput)) {
     let (before, after) = (scenario.view(false), scenario.view(true));
     let schedule = scenario.schedule;
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let per_period = schedule.frames_per_period();
     for i in 0..ticks * per_period {
         let (t_ms, now_ms) = schedule.instant(i);
@@ -243,7 +243,7 @@ fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &Compos
             rename: None,
             notices: &[],
             now_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             // The ice of the share used, as when the costs in CONSTRAINTS.md were measured.

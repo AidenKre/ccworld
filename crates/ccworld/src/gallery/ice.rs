@@ -2,6 +2,7 @@
 //!
 //! Must not know: what the share measures, or how the ice is painted beyond `Scene`'s calls.
 
+use crate::ui::text::LocalTime;
 use std::path::PathBuf;
 
 use ccworld_term::Frame;
@@ -193,7 +194,7 @@ fn setting_story(mut each: impl FnMut(&ComposeInput, &Frame)) {
             rename: None,
             notices: &[],
             now_ms: NOW_MS + t,
-            offset_at: &|_| 0,
+            local: LocalTime::utc(),
             t_ms: t,
             sea_ice,
             ice_start: 0,

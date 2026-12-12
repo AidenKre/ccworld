@@ -9,6 +9,7 @@ use super::{Entry, RgbFrame, raster};
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 
 /// The window sizes in cells, in the order the entry shows them.
 const SIZES: [(u16, u16); 4] = [(136, 40), (204, 60), (272, 80), (136, 40)];
@@ -62,7 +63,6 @@ fn working_fleet() -> FleetView {
 /// Warm frames at the smallest size, then `HOLD` frames at each of `SIZES`.
 fn frames() -> Vec<RgbFrame> {
     let view = working_fleet();
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut composer = Composer::new();
     let mut shot = |i: u64, (cols, rows): (u16, u16)| {
         let t_ms = i * FRAME_MS;
@@ -72,7 +72,7 @@ fn frames() -> Vec<RgbFrame> {
             rename: None,
             notices: &[],
             now_ms: NOW_MS + t_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,

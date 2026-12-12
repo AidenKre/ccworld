@@ -1,6 +1,7 @@
 //! Tests for opening the keeper: `L` selects the lighthouse and Enter there starts one attempt,
 //! over a fake that records what it was asked and never opens anything.
 
+use crate::ui::text::LocalTime;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -230,7 +231,7 @@ fn frame_at(app: &mut App, t_ms: u64) -> Frame {
         rename: None,
         notices: &[],
         now_ms: NOW,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
         t_ms,
         sea_ice: SeaIce::Auto,
         ice_start: 0,

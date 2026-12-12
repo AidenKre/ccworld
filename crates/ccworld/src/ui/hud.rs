@@ -7,7 +7,7 @@
 
 use super::labels::TextGrid;
 use super::rename::RenameState;
-use super::text::{OffsetAt, SEP, Seg, Tone, detail_lines, top_bar, truncate};
+use super::text::{LocalTime, SEP, Seg, Tone, detail_lines, top_bar, truncate};
 use crate::model::types::{FleetView, Session};
 use crate::text::{clean, width};
 
@@ -23,8 +23,8 @@ pub struct Hud<'a> {
     pub notices: &'a [String],
     /// The clock, in milliseconds.
     pub now_ms: u64,
-    /// UTC offset in force at an instant.
-    pub offset_at: OffsetAt<'a>,
+    /// The local time zone.
+    pub local: LocalTime<'a>,
 }
 
 /// The keys, shown centred on the panel's bottom border.
@@ -94,7 +94,7 @@ pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
     let top = rows - 3;
     let lines = hud
         .selected
-        .map(|s| detail_lines(s, hud.view, hud.now_ms, hud.offset_at));
+        .map(|s| detail_lines(s, hud.view, hud.now_ms, hud.local));
     let name = hud
         .selected
         .map_or_else(|| "ccworld".to_string(), |s| name_of(&s.name));
@@ -156,7 +156,7 @@ pub fn draw_answer(grid: &mut TextGrid, lines: &[String]) {
 fn draw_top(grid: &mut TextGrid, hud: &Hud) {
     let w = grid.cols();
     let bar = fit(
-        &top_bar(hud.view, hud.now_ms, hud.offset_at),
+        &top_bar(hud.view, hud.now_ms, hud.local),
         usize::from(w) - 2,
     );
     let end = grid.put(1, 0, &bar);

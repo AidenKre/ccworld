@@ -3,10 +3,6 @@
 use super::*;
 use std::path::PathBuf;
 
-fn utc(_: u64) -> i32 {
-    0
-}
-
 fn working(rate: u32) -> Session {
     Session {
         id: "a".into(),
@@ -41,7 +37,7 @@ fn a_rate_is_written_short() {
         (14_900, " 14k/min"),
         (999_999, " 999k/min"),
     ] {
-        let label = ship_label(&working(rate), 0, &utc);
+        let label = ship_label(&working(rate), 0, LocalTime::utc());
         assert_eq!(label[1], (said.to_string(), Tone::Text), "{rate}");
     }
 }

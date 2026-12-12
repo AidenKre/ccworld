@@ -260,6 +260,7 @@ impl App {
                 progress,
                 since: open.since.as_deref(),
                 periods: &open.periods,
+                hours: self.prefs.hours,
             };
             open.screen.draw(frame, &view);
         }

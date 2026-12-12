@@ -1,5 +1,6 @@
 //! Tests of the snow in the composed frame: it lies under the text.
 
+use crate::ui::text::LocalTime;
 use ccworld_term::{Cell, Frame};
 
 use super::{ComposeInput, Composer};
@@ -23,7 +24,7 @@ fn frames(snow: Option<Snow>) -> Vec<Frame> {
                 rename: None,
                 notices: &[],
                 now_ms: 1_700_000_000_000 + t_ms,
-                offset_at: &|_| 0,
+                local: LocalTime::utc(),
                 t_ms,
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,

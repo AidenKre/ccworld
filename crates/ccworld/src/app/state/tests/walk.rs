@@ -2,6 +2,7 @@
 //! composer and key handling.
 
 use super::*;
+use crate::ui::text::LocalTime;
 
 /// An app whose composer has drawn a working ship east of the island, done ones north and
 /// south of it, and working ships west and south-west, all arrived.
@@ -34,7 +35,7 @@ fn ring_app(names: &Path) -> App {
             rename: None,
             notices: &[],
             now_ms: NOW,
-            offset_at: &|_| 0,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::Auto,
             ice_start: 0,

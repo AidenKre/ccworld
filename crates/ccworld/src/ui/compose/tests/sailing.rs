@@ -86,7 +86,7 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
     );
     assert_ne!((mid.1, mid.2), (start.1, start.2));
     let (col, row) = label_cells(&v, &placed, &drawn, 1, None)[0];
-    let label = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
+    let label = plain(&ship_label(&v.ships[0], NOW_MS, LocalTime::utc()));
     let got: String = text(&f, row).chars().skip(usize::from(col)).collect();
     assert!(got.starts_with(&label), "{got:?} at {col},{row}");
     assert!(shows_scene_after(
