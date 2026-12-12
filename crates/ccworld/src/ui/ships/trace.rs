@@ -21,6 +21,7 @@ fn area_name(area: Area) -> &'static str {
         Area::Fishing => "fishing",
         Area::Anchorage => "anchorage",
         Area::Pier => "pier",
+        Area::Calm => "calm",
     }
 }
 

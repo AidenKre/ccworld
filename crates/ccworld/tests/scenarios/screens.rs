@@ -97,23 +97,23 @@ fn a_wide_non_ascii_rename_is_shown_and_kept_after_a_restart() {
     for _ in 0.."harbour".len() {
         w.press(Key::Backspace);
     }
-    for c in "港の船 café".chars() {
+    for c in "港の café".chars() {
         w.press(Key::Char(c));
     }
     w.advance(1_000);
-    w.sees(PANEL_ROW + 1, "港の船 café");
+    w.sees(PANEL_ROW + 1, "港の café");
     w.press(Key::Enter);
-    w.know(&[("港の船 café", State::Idle, true)]);
+    w.know(&[("港の café", State::Idle, true)]);
     w.advance(2_000);
-    w.sees(PANEL_ROW, "港の船 café");
-    w.shows("港の船 café");
-    assert_eq!(w.names_on_disk().get(SID), Some("港の船 café"));
+    w.sees(PANEL_ROW, "港の café");
+    w.shows("港の café");
+    assert_eq!(w.names_on_disk().get(SID), Some("港の café"));
 
     w.restart();
     w.tick_at(start());
     w.advance(3_000);
-    w.sees(PANEL_ROW, "港の船 café");
-    w.shows("港の船 café");
+    w.sees(PANEL_ROW, "港の café");
+    w.shows("港の café");
     assert!(
         (1..PANEL_ROW).all(|r| !w.row(r).contains("harbour")),
         "{}",

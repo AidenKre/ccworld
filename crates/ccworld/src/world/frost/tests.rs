@@ -293,6 +293,12 @@ fn the_collar_fades_in_with_the_freeze_and_is_absent_at_zero() {
             x1: 86,
             y1: 60,
         },
+        bare: Rect {
+            x0: 54,
+            y0: 20,
+            x1: 86,
+            y1: 60,
+        },
     };
     let mut c = Canvas::new(view.w, view.h);
     c.rect((0, 0), (view.w - 1, view.h - 1), SEA, 256);

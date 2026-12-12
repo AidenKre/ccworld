@@ -6,6 +6,7 @@ use crate::testutil::TempDir;
 use std::fmt::Write as _;
 use std::fs;
 
+mod hidden;
 mod select;
 
 /// The members of a sample line a test cares about; the rest is zero or absent.
@@ -22,6 +23,9 @@ pub(super) struct S {
     pub self_wall: u64,
     pub est: u64,
     pub log: Option<u64>,
+    /// Ticks that drew nothing; the member is left out when it is `None`, as in an old run.
+    pub hidden: Option<u64>,
+    pub footprint: Option<u64>,
 }
 
 impl S {
@@ -49,6 +53,12 @@ impl S {
         write!(text, r#","frames":{},"bytes":{},"frame_mean_us":{},"poll_mean_us":0,"notify_mean_us":0,"compose_mean_us":0,"present_mean_us":0,"ships":{},"working":{},"self_wall_us":{},"self_rss_est":{}"#,
             self.frames, self.bytes, self.fmean, self.ships, self.working, self.self_wall, self.est
         ).ok();
+        if let Some(ticks) = self.hidden {
+            write!(text, r#","hidden_ticks":{ticks}"#).ok();
+        }
+        if let Some(bytes) = self.footprint {
+            write!(text, r#","footprint":{bytes}"#).ok();
+        }
         if let Some(log) = self.log {
             write!(text, r#","log_busy_us":{log}"#).ok();
         }
@@ -281,10 +291,12 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
     let mut all = figures::Acc::default();
     let mut buckets: [figures::Acc; 4] = Default::default();
     let mut states: [figures::Acc; 2] = Default::default();
+    let mut visibility: [figures::Acc; 2] = Default::default();
     for sample in loaded.iter().flat_map(|r| &r.samples) {
         all.add(sample);
         buckets[bucket_of(sample.ships)].add(sample);
         states[usize::from(sample.working > 0)].add(sample);
+        visibility[usize::from(sample.hidden)].add(sample);
     }
     Report {
         runs: loaded.len() as u64,
@@ -292,6 +304,7 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         all: all.stats(),
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
+        visibility: visibility.map(|a| a.stats()),
         frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
         run_builds,
     }

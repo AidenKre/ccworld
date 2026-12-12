@@ -1,20 +1,24 @@
+mod docks;
+mod moor;
 mod spread;
 
-use super::{ANCHORAGE, Area, FISHING, Layout, PIER, ROWS, Slot};
+use super::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, ROWS, Slot};
 use crate::world::fixed::{Fx, fx, hypot};
 use crate::world::geo::{CX, CY, View, land};
 use crate::world::shore::{BREAKWATER, WHARVES};
 
 /// Every area with its slots, in number order.
-const AREAS: [(Area, &[Slot]); 3] = [
+const AREAS: [(Area, &[Slot]); 4] = [
     (Area::Fishing, &FISHING),
     (Area::Anchorage, &ANCHORAGE),
     (Area::Pier, &PIER),
+    (Area::Calm, &CALM),
 ];
 
 fn all_slots() -> Vec<(Area, Slot)> {
     let mut v = Vec::new();
     v.extend(PIER.iter().map(|&s| (Area::Pier, s)));
+    v.extend(CALM.iter().map(|&s| (Area::Calm, s)));
     v.extend(ANCHORAGE.iter().map(|&s| (Area::Anchorage, s)));
     v.extend(FISHING.iter().map(|&s| (Area::Fishing, s)));
     v
@@ -22,18 +26,6 @@ fn all_slots() -> Vec<(Area, Slot)> {
 
 fn dist_to_centre(s: &Slot) -> Fx {
     hypot(s.x - CX, s.y - CY)
-}
-
-/// Distance from a slot to the nearest of 65 points along the segment.
-fn dist_to_segment(s: &Slot, a: (Fx, Fx), b: (Fx, Fx)) -> Fx {
-    (0..=64)
-        .map(|i| {
-            let px = a.0 + (b.0 - a.0) * i / 64;
-            let py = a.1 + (b.1 - a.1) * i / 64;
-            hypot(s.x - px, s.y - py)
-        })
-        .min()
-        .unwrap_or(Fx::MAX)
 }
 
 #[test]
@@ -64,6 +56,7 @@ fn every_slot_is_on_screen_at_k1() {
 fn slots_of_one_area_keep_apart() {
     for (area, slots) in [
         (Area::Pier, &PIER[..]),
+        (Area::Calm, &CALM[..]),
         (Area::Anchorage, &ANCHORAGE[..]),
         (Area::Fishing, &FISHING[..]),
     ] {
@@ -81,17 +74,37 @@ fn slots_of_one_area_keep_apart() {
     }
 }
 
+/// The dock straight north or south of `s`: the stretch of a wharf, or of the breakwater's
+/// run along the south of the harbour, that spans its x, as that stretch's y.
+fn dock_across(s: &Slot, docks: &[(Fx, Fx, Fx)]) -> Vec<Fx> {
+    docks
+        .iter()
+        .filter(|&&(x0, x1, _)| (x0..=x1).contains(&s.x))
+        .map(|&(_, _, y)| y)
+        .collect()
+}
+
+/// The breakwater's run east along the south of the harbour, as (west x, east x, y).
+fn mole_run() -> (Fx, Fx, Fx) {
+    let east = BREAKWATER.last().copied().unwrap_or_default();
+    (BREAKWATER[1].0, east.0, east.1)
+}
+
 #[test]
-fn every_slot_is_in_its_own_part_of_the_sea() {
-    for s in &PIER {
-        let wharf = WHARVES
-            .iter()
-            .map(|&(x0, x1, y)| dist_to_segment(s, (x0, y), (x1, y)));
-        let mole = BREAKWATER
-            .windows(2)
-            .map(|w| dist_to_segment(s, w[0], w[1]));
-        let near = wharf.chain(mole).min().unwrap_or(Fx::MAX);
-        assert!(near <= fx(14), "berth {s:?} is {near} from the works");
+fn every_berth_lies_beside_its_own_dock_with_the_label_on_the_far_side() {
+    for (table, own) in [(&PIER[..], WHARVES.to_vec()), (&CALM[..], vec![mole_run()])] {
+        for s in table {
+            let ys = dock_across(s, &own);
+            assert_eq!(ys.len(), 1, "{s:?} lies beside one dock of its own");
+            // A berth on the near side lies just north of its dock; one on the far side lies a
+            // hull's height south of it.
+            let below = s.y - ys[0];
+            let near = s.label_above;
+            assert_eq!(near, below < 0, "{s:?}");
+            let gap = if near { -below } else { below };
+            let room = if near { 2..=8 } else { 30..=42 };
+            assert!(room.contains(&(gap / 256)), "{s:?} is {gap} from its dock");
+        }
     }
     for s in &ANCHORAGE {
         assert!(dist_to_centre(s) <= fx(140), "{s:?}");
@@ -107,6 +120,7 @@ fn every_slot_is_in_its_own_part_of_the_sea() {
 fn every_stopped_slot_lies_a_band_of_open_water_from_every_fishing_slot() {
     let gap = PIER
         .iter()
+        .chain(&CALM)
         .chain(&ANCHORAGE)
         .flat_map(|s| FISHING.iter().map(move |f| hypot(s.x - f.x, s.y - f.y)))
         .min()
@@ -118,7 +132,13 @@ fn every_stopped_slot_lies_a_band_of_open_water_from_every_fishing_slot() {
 fn every_slot_lies_on_one_of_the_rows() {
     let rows: Vec<Fx> = ROWS.iter().map(|&y| fx(y)).collect();
     for (area, s) in all_slots() {
-        assert!(rows.contains(&s.y), "{area:?} slot {s:?} is off the rows");
+        assert!(rows.contains(&s.row), "{area:?} slot {s:?} is off the rows");
+        // A berth lies where its dock puts it; it counts in the row nearest its waterline.
+        let nearest = rows.iter().min_by_key(|&&r| (r - s.y).abs());
+        assert_eq!(nearest, Some(&s.row), "{area:?} slot {s:?}");
+        if !matches!(area, Area::Pier | Area::Calm) {
+            assert_eq!(s.y, s.row, "{area:?} slot {s:?}");
+        }
     }
     assert!(ROWS.windows(2).all(|w| w[1] - w[0] >= 48), "{ROWS:?}");
     for side in [-1, 1] {
@@ -284,23 +304,29 @@ fn a_ship_with_no_area_takes_a_gap_when_it_is_the_highest() {
 
 #[test]
 fn a_ship_that_found_the_pier_full_gets_the_berth_that_frees() {
-    let ids = ids(9);
+    let ids = ids(5);
     let mut l = Layout::new();
-    let a = [Some(Area::Pier); 9];
+    let a = [Some(Area::Pier); 5];
     let first = call(&mut l, &ids, &a);
-    assert_eq!(first[8], None);
+    assert_eq!(first[4], Some(ANCHORAGE[0]));
     let after = call(&mut l, &ids[1..], &a[1..]);
-    assert_eq!(after[7], Some(PIER[0]));
-    assert_eq!(after[..7], first[1..8]);
+    assert_eq!(after[3], Some(PIER[0]));
+    assert_eq!(after[..3], first[1..4]);
 }
 
 #[test]
 fn consecutive_numbers_lie_on_opposite_sides_of_the_island() {
-    // The pier's three western berths cannot pair with its five eastern ones to the end.
-    for (area, table) in AREAS {
-        let pairs = if area == Area::Pier { 2 } else { 4 };
-        for (i, w) in table.chunks(2).take(pairs).enumerate() {
+    // The docks fill in their own order (`docks::the_docks_fill_in_the_order_of_the_picture`),
+    // and the anchorage's north row before its south one.
+    for (area, table) in [
+        (Area::Fishing, &FISHING[..]),
+        (Area::Anchorage, &ANCHORAGE[..]),
+    ] {
+        for (i, w) in table.chunks(2).take(4).enumerate() {
             assert_ne!(w[0].x < CX, w[1].x < CX, "{area:?} {w:?}");
+            if area == Area::Anchorage {
+                continue;
+            }
             // The fifth and sixth working ships take the north row on both sides and the
             // seventh and eighth the south row, so the first six fill every side and row.
             let same_half = area == Area::Fishing && i >= 2;
@@ -320,11 +346,11 @@ fn the_first_slot_of_an_area_is_the_nearest_the_island() {
 
 #[test]
 fn a_released_slot_can_be_taken_by_a_newcomer() {
-    let ids = ids(13);
+    let ids = ids(16);
     let mut l = Layout::new();
-    let areas = [Some(Area::Anchorage); 13];
-    let _ = call(&mut l, &ids[..12], &areas[..12]);
-    // The first ship leaves; the thirteenth takes the only free slot.
+    let areas = [Some(Area::Calm); 16];
+    let _ = call(&mut l, &ids[..15], &areas[..15]);
+    // The first ship leaves; the sixteenth takes the only free slot.
     let got = call(&mut l, &ids[1..], &areas[1..]);
     assert!(got.iter().all(Option::is_some));
 }
@@ -333,64 +359,68 @@ fn a_released_slot_can_be_taken_by_a_newcomer() {
 fn areas_never_mix() {
     let ids = ids(12);
     let mut areas = vec![Some(Area::Fishing); 3];
-    areas.extend(vec![Some(Area::Anchorage); 9]);
+    areas.extend(vec![Some(Area::Calm); 5]);
+    areas.extend(vec![Some(Area::Pier); 4]);
     let got = call(&mut Layout::new(), &ids, &areas);
     for (i, s) in got.iter().enumerate() {
-        let s = s.unwrap_or(PIER[0]);
-        let table: &[Slot] = if i < 3 { &FISHING } else { &ANCHORAGE };
+        let s = s.unwrap_or(ANCHORAGE[0]);
+        let table: &[Slot] = match i {
+            0..3 => &FISHING,
+            3..8 => &CALM,
+            _ => &PIER,
+        };
         assert!(table.contains(&s), "ship {i}");
     }
 }
 
 #[test]
-fn eight_pier_ships_fill_the_pier_and_a_ninth_gets_none() {
-    let ids = ids(9);
-    let areas = vec![Some(Area::Pier); 9];
+fn four_pier_ships_fill_the_wooden_docks_nine_wait_and_a_fourteenth_gets_none() {
+    let ids = ids(14);
+    let areas = vec![Some(Area::Pier); 14];
     let got = call(&mut Layout::new(), &ids, &areas);
-    let placed: Vec<Slot> = got[..8].iter().flatten().copied().collect();
-    assert_eq!(placed.len(), 8);
-    assert!(placed.iter().all(|s| PIER.contains(s)));
-    let distinct: Vec<Slot> = PIER
-        .iter()
-        .copied()
-        .filter(|s| placed.contains(s))
-        .collect();
-    assert_eq!(distinct.len(), 8);
-    assert_eq!(got[8], None);
+    assert_eq!(got[..4], PIER.map(Some));
+    assert_eq!(got[4..13], ANCHORAGE.map(Some));
+    assert_eq!(got[13], None);
 }
 
 #[test]
-fn twelve_anchorage_ships_fit_and_a_thirteenth_does_not() {
-    let ids = ids(13);
-    let areas = [Some(Area::Anchorage); 13];
+fn nine_anchorage_ships_fit_and_a_tenth_does_not() {
+    let ids = ids(10);
+    let areas = [Some(Area::Anchorage); 10];
     let got = call(&mut Layout::new(), &ids, &areas);
-    assert_eq!(got.iter().flatten().count(), 12);
-    assert_eq!(got[12], None);
-    let twelve = call(&mut Layout::new(), &ids[..12], &areas[..12]);
-    assert!(twelve.iter().all(Option::is_some));
+    assert_eq!(got[..9], ANCHORAGE.map(Some));
+    assert_eq!(got[9], None);
 }
 
 #[test]
-fn a_ship_with_no_area_keeps_its_slot_and_a_new_one_anchors() {
+fn a_ship_with_no_area_keeps_its_slot_and_a_new_one_ties_up_at_the_gray_dock() {
     let ids = ids(2);
     let mut l = Layout::new();
     let first = call(&mut l, &ids[..1], &[Some(Area::Pier)]);
     let got = call(&mut l, &ids, &[None, None]);
-    assert_eq!(got[0], first[0]);
-    assert!(ANCHORAGE.contains(&got[1].unwrap_or(PIER[0])));
+    assert_eq!(got, [first[0], Some(CALM[0])]);
+    assert_eq!(l.held(&ids[1]), Some((Area::Calm, 0)));
 }
 
 #[test]
 fn a_moved_ship_with_no_free_slot_is_unplaced_and_frees_its_old_one() {
-    let ids = ids(9);
+    let ids = ids(14);
     let mut l = Layout::new();
-    let mut areas = vec![Some(Area::Pier); 8];
-    areas.push(Some(Area::Anchorage));
+    let mut areas = vec![Some(Area::Pier); 13];
+    areas.push(Some(Area::Fishing));
     let first = call(&mut l, &ids, &areas);
     assert!(first.iter().all(Option::is_some));
-    // The anchorage ship moves to the full pier: nothing is free, so it is not placed.
-    areas[8] = Some(Area::Pier);
-    assert_eq!(call(&mut l, &ids, &areas)[8], None);
+    // The working ship stops, blocked, with the wooden docks and the anchorage full: it is not
+    // placed, and its fishing slot is free for the next.
+    areas[13] = Some(Area::Pier);
+    assert_eq!(call(&mut l, &ids, &areas)[13], None);
+    assert_eq!(l.held(&ids[13]), None);
+    let mut fleet: Vec<(&str, Option<Area>)> = ids
+        .iter()
+        .map(|id| (id.as_str(), Some(Area::Pier)))
+        .collect();
+    fleet.push(("next", Some(Area::Fishing)));
+    assert_eq!(l.place(&fleet)[14], Some(FISHING[0]));
 }
 
 #[test]

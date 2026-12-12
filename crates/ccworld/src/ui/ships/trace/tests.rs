@@ -115,7 +115,7 @@ fn drawing_ships_writes_their_berths_departures_and_moves_and_nothing_private() 
     assert!(
         second
             .iter()
-            .any(|l| l.contains(r#""from":"fishing/1","to":"anchorage/0""#)),
+            .any(|l| l.contains(r#""from":"fishing/1","to":"calm/0""#)),
         "{second:?}"
     );
     let text = got.text();

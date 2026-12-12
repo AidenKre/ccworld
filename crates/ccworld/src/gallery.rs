@@ -17,6 +17,7 @@ mod cold;
 mod compose;
 mod countdown;
 mod distress;
+mod docks;
 mod dory;
 mod entries;
 mod everything;

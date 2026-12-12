@@ -11,7 +11,7 @@ use ccworld_term::Rgb;
 use super::canvas::{Alpha, Canvas};
 use super::extent::Rect;
 use super::fixed::fx;
-use super::geo::{LIGHT, View};
+use super::geo::View;
 use super::things::lantern_size;
 
 /// How long a ring lasts, in milliseconds: six frames at five a second.
@@ -20,15 +20,6 @@ pub const PULSE_MS: u64 = 1_200;
 const RING: Rgb = Rgb::new(255, 244, 180);
 /// The ring's radius when it leaves the lamp and how far it travels, in pixels per `View::k`.
 const REACH: (u64, u64) = (3, 18);
-
-/// The box round the lighthouse whose lamp is at `lamp`, as (left, top, right, base) in
-/// picture pixels: the tower and the lantern's roof.
-pub fn lighthouse_box(view: &View, lamp: (i32, i32)) -> (i32, i32, i32, i32) {
-    let half = view.len(fx(8), 3);
-    let top = lamp.1 - view.len(fx(16), 6);
-    let base = view.to_screen(LIGHT.0, LIGHT.1).1;
-    (lamp.0 - half, top, lamp.0 + half, base)
-}
 
 /// The box of the lighthouse itself whose lamp is at `lamp`: from the tip of the mast over the
 /// lantern down to the foot of the tower, and as wide as the gallery rail, the widest part of

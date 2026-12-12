@@ -117,14 +117,16 @@ fn select(app: &mut App, id: &str) {
     let view = app.fleet.view(NOW);
     let mut term = term();
     // "b" lies straight above "c" and "a" far east of both: from a fresh app these keys reach
-    // "a" and then "b".
+    // "a" and then "b". l comes twice, as only an l from b goes to "a" and one l from c goes back
+    // to b.
     let keys = [
-        Key::Char('k'),
+        Key::Char('j'),
+        Key::Char('l'),
         Key::Char('l'),
         Key::Char('h'),
-        Key::Char('j'),
+        Key::Char('k'),
     ];
-    for key in keys.into_iter().cycle().take(4 * view.ships.len()) {
+    for key in keys.into_iter().cycle().take(5 * view.ships.len()) {
         if app.selection.get() == Some(id) {
             return;
         }
@@ -181,12 +183,12 @@ fn j_k_and_arrows_move_by_drawn_position() {
         (Key::Down, Some("c")),
         (Key::Char('k'), Some("b")),
         (Key::Char('l'), Some("a")),
-        // Nothing lies near enough above a: round to c at the bottom.
-        (Key::Char('k'), Some("c")),
-        (Key::Up, Some("b")),
-        (Key::Char('j'), Some("c")),
-        // Nothing lies below c: round to b at the top, not back to a, where k came from.
-        (Key::Down, Some("b")),
+        // b lies near enough above a, at the dock layout's heights: k goes to b.
+        (Key::Char('k'), Some("b")),
+        (Key::Up, Some("c")),
+        (Key::Char('j'), Some("b")),
+        // c lies below b: Down goes there, not back to a, where k came from.
+        (Key::Down, Some("c")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
@@ -206,17 +208,17 @@ fn j_k_and_arrows_move_by_drawn_position() {
 
 #[test]
 fn j_straight_after_k_moves_as_it_does_after_any_other_key() {
-    // k comes round from a to c, and j from c comes round to b, not back to a.
+    // k goes from a to b, and j from b goes to c, not back to a.
     for between in [None, Some(Key::Char('x'))] {
         let dir = TempDir::new("app-back");
         let mut app = app(&dir.path().join("names.json"));
         let mut term = term();
         select(&mut app, "a");
         press(&mut app, &mut term, &[Key::Char('k')]);
-        assert_eq!(app.selection.get(), Some("c"));
+        assert_eq!(app.selection.get(), Some("b"));
         press(&mut app, &mut term, between.as_slice());
         press(&mut app, &mut term, &[Key::Char('j')]);
-        assert_eq!(app.selection.get(), Some("b"), "{between:?}");
+        assert_eq!(app.selection.get(), Some("c"), "{between:?}");
     }
 }
 

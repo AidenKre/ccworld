@@ -1,36 +1,48 @@
 //! Where ships lie: fixed, numbered slots in each area of the scene, and which ship holds
-//! which. The first n numbers of an area lie spread round the island, and its n ships hold
-//! them with no gap, at the cost of at most one ship moving for each that leaves.
+//! which. An area's n ships hold its first n numbers with no gap, at the cost of at most one
+//! ship moving for each that leaves. The first n fishing slots lie spread round the island; the
+//! docks fill in the order their berths are numbered.
 //!
-//! An area's slots never spill into another area; a ship with no free slot is not placed. In a
-//! window bigger than 136 x 40 the fishing slots move out into the extra water (`Spread`) and
-//! the first six working ships take the slots nearest the side edges; the berths and the
-//! anchorage stay beside the island.
+//! A ship that has stopped ties up at the gray dock, the breakwater south of the island, and
+//! a blocked one at the wooden docks, the wharves west and east of it; neither takes the
+//! other's ships. The anchorage, offshore, holds only the ships that find their dock full, and
+//! gives them up to it as berths free (`queue`). An area's slots never spill into another area;
+//! a ship with no free slot is not placed. In a window bigger than 136 x 40 the fishing slots
+//! move out into the extra water (`Spread`) and the first six working ships take the slots
+//! nearest the side edges; the berths and the anchorage stay beside the island.
 //!
 //! Must not know: sessions, files, cells.
 
+mod docks;
 #[cfg(test)]
 mod edge_tests;
+mod queue;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod view_tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::fixed::{Fx, fx};
 use super::geo::{CX, View};
 use super::route::open_at;
+
+pub use docks::{CALM, PIER, PITCH};
+use queue::Held;
 
 /// Where a ship lies, by what it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Area {
     /// Out at sea, away from the island: working.
     Fishing,
-    /// Near the island: done or anchored.
+    /// Offshore near the island: the ships that find their dock full, waiting for a berth.
     Anchorage,
-    /// Tied up at the wharves and the breakwater: blocked.
+    /// Tied up at the wooden docks, the wharves west and east of the island: blocked.
     Pier,
+    /// Tied up at the gray dock, the breakwater south of the island: done, anchored or
+    /// limited.
+    Calm,
 }
 
 /// One place a ship can lie.
@@ -42,7 +54,8 @@ pub struct Slot {
     pub y: Fx,
     /// Whether the ship is drawn facing the other way.
     pub mirror: bool,
-    /// Whether its label sits above the hull instead of below.
+    /// Whether the slot is on the near (north) side of its dock or in the north row. It tells
+    /// the two sides of a dock apart; no label follows it.
     pub label_above: bool,
     /// World y of the slot's row in `ROWS`, which no spread moves: the walk keys take slots of
     /// one row for one line of ships.
@@ -50,8 +63,8 @@ pub struct Slot {
 }
 
 /// The world y of every slot's waterline, north to south. A ship and its label below fill 54
-/// units, so ships of one row never stand on the labels of the row above; the north row
-/// carries its labels above, in the sky, and lies 48 units above the next.
+/// units; a row lies 48 units above the next, so the label of a ship may reach the masts of the
+/// row below it.
 pub const ROWS: [i32; 4] = [17, 65, 119, 173];
 
 /// A slot at whole world units.
@@ -65,34 +78,19 @@ const fn slot(x: i32, y: i32, mirror: bool, label_above: bool) -> Slot {
     }
 }
 
-/// The berths, in number order. Numbers go round the island in turn (south-west, north-east,
-/// south-east, north-west), inner berths first. Three berths lie west of the island's middle
-/// and five east, so only the last number leaves the sides two apart.
-pub const PIER: [Slot; 8] = [
-    slot(116, ROWS[2], false, false),
-    slot(200, ROWS[1], true, false),
-    slot(157, ROWS[2], true, false),
-    slot(75, ROWS[1], false, false),
-    slot(198, ROWS[2], true, false),
-    slot(34, ROWS[1], false, false),
-    slot(238, ROWS[2], true, false),
-    slot(240, ROWS[1], true, false),
-];
-
-/// The anchorage, one slot for every ship the scene can hold, in number order: north-west,
-/// south-east, north-east, south-west in turn, from the middle outward.
-pub const ANCHORAGE: [Slot; 12] = [
+/// The anchorage, in number order: the north row from the middle outward, west then east,
+/// then the three south slots clear of the gray dock's outer berths. Only ships that find
+/// their dock full wait here, and at most eight can: twelve blocked ships less the wooden
+/// docks' four berths.
+pub const ANCHORAGE: [Slot; 9] = [
     slot(116, ROWS[0], false, true),
-    slot(157, ROWS[3], true, false),
     slot(157, ROWS[0], true, true),
-    slot(116, ROWS[3], false, false),
     slot(75, ROWS[0], false, true),
-    slot(198, ROWS[3], true, false),
     slot(198, ROWS[0], true, true),
-    slot(75, ROWS[3], false, false),
     slot(34, ROWS[0], false, true),
-    slot(238, ROWS[3], true, false),
     slot(238, ROWS[0], true, true),
+    slot(75, ROWS[3], false, false),
+    slot(238, ROWS[3], true, false),
     slot(34, ROWS[3], false, false),
 ];
 
@@ -119,6 +117,10 @@ pub const FISHING: [Slot; 12] = [
     slot(358, ROWS[0], true, true),
     slot(-86, ROWS[0], false, true),
 ];
+
+/// World units between the two columns of fishing slots of one side and row, which is as wide as
+/// a fishing ship's label may be, so that two ships side by side have labels that tile.
+pub const FISHING_PITCH: i32 = 50;
 
 /// How far the fishing slots move out in a window bigger than 136 x 40, in world units: the
 /// extra visible half-width, and the extra sea above and below the sea of the 136 x 40 view.
@@ -257,14 +259,15 @@ fn slots(area: Area) -> &'static [Slot] {
         Area::Fishing => &FISHING,
         Area::Anchorage => &ANCHORAGE,
         Area::Pier => &PIER,
+        Area::Calm => &CALM,
     }
 }
 
 /// Which ship holds which slot.
 #[derive(Clone, Debug)]
 pub struct Layout {
-    /// The area each known id is in, and the number of the slot it holds there.
-    held: BTreeMap<String, (Area, usize)>,
+    /// What each known id holds: where it lies, which number, and the area it wants.
+    held: BTreeMap<String, Held>,
     /// The view the fishing slots were made for, if any.
     view: Option<View>,
     /// The fishing slots of that view.
@@ -297,40 +300,6 @@ impl Layout {
         }
     }
 
-    /// Slots for `ships` (id and wanted area), in the same order. `None` keeps the held area,
-    /// or the anchorage for a new id. After the call the n ids holding a slot of an area hold
-    /// its first n. Ids missing from the call, or sent elsewhere, release theirs first; then
-    /// new, moved and waiting ids take the lowest free numbers in call order; then, while a
-    /// gap remains, the highest number moves into the lowest gap. So no ship moves twice, and
-    /// one that stays moves only for a departure no arrival made up for. An id with no free
-    /// slot gets `None`.
-    pub fn place(&mut self, ships: &[(&str, Option<Area>)]) -> Vec<Option<Slot>> {
-        let wanted: Vec<(&str, Area)> = ships
-            .iter()
-            .map(|&(id, area)| {
-                let held = self.held.get(id).map(|&(a, _)| a);
-                (id, area.or(held).unwrap_or(Area::Anchorage))
-            })
-            .collect();
-        // Releases before arrivals, so a newcomer can take any slot freed in the same call.
-        self.held
-            .retain(|id, held| wanted.contains(&(id.as_str(), held.0)));
-        for &(id, area) in &wanted {
-            if !self.held.contains_key(id)
-                && let Some(number) = self.free_number(area)
-            {
-                self.held.insert(id.to_string(), (area, number));
-            }
-        }
-        for area in [Area::Fishing, Area::Anchorage, Area::Pier] {
-            self.fill_gaps(area);
-        }
-        wanted
-            .iter()
-            .map(|&(id, _)| self.held.get(id).map(|&(a, i)| self.slot(a, i)))
-            .collect()
-    }
-
     /// The last slot of `area` in the current view, where a ship of that area with no slot is
     /// taken to stand.
     #[must_use]
@@ -347,36 +316,9 @@ impl Layout {
         }
     }
 
-    /// The area and slot number `id` holds, or `None` when it holds none.
+    /// The area and slot number `id` holds, or `None` when it holds none. A ship that waits
+    /// for a berth holds an anchorage slot.
     pub fn held(&self, id: &str) -> Option<(Area, usize)> {
-        self.held.get(id).copied()
-    }
-
-    /// The numbers held in `area`.
-    fn taken(&self, area: Area) -> BTreeSet<usize> {
-        self.held
-            .values()
-            .filter(|&&(a, _)| a == area)
-            .map(|&(_, i)| i)
-            .collect()
-    }
-
-    /// The lowest number of `area` nobody holds.
-    fn free_number(&self, area: Area) -> Option<usize> {
-        let taken = self.taken(area);
-        (0..slots(area).len()).find(|i| !taken.contains(i))
-    }
-
-    /// Moves the highest numbers of `area` down into its gaps, the highest into the lowest.
-    fn fill_gaps(&mut self, area: Area) {
-        let taken = self.taken(area);
-        let gaps = (0..taken.len()).filter(|i| !taken.contains(i));
-        for (&from, to) in taken.iter().rev().zip(gaps) {
-            for held in self.held.values_mut() {
-                if *held == (area, from) {
-                    held.1 = to;
-                }
-            }
-        }
+        self.held.get(id).map(|h| (h.area, h.number))
     }
 }

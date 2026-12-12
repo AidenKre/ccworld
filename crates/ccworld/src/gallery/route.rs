@@ -8,7 +8,7 @@ use crate::world::backdrop::{paint_skerries, paint_sky_and_sea};
 use crate::world::canvas::Canvas;
 use crate::world::fixed::Fx;
 use crate::world::geo::{LandMask, View};
-use crate::world::layout::{ANCHORAGE, FISHING, PIER, Slot};
+use crate::world::layout::{ANCHORAGE, CALM, FISHING, PIER, Slot};
 use crate::world::route::{SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT, SeaGrid};
 use crate::world::shore::{paint_harbour, paint_snow};
 
@@ -29,11 +29,11 @@ pub(crate) fn entries() -> Vec<Entry> {
         what_it_shows: "The harbour at the coarse size with sea routes added one a frame: red \
             ones sail in from beyond the left edge to two berths, an anchorage slot and a \
             fishing slot, yellow ones sail off past the right edge from four such slots, and \
-            green ones join the fishing grounds, the anchorage and the pier berths.",
+            green ones join the fishing grounds, the anchorage and the berths of both docks.",
         check: &[
             "no route crosses land, a pier, a wharf or the breakwater",
             "routes go round the island rather than through it",
-            "routes reach the pier berths, between the piers and inside the breakwater",
+            "routes reach the berths on both sides of the wharves and of the breakwater",
             "red and yellow routes start or end beyond the picture edge",
             "corners are few: a route runs straight wherever the water is open",
         ],
@@ -50,18 +50,18 @@ type Leg = ((Fx, Fx), (Fx, Fx), Rgb);
 fn routes() -> Vec<Leg> {
     let at = |s: Slot| (s.x, s.y);
     let mut out = Vec::new();
-    for s in [PIER[5], ANCHORAGE[6], FISHING[1], PIER[4]] {
+    for s in [PIER[2], ANCHORAGE[2], FISHING[1], CALM[3]] {
         out.push(((SAIL_EDGE_LEFT, s.y), at(s), FROM_LEFT));
     }
-    for s in [PIER[1], ANCHORAGE[1], FISHING[10], PIER[6]] {
+    for s in [PIER[1], ANCHORAGE[1], FISHING[10], CALM[2]] {
         out.push((at(s), (SAIL_EDGE_RIGHT, s.y), TO_RIGHT));
     }
     for (a, b) in [
-        (FISHING[3], PIER[5]),
-        (FISHING[9], PIER[1]),
-        (ANCHORAGE[8], PIER[2]),
+        (FISHING[3], PIER[3]),
+        (FISHING[9], PIER[0]),
+        (ANCHORAGE[8], CALM[1]),
         (FISHING[4], ANCHORAGE[7]),
-        (PIER[0], FISHING[0]),
+        (CALM[0], FISHING[0]),
     ] {
         out.push((at(a), at(b), BETWEEN));
     }

@@ -82,7 +82,7 @@ fn text(segs: &[Seg]) -> String {
 }
 
 fn label(s: &Session) -> String {
-    text(&ship_label(s, NOW_MS, LocalTime::utc()))
+    text(&ship_label(s, NOW_MS))
 }
 
 fn win(used_pct: u32, resets_at_s: u64) -> UsageWindow {

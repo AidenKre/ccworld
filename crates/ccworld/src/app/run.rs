@@ -200,7 +200,7 @@ impl App {
     }
 
     /// Logs a slow tick and tells the profiler about this one. A paused tick drew no frame, so
-    /// it tells only what the harbour looked like.
+    /// it tells what the harbour looked like and that the picture was hidden.
     fn end_tick(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
         timer.finish();
         if let Some(marks) = &self.marks {
@@ -209,7 +209,8 @@ impl App {
         self.count_frame(view, term, timer);
     }
 
-    /// Tells the profiler about a frame; while the picture is out of sight there was none.
+    /// Tells the profiler about a frame; while the picture is out of sight there was none, and
+    /// it is told that instead.
     fn count_frame(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
         let Some(counters) = &self.profile else {
             return;
@@ -218,7 +219,7 @@ impl App {
         counters.set_token_table(self.usage_open());
         counters.set_token_worker_busy(self.token_worker_busy());
         if self.sight.paused() {
-            counters.set_context(context);
+            counters.record_hidden(context);
         } else {
             counters.record(timer.phases(), term.last_present(), context);
         }

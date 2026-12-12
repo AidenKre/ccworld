@@ -97,14 +97,14 @@ fn the_top_bar_windows_and_the_plan_limit_follow_the_setting() {
 #[test]
 fn a_limited_ships_label_and_panel_line_follow_the_setting() {
     let s = limited(AT_1305);
-    let label = words(&ship_label(&s, NOW_MS, twelve()));
-    assert!(label.contains("resets 1:05 PM"), "{label}");
-    assert!(!label.contains("13:05"), "{label}");
+    let label = words(&ship_label(&s, NOW_MS));
+    assert_eq!(label, "api limit");
+    assert!(!label.contains("resets"), "{label}");
     let (one, _) = detail_lines(&s, &view_with(None, None), NOW_MS, twelve());
     let one = words(&one);
     assert!(one.contains("resets 1:05 PM"), "{one}");
-    let keeper = words(&keeper_label(&s, NOW_MS, twelve()));
-    assert!(keeper.contains("resets 1:05 PM"), "{keeper}");
+    let keeper = words(&keeper_label(&s, NOW_MS));
+    assert_eq!(keeper, "api limit");
 }
 
 #[test]

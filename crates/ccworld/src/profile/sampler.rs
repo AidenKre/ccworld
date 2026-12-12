@@ -319,6 +319,7 @@ impl Sampler {
         let frame_us: u64 = iv.phase_sum.iter().sum();
         line = line
             .num("frames", frames)
+            .num("hidden_ticks", iv.hidden_ticks)
             .num("bytes", iv.bytes)
             .num("cells", iv.cells)
             .num("frame_mean_us", frame_us.checked_div(frames).unwrap_or(0))

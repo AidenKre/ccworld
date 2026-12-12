@@ -37,7 +37,7 @@ fn a_rate_is_written_short() {
         (14_900, " 14k/min"),
         (999_999, " 999k/min"),
     ] {
-        let label = ship_label(&working(rate), 0, LocalTime::utc());
+        let label = ship_label(&working(rate), 0);
         assert_eq!(label[1], (said.to_string(), Tone::Text), "{rate}");
     }
 }

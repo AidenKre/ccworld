@@ -33,7 +33,7 @@ fn words(label: &[Seg]) -> String {
 
 #[test]
 fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
-    let label = |a| words(&keeper_label(&keeper(a), NOW_MS, LocalTime::utc()));
+    let label = |a| words(&keeper_label(&keeper(a), NOW_MS));
     assert_eq!(label(Activity::Working), "keeper 9/min");
     assert_eq!(label(Activity::Anchored { since_ms: 0 }), "keeper idle");
     let asks = Activity::Blocked {
@@ -43,7 +43,7 @@ fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
         since_ms: NOW_MS - 120_000,
     };
     assert_eq!(label(asks.clone()), "keeper permission 2m");
-    let tone = keeper_label(&keeper(asks), NOW_MS, LocalTime::utc())[1].1;
+    let tone = keeper_label(&keeper(asks), NOW_MS)[1].1;
     assert_eq!(tone, Tone::Alert, "as noticeable as a blocked ship");
     let done = Activity::Done {
         since_ms: NOW_MS - 60_000,
@@ -51,14 +51,10 @@ fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
     assert_eq!(label(done), "keeper done 1m");
     let mut busy = keeper(Activity::Working);
     busy.subagents = 2;
-    let label = keeper_label(&busy, NOW_MS, LocalTime::utc());
+    let label = keeper_label(&busy, NOW_MS);
     assert_eq!(words(&label), "keeper 9/min · 2 agents");
     assert_eq!(label[1], (" 9/min".to_string(), Tone::Text));
-    let idle = keeper_label(
-        &keeper(Activity::Anchored { since_ms: 0 }),
-        NOW_MS,
-        LocalTime::utc(),
-    );
+    let idle = keeper_label(&keeper(Activity::Anchored { since_ms: 0 }), NOW_MS);
     assert_eq!(idle[1], (" idle".to_string(), Tone::Quiet));
 }
 
@@ -70,26 +66,22 @@ fn the_room_a_keepers_label_is_placed_by_ignores_its_figures_and_agents() {
             subagents,
             ..keeper(Activity::Working)
         };
-        keeper_room(&keeper_label(&busy, NOW_MS, LocalTime::utc()))
+        keeper_room(&keeper_label(&busy, NOW_MS))
     };
     // "keeper NNNN/min".
     for rate in [0, 9, 999, 1_000, 4_200, 9_999, 10_000, 999_999] {
         assert_eq!((room(rate, 0), room(rate, 12)), (15, 15), "{rate}");
     }
-    let idle = keeper_label(
-        &keeper(Activity::Anchored { since_ms: 0 }),
-        NOW_MS,
-        LocalTime::utc(),
-    );
+    let idle = keeper_label(&keeper(Activity::Anchored { since_ms: 0 }), NOW_MS);
     assert_eq!(keeper_room(&idle), "keeper idle".len());
-    // Two figures, each counted alike; the separator inside the limit's words stays in.
+    // No figure is left in a limit's words, so the room is their own width.
     let limited = Activity::Limited {
         resets_at_s: NOW_MS / 1000,
         since_ms: NOW_MS,
     };
-    let label = keeper_label(&keeper(limited), NOW_MS, LocalTime::utc());
-    assert_eq!(words(&label), "keeper limit · resets 22:13");
-    assert_eq!(keeper_room(&label), words(&label).chars().count() + 2);
+    let label = keeper_label(&keeper(limited), NOW_MS);
+    assert_eq!(words(&label), "keeper limit");
+    assert_eq!(keeper_room(&label), "keeper limit".len());
 }
 
 #[test]
