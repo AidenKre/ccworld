@@ -81,3 +81,40 @@ fn reset_text_uses_offset_at_the_reset_instant() {
         "resets 23:30"
     );
 }
+
+/// 2026-03-29 01:00 UTC, the instant Berlin's clocks went from 02:00 CET to 03:00 CEST.
+const SWITCH_S: u64 = 1_774_746_000;
+
+#[test]
+fn a_reset_at_the_spring_switch_takes_the_offset_that_starts_there() {
+    let local = LocalTime::new(
+        &berlin_spring,
+        berlin_spring(SPRING_NOW_S),
+        Hours::TwentyFour,
+    );
+    assert_eq!(
+        reset_text(SWITCH_S, SPRING_NOW_S, local),
+        "resets Sun 03:00"
+    );
+    assert_eq!(
+        reset_text(SWITCH_S - 1, SPRING_NOW_S, local),
+        "resets Sun 01:59"
+    );
+}
+
+#[test]
+fn a_reset_across_spring_forward_is_written_in_twelve_hours() {
+    let local = LocalTime::new(&berlin_spring, berlin_spring(SPRING_NOW_S), Hours::Twelve);
+    assert_eq!(
+        reset_text(SPRING_RESET_S, SPRING_NOW_S, local),
+        "resets Sun 3:30 AM"
+    );
+    assert_eq!(
+        reset_text(SWITCH_S, SPRING_NOW_S, local),
+        "resets Sun 3:00 AM"
+    );
+    assert_eq!(
+        reset_text(SWITCH_S - 1, SPRING_NOW_S, local),
+        "resets Sun 1:59 AM"
+    );
+}

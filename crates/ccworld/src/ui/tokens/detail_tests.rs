@@ -268,9 +268,8 @@ fn hours_follow_the_clock_setting_with_and_without_the_date() {
     let f = shown_in(Hours::TwentyFour, &mut s, &t, &periods);
     assert!(line(&f, 6).contains("Tue 13:05"), "{}", line(&f, 6));
     assert!(line(&f, 7).contains("Wed 00:00"), "{}", line(&f, 7));
-    for press in 0..11 {
+    for _ in 0..11 {
         s.key(Key::Char(']'), &t);
-        let _ = press;
     }
     let f = shown_in(Hours::Twelve, &mut s, &t, &periods[..1]);
     assert!(

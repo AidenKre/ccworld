@@ -134,6 +134,42 @@ fn the_widest_realistic_top_bar_fits_whole() {
     assert!(!row.contains('…'), "{row}");
 }
 
+/// The 12-hour form is wider than the 24-hour one, so it gets its own width check: two windows
+/// (the 7-day reset on a weekday) and a realistic 20-session fleet still fit on the 136-column row.
+#[test]
+fn the_top_bar_with_two_windows_and_twenty_sessions_fits_in_twelve_hours() {
+    let mut ships: Vec<Session> = (0..20)
+        .map(|i| session(&format!("s{i}"), blocked(BlockReason::Question, 1)))
+        .collect();
+    for s in &mut ships {
+        s.tokens_per_min = 49_980;
+    }
+    let mut v = view_of(ships);
+    v.usage = Some(Usage {
+        five_hour: Some(win(100, AT_1305)),
+        seven_day: Some(win(100, DAY0 + 2 * 86_400 + 9 * 3600)),
+    });
+    let local = LocalTime::utc().with_hours(Hours::Twelve);
+    let bar = text(&top_bar(&v, NOW_MS, local));
+    assert!(
+        bar.contains("1:05 PM") && bar.contains("Fri 9:00 AM"),
+        "{bar}"
+    );
+    let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let hud = Hud {
+        view: &v,
+        selected: None,
+        rename: None,
+        notices: &[],
+        now_ms: NOW_MS,
+        local,
+    };
+    draw_hud(&mut grid, &hud);
+    let row = row_text(&grid, 0);
+    assert!(row.contains(&bar), "{row}");
+    assert!(!row.contains('…'), "{row}");
+}
+
 /// R36: the plan limit shows until the reset instant and is gone at it, to the millisecond.
 #[test]
 fn the_plan_limit_ends_exactly_at_its_reset() {
