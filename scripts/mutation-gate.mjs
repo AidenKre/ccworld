@@ -23,6 +23,8 @@
 // of the score. The sum of the shards has no such rule: each shard has proven what it could not
 // judge, and a change whose mutants cannot compile has to pass.
 //
+// After a run it prints which test caught each mutant, read from cargo-mutants' log of that mutant.
+//
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
 //        node scripts/mutation-gate.mjs --baseline-only [--base <ref>]
@@ -353,6 +355,42 @@ const judge = ({ caught, missed, timeout, unviable = 0 }, missedLines = null) =>
 };
 const COUNTS = ['caught', 'missed', 'timeout', 'unviable'];
 
+// cargo-mutants keeps each mutant's output in a log of its own, which CI neither prints nor
+// uploads, so the test that caught it is read from there. This only reports: nothing found or
+// missing here changes a count or the verdict. No more lines than CATCHERS_SHOWN, which is above
+// PER_SHARD, so the shards of a change of up to about 1,440 mutants name every catch.
+const CATCHERS_SHOWN = 40;
+// The first status line of a failed test, as nextest prints it and then as cargo test does.
+const FAILING_TEST = [
+  /^ +(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT|SIG[A-Z0-9]+) +\[ *[\d.]+s\] +(?:\( *\d+\/\d+\) +)?(\S+ +\S+)$/m,
+  /^test (.+) \.\.\. FAILED$/m,
+];
+const catchingTest = (logPath) => {
+  let log;
+  try {
+    log = readFileSync(join('target/mutants.out', logPath), 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
+  } catch {
+    return '(no log to read)';
+  }
+  // The mutant's diff and its build come before the first result line, and the diff is source code
+  // that may quote a status line.
+  const built = /^\*\*\* result: .*$/m.exec(log);
+  const tests = built ? log.slice(built.index + built[0].length) : '';
+  for (const status of FAILING_TEST) {
+    const found = status.exec(tests);
+    if (found) return found[1].replace(/ +/g, ' ');
+  }
+  return '(no failing test named in its log)';
+};
+const reportCatchers = (mutants) => {
+  if (!Array.isArray(mutants)) return;
+  const all = mutants.filter((m) => m?.summary === 'CaughtMutant');
+  for (const m of all.slice(0, CATCHERS_SHOWN)) {
+    console.log(`CAUGHT BY ${catchingTest(m.log_path)}: ${m.scenario?.Mutant?.name ?? '(unnamed mutant)'}`);
+  }
+  if (all.length > CATCHERS_SHOWN) console.log(`mutation-gate: ${all.length - CATCHERS_SHOWN} more caught mutants are not listed`);
+};
+
 // A shard that failed or timed out left no record, and a record of another change judges a
 // run that never happened: either one fails here rather than adding up to an empty pass.
 const fromShards = process.env.MUTATION_SHARDS_FROM;
@@ -474,6 +512,7 @@ if (![caught, missed, timeout].every(Number.isInteger)) bail('unexpected report 
 if (shardMatch || baselineSkipped) {
   if (!Number.isInteger(unviable)) bail('unexpected report format in ' + outcomes);
 }
+reportCatchers(report.outcomes);
 if (shardMatch) {
   if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(listed));
   const missedTxt = 'target/mutants.out/missed.txt';
