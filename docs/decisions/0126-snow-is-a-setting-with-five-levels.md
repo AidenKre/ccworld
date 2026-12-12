@@ -47,9 +47,9 @@ Supersedes the snow part of decision 0063 and the paragraph of decision 0123 on 
 over the harbour. The rest of 0123 (snow-only frames between ticks) stands.
 The bench's default scenarios now carry normal snow, so their changed-cell figures move: the
 pins are 136 x 40 12.5%, 204 x 60 9.1%, 272 x 80 5.5% and 408 x 120 3.1%, all inside the
-20% limit. The busiest quick-matrix scenes measure 14.79% (136 x 40, full, frozen, 5 frames a
-second, 40 frames), 14.60% (the same at 10 frames a second) and 14.45% (basic, open, 10
-frames a second); the hunt's worst is 13.46%.
+20% limit. The busiest quick-matrix scenes measure 15.56% (136 x 40, full, frozen, 10 frames a
+second, 40 frames; above the goal, under the limit), 14.65% (the same at 5 frames a second) and
+14.49% (basic, open, 10 frames a second); the hunt's worst is 15.15%.
 The CPU of the box-open rule is not measured. `ccworld bench --live 60` on a machine at load
 average about 12, before (main) and after (normal snow, 598 frames against 300): 136 x 40
 1.51% and 0.99% before, 1.77% and 1.38% after, RSS 12.7 MB before and 13.4 MB after; 272 x 80
