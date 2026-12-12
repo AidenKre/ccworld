@@ -8,8 +8,9 @@ Goal item 11 asks for a live countdown beside each usage window's "resets 13:05"
 top bar, using spare room and hiding first when the bar is tight. Under 48 hours it shows
 seconds, so the bar changes every second even when nothing else does, and the CPU, bytes
 written and changed-cell budgets in `CONSTRAINTS.md` must still hold. The brief proposed a
-once-a-second wake-up (once a minute from 48 hours) and a partial present of only the
-top-bar cells, like the snow frames of record 0123.
+once-a-second wake-up (the display changes only once an hour from 48 hours, so a slower
+wake there) and a partial present of only the top-bar cells, like the snow frames of
+record 0123.
 
 ## Decision
 - The countdown is part of the whole frame composed on the ordinary tick. `run` already

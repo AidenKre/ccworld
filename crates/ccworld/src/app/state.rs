@@ -167,7 +167,7 @@ impl App {
             fleet: parts.fleet,
             names: parts.names,
             notifier: parts.notifier,
-            composer: Composer::new(),
+            composer: Composer::new().creeping(),
             selection: Selection::default(),
             rename: None,
             offsets: Offsets::new(),

@@ -438,7 +438,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
     let view = |arrived| full_fleet(NOW_MS, arrived);
     let (before, after) = (view(false), view(true));
     let caps = Caps { text_scale: true };
-    let mut composer = Composer::new();
+    let mut composer = Composer::new().creeping();
     let mut prev: Option<Frame> = None;
     for i in 0..frames {
         let (t_ms, now_ms) = tick_times(i);
