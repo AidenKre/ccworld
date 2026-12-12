@@ -124,16 +124,50 @@ fn a_share_that_changes_during_the_growth_follows_the_ramp() {
     assert_eq!(creep.share(400, 1_200), 120);
     assert_eq!(
         creep.share(900, 1_400),
-        120,
+        270,
         "a rise does not jump past the ramp"
     );
-    assert_eq!(creep.share(900, 2_000), 200);
+    assert_eq!(creep.share(900, 2_000), 450);
     assert_eq!(creep.share(100, 2_000), 100, "a fall is the share asked");
-    assert_eq!(creep.share(900, 2_400), 240, "and the ramp goes on");
+    assert_eq!(creep.share(900, 2_400), 540, "and the ramp goes on");
 }
 
 #[test]
 fn full_ice_grows_from_nothing_to_full() {
     let got = shown(Creep::Waiting, ICE_FULL, &[0, 2_000, 3_600, 4_000]);
     assert_eq!(got, [0, 500, 900, 1_000]);
+}
+
+#[test]
+fn a_rise_during_the_growth_is_reached_at_the_end_of_it_and_not_in_a_jump_after() {
+    let mut creep = Creep::Waiting;
+    assert_eq!(creep.share(40, 0), 0);
+    assert_eq!(creep.share(40, 400), 4);
+    assert_eq!(
+        creep.share(960, 2_000),
+        480,
+        "a rise is followed up to its own ramp"
+    );
+    assert_eq!(creep.share(960, 2_400), 576);
+    assert_eq!(
+        creep.share(960, 3_600),
+        864,
+        "still a step short of the end"
+    );
+    assert_eq!(
+        creep.share(960, GROW_MS),
+        960,
+        "and exactly there at the end"
+    );
+}
+
+#[test]
+fn a_fall_during_the_growth_is_shown_at_once_and_the_growth_ends_on_time() {
+    let mut creep = Creep::Waiting;
+    creep.share(960, 0);
+    assert_eq!(creep.share(960, 1_200), 288);
+    assert_eq!(creep.share(100, 2_000), 100, "a fall is the share asked");
+    assert_eq!(creep.share(100, 3_600), 100);
+    assert_eq!(creep.share(100, GROW_MS), 100);
+    assert_eq!(creep, Creep::Done);
 }
