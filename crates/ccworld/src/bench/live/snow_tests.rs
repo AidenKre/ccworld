@@ -1,10 +1,39 @@
-//! Tests for the frames a live second draws at each snow level.
+//! Tests for the frames a live second draws at each snow level, on a made-up clock that only
+//! the terminal's waits move, so a slow machine draws what a fast one does.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use super::*;
 use crate::testutil::TempDir;
 
-/// Frames of a one-second run whose settings file holds `snow`.
-fn frames_with_snow(snow: &str) -> u64 {
+/// Where the made-up clock starts, in milliseconds.
+const START_MS: u64 = 1_700_000_000_000;
+
+/// Time that moves only when the terminal waits: by the whole wait, and by `late(n)`
+/// milliseconds more on wait `n`. Wait 1, before the first tick, has no length.
+fn made_up_pace(late: fn(u32) -> u64) -> Pace {
+    let now = Rc::new(Cell::new(START_MS));
+    let clock = Rc::clone(&now);
+    let reads = Cell::new(0);
+    let mut waits = 0;
+    Pace {
+        clock: Box::new(move || {
+            reads.set(reads.get() + 1);
+            // A loop whose waits move nothing would otherwise spin until the test is killed.
+            assert!(reads.get() < 1_000, "the loop spins without ticking");
+            clock.get()
+        }),
+        wait: Box::new(move |timeout, _| {
+            waits += 1;
+            let ms = u64::try_from(timeout.as_millis()).unwrap();
+            now.set(now.get() + ms + late(waits));
+        }),
+    }
+}
+
+/// Frames of a one-second run whose settings file holds `snow`, on [`made_up_pace`].
+fn frames_with_snow(snow: &str, late: fn(u32) -> u64) -> u64 {
     let dir = TempDir::new("live-snow");
     let paths = paths_of(dir.path());
     let file = paths.prefs_file();
@@ -17,22 +46,39 @@ fn frames_with_snow(snow: &str) -> u64 {
         busy: false,
         ..LiveSpec::default()
     };
-    run_live(dir.path(), &spec, Host::default(), None, &mut Vec::new())
+    let (pace, host) = (made_up_pace(late), Host::default());
+    run_live_on(pace, dir.path(), &spec, host, None, &mut Vec::new())
         .unwrap()
         .frames
 }
 
 #[test]
-fn a_live_second_has_five_frames_unless_the_snow_is_fast_and_then_up_to_nine() {
-    // Off and light move with the ticks: one frame each, exactly. The fast levels add a snow
-    // frame after each tick but the last, which ends the run, so 9 is the most. A frame owed
-    // during a slow tick is dropped, so a slow or instrumented machine draws fewer (7 seen in
-    // CI under coverage). More than 5 shows that the snow frames happen.
+fn a_live_second_has_five_frames_or_nine_when_the_snow_is_fast() {
+    // Off and light move with the ticks: one frame each. The fast levels add a snow frame
+    // after each tick but the last, which ends the run.
     for snow in ["off", "light"] {
-        assert_eq!(frames_with_snow(snow), 5, "{snow}");
+        assert_eq!(frames_with_snow(snow, |_| 0), 5, "{snow}");
     }
     for snow in ["normal", "heavy", "extra"] {
-        let frames = frames_with_snow(snow);
-        assert!((6..=9).contains(&frames), "{snow}: {frames}");
+        assert_eq!(frames_with_snow(snow, |_| 0), 9, "{snow}");
+    }
+}
+
+#[test]
+fn a_late_wait_in_a_live_second_drops_only_the_snow_frame_it_owes() {
+    // The wait for the first snow frame overruns by 150 ms and ends after the next tick fell
+    // due: that tick is drawn, the frame owed before it is not, and the later ones are.
+    for snow in ["normal", "heavy", "extra"] {
+        let frames = frames_with_snow(snow, |wait| if wait == 2 { 150 } else { 0 });
+        assert_eq!(frames, 8, "{snow}");
+    }
+}
+
+#[test]
+fn slow_ticks_in_a_live_second_drop_every_snow_frame_and_no_tick_frame() {
+    // Every wait overruns by 150 ms, so each tick is drawn 150 ms after it fell due and the
+    // next one falls due before the snow frame it owes.
+    for snow in ["off", "light", "normal", "heavy", "extra"] {
+        assert_eq!(frames_with_snow(snow, |_| 150), 5, "{snow}");
     }
 }
