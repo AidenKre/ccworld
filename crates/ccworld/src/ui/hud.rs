@@ -7,7 +7,7 @@
 
 use super::labels::TextGrid;
 use super::rename::RenameState;
-use super::text::{OffsetAt, SEP, Seg, Tone, detail_lines, top_bar, truncate};
+use super::text::{OffsetAt, SEP, Seg, Tone, detail_lines, fit, top_bar, truncate};
 use crate::model::types::{FleetView, Session};
 use crate::text::{clean, width};
 
@@ -52,25 +52,6 @@ const LIGHT_HINT: &str = "Enter: open the keeper";
 /// Cells a run of segments occupies.
 fn cells(segs: &[Seg]) -> usize {
     segs.iter().map(|(t, _)| width(t)).sum()
-}
-
-/// The segments cut to `max` cells, ending in `…` where text was cut.
-fn fit(segs: &[Seg], max: usize) -> Vec<Seg> {
-    let mut out = Vec::new();
-    let mut left = max;
-    for (text, tone) in segs {
-        if left == 0 {
-            break;
-        }
-        let part = truncate(text, left);
-        left = left.saturating_sub(width(&part));
-        let cut = part != *text;
-        out.push((part, *tone));
-        if cut {
-            break;
-        }
-    }
-    out
 }
 
 /// `n` copies of `s` in the dim tone.

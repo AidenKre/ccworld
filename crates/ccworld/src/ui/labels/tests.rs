@@ -6,19 +6,14 @@ fn seg(s: &str) -> Vec<Seg> {
     vec![(s.to_string(), Tone::Bright)]
 }
 
-fn below(x0: i32, waterline: i32) -> LabelBox {
-    LabelBox {
-        x0,
-        top: 0,
-        x1: x0 + 20,
-        waterline,
-        above: false,
+/// The anchor of a label that starts in the cell pixel `left` is in, under pixel row `foot`, in
+/// a slot of no berth.
+fn below(left: i32, foot: i32) -> LabelAnchor {
+    LabelAnchor {
+        left,
+        below: foot,
+        room: None,
     }
-}
-
-/// The spots of a run where no label was left out.
-fn all(at: Vec<Option<(u16, u16)>>) -> Vec<(u16, u16)> {
-    at.into_iter().map(|a| a.expect("label placed")).collect()
 }
 
 fn text_at(g: &TextGrid, col: u16, row: u16, len: u16) -> String {
@@ -134,107 +129,85 @@ fn cells_lists_occupied_cells_row_major() {
 #[test]
 fn a_single_label_lands_below_its_hull() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let at = all(place_labels(
-        &mut g,
-        &[below(40, 80)],
-        &[seg("ship")],
-        (2, 4),
-        None,
-    ));
+    let at = place_labels(&mut g, &[below(42, 80)], &[seg("ship")], (2, 4), None);
     assert_eq!(at, vec![(21, 21)]);
     assert_eq!(text_at(&g, 21, 21, 4), "ship");
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let at = all(place_labels(
-        &mut g,
-        &[below(40, 80)],
-        &[seg("ship")],
-        (4, 8),
-        None,
-    ));
+    let at = place_labels(&mut g, &[below(44, 80)], &[seg("ship")], (4, 8), None);
     assert_eq!(at, vec![(11, 11)]);
     assert_eq!(text_at(&g, 11, 11, 4), "ship");
 }
 
 #[test]
-fn a_label_marked_above_goes_above_the_ship() {
-    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let b = LabelBox {
-        above: true,
-        top: 80,
-        ..below(40, 120)
+fn a_label_starts_on_the_row_after_the_one_its_anchor_ends_in() {
+    let row = |foot: i32| {
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+        place_labels(&mut g, &[below(42, foot)], &[seg("hi")], (2, 4), None)[0].1
     };
-    let at = all(place_labels(&mut g, &[b], &[seg("hi")], (2, 4), None));
-    assert_eq!(at, vec![(21, 19)]);
+    assert_eq!(row(76), 20, "pixel 76 is the first pixel of row 19");
+    assert_eq!(row(79), 20);
+    assert_eq!(row(80), 21);
+    assert_eq!(row(83), 21);
+    let col = |left: i32| {
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+        place_labels(&mut g, &[below(left, 80)], &[seg("hi")], (2, 4), None)[0].0
+    };
+    assert_eq!((col(41), col(42), col(43), col(44)), (20, 21, 21, 22));
 }
 
 #[test]
-fn colliding_labels_move_to_the_next_free_rows() {
+fn labels_of_ships_at_one_spot_share_it_and_the_later_one_is_drawn_over() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let boxes = [below(40, 80); 4];
+    let boxes = [below(42, 80); 4];
     let labels = vec![seg("one"), seg("two"), seg("six"), seg("ten")];
-    let at = all(place_labels(&mut g, &boxes, &labels, (2, 4), None));
-    // Row 20 holds the ship's own waterline, so it is taken only once every row clear of it is.
-    assert_eq!(at, vec![(21, 21), (21, 22), (21, 23), (21, 24)]);
+    let at = place_labels(&mut g, &boxes, &labels, (2, 4), None);
+    assert_eq!(at, vec![(21, 21); 4], "no label gives way to another");
+    assert_eq!(text_at(&g, 21, 21, 3), "ten");
+    assert_eq!(text_at(&g, 21, 22, 3), "...");
 }
 
 #[test]
-fn a_partly_overlapping_span_counts_as_a_collision() {
+fn a_partly_overlapping_span_is_drawn_over_and_nothing_moves() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let boxes = [below(40, 80), below(44, 80)];
-    let at = all(place_labels(
-        &mut g,
-        &boxes,
-        &[seg("abcd"), seg("ef")],
-        (2, 4),
-        None,
-    ));
-    assert_eq!(at, vec![(21, 21), (23, 22)]);
+    let boxes = [below(42, 80), below(46, 80)];
+    let at = place_labels(&mut g, &boxes, &[seg("abcd"), seg("ef")], (2, 4), None);
+    assert_eq!(at, vec![(21, 21), (23, 21)]);
+    assert_eq!(text_at(&g, 21, 21, 4), "abef");
 }
 
 #[test]
-fn rows_stay_between_1_and_36() {
+fn rows_stay_between_1_and_35_for_the_first_line() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let low = [below(0, 4000); 3];
+    let low = [below(2, 4000); 3];
     let labels = vec![seg("a"), seg("b"), seg("c")];
-    let at = all(place_labels(&mut g, &low, &labels, (2, 4), None));
-    assert_eq!(at, vec![(1, 36), (1, 35), (1, 34)]);
+    let at = place_labels(&mut g, &low, &labels, (2, 4), None);
+    assert_eq!(
+        at,
+        vec![(1, 35); 3],
+        "the panel's rows and the one above stay free"
+    );
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let high = LabelBox {
-        above: true,
-        top: -50,
-        ..below(0, 0)
-    };
-    let at = all(place_labels(&mut g, &[high; 3], &labels, (2, 4), None));
-    assert_eq!(at, vec![(1, 1), (1, 2), (1, 3)]);
+    let at = place_labels(&mut g, &[below(2, -50); 3], &labels, (2, 4), None);
+    assert_eq!(at, vec![(1, 1); 3], "the top bar stays free");
 }
 
 #[test]
-fn labels_that_only_touch_are_moved_apart() {
+fn labels_that_only_touch_stay_where_they_are() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let boxes = [below(40, 80), below(48, 80)];
-    let at = all(place_labels(
-        &mut g,
-        &boxes,
-        &[seg("abcd"), seg("ef")],
-        (2, 4),
-        None,
-    ));
-    assert_eq!(at, vec![(21, 21), (25, 22)]);
+    let boxes = [below(42, 80), below(50, 80)];
+    let at = place_labels(&mut g, &boxes, &[seg("abcd"), seg("ef")], (2, 4), None);
+    assert_eq!(at, vec![(21, 21), (25, 21)]);
+    assert_eq!(text_at(&g, 21, 21, 6), "abcdef");
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let at = all(place_labels(
-        &mut g,
-        &[below(40, 80), below(52, 80)],
-        &[seg("abcd"), seg("ef")],
-        (2, 4),
-        None,
-    ));
+    let boxes = [below(42, 80), below(54, 80)];
+    let at = place_labels(&mut g, &boxes, &[seg("abcd"), seg("ef")], (2, 4), None);
     assert_eq!(at, vec![(21, 21), (27, 21)]);
+    assert_eq!(text_at(&g, 21, 21, 8), "abcd..ef");
 }
 
 #[test]
-fn with_no_free_row_a_label_shrinks_to_its_name_then_is_left_out() {
+fn a_label_is_written_over_text_already_in_its_cells() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    // A wall at column 40 across every row a label near row 21 may use.
     for r in 18..=24 {
         g.put(40, r, &seg("|"));
     }
@@ -244,44 +217,40 @@ fn with_no_free_row_a_label_shrinks_to_its_name_then_is_left_out() {
             (rest.to_string(), Tone::Quiet),
         ]
     };
-    let boxes = [below(60, 80), below(40, 80)];
-    let labels = [two("n1", " limit!!"), two(&"b".repeat(25), " limit")];
+    let boxes = [below(62, 80), below(42, 80)];
+    let labels = [two("n1", " limit!!"), two("n2", " limit")];
     let at = place_labels(&mut g, &boxes, &labels, (2, 4), None);
-    // Column 31 for ten cells would run into the wall: only the name is written.
-    assert_eq!(at, vec![Some((31, 21)), None]);
-    assert_eq!(text_at(&g, 31, 21, 10), "n1.......|");
-    assert_eq!(text_at(&g, 21, 21, 10), "..........");
+    assert_eq!(at, vec![(31, 21), (21, 21)]);
+    assert_eq!(text_at(&g, 31, 21, 10), "n1 limit!!");
+    assert_eq!(text_at(&g, 21, 21, 10), "n2 limit..");
+    assert_eq!(g.get(40, 21).map(|c| c.0), Some('!'), "the wall is covered");
+    assert_eq!(g.get(40, 20).map(|c| c.0), Some('|'));
 }
 
 #[test]
-fn the_kept_label_goes_first_and_is_never_left_out() {
+fn the_top_label_is_drawn_last_over_the_others() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let boxes = [below(40, 80); 8];
+    let boxes = [below(42, 80); 8];
     let labels: Vec<Vec<Seg>> = (0..8).map(|i| seg(&format!("s{i}"))).collect();
-    let at = place_labels(&mut g, &boxes, &labels, (2, 4), Some(7));
-    assert_eq!(at[7], Some((21, 21)));
-    assert_eq!(text_at(&g, 21, 21, 2), "s7");
-    assert_eq!(at[0], Some((21, 22)));
-    assert_eq!(
-        at.iter().flatten().count(),
-        7,
-        "the eighth of eight has no row"
-    );
-    // A kept label with no free row overwrites the one beside its hull.
+    let at = place_labels(&mut g, &boxes, &labels, (2, 4), Some(3));
+    assert_eq!(at, vec![(21, 21); 8]);
+    assert_eq!(text_at(&g, 21, 21, 2), "s3");
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    g.put(0, 21, &[("x".repeat(100), Tone::Dim)]);
-    for r in [22, 20, 23, 19, 24, 18] {
-        g.put(0, r, &[("x".repeat(100), Tone::Dim)]);
-    }
-    let at = place_labels(&mut g, &[below(40, 80)], &[seg("me")], (2, 4), Some(0));
-    assert_eq!(at, vec![Some((21, 21))]);
-    assert_eq!(text_at(&g, 21, 21, 2), "me");
+    place_labels(&mut g, &boxes, &labels, (2, 4), None);
+    assert_eq!(
+        text_at(&g, 21, 21, 2),
+        "s7",
+        "the last in input order, else"
+    );
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    place_labels(&mut g, &boxes, &labels, (2, 4), Some(0));
+    assert_eq!(text_at(&g, 21, 21, 2), "s0");
 }
 
 #[test]
-fn blocked_then_errored_labels_are_placed_right_after_the_kept_one() {
+fn the_tone_of_a_figure_does_not_change_where_or_when_a_label_is_drawn() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let boxes = [below(40, 80); 8];
+    let boxes = [below(42, 80); 8];
     let labels: Vec<Vec<Seg>> = (0..8)
         .map(|i| {
             let tone = match i {
@@ -293,22 +262,23 @@ fn blocked_then_errored_labels_are_placed_right_after_the_kept_one() {
         })
         .collect();
     let at = place_labels(&mut g, &boxes, &labels, (2, 4), Some(0));
-    assert_eq!(at[0], Some((21, 21)));
-    assert_eq!(at[7], Some((21, 22)), "blocked next");
-    assert_eq!(at[6], Some((21, 23)), "error after it");
-    assert_eq!(at[1], Some((21, 24)));
-    assert_eq!(at[5], None, "a plain label is the one cut");
+    assert_eq!(at, vec![(21, 21); 8], "blocked and failed ones too");
+    assert_eq!(text_at(&g, 21, 21, 5), "s0 st");
+    assert_eq!(g.get(24, 21).map(|c| c.1), Some(Tone::Quiet));
 }
 
 #[test]
-fn a_keep_past_the_last_label_keeps_nothing() {
+fn a_top_label_past_the_last_one_draws_every_label_in_input_order() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    g.put(0, 21, &[("x".repeat(100), Tone::Dim)]);
-    for r in [22, 20, 23, 19, 24, 18] {
-        g.put(0, r, &[("x".repeat(100), Tone::Dim)]);
-    }
-    let at = place_labels(&mut g, &[below(40, 80)], &[seg("me")], (2, 4), Some(1));
-    assert_eq!(at, vec![None], "no row and nothing to force");
+    let at = place_labels(
+        &mut g,
+        &[below(42, 80), below(42, 80)],
+        &[seg("me"), seg("it")],
+        (2, 4),
+        Some(5),
+    );
+    assert_eq!(at.len(), 2);
+    assert_eq!(text_at(&g, 21, 21, 2), "it");
 }
 
 /// A fixed pseudo-random sequence, so the property test is the same on every run.
@@ -320,117 +290,90 @@ fn lcg(state: &mut u64) -> i32 {
 }
 
 #[test]
-fn random_fleets_never_overlap_each_other_or_the_top_bar() {
+fn a_labels_spot_and_text_are_the_same_with_any_other_labels_around() {
     let mut state = 7;
     for round in 0..300 {
         let n = usize::try_from(lcg(&mut state) % 14).unwrap_or(0) + 1;
         let cell = if round % 2 == 0 { (2, 4) } else { (4, 8) };
-        let boxes: Vec<LabelBox> = (0..n)
-            .map(|_| LabelBox {
-                above: lcg(&mut state) % 3 == 0,
-                top: lcg(&mut state) % 250,
+        let boxes: Vec<LabelAnchor> = (0..n)
+            .map(|_| LabelAnchor {
+                room: (lcg(&mut state) % 3 == 0).then_some(40 + lcg(&mut state) % 20),
                 ..below(lcg(&mut state) % 280 - 4, lcg(&mut state) % 300)
             })
             .collect();
         let labels: Vec<Vec<Seg>> = (0..n)
             .map(|i| {
                 let long = "x".repeat(usize::try_from(lcg(&mut state) % 30).unwrap_or(0) + 1);
-                vec![(format!("n{i}"), Tone::Bright), (long, Tone::Quiet)]
+                vec![
+                    (format!("n{i}"), Tone::Bright),
+                    (format!(" {long}"), Tone::Quiet),
+                ]
             })
             .collect();
-        let keep = usize::try_from(lcg(&mut state)).unwrap_or(0) % n;
-        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-        g.put(0, 0, &[("top bar".to_string(), Tone::Text)]);
-        let at = place_labels(&mut g, &boxes, &labels, cell, Some(keep));
-        assert!(at[keep].is_some(), "round {round}: the kept label is drawn");
-        for (i, spot) in at.iter().enumerate() {
-            let Some(&(col, row)) = spot.as_ref() else {
-                continue;
-            };
-            assert!(row >= 1, "round {round}: label {i} on the top bar");
-            // A label written over by another would have lost its name.
-            let name = &labels[i][0].0;
-            let len = u16::try_from(name.len()).unwrap_or(0);
-            assert_eq!(
-                text_at(&g, col, row, len),
-                *name,
-                "round {round}: label {i}"
-            );
-            let full: String = labels[i].iter().map(|(t, _)| t.as_str()).collect();
-            let shown = text_at(&g, col, row, u16::try_from(full.len()).unwrap_or(0));
-            let after = |n: usize| text_at(&g, col + u16::try_from(n).unwrap_or(0), row, 1);
-            assert!(
-                shown == full && after(full.len()) == "." || after(name.len()) == ".",
-                "round {round}: {shown}"
-            );
+        let mut crowd = TextGrid::new(MIN_COLS, MIN_ROWS);
+        crowd.put(0, 0, &seg("top bar"));
+        let at = place_labels(&mut crowd, &boxes, &labels, cell, None);
+        assert_eq!(at.len(), n, "round {round}");
+        for i in 0..n {
+            let mut alone = TextGrid::new(MIN_COLS, MIN_ROWS);
+            let spot = place_labels(&mut alone, &boxes[i..=i], &labels[i..=i], cell, None);
+            assert_eq!(spot, vec![at[i]], "round {round}: label {i} moved");
+            assert!(at[i].1 >= 1, "round {round}: label {i} on the top bar");
         }
-        assert_eq!(text_at(&g, 0, 0, 7), "top bar");
+        assert_eq!(text_at(&crowd, 0, 0, 7), "top bar");
     }
 }
 
 #[test]
 fn labels_shift_left_near_the_right_edge_and_stop_at_column_0() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let at = all(place_labels(
-        &mut g,
-        &[below(1000, 40)],
-        &[seg("abcde")],
-        (2, 4),
-        None,
-    ));
-    assert_eq!(at, vec![(130, 11)]);
-    assert_eq!(text_at(&g, 130, 11, 5), "abcde");
-    let at = all(place_labels(
-        &mut g,
-        &[below(-30, 40)],
-        &[seg("abc")],
-        (2, 4),
-        None,
-    ));
+    let at = place_labels(&mut g, &[below(1002, 40)], &[seg("abcde")], (2, 4), None);
+    assert_eq!(
+        at,
+        vec![(117, 11)],
+        "the cap of 18 cells and one empty cell fit the grid"
+    );
+    assert_eq!(text_at(&g, 117, 11, 5), "abcde");
+    let at = place_labels(&mut g, &[below(-28, 40)], &[seg("abc")], (2, 4), None);
     assert_eq!(at, vec![(0, 11)]);
     let long = "x".repeat(150);
-    let at = all(place_labels(
-        &mut g,
-        &[below(100, 400)],
-        &[seg(&long)],
-        (2, 4),
-        None,
-    ));
-    assert_eq!(at, vec![(0, 36)], "a label wider than the grid starts at 0");
+    let wide = LabelAnchor {
+        room: Some(10_000),
+        ..below(200, 400)
+    };
+    let at = place_labels(&mut g, &[wide], &[seg(&long)], (2, 4), None);
+    assert_eq!(at, vec![(0, 35)], "a label wider than the grid starts at 0");
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let at = place_labels(&mut g, &[below(200, 400)], &[seg(&long)], (2, 4), None);
+    assert_eq!(
+        at,
+        vec![(100, 35)],
+        "a ship with no berth cuts it to the cap"
+    );
+    assert_eq!(text_at(&g, 100, 35, 19), "xxxxxxxxxxxxxxxxx….");
 }
 
 #[test]
 fn a_wide_label_is_measured_in_cells() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let at = all(place_labels(
-        &mut g,
-        &[below(1000, 40)],
-        &[seg("漢漢")],
-        (2, 4),
-        None,
-    ));
-    assert_eq!(at, vec![(131, 11)]);
-    assert_eq!(g.get(134, 11), Some((COVERED, Tone::Bright)));
+    let at = place_labels(&mut g, &[below(1002, 40)], &[seg("漢漢")], (2, 4), None);
+    assert_eq!(at, vec![(117, 11)]);
+    assert_eq!(g.get(120, 11), Some((COVERED, Tone::Bright)));
+    assert_eq!(g.get(121, 11), None, "two wide chars take four cells");
 }
 
 #[test]
 fn extra_boxes_or_labels_are_ignored() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let at = all(place_labels(
-        &mut g,
-        &[below(0, 0)],
-        &[seg("a"), seg("b")],
-        (2, 4),
-        None,
-    ));
+    let at = place_labels(&mut g, &[below(0, 0)], &[seg("a"), seg("b")], (2, 4), None);
     assert_eq!(at.len(), 1);
-    let at = all(place_labels(
+    let at = place_labels(
         &mut g,
         &[below(0, 0), below(0, 0)],
         &[seg("a")],
         (2, 4),
         None,
-    ));
+    );
     assert_eq!(at.len(), 1);
 }
 

@@ -47,6 +47,26 @@ pub type OffsetAt<'a> = &'a dyn Fn(u64) -> i32;
 /// Longest text of one segment or notification part, in cells.
 const MAX: usize = 120;
 
+/// The segments cut to `max` cells, ending in `…` where text was cut.
+#[must_use]
+pub fn fit(segs: &[Seg], max: usize) -> Vec<Seg> {
+    let mut out = Vec::new();
+    let mut left = max;
+    for (text, tone) in segs {
+        if left == 0 {
+            break;
+        }
+        let part = truncate(text, left);
+        left = left.saturating_sub(width(&part));
+        let cut = part != *text;
+        out.push((part, *tone));
+        if cut {
+            break;
+        }
+    }
+    out
+}
+
 /// Cleaned and cut to `MAX` cells.
 fn tidy(s: &str) -> String {
     truncate(&clean(s), MAX)
@@ -102,8 +122,8 @@ fn rate_text(n: u64) -> String {
 }
 
 /// The label under a ship: its name, one figure that depends on what it is doing, and, while
-/// it has subagents, how many. The count comes last, after a `Dim` separator: that is the
-/// part [`place_labels`](crate::ui::labels::place_labels) leaves off first.
+/// it has subagents, how many. The count comes last, after a `Dim` separator: on a label cut by
+/// [`place_labels`](crate::ui::labels::place_labels) it is the first part to go.
 #[must_use]
 pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));

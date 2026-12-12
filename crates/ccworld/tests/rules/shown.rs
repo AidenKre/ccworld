@@ -142,7 +142,7 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
         if !k.firm() || k.state != State::Blocked || cap_draws(i, known) != Some(true) {
             continue;
         }
-        let labelled = rows.iter().any(|r| has_word(r, &k.name, k.state));
+        let labelled = has_word(&rows, &k.name, k.state);
         if !labelled {
             return Err(format!("rule 2: blocked {:?} has no blocked label", k.name));
         }
@@ -156,19 +156,62 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
     Ok(())
 }
 
-/// Whether `row` holds a label that says `name` and then `word`. The name starts a word: the
-/// tail of a longer name (`e` in `dockside`) is not the name.
-fn says(row: &str, name: &str, word: &str) -> bool {
-    row.match_indices(&format!("{name} {word}")).any(|(at, _)| {
-        row.get(..at)
-            .and_then(|head| head.chars().next_back())
-            .is_none_or(|before| !before.is_alphanumeric())
+/// Whether `under` holds a label's second line from char column `col`: the first three letters
+/// of `word` (the line is cut to its slot with `…`), or its last four within the next 16 cells,
+/// where another label, which may lie over it, covers its head.
+fn word_at(under: &str, col: usize, word: &str, loose: bool) -> bool {
+    let rest: String = under.chars().skip(col).collect();
+    let start: String = word.chars().take(3).collect();
+    let n = word.chars().count();
+    let end: String = word.chars().skip(n.saturating_sub(4)).collect();
+    let near: String = rest.chars().take(16).collect();
+    rest.starts_with(&start) || (loose && n >= 6 && near.contains(&end))
+}
+
+/// Whether the picture holds a label that says `name` and then `word`: on one row, or with the
+/// name on a row and the word starting the row under it, in the same column, as the label of a
+/// ship in a row of ships is. On one row the name starts a word: the tail of a longer name (`e` in
+/// `dockside`) is not the name. Another label may lie over the end of a name of five letters or
+/// more, as over a second line, so with `loose` its first letters but three suffice there; a
+/// check that something is not shown is never loose.
+fn says(rows: &[String], name: &str, word: &str, loose: bool) -> bool {
+    let len = name.chars().count();
+    let from = if loose {
+        len.saturating_sub(3).max(4)
+    } else {
+        len
+    };
+    let seen: Vec<String> = std::iter::once(name.to_string())
+        .chain((from..len).map(|n| name.chars().take(n).collect()))
+        .collect();
+    rows.iter().enumerate().any(|(i, row)| {
+        seen.iter().any(|shown| {
+            row.match_indices(shown.as_str()).any(|(at, _)| {
+                let head = row.get(..at).unwrap_or_default();
+                let starts = !head.chars().next_back().is_some_and(char::is_alphanumeric);
+                let after = row.get(at + shown.len()..).unwrap_or_default();
+                let one = starts
+                    && shown == name
+                    && after
+                        .strip_prefix(' ')
+                        .is_some_and(|rest| rest.starts_with(word));
+                // The word below, in the same column, shows the name is a label's first line
+                // even where another label's end touches its start.
+                let col = head.chars().count();
+                one || rows
+                    .get(i + 1)
+                    .is_some_and(|under| word_at(under, col, word, loose))
+            })
+        })
     })
 }
 
-/// Whether `row` holds `name` followed by one of the state's label words.
-fn has_word(row: &str, name: &str, state: State) -> bool {
-    state.label_words().iter().any(|w| says(row, name, w))
+/// Whether the picture holds `name` followed by one of the state's label words.
+fn has_word(rows: &[String], name: &str, state: State) -> bool {
+    state
+        .label_words()
+        .iter()
+        .any(|w| says(rows, name, w, true))
 }
 
 /// Whether the panel row names the session and then one of the state's panel words.
@@ -213,7 +256,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
         if !k.firm() {
             let wrong = ALL_WORDS.iter().find(|w| {
                 let allowed = k.states().any(|s| s.label_words().contains(w));
-                !allowed && rows.iter().any(|r| says(r, &k.name, w))
+                !allowed && says(&rows, &k.name, w, false)
             });
             if let Some(w) = wrong {
                 return Err(format!(
@@ -225,9 +268,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
         }
         let drawn = cap_draws(i, known);
         if k.state.label_words().is_empty() || drawn == Some(false) {
-            let wrong = ALL_WORDS
-                .iter()
-                .find(|w| rows.iter().any(|r| says(r, &k.name, w)));
+            let wrong = ALL_WORDS.iter().find(|w| says(&rows, &k.name, w, false));
             if let Some(w) = wrong {
                 let is = if drawn == Some(false) {
                     "hidden past twelve".to_string()
@@ -241,7 +282,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
             }
         } else if k.state != State::Blocked
             && drawn == Some(true)
-            && !rows.iter().any(|r| has_word(r, &k.name, k.state))
+            && !has_word(&rows, &k.name, k.state)
         {
             return Err(format!(
                 "rule 3: {:?} is {:?} but no label says so",

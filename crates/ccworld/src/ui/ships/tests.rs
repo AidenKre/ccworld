@@ -301,7 +301,7 @@ fn an_error_ship_keeps_its_slot_across_calls() {
 }
 
 #[test]
-fn slot_mirror_and_label_side_reach_the_draw() {
+fn slot_mirror_reaches_the_draw_and_a_fishing_ship_has_no_pitch() {
     let placed = [one(Activity::Working)];
     let slot = FISHING
         .iter()
@@ -309,7 +309,16 @@ fn slot_mirror_and_label_side_reach_the_draw() {
     assert!(slot.is_some(), "a working ship lies in a fishing slot");
     let slot = slot.copied().unwrap_or(FISHING[0]);
     assert_eq!(placed[0].draw.mirror, slot.mirror);
-    assert_eq!(placed[0].label_above, slot.label_above);
+    assert_eq!(placed[0].pitch, None);
+}
+
+#[test]
+fn a_ship_at_the_gray_dock_or_in_the_anchorage_has_a_label_pitch_and_others_none() {
+    let at = |a: Activity| one(a).pitch;
+    assert_eq!(at(Activity::Done { since_ms: 1 }), Some(PITCH));
+    assert_eq!(at(Activity::Anchored { since_ms: 1 }), Some(PITCH));
+    assert_eq!(at(blocked(1)), None, "the wooden docks have a berth a side");
+    assert_eq!(at(Activity::Working), None);
 }
 
 fn spot(ships: Vec<Session>, selected: Option<&str>) -> Option<usize> {

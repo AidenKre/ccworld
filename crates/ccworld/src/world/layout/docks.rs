@@ -14,7 +14,8 @@ use super::{ROWS, Slot};
 /// A berth at world `(x, y)`, with `y` in 1/256 units because a ship must stand a pixel or two
 /// from the drawn dock, which no whole number of units gives at both zooms. `row` is the row of
 /// `ROWS` the walk keys count the berth in. All face the same way, so a dock's row reads as
-/// one line of ships tied up.
+/// one line of ships tied up. `label_above` is true for a berth on the near (north) side of its
+/// dock.
 const fn berth(x: i32, y: Fx, row: usize, label_above: bool) -> Slot {
     Slot {
         x: fx(x),
@@ -40,22 +41,25 @@ const WHARF_NEAR: Fx = fx(73) + 64;
 /// smallest window.
 const WHARF_FAR: Fx = fx(113) + 128;
 
+/// World units from one berth of the gray dock to the next along it, and about as far between
+/// the neighbouring slots of the anchorage's rows (41, and 40 between the last two). A ship's
+/// label there may be as wide as that, so the labels of a row of ships lie side by side.
+pub const PITCH: i32 = 41;
+
 /// The gray dock's berths, in number order: the island side from the shore end east, then
-/// the outer side the same way, 41 units apart. The first lies as near the shore as a
-/// three-master's hull can without touching the stone that runs up to it. A label goes on the
-/// side away from the dock.
+/// the outer side the same way, `PITCH` units apart. The first lies as near the shore as a
+/// three-master's hull can without touching the stone that runs up to it.
 pub const CALM: [Slot; 6] = [
     berth(118, MOLE_NEAR, 2, true),
-    berth(159, MOLE_NEAR, 2, true),
-    berth(200, MOLE_NEAR, 2, true),
+    berth(118 + PITCH, MOLE_NEAR, 2, true),
+    berth(118 + 2 * PITCH, MOLE_NEAR, 2, true),
     berth(118, MOLE_FAR, 3, false),
-    berth(159, MOLE_FAR, 3, false),
-    berth(200, MOLE_FAR, 3, false),
+    berth(118 + PITCH, MOLE_FAR, 3, false),
+    berth(118 + 2 * PITCH, MOLE_FAR, 3, false),
 ];
 
 /// The wooden docks' berths, in number order: the north side of the west wharf, of the east
-/// one, then the south side of the west wharf and of the east one. A label goes on the side
-/// away from the wharf.
+/// one, then the south side of the west wharf and of the east one.
 pub const PIER: [Slot; 4] = [
     berth(53, WHARF_NEAR, 1, true),
     berth(228, WHARF_NEAR, 1, true),

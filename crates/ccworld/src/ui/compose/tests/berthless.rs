@@ -90,7 +90,8 @@ fn a_ship_without_a_slot_does_not_shift_the_others() {
         let name = &v.ships[p.ship_idx].name;
         assert!(
             text(&f, *row).contains(name.as_str()),
-            "{name} at {col},{row}"
+            "{name} at {col},{row}: {}",
+            text(&f, *row)
         );
     }
     let marker = c.marker().expect("a marker round s8");

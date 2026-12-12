@@ -96,8 +96,8 @@ fn every_berth_lies_beside_its_own_dock_with_the_label_on_the_far_side() {
         for s in table {
             let ys = dock_across(s, &own);
             assert_eq!(ys.len(), 1, "{s:?} lies beside one dock of its own");
-            // A berth on the near side lies just north of its dock and labels above; one on the
-            // far side lies a hull's height south of it and labels below.
+            // A berth on the near side lies just north of its dock; one on the far side lies a
+            // hull's height south of it.
             let below = s.y - ys[0];
             let near = s.label_above;
             assert_eq!(near, below < 0, "{s:?}");

@@ -180,16 +180,11 @@ fn label_cells(
     k: i32,
     selected: Option<usize>,
 ) -> Vec<(u16, u16)> {
-    let boxes: Vec<LabelBox> = placed
+    let (pic, cell) = (View::new(k), (2 * k, 4 * k));
+    let anchors: Vec<LabelAnchor> = placed
         .iter()
         .zip(drawn)
-        .map(|(p, d)| LabelBox {
-            x0: d.x0,
-            top: d.top,
-            x1: d.x1,
-            waterline: d.waterline,
-            above: p.label_above,
-        })
+        .map(|(p, d)| anchor(p, d, &pic, cell, marker_rows(k)))
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
@@ -197,12 +192,9 @@ fn label_cells(
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     if let Some(d) = selected.and_then(|i| drawn.get(i)) {
-        Marker::round(d.body, k, marker_rows(k)).reserve(&mut grid, (2 * k, 4 * k));
+        Marker::round(d.body, k, marker_rows(k)).reserve(&mut grid, cell);
     }
-    place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), selected)
-        .into_iter()
-        .map(Option::unwrap_or_default)
-        .collect()
+    place_labels(&mut grid, &anchors, &labels, cell, selected)
 }
 
 #[test]

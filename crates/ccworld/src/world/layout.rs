@@ -28,7 +28,7 @@ use super::fixed::{Fx, fx};
 use super::geo::{CX, View};
 use super::route::open_at;
 
-pub use docks::{CALM, PIER};
+pub use docks::{CALM, PIER, PITCH};
 use queue::Held;
 
 /// Where a ship lies, by what it is doing.
@@ -54,7 +54,8 @@ pub struct Slot {
     pub y: Fx,
     /// Whether the ship is drawn facing the other way.
     pub mirror: bool,
-    /// Whether its label sits above the hull instead of below.
+    /// Whether the slot is on the near (north) side of its dock or in the north row. It tells
+    /// the two sides of a dock apart; no label follows it.
     pub label_above: bool,
     /// World y of the slot's row in `ROWS`, which no spread moves: the walk keys take slots of
     /// one row for one line of ships.
@@ -62,8 +63,8 @@ pub struct Slot {
 }
 
 /// The world y of every slot's waterline, north to south. A ship and its label below fill 54
-/// units, so ships of one row never stand on the labels of the row above; the north row
-/// carries its labels above, in the sky, and lies 48 units above the next.
+/// units; a row lies 48 units above the next, so the label of a ship may reach the masts of the
+/// row below it.
 pub const ROWS: [i32; 4] = [17, 65, 119, 173];
 
 /// A slot at whole world units.

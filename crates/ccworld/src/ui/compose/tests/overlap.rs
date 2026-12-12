@@ -1,4 +1,5 @@
-//! Tests that ship labels never share a cell, for fleets that crowd the anchorage.
+//! Tests that ship labels hang at their own spots, over each other where fleets crowd the
+//! anchorage, and that the selection marker cuts none of them.
 
 use super::*;
 
@@ -24,43 +25,41 @@ fn row_text(g: &TextGrid, col: u16, row: u16, len: usize) -> String {
 }
 
 #[test]
-fn limited_ships_in_the_anchorage_keep_their_labels_apart() {
+fn limited_ships_in_the_anchorage_hang_their_labels_at_their_own_spots() {
     for k in [1, 2] {
         for n in 3..=8 {
             let v = limited_fleet(n);
             let (placed, drawn) = reference(&mut Harbour::default(), &v, k);
-            let boxes: Vec<LabelBox> = placed
+            let pic = View::new(k);
+            let cell = (2 * k, 4 * k);
+            let boxes: Vec<LabelAnchor> = placed
                 .iter()
                 .zip(&drawn)
-                .map(|(p, d)| LabelBox {
-                    x0: d.x0,
-                    top: d.top,
-                    x1: d.x1,
-                    waterline: d.waterline,
-                    above: p.label_above,
-                })
+                .map(|(p, d)| anchor(p, d, &pic, cell, marker_rows(k)))
                 .collect();
             let labels: Vec<Vec<Seg>> = placed
                 .iter()
                 .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
                 .collect();
             let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-            let at = place_labels(&mut g, &boxes, &labels, (2 * k, 4 * k), Some(0));
-            assert!(at[0].is_some(), "k={k} n={n}: the kept label is drawn");
-            for (segs, at) in labels.iter().zip(&at) {
-                let Some(&(col, row)) = at.as_ref() else {
-                    continue;
-                };
-                let shown = row_text(&g, col, row, plain(segs).chars().count());
-                let name = plain(&segs[..1]);
-                assert!(
-                    shown == plain(segs) || shown.starts_with(&name),
-                    "k={k} n={n}: {shown:?} at {col},{row}"
-                );
-                if col > 0 {
-                    assert_eq!(row_text(&g, col - 1, row, 1), ".", "k={k} n={n}: no gap");
-                }
+            let at = place_labels(&mut g, &boxes, &labels, cell, Some(0));
+            assert_eq!(at.len(), n, "k={k} n={n}: every label is drawn");
+            for i in 0..n {
+                let mut alone = TextGrid::new(MIN_COLS, MIN_ROWS);
+                let own = place_labels(&mut alone, &boxes[i..=i], &labels[i..=i], cell, None);
+                assert_eq!(own, vec![at[i]], "k={k} n={n}: label {i} moved");
             }
+            // The label the selection keeps on top is whole, over any other.
+            let (col, row) = at[0];
+            let name = plain(&labels[0][..1]);
+            let shown = row_text(&g, col, row, name.chars().count());
+            assert_eq!(shown, name, "k={k} n={n}: {shown:?} at {col},{row}");
+            let whole = plain(&labels[0]);
+            assert!(
+                row_text(&g, col, row, whole.chars().count()) == whole
+                    || row_text(&g, col, row + 1, 6) == "limit.",
+                "k={k} n={n}: the figure is on the first line or the second"
+            );
         }
     }
 }
@@ -73,32 +72,32 @@ fn the_selection_marker_never_cuts_another_ships_label() {
     let cell = (2, 4);
     // The blocked ship's label wants the waterline row of the selected ship, at the column
     // of the selected ship's left bracket.
-    let boxes: Vec<LabelBox> = placed
+    let corner = |p: &Placed| {
+        if v.ships[p.ship_idx].id == "s2" {
+            (100, 80)
+        } else {
+            (96, 76)
+        }
+    };
+    let boxes: Vec<LabelAnchor> = placed
         .iter()
-        .map(|p| {
-            let (x0, waterline) = if v.ships[p.ship_idx].id == "s2" {
-                (100, 80)
-            } else {
-                (96, 76)
-            };
-            LabelBox {
-                x0,
-                top: 40,
-                x1: x0 + 60,
-                waterline,
-                above: false,
-            }
+        .map(|p| LabelAnchor {
+            left: corner(p).0 + 2,
+            below: corner(p).1,
+            room: None,
         })
         .collect();
-    let selected = &boxes[placed
-        .iter()
-        .position(|p| v.ships[p.ship_idx].id == "s2")
-        .unwrap_or(0)];
+    let (x0, waterline) = corner(
+        &placed[placed
+            .iter()
+            .position(|p| v.ships[p.ship_idx].id == "s2")
+            .unwrap_or(0)],
+    );
     let body = Rect {
-        x0: selected.x0,
-        y0: selected.top,
-        x1: selected.x1,
-        y1: selected.waterline,
+        x0,
+        y0: 40,
+        x1: x0 + 60,
+        y1: waterline,
     };
     let marker = Marker::round(body, 1, (cell.1, 36 * cell.1));
     let (g, _) = label_grid(
@@ -106,7 +105,7 @@ fn the_selection_marker_never_cuts_another_ships_label() {
         Some("s2"),
         &refs,
         &boxes,
-        (&boxes[0], false, &nowhere()),
+        (false, &nowhere()),
         Some(marker),
         (&View::sized(MIN_COLS, MIN_ROWS), cell, (MIN_COLS, MIN_ROWS)),
     );
@@ -116,7 +115,12 @@ fn the_selection_marker_never_cuts_another_ships_label() {
     assert!(whole, "the blocked label {blocked:?} is cut");
     let reserved = marker.cells(cell, (MIN_COLS, MIN_ROWS));
     assert!(reserved.len() >= 8, "{reserved:?}");
-    for (col, row) in reserved {
-        assert_eq!(g.get(col, row).map(|c| c.0), Some(RESERVED), "{col},{row}");
-    }
+    // A reserved cell holds a letter of the label only where the label already was.
+    let letters: Vec<_> = reserved
+        .iter()
+        .filter(|&&(col, row)| g.get(col, row).map(|c| c.0) != Some(RESERVED))
+        .collect();
+    assert!(!letters.is_empty(), "the label covers a bracket's cell");
+    assert!(letters.iter().all(|&&(_, row)| row == 20), "{letters:?}");
+    assert!(reserved.len() - letters.len() >= 4, "{reserved:?}");
 }

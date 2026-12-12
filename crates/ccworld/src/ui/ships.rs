@@ -18,7 +18,7 @@ use crate::world::dory::Crews;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
-use crate::world::layout::{Area, Layout};
+use crate::world::layout::{Area, Layout, PITCH};
 use crate::world::motion::Motion;
 use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, ShipLook};
 
@@ -29,8 +29,10 @@ pub struct Placed {
     pub ship_idx: usize,
     /// What to draw, where the ship is on its voyage to the slot.
     pub draw: ShipDraw,
-    /// Whether its label sits above the hull.
-    pub label_above: bool,
+    /// World units from the middle of its slot to the next one along the row, for a ship that
+    /// holds a slot of the gray dock or the anchorage, where ships lie side by side: how wide
+    /// its label may be. `None` for any other ship.
+    pub pitch: Option<i32>,
     /// World x of the slot it holds and the y of its row, where it is or is sailing to.
     pub berth: (Fx, Fx),
 }
@@ -160,7 +162,8 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
             let s = &view.ships[ship_idx];
             let slot = slot?;
             let look = ship_look(s);
-            let waiting = harbour.layout.held(&s.id).map(|(area, _)| area) == Some(Area::Anchorage);
+            let area = harbour.layout.held(&s.id).map(|(area, _)| area);
+            let waiting = area == Some(Area::Anchorage);
             Some(Placed {
                 ship_idx,
                 draw: ShipDraw {
@@ -175,7 +178,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     wake: matches!(s.activity, Activity::Working),
                     cable: waiting,
                 },
-                label_above: slot.label_above,
+                pitch: matches!(area, Some(Area::Calm | Area::Anchorage)).then_some(PITCH),
                 berth: (slot.x, slot.row),
             })
         })

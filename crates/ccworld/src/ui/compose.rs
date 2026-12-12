@@ -15,7 +15,7 @@ use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, TextCell, overlay_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::{answer_lines, draw_answer};
-use crate::ui::labels::{LabelBox, MIN_COLS, MIN_ROWS, PANEL_ROWS, RESERVED, TextGrid};
+use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS, PANEL_ROWS, RESERVED, TextGrid};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -29,9 +29,9 @@ use crate::world::geo::View;
 use crate::world::ice::ICE_FULL;
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::mark::{Mark, Marks, Part};
-use crate::world::pulse::{lighthouse_body, lighthouse_box, paint_pulse};
+use crate::world::pulse::{lighthouse_body, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
-use text::label_grid;
+use text::{anchor, label_grid};
 use window::{blank, too_small};
 
 /// The window background.
@@ -329,7 +329,6 @@ impl Composer {
         let (pic, lamp) = (*scene.view(), scene.lamp());
         let row = scene.view().to_screen(0, fx(ROWS_OF_SHIPS[1])).1;
         self.lamp = Some((lamp.0, row));
-        let light = light_box(&pic, lamp);
         let canvas = scene.frame_mut();
         if let Some(at) = self.pressed_ms {
             paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
@@ -337,17 +336,8 @@ impl Composer {
         let said = answer_rows(self.keeper_answer.as_deref(), size.0);
         let rows = shade_bars(canvas, cell, 1 + i32::try_from(said.len()).unwrap_or(0));
         let in_view = || placed.iter().zip(&drawn).zip(&seen).filter(|(_, s)| **s);
-        let (labelled, boxes): (Vec<&Placed>, Vec<LabelBox>) = in_view()
-            .map(|((p, d), _)| {
-                let b = LabelBox {
-                    x0: d.x0,
-                    top: d.top,
-                    x1: d.x1,
-                    waterline: d.waterline,
-                    above: p.label_above,
-                };
-                (p, b)
-            })
+        let (labelled, anchors): (Vec<&Placed>, Vec<LabelAnchor>) = in_view()
+            .map(|((p, d), _)| (p, anchor(p, d, &pic, cell, rows)))
             .unzip();
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
@@ -355,7 +345,7 @@ impl Composer {
         (self.berths, self.unberthed) =
             walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
         let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
-        let on_light = (&light, self.light_selected, &lit);
+        let on_light = (self.light_selected, &lit);
         let marker = if self.light_selected {
             Some(lit)
         } else {
@@ -367,7 +357,7 @@ impl Composer {
             input,
             selected,
             &labelled,
-            &boxes,
+            &anchors,
             on_light,
             marker,
             (&pic, cell, size),
@@ -454,18 +444,6 @@ fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i32), named: 
 
 /// The keeper label's first cell and width while it runs, and whether there is sea ice.
 type Named = (Option<(u16, u16, u16)>, bool);
-
-/// The box of the lighthouse whose lamp is at `lamp`, for the ship labels to keep off.
-fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
-    let (x0, top, x1, waterline) = lighthouse_box(pic, lamp);
-    LabelBox {
-        x0,
-        top,
-        x1,
-        waterline,
-        above: true,
-    }
-}
 
 /// The rows the keeper's answer takes under the top bar; none while there is no answer.
 fn answer_rows(answer: Option<&str>, cols: u16) -> Vec<String> {

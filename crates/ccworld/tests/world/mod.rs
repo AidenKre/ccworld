@@ -131,6 +131,12 @@ pub(super) struct World {
     later: Option<(u16, String, Vec<Known>)>,
 }
 
+/// The column, in chars, `needle` first starts at in `row`.
+fn column_of(row: &str, needle: &str) -> Option<usize> {
+    let at = row.find(needle)?;
+    Some(row.char_indices().take_while(|&(i, _)| i < at).count())
+}
+
 impl World {
     /// A world at `start()` with one session file, `status` since `updated_ms`, and ccworld's
     /// hooks in the settings when `hooks` is set. Nothing has ticked yet.
@@ -400,16 +406,32 @@ impl World {
         assert!(got.contains(want), "{}", self.brief(&summary, &rows));
     }
 
-    /// Fails unless a label row of the picture (between the bars) holds `want`.
+    /// Fails unless a label row of the picture (between the bars) holds `want`, or a label's
+    /// first line holds the words of `want` up to some space and the line under it starts, in
+    /// the same column, with the rest: a label that does not fit its slot goes on two lines.
     #[track_caller]
     pub(super) fn shows(&self, want: &str) {
-        let found = (1..ROWS - 3).any(|r| self.row(r).contains(want));
+        let texts: Vec<String> = (0..ROWS).map(|r| self.row(r)).collect();
+        let on_one = (1..ROWS - 3).any(|r| texts[usize::from(r)].contains(want));
+        let on_two = want
+            .char_indices()
+            .filter(|&(_, c)| c == ' ')
+            .any(|(i, _)| {
+                let (head, tail) = want.split_at(i);
+                (1..ROWS - 4).any(|r| {
+                    let (a, b) = (
+                        column_of(&texts[usize::from(r)], head),
+                        column_of(&texts[usize::from(r) + 1], tail.trim_start()),
+                    );
+                    a.is_some() && a == b
+                })
+            });
         let rows: Vec<_> = (1..ROWS - 3)
             .map(|r| (r, format!("contains {want:?}"), self.row(r)))
             .filter(|(_, _, got)| !got.is_empty())
             .collect();
         let summary = format!("no label row holds {want:?}");
-        assert!(found, "{}", self.brief(&summary, &rows));
+        assert!(on_one || on_two, "{}", self.brief(&summary, &rows));
     }
 
     /// A failure message for the rows that differ at the current tick.

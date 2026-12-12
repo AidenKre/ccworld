@@ -1,12 +1,13 @@
-//! The label grid: one label per ship, placed so none overlap.
+//! The label grid: one label per ship, hung at a fixed spot under its hull.
 //!
-//! Must not know: files, terminal bytes.
+//! Must not know: files, terminal bytes, the layout of the harbour, which ship is where but its
+//! own anchor.
 
-mod spot;
+mod wrap;
 
 use super::text::{Seg, Tone};
 use crate::text::width;
-use spot::{Room, anchor, free_spot, to_u16, tower_beside};
+use wrap::wrap;
 
 /// Columns of the smallest window the harbour is drawn in.
 pub const MIN_COLS: u16 = 136;
@@ -14,9 +15,13 @@ pub const MIN_COLS: u16 = 136;
 pub const MIN_ROWS: u16 = 40;
 /// First row a ship label may use.
 const FIRST_ROW: i32 = 1;
+/// Cells a label may take where its ship has no berth to share a dock with: twice the hull of the
+/// largest rig (34 units, about 9 cells), so a name and its figure sit on one line when they can
+/// and a ship under way keeps a label of the same shape the whole voyage.
+pub const FREE_CELLS: u16 = 18;
 /// Rows of the panel at the bottom of the grid.
 pub const PANEL_ROWS: i32 = 3;
-/// Rows under the last row a ship label may use: the panel's and one more.
+/// Rows under the last row a ship label's last line may use: the panel's and one more.
 const BOTTOM_ROWS: i32 = PANEL_ROWS + 1;
 /// The marker stored in the cell a wide char covers.
 pub const COVERED: char = '\0';
@@ -169,229 +174,93 @@ impl TextGrid {
     }
 }
 
-/// Where a ship sits in the picture, in pixels.
+/// Where a ship's label hangs, in picture pixels. Only the ship's own place decides it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LabelBox {
-    /// Left edge of the hull.
-    pub x0: i32,
-    /// Top of the ship.
-    pub top: i32,
-    /// Right edge of the hull.
-    pub x1: i32,
-    /// Waterline row in pixels.
-    pub waterline: i32,
-    /// Put the label above the ship instead of below it.
-    pub above: bool,
+pub struct LabelAnchor {
+    /// The left edge of the label's slot: the label's first cell is the one this pixel is in.
+    pub left: i32,
+    /// The last pixel row the ship takes up, with whatever is drawn round it that no label may
+    /// lie on: the label starts on the cell row after the one this pixel row is in.
+    pub below: i32,
+    /// The width in pixels of the slot the ship's berth gives a label, from this ship's middle to
+    /// the next berth's, or `None` for a ship that has none, which gets [`FREE_CELLS`].
+    pub room: Option<i32>,
 }
 
-/// A label without what may be left off: the segments before its first `Dim` separator.
-fn core(segs: &[Seg]) -> &[Seg] {
-    let end = segs.iter().position(|(_, tone)| *tone == Tone::Dim);
-    &segs[..end.unwrap_or(segs.len())]
+/// A pixel-derived number as a cell index: at least 0, at most `u16::MAX`.
+fn to_u16(v: i32) -> u16 {
+    u16::try_from(v.max(0)).unwrap_or(u16::MAX)
 }
 
-/// 0 for a label whose figure is in the alert tone (blocked), 1 for danger (error), 2 for the
-/// rest: the order in which labels are placed after the kept one, so state text worth reading
-/// is the last to be cut.
-fn urgency(segs: &[Seg]) -> u8 {
-    match core(segs).last().map(|(_, tone)| *tone) {
-        Some(Tone::Alert) => 0,
-        Some(Tone::Danger) => 1,
-        _ => 2,
+/// Cells wide the label of an anchor with `room` may be, when a cell is `cw` pixels wide: the
+/// slot's cells less one empty cell, so two labels in neighbouring slots never touch. The
+/// slot's width is itself taken a pixel short, as the two middles it is measured between are
+/// each rounded to a pixel.
+fn width_cells(room: Option<i32>, cw: i32) -> usize {
+    room.map_or(usize::from(FREE_CELLS), |px| {
+        usize::try_from(((px - 1).max(0) / cw - 1).max(1)).unwrap_or(1)
+    })
+}
+
+/// The lines of a label and the cell its first line starts at.
+struct Hung {
+    /// First column.
+    col: u16,
+    /// Row of the first line.
+    row: u16,
+    /// One line or two.
+    lines: Vec<Vec<Seg>>,
+}
+
+/// The lines `segs` make in the width `anchor` gives and where they hang in `grid`. The grid's
+/// edges move a label by the room the anchor gives it and by two lines, never by its words, so a
+/// figure that grows or a second line that appears moves nothing.
+fn hang(grid: &TextGrid, anchor: &LabelAnchor, segs: &[Seg], cell: (i32, i32)) -> Hung {
+    let room = width_cells(anchor.room, cell.0);
+    let lines = wrap(segs, room);
+    let max_col = (i32::from(grid.cols()) - i32::try_from(room).unwrap_or(i32::MAX) - 1).max(0);
+    let col = anchor.left.div_euclid(cell.0).clamp(0, max_col);
+    let last = (i32::from(grid.rows()) - BOTTOM_ROWS - 1).max(FIRST_ROW);
+    let row = anchor
+        .below
+        .div_euclid(cell.1)
+        .saturating_add(1)
+        .clamp(FIRST_ROW, last);
+    Hung {
+        col: to_u16(col),
+        row: to_u16(row),
+        lines,
     }
 }
 
-/// Where each label went, in input order.
-type Placed = Vec<Option<(u16, u16)>>;
-
-/// What one pass over the labels works from.
-struct Fleet<'a> {
-    boxes: &'a [LabelBox],
-    labels: &'a [Vec<Seg>],
-    cell: (i32, i32),
-    /// The labels in the order they are placed.
-    order: Vec<usize>,
-    /// The label that is never left out.
-    keep: Option<usize>,
-    /// Which ships are under way; a ship past the end is not.
-    sailing: &'a [bool],
-    /// The label of a box much narrower than a hull.
-    narrow: Option<usize>,
-}
-
-impl Fleet<'_> {
-    /// Writes the labels, whole where `whole` says so and as their core elsewhere. Returns where
-    /// each went and, for each, how many segments of its core it shows and whether it stayed
-    /// clear of every ship.
-    fn lay(&self, grid: &mut TextGrid, whole: &[bool]) -> (Placed, Vec<(usize, bool)>) {
-        let room = Room::of(grid);
-        let mut at = vec![None; whole.len()];
-        let mut got = vec![(0, false); whole.len()];
-        for &i in &self.order {
-            let (b, segs) = (&self.boxes[i], &self.labels[i]);
-            let core = core(segs);
-            let full = if whole[i] { &segs[..] } else { core };
-            let name = &core[..core.len().min(1)];
-            let clear = (self.boxes, 0, false, false);
-            let slid = (self.boxes, (b.x1 - b.x0).max(0) / self.cell.0, false, false);
-            // The label of a narrow box needs these: every row above or below it can run into a
-            // ship, and so can all the room on one side of it.
-            let narrow = self.narrow == Some(i);
-            // A tower, a box much narrower than this hull and within the label's reach, stands in
-            // the way of any label that starts beside it: such a label slides past it before it
-            // gives up what it says.
-            let len = u16::try_from(core.iter().map(|(t, _)| width(t)).sum::<usize>());
-            let tower = tower_beside(self.boxes, b, len.unwrap_or(u16::MAX), self.cell, room);
-            let aside = if narrow || tower { slid } else { clear };
-            let across = (self.boxes, 0, narrow, false);
-            // Before a label covers a ship it tries the other side of its own hull, anywhere
-            // along it.
-            let flipped = (self.boxes, slid.1, false, true);
-            let over = (&[][..], 0, false, false);
-            let usual = [
-                (full, clear),
-                (core, clear),
-                (core, aside),
-                (core, across),
-                (name, clear),
-                (core, flipped),
-                (name, flipped),
-                (core, over),
-                (name, over),
-            ];
-            let urgent = [
-                (full, clear),
-                (core, clear),
-                (core, slid),
-                (core, across),
-                (core, over),
-                (name, clear),
-                (name, flipped),
-                (name, over),
-            ];
-            let tries = if urgency(segs) < 2 || self.sailing.get(i) == Some(&true) {
-                &urgent[..]
-            } else {
-                &usual[..]
-            };
-            let shown = tries.iter().find_map(|&(s, how)| {
-                free_spot(grid, b, s, self.cell, how).map(|spot| (spot, s, !how.0.is_empty()))
-            });
-            let forced = || {
-                let len = core.iter().map(|(t, _)| width(t)).sum::<usize>();
-                let (col, base) =
-                    anchor(b, u16::try_from(len).unwrap_or(u16::MAX), self.cell, room);
-                ((col, to_u16(base)), core, false)
-            };
-            if let Some(((col, row), s, clear)) =
-                shown.or_else(|| (self.keep == Some(i)).then(forced))
-            {
-                grid.put(col, row, s);
-                at[i] = Some((col, row));
-                got[i] = (s.len().min(core.len()), clear);
-            }
-        }
-        (at, got)
-    }
-}
-
-/// Writes one label per box and returns where each went, in input order. A label goes beside
-/// its hull with an empty cell on each side; when that is taken it tries the rows around,
-/// nearest first. A row clear of every ship's box is preferred: a label gives up all but its
-/// name before it covers a ship. One whose figure is in the alert or danger tone instead slides
-/// along its hull to stay clear, and covers a ship before it gives up what it says. A label with
-/// no free row even then is left out (`None`).
+/// Writes one label per anchor, each at the one spot its own anchor gives, and returns where
+/// each label's first line starts, in input order. A label that does not fit on a line in the
+/// width of its slot goes on a second line below the first, and a line that still does not fit
+/// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. Labels may lie over each other:
+/// the later one is drawn over the earlier, and the `top` label is drawn last. A cell the grid
+/// holds as [`RESERVED`] is never written.
 ///
-/// Everything from a label's first `Dim` segment on is an extra: it is shown only while no label
-/// shows less of what comes before it, or covers a ship, where it would not with no extras at
-/// all, and is left off first when its own label has no room.
-///
-/// A box less than half as wide as a label's own hull, such as the lighthouse's, is a tower: the
-/// label of a ship beside one slides along its hull to clear it before it gives up what it says.
-///
-/// The label of a ship under way (`sailing`) slides and covers as an urgent one does: it passes
-/// hulls it cannot keep off, and only for the length of its voyage.
-///
-/// A box past the last label gets no label, but every label keeps off it as off a ship.
-///
-/// The `keep` label is placed first and is never left out: with no free row it overwrites the
-/// one beside its hull. Then come labels in the alert tone, then in danger (each from the middle
-/// of the screen outward), then the others in input order.
+/// An anchor past the last label gets no label.
 pub fn place_labels(
     grid: &mut TextGrid,
-    boxes: &[LabelBox],
+    anchors: &[LabelAnchor],
     labels: &[Vec<Seg>],
     cell: (i32, i32),
-    keep: Option<usize>,
-) -> Vec<Option<(u16, u16)>> {
-    place_labels_marked(
-        grid,
-        boxes,
-        labels,
-        cell,
-        Marks {
-            keep,
-            ..Marks::default()
-        },
-    )
-}
-
-/// The labels of a fleet that are placed by more than their own wording.
-#[derive(Clone, Copy, Default)]
-pub struct Marks<'a> {
-    /// The selected label, as `keep` of [`place_labels`].
-    pub keep: Option<usize>,
-    /// The label of a box much narrower than a hull, as the lighthouse is: it also slides to
-    /// either side, as far as the other side of the box, to stay clear of the ships before it
-    /// gives up what it says.
-    pub narrow: Option<usize>,
-    /// Which ships are under way; a ship past the end is not.
-    pub sailing: &'a [bool],
-}
-
-/// [`place_labels`] for a fleet with the [`Marks`] given.
-pub fn place_labels_marked(
-    grid: &mut TextGrid,
-    boxes: &[LabelBox],
-    labels: &[Vec<Seg>],
-    cell: (i32, i32),
-    marks: Marks,
-) -> Vec<Option<(u16, u16)>> {
+    top: Option<usize>,
+) -> Vec<(u16, u16)> {
     let cell = (cell.0.max(1), cell.1.max(1));
-    let n = boxes.len().min(labels.len());
-    let first = marks.keep.filter(|&k| k < n);
-    let mut rest: Vec<usize> = (0..n).filter(|&i| Some(i) != first).collect();
-    // Urgent labels slide, so those of one urgency go from the middle of the harbour outward:
-    // each outer one then has open sea to slide into. Stable, so the rest keep input order.
-    let cols = i32::from(grid.cols());
-    let from_middle = |b: &LabelBox| ((b.x0 + b.x1) / cell.0 - cols).abs();
-    rest.sort_by_key(|&i| {
-        let u = urgency(&labels[i]);
-        (u, if u < 2 { from_middle(&boxes[i]) } else { 0 })
-    });
-    let fleet = Fleet {
-        boxes,
-        labels,
-        cell,
-        order: first.into_iter().chain(rest).collect(),
-        keep: first,
-        sailing: marks.sailing,
-        narrow: marks.narrow,
-    };
-    // Extras are granted one label at a time, each tried on a copy of the grid.
-    let mut whole = vec![false; n];
-    let bare = fleet.lay(&mut grid.clone(), &whole).1;
-    for &i in &fleet.order {
-        if core(&labels[i]).len() < labels[i].len() {
-            whole[i] = true;
-            let tried = fleet.lay(&mut grid.clone(), &whole).1;
-            whole[i] = tried
-                .iter()
-                .zip(&bare)
-                .all(|(now, then)| now.0 >= then.0 && now.1 >= then.1);
+    let n = anchors.len().min(labels.len());
+    let hung: Vec<Hung> = (0..n)
+        .map(|i| hang(grid, &anchors[i], &labels[i], cell))
+        .collect();
+    let top = top.filter(|&t| t < n);
+    for i in (0..n).filter(|&i| Some(i) != top).chain(top) {
+        let h = &hung[i];
+        for (row, line) in (h.row..).zip(&h.lines) {
+            grid.put(h.col, row, line);
         }
     }
-    fleet.lay(grid, &whole).0
+    hung.iter().map(|h| (h.col, h.row)).collect()
 }
 
 #[cfg(test)]
@@ -401,9 +270,6 @@ mod tests;
 mod extreme_tests;
 
 #[cfg(test)]
-use spot::clear_of;
-
-#[cfg(test)]
 mod avoid_tests;
 
 #[cfg(test)]
@@ -411,3 +277,6 @@ mod crowd_tests;
 
 #[cfg(test)]
 mod size_tests;
+
+#[cfg(test)]
+mod wrap_tests;
