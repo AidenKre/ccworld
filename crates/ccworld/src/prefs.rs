@@ -22,6 +22,10 @@ pub const MAX_FILE: u64 = 64 * 1024;
 /// The most cells a problem text takes.
 const MAX_PROBLEM: usize = 60;
 
+/// The most links a write follows. macOS reads no more than 32 links and Linux 40, so 32 is
+/// the lowest bound among the systems ccworld runs on and a chain followed here can be read.
+const MAX_LINK_HOPS: usize = 32;
+
 /// The share of the plan limit, in percent, at which the sea ice starts to form when the file
 /// gives no usable one (docs/decisions/0085).
 pub const ICE_START_DEFAULT: u8 = 75;
@@ -162,6 +166,11 @@ fn nothing_read(path: &Path) -> Found {
 /// even if that file does not exist yet. A link in the directory part is followed too, so a
 /// config directory that is a link to a dotfiles directory is written in the real one.
 fn link_target(path: &Path) -> io::Result<PathBuf> {
+    link_target_within(path, MAX_LINK_HOPS)
+}
+
+/// [`link_target`] with the bound on followed links given, so tests can use a small one.
+fn link_target_within(path: &Path, max_hops: usize) -> io::Result<PathBuf> {
     // A missing directory stays as given: `ensure_private_dir` creates it.
     let resolved = match (path.parent().map(fs::canonicalize), path.file_name()) {
         (Some(Ok(dir)), Some(name)) => dir.join(name),
@@ -174,9 +183,9 @@ fn link_target(path: &Path) -> io::Result<PathBuf> {
     match fs::canonicalize(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
             // Every dangling link on the way is followed, so the last target is written and no
-            // link in the chain is replaced. 40 is Linux's limit on the links one path may pass.
+            // link in the chain is replaced.
             let mut to = path.to_path_buf();
-            for _ in 0..40 {
+            for _ in 0..max_hops {
                 if !fs::symlink_metadata(&to).is_ok_and(|m| m.file_type().is_symlink()) {
                     break;
                 }
