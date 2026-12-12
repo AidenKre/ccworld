@@ -40,6 +40,7 @@ fn a_size_measures_its_frames_and_its_scene() {
     let figures = r.figures();
     let share = figures.iter().find(|f| f.key == "changed_cells").unwrap();
     assert!((floored..=floored + 2).contains(&share.value));
+    assert_eq!(share.budget, Some(CHANGED_CELLS_SNOW.key));
 }
 
 #[test]
