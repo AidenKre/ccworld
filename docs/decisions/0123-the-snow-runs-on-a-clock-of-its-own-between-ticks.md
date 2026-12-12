@@ -26,9 +26,12 @@ to a whole compose with the snow at its moment when the window changed size, whe
 light is out, or when nothing was composed yet. It also does so while the settings screen or
 token table is open, and for the one frame after one was shut: a box is drawn whole over the
 frame, so patching cells under it would leave holes, and a box holds enlarged chars the
-touched-cell path leaves to the whole diff. A snow frame with a box open therefore costs a
-tick's work, which a screen that is open for a moment does not make a budget. The profiler
-and the over-run log count it as a frame with its own times.
+touched-cell path leaves to the whole diff. While a box is open, with a fast snow, the rate of
+whole frames therefore doubles from 5 to 10 a second, and the token table can stay open
+indefinitely. This is not measured: the bench has no scenario with a box open. An estimate,
+not a figure, puts the process's CPU at about 1.7 to 1.9% against the 2% budget of
+CONSTRAINTS.md. It is not user-visible until #315 turns a fast snow on in the app. The
+profiler and the over-run log count a snow frame as a frame with its own times.
 
 A frame drawn for a key keeps the snow at the last moment shown, so the snow also moves on
 key frames; decision 0120 said the snow moved on ticks alone.
