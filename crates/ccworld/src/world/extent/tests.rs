@@ -70,6 +70,12 @@ const SPRITE: DrawnShip = DrawnShip {
         x1: 136,
         y1: 60,
     },
+    bare: Rect {
+        x0: 104,
+        y0: 50,
+        x1: 136,
+        y1: 60,
+    },
 };
 
 fn reach_of(k: i32, fx: ShipFx, extra: &[Rect]) -> Rect {
@@ -125,6 +131,12 @@ fn each_dory_out_has_room_for_its_bow_lantern_and_its_drift() {
         waterline: at + 1,
         spot: (at, at),
         body: Rect {
+            x0: at,
+            y0: at,
+            x1: at + 1,
+            y1: at + 1,
+        },
+        bare: Rect {
             x0: at,
             y0: at,
             x1: at + 1,

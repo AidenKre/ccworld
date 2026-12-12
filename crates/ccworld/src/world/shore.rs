@@ -276,7 +276,7 @@ fn mole_point(i: i32) -> (Fx, Fx) {
 }
 
 /// The screen pixels of the breakwater's stone: round caps along the mole curve.
-fn mole_pixels(view: &View, mask: &LandMask) -> BTreeSet<(i32, i32)> {
+pub fn mole_pixels(view: &View, mask: &LandMask) -> BTreeSet<(i32, i32)> {
     let mut set = BTreeSet::new();
     for i in 0..MOLE_STEPS {
         let (wx, wy) = mole_point(i);
@@ -322,11 +322,26 @@ fn mole(c: &mut Canvas, view: &View, mask: &LandMask) {
     );
 }
 
+/// The screen pixels a wharf's capping and deck cover, at world `(west x, east x, y)`: what
+/// `wharf` paints above the water, without its posts.
+pub fn wharf_pixels(view: &View, (wx0, wx1, wy): (Fx, Fx, Fx)) -> BTreeSet<(i32, i32)> {
+    let (xa, y) = view.to_screen(wx0, wy);
+    let (xb, _) = view.to_screen(wx1, wy);
+    (xa..=xb)
+        .flat_map(|x| (y - 1..y + wharf_thick(view)).map(move |row| (x, row)))
+        .collect()
+}
+
+/// Rows of a wharf's deck: two at the fine zoom, one at the coarse.
+fn wharf_thick(view: &View) -> i32 {
+    if view.s >= 230 { 2 } else { 1 }
+}
+
 /// A timber wharf running east-west at world `(west x, east x, y)`.
 fn wharf(c: &mut Canvas, view: &View, mask: &LandMask, (wx0, wx1, wy): (Fx, Fx, Fx)) {
     let (xa, y) = view.to_screen(wx0, wy);
     let (xb, _) = view.to_screen(wx1, wy);
-    let thick = if view.s >= 230 { 2 } else { 1 };
+    let thick = wharf_thick(view);
     for x in xa..=xb {
         let cap = if pat(x, 5) != 0 {
             SNOW

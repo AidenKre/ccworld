@@ -1,5 +1,5 @@
 //! Gallery entries for voyages on the whole coarse screen: one ship, with its label, sails
-//! from the fishing grounds to a pier berth, on to the anchorage and back out; the fleet sails
+//! from the fishing grounds to a pier berth, on to the gray dock and back out; the fleet sails
 //! in at startup; the ships of sessions that go away sail off; a stopped ship fills a gap.
 //!
 //! Must not know: how a route is found or how long a voyage takes.
@@ -48,13 +48,13 @@ pub(crate) fn entries() -> Vec<Entry> {
             title: "Ship voyage",
             what_it_shows: "The whole screen at the coarse size while one session goes Working, \
                 Blocked, Done and Working again, so its ship sails from the fishing grounds to \
-                a pier berth, on to the anchorage and back to the fishing grounds, label and all.",
+                a pier berth, on to the gray dock and back to the fishing grounds, its label waiting at the slot it sails to.",
             check: &[
                 "the ship never crosses land, a pier, a wharf or the breakwater",
                 "the new flag, lantern or sails show from the first frame of each voyage",
                 "it faces the way it sails, with a wake, and lies in its slot's own facing once there",
                 "it moves in small steps and each voyage takes a few seconds",
-                "its label goes with it, and it ends in the same fishing slot each time round",
+                "its label waits under the slot it sails to, and it ends in the same fishing slot each time round",
             ],
             fps: 5,
             scale: 1,
@@ -70,7 +70,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the first frame shows an empty sea",
                 "every ship is in place before 5 s, and nothing moves after",
                 "ships come from the nearer edge and never cross land",
-                "each label goes with its ship",
+                "each label waits at the slot its ship sails to",
             ],
             fps: 5,
             scale: 1,
@@ -106,7 +106,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "every other stopped ship, and every working one, does not move at all",
                 "the two that left sail out to the fishing grounds",
                 "the ships left behind lie on both sides of the island, north and south",
-                "labels go with their ships and each says what its ship is doing",
+                "each label stays under its ship's slot and says what the ship is doing",
             ],
             fps: 5,
             scale: 1,
@@ -187,7 +187,7 @@ pub(super) fn warmed(view: &FleetView) -> Composer {
     composer
 }
 
-/// The session's state at frame `i`: fishing, then the pier, the anchorage and fishing again,
+/// The session's state at frame `i`: fishing, then the pier, the gray dock and fishing again,
 /// each state since the first frame of its hold.
 fn activity(i: u64) -> Activity {
     let stage = i.saturating_sub(LEAD) / HOLD;

@@ -49,6 +49,26 @@ pub const SEP: &str = " · ";
 /// Longest text of one segment or notification part, in cells.
 const MAX: usize = 120;
 
+/// The segments cut to `max` cells, ending in `…` where text was cut.
+#[must_use]
+pub fn fit(segs: &[Seg], max: usize) -> Vec<Seg> {
+    let mut out = Vec::new();
+    let mut left = max;
+    for (text, tone) in segs {
+        if left == 0 {
+            break;
+        }
+        let part = truncate(text, left);
+        left = left.saturating_sub(width(&part));
+        let cut = part != *text;
+        out.push((part, *tone));
+        if cut {
+            break;
+        }
+    }
+    out
+}
+
 /// Cleaned and cut to `MAX` cells.
 fn tidy(s: &str) -> String {
     truncate(&clean(s), MAX)
@@ -105,10 +125,10 @@ fn rate_text(n: u64) -> String {
 }
 
 /// The label under a ship: its name, one figure that depends on what it is doing, and, while
-/// it has subagents, how many. The count comes last, after a `Dim` separator: that is the
-/// part [`place_labels`](crate::ui::labels::place_labels) leaves off first.
+/// it has subagents, how many. The count comes last, after a `Dim` separator: on a label cut by
+/// [`place_labels`](crate::ui::labels::place_labels) it is the first part to go.
 #[must_use]
-pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let name_tone = match s.activity {
         Activity::Anchored { .. } | Activity::Limited { .. } => Tone::Quiet,
@@ -135,13 +155,7 @@ pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
         )),
         Activity::Done { since_ms } => Some((format!(" done {}", age(*since_ms)), Tone::Good)),
         Activity::Error { .. } => Some((" error".to_string(), Tone::Danger)),
-        Activity::Limited { resets_at_s, .. } => Some((
-            format!(
-                " limit{SEP}{}",
-                reset_text(*resets_at_s, now_ms / 1000, local)
-            ),
-            Tone::Quiet,
-        )),
+        Activity::Limited { .. } => Some((" limit".to_string(), Tone::Quiet)),
     });
     out.extend(figure);
     // In every state: a background agent outlives the turn that started it.
@@ -156,8 +170,8 @@ pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
 /// The keeper's label while it runs: what [`ship_label`] says of its session, whose name is
 /// `keeper`, with `idle` added for an anchored one, so the label always says what it is doing.
 #[must_use]
-pub fn keeper_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
-    let mut out = ship_label(s, now_ms, local);
+pub fn keeper_label(s: &Session, now_ms: u64) -> Vec<Seg> {
+    let mut out = ship_label(s, now_ms);
     if matches!(s.activity, Activity::Anchored { .. }) && chill(s, now_ms).is_none() {
         out.insert(1, seg(" idle", Tone::Quiet));
     }
@@ -168,6 +182,12 @@ pub fn keeper_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
 const RATE_CELLS: usize = 4;
 /// Cells each other figure of the keeper's label, an age or a clock time, is placed as.
 const FIGURE_CELLS: usize = 3;
+
+/// Cells a run of segments occupies.
+#[must_use]
+pub fn cells(segs: &[Seg]) -> usize {
+    segs.iter().map(|(t, _)| width(t)).sum()
+}
 
 /// The width a [`keeper_label`] is placed by, which no changing figure alters: a rate's figure
 /// counts as `RATE_CELLS`, each other run of digits as `FIGURE_CELLS`, and the count of agents,

@@ -1,5 +1,5 @@
 //! The helpers of one composed frame: the ships' crews, the text cells, the shades that darken
-//! the picture under bars and text, and the boxes the labels keep off.
+//! the picture under bars and text, and the rows of the keeper's answer.
 //!
 //! Must not know: terminal bytes, how the picture itself is painted.
 
@@ -8,14 +8,13 @@ use super::{BAR_ALPHA, ICE_TEXT_ALPHA, ISLAND_TEXT_ALPHA, PANEL_ALPHA, SHADE, to
 use crate::model::types::FleetView;
 use crate::render::octant::TextCell;
 use crate::ui::hud::answer_lines;
-use crate::ui::labels::{LabelBox, PANEL_ROWS, RESERVED, TextGrid};
+use crate::ui::labels::{PANEL_ROWS, RESERVED, TextGrid};
 use crate::ui::ships::Placed;
 use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
 use crate::world::extent::Rect;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
-use crate::world::pulse::lighthouse_box;
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
 /// last, so the boxes the scene returns start with `placed`'s, in order. A ghost is marked
@@ -36,25 +35,6 @@ pub(super) fn with_crews(
         .collect();
     crews.advance(&mut sprites, t_ms);
     sprites
-}
-
-/// The ships in view with the boxes their labels keep off, as (ship, box) in order: `shown`
-/// pairs each placed ship with the box the scene drew it in.
-pub(super) fn label_boxes<'a>(
-    shown: impl Iterator<Item = ((&'a Placed, &'a DrawnShip), &'a bool)>,
-) -> (Vec<&'a Placed>, Vec<LabelBox>) {
-    shown
-        .map(|((p, d), _)| {
-            let b = LabelBox {
-                x0: d.x0,
-                top: d.top,
-                x1: d.x1,
-                waterline: d.waterline,
-                above: p.label_above,
-            };
-            (p, b)
-        })
-        .unzip()
 }
 
 /// The glyphs of `grid` in the colours of their tones.
@@ -140,18 +120,6 @@ pub(super) fn shade_text(
 
 /// The keeper label's first cell and width while it runs, and whether there is sea ice.
 pub(super) type Named = (Option<(u16, u16, u16)>, bool);
-
-/// The box of the lighthouse whose lamp is at `lamp`, for the ship labels to keep off.
-pub(super) fn light_box(pic: &View, lamp: (i32, i32)) -> LabelBox {
-    let (x0, top, x1, waterline) = lighthouse_box(pic, lamp);
-    LabelBox {
-        x0,
-        top,
-        x1,
-        waterline,
-        above: true,
-    }
-}
 
 /// The rows the keeper's answer takes under the top bar; none while there is no answer.
 pub(super) fn answer_rows(answer: Option<&str>, cols: u16) -> Vec<String> {

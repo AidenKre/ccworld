@@ -4,6 +4,8 @@
 //! Must not know: sessions, files, cells, where a level comes from.
 
 #[cfg(test)]
+mod frame_tests;
+#[cfg(test)]
 mod tests;
 
 use ccworld_term::Rgb;

@@ -20,13 +20,14 @@ fn a_ship_off_the_line_is_taken_up_to_three_times_as_far_across_as_along() {
 
 #[test]
 fn k_on_the_north_anchored_ship_of_a_wide_window_comes_round_to_the_one_below() {
-    // The only ship drawn higher lies 355 pixels west and 33 up.
+    // The west dock's ship is the one the berths put highest in the middle; the only ships drawn
+    // higher lie 322 pixels west and 62 up, or farther east.
     let h = harbour(&View::sized(400, 120), (2, 6, 4));
     let id = |s: &str| Some(s.to_string());
-    let (from, west) = (id("Anchorage0"), id("Fishing2"));
-    assert_eq!(along_across(h.at(&from), h.at(&west), Dir::Up), (33, 355));
-    let below = id("Anchorage3");
-    assert_eq!(along_across(h.at(&from), h.at(&below), Dir::Down), (81, 0));
+    let (from, west) = (id("Pier0"), id("Fishing2"));
+    assert_eq!(along_across(h.at(&from), h.at(&west), Dir::Up), (62, 322));
+    let below = id("Calm3");
+    assert_eq!(along_across(h.at(&from), h.at(&below), Dir::Down), (50, 34));
     assert_eq!(h.step(&from, Dir::Up), below);
 }
 
@@ -36,14 +37,14 @@ fn the_top_left_and_bottom_right_corners_lead_to_the_far_ends_of_their_row_and_c
     let id = |s: &str| Some(s.to_string());
     let (north_west, south_east) = (id("Fishing2"), id("Fishing3"));
     assert_eq!(h.step(&north_west, Dir::Left), id("Fishing0"));
-    // Anchorage4 lies 25 up and 57 across, within three times as far across as along, so Up
-    // goes there and does not come round to the bottom of the column.
-    let anchorage = id("Anchorage4");
+    // No ship is drawn higher than the north-west corner, so Up comes round to the bottom of
+    // its column, which lies directly below it.
+    let bottom = id("Fishing1");
     assert_eq!(
-        along_across(h.at(&north_west), h.at(&anchorage), Dir::Up),
-        (25, 57)
+        along_across(h.at(&north_west), h.at(&bottom), Dir::Down),
+        (56, 0)
     );
-    assert_eq!(h.step(&north_west, Dir::Up), anchorage);
+    assert_eq!(h.step(&north_west, Dir::Up), bottom);
     assert_eq!(h.step(&south_east, Dir::Right), id("Fishing1"));
     assert_eq!(h.step(&south_east, Dir::Down), id("Fishing0"));
 }

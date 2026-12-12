@@ -148,7 +148,7 @@ fn partner(slots: &[Slot; 12], i: usize) -> Option<&Slot> {
 
 #[test]
 fn the_first_six_lie_close_to_the_side_edges_with_nothing_cut_off() {
-    let (most, aboard, top) = reach();
+    let (most, aboard, _) = reach();
     // The fleet's six dories reach 52 world units out and their glow a little more.
     assert!(most.x0 <= -32 && most.x1 >= 30, "{most:?}");
     assert!(aboard.x0 > most.x0 && aboard.x1 < most.x1, "{aboard:?}");
@@ -180,13 +180,9 @@ fn the_first_six_lie_close_to_the_side_edges_with_nothing_cut_off() {
                 py + most.y0 >= view.hz && py + most.y1 <= view.bottom,
                 "{at}: y {py} cut off"
             );
-            // A label above takes the cell row over the sprite, below the one under the
-            // waterline; neither may reach the top bar or the four rows of the panel.
-            let label = if slot.label_above {
-                (py + top) / 4 - 1
-            } else {
-                py / 4 + 1
-            };
+            // A label takes the cell row under the waterline, and a second one below it; neither
+            // may reach the top bar or the four rows of the panel.
+            let label = py / 4 + 1;
             assert!(
                 (1..=i32::from(rows) - 5).contains(&label),
                 "{at}: label row {label}"

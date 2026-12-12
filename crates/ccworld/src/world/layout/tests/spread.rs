@@ -1,16 +1,18 @@
-//! Properties of slot numbering that must hold for every fleet: the first n slots of an area
-//! lie evenly round the island, the held numbers have no gap, and a departure moves at most one
-//! ship. Must not know: which slot has which number.
+//! Properties of slot numbering that must hold for every fleet: the first n fishing and
+//! anchorage slots lie evenly round the island, the held numbers have no gap, a ship waits for a
+//! dock only while it is full, and a departure moves at most one ship. Must not know: which slot
+//! has which number.
 
 use std::collections::BTreeMap;
 
-use super::super::{ANCHORAGE, Area, FISHING, Layout, PIER, Slot};
+use super::super::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, Slot};
 use crate::world::geo::{CX, CY};
 
-const AREAS: [(Area, &[Slot]); 3] = [
+const AREAS: [(Area, &[Slot]); 4] = [
     (Area::Fishing, &FISHING),
     (Area::Anchorage, &ANCHORAGE),
     (Area::Pier, &PIER),
+    (Area::Calm, &CALM),
 ];
 
 /// Every n at which one half of `table` is more than one ahead of the other although the other
@@ -43,29 +45,23 @@ fn the_first_n_slots_of_an_area_lie_evenly_west_and_east() {
     for (area, table) in AREAS {
         let (avoidable, forced) = lopsided(table, |s| s.x < CX);
         assert_eq!(avoidable, Vec::<usize>::new(), "{area:?}");
-        // The pier has three berths west of the island's middle and five east of it.
-        let want: &[usize] = if area == Area::Pier { &[8] } else { &[] };
+        // The gray dock has one column of berths west of the island's middle and two east.
+        let want: &[usize] = if area == Area::Calm { &[6] } else { &[] };
         assert_eq!(forced, want, "{area:?}");
     }
 }
 
 #[test]
 fn the_first_n_slots_of_an_area_lie_evenly_north_and_south() {
-    for (area, table) in AREAS {
-        let (avoidable, forced) = lopsided(table, |s| s.y < CY);
-        // The sixth working ship takes the north row on the west side, so that six working
-        // ships hold one slot of every side and row (issue #280): the north and middle rows
-        // are both north of the island's middle.
-        let uneven: &[usize] = if area == Area::Fishing { &[6] } else { &[] };
-        assert_eq!(avoidable, uneven, "{area:?}");
-        // The fishing grounds have eight slots north of the island's middle and four south.
-        let want: &[usize] = if area == Area::Fishing {
-            &[10, 11, 12]
-        } else {
-            &[]
-        };
-        assert_eq!(forced, want, "{area:?}");
-    }
+    // The docks fill one side of their dock first, and the anchorage its open north row: only
+    // the fishing grounds spread north and south.
+    let (avoidable, forced) = lopsided(&FISHING, |s| s.y < CY);
+    // The sixth working ship takes the north row on the west side, so that six working ships
+    // hold one slot of every side and row (issue #280): the north and middle rows are both
+    // north of the island's middle.
+    assert_eq!(avoidable, [6]);
+    // The fishing grounds have eight slots north of the island's middle and four south.
+    assert_eq!(forced, [10, 11, 12]);
 }
 
 /// A fixed stream of pseudo-random numbers, so a failing run is the same run next time.
@@ -86,21 +82,33 @@ fn names() -> Vec<String> {
     (0..16).map(|i| format!("ship-{i}")).collect()
 }
 
-/// The number each placed ship holds, by id.
-fn numbers(
-    fleet: &[(&str, Option<Area>)],
-    got: &[Option<Slot>],
-) -> BTreeMap<String, (Area, usize)> {
+/// The area and number each placed ship of `fleet` holds, by id.
+fn numbers(layout: &Layout, fleet: &[(&str, Option<Area>)]) -> BTreeMap<String, (Area, usize)> {
     fleet
         .iter()
-        .zip(got)
-        .filter_map(|(&(id, area), &slot)| {
-            let area = area?;
-            let table = AREAS.iter().find(|a| a.0 == area)?.1;
-            let number = table.iter().position(|&s| Some(s) == slot)?;
-            Some((id.to_string(), (area, number)))
-        })
+        .filter_map(|&(id, _)| Some((id.to_string(), layout.held(id)?)))
         .collect()
+}
+
+/// After a tick: each dock holds as many of the ships that want it as it has room for, and a
+/// ship waits offshore only for a full dock; the anchorage holds as many of the ships left over
+/// as it has room for.
+fn check_docks(fleet: &[(&str, Option<Area>)], after: &BTreeMap<String, (Area, usize)>, at: &str) {
+    let lies = |area: Area| after.values().filter(|v| v.0 == area).count();
+    let mut left_over = fleet
+        .iter()
+        .filter(|s| s.1 == Some(Area::Anchorage))
+        .count();
+    for (dock, table) in [(Area::Pier, &PIER[..]), (Area::Calm, &CALM[..])] {
+        let wanting = fleet.iter().filter(|s| s.1 == Some(dock)).count();
+        assert_eq!(lies(dock), wanting.min(table.len()), "{at} {dock:?}");
+        left_over += wanting.saturating_sub(table.len());
+    }
+    assert_eq!(
+        lies(Area::Anchorage),
+        left_over.min(ANCHORAGE.len()),
+        "{at}"
+    );
 }
 
 /// One tick of one area, from the numbers held `before` it and `after` it.
@@ -164,7 +172,7 @@ fn any_run_of_arrivals_and_departures_leaves_no_gap_and_moves_one_ship_a_departu
         for tick in 0..60 {
             for _ in 0..changes {
                 let ship = draws.below(names.len());
-                areas[ship] = AREAS.get(draws.below(4)).map(|a| a.0);
+                areas[ship] = AREAS.get(draws.below(AREAS.len() + 1)).map(|a| a.0);
             }
             let fleet: Vec<(&str, Option<Area>)> = names
                 .iter()
@@ -173,17 +181,23 @@ fn any_run_of_arrivals_and_departures_leaves_no_gap_and_moves_one_ship_a_departu
                 .map(|(id, &a)| (id.as_str(), a))
                 .collect();
             let got = layout.place(&fleet);
-            let after = numbers(&fleet, &got);
+            let after = numbers(&layout, &fleet);
             let at = format!("seed {seed} tick {tick}");
-            for (area, table) in AREAS {
-                let wanting = fleet.iter().filter(|s| s.1 == Some(area)).count();
+            for (&(id, _), slot) in fleet.iter().zip(&got) {
+                let held = after
+                    .get(id)
+                    .map(|&(area, n)| AREAS.iter().find(|a| a.0 == area).map(|a| a.1[n]));
+                assert_eq!(held.flatten(), *slot, "{at} {id}");
+            }
+            check_docks(&fleet, &after, &at);
+            for (area, _) in AREAS {
                 let mut held: Vec<usize> = after
                     .values()
                     .filter(|v| v.0 == area)
                     .map(|v| v.1)
                     .collect();
                 held.sort_unstable();
-                let want: Vec<usize> = (0..wanting.min(table.len())).collect();
+                let want: Vec<usize> = (0..held.len()).collect();
                 assert_eq!(held, want, "{at} {area:?}");
                 check_tick(area, &before, &after, &at);
             }

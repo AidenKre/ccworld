@@ -18,7 +18,7 @@ use crate::world::dory::Crews;
 use crate::world::fixed::Fx;
 use crate::world::fleet_draw::ShipDraw;
 use crate::world::geo::View;
-use crate::world::layout::{Area, Layout};
+use crate::world::layout::{Area, FISHING_PITCH, Layout, PITCH};
 use crate::world::motion::Motion;
 use crate::world::ship::{FLAG_BLOCKED, FLAG_ERROR, LANTERN_DONE, Rig, Sails, ShipLook};
 
@@ -29,8 +29,10 @@ pub struct Placed {
     pub ship_idx: usize,
     /// What to draw, where the ship is on its voyage to the slot.
     pub draw: ShipDraw,
-    /// Whether its label sits above the hull.
-    pub label_above: bool,
+    /// World units from the middle of its slot to the next one along the row, for a ship that
+    /// holds a slot of the gray dock, the anchorage or the fishing grounds, where ships lie side
+    /// by side: how wide its label may be. `None` for any other ship.
+    pub pitch: Option<i32>,
     /// World x and y of the slot it holds, where it is or is sailing to.
     pub berth: (Fx, Fx),
 }
@@ -49,12 +51,14 @@ pub fn rig_for_model(model: Option<&str>) -> Rig {
     }
 }
 
-/// The area of the scene a zone lies in.
+/// The area of the scene a ship in `zone` is sent to: a stopped ship to the gray dock, a
+/// blocked one to the wooden docks. The layout keeps it in the anchorage while its dock is
+/// full.
 #[must_use]
 pub fn area_for(zone: Zone) -> Area {
     match zone {
         Zone::Fishing => Area::Fishing,
-        Zone::Anchorage => Area::Anchorage,
+        Zone::Anchorage => Area::Calm,
         Zone::Pier => Area::Pier,
     }
 }
@@ -158,6 +162,8 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
             let s = &view.ships[ship_idx];
             let slot = slot?;
             let look = ship_look(s);
+            let area = harbour.layout.held(&s.id).map(|(area, _)| area);
+            let waiting = area == Some(Area::Anchorage);
             Some(Placed {
                 ship_idx,
                 draw: ShipDraw {
@@ -170,14 +176,13 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     y: slot.y,
                     mirror: slot.mirror,
                     wake: matches!(s.activity, Activity::Working),
-                    cable: matches!(
-                        s.activity,
-                        Activity::Done { .. }
-                            | Activity::Anchored { .. }
-                            | Activity::Limited { .. }
-                    ),
+                    cable: waiting,
                 },
-                label_above: slot.label_above,
+                pitch: match area {
+                    Some(Area::Calm | Area::Anchorage) => Some(PITCH),
+                    Some(Area::Fishing) => Some(FISHING_PITCH),
+                    _ => None,
+                },
                 berth: (slot.x, slot.y),
             })
         })

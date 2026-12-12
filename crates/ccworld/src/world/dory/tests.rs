@@ -70,6 +70,12 @@ pub(super) fn drawn_for(view: &View, s: &ShipDraw) -> DrawnShip {
             x1: x + 20,
             y1: y,
         },
+        bare: Rect {
+            x0: x - 20,
+            y0: y - 30,
+            x1: x + 20,
+            y1: y,
+        },
     }
 }
 
