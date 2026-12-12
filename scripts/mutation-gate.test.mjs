@@ -864,7 +864,7 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
   const parts = read('.github/workflows/ci.yml').split(/^ {2}([a-z-]+):\n/m);
   const job = (name) => parts[parts.indexOf(name) + 1];
   const cap = 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --';
-  for (const name of ['mutants', 'mutants-baseline']) assert.ok(job(name).includes(cap), name);
+  for (const name of ['mutants', 'mutants-baseline', 'full-checks']) assert.ok(job(name).includes(cap), name);
   assert.match(job('mutants'), /^ {10}MUTATION_BASELINE: skip$/m);
   assert.match(job('mutants-baseline'), /run: make mutants-baseline BASE=/);
   assert.match(job('mutants-baseline'), /^ {4}if: \$\{\{ github\.event_name != 'push' \}\}$/m);

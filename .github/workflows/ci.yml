@@ -200,8 +200,12 @@ jobs:
         if: ${{ matrix.part == 1 }}
         run: make check-static BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
 
+      # The same memory cap the mutation shards put on every test binary (see the mutants job),
+      # so that no test passes or fails in one of the two only.
       - name: make coverage-part
         run: make coverage-part COVERAGE_PART=${{ matrix.part }}/${{ strategy.job-total }}
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
