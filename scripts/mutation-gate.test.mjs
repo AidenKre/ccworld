@@ -165,6 +165,8 @@ test('four real shard runs sum to the same verdict as one unsharded run', () => 
   assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
   assert.ok(args.every((a) => a.includes('--sharding round-robin')));
   assert.ok(args.every((a) => a.includes('--caught --unviable')));
+  // The copy a mutant is tested in leaves out ignored files, as the copy of --baseline-only does.
+  assert.ok(args.every((a) => a.includes(' --gitignore=true ')));
 
   const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
   const whole = run(dir, env);
@@ -572,13 +574,14 @@ test('tests under cargo test get no nextest config', () => {
 // does not compile (every mutant unviable) must not read as a change with nothing to judge.
 const BROKEN_TREE = /3 mutants were listed, but none could be judged: all 3 are unviable.*baseline was skipped.*does not compile/s;
 
-test('summed shards with every listed mutant unviable fail when the baseline was skipped', () => {
+// Each such shard proved its own tree, so these mutants are ones that cannot compile.
+test('summed shards with every listed mutant unviable pass, though the baseline was skipped', () => {
   const dir = repo();
   const shards = fourShards(dir, [{ unviable: 2 }, { unviable: 1 }, {}, {}]);
   const r = run(dir, { MUTATION_SHARDS_FROM: shards, MUTATION_BASELINE: 'skip' });
-  assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stderr, BROKEN_TREE);
-  assert.doesNotMatch(r.stdout, /no viable mutants/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, BROKEN_TREE);
+  assert.match(r.stdout, /no viable mutants/);
 });
 
 test('summed shards with no mutant listed pass when the baseline was skipped', () => {
@@ -871,6 +874,7 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
   assert.doesNotMatch(job('mutants-baseline'), /^ {4}needs:/m);
   assert.match(job('check-full'), /^ {4}needs: \[mutants-plan, mutants, mutants-baseline, full-checks\]$/m);
   assert.match(job('check-full'), /needs\.mutants-baseline\.result != 'success'/);
-  assert.match(job('check-full'), /MUTATION_SHARDS_FROM: .*\n.*#.*\n {10}MUTATION_BASELINE: skip$/m);
+  assert.match(job('check-full'), /MUTATION_SHARDS_FROM: /);
+  assert.doesNotMatch(job('check-full'), /MUTATION_BASELINE/);
   assert.match(read('Makefile'), /^mutants-baseline:\n\t\$\(HERMETIC\) node scripts\/mutation-gate\.mjs --base \$\(BASE\) --baseline-only$/m);
 });

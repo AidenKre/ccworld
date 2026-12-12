@@ -17,11 +17,11 @@
 // proves the unmutated tree once instead of in every shard: --baseline-only copies the tree as
 // cargo-mutants does and builds and tests it with a mutant's commands. With the baseline skipped
 // nothing in the run itself has shown that the tree builds, and a tree that does not compile makes every mutant
-// unviable, so the summed shards, or an unsharded run, whose listed mutants are all unviable fail
-// instead of passing as empty. A shard still records and passes: a few mutants that are all
-// unviable can happen in one small shard, and check-full sums every shard. Such a shard first
-// proves the unmutated tree on its own runner, because a runner that can build nothing looks the
-// same and its mutants would drop out of the score.
+// unviable, so an unsharded run whose listed mutants are all unviable fails instead of passing as
+// empty. A shard whose mutants are all unviable proves the unmutated tree on its own runner before
+// it records, because a runner that can build nothing looks the same and its mutants would drop out
+// of the score. The sum of the shards has no such rule: each shard has proven what it could not
+// judge, and a change whose mutants cannot compile has to pass.
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
@@ -248,8 +248,8 @@ const toolConfig = () => {
   return [`--tool-config-file=ccworld-gate:${file}`];
 };
 // What cargo-mutants 27.1.0 leaves out of the tree it copies (its src/copy_tree.rs): version
-// control directories and its own reports anywhere, the target directory at the top, and whatever
-// git ignores.
+// control directories and its own reports anywhere, the target directory at the top, and, only
+// because the run passes --gitignore=true, whatever git ignores.
 const NOT_COPIED = new Set(['.git', '.hg', '.bzr', '.svn', '_darcs', '.jj', '.pijul', 'mutants.out', 'mutants.out.old']);
 const copyTree = () => {
   const list = (args) => {
@@ -325,15 +325,15 @@ if (baselineOnly) {
 const baselineMode = process.env.MUTATION_BASELINE ?? 'run';
 if (!['run', 'skip'].includes(baselineMode)) bail('MUTATION_BASELINE must be run or skip');
 const baselineSkipped = baselineMode === 'skip' && !localJobs;
-// Only a skipped baseline makes this a failure, and only where the whole change is judged. With
-// a baseline, a broken tree has already failed it, so mutants that are all unviable are just mutants that cannot compile.
+// Only a skipped baseline makes this a failure, and only in an unsharded run. With a baseline, a
+// broken tree has already failed it, so mutants that are all unviable are just mutants that cannot compile.
 const brokenTree = ({ caught, missed, timeout, unviable }) => baselineSkipped && unviable > 0 && caught + missed + timeout === 0;
 const brokenTreeMessage = ({ unviable }) =>
   `mutation-gate: ${unviable} mutant${unviable === 1 ? ' was' : 's were'} listed, but none could be judged: all ${unviable} ${unviable === 1 ? 'is' : 'are'} unviable. ` +
   'The baseline was skipped, so a tree that does not compile cannot be told from mutants that do not compile. Build and test the tree, then run again with the baseline.';
 const judge = ({ caught, missed, timeout, unviable = 0 }, missedLines = null) => {
   const judged = caught + missed + timeout;
-  if (brokenTree({ caught, missed, timeout, unviable })) {
+  if (!fromShards && brokenTree({ caught, missed, timeout, unviable })) {
     console.error(brokenTreeMessage({ unviable }));
     process.exit(1);
   }
@@ -450,7 +450,7 @@ const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...nextestFlags, '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--gitignore=true', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...nextestFlags, '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);

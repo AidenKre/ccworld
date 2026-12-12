@@ -256,8 +256,6 @@ jobs:
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
-          # The sum fails when nothing could be judged, as a tree that does not compile would.
-          MUTATION_BASELINE: skip
 
       # On a push the plan, the shards and mutants-baseline are skipped on purpose, so only
       # full-checks counts.
