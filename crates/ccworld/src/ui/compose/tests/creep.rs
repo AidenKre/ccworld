@@ -141,7 +141,7 @@ fn a_setting_changed_during_the_growth_never_jumps_past_the_ramp() {
     c.compose(&at(&v, 1_200, 0), 136, 40);
     assert_eq!(
         c.ice_shown(),
-        150,
-        "the ramp to the first share asked, not a jump to 990"
+        297,
+        "the ramp to the largest share asked, not a jump to 990"
     );
 }
