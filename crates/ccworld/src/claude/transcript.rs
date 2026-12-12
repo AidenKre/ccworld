@@ -438,11 +438,17 @@ fn stamp_compaction(f: &mut TranscriptFacts, meta: &Value, ts: Option<u64>) {
 
 /// Decision 10: a `user` line shows a person answered when it is their own prompt, a tool
 /// result they allowed, rejected or cancelled, or their interrupt. A huge line is read field
-/// by field from `members`: a top-level `toolUseResult` marks a tool result, whose output may
-/// quote the interrupt text, so only other lines are searched for it.
+/// by field from `members`: a top-level `toolUseResult`, or the raw text `"type":"tool_result"`
+/// anywhere in `message`, marks a tool result. A tool result's output may quote the interrupt
+/// text, so only other lines are searched for it.
 fn user_answered(line: &str, members: &Members) -> bool {
     if let Members::Big(_) = members {
-        let result = members.raw("toolUseResult").is_some();
+        // Matched in the raw text of all of `message`, not only in content items. A quoted
+        // string escapes its quotes, so pasted text cannot contain the unescaped marker.
+        let result = members.raw("toolUseResult").is_some()
+            || members
+                .raw("message")
+                .is_some_and(|m| m.contains("\"type\":\"tool_result\""));
         let prompt = !result || members.field("origin").is_some();
         let interrupt = !result
             && members

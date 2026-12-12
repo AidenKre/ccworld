@@ -267,6 +267,66 @@ fn a_dangling_symlink_is_written_at_its_target() {
 }
 
 #[test]
+fn a_chain_of_dangling_symlinks_keeps_every_link_and_writes_the_last_target() {
+    let dir = TempDir::new("prefs");
+    let link = dir.path().join("settings.json");
+    let middle = dir.path().join("middle.json");
+    symlink("middle.json", &link).unwrap();
+    symlink("real.json", &middle).unwrap();
+    let mut f = PrefsFile::load(link.clone());
+    f.set(&seven_day(), uid(&dir)).unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::symlink_metadata(&middle)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(
+        fs::read_to_string(dir.path().join("real.json"))
+            .unwrap()
+            .contains("7d")
+    );
+}
+
+fn dangling_chain(dir: &TempDir, count: usize) {
+    for i in 0..count {
+        let next = if i + 1 == count {
+            "real.json".into()
+        } else {
+            format!("link{}.json", i + 1)
+        };
+        symlink(next, dir.path().join(format!("link{i}.json"))).unwrap();
+    }
+}
+
+#[test]
+fn a_chain_within_the_hop_bound_resolves_to_the_missing_target() {
+    let dir = TempDir::new("prefs");
+    dangling_chain(&dir, 3);
+    let target = link_target_within(&dir.path().join("link0.json"), 3).unwrap();
+    let real = fs::canonicalize(dir.path()).unwrap().join("real.json");
+    assert_eq!(target, real);
+}
+
+#[test]
+fn a_chain_one_link_past_the_hop_bound_is_refused_and_untouched() {
+    let dir = TempDir::new("prefs");
+    dangling_chain(&dir, 4);
+    assert!(link_target_within(&dir.path().join("link0.json"), 3).is_err());
+    for i in 0..4 {
+        let link = fs::symlink_metadata(dir.path().join(format!("link{i}.json")));
+        assert!(link.is_ok_and(|m| m.file_type().is_symlink()));
+    }
+    assert!(!dir.path().join("real.json").exists());
+}
+
+#[test]
 fn a_file_in_a_symlinked_config_directory_is_written_in_the_real_directory() {
     let dir = TempDir::new("prefs");
     let real = dir.path().join("real");

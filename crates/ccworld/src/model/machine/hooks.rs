@@ -113,14 +113,17 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     }
 }
 
-/// R12 orders events by time: a line stamped before the error came before it, so it is no
-/// sign the session works again (R16).
-fn predates_error(t: &Tracker, ev: &EventLine) -> bool {
-    matches!(t.activity, Activity::Error { since_ms, .. } if ev.ts_ms < since_ms)
+/// R12 orders events by time: a line stamped before the turn's end or the error came before
+/// it, so it is no sign the session works again (R16).
+fn predates_end(t: &Tracker, ev: &EventLine) -> bool {
+    matches!(
+        t.activity,
+        Activity::Done { since_ms } | Activity::Error { since_ms, .. } if ev.ts_ms < since_ms
+    )
 }
 
 fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
-    if predates_error(t, ev) {
+    if predates_end(t, ev) {
         return;
     }
     t.close_blocks(ev.ts_ms, Option::is_none);
@@ -138,6 +141,15 @@ fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 fn subagent(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     let Some(agent) = &ev.agent_id else { return };
     if ev.event == "SubagentStart" {
+        // A start older than the stop of the same subagent came after it, in time order.
+        let stopped_later = t
+            .answered
+            .get(&ev.agent_id)
+            .and_then(|a| a.ended_ms)
+            .is_some_and(|end| ev.ts_ms < end);
+        if predates_end(t, ev) || stopped_later {
+            return;
+        }
         t.agents.insert(agent.clone());
         t.settle(Activity::Working, out);
         return;
@@ -157,6 +169,9 @@ fn subagent(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 
 /// Compaction is work in progress; any other session start is a fresh, idle session.
 fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    if predates_end(t, ev) {
+        return;
+    }
     if ev.event == "PreCompact" || ev.source.as_deref() == Some("compact") {
         t.settle(Activity::Working, out);
         return;
@@ -181,7 +196,7 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         return;
     }
     t.answers(&None).end(ev.ts_ms);
-    if predates_error(t, ev) {
+    if predates_end(t, ev) {
         return;
     }
     if ev.event == "StopFailure" {
