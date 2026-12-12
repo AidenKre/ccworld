@@ -75,8 +75,9 @@ fn join(groups: Vec<Vec<Seg>>) -> Vec<Seg> {
     out
 }
 
-/// `resets 13:05` (or `resets 1:05 PM`), or `resets Fri 13:05` when that is not today. The time is in the offset in
-/// force at the reset, and "today" is judged with each instant in the offset of its own.
+/// `resets 13:05` (or `resets 1:05 PM`), or `resets Fri 13:05` when that is not today. The time
+/// is in the offset in force at the reset, and "today" is judged with each instant in the offset
+/// of its own.
 #[must_use]
 pub fn reset_text(resets_at_s: u64, now_s: u64, local: LocalTime) -> String {
     let off = (local.offset_at)(resets_at_s);
