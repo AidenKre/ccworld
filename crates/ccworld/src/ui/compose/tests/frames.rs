@@ -3,6 +3,8 @@
 //! (docs/decisions/0123).
 
 use super::*;
+use crate::model::types::{Usage, UsageWindow};
+use crate::world::pulse::PULSE_MS;
 use crate::world::snowfall::Snow;
 
 /// The levels that ask for frames between ticks.
@@ -14,6 +16,10 @@ struct Run<'a> {
     size: (u16, u16),
     ticks: u64,
     views: &'a dyn Fn(u64) -> FleetView,
+    /// The ship the marker is on, as in `ComposeInput::selected`.
+    selected: Option<&'a str>,
+    /// The tick at which a ring of light is sent out from the lamp.
+    ring: Option<u64>,
     prepare: &'a dyn Fn(u64, &mut Composer),
 }
 
@@ -35,15 +41,25 @@ fn compare(level: Snow, run: &Run) -> usize {
         let tick = ComposeInput {
             t_ms,
             now_ms: NOW_MS + 200 * i,
-            ..input(&v, None)
+            ..input(&v, run.selected)
         };
+        if run.ring == Some(i) {
+            fast.press_lighthouse(t_ms);
+            whole.press_lighthouse(t_ms);
+        }
+        let ringing = run.ring.is_some_and(|r| i >= r && 200 * (i - r) < PULSE_MS);
         let mut a = fast.compose(&tick, cols, rows);
         assert_eq!(a, whole.compose(&tick, cols, rows), "{level:?} tick {i}");
         let before = a.clone();
-        let touched = fast
-            .snow_frame(t_ms + 100, &mut a)
-            .unwrap_or_else(|| panic!("{level:?} tick {i}: no snow frame"));
+        let touched = fast.snow_frame(t_ms + 100, &mut a);
         let b = whole.compose_snowed(&tick, t_ms + 100, cols, rows);
+        if ringing {
+            // A ring of light is drawn over the snow, so this frame is a whole compose.
+            assert_eq!(touched, None, "{level:?} tick {i}: a ring is out");
+            assert!(fast.compose_snowed(&tick, t_ms + 100, cols, rows) == b);
+            continue;
+        }
+        let touched = touched.unwrap_or_else(|| panic!("{level:?} tick {i}: no snow frame"));
         assert!(
             a == b,
             "{level:?} tick {i}: the snow frame is not the compose"
@@ -73,6 +89,8 @@ fn a_snow_frame_is_the_whole_compose_at_every_level_over_fifty_ticks() {
             size: (136, 40),
             ticks: 50,
             views: &|_| two(),
+            selected: None,
+            ring: None,
             prepare: &nothing,
         };
         assert!(compare(level, &run) > 100, "{level:?} moved nothing");
@@ -92,6 +110,8 @@ fn a_snow_frame_is_the_whole_compose_with_a_label_over_falling_snow() {
         size: (136, 40),
         ticks: 30,
         views: &v,
+        selected: None,
+        ring: None,
         prepare: &|i, c| {
             c.select_lighthouse(i % 20 > 10);
             c.say_keeper((i % 14 > 6).then(|| "pick a ship with the arrow keys".to_owned()));
@@ -115,9 +135,66 @@ fn a_snow_frame_is_the_whole_compose_while_a_ship_sails_out() {
         size: (136, 40),
         ticks: 40,
         views: &v,
+        selected: None,
+        ring: None,
         prepare: &nothing,
     };
     compare(Snow::Heavy, &run);
+}
+
+#[test]
+fn a_snow_frame_is_the_whole_compose_over_sea_ice_that_grows() {
+    let v = |i| FleetView {
+        usage: Some(Usage {
+            five_hour: Some(UsageWindow {
+                used_pct: u32::try_from(30 + 2 * i).unwrap(),
+                resets_at_s: 1_700_010_000,
+            }),
+            seven_day: None,
+        }),
+        ..two()
+    };
+    for level in FAST {
+        let run = Run {
+            size: (136, 40),
+            ticks: 30,
+            views: &v,
+            selected: None,
+            ring: None,
+            prepare: &nothing,
+        };
+        assert!(compare(level, &run) > 100, "{level:?} moved nothing");
+    }
+}
+
+#[test]
+fn a_snow_frame_is_the_whole_compose_with_the_marker_on_a_ship() {
+    for level in FAST {
+        let run = Run {
+            size: (136, 40),
+            ticks: 30,
+            views: &|_| two(),
+            selected: Some("s2"),
+            ring: None,
+            prepare: &nothing,
+        };
+        assert!(compare(level, &run) > 100, "{level:?} moved nothing");
+    }
+}
+
+#[test]
+fn a_snow_frame_is_the_whole_compose_while_a_ring_of_light_is_out_and_after_it_ends() {
+    for level in FAST {
+        let run = Run {
+            size: (136, 40),
+            ticks: 30,
+            views: &|_| two(),
+            selected: None,
+            ring: Some(5),
+            prepare: &nothing,
+        };
+        assert!(compare(level, &run) > 100, "{level:?} moved nothing");
+    }
 }
 
 #[test]
@@ -126,6 +203,8 @@ fn a_snow_frame_is_the_whole_compose_in_a_larger_window() {
         size: (204, 60),
         ticks: 12,
         views: &|_| two(),
+        selected: None,
+        ring: None,
         prepare: &nothing,
     };
     compare(Snow::ExtraHeavy, &run);
