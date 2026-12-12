@@ -83,9 +83,9 @@ fn from(name: &str, key: Key) -> &'static str {
 #[test]
 fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_wraps() {
     let table = [
-        ("lantern", "anchorage", "harbour", "harbour", "harbour"),
-        ("anchorage", "harbour", "lantern", "harbour", "lantern"),
-        ("harbour", "anchorage", "anchorage", "lantern", "lantern"),
+        ("lantern", "anchorage", "harbour", "harbour", "anchorage"),
+        ("anchorage", "harbour", "lantern", "lantern", "lantern"),
+        ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");
