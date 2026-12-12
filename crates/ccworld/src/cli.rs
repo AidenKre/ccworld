@@ -5,6 +5,7 @@
 mod bench;
 mod keeper;
 mod profile;
+mod telemetry;
 mod tokens;
 pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
@@ -53,6 +54,8 @@ pub enum Command {
     Usage,
     /// Print the saved token totals per session over a window as JSON.
     Tokens(TokensWindow),
+    /// Receive Claude Code's OpenTelemetry log events on this port of 127.0.0.1.
+    TelemetryServe(u16),
     /// Measure frame cost.
     Bench {
         /// How many ticks of frames to draw.
@@ -105,6 +108,7 @@ usage: ccworld [command]
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    token totals as JSON; --range R|--since S [--until U]|--plan-window
+  ccworld telemetry serve [--port N]   file Claude Code's OpenTelemetry requests (N 1-65535, 4318)
   ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
                 [--all | --quick | --snow | --scenario NAME] [--size COLSxROWS]
                                 measure frame cost (N 1-10000, SECS 1-3600)
@@ -131,6 +135,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "setup" => parse_setup(rest),
         "status" => json_only(rest, "status", Command::Status),
         "usage" => json_only(rest, "usage", Command::Usage),
+        "telemetry" => telemetry::parse_telemetry(rest).map(Command::TelemetryServe),
         "tokens" => tokens::parse_tokens(rest).map(Command::Tokens),
         "bench" => bench::parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
@@ -478,6 +483,7 @@ mod tests {
             "setup",
             "status --json",
             "usage --json",
+            "telemetry serve",
             "bench",
             "--version",
             "help",

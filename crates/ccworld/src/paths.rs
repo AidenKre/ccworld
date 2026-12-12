@@ -96,6 +96,11 @@ impl Paths {
         self.state_dir.join("statusline")
     }
 
+    /// Where `telemetry serve` keeps what Claude Code's OpenTelemetry events say.
+    pub fn telemetry_dir(&self) -> PathBuf {
+        self.state_dir.join("telemetry")
+    }
+
     /// The renames the user made.
     pub fn names_file(&self) -> PathBuf {
         self.state_dir.join("names.json")
@@ -156,6 +161,7 @@ mod tests {
         let s = "/h/.local/state/ccworld";
         assert_eq!(p.events_dir(), PathBuf::from(format!("{s}/events")));
         assert_eq!(p.statusline_dir(), PathBuf::from(format!("{s}/statusline")));
+        assert_eq!(p.telemetry_dir(), PathBuf::from(format!("{s}/telemetry")));
         assert_eq!(p.names_file(), PathBuf::from(format!("{s}/names.json")));
         assert_eq!(
             p.setup_dir(),

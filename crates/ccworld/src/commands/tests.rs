@@ -421,6 +421,7 @@ mod keeper_command;
 mod liveness;
 mod profile_report;
 mod subcommands;
+mod telemetry;
 mod tokens;
 mod tokens_detail;
 mod tokens_spend;
