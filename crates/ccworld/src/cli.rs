@@ -104,9 +104,9 @@ usage: ccworld [command]
   ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
-  ccworld tokens --json WHEN    print token totals as JSON; WHEN --range R|--since S|--plan-window
+  ccworld tokens --json WHEN    token totals as JSON; --range R|--since S [--until U]|--plan-window
   ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
-                [--all | --quick | --snow | --scenario NAME]
+                [--all | --quick | --snow | --scenario NAME] [--size COLSxROWS]
                                 measure frame cost (N 1-10000, SECS 1-3600)
   ccworld --version, -V         print the version
   ccworld help, -h, --help      print this text";
@@ -164,6 +164,10 @@ fn parse_debug(rest: &[String]) -> Result<Command, String> {
             number(Some(count), "debug tail", 10_000).map(|lines| Command::DebugTail { lines })
         }
         [] => Err("'debug' needs 'path' or 'tail'".to_string()),
+        [word, ..] if word == "path" || word == "tail" => {
+            let extra = &rest[1 + usize::from(word == "tail")];
+            Err(format!("unknown argument '{extra}' for 'debug {word}'"))
+        }
         [other, ..] => Err(format!("unknown argument '{other}' for 'debug'")),
     }
 }
