@@ -56,7 +56,7 @@ fn compare(level: Snow, run: &Run) -> usize {
         if ringing {
             // A ring of light is drawn over the snow, so this frame is a whole compose.
             assert_eq!(touched, None, "{level:?} tick {i}: a ring is out");
-            assert!(fast.compose_snowed(&tick, t_ms + 100, cols, rows) == b);
+            assert_eq!(fast.compose_snowed(&tick, t_ms + 100, cols, rows), b);
             continue;
         }
         let touched = touched.unwrap_or_else(|| panic!("{level:?} tick {i}: no snow frame"));
