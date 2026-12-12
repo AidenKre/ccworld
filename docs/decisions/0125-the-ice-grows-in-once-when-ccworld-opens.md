@@ -18,7 +18,7 @@ composer is handed.
   every other composer (tests, the bench's recorded frames, gallery entries) starts it `Off`
   and shows the share it is asked for.
 - Between the share the usage asks for and the scene it puts a ramp, in whole numbers of share:
-  the share asked for when the first ice shows, times n over 10, where n is the number of
+  the largest share asked for since the first ice showed, times n over 10, where n is the number of
   `GROW_STEP_MS` (400 ms, the thaw's step) gone by. The scene is told the smaller of the ramp
   and the share asked for now, so it sees ordinary rises, which it already snaps to, and its
   layer is built once per step like a thaw's. The growth lasts `GROW_MS` (4 s, the thaw's
@@ -31,7 +31,13 @@ composer is handed.
   composer, so it does not replay the growth, and one during the growth carries on from the
   ramp's place. A changed setting or usage never shows more than the ramp during the growth
   and is followed at once after it.
-- Nothing waits for it: keys act at once, the ships and sea move as usual.
+- It is a function of the clock and the share asked for alone, so nothing waits for it: the
+  ships and sea move as usual and no input is held back.
+- A start-up whose first frame with ice is drawn after `OPENING_MS` (10 s) of the clock snaps
+  the ice in: an app that was busy or asleep at its start shows the reading as news, not as
+  an opening.
+- A share that rises during the growth raises the ramp's target to it, so the growth still
+  ends exactly at the share asked for, 4 s after it began; a fall is shown at once.
 - `ccworld bench` composes with a growing composer, so its start-up lines include the growth.
   Its recorded frames begin after six seconds and are unchanged.
 
@@ -70,10 +76,12 @@ with it before and with it after that speed-up:
 
 The first full paint is the same with the growth or not apart from the sea: 570 KB at 408 x 120
 with an open sea against 397 KB with ice already on it, so over the whole 30-frame start-up
-window the bytes mean at 408 x 120 is 100.8 KB with the growth against 78.9 KB without. The
-floor of the growth is every cell the ice covers being written once: the 408 x 120 picture
+window the bytes mean at 408 x 120 is 100.8 KB with the growth against 78.9 KB without. A
+measured lower bound of what the growth writes (one scenario, by a one-off harness) is every cell the ice covers being written once: the 408 x 120 picture
 before the growth and after it differ in 47,134 cells (526 KB) against 13,120 (281 KB) without
 the growth; the growth wrote 50,000 more cells (483 KB more) in its frames, about 1.5 times
 that floor, because a cell is written when the loose floes reach it, again when the rim does,
 and again when the fill does. The recorded frames of `ccworld bench`, which begin after the
 start-up, are unchanged.
+
+CPU was not measured, only the time of compose and diff a frame.

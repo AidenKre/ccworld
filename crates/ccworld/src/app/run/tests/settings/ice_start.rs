@@ -54,7 +54,7 @@ fn a_new_start_shows_on_the_next_frame_and_is_kept_across_a_restart() {
     app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
     ice_reaches(&mut app, &mut src, &mut term, START, 200);
     assert_eq!(app.composer.ice_shown(), 200);
-    // The ice that grows in at the start no longer holds a changed start back by then.
+    // Past the four seconds of the growth the ice shows the share asked for in full.
     let now = START + 5_000;
     app.tick(&mut src, &mut term, now).unwrap();
     let down = [Key::Char('s'), Key::Char('j'), Key::Char('h')];
