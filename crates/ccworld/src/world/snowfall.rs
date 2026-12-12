@@ -72,7 +72,7 @@ impl Snow {
 
     /// Whether the snow has a layer that moves every 100 ms and so wants a frame between
     /// two ticks: medium, heavy and extra heavy. Today's snow, off and light move with the
-    /// ticks, 200 ms apart (docs/decisions/0122).
+    /// ticks, 200 ms apart (docs/decisions/0123).
     pub fn is_fast(self) -> bool {
         matches!(self, Snow::Medium | Snow::Heavy | Snow::ExtraHeavy)
     }

@@ -1,6 +1,6 @@
 //! Tests of the frames between ticks that move only the snow: when they fall due, that a
 //! late one is dropped, that a key and a hidden tab are not held up by them, and that the
-//! profiler counts them (docs/decisions/0122).
+//! profiler counts them (docs/decisions/0123).
 
 use super::*;
 use crate::profile::Counters;

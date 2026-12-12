@@ -1,6 +1,6 @@
 //! Tests of the frame between two ticks that moves only the flakes: it must give, cell for
 //! cell, what a whole compose gives with the snow at that moment and all else at the tick's
-//! (docs/decisions/0122).
+//! (docs/decisions/0123).
 
 use super::*;
 use crate::world::snowfall::Snow;

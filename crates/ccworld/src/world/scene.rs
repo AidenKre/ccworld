@@ -344,7 +344,7 @@ impl Scene {
     }
 
     /// [`Scene::paint_marked`] with the drifting snow at `snow_ms` while all else is at
-    /// `input.t_ms`: the picture a snow frame must equal (docs/decisions/0122).
+    /// `input.t_ms`: the picture a snow frame must equal (docs/decisions/0123).
     pub fn paint_marked_at(
         &mut self,
         input: &SceneInput,

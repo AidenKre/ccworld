@@ -1,6 +1,6 @@
 //! The frame between two ticks that moves only the snow: what a whole compose leaves behind
 //! for it, and how it redraws just the cells the flakes touched so that the result is, cell
-//! for cell, what a whole compose gives with the snow at that moment (docs/decisions/0122).
+//! for cell, what a whole compose gives with the snow at that moment (docs/decisions/0123).
 //!
 //! Must not know: what the labels say, which ships sail, terminal bytes.
 

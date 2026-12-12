@@ -1,4 +1,4 @@
-# 0122. The snow runs on a clock of its own: a frame 100 ms after each tick that redraws only the flakes
+# 0123. The snow runs on a clock of its own: a frame 100 ms after each tick that redraws only the flakes
 
 Date: 2026-12-12
 Status: accepted

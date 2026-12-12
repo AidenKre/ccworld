@@ -1,5 +1,5 @@
 //! The frames between two ticks that move only the snow: when one falls due and how it is
-//! drawn (docs/decisions/0122). A snow frame polls nothing, advances no fleet, sends no notice
+//! drawn (docs/decisions/0123). A snow frame polls nothing, advances no fleet, sends no notice
 //! and lays out no label; it moves the flakes of the last frame and shows what they touched.
 //!
 //! Must not know: file formats, escape bytes.
