@@ -67,6 +67,56 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     written
 }
 
+/// [`diff`] for a screen showing `prev` when only `cells`, `(col, row)` in row-major order
+/// without repeats, can differ in `next`: the same bytes, found without looking at the rest.
+/// `None`, with `out` as it was, when that is not safe to say: the frames differ in size, or a
+/// listed cell, as it was or is, is an enlarged or covered char or sits before a covered cell,
+/// so that a write could reach cells that are not listed.
+pub fn diff_cells(
+    prev: &Frame,
+    next: &Frame,
+    cells: &[(u16, u16)],
+    caps: Caps,
+    out: &mut Vec<u8>,
+) -> Option<usize> {
+    if (prev.cols(), prev.rows()) != (next.cols(), next.rows()) {
+        return None;
+    }
+    let start = out.len();
+    out.extend_from_slice(SYNC_BEGIN);
+    let mut pen = Pen {
+        caps,
+        cols: u32::from(next.cols()),
+        rows: u32::from(next.rows()),
+        at: None,
+        style: None,
+        out,
+    };
+    let plain = |f: &Frame, col: u16, row: u16| {
+        matches!(f.get(col, row), Some(Cell::Glyph { .. }))
+            && f.get(col.saturating_add(1), row) != Some(Cell::Covered)
+    };
+    let mut written = 0;
+    for &(col, row) in cells {
+        if !plain(prev, col, row) || !plain(next, col, row) {
+            out.truncate(start);
+            return None;
+        }
+        let (old, new) = (prev.get(col, row), next.get(col, row));
+        if let (true, Some(cell)) = (old != new, new)
+            && pen.cell(u32::from(col), u32::from(row), cell)
+        {
+            written += 1;
+        }
+    }
+    if written == 0 {
+        out.truncate(start);
+        return Some(0);
+    }
+    out.extend_from_slice(SYNC_END);
+    Some(written)
+}
+
 /// Appends the SGR sequence that selects `style`: bold or normal weight, then the foreground
 /// and background as 24-bit colours.
 pub fn sgr(style: Style, out: &mut Vec<u8>) {
