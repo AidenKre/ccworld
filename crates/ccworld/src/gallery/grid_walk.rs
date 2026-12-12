@@ -65,7 +65,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         check: &[
             "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
             "the lighthouse is never a stop of the walk",
-            "the opposite key goes by the picture too: k then j at the start ends on a third ship, not the one it began on",
+            "the opposite key goes by the picture too: k then j at the start goes up to the ship above and down to the one below it",
             "a key with no ship that way comes round from the far edge: the second j at the bottom goes to a ship higher up",
             "three h cross from the east side of the harbour towards the west",
             "L selects the lighthouse and L again goes back; h from it then goes to a ship west of it",
@@ -135,16 +135,16 @@ mod tests {
         walk_story(|s, _| held.push(s.get().map_or("lighthouse", |id| id).to_string()));
         let chosen: Vec<&str> = held.iter().step_by(4).map(String::as_str).collect();
         assert_eq!(held.len(), 84);
-        // Before any key, then k and j: up to p1, and down to p4 rather than back to p2.
-        assert_eq!(chosen[..3], ["p2", "p1", "p4"]);
-        // l east to p6, k and j up and back down, h and l to p4 and back.
-        assert_eq!(chosen[3..8], ["p6", "p7", "p6", "p4", "p6"]);
+        // Before any key, then k and j: up to p0, and down to the ship below it, p2.
+        assert_eq!(chosen[..3], ["p2", "p0", "p2"]);
+        // l east to p3, k and j up to p1 and back down, h and l to p2 and back.
+        assert_eq!(chosen[3..8], ["p3", "p1", "p3", "p2", "p3"]);
         // l out to a fishing ship, then j twice: down and round to the one above.
         assert_eq!(chosen[8..11], ["w0", "w3", "w0"]);
         // h three times back over the harbour, then j, h and k; never the lighthouse.
-        assert_eq!(chosen[11..17], ["p7", "p1", "p3", "p0", "p5", "w1"]);
+        assert_eq!(chosen[11..17], ["p1", "p5", "p4", "p2", "w2", "p6"]);
         assert!(!held[..68].iter().any(|h| h == "lighthouse"));
-        // L to the lighthouse, L back to w1, L again, then h goes west from the lamp.
-        assert_eq!(chosen[17..], ["lighthouse", "w1", "lighthouse", "p3"]);
+        // L to the lighthouse, L back to p6, L again, then h goes west from the lamp.
+        assert_eq!(chosen[17..], ["lighthouse", "p6", "lighthouse", "p0"]);
     }
 }

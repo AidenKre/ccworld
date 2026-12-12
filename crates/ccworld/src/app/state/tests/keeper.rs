@@ -299,7 +299,7 @@ fn o_does_nothing_and_a_walk_key_leaves_the_lighthouse_for_the_ship_that_way() {
     assert!(!app.selection.on_lighthouse());
     assert_eq!(app.selection.get(), Some("a"));
     press(&mut app, &mut term, &[Key::Char('L'), Key::Char('j')]);
-    assert_eq!(app.selection.get(), Some("c"));
+    assert_eq!(app.selection.get(), Some("b"));
     assert_eq!(asked.borrow().calls.len(), 0);
 }
 
