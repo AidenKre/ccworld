@@ -137,7 +137,7 @@ fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_
             let got = crate::bench::measure_at(6, scenario);
             // The first frame between ticks: the whole compose before it is the same as the
             // app's, so the two must agree to the byte.
-            let mut whole = Composer::new();
+            let mut whole = Composer::new().creeping();
             whole.set_snow(snow);
             let mut prev: Option<ccworld_term::Frame> = None;
             let mut want = Vec::new();

@@ -1,6 +1,6 @@
-//! Tests for the tick and the loop: a `FakeTerminal` behind a fake clock that each poll advances
-//! by its timeout, with sessions written by hand inside a `TempDir`.
+//! Tests for the tick and the loop: a `FakeTerminal` behind a fake clock that each poll advances by its timeout, with sessions written by hand inside a `TempDir`.
 
+mod countdown;
 mod debug_log;
 mod hidden;
 mod keep;

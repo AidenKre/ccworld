@@ -19,6 +19,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::settings::entries());
     all.extend(super::tokens::entries());
     all.extend(super::clock::entries());
+    all.extend(super::countdown::entries());
     all.extend(super::fleet_draw::entries());
     all.extend(super::snow::entries());
     all.extend(super::distress::entries());
@@ -30,6 +31,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::grid_walk::entries());
     all.extend(super::ice::entries());
     all.extend(super::ice_full::entries());
+    all.extend(super::ice_creep::entries());
     all.extend(super::frost::entries());
     all.extend(super::cold::entries());
     all.extend(super::sweep::entries());
@@ -74,6 +76,7 @@ mod tests {
                 "tokens-hours",
                 "clock-12-24",
                 "tokens-hours-12",
+                "reset-countdown",
                 "ship-motion",
                 "spotlight-beam",
                 "snowfall",
@@ -94,6 +97,7 @@ mod tests {
                 "ice-follows-setting",
                 "ice-climbs-to-full",
                 "ice-full-272x80",
+                "ice-creeps-in",
                 "freeze-over",
                 "cold-freeze",
                 "cold-freeze-close",

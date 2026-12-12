@@ -93,7 +93,7 @@ fn pct_at(i: u64) -> u32 {
 }
 
 /// The fleet with the 5-hour window at `pct` percent used.
-fn fleet(pct: u32) -> FleetView {
+pub(super) fn fleet(pct: u32) -> FleetView {
     let sessions: Vec<Session> = ships()
         .into_iter()
         .map(|(id, activity)| Session {

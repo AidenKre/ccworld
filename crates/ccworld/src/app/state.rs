@@ -163,7 +163,7 @@ fn dir_of(key: Key) -> Option<Dir> {
 impl App {
     /// A fresh app over `parts`: nothing selected, no editor open, no flash.
     pub fn new(parts: AppParts) -> App {
-        let mut composer = Composer::new();
+        let mut composer = Composer::new().creeping();
         composer.set_snow(parts.prefs.prefs().snow);
         App {
             fleet: parts.fleet,

@@ -75,6 +75,12 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
         "tokens-hours" => &["gallery/tokens.rs:hours_frames", RASTER, "ui/tokens.rs"],
         "clock-12-24" => &["gallery/clock.rs:bar_frames", RASTER, "ui/hud.rs:draw_hud"],
         "tokens-hours-12" => &["gallery/tokens.rs:hours_story", RASTER, "ui/tokens.rs"],
+        "reset-countdown" => &[
+            "gallery/countdown.rs:frames",
+            RASTER,
+            "ui/hud/bar.rs:bar_for",
+            "ui/countdown.rs:countdown",
+        ],
         "ship-motion" => &["gallery/fleet_draw.rs:motion", FLEET, SHIP],
         "spotlight-beam" => &[
             "gallery/fleet_draw.rs:beam",
@@ -140,6 +146,11 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
         ],
         "ice-follows-setting" => &["gallery/ice.rs:follows_setting", "world/ice.rs", COMPOSE],
         "ice-climbs-to-full" => &["gallery/ice_full.rs:climb", "world/ice.rs", COMPOSE],
+        "ice-creeps-in" => &[
+            "gallery/ice_creep.rs:opening",
+            "world/ice/creep.rs",
+            COMPOSE,
+        ],
         "ice-full-272x80" => &["gallery/ice_full.rs:full_wide", "world/ice.rs", COMPOSE],
         "freeze-over" => &[
             "gallery/frost.rs:frames",
