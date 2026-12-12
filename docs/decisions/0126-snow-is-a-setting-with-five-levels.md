@@ -22,16 +22,36 @@ doubles the whole-frame rate and cannot be shown within the CPU budget.
   part of its own uses normal.
 - Off draws no flake and no snow frame; the loop waits exactly as it did before the snow had
   levels.
-- The changed-cells budget for scenes with snow is a hard 20% with 15% as the goal (the
-  owner, 2026-12-12); scenes with no snow keep 10%. The bench's default scenes carry normal
-  snow and are judged against the snow limit.
+- The changed-cells budget for scenes with snow is a hard 15% (the owner, 2026-12-12, after
+  first allowing 20% with 15% as the goal); scenes with no snow keep 10%. The bench's
+  default scenes carry normal snow and are judged against the snow limit. Normal has 1,400
+  flakes a full picture, thinned from 1,455 because 136 x 40 with the full, frozen fleet
+  measured 15.05% in the quick test's 40 frames.
 - With a settings screen or token table open, `wants_snow_frames` is false and `snow_frame`
   draws nothing: the snow moves at the tick rate behind the box.
+
+## Alternatives
+- Hunting with the snow off, so the hunt's own budget does not meet the snow: rejected, the
+  hunt is meant to run the harbour a person sees, and normal is the default.
+- Lowering normal's density further, or lowering it only at small sizes: only the 1,455 to
+  1,400 step was needed; more would change the look the owner approved in issue #313.
+- Judging the default scenes against 15% only for the bench lines and keeping 10% for the
+  rest: the bench's default scenes now have snow, so a 10% limit would fail them; the limit
+  follows the snow, as in decision 0112.
+- Keeping 20% with 15% as a goal, which a `Budget` does not carry: the owner chose a hard
+  15%.
 
 ## Consequences
 Supersedes the snow part of decision 0063 and the paragraph of decision 0123 on a box open
 over the harbour. The rest of 0123 (snow-only frames between ticks) stands.
 The bench's default scenarios now carry normal snow, so their changed-cell figures move: the
 pins are 136 x 40 12.5%, 204 x 60 9.1%, 272 x 80 5.5% and 408 x 120 3.1%, all inside the
-20% limit; the quick matrix's busiest scenes are between the goal and the limit, and the
-pull request lists them. The CPU of the box-open rule is not measured.
+15% limit. The busiest quick-matrix scenes measure 14.79% (136 x 40, full, frozen, 5 frames a
+second, 40 frames), 14.60% (the same at 10 frames a second) and 14.45% (basic, open, 10
+frames a second); the hunt's worst is 13.46%.
+The CPU of the box-open rule is not measured. `ccworld bench --live 60` on a machine at load
+average about 12, before (main) and after (normal snow, 598 frames against 300): 136 x 40
+1.51% and 0.99% before, 1.77% and 1.38% after, RSS 12.7 MB before and 13.4 MB after; 272 x 80
+1.88% and 1.73% before, 1.75% and 2.41% after, RSS 24.3 MB before and 26.3 MB after. The
+default snow adds about 0.2 to 0.5 points of CPU and sits at 1.4 to 2.4% against a budget of
+2% and a goal of 1%: whether normal stays the default is the owner's decision.

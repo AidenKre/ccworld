@@ -252,6 +252,9 @@ fn a_tiny_picture_has_no_flakes() {
 
 #[test]
 fn past_the_full_density_area_the_flakes_stop_growing() {
+    // Normal's most (3,300) binds before the full-density area does, so these sizes show the
+    // cap and not the clamp; the clamp is `Snow::count`'s `area.min(..)`, which only a level
+    // with a higher most could reach.
     let full = (3300, 3300);
     assert_eq!(flake_counts(&View::sized(540, 160)), full);
     assert_eq!(flake_counts(&View::sized(680, 200)), full);
