@@ -213,6 +213,30 @@ fn a_snow_frame_over_a_box(app: &mut App, src: &mut Sources, term: &mut Term, op
 }
 
 #[test]
+fn a_snow_frame_after_a_box_was_closed_and_before_the_frame_that_shows_it_is_a_whole_compose() {
+    let r = rig("snow-box-gap");
+    r.session(41, ID);
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.composer.set_snow(Snow::Heavy);
+    app.tick(&mut src, &mut term, START).unwrap();
+    app.handle(&Input::Key(Key::Char('s')), &mut term, START);
+    app.redraw(&mut term).unwrap();
+    app.handle(&Input::Key(Key::Esc), &mut term, START);
+    assert!(!app.settings_open());
+    // The key's own frame has not been drawn yet: the frame shown still holds the box.
+    app.snow_frame(&mut term, START + 100).unwrap();
+    app.redraw(&mut term).unwrap();
+    let (snow, whole) = last_two(&term);
+    assert_eq!(
+        snow,
+        whole,
+        "{} cells differ",
+        cells_differing(snow, whole).len()
+    );
+}
+
+#[test]
 fn a_snow_frame_leaves_the_settings_box_alone() {
     let r = rig("snow-settings-box");
     r.session(41, ID);

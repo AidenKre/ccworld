@@ -23,10 +23,12 @@ A snow frame may not: wait for or delay a tick or a key (a frame still owed when
 due is dropped, never queued); move the animation clock (its moment is derived and never
 below the last frame's, decision 0014); draw while the picture is out of sight. It falls back
 to a whole compose with the snow at its moment when the window changed size, when a ring of
-light is out, or when nothing was composed yet. With the settings screen or token table open
-the boxes are drawn over it and the frame is presented whole, since the boxes hold enlarged
-chars the touched-cell path leaves to the whole diff. The profiler and the over-run log
-count it as a frame with its own times.
+light is out, or when nothing was composed yet. It also does so while the settings screen or
+token table is open, and for the one frame after one was shut: a box is drawn whole over the
+frame, so patching cells under it would leave holes, and a box holds enlarged chars the
+touched-cell path leaves to the whole diff. A snow frame with a box open therefore costs a
+tick's work, which a screen that is open for a moment does not make a budget. The profiler
+and the over-run log count it as a frame with its own times.
 
 A frame drawn for a key keeps the snow at the last moment shown, so the snow also moves on
 key frames; decision 0120 said the snow moved on ticks alone.

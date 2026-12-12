@@ -144,7 +144,9 @@ impl App {
         let mut frame = self.composer.compose_snowed(&input, snow_ms, cols, rows);
         self.snow_ms = snow_ms;
         // R30: below the minimum window only the size message is shown, so no box over it.
-        self.draw_boxes(view, &mut frame, fit(cols, rows) != Fit::TooSmall);
+        let room = fit(cols, rows) != Fit::TooSmall;
+        self.draw_boxes(view, &mut frame, room);
+        self.shown_boxes = room && (self.settings.is_some() || self.usage_open());
         self.offsets = offsets.into_inner();
         timer.end(trace::Phase::Compose);
         let shown = term.present(&frame);

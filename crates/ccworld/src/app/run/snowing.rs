@@ -56,7 +56,8 @@ impl App {
     /// Draws the snow of the last tick's frame at `now_ms`, changing only the cells the flakes
     /// touched, and presents them. Draws nothing before the first tick or while the picture is
     /// out of sight. Where the composer cannot (the window changed size, a ring of light is
-    /// out) the whole frame is drawn again with the snow at its new moment.
+    /// out, a box is open or was in the frame shown) the whole frame is drawn again with the
+    /// snow at its new moment.
     pub(super) fn snow_frame(&mut self, term: &mut dyn Terminal, now_ms: u64) -> io::Result<()> {
         let Some(at_ms) = self.anim_at_ms.filter(|_| !self.sight.paused()) else {
             return Ok(());
@@ -66,30 +67,24 @@ impl App {
         let mut timer =
             trace::FrameTimer::start_for(self.profile.is_some() || self.marks.is_some());
         let size = term.size();
+        // A box is drawn whole over the frame, so one that is open, or was in the frame shown
+        // and has been shut since, is left to a whole compose: patching cells would leave its
+        // old cells behind.
+        let boxed = self.shown_boxes || self.settings.is_some() || self.usage_open();
         let touched = match self.shown.take() {
-            Some(mut frame) if (frame.cols(), frame.rows()) == size => self
+            Some(mut frame) if !boxed && (frame.cols(), frame.rows()) == size => self
                 .composer
                 .snow_frame(t_ms, &mut frame)
                 .map(|cells| (frame, cells)),
             _ => None,
         };
-        let Some((mut frame, cells)) = touched else {
+        let Some((frame, cells)) = touched else {
             self.snow_ms = t_ms;
             return self.redraw(term);
         };
         self.snow_ms = t_ms;
-        let boxes = self.settings.is_some() || self.usage_open();
-        if boxes {
-            let view = self.fleet.view(at_ms);
-            self.draw_boxes(&view, &mut frame, true);
-        }
         timer.end(trace::Phase::Compose);
-        // A box may hold enlarged chars, which the terminal's cell-by-cell path leaves out.
-        let shown = if boxes {
-            term.present(&frame)
-        } else {
-            term.present_touched(&frame, &cells)
-        };
+        let shown = term.present_touched(&frame, &cells);
         timer.end(trace::Phase::Present);
         self.shown = Some(frame);
         if self.profile.is_some() || self.marks.is_some() {

@@ -84,6 +84,8 @@ pub struct App {
     pub(crate) anim_at_ms: Option<u64>,
     /// The last frame shown, boxes and all: what a snow frame draws into.
     pub(crate) shown: Option<ccworld_term::Frame>,
+    /// Whether `shown` has the settings screen or the token table in it.
+    pub(crate) shown_boxes: bool,
     /// The moment of the snow in the last frame drawn, on the animation clock; it never goes back.
     pub(crate) snow_ms: u64,
     /// Set once the person asked to quit.
@@ -175,6 +177,7 @@ impl App {
             anim_ms: 0,
             anim_at_ms: None,
             shown: None,
+            shown_boxes: false,
             snow_ms: 0,
             quit: false,
             flash: None,
