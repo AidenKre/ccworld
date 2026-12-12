@@ -56,9 +56,16 @@ impl Terminal for FakeTerminal {
         Ok(())
     }
 
-    /// Records the cells named, and rejects a frame that differs from the last one presented,
+    /// Records the cells named, and rejects cells that are not in row-major order without
+    /// repeats, as the trait promises, and a frame that differs from the last one presented,
     /// of the same size, in a cell not named: the real adapter would not draw it.
     fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
+        assert!(
+            cells
+                .windows(2)
+                .all(|w| (w[0].1, w[0].0) < (w[1].1, w[1].0)),
+            "cells must come in row-major order without repeats: {cells:?}"
+        );
         let named: HashSet<(u16, u16)> = cells.iter().copied().collect();
         if let Some(before) = self.frames.last().filter(|b| b.cols() == frame.cols()) {
             for row in 0..frame.rows().min(before.rows()) {
@@ -171,6 +178,26 @@ mod tests {
         frame.set(0, 0, glyph('y'));
         let outside = std::panic::catch_unwind(move || t.present_touched(&frame, &[(1, 0)]));
         assert!(outside.is_err());
+    }
+
+    #[test]
+    fn present_touched_refuses_cells_out_of_row_major_order_or_repeated() {
+        let frame = Frame::new(3, 2, Cell::Covered);
+        let mut t = FakeTerminal::default();
+        t.present_touched(&frame, &[(2, 0), (0, 1), (1, 1)])
+            .unwrap();
+        t.present_touched(&frame, &[]).unwrap();
+        assert_eq!(t.touched.len(), 2);
+        for bad in [
+            vec![(1, 0), (0, 0)],
+            vec![(0, 1), (2, 0)],
+            vec![(1, 0), (1, 0)],
+        ] {
+            let mut t = FakeTerminal::default();
+            let (frame, cells) = (frame.clone(), bad.clone());
+            let refused = std::panic::catch_unwind(move || t.present_touched(&frame, &cells));
+            assert!(refused.is_err(), "{bad:?}");
+        }
     }
 
     #[test]
