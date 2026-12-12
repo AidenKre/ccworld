@@ -109,7 +109,7 @@ fn light_and_normal_snow_in_the_busy_harbour_keep_changed_cells_within_the_snow_
     // The bench's default run: 100 recorded ticks at 10 frames a second, the full fleet over
     // frozen sea, the harbour the snow is judged in.
     for name in ["136x40/full/frozen/light/10fps", "136x40/full/frozen/10fps"] {
-        let figures = scenario::run(scenario::find(&name).unwrap(), 100, &mut Vec::new()).unwrap();
+        let figures = scenario::run(scenario::find(name).unwrap(), 100, &mut Vec::new()).unwrap();
         let cells = figures.iter().find(|f| f.key == "changed_cells").unwrap();
         assert_eq!(cells.budget, Some(CHANGED_CELLS_SNOW.key), "{name}");
         assert!(

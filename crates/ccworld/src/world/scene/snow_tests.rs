@@ -46,7 +46,7 @@ fn a_scene_told_nothing_has_normal_snow_and_off_has_none() {
     let mut told_nothing = Scene::for_view(view());
     for t_ms in [0, 800, 5_000] {
         let normal = with(t_ms, |c| {
-            Snowfall::new(&view(), Snow::Normal).paint(c, t_ms)
+            Snowfall::new(&view(), Snow::Normal).paint(c, t_ms);
         });
         let off = with(t_ms, |_| {});
         assert_eq!(painted(&mut told_nothing, t_ms), normal, "t {t_ms}");

@@ -54,7 +54,7 @@ fn a_change_on_the_snow_row_takes_effect_at_once_and_is_saved() {
     app.handle(&Input::Key(Key::Char('h')), &mut term, START);
     app.handle(&Input::Key(Key::Char('h')), &mut term, START);
     assert_eq!(app.composer.snow(), Snow::Off);
-    let text = crate::testutil::read(&r.paths.names_file().with_file_name("settings.json"));
+    let text = crate::testutil::read(r.paths.names_file().with_file_name("settings.json"));
     assert!(text.unwrap().contains(r#""snow": "off""#));
 }
 
