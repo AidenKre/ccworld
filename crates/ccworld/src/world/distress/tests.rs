@@ -34,6 +34,12 @@ fn boxed() -> DrawnShip {
             x1: 180,
             y1: 150,
         },
+        bare: Rect {
+            x0: 100,
+            y0: 100,
+            x1: 180,
+            y1: 150,
+        },
     }
 }
 
@@ -216,6 +222,12 @@ fn a_ship_at_the_edge_draws_nothing_outside_the_canvas() {
             waterline,
             spot: (x0, top),
             body: Rect {
+                x0,
+                y0: top,
+                x1,
+                y1: waterline,
+            },
+            bare: Rect {
                 x0,
                 y0: top,
                 x1,

@@ -17,7 +17,7 @@ use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, overlay_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::draw_answer;
-use crate::ui::labels::{MIN_COLS, MIN_ROWS};
+use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -31,10 +31,9 @@ use crate::world::scene::{Scene, SceneInput};
 use crate::world::snowfall::Snow;
 use frames::{Snowing, Trace, ring_age};
 use parts::{
-    answer_rows, in_picture, label_boxes, light_box, selected_body, shade_bars, shade_text,
-    text_cells, with_crews,
+    answer_rows, in_picture, selected_body, shade_bars, shade_text, text_cells, with_crews,
 };
-use text::label_grid;
+use text::{anchor, label_grid};
 use window::{blank, scene_for, too_small};
 
 /// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
@@ -347,7 +346,6 @@ impl Composer {
         let (pic, lamp) = (*scene.view(), scene.lamp());
         let row = scene.view().to_screen(0, fx(ROWS_OF_SHIPS[1])).1;
         self.lamp = Some((lamp.0, row));
-        let light = light_box(&pic, lamp);
         self.snowing.begin(
             self.snow.is_fast(),
             scene.frame(),
@@ -368,14 +366,16 @@ impl Composer {
             &mut trace,
         );
         let in_view = || placed.iter().zip(&drawn).zip(&seen).filter(|(_, s)| **s);
-        let (labelled, boxes) = label_boxes(in_view());
+        let (labelled, anchors): (Vec<&Placed>, Vec<LabelAnchor>) = in_view()
+            .map(|((p, d), _)| (p, anchor(p, d, &pic, cell, rows)))
+            .unzip();
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
         let at = (&pic, &self.harbour.layout);
         self.unberthed = walk::unshown(view, selected, &placed, &self.positions, at);
         let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
-        let on_light = (&light, self.light_selected, &lit);
+        let on_light = (self.light_selected, &lit);
         let marker = if self.light_selected {
             Some(lit)
         } else {
@@ -387,7 +387,7 @@ impl Composer {
             input,
             selected,
             &labelled,
-            &boxes,
+            &anchors,
             on_light,
             marker,
             (&pic, cell, size),

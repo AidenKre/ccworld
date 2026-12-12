@@ -24,19 +24,17 @@ fn the_label_grid_has_the_size_it_is_asked_for() {
     let v = view(vec![session("s1", "one", Activity::Working)]);
     let (placed, _) = reference(&mut Harbour::default(), &v, 1);
     let refs: Vec<&Placed> = placed.iter().collect();
-    let b = LabelBox {
-        x0: 380,
-        top: 40,
-        x1: 400,
-        waterline: 80,
-        above: false,
+    let b = LabelAnchor {
+        left: 382,
+        below: 80,
+        room: None,
     };
     let (g, _) = label_grid(
         &input(&v, None),
         None,
         &refs,
         &[b],
-        (&b, false, &nowhere()),
+        (false, &nowhere()),
         None,
         (&View::sized(204, 60), (2, 4), (204, 60)),
     );

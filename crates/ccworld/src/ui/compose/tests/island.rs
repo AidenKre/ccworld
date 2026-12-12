@@ -182,7 +182,6 @@ fn label_starts(size: (u16, u16)) -> impl Fn(Session) -> (u16, u16) {
     let cell = pic.label_cell();
     let rows = (cell.1, (i32::from(size.1) - PANEL_ROWS) * cell.1 - 1);
     let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
-    let light = light_box(&pic, lamp);
     move |keeper| {
         let v = FleetView {
             keeper: Some(keeper),
@@ -193,7 +192,7 @@ fn label_starts(size: (u16, u16)) -> impl Fn(Session) -> (u16, u16) {
             None,
             &[],
             &[],
-            (&light, false, &lit),
+            (false, &lit),
             None,
             (&pic, cell, size),
         );
@@ -259,46 +258,39 @@ fn a_long_label_at_the_smallest_window_is_whole_and_centred_without_its_agents()
         }),
         ..harbour()
     };
-    let words = plain(&keeper_label(
-        v.keeper.as_ref().unwrap(),
-        NOW_MS,
-        LocalTime::utc(),
-    ));
+    let words = plain(&keeper_label(v.keeper.as_ref().unwrap(), NOW_MS));
     let len = words.chars().count();
-    assert!(len > 30, "{words}");
+    assert_eq!(words, "keeper limit · 3 agents");
     let (_, frames) = sail_in(&v, None, (136, 40));
     let last = frames.last().unwrap();
-    // The island's middle is pixel 137.5. "keeper limit · resets 01:00", its two figures counted
-    // as three cells each, is 29 cells, which start at 54; the agents follow to the right. The
-    // row is one under the middle's, clear of the lighthouse's bottom brackets.
-    assert_eq!(cells(last, 54, 22, len), words);
+    // The island's middle is pixel 137.5, and a cell is 2 pixels, so the label's middle sits
+    // there. "keeper limit", 12 cells, starts at (275 - 12 * 2 + 2) / 4 = 63; the agents follow
+    // to the right. The row is one under the middle's, clear of the lighthouse's bottom brackets.
+    assert_eq!(cells(last, 63, 22, len), words);
 }
 
 /// A selection marker that falls on the label's row leaves the label whole and keeps the rest of
-/// its cells, and a ship label that would cover the keeper's goes elsewhere.
+/// its cells, and a ship label that wants the keeper's row is drawn under it, not over it.
 #[test]
-fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
+fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_stays_where_it_hangs() {
     let v = FleetView {
         keeper: Some(busy()),
         ..view(vec![session("s1", "api", blocked(40))])
     };
     let (placed, _) = reference(&mut Harbour::default(), &v, 1);
     let refs: Vec<&Placed> = placed.iter().collect();
-    // A box whose marker reaches row 21 and whose label would go right there.
-    let b = LabelBox {
-        x0: 130,
-        top: 70,
-        x1: 140,
-        waterline: 84,
-        above: false,
+    // A ship whose marker reaches row 21 and whose label hangs from row 22.
+    let b = LabelAnchor {
+        left: 132,
+        below: 84,
+        room: None,
     };
     let pic = View::sized(MIN_COLS, MIN_ROWS);
-    let light = LabelBox { above: true, ..b };
     let body = Rect {
-        x0: b.x0,
-        y0: b.top,
-        x1: b.x1,
-        y1: b.waterline,
+        x0: 130,
+        y0: 70,
+        x1: 140,
+        y1: 84,
     };
     let marker = Marker::round(body, 1, marker_rows(1));
     let (g, named) = label_grid(
@@ -306,7 +298,7 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
         Some("s1"),
         &refs,
         &[b],
-        (&light, false, &nowhere()),
+        (false, &nowhere()),
         Some(marker),
         (&pic, (2, 4), (MIN_COLS, MIN_ROWS)),
     );
@@ -325,13 +317,14 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
     for &(col, row) in kept.iter().filter(off_name) {
         assert_eq!(g.get(col, row).map(|c| c.0), Some(RESERVED), "{col},{row}");
     }
-    // The ship's label, beside its hull in row 22 when free, is not on the keeper's row.
-    let label = plain(&ship_label(&v.ships[0], NOW_MS, LocalTime::utc()));
+    // The ship's label hangs under its hull in row 22, where no bracket reaches, and is not on
+    // the keeper's row.
+    let label = plain(&ship_label(&v.ships[0], NOW_MS));
     let row_of = |r: u16| -> String {
         (0..MIN_COLS)
             .filter_map(|col| g.get(col, r).map(|c| c.0))
             .collect()
     };
     assert!(!row_of(21).contains(&label), "{}", row_of(21));
-    assert!((1..36).any(|r| row_of(r).contains(&label)));
+    assert!(row_of(22).contains(&label), "{}", row_of(22));
 }

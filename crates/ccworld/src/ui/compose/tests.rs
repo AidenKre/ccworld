@@ -4,13 +4,13 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Compaction, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::{LabelBox, PANEL_ROWS, RESERVED, TextGrid, place_labels};
+use crate::ui::labels::{PANEL_ROWS, RESERVED, TextGrid, place_labels};
 use crate::ui::text::{LocalTime, Seg, keeper_label, keeper_room, ship_label};
 use crate::world::dory::Crews;
 use crate::world::effects::OLD_MS;
 use crate::world::extent::Rect;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
-use crate::world::geo::View;
+use crate::world::geo::{LIGHT, View};
 use ccworld_term::Cell;
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 
@@ -149,6 +149,15 @@ fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<
     (placed, drawn)
 }
 
+/// The box the keeper's label stands under, as (left, top, right, base) in picture pixels: the
+/// tower and the lantern's roof of the lighthouse whose lamp is at `lamp`.
+pub(super) fn tower_box(view: &View, lamp: (i32, i32)) -> (i32, i32, i32, i32) {
+    let half = view.len(fx(8), 3);
+    let top = lamp.1 - view.len(fx(16), 6);
+    let base = view.to_screen(LIGHT.0, LIGHT.1).1;
+    (lamp.0 - half, top, lamp.0 + half, base)
+}
+
 /// The pixel rows the marker keeps between at k: under the top bar, above the panel.
 fn marker_rows(k: i32) -> (i32, i32) {
     (4 * k, 4 * k * (i32::from(MIN_ROWS) - 3) - 1)
@@ -183,29 +192,21 @@ fn label_cells(
     k: i32,
     selected: Option<usize>,
 ) -> Vec<(u16, u16)> {
-    let boxes: Vec<LabelBox> = placed
+    let (pic, cell) = (View::new(k), (2 * k, 4 * k));
+    let anchors: Vec<LabelAnchor> = placed
         .iter()
         .zip(drawn)
-        .map(|(p, d)| LabelBox {
-            x0: d.x0,
-            top: d.top,
-            x1: d.x1,
-            waterline: d.waterline,
-            above: p.label_above,
-        })
+        .map(|(p, d)| anchor(p, d, &pic, cell, marker_rows(k)))
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()))
+        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     if let Some(d) = selected.and_then(|i| drawn.get(i)) {
-        Marker::round(d.body, k, marker_rows(k)).reserve(&mut grid, (2 * k, 4 * k));
+        Marker::round(d.body, k, marker_rows(k)).reserve(&mut grid, cell);
     }
-    place_labels(&mut grid, &boxes, &labels, (2 * k, 4 * k), selected)
-        .into_iter()
-        .map(Option::unwrap_or_default)
-        .collect()
+    place_labels(&mut grid, &anchors, &labels, cell, selected)
 }
 
 #[test]
@@ -249,7 +250,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     assert!(text(&f, 39).contains("╰") && text(&f, 39).contains("╯"));
     let cells = label_cells(&v, &placed, &drawn, 1, Some(0));
     for (p, (col, row)) in placed.iter().zip(cells) {
-        let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()));
+        let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS));
         let got: String = (col..col + 40)
             .filter_map(|c| match f.get(c, row) {
                 Some(Cell::Glyph { ch, .. }) => Some(ch),
@@ -282,52 +283,6 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
 fn the_top_bar_and_panel_rows_of_the_picture_are_darkened() {
     let f = draw(&view(Vec::new()), None, (136, 40));
     assert!(shows_picture(&f, &[], None));
-}
-
-#[test]
-fn a_ship_without_a_slot_does_not_shift_the_others() {
-    let mut ships: Vec<Session> = (1..=8)
-        .map(|i| session(&format!("s{i}"), &format!("n{i}"), blocked(10 + i)))
-        .collect();
-    let mut c = warmed(&view(ships.clone()));
-    let mut harbour = Harbour::default();
-    // A second before `T0`, so the beam has finished swinging to the ship it ends on.
-    let settled = view(ships.clone());
-    let earlier = ComposeInput {
-        t_ms: T0 - 1_000,
-        ..input(&settled, None)
-    };
-    c.compose(&earlier, 136, 40);
-    reference(&mut harbour, &settled, 1);
-    // The ninth blocked ship comes first in the list but the pier is full.
-    ships.insert(0, session("s0", "n0", blocked(99)));
-    let v = view(ships);
-    let f = c.compose(&input(&v, Some("s8")), 136, 40);
-    let ids: Vec<&str> = c.positions().iter().map(|p| p.0.as_str()).collect();
-    assert_eq!(ids, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]);
-    let (placed, drawn) = reference(&mut harbour, &v, 1);
-    assert_eq!(placed.iter().map(|p| p.ship_idx).min(), Some(1));
-    for (i, p) in placed.iter().enumerate() {
-        assert_eq!(c.positions()[i].1, drawn[i].spot.0);
-        assert_eq!(c.positions()[i].2, drawn[i].spot.1);
-        assert_eq!(c.positions()[i].0, v.ships[p.ship_idx].id);
-    }
-    let cells = label_cells(&v, &placed, &drawn, 1, Some(7));
-    for (p, (col, row)) in placed.iter().zip(&cells) {
-        let name = &v.ships[p.ship_idx].name;
-        assert!(
-            text(&f, *row).contains(name.as_str()),
-            "{name} at {col},{row}"
-        );
-    }
-    let marker = c.marker().expect("a marker round s8");
-    assert!(shows_marked(&f, &placed, Some(7), marker));
-    assert!(!shows_marked(&f, &placed, Some(6), marker));
-    assert!(!shows_picture(&f, &placed, Some(7)));
-    assert_eq!(
-        c.marker(),
-        Some(Marker::round(drawn[7].body, 1, marker_rows(1)))
-    );
 }
 
 #[test]

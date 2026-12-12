@@ -1,11 +1,13 @@
 //! Tests that a full harbour stays readable: with twelve ships in any mix of areas, at both
-//! pixel sizes, no ship label is drawn over a ship or the lighthouse, with or without the
-//! keeper's label on the island.
+//! pixel sizes, every ship label hangs at the spot its own ship gives it, with or without the
+//! keeper's label on the island, which no ship label cuts.
 
 use super::*;
 use crate::bench::full::full_fleet;
 use crate::ui::compose::island;
-use crate::ui::labels::{Marks, place_labels_marked};
+use crate::ui::labels::place_labels;
+use crate::world::layout::{FISHING_PITCH, PITCH};
+use crate::world::ship::Rig;
 
 /// The animation clock at which every ship of a twelve-ship fleet lies in its slot: four calls
 /// of three routes each set all twelve off, and the longest voyage is well under this.
@@ -37,11 +39,27 @@ fn fleets() -> Vec<(&'static str, FleetView)> {
     ]
 }
 
-/// Every ship's box and where `place_labels` puts each label, with the label's length in cells,
-/// once all twelve ships lie in their slots. A view with a keeper has a thirteenth of each, last:
-/// the lighthouse's box and the keeper's label, which goes on the island first, as `label_grid`
-/// puts it.
-fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
+/// What `laid_out` found: the anchor of each ship's label, where each label is and how many
+/// cells its first line takes (the keeper's label last), the lighthouse's box and the grid.
+struct Laid {
+    /// One per ship.
+    anchors: Vec<LabelAnchor>,
+    /// (col, row, cells of the first line) of each ship's label, then the keeper's.
+    spans: Vec<(u16, u16, u16)>,
+    /// Where each ship's label went with all the others drawn.
+    crowd: Vec<(u16, u16)>,
+    /// What each ship's label says on its second line, with the label alone on the grid.
+    seconds: Vec<String>,
+    /// The lighthouse's box as (x0, top, x1, waterline).
+    tower: (i32, i32, i32, i32),
+    /// The text layer.
+    grid: TextGrid,
+}
+
+/// Where `place_labels` puts each label of `v` once all twelve ships lie in their slots at pixel
+/// multiplier `k`. A view with a keeper has a thirteenth span: the keeper's label, which goes on
+/// the island after the ships' labels, as `label_grid` puts it.
+fn laid_out(v: &FleetView, k: i32) -> Laid {
     let mut harbour = Harbour::default();
     for t in [0, 200, 400, 600, 800] {
         ship_draws(v, &mut harbour, t);
@@ -59,104 +77,197 @@ fn laid_out(v: &FleetView, k: i32) -> (Vec<LabelBox>, Vec<(u16, u16, u16)>) {
             ice: 0,
         })
         .1;
-    let mut boxes: Vec<LabelBox> = placed
+    let cell = (2 * k, 4 * k);
+    let anchors: Vec<LabelAnchor> = placed
         .iter()
         .zip(&drawn)
-        .map(|(p, d)| LabelBox {
-            x0: d.x0,
-            top: d.top,
-            x1: d.x1,
-            waterline: d.waterline,
-            above: p.label_above,
-        })
+        .map(|(p, d)| anchor(p, d, scene.view(), cell, marker_rows(k)))
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()))
+        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
-    let named = v.keeper.as_ref().map(|keeper| {
-        let label = keeper_label(keeper, NOW_MS, LocalTime::utc());
+    let at = place_labels(&mut grid, &anchors, &labels, cell, None);
+    // The cells of a label's first line, found with the label alone on the grid.
+    let first_line = |i: usize| {
+        let mut alone = TextGrid::new(MIN_COLS, MIN_ROWS);
+        let (col, row) = place_labels(&mut alone, &anchors[i..=i], &labels[i..=i], cell, None)[0];
+        let len = (col..MIN_COLS)
+            .take_while(|&c| alone.get(c, row).is_some())
+            .count();
+        (col, row, u16::try_from(len).unwrap_or(u16::MAX))
+    };
+    let mut spans: Vec<(u16, u16, u16)> = (0..at.len()).map(first_line).collect();
+    let seconds: Vec<String> = (0..at.len())
+        .map(|i| {
+            let mut alone = TextGrid::new(MIN_COLS, MIN_ROWS);
+            let (col, row) =
+                place_labels(&mut alone, &anchors[i..=i], &labels[i..=i], cell, None)[0];
+            (col..MIN_COLS)
+                .map_while(|c| alone.get(c, row + 1).map(|cell| cell.0))
+                .collect()
+        })
+        .collect();
+    if let Some(keeper) = &v.keeper {
+        let label = keeper_label(keeper, NOW_MS);
         let room = keeper_room(&label);
         let lit = Marker::round(
             lighthouse_body(scene.view(), scene.lamp()),
             k,
             marker_rows(k),
         );
-        let clear = lit.cells((2 * k, 4 * k), (MIN_COLS, MIN_ROWS));
-        island::put(
+        let clear = lit.cells(cell, (MIN_COLS, MIN_ROWS));
+        spans.push(island::put(
             &mut grid,
             scene.view(),
             &label,
             room,
-            (2 * k, 4 * k),
+            cell,
             &clear,
-        )
-    });
-    if named.is_some() {
-        boxes.push(light_box(scene.view(), scene.lamp()));
+        ));
     }
-    let at = place_labels_marked(&mut grid, &boxes, &labels, (2 * k, 4 * k), Marks::default());
-    let spans = at
-        .iter()
-        .filter_map(|at| {
-            let &(col, row) = at.as_ref()?;
-            let len = (col..MIN_COLS)
-                .take_while(|&c| grid.get(c, row).is_some())
-                .count();
-            Some((col, row, u16::try_from(len).unwrap_or(u16::MAX)))
-        })
-        .chain(named)
-        .collect();
-    (boxes, spans)
-}
-
-/// Whether a label of `len` cells at (`col`, `row`) covers any pixel of the ship box `b`.
-fn covers(b: &LabelBox, (col, row, len): (u16, u16, u16), k: i32) -> bool {
-    let (cw, ch) = (2 * k, 4 * k);
-    let (x0, x1) = (i32::from(col) * cw, i32::from(col + len) * cw - 1);
-    let (y0, y1) = (i32::from(row) * ch, i32::from(row) * ch + ch - 1);
-    x0 <= b.x1 && b.x0 <= x1 && y0 <= b.waterline && b.top <= y1
+    let tower = tower_box(scene.view(), scene.lamp());
+    Laid {
+        anchors,
+        spans,
+        crowd: at,
+        seconds,
+        tower,
+        grid,
+    }
 }
 
 #[test]
-fn no_label_is_drawn_over_a_ship_with_twelve_in_the_harbour() {
+fn every_label_of_twelve_ships_hangs_where_it_would_alone() {
     for k in [1, 2] {
         for (name, v) in fleets() {
-            let (boxes, spans) = laid_out(&v, k);
-            assert_eq!(spans.len(), 12, "{name} k={k}: every label is drawn");
-            for (i, b) in boxes.iter().enumerate() {
-                for &span in &spans {
-                    assert!(
-                        !covers(b, span, k),
-                        "{name} k={k}: a label at {span:?} covers ship {i} {b:?}"
-                    );
-                }
+            let cell = (2 * k, 4 * k);
+            let laid = laid_out(&v, k);
+            assert_eq!(laid.spans.len(), 12, "{name} k={k}: every label is drawn");
+            for (i, a) in laid.anchors.iter().enumerate() {
+                let (col, row, len) = laid.spans[i];
+                assert_eq!(laid.crowd[i], (col, row), "{name} k={k}: ship {i} moved");
+                let wished = a.below.div_euclid(cell.1) + 1;
+                // The spot is the anchor's, but for the edge of the grid above the panel.
+                let hung = i32::from(row) == wished || i32::from(row) >= 35;
+                assert!(
+                    hung,
+                    "{name} k={k}: ship {i} at {col},{row}, wished {wished}"
+                );
+                assert!(
+                    len > 0 && row >= 1,
+                    "{name} k={k}: ship {i} has no first line"
+                );
             }
         }
     }
 }
 
 #[test]
-fn a_label_covers_a_box_it_shares_a_pixel_with_and_not_one_beside_it() {
-    let b = LabelBox {
-        x0: 10,
-        top: 8,
-        x1: 20,
-        waterline: 15,
-        above: false,
+fn a_ship_at_the_gray_dock_hangs_its_label_from_its_slot_and_any_other_from_its_sprite() {
+    let pic = View::new(1);
+    let drawn = DrawnShip {
+        x0: 100,
+        top: 40,
+        x1: 130,
+        waterline: 80,
+        spot: (116, 76),
+        body: Rect {
+            x0: 104,
+            y0: 40,
+            x1: 126,
+            y1: 80,
+        },
+        bare: Rect {
+            x0: 104,
+            y0: 40,
+            x1: 126,
+            y1: 80,
+        },
     };
-    // Cells are 2 x 4 pixels at k = 1: row 3 is pixels 12 to 15, row 4 is 16 to 19.
-    assert!(covers(&b, (5, 3, 1), 1));
-    assert!(!covers(&b, (5, 4, 1), 1));
-    assert!(covers(&b, (0, 2, 6), 1));
-    assert!(!covers(&b, (0, 2, 5), 1));
-    assert!(!covers(&b, (11, 3, 4), 1));
-    assert!(covers(&b, (10, 3, 4), 1));
-    assert!(!covers(&b, (0, 1, 50), 1));
-    // At k = 2 a cell is 4 x 8: row 1 is pixels 8 to 15.
-    assert!(covers(&b, (2, 1, 1), 2));
-    assert!(!covers(&b, (6, 1, 1), 2));
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    let free = Placed {
+        pitch: None,
+        ..placed[0].clone()
+    };
+    let docked = Placed {
+        pitch: Some(PITCH),
+        ..placed[0].clone()
+    };
+    let foot = Marker::round(drawn.body, 1, marker_rows(1)).outer.y1;
+    let a = anchor(&free, &drawn, &pic, (2, 4), marker_rows(1));
+    assert_eq!((a.left, a.below, a.room), (102, foot, None));
+    let room = pic.len(fx(PITCH), 1);
+    let a = anchor(&docked, &drawn, &pic, (2, 4), marker_rows(1));
+    assert_eq!(
+        (a.left, a.below, a.room),
+        (116 - room / 2, foot, Some(room))
+    );
+    assert_eq!(room, 21, "41 world units at the smallest zoom");
+    assert_eq!(foot, 83, "three pixels under the body's last row");
+    let pic = View::new(2);
+    let a = anchor(&docked, &drawn, &pic, (4, 8), marker_rows(2));
+    assert_eq!(a.room, Some(43), "41 world units at the larger zoom");
+}
+
+/// The anchor of a ship drawn from `draw` alone in a scene at `k`, hung as a free ship.
+fn free_anchor(draw: &ShipDraw, k: i32) -> LabelAnchor {
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    let free = Placed {
+        pitch: None,
+        draw: draw.clone(),
+        ..placed[0].clone()
+    };
+    let drawn = Scene::new(k)
+        .paint(&SceneInput {
+            t_ms: T0,
+            ships: std::slice::from_ref(draw),
+            spotlight: None,
+            alarm: false,
+            ice: 0,
+        })
+        .1;
+    anchor(
+        &free,
+        &drawn[0],
+        &View::new(k),
+        (2 * k, 4 * k),
+        marker_rows(k),
+    )
+}
+
+#[test]
+fn a_ship_that_turns_round_keeps_its_label_where_it_was() {
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    for k in [1, 2] {
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            let mut draw = placed[0].draw.clone();
+            draw.look.rig = rig;
+            draw.mirror = false;
+            let facing_right = free_anchor(&draw, k);
+            draw.mirror = true;
+            let facing_left = free_anchor(&draw, k);
+            assert_eq!(facing_right, facing_left, "{rig:?} at k={k}");
+        }
+    }
+}
+
+#[test]
+fn a_ship_that_goes_cold_keeps_its_label_where_it_was() {
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    for k in [1, 2] {
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            let mut draw = placed[0].draw.clone();
+            draw.look.rig = rig;
+            draw.fx.cold = 0;
+            let warm = free_anchor(&draw, k);
+            for cold in [1, 90, 256] {
+                draw.fx.cold = cold;
+                assert_eq!(warm, free_anchor(&draw, k), "{rig:?} at k={k}, cold {cold}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -164,10 +275,23 @@ fn every_blocked_label_still_says_what_it_waits_for_with_eight_at_the_piers() {
     for k in [1, 2] {
         let (name, v) = fleets().pop().unwrap();
         assert_eq!(name, "pier");
-        let (_, spans) = laid_out(&v, k);
-        // "project-N question 30s" is at least 22 cells; a name alone is at most 10.
-        let whole = spans.iter().filter(|s| s.2 >= 22).count();
-        assert_eq!(whole, 8, "k={k}: {spans:?}");
+        let laid = laid_out(&v, k);
+        // "project-N question 30s" is 22 cells or more, over the cap of 18 and the 9 of a row
+        // of slots: the name keeps the first line and the reason, whole, the second.
+        let asks = laid.seconds.iter().filter(|s| *s == "question 30s").count();
+        assert_eq!(asks, 8, "k={k}: {:?}", laid.seconds);
+        let cut = laid.seconds.iter().filter(|s| s.ends_with('…')).count();
+        assert_eq!(cut, 0, "k={k}: {:?}", laid.seconds);
+        // The ships out fishing have a pitch of their own, and the eight blocked ones are those
+        // that do not.
+        let fishing = Some(View::new(k).len(fx(FISHING_PITCH), 1));
+        let names = laid
+            .spans
+            .iter()
+            .zip(&laid.anchors)
+            .filter(|(s, a)| a.room != fishing && s.2 <= 10)
+            .count();
+        assert_eq!(names, 8, "k={k}: {:?}", laid.spans);
     }
 }
 
@@ -179,13 +303,13 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
         },
         since_ms: NOW_MS - 120_000,
     };
-    let said = |spans: &[(u16, u16, u16)]| spans.iter().take(12).map(|s| s.2).collect::<Vec<_>>();
+    let said = |laid: &Laid| laid.spans.iter().take(12).copied().collect::<Vec<_>>();
     for k in [1, 2] {
         for (name, v) in fleets() {
-            let (_, bare) = laid_out(&v, k);
+            let bare = laid_out(&v, k);
             for doing in [Activity::Working, asks.clone()] {
                 let keeper = session("k", "keeper", doing);
-                let whole: usize = keeper_label(&keeper, NOW_MS, LocalTime::utc())
+                let whole: usize = keeper_label(&keeper, NOW_MS)
                     .iter()
                     .map(|(text, _)| text.chars().count())
                     .sum();
@@ -193,32 +317,27 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
                     keeper: Some(keeper),
                     ..v.clone()
                 };
-                let (boxes, spans) = laid_out(&kept, k);
-                assert_eq!((boxes.len(), spans.len()), (13, 13), "{name} k={k}");
-                // The keeper's label stays where the island is, over whatever lies there; the
-                // ship labels keep off every ship and the lighthouse as before.
-                for (i, b) in boxes.iter().enumerate() {
-                    for &span in &spans[..12] {
-                        assert!(
-                            !covers(b, span, k),
-                            "{name} k={k}: a label at {span:?} covers box {i} {b:?}"
-                        );
-                    }
-                }
-                assert_eq!(said(&spans), said(&bare), "{name} k={k}");
-                assert_eq!(usize::from(spans[12].2), whole, "{name} k={k}");
-                let label = keeper_label(kept.keeper.as_ref().unwrap(), NOW_MS, LocalTime::utc());
+                let laid = laid_out(&kept, k);
+                assert_eq!(laid.spans.len(), 13, "{name} k={k}");
+                // The keeper's label stays where the island is, over whatever lies there, and
+                // the ship labels hang as they did without it.
+                assert_eq!(said(&laid), said(&bare), "{name} k={k}");
+                assert_eq!(laid.crowd, bare.crowd, "{name} k={k}");
+                assert_eq!(usize::from(laid.spans[12].2), whole, "{name} k={k}");
+                let label = keeper_label(kept.keeper.as_ref().unwrap(), NOW_MS);
                 let room = u16::try_from(keeper_room(&label)).unwrap();
                 let spot = island::spot(&View::new(k), room, (2 * k, 4 * k), MIN_COLS);
                 // One row under the island's middle, clear of the lighthouse's bottom brackets.
-                assert_eq!(
-                    (spans[12].0, spans[12].1),
-                    (spot.0, spot.1 + 1),
-                    "{name} k={k}"
-                );
+                let (col, row, len) = laid.spans[12];
+                assert_eq!((col, row), (spot.0, spot.1 + 1), "{name} k={k}");
                 // Under the tower's foot, so never over the lamp.
-                let (top, foot) = (i32::from(spans[12].1) * 4 * k, boxes[12].waterline);
-                assert!(top > foot, "{name} k={k}: {:?}", spans[12]);
+                let (top, foot) = (i32::from(row) * 4 * k, laid.tower.3);
+                assert!(top > foot, "{name} k={k}: {:?}", laid.spans[12]);
+                // Drawn after the ships' labels, so none of them cuts it.
+                let shown: String = (col..col + len)
+                    .map(|c| laid.grid.get(c, row).map_or('.', |cell| cell.0))
+                    .collect();
+                assert_eq!(shown, plain(&label), "{name} k={k}");
             }
         }
     }
@@ -237,7 +356,7 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_on_the_island() {
         keeper: Some(busy),
         ..full_fleet(NOW_MS, true)
     };
-    let (boxes, spans) = laid_out(&v, 1);
+    let laid = laid_out(&v, 1);
     let mut composer = Composer::new();
     let frames = [0, 200, 400, 600, 800, SETTLED].map(|t_ms| {
         let at = ComposeInput {
@@ -246,13 +365,13 @@ fn the_composed_full_harbour_keeps_the_keepers_words_whole_on_the_island() {
         };
         composer.compose(&at, 136, 40)
     });
-    let (col, row, _) = spans[12];
+    let (col, row, _) = laid.spans[12];
     assert_eq!((col, row), (61, 22));
     for (i, frame) in frames.iter().enumerate() {
         let shown: String = text(frame, row).chars().skip(col.into()).take(14).collect();
         assert_eq!(shown, "keeper 420/min", "frame {i} at {col},{row}");
     }
     // The tower's box is 66 to 70, rows 13 to 20; the words are centred under it.
-    assert_eq!((boxes[12].x0 / 2, boxes[12].x1 / 2), (66, 70));
-    assert_eq!(boxes[12].waterline / 4, 20);
+    assert_eq!((laid.tower.0 / 2, laid.tower.2 / 2), (66, 70));
+    assert_eq!(laid.tower.3 / 4, 20);
 }

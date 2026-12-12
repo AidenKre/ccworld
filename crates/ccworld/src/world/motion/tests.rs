@@ -1,7 +1,7 @@
 use super::*;
 use crate::world::effects::ShipFx;
 use crate::world::fixed::fx;
-use crate::world::layout::{ANCHORAGE, FISHING, PIER, Slot};
+use crate::world::layout::{ANCHORAGE, CALM, FISHING, PIER, Slot};
 use crate::world::route::{SAIL_EDGE_LEFT, SAIL_EDGE_RIGHT};
 use crate::world::ship::{FLAG_BLOCKED, Rig, Sails, ShipLook};
 
@@ -84,7 +84,7 @@ fn a_voyage_takes_its_length_at_thirty_units_a_second_within_two_to_five_seconds
 #[test]
 fn a_settled_ship_stays_untouched() {
     assert!(Motion::new().is_empty());
-    let first = vec![at(1, FISHING[11]), at(2, PIER[7])];
+    let first = vec![at(1, FISHING[11]), at(2, PIER[3])];
     let mut m = settled(&first);
     assert_eq!(step(&mut m, first.clone(), T0 + 200), first);
     assert_eq!(step(&mut m, first.clone(), T0 + 400), first);
@@ -126,17 +126,17 @@ fn a_ship_sails_from_its_old_slot_to_its_new_berth_along_the_route() {
 #[test]
 fn a_ship_underway_faces_the_way_it_sails() {
     let mut m = settled(&[at(1, FISHING[8])]);
-    let route = SeaGrid::new().route((FISHING[8].x, FISHING[8].y), (PIER[5].x, PIER[5].y));
+    let route = SeaGrid::new().route((FISHING[8].x, FISHING[8].y), (PIER[0].x, PIER[0].y));
     let dur = duration_ms(route.len_units());
     let mut facings = Vec::new();
     for t in (0..dur).step_by(200) {
-        let d = step(&mut m, vec![at(1, PIER[5])], T0 + t);
+        let d = step(&mut m, vec![at(1, PIER[0])], T0 + t);
         let p = route.at(u32::try_from(t * 1000 / dur).unwrap_or(0));
         assert_eq!(d[0].mirror, p.heading_left, "t {t}");
         facings.push(d[0].mirror);
     }
     assert!(facings.contains(&true), "sails west from the east grounds");
-    assert!(!PIER[5].mirror && FISHING[8].mirror);
+    assert!(!PIER[0].mirror && FISHING[8].mirror);
 }
 
 #[test]
@@ -146,21 +146,21 @@ fn a_retarget_halfway_starts_the_new_route_where_the_ship_is() {
     let mut other = settled(&[at(1, FISHING[11])]);
     step(&mut other, vec![at(1, PIER[1])], T0);
     let before = step(&mut other, vec![at(1, PIER[1])], T0 + 1_200);
-    let after = step(&mut m, vec![at(1, ANCHORAGE[6])], T0 + 1_200);
+    let after = step(&mut m, vec![at(1, ANCHORAGE[3])], T0 + 1_200);
     assert_eq!((after[0].x, after[0].y), (before[0].x, before[0].y));
     assert_ne!((after[0].x, after[0].y), (FISHING[11].x, FISHING[11].y));
-    let route = SeaGrid::new().route((before[0].x, before[0].y), (ANCHORAGE[6].x, ANCHORAGE[6].y));
+    let route = SeaGrid::new().route((before[0].x, before[0].y), (ANCHORAGE[3].x, ANCHORAGE[3].y));
     assert_eq!(
         after[0].mirror,
         route.at(0).heading_left,
         "turns to its new course"
     );
     let dur = duration_ms(route.len_units());
-    let d = step(&mut m, vec![at(1, ANCHORAGE[6])], T0 + 1_200 + dur / 2);
+    let d = step(&mut m, vec![at(1, ANCHORAGE[3])], T0 + 1_200 + dur / 2);
     let p = route.at(u32::try_from((dur / 2) * 1000 / dur).unwrap_or(0));
     assert_eq!(pose(&d[0]), (p.x, p.y, p.heading_left));
-    let end = step(&mut m, vec![at(1, ANCHORAGE[6])], T0 + 1_200 + dur);
-    assert_eq!(end, vec![at(1, ANCHORAGE[6])]);
+    let end = step(&mut m, vec![at(1, ANCHORAGE[3])], T0 + 1_200 + dur);
+    assert_eq!(end, vec![at(1, ANCHORAGE[3])]);
 }
 
 #[test]
@@ -168,8 +168,8 @@ fn a_retarget_after_arriving_starts_from_the_berth_it_reached() {
     let mut m = settled(&[at(1, FISHING[11])]);
     step(&mut m, vec![at(1, PIER[1])], T0);
     // The voyage ends by 5 s; this call is the first to see it, and the ship turns at once.
-    let d = step(&mut m, vec![at(1, ANCHORAGE[6])], T0 + 9_000);
-    let route = SeaGrid::new().route((PIER[1].x, PIER[1].y), (ANCHORAGE[6].x, ANCHORAGE[6].y));
+    let d = step(&mut m, vec![at(1, ANCHORAGE[3])], T0 + 9_000);
+    let route = SeaGrid::new().route((PIER[1].x, PIER[1].y), (ANCHORAGE[3].x, ANCHORAGE[3].y));
     let head = route.at(0);
     assert_eq!(pose(&d[0]), (PIER[1].x, PIER[1].y, head.heading_left));
     assert_eq!((head.x, head.y), (PIER[1].x, PIER[1].y));
@@ -230,23 +230,23 @@ fn a_ghost_that_reaches_the_edge_is_forgotten_and_the_same_inputs_give_the_same_
     let mut b = settled(&[at(1, FISHING[11]), at(2, FISHING[6])]);
     assert_eq!(a.len(), 2);
     for t in (200..3_000).step_by(200) {
-        let da = step(&mut a, vec![at(1, PIER[5]), at(2, ANCHORAGE[10])], T0 + t);
-        let db = step(&mut b, vec![at(1, PIER[5]), at(2, ANCHORAGE[10])], T0 + t);
+        let da = step(&mut a, vec![at(1, PIER[0]), at(2, ANCHORAGE[5])], T0 + t);
+        let db = step(&mut b, vec![at(1, PIER[0]), at(2, ANCHORAGE[5])], T0 + t);
         assert_eq!(da, db, "t {t}");
     }
-    step(&mut a, vec![at(2, ANCHORAGE[10])], T0 + 3_000);
+    step(&mut a, vec![at(2, ANCHORAGE[5])], T0 + 3_000);
     assert_eq!((a.len(), a.underway(), a.ghosts()), (1, 1, 1));
     for t in (3_200..9_000).step_by(200) {
-        step(&mut a, vec![at(2, ANCHORAGE[10])], T0 + t);
+        step(&mut a, vec![at(2, ANCHORAGE[5])], T0 + t);
     }
     assert_eq!((a.len(), a.ghosts()), (1, 0));
     // Back after being forgotten, it is new again: it sails in from the nearer edge.
     let back = step(
         &mut a,
-        vec![at(1, PIER[5]), at(2, ANCHORAGE[10])],
+        vec![at(1, PIER[0]), at(2, ANCHORAGE[5])],
         T0 + 9_000,
     );
-    assert_eq!((back[0].x, back[0].y), (SAIL_EDGE_LEFT, PIER[5].y));
+    assert_eq!((back[0].x, back[0].y), (SAIL_EDGE_LEFT, PIER[0].y));
     step(&mut a, Vec::new(), T0 + 9_200);
     assert!(a.is_empty());
     assert_eq!(a.ghosts(), 2);
@@ -326,12 +326,12 @@ fn at_startup_the_fleet_sails_in_from_the_nearer_edges_and_is_in_place_within_fi
 #[test]
 fn a_ship_that_comes_later_sails_in_with_the_normal_clamp() {
     let mut m = settled(&fleet(&FISHING[..1]));
-    let late = vec![at(0, FISHING[0]), at(1, PIER[0])];
-    let route = SeaGrid::new().route((SAIL_EDGE_LEFT, PIER[0].y), (PIER[0].x, PIER[0].y));
+    let late = vec![at(0, FISHING[0]), at(1, CALM[0])];
+    let route = SeaGrid::new().route((SAIL_EDGE_LEFT, CALM[0].y), (CALM[0].x, CALM[0].y));
     let dur = duration_ms(route.len_units());
     assert!(dur > STARTUP_SAIL_MAX_MS + 200, "{dur}");
     let d = step(&mut m, late.clone(), T0);
-    assert_eq!((d[1].x, d[1].y), (SAIL_EDGE_LEFT, PIER[0].y));
+    assert_eq!((d[1].x, d[1].y), (SAIL_EDGE_LEFT, CALM[0].y));
     assert!(d[1].fx.underway && d[1].wake);
     let d = step(&mut m, late.clone(), T0 + STARTUP_SAIL_MAX_MS);
     assert!(d[1].fx.underway, "still sailing past the startup cap");
@@ -344,8 +344,8 @@ fn a_ship_that_comes_later_sails_in_with_the_normal_clamp() {
 fn startup_is_the_first_call_with_a_ship_not_the_first_call() {
     let mut m = Motion::new();
     step(&mut m, Vec::new(), 0);
-    let late = vec![at(1, PIER[0])];
-    let route = SeaGrid::new().route((SAIL_EDGE_LEFT, PIER[0].y), (PIER[0].x, PIER[0].y));
+    let late = vec![at(1, CALM[0])];
+    let route = SeaGrid::new().route((SAIL_EDGE_LEFT, CALM[0].y), (CALM[0].x, CALM[0].y));
     assert!(duration_ms(route.len_units()) > STARTUP_SAIL_MAX_MS);
     step(&mut m, late.clone(), 200);
     let d = step(&mut m, late.clone(), STARTUP_SAIL_MAX_MS);
@@ -434,8 +434,8 @@ fn a_ship_removed_mid_voyage_stays_underway_while_its_ghost_waits_for_a_route() 
 
 #[test]
 fn one_ship_sails_off_and_one_sails_in_in_the_same_tick() {
-    let mut m = settled(&fleet(&ANCHORAGE));
-    let mut swapped = fleet(&ANCHORAGE);
+    let mut m = settled(&fleet(&FISHING));
+    let mut swapped = fleet(&FISHING);
     swapped[0] = at(12, ANCHORAGE[0]);
     let ghosts = m.advance(&mut swapped, T0 + 200);
     assert_eq!(ghosts.len(), 1);
@@ -455,25 +455,25 @@ fn a_ghost_whose_key_returns_sails_on_from_where_it_is() {
     let would_be = twin.advance(&mut alone.clone(), T0 + 1_200);
     let mut m = settled(&both);
     m.advance(&mut alone, T0 + 200);
-    let mut back = vec![at(0, FISHING[11]), at(1, ANCHORAGE[10])];
+    let mut back = vec![at(0, FISHING[11]), at(1, ANCHORAGE[5])];
     assert_eq!(m.advance(&mut back, T0 + 1_200), [], "no ghost");
     assert_eq!((back[1].x, back[1].y), (would_be[0].x, would_be[0].y));
     assert_ne!((back[1].x, back[1].y), (ANCHORAGE[0].x, ANCHORAGE[0].y));
     assert_eq!((m.ghosts(), m.len(), m.underway()), (0, 2, 1));
-    let route = SeaGrid::new().route((back[1].x, back[1].y), (ANCHORAGE[10].x, ANCHORAGE[10].y));
+    let route = SeaGrid::new().route((back[1].x, back[1].y), (ANCHORAGE[5].x, ANCHORAGE[5].y));
     let dur = duration_ms(route.len_units());
-    let fresh = vec![at(0, FISHING[11]), at(1, ANCHORAGE[10])];
+    let fresh = vec![at(0, FISHING[11]), at(1, ANCHORAGE[5])];
     let end = step(&mut m, fresh.clone(), T0 + 1_200 + dur - 200);
     assert!(end[1].fx.underway, "200 ms short");
     let end = step(&mut m, fresh, T0 + 1_200 + dur);
-    assert_eq!(end, vec![at(0, FISHING[11]), at(1, ANCHORAGE[10])]);
+    assert_eq!(end, vec![at(0, FISHING[11]), at(1, ANCHORAGE[5])]);
 }
 
 #[test]
 fn at_most_twelve_ghosts_sail_off_and_the_oldest_goes_first() {
     assert_eq!(MAX_GHOSTS, 12);
-    let mut thirteen = fleet(&ANCHORAGE);
-    thirteen.push(at(12, FISHING[11]));
+    let mut thirteen = fleet(&FISHING);
+    thirteen.push(at(12, ANCHORAGE[0]));
     let mut m = settled(&thirteen);
     let first = m.advance(&mut [thirteen[0].clone()], T0 + 200);
     assert_eq!((first.len(), m.ghosts()), (12, 12));

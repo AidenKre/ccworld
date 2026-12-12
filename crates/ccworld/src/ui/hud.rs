@@ -9,7 +9,7 @@ mod bar;
 
 use super::labels::TextGrid;
 use super::rename::RenameState;
-use super::text::{LocalTime, SEP, Seg, Tone, detail_lines, truncate};
+use super::text::{LocalTime, SEP, Seg, Tone, cells, detail_lines, fit, truncate};
 use crate::model::types::{FleetView, Session};
 use crate::text::{clean, width};
 
@@ -50,30 +50,6 @@ const LIGHT_NAME: &str = "lighthouse";
 const LIGHT_TEXT: &str = "the keeper: a Claude Code session of its own";
 /// Shown at the right of that row.
 const LIGHT_HINT: &str = "Enter: open the keeper";
-
-/// Cells a run of segments occupies.
-fn cells(segs: &[Seg]) -> usize {
-    segs.iter().map(|(t, _)| width(t)).sum()
-}
-
-/// The segments cut to `max` cells, ending in `…` where text was cut.
-fn fit(segs: &[Seg], max: usize) -> Vec<Seg> {
-    let mut out = Vec::new();
-    let mut left = max;
-    for (text, tone) in segs {
-        if left == 0 {
-            break;
-        }
-        let part = truncate(text, left);
-        left = left.saturating_sub(width(&part));
-        let cut = part != *text;
-        out.push((part, *tone));
-        if cut {
-            break;
-        }
-    }
-    out
-}
 
 /// `n` copies of `s` in the dim tone.
 fn dim(s: &str, n: usize) -> Seg {

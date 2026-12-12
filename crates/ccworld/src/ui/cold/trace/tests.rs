@@ -36,7 +36,7 @@ fn session(id: &str, cache: Option<CacheClock>) -> Session {
 fn placed(ship_idx: usize, cold: u16) -> Placed {
     Placed {
         ship_idx,
-        label_above: false,
+        pitch: None,
         berth: (0, 0),
         draw: ShipDraw {
             look: ShipLook {

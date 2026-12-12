@@ -101,6 +101,9 @@ pub struct DrawnShip {
     /// block, which stands out past the sprite's box on the top and the sides, and its middle
     /// is the block's, a little towards the bow of the hull's.
     pub body: Rect,
+    /// What `body` is without the ice: the hull's box, which no cold grows or shrinks, so
+    /// what hangs from a ship's foot stays put as its cache cools.
+    pub bare: Rect,
 }
 
 /// Ship sprites built for earlier frames, so a ship that looks as it did last frame is not
@@ -472,6 +475,7 @@ fn ship_on_sea(
             rest - view.len(fx(5), 1),
         ),
         body,
+        bare: hull_box,
     };
     paint_ice_collar(canvas, view, &drawn, share);
     if let Some(ms) = draw.fx.error_ms {

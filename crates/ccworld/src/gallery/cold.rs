@@ -22,7 +22,7 @@ const HOLD: u64 = 15;
 /// A cache's life in the story: one hour.
 const HOUR: u64 = 3_600_000;
 /// The crop of the close-up, in raster pixels of the coarse screen: left, top, width, height.
-const CLOSE: (u32, u32, u32, u32) = (328, 28, 170, 88);
+const CLOSE: (u32, u32, u32, u32) = (336, 140, 220, 88);
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {

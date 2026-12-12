@@ -104,7 +104,7 @@ fn placed(ship_idx: usize) -> Placed {
     use crate::world::ship::{Rig, Sails, ShipLook};
     Placed {
         ship_idx,
-        label_above: false,
+        pitch: None,
         berth: (0, 0),
         draw: ShipDraw {
             look: ShipLook {

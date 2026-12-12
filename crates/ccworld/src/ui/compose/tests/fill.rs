@@ -84,7 +84,11 @@ fn ships_and_the_island_keep_their_size_in_cells_in_a_bigger_window() {
 
 #[test]
 fn in_a_big_window_the_marker_is_held_by_that_windows_panel_not_the_smallest_ones() {
-    let v = two();
+    // The first ship is done, so it ties up at the gray dock, the lowest in the picture.
+    let v = view(vec![
+        session("s1", "api", Activity::Done { since_ms: 1 }),
+        session("s2", "web", Activity::Working),
+    ]);
     let pic = View::sized(272, 80);
     let mut scene = Scene::for_view(pic);
     let mut harbour = Harbour::default();
