@@ -65,8 +65,13 @@ fn the_report_prints_the_text_of_the_runs() {
         cpu.split_whitespace().collect::<Vec<_>>(),
         ["CPU", "mean", "2.00%", "2.00%", "<", "2.00%", "over"]
     );
-    assert!(done.out.contains("  present  -\n"), "{}", done.out);
-    // A run file from before the header named its build says so.
+    // The run list is the last section, after the phase shares, and a run file from before
+    // the header named its build says so.
+    assert!(
+        done.out.contains("  present  -\n\nRuns and their builds\n"),
+        "{}",
+        done.out
+    );
     assert!(
         done.out.ends_with("run-1699999000.jsonl  unknown\n"),
         "{}",
