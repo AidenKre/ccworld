@@ -9,6 +9,8 @@ fn debug_names_the_extra_argument_not_the_word_before_it() {
     for (args, extra) in [
         (&["debug", "path", "x"][..], "x"),
         (&["debug", "tail", "5", "6"][..], "6"),
+        (&["debug", "path", "x", "y"][..], "x"),
+        (&["debug", "tail", "5", "6", "7"][..], "6"),
     ] {
         let done = run(&w, "", args);
         assert_eq!((done.code, done.out.as_str()), (2, ""), "{args:?}");
@@ -42,7 +44,7 @@ fn setup_does_not_call_the_binary_temporary_when_tmpdir_is_empty() {
 }
 
 #[test]
-fn usage_names_every_flag_the_parser_takes() {
+fn usage_names_the_until_and_size_flags() {
     for flag in ["--size", "--until"] {
         assert!(crate::cli::USAGE.contains(flag), "{flag} is missing");
     }

@@ -260,11 +260,10 @@ fn clear_leaves_a_link_and_a_directory_named_like_a_run() {
 }
 
 #[test]
-fn clear_reads_a_whole_long_answer_and_does_not_take_its_first_word() {
+fn clear_refuses_an_answer_cut_at_the_cap_instead_of_taking_its_first_word() {
     let w = clear_fixture();
     let long = format!("y{}x\n", " ".repeat(70));
     let done = run(&w, &long, &["profile", "clear"]);
     assert!(done.out.ends_with("Nothing deleted.\n"), "{}", done.out);
-    // Two runs and keep.txt, all still there.
     assert_eq!(std::fs::read_dir(runs(&w)).unwrap().count(), 3);
 }

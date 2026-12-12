@@ -165,7 +165,7 @@ fn parse_debug(rest: &[String]) -> Result<Command, String> {
         }
         [] => Err("'debug' needs 'path' or 'tail'".to_string()),
         [word, ..] if word == "path" || word == "tail" => {
-            let extra = rest.last().map_or("", String::as_str);
+            let extra = &rest[1 + usize::from(word == "tail")];
             Err(format!("unknown argument '{extra}' for 'debug {word}'"))
         }
         [other, ..] => Err(format!("unknown argument '{other}' for 'debug'")),
