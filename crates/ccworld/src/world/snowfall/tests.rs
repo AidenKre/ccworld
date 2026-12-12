@@ -185,3 +185,27 @@ fn a_flake_is_64_bytes_so_the_heaviest_snow_stays_under_half_a_megabyte() {
     assert!(size_of::<Flake>() <= 64, "{}", size_of::<Flake>());
     assert!(size_of::<Flake>() * 7_800 < 512 * 1024);
 }
+
+#[test]
+fn only_the_levels_with_a_second_layer_ask_for_frames_between_ticks() {
+    let fast = Snow::ALL.map(Snow::is_fast);
+    assert_eq!(fast, [false, false, false, true, true, true]);
+}
+
+#[test]
+fn a_logged_paint_is_a_paint_and_the_log_undoes_it() {
+    let view = view();
+    let mut canvas = Canvas::new(view.w, view.h);
+    canvas.rect((0, 0), (view.w - 1, view.h - 1), Rgb::new(30, 60, 90), 256);
+    let before = canvas.clone();
+    let mut plain = canvas.clone();
+    Snowfall::new(&view, Snow::Medium).paint(&mut plain, 4_300);
+    let mut log = Vec::new();
+    Snowfall::new(&view, Snow::Medium).paint_logged(&mut canvas, 4_300, &mut log);
+    assert_eq!(canvas, plain, "the same picture as an unlogged paint");
+    assert_ne!(canvas, before);
+    for &(x, y, was) in log.iter().rev() {
+        canvas.set(x, y, was);
+    }
+    assert_eq!(canvas, before, "walking the log back restores every pixel");
+}

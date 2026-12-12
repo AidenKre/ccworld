@@ -4,16 +4,20 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Compaction, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::place_labels;
+use crate::ui::labels::{LabelBox, PANEL_ROWS, RESERVED, TextGrid, place_labels};
 use crate::ui::text::{LocalTime, Seg, keeper_label, keeper_room, ship_label};
+use crate::world::dory::Crews;
 use crate::world::effects::OLD_MS;
+use crate::world::extent::Rect;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
+use crate::world::geo::View;
 use ccworld_term::Cell;
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 
 mod berthless;
 mod creep;
 mod fill;
+mod frames;
 mod gap;
 mod ice;
 mod island;

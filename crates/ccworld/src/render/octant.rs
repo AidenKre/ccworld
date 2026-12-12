@@ -22,6 +22,8 @@ const PW: i32 = 2;
 const PH: i32 = 4;
 /// Rounds of regrouping in `two_colours`; the groups of a 2 x 4 cell rarely move after two.
 const ROUNDS: usize = 3;
+/// [`PH`] as an index.
+const PH_USIZE: usize = 4;
 
 /// One char of label text at (`col`, `row`) on the label grid, which is `k` times coarser
 /// than the cells.
@@ -169,15 +171,7 @@ impl Encoder {
                 .zip(pairs)
                 .zip(pxs.iter_mut().zip(drawn.iter_mut()));
             for ((col, ((a, b), (e, f))), (seen, d)) in cells.take(cols_on) {
-                let key = [pack(*a), pack(*b), pack(*e), pack(*f)];
-                if *seen != key {
-                    let px = [a[0], a[1], b[0], b[1], e[0], e[1], f[0], f[1]];
-                    let new = choose(two_colours(&px), pen, *d);
-                    if new != *d {
-                        pen = Some((new.1, new.2));
-                    }
-                    (*seen, *d) = (key, new);
-                }
+                settle(seen, d, &mut pen, [a, b, e, f]);
                 let (ch, fg, bg) = *d;
                 let style = Style {
                     fg,
@@ -187,6 +181,69 @@ impl Encoder {
                 frame.set(col, row, Cell::Glyph { ch, style });
             }
         }
+    }
+
+    /// Works out only the cells named, `(col, row)` in row-major order without repeats, of a
+    /// canvas that differs from the one last encoded in those cells alone, and hands `put` each
+    /// with its drawing. What comes out is what [`Encoder::encode`] gives those cells: it
+    /// takes the colours of the cell worked out before it as `encode` does, and every other
+    /// cell is as it was. `false`, with nothing put, when the memory is not for a canvas of this
+    /// size; cells past the canvas are left out.
+    pub fn encode_cells(
+        &mut self,
+        canvas: &Canvas,
+        cells: &[(u16, u16)],
+        mut put: impl FnMut(u16, u16, Drawing),
+    ) -> bool {
+        let size = (canvas.width(), canvas.height());
+        if self.size != size || self.px.is_empty() {
+            return false;
+        }
+        let width = usize::try_from(size.0).unwrap_or(0);
+        let across = width / 2;
+        let down = usize::try_from(size.1 / PH).unwrap_or(0);
+        let mut pen = None;
+        for &(col, row) in cells {
+            let (across_at, down_at) = (usize::from(col), usize::from(row));
+            if across_at >= across || down_at >= down {
+                continue;
+            }
+            let at = down_at * across + across_at;
+            let top = down_at * PH_USIZE * width + across_at * 2;
+            let two = |line: usize| -> Option<&[Rgb; 2]> {
+                let start = top + line * width;
+                canvas.pixels().get(start..start + 2)?.try_into().ok()
+            };
+            let [Some(a), Some(b), Some(e), Some(f)] = [two(0), two(1), two(2), two(3)] else {
+                continue;
+            };
+            let (Some(seen), Some(drawing)) = (self.px.get_mut(at), self.drawn.get_mut(at)) else {
+                continue;
+            };
+            settle(seen, drawing, &mut pen, [a, b, e, f]);
+            put(col, row, *drawing);
+        }
+        true
+    }
+}
+
+/// Works out the drawing of one cell whose four rows of two pixels are `rows`, unless they are
+/// those `seen` holds; a drawing that changes becomes `pen`, the colours of the cell worked
+/// out last.
+fn settle(
+    seen: &mut [u64; 4],
+    drawing: &mut Drawing,
+    pen: &mut Option<(Rgb, Rgb)>,
+    rows: [&[Rgb; 2]; 4],
+) {
+    let key = rows.map(|two| pack(*two));
+    if *seen != key {
+        let px: [Rgb; 8] = std::array::from_fn(|i| rows[i / 2][i % 2]);
+        let new = choose(two_colours(&px), *pen, *drawing);
+        if new != *drawing {
+            *pen = Some((new.1, new.2));
+        }
+        (*seen, *drawing) = (key, new);
     }
 }
 
