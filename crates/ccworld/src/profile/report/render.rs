@@ -146,6 +146,10 @@ pub fn text(report: &Report) -> String {
     for (name, share) in PHASES.iter().zip(report.all.phase_share) {
         writeln!(out, "  {name:<8} {}", show(Unit::PctX100, share)).ok();
     }
+    out.push_str("\nRuns and their builds\n");
+    for run in &report.run_builds {
+        writeln!(out, "  {:<20}  {}", run.file, run.build).ok();
+    }
     out
 }
 
@@ -219,6 +223,14 @@ pub fn json(report: &Report) -> String {
         ("by_ships", list(&BUCKETS, &report.buckets)),
         ("by_activity", list(&STATES, &report.states)),
         ("phases", array(phases)),
+        (
+            "run_builds",
+            array(
+                report.run_builds.iter().map(|run| {
+                    object(&[("file", string(&run.file)), ("build", string(&run.build))])
+                }),
+            ),
+        ),
     ])
 }
 

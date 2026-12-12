@@ -50,7 +50,11 @@ fn version_flag_prints_the_version() {
     let dir = TempDir::new("version").unwrap();
     let out = run(&mut ccworld(&dir.0, &["--version"])).unwrap();
     assert!(out.status.success());
-    let want = format!("ccworld {}\n", env!("CARGO_PKG_VERSION"));
+    let want = format!(
+        "ccworld {} ({})\n",
+        env!("CARGO_PKG_VERSION"),
+        ccworld::build::BUILD
+    );
     assert_eq!(String::from_utf8(out.stdout).unwrap(), want);
 }
 

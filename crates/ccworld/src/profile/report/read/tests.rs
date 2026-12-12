@@ -23,6 +23,20 @@ fn each_sample_stands_for_the_time_since_the_one_before() {
 }
 
 #[test]
+fn a_header_names_its_build_and_an_old_one_without_the_field_says_unknown() {
+    let named = parsed(&[
+        r#"{"kind":"run","format":1,"ccworld":"0.0.0","build":"abc1234-dirty","start_s":1,"interval_ms":1000}"#
+            .to_string(),
+        S::at(1000).line(),
+    ]);
+    assert_eq!(named.build, "abc1234-dirty");
+    let old = parsed(&[header(1, 1000), S::at(1000).line()]);
+    assert_eq!(old.build, "unknown");
+    let none = parsed(&[S::at(1000).line()]);
+    assert_eq!(none.build, "unknown");
+}
+
+#[test]
 fn a_run_without_a_header_or_with_a_zero_interval_takes_one_second() {
     let run = parsed(&[S::at(1000).line()]);
     assert_eq!(run.samples[0].interval_ms, 1000);

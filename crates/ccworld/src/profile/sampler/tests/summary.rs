@@ -243,6 +243,7 @@ fn no_line_names_a_path_or_holds_text_other_than_the_words_fixed_in_the_program(
                     "quit",
                     "panic",
                     env!("CARGO_PKG_VERSION"),
+                    crate::build::BUILD,
                 ]
                 .contains(&v.as_str().unwrap());
             assert!(ok, "{line}");

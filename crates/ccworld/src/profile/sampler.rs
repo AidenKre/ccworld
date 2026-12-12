@@ -130,6 +130,7 @@ impl Sampler {
         let header = Line::new("run")
             .num("format", FORMAT)
             .word("ccworld", env!("CARGO_PKG_VERSION"))
+            .word("build", crate::build::BUILD)
             .num("start_s", plan.start_s)
             .num("interval_ms", plan.interval_ms)
             .num("summary_every_s", SUMMARY_EVERY_US / 1_000_000)

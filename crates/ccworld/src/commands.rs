@@ -135,7 +135,11 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
 
 /// `ccworld <version>`.
 fn version_line() -> String {
-    format!("ccworld {}", env!("CARGO_PKG_VERSION"))
+    format!(
+        "ccworld {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        crate::build::BUILD
+    )
 }
 
 /// Writes `text` and a newline; a closed stream is not worth a second failure.
