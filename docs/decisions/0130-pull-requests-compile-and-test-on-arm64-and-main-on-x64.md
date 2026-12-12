@@ -24,6 +24,9 @@ before.
 - cargo-mutants 27.1.0 has no aarch64 Linux binary, and taiki-e/install-action would fall back to a
   third party's. On arm64 it is built from crates.io and kept with `actions/cache`, keyed on
   version and architecture. x64 installs the published binary.
+- A pull request can read only its own caches and `main`'s. So on a push and on the weekly run
+  `cargo-mutants-cache`, an arm64 job, restores that cache and builds cargo-mutants only when it is
+  missing.
 - gitleaks is the official archive of the runner's architecture, each with the pinned SHA-256 that
   the release's `gitleaks_8.30.1_checksums.txt` gives it.
 
@@ -33,8 +36,9 @@ before.
   without a word, so a job with only one of them runs uncapped on the other architecture. A test
   of the gate pins both.
 - `mutants-baseline` runs on the same runner type as the shards (0129).
-- A new cargo-mutants version changes the version in the cache key, in the install command and in
-  both install-action lists, and in `mutants-plan`.
+- A new cargo-mutants version changes the version in the cache key and the install command of
+  `mutants`, `mutants-baseline` and `cargo-mutants-cache`, which a test holds equal, in both
+  install-action lists, and in `mutants-plan`.
 
 ## Alternatives
 - arm64 for every event: x86_64 Linux would be compiled and tested nowhere.
@@ -43,7 +47,5 @@ before.
 
 ## Consequences
 A fault that only shows on x86_64 is found after the merge, by the run on `main`.
-`main` saves no arm64 cache, and pull requests can read only their own caches and `main`'s. So
-the first run of each pull request builds cargo-mutants in every shard and the baseline (30 to
-50 s), and compiles its dependencies from nothing (a coverage part's whole cold compile took
-81 s).
+`main` saves no arm64 build of the dependencies, so the first run of each pull request compiles
+them from nothing (a coverage part's whole cold compile took 81 s).

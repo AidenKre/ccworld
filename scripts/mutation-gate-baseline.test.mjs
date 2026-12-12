@@ -191,3 +191,17 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
   assert.doesNotMatch(job('check-full'), /MUTATION_BASELINE/);
   assert.match(read('Makefile'), /^mutants-baseline:\n\t\$\(HERMETIC\) node scripts\/mutation-gate\.mjs --base \$\(BASE\) --baseline-only$/m);
 });
+
+// A pull request reads only its own caches and main's, so main has to save the one they restore.
+test('a push or weekly run seeds the cargo-mutants cache that arm64 pull requests restore', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const parts = workflow.split(/^ {2}([a-z-]+):\n/m);
+  const job = (name) => parts[parts.indexOf(name) + 1] ?? '';
+  const seed = job('cargo-mutants-cache');
+  assert.match(seed, /^ {4}if: \$\{\{ github\.event_name != 'pull_request' \}\}$/m);
+  assert.match(seed, /^ {4}runs-on: ubuntu-24\.04-arm$/m);
+  // The path and the key decide whether a cache is found, and the command what it holds.
+  const cached = (name) => [/^ {10}path: .+\n {10}key: cargo-mutants-.+$/m, /run: cargo install cargo-mutants .+$/m].map((re) => job(name).match(re)?.[0]);
+  assert.ok(cached('cargo-mutants-cache').every(Boolean), 'the seeding job caches no cargo-mutants');
+  for (const name of ['mutants', 'mutants-baseline']) assert.deepEqual(cached(name), cached('cargo-mutants-cache'), name);
+});
