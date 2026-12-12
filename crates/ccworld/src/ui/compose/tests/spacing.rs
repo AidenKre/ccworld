@@ -6,8 +6,9 @@ use super::*;
 use crate::bench::full::full_fleet;
 use crate::ui::compose::island;
 use crate::ui::labels::place_labels;
-use crate::world::layout::PITCH;
+use crate::world::layout::{FISHING_PITCH, PITCH};
 use crate::world::pulse::lighthouse_box;
+use crate::world::ship::Rig;
 
 /// The animation clock at which every ship of a twelve-ship fleet lies in its slot: four calls
 /// of three routes each set all twelve off, and the longest voyage is well under this.
@@ -179,6 +180,12 @@ fn a_ship_at_the_gray_dock_hangs_its_label_from_its_slot_and_any_other_from_its_
             x1: 126,
             y1: 80,
         },
+        bare: Rect {
+            x0: 104,
+            y0: 40,
+            x1: 126,
+            y1: 80,
+        },
     };
     let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
     let free = Placed {
@@ -205,6 +212,65 @@ fn a_ship_at_the_gray_dock_hangs_its_label_from_its_slot_and_any_other_from_its_
     assert_eq!(a.room, Some(43), "41 world units at the larger zoom");
 }
 
+/// The anchor of a ship drawn from `draw` alone in a scene at `k`, hung as a free ship.
+fn free_anchor(draw: &ShipDraw, k: i32) -> LabelAnchor {
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    let free = Placed {
+        pitch: None,
+        draw: draw.clone(),
+        ..placed[0].clone()
+    };
+    let drawn = Scene::new(k)
+        .paint(&SceneInput {
+            t_ms: T0,
+            ships: std::slice::from_ref(draw),
+            spotlight: None,
+            alarm: false,
+            ice: 0,
+        })
+        .1;
+    anchor(
+        &free,
+        &drawn[0],
+        &View::new(k),
+        (2 * k, 4 * k),
+        marker_rows(k),
+    )
+}
+
+#[test]
+fn a_ship_that_turns_round_keeps_its_label_where_it_was() {
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    for k in [1, 2] {
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            let mut draw = placed[0].draw.clone();
+            draw.look.rig = rig;
+            draw.mirror = false;
+            let facing_right = free_anchor(&draw, k);
+            draw.mirror = true;
+            let facing_left = free_anchor(&draw, k);
+            assert_eq!(facing_right, facing_left, "{rig:?} at k={k}");
+        }
+    }
+}
+
+#[test]
+fn a_ship_that_goes_cold_keeps_its_label_where_it_was() {
+    let (placed, _) = reference(&mut Harbour::default(), &two(), 1);
+    for k in [1, 2] {
+        for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
+            let mut draw = placed[0].draw.clone();
+            draw.look.rig = rig;
+            draw.fx.cold = 0;
+            let warm = free_anchor(&draw, k);
+            for cold in [1, 90, 256] {
+                draw.fx.cold = cold;
+                assert_eq!(warm, free_anchor(&draw, k), "{rig:?} at k={k}, cold {cold}");
+            }
+        }
+    }
+}
+
 #[test]
 fn every_blocked_label_still_says_what_it_waits_for_with_eight_at_the_piers() {
     for k in [1, 2] {
@@ -217,7 +283,15 @@ fn every_blocked_label_still_says_what_it_waits_for_with_eight_at_the_piers() {
         assert_eq!(asks, 8, "k={k}: {:?}", laid.seconds);
         let cut = laid.seconds.iter().filter(|s| s.ends_with('…')).count();
         assert_eq!(cut, 0, "k={k}: {:?}", laid.seconds);
-        let names = laid.spans.iter().filter(|s| s.2 <= 10).count();
+        // The ships out fishing have a pitch of their own, and the eight blocked ones are those
+        // that do not.
+        let fishing = Some(View::new(k).len(fx(FISHING_PITCH), 1));
+        let names = laid
+            .spans
+            .iter()
+            .zip(&laid.anchors)
+            .filter(|(s, a)| a.room != fishing && s.2 <= 10)
+            .count();
         assert_eq!(names, 8, "k={k}: {:?}", laid.spans);
     }
 }

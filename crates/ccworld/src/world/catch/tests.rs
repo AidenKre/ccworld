@@ -31,6 +31,12 @@ fn at_sea() -> DrawnShip {
             x1: 180,
             y1: 270,
         },
+        bare: Rect {
+            x0: 140,
+            y0: 230,
+            x1: 180,
+            y1: 270,
+        },
     }
 }
 
@@ -386,6 +392,12 @@ fn a_ship_ringed_by_land_draws_no_fish() {
         waterline: y,
         spot: (x, y),
         body: Rect {
+            x0: x - 20,
+            y0: y - 40,
+            x1: x + 20,
+            y1: y,
+        },
+        bare: Rect {
             x0: x - 20,
             y0: y - 40,
             x1: x + 20,

@@ -14,10 +14,11 @@ use crate::world::fleet_draw::DrawnShip;
 use crate::world::geo::View;
 
 /// Where the label of the ship `p`, drawn as `d` in picture `pic` with cells of `cell` pixels,
-/// hangs: from the cell row after the one its marker's lowest bar could lie in, so the label
-/// stays put whether or not the ship is selected, and from the left edge of its berth's slot for
+/// hangs: from the cell row after the one the marker round its hull's foot could lie in, so the
+/// label stays put whether or not the ship is selected or has ice, and from the left edge of its berth's slot for
 /// a ship at the gray dock (so the labels of a row of ships never cross), else from one cell
-/// in from the left edge of its sprite. `rows` are the pixel rows the marker is kept between.
+/// in from the left edge its sprite has facing right, which a turn does not move. `rows` are
+/// the pixel rows the marker is kept between.
 pub(super) fn anchor(
     p: &Placed,
     d: &DrawnShip,
@@ -25,7 +26,7 @@ pub(super) fn anchor(
     cell: (i32, i32),
     rows: (i32, i32),
 ) -> LabelAnchor {
-    let below = Marker::round(d.body, pic.k, rows).outer.y1;
+    let below = Marker::round(d.bare, pic.k, rows).outer.y1;
     match p.pitch.map(|units| pic.len(fx(units), 1)) {
         Some(room) => LabelAnchor {
             left: d.spot.0 - room / 2,
@@ -33,10 +34,21 @@ pub(super) fn anchor(
             room: Some(room),
         },
         None => LabelAnchor {
-            left: d.x0 + cell.0,
+            left: facing_right_edge(p, d, pic) + cell.0,
             below,
             room: None,
         },
+    }
+}
+
+/// The left edge of the sprite `d` of the ship `p`, if it faced right. A ship facing left is
+/// that sprite mirrored about the pixel its hull's middle is at, so its right edge reflects to
+/// the left one, and a ship that turns round keeps its edge.
+fn facing_right_edge(p: &Placed, d: &DrawnShip, pic: &View) -> i32 {
+    if p.draw.mirror {
+        2 * pic.to_screen(p.draw.x, p.draw.y).0 - d.x1
+    } else {
+        d.x0
     }
 }
 

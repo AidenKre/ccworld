@@ -118,6 +118,10 @@ pub const FISHING: [Slot; 12] = [
     slot(-86, ROWS[0], false, true),
 ];
 
+/// World units between the two columns of fishing slots of one side and row, which is as wide as
+/// a fishing ship's label may be, so that two ships side by side have labels that tile.
+pub const FISHING_PITCH: i32 = 50;
+
 /// How far the fishing slots move out in a window bigger than 136 x 40, in world units: the
 /// extra visible half-width, and the extra sea above and below the sea of the 136 x 40 view.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

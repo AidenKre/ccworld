@@ -5,7 +5,9 @@ use ccworld_term::Rgb;
 use super::*;
 use crate::model::types::{BlockReason, Context};
 use crate::world::effects::ShipFx;
-use crate::world::layout::{ANCHORAGE, CALM, FISHING, PIER};
+use crate::world::fixed::fx;
+use crate::world::geo::CX;
+use crate::world::layout::{ANCHORAGE, CALM, FISHING, FISHING_PITCH, PIER};
 
 fn session(id: &str, activity: Activity) -> Session {
     Session {
@@ -301,7 +303,7 @@ fn an_error_ship_keeps_its_slot_across_calls() {
 }
 
 #[test]
-fn slot_mirror_reaches_the_draw_and_a_fishing_ship_has_no_pitch() {
+fn slot_mirror_reaches_the_draw_and_a_fishing_ship_has_the_pitch_of_its_two_columns() {
     let placed = [one(Activity::Working)];
     let slot = FISHING
         .iter()
@@ -309,16 +311,21 @@ fn slot_mirror_reaches_the_draw_and_a_fishing_ship_has_no_pitch() {
     assert!(slot.is_some(), "a working ship lies in a fishing slot");
     let slot = slot.copied().unwrap_or(FISHING[0]);
     assert_eq!(placed[0].draw.mirror, slot.mirror);
-    assert_eq!(placed[0].pitch, None);
+    assert_eq!(placed[0].pitch, Some(FISHING_PITCH));
+    let next = FISHING
+        .iter()
+        .find(|s| s.y == slot.y && s.x != slot.x && (s.x < CX) == (slot.x < CX));
+    assert_eq!(next.map(|n| (n.x - slot.x).abs()), Some(fx(FISHING_PITCH)));
 }
 
 #[test]
-fn a_ship_at_the_gray_dock_or_in_the_anchorage_has_a_label_pitch_and_others_none() {
+fn a_ship_at_a_dock_the_anchorage_or_the_fishing_grounds_has_a_label_pitch_and_a_blocked_one_none()
+{
     let at = |a: Activity| one(a).pitch;
     assert_eq!(at(Activity::Done { since_ms: 1 }), Some(PITCH));
     assert_eq!(at(Activity::Anchored { since_ms: 1 }), Some(PITCH));
     assert_eq!(at(blocked(1)), None, "the wooden docks have a berth a side");
-    assert_eq!(at(Activity::Working), None);
+    assert_eq!(at(Activity::Working), Some(FISHING_PITCH));
 }
 
 fn spot(ships: Vec<Session>, selected: Option<&str>) -> Option<usize> {
