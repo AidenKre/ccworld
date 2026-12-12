@@ -5,7 +5,8 @@ use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, LandMask, View};
 use super::super::layout::{ANCHORAGE, FISHING, PIER};
 use super::{
-    BAND, CRACK, FILL, ICE_FULL, RIM, Shape, ice_layer, is_iced, thaw_layer, within, zones_with,
+    BAND, CRACK, FILL, Field, ICE_FULL, RIM, Shape, Sure, ice_layer, is_iced, thaw_layer, within,
+    zones_with,
 };
 
 /// Every sea pixel of `view`: rows below the horizon down to the last sea row, not land.
@@ -389,7 +390,14 @@ fn the_floes_strewn_by_a_thaw_are_pinned_in_number() {
 /// several shapes and over shares, rises and thaws.
 #[test]
 fn the_distance_alone_tells_the_zone_where_it_is_trusted() {
-    let sizes = [(40u16, 12u16), (80, 24), (136, 40), (137, 43), (300, 90), (408, 120)];
+    let sizes = [
+        (40u16, 12u16),
+        (80, 24),
+        (136, 40),
+        (137, 43),
+        (300, 90),
+        (408, 120),
+    ];
     let shares = [0u16, 1, 7, 100, 333, 640, 899, 950, 951, 990, 999, 1000];
     for (cols, rows) in sizes {
         let view = View::sized(cols, rows);
@@ -405,4 +413,38 @@ fn the_distance_alone_tells_the_zone_where_it_is_trusted() {
             }
         }
     }
+}
+
+#[test]
+fn the_distances_that_decide_a_zone_leave_a_margin_for_the_edge_to_stray_in() {
+    let outer = Field {
+        radius: 12_800,
+        grow: 3_072,
+    };
+    let pack = Field {
+        radius: 25_600,
+        grow: 0,
+    };
+    let sure = Sure::new(&outer, Some(&pack));
+    // 3 * (the stray 1,025 + the grow + 1/128 of the radius + 16) short of, or past, the radius.
+    assert_eq!(
+        sure.clear,
+        (12_800 - 3 * (1_025 + 3_072 + 100 + 16)) as u64 * 161
+    );
+    assert_eq!(
+        sure.pack,
+        Some((25_600 + 3 * (1_025 + 200 + 16)) as u64 * 29_323)
+    );
+    let tight = Sure::new(
+        &Field {
+            radius: 5_000,
+            grow: 3_072,
+        },
+        None,
+    );
+    assert_eq!(
+        tight.clear, 0,
+        "a margin wider than the radius decides nothing"
+    );
+    assert_eq!(tight.pack, None);
 }

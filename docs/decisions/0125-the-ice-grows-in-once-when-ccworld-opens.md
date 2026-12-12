@@ -43,19 +43,37 @@ composer is handed.
   in under a second (0.8 s at 20%), which is hardly growth. Capturing the share at the start
   gives the thaw's 4 s at every share, and `min` with the share asked for keeps a setting
   changed mid-growth from jumping past the ramp.
-- **Smaller steps (200 ms).** Smoother, but each step rebuilds the ice layer, which costs 0.9
-  to 1.1 ms at 136 x 40, 4 ms at 272 x 80 and 9 to 10.7 ms at 408 x 120 (measured at load average
-  17); twice the steps doubled the time spent in rebuilds.
+- **Smaller steps (200 ms).** Smoother, but each step rebuilds the ice layer: twice the
+  rebuilds, twice the time spent in them.
+- **A cache of every pixel's spot, or of the step at which each pixel freezes.** It would make a
+  step nearly free but holds 12 bytes a pixel for the growth (4.7 MB at 408 x 120, 380 MB at
+  4000 x 1000). Telling most pixels' zone from their distance alone (`ice::Sure`) got a step
+  from 9 to 10.7 ms to 2.6 to 4.5 ms at 408 x 120 with no memory, and the same picture.
 
 ## Consequences
 
-The growth costs one layer rebuild per step, as a thaw does. Measured with `ccworld bench`'s
-start-up lines (`full`, 272 x 80, 30 frames, same machine, one build with the growth and one
-without): mean frame 2.2 ms without, 3.3 ms with; changed cells mean 11% without, 14% with;
-bytes mean 49 KB without, 61 KB with. Per frame, a rebuild takes about 1 ms at 136 x 40, 4 ms at
-272 x 80 and 9 to 10.7 ms at 408 x 120 (a one-off harness over the bench's own loop, measured
-under a high load average), so at 408 x 120 the rebuild frames reach the 10 ms frame budget for
-four seconds at start-up, and the 408 x 120 start-up bytes mean (about 119 KB against 89 KB)
-is over the 100 KB budget. The recorded frames of `ccworld bench`, which begin after the
-start-up, are unchanged. A cheaper ice layer (the per-pixel pass in `zones`) would bring all of
-it down, and is the reason to revisit the step.
+Each step still rebuilds the layer, but a pixel whose distance on the pool's ellipse is well
+inside the pool or well outside the pack ice is not worked out (the ring round the edge is):
+the layer of a 408 x 120 window went from 8.6 to about 3 ms, with every pixel of every zone
+equal to the full rule (a test over six window sizes and many shares, rises and thaws), so no
+other picture changed and no pin moved.
+
+Measured with a one-off harness over the bench's own loop (full fleet, 99%, frames 1 to 29
+of the start-up, the first full paint left out, minimum of 3 runs a frame), without the growth,
+with it before and with it after that speed-up:
+
+| window | mean us | max us (p99) | changed cells | bytes mean |
+|---|---|---|---|---|
+| 136 x 40 | 255, 513, 377 | 479, 1118, 712 | 18%, 21%, 21% | 28.1 KB, 30.9 KB, 30.9 KB |
+| 272 x 80 | 538, 1829, 1016 | 1013, 4604, 2194 | 7%, 11%, 11% | 44.4 KB, 53.0 KB, 53.0 KB |
+| 408 x 120 | 976, 4056, 1991 | 1994, 10562, 4472 | 5%, 9%, 9% | 68.0 KB, 84.6 KB, 84.6 KB |
+
+The first full paint is the same with the growth or not apart from the sea: 570 KB at 408 x 120
+with an open sea against 397 KB with ice already on it, so over the whole 30-frame start-up
+window the bytes mean at 408 x 120 is 100.8 KB with the growth against 78.9 KB without. The
+floor of the growth is every cell the ice covers being written once: the 408 x 120 picture
+before the growth and after it differ in 47,134 cells (526 KB) against 13,120 (281 KB) without
+the growth; the growth wrote 50,000 more cells (483 KB more) in its frames, about 1.5 times
+that floor, because a cell is written when the loose floes reach it, again when the rim does,
+and again when the fill does. The recorded frames of `ccworld bench`, which begin after the
+start-up, are unchanged.
