@@ -131,6 +131,8 @@ pub struct Scene {
     snow: Snow,
     /// The drifting snow, built for the first frame that has it.
     drifting: Option<Snowfall>,
+    /// The pixels the last paint's drifting snow blended, with what they held before.
+    flaked: Vec<(i32, i32, Rgb)>,
 }
 
 impl Scene {
@@ -180,6 +182,7 @@ impl Scene {
             beam: None,
             snow: Snow::Today,
             drifting: None,
+            flaked: Vec::new(),
         }
     }
 
@@ -189,6 +192,30 @@ impl Scene {
             self.snow = snow;
             self.drifting = None;
         }
+    }
+
+    /// The pixels the last paint's drifting snow blended, as (x, y, colour before), in order;
+    /// empty for a snow that does not drift.
+    pub fn flake_log(&self) -> &[(i32, i32, Rgb)] {
+        &self.flaked
+    }
+
+    /// Paints the drifting snow at `t_ms` onto `canvas`, noting in `undo` what it changed;
+    /// `false`, painting nothing, when the snow is not one that drifts.
+    pub fn drift_onto(
+        &mut self,
+        canvas: &mut Canvas,
+        t_ms: u64,
+        undo: &mut Vec<(i32, i32, Rgb)>,
+    ) -> bool {
+        let level = self.snow;
+        if matches!(level, Snow::Today | Snow::Off) {
+            return false;
+        }
+        self.drifting
+            .get_or_insert_with(|| Snowfall::new(&self.view, level))
+            .paint_logged(canvas, t_ms, undo);
+        true
     }
 
     /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea
@@ -308,6 +335,17 @@ impl Scene {
         input: &SceneInput,
         marks: &mut Marks,
     ) -> (&mut Canvas, Vec<DrawnShip>) {
+        self.paint_marked_at(input, input.t_ms, marks)
+    }
+
+    /// [`Scene::paint_marked`] with the drifting snow at `snow_ms` while all else is at
+    /// `input.t_ms`: the picture a snow frame must equal (docs/decisions/0122).
+    pub fn paint_marked_at(
+        &mut self,
+        input: &SceneInput,
+        snow_ms: u64,
+        marks: &mut Marks,
+    ) -> (&mut Canvas, Vec<DrawnShip>) {
         let t = secs(input.t_ms);
         let second = sea_step(input.t_ms);
         let turned = self.base_second != Some(second);
@@ -349,13 +387,15 @@ impl Scene {
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
         marks.mark(Mark::Ran(Part::Light));
+        self.flaked.clear();
         match self.snow {
             Snow::Today => paint_snowfall(frame, &self.view, t),
             Snow::Off => {}
-            level => self
-                .drifting
-                .get_or_insert_with(|| Snowfall::new(&self.view, level))
-                .paint(frame, input.t_ms),
+            level => {
+                self.drifting
+                    .get_or_insert_with(|| Snowfall::new(&self.view, level))
+                    .paint_logged(frame, snow_ms, &mut self.flaked);
+            }
         }
         marks.mark(Mark::Ran(Part::Snow));
         (frame, drawn)
