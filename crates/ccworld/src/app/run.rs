@@ -8,6 +8,7 @@
 
 mod profile;
 mod redraw;
+mod snowing;
 #[cfg(test)]
 mod tests;
 mod trace;
@@ -28,6 +29,7 @@ use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
 use crate::ui::text::notice_text;
 use redraw::{KeyFrames, key_frame_ms};
+use snowing::SnowFrames;
 
 /// Milliseconds between ticks: 5 frames a second.
 pub const TICK_MS: u64 = 200;
@@ -370,6 +372,7 @@ pub fn run(
     let mut next = clock();
     let mut ticks = 0;
     let mut keys = KeyFrames::default();
+    let mut snow = SnowFrames::default();
     loop {
         let now = clock();
         // The wall clock can step back (an NTP step after wake, a corrected clock).
@@ -377,7 +380,7 @@ pub fn run(
             next = now;
         }
         let gap = key_frame_ms(term.size());
-        let wait = keys.cut(next.saturating_sub(now), now, gap);
+        let wait = snow.cut(keys.cut(next.saturating_sub(now), now, gap), now);
         for input in term.poll_input(Duration::from_millis(wait)) {
             keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
@@ -392,6 +395,7 @@ pub fn run(
         if now >= next {
             app.tick(sources, term, now)?;
             keys.shown();
+            snow.after_tick(clock(), app.wants_snow_frames(term));
             next = if now - next > TICK_MS {
                 now + TICK_MS
             } else {
@@ -403,6 +407,8 @@ pub fn run(
             }
         } else if keys.due(now, gap) {
             app.redraw(term)?;
+        } else if snow.due(now) {
+            app.snow_frame(term, now)?;
         }
     }
 }

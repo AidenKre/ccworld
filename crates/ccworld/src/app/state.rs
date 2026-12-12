@@ -82,6 +82,10 @@ pub struct App {
     pub(crate) anim_ms: u64,
     /// The wall-clock reading `anim_ms` was last advanced to; none before the first tick.
     pub(crate) anim_at_ms: Option<u64>,
+    /// The last frame shown, boxes and all: what a snow frame draws into.
+    pub(crate) shown: Option<ccworld_term::Frame>,
+    /// The moment of the snow in the last frame drawn, on the animation clock; it never goes back.
+    pub(crate) snow_ms: u64,
     /// Set once the person asked to quit.
     pub(crate) quit: bool,
     /// A short message and when it was raised; shown for [`FLASH_MS`].
@@ -170,6 +174,8 @@ impl App {
             started_ms: parts.started_ms,
             anim_ms: 0,
             anim_at_ms: None,
+            shown: None,
+            snow_ms: 0,
             quit: false,
             flash: None,
             pending_switch: BTreeMap::new(),

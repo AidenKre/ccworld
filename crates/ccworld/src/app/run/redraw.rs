@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::io;
 
-use ccworld_term::{Input, Terminal};
+use ccworld_term::{Frame, Input, Terminal};
 
 use super::{NO_HOOKS, TICK_MS, no_five_hour_hint, trace};
 use crate::app::state::App;
@@ -137,9 +137,22 @@ impl App {
         let (cols, rows) = term.size();
         self.composer
             .select_lighthouse(self.selection.on_lighthouse());
-        let mut frame = self.composer.compose(&input, cols, rows);
+        // The snow keeps the moment of the last frame when a key draws between ticks.
+        let snow_ms = self.snow_ms.max(t_ms);
+        let mut frame = self.composer.compose_snowed(&input, snow_ms, cols, rows);
+        self.snow_ms = snow_ms;
         // R30: below the minimum window only the size message is shown, so no box over it.
-        let room = fit(cols, rows) != Fit::TooSmall;
+        self.draw_boxes(view, &mut frame, fit(cols, rows) != Fit::TooSmall);
+        self.offsets = offsets.into_inner();
+        timer.end(trace::Phase::Compose);
+        let shown = term.present(&frame);
+        timer.end(trace::Phase::Present);
+        self.shown = Some(frame);
+        shown
+    }
+
+    /// Draws the settings screen and the token table over `frame` when `room` is left for them.
+    pub(super) fn draw_boxes(&mut self, view: &FleetView, frame: &mut Frame, room: bool) {
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
@@ -149,15 +162,10 @@ impl App {
                 problem: self.prefs_file.problem(),
                 hints: &hints,
             };
-            screen.draw(&mut frame, &info);
+            screen.draw(frame, &info);
         }
         if room {
-            self.draw_usage(&mut frame);
+            self.draw_usage(frame);
         }
-        self.offsets = offsets.into_inner();
-        timer.end(trace::Phase::Compose);
-        let shown = term.present(&frame);
-        timer.end(trace::Phase::Present);
-        shown
     }
 }

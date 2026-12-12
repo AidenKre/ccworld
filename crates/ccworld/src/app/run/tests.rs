@@ -12,6 +12,7 @@ mod profile;
 mod redraw;
 mod settings;
 mod signal;
+mod snow;
 mod usage;
 
 use std::cell::Cell;
