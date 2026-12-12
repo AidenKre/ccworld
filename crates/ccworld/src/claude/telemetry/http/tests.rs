@@ -10,6 +10,8 @@ use std::fmt::Write as _;
 use std::io::{self, ErrorKind, Read, Write};
 use std::time::Duration;
 
+mod guard;
+
 /// What a stream does once its input is used up.
 #[derive(Clone, Copy)]
 enum After {
@@ -104,7 +106,8 @@ fn exchange(mut stream: Fake, limits: &Limits) -> Done {
 
 fn post_with(headers: &str, body: &[u8]) -> Vec<u8> {
     let mut request =
-        format!("POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}\r\n").into_bytes();
+        format!("POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n{headers}\r\n")
+            .into_bytes();
     request.extend_from_slice(body);
     request
 }
@@ -166,7 +169,7 @@ fn a_post_to_the_logs_path_is_answered_200_with_an_empty_object_and_written() {
 fn a_query_string_and_the_case_of_header_names_do_not_matter() {
     let text = api_request_body("req-1");
     let request = format!(
-        "POST /v1/logs?x=1 HTTP/1.1\r\nCONTENT-length: {}\r\nContent-Type: application/json\r\n\r\n{text}",
+        "POST /v1/logs?x=1 HTTP/1.1\r\nHOST: localhost\r\nCONTENT-length: {}\r\ncontent-TYPE: application/json\r\n\r\n{text}",
         text.len()
     );
     let done = standard(request.into_bytes());

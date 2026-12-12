@@ -13,7 +13,7 @@ use super::store::Store;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpListener;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// `200 OK`.
 const OK: &str = "200 OK";
@@ -25,7 +25,7 @@ const NOT_FOUND: &str = "404 Not Found";
 const LENGTH_REQUIRED: &str = "411 Length Required";
 /// A body over the limit.
 const TOO_LARGE: &str = "413 Payload Too Large";
-/// A body in a content coding the collector cannot undo.
+/// A body that is not JSON, or in a content coding the collector cannot undo.
 const UNSUPPORTED: &str = "415 Unsupported Media Type";
 /// The file could not be written.
 const FAILED: &str = "500 Internal Server Error";
@@ -33,7 +33,11 @@ const FAILED: &str = "500 Internal Server Error";
 /// The longest chunk-size line or chunk terminator read: a size in hex and a few extensions.
 const MAX_LINE: usize = 256;
 
-/// How much a connection may take: what is read of a request, and how long it may sit idle.
+/// What may be read, beyond the head and the body, to frame a chunked body: chunk sizes and
+/// their line ends.
+const FRAMING: usize = 64 << 10;
+
+/// How much a connection may take: what is read of a request, and how long it may take.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// The most bytes of body read; a request that declares more gets 413.
@@ -42,14 +46,18 @@ pub struct Limits {
     pub head: usize,
     /// How long a read or a write may wait before the connection is closed.
     pub idle: Duration,
+    /// How long a connection may last in all, from its accept to its last byte read, however
+    /// steadily it sends; a read already waiting may run on to `idle` past it.
+    pub total: Duration,
 }
 
 impl Limits {
-    /// 1 MiB of body, 16 KiB of headers, 5 seconds idle.
+    /// 1 MiB of body, 16 KiB of headers, 5 seconds idle, 30 seconds in all.
     pub const STANDARD: Limits = Limits {
         body: 1 << 20,
         head: 16 << 10,
         idle: Duration::from_secs(5),
+        total: Duration::from_secs(30),
     };
 }
 
@@ -110,6 +118,12 @@ struct Head {
     chunked: bool,
     /// A content coding other than none.
     encoded: bool,
+    /// The `Content-Type` header, if any.
+    content_type: Option<String>,
+    /// An `Origin` header was sent: a browser sends one with every cross-origin request.
+    origin: bool,
+    /// The `Host` header, if any.
+    host: Option<String>,
 }
 
 /// The body of a `POST /v1/logs`, or the reason there is none.
@@ -117,13 +131,19 @@ fn receive<R: Read>(stream: &mut R, limits: &Limits) -> Result<Vec<u8>, Stop> {
     let mut input = Input {
         stream,
         buf: Vec::new(),
-        pos: 0,
+        read: 0,
+        cap: limits.head + limits.body + FRAMING,
+        deadline: Instant::now() + limits.total,
     };
     let head = Head::parse(&input.head(limits.head)?)?;
     if head.method != "POST" || head.path != "/v1/logs" {
         return Err(Stop::Reply(NOT_FOUND));
     }
-    if head.encoded {
+    // A web page can make a browser post to a local port; it cannot hide where it came from.
+    if head.origin || !head.host.as_deref().is_some_and(is_local_host) {
+        return Err(Stop::Reply(BAD_REQUEST));
+    }
+    if !head.is_json() || head.encoded {
         return Err(Stop::Reply(UNSUPPORTED));
     }
     if head.chunked {
@@ -160,6 +180,9 @@ impl Head {
             length: None,
             chunked: false,
             encoded: false,
+            content_type: None,
+            origin: false,
+            host: None,
         };
         for line in lines {
             let Some((name, value)) = line.split_once(':') else {
@@ -170,29 +193,63 @@ impl Head {
                 "content-length" => head.length = Some(value.parse().map_err(|_| bad)?),
                 "transfer-encoding" => head.chunked = value.eq_ignore_ascii_case("chunked"),
                 "content-encoding" => head.encoded = !value.eq_ignore_ascii_case("identity"),
+                "content-type" => head.content_type = Some(value.to_string()),
+                "origin" => head.origin = true,
+                "host" => head.host = Some(value.to_string()),
                 _ => {}
             }
         }
         Ok(head)
     }
+
+    /// Whether the body is declared JSON; parameters such as a charset are allowed.
+    fn is_json(&self) -> bool {
+        self.content_type.as_deref().is_some_and(|kind| {
+            let media = kind.split(';').next().unwrap_or_default().trim();
+            media.eq_ignore_ascii_case("application/json")
+        })
+    }
 }
 
-/// A stream read in pieces, with what was read and not yet used.
+/// Whether a `Host` header names this machine: `127.0.0.1` or `localhost`, with a port or not.
+fn is_local_host(host: &str) -> bool {
+    let name = match host.split_once(':') {
+        None => host,
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
+        Some(_) => return false,
+    };
+    name.eq_ignore_ascii_case("127.0.0.1") || name.eq_ignore_ascii_case("localhost")
+}
+
+/// A stream read in pieces. What has been used is dropped at once, so the buffer holds only
+/// what a read brought in since.
 struct Input<'a, R> {
     stream: &'a mut R,
     buf: Vec<u8>,
-    /// Where the unused bytes of `buf` begin.
-    pos: usize,
+    /// Bytes read from the stream so far, used or not.
+    read: usize,
+    /// The most bytes read in all: head, body and framing.
+    cap: usize,
+    /// When the connection has lasted too long.
+    deadline: Instant,
 }
 
 impl<R: Read> Input<'_, R> {
-    /// Reads more bytes into `buf`; the end of the stream and a failed or idle read are `Gone`.
+    /// Reads more bytes into `buf`. The end of the stream, a failed or idle read and a
+    /// connection past its deadline are `Gone`; more than `cap` bytes in all is too large.
     fn fill(&mut self) -> Result<(), Stop> {
         let mut chunk = [0u8; 8192];
         loop {
+            if Instant::now() >= self.deadline {
+                return Err(Stop::Gone);
+            }
             match self.stream.read(&mut chunk) {
                 Ok(0) => return Err(Stop::Gone),
                 Ok(n) => {
+                    self.read += n;
+                    if self.read > self.cap {
+                        return Err(Stop::Reply(TOO_LARGE));
+                    }
                     self.buf.extend_from_slice(&chunk[..n]);
                     return Ok(());
                 }
@@ -202,19 +259,23 @@ impl<R: Read> Input<'_, R> {
         }
     }
 
+    /// The first `n` bytes of `buf`, taken out of it.
+    fn drain(&mut self, n: usize) -> Vec<u8> {
+        self.buf.drain(..n).collect()
+    }
+
     /// The bytes before the blank line that ends the headers, at most `max` of them.
     fn head(&mut self, max: usize) -> Result<Vec<u8>, Stop> {
         loop {
-            if let Some(end) = find(&self.buf[self.pos..], b"\r\n\r\n") {
-                let head = self.buf[self.pos..self.pos + end].to_vec();
-                self.pos += end + 4;
-                return if head.len() > max {
+            if let Some(end) = find(&self.buf, b"\r\n\r\n") {
+                let mut head = self.drain(end + 4);
+                head.truncate(end);
+                return if end > max {
                     Err(Stop::Reply(BAD_REQUEST))
                 } else {
                     Ok(head)
                 };
             }
-            // Nothing has been used yet, so `pos` is 0 here.
             if self.buf.len() > max {
                 return Err(Stop::Reply(BAD_REQUEST));
             }
@@ -224,27 +285,25 @@ impl<R: Read> Input<'_, R> {
 
     /// The next `n` bytes.
     fn take(&mut self, n: usize) -> Result<Vec<u8>, Stop> {
-        while self.buf.len() - self.pos < n {
+        while self.buf.len() < n {
             self.fill()?;
         }
-        let taken = self.buf[self.pos..self.pos + n].to_vec();
-        self.pos += n;
-        Ok(taken)
+        Ok(self.drain(n))
     }
 
     /// The bytes before the next CRLF, at most `MAX_LINE` of them.
     fn line(&mut self) -> Result<Vec<u8>, Stop> {
         loop {
-            if let Some(end) = find(&self.buf[self.pos..], b"\r\n") {
+            if let Some(end) = find(&self.buf, b"\r\n") {
                 if end > MAX_LINE {
                     return Err(Stop::Reply(BAD_REQUEST));
                 }
-                let line = self.buf[self.pos..self.pos + end].to_vec();
-                self.pos += end + 2;
+                let mut line = self.drain(end + 2);
+                line.truncate(end);
                 return Ok(line);
             }
             // The carriage return of a line's end may have come without its line feed.
-            if self.buf.len() - self.pos > MAX_LINE + 1 {
+            if self.buf.len() > MAX_LINE + 1 {
                 return Err(Stop::Reply(BAD_REQUEST));
             }
             self.fill()?;

@@ -45,7 +45,7 @@ fn serve_on(
 fn post(addr: SocketAddr, body: &str) -> String {
     let mut stream = TcpStream::connect(addr).unwrap();
     let request = format!(
-        "POST /v1/logs HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(request.as_bytes()).unwrap();

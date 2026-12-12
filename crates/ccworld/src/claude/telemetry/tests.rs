@@ -28,7 +28,7 @@ fn send(addr: SocketAddr, request: &str) -> String {
 
 fn post(body: &str) -> String {
     format!(
-        "POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
 }
@@ -119,7 +119,7 @@ fn a_body_over_the_limit_is_refused_over_a_socket_and_no_line_is_written() {
     let (mut store, file) = open_store(&dir);
     let (listener, addr) = listener();
     let server = thread::spawn(move || serve(&listener, &mut store, &Limits::STANDARD, 1));
-    let request = "POST /v1/logs HTTP/1.1\r\nContent-Length: 1048577\r\n\r\n";
+    let request = "POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1048577\r\n\r\n";
     let answer = send(addr, request);
     assert!(
         answer.starts_with("HTTP/1.1 413 Payload Too Large"),
