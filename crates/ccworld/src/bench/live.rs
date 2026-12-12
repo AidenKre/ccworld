@@ -22,7 +22,6 @@ use crate::app::run::{TICK_MS, run};
 use crate::app::slow::Slow;
 use crate::app::sources::Sources;
 use crate::app::state::{App, AppParts};
-use crate::clock::now_ms;
 use crate::model::fleet::Fleet;
 use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
@@ -32,10 +31,12 @@ use crate::profile::{Counters, Reader};
 use crate::tokens::worker::Worker;
 
 mod chores;
+mod pace;
 mod probe;
 mod state;
 
 use chores::{Chores, micros};
+use pace::{Pace, Wait};
 use state::Busy;
 #[cfg(test)]
 use state::{FIRST_PID, LINE_BYTES, transcript_text};
@@ -72,6 +73,8 @@ pub struct NullTerminal {
     asked: bool,
     /// What the bench does while the app waits.
     chores: Option<Chores>,
+    /// How the rest of a wait passes.
+    wait: Wait,
 }
 
 impl NullTerminal {
@@ -89,6 +92,7 @@ impl NullTerminal {
             first_ms: None,
             asked: false,
             chores: None,
+            wait: Box::new(pace::sleep_rest),
         }
     }
 
@@ -127,7 +131,7 @@ impl Terminal for NullTerminal {
         if let Some(chores) = self.chores.as_mut().filter(|_| !timeout.is_zero()) {
             chores.work(from);
         }
-        std::thread::sleep(timeout.saturating_sub(from.elapsed()));
+        (self.wait)(timeout, from.elapsed());
         Vec::new()
     }
 
@@ -320,10 +324,23 @@ pub fn run_live(
     profile: Option<Arc<Counters>>,
     out: &mut dyn Write,
 ) -> io::Result<LiveReport> {
+    run_live_on(Pace::real(), root, spec, host, profile, out)
+}
+
+/// [`run_live`] by the time it is given.
+fn run_live_on(
+    pace: Pace,
+    root: &Path,
+    spec: &LiveSpec,
+    host: Host,
+    profile: Option<Arc<Counters>>,
+    out: &mut dyn Write,
+) -> io::Result<LiveReport> {
     if spec.secs > MAX_SECS {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let started = now_ms();
+    let Pace { clock, wait } = pace;
+    let started = clock();
     build_state(root, spec, started)?;
     let paths = paths_of(root);
     let uid = fs::metadata(root)?.uid();
@@ -353,9 +370,10 @@ pub fn run_live(
     let busy = spec.busy.then(|| Busy::new(root, spec));
     let mut term = NullTerminal::new(spec.size.0, spec.size.1);
     term.chores = Some(Chores::new(Gauge::start(host.reader, host.footprint), busy));
+    term.wait = wait;
     let from = Instant::now();
     let ticks = ticks_for(spec.secs);
-    run(&mut app, &mut sources, &mut term, &now_ms, Some(ticks))?;
+    run(&mut app, &mut sources, &mut term, &clock, Some(ticks))?;
     let wall_us = micros(from.elapsed());
     let used = match term.chores.take() {
         Some(chores) => chores.finish(wall_us, children_us.load(Ordering::Relaxed))?,
