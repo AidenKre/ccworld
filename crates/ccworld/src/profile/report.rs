@@ -30,6 +30,15 @@ pub enum Select {
     Since(u64),
 }
 
+/// One run that was read: its file name and the build its header names.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RunBuild {
+    /// The file's name, `run-<start time>.jsonl`.
+    pub file: String,
+    /// The build, or `unknown` for a run written before its header named one.
+    pub build: String,
+}
+
 /// What the stored runs add up to.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Report {
@@ -46,6 +55,8 @@ pub struct Report {
     /// The worst 99th percentile of frame time of any run, in microseconds: the percentiles
     /// of separate runs cannot be merged, but the pooled one cannot be above the highest.
     pub frame_p99_us: Option<u64>,
+    /// Each run read, oldest first, so a figure can be tied to the build that made it.
+    pub run_builds: Vec<RunBuild>,
 }
 
 /// The names of the ship-count rows.
@@ -102,11 +113,21 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     let mut states: [Acc; 2] = Default::default();
     let mut runs = 0u64;
     let mut frame_p99_us = None;
+    let mut run_builds = Vec::new();
     // One run is added up and dropped before the next is read: a file may hold a megabytes of
     // samples, and keeping every run's would grow with the number of files.
-    for run in picked.iter().filter_map(|p| read::load(p)) {
+    for (path, run) in picked
+        .iter()
+        .filter_map(|p| read::load(p).map(|run| (p, run)))
+    {
         runs += 1;
         frame_p99_us = frame_p99_us.max(run.frame_p99_us);
+        run_builds.push(RunBuild {
+            file: path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            build: run.build.clone(),
+        });
         for sample in &run.samples {
             all.add(sample);
             buckets[bucket_of(sample.ships)].add(sample);
@@ -120,6 +141,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
         frame_p99_us,
+        run_builds,
     })
 }
 

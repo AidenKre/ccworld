@@ -129,6 +129,10 @@ fn the_first_line_says_what_the_run_is_and_where_its_numbers_come_from() {
     let header = &plain.lines()[0];
     assert_eq!(header.get("kind").and_then(Value::as_str), Some("run"));
     assert_eq!(num(header, "format"), Some(1));
+    assert_eq!(
+        header.get("build").and_then(Value::as_str),
+        Some(crate::build::BUILD)
+    );
     assert_eq!(num(header, "start_s"), Some(1_700_000_000));
     assert_eq!(num(header, "interval_ms"), Some(1000));
     assert_eq!(num(header, "summary_every_s"), Some(60));

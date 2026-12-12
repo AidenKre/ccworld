@@ -85,6 +85,32 @@ pub(super) fn seconds(start_s: u64, n: u64, make: impl Fn(&mut S, u64)) -> Vec<S
     lines
 }
 
+#[test]
+fn the_report_names_the_build_of_each_run_and_says_unknown_for_an_old_one() {
+    let dir = TempDir::new("report-builds");
+    let mut named = seconds(100, 2, |_, _| {});
+    named[0] = r#"{"kind":"run","format":1,"build":"abc1234","start_s":100,"interval_ms":1000}"#
+        .to_string();
+    write_run(&dir, 100, &named);
+    write_run(&dir, 200, &seconds(200, 2, |_, _| {}));
+    let report = build(&profile_dir(&dir), Select::All, 0).unwrap();
+    let got: Vec<(&str, &str)> = report
+        .run_builds
+        .iter()
+        .map(|r| (r.file.as_str(), r.build.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("run-0000000100.jsonl", "abc1234"),
+            ("run-0000000200.jsonl", "unknown"),
+        ]
+    );
+    let text = render::text(&report);
+    assert!(text.contains("run-0000000100.jsonl  abc1234\n"), "{text}");
+    assert!(text.contains("run-0000000200.jsonl  unknown\n"), "{text}");
+}
+
 fn profile_dir(dir: &TempDir) -> std::path::PathBuf {
     dir.path().join("profile")
 }
@@ -236,7 +262,22 @@ fn ship_counts_fall_in_buckets_at_their_edges() {
 /// The report as it was made when every run was read before any was added up.
 fn all_runs_at_once(dir: &TempDir) -> Report {
     let picked = files::list(&profile_dir(dir));
-    let loaded: Vec<read::Run> = picked.iter().filter_map(|p| read::load(p)).collect();
+    let read_back: Vec<(String, read::Run)> = picked
+        .iter()
+        .filter_map(|p| {
+            let run = read::load(p)?;
+            let file = p.file_name()?.to_string_lossy().into_owned();
+            Some((file, run))
+        })
+        .collect();
+    let run_builds = read_back
+        .iter()
+        .map(|(file, run)| RunBuild {
+            file: file.clone(),
+            build: run.build.clone(),
+        })
+        .collect();
+    let loaded: Vec<&read::Run> = read_back.iter().map(|(_, run)| run).collect();
     let mut all = figures::Acc::default();
     let mut buckets: [figures::Acc; 4] = Default::default();
     let mut states: [figures::Acc; 2] = Default::default();
@@ -252,6 +293,7 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
         frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
+        run_builds,
     }
 }
 

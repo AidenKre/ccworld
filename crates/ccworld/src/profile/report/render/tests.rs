@@ -1,6 +1,7 @@
 //! Tests for drawing a report: the words of the text form and every member of the JSON one.
 
 use super::*;
+use crate::profile::report::RunBuild;
 use crate::profile::report::figures::Stats;
 use ccworld_json::{Value, parse};
 
@@ -38,6 +39,7 @@ fn report() -> Report {
         buckets: [stats(1000), stats(2000), Stats::default(), stats(4000)],
         states: [stats(5000), stats(6000)],
         frame_p99_us: Some(12_000),
+        run_builds: Vec::new(),
     }
 }
 
@@ -189,6 +191,37 @@ fn the_json_is_one_line_with_the_same_rows() {
         Some("present")
     );
     assert_eq!(num(&phases[3], "share_pct_x100"), Some(5250));
+}
+
+#[test]
+fn the_json_names_each_run_file_and_its_build_in_order() {
+    let mut report = report();
+    report.run_builds = vec![
+        RunBuild {
+            file: "run-0000000100.jsonl".to_string(),
+            build: "abc1234-dirty".to_string(),
+        },
+        RunBuild {
+            file: "run-0000000200.jsonl".to_string(),
+            build: "unknown".to_string(),
+        },
+    ];
+    let v = parse(&json(&report)).unwrap();
+    let runs = v.get("run_builds").and_then(Value::as_array).unwrap();
+    let got: Vec<(&str, &str)> = runs
+        .iter()
+        .map(|r| {
+            let text = |k: &str| r.get(k).and_then(Value::as_str).unwrap();
+            (text("file"), text("build"))
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("run-0000000100.jsonl", "abc1234-dirty"),
+            ("run-0000000200.jsonl", "unknown"),
+        ]
+    );
 }
 
 #[test]
