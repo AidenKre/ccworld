@@ -1,347 +1,219 @@
 name: ci
 
-# check-full and test-macos are required for merging into main. bar-review is not: when a
-# change moves the quality bar itself it labels the pull request and writes a job summary,
-# and that label is the notice to the owner. It never fails. Only the owner adds the separate
-# `owner-approved` label (created once by hand), which releases such a pull request to merge;
-# no job here adds or removes it.
-# See "Changing the bar" in CONSTRAINTS.md.
-# The weekly run exists because the advisory database changes while the code stands still.
+# EXPERIMENT, on the branch exp/ci-arm64 only. NEVER MERGE: this file replaces every required
+# check with a measurement.
+#
+# Question: are GitHub's free arm64 Linux runners faster than x64 for the coverage parts and the
+# mutation shards, and do they give the same lines and the same verdicts?
+#
+# Both arms run the same commit. The shards test the change from MUTATION_BASE to this branch's
+# head (PR #365, 100 mutants, 20 a shard). `compare` writes the answer to its job summary.
+# Both arms start with no restored cache. 17 jobs: 6 coverage, 10 shards, 1 compare.
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: "17 6 * * 1"
+    branches: [exp/ci-arm64]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push makes a pull request's older run worthless. A run on main is the only test of
-# the merged result, so each commit gets a group of its own: a later merge neither cancels
-# it nor replaces it while it waits.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.event_name, github.sha) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-exp-arm64
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
-  # A pull request is compared with the target commit of the merge commit it checks out, the
-  # same in every job (PR_HEAD identifies that merge commit), or else with its target branch.
-  # A push is compared with the commit the branch pointed at before. scripts/ci-base.sh turns
-  # these into one ref.
-  BASE_REF: ${{ github.base_ref }}
-  PR_HEAD: ${{ github.event.pull_request.head.sha }}
-  BEFORE: ${{ github.event.before }}
+  MUTATION_BASE: 140e3263ebd27b936b63200fada7f6c9cea14a9c
 
 jobs:
-  # Lists the change's mutants and picks how many runners test them: one per 36 mutants, from
-  # 1 to 40 (docs/decisions/0067). Listing parses the source and builds nothing.
-  # Not on a push to main: the pull request that was merged already tested this change, and
-  # a second run took all the runners from the next pull request (docs/decisions/0089).
-  mutants-plan:
-    if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      shards: ${{ steps.plan.outputs.shards }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-mutants@27.1.0
-
-      - name: Plan the shards
-        id: plan
-        run: |
-          shards="$(node scripts/mutation-gate.mjs --plan --base "$(scripts/ci-base.sh)")"
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
-
-  # Mutation testing of the change, one shard per runner. A shard only records its counts;
-  # check-full sums them and applies the minimum.
-  mutants:
-    needs: mutants-plan
-    if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.mutants-plan.outputs.shards) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0087).
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
-
-      # Cargo starts every test binary through prlimit, which caps its address space (and that
-      # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its
-      # own allocation and aborts, so cargo-mutants counts it caught and goes on. Without the cap
-      # such a mutant filled the 16 GB runner, twice, and the runner stopped answering. No core
-      # dump: writing one kept a 4 GiB process alive past the test timeout. The largest test
-      # binary measured 2 GiB; the compiler and cargo-mutants are not capped. Not `ulimit -v`,
-      # which would cap rustc and Node too, nor a cgroup scope, whose OOM kill takes down the
-      # whole shard.
-      - name: make mutants, one shard
-        run: make mutants BASE="$(scripts/ci-base.sh)"
-        env:
-          MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutants-shard-${{ matrix.shard }}
-          path: target/mutants-shards/shard-${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-  # Every check of check-full but mutation testing, at the same time as the shards
-  # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
-  # into three parts, one per runner; the first part also runs the other checks (docs/decisions/0109).
-  # A part only writes its report; check-full adds them up and applies the minimum. Not required
-  # itself; check-full fails unless every part passed. A push to main runs it as one part: no one
-  # waits for it, and a few merges in a row would take the jobs open pull requests need.
-  full-checks:
-    runs-on: ubuntu-latest
+  # The same run as today's full-checks parts, without the checks only part 1 runs today (script
+  # tests, check-static, gitleaks), so that the parts of both arms do the same work.
+  coverage:
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3]') }}
-    env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The guard compares against a base commit.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-llvm-cov@0.9.2,cargo-deny@0.22.2,cargo-nextest@0.9.152
-
-      # Coverage time has varied 2.5 times between runners on the same code (docs/decisions/0103);
-      # the processor is the first thing to compare when a run is slow.
       - name: Runner processor
         run: lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|NUMA node\(s\)|L3 cache):'
 
-      - name: Install gitleaks
-        if: ${{ matrix.part == 1 }}
+      # x86_64 Linux links with the toolchain's rust-lld by default; aarch64 uses GNU ld, which
+      # would charge the linker's time to the processor. So arm64 is given the same rust-lld.
+      # A linker wrapper and not RUSTFLAGS, which cargo-llvm-cov writes itself.
+      - name: Link with rust-lld on arm64
+        if: ${{ runner.arch == 'ARM64' }}
+        shell: bash
         run: |
-          archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -sSfL -o "$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          dir="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld"
+          test -x "$dir/ld.lld"
+          printf '#!/bin/sh\nexec cc -B%s -fuse-ld=lld "$@"\n' "$dir" > "$RUNNER_TEMP/lld-cc"
+          chmod +x "$RUNNER_TEMP/lld-cc"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=$RUNNER_TEMP/lld-cc" >> "$GITHUB_ENV"
 
-      - name: Tests of the check scripts
-        if: ${{ matrix.part == 1 }}
-        run: node --test scripts/*.test.mjs
+      # Kept for the environment it sets (CARGO_INCREMENTAL=0). It saves nothing, so a rerun is
+      # as cold as the first run on both arms.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: "false"
 
-      # Changes to the bar are reported here and judged by the bar-review job.
-      - name: make check-static
-        if: ${{ matrix.part == 1 }}
-        run: make check-static BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
+      - name: Prove the linker
+        shell: bash
+        run: |
+          probe="$RUNNER_TEMP/probe"
+          cargo new --quiet --vcs none "$probe"
+          cargo build --quiet --manifest-path "$probe/Cargo.toml" --target-dir "$probe/target"
+          readelf -p .comment "$probe/target/debug/probe" | tee "$probe/comment.txt"
+          grep -q LLD "$probe/comment.txt"
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-llvm-cov@0.9.2,cargo-nextest@0.9.152
 
       - name: make coverage-part
-        run: make coverage-part COVERAGE_PART=${{ matrix.part }}/${{ strategy.job-total }}
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          status=0
+          start=$(date +%s)
+          make coverage-part COVERAGE_PART=${{ matrix.part }}/3 2>&1 | tee "$RUNNER_TEMP/coverage.log" || status=$?
+          seconds=$(( $(date +%s) - start ))
+          tests="$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/coverage.log" | sed -n 's/^ *Summary \[ *\([0-9.]*\)s\].*/\1/p' | tail -1)"
+          cp target/coverage-parts/*.info "$out/" 2>/dev/null || true
+          jq -n --arg arch "$RUNNER_ARCH" --arg cpu "$(lscpu | sed -n 's/^Model name: *//p' | head -1)" \
+            --argjson index ${{ matrix.part }} --argjson seconds "$seconds" --arg tests "$tests" --argjson status "$status" \
+            '{kind: "coverage", arch: $arch, cpu: $cpu, index: $index, seconds: $seconds, testSeconds: $tests, status: $status}' > "$out/meta.json"
+          exit "$status"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
         with:
-          name: coverage-part-${{ matrix.part }}
-          path: target/coverage-parts/lcov-${{ matrix.part }}-of-${{ strategy.job-total }}.info
-          if-no-files-found: error
-          retention-days: 7
+          name: coverage-${{ runner.arch }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 14
 
-  check-full:
-    needs: [mutants-plan, mutants, full-checks]
-    # A skipped required check counts as passed, so this job runs whatever became of the
-    # shards and of full-checks, and fails when any of them did not pass.
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The mutation gate hashes the change's diff against the base to match the shards, and
-          # the coverage check compares against that base.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Install diff-cover
-        run: pipx install diff-cover==11.0.5
-
-      # merge-multiple puts every part's report in the one directory coverage-judge reads.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: coverage-part-*
-          path: target/coverage-parts
-          merge-multiple: true
-
-      - name: make coverage-judge
-        run: make coverage-judge BASE="$(scripts/ci-base.sh)"
-
-      # The mutation verdict is given even when coverage failed, so one run reports both.
-      - if: ${{ !cancelled() && github.event_name != 'push' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: mutants-shard-*
-          path: ${{ runner.temp }}/mutants-shards
-          merge-multiple: true
-
-      # Sums the shards' records instead of running cargo-mutants again; builds nothing.
-      - name: make mutants
-        if: ${{ !cancelled() && github.event_name != 'push' }}
-        run: make mutants BASE="$(scripts/ci-base.sh)"
-        env:
-          MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
-
-      # On a push the plan and the shards are skipped on purpose, so only full-checks counts.
-      - name: Every mutation shard and full-checks finished
-        if: ${{ always() && (needs.full-checks.result != 'success' || (github.event_name != 'push' && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success'))) }}
-        run: |
-          echo "check-full did not pass: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}, full-checks ${{ needs.full-checks.result }}" >&2
-          exit 1
-
-  # Only a pull request is still open to the owner's judgement; on main the change is merged.
-  bar-review:
-    if: ${{ github.event_name == 'pull_request' }}
-    # Only this job may write, and only to the pull request's labels.
-    permissions:
-      contents: read
-      pull-requests: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The guard asks cargo for the dependencies; without the pinned toolchain it could not,
-      # and would report every manifest change as unreadable.
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-
-      # Never red: code violations already fail check-full, and this job only reports the bar.
-      # Only "clean" or a code-violations-only report (notice exit 10) removes the label. Any
-      # other exit, a crash of the guard or of the report check included, says so in the summary
-      # and keeps the label on, because a missed bar change is worse than a spurious notice.
-      - name: Report the bar change
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          guard=0
-          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || guard=$?
-          notice=0
-          node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md" || notice=$?
-          if [ "$guard" -eq 2 ]; then notice=3; fi
-          case "$notice" in
-            0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
-            10) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
-            *)
-              {
-                echo "## Bar change unknown"
-                echo
-                echo "The floor guard could not run (guard exit $guard, report check exit $notice), so the bar is treated as changed."
-              } >> "$GITHUB_STEP_SUMMARY"
-              ;;
-          esac
-          if [ "$notice" -eq 10 ]; then
-            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          else
-            # A fork's token is read-only, so labelling is best effort.
-            gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
-            gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          fi
-
-  # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
-  # what `make test` does, so test-macos is skipped for it (a skipped required job counts as
-  # passed). Every other event runs it. macOS runners are scarce and a queue wait of 15 minutes
-  # stops a job, so each run avoided is one fewer chance of that. If this job itself fails, the
-  # macOS job runs anyway: a failed gate must not read as "no change".
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      macos: ${{ steps.paths.outputs.macos }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Does the change reach the macOS tests
-        id: paths
-        run: |
-          macos=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
-            git diff --name-only --no-renames -z "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
-            status=0
-            node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
-            if [ "$status" -eq 10 ]; then macos=false; fi
-          fi
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
-
-  test-macos:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
-    runs-on: macos-latest
-    timeout-minutes: 20
-    # Optimised a little, which keeps debug assertions and overflow checks, because the drawing
-    # tests are many times slower without (docs/decisions/0107). Set for the whole job, not in
-    # the Makefile, so that rust-cache keys its cache on them. Without local ThinLTO the build is
-    # about a fifth shorter and the tests about 4% slower (docs/decisions/0116).
+  # The same shard of the same mutants on each architecture, with today's env.
+  mutation:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        shard: [0, 1, 2, 3, 4]
     env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_DEV_LTO: "off"
+      # Today's 6 GiB cap on every test binary. The variable is keyed by target triple, so both
+      # are set and each arm reads its own; "Prove the cap" fails if neither applies.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+
+      - name: Runner processor
+        run: lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|NUMA node\(s\)|L3 cache):'
+
+      - name: Link with rust-lld on arm64
+        if: ${{ runner.arch == 'ARM64' }}
+        shell: bash
+        run: |
+          dir="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld"
+          test -x "$dir/ld.lld"
+          printf '#!/bin/sh\nexec cc -B%s -fuse-ld=lld "$@"\n' "$dir" > "$RUNNER_TEMP/lld-cc"
+          chmod +x "$RUNNER_TEMP/lld-cc"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=$RUNNER_TEMP/lld-cc" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: "false"
+
+      - name: Prove the cap and the linker
+        shell: bash
+        run: |
+          probe="$RUNNER_TEMP/probe"
+          cargo new --quiet --vcs none "$probe"
+          printf 'fn main() {\n    print!("{}", std::fs::read_to_string("/proc/self/limits").unwrap());\n}\n' > "$probe/src/main.rs"
+          cargo run --quiet --manifest-path "$probe/Cargo.toml" --target-dir "$probe/target" > "$probe/limits.txt"
+          grep 'Max address space' "$probe/limits.txt"
+          grep -qE 'Max address space +6442450944 ' "$probe/limits.txt"
+          readelf -p .comment "$probe/target/debug/probe" | tee "$probe/comment.txt"
+          grep -q LLD "$probe/comment.txt"
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@0.9.152
 
-      # The build has taken from 49 to 217 s on one image; the processor is what is left to compare.
-      - name: Runner processor
-        run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        if: ${{ runner.arch == 'X64' }}
+        with:
+          tool: cargo-mutants@27.1.0
 
-      - name: make test
-        run: make test
+      # cargo-mutants 27.1.0 publishes no aarch64 Linux binary, and install-action's fallback
+      # would take one from a third party. Built from crates.io instead, outside the timed step.
+      - name: Build cargo-mutants on arm64
+        if: ${{ runner.arch == 'ARM64' }}
+        run: cargo install cargo-mutants --version 27.1.0 --locked
+
+      - name: make mutants, one shard
+        shell: bash
+        env:
+          MUTATION_SHARD: ${{ matrix.shard }}/5
+        run: |
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          status=0
+          start=$(date +%s)
+          make mutants BASE="$MUTATION_BASE" || status=$?
+          seconds=$(( $(date +%s) - start ))
+          for f in target/mutants.out/outcomes.json target/mutants.out/missed.txt target/mutants.out/timeout.txt; do
+            if [ -f "$f" ]; then cp "$f" "$out/"; fi
+          done
+          jq -n --arg arch "$RUNNER_ARCH" --arg cpu "$(lscpu | sed -n 's/^Model name: *//p' | head -1)" \
+            --argjson index ${{ matrix.shard }} --argjson seconds "$seconds" --argjson status "$status" \
+            '{kind: "mutation", arch: $arch, cpu: $cpu, index: $index, seconds: $seconds, status: $status}' > "$out/meta.json"
+          exit "$status"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: mutants-${{ runner.arch }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 14
+
+  compare:
+    needs: [coverage, mutation]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/results
+
+      # Red when data is missing, a line differs, or a verdict differs beyond TIMEOUT and CAUGHT.
+      - name: Compare the two architectures
+        shell: bash
+        run: node scripts/exp-compare.mjs "$RUNNER_TEMP/results" --mutants 100 | tee -a "$GITHUB_STEP_SUMMARY"
