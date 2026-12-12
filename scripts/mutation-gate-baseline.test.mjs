@@ -168,14 +168,19 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
   const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
   const parts = read('.github/workflows/ci.yml').split(/^ {2}([a-z-]+):\n/m);
   const job = (name) => parts[parts.indexOf(name) + 1];
-  // Cargo reads the runner variable of its own target triple only, so the cap holds only where
-  // the runner's architecture is the one the variable names.
-  const cap = 'CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --';
+  // Pull requests run on arm64 and the other events on x64, so that both builds are tested. Cargo
+  // reads the runner variable of its own target triple only, so each job sets the cap for both.
+  const runsOn = "    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}\n";
+  const lld = "        if: ${{ runner.arch == 'ARM64' }}\n        run: scripts/ci-lld.sh\n";
+  const caps = ['X86_64', 'AARCH64'].map((arch) => `          CARGO_TARGET_${arch}_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --\n`);
   for (const name of ['mutants', 'mutants-baseline', 'full-checks']) {
-    assert.match(job(name), /^ {4}runs-on: ubuntu-24\.04-arm$/m, name);
-    assert.ok(job(name).includes(cap), name);
-    assert.match(job(name), /^ {8}run: scripts\/ci-lld\.sh$/m, name);
+    for (const wiring of [runsOn, lld, ...caps]) assert.ok(job(name).includes(wiring), `${name} lacks ${wiring}`);
   }
+  // Each architecture's archive goes with its own checksum.
+  assert.match(job('full-checks'), /X64\) arch=x64 sum="\$GITLEAKS_SHA256_X64"/);
+  assert.match(job('full-checks'), /ARM64\) arch=arm64 sum="\$GITLEAKS_SHA256_ARM64"/);
+  assert.match(job('full-checks'), /GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb\n/);
+  assert.match(job('full-checks'), /GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080\n/);
   assert.match(job('mutants'), /^ {10}MUTATION_BASELINE: skip$/m);
   assert.match(job('mutants-baseline'), /run: make mutants-baseline BASE=/);
   assert.match(job('mutants-baseline'), /^ {4}if: \$\{\{ github\.event_name != 'push' \}\}$/m);
