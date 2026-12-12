@@ -323,8 +323,12 @@ if (testTool === 'cargo') console.log('mutation-gate: a doc comment may hold a d
 // then the rest. A caught mutant stops at its first failing test, and in name order the tests of a
 // late module such as `world` ran only after nearly all the others. The order is all that changes: a
 // mutant that survives still runs every test (docs/decisions/0113).
+// The config also ends a test still running after 4 periods of 30 s, and nextest counts that as a
+// failure: a mutant that makes one test loop or wait forever is caught in two minutes instead of
+// holding its shard until the whole run times out. The limit is about ten times the longest test.
 // A tool config file ranks below a .config/nextest.toml in the tree, so it overrides nothing there.
-const testsFirst = () => {
+const PER_TEST_LIMIT = '[profile.default]\nslow-timeout = { period = "30s", terminate-after = 4 }\n';
+const toolConfig = () => {
   const changed = [...diff.matchAll(/^\+\+\+ b\/(?:\S*?\/)?src\/(\S+)\.rs$/gm)]
     .map((m) => m[1].replace(/\/mod$/, '').split('/'))
     .filter((parts) => !['lib', 'main'].includes(parts[0]) && parts.every((p) => /^\w+$/.test(p)));
@@ -338,20 +342,20 @@ const testsFirst = () => {
       ? ''
       : `[[profile.default.overrides]]\nfilter = 'test(/^(${[...new Set(names)].sort().join('|')})${end}/)'\npriority = ${priority}\n`;
   const config =
+    PER_TEST_LIMIT +
     tier(moved.map((n) => `gallery::pins::${n}`), '$', 100) +
     tier(changed.map((p) => p.join('::')), '::', 90) +
     tier(changed.map((p) => p[0]), '::', 50);
-  if (config === '') return [];
   const file = resolve('target/mutants-nextest.toml');
   writeFileSync(file, config);
   return [`--cargo-test-arg=--tool-config-file=ccworld-gate:${file}`];
 };
-const order = testTool === 'nextest' ? testsFirst() : [];
+const nextestFlags = testTool === 'nextest' ? toolConfig() : [];
 const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...order, '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...nextestFlags, '--', '--locked'],
   { stdio: 'inherit', env: cargoEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);

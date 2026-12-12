@@ -518,6 +518,8 @@ test('no CARGO_PROFILE variable reaches cargo-mutants to change what the ci prof
   assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_')), []);
 });
 
+const PER_TEST_LIMIT = '[profile.default]\nslow-timeout = { period = "30s", terminate-after = 4 }\n';
+
 // Runs the gate on `files` with a stand-in cargo; returns its arguments and the ordering it wrote.
 const orderOf = (files) => {
   const dir = repo();
@@ -545,22 +547,25 @@ test('nextest runs the tests of the changed modules first, then those of their t
   });
   assert.equal(
     config,
-    "[[profile.default.overrides]]\nfilter = 'test(/^(gallery::pins::drifting_snow)$/)'\npriority = 100\n" +
+    PER_TEST_LIMIT +
+      "[[profile.default.overrides]]\nfilter = 'test(/^(gallery::pins::drifting_snow)$/)'\npriority = 100\n" +
       "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world|world::snow::wind)::/)'\npriority = 90\n" +
       "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world)::/)'\npriority = 50\n",
   );
   assert.match(args, /--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
 });
 
-test('a change outside any module, or tests under cargo test, leaves the order alone', () => {
-  for (const files of [
-    { 'crates/a/src/lib.rs': 'fn f() {}\n', 'crates/a/tests/it.rs': 'fn f() {}\n' },
-    { 'crates/a/src/world.rs': '/// ```\n/// 1;\n/// ```\nfn f() {}\n' },
-  ]) {
-    const { args, config } = orderOf(files);
-    assert.equal(config, null);
-    assert.doesNotMatch(args, /tool-config-file/);
-  }
+test('a change outside any module keeps the order and still limits each test', () => {
+  const { args, config } = orderOf({ 'crates/a/src/lib.rs': 'fn f() {}\n', 'crates/a/tests/it.rs': 'fn f() {}\n' });
+  assert.equal(config, PER_TEST_LIMIT);
+  assert.match(args, /--test-tool nextest .*--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
+});
+
+test('tests under cargo test get no nextest config', () => {
+  const { args, config } = orderOf({ 'crates/a/src/world.rs': '/// ```\n/// 1;\n/// ```\nfn f() {}\n' });
+  assert.equal(config, null);
+  assert.match(args, /--test-tool cargo /);
+  assert.doesNotMatch(args, /tool-config-file/);
 });
 
 // With MUTATION_BASELINE=skip no unmutated run has shown that the tree builds, so a tree that
