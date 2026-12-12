@@ -414,6 +414,8 @@ mod tests;
 #[cfg(test)]
 mod tests_cold;
 #[cfg(test)]
+mod tests_dst;
+#[cfg(test)]
 mod tests_keeper;
 #[cfg(test)]
 mod tests_rate;
