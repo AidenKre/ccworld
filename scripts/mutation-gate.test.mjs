@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -561,4 +561,102 @@ test('a change outside any module, or tests under cargo test, leaves the order a
     assert.equal(config, null);
     assert.doesNotMatch(args, /tool-config-file/);
   }
+});
+
+// With MUTATION_BASELINE=skip no unmutated run has shown that the tree builds, so a tree that
+// does not compile (every mutant unviable) must not read as a change with nothing to judge.
+const BROKEN_TREE = /3 mutants were listed, but none could be judged: all 3 are unviable.*baseline was skipped.*does not compile/s;
+
+test('summed shards with every listed mutant unviable fail when the baseline was skipped', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [{ unviable: 2 }, { unviable: 1 }, {}, {}]);
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards, MUTATION_BASELINE: 'skip' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, BROKEN_TREE);
+  assert.doesNotMatch(r.stdout, /no viable mutants/);
+});
+
+test('summed shards with no mutant listed pass when the baseline was skipped', () => {
+  const dir = repo();
+  const r = run(dir, { MUTATION_SHARDS_FROM: fourShards(dir, [{}, {}, {}, {}]), MUTATION_BASELINE: 'skip' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /no viable mutants/);
+});
+
+test('summed shards with some caught mutants pass when the baseline was skipped, unviable ones left out', () => {
+  const dir = repo();
+  const shards = fourShards(dir, [{ unviable: 5 }, { caught: 4, unviable: 1 }, { caught: 1 }, {}]);
+  const r = run(dir, { MUTATION_SHARDS_FROM: shards, MUTATION_BASELINE: 'skip' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^mutation-gate: 5 of 5 mutants caught \(100\.0%\), minimum 80%$/m);
+});
+
+test('summed shards with every mutant unviable still pass as before when the baseline ran', () => {
+  for (const env of [{}, { MUTATION_BASELINE: 'run' }]) {
+    const dir = repo();
+    const r = run(dir, { MUTATION_SHARDS_FROM: fourShards(dir, [{ unviable: 2 }, { unviable: 1 }, {}, {}]), ...env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /no viable mutants/);
+  }
+});
+
+test('a baseline mode other than run or skip cannot run', () => {
+  const dir = repo();
+  const r = run(dir, { MUTATION_SHARDS_FROM: fourShards(dir, [{}, {}, {}, {}]), MUTATION_BASELINE: 'maybe' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /MUTATION_BASELINE must be run or skip/);
+});
+
+test('a shard whose mutants are all unviable still records and passes when the baseline was skipped', () => {
+  const bin = fakeCargo({ 1: { outcomes: { caught: 0, missed: 0, timeout: 0, unviable: 3 } } });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  const env = { PATH: `${bin}:${process.env.PATH}`, MUTATION_SHARD: '1/4' };
+
+  for (const baseline of [{ MUTATION_BASELINE: 'skip' }, {}]) {
+    rmSync(join(dir, 'target/mutants-shards'), { recursive: true, force: true });
+    const r = run(dir, { ...env, ...baseline });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /shard 1\/4 recorded 0 caught, 0 missed, 0 timeout, 3 unviable/);
+    assert.doesNotMatch(r.stderr, /none could be judged/);
+    const record = JSON.parse(readFileSync(join(dir, 'target/mutants-shards/shard-1.json'), 'utf8'));
+    assert.equal(record.unviable, 3);
+  }
+});
+
+test('a shard with no mutant, or with caught ones, passes when the baseline was skipped', () => {
+  const none = { caught: 0, missed: 0, timeout: 0, unviable: 0 };
+  const bin = fakeCargo({ 0: { outcomes: none }, 1: { outcomes: { ...none, caught: 2, unviable: 3 } } });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  for (const k of [0, 1]) {
+    const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, MUTATION_SHARD: `${k}/4`, MUTATION_BASELINE: 'skip' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`shard ${k}/4 recorded`));
+  }
+  assert.equal(JSON.parse(readFileSync(join(dir, 'target/mutants-shards/shard-1.json'), 'utf8')).unviable, 3);
+});
+
+test('an unsharded run whose mutants are all unviable fails when the baseline was skipped', () => {
+  const bin = fakeCargo({ all: { outcomes: { caught: 0, missed: 0, timeout: 0, unviable: 3 } } });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  const env = { PATH: `${bin}:${process.env.PATH}` };
+  const skipped = run(dir, { ...env, MUTATION_BASELINE: 'skip' });
+  assert.equal(skipped.status, 1, skipped.stdout);
+  assert.match(skipped.stderr, BROKEN_TREE);
+  const ran = run(dir, env);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.match(ran.stdout, /no viable mutants/);
+});
+
+test('an unsharded report without an unviable count cannot be judged when the baseline was skipped', () => {
+  const bin = fakeCargo({ all: { outcomes: { caught: 4, missed: 0, timeout: 0 } } });
+  const dir = repo();
+  writeFileSync(join(dir, 'new.rs'), 'fn f() -> bool { true }\n');
+  const env = { PATH: `${bin}:${process.env.PATH}` };
+  const skipped = run(dir, { ...env, MUTATION_BASELINE: 'skip' });
+  assert.equal(skipped.status, 2);
+  assert.match(skipped.stderr, /unexpected report format/);
+  assert.equal(run(dir, env).status, 0);
 });

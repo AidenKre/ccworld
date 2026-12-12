@@ -12,11 +12,17 @@
 // target/mutants-shards/shard-k.json; with MUTATION_SHARDS_FROM=<dir> it runs nothing and
 // judges the sum of every shard's record. With none of these it runs and judges the whole change.
 //
+// MUTATION_BASELINE=skip tells the gate that cargo-mutants ran without its unmutated baseline. Then
+// nothing has shown that the tree builds, and a tree that does not compile makes every mutant
+// unviable, so the summed shards, or an unsharded run, whose listed mutants are all unviable fail
+// instead of passing as empty. A shard still records and passes: a few mutants that are all
+// unviable can happen in one small shard, and check-full sums every shard.
+//
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
 // Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
 //        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, or a plan printed
-//        1 the score is below the minimum
+//        1 the score is below the minimum, or the baseline was skipped and every mutant of the whole change was unviable
 //        2 the check could not run, or a shard's record is missing or does not match
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -187,8 +193,21 @@ if (plan) {
 // A mutant that makes the tests hang was noticed, so it counts as caught. A mutant that does
 // not compile says nothing about the tests and is left out.
 // Summed shards have no missed.txt here, so their missed lines are printed with the verdict.
-const judge = ({ caught, missed, timeout }, missedLines = null) => {
+const baselineMode = process.env.MUTATION_BASELINE ?? 'run';
+if (!['run', 'skip'].includes(baselineMode)) bail('MUTATION_BASELINE must be run or skip');
+const baselineSkipped = baselineMode === 'skip';
+// Only a skipped baseline makes this a failure, and only where the whole change is judged. With
+// a baseline, a broken tree has already failed it, so mutants that are all unviable are just mutants that cannot compile.
+const brokenTree = ({ caught, missed, timeout, unviable }) => baselineSkipped && unviable > 0 && caught + missed + timeout === 0;
+const brokenTreeMessage = ({ unviable }) =>
+  `mutation-gate: ${unviable} mutant${unviable === 1 ? ' was' : 's were'} listed, but none could be judged: all ${unviable} ${unviable === 1 ? 'is' : 'are'} unviable. ` +
+  'The baseline was skipped, so a tree that does not compile cannot be told from mutants that do not compile. Build and test the tree, then run again with the baseline.';
+const judge = ({ caught, missed, timeout, unviable = 0 }, missedLines = null) => {
   const judged = caught + missed + timeout;
+  if (brokenTree({ caught, missed, timeout, unviable })) {
+    console.error(brokenTreeMessage({ unviable }));
+    process.exit(1);
+  }
   if (judged === 0) {
     console.log('mutation-gate: no viable mutants in the change');
     process.exit(0);
@@ -353,9 +372,11 @@ try {
 }
 const { caught, missed, timeout, unviable } = report;
 if (![caught, missed, timeout].every(Number.isInteger)) bail('unexpected report format in ' + outcomes);
-if (shardMatch) {
+if (shardMatch || baselineSkipped) {
   if (!Number.isInteger(unviable)) bail('unexpected report format in ' + outcomes);
+}
+if (shardMatch) {
   const missedTxt = 'target/mutants.out/missed.txt';
   record({ caught, missed, timeout, unviable }, existsSync(missedTxt) ? readFileSync(missedTxt, 'utf8').split('\n').filter(Boolean) : []);
 }
-judge({ caught, missed, timeout });
+judge({ caught, missed, timeout, unviable });
