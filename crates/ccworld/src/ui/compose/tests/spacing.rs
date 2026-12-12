@@ -212,13 +212,11 @@ fn every_blocked_label_still_says_what_it_waits_for_with_eight_at_the_piers() {
         assert_eq!(name, "pier");
         let laid = laid_out(&v, k);
         // "project-N question 30s" is 22 cells or more, over the cap of 18 and the 9 of a row
-        // of slots: the name keeps the first line and the reason the second. The four at the
-        // wooden docks have room for all of it; the four waiting in the anchorage keep the
-        // word, and lose the age.
+        // of slots: the name keeps the first line and the reason, whole, the second.
         let asks = laid.seconds.iter().filter(|s| *s == "question 30s").count();
-        assert_eq!(asks, 4, "k={k}: {:?}", laid.seconds);
-        let cut = laid.seconds.iter().filter(|s| *s == "question…").count();
-        assert_eq!(cut, 4, "k={k}: {:?}", laid.seconds);
+        assert_eq!(asks, 8, "k={k}: {:?}", laid.seconds);
+        let cut = laid.seconds.iter().filter(|s| s.ends_with('…')).count();
+        assert_eq!(cut, 0, "k={k}: {:?}", laid.seconds);
         let names = laid.spans.iter().filter(|s| s.2 <= 10).count();
         assert_eq!(names, 8, "k={k}: {:?}", laid.spans);
     }

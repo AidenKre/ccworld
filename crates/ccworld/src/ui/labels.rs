@@ -217,8 +217,11 @@ struct Hung {
 /// figure that grows or a second line that appears moves nothing.
 fn hang(grid: &TextGrid, anchor: &LabelAnchor, segs: &[Seg], cell: (i32, i32)) -> Hung {
     let room = width_cells(anchor.room, cell.0);
-    let lines = wrap(segs, room);
-    let max_col = (i32::from(grid.cols()) - i32::try_from(room).unwrap_or(i32::MAX) - 1).max(0);
+    // The second line, which holds the state, may be wider than the name's slot: the label to
+    // its right is drawn later and cuts only what lies past the slot.
+    let reach = room.max(usize::from(FREE_CELLS));
+    let lines = wrap(segs, room, reach);
+    let max_col = (i32::from(grid.cols()) - i32::try_from(reach).unwrap_or(i32::MAX) - 1).max(0);
     let col = anchor.left.div_euclid(cell.0).clamp(0, max_col);
     let last = (i32::from(grid.rows()) - BOTTOM_ROWS - 1).max(FIRST_ROW);
     let row = anchor
@@ -237,7 +240,7 @@ fn hang(grid: &TextGrid, anchor: &LabelAnchor, segs: &[Seg], cell: (i32, i32)) -
 /// each label's first line starts, in input order. A label that does not fit on a line in the
 /// width of its slot goes on a second line below the first, and a line that still does not fit
 /// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. Labels may lie over each other:
-/// the later one is drawn over the earlier, and the `top` label is drawn last. A cell the grid
+/// they are drawn from left to right, each over the one before, and the `top` label is drawn last. A cell the grid
 /// holds as [`RESERVED`] is never written.
 ///
 /// An anchor past the last label gets no label.
@@ -254,7 +257,10 @@ pub fn place_labels(
         .map(|i| hang(grid, &anchors[i], &labels[i], cell))
         .collect();
     let top = top.filter(|&t| t < n);
-    for i in (0..n).filter(|&i| Some(i) != top).chain(top) {
+    // Left to right, so a label's right neighbour covers its far end and never its start.
+    let mut order: Vec<usize> = (0..n).filter(|&i| Some(i) != top).collect();
+    order.sort_by_key(|&i| hung[i].col);
+    for i in order.into_iter().chain(top) {
         let h = &hung[i];
         for (row, line) in (h.row..).zip(&h.lines) {
             grid.put(h.col, row, line);
