@@ -9,10 +9,6 @@ const NOW_S: u64 = DAY0 + 10 * 3600;
 const NOW_MS: u64 = NOW_S * 1000;
 const AT_1305: u64 = DAY0 + 13 * 3600 + 300;
 
-fn utc(_: u64) -> i32 {
-    0
-}
-
 fn session(activity: Activity) -> Session {
     Session {
         id: "s1".into(),
@@ -35,7 +31,7 @@ fn session(activity: Activity) -> Session {
 }
 
 fn label(s: &Session) -> Vec<Seg> {
-    ship_label(s, NOW_MS, &utc)
+    ship_label(s, NOW_MS, LocalTime::utc())
 }
 
 fn blocked(reason: BlockReason, secs: u64) -> Activity {
@@ -85,7 +81,7 @@ fn blocked_labels_name_reason_and_wait() {
         ..view()
     };
     let want = ("api needs you".to_string(), "waiting for you".to_string());
-    assert_eq!(notice_text(&n, &v, NOW_S, &utc), want);
+    assert_eq!(notice_text(&n, &v, NOW_S, LocalTime::utc()), want);
 }
 
 #[test]
@@ -124,14 +120,20 @@ fn name_is_cleaned() {
 #[test]
 fn reset_text_uses_offset_at_the_reset_instant() {
     let offset = |t: u64| if t == AT_1305 { 3600 } else { 0 };
-    assert_eq!(reset_text(AT_1305, DAY0 + 3600, &offset), "resets 14:05");
+    assert_eq!(
+        reset_text(AT_1305, DAY0 + 3600, LocalTime::new(&offset, 0)),
+        "resets 14:05"
+    );
     let next = AT_1305 + 86_400;
-    assert_eq!(reset_text(next, AT_1305, &utc), "resets Thu 13:05");
+    assert_eq!(
+        reset_text(next, AT_1305, LocalTime::utc()),
+        "resets Thu 13:05"
+    );
     // The offset in force now would put 23:30 UTC on the next local day; the reset's own does not.
     let late = DAY0 + 23 * 3600 + 1800;
     let by_instant = |t: u64| if t == late { 0 } else { 7200 };
     assert_eq!(
-        reset_text(late, DAY0 + 20 * 3600, &by_instant),
+        reset_text(late, DAY0 + 20 * 3600, LocalTime::new(&by_instant, 7200)),
         "resets 23:30"
     );
 }
@@ -164,7 +166,7 @@ fn top_bar_both_windows_and_counts() {
     let mut busy = session(Activity::Working);
     busy.tokens_per_min = 7;
     v.ships = vec![busy, session(Activity::Done { since_ms: 0 })];
-    let bar = top_bar(&v, NOW_MS, &utc);
+    let bar = top_bar(&v, NOW_MS, LocalTime::utc());
     let joined = texts(&bar).concat();
     assert!(joined.starts_with("5h 61% · resets 11:00"));
     assert!(joined.contains("7d 10% · resets 11:00"));
@@ -177,14 +179,14 @@ fn top_bar_both_windows_and_counts() {
 fn top_bar_missing_usage() {
     let mut v = view();
     assert_eq!(
-        top_bar(&v, NOW_MS, &utc)[0],
+        top_bar(&v, NOW_MS, LocalTime::utc())[0],
         ("usage unknown".to_string(), Tone::Quiet)
     );
     v.usage = Some(Usage {
         five_hour: None,
         seven_day: Some(win(5)),
     });
-    let t = texts(&top_bar(&v, NOW_MS, &utc)).concat();
+    let t = texts(&top_bar(&v, NOW_MS, LocalTime::utc())).concat();
     assert!(t.starts_with("7d 5%") && !t.contains("5h") && !t.contains("unknown"));
 }
 
@@ -195,7 +197,7 @@ fn top_bar_usage_tone_flips_at_ninety() {
         five_hour: Some(win(89)),
         seven_day: Some(win(90)),
     });
-    let bar = top_bar(&v, NOW_MS, &utc);
+    let bar = top_bar(&v, NOW_MS, LocalTime::utc());
     assert_eq!(bar[0], ("5h 89%".to_string(), Tone::Text));
     assert!(bar.contains(&("7d 90%".to_string(), Tone::Alert)));
 }
@@ -208,7 +210,7 @@ fn top_bar_plan_limit_and_hidden_count() {
         resets_at_s: AT_1305,
     });
     v.hidden = (0..3).map(|i| format!("h{i}")).collect();
-    let bar = top_bar(&v, NOW_MS, &utc);
+    let bar = top_bar(&v, NOW_MS, LocalTime::utc());
     assert_eq!(
         bar[0],
         ("plan limit · resets 13:05".to_string(), Tone::Danger)
@@ -216,7 +218,7 @@ fn top_bar_plan_limit_and_hidden_count() {
     assert!(!texts(&bar).contains(&"usage unknown"));
     assert_eq!(bar.last().unwrap(), &("+3 hidden".to_string(), Tone::Quiet));
     v.hidden.clear();
-    let t = texts(&top_bar(&v, NOW_MS, &utc)).concat();
+    let t = texts(&top_bar(&v, NOW_MS, LocalTime::utc())).concat();
     assert!(!t.contains("hidden") && !t.contains('+'));
 }
 
@@ -228,13 +230,13 @@ fn top_bar_limited_ship_does_not_need_you() {
         resets_at_s: NOW_S,
         since_ms: 0,
     })];
-    let bar = top_bar(&v, NOW_MS, &utc);
+    let bar = top_bar(&v, NOW_MS, LocalTime::utc());
     assert!(bar.contains(&("0 need you".to_string(), Tone::Text)));
     assert!(bar.contains(&("1 session".to_string(), Tone::Text)));
 }
 
 fn line1(s: &Session) -> Vec<Seg> {
-    detail_lines(s, &view(), NOW_MS, &utc).0
+    detail_lines(s, &view(), NOW_MS, LocalTime::utc()).0
 }
 
 #[test]
@@ -308,7 +310,7 @@ fn line_one_other_states() {
 }
 
 fn line2(s: &Session, v: &FleetView) -> String {
-    texts(&detail_lines(s, v, NOW_MS, &utc).1).concat()
+    texts(&detail_lines(s, v, NOW_MS, LocalTime::utc()).1).concat()
 }
 
 #[test]
@@ -331,7 +333,7 @@ fn line_two_joins_known_parts() {
     );
     s.subagents = 1;
     assert!(line2(&s, &view()).contains("1 subagent ·"));
-    let (_, two) = detail_lines(&s, &view(), NOW_MS, &utc);
+    let (_, two) = detail_lines(&s, &view(), NOW_MS, LocalTime::utc());
     assert_eq!(two[1], (" · ".to_string(), Tone::Dim));
 }
 
@@ -384,7 +386,7 @@ fn notice(kind: NoticeKind, sid: Option<&str>) -> Notice {
 }
 
 fn text_of(n: &Notice, v: &FleetView) -> (String, String) {
-    notice_text(n, v, NOW_S, &utc)
+    notice_text(n, v, NOW_S, LocalTime::utc())
 }
 
 #[test]

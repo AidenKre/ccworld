@@ -2,6 +2,7 @@
 
 use super::fleet::{START, file, fleet, quota, snap};
 use super::*;
+use ccworld::ui::text::LocalTime;
 
 /// R36: the reset is named by day when it falls on another local day, judged in the local
 /// offset: 02:00 UTC Thursday is still Wednesday evening at UTC-5, and a 06:00 UTC reset then
@@ -16,14 +17,14 @@ fn a_reset_past_local_midnight_names_its_day_in_a_negative_offset() {
         five_hour: Some(win(61, reset)),
         seven_day: None,
     });
-    let bar = text(&top_bar(&v, now_ms, &minus5));
+    let bar = text(&top_bar(&v, now_ms, LocalTime::new(&minus5, -5 * 3600)));
     assert!(bar.starts_with("5h 61% · resets Thu 01:00"), "{bar}");
     let same_evening = DAY0 + 86_400 + 4 * 3600;
     v.usage = Some(Usage {
         five_hour: Some(win(61, same_evening)),
         seven_day: None,
     });
-    let bar = text(&top_bar(&v, now_ms, &minus5));
+    let bar = text(&top_bar(&v, now_ms, LocalTime::new(&minus5, -5 * 3600)));
     assert!(bar.starts_with("5h 61% · resets 23:00"), "{bar}");
 }
 
@@ -35,7 +36,7 @@ fn a_reset_before_the_epoch_in_local_time_does_not_break() {
         five_hour: Some(win(0, 0)),
         seven_day: Some(win(100, u64::MAX)),
     });
-    let bar = text(&top_bar(&v, NOW_MS, &|_| -3600));
+    let bar = text(&top_bar(&v, NOW_MS, LocalTime::new(&|_| -3600, -3600)));
     assert!(
         bar.starts_with("5h 0% · resets Wed 23:00 · 7d 100% · resets "),
         "{bar}"
@@ -77,7 +78,7 @@ fn the_top_bar_counts_only_the_attention_queue() {
         five_hour: Some(win(100, AT_1305)),
         seven_day: Some(win(23, DAY0 + 2 * 86_400 + 9 * 3600)),
     });
-    let bar = top_bar(&v, NOW_MS, &utc);
+    let bar = top_bar(&v, NOW_MS, LocalTime::utc());
     assert_eq!(
         bar[0],
         ("plan limit · resets 13:05".to_string(), Tone::Danger)
@@ -132,10 +133,10 @@ fn the_plan_limit_ends_exactly_at_its_reset() {
     let before = reset_s * 1000 - 1;
     f.update(&snap(before, &files, vec![]));
     let v = f.view(before);
-    assert!(text(&top_bar(&v, before, &utc)).starts_with("plan limit · resets "));
+    assert!(text(&top_bar(&v, before, LocalTime::utc())).starts_with("plan limit · resets "));
     let at = reset_s * 1000;
     f.update(&snap(at, &files, vec![]));
     let v = f.view(at);
     assert_eq!(v.plan_limit, None);
-    assert!(!text(&top_bar(&v, at, &utc)).contains("plan limit"));
+    assert!(!text(&top_bar(&v, at, LocalTime::utc())).contains("plan limit"));
 }

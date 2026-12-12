@@ -247,7 +247,7 @@ fn the_largest_timestamp_does_not_overflow_in_any_zone() {
     for offset in [i32::MIN, -43_200, 0, 3600, 50_400, i32::MAX] {
         assert_eq!(hhmm(u64::MAX, offset).len(), 5);
         assert_eq!(weekday(u64::MAX, offset).len(), 3);
-        assert!(same_local_day(u64::MAX, u64::MAX - 1, offset));
+        assert!(same_local_day((u64::MAX, offset), (u64::MAX - 1, offset)));
     }
 }
 
@@ -278,10 +278,13 @@ fn weekday_cycles_and_follows_offset() {
 
 #[test]
 fn same_local_day_at_midnight() {
-    assert!(same_local_day(0, 86_399, 0));
-    assert!(!same_local_day(86_399, 86_400, 0));
-    assert!(same_local_day(86_399, 86_400, -1));
-    assert!(same_local_day(86_398, 86_399, -1));
+    assert!(same_local_day((0, 0), (86_399, 0)));
+    assert!(!same_local_day((86_399, 0), (86_400, 0)));
+    assert!(same_local_day((86_399, -1), (86_400, -1)));
+    assert!(same_local_day((86_398, -1), (86_399, -1)));
+    // Each instant counts in the offset of its own.
+    assert!(!same_local_day((82_800, 0), (86_400, 3600)));
+    assert!(same_local_day((82_800, 3600), (86_400, 0)));
 }
 
 #[test]

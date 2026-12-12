@@ -3,6 +3,7 @@
 //!
 //! Must not know: the real picture behind the text, where sessions come from.
 
+use crate::ui::text::LocalTime;
 use std::path::PathBuf;
 
 use ccworld_term::{Cell, Frame, Style};
@@ -175,7 +176,7 @@ fn picture(
         rename: editor.as_ref(),
         notices,
         now_ms: NOW_MS,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
     };
     draw_hud(&mut grid, &hud);
     raster(&to_frame(&grid), CELL.0, CELL.1)

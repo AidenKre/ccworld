@@ -7,10 +7,6 @@ use crate::model::types::CacheClock;
 const NOW_MS: u64 = 1_700_000_000_000;
 const MIN: u64 = 60_000;
 
-fn utc(_: u64) -> i32 {
-    0
-}
-
 /// A session named `api` in `activity` whose hour-long cache of 158k tokens expires
 /// `expires_in` from `NOW_MS`; negative is ago.
 fn chilled(activity: Activity, expires_in: i64) -> Session {
@@ -51,7 +47,7 @@ fn done() -> Activity {
 
 #[test]
 fn the_label_counts_down_to_cold_and_then_says_what_it_will_cost() {
-    let label = |e| ship_label(&chilled(done(), e), NOW_MS, &utc);
+    let label = |e| ship_label(&chilled(done(), e), NOW_MS, LocalTime::utc());
     assert_eq!(words(&label(7 * 60_000 + 30_000)), "api cold in 8m");
     assert_eq!(label(7 * 60_000).last().map(|s| s.1), Some(Tone::Alert));
     assert_eq!(words(&label(0)), "api cold 158k");
@@ -63,7 +59,13 @@ fn the_label_counts_down_to_cold_and_then_says_what_it_will_cost() {
 
 #[test]
 fn permission_question_and_error_keep_their_words() {
-    let label = |a| words(&ship_label(&chilled(a, -MIN.cast_signed()), NOW_MS, &utc));
+    let label = |a| {
+        words(&ship_label(
+            &chilled(a, -MIN.cast_signed()),
+            NOW_MS,
+            LocalTime::utc(),
+        ))
+    };
     let permission = Activity::Blocked {
         reason: BlockReason::Permission {
             tool: "Bash".into(),
@@ -95,7 +97,7 @@ fn permission_question_and_error_keep_their_words() {
 #[test]
 fn the_panel_says_how_long_is_left_and_what_to_do() {
     let view = FleetView::default();
-    let line = |e| words(&detail_lines(&chilled(done(), e), &view, NOW_MS, &utc).0);
+    let line = |e| words(&detail_lines(&chilled(done(), e), &view, NOW_MS, LocalTime::utc()).0);
     assert_eq!(
         line(8 * 60_000),
         "finished 20m ago · Cold in 8m. Any message keeps it warm; /compact is cheap now."
@@ -112,10 +114,13 @@ fn the_keepers_label_takes_the_cold_words_too() {
     let mut keeper = chilled(Activity::Working, 3 * 60_000);
     keeper.name = "keeper".into();
     assert_eq!(
-        words(&keeper_label(&keeper, NOW_MS, &utc)),
+        words(&keeper_label(&keeper, NOW_MS, LocalTime::utc())),
         "keeper cold in 3m"
     );
     keeper.cache = None;
     keeper.tokens_per_min = 42;
-    assert_eq!(words(&keeper_label(&keeper, NOW_MS, &utc)), "keeper 42/min");
+    assert_eq!(
+        words(&keeper_label(&keeper, NOW_MS, LocalTime::utc())),
+        "keeper 42/min"
+    );
 }

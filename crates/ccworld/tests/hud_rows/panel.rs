@@ -4,6 +4,7 @@ use ccworld::events::EventLine;
 use ccworld::model::fleet::Fleet;
 use ccworld::model::types::Context;
 use ccworld::ui::hud::KEYS_HINT;
+use ccworld::ui::text::LocalTime;
 use ccworld::ui::text::detail_lines;
 
 use super::fleet::{START, ev, file, fleet, snap};
@@ -23,7 +24,7 @@ fn line_two_keeps_the_spec_order() {
     s.branch = Some("main".into());
     s.model = Some("claude-opus-5-5".into());
     s.usage_share_pct = Some(9);
-    let (_, two) = detail_lines(&s, &view_of(vec![]), NOW_MS, &utc);
+    let (_, two) = detail_lines(&s, &view_of(vec![]), NOW_MS, LocalTime::utc());
     assert_eq!(
         text(&two),
         "context 41% · 12/min · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
@@ -36,7 +37,7 @@ fn only_a_working_session_states_a_rate_of_zero() {
     let two = |activity: Activity, rate: u32| {
         let mut s = session("a", activity);
         s.tokens_per_min = rate;
-        text(&detail_lines(&s, &view_of(vec![]), NOW_MS, &utc).1)
+        text(&detail_lines(&s, &view_of(vec![]), NOW_MS, LocalTime::utc()).1)
     };
     assert_eq!(two(Activity::Working, 0), "0/min");
     assert_eq!(two(Activity::Working, 7), "7/min");
@@ -47,7 +48,7 @@ fn only_a_working_session_states_a_rate_of_zero() {
 /// R37: line one for each state, with the exact spec wording.
 #[test]
 fn line_one_reads_each_state_in_the_spec_words() {
-    let one = |s: &Session| text(&detail_lines(s, &view_of(vec![]), NOW_MS, &utc).0);
+    let one = |s: &Session| text(&detail_lines(s, &view_of(vec![]), NOW_MS, LocalTime::utc()).0);
     let mut p = session(
         "a",
         blocked(
@@ -130,12 +131,12 @@ fn the_hooks_hint_needs_hooks_installed_and_none_seen() {
     s.hooks_seen = false;
     let hint = "no hooks in this session: restart it to see when it is blocked";
     let mut v = view_of(vec![]);
-    assert!(text(&detail_lines(&s, &v, NOW_MS, &utc).1).ends_with(hint));
+    assert!(text(&detail_lines(&s, &v, NOW_MS, LocalTime::utc()).1).ends_with(hint));
     v.hooks_installed = false;
-    assert!(!text(&detail_lines(&s, &v, NOW_MS, &utc).1).contains("no hooks"));
+    assert!(!text(&detail_lines(&s, &v, NOW_MS, LocalTime::utc()).1).contains("no hooks"));
     v.hooks_installed = true;
     s.hooks_seen = true;
-    assert!(!text(&detail_lines(&s, &v, NOW_MS, &utc).1).contains("no hooks"));
+    assert!(!text(&detail_lines(&s, &v, NOW_MS, LocalTime::utc()).1).contains("no hooks"));
 }
 
 /// R37: hook events give the panel the spec's words: a permission request names the tool and
@@ -147,7 +148,7 @@ fn hook_events_give_the_panel_the_spec_words() {
     let files = [file("a", 1, true, 1)];
     let one = |f: &Fleet, now: u64| {
         let v = f.view(now);
-        text(&detail_lines(&v.ships[0], &v, now, &utc).0)
+        text(&detail_lines(&v.ships[0], &v, now, LocalTime::utc()).0)
     };
     let perm = EventLine {
         tool: Some("Bash".to_owned()),
@@ -214,7 +215,7 @@ fn the_hooks_hint_follows_this_sessions_own_events() {
     let two = |f: &Fleet, id: &str| {
         let v = f.view(START + 10);
         let s = v.ships.iter().find(|s| s.id == id).unwrap().clone();
-        text(&detail_lines(&s, &v, START + 10, &utc).1)
+        text(&detail_lines(&s, &v, START + 10, LocalTime::utc()).1)
     };
     assert!(two(&f, "a").contains(hint));
     assert!(!two(&f, "b").contains(hint));

@@ -22,7 +22,11 @@ fn berlin_fall(s: u64) -> i32 {
 #[test]
 fn a_reset_after_spring_forward_names_its_weekday() {
     assert_eq!(
-        reset_text(SPRING_RESET_S, SPRING_NOW_S, &berlin_spring),
+        reset_text(
+            SPRING_RESET_S,
+            SPRING_NOW_S,
+            LocalTime::new(&berlin_spring, berlin_spring(SPRING_NOW_S))
+        ),
         "resets Sun 03:30"
     );
 }
@@ -30,7 +34,11 @@ fn a_reset_after_spring_forward_names_its_weekday() {
 #[test]
 fn a_reset_after_fall_back_is_today_when_it_is() {
     assert_eq!(
-        reset_text(FALL_RESET_S, FALL_NOW_S, &berlin_fall),
+        reset_text(
+            FALL_RESET_S,
+            FALL_NOW_S,
+            LocalTime::new(&berlin_fall, berlin_fall(FALL_NOW_S))
+        ),
         "resets 05:00"
     );
 }

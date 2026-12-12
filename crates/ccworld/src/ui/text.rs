@@ -3,12 +3,15 @@
 //!
 //! Must not know: files, terminal bytes, colours, where anything is placed.
 
+mod local;
+
 use crate::clock::{hhmm, same_local_day, weekday};
 use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
 use crate::text::width;
 pub use crate::text::{ago, clean, truncate};
 use crate::ui::cold::{self, Cold};
+pub use local::{LocalTime, OffsetAt};
 
 /// How a piece of text is meant to look; the colours are chosen elsewhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +44,6 @@ impl Tone {
 pub type Seg = (String, Tone);
 /// Joins the parts of a line.
 pub const SEP: &str = " · ";
-/// Maps an epoch second to the UTC offset in force at that instant.
-pub type OffsetAt<'a> = &'a dyn Fn(u64) -> i32;
 
 /// Longest text of one segment or notification part, in cells.
 const MAX: usize = 120;
@@ -74,13 +75,13 @@ fn join(groups: Vec<Vec<Seg>>) -> Vec<Seg> {
     out
 }
 
-/// `resets 13:05`, or `resets Fri 13:05` when that is not today, both in the offset in force at
-/// the reset instant.
+/// `resets 13:05`, or `resets Fri 13:05` when that is not today. The time is in the offset in
+/// force at the reset, and "today" is judged with each instant in the offset of its own.
 #[must_use]
-pub fn reset_text(resets_at_s: u64, now_s: u64, offset_at: OffsetAt) -> String {
-    let off = offset_at(resets_at_s);
+pub fn reset_text(resets_at_s: u64, now_s: u64, local: LocalTime) -> String {
+    let off = (local.offset_at)(resets_at_s);
     let time = hhmm(resets_at_s, off);
-    if same_local_day(resets_at_s, now_s, off) {
+    if same_local_day((resets_at_s, off), (now_s, local.now_offset_s)) {
         format!("resets {time}")
     } else {
         format!("resets {} {time}", weekday(resets_at_s, off))
@@ -105,7 +106,7 @@ fn rate_text(n: u64) -> String {
 /// it has subagents, how many. The count comes last, after a `Dim` separator: that is the
 /// part [`place_labels`](crate::ui::labels::place_labels) leaves off first.
 #[must_use]
-pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let name_tone = match s.activity {
         Activity::Anchored { .. } | Activity::Limited { .. } => Tone::Quiet,
@@ -135,7 +136,7 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         Activity::Limited { resets_at_s, .. } => Some((
             format!(
                 " limit{SEP}{}",
-                reset_text(*resets_at_s, now_ms / 1000, offset_at)
+                reset_text(*resets_at_s, now_ms / 1000, local)
             ),
             Tone::Quiet,
         )),
@@ -153,8 +154,8 @@ pub fn ship_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
 /// The keeper's label while it runs: what [`ship_label`] says of its session, whose name is
 /// `keeper`, with `idle` added for an anchored one, so the label always says what it is doing.
 #[must_use]
-pub fn keeper_label(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
-    let mut out = ship_label(s, now_ms, offset_at);
+pub fn keeper_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+    let mut out = ship_label(s, now_ms, local);
     if matches!(s.activity, Activity::Anchored { .. }) && chill(s, now_ms).is_none() {
         out.insert(1, seg(" idle", Tone::Quiet));
     }
@@ -189,7 +190,7 @@ pub fn keeper_room(label: &[Seg]) -> usize {
 }
 
 /// `5h 61% · resets 13:05` as segments; the figure turns alert from 90%.
-fn window(label: &str, w: &UsageWindow, now_s: u64, offset_at: OffsetAt) -> Vec<Seg> {
+fn window(label: &str, w: &UsageWindow, now_s: u64, local: LocalTime) -> Vec<Seg> {
     let tone = if w.used_pct >= 90 {
         Tone::Alert
     } else {
@@ -198,19 +199,19 @@ fn window(label: &str, w: &UsageWindow, now_s: u64, offset_at: OffsetAt) -> Vec<
     vec![
         seg(format!("{label} {}%", w.used_pct), tone),
         seg(SEP, Tone::Dim),
-        seg(reset_text(w.resets_at_s, now_s, offset_at), Tone::Quiet),
+        seg(reset_text(w.resets_at_s, now_s, local), Tone::Quiet),
     ]
 }
 
 /// The line across the top: plan usage, then the fleet in numbers.
 #[must_use]
-pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+pub fn top_bar(view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let secs = now_ms / 1000;
     let mut groups: Vec<Vec<Seg>> = Vec::new();
     if let Some(limit) = &view.plan_limit {
         let text = format!(
             "plan limit{SEP}{}",
-            reset_text(limit.resets_at_s, secs, offset_at)
+            reset_text(limit.resets_at_s, secs, local)
         );
         groups.push(vec![seg(text, Tone::Danger)]);
     }
@@ -218,10 +219,10 @@ pub fn top_bar(view: &FleetView, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
     let five = usage.and_then(|u| u.five_hour.as_ref());
     let seven = usage.and_then(|u| u.seven_day.as_ref());
     if let Some(w) = five {
-        groups.push(window("5h", w, secs, offset_at));
+        groups.push(window("5h", w, secs, local));
     }
     if let Some(w) = seven {
-        groups.push(window("7d", w, secs, offset_at));
+        groups.push(window("7d", w, secs, local));
     }
     if five.is_none() && seven.is_none() && view.plan_limit.is_none() {
         groups.push(vec![seg("usage unknown", Tone::Quiet)]);
@@ -262,7 +263,7 @@ pub fn block_word(r: &BlockReason) -> &'static str {
 }
 
 /// Line one of the detail panel: what the session is doing or waiting for.
-fn line_one(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
+fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let doing = s.doing.as_deref().map(tidy);
     let (text, tone) = match &s.activity {
@@ -291,7 +292,7 @@ fn line_one(s: &Session, now_ms: u64, offset_at: OffsetAt) -> Vec<Seg> {
         Activity::Limited { resets_at_s, .. } => (
             format!(
                 "limit{SEP}{}",
-                reset_text(*resets_at_s, now_ms / 1000, offset_at)
+                reset_text(*resets_at_s, now_ms / 1000, local)
             ),
             Tone::Quiet,
         ),
@@ -369,20 +370,15 @@ pub fn detail_lines(
     s: &Session,
     view: &FleetView,
     now_ms: u64,
-    offset_at: OffsetAt,
+    local: LocalTime,
 ) -> (Vec<Seg>, Vec<Seg>) {
-    (line_one(s, now_ms, offset_at), line_two(s, view, now_ms))
+    (line_one(s, now_ms, local), line_two(s, view, now_ms))
 }
 
 /// Title and body of a desktop notification. Bodies name the tool, never the command, and never
 /// quote a question: they may show on a lock screen.
 #[must_use]
-pub fn notice_text(
-    n: &Notice,
-    view: &FleetView,
-    now_s: u64,
-    offset_at: OffsetAt,
-) -> (String, String) {
+pub fn notice_text(n: &Notice, view: &FleetView, now_s: u64, local: LocalTime) -> (String, String) {
     let name = n
         .session_id
         .as_ref()
@@ -404,7 +400,7 @@ pub fn notice_text(
         ),
         NoticeKind::PlanLimit(limit) => (
             "Plan limit reached".to_string(),
-            reset_text(limit.resets_at_s, now_s, offset_at),
+            reset_text(limit.resets_at_s, now_s, local),
         ),
     }
 }

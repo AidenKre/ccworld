@@ -26,7 +26,7 @@ use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
-use crate::ui::text::notice_text;
+use crate::ui::text::{LocalTime, notice_text};
 use redraw::{KeyFrames, key_frame_ms};
 
 /// Milliseconds between ticks: 5 frames a second.
@@ -161,12 +161,13 @@ impl App {
         timer.end(trace::Phase::Poll);
 
         let secs = now_ms / 1000;
-        self.offsets.current(secs, &*self.date);
+        let now_offset_s = self.offsets.current(secs, &*self.date);
         let offsets = RefCell::new(std::mem::take(&mut self.offsets));
         let date = &*self.date;
         let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
         for n in send {
-            let (title, body) = notice_text(&n, &view, secs, &offset_at);
+            let (title, body) =
+                notice_text(&n, &view, secs, LocalTime::new(&offset_at, now_offset_s));
             let note = Notification {
                 id: n.id,
                 title,

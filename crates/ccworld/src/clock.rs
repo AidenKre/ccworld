@@ -283,9 +283,11 @@ pub fn day_month(epoch_s: u64, offset_s: i32) -> String {
     )
 }
 
-/// Whether both instants fall on the same local calendar day.
-pub fn same_local_day(a_s: u64, b_s: u64, offset_s: i32) -> bool {
-    local_split(a_s, offset_s).0 == local_split(b_s, offset_s).0
+/// Whether two instants, each in the offset in force at it, fall on the same local calendar
+/// day. Each pair is an epoch second and its offset, because the offset can change between
+/// them.
+pub fn same_local_day((a_s, a_off): (u64, i32), (b_s, b_off): (u64, i32)) -> bool {
+    local_split(a_s, a_off).0 == local_split(b_s, b_off).0
 }
 
 #[cfg(test)]

@@ -259,7 +259,11 @@ fn a_long_label_at_the_smallest_window_is_whole_and_centred_without_its_agents()
         }),
         ..harbour()
     };
-    let words = plain(&keeper_label(v.keeper.as_ref().unwrap(), NOW_MS, &utc));
+    let words = plain(&keeper_label(
+        v.keeper.as_ref().unwrap(),
+        NOW_MS,
+        LocalTime::utc(),
+    ));
     let len = words.chars().count();
     assert!(len > 30, "{words}");
     let (_, frames) = sail_in(&v, None, (136, 40));
@@ -322,7 +326,7 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_moves_off_it() {
         assert_eq!(g.get(col, row).map(|c| c.0), Some(RESERVED), "{col},{row}");
     }
     // The ship's label, beside its hull in row 22 when free, is not on the keeper's row.
-    let label = plain(&ship_label(&v.ships[0], NOW_MS, &utc));
+    let label = plain(&ship_label(&v.ships[0], NOW_MS, LocalTime::utc()));
     let row_of = |r: u16| -> String {
         (0..MIN_COLS)
             .filter_map(|col| g.get(col, r).map(|c| c.0))
