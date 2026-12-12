@@ -243,6 +243,11 @@ fn a_hand_made_time_of_day_is_caught_outside_the_clock() {
         "date(&[\"+%H:%M\"])",
         "strftime(\"%I:%M %p\")",
         "date(&[\"+%R\"])",
+        "date(&[\"+%M\"])",
+        "strftime(\"%p\")",
+        "date(&[\"+%r\"])",
+        "date(&[\"+%X\"])",
+        "date(&[\"+%-H\"])",
     ] {
         assert_eq!(
             rules_hit(CALLER, p),
@@ -281,4 +286,18 @@ fn a_caller_that_picks_its_own_hours_is_caught() {
     }
     assert_clean(CALLER, "time_of_day(t, off, local.hours)");
     assert_clean(CALLER, "// Hours::Twelve is chosen in the settings");
+}
+
+#[test]
+fn the_utc_clock_is_kept_to_the_bench_gallery_and_tests() {
+    let rule = ["UTC clock only in bench, gallery and tests"];
+    assert_eq!(rules_hit(CALLER, "let l = LocalTime::utc();"), rule);
+    for p in [
+        "crates/ccworld/src/bench.rs",
+        "crates/ccworld/src/gallery/clock.rs",
+        "crates/ccworld/src/ui/text/tests_dst.rs",
+    ] {
+        assert_clean(p, "let l = LocalTime::utc();");
+    }
+    assert_clean(CALLER, "let l = LocalTime::new(&off, 0, hours);");
 }

@@ -113,7 +113,9 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "time of day only through the clock",
-        patterns: &[":02}:{", "}:{:02", "%H", "%I", "%R", "%T", "%l", "%k"],
+        patterns: &[
+            ":02}:{", "}:{:02", "%H", "%I", "%R", "%T", "%l", "%k", "%M", "%p", "%r", "%X", "%-",
+        ],
         word: false,
         any_case: false,
         scope: Scope::OnlyIn(&["crates/ccworld/src/clock.rs"]),
@@ -136,6 +138,26 @@ const RULES: &[Rule] = &[
             "crates/ccworld/src/ui/text/tests_hours.rs",
             "crates/ccworld/src/ui/tokens/detail_tests.rs",
             "crates/ccworld/src/app/run/tests/settings/keeper.rs",
+        ]),
+    },
+    Rule {
+        name: "UTC clock only in bench, gallery and tests",
+        patterns: &["LocalTime::utc"],
+        word: false,
+        any_case: false,
+        scope: Scope::OnlyIn(&[
+            "crates/ccworld/src/bench.rs",
+            "crates/ccworld/src/bench/",
+            "crates/ccworld/src/gallery/",
+            "crates/ccworld/src/app/state/tests/",
+            "crates/ccworld/src/ui/compose/snow_tests.rs",
+            "crates/ccworld/src/ui/compose/tests/",
+            "crates/ccworld/src/ui/text/tests_cold.rs",
+            "crates/ccworld/src/ui/text/tests_dst.rs",
+            "crates/ccworld/src/ui/text/tests_hours.rs",
+            "crates/ccworld/src/ui/text/tests_keeper.rs",
+            "crates/ccworld/src/ui/text/tests_rate.rs",
+            "crates/ccworld/src/world/distress/tests/exact.rs",
         ]),
     },
     Rule {
