@@ -264,6 +264,49 @@ fn a_snow_frame_after_a_box_was_closed_and_before_the_frame_that_shows_it_is_a_w
 }
 
 #[test]
+fn a_snow_frame_when_a_box_has_only_just_been_opened_is_a_whole_compose() {
+    let r = rig("snow-box-opened");
+    r.session(41, ID);
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    app.composer.set_snow(Snow::Heavy);
+    app.tick(&mut src, &mut term, START).unwrap();
+    assert!(app.shown.is_some());
+    // The key's own frame has not been drawn: the frame shown has no box, and one is open.
+    app.handle(&Input::Key(Key::Char('s')), &mut term, START);
+    assert!(app.settings_open());
+    app.snow_frame(&mut term, START + 100).unwrap();
+    assert!(term.fake.touched.is_empty(), "a whole frame, not a patch");
+    assert!(app.shown.is_none(), "a frame with a box in it is not kept");
+    let drawn = term.fake.frames.last().unwrap().clone();
+    app.redraw(&mut term).unwrap();
+    let (snow, whole) = last_two(&term);
+    assert_eq!(snow, whole);
+    assert_eq!(&drawn, snow);
+    assert_ne!(snow, &term.fake.frames[0], "the box is in it");
+}
+
+#[test]
+fn a_snow_frame_after_a_shrink_to_a_window_too_small_is_the_message_frame() {
+    let r = rig("snow-too-small");
+    r.session(41, ID);
+    let mut app = r.app();
+    app.composer.set_snow(Snow::Heavy);
+    let (mut src, mut term) = (r.sources(), r.term());
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    term.fake.size = (100, 30);
+    app.snow_frame(&mut term, START + 300).unwrap();
+    assert!(term.fake.touched.is_empty(), "a whole frame, not a patch");
+    assert_eq!(term.fake.frames.len(), 2);
+    let drawn = term.fake.frames[1].clone();
+    assert_eq!((drawn.cols(), drawn.rows()), (100, 30));
+    assert_ne!(drawn, term.fake.frames[0]);
+    app.redraw(&mut term).unwrap();
+    let (snow, whole) = last_two(&term);
+    assert_eq!(snow, whole);
+}
+
+#[test]
 fn a_snow_frame_leaves_the_settings_box_alone() {
     let r = rig("snow-settings-box");
     r.session(41, ID);
