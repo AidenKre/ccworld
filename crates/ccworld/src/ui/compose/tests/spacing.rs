@@ -85,7 +85,7 @@ fn laid_out(v: &FleetView, k: i32) -> Laid {
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()))
+        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = place_labels(&mut grid, &anchors, &labels, cell, None);
@@ -110,7 +110,7 @@ fn laid_out(v: &FleetView, k: i32) -> Laid {
         })
         .collect();
     if let Some(keeper) = &v.keeper {
-        let label = keeper_label(keeper, NOW_MS, LocalTime::utc());
+        let label = keeper_label(keeper, NOW_MS);
         let room = keeper_room(&label);
         let lit = Marker::round(
             lighthouse_body(scene.view(), scene.lamp()),
@@ -309,7 +309,7 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
             let bare = laid_out(&v, k);
             for doing in [Activity::Working, asks.clone()] {
                 let keeper = session("k", "keeper", doing);
-                let whole: usize = keeper_label(&keeper, NOW_MS, LocalTime::utc())
+                let whole: usize = keeper_label(&keeper, NOW_MS)
                     .iter()
                     .map(|(text, _)| text.chars().count())
                     .sum();
@@ -324,7 +324,7 @@ fn a_running_keeper_takes_nothing_from_the_labels_of_a_full_harbour() {
                 assert_eq!(said(&laid), said(&bare), "{name} k={k}");
                 assert_eq!(laid.crowd, bare.crowd, "{name} k={k}");
                 assert_eq!(usize::from(laid.spans[12].2), whole, "{name} k={k}");
-                let label = keeper_label(kept.keeper.as_ref().unwrap(), NOW_MS, LocalTime::utc());
+                let label = keeper_label(kept.keeper.as_ref().unwrap(), NOW_MS);
                 let room = u16::try_from(keeper_room(&label)).unwrap();
                 let spot = island::spot(&View::new(k), room, (2 * k, 4 * k), MIN_COLS);
                 // One row under the island's middle, clear of the lighthouse's bottom brackets.

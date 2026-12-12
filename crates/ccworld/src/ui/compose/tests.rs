@@ -200,7 +200,7 @@ fn label_cells(
         .collect();
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()))
+        .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
         .collect();
     let mut grid = TextGrid::new(MIN_COLS, MIN_ROWS);
     if let Some(d) = selected.and_then(|i| drawn.get(i)) {
@@ -250,7 +250,7 @@ fn coarse_frame_puts_the_picture_labels_and_bars_where_they_belong() {
     assert!(text(&f, 39).contains("╰") && text(&f, 39).contains("╯"));
     let cells = label_cells(&v, &placed, &drawn, 1, Some(0));
     for (p, (col, row)) in placed.iter().zip(cells) {
-        let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()));
+        let want = plain(&ship_label(&v.ships[p.ship_idx], NOW_MS));
         let got: String = (col..col + 40)
             .filter_map(|c| match f.get(c, row) {
                 Some(Cell::Glyph { ch, .. }) => Some(ch),

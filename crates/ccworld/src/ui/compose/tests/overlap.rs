@@ -39,7 +39,7 @@ fn limited_ships_in_the_anchorage_hang_their_labels_at_their_own_spots() {
                 .collect();
             let labels: Vec<Vec<Seg>> = placed
                 .iter()
-                .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS, LocalTime::utc()))
+                .map(|p| ship_label(&v.ships[p.ship_idx], NOW_MS))
                 .collect();
             let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
             let at = place_labels(&mut g, &boxes, &labels, cell, Some(0));
@@ -57,7 +57,7 @@ fn limited_ships_in_the_anchorage_hang_their_labels_at_their_own_spots() {
             let whole = plain(&labels[0]);
             assert!(
                 row_text(&g, col, row, whole.chars().count()) == whole
-                    || row_text(&g, col, row + 1, 5) == "limit",
+                    || row_text(&g, col, row + 1, 6) == "limit.",
                 "k={k} n={n}: the figure is on the first line or the second"
             );
         }
@@ -109,7 +109,7 @@ fn the_selection_marker_never_cuts_another_ships_label() {
         Some(marker),
         (&View::sized(MIN_COLS, MIN_ROWS), cell, (MIN_COLS, MIN_ROWS)),
     );
-    let blocked = plain(&ship_label(&v.ships[0], NOW_MS, LocalTime::utc()));
+    let blocked = plain(&ship_label(&v.ships[0], NOW_MS));
     let whole =
         (1..MIN_ROWS - 3).any(|r| row_text(&g, 0, r, usize::from(MIN_COLS)).contains(&blocked));
     assert!(whole, "the blocked label {blocked:?} is cut");

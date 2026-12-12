@@ -258,19 +258,15 @@ fn a_long_label_at_the_smallest_window_is_whole_and_centred_without_its_agents()
         }),
         ..harbour()
     };
-    let words = plain(&keeper_label(
-        v.keeper.as_ref().unwrap(),
-        NOW_MS,
-        LocalTime::utc(),
-    ));
+    let words = plain(&keeper_label(v.keeper.as_ref().unwrap(), NOW_MS));
     let len = words.chars().count();
-    assert_eq!(words, "keeper limit · resets 01:00 · 3 agents");
+    assert_eq!(words, "keeper limit · 3 agents");
     let (_, frames) = sail_in(&v, None, (136, 40));
     let last = frames.last().unwrap();
     // The island's middle is pixel 137.5, and a cell is 2 pixels, so the label's middle sits
-    // there. "keeper limit · resets 01:00" is placed by a room of 29 cells, as each run of digits
-    // counts for 3, so it starts at (275 - 29 * 2 + 2) / 4 = 54; the agents follow to the right. The row is one under the middle's, clear of the lighthouse's bottom brackets.
-    assert_eq!(cells(last, 54, 22, len), words);
+    // there. "keeper limit", 12 cells, starts at (275 - 12 * 2 + 2) / 4 = 63; the agents follow
+    // to the right. The row is one under the middle's, clear of the lighthouse's bottom brackets.
+    assert_eq!(cells(last, 63, 22, len), words);
 }
 
 /// A selection marker that falls on the label's row leaves the label whole and keeps the rest of
@@ -323,7 +319,7 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_stays_where_it_hangs() {
     }
     // The ship's label hangs under its hull in row 22, where no bracket reaches, and is not on
     // the keeper's row.
-    let label = plain(&ship_label(&v.ships[0], NOW_MS, LocalTime::utc()));
+    let label = plain(&ship_label(&v.ships[0], NOW_MS));
     let row_of = |r: u16| -> String {
         (0..MIN_COLS)
             .filter_map(|col| g.get(col, r).map(|c| c.0))

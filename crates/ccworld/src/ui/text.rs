@@ -128,7 +128,7 @@ fn rate_text(n: u64) -> String {
 /// it has subagents, how many. The count comes last, after a `Dim` separator: on a label cut by
 /// [`place_labels`](crate::ui::labels::place_labels) it is the first part to go.
 #[must_use]
-pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let name_tone = match s.activity {
         Activity::Anchored { .. } | Activity::Limited { .. } => Tone::Quiet,
@@ -155,13 +155,7 @@ pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
         )),
         Activity::Done { since_ms } => Some((format!(" done {}", age(*since_ms)), Tone::Good)),
         Activity::Error { .. } => Some((" error".to_string(), Tone::Danger)),
-        Activity::Limited { resets_at_s, .. } => Some((
-            format!(
-                " limit{SEP}{}",
-                reset_text(*resets_at_s, now_ms / 1000, local)
-            ),
-            Tone::Quiet,
-        )),
+        Activity::Limited { .. } => Some((" limit".to_string(), Tone::Quiet)),
     });
     out.extend(figure);
     // In every state: a background agent outlives the turn that started it.
@@ -176,8 +170,8 @@ pub fn ship_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
 /// The keeper's label while it runs: what [`ship_label`] says of its session, whose name is
 /// `keeper`, with `idle` added for an anchored one, so the label always says what it is doing.
 #[must_use]
-pub fn keeper_label(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
-    let mut out = ship_label(s, now_ms, local);
+pub fn keeper_label(s: &Session, now_ms: u64) -> Vec<Seg> {
+    let mut out = ship_label(s, now_ms);
     if matches!(s.activity, Activity::Anchored { .. }) && chill(s, now_ms).is_none() {
         out.insert(1, seg(" idle", Tone::Quiet));
     }
