@@ -82,7 +82,8 @@ pub struct App {
     pub(crate) anim_ms: u64,
     /// The wall-clock reading `anim_ms` was last advanced to; none before the first tick.
     pub(crate) anim_at_ms: Option<u64>,
-    /// The last frame shown, boxes and all: what a snow frame draws into.
+    /// The last frame shown, boxes and all, as what a snow frame draws into; kept only while the
+    /// snow is one that has such frames.
     pub(crate) shown: Option<ccworld_term::Frame>,
     /// Whether `shown` has the settings screen or the token table in it.
     pub(crate) shown_boxes: bool,

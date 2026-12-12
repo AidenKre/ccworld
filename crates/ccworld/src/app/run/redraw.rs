@@ -151,7 +151,9 @@ impl App {
         timer.end(trace::Phase::Compose);
         let shown = term.present(&frame);
         timer.end(trace::Phase::Present);
-        self.shown = Some(frame);
+        // Only a snow frame reads it back: for any other snow it would be a second copy of what
+        // the terminal adapter already holds.
+        self.shown = self.composer.snow().is_fast().then_some(frame);
         shown
     }
 

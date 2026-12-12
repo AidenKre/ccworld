@@ -42,11 +42,15 @@ key frames; decision 0120 said the snow moved on ticks alone.
 - A smaller tick: costs the poll and the layout as well.
 
 ## Consequences
-The composer keeps one more canvas (the picture after the snow, before the blends), only
-while a fast snow is set; the app still uses today's snow until the setting lands, so the
-running process is unchanged. A change to any blend after the snow must go through
-`ui::compose::frames::Trace` or the snow frame will differ from a whole compose; the equality
-tests over 50 frames per level catch it. The encoder and diff still look at every cell where
-a whole frame is drawn, since the cheaper memo and diff (#306, #307) are not merged, and
-`ccworld bench --floor` (#300) does not exist yet. The bench's frame between ticks is a snow
-frame for a fast snow and a whole frame for the others.
+Memory costs something only for a fast snow. The composer keeps one more canvas (the picture
+after the snow, before the blends: 3 bytes a pixel, 8 pixels a cell, so 1.2 MB at 408 x 120)
+and the app keeps the frame shown (16 bytes a cell, 0.8 MB at 408 x 120), beside the copy the
+terminal adapter holds. For the other snows `App::shown` is not kept and the canvas copy is not made, so
+the running process does not change, and the app still uses today's snow until the setting
+lands. The composer also keeps the text cells of the last frame for every snow, 12 bytes for
+each char of label text, a few KB. RSS was not measured. A change to any blend after the snow
+must go through `ui::compose::frames::Trace` or the snow frame will differ from a whole
+compose; the equality tests over 50 frames per level catch it. The encoder and diff still look
+at every cell where a whole frame is drawn, since the cheaper memo and diff (#306, #307) are
+not merged, and `ccworld bench --floor` (#300) does not exist yet. The bench's frame between
+ticks is a snow frame for a fast snow and a whole frame for the others.

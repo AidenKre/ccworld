@@ -213,6 +213,28 @@ fn a_snow_frame_over_a_box(app: &mut App, src: &mut Sources, term: &mut Term, op
 }
 
 #[test]
+fn the_frame_shown_is_kept_for_a_snow_frame_only_when_the_snow_is_fast() {
+    for (snow, kept) in [
+        (Snow::Off, false),
+        (Snow::Light, false),
+        (Snow::Today, false),
+        (Snow::Medium, true),
+        (Snow::Heavy, true),
+        (Snow::ExtraHeavy, true),
+    ] {
+        let r = rig("snow-kept");
+        r.session(41, ID);
+        let mut app = r.app();
+        app.composer.set_snow(snow);
+        let (mut src, mut term) = (r.sources(), r.term());
+        app.tick(&mut src, &mut term, START).unwrap();
+        assert_eq!(app.shown.is_some(), kept, "{snow:?} after a tick");
+        app.redraw(&mut term).unwrap();
+        assert_eq!(app.shown.is_some(), kept, "{snow:?} after a key's frame");
+    }
+}
+
+#[test]
 fn a_snow_frame_after_a_box_was_closed_and_before_the_frame_that_shows_it_is_a_whole_compose() {
     let r = rig("snow-box-gap");
     r.session(41, ID);
