@@ -7,6 +7,9 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "src/build_name.rs"]
+mod build_name;
+
 /// What git prints for `args`, trimmed; `None` when git is missing or fails.
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
@@ -34,13 +37,8 @@ fn main() {
     }
     // `--no-optional-locks` keeps git from rewriting the index while it looks, which would
     // make the index look changed to the next build.
-    let build = match git(&["rev-parse", "--short", "HEAD"]) {
-        Some(hash) if !hash.is_empty() => {
-            let dirty = git(&["--no-optional-locks", "status", "--porcelain"])
-                .is_some_and(|status| !status.is_empty());
-            if dirty { format!("{hash}-dirty") } else { hash }
-        }
-        _ => "unknown".to_string(),
-    };
+    let hash = git(&["rev-parse", "--short", "HEAD"]);
+    let status = git(&["--no-optional-locks", "status", "--porcelain"]);
+    let build = build_name::name(hash.as_deref(), status.as_deref());
     println!("cargo:rustc-env=CCWORLD_BUILD={build}");
 }

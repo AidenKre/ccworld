@@ -6,6 +6,7 @@
 pub mod app;
 pub mod bench;
 pub mod build;
+pub mod build_name;
 pub mod claude;
 pub mod cli;
 pub mod clock;
