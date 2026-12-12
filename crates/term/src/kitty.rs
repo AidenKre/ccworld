@@ -4,7 +4,7 @@
 //!
 //! Must not know: the app's types.
 
-use crate::diff::{diff, diff_cells};
+use crate::diff::diff;
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
@@ -21,6 +21,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
+
+mod touched;
 
 #[cfg(test)]
 mod tests;
@@ -383,36 +385,7 @@ impl Terminal for Kitty {
     }
 
     fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
-        if self.dirty.load(Ordering::SeqCst) {
-            return self.present(frame);
-        }
-        self.buf.clear();
-        let wrote = self
-            .prev
-            .as_ref()
-            .and_then(|prev| diff_cells(prev, frame, cells, self.caps, &mut self.buf));
-        let Some(count) = wrote else {
-            return self.present(frame);
-        };
-        self.last = PresentStats {
-            bytes: self.buf.len() as u64,
-            cells: count as u64,
-        };
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-        let written = write_all_blocking(&mut self.out, &self.buf);
-        match (&written, &mut self.prev) {
-            (Ok(()), Some(prev)) => {
-                for &(col, row) in cells {
-                    if let Some(cell) = frame.get(col, row) {
-                        prev.set(col, row, cell);
-                    }
-                }
-            }
-            _ => self.prev = None,
-        }
-        written
+        touched::present(self, frame, cells)
     }
 
     fn last_present(&self) -> PresentStats {
