@@ -192,7 +192,14 @@ fn run_on_terminal(w: &World, shared: &Shared) -> Done {
 fn version_prints_one_line() {
     let w = World::new();
     let done = run(&w, "", &["--version"]);
-    assert_eq!(done.out, format!("ccworld {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        done.out,
+        format!(
+            "ccworld {} ({})\n",
+            env!("CARGO_PKG_VERSION"),
+            crate::build::BUILD
+        )
+    );
     assert_eq!(done.code, 0);
 }
 

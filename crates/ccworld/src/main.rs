@@ -203,6 +203,13 @@ mod tests {
         };
         assert_eq!(run_args(&["--version".to_string()], &mut ctx), 0);
         let text = String::from_utf8(out).unwrap();
-        assert_eq!(text, format!("ccworld {}\n", env!("CARGO_PKG_VERSION")));
+        assert_eq!(
+            text,
+            format!(
+                "ccworld {} ({})\n",
+                env!("CARGO_PKG_VERSION"),
+                ccworld::build::BUILD
+            )
+        );
     }
 }

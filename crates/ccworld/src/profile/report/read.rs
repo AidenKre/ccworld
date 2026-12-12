@@ -18,6 +18,8 @@ use crate::sys;
 const MAX_READ: u64 = 2 * MAX_FILE_BYTES;
 /// The interval of a run whose first line is missing or does not say.
 const DEFAULT_INTERVAL_MS: u64 = 1000;
+/// The build of a run whose header is missing or predates the field.
+const UNKNOWN_BUILD: &str = "unknown";
 
 /// One sample line, with the time it stands for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,6 +70,8 @@ pub struct Run {
     pub samples: Vec<Sample>,
     /// The 99th percentile of frame time in its last summary, if it has one.
     pub frame_p99_us: Option<u64>,
+    /// The build its header names, `unknown` when it does not.
+    pub build: String,
 }
 
 /// A whole number member of `line`.
@@ -144,6 +148,7 @@ fn parse_run(text: &str) -> Run {
     let mut interval_ms = DEFAULT_INTERVAL_MS;
     let mut samples = Vec::new();
     let mut summary: Option<Value> = None;
+    let mut build = UNKNOWN_BUILD.to_string();
     let mut prev = Before::default();
     for line in text.lines().filter_map(|l| parse(l).ok()) {
         match line.get("kind").and_then(Value::as_str) {
@@ -151,6 +156,9 @@ fn parse_run(text: &str) -> Run {
                 interval_ms = num(&line, "interval_ms")
                     .filter(|ms| *ms > 0)
                     .unwrap_or(DEFAULT_INTERVAL_MS);
+                if let Some(named) = line.get("build").and_then(Value::as_str) {
+                    build = named.to_string();
+                }
             }
             Some("sample") => samples.push(sample(&line, interval_ms, &mut prev)),
             Some("summary") => summary = Some(line),
@@ -163,6 +171,7 @@ fn parse_run(text: &str) -> Run {
     Run {
         samples,
         frame_p99_us,
+        build,
     }
 }
 

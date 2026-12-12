@@ -38,6 +38,7 @@ fn report() -> Report {
         buckets: [stats(1000), stats(2000), Stats::default(), stats(4000)],
         states: [stats(5000), stats(6000)],
         frame_p99_us: Some(12_000),
+        run_builds: Vec::new(),
     }
 }
 

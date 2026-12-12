@@ -65,7 +65,13 @@ fn the_report_prints_the_text_of_the_runs() {
         cpu.split_whitespace().collect::<Vec<_>>(),
         ["CPU", "mean", "2.00%", "2.00%", "<", "2.00%", "over"]
     );
-    assert!(done.out.ends_with("  present  -\n"), "{}", done.out);
+    assert!(done.out.contains("  present  -\n"), "{}", done.out);
+    // A run file from before the header named its build says so.
+    assert!(
+        done.out.ends_with("run-1699999000.jsonl  unknown\n"),
+        "{}",
+        done.out
+    );
 }
 
 #[test]
