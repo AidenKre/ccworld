@@ -60,15 +60,14 @@ pub const CHANGED_CELLS: Budget = at_most(
     Unit::PctX100,
     "mean at most 10% at every window size",
 );
-/// [`CHANGED_CELLS`] with light or normal drifting snow (record 0112). The heavier two have no
-/// budget of changed cells; every other budget binds them. The owner's decision of 2026-12-12:
-/// the hard limit is 20%; 15% is the goal, which a `Budget` does not carry (a figure between
-/// the two passes and is reported in the pull request, not by the bench).
+/// [`CHANGED_CELLS`] with light or normal drifting snow (records 0112 and 0126). The heavier two
+/// have no budget of changed cells; every other budget binds them. The owner's decision of
+/// 2026-12-12: a hard 15%.
 pub const CHANGED_CELLS_SNOW: Budget = at_most(
     "changed_cells_snow",
-    2_000,
+    1_500,
     Unit::PctX100,
-    "at most 20% with light or normal snow (goal 15%)",
+    "at most 15% with light or normal snow",
 );
 /// Mean output bytes per frame.
 pub const BYTES_PER_FRAME: Budget = under(
