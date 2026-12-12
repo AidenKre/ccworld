@@ -63,5 +63,11 @@ attempt (branch `claude/two-docks`, 3 + 2 berths, with ranks) was not taken.
 
 - Ten berths where there were eight; a fifth blocked or seventh stopped ship waits offshore.
 - The anchorage's south row lost its middle three slots to the gray dock's outer berths.
+- While a ship sails, its label hangs where it will hang once the ship is moored: the anchor
+  takes the slot's place for the label's spot and the row under it (`ui::compose::text::anchor`),
+  so a label never rides over another ship's while the two cross, at the cost that a label may
+  sit under an empty berth for up to 5 seconds.
+- A limited ship's label, and the keeper's, says only `limit`; when the limit lifts is in the
+  panel's line and the top bar, which follow the 12 or 24 hour setting (owner, 2026-12-12).
 - On the gray dock the berths are 41 units (about 11 cells) apart, so a label there is cut to 9
   cells: a figure such as `done 3m` fits, `permission 2m` does not and shows as `permissi…`.

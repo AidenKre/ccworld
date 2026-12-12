@@ -76,8 +76,8 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the top bar is on the very first row and spans the whole width",
                 "the panel's bottom border with the key hint is on the very last row",
                 "the island and the ships are the size they are in the smallest window",
-                "the labels stay under their ships, none runs off the right edge, and none moves \
-                    but with its ship",
+                "the labels stay under their ships' slots, none runs off the right edge, and none \
+                    moves",
             ],
             fps: 5,
             scale: 1,
