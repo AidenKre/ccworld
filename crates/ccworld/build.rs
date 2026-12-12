@@ -27,7 +27,11 @@ fn main() {
             println!("cargo:rerun-if-changed={p}");
         }
     }
-    println!("cargo:rerun-if-changed=build.rs");
+    // A directory is scanned for any change inside it, so an edit to a tracked file that is not
+    // staged yet still reruns this script and marks the build dirty.
+    for path in ["build.rs", "Cargo.toml", "src"] {
+        println!("cargo:rerun-if-changed={path}");
+    }
     // `--no-optional-locks` keeps git from rewriting the index while it looks, which would
     // make the index look changed to the next build.
     let build = match git(&["rev-parse", "--short", "HEAD"]) {
