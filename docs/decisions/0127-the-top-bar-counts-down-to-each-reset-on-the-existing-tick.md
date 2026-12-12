@@ -45,8 +45,8 @@ top-bar cells, like the snow frames of record 0123.
 
 ## Consequences
 - The top bar changes every second under 48 hours, so a recording of the screen or a
-  window diff sees a change when nothing else moves. Over 48 hours it changes with the
-  minute at the same place (the text has no seconds).
+  window diff sees a change when nothing else moves. Over 48 hours it changes once an
+  hour at the same place (the text has days and hours only).
 - A window with no reset time, one already reset, or a narrow bar shows no countdown and
   looks as it did.
 - The gallery entry `reset-countdown` pins the boundaries, and the HUD and clock entries
