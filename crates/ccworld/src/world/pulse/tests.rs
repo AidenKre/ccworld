@@ -48,6 +48,23 @@ fn the_ring_fades_and_is_gone_at_the_end() {
     assert_eq!(lit(&ring(1, u64::MAX)), None);
 }
 
+/// The box the keeper's label stands under, as (left, top, right, base) in picture pixels: the
+/// tower and the lantern's roof of the lighthouse whose lamp is at `lamp`.
+fn tower_box(view: &View, lamp: (i32, i32)) -> (i32, i32, i32, i32) {
+    let half = view.len(fx(8), 3);
+    let top = lamp.1 - view.len(fx(16), 6);
+    let base = view.to_screen(LIGHT.0, LIGHT.1).1;
+    (lamp.0 - half, top, lamp.0 + half, base)
+}
+
+#[test]
+fn the_box_runs_from_above_the_lantern_to_the_foot_of_the_tower() {
+    let coarse = View::new(1);
+    assert_eq!(tower_box(&coarse, (137, 60)), (133, 52, 141, 81));
+    let fine = View::new(2);
+    assert_eq!(tower_box(&fine, (274, 120)), (266, 103, 282, 162));
+}
+
 /// The box of what the scene paints over the sea round the lighthouse, from the mast tip down to
 /// the rail (the island's snow lies below it) and no further than 12 columns from its lamp:
 /// the lantern, roof, mast and rail.
@@ -92,7 +109,10 @@ fn the_body_is_the_tower_from_the_mast_tip_to_the_foot_and_centred_on_the_lamp()
             "k={k}"
         );
         assert_eq!(body.x0 + body.x1, 2 * lamp.0, "k={k}");
-        // The foot is the tower's own last row.
-        assert_eq!(body.y1, View::new(k).to_screen(LIGHT.0, LIGHT.1).1, "k={k}");
+        // It is a good deal narrower than the box the keeper's label stands over.
+        let (b0, _, b1, _) = tower_box(&View::new(k), lamp);
+        assert!(body.x1 - body.x0 < b1 - b0, "k={k}");
+        // The foot is the box's base, the tower's own last row.
+        assert_eq!(body.y1, tower_box(&View::new(k), lamp).3, "k={k}");
     }
 }
