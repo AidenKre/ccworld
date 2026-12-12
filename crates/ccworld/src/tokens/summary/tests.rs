@@ -54,6 +54,7 @@ fn facts(state: State, cleanup: &Cleanup) -> Facts<'_> {
         },
         cleanup,
         now_s: NOW,
+        hours: Hours::TwentyFour,
     }
 }
 
@@ -325,4 +326,21 @@ fn a_folder_is_cut_to_its_last_part() {
     assert_eq!(last_part("a/b/c"), "c");
     assert_eq!(last_part("plain"), "plain");
     assert_eq!(last_part(""), "");
+}
+
+#[test]
+fn the_time_written_follows_the_clock_setting() {
+    let h = History::default();
+    let said = |hours, offset: i32| {
+        let facts = Facts {
+            hours,
+            ..facts(State::Current, &Cleanup::Unset)
+        };
+        render(&h, &facts, &|_| offset)
+    };
+    // 10:30 UTC on a Tuesday.
+    assert!(said(Hours::Twelve, 0).contains("Written Tue 10:30 AM local time."));
+    assert!(said(Hours::Twelve, 3600 * 3).contains("Written Tue 1:30 PM local time."));
+    assert!(said(Hours::Twelve, 3600 * 14).contains("Written Wed 12:30 AM local time."));
+    assert!(said(Hours::TwentyFour, 3600 * 14).contains("Written Wed 00:30 local time."));
 }

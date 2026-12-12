@@ -364,8 +364,8 @@ impl App {
     }
 
     /// A key while the settings screen is open. A change is applied at once and saved. A save
-    /// that fails is reported; sea ice and notifications stay as chosen until the file is next
-    /// read, and the keeper's fields show what the file says.
+    /// that fails is reported; sea ice, notifications and the clock stay as chosen until the file
+    /// is next read, and the keeper's fields show what the file says.
     fn handle_settings(&mut self, key: Key, now_ms: u64) {
         let Some(screen) = self.settings.as_mut() else {
             return;

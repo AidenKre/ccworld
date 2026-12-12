@@ -2,6 +2,7 @@
 
 use ccworld::app::run::NO_HOOKS;
 use ccworld::ui::hud::MIN_NOTICE_COLS;
+use ccworld::ui::text::LocalTime;
 
 use super::*;
 
@@ -49,7 +50,7 @@ fn row_of(v: &FleetView, cols: u16, rows: u16, notices: &[String]) -> String {
         rename: None,
         notices,
         now_ms: NOW_MS,
-        offset_at: &utc,
+        local: LocalTime::utc(),
     };
     draw_hud(&mut grid, &hud);
     row_text(&grid, 0)
@@ -60,7 +61,7 @@ fn row_of(v: &FleetView, cols: u16, rows: u16, notices: &[String]) -> String {
 #[test]
 fn the_no_hooks_notice_is_whole_beside_the_widest_bar() {
     let v = widest_bar();
-    let bar = text(&top_bar(&v, NOW_MS, &utc));
+    let bar = text(&top_bar(&v, NOW_MS, LocalTime::utc()));
     for (cols, rows) in [(MIN_COLS, MIN_ROWS), (2 * MIN_COLS, 2 * MIN_ROWS)] {
         let row = row_of(&v, cols, rows, &[NO_HOOKS.to_string()]);
         assert!(row.starts_with(&format!(".{bar}")), "{row}");
@@ -89,7 +90,7 @@ fn a_notice_never_overwrites_the_bar() {
 #[test]
 fn a_notice_with_too_little_room_is_dropped_whole() {
     let v = widest_bar();
-    let bar = text(&top_bar(&v, NOW_MS, &utc));
+    let bar = text(&top_bar(&v, NOW_MS, LocalTime::utc()));
     // The bar starts at column 1 and the panel's border takes the last column (2 in all); the
     // notice keeps 3 blank columns from the bar, then needs MIN_NOTICE_COLS.
     let (padding, gap) = (2, 3);

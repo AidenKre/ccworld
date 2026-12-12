@@ -118,6 +118,7 @@ pub(super) fn view(table: &Table, progress: Progress) -> TokensView<'_> {
         progress,
         since: None,
         periods: &[],
+        hours: Hours::TwentyFour,
     }
 }
 

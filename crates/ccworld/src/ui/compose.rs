@@ -21,7 +21,7 @@ use crate::ui::labels::{MIN_COLS, MIN_ROWS};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
-use crate::ui::text::{OffsetAt, Tone};
+use crate::ui::text::{LocalTime, Tone};
 use crate::world::fixed::fx;
 use crate::world::ice::ICE_FULL;
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
@@ -101,8 +101,8 @@ pub struct ComposeInput<'a> {
     pub notices: &'a [String],
     /// Now, in milliseconds since the epoch.
     pub now_ms: u64,
-    /// UTC offset at an epoch second.
-    pub offset_at: OffsetAt<'a>,
+    /// The local time zone.
+    pub local: LocalTime<'a>,
     /// Animation clock in milliseconds, for the picture.
     pub t_ms: u64,
     /// Which plan limit the sea ice follows.

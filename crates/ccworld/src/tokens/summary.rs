@@ -14,7 +14,7 @@ use super::ingest::FileMeta;
 use super::range::{Range, Row, Table, query};
 use super::{History, OffsetAt};
 use crate::claude::cleanup_setting::{Cleanup, KEY};
-use crate::clock::{hhmm, weekday};
+use crate::clock::{Hours, time_of_day, weekday};
 use crate::text::{clean, truncate};
 
 /// The file's name inside the keeper's directory.
@@ -90,6 +90,8 @@ pub struct Facts<'a> {
     pub cleanup: &'a Cleanup,
     /// Now, in seconds since the epoch.
     pub now_s: u64,
+    /// How the hour of the time written at the top is written.
+    pub hours: Hours,
 }
 
 /// The summary of `history` at `facts.now_s` as Markdown. `offset_at` gives the local time zone.
@@ -103,7 +105,7 @@ pub fn render(history: &History, facts: &Facts, offset_at: OffsetAt) -> String {
         out,
         "Written {} {} local time.\n",
         weekday(facts.now_s, at),
-        hhmm(facts.now_s, at)
+        time_of_day(facts.now_s, at, facts.hours)
     )
     .ok();
     writeln!(out, "{}\n", state_line(facts.state)).ok();

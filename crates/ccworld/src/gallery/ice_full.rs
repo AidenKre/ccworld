@@ -4,6 +4,7 @@
 //!
 //! Must not know: how the ice is shaped or painted, only the screens the composer gives.
 
+use crate::ui::text::LocalTime;
 use std::path::PathBuf;
 
 use super::{Entry, RgbFrame, raster};
@@ -136,7 +137,6 @@ fn fleet(pct: u32) -> FleetView {
 /// recorded frame `i` given by `pct`; the warm frames use the first frame's usage.
 fn story(cols: u16, rows: u16, frames: u64, pct: impl Fn(u64) -> u32) -> Vec<RgbFrame> {
     let mut composer = Composer::new();
-    let offset: &dyn Fn(u64) -> i32 = &|_| 0;
     let mut out = Vec::new();
     for i in 0..WARM_FRAMES + frames {
         let view = fleet(pct(i.saturating_sub(WARM_FRAMES)));
@@ -147,7 +147,7 @@ fn story(cols: u16, rows: u16, frames: u64, pct: impl Fn(u64) -> u32) -> Vec<Rgb
             rename: None,
             notices: &[],
             now_ms: NOW_MS + t_ms,
-            offset_at: offset,
+            local: LocalTime::utc(),
             t_ms,
             sea_ice: SeaIce::FiveHour,
             ice_start: ICE_START_DEFAULT,

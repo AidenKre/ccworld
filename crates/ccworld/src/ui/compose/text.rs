@@ -36,16 +36,16 @@ pub(super) fn label_grid(
             rename: input.rename,
             notices: input.notices,
             now_ms: input.now_ms,
-            offset_at: input.offset_at,
+            local: input.local,
         },
     );
-    let (now_ms, offset_at) = (input.now_ms, input.offset_at);
+    let (now_ms, local) = (input.now_ms, input.local);
     // Before the marker's cells, which never cover text, so the island's name stays whole when
     // a ship by it is selected; below the lighthouse's own brackets, which would otherwise be
     // lost under it; before the ship labels, which keep clear of it as of any taken cell.
     let lit = light.2.cells(cell, (cols, rows));
     let named = view.keeper.as_ref().map(|k| {
-        let words = keeper_label(k, now_ms, offset_at);
+        let words = keeper_label(k, now_ms, local);
         let room = keeper_room(&words);
         island::put(&mut grid, pic, &words, room, cell, &lit)
     });
@@ -53,7 +53,7 @@ pub(super) fn label_grid(
         let doing = view
             .keeper
             .as_ref()
-            .map(|k| (k.name.as_str(), detail_lines(k, view, now_ms, offset_at)));
+            .map(|k| (k.name.as_str(), detail_lines(k, view, now_ms, local)));
         let panel = doing
             .as_ref()
             .map(|(name, (one, two))| (*name, one.as_slice(), two.as_slice()));
@@ -65,7 +65,7 @@ pub(super) fn label_grid(
     }
     let labels: Vec<Vec<Seg>> = placed
         .iter()
-        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.offset_at))
+        .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms, input.local))
         .collect();
     let chosen = placed
         .iter()

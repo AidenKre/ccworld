@@ -39,7 +39,7 @@ use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
 use crate::testutil::TempDir;
-use crate::ui::text::top_bar;
+use crate::ui::text::{LocalTime, top_bar};
 
 const START: u64 = 1_700_000_000_000;
 const BORN: u64 = START - 60_000;
@@ -284,7 +284,7 @@ fn three_ticks_present_three_frames_with_the_top_bar_on_row_0() {
     r.run(&mut app, &mut src, &mut term, 3).unwrap();
     assert_eq!(term.fake.frames.len(), 3);
     let view = app.fleet.view(START + 400);
-    let bar: String = top_bar(&view, START + 400, &|_| 0)
+    let bar: String = top_bar(&view, START + 400, LocalTime::utc())
         .into_iter()
         .map(|(text, _)| text)
         .collect();
@@ -313,7 +313,7 @@ fn a_notice_whose_window_is_not_focused_is_sent_with_its_words() {
     app.handle(&Input::Focused { pids: vec![] }, &mut term, START + 300);
     app.tick(&mut src, &mut term, START + 400).unwrap();
     let view = app.fleet.view(START + 400);
-    let (title, body) = notice_text(&notice, &view, (START + 400) / 1000, &|_| 0);
+    let (title, body) = notice_text(&notice, &view, (START + 400) / 1000, LocalTime::utc());
     assert_eq!(body, "permission: Bash");
     let want = Notification {
         id: "ccw-1700000000000-1".to_owned(),

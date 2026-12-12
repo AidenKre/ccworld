@@ -5,6 +5,7 @@
 //!
 //! Must not know: how the frame is drawn, or how the keeper is opened.
 
+use crate::ui::text::LocalTime;
 use ccworld_term::{Frame, Outcome};
 
 use super::compose::{CELL, COLS, FPS, NOW_MS, ROWS, WARM_MS, fleet, session, warmed};
@@ -107,7 +108,7 @@ fn keeper_story(composer: &mut Composer, i: u64) -> Frame {
         rename: None,
         notices: &[],
         now_ms: NOW_MS + t,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
         ice_start: 0,
@@ -161,7 +162,7 @@ fn story(composer: &mut Composer, view: &FleetView, i: u64) -> Frame {
         rename: None,
         notices: &notices,
         now_ms: NOW_MS + t,
-        offset_at: &|_| 0,
+        local: LocalTime::utc(),
         t_ms: WARM_MS + t,
         sea_ice: SeaIce::Auto,
         ice_start: 0,

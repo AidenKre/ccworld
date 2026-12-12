@@ -6,10 +6,6 @@ use std::path::PathBuf;
 
 const NOW_MS: u64 = 1_700_000_000_000;
 
-fn utc(_: u64) -> i32 {
-    0
-}
-
 fn keeper(activity: Activity) -> Session {
     Session {
         id: "k".into(),
@@ -37,7 +33,7 @@ fn words(label: &[Seg]) -> String {
 
 #[test]
 fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
-    let label = |a| words(&keeper_label(&keeper(a), NOW_MS, &utc));
+    let label = |a| words(&keeper_label(&keeper(a), NOW_MS, LocalTime::utc()));
     assert_eq!(label(Activity::Working), "keeper 9/min");
     assert_eq!(label(Activity::Anchored { since_ms: 0 }), "keeper idle");
     let asks = Activity::Blocked {
@@ -47,7 +43,7 @@ fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
         since_ms: NOW_MS - 120_000,
     };
     assert_eq!(label(asks.clone()), "keeper permission 2m");
-    let tone = keeper_label(&keeper(asks), NOW_MS, &utc)[1].1;
+    let tone = keeper_label(&keeper(asks), NOW_MS, LocalTime::utc())[1].1;
     assert_eq!(tone, Tone::Alert, "as noticeable as a blocked ship");
     let done = Activity::Done {
         since_ms: NOW_MS - 60_000,
@@ -55,10 +51,14 @@ fn the_keepers_label_says_what_it_is_doing_in_the_words_of_a_ship_label() {
     assert_eq!(label(done), "keeper done 1m");
     let mut busy = keeper(Activity::Working);
     busy.subagents = 2;
-    let label = keeper_label(&busy, NOW_MS, &utc);
+    let label = keeper_label(&busy, NOW_MS, LocalTime::utc());
     assert_eq!(words(&label), "keeper 9/min · 2 agents");
     assert_eq!(label[1], (" 9/min".to_string(), Tone::Text));
-    let idle = keeper_label(&keeper(Activity::Anchored { since_ms: 0 }), NOW_MS, &utc);
+    let idle = keeper_label(
+        &keeper(Activity::Anchored { since_ms: 0 }),
+        NOW_MS,
+        LocalTime::utc(),
+    );
     assert_eq!(idle[1], (" idle".to_string(), Tone::Quiet));
 }
 
@@ -70,20 +70,24 @@ fn the_room_a_keepers_label_is_placed_by_ignores_its_figures_and_agents() {
             subagents,
             ..keeper(Activity::Working)
         };
-        keeper_room(&keeper_label(&busy, NOW_MS, &utc))
+        keeper_room(&keeper_label(&busy, NOW_MS, LocalTime::utc()))
     };
     // "keeper NNNN/min".
     for rate in [0, 9, 999, 1_000, 4_200, 9_999, 10_000, 999_999] {
         assert_eq!((room(rate, 0), room(rate, 12)), (15, 15), "{rate}");
     }
-    let idle = keeper_label(&keeper(Activity::Anchored { since_ms: 0 }), NOW_MS, &utc);
+    let idle = keeper_label(
+        &keeper(Activity::Anchored { since_ms: 0 }),
+        NOW_MS,
+        LocalTime::utc(),
+    );
     assert_eq!(keeper_room(&idle), "keeper idle".len());
     // Two figures, each counted alike; the separator inside the limit's words stays in.
     let limited = Activity::Limited {
         resets_at_s: NOW_MS / 1000,
         since_ms: NOW_MS,
     };
-    let label = keeper_label(&keeper(limited), NOW_MS, &utc);
+    let label = keeper_label(&keeper(limited), NOW_MS, LocalTime::utc());
     assert_eq!(words(&label), "keeper limit · resets 22:13");
     assert_eq!(keeper_room(&label), words(&label).chars().count() + 2);
 }
@@ -102,13 +106,13 @@ fn the_top_bar_counts_the_keepers_rate_and_question_but_not_it_as_a_session() {
         keeper: Some(keeper(asks)),
         ..FleetView::default()
     };
-    let bar = words(&top_bar(&view, NOW_MS, &utc));
+    let bar = words(&top_bar(&view, NOW_MS, LocalTime::utc()));
     assert!(bar.ends_with("1 session · 14/min · 1 need you"), "{bar}");
     let calm = FleetView {
         keeper: Some(keeper(Activity::Working)),
         ..view
     };
-    let bar = words(&top_bar(&calm, NOW_MS, &utc));
+    let bar = words(&top_bar(&calm, NOW_MS, LocalTime::utc()));
     assert!(bar.ends_with("1 session · 14/min · 0 need you"), "{bar}");
 }
 
@@ -125,7 +129,7 @@ fn a_notice_about_the_keeper_names_it() {
         pid: Some(40),
         since_ms: NOW_MS,
     };
-    let (title, _) = notice_text(&notice, &view, NOW_MS / 1000, &utc);
+    let (title, _) = notice_text(&notice, &view, NOW_MS / 1000, LocalTime::utc());
     assert_eq!(title, "keeper needs you");
 }
 
@@ -144,7 +148,7 @@ fn only_a_session_that_a_restart_could_help_is_told_it_has_no_hooks() {
     };
     let told = |view: &FleetView, id: &str| {
         let session = view.session(id).expect("a session of the view");
-        words(&detail_lines(session, view, NOW_MS, &utc).1).contains("no hooks")
+        words(&detail_lines(session, view, NOW_MS, LocalTime::utc()).1).contains("no hooks")
     };
     assert!(!told(&view, "k"), "a keeper ccworld launched");
     assert!(told(&view, "s"), "a ship beside it");

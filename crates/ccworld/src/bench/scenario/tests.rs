@@ -5,6 +5,7 @@ use super::*;
 use crate::bench::budget;
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::ui::text::LocalTime;
 use crate::world::snowfall::Snow;
 
 fn names(matrix: Matrix, schedule: Schedule) -> Vec<String> {
@@ -99,7 +100,6 @@ fn each_scenario_shows_the_ships_and_the_ice_it_names() {
             _ => 12,
         };
         assert_eq!((view.ships.len(), view.total), (ships, ships), "{name}");
-        let offset: &dyn Fn(u64) -> i32 = &|_| 0;
         let mut composer = Composer::new();
         composer.compose(
             &ComposeInput {
@@ -108,7 +108,7 @@ fn each_scenario_shows_the_ships_and_the_ice_it_names() {
                 rename: None,
                 notices: &[],
                 now_ms: NOW_MS,
-                offset_at: offset,
+                local: LocalTime::utc(),
                 t_ms: 0,
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,

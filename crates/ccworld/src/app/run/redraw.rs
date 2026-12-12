@@ -16,6 +16,7 @@ use crate::app::state::App;
 use crate::model::types::FleetView;
 use crate::ui::compose::{ComposeInput, Fit, fit};
 use crate::ui::settings::ScreenInfo;
+use crate::ui::text::LocalTime;
 
 /// Fewest milliseconds between two frames drawn for keys, which is as often as the fastest
 /// macOS key repeat (30 ms) can be drawn at 272 x 80 within the CPU budget.
@@ -122,6 +123,8 @@ impl App {
             .collect();
         timer.end(trace::Phase::Notify);
         let secs = now_ms / 1000;
+        // Cached, so a frame never runs `date` for it; `at` does for a reset it has not seen.
+        let now_offset_s = self.offsets.current(secs, &*self.date);
         let offsets = RefCell::new(std::mem::take(&mut self.offsets));
         let date = &*self.date;
         let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
@@ -131,7 +134,7 @@ impl App {
             rename: self.rename.as_ref(),
             notices: &words,
             now_ms,
-            offset_at: &offset_at,
+            local: LocalTime::new(&offset_at, now_offset_s, self.prefs.hours),
             t_ms,
             sea_ice: self.prefs.sea_ice,
             ice_start: self.prefs.ice_start,
