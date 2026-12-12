@@ -26,7 +26,7 @@ use crate::world::extent::Rect;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
 use crate::world::geo::View;
-use crate::world::ice::ICE_FULL;
+use crate::world::ice::{Creep, ICE_FULL};
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, lighthouse_box, paint_pulse};
@@ -169,6 +169,8 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
+    /// How the first ice of a start grows in.
+    creep: Creep,
 }
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
@@ -197,6 +199,13 @@ impl Composer {
     #[must_use]
     pub fn new() -> Composer {
         Composer::default()
+    }
+
+    /// Has the first ice of this start grow in from nothing instead of appearing at once.
+    #[must_use]
+    pub fn creeping(mut self) -> Composer {
+        self.creep = Creep::Waiting;
+        self
     }
 
     /// The frame for `input` in a `cols` x `rows` window.
@@ -319,6 +328,7 @@ impl Composer {
             input.sea_ice,
             input.ice_start,
         );
+        let share = self.creep.share(share, input.t_ms);
         let painted = SceneInput {
             t_ms: input.t_ms,
             ships: &sprites,

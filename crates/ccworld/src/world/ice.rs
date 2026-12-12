@@ -1,7 +1,8 @@
 //! The sea ice: pack ice closing in from the picture's sea edges as a share from 0 to
 //! `ICE_FULL` grows, leaving one rounded pool of open water round the island that shrinks to
 //! nothing at full, with a ragged edge that never shimmers, a lighter rim, crack lines and
-//! loose floes just outside it, and the floes a thaw strews over the water it opens.
+//! loose floes just outside it, and the floes a thaw strews over the water it opens. The ice
+//! of a start grows in from nothing (`creep`).
 //!
 //! Every function is a pure function of the view, the land mask and the share; the scene
 //! caches the layer and times the thaw. The ice lies on sea pixels only: never on land, never
@@ -9,10 +10,13 @@
 //!
 //! Must not know: sessions, what the share measures, files, cells.
 
+mod creep;
 #[cfg(test)]
 mod tests;
 
 use ccworld_term::Rgb;
+
+pub use creep::{Creep, GROW_MS, GROW_STEP_MS};
 
 use super::canvas::Alpha;
 use super::fixed::{Fx, ONE, fx, hypot, line_points};

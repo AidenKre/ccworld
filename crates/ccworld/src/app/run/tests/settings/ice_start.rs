@@ -52,8 +52,11 @@ fn a_new_start_shows_on_the_next_frame_and_is_kept_across_a_restart() {
     let r = used("ice-start-set", 80);
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
     app.uid = fs::metadata(&r.paths.state_dir).unwrap().uid();
-    let now = ice_reaches(&mut app, &mut src, &mut term, START, 200);
+    ice_reaches(&mut app, &mut src, &mut term, START, 200);
     assert_eq!(app.composer.ice_shown(), 200);
+    // The ice that grows in at the start no longer holds a changed start back by then.
+    let now = START + 5_000;
+    app.tick(&mut src, &mut term, now).unwrap();
     let down = [Key::Char('s'), Key::Char('j'), Key::Char('h')];
     press(&mut app, &mut term, &down, now);
     assert_eq!(app.prefs().ice_start, 70);
@@ -65,4 +68,21 @@ fn a_new_start_shows_on_the_next_frame_and_is_kept_across_a_restart() {
     assert_eq!(again.prefs().ice_start, 70);
     ice_reaches(&mut again, &mut src, &mut term, now + 400, 333);
     assert_eq!(again.composer.ice_shown(), 333);
+}
+
+#[test]
+fn the_ice_grows_in_after_the_start_and_is_steady_after_four_seconds() {
+    let r = used("ice-creeps-in", 99);
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    let shown: Vec<u16> = (0..30)
+        .map(|i| {
+            app.tick(&mut src, &mut term, START + i * 200).unwrap();
+            app.composer.ice_shown()
+        })
+        .collect();
+    assert_eq!(shown[0], 0, "the first frame has no ice");
+    assert!(shown.windows(2).all(|w| w[0] <= w[1]), "{shown:?}");
+    assert_eq!(shown.iter().position(|&s| s == 960), Some(20), "{shown:?}");
+    assert_eq!(shown[..4], [0, 0, 96, 96], "{shown:?}");
+    assert!(shown[2..20].iter().all(|&s| 0 < s && s < 960), "{shown:?}");
 }

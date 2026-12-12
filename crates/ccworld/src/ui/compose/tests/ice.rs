@@ -139,7 +139,7 @@ fn quiet_text_stays_readable_over_full_ice() {
 /// Whether `f` is the 136 x 40 picture of a scene painted with `ice` at `t_ms` and no ships, the
 /// bar and panel darkened, and, when `shaded`, every non-space text glyph's cell darkened
 /// exactly: every cell is the plain encode or a text cell on its backing.
-fn shows_ice(f: &Frame, ice: u16, t_ms: u64, shaded: bool) -> bool {
+pub(super) fn shows_ice(f: &Frame, ice: u16, t_ms: u64, shaded: bool) -> bool {
     let mut scene = Scene::new(1);
     let (canvas, _) = scene.paint(&SceneInput {
         t_ms,
@@ -180,7 +180,7 @@ fn shows_ice(f: &Frame, ice: u16, t_ms: u64, shaded: bool) -> bool {
 }
 
 /// A view of no ships whose 5-hour window is `pct` used.
-fn empty_at(pct: Option<u32>) -> FleetView {
+pub(super) fn empty_at(pct: Option<u32>) -> FleetView {
     let mut v = view(Vec::new());
     v.usage = pct.map(|p| usage(Some(p), None));
     v
