@@ -68,7 +68,16 @@ fn the_text_says_how_long_it_was_hidden_and_sets_drawn_beside_hidden() {
         .unwrap_or_else(|| panic!("{text}"));
     assert_eq!(
         lines[at],
-        "2 s hidden (0h 00m 02s of 0h 00m 06s): nothing was composed or drawn then (decision 0099), so that time has CPU and memory but no frames."
+        "2 s hidden (0h 00m 02s of 0h 00m 06s): nothing was composed or drawn then (decision 0099), so that time has CPU and memory but no frames. The figures above and in the tables further down cover all of it, hidden time included; the drawn row below is for the time the picture was in sight."
+    );
+    let notes = lines
+        .iter()
+        .position(|l| l.starts_with("Footprint is as measured"))
+        .unwrap();
+    assert_eq!(
+        at,
+        notes + 2,
+        "directly under the notes of the budget table"
     );
     assert_eq!(
         lines[at + 2],

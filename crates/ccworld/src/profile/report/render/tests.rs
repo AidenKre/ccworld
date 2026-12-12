@@ -287,5 +287,35 @@ fn the_json_gives_the_hidden_time_and_the_figures_for_drawn_and_hidden() {
     for (k, n) in want {
         assert_eq!(num(&split[0], k), Some(n), "{k}");
     }
-    assert_eq!(num(&split[1], "time_ms"), Some(725_000));
+    let hidden = &split[1];
+    for (k, n) in [
+        ("time_ms", 725_000),
+        ("cpu_mean_pct_x100", 125),
+        ("cpu_p95_pct_x100", 280),
+        ("rss_mean_bytes", 26_400_000),
+        ("footprint_mean_bytes", 11_250_000),
+        ("footprint_median_bytes", 11_000_000),
+        ("footprint_p99_bytes", 20_500_000),
+        ("frame_mean_us", 600),
+        ("bytes_per_frame", 39_000),
+        ("bytes_per_s", 120_000),
+    ] {
+        assert_eq!(num(hidden, k), Some(n), "{k}");
+    }
+    let mut none = report();
+    none.visibility[1] = Stats {
+        time_ms: 5000,
+        ..Stats::default()
+    };
+    let v = parse(&json(&none)).unwrap();
+    let hidden = &v.get("by_visibility").and_then(Value::as_array).unwrap()[1];
+    assert_eq!(num(hidden, "time_ms"), Some(5000));
+    for k in [
+        "cpu_mean_pct_x100",
+        "footprint_p99_bytes",
+        "frame_mean_us",
+        "bytes_per_frame",
+    ] {
+        assert_eq!(hidden.get(k), Some(&Value::Null), "{k}");
+    }
 }

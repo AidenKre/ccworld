@@ -108,7 +108,9 @@ fn visibility(report: &Report) -> String {
     }
     let mut out = format!(
         "\n{} s hidden ({} of {total}): nothing was composed or drawn then (decision 0099), so \
-that time has CPU and memory but no frames.\n",
+that time has CPU and memory but no frames. The figures above and in the tables further down \
+cover all of it, hidden time included; the drawn row below is for the time the picture was in \
+sight.\n",
         hidden.time_ms / 1000,
         duration(hidden.time_ms),
     );
@@ -188,13 +190,13 @@ pub fn text(report: &Report) -> String {
     }
     out.push_str(&table(&cells));
     write!(out, "\n{ESTIMATE_NOTE}\n{FOOTPRINT_NOTE}\n").ok();
+    out.push_str(&visibility(report));
     out.push_str(&groups("By ships on the map", &BUCKETS, &report.buckets));
     out.push_str(&groups(
         "By what the ships are doing",
         &STATES,
         &report.states,
     ));
-    out.push_str(&visibility(report));
     out.push_str("\nShare of frame time\n");
     for (name, share) in PHASES.iter().zip(report.all.phase_share) {
         writeln!(out, "  {name:<8} {}", show(Unit::PctX100, share)).ok();

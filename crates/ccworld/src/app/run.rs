@@ -200,7 +200,7 @@ impl App {
     }
 
     /// Logs a slow tick and tells the profiler about this one. A paused tick drew no frame, so
-    /// it tells only what the harbour looked like.
+    /// it tells what the harbour looked like and that the picture was hidden.
     fn end_tick(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
         timer.finish();
         if let Some(marks) = &self.marks {
