@@ -24,13 +24,15 @@
 // judge, and a change whose mutants cannot compile has to pass.
 //
 // After a run it prints which test caught each mutant, read from cargo-mutants' log of that mutant.
+// A shard that skipped the baseline then runs those tests on the unmutated tree, on its own runner,
+// and records nothing if one of them fails there.
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
 //        node scripts/mutation-gate.mjs --baseline-only [--base <ref>]
 // Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
 //        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, a plan printed, or the unmutated tree passed
-//        1 the score is below the minimum, the unmutated tree failed, or the baseline was skipped and every mutant of the whole change was unviable
+//        1 the score is below the minimum, the unmutated tree or a test that caught failed on it, or the baseline was skipped and every mutant of the whole change was unviable
 //        2 the check could not run, or a shard's record is missing or does not match
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -253,59 +255,100 @@ const toolConfig = () => {
 // control directories and its own reports anywhere, the target directory at the top, and, only
 // because the run passes --gitignore=true, whatever git ignores.
 const NOT_COPIED = new Set(['.git', '.hg', '.bzr', '.svn', '_darcs', '.jj', '.pijul', 'mutants.out', 'mutants.out.old']);
-const copyTree = () => {
+// The files of the checkout that such a copy holds.
+const copiedFiles = () => {
   const list = (args) => {
     const out = git(['ls-files', '-z', '--exclude-standard', ...args]);
     if (out === null) bail('could not list the files to copy');
     return out.split('\0').filter(Boolean);
   };
   const ignored = new Set(list(['--cached', '--ignored']));
-  const to = mkdtempSync(join(tmpdir(), `cargo-mutants-${basename(top)}-`));
-  for (const file of list(['--cached', '--others'])) {
+  return list(['--cached', '--others']).filter((file) => {
     const parts = file.split('/');
-    if (ignored.has(file) || parts[0] === 'target' || parts.some((p) => NOT_COPIED.has(p))) continue;
-    const stat = lstatSync(file, { throwIfNoEntry: false });
-    if (!stat) continue;
+    if (ignored.has(file) || parts[0] === 'target' || parts.some((p) => NOT_COPIED.has(p))) return false;
+    return lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+  });
+};
+const copyTree = () => {
+  const to = mkdtempSync(join(tmpdir(), `cargo-mutants-${basename(top)}-`));
+  for (const file of copiedFiles()) {
     const dest = join(to, file);
     mkdirSync(dirname(dest), { recursive: true });
-    if (stat.isSymbolicLink()) symlinkSync(readlinkSync(file), dest);
+    if (lstatSync(file).isSymbolicLink()) symlinkSync(readlinkSync(file), dest);
     else copyFileSync(file, dest);
   }
   return to;
 };
 
-// Builds and tests an unmutated copy of the tree as cargo-mutants 27.1.0 (its src/cargo.rs) builds
-// and tests a mutant of each package in `mutants`: one package at a time, with the same profile,
-// features, environment, nextest config and flags. cargo-mutants names a package as name@version;
-// the name alone selects the same workspace package. Returns what failed, or null.
-const proveUnmutated = (mutants) => {
+const ANSI = /\x1b\[[0-9;]*m/g;
+// The status line of a failed test, as nextest prints it and then as cargo test does.
+const FAILING_TEST = [
+  /^ +(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT|SIG[A-Z0-9]+) +\[ *[\d.]+s\] +(?:\( *\d+\/\d+\) +)?(\S+) +(\S+)$/m,
+  /^test (.+) \.\.\. FAILED$/m,
+];
+const PASSED_TEST = /^ +(?:PASS|LEAK) +\[ *[\d.]+s\] +(?:\( *\d+\/\d+\) +)?(\S+) +(\S+)$/gm;
+// The first failed test the output of a test run names; cargo test names no binary.
+const failedTest = (output) => {
+  const [nextest, plain] = FAILING_TEST;
+  const found = nextest.exec(output);
+  if (found) return { binary: found[1], name: found[2] };
+  const named = plain.exec(output);
+  return named ? { name: named[1] } : null;
+};
+const shown = ({ binary, name }) => (binary ? `${binary} ${name}` : name);
+
+// Builds and tests `tree`, which is unmutated, as cargo-mutants 27.1.0 (its src/cargo.rs) builds and
+// tests a mutant of the package `name`: the same profile, features, nextest config and flags.
+// `only` limits the run to those tests. With `capture` the output is returned as well as printed.
+// `phase` is the one that failed, or null.
+const testUnmutated = (name, { tool, tree, env, capture = false, only = null }) => {
+  const runner = tool === 'nextest' ? ['nextest', 'run'] : ['test'];
+  const profile = tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci';
+  const testFlags = [...(tool === 'nextest' ? toolConfig() : []), '--locked'];
+  const filter = only === null ? [] : ['-E', only.map((t) => `(binary_id(=${t.binary}) & test(=${t.name}))`).join(' | ')];
+  const flags = [profile, '--verbose', `--package=${name}`, '--all-features'];
+  const phases = [
+    ['build', [...runner, '--no-run', ...flags], undefined],
+    ['tests', [...runner, ...flags, ...filter, ...testFlags], BASELINE_LIMIT_S * 1000],
+  ];
+  const piped = { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 };
+  let output = '';
+  for (const [phase, args, timeout] of phases) {
+    const r = spawnSync('cargo', args, { cwd: tree, env, timeout, ...(capture ? piped : { stdio: 'inherit' }) });
+    if (capture) {
+      process.stdout.write(r.stdout ?? '');
+      process.stderr.write(r.stderr ?? '');
+      output = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.replace(ANSI, '');
+    }
+    const timedOut = r.error?.code === 'ETIMEDOUT';
+    if (r.error || r.status !== 0) return { phase, timedOut, output };
+  }
+  return { phase: null, timedOut: false, output };
+};
+
+// Builds and tests an unmutated copy of the tree, or `tree`, whole, for each package in `mutants`,
+// one at a time. cargo-mutants names a package as name@version; the name alone selects the same
+// workspace package. Returns what failed, naming the test where the output was captured, or null.
+const proveUnmutated = (mutants, { tree = null, env = cargoEnv, capture = false } = {}) => {
   if (mutants.some((m) => typeof m?.package !== 'string')) bail('cargo mutants --list named no package for a mutant');
   const packages = [...new Set(mutants.map((m) => m.package))].sort();
   if (packages.length === 0) return null;
   const tool = chooseTestTool();
-  const runner = tool === 'nextest' ? ['nextest', 'run'] : ['test'];
-  const profile = tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci';
-  const testFlags = [...(tool === 'nextest' ? toolConfig() : []), '--locked'];
-  const env = { ...cargoEnv, INSTA_UPDATE: 'no', INSTA_FORCE_PASS: '0' };
-  const copy = copyTree();
+  const testEnv = { ...env, INSTA_UPDATE: 'no', INSTA_FORCE_PASS: '0' };
+  const copy = tree ?? copyTree();
   try {
     for (const name of packages) {
-      const flags = [profile, '--verbose', `--package=${name}`, '--all-features'];
-      const phases = [
-        ['build', [...runner, '--no-run', ...flags], undefined],
-        ['tests', [...runner, ...flags, ...testFlags], BASELINE_LIMIT_S * 1000],
-      ];
-      for (const [phase, args, timeout] of phases) {
-        const r = spawnSync('cargo', args, { cwd: copy, env, stdio: 'inherit', timeout });
-        if (r.error?.code === 'ETIMEDOUT') {
-          return `the tests of ${name} ran past ${BASELINE_LIMIT_S} s in an unmutated copy of the tree, too close to the ${UNBASELINED_TIMEOUT_S} s timeout of a mutant`;
-        }
-        if (r.error || r.status !== 0) return `the ${phase} of ${name} failed in an unmutated copy of the tree`;
+      const { phase, timedOut, output } = testUnmutated(name, { tool, tree: copy, env: testEnv, capture });
+      const failed = phase === 'tests' ? failedTest(output) : null;
+      const named = failed ? `: ${shown(failed)} fails on an unmutated tree` : '';
+      if (timedOut) {
+        return `the tests of ${name} ran past ${BASELINE_LIMIT_S} s in an unmutated copy of the tree, too close to the ${UNBASELINED_TIMEOUT_S} s timeout of a mutant${named}`;
       }
+      if (phase) return `the ${phase} of ${name} failed in an unmutated copy of the tree${named}`;
     }
     return null;
   } finally {
-    rmSync(copy, { recursive: true, force: true });
+    if (tree === null) rmSync(copy, { recursive: true, force: true });
   }
 };
 const failUnmutated = (failed) => {
@@ -356,39 +399,115 @@ const judge = ({ caught, missed, timeout, unviable = 0 }, missedLines = null) =>
 const COUNTS = ['caught', 'missed', 'timeout', 'unviable'];
 
 // cargo-mutants keeps each mutant's output in a log of its own, which CI neither prints nor
-// uploads, so the test that caught it is read from there. This only reports: nothing found or
-// missing here changes a count or the verdict. No more lines than CATCHERS_SHOWN, which is above
-// PER_SHARD, so the shards of a change of up to about 1,440 mutants name every catch.
-const CATCHERS_SHOWN = 40;
-// The first status line of a failed test, as nextest prints it and then as cargo test does.
-const FAILING_TEST = [
-  /^ +(?:FAIL(?: \+ LEAK)?|LEAK-FAIL|TIMEOUT|ABORT|SIG[A-Z0-9]+) +\[ *[\d.]+s\] +(?:\( *\d+\/\d+\) +)?(\S+ +\S+)$/m,
-  /^test (.+) \.\.\. FAILED$/m,
-];
+// uploads, so the test that caught it is read from there: the `test`, or `why` none can be named.
 const catchingTest = (logPath) => {
   let log;
   try {
-    log = readFileSync(join('target/mutants.out', logPath), 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
+    log = readFileSync(join('target/mutants.out', logPath), 'utf8').replace(ANSI, '');
   } catch {
-    return '(no log to read)';
+    return { why: 'no log to read' };
   }
   // The mutant's diff and its build come before the first result line, and the diff is source code
   // that may quote a status line.
   const built = /^\*\*\* result: .*$/m.exec(log);
-  const tests = built ? log.slice(built.index + built[0].length) : '';
-  for (const status of FAILING_TEST) {
-    const found = status.exec(tests);
-    if (found) return found[1].replace(/ +/g, ' ');
-  }
-  return '(no failing test named in its log)';
+  const test = built ? failedTest(log.slice(built.index + built[0].length)) : null;
+  return test ? { test } : { why: 'no failing test named in its log' };
 };
+// Only a report: nothing found or missing here changes a count or the verdict. No more lines than
+// CATCHERS_SHOWN, which is above PER_SHARD, so the shards of a change of up to about 1,440 mutants
+// name every catch.
+const CATCHERS_SHOWN = 40;
 const reportCatchers = (mutants) => {
   if (!Array.isArray(mutants)) return;
   const all = mutants.filter((m) => m?.summary === 'CaughtMutant');
   for (const m of all.slice(0, CATCHERS_SHOWN)) {
-    console.log(`CAUGHT BY ${catchingTest(m.log_path)}: ${m.scenario?.Mutant?.name ?? '(unnamed mutant)'}`);
+    const { test, why } = catchingTest(m.log_path);
+    console.log(`CAUGHT BY ${test ? shown(test) : `(${why})`}: ${m.scenario?.Mutant?.name ?? '(unnamed mutant)'}`);
   }
   if (all.length > CATCHERS_SHOWN) console.log(`mutation-gate: ${all.length - CATCHERS_SHOWN} more caught mutants are not listed`);
+};
+
+// The names a nextest filterset holds without quoting.
+const BINARY_ID = /^[\w./:-]+$/;
+const TEST_NAME = /^[\w:]+$/;
+// The tests that caught, or timed out on, a mutant of this run, by package, or `unknown`: why they
+// cannot all be named.
+const caughtBy = ({ outcomes, caught, timeout }) => {
+  const counted = Array.isArray(outcomes) ? outcomes.filter((m) => ['CaughtMutant', 'Timeout'].includes(m?.summary)) : [];
+  if (counted.length !== caught + timeout) return { unknown: `the report describes ${counted.length} of the ${caught + timeout} mutants counted as caught` };
+  const tests = new Map();
+  for (const m of counted) {
+    const { test } = catchingTest(m.log_path);
+    if (!BINARY_ID.test(test?.binary ?? '') || !TEST_NAME.test(test.name)) {
+      return { unknown: `no test can be named for ${m.scenario?.Mutant?.name ?? 'a caught mutant'}` };
+    }
+    const name = test.binary.split('::')[0];
+    if (!tests.has(name)) tests.set(name, new Map());
+    tests.get(name).set(shown(test), test);
+  }
+  return { tests };
+};
+const filesUnder = (dir, at = '') =>
+  readdirSync(join(dir, at), { withFileTypes: true }).flatMap((entry) => {
+    const path = at === '' ? entry.name : `${at}/${entry.name}`;
+    if (path === 'target') return [];
+    return entry.isDirectory() ? filesUnder(dir, path) : [path];
+  });
+const sameFile = (a, b) => {
+  const links = [a, b].map((path) => (lstatSync(path).isSymbolicLink() ? readlinkSync(path) : null));
+  if (links.some((link) => link !== null)) return links[0] === links[1];
+  return readFileSync(a).equals(readFileSync(b));
+};
+// The first file in which `dir` is not the tree a copy of the checkout would be, or null.
+const difference = (dir) => {
+  const extra = new Set(filesUnder(dir));
+  for (const file of copiedFiles()) {
+    if (!extra.delete(file) || !sameFile(file, join(dir, file))) return file;
+  }
+  return extra.values().next().value ?? null;
+};
+// A scratch directory cargo-mutants left in `home`, which holds a build already, if its sources are
+// the checkout's: a mutant it did not undo would otherwise pass for the unmutated tree.
+const leakedTree = (home) => {
+  for (const name of readdirSync(home).filter((n) => n.startsWith('cargo-mutants-')).sort()) {
+    const differs = difference(join(home, name));
+    if (differs === null) return join(home, name);
+    console.log(`mutation-gate: ${name} differs from the checkout in ${differs}`);
+  }
+  console.log('mutation-gate: no scratch directory holds the sources of the checkout, so confirming in a fresh copy');
+  return null;
+};
+// With the baseline skipped nothing has shown that this runner passes the tests that caught, and a
+// test that fails only here makes every mutant look caught. So each of them runs again, on the
+// unmutated tree, as the mutants ran it; where they cannot all be named and seen to pass, the whole
+// suite runs. Returns what failed, or null.
+const confirmCatches = (report, listed, home, env) => {
+  if (report.caught + report.timeout === 0) return null;
+  if (listed.length === 0) return 'mutants were caught, but cargo mutants --list named none to take the packages from';
+  let { tests, unknown } = caughtBy(report);
+  const tree = leakedTree(home) ?? copyTree();
+  try {
+    const tool = chooseTestTool();
+    const testEnv = { ...env, INSTA_UPDATE: 'no', INSTA_FORCE_PASS: '0' };
+    for (const [name, byName] of tests ?? []) {
+      const wanted = [...byName.keys()].sort();
+      console.log(`mutation-gate: running the ${wanted.length} test(s) of ${name} that caught mutants on the unmutated tree`);
+      const { phase, timedOut, output } = testUnmutated(name, { tool, tree, env: testEnv, capture: true, only: wanted.map((t) => byName.get(t)) });
+      const failed = phase === 'tests' ? failedTest(output) : null;
+      if (failed) return `${shown(failed)} fails on an unmutated tree on this runner`;
+      if (timedOut) return `${wanted.join(', ')} ran past ${BASELINE_LIMIT_S} s on an unmutated tree on this runner`;
+      const passed = new Set([...output.matchAll(PASSED_TEST)].map((m) => `${m[1]} ${m[2]}`));
+      if (phase || !wanted.every((t) => passed.has(t))) {
+        unknown = `the run of the tests of ${name} that caught mutants did not show each of them passing`;
+        break;
+      }
+    }
+    if (unknown === undefined) return null;
+    console.log(`mutation-gate: ${unknown}, so the whole unmutated suite runs`);
+    return proveUnmutated(listed, { tree, env, capture: true });
+  } finally {
+    rmSync(tree, { recursive: true, force: true });
+  }
 };
 
 // A shard that failed or timed out left no record, and a record of another change judges a
@@ -484,12 +603,27 @@ const shardFlags = shardMatch ? ['--shard', shardArg, '--sharding', 'round-robin
 const testTool = chooseTestTool();
 const nextestFlags = testTool === 'nextest' ? toolConfig().map((flag) => `--cargo-test-arg=${flag}`) : [];
 const baselineFlags = baselineSkipped ? ['--baseline=skip', '--timeout', String(UNBASELINED_TIMEOUT_S)] : [];
+// A shard that will confirm its catches keeps cargo-mutants' scratch directories, already built, in
+// a temporary directory of its own: everything in it is this run's, to use and to remove.
+const confirming = shardMatch !== null && baselineSkipped;
+const home = confirming ? mkdtempSync(join(tmpdir(), 'gm-')) : null;
+if (home !== null) {
+  process.on('exit', () => {
+    try {
+      rmSync(home, { recursive: true, force: true });
+    } catch (e) {
+      console.error(`mutation-gate: warning: could not remove ${home}: ${e.message}`);
+    }
+  });
+}
+const runEnv = home === null ? cargoEnv : { ...cargoEnv, TMPDIR: home };
+const leakFlags = home === null ? [] : ['--leak-dirs'];
 const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--gitignore=true', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...nextestFlags, '--', '--locked'],
-  { stdio: 'inherit', env: cargoEnv },
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--gitignore=true', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...leakFlags, ...nextestFlags, '--', '--locked'],
+  { stdio: 'inherit', env: runEnv },
 );
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
 // 0: every mutant caught, or none found. 2: some missed. 3: some timed out. Anything else is a failure to run.
@@ -515,6 +649,11 @@ if (shardMatch || baselineSkipped) {
 reportCatchers(report.outcomes);
 if (shardMatch) {
   if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(listed));
+  const unconfirmed = confirming ? confirmCatches(report, listed, home, runEnv) : null;
+  if (unconfirmed !== null) {
+    console.error(`mutation-gate: ${unconfirmed}. What this runner caught cannot be told from what fails on it anyway, so the shard records nothing.`);
+    process.exit(1);
+  }
   const missedTxt = 'target/mutants.out/missed.txt';
   record({ caught, missed, timeout, unviable }, existsSync(missedTxt) ? readFileSync(missedTxt, 'utf8').split('\n').filter(Boolean) : []);
 }

@@ -16,6 +16,14 @@ unmutated tree for them: a copy made as cargo-mutants makes it, each mutated pac
 tested with a mutant's commands, `ci` profile (Cargo.toml, shared with coverage), environment,
 nextest config and memory cap. `check-full` requires it. Under nextest, a test still running after
 120 s is ended and counts as a failure.
+
+Another runner passing the tree says nothing about a shard's own, so each shard then confirms its
+catches. The first failed test in each caught or timed-out mutant's log runs again on the unmutated
+tree, with the mutants' profile, environment, memory cap and nextest config, and a failure or a
+timeout there fails the shard, naming the test. It builds in a scratch directory cargo-mutants left
+(`--leak-dirs`), once every file there equals the checkout's, and otherwise in a fresh copy. Where
+a mutant's test cannot be named (no status line, or `cargo test`), or a named test is not seen to
+pass, the whole unmutated suite runs instead.
 The profile has no debug information: no test reads it, and it took a coverage part's compile from
 74 s to 65 s. This replaces the line tables 0087 kept for backtraces.
 
@@ -35,8 +43,10 @@ The profile has no debug information: no test reads it, and it took a coverage p
   the common hang.
 
 ## Consequences
-A test that fails only on some runners, or now and then, no longer fails a shard: in a shard it
-makes a mutant look caught, unless it also fails the one unmutated run. A shard that could judge
-none of its mutants proves the tree on its own runner before it records. A mutant that only makes
+A test that always fails on one shard's runner fails that shard. One that fails now and then, or
+only while a second job loads the runner, can still pass its confirmation and leave a mutant looking
+caught. The confirmation costs each shard an incremental build and its catching tests; a whole suite
+where it falls back. A shard that could judge none of its mutants proves the tree on its own runner
+before it records. A mutant that only makes
 one test take over 120 s now counts as caught. The limit does not reach the `cargo test` fallback
 for doctests, where only the 900 s applies.

@@ -67,7 +67,8 @@ jobs:
 
   # Mutation testing of the change, one shard per runner. A shard only records its counts;
   # check-full sums them and applies the minimum. The shards skip cargo-mutants' run of the
-  # unmutated tree, which mutants-baseline does once for all of them (docs/decisions/0129).
+  # unmutated tree, which mutants-baseline does once for all of them; each shard then runs the
+  # tests that caught its mutants on the unmutated tree, on its own runner (docs/decisions/0129).
   mutants:
     needs: mutants-plan
     if: ${{ github.event_name != 'push' }}
