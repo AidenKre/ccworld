@@ -225,7 +225,7 @@ fn run_live_writes_one_labelled_line_and_presents_frames() {
     }
     // Five ticks, and with normal snow a snow frame after each but the last, which ends the
     // run; the first tick's work can outlast its tick, so a frame owed to it may be dropped.
-    assert!((6..=9).contains(&report.frames), "{}", report.frames);
+    assert!((8..=9).contains(&report.frames), "{}", report.frames);
     let second = report.second_bytes;
     assert!(line.contains(&format!(
         "bytes per second {}/{}",

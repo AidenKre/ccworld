@@ -20,7 +20,7 @@ use crate::world::things::{paint_lamp, paint_things};
 // runner out of memory. A test below holds the number to the period.
 const BOB_FRAMES: i32 = 32;
 
-/// Snowfall steps shown, 0.8 s each: ten of them are eight seconds.
+/// Frames of snowfall shown, 200 ms apart: forty of them are eight seconds.
 const SNOW_FRAMES: i32 = 40;
 
 /// This module's entries.

@@ -12,6 +12,7 @@ use super::{
     Rgb, RgbFrame, fleet_draw, frost, ice, labels, layout, registry, route, scene, sweep, things,
 };
 use crate::world::fleet_draw::BOB_RATE;
+use crate::world::snowfall::Snow;
 use crate::world::sweep::{SWEEP_HOLD_MS, SWEEP_MS};
 
 /// What an entry promises about its ticks.
@@ -74,13 +75,17 @@ fn specs() -> [Spec; 56] {
         spec!("sail-off", false, false),
         spec!("gap-fills", false, false),
         spec!("ship-states", true, false),
-        spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
+        spec!(
+            "scene-tick",
+            scene::tick_holds(BOB_RATE, Snow::Normal),
+            false
+        ),
         spec!("scene-alarm", false, false),
         spec!("scene-vs-reference", false, false),
         spec!("frame-states", false, false),
         spec!("frame-selection", false, false),
         spec!("grid-walk", false, false),
-        spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
+        spec!("sea-ice", ice::climb_holds(BOB_RATE, Snow::Normal), false),
         spec!("ice-follows-setting", false, false),
         spec!("ice-climbs-to-full", false, false),
         spec!("ice-full-272x80", false, false),

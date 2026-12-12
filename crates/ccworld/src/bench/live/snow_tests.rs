@@ -23,15 +23,16 @@ fn frames_with_snow(snow: &str) -> u64 {
 }
 
 #[test]
-fn a_live_second_has_five_frames_unless_the_snow_is_fast_and_then_up_to_nine() {
+fn a_live_second_has_five_frames_unless_the_snow_is_fast_and_then_eight_or_nine() {
     // Off and light move with the ticks: one frame each, exactly. The fast levels add a snow
-    // frame after each tick but the last, which ends the run; the first tick's work can outlast
-    // its tick on the real clock, so a frame owed to it may be dropped.
+    // frame after each tick but the last, which ends the run: 9. The first tick builds the whole
+    // scene and outlasts its own tick, so the frame owed to it is dropped: 8 in 15 of 15 runs of
+    // the test build. A second dropped frame (7) is a real loss and fails.
     for snow in ["off", "light"] {
         assert_eq!(frames_with_snow(snow), 5, "{snow}");
     }
     for snow in ["normal", "heavy", "extra"] {
         let frames = frames_with_snow(snow);
-        assert!((6..=9).contains(&frames), "{snow}: {frames}");
+        assert!((8..=9).contains(&frames), "{snow}: {frames}");
     }
 }
