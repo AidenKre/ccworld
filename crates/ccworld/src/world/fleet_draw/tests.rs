@@ -2,11 +2,11 @@ use ccworld_term::Rgb;
 
 use super::super::canvas::Canvas;
 use super::super::effects::ShipFx;
-use super::super::fixed::{Fx, ONE, fx};
+use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, View};
 use super::super::ship::{Rig, Sails, ShipLook, hull_len, ship_sprite};
+use super::super::snowfall::{Snow, Snowfall};
 use super::super::spotlight::paint_spotlight;
-use super::super::weather::{FLAKES_PER_K2, paint_snowfall};
 use super::{DrawnShip, ShipDraw, paint_fleet};
 
 const SEA: Rgb = Rgb::new(10, 20, 40);
@@ -309,59 +309,6 @@ fn a_spotlight_on_its_own_lamp_draws_only_the_pool() {
     assert_ne!(c.get(100, 100), Some(Rgb::new(0, 0, 0)));
 }
 
-/// Percent of the lit pixels of `before` that have a lit pixel just below, a little aside, in `after`.
-fn fall_share(before: &Canvas, after: &Canvas) -> usize {
-    let dark = Rgb::new(0, 0, 0);
-    let lit = |c: &Canvas, x: i32, y: i32| c.get(x, y).is_some_and(|p| p != dark);
-    let (mut all, mut moved) = (0, 0);
-    for y in 0..before.height() {
-        for x in 0..before.width() {
-            if lit(before, x, y) {
-                all += 1;
-                let hit = (1..=30).any(|dy| (-3..=3).any(|dx| lit(after, x + dx, y + dy)));
-                moved += usize::from(hit);
-            }
-        }
-    }
-    100 * moved / all
-}
-
-#[test]
-fn the_snow_changes_only_once_every_0_8_s() {
-    for k in [1, 2] {
-        let (mut a, view) = gloom(k);
-        let (mut b, _) = gloom(k);
-        let (mut c, _) = gloom(k);
-        // 0.8 s is 204.8 in 1/256 s.
-        paint_snowfall(&mut a, &view, 0);
-        paint_snowfall(&mut b, &view, 204);
-        paint_snowfall(&mut c, &view, 205);
-        assert_eq!(a, b, "k={k}: still inside the first step");
-        assert_ne!(a, c, "k={k}: the second step");
-        let lit = a
-            .pixels()
-            .iter()
-            .filter(|p| **p != Rgb::new(0, 0, 0))
-            .count();
-        let n = usize::try_from(FLAKES_PER_K2 * u32::try_from(k * k).unwrap_or(1)).unwrap_or(0);
-        assert_eq!(lit, if k == 1 { 267 } else { 1078 }, "pinned lit pixels");
-        assert!(
-            (n / 2..=n * 4).contains(&lit),
-            "k={k}: {lit} lit pixels for {n} flakes"
-        );
-        assert!(fall_share(&a, &c) >= 90, "k={k}: flakes move down");
-    }
-}
-
-#[test]
-fn the_snowfall_repeats_for_the_same_time() {
-    let (mut a, view) = gloom(1);
-    let (mut b, _) = gloom(1);
-    paint_snowfall(&mut a, &view, 5 * ONE);
-    paint_snowfall(&mut b, &view, 5 * ONE);
-    assert_eq!(a, b);
-}
-
 /// Three ships, one working, one anchored, one mirrored.
 fn three() -> Vec<ShipDraw> {
     let at = |dx: i32, dy: i32| (CX + fx(dx), CY + fx(dy));
@@ -430,13 +377,12 @@ fn the_spotlight_scene_is_pinned() {
         .map(|k| {
             let (mut c, view) = gloom(k);
             paint_spotlight(&mut c, &view, (40 * k, 30 * k), (200 * k, 100 * k));
-            // The third snow step, 1.6 to 2.4 s.
-            paint_snowfall(&mut c, &view, 600);
+            Snowfall::new(&view, Snow::Normal).paint(&mut c, 2_000);
             c.checksum()
         })
         .collect();
     assert_eq!(
         sums,
-        [17_148_102_912_807_203_064, 16_116_826_466_232_559_508]
+        [15_227_598_094_892_965_313, 12_238_246_546_153_531_031]
     );
 }

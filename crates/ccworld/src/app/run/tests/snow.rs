@@ -28,14 +28,14 @@ fn played(name: &str, snow: Option<Snow>, ticks: u64, shape: impl FnOnce(&mut Te
 
 #[test]
 fn a_snow_with_a_fast_layer_has_a_frame_100_ms_after_each_tick_and_the_others_have_none() {
-    for snow in [Some(Snow::Today), Some(Snow::Off), Some(Snow::Light), None] {
+    for snow in [Some(Snow::Off), Some(Snow::Light)] {
         let term = played("snow-slow", snow, 50, |_| {});
         let mut want = vec![0];
         want.extend([200; 49]);
         assert_eq!(term.waits, want, "{snow:?}");
         assert_eq!(term.fake.frames.len(), 50);
     }
-    for snow in [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy] {
+    for snow in [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
         let term = played("snow-fast", Some(snow), 4, |_| {});
         assert_eq!(term.waits, [0, 100, 100, 100, 100, 100, 100], "{snow:?}");
         let at: Vec<u64> = term.presented_at.iter().map(|t| t - START).collect();
@@ -68,14 +68,14 @@ fn a_snow_frame_changes_the_flakes_and_nothing_else() {
 fn a_snow_frame_that_is_late_when_the_next_tick_is_due_is_dropped() {
     // The wait for the snow frame overruns by 150 ms and ends after the tick fell due: the tick
     // is drawn, the late frame is not, and the next one follows the tick.
-    let term = played("snow-late", Some(Snow::Medium), 3, |t| t.lag = vec![0, 150]);
+    let term = played("snow-late", Some(Snow::Normal), 3, |t| t.lag = vec![0, 150]);
     let at: Vec<u64> = term.presented_at.iter().map(|t| t - START).collect();
     assert_eq!(at, [0, 250, 350, 400], "{:?}", term.waits);
 }
 
 #[test]
 fn a_key_between_the_tick_and_its_snow_frame_is_drawn_at_once_and_delays_neither() {
-    let term = played("snow-key", Some(Snow::Medium), 2, |t| {
+    let term = played("snow-key", Some(Snow::Normal), 2, |t| {
         t.fake.inputs.push_back(vec![]);
         t.fake.inputs.push_back(vec![Input::Key(Key::Right)]);
     });
@@ -85,7 +85,7 @@ fn a_key_between_the_tick_and_its_snow_frame_is_drawn_at_once_and_delays_neither
 
 #[test]
 fn no_snow_frame_is_drawn_while_the_picture_is_out_of_sight() {
-    let term = played("snow-hidden", Some(Snow::Medium), 3, |t| {
+    let term = played("snow-hidden", Some(Snow::Normal), 3, |t| {
         t.fake.inputs.push_back(vec![]);
         t.fake
             .inputs
@@ -124,7 +124,7 @@ fn a_snow_frame_never_moves_the_moment_of_the_tick_or_the_snow_back() {
     let r = rig("snow-clock");
     r.session(41, ID);
     let mut app = r.app();
-    app.composer.set_snow(Snow::Medium);
+    app.composer.set_snow(Snow::Normal);
     let (mut src, mut term) = (r.sources(), r.term());
     app.tick(&mut src, &mut term, START + 200).unwrap();
     let (anim, at) = (app.anim_ms, app.anim_at_ms);
@@ -229,8 +229,7 @@ fn the_frame_shown_is_kept_for_a_snow_frame_only_when_the_snow_is_fast() {
     for (snow, kept) in [
         (Snow::Off, false),
         (Snow::Light, false),
-        (Snow::Today, false),
-        (Snow::Medium, true),
+        (Snow::Normal, true),
         (Snow::Heavy, true),
         (Snow::ExtraHeavy, true),
     ] {
@@ -339,7 +338,7 @@ fn snow_behind_the_token_table_moves_at_the_tick_rate() {
 
 #[test]
 fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives() {
-    for snow in [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy] {
+    for snow in [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
         let r = rig("snow-equal");
         r.session(41, ID);
         let mut app = r.app();
@@ -376,7 +375,7 @@ fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives()
 #[test]
 fn a_snow_that_has_no_fast_layer_waits_for_nothing_but_the_tick() {
     // 20 ticks make 20 polls: the first at once, each other a whole tick (200 ms) long.
-    for snow in [Snow::Off, Snow::Light, Snow::Today] {
+    for snow in [Snow::Off, Snow::Light] {
         let term = played("snow-waits", Some(snow), 20, |_| {});
         let mut want = vec![0];
         want.extend([200; 19]);

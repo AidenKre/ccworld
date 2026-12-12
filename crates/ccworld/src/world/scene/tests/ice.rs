@@ -2,6 +2,7 @@
 
 use super::super::super::geo::LandMask;
 use super::super::super::ice::{ICE_FULL, ice_layer};
+use super::super::super::snowfall::Snow;
 use super::super::{Scene, SceneInput, thaw_kept};
 use super::{snow_at, two_ships};
 
@@ -24,6 +25,7 @@ fn shown_at(scene: &mut Scene, t_ms: u64, ice: u16) -> u16 {
 #[test]
 fn the_ice_lies_over_the_sea_and_under_the_land_and_ships() {
     let mut bare = Scene::new(1);
+    bare.set_snow(Snow::Off);
     let view = *bare.view();
     let mask = LandMask::new(&view);
     let ships = two_ships(&view);
@@ -33,6 +35,7 @@ fn the_ice_lies_over_the_sea_and_under_the_land_and_ships() {
     };
     let open = bare.paint(&input(0)).0.clone();
     let mut scene = Scene::new(1);
+    scene.set_snow(Snow::Off);
     let frozen = scene.paint(&input(ICE_FULL)).0.clone();
     let layer = ice_layer(&view, &mask, ICE_FULL);
     let (mut covered, mut sea) = (0, 0);
@@ -47,10 +50,12 @@ fn the_ice_lies_over_the_sea_and_under_the_land_and_ships() {
             }
         }
     }
-    // Snowfall, the ships and the harbour's works cover a little of the ice.
+    // The ships and the harbour's works cover a little of the ice.
     assert!(covered * 10 > sea * 9, "{covered} of {sea}");
     // A ship at (60, 140) k = 1 sits in the left ice and is drawn over it.
-    let bare_ice = Scene::new(1).paint(&iced(0, ICE_FULL)).0.clone();
+    let mut bare_scene = Scene::new(1);
+    bare_scene.set_snow(Snow::Off);
+    let bare_ice = bare_scene.paint(&iced(0, ICE_FULL)).0.clone();
     let hull = frozen
         .pixels()
         .iter()
@@ -67,7 +72,7 @@ fn iced_pixels_hold_still_as_the_sea_steps_under_open_water() {
     let layer = ice_layer(&view, &LandMask::new(&view), 600);
     let before = scene.paint(&iced(3_800, 600)).0.clone();
     let after = scene.paint(&iced(4_000, 600)).0.clone();
-    let snow = |t_ms: u64| snow_at(&view, super::scene_t(t_ms));
+    let snow = |t_ms: u64| snow_at(&view, t_ms);
     let (s0, s1) = (snow(3_800), snow(4_000));
     let mut open_changed = 0;
     for (i, (p, q)) in before.pixels().iter().zip(after.pixels()).enumerate() {

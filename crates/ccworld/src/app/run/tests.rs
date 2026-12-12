@@ -203,7 +203,7 @@ impl Rig {
     fn app_at(names: PathBuf) -> App {
         let prefs = PrefsFile::load(names.with_file_name("settings.json"));
         let names = NamesFile::load(names);
-        App::new(AppParts {
+        let mut app = App::new(AppParts {
             fleet: Fleet::new(names.all(), START),
             names,
             notifier: Notifier::new(START),
@@ -212,7 +212,10 @@ impl Rig {
             prefs,
             uid: 0,
             home: String::new(),
-        })
+        });
+        // A fast snow adds waits and frames; the stories of the snow itself pick theirs.
+        app.composer.set_snow(crate::world::snowfall::Snow::Off);
+        app
     }
 
     fn app(&self) -> App {
@@ -256,12 +259,8 @@ fn row0(frame: &Frame) -> String {
 }
 
 fn activity(app: &App, id: &str, now: u64) -> Activity {
-    let view = app.fleet.view(now);
-    view.ships
-        .into_iter()
-        .find(|s| s.id == id)
-        .unwrap()
-        .activity
+    let ships = app.fleet.view(now).ships;
+    ships.into_iter().find(|s| s.id == id).unwrap().activity
 }
 
 fn held(pid: Option<u32>, n: u32, at: u64) -> (Notice, u64) {

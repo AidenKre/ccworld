@@ -55,10 +55,10 @@ pub(super) fn tick_holds(rate: crate::world::fixed::Fx) -> bool {
     use super::holds::{bobs, has_held_tick, runs_until, steps_every};
     use crate::world::fleet_draw::{HOIST_MS, RIPPLE_MS};
     use crate::world::scene::SEA_STEP_S;
-    use crate::world::weather::SNOW_STEP_MS;
     let ms = 1000 / u64::from(FPS);
     let phases = fleet().iter().map(|s| s.phase).collect();
-    let snow = steps_every(ms, SNOW_STEP_MS.unsigned_abs(), 0);
+    // The snow drifts at every tick.
+    let snow = |_: u64| true;
     let sea = steps_every(ms, SEA_STEP_S * 1000, 0);
     let ripple = steps_every(ms, RIPPLE_MS.unsigned_abs(), RIPPLE_MS.unsigned_abs() / 4);
     let hoist = runs_until(ms, HOIST_MS.unsigned_abs());
@@ -186,9 +186,8 @@ mod tests {
     use crate::world::fleet_draw::BOB_RATE;
 
     #[test]
-    fn the_tick_holds_when_the_bob_leaves_a_tick_to_the_slow_layers() {
-        assert!(tick_holds(BOB_RATE));
-        // A bob fast enough to move a hull on every tick leaves no tick held.
+    fn no_tick_is_held_while_the_snow_moves_at_every_tick() {
+        assert!(!tick_holds(BOB_RATE));
         assert!(!tick_holds(3_000));
     }
 
@@ -200,10 +199,10 @@ mod tests {
             let (p, q) = (&frames[a].px, &frames[b].px);
             p.iter().zip(q).filter(|(x, y)| x != y).count()
         };
-        // 3.6 s to 3.8 s moves only the ships; 3.8 s to 4 s also steps the sea and snow.
+        // 3.6 s to 3.8 s moves only the ships and the snow; 3.8 s to 4 s also steps the sea.
         let (a, b, c) = (changed(17, 18), changed(18, 19), changed(19, 20));
         assert!(b > 0, "the ships bob");
-        assert!(c > 5 * b, "the sea steps at 4 s: {a} {b} {c}");
+        assert!(c > 3 * b, "the sea steps at 4 s: {a} {b} {c}");
         assert!(a < 2 * b, "the sea holds at 3.6 s: {a} {b} {c}");
     }
 

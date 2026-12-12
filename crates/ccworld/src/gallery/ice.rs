@@ -51,10 +51,10 @@ pub(super) fn climb_holds(rate: crate::world::fixed::Fx) -> bool {
     use crate::world::fleet_draw::{HOIST_MS, RIPPLE_MS};
     use crate::world::ice::{THAW_MS, THAW_STEP_MS};
     use crate::world::scene::SEA_STEP_S;
-    use crate::world::weather::SNOW_STEP_MS;
     let ms = 1000 / u64::from(FPS);
     let phases = fleet().iter().map(|s| s.phase).collect();
-    let snow = steps_every(ms, SNOW_STEP_MS.unsigned_abs(), 0);
+    // The snow drifts at every tick.
+    let snow = |_: u64| true;
     let sea = steps_every(ms, SEA_STEP_S * 1000, 0);
     let ripple = steps_every(ms, RIPPLE_MS.unsigned_abs(), RIPPLE_MS.unsigned_abs() / 4);
     let hoist = runs_until(ms, HOIST_MS.unsigned_abs());
@@ -284,8 +284,8 @@ mod tests {
     use crate::world::fleet_draw::BOB_RATE;
 
     #[test]
-    fn the_climb_holds_when_the_bob_leaves_a_tick_to_the_slow_layers() {
-        assert!(climb_holds(BOB_RATE));
+    fn no_tick_is_held_while_the_snow_moves_at_every_tick() {
+        assert!(!climb_holds(BOB_RATE));
         assert!(!climb_holds(3_000));
     }
 

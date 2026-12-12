@@ -11,12 +11,12 @@ fn every_snow_is_measured_over_three_harbours_at_four_windows_and_both_rates() {
         .iter()
         .map(|s| s.name())
         .collect();
-    assert_eq!(names.len(), 4 * 3 * 6 * 2);
+    assert_eq!(names.len(), 4 * 3 * 5 * 2);
     for name in [
         "136x40/basic/open/5fps",
         "136x40/basic/open/off/10fps",
         "204x60/basic/frozen/light/5fps",
-        "272x80/full/frozen/medium/10fps",
+        "272x80/full/frozen/10fps",
         "408x120/full/frozen/extra/10fps",
     ] {
         assert!(names.iter().any(|n| n == name), "{name}");
@@ -39,13 +39,7 @@ fn figures(scenario: &str, bytes: u64, cells: u64, work: u64) -> Vec<Figure> {
 #[test]
 fn the_snow_alone_is_the_scenario_less_its_twin_with_the_snow_off() {
     let mut all = figures("1x1/basic/open/off/10fps", 60_000, 2_000, 3_000);
-    all.extend(figures(
-        "1x1/basic/open/medium/10fps",
-        160_001,
-        5_550,
-        4_500,
-    ));
-    all.extend(figures("1x1/basic/open/10fps", 70_000, 2_500, 3_100));
+    all.extend(figures("1x1/basic/open/10fps", 160_001, 5_550, 4_500));
     all.extend(figures("1x1/basic/open/off/5fps", 90_000, 3_000, 2_000));
     all.extend(figures("1x1/basic/open/light/5fps", 80_000, 3_100, 2_000));
     // A snow with no twin measured has no line.
@@ -54,22 +48,25 @@ fn the_snow_alone_is_the_scenario_less_its_twin_with_the_snow_off() {
     write_alone(&all, &mut out).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "snow alone · 1x1/basic/open/medium/10fps · bytes a second 100001 (21%) · changed cells a second 35.50% (71%) · work µs a second 1500 (10%)\n\
+        "snow alone · 1x1/basic/open/10fps · bytes a second 100001 (21%) · changed cells a second 35.50% (71%) · work µs a second 1500 (10%)\n\
          snow alone · 1x1/basic/open/light/5fps · bytes a second 0 (0%) · changed cells a second 1.00% (2%) · work µs a second 0 (0%)\n"
     );
 }
 
 #[test]
-fn only_a_drifting_snow_has_a_twin() {
+fn only_a_snow_has_a_twin_and_a_name_with_none_is_normal() {
     let twin = off_twin("136x40/full/frozen/extra/5fps");
     assert_eq!(twin.as_deref(), Some("136x40/full/frozen/off/5fps"));
     assert_eq!(off_twin("136x40/full/frozen/off/5fps"), None);
-    assert_eq!(off_twin("136x40/full/frozen/5fps"), None);
+    assert_eq!(
+        off_twin("136x40/full/frozen/5fps").as_deref(),
+        Some("136x40/full/frozen/off/5fps")
+    );
     assert_eq!(off_twin("live 20 sessions"), None);
 }
 
 #[test]
-fn light_and_medium_may_change_more_cells_and_the_heavier_two_any_number() {
+fn light_and_normal_may_change_more_cells_and_the_heavier_two_any_number() {
     let judged = |snow| {
         let mut all = [
             Figure::judged(&CHANGED_CELLS, "s", 1_200),
@@ -83,7 +80,6 @@ fn light_and_medium_may_change_more_cells_and_the_heavier_two_any_number() {
     assert_eq!(
         Snow::ALL.map(judged),
         [
-            Some("changed_cells"),
             Some("changed_cells"),
             Some("changed_cells_snow"),
             Some("changed_cells_snow"),
@@ -104,16 +100,15 @@ fn a_scenario_is_painted_with_the_snow_it_names() {
             .value
     };
     let off = cells("136x40/basic/open/off/10fps");
-    let medium = cells("136x40/basic/open/medium/10fps");
-    assert!(medium > off + 100, "{off} {medium}");
+    let normal = cells("136x40/basic/open/10fps");
+    assert!(normal > off + 100, "{off} {normal}");
 }
 
 #[test]
-fn light_and_medium_snow_in_the_busy_harbour_keep_changed_cells_within_the_snow_budget() {
+fn light_and_normal_snow_in_the_busy_harbour_keep_changed_cells_within_the_snow_budget() {
     // The bench's default run: 100 recorded ticks at 10 frames a second, the full fleet over
     // frozen sea, the harbour the snow is judged in.
-    for snow in ["light", "medium"] {
-        let name = format!("136x40/full/frozen/{snow}/10fps");
+    for name in ["136x40/full/frozen/light/10fps", "136x40/full/frozen/10fps"] {
         let figures = scenario::run(scenario::find(&name).unwrap(), 100, &mut Vec::new()).unwrap();
         let cells = figures.iter().find(|f| f.key == "changed_cells").unwrap();
         assert_eq!(cells.budget, Some(CHANGED_CELLS_SNOW.key), "{name}");
@@ -129,7 +124,7 @@ fn light_and_medium_snow_in_the_busy_harbour_keep_changed_cells_within_the_snow_
 fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_no_more_than_a_tick()
  {
     use crate::ui::compose::Composer;
-    for snow in [Snow::Medium, Snow::ExtraHeavy] {
+    for snow in [Snow::Normal, Snow::ExtraHeavy] {
         for sea in [Sea::Open, Sea::Frozen] {
             let scenario = Scenario {
                 cols: 136,

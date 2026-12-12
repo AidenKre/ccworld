@@ -1,5 +1,5 @@
-//! The gallery entry of the drifting snow: the whole coarse screen with today's snow above the
-//! same harbour with medium drifting snow, 10 frames a second.
+//! The gallery entry of the drifting snow: the whole coarse screen with light snow above the
+//! same harbour with heavy snow, 10 frames a second.
 //!
 //! Must not know: how the frames become a GIF, or how a flake moves.
 
@@ -19,10 +19,10 @@ pub(crate) fn entries() -> Vec<Entry> {
     vec![Entry {
         name: "drifting-snow",
         title: "Drifting snow",
-        what_it_shows: "The whole screen at the coarse size, today's snow above and medium \
+        what_it_shows: "The whole screen at the coarse size, light drifting snow above and heavy \
             drifting snow below, over the same harbour, at ten frames a second for six seconds.",
         check: &[
-            "below, flakes fall one pixel at a time at their own moments; above, all jump together",
+            "in both, flakes fall one pixel at a time at their own moments; below there are six times as many as above",
             "eddies carry neighbouring flakes together, and a big gust sweeps the snow one way",
             "far flakes are faint and slow, near ones white, two pixels tall and quicker",
             "all but the near flakes fade out where they meet the sea, so the foreground stays clear",
@@ -51,10 +51,10 @@ fn under(view: &FleetView, snow: Snow) -> Composer {
     composer
 }
 
-/// Each frame: today's snow, then medium, one above the other.
+/// Each frame: light snow, then heavy, one above the other.
 fn panels() -> Vec<RgbFrame> {
     let view = harbour();
-    let mut both = [Snow::Today, Snow::Medium].map(|snow| under(&view, snow));
+    let mut both = [Snow::Light, Snow::Heavy].map(|snow| under(&view, snow));
     (0..FRAMES)
         .map(|i| {
             let t = i * FRAME_MS;
