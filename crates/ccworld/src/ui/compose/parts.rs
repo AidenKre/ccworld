@@ -3,6 +3,7 @@
 //!
 //! Must not know: terminal bytes, how the picture itself is painted.
 
+use super::frames::Trace;
 use super::{BAR_ALPHA, ICE_TEXT_ALPHA, ISLAND_TEXT_ALPHA, PANEL_ALPHA, SHADE, tone_rgb};
 use crate::model::types::FleetView;
 use crate::render::octant::TextCell;
@@ -37,6 +38,25 @@ pub(super) fn with_crews(
     sprites
 }
 
+/// The ships in view with the boxes their labels keep off, as (ship, box) in order: `shown`
+/// pairs each placed ship with the box the scene drew it in.
+pub(super) fn label_boxes<'a>(
+    shown: impl Iterator<Item = ((&'a Placed, &'a DrawnShip), &'a bool)>,
+) -> (Vec<&'a Placed>, Vec<LabelBox>) {
+    shown
+        .map(|((p, d), _)| {
+            let b = LabelBox {
+                x0: d.x0,
+                top: d.top,
+                x1: d.x1,
+                waterline: d.waterline,
+                above: p.label_above,
+            };
+            (p, b)
+        })
+        .unzip()
+}
+
 /// The glyphs of `grid` in the colours of their tones.
 pub(super) fn text_cells(grid: &TextGrid) -> Vec<TextCell> {
     grid.cells()
@@ -54,11 +74,21 @@ pub(super) fn text_cells(grid: &TextGrid) -> Vec<TextCell> {
 /// Darkens the top `bar_rows` rows of text cells of `cell` pixels (the top bar and the keeper's
 /// answer) and the panel's rows at the bottom of `canvas`. Returns the pixel rows between the
 /// two, which the selection marker keeps to.
-pub(super) fn shade_bars(canvas: &mut Canvas, cell: (i32, i32), bar_rows: i32) -> (i32, i32) {
+pub(super) fn shade_bars(
+    canvas: &mut Canvas,
+    cell: (i32, i32),
+    bar_rows: i32,
+    trace: &mut Trace,
+) -> (i32, i32) {
     let (w, h) = (canvas.width(), canvas.height());
-    canvas.rect((0, 0), (w - 1, bar_rows * cell.1 - 1), SHADE, BAR_ALPHA);
+    trace.rect(
+        canvas,
+        ((0, 0), (w - 1, bar_rows * cell.1 - 1)),
+        SHADE,
+        BAR_ALPHA,
+    );
     let panel = h - PANEL_ROWS * cell.1;
-    canvas.rect((0, panel), (w - 1, h - 1), SHADE, PANEL_ALPHA);
+    trace.rect(canvas, ((0, panel), (w - 1, h - 1)), SHADE, PANEL_ALPHA);
     (bar_rows * cell.1, panel - 1)
 }
 
@@ -79,7 +109,13 @@ pub(super) fn selected_body(
 /// Darkens the picture under the text `cells` of `cell` pixels: a band under the keeper's label
 /// where `named.0` puts it, and while `named.1` says there is sea ice, each other glyph's cell.
 /// The marker's reserved cells draw nothing and are left alone.
-pub(super) fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i32), named: Named) {
+pub(super) fn shade_text(
+    canvas: &mut Canvas,
+    cells: &[TextCell],
+    cell: (i32, i32),
+    named: Named,
+    trace: &mut Trace,
+) {
     let (named, iced) = named;
     let on_name = |t: &TextCell| {
         named.is_some_and(|(col, row, len)| t.row == row && (col..col + len).contains(&t.col))
@@ -87,7 +123,7 @@ pub(super) fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i3
     if let Some((col, row, len)) = named {
         let (left, top) = (i32::from(col) * cell.0, i32::from(row) * cell.1);
         let corner = (left + i32::from(len) * cell.0 - 1, top + cell.1 - 1);
-        canvas.rect((left, top), corner, SHADE, ISLAND_TEXT_ALPHA);
+        trace.rect(canvas, ((left, top), corner), SHADE, ISLAND_TEXT_ALPHA);
     }
     if iced {
         for glyph in cells
@@ -97,7 +133,7 @@ pub(super) fn shade_text(canvas: &mut Canvas, cells: &[TextCell], cell: (i32, i3
             let left = i32::from(glyph.col) * cell.0;
             let top = i32::from(glyph.row) * cell.1;
             let corner = (left + cell.0 - 1, top + cell.1 - 1);
-            canvas.rect((left, top), corner, SHADE, ICE_TEXT_ALPHA);
+            trace.rect(canvas, ((left, top), corner), SHADE, ICE_TEXT_ALPHA);
         }
     }
 }

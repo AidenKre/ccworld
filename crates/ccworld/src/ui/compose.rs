@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
+mod frames;
 mod island;
 mod parts;
 mod text;
@@ -16,7 +17,7 @@ use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, overlay_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::draw_answer;
-use crate::ui::labels::{LabelBox, MIN_COLS, MIN_ROWS};
+use crate::ui::labels::{MIN_COLS, MIN_ROWS};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -28,9 +29,10 @@ use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 use crate::world::snowfall::Snow;
+use frames::{Snowing, Trace, ring_age};
 use parts::{
-    answer_rows, in_picture, light_box, selected_body, shade_bars, shade_text, text_cells,
-    with_crews,
+    answer_rows, in_picture, label_boxes, light_box, selected_body, shade_bars, shade_text,
+    text_cells, with_crews,
 };
 use text::label_grid;
 use window::{blank, scene_for, too_small};
@@ -169,6 +171,8 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
+    /// What a snow frame works from, left by the last whole compose.
+    snowing: Snowing,
 }
 
 impl Composer {
@@ -180,6 +184,19 @@ impl Composer {
 
     /// The frame for `input` in a `cols` x `rows` window.
     pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16) -> Frame {
+        self.compose_snowed(input, input.t_ms, cols, rows)
+    }
+
+    /// [`Composer::compose`] with the drifting snow at `snow_ms` on the animation clock while
+    /// all else is at `input.t_ms`: what [`Composer::snow_frame`] must give.
+    pub fn compose_snowed(
+        &mut self,
+        input: &ComposeInput,
+        snow_ms: u64,
+        cols: u16,
+        rows: u16,
+    ) -> Frame {
+        self.snowing.stop();
         self.positions.clear();
         self.unberthed = None;
         self.lamp = None;
@@ -189,13 +206,20 @@ impl Composer {
         }
         let mut frame = blank(cols, rows);
         self.marks.mark(Mark::Ahead(Part::Encode));
-        self.draw(input, &mut frame);
+        self.draw(input, snow_ms, &mut frame);
         frame
     }
 
     /// Lets `snow` fall from the next frame on.
     pub fn set_snow(&mut self, snow: Snow) {
         self.snow = snow;
+        self.snowing.stop();
+    }
+
+    /// Which snow falls.
+    #[must_use]
+    pub fn snow(&self) -> Snow {
+        self.snow
     }
 
     /// Leaves `marks` at the parts of every frame from the next on; the cells stay the same.
@@ -267,7 +291,7 @@ impl Composer {
     }
 
     /// Paints the picture and the text over it into `frame`, which the picture fills.
-    fn draw(&mut self, input: &ComposeInput, frame: &mut Frame) {
+    fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame) {
         let view = input.view;
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
@@ -307,32 +331,34 @@ impl Composer {
         };
         self.marks.mark(Mark::Ahead(Part::Fleet));
         scene.paint_sea_ahead(SEA_LEAD_MS);
-        let drawn = scene.paint_marked(&painted, &mut self.marks).1;
+        let drawn = scene.paint_marked_at(&painted, snow_ms, &mut self.marks).1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
         let (pic, lamp) = (*scene.view(), scene.lamp());
         let row = scene.view().to_screen(0, fx(ROWS_OF_SHIPS[1])).1;
         self.lamp = Some((lamp.0, row));
         let light = light_box(&pic, lamp);
+        self.snowing.begin(
+            self.snow.is_fast(),
+            scene.frame(),
+            scene.flake_log(),
+            (snow_ms, size),
+        );
         let canvas = scene.frame_mut();
-        if let Some(at) = self.pressed_ms {
-            paint_pulse(canvas, &pic, lamp, input.t_ms.saturating_sub(at));
+        let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing.ops));
+        let pulse = ring_age(self.pressed_ms, input.t_ms);
+        if let Some(age) = pulse {
+            paint_pulse(canvas, &pic, lamp, age);
         }
         let said = answer_rows(self.keeper_answer.as_deref(), size.0);
-        let rows = shade_bars(canvas, cell, 1 + i32::try_from(said.len()).unwrap_or(0));
+        let rows = shade_bars(
+            canvas,
+            cell,
+            1 + i32::try_from(said.len()).unwrap_or(0),
+            &mut trace,
+        );
         let in_view = || placed.iter().zip(&drawn).zip(&seen).filter(|(_, s)| **s);
-        let (labelled, boxes): (Vec<&Placed>, Vec<LabelBox>) = in_view()
-            .map(|((p, d), _)| {
-                let b = LabelBox {
-                    x0: d.x0,
-                    top: d.top,
-                    x1: d.x1,
-                    waterline: d.waterline,
-                    above: p.label_above,
-                };
-                (p, b)
-            })
-            .unzip();
+        let (labelled, boxes) = label_boxes(in_view());
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
@@ -359,14 +385,17 @@ impl Composer {
         // Last, so that it is whole even where a label reached these rows.
         draw_answer(&mut grid, &said);
         if let Some(m) = marker {
-            m.paint(canvas, marker::phase(input.t_ms));
+            m.paint_with(marker::phase(input.t_ms), |from, to, colour| {
+                trace.rect(canvas, (from, to), colour, 256);
+            });
         }
         let cells = text_cells(&grid);
-        shade_text(canvas, &cells, cell, (named, iced));
+        shade_text(canvas, &cells, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
         self.encoder.encode(canvas, frame, 0, 0);
         self.marks.mark(Mark::Ran(Part::Encode));
         overlay_text(frame, canvas, &cells);
+        self.snowing.finish(cells, pulse.is_some());
         self.marks.mark(Mark::Ran(Part::Overlay));
     }
 }

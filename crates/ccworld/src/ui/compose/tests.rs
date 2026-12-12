@@ -4,7 +4,7 @@
 use super::*;
 use crate::model::types::{Activity, BlockReason, Compaction, PlanLimit, Session};
 use crate::render::octant::{encode, octant_char, text_backing};
-use crate::ui::labels::{PANEL_ROWS, RESERVED, TextGrid, place_labels};
+use crate::ui::labels::{LabelBox, PANEL_ROWS, RESERVED, TextGrid, place_labels};
 use crate::ui::text::{Seg, keeper_label, keeper_room, ship_label};
 use crate::world::dory::Crews;
 use crate::world::effects::OLD_MS;
@@ -16,6 +16,7 @@ use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after
 
 mod berthless;
 mod fill;
+mod frames;
 mod gap;
 mod ice;
 mod island;

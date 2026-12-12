@@ -315,6 +315,11 @@ impl Scene {
         true
     }
 
+    /// The canvas the last `paint` drew.
+    pub fn frame(&self) -> &Canvas {
+        &self.frame
+    }
+
     /// The canvas the last `paint` drew, to draw on after reading the scene's state: a canvas
     /// returned by `paint` keeps the scene borrowed.
     pub fn frame_mut(&mut self) -> &mut Canvas {
