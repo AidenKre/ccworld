@@ -127,8 +127,9 @@ fn find_text(f: &Frame, needle: &str) -> Option<(u16, u16)> {
     })
 }
 
-#[test]
-fn a_label_stays_at_its_berth_while_its_ship_sails_there() {
+/// A ship `api` that sails from a working berth to the one `then` gives it keeps its label
+/// where it will hang once moored for the whole voyage.
+fn label_waits_for_the_ship(then: Activity) {
     let fleet = |first| {
         view(vec![
             session("s1", "api", first),
@@ -136,7 +137,7 @@ fn a_label_stays_at_its_berth_while_its_ship_sails_there() {
             session("s3", "docs", Activity::Working),
         ])
     };
-    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
+    let (calm, v) = (fleet(Activity::Working), fleet(then));
     let mut c = warmed(&calm);
     let at = |t_ms| ComposeInput {
         t_ms,
@@ -149,6 +150,18 @@ fn a_label_stays_at_its_berth_while_its_ship_sails_there() {
     assert_eq!(c.harbour.motion.underway(), 0);
     let moored = find_text(&berthed, "api").expect("the label of the ship in its berth");
     assert_eq!(find_text(&under, "api"), Some(moored));
+}
+
+#[test]
+fn a_label_stays_at_a_wooden_dock_berth_while_its_ship_sails_there() {
+    label_waits_for_the_ship(blocked(40));
+}
+
+#[test]
+fn a_label_stays_at_a_gray_dock_berth_while_its_ship_sails_there() {
+    label_waits_for_the_ship(Activity::Done {
+        since_ms: NOW_MS - 1_000,
+    });
 }
 
 #[test]

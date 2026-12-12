@@ -37,9 +37,16 @@ pub(super) fn anchor(
         (0, 0)
     };
     let below = Marker::round(d.bare, pic.k, rows).outer.y1 + dy;
+    // The slot's middle, which a ship at rest has its hull's middle at, and not the middle of
+    // a hull that turns on its way in: the label would otherwise jump on arrival.
+    let mid = if p.draw.fx.underway {
+        pic.to_screen(p.berth.0, p.berth.1).0
+    } else {
+        d.spot.0
+    };
     match p.pitch.map(|units| pic.len(fx(units), 1)) {
         Some(room) => LabelAnchor {
-            left: d.spot.0 + dx - room / 2,
+            left: mid - room / 2,
             below,
             room: Some(room),
         },
