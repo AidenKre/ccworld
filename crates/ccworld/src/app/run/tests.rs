@@ -89,6 +89,10 @@ impl Terminal for Term {
         }
         self.fake.present(frame)
     }
+    fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
+        self.presented_at.push(self.now.get());
+        self.fake.present_touched(frame, cells)
+    }
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         if self.fail_notify {
             return Err(io::ErrorKind::NotConnected.into());

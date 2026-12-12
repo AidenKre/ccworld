@@ -107,6 +107,7 @@ fn the_profiler_counts_a_snow_frame_as_a_frame_with_its_own_times() {
     let tick = counters.take();
     assert_eq!(tick.frames, 1);
     app.snow_frame(&mut term, START + 300).unwrap();
+    assert_eq!(term.fake.touched.len(), 1, "a patch");
     let snow = counters.take();
     assert_eq!((snow.frames, snow.bytes, snow.cells), (1, 700, 9));
     assert!(snow.phase_sum[2] > 0, "the flakes took no time: {snow:?}");
@@ -159,11 +160,12 @@ fn a_resize_between_a_tick_and_its_snow_frame_falls_back_to_a_whole_compose() {
     app.composer.set_snow(Snow::Heavy);
     let (mut src, mut term) = (r.sources(), r.term());
     app.tick(&mut src, &mut term, START + 200).unwrap();
-    term.fake.size = (150, 30);
+    term.fake.size = (160, 44);
     app.snow_frame(&mut term, START + 300).unwrap();
     assert_eq!(term.fake.frames.len(), 2);
+    assert!(term.fake.touched.is_empty(), "a whole frame, not a patch");
     let drawn = &term.fake.frames[1];
-    assert_eq!((drawn.cols(), drawn.rows()), (150, 30));
+    assert_eq!((drawn.cols(), drawn.rows()), (160, 44));
     // The whole compose at the same moment is the frame a key would have drawn.
     app.redraw(&mut term).unwrap();
     let (snow, whole) = last_two(&term);
@@ -171,9 +173,10 @@ fn a_resize_between_a_tick_and_its_snow_frame_falls_back_to_a_whole_compose() {
     // The next frame between ticks is a snow frame of the new size again.
     app.tick(&mut src, &mut term, START + 400).unwrap();
     app.snow_frame(&mut term, START + 500).unwrap();
+    assert_eq!(term.fake.touched.len(), 1, "a patch of the new size");
     app.redraw(&mut term).unwrap();
     let (snow, whole) = last_two(&term);
-    assert_eq!((snow.cols(), snow.rows()), (150, 30));
+    assert_eq!((snow.cols(), snow.rows()), (160, 44));
     assert_eq!(snow, whole);
 }
 
@@ -197,6 +200,7 @@ fn a_snow_frame_over_a_box(app: &mut App, src: &mut Sources, term: &mut Term, op
     app.handle(&Input::Key(open), term, START);
     app.redraw(term).unwrap();
     app.snow_frame(term, START + 100).unwrap();
+    assert!(term.fake.touched.is_empty(), "a box open: a whole frame");
     let (boxed, snowed) = last_two(term);
     for &(col, row) in &covered {
         assert_eq!(boxed.get(col, row), snowed.get(col, row), "{col},{row}");
@@ -302,6 +306,7 @@ fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives()
                 &term.fake.frames[n - 2],
                 &term.fake.frames[n - 1],
             );
+            assert_eq!(term.fake.touched.len(), k as usize + 1, "{snow:?}: a patch");
             assert_eq!(snowed, whole, "{snow:?}, tick {k}");
             moved += usize::from(tick != snowed);
         }

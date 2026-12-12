@@ -3,7 +3,7 @@
 //!
 //! Must not know: file formats, escape bytes.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::time::Duration;
 
@@ -21,6 +21,9 @@ pub struct FakeTerminal {
     pub inputs: VecDeque<Vec<Input>>,
     /// Every frame presented, oldest first.
     pub frames: Vec<Frame>,
+    /// The cells named by every `present_touched` call, oldest first; a call also records its
+    /// frame in `frames`.
+    pub touched: Vec<Vec<(u16, u16)>>,
     /// Every notification sent, oldest first.
     pub notes: Vec<Notification>,
     /// The pid of every `focus_session` call, oldest first.
@@ -51,6 +54,24 @@ impl Terminal for FakeTerminal {
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
         self.frames.push(frame.clone());
         Ok(())
+    }
+
+    /// Records the cells named, and rejects a frame that differs from the last one presented,
+    /// of the same size, in a cell not named: the real adapter would not draw it.
+    fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
+        let named: HashSet<(u16, u16)> = cells.iter().copied().collect();
+        if let Some(before) = self.frames.last().filter(|b| b.cols() == frame.cols()) {
+            for row in 0..frame.rows().min(before.rows()) {
+                for col in 0..frame.cols() {
+                    assert!(
+                        before.get(col, row) == frame.get(col, row) || named.contains(&(col, row)),
+                        "cell {col},{row} differs from the last frame and is not among those named"
+                    );
+                }
+            }
+        }
+        self.touched.push(cells.to_vec());
+        self.present(frame)
     }
 
     /// Rejects an id the real adapter would reject, so tests catch a bad one.
@@ -87,7 +108,7 @@ impl Terminal for FakeTerminal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ccworld_term::{Cell, Key};
+    use ccworld_term::{Cell, Key, Rgb, Style};
 
     fn note(id: &str) -> Notification {
         Notification {
@@ -130,6 +151,26 @@ mod tests {
         assert_eq!(t.switches, [7]);
         assert_eq!(t.focus_asks, [vec![1, 2]]);
         assert_eq!(t.poll_input(Duration::ZERO), Vec::<Input>::new());
+    }
+
+    #[test]
+    fn present_touched_records_its_cells_and_refuses_a_change_outside_them() {
+        let style = Style {
+            fg: Rgb::new(1, 2, 3),
+            bg: Rgb::new(0, 0, 0),
+            bold: false,
+        };
+        let glyph = |ch| Cell::Glyph { ch, style };
+        let mut t = FakeTerminal::default();
+        let mut frame = Frame::new(2, 1, Cell::Covered);
+        t.present(&frame).unwrap();
+        frame.set(1, 0, glyph('x'));
+        t.present_touched(&frame, &[(1, 0)]).unwrap();
+        assert_eq!(t.touched, [vec![(1, 0)]]);
+        assert_eq!(t.frames.len(), 2);
+        frame.set(0, 0, glyph('y'));
+        let outside = std::panic::catch_unwind(move || t.present_touched(&frame, &[(1, 0)]));
+        assert!(outside.is_err());
     }
 
     #[test]
