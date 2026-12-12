@@ -248,7 +248,7 @@ fn the_top_label_is_drawn_last_over_the_others() {
 }
 
 #[test]
-fn the_tone_of_a_figure_does_not_change_where_or_when_a_label_is_drawn() {
+fn the_tone_of_a_figure_does_not_change_where_a_label_is_drawn() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let boxes = [below(42, 80); 8];
     let labels: Vec<Vec<Seg>> = (0..8)
@@ -265,6 +265,92 @@ fn the_tone_of_a_figure_does_not_change_where_or_when_a_label_is_drawn() {
     assert_eq!(at, vec![(21, 21); 8], "blocked and failed ones too");
     assert_eq!(text_at(&g, 21, 21, 5), "s0 st");
     assert_eq!(g.get(24, 21).map(|c| c.1), Some(Tone::Quiet));
+}
+
+/// A name and a figure of `tone`.
+fn named(name: &str, figure: &str, tone: Tone) -> Vec<Seg> {
+    vec![(name.to_string(), Tone::Bright), (figure.to_string(), tone)]
+}
+
+#[test]
+fn a_waiting_ships_label_keeps_one_blank_cell_between_its_first_cell_and_the_text_it_lies_over() {
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let boxes = [below(42, 80), below(52, 80)];
+    let labels = [seg("harbour"), named("lantern", " plan 1s", Tone::Alert)];
+    place_labels(&mut g, &boxes, &labels, (2, 4), None);
+    assert_eq!(text_at(&g, 21, 21, 12), "harb lantern");
+    assert_eq!(g.get(25, 21), Some((' ', Tone::Text)));
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let labels = [seg("harbour"), seg("lantern")];
+    place_labels(&mut g, &boxes, &labels, (2, 4), None);
+    assert_eq!(
+        text_at(&g, 21, 21, 12),
+        "harbolantern",
+        "a quiet label does not"
+    );
+}
+
+#[test]
+fn a_waiting_ships_label_at_the_first_column_or_beside_nothing_blanks_nothing() {
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let waiting = named("ab", " plan", Tone::Alert);
+    place_labels(
+        &mut g,
+        &[below(0, 80)],
+        std::slice::from_ref(&waiting),
+        (2, 4),
+        None,
+    );
+    assert_eq!(text_at(&g, 0, 21, 3), "ab ");
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    g.put(20, 21, &seg("#"));
+    place_labels(&mut g, &[below(42, 80)], &[waiting], (2, 4), None);
+    assert_eq!(
+        text_at(&g, 20, 21, 5),
+        "#ab p",
+        "the scene's text is not cleared"
+    );
+}
+
+#[test]
+fn a_second_line_is_drawn_over_the_first_lines_of_the_labels_to_its_right() {
+    let waiting = named("anchorage", " permission 1s", Tone::Alert);
+    let quiet = named("lantern", " 2k/m", Tone::Text);
+    let boxes = [below(42, 80), below(48, 84)];
+    for top in [None, Some(1)] {
+        let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+        place_labels(
+            &mut g,
+            &boxes,
+            &[waiting.clone(), quiet.clone()],
+            (2, 4),
+            top,
+        );
+        assert_eq!(text_at(&g, 21, 21, 9), "anchorage", "{top:?}");
+        assert_eq!(text_at(&g, 21, 22, 13), "permission 1s", "{top:?}");
+    }
+}
+
+#[test]
+fn a_second_line_does_not_cover_the_label_of_a_row_below_its_own() {
+    let waiting = named("anchorage", " permission 1s", Tone::Alert);
+    let quiet = named("lantern", " 2k/m", Tone::Text);
+    let boxes = [below(42, 80), below(48, 88)];
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    place_labels(&mut g, &boxes, &[waiting, quiet], (2, 4), None);
+    assert_eq!(text_at(&g, 24, 23, 12), "lantern 2k/m");
+    assert_eq!(text_at(&g, 21, 22, 13), "permission 1s");
+}
+
+#[test]
+fn the_selected_label_is_whole_when_labels_of_waiting_ships_lie_over_it() {
+    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
+    let quiet = named("harbour", " 2k/m", Tone::Text);
+    let waiting = named("lantern", " permission 1s", Tone::Alert);
+    let boxes = [below(42, 80), below(46, 80), below(50, 80)];
+    let labels = [waiting.clone(), waiting, quiet];
+    place_labels(&mut g, &boxes, &labels, (2, 4), Some(2));
+    assert_eq!(text_at(&g, 25, 21, 13), "harbour 2k/m.");
 }
 
 #[test]

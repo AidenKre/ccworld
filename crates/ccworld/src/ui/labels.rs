@@ -15,6 +15,8 @@ pub const MIN_COLS: u16 = 136;
 pub const MIN_ROWS: u16 = 40;
 /// First row a ship label may use.
 const FIRST_ROW: i32 = 1;
+/// The most lines a label has.
+const LINES: usize = 2;
 /// Cells a label may take where its ship has no berth to share a dock with: twice the hull of the
 /// largest rig (34 units, about 9 cells), so a name and its figure sit on one line when they can
 /// and a ship under way keeps a label of the same shape the whole voyage.
@@ -91,6 +93,18 @@ impl TextGrid {
     pub fn reserve(&mut self, col: u16, row: u16) {
         if let Some(i) = self.index(col, row).filter(|&i| self.cells[i].is_none()) {
             self.cells[i] = Some((RESERVED, Tone::Dim));
+        }
+    }
+
+    /// Blanks the cell left of (`col`, `row`) if it holds text: the one empty cell a label keeps
+    /// between its first cell and the text it lies over. An empty or reserved cell is left as
+    /// it is.
+    fn clear_before(&mut self, col: u16, row: u16) {
+        let Some(left) = col.checked_sub(1) else {
+            return;
+        };
+        if self.get(left, row).is_some() && !self.is_reserved(left, row) {
+            self.set(left, row, (' ', Tone::Text));
         }
     }
 
@@ -236,12 +250,24 @@ fn hang(grid: &TextGrid, anchor: &LabelAnchor, segs: &[Seg], cell: (i32, i32)) -
     }
 }
 
+/// Whether a label says more than a name and a figure of how busy its ship is: its state, in a
+/// tone that asks for a person or reports an end.
+fn urgent(label: &[Seg]) -> bool {
+    label
+        .iter()
+        .skip(1)
+        .any(|(_, tone)| matches!(tone, Tone::Alert | Tone::Danger | Tone::Good))
+}
+
 /// Writes one label per anchor, each at the one spot its own anchor gives, and returns where
 /// each label's first line starts, in input order. A label that does not fit on a line in the
 /// width of its slot goes on a second line below the first, and a line that still does not fit
 /// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. Labels may lie over each other:
-/// they are drawn from left to right, each over the one before, and the `top` label is drawn last. A cell the grid
-/// holds as [`RESERVED`] is never written.
+/// they are drawn from left to right, each over the one before, and the `top` label is drawn
+/// last. Every first line is drawn before any second line, so a state is never covered by
+/// another ship's name. A label that tells of a ship needing a person blanks the cell before its
+/// first one when another label's text is there, so its name never runs on from it. A cell the
+/// grid holds as [`RESERVED`] is never written.
 ///
 /// An anchor past the last label gets no label.
 pub fn place_labels(
@@ -257,13 +283,28 @@ pub fn place_labels(
         .map(|i| hang(grid, &anchors[i], &labels[i], cell))
         .collect();
     let top = top.filter(|&t| t < n);
-    // Left to right, so a label's right neighbour covers its far end and never its start.
+    // Left to right, so a label's right neighbour covers its far end and never its start, and
+    // the `top` label last. All the first lines go down before any second line, so a state,
+    // which is on the second line of a label that is cut, is never covered by another ship's
+    // name.
     let mut order: Vec<usize> = (0..n).filter(|&i| Some(i) != top).collect();
     order.sort_by_key(|&i| hung[i].col);
-    for i in order.into_iter().chain(top) {
-        let h = &hung[i];
-        for (row, line) in (h.row..).zip(&h.lines) {
-            grid.put(h.col, row, line);
+    order.extend(top);
+    let mut written: Vec<(u16, u16, u16)> = Vec::new();
+    for depth in 0..LINES {
+        for &i in &order {
+            let h = &hung[i];
+            let Some(line) = h.lines.get(depth) else {
+                continue;
+            };
+            let row = h.row.saturating_add(u16::try_from(depth).unwrap_or(0));
+            // A label that tells of a waiting ship keeps its name a word of its own against
+            // the label it lies over, and not against the scene's text.
+            let after = |&(r, from, to): &(u16, u16, u16)| r == row && from < h.col && h.col <= to;
+            if urgent(&labels[i]) && written.iter().any(after) {
+                grid.clear_before(h.col, row);
+            }
+            written.push((row, h.col, grid.put(h.col, row, line)));
         }
     }
     hung.iter().map(|h| (h.col, h.row)).collect()
