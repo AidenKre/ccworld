@@ -22,11 +22,16 @@ doubles the whole-frame rate and cannot be shown within the CPU budget.
   part of its own uses normal.
 - Off draws no flake and no snow frame; the loop waits exactly as it did before the snow had
   levels.
+- The changed-cells budget for scenes with snow is a hard 20% with 15% as the goal (the
+  owner, 2026-12-12); scenes with no snow keep 10%. The bench's default scenes carry normal
+  snow and are judged against the snow limit.
 - With a settings screen or token table open, `wants_snow_frames` is false and `snow_frame`
   draws nothing: the snow moves at the tick rate behind the box.
 
 ## Consequences
 Supersedes the snow part of decision 0063 and the paragraph of decision 0123 on a box open
 over the harbour. The rest of 0123 (snow-only frames between ticks) stands.
-The bench's default scenarios now carry normal snow, so their changed-cell figures move; see
-the pull request for the figures and the budget they are judged against.
+The bench's default scenarios now carry normal snow, so their changed-cell figures move: the
+pins are 136 x 40 12.5%, 204 x 60 9.1%, 272 x 80 5.5% and 408 x 120 3.1%, all inside the
+20% limit; the quick matrix's busiest scenes are between the goal and the limit, and the
+pull request lists them. The CPU of the box-open rule is not measured.
