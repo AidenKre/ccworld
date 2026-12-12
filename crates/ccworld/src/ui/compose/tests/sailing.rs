@@ -109,6 +109,48 @@ fn a_sailing_ship_carries_its_label_position_and_spotlight_along() {
     assert_eq!(c.harbour.motion.underway(), 0);
 }
 
+/// Row and column of the first cell where `needle` is drawn as glyph cells, rows top down.
+fn find_text(f: &Frame, needle: &str) -> Option<(u16, u16)> {
+    let want: Vec<char> = needle.chars().collect();
+    let glyph = |c: u16, r: u16| match f.get(c, r) {
+        Some(Cell::Glyph { ch, .. }) => Some(ch),
+        _ => None,
+    };
+    (0..f.rows()).find_map(|row| {
+        (0..f.cols()).find_map(|col| {
+            let hit = want
+                .iter()
+                .zip(col..)
+                .all(|(&ch, c)| glyph(c, row) == Some(ch));
+            hit.then_some((row, col))
+        })
+    })
+}
+
+#[test]
+fn a_label_stays_at_its_berth_while_its_ship_sails_there() {
+    let fleet = |first| {
+        view(vec![
+            session("s1", "api", first),
+            session("s2", "web", Activity::Working),
+            session("s3", "docs", Activity::Working),
+        ])
+    };
+    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
+    let mut c = warmed(&calm);
+    let at = |t_ms| ComposeInput {
+        t_ms,
+        ..input(&v, None)
+    };
+    c.compose(&at(T0 + 200), 136, 40);
+    let under = c.compose(&at(T0 + 1_400), 136, 40);
+    assert!(c.harbour.motion.underway() > 0, "the ship is still sailing");
+    let berthed = c.compose(&at(T0 + 8_000), 136, 40);
+    assert_eq!(c.harbour.motion.underway(), 0);
+    let moored = find_text(&berthed, "api").expect("the label of the ship in its berth");
+    assert_eq!(find_text(&under, "api"), Some(moored));
+}
+
 #[test]
 fn a_gone_session_sails_off_drawn_but_without_a_label_marker_or_a_position() {
     let v = view(vec![

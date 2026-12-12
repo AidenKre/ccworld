@@ -15,7 +15,8 @@ use crate::world::geo::View;
 
 /// Where the label of the ship `p`, drawn as `d` in picture `pic` with cells of `cell` pixels,
 /// hangs: from the cell row after the one the marker round its hull's foot could lie in, so the
-/// label stays put whether or not the ship is selected or has ice, and from the left edge of its berth's slot for
+/// label stays put whether or not the ship is selected or has ice, and, while the ship sails,
+/// at the berth it sails to; from the left edge of its berth's slot for
 /// a ship at the gray dock (so the labels of a row of ships never cross), else from one cell
 /// in from the left edge its sprite has facing right, which a turn does not move. `rows` are
 /// the pixel rows the marker is kept between.
@@ -26,15 +27,24 @@ pub(super) fn anchor(
     cell: (i32, i32),
     rows: (i32, i32),
 ) -> LabelAnchor {
-    let below = Marker::round(d.bare, pic.k, rows).outer.y1;
+    // A sailing ship's label waits at the berth it sails to, so a label never rides over
+    // another ship's while the two cross.
+    let (dx, dy) = if p.draw.fx.underway {
+        let (bx, by) = pic.to_screen(p.berth.0, p.berth.1);
+        let (sx, sy) = pic.to_screen(p.draw.x, p.draw.y);
+        (bx - sx, by - sy)
+    } else {
+        (0, 0)
+    };
+    let below = Marker::round(d.bare, pic.k, rows).outer.y1 + dy;
     match p.pitch.map(|units| pic.len(fx(units), 1)) {
         Some(room) => LabelAnchor {
-            left: d.spot.0 - room / 2,
+            left: d.spot.0 + dx - room / 2,
             below,
             room: Some(room),
         },
         None => LabelAnchor {
-            left: facing_right_edge(p, d, pic) + cell.0,
+            left: facing_right_edge(p, d, pic) + dx + cell.0,
             below,
             room: None,
         },
