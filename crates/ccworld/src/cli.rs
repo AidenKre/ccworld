@@ -5,6 +5,7 @@
 mod bench;
 mod keeper;
 mod profile;
+mod telemetry;
 mod tokens;
 pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
@@ -53,6 +54,8 @@ pub enum Command {
     Usage,
     /// Print the saved token totals per session over a window as JSON.
     Tokens(TokensWindow),
+    /// Receive Claude Code's OpenTelemetry log events on this port of 127.0.0.1.
+    TelemetryServe(u16),
     /// Measure frame cost.
     Bench {
         /// How many ticks of frames to draw.
@@ -105,6 +108,7 @@ usage: ccworld [command]
   ccworld status --json         print the live sessions and their state as JSON
   ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
   ccworld tokens --json WHEN    token totals as JSON; --range R|--since S [--until U]|--plan-window
+  ccworld telemetry serve [--port N]   file Claude Code's OpenTelemetry requests (N 1-65535, 4318)
   ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
                 [--all | --quick | --snow | --scenario NAME] [--size COLSxROWS]
                                 measure frame cost (N 1-10000, SECS 1-3600)
@@ -129,8 +133,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "help" | "-h" | "--help" => no_more(rest, "help").map(|()| Command::Help),
         "statusline" => parse_statusline(rest),
         "setup" => parse_setup(rest),
-        "status" => parse_status(rest),
-        "usage" => parse_usage(rest),
+        "status" => json_only(rest, "status", Command::Status),
+        "usage" => json_only(rest, "usage", Command::Usage),
+        "telemetry" => telemetry::parse_telemetry(rest).map(Command::TelemetryServe),
         "tokens" => tokens::parse_tokens(rest).map(Command::Tokens),
         "bench" => bench::parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
@@ -208,25 +213,14 @@ fn parse_setup(rest: &[String]) -> Result<Command, String> {
     Ok(Command::Setup { remove, yes })
 }
 
-/// `--json` is required: it is the only form there is.
-fn parse_status(rest: &[String]) -> Result<Command, String> {
+/// `status` and `usage` take `--json` and nothing else: it is the only form there is.
+fn json_only(rest: &[String], name: &str, command: Command) -> Result<Command, String> {
     match rest.split_first() {
         Some((flag, more)) if flag == "--json" => {
-            no_more(more, "status --json").map(|()| Command::Status)
+            no_more(more, &format!("{name} --json")).map(|()| command)
         }
-        Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'status'")),
-        None => Err("'status' needs --json".to_string()),
-    }
-}
-
-/// `--json` is required, as for `status`.
-fn parse_usage(rest: &[String]) -> Result<Command, String> {
-    match rest.split_first() {
-        Some((flag, more)) if flag == "--json" => {
-            no_more(more, "usage --json").map(|()| Command::Usage)
-        }
-        Some((extra, _)) => Err(format!("unknown argument '{extra}' for 'usage'")),
-        None => Err("'usage' needs --json".to_string()),
+        Some((extra, _)) => Err(format!("unknown argument '{extra}' for '{name}'")),
+        None => Err(format!("'{name}' needs --json")),
     }
 }
 
@@ -489,6 +483,7 @@ mod tests {
             "setup",
             "status --json",
             "usage --json",
+            "telemetry serve",
             "bench",
             "--version",
             "help",

@@ -110,6 +110,7 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::ProfileClear { yes } => profile_report::clear(ctx, yes),
         Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Tokens(window) => tokens_cmd::token_totals(ctx, window),
+        Command::TelemetryServe(port) => telemetry_cmd::serve(ctx, port),
         Command::Bench {
             frames,
             schedule,
@@ -480,6 +481,7 @@ mod debug_cmd;
 mod fleet_app;
 mod profile_cmd;
 mod profile_report;
+mod telemetry_cmd;
 #[cfg(test)]
 mod tests;
 mod tokens_cmd;
