@@ -2,8 +2,10 @@
 //! late one is dropped, that a key and a hidden tab are not held up by them, and that the
 //! profiler counts them (docs/decisions/0123).
 
+use super::usage::{fixture, history, snapshot};
 use super::*;
 use crate::profile::Counters;
+use crate::tokens::ingest::Progress;
 use crate::world::snowfall::Snow;
 use std::sync::Arc;
 
@@ -134,4 +136,144 @@ fn a_snow_frame_never_moves_the_moment_of_the_tick_or_the_snow_back() {
     assert_eq!(app.snow_ms, shown);
     app.snow_frame(&mut term, START + 250).unwrap();
     assert_eq!(app.snow_ms, shown);
+}
+
+fn last_two(term: &Term) -> (&Frame, &Frame) {
+    let n = term.fake.frames.len();
+    (&term.fake.frames[n - 2], &term.fake.frames[n - 1])
+}
+
+fn cells_differing(a: &Frame, b: &Frame) -> Vec<(u16, u16)> {
+    assert_eq!((a.cols(), a.rows()), (b.cols(), b.rows()));
+    (0..a.rows())
+        .flat_map(|row| (0..a.cols()).map(move |col| (col, row)))
+        .filter(|&(col, row)| a.get(col, row) != b.get(col, row))
+        .collect()
+}
+
+#[test]
+fn a_resize_between_a_tick_and_its_snow_frame_falls_back_to_a_whole_compose() {
+    let r = rig("snow-resize");
+    r.session(41, ID);
+    let mut app = r.app();
+    app.composer.set_snow(Snow::Heavy);
+    let (mut src, mut term) = (r.sources(), r.term());
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    term.fake.size = (150, 30);
+    app.snow_frame(&mut term, START + 300).unwrap();
+    assert_eq!(term.fake.frames.len(), 2);
+    let drawn = &term.fake.frames[1];
+    assert_eq!((drawn.cols(), drawn.rows()), (150, 30));
+    // The whole compose at the same moment is the frame a key would have drawn.
+    app.redraw(&mut term).unwrap();
+    let (snow, whole) = last_two(&term);
+    assert_eq!(snow, whole);
+    // The next frame between ticks is a snow frame of the new size again.
+    app.tick(&mut src, &mut term, START + 400).unwrap();
+    app.snow_frame(&mut term, START + 500).unwrap();
+    app.redraw(&mut term).unwrap();
+    let (snow, whole) = last_two(&term);
+    assert_eq!((snow.cols(), snow.rows()), (150, 30));
+    assert_eq!(snow, whole);
+}
+
+/// Opens a box over the picture with `open`, finds the cells it covers as those that differ
+/// from the same frame with it shut, and checks that a snow frame leaves them as they were and
+/// moves the snow around them to what a whole compose gives.
+fn a_snow_frame_over_a_box(app: &mut App, src: &mut Sources, term: &mut Term, open: Key) {
+    app.composer.set_snow(Snow::Heavy);
+    app.tick(src, term, START).unwrap();
+    app.handle(&Input::Key(open), term, START);
+    app.redraw(term).unwrap();
+    app.handle(&Input::Key(Key::Esc), term, START);
+    app.redraw(term).unwrap();
+    let (with, without) = last_two(term);
+    let covered = cells_differing(with, without);
+    assert!(
+        covered.len() > 100,
+        "the box covers cells: {}",
+        covered.len()
+    );
+    app.handle(&Input::Key(open), term, START);
+    app.redraw(term).unwrap();
+    app.snow_frame(term, START + 100).unwrap();
+    let (boxed, snowed) = last_two(term);
+    for &(col, row) in &covered {
+        assert_eq!(boxed.get(col, row), snowed.get(col, row), "{col},{row}");
+    }
+    let moved = cells_differing(boxed, snowed);
+    assert!(
+        moved.len() > 20,
+        "the snow moved around the box: {}",
+        moved.len()
+    );
+    app.redraw(term).unwrap();
+    let (snow, whole) = last_two(term);
+    assert_eq!(snow, whole);
+}
+
+#[test]
+fn a_snow_frame_leaves_the_settings_box_alone() {
+    let r = rig("snow-settings-box");
+    r.session(41, ID);
+    r.hooks();
+    let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
+    a_snow_frame_over_a_box(&mut app, &mut src, &mut term, Key::Char('s'));
+    assert!(app.settings_open());
+}
+
+#[test]
+fn a_snow_frame_leaves_the_token_table_alone() {
+    let (r, mut app, send) = fixture("snow-token-box");
+    send.send(snapshot(
+        history(&[("a", "api", 5_000), ("gone", "old", 700)]),
+        Progress::Ready,
+    ))
+    .unwrap();
+    let (mut src, mut term) = (r.sources(), r.term());
+    a_snow_frame_over_a_box(&mut app, &mut src, &mut term, Key::Char('u'));
+    assert!(app.usage_open());
+}
+
+#[test]
+fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives() {
+    for snow in [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy] {
+        let r = rig("snow-equal");
+        r.session(41, ID);
+        let mut app = r.app();
+        app.composer.set_snow(snow);
+        let (mut src, mut term) = (r.sources(), r.term());
+        term.fake.size = (136, 40);
+        let mut moved = 0;
+        for k in 0..50 {
+            let at = START + 200 * k;
+            app.tick(&mut src, &mut term, at).unwrap();
+            app.snow_frame(&mut term, at + 100).unwrap();
+            app.redraw(&mut term).unwrap();
+            let n = term.fake.frames.len();
+            let (tick, snowed, whole) = (
+                &term.fake.frames[n - 3],
+                &term.fake.frames[n - 2],
+                &term.fake.frames[n - 1],
+            );
+            assert_eq!(snowed, whole, "{snow:?}, tick {k}");
+            moved += usize::from(tick != snowed);
+        }
+        assert!(
+            moved >= 45,
+            "the flakes moved between ticks: {moved} of 50, {snow:?}"
+        );
+    }
+}
+
+#[test]
+fn a_snow_that_has_no_fast_layer_waits_for_nothing_but_the_tick() {
+    // 20 ticks make 20 polls: the first at once, each other a whole tick (200 ms) long.
+    for snow in [Snow::Off, Snow::Light, Snow::Today] {
+        let term = played("snow-waits", Some(snow), 20, |_| {});
+        let mut want = vec![0];
+        want.extend([200; 19]);
+        assert_eq!(term.waits, want, "{snow:?}");
+        assert_eq!(term.fake.frames.len(), 20, "{snow:?}");
+    }
 }
