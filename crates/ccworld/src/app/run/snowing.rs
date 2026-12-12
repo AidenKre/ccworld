@@ -67,10 +67,9 @@ impl App {
         let mut timer =
             trace::FrameTimer::start_for(self.profile.is_some() || self.marks.is_some());
         let size = term.size();
-        // A box is drawn whole over the frame, so one that is open, or was in the frame shown
-        // and has been shut since, is left to a whole compose: patching cells would leave its
-        // old cells behind.
-        let boxed = self.shown_boxes || self.settings.is_some() || self.usage_open();
+        // A box is drawn whole over the frame, so one that is open is left to a whole compose,
+        // and so is the frame after one was shut: `shown` holds no frame with a box in it.
+        let boxed = self.settings.is_some() || self.usage_open();
         let touched = match self.shown.take() {
             Some(mut frame) if !boxed && (frame.cols(), frame.rows()) == size => self
                 .composer

@@ -248,6 +248,7 @@ fn a_snow_frame_after_a_box_was_closed_and_before_the_frame_that_shows_it_is_a_w
     app.tick(&mut src, &mut term, START).unwrap();
     app.handle(&Input::Key(Key::Char('s')), &mut term, START);
     app.redraw(&mut term).unwrap();
+    assert!(app.shown.is_none(), "no frame with a box in it is kept");
     app.handle(&Input::Key(Key::Esc), &mut term, START);
     assert!(!app.settings_open());
     // The key's own frame has not been drawn yet: the frame shown still holds the box.
@@ -306,7 +307,11 @@ fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives()
                 &term.fake.frames[n - 2],
                 &term.fake.frames[n - 1],
             );
-            assert_eq!(term.fake.touched.len(), k as usize + 1, "{snow:?}: a patch");
+            assert_eq!(
+                term.fake.touched.len(),
+                usize::try_from(k).unwrap() + 1,
+                "{snow:?}: a patch"
+            );
             assert_eq!(snowed, whole, "{snow:?}, tick {k}");
             moved += usize::from(tick != snowed);
         }

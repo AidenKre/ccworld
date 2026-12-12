@@ -146,14 +146,14 @@ impl App {
         // R30: below the minimum window only the size message is shown, so no box over it.
         let room = fit(cols, rows) != Fit::TooSmall;
         self.draw_boxes(view, &mut frame, room);
-        self.shown_boxes = room && (self.settings.is_some() || self.usage_open());
+        let boxed = room && (self.settings.is_some() || self.usage_open());
         self.offsets = offsets.into_inner();
         timer.end(trace::Phase::Compose);
         let shown = term.present(&frame);
         timer.end(trace::Phase::Present);
-        // Only a snow frame reads it back: for any other snow it would be a second copy of what
-        // the terminal adapter already holds.
-        self.shown = self.composer.snow().is_fast().then_some(frame);
+        // Only a snow frame reads it back, and it patches a frame without a box: for any other
+        // snow it would be a second copy of what the terminal adapter already holds.
+        self.shown = (self.composer.snow().is_fast() && !boxed).then_some(frame);
         shown
     }
 
