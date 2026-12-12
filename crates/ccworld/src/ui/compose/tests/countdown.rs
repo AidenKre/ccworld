@@ -53,7 +53,7 @@ fn a_second_of_wall_clock_changes_only_the_countdowns_digit() {
 #[test]
 fn a_snow_frame_after_a_tick_that_moved_the_countdown_equals_a_whole_compose() {
     let v = counting();
-    for level in [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy] {
+    for level in [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
         let (mut fast, mut whole) = (warmed(&v), warmed(&v));
         fast.set_snow(level);
         whole.set_snow(level);

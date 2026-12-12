@@ -23,7 +23,7 @@ pub(super) const WINDOW: usize = 20;
 
 /// How long after a one-shot event the frames are not judged: the longest of the app's own
 /// durations for voyages, the start-up sail-in, flares, freeze-over, thaw, the compaction sweep
-/// and the spotlight glide. The 10% budget is for ambient frames; these are measured, not held.
+/// and the spotlight glide. The budget is for ambient frames; these are measured, not held.
 pub(super) fn settle_ms() -> u64 {
     let durations = [
         VOYAGE_MAX_MS,
@@ -44,8 +44,10 @@ pub(crate) fn is_leap(ms: u64) -> bool {
     ms > settle_ms()
 }
 
-/// Changed cells an ambient frame may average, as a share of the screen (CONSTRAINTS.md).
-const BUDGET_PERCENT: usize = 10;
+/// Changed cells an ambient frame may average, as a share of the screen (CONSTRAINTS.md): the
+/// limit with the default, normal snow, which the owner set to 20% on 2026-12-12; the goal is
+/// 15%. The worst measured is 13.5% (732 of 5440 cells at 136 x 40).
+const BUDGET_PERCENT: usize = 20;
 /// Notices held for a focus answer, and focus checks remembered, never pass this (the app's cap).
 const HELD_MAX: usize = 64;
 

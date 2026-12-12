@@ -44,11 +44,11 @@ pub(super) fn scenarios() -> Vec<Scenario> {
 }
 
 /// Judges the changed cells of a scenario with `snow` by the budget that snow has: the
-/// harbour's own for none and today's, the snow's for light and medium, none for the rest.
+/// harbour's own for none, the snow's for light and normal, none for the rest.
 pub(super) fn judge(snow: Snow, figures: &mut [Figure]) {
     let budget = match snow {
-        Snow::Today | Snow::Off => Some(CHANGED_CELLS.key),
-        Snow::Light | Snow::Medium => Some(CHANGED_CELLS_SNOW.key),
+        Snow::Off => Some(CHANGED_CELLS.key),
+        Snow::Light | Snow::Normal => Some(CHANGED_CELLS_SNOW.key),
         Snow::Heavy | Snow::ExtraHeavy => None,
     };
     for figure in figures.iter_mut().filter(|f| f.key == CHANGED_CELLS.key) {
@@ -56,14 +56,17 @@ pub(super) fn judge(snow: Snow, figures: &mut [Figure]) {
     }
 }
 
-/// The name of the scenario `name` with the snow off; `None` for a scenario whose name has no
-/// drifting snow in it.
+/// The name of the scenario `name` with the snow off; `None` for a scenario with the snow
+/// off already. A name with no snow word in it is of normal snow.
 fn off_twin(name: &str) -> Option<String> {
     let (head, fps) = name.rsplit_once('/')?;
     let (head, snow) = head.rsplit_once('/')?;
-    ["light", "medium", "heavy", "extra"]
+    if ["light", "heavy", "extra"].contains(&snow) {
+        return Some(format!("{head}/off/{fps}"));
+    }
+    ["open", "half", "frozen"]
         .contains(&snow)
-        .then(|| format!("{head}/off/{fps}"))
+        .then(|| format!("{head}/{snow}/off/{fps}"))
 }
 
 /// `value` as a share of `allowance`, in whole percent, rounded up.

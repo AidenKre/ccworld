@@ -1,7 +1,7 @@
 # 0123. The snow runs on a clock of its own: a frame 100 ms after each tick that redraws only the flakes
 
 Date: 2026-12-12
-Status: accepted
+Status: accepted (the paragraph on a box open over the harbour is superseded by 0126)
 
 ## Context
 Medium, heavy and extra heavy snow (decision 0112) have a layer that changes every 100 ms,

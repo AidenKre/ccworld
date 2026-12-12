@@ -475,4 +475,6 @@ pub fn write_details(
 }
 
 #[cfg(test)]
+mod snow_tests;
+#[cfg(test)]
 mod tests;

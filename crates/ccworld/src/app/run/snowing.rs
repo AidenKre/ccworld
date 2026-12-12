@@ -46,20 +46,32 @@ impl SnowFrames {
 }
 
 impl App {
+    /// Whether a box, the settings screen or the token table, is open over the picture.
+    fn boxed(&self) -> bool {
+        self.settings.is_some() || self.usage_open()
+    }
+
     /// Whether the frame drawn on a tick is followed by one that moves the snow: the snow has
-    /// a layer at 10 frames a second, the window holds the picture, and it is in sight.
+    /// a layer at 10 frames a second, the window holds the picture, it is in sight and no box
+    /// is open. Behind a box the snow moves with the ticks (docs/decisions/0126).
     pub(super) fn wants_snow_frames(&self, term: &dyn Terminal) -> bool {
         let (cols, rows) = term.size();
-        !self.sight.paused() && self.composer.snow().is_fast() && fit(cols, rows) == Fit::Fits
+        !self.sight.paused()
+            && !self.boxed()
+            && self.composer.snow().is_fast()
+            && fit(cols, rows) == Fit::Fits
     }
 
     /// Draws the snow of the last tick's frame at `now_ms`, changing only the cells the flakes
-    /// touched, and presents them. Draws nothing before the first tick or while the picture is
-    /// out of sight. Where the composer cannot (the window changed size, a ring of light is
-    /// out, a box is open or was in the frame shown) the whole frame is drawn again with the
-    /// snow at its new moment.
+    /// touched, and presents them. Draws nothing before the first tick, while the picture is
+    /// out of sight or while a box is open. Where the composer cannot (the window changed
+    /// size, a ring of light is out) the whole frame is drawn again with the snow at its new
+    /// moment.
     pub(super) fn snow_frame(&mut self, term: &mut dyn Terminal, now_ms: u64) -> io::Result<()> {
-        let Some(at_ms) = self.anim_at_ms.filter(|_| !self.sight.paused()) else {
+        let Some(at_ms) = self
+            .anim_at_ms
+            .filter(|_| !self.sight.paused() && !self.boxed())
+        else {
             return Ok(());
         };
         // Derived, not taken from `animation_ms`, which would move the tick's own moment.
@@ -67,11 +79,8 @@ impl App {
         let mut timer =
             trace::FrameTimer::start_for(self.profile.is_some() || self.marks.is_some());
         let size = term.size();
-        // A box is drawn whole over the frame, so one that is open is left to a whole compose,
-        // and so is the frame after one was shut: `shown` holds no frame with a box in it.
-        let boxed = self.settings.is_some() || self.usage_open();
         let touched = match self.shown.take() {
-            Some(mut frame) if !boxed && (frame.cols(), frame.rows()) == size => self
+            Some(mut frame) if (frame.cols(), frame.rows()) == size => self
                 .composer
                 .snow_frame(t_ms, &mut frame)
                 .map(|cells| (frame, cells)),

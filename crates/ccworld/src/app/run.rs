@@ -251,7 +251,11 @@ impl App {
     /// Reads the settings file again if it changed, whenever it was last looked at.
     pub(crate) fn take_prefs_change(&mut self) {
         if self.prefs_file.reload_if_changed() {
+            let was = self.prefs.snow;
             self.prefs = self.prefs_file.prefs();
+            if self.prefs.snow != was {
+                self.composer.set_snow(self.prefs.snow);
+            }
             if let Some(screen) = self.settings.as_mut() {
                 screen.set_prefs(&self.prefs);
             }

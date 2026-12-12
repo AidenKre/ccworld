@@ -1,10 +1,10 @@
 //! Stories for ambient motion (R39) on the app's own clock: what a frame writes when little or
-//! nothing moved, and the snow held between its steps. It must not know how the world is built.
+//! nothing moved, and the snow moving with each tick. It must not know how the world is built.
 
 use ccworld::app::run::TICK_MS;
 use ccworld::world::canvas::Canvas;
 use ccworld::world::geo::View;
-use ccworld::world::weather::paint_snowfall;
+use ccworld::world::snowfall::{Snow, Snowfall};
 
 use super::world::{World, start};
 
@@ -60,32 +60,31 @@ fn ambient_frames_write_only_what_changed() {
     }
 }
 
-/// Pixels that differ between the snow at times `a` and `b` (seconds in 1/256) at `k`.
-fn snow_moved(k: i32, a: i32, b: i32) -> usize {
+/// Pixels that differ between the normal snow at `a_ms` and at `b_ms` at `k`.
+fn snow_moved(k: i32, a_ms: u64, b_ms: u64) -> usize {
     let view = View::new(k);
-    let paint = |t| {
+    let paint = |t_ms| {
         let mut c = Canvas::new(view.w, view.h);
-        paint_snowfall(&mut c, &view, t);
+        Snowfall::new(&view, Snow::Normal).paint(&mut c, t_ms);
         c.pixels().to_vec()
     };
-    paint(a)
+    paint(a_ms)
         .iter()
-        .zip(&paint(b))
+        .zip(&paint(b_ms))
         .filter(|(x, y)| x != y)
         .count()
 }
 
-/// R39: the snow holds still between its steps, at both picture sizes, so frames inside a step
-/// write no snow; and it does move from one second to the next.
+/// R39: the snow moves from one tick to the next at both picture sizes, and the same moment
+/// paints the same snow.
 #[test]
-fn the_snow_holds_inside_a_step_and_moves_across_seconds() {
+fn the_snow_moves_across_ticks_and_repeats_for_a_moment() {
     for k in [1, 2] {
-        // Time is seconds in 1/256: 102 is 398 ms, under even the 2.5 Hz step.
-        assert_eq!(snow_moved(k, 0, 102), 0, "k {k}");
-        assert_eq!(snow_moved(k, 256 * 10, 256 * 10 + 102), 0, "k {k}");
+        assert_eq!(snow_moved(k, 2_000, 2_000), 0, "k {k}");
         assert!(
-            snow_moved(k, 0, 256) > 0,
-            "k {k}: no snow moved in a second"
+            snow_moved(k, 2_000, 2_000 + TICK_MS) > 0,
+            "k {k}: no snow moved in a tick"
         );
+        assert!(snow_moved(k, 0, 2_000) > 0, "k {k}: no snow moved in 2 s");
     }
 }

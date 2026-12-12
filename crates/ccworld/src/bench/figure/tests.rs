@@ -193,6 +193,12 @@ fn the_bench_returns_a_figure_for_every_number_it_prints() {
         let cells = recorded(profile).iter().map(|s| s.1).sum();
         let share = share_x100(cells, 3, 272 * 80);
         assert_eq!(of(scenario, "changed_cells"), share);
+        let judged = report
+            .figures
+            .iter()
+            .find(|f| f.scenario == scenario && f.key == "changed_cells")
+            .unwrap();
+        assert_eq!(judged.budget, Some(budget::CHANGED_CELLS_SNOW.key));
     }
     assert!(of("full 272x80 start-up", "cells_max") > 0);
     let text = String::from_utf8(out).unwrap();

@@ -87,10 +87,7 @@ pub(super) fn sources(name: &str) -> &'static [&'static str] {
             "world/spotlight.rs:paint_spotlight",
             FLEET,
         ],
-        "snowfall" => &[
-            "gallery/fleet_draw.rs:snow",
-            "world/weather.rs:paint_snowfall",
-        ],
+        "snowfall" => &["gallery/fleet_draw.rs:snow", "world/snowfall.rs:Snowfall"],
         "drifting-snow" => &[
             "gallery/snow.rs:panels",
             "world/snowfall.rs:Snowfall",
@@ -190,7 +187,7 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/shore.rs:paint_snow",
             "world/shore.rs:paint_harbour",
             "world/things.rs:paint_things",
-            "world/weather.rs:paint_snowfall",
+            "world/snowfall.rs:Snowfall",
             COMPOSE,
         ],
         "window-137x43" => &[
@@ -199,7 +196,7 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/shore.rs:paint_snow",
             "world/shore.rs:paint_harbour",
             "world/things.rs:paint_things",
-            "world/weather.rs:paint_snowfall",
+            "world/snowfall.rs:Snowfall",
             COMPOSE,
         ],
         "window-272x80" => &[
@@ -208,7 +205,7 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/shore.rs:paint_snow",
             "world/shore.rs:paint_harbour",
             "world/things.rs:paint_things",
-            "world/weather.rs:paint_snowfall",
+            "world/snowfall.rs:Snowfall",
             COMPOSE,
         ],
         _ => &[],

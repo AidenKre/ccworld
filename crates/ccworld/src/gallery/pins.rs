@@ -9,13 +9,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::{
-    Rgb, RgbFrame, compose, fleet_draw, frost, ice, labels, layout, registry, route, scene, sweep,
-    things,
+    Rgb, RgbFrame, fleet_draw, frost, ice, labels, layout, registry, route, scene, sweep, things,
 };
 use crate::world::fleet_draw::BOB_RATE;
-use crate::world::motion::VOYAGE_MAX_MS;
 use crate::world::sweep::{SWEEP_HOLD_MS, SWEEP_MS};
-use crate::world::weather::SNOW_STEP_MS;
 
 /// What an entry promises about its ticks.
 struct Spec {
@@ -54,7 +51,7 @@ fn specs() -> [Spec; 56] {
         spec!("selection-clearance", labels::SELECTION_HOLD > 1, false),
         spec!("lighthouse-lamp", things::CALM_FRAMES > 1, false),
         spec!("lighthouse-press", false, false),
-        spec!("lighthouse-keeper", true, false),
+        spec!("lighthouse-keeper", false, false),
         spec!("layout-slots", layout::HOLD > 1, true),
         spec!("sea-routes", route::HOLD > 1, false),
         spec!("hud-events", false, false),
@@ -69,10 +66,10 @@ fn specs() -> [Spec; 56] {
         spec!("reset-countdown", false, false),
         spec!("ship-motion", true, true),
         spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
-        spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
+        spec!("snowfall", false, false),
         spec!("drifting-snow", false, false),
         spec!("flare-fire", true, true),
-        spec!("ship-voyage", true, false),
+        spec!("ship-voyage", false, false),
         spec!("startup-sail-in", false, false),
         spec!("sail-off", false, false),
         spec!("gap-fills", false, false),
@@ -80,17 +77,13 @@ fn specs() -> [Spec; 56] {
         spec!("scene-tick", scene::tick_holds(BOB_RATE), false),
         spec!("scene-alarm", false, false),
         spec!("scene-vs-reference", false, false),
-        spec!(
-            "frame-states",
-            compose::STATE_HOLD * 1000 / compose::FPS > VOYAGE_MAX_MS,
-            false
-        ),
+        spec!("frame-states", false, false),
         spec!("frame-selection", false, false),
         spec!("grid-walk", false, false),
         spec!("sea-ice", ice::climb_holds(BOB_RATE), false),
-        spec!("ice-follows-setting", true, false),
-        spec!("ice-climbs-to-full", true, false),
-        spec!("ice-full-272x80", true, false),
+        spec!("ice-follows-setting", false, false),
+        spec!("ice-climbs-to-full", false, false),
+        spec!("ice-full-272x80", false, false),
         spec!("ice-creeps-in", false, false),
         spec!("freeze-over", frost::HOLD > 1, frost::closes(BOB_RATE)),
         spec!("cold-freeze", false, false),
@@ -100,9 +93,9 @@ fn specs() -> [Spec; 56] {
             (sweep::FRAMES - 3) * sweep::FRAME_MS >= SWEEP_MS + SWEEP_HOLD_MS,
             false
         ),
-        spec!("dories-at-berths", true, false),
-        spec!("dories", true, false),
-        spec!("catch-levels", true, false),
+        spec!("dories-at-berths", false, false),
+        spec!("dories", false, false),
+        spec!("catch-levels", false, false),
         spec!("harbour-everything", false, false),
         spec!("window-137x43", false, false),
         spec!("window-272x80", false, false),
@@ -323,21 +316,14 @@ fn every_registered_entry_has_a_spec_and_a_test_in_page_order() {
 }
 
 #[test]
-fn the_snow_changes_only_every_snow_step() {
+fn the_snow_moves_at_every_tick() {
     let entry = registry()
         .into_iter()
         .find(|e| e.name == "snowfall")
         .unwrap();
-    let hold = usize::try_from(SNOW_STEP_MS * i64::from(entry.fps) / 1000).unwrap();
     let frames = (entry.frames)();
     for (i, w) in frames.windows(2).enumerate() {
-        let moved = w[0] != w[1];
-        assert_eq!(
-            moved,
-            (i + 1) % hold == 0,
-            "snowfall: tick {} (hold {hold})",
-            i + 1
-        );
+        assert!(w[0] != w[1], "snowfall: tick {} holds still", i + 1);
     }
 }
 

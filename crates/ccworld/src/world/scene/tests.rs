@@ -15,8 +15,8 @@ use super::super::geo::{LandMask, View};
 use super::super::mark::{Mark, Marks, Part};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::super::shore::{paint_harbour, paint_snow};
+use super::super::snowfall::{Snow, Snowfall};
 use super::super::things::{paint_lamp, paint_things};
-use super::super::weather::{SNOW_STEP_MS, paint_snowfall};
 use super::{SEA_STEP_S, Scene, SceneInput};
 
 /// The clock's period in milliseconds.
@@ -88,11 +88,11 @@ fn changed(a: &Canvas, b: &Canvas) -> Vec<usize> {
         .collect()
 }
 
-/// Whether pixel `i` is touched by the snowfall at `t`, on a black canvas.
-fn snow_at(view: &View, t: Fx) -> Vec<bool> {
+/// Whether pixel `i` is touched by the snowfall at `t_ms`, on a black canvas.
+fn snow_at(view: &View, t_ms: u64) -> Vec<bool> {
     let black = Canvas::new(view.w, view.h);
     let mut c = black.clone();
-    paint_snowfall(&mut c, view, t);
+    Snowfall::new(view, Snow::Normal).paint(&mut c, t_ms);
     c.pixels()
         .iter()
         .zip(black.pixels())
@@ -115,7 +115,7 @@ fn a_quiet_frame_at_time_zero_is_every_layer_painted_in_art_order() {
     paint_harbour(&mut want, &view, &mask);
     let lamp = paint_things(&mut want, &view, &mask);
     paint_lamp(&mut want, &view, lamp, false, 0);
-    paint_snowfall(&mut want, &view, 0);
+    Snowfall::new(&view, Snow::Normal).paint(&mut want, 0);
 
     let mut scene = Scene::new(1);
     assert_eq!(scene.lamp(), lamp);
@@ -143,12 +143,6 @@ fn the_sea_steps_every_four_seconds_a_whole_number_of_times_a_clock_period() {
 }
 
 #[test]
-fn the_snow_steps_every_0_8_s_a_whole_number_of_times_a_clock_period() {
-    assert_eq!(SNOW_STEP_MS, 800);
-    assert_eq!(PERIOD_MS % SNOW_STEP_MS.unsigned_abs(), 0);
-}
-
-#[test]
 fn the_sea_layer_holds_for_a_step_and_frames_within_it_differ_only_in_snow() {
     let mut scene = Scene::new(1);
     let view = *scene.view();
@@ -156,7 +150,7 @@ fn the_sea_layer_holds_for_a_step_and_frames_within_it_differ_only_in_snow() {
     let sea_early = scene.sea_layer().clone();
     let late = quiet(&mut scene, 3_800);
     assert_eq!(scene.sea_layer().checksum(), sea_early.checksum());
-    let (snow_a, snow_b) = (snow_at(&view, 51), snow_at(&view, 972));
+    let (snow_a, snow_b) = (snow_at(&view, 200), snow_at(&view, 3_800));
     let diff = changed(&early, &late);
     assert!(!diff.is_empty(), "the snow moves within a step");
     for i in diff {
@@ -299,11 +293,7 @@ fn step_outside_snow(scene: &mut Scene, ships: &[ShipDraw], t_ms: u64) -> usize 
         scene.paint(&i).0.clone()
     };
     let (a, b) = (frame(t_ms), frame(t_ms + SEA_STEP_MS));
-    let t = |t_ms: u64| Fx::try_from(t_ms % PERIOD_MS * 256 / 1000).unwrap_or(0);
-    let (snow_a, snow_b) = (
-        snow_at(&view, t(t_ms)),
-        snow_at(&view, t(t_ms + SEA_STEP_MS)),
-    );
+    let (snow_a, snow_b) = (snow_at(&view, t_ms), snow_at(&view, t_ms + SEA_STEP_MS));
     changed(&a, &b)
         .into_iter()
         .filter(|&i| !snow_a[i] && !snow_b[i])
@@ -330,6 +320,8 @@ fn the_step_across_the_clock_wrap_is_no_bigger_than_an_ordinary_one() {
 #[test]
 fn the_clock_wraps_exactly_once_a_period() {
     let mut scene = Scene::new(1);
+    // The drifting snow runs on the app's own time and does not wrap with the scene's clock.
+    scene.set_snow(Snow::Off);
     let ships = two_ships(scene.view());
     let first = scene.paint(&input(1_500, &ships)).0.clone();
     let later = scene.paint(&input(PERIOD_MS * 3 + 1_500, &ships)).0.clone();
@@ -429,7 +421,10 @@ fn a_frame_with_no_ice_is_the_frame_from_before_the_ice() {
             scene.paint(&input(4_200, &ships)).0.checksum()
         })
         .collect();
-    assert_eq!(sums, [3_720_208_116_312_848_102, 835_893_324_750_412_085]);
+    assert_eq!(
+        sums,
+        [14_744_774_346_087_999_750, 5_309_259_210_638_764_785]
+    );
 }
 
 #[test]
@@ -467,4 +462,13 @@ fn a_sea_painted_ahead_takes_the_last_time_of_the_clock() {
         let want = quiet(&mut plain, u64::MAX).checksum();
         assert_eq!(quiet(&mut ahead, u64::MAX).checksum(), want);
     }
+}
+
+#[test]
+fn the_snow_has_no_step_of_its_own_so_a_tick_always_moves_it() {
+    let view = View::new(1);
+    let (a, b) = (snow_at(&view, 0), snow_at(&view, 200));
+    assert_ne!(a, b, "the snow holds still for a tick");
+    assert!(a.iter().any(|t| *t), "no pixel is touched by the snow");
+    assert_eq!(snow_at(&view, 200), b, "the same moment, the same snow");
 }

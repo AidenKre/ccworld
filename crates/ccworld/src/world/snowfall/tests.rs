@@ -23,28 +23,34 @@ fn near(snow: &mut Snowfall, t_ms: u64) -> Vec<Drawn> {
 #[test]
 fn each_level_has_its_flakes_by_area_and_no_more_than_its_most() {
     let counts = |v: &View| Snow::ALL.map(|s| s.count(v));
-    assert_eq!(counts(&view()), [0, 0, 485, 1455, 2910, 4000]);
-    assert_eq!(counts(&View::sized(204, 40)), [0, 0, 727, 2182, 4365, 6000]);
-    assert_eq!(
-        counts(&View::sized(2000, 600)),
-        [0, 0, 1100, 3300, 6600, 7800]
-    );
+    assert_eq!(counts(&view()), [0, 485, 1455, 2910, 4000]);
+    assert_eq!(counts(&View::sized(204, 40)), [0, 727, 2182, 4365, 6000]);
+    assert_eq!(counts(&View::sized(2000, 600)), [0, 1100, 3300, 6600, 7800]);
     let words = Snow::ALL.map(Snow::word);
-    assert_eq!(words, ["today", "off", "light", "medium", "heavy", "extra"]);
+    assert_eq!(words, ["off", "light", "normal", "heavy", "extra"]);
 }
 
 #[test]
-fn a_level_that_does_not_drift_paints_nothing() {
-    for level in [Snow::Today, Snow::Off] {
-        let mut snow = Snowfall::new(&view(), level);
-        assert_eq!(at(&mut snow, 12_300), Vec::new(), "{level:?}");
+fn a_word_names_its_snow_and_nothing_else_does() {
+    for snow in Snow::ALL {
+        assert_eq!(Snow::from_word(snow.word()), Some(snow));
     }
+    for word in ["", "medium", "today", "Normal", "extra heavy", "heavy "] {
+        assert_eq!(Snow::from_word(word), None, "{word:?}");
+    }
+    assert_eq!(Snow::default(), Snow::Normal);
+}
+
+#[test]
+fn no_snow_paints_nothing() {
+    let mut snow = Snowfall::new(&view(), Snow::Off);
+    assert_eq!(at(&mut snow, 12_300), Vec::new());
 }
 
 #[test]
 fn flakes_stay_below_the_top_rows_and_inside_the_picture() {
     let view = view();
-    let mut snow = Snowfall::new(&view, Snow::Medium);
+    let mut snow = Snowfall::new(&view, Snow::Normal);
     for i in 0..200 {
         for f in at(&mut snow, i * 700) {
             assert!((0..view.w).contains(&f.x), "{f:?}");
@@ -56,7 +62,7 @@ fn flakes_stay_below_the_top_rows_and_inside_the_picture() {
 
 #[test]
 fn most_flakes_are_far_and_faint_and_few_near_and_tall() {
-    let mut snow = Snowfall::new(&view(), Snow::Medium);
+    let mut snow = Snowfall::new(&view(), Snow::Normal);
     let depth = |d: u8| snow.flakes.iter().filter(|f| f.depth == d).count();
     let (far, middle, close) = (depth(0), depth(1), depth(2));
     assert_eq!(far + middle + close, 1455);
@@ -85,7 +91,7 @@ fn most_flakes_are_far_and_faint_and_few_near_and_tall() {
 #[test]
 fn a_flake_but_a_near_one_fades_out_where_it_meets_the_sea() {
     let view = view();
-    let mut snow = Snowfall::new(&view, Snow::Medium);
+    let mut snow = Snowfall::new(&view, Snow::Normal);
     let flakes = snow.flakes.len();
     let mut in_air = 0;
     let mut faded = 0;
@@ -110,7 +116,7 @@ fn a_flake_but_a_near_one_fades_out_where_it_meets_the_sea() {
 
 #[test]
 fn a_picture_holds_for_a_tenth_of_a_second_and_then_moves() {
-    let mut snow = Snowfall::new(&view(), Snow::Medium);
+    let mut snow = Snowfall::new(&view(), Snow::Normal);
     let first = at(&mut snow, 20_000);
     assert_eq!(at(&mut snow, 20_099), first);
     assert_ne!(at(&mut snow, 20_100), first);
@@ -119,7 +125,7 @@ fn a_picture_holds_for_a_tenth_of_a_second_and_then_moves() {
 #[test]
 fn a_near_flake_moves_at_most_two_pixels_from_one_frame_to_the_next() {
     let view = view();
-    let mut snow = Snowfall::new(&view, Snow::Medium);
+    let mut snow = Snowfall::new(&view, Snow::Normal);
     let mut last = near(&mut snow, 0);
     let (mut steps, mut largest) = ([0u32; 3], 0);
     for i in 1..600 {
@@ -145,19 +151,19 @@ fn a_near_flake_moves_at_most_two_pixels_from_one_frame_to_the_next() {
 #[test]
 fn what_is_kept_between_frames_changes_nothing() {
     let view = view();
-    let mut worn = Snowfall::new(&view, Snow::Medium);
+    let mut worn = Snowfall::new(&view, Snow::Normal);
     let tenths = (0..40).map(|i| 30_000 + i * 100);
     let fifths = (0..40).map(|i| 34_000 + i * 200);
     let jumps = [90_000, 90_700, 1_000, 900, 0, 4_300_000_000, 100];
     for t in tenths.chain(fifths).chain(jumps) {
-        let fresh = at(&mut Snowfall::new(&view, Snow::Medium), t);
+        let fresh = at(&mut Snowfall::new(&view, Snow::Normal), t);
         assert_eq!(at(&mut worn, t), fresh, "t {t}");
     }
 }
 
 #[test]
 fn any_instant_is_valid_and_the_clock_wraps() {
-    let mut snow = Snowfall::new(&view(), Snow::Medium);
+    let mut snow = Snowfall::new(&view(), Snow::Normal);
     for t in [0, 99, 1 << 32, (1 << 40) - 1, u64::MAX] {
         assert!(at(&mut snow, t).len() > 900, "t {t}");
     }
@@ -169,9 +175,9 @@ fn painting_blends_each_flake_and_the_pixel_below_a_near_one() {
     let view = view();
     let black = Canvas::new(view.w, view.h);
     let mut painted = black.clone();
-    Snowfall::new(&view, Snow::Medium).paint(&mut painted, 8_000);
+    Snowfall::new(&view, Snow::Normal).paint(&mut painted, 8_000);
     let mut want = black;
-    for f in at(&mut Snowfall::new(&view, Snow::Medium), 8_000) {
+    for f in at(&mut Snowfall::new(&view, Snow::Normal), 8_000) {
         want.blend(f.x, f.y, f.colour, f.alpha);
         if f.tall {
             want.blend(f.x, f.y + 1, f.colour, f.alpha);
@@ -189,7 +195,7 @@ fn a_flake_is_64_bytes_so_the_heaviest_snow_stays_under_half_a_megabyte() {
 #[test]
 fn only_the_levels_with_a_second_layer_ask_for_frames_between_ticks() {
     let fast = Snow::ALL.map(Snow::is_fast);
-    assert_eq!(fast, [false, false, false, true, true, true]);
+    assert_eq!(fast, [false, false, true, true, true]);
 }
 
 #[test]
@@ -199,13 +205,56 @@ fn a_logged_paint_is_a_paint_and_the_log_undoes_it() {
     canvas.rect((0, 0), (view.w - 1, view.h - 1), Rgb::new(30, 60, 90), 256);
     let before = canvas.clone();
     let mut plain = canvas.clone();
-    Snowfall::new(&view, Snow::Medium).paint(&mut plain, 4_300);
+    Snowfall::new(&view, Snow::Normal).paint(&mut plain, 4_300);
     let mut log = Vec::new();
-    Snowfall::new(&view, Snow::Medium).paint_logged(&mut canvas, 4_300, &mut log);
+    Snowfall::new(&view, Snow::Normal).paint_logged(&mut canvas, 4_300, &mut log);
     assert_eq!(canvas, plain, "the same picture as an unlogged paint");
     assert_ne!(canvas, before);
     for &(x, y, was) in log.iter().rev() {
         canvas.set(x, y, was);
     }
     assert_eq!(canvas, before, "walking the log back restores every pixel");
+}
+
+/// The flakes of the normal snow of `view` and how many of them the snow holds.
+fn flake_counts(view: &View) -> (u64, usize) {
+    (
+        Snow::Normal.count(view),
+        Snowfall::new(view, Snow::Normal).flakes.len(),
+    )
+}
+
+#[test]
+fn a_picture_of_272_by_160_pixels_has_the_art_s_flakes() {
+    assert_eq!(flake_counts(&view()), (1455, 1455));
+}
+
+#[test]
+fn a_picture_one_and_a_half_times_as_wide_has_one_and_a_half_times_the_flakes() {
+    let wide = View::sized(204, 40);
+    assert_eq!((wide.w, wide.h), (408, 160));
+    assert_eq!(flake_counts(&wide), (2182, 2182));
+}
+
+#[test]
+fn flakes_follow_the_area() {
+    assert_eq!(flake_counts(&View::sized(160, 40)).0, 1711);
+    assert_eq!(flake_counts(&View::sized(272, 80)), (3300, 3300));
+    assert_eq!(flake_counts(&View::sized(408, 120)), (3300, 3300));
+    assert_eq!(flake_counts(&View::new(2)), (3300, 3300));
+}
+
+#[test]
+fn a_tiny_picture_has_no_flakes() {
+    let view = View::sized(1, 1);
+    assert_eq!(flake_counts(&view), (0, 0));
+}
+
+#[test]
+fn past_the_full_density_area_the_flakes_stop_growing() {
+    let full = (3300, 3300);
+    assert_eq!(flake_counts(&View::sized(540, 160)), full);
+    assert_eq!(flake_counts(&View::sized(680, 200)), full);
+    assert_eq!(flake_counts(&View::sized(1000, 400)), full);
+    assert_eq!(flake_counts(&View::sized(536, 160)), full);
 }

@@ -6,13 +6,13 @@
 use super::{Entry, Rgb, RgbFrame};
 use crate::world::canvas::Canvas;
 use crate::world::effects::ShipFx;
-use crate::world::fixed::{Fx, ONE};
+use crate::world::fixed::ONE;
 use crate::world::fleet_draw::{BOB_PERIOD, ShipDraw, paint_fleet};
 use crate::world::geo::{LandMask, SNOW, View};
 use crate::world::ship::{FLAG_BLOCKED, LANTERN_DONE, Rig, Sails, ShipLook};
+use crate::world::snowfall::{Snow, Snowfall};
 use crate::world::spotlight::{Glide, paint_spotlight};
 use crate::world::things::{paint_lamp, paint_things};
-use crate::world::weather::{SNOW_STEP_MS, paint_snowfall};
 
 /// Frames in one bob cycle: the bob's period shown at 8 frames per second.
 // Written out, not computed from `BOB_PERIOD`: cargo-mutants mutates a constant's expression,
@@ -21,9 +21,7 @@ use crate::world::weather::{SNOW_STEP_MS, paint_snowfall};
 const BOB_FRAMES: i32 = 32;
 
 /// Snowfall steps shown, 0.8 s each: ten of them are eight seconds.
-const SNOW_STEPS: i32 = 10;
-/// Frames each snow step is held for at the main loop's five frames a second.
-pub(super) const SNOW_HOLD: i32 = 4;
+const SNOW_FRAMES: i32 = 40;
 
 /// This module's entries.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -65,15 +63,14 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry {
             name: "snowfall",
             title: "Snowfall",
-            what_it_shows: "Light snow over the sea for ten steps of 0.8 seconds each, at \
-                the main loop's five frames a second. The snow changes once every 0.8 seconds \
-                and holds still in between, so each step is shown for four frames.",
+            what_it_shows: "Normal snow over the sea for eight seconds, at the main loop's \
+                five frames a second. Every flake moves a little at every frame.",
             check: &[
                 "snow falls gently down, with a few larger flakes falling faster",
                 "the flakes are sparse: the sea is never hidden behind them",
                 "the snow drifts a little sideways while it falls",
                 "the ship and the sea do not change while the snow does",
-                "the snow holds still for four frames, then every flake moves a small step",
+                "every flake moves a small step at every frame, none holds still",
             ],
             fps: 5,
             scale: 4,
@@ -224,18 +221,17 @@ fn beam() -> Vec<RgbFrame> {
         .collect()
 }
 
-/// Ten snowfall steps, each held for `SNOW_HOLD` frames, over a quiet ship.
+/// `SNOW_FRAMES` frames of normal snow, 200 ms apart, over a quiet ship.
 fn snow() -> Vec<RgbFrame> {
     let view = View::new(2);
     let mut sea = night(&view);
     let ship = ship_at(&view, (200, 160), look(Rig::Brig, Sails::Furled, false));
     paint_fleet(&mut sea, &view, &[ship], 0);
-    (0..SNOW_STEPS * SNOW_HOLD)
+    let mut snow = Snowfall::new(&view, Snow::Normal);
+    (0..SNOW_FRAMES)
         .map(|i| {
             let mut canvas = sea.clone();
-            // 20/256 s into a step is safe from rounding.
-            let t = i64::from(i / SNOW_HOLD) * SNOW_STEP_MS * 256 / 1000 + 20;
-            paint_snowfall(&mut canvas, &view, Fx::try_from(t).unwrap_or(0));
+            snow.paint(&mut canvas, u64::try_from(i).unwrap_or(0) * 200);
             crop(&canvas, (100, 60), (200, 140))
         })
         .collect()
@@ -243,7 +239,7 @@ fn snow() -> Vec<RgbFrame> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BEAM_FRAMES, BOB_FRAMES, SNOW_HOLD, SNOW_STEP_MS, beam, motion, snow};
+    use super::{BEAM_FRAMES, BOB_FRAMES, SNOW_FRAMES, beam, motion, snow};
     use crate::world::fixed::ONE;
     use crate::world::fleet_draw::BOB_PERIOD;
 
@@ -292,15 +288,17 @@ mod tests {
     }
 
     #[test]
-    fn each_snow_step_is_held_for_a_step_of_frames_and_every_step_differs() {
-        assert_eq!(i64::from(SNOW_HOLD) * 200, SNOW_STEP_MS);
+    fn every_snow_frame_differs_from_the_one_before() {
         let frames = snow();
-        assert_eq!(frames.len(), 40);
-        for held in frames.chunks(4) {
-            assert!(held.iter().all(|f| *f == held[0]));
-        }
-        for step in frames.chunks(4).collect::<Vec<_>>().windows(2) {
-            assert_ne!(step[0][0], step[1][0]);
+        assert_eq!(frames.len(), usize::try_from(SNOW_FRAMES).unwrap_or(0));
+        assert!(frames.windows(2).count() > 0, "no frames to compare");
+        assert_ne!(
+            frames[0],
+            frames[frames.len() - 1],
+            "the snow ends as it began"
+        );
+        for (i, w) in frames.windows(2).enumerate() {
+            assert_ne!(w[0], w[1], "frame {} holds still", i + 1);
         }
     }
 }

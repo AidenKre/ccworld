@@ -32,16 +32,14 @@ const WINDOW: usize = 5;
 /// Which snow the harbour has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Snow {
-    /// The flakes of [`super::weather`], which step once every 0.8 s.
-    #[default]
-    Today,
     /// No snow.
     Off,
-    /// A third of [`Snow::Medium`].
+    /// A third of [`Snow::Normal`].
     Light,
-    /// The drifting snow.
-    Medium,
-    /// Twice [`Snow::Medium`].
+    /// The drifting snow; what a harbour has unless it is told otherwise.
+    #[default]
+    Normal,
+    /// Twice [`Snow::Normal`].
     Heavy,
     /// The most there is.
     ExtraHeavy,
@@ -49,52 +47,55 @@ pub enum Snow {
 
 impl Snow {
     /// Every snow, from the least.
-    pub const ALL: [Snow; 6] = [
-        Snow::Today,
+    pub const ALL: [Snow; 5] = [
         Snow::Off,
         Snow::Light,
-        Snow::Medium,
+        Snow::Normal,
         Snow::Heavy,
         Snow::ExtraHeavy,
     ];
 
-    /// What the bench and the gallery call it.
+    /// What the bench, the gallery and the settings file call it.
     pub fn word(self) -> &'static str {
         match self {
-            Snow::Today => "today",
             Snow::Off => "off",
             Snow::Light => "light",
-            Snow::Medium => "medium",
+            Snow::Normal => "normal",
             Snow::Heavy => "heavy",
             Snow::ExtraHeavy => "extra",
         }
     }
 
-    /// Whether the snow has a layer that moves every 100 ms and so wants a frame between
-    /// two ticks: medium, heavy and extra heavy. Today's snow, off and light move with the
-    /// ticks, 200 ms apart (docs/decisions/0123).
-    pub fn is_fast(self) -> bool {
-        matches!(self, Snow::Medium | Snow::Heavy | Snow::ExtraHeavy)
+    /// The snow called `word`, if any.
+    pub fn from_word(word: &str) -> Option<Snow> {
+        Snow::ALL.into_iter().find(|s| s.word() == word)
     }
 
-    /// Flakes in a picture of 272 x 160 pixels and the most in any picture; both 0 for a
-    /// snow that is not drifting. Measured with `ccworld bench --snow` (docs/decisions/0112):
-    /// the first number of medium is what keeps the busiest harbour at 136 x 40 within 15%
+    /// Whether the snow has a layer that moves every 100 ms and so wants a frame between
+    /// two ticks: normal, heavy and extra heavy. Off and light move with the ticks, 200 ms
+    /// apart (docs/decisions/0123).
+    pub fn is_fast(self) -> bool {
+        matches!(self, Snow::Normal | Snow::Heavy | Snow::ExtraHeavy)
+    }
+
+    /// Flakes in a picture of 272 x 160 pixels and the most in any picture; both 0 for no
+    /// snow. Measured with `ccworld bench --snow` (docs/decisions/0112):
+    /// the first number of normal is what keeps the busiest harbour at 136 x 40 within 15%
     /// changed cells, and the second keeps its output within half the byte budget at every
     /// larger window of the matrix. Extra heavy's keep the output within the budget itself at
     /// 204 x 60 and at 680 x 200.
     fn flakes(self) -> (u64, u64) {
         match self {
-            Snow::Today | Snow::Off => (0, 0),
+            Snow::Off => (0, 0),
             Snow::Light => (485, 1100),
-            Snow::Medium => (1455, 3300),
+            Snow::Normal => (1455, 3300),
             Snow::Heavy => (2910, 6600),
             Snow::ExtraHeavy => (4000, 7800),
         }
     }
 
-    /// The flakes of a picture of `view`: in proportion to its area, as today's snow is up to
-    /// the swell's full-density area, and never more than the level's most.
+    /// The flakes of a picture of `view`: in proportion to its area up to the swell's
+    /// full-density area, and never more than the level's most.
     pub fn count(self, view: &View) -> u64 {
         let (per_k2, most) = self.flakes();
         let area = u64::try_from(view.w).unwrap_or(0) * u64::try_from(view.h).unwrap_or(0);

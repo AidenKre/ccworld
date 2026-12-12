@@ -24,7 +24,6 @@ use super::shore::{paint_harbour, paint_snow};
 use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
 use super::things::{paint_lamp, paint_things};
-use super::weather::paint_snowfall;
 
 pub use super::backdrop::SEA_STEP_S;
 
@@ -180,7 +179,7 @@ impl Scene {
             sprites: SpriteCache::default(),
             glide: None,
             beam: None,
-            snow: Snow::Today,
+            snow: Snow::default(),
             drifting: None,
             flaked: Vec::new(),
         }
@@ -209,7 +208,7 @@ impl Scene {
         undo: &mut Vec<(i32, i32, Rgb)>,
     ) -> bool {
         let level = self.snow;
-        if matches!(level, Snow::Today | Snow::Off) {
+        if level == Snow::Off {
             return false;
         }
         self.drifting
@@ -394,7 +393,6 @@ impl Scene {
         marks.mark(Mark::Ran(Part::Light));
         self.flaked.clear();
         match self.snow {
-            Snow::Today => paint_snowfall(frame, &self.view, t),
             Snow::Off => {}
             level => {
                 self.drifting

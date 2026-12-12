@@ -15,10 +15,10 @@ fn on_row(hours: Hours) -> SettingsScreen {
 }
 
 #[test]
-fn the_clock_row_sits_under_notifications_and_above_the_keeper() {
+fn the_clock_row_sits_under_notifications_and_above_the_snow() {
     assert_eq!(ROWS[2].label, "notifications");
     assert_eq!(ROWS[3].label, "clock");
-    assert_eq!(ROWS[4].label, "keeper safety");
+    assert_eq!(ROWS[4].label, "snow");
 }
 
 #[test]

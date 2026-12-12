@@ -28,14 +28,14 @@ fn played(name: &str, snow: Option<Snow>, ticks: u64, shape: impl FnOnce(&mut Te
 
 #[test]
 fn a_snow_with_a_fast_layer_has_a_frame_100_ms_after_each_tick_and_the_others_have_none() {
-    for snow in [Some(Snow::Today), Some(Snow::Off), Some(Snow::Light), None] {
+    for snow in [Some(Snow::Off), Some(Snow::Light)] {
         let term = played("snow-slow", snow, 50, |_| {});
         let mut want = vec![0];
         want.extend([200; 49]);
         assert_eq!(term.waits, want, "{snow:?}");
         assert_eq!(term.fake.frames.len(), 50);
     }
-    for snow in [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy] {
+    for snow in [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
         let term = played("snow-fast", Some(snow), 4, |_| {});
         assert_eq!(term.waits, [0, 100, 100, 100, 100, 100, 100], "{snow:?}");
         let at: Vec<u64> = term.presented_at.iter().map(|t| t - START).collect();
@@ -68,14 +68,14 @@ fn a_snow_frame_changes_the_flakes_and_nothing_else() {
 fn a_snow_frame_that_is_late_when_the_next_tick_is_due_is_dropped() {
     // The wait for the snow frame overruns by 150 ms and ends after the tick fell due: the tick
     // is drawn, the late frame is not, and the next one follows the tick.
-    let term = played("snow-late", Some(Snow::Medium), 3, |t| t.lag = vec![0, 150]);
+    let term = played("snow-late", Some(Snow::Normal), 3, |t| t.lag = vec![0, 150]);
     let at: Vec<u64> = term.presented_at.iter().map(|t| t - START).collect();
     assert_eq!(at, [0, 250, 350, 400], "{:?}", term.waits);
 }
 
 #[test]
 fn a_key_between_the_tick_and_its_snow_frame_is_drawn_at_once_and_delays_neither() {
-    let term = played("snow-key", Some(Snow::Medium), 2, |t| {
+    let term = played("snow-key", Some(Snow::Normal), 2, |t| {
         t.fake.inputs.push_back(vec![]);
         t.fake.inputs.push_back(vec![Input::Key(Key::Right)]);
     });
@@ -85,7 +85,7 @@ fn a_key_between_the_tick_and_its_snow_frame_is_drawn_at_once_and_delays_neither
 
 #[test]
 fn no_snow_frame_is_drawn_while_the_picture_is_out_of_sight() {
-    let term = played("snow-hidden", Some(Snow::Medium), 3, |t| {
+    let term = played("snow-hidden", Some(Snow::Normal), 3, |t| {
         t.fake.inputs.push_back(vec![]);
         t.fake
             .inputs
@@ -124,7 +124,7 @@ fn a_snow_frame_never_moves_the_moment_of_the_tick_or_the_snow_back() {
     let r = rig("snow-clock");
     r.session(41, ID);
     let mut app = r.app();
-    app.composer.set_snow(Snow::Medium);
+    app.composer.set_snow(Snow::Normal);
     let (mut src, mut term) = (r.sources(), r.term());
     app.tick(&mut src, &mut term, START + 200).unwrap();
     let (anim, at) = (app.anim_ms, app.anim_at_ms);
@@ -181,9 +181,8 @@ fn a_resize_between_a_tick_and_its_snow_frame_falls_back_to_a_whole_compose() {
 }
 
 /// Opens a box over the picture with `open`, finds the cells it covers as those that differ
-/// from the same frame with it shut, and checks that a snow frame leaves them as they were and
-/// moves the snow around them to what a whole compose gives.
-fn a_snow_frame_over_a_box(app: &mut App, src: &mut Sources, term: &mut Term, open: Key) {
+/// from the same frame with it shut, and leaves the box open after a tick has drawn it.
+fn box_cells(app: &mut App, src: &mut Sources, term: &mut Term, open: Key) -> Vec<(u16, u16)> {
     app.composer.set_snow(Snow::Heavy);
     app.tick(src, term, START).unwrap();
     app.handle(&Input::Key(open), term, START);
@@ -199,21 +198,30 @@ fn a_snow_frame_over_a_box(app: &mut App, src: &mut Sources, term: &mut Term, op
     );
     app.handle(&Input::Key(open), term, START);
     app.redraw(term).unwrap();
+    covered
+}
+
+/// Checks that with the box open no frame falls between two ticks, and that the ticks still
+/// move the snow around the box and leave the box's cells as they were.
+fn a_box_holds_the_snow_to_the_ticks(app: &mut App, src: &mut Sources, term: &mut Term, open: Key) {
+    let covered = box_cells(app, src, term, open);
+    assert!(!app.wants_snow_frames(term), "no snow frame behind a box");
+    let (frames, touched) = (term.fake.frames.len(), term.fake.touched.len());
     app.snow_frame(term, START + 100).unwrap();
-    assert!(term.fake.touched.is_empty(), "a box open: a whole frame");
-    let (boxed, snowed) = last_two(term);
+    assert_eq!(term.fake.frames.len(), frames, "a snow frame draws nothing");
+    assert_eq!(term.fake.touched.len(), touched);
+    app.tick(src, term, START + 200).unwrap();
+    app.tick(src, term, START + 400).unwrap();
+    let (before, after) = last_two(term);
     for &(col, row) in &covered {
-        assert_eq!(boxed.get(col, row), snowed.get(col, row), "{col},{row}");
+        assert_eq!(before.get(col, row), after.get(col, row), "{col},{row}");
     }
-    let moved = cells_differing(boxed, snowed);
+    let moved = cells_differing(before, after);
     assert!(
         moved.len() > 20,
-        "the snow moved around the box: {}",
+        "the snow moves with the tick: {}",
         moved.len()
     );
-    app.redraw(term).unwrap();
-    let (snow, whole) = last_two(term);
-    assert_eq!(snow, whole);
 }
 
 #[test]
@@ -221,8 +229,7 @@ fn the_frame_shown_is_kept_for_a_snow_frame_only_when_the_snow_is_fast() {
     for (snow, kept) in [
         (Snow::Off, false),
         (Snow::Light, false),
-        (Snow::Today, false),
-        (Snow::Medium, true),
+        (Snow::Normal, true),
         (Snow::Heavy, true),
         (Snow::ExtraHeavy, true),
     ] {
@@ -239,32 +246,29 @@ fn the_frame_shown_is_kept_for_a_snow_frame_only_when_the_snow_is_fast() {
 }
 
 #[test]
-fn a_snow_frame_after_a_box_was_closed_and_before_the_frame_that_shows_it_is_a_whole_compose() {
-    let r = rig("snow-box-gap");
+fn a_box_that_is_shut_gives_the_snow_its_frames_between_ticks_back() {
+    let r = rig("snow-box-shut");
     r.session(41, ID);
     r.hooks();
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
     app.composer.set_snow(Snow::Heavy);
     app.tick(&mut src, &mut term, START).unwrap();
+    assert!(app.wants_snow_frames(&term));
     app.handle(&Input::Key(Key::Char('s')), &mut term, START);
-    app.redraw(&mut term).unwrap();
+    app.tick(&mut src, &mut term, START + 200).unwrap();
+    assert!(app.settings_open());
+    assert!(!app.wants_snow_frames(&term), "a box is open");
     assert!(app.shown.is_none(), "no frame with a box in it is kept");
-    app.handle(&Input::Key(Key::Esc), &mut term, START);
+    app.handle(&Input::Key(Key::Esc), &mut term, START + 200);
+    app.tick(&mut src, &mut term, START + 400).unwrap();
     assert!(!app.settings_open());
-    // The key's own frame has not been drawn yet: the frame shown still holds the box.
-    app.snow_frame(&mut term, START + 100).unwrap();
-    app.redraw(&mut term).unwrap();
-    let (snow, whole) = last_two(&term);
-    assert_eq!(
-        snow,
-        whole,
-        "{} cells differ",
-        cells_differing(snow, whole).len()
-    );
+    assert!(app.wants_snow_frames(&term));
+    app.snow_frame(&mut term, START + 500).unwrap();
+    assert_eq!(term.fake.touched.len(), 1, "a patch again");
 }
 
 #[test]
-fn a_snow_frame_when_a_box_has_only_just_been_opened_is_a_whole_compose() {
+fn a_box_opened_between_a_tick_and_its_snow_frame_leaves_that_frame_undrawn() {
     let r = rig("snow-box-opened");
     r.session(41, ID);
     r.hooks();
@@ -272,18 +276,21 @@ fn a_snow_frame_when_a_box_has_only_just_been_opened_is_a_whole_compose() {
     app.composer.set_snow(Snow::Heavy);
     app.tick(&mut src, &mut term, START).unwrap();
     assert!(app.shown.is_some());
-    // The key's own frame has not been drawn: the frame shown has no box, and one is open.
     app.handle(&Input::Key(Key::Char('s')), &mut term, START);
     assert!(app.settings_open());
     app.snow_frame(&mut term, START + 100).unwrap();
-    assert!(term.fake.touched.is_empty(), "a whole frame, not a patch");
-    assert!(app.shown.is_none(), "a frame with a box in it is not kept");
-    let drawn = term.fake.frames.last().unwrap().clone();
-    app.redraw(&mut term).unwrap();
-    let (snow, whole) = last_two(&term);
-    assert_eq!(snow, whole);
-    assert_eq!(&drawn, snow);
-    assert_ne!(snow, &term.fake.frames[0], "the box is in it");
+    assert_eq!(term.fake.frames.len(), 1, "nothing drawn");
+    assert!(term.fake.touched.is_empty(), "no patch either");
+}
+
+#[test]
+fn with_a_box_open_the_loop_waits_for_nothing_but_the_tick() {
+    let term = played("snow-box-loop", Some(Snow::Heavy), 4, |t| {
+        t.fake.inputs.push_back(vec![Input::Key(Key::Char('s'))]);
+    });
+    assert_eq!(term.waits, [0, 200, 200, 200]);
+    assert_eq!(term.fake.frames.len(), 4);
+    assert!(term.fake.touched.is_empty(), "whole frames only");
 }
 
 #[test]
@@ -307,17 +314,17 @@ fn a_snow_frame_after_a_shrink_to_a_window_too_small_is_the_message_frame() {
 }
 
 #[test]
-fn a_snow_frame_leaves_the_settings_box_alone() {
+fn snow_behind_the_settings_screen_moves_at_the_tick_rate() {
     let r = rig("snow-settings-box");
     r.session(41, ID);
     r.hooks();
     let (mut app, mut src, mut term) = (r.app(), r.sources(), r.term());
-    a_snow_frame_over_a_box(&mut app, &mut src, &mut term, Key::Char('s'));
+    a_box_holds_the_snow_to_the_ticks(&mut app, &mut src, &mut term, Key::Char('s'));
     assert!(app.settings_open());
 }
 
 #[test]
-fn a_snow_frame_leaves_the_token_table_alone() {
+fn snow_behind_the_token_table_moves_at_the_tick_rate() {
     let (r, mut app, send) = fixture("snow-token-box");
     send.send(snapshot(
         history(&[("a", "api", 5_000), ("gone", "old", 700)]),
@@ -325,13 +332,13 @@ fn a_snow_frame_leaves_the_token_table_alone() {
     ))
     .unwrap();
     let (mut src, mut term) = (r.sources(), r.term());
-    a_snow_frame_over_a_box(&mut app, &mut src, &mut term, Key::Char('u'));
+    a_box_holds_the_snow_to_the_ticks(&mut app, &mut src, &mut term, Key::Char('u'));
     assert!(app.usage_open());
 }
 
 #[test]
 fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives() {
-    for snow in [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy] {
+    for snow in [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
         let r = rig("snow-equal");
         r.session(41, ID);
         let mut app = r.app();
@@ -368,7 +375,7 @@ fn over_50_frames_of_each_fast_snow_a_snow_frame_is_what_a_whole_compose_gives()
 #[test]
 fn a_snow_that_has_no_fast_layer_waits_for_nothing_but_the_tick() {
     // 20 ticks make 20 polls: the first at once, each other a whole tick (200 ms) long.
-    for snow in [Snow::Off, Snow::Light, Snow::Today] {
+    for snow in [Snow::Off, Snow::Light] {
         let term = played("snow-waits", Some(snow), 20, |_| {});
         let mut want = vec![0];
         want.extend([200; 19]);
