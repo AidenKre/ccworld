@@ -12,6 +12,7 @@ mod profile;
 mod redraw;
 mod settings;
 mod signal;
+mod snow;
 mod usage;
 
 use std::cell::Cell;
@@ -87,6 +88,10 @@ impl Terminal for Term {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         self.fake.present(frame)
+    }
+    fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
+        self.presented_at.push(self.now.get());
+        self.fake.present_touched(frame, cells)
     }
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
         if self.fail_notify {

@@ -39,7 +39,7 @@ pub fn shade(c: Rgb, f: Fx) -> Rgb {
 }
 
 /// A grid of opaque pixels, black at first.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Canvas {
     /// Width in pixels.
     w: i32,
@@ -121,6 +121,20 @@ impl Canvas {
         }
         self.px.clone_from(&other.px);
         true
+    }
+
+    /// Copies the `w` x `h` block at `(x, y)` of `other` into the same place here, clipped to
+    /// both canvases.
+    pub fn copy_block(&mut self, other: &Canvas, at: (i32, i32), size: (i32, i32)) {
+        let (x0, x1) = (at.0.max(0), (at.0 + size.0).min(self.w).min(other.w));
+        for y in at.1.max(0)..(at.1 + size.1).min(self.h).min(other.h) {
+            if let (Some(from), Some(to)) = (other.index(x0, y), self.index(x0, y))
+                && x1 > x0
+            {
+                let n = usize::try_from(x1 - x0).unwrap_or(0);
+                self.px[to..to + n].copy_from_slice(&other.px[from..from + n]);
+            }
+        }
     }
 
     /// Mixes `c` into the pixel at `(x, y)` by `a`.

@@ -156,6 +156,14 @@ pub trait Terminal {
     /// Shows `frame`, writing only what differs from the frame shown last.
     fn present(&mut self, frame: &Frame) -> io::Result<()>;
 
+    /// [`Terminal::present`] for a `frame` that differs from the one shown last in `cells`
+    /// alone, `(col, row)` in row-major order without repeats, none of them an enlarged or
+    /// covered char: an adapter may then leave the rest of the frame unlooked at. The default
+    /// looks at all of it.
+    fn present_touched(&mut self, frame: &Frame, _cells: &[(u16, u16)]) -> io::Result<()> {
+        self.present(frame)
+    }
+
     /// What the last `present` wrote. A terminal that does not count says nothing was written.
     fn last_present(&self) -> PresentStats {
         PresentStats::default()

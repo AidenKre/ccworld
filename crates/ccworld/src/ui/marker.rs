@@ -213,8 +213,14 @@ impl Marker {
 
     /// Paints the brackets of `phase` on `canvas`, in that phase's colour and place.
     pub fn paint(&self, canvas: &mut Canvas, phase: Phase) {
+        self.paint_with(phase, |from, to, colour| canvas.rect(from, to, colour, 256));
+    }
+
+    /// Hands `rect` the opaque rectangles, as (corner, corner, colour) with both corners
+    /// inside, that [`Marker::paint`] paints for `phase`, in order.
+    pub fn paint_with(&self, phase: Phase, mut rect: impl FnMut((i32, i32), (i32, i32), Rgb)) {
         for b in self.bars(phase) {
-            canvas.rect((b.x0, b.y0), (b.x1, b.y1), phase.colour(), 256);
+            rect((b.x0, b.y0), (b.x1, b.y1), phase.colour());
         }
     }
 }

@@ -297,3 +297,19 @@ fn reserving_keeps_the_text_already_on_the_grid() {
     m.reserve(&mut grid, (2, 4));
     assert_eq!(grid.get(col, row).map(|c| c.0), Some('x'));
 }
+
+#[test]
+fn the_rectangles_handed_out_paint_the_same_picture_as_paint() {
+    let m = marker();
+    for phase in [Phase::Flare, Phase::Lit, Phase::Dim] {
+        let mut by_rects = Canvas::new(272, 160);
+        by_rects.rect((0, 0), (271, 159), SEA, 256);
+        let mut count = 0;
+        m.paint_with(phase, |from, to, colour| {
+            by_rects.rect(from, to, colour, 256);
+            count += 1;
+        });
+        assert_eq!(count, 8, "{phase:?}");
+        assert_eq!(by_rects, painted(&m, phase), "{phase:?}");
+    }
+}
