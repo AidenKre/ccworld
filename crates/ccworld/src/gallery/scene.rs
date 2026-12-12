@@ -47,18 +47,20 @@ const FLEET: [(i32, i32, Rig, Doing, bool); 10] = [
     (352, 186, Rig::Brig, Doing::Working, true),
 ];
 
-/// Whether some tick of `scene-tick` can show the tick before it: the snow, the sea, the flags'
-/// hoist and ripple and the hulls' bob, at the bob's `rate`, all rest together. The flags are
-/// those of `FLEET`.
+/// Whether some tick of `scene-tick` can show the tick before it: the snow of `level`, the sea,
+/// the flags' hoist and ripple and the hulls' bob, at the bob's `rate`, all rest together. The
+/// flags are those of `FLEET`. Every level but off drifts at every tick.
 #[cfg(test)]
-pub(super) fn tick_holds(rate: crate::world::fixed::Fx) -> bool {
+pub(super) fn tick_holds(
+    rate: crate::world::fixed::Fx,
+    level: crate::world::snowfall::Snow,
+) -> bool {
     use super::holds::{bobs, has_held_tick, runs_until, steps_every};
     use crate::world::fleet_draw::{HOIST_MS, RIPPLE_MS};
     use crate::world::scene::SEA_STEP_S;
-    use crate::world::weather::SNOW_STEP_MS;
     let ms = 1000 / u64::from(FPS);
     let phases = fleet().iter().map(|s| s.phase).collect();
-    let snow = steps_every(ms, SNOW_STEP_MS.unsigned_abs(), 0);
+    let snow = |_: u64| level != crate::world::snowfall::Snow::Off;
     let sea = steps_every(ms, SEA_STEP_S * 1000, 0);
     let ripple = steps_every(ms, RIPPLE_MS.unsigned_abs(), RIPPLE_MS.unsigned_abs() / 4);
     let hoist = runs_until(ms, HOIST_MS.unsigned_abs());
@@ -74,12 +76,12 @@ pub(crate) fn entries() -> Vec<Entry> {
             title: "Scene tick",
             what_it_shows: "The whole harbour at the coarse size for ten seconds at the main \
                 loop's five frames a second: the sea and aurora step every 4 seconds (at 4 \
-                and 8), the snow every 0.8 seconds, the ships bob, and the spotlight rests on \
+                and 8), the snow at every frame, the ships bob, and the spotlight rests on \
                 a waiting ship.",
             check: &[
                 "the island, its snow, the harbour and the lighthouse never move or flicker",
                 "the aurora and the swell change only at 4 and 8 seconds, in small steps",
-                "the snow falls in small steps, holding for four frames; between steps only the ships move",
+                "the snow falls a little at every frame, none holds still; the ships bob",
                 "the spotlight beam runs from the lamp to the waiting brig by the pier and stays on it",
                 "the ships bob gently and nothing is drawn over the top rows of the sky",
             ],
@@ -184,12 +186,20 @@ fn alarm() -> Vec<RgbFrame> {
 mod tests {
     use super::{ALARM_FRAMES, CALM_FRAMES, TICK_FRAMES, alarm, tick, tick_holds};
     use crate::world::fleet_draw::BOB_RATE;
+    use crate::world::snowfall::Snow;
 
     #[test]
-    fn the_tick_holds_when_the_bob_leaves_a_tick_to_the_slow_layers() {
-        assert!(tick_holds(BOB_RATE));
+    fn the_tick_holds_when_the_bob_leaves_a_tick_to_the_slow_layers_and_the_snow_is_off() {
+        assert!(tick_holds(BOB_RATE, Snow::Off));
         // A bob fast enough to move a hull on every tick leaves no tick held.
-        assert!(!tick_holds(3_000));
+        assert!(!tick_holds(3_000, Snow::Off));
+    }
+
+    #[test]
+    fn no_tick_is_held_while_any_snow_drifts() {
+        for level in [Snow::Light, Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
+            assert!(!tick_holds(BOB_RATE, level), "{level:?}");
+        }
     }
 
     #[test]
@@ -200,10 +210,10 @@ mod tests {
             let (p, q) = (&frames[a].px, &frames[b].px);
             p.iter().zip(q).filter(|(x, y)| x != y).count()
         };
-        // 3.6 s to 3.8 s moves only the ships; 3.8 s to 4 s also steps the sea and snow.
+        // 3.6 s to 3.8 s moves only the ships and the snow; 3.8 s to 4 s also steps the sea.
         let (a, b, c) = (changed(17, 18), changed(18, 19), changed(19, 20));
         assert!(b > 0, "the ships bob");
-        assert!(c > 5 * b, "the sea steps at 4 s: {a} {b} {c}");
+        assert!(c > 4 * b, "the sea steps at 4 s: {a} {b} {c}");
         assert!(a < 2 * b, "the sea holds at 3.6 s: {a} {b} {c}");
     }
 

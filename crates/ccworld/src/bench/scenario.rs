@@ -115,15 +115,15 @@ impl Scenario {
             fleet,
             sea,
             schedule,
-            snow: Snow::Today,
+            snow: Snow::default(),
         }
     }
 
     /// `<cols>x<rows>/<fleet>/<sea>/<fps>fps`, with the snow before the rate when it is not
-    /// today's.
+    /// normal.
     pub fn name(self) -> String {
         let snow = match self.snow {
-            Snow::Today => String::new(),
+            Snow::Normal => String::new(),
             other => format!("{}/", other.word()),
         };
         format!(
@@ -211,7 +211,7 @@ fn every(windows: &[(u16, u16)], schedule: Schedule) -> Vec<Scenario> {
                     fleet,
                     sea,
                     schedule,
-                    snow: Snow::Today,
+                    snow: Snow::default(),
                 });
             }
         }
@@ -228,9 +228,8 @@ fn quick(schedule: Schedule) -> Vec<Scenario> {
         sea: Sea::Frozen,
         ..basic(136, 40)
     };
-    let drifting = |of: Scenario| Scenario {
+    let fast = |of: Scenario| Scenario {
         schedule: Schedule::Fps10,
-        snow: Snow::Medium,
         ..of
     };
     vec![
@@ -239,8 +238,8 @@ fn quick(schedule: Schedule) -> Vec<Scenario> {
         full(136, 40),
         basic(272, 80),
         full(272, 80),
-        drifting(basic(136, 40)),
-        drifting(frozen),
+        fast(basic(136, 40)),
+        fast(frozen),
     ]
 }
 
@@ -253,7 +252,7 @@ pub fn find(name: &str) -> Result<Scenario, String> {
         let names: Vec<String> = all(Schedule::Fps5).iter().map(|s| s.name()).collect();
         format!(
             "unknown scenario '{name}'; the scenarios, each also at 10fps, are: {}; and any of them \
-             with off, light, medium, heavy or extra before the rate",
+             with off, light, heavy or extra before the rate",
             names.join(" ")
         )
     })

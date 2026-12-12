@@ -21,6 +21,7 @@ use crate::bench::schedule::{Cost, Schedule};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
+use crate::world::snowfall::Snow;
 
 pub mod budget;
 pub mod carried;
@@ -401,6 +402,7 @@ fn basic_figures(r: &BenchReport, cost: &Cost, startup_frames: u32) -> Vec<Figur
     let (steady, startup) = ("basic 272x80", "basic 272x80 start-up");
     let mut figures = vec![frame_count(steady, r.frames)];
     figures.extend(cost.figures(steady, u64::from(COLS) * u64::from(ROWS)));
+    snow::judge(Snow::Normal, &mut figures);
     figures.push(Figure::judged(
         &budget::JSON_LINE,
         "json 4MiB",
@@ -452,6 +454,7 @@ fn write_full(plan: Plan, out: &mut dyn Write) -> io::Result<(Vec<Figure>, Cost)
     let window = u64::from(COLS) * u64::from(ROWS);
     let cost = Cost::of(schedule, samples);
     figures.extend(cost.figures("full 272x80", window));
+    snow::judge(Snow::Normal, &mut figures);
     let (us, cells, bytes) = (
         series(startup, |s| s.0),
         series(startup, |s| s.1),

@@ -163,11 +163,13 @@ fn dir_of(key: Key) -> Option<Dir> {
 impl App {
     /// A fresh app over `parts`: nothing selected, no editor open, no flash.
     pub fn new(parts: AppParts) -> App {
+        let mut composer = Composer::new().creeping();
+        composer.set_snow(parts.prefs.prefs().snow);
         App {
             fleet: parts.fleet,
             names: parts.names,
             notifier: parts.notifier,
-            composer: Composer::new().creeping(),
+            composer,
             selection: Selection::default(),
             rename: None,
             offsets: Offsets::new(),
@@ -379,12 +381,15 @@ impl App {
                 // rebuilt on what the file holds: a value left over from before would be
                 // written back by the next save as if the user had chosen it.
                 let saved = self.prefs_file.set(&p, self.uid);
-                let read = self.prefs_file.prefs();
+                let (read, was) = (self.prefs_file.prefs(), self.prefs.snow);
                 self.prefs = match &saved {
                     Ok(()) => read,
                     Err(_) => read.with_unsaved(&seen, &p),
                 };
                 screen.set_prefs(&self.prefs);
+                if self.prefs.snow != was {
+                    self.composer.set_snow(self.prefs.snow);
+                }
                 if let Err(e) = saved {
                     self.raise(format!("could not save settings: {e}"), now_ms);
                 }
