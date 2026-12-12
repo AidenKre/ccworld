@@ -31,19 +31,20 @@ attempt (branch `claude/two-docks`, 3 + 2 berths, with ranks) was not taken.
   a ship in error is not called in. A waiting ship sent to the other dock keeps its anchorage
   number. With nobody waiting, 0040's rule closes the gap.
 - Only a ship lying in the anchorage rides at anchor (draws a cable).
-- Label placement (`ui::labels`, `ui::labels::spot::free_spot`) tries, in order: the usual side
-  of the hull with the rows around it, nearest first, clear of every ship; then the name alone
-  there; then the other side of the hull (the "flip"), the whole label and then the name; and only
-  then a spot that covers a ship. A flip needs both the wished row and the other one inside the
-  grid, so a label never leaves its ship for an edge row. An urgent label (blocked, error, or a
-  ship under way) slides along its hull to stay clear and covers a ship before it gives up what
-  it says: it flips only its name, after the whole label would have covered a ship. Adding a
-  whole-label flip before that cover was tried: it breaks the gallery's crowd test
-  (`the_crowd_leaves_off_counts_and_keeps_every_reason`) and moves the pins of gap-fills,
-  labels-overlap, startup-sail-in, dock-berths and resize-snap, so it was not made.
-- A box less than half as wide as a label's own hull and within the label's reach (the lighthouse
-  while the keeper runs) is a tower: the label of a ship beside it slides along its hull to clear
-  it before it gives up what it says.
+- A ship's label hangs at one fixed spot under its hull, whatever else is in the harbour: it
+  begins on the cell row after the last row the ship's marker could reach (so the label never
+  moves when the ship is selected) and one cell in from the left edge of the ship's sprite; a
+  ship of the gray dock or the anchorage, where ships lie side by side, hangs it from the left
+  edge of its slot (`world::layout::PITCH` wide, about 9 cells of label with an empty cell
+  after) so a row of labels tile. Every label is at most 18 cells wide (`ui::labels::FREE_CELLS`),
+  or the slot's cells in a row. Words that do not fit one line go on a second, the name above
+  its figure, and what still does not fit is cut with `…`; never more than two lines. Labels may
+  lie over ships, the lighthouse and each other, the selected ship's last; nothing slides, flips
+  or drops a row to avoid anything. This replaced the search that tried the usual side, the rows
+  round it, the other side of the hull and a slide past a tower, on the owner's direction
+  (2026-12-11): "labels always stay in the same location ... truncate or maybe let them go down
+  2 lines ... more useful than artistic". Labels below the near-side berths now lie on the dock
+  and on the masts of the row below.
 
 - A voyage takes 5 s at most (`motion::VOYAGE_MAX_MS`), the trip from the wooden docks round
   the island to the gray dock included, so a ship sails faster on it: the voyage story allows
@@ -62,5 +63,5 @@ attempt (branch `claude/two-docks`, 3 + 2 berths, with ranks) was not taken.
 
 - Ten berths where there were eight; a fifth blocked or seventh stopped ship waits offshore.
 - The anchorage's south row lost its middle three slots to the gray dock's outer berths.
-- On the gray dock the berths are 41 units (about 11 cells) apart and a label is longer, so the
-  middle label of a row sits one row further out than its neighbours'.
+- On the gray dock the berths are 41 units (about 11 cells) apart, so a label there is cut to 9
+  cells: a figure such as `done 3m` fits, `permission 2m` does not and shows as `permissi…`.
