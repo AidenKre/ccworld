@@ -259,3 +259,13 @@ fn a_tool_result_without_a_tool_use_result_is_not_an_answer_on_either_side_of_th
         assert_eq!(unblock(sized(&make, "", len)), None, "{len}");
     }
 }
+
+#[test]
+fn a_huge_person_prompt_quoting_a_tool_result_is_still_an_answer() {
+    // The prompt's text quotes the tool-result marker with escaped quotes, so it is not a
+    // content item. A huge prompt must still count as a person's answer, as a short one does.
+    let make = |r: &str| user(r#""\"type\":\"tool_result\"""#, 20, r);
+    for len in [BIG_USER_LINE, BIG_USER_LINE + 1] {
+        assert_eq!(unblock(sized(&make, "", len)), Some(ms(20)), "{len}");
+    }
+}
