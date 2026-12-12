@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use ccworld_term::diff::diff;
+use ccworld_term::diff::{diff, diff_cells};
 use ccworld_term::{Caps, Frame};
 
 use crate::bench::figure::{Figure, Plan, Unit};
@@ -263,11 +263,26 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();
-    each_input(ticks, scenario, |_, input| {
+    let per_period = scenario.schedule.frames_per_period();
+    each_input(ticks, scenario, |i, input| {
         out.clear();
+        // The app draws the frame between ticks as a snow frame when the snow has one.
+        let mut copy = prev
+            .clone()
+            .filter(|_| i % per_period != 0 && scenario.snow.is_fast());
         let start = Instant::now();
-        let frame = composer.compose(input, scenario.cols, scenario.rows);
-        let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
+        let fast = copy.as_mut().and_then(|f| {
+            let cells = composer.snow_frame(input.t_ms, f)?;
+            diff_cells(prev.as_ref()?, f, &cells, CAPS, &mut out)
+        });
+        let (frame, cells) = if let (Some(cells), Some(frame)) = (fast, copy) {
+            (frame, cells)
+        } else {
+            out.clear();
+            let frame = composer.compose(input, scenario.cols, scenario.rows);
+            let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
+            (frame, cells)
+        };
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));
         prev = Some(frame);
