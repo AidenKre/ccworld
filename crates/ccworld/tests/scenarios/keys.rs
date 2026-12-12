@@ -59,39 +59,33 @@ fn the_arrows_walk_as_h_j_k_and_l_do() {
     }
 }
 
-/// The ship chosen after `key`, from the ship `name`: the walk first goes right and down in
-/// turn until `name` is chosen.
+/// The ship chosen after `key`, from the ship `name`: the walk first goes right until `name`
+/// is chosen.
 fn from(name: &str, key: Key) -> &'static str {
     let mut w = three();
-    for key in [Key::Right, Key::Down]
-        .into_iter()
-        .cycle()
-        .take(2 * NAMES.len())
-    {
+    for _ in 0..NAMES.len() {
         if chosen(&w) == name {
             break;
         }
-        w.press(key);
+        w.press(Key::Right);
         w.advance(400);
     }
     assert_eq!(chosen(&w), name);
-    // A key that does nothing, so the column the Down presses of the walk here aimed for is
-    // forgotten and `key` goes by where `name` stands.
-    w.press(Key::Char('x'));
     w.press(key);
     w.advance(400);
     chosen(&w)
 }
 
-/// R40: each direction key goes to the cell of the grid that way, going round at the edges.
-/// The lighthouse is no cell. `anchorage` is alone in the first row, `lantern` alone in the
-/// second and `harbour` alone in the last; rows are (from, right, left, up, down).
+/// R40: each direction key goes to the nearest ship drawn that way, and at an edge comes round
+/// from the far one (docs/decisions/0095). The lighthouse is no stop. `lantern` lies north of the island,
+/// `anchorage` out east and lower, `harbour` out west and lowest; rows are (from, right, left,
+/// up, down).
 #[test]
-fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
+fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_wraps() {
     let table = [
-        ("lantern", "lantern", "lantern", "anchorage", "harbour"),
-        ("anchorage", "anchorage", "anchorage", "harbour", "lantern"),
-        ("harbour", "harbour", "harbour", "lantern", "anchorage"),
+        ("lantern", "anchorage", "harbour", "harbour", "harbour"),
+        ("anchorage", "harbour", "lantern", "harbour", "lantern"),
+        ("harbour", "anchorage", "anchorage", "lantern", "lantern"),
     ];
     for (name, right, left, up, down) in table {
         assert_eq!(from(name, Key::Right), right, "right of {name}");
@@ -101,9 +95,8 @@ fn each_direction_key_goes_to_the_ship_the_layout_puts_that_way_and_wraps() {
     }
 }
 
-/// `L` selects the lighthouse and the panel names it; a walk key only goes back to the ship that
-/// was selected, and the next one moves from there; `L` again goes back to that ship; `o` does
-/// nothing.
+/// `L` selects the lighthouse and the panel names it; `L` again goes back to the ship that was
+/// selected; a walk key goes to the ship that way from the lighthouse; `o` does nothing.
 #[test]
 fn shift_l_selects_the_lighthouse_and_a_walk_key_or_l_leaves_it() {
     let mut w = three();
@@ -120,18 +113,17 @@ fn shift_l_selects_the_lighthouse_and_a_walk_key_or_l_leaves_it() {
     w.press(Key::Char('L'));
     w.advance(400);
     assert_eq!(chosen(&w), at);
-    let moved = from(at, Key::Down);
+    // `lantern` lies north of the island, `anchorage` out east and `harbour` out west.
+    for (key, ship) in [('k', "lantern"), ('l', "anchorage"), ('h', "harbour")] {
+        w.press(Key::Char('L'));
+        w.press(Key::Char(key));
+        w.advance(400);
+        assert_eq!(chosen(&w), ship, "{key} from the lighthouse");
+    }
     w.press(Key::Char('L'));
-    w.press(Key::Char('j'));
+    w.press(Key::Char('L'));
     w.advance(400);
-    assert_eq!(
-        chosen(&w),
-        at,
-        "j from the lighthouse only goes back to {at}"
-    );
-    w.press(Key::Char('j'));
-    w.advance(400);
-    assert_eq!(chosen(&w), moved, "the next j moves from {at}");
+    assert_eq!(chosen(&w), "harbour", "L and L go back to the ship");
 }
 
 /// R40: with one ship the arrows and letters change nothing, and no window is asked for.

@@ -9,15 +9,14 @@ use ccworld_term::Key;
 
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Down, Dir::Up, Dir::Right];
 
-/// R40: two ships on the very same spot still reach each other, with the keys along their row,
-/// so neither strands the selection; there is no other row for the other two keys.
+/// R40: two ships on the very same spot still reach each other with every key, so neither
+/// strands the selection.
 #[test]
 fn ships_on_one_spot_reach_each_other_in_every_direction() {
     let pts = [(40, 12), (40, 12)];
     for dir in DIRS {
-        let along = matches!(dir, Dir::Left | Dir::Right);
-        assert_eq!(nearest(0, dir, &pts), along.then_some(1), "{dir:?} from 0");
-        assert_eq!(nearest(1, dir, &pts), along.then_some(0), "{dir:?} from 1");
+        assert_eq!(nearest(0, dir, &pts), Some(1), "{dir:?} from 0");
+        assert_eq!(nearest(1, dir, &pts), Some(0), "{dir:?} from 1");
     }
 }
 
@@ -35,7 +34,7 @@ fn extreme_coordinates_keep_their_directions() {
     assert_eq!(nearest(0, Dir::Left, &pts), Some(2));
     assert_eq!(nearest(0, Dir::Down, &pts), Some(3));
     assert_eq!(nearest(0, Dir::Up, &pts), Some(4));
-    // From the far right, nothing lies further right: the wrap goes to the far left of the row.
+    // From the far right nothing lies further right: the walk comes round to the far left.
     assert_eq!(nearest(1, Dir::Right, &pts), Some(2));
     assert_eq!(nearest(2, Dir::Left, &pts), Some(1));
 }

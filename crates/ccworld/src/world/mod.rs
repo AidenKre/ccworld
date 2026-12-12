@@ -24,6 +24,7 @@ pub mod route;
 pub mod scene;
 pub mod ship;
 pub mod shore;
+pub mod snowfall;
 pub mod spotlight;
 pub mod sprite;
 pub mod sweep;

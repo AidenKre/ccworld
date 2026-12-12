@@ -8,8 +8,9 @@ use crate::bench::scenario::{self, Matrix};
 use crate::bench::schedule::Schedule;
 
 /// Reads `--frames N` and `--live SECS`, each with its range checked, `--fps 5|10`,
-/// `--sessions N` (0 to 20), `--busy`, `--check`, `--json`, and at most one of `--all`, `--quick`,
-/// `--scenario NAME` and `--size COLSxROWS`, which needs `--live`.
+/// `--sessions N` (0 to 20), `--busy`, `--check`, `--json`, and at most one of `--all`,
+/// `--quick`, `--snow` and `--scenario NAME`. `--size COLSxROWS` needs `--live` and goes with
+/// none of those.
 pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
     let (mut frames, mut live_secs, mut check, mut json) = (100, None, false, false);
     let (mut fps, mut matrix) = (None, Matrix::Standard);
@@ -39,6 +40,7 @@ pub fn parse_bench(rest: &[String]) -> Result<Command, String> {
             "--json" => json = true,
             "--all" => matrix = only(matrix, Matrix::All)?,
             "--quick" => matrix = only(matrix, Matrix::Quick)?,
+            "--snow" => matrix = only(matrix, Matrix::Snow)?,
             "--scenario" => {
                 let name = it.next().ok_or("--scenario needs a name")?;
                 matrix = only(matrix, Matrix::One(scenario::find(name)?))?;
@@ -86,7 +88,7 @@ fn only(chosen: Matrix, next: Matrix) -> Result<Matrix, String> {
     if chosen == Matrix::Standard {
         Ok(next)
     } else {
-        Err("choose one of --all, --quick and --scenario".to_string())
+        Err("choose one of --all, --quick, --snow and --scenario".to_string())
     }
 }
 

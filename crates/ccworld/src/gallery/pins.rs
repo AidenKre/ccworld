@@ -42,7 +42,7 @@ macro_rules! spec {
 
 /// One row per registry entry, in page order. A function, not a constant: some flags follow
 /// from what an entry's frames are computed from.
-fn specs() -> [Spec; 52] {
+fn specs() -> [Spec; 53] {
     [
         spec!("test-pattern", false, false),
         spec!("text-raster", false, false),
@@ -67,6 +67,7 @@ fn specs() -> [Spec; 52] {
         spec!("ship-motion", true, true),
         spec!("spotlight-beam", fleet_draw::BEAM_FRAMES[0] > 1, false),
         spec!("snowfall", fleet_draw::SNOW_HOLD > 1, false),
+        spec!("drifting-snow", false, false),
         spec!("flare-fire", true, true),
         spec!("ship-voyage", true, false),
         spec!("startup-sail-in", false, false),
@@ -276,6 +277,7 @@ entry_tests! {
     ship_motion: "ship-motion",
     spotlight_beam: "spotlight-beam",
     snowfall: "snowfall",
+    drifting_snow: "drifting-snow",
     flare_fire: "flare-fire",
     ship_voyage: "ship-voyage",
     startup_sail_in: "startup-sail-in",

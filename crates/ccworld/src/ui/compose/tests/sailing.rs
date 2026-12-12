@@ -3,6 +3,7 @@
 //! half in the picture gets no label, marker, position or spotlight.
 
 use super::*;
+use crate::ui::select::{Dir, Selection};
 use crate::world::dory::DoryPhase;
 use crate::world::fixed::Fx;
 use crate::world::geo::View;
@@ -288,7 +289,7 @@ fn a_ghost_sailing_off_carries_no_dories_but_the_ship_in_port_keeps_its_own() {
 }
 
 #[test]
-fn the_walk_counts_a_sailing_ship_at_the_slot_it_is_heading_for() {
+fn the_walk_sees_a_sailing_ship_where_it_is_drawn() {
     let fleet = |first| {
         view(vec![
             session("s1", "api", first),
@@ -304,16 +305,66 @@ fn the_walk_counts_a_sailing_ship_at_the_slot_it_is_heading_for() {
     c.compose(&at(&v, T0 + 200), 136, 40);
     c.compose(&at(&v, T0 + 1_400), 136, 40);
     let berth = crate::world::layout::PIER[0];
-    let (x, y) = Scene::new(1).view().to_screen(berth.x, berth.row);
-    assert_eq!(c.berths()[0], ("s1".to_string(), x, y));
-    assert_ne!((c.positions()[0].1, c.positions()[0].2), (x, y));
-    assert_eq!(c.berths().len(), c.positions().len());
+    let (x, y) = Scene::new(1).view().to_screen(berth.x, berth.y);
+    let s1 = c.positions()[0].clone();
+    assert_eq!(s1.0, "s1");
+    assert!(
+        (s1.1 - x).abs() + (s1.2 - y).abs() > 20,
+        "still at sea: {s1:?}"
+    );
+    assert_eq!(c.unberthed(), None);
 
     // A selected ship still off the picture starts the walk from the slot it holds.
     let mut fresh = Composer::new();
     fresh.compose(&input(&v, Some("s2")), 136, 40);
     let sea = crate::world::layout::FISHING[0];
     let (x, y) = Scene::new(1).view().to_screen(sea.x, sea.y);
-    assert_eq!(fresh.berths(), []);
+    assert_eq!(fresh.positions(), []);
     assert_eq!(fresh.unberthed(), Some(&("s2".to_string(), x, y)));
+}
+
+#[test]
+fn a_walk_key_pressed_while_a_ship_is_under_way_goes_to_where_it_is_seen() {
+    // s1 sails in to the pier and s3 fills its place at the far side of the sea.
+    let fleet = |first| {
+        view(vec![
+            session("s1", "api", first),
+            session("s2", "web", Activity::Working),
+            session("s3", "docs", Activity::Working),
+        ])
+    };
+    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
+    let mut c = warmed(&calm);
+    let up_from_s2 = |c: &mut Composer, t_ms| {
+        c.compose(
+            &ComposeInput {
+                t_ms,
+                ..input(&v, Some("s2"))
+            },
+            136,
+            40,
+        );
+        let mut s = Selection::default();
+        s.ensure(&view(vec![session("s2", "web", Activity::Working)]));
+        s.step_dir(Dir::Up, c.positions(), c.unberthed(), c.lighthouse());
+        let s3 = c.positions().iter().find(|p| p.0 == "s3").cloned();
+        (s.get().map(str::to_owned), s3.expect("s3 is drawn"))
+    };
+    c.compose(
+        &ComposeInput {
+            t_ms: T0 + 200,
+            ..input(&v, Some("s2"))
+        },
+        136,
+        40,
+    );
+    let (mid, seen) = up_from_s2(&mut c, T0 + 1_400);
+    let (settled, berth) = up_from_s2(&mut c, T0 + 8_000);
+    assert!(seen.1 + 100 < berth.1, "{seen:?} on the way to {berth:?}");
+    assert_eq!(
+        mid.as_deref(),
+        Some("s3"),
+        "drawn up and to the right of s2"
+    );
+    assert_eq!(settled.as_deref(), Some("s1"), "s3 now lies far across");
 }

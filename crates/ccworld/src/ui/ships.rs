@@ -33,7 +33,7 @@ pub struct Placed {
     /// holds a slot of the gray dock, the anchorage or the fishing grounds, where ships lie side
     /// by side: how wide its label may be. `None` for any other ship.
     pub pitch: Option<i32>,
-    /// World x of the slot it holds and the y of its row, where it is or is sailing to.
+    /// World x and y of the slot it holds, where it is or is sailing to.
     pub berth: (Fx, Fx),
 }
 
@@ -183,7 +183,7 @@ pub fn ship_draws(view: &FleetView, harbour: &mut Harbour, t_ms: u64) -> Drawn {
                     Some(Area::Fishing) => Some(FISHING_PITCH),
                     _ => None,
                 },
-                berth: (slot.x, slot.row),
+                berth: (slot.x, slot.y),
             })
         })
         .collect();

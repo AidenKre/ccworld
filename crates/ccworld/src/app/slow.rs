@@ -120,8 +120,8 @@ impl Slow {
         self
     }
 
-    /// The newest plan usage from the statusline snapshots, without windows that reset at or
-    /// before `now_ms`; `None` when no snapshot or no live window is left.
+    /// The plan usage from the statusline snapshots, as [`latest_usage`] reads it, without
+    /// windows that reset at or before `now_ms`; `None` when no snapshot or no live window is left.
     pub fn usage(&mut self, now_ms: u64) -> Option<Usage> {
         let dir = self.paths.statusline_dir();
         // Snapshots are replaced by rename, which always changes the directory's mtime.

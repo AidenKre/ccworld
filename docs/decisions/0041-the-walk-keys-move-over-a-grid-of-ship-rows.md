@@ -3,6 +3,7 @@
 Date: 2026-12-08
 Status: accepted
 Superseded in part by 0064: the lighthouse is no longer a cell of the second row; a walk key never lands on it.
+Superseded by 0095: the walk keys go to the nearest ship drawn that way, not over a grid of rows.
 
 ## Decision
 

@@ -169,6 +169,7 @@ fn measure(warmup: u32, ticks: u32, scenario: Scenario, clock: Clock) -> Spent {
     }));
     let marked = Rc::clone(&tally);
     let mut composer = Composer::new();
+    composer.set_snow(scenario.snow);
     composer.set_marks(Marks::new(move |mark| marked.borrow_mut().mark(mark)));
     let first = warmup * scenario.schedule.frames_per_period();
     let mut prev: Option<Frame> = None;

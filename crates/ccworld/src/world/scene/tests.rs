@@ -1,6 +1,9 @@
 mod ice;
 mod water;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use ccworld_term::Rgb;
 
 use super::super::backdrop::{paint_skerries, paint_sky_and_sea};
@@ -9,6 +12,7 @@ use super::super::effects::ShipFx;
 use super::super::fixed::{CLOCK_WRAP_MS, Fx, fx};
 use super::super::fleet_draw::{ShipDraw, paint_fleet};
 use super::super::geo::{LandMask, View};
+use super::super::mark::{Mark, Marks, Part};
 use super::super::ship::{Rig, Sails, ShipLook};
 use super::super::shore::{paint_harbour, paint_snow};
 use super::super::things::{paint_lamp, paint_things};
@@ -426,4 +430,41 @@ fn a_frame_with_no_ice_is_the_frame_from_before_the_ice() {
         })
         .collect();
     assert_eq!(sums, [3_720_208_116_312_848_102, 835_893_324_750_412_085]);
+}
+
+#[test]
+fn a_sea_painted_ahead_changes_no_frame_and_spares_the_frame_that_turns_the_step() {
+    let (mut plain, mut ahead) = (Scene::new(1), Scene::new(1));
+    ahead.paint_sea_ahead(300);
+    let mut repainted = Vec::new();
+    for t_ms in (0..60).map(|n| n * 200) {
+        // The ice grows on a frame that paints ahead and starts a thaw that steps on another.
+        let mut at = input(t_ms, &[]);
+        at.ice = if (3_800..7_000).contains(&t_ms) {
+            600
+        } else {
+            0
+        };
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let into = Rc::clone(&seen);
+        let mut marks = Marks::new(move |m| into.borrow_mut().push(m));
+        let got = ahead.paint_marked(&at, &mut marks).0.checksum();
+        assert_eq!(got, plain.paint(&at).0.checksum(), "{t_ms}");
+        if seen.borrow().contains(&Mark::Ran(Part::Sea)) {
+            repainted.push(t_ms);
+        }
+    }
+    // 4 s and 8 s repaint too, because the ice that changed just before took the early paint.
+    assert_eq!(repainted, [0, 3_800, 4_000, 7_800, 8_000, 11_800]);
+}
+
+#[test]
+fn a_sea_painted_ahead_takes_the_last_time_of_the_clock() {
+    let (mut plain, mut ahead) = (Scene::new(1), Scene::new(1));
+    ahead.paint_sea_ahead(300);
+    // Twice, so that the second paint turns no step and looks ahead of one it already holds.
+    for _ in 0..2 {
+        let want = quiet(&mut plain, u64::MAX).checksum();
+        assert_eq!(quiet(&mut ahead, u64::MAX).checksum(), want);
+    }
 }

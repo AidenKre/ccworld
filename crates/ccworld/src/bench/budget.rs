@@ -60,6 +60,14 @@ pub const CHANGED_CELLS: Budget = at_most(
     Unit::PctX100,
     "mean at most 10% at every window size",
 );
+/// [`CHANGED_CELLS`] with the light or medium drifting snow (record 0112). The heavier two
+/// have no budget of changed cells; every other budget binds them.
+pub const CHANGED_CELLS_SNOW: Budget = at_most(
+    "changed_cells_snow",
+    1_500,
+    Unit::PctX100,
+    "at most 15% with light or medium snow",
+);
 /// Mean output bytes per frame.
 pub const BYTES_PER_FRAME: Budget = under(
     "bytes_per_frame",
@@ -104,10 +112,11 @@ pub const FOOTPRINT_P99: Budget = under(
 pub const DECIDED: [Budget; 3] = [FOOTPRINT_MEAN, FOOTPRINT_MEDIAN, FOOTPRINT_P99];
 
 /// Every budget, in the order CONSTRAINTS.md states them.
-pub const ALL: [Budget; 9] = [
+pub const ALL: [Budget; 10] = [
     FRAME_MEAN,
     FRAME_P99,
     CHANGED_CELLS,
+    CHANGED_CELLS_SNOW,
     BYTES_PER_FRAME,
     CPU_MEAN,
     FIRST_FRAME,

@@ -13,13 +13,15 @@ use crate::keeper_adopt;
 use crate::keeper_launch::MARK;
 use crate::model::types::{Snapshot, Usage};
 use crate::paths::Paths;
-use crate::procs::alive;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use ccworld_term::tab::{Launched, last_launch};
 
 mod keeper;
+mod liveness;
+
+pub use liveness::{Ask, Pending};
 
 /// Finds when each of `pids` started: `(pids, now_s)` gives pid to start second, or `None`
 /// when the probe itself failed and so says nothing about any process.
@@ -91,6 +93,10 @@ pub struct Sources {
     adopted_id: Option<String>,
     /// Finds process start times.
     probe: Probe,
+    /// Starts a periodic probe without waiting for it; `None` when `probe` is asked instead.
+    ask: Option<Ask>,
+    /// The probe `ask` started that has not answered.
+    pending: Option<Pending>,
     /// How many probes in a row failed to run.
     probe_failures: u32,
     /// True when a probe is as cheap as reading `/proc`.
@@ -132,6 +138,8 @@ impl Sources {
             adopt_file: None,
             adopted_id: None,
             probe,
+            ask: None,
+            pending: None,
             probe_failures: 0,
             cheap_probe,
             slow,
@@ -279,39 +287,6 @@ impl Sources {
     /// Ids of the live sessions.
     fn live_ids(&self) -> BTreeSet<String> {
         self.live_files().map(|f| f.session_id.clone()).collect()
-    }
-
-    /// Asks the probe which session processes exist, when it is time or `force` is set.
-    fn probe_liveness(&mut self, now_ms: u64, force: bool) {
-        let every = if self.cheap_probe {
-            LIVENESS_MS_PROC
-        } else {
-            LIVENESS_MS_PS
-        };
-        if !force && !due(self.probe_at, now_ms, every) {
-            return;
-        }
-        let _mark = mark(self.marks.as_ref(), Job::Liveness);
-        self.probe_at = Some(now_ms);
-        let pids: Vec<u32> = self.files.iter().map(|f| f.pid).collect();
-        let starts = (self.probe)(&pids, now_ms / 1000);
-        // A probe that could not run says nothing about any pid, so the last answer stands
-        // for a few tries; past the limit nothing is known and no session is shown.
-        let Some(starts) = starts else {
-            self.probe_failures = self.probe_failures.saturating_add(1);
-            if self.probe_failures >= PROBE_FAILURE_LIMIT {
-                self.alive.clear();
-            }
-            return;
-        };
-        self.probe_failures = 0;
-        let wanted: Vec<(u32, Option<u64>)> = self
-            .files
-            .iter()
-            .map(|f| (f.pid, f.started_at_ms.map(|ms| ms / 1000)))
-            .collect();
-        self.alive = alive(&wanted, &starts);
-        self.starts = starts;
     }
 
     /// Remembers the transcript path a hook named for `id` when it lies under the projects

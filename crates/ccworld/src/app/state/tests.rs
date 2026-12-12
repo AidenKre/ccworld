@@ -18,6 +18,7 @@ mod hidden;
 mod keeper;
 mod rename;
 mod tokens;
+mod walk;
 
 const START: u64 = 100_000_000;
 const NOW: u64 = START + 10;
@@ -114,9 +115,15 @@ fn press(app: &mut App, term: &mut FakeTerminal, keys: &[Key]) {
 fn select(app: &mut App, id: &str) {
     let view = app.fleet.view(NOW);
     let mut term = term();
-    // Neither key alone reaches every ship: "b" and "c" lie one above the other.
-    let keys = [Key::Char('l'), Key::Char('l'), Key::Char('j')];
-    for key in keys.into_iter().cycle().take(3 * view.ships.len()) {
+    // "b" lies straight above "c" and "a" far east of both: from a fresh app these keys reach
+    // "a" and then "b".
+    let keys = [
+        Key::Char('k'),
+        Key::Char('l'),
+        Key::Char('h'),
+        Key::Char('j'),
+    ];
+    for key in keys.into_iter().cycle().take(4 * view.ships.len()) {
         if app.selection.get() == Some(id) {
             return;
         }
@@ -167,23 +174,26 @@ fn j_k_and_arrows_move_by_drawn_position() {
     press(&mut app, &mut term, &[Key::Char('j')]);
     assert_eq!(app.selection.get(), Some("a"));
     let steps = [
-        // c and a lie in the north row, b in the one below.
+        // b lies north of c, and a far east of both, between them in height: c is too far
+        // across to be down from a, so j comes round to b at the top.
         (Key::Char('j'), Some("b")),
-        // The run began on a, so Down goes round to a's column, not to c nearer b.
-        (Key::Down, Some("a")),
-        (Key::Char('j'), Some("b")),
-        // b is alone in its row.
-        (Key::Char('l'), Some("b")),
-        // The l ended the run, so k aims for b's column.
+        (Key::Down, Some("c")),
+        (Key::Char('k'), Some("b")),
+        (Key::Char('l'), Some("a")),
+        // Nothing lies near enough above a: round to c at the bottom.
         (Key::Char('k'), Some("c")),
         (Key::Up, Some("b")),
+        (Key::Char('j'), Some("c")),
+        // Nothing lies below c: round to b at the top, not back to a, where k came from.
+        (Key::Down, Some("b")),
     ];
     for (key, want) in steps {
         let mut expected = app.selection.clone();
         expected.step_dir(
             dir_of(key).unwrap(),
-            app.composer.berths(),
+            app.composer.positions(),
             app.composer.unberthed(),
+            app.composer.lighthouse(),
         );
         press(&mut app, &mut term, &[key]);
         assert_eq!(app.selection.get(), want, "{key:?}");
@@ -194,19 +204,18 @@ fn j_k_and_arrows_move_by_drawn_position() {
 }
 
 #[test]
-fn a_key_that_is_not_j_or_k_still_lets_the_next_j_walk_on_from_the_ship_it_stands_on() {
-    // c and a share the north row. Straight on, j aims for a's column, where the run began;
-    // after another key it aims for the column of b, the ship it stands on.
-    for (between, want) in [(None, Some("a")), (Some(Key::Char('x')), Some("c"))] {
-        let dir = TempDir::new("app-goal");
+fn j_straight_after_k_moves_as_it_does_after_any_other_key() {
+    // k comes round from a to c, and j from c comes round to b, not back to a.
+    for between in [None, Some(Key::Char('x'))] {
+        let dir = TempDir::new("app-back");
         let mut app = app(&dir.path().join("names.json"));
         let mut term = term();
         select(&mut app, "a");
         press(&mut app, &mut term, &[Key::Char('k')]);
-        assert_eq!(app.selection.get(), Some("b"));
+        assert_eq!(app.selection.get(), Some("c"));
         press(&mut app, &mut term, between.as_slice());
         press(&mut app, &mut term, &[Key::Char('j')]);
-        assert_eq!(app.selection.get(), want, "{between:?}");
+        assert_eq!(app.selection.get(), Some("b"), "{between:?}");
     }
 }
 

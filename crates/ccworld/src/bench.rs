@@ -32,6 +32,7 @@ pub mod parts;
 pub mod scenario;
 pub mod schedule;
 pub mod sizes;
+pub mod snow;
 
 pub(crate) mod full;
 
@@ -258,6 +259,7 @@ const CAPS: Caps = Caps { text_scale: true };
 /// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame.
 fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
     let mut composer = Composer::new();
+    composer.set_snow(scenario.snow);
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();

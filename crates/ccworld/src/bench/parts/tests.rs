@@ -10,6 +10,7 @@ use crate::bench::schedule::Schedule;
 use crate::ui::compose::Composer;
 use crate::world::mark::{Mark, Marks, Part};
 use crate::world::scene::{Scene, SceneInput};
+use crate::world::snowfall::Snow;
 
 fn small() -> Scenario {
     Scenario {
@@ -18,6 +19,7 @@ fn small() -> Scenario {
         fleet: Fleet::Basic,
         sea: Sea::Open,
         schedule: Schedule::Fps5,
+        snow: Snow::Today,
     }
 }
 

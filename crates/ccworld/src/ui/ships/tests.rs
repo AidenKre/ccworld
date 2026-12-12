@@ -446,8 +446,8 @@ fn a_resize_puts_working_ships_in_their_spread_slots_at_once_without_sailing() {
         assert_ne!((p.draw.x, p.draw.y), (before.draw.x, before.draw.y));
         assert_eq!(
             p.berth,
-            (slot.x, slot.row),
-            "the walk sees the row, not the moved y"
+            (slot.x, slot.y),
+            "the slot's own y, which the spread moved"
         );
     }
     harbour.resize(&View::new(1));

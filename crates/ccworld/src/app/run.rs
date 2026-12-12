@@ -1,12 +1,13 @@
 //! The tick and the main loop: input is read until the next tick is due, then the sources are
 //! polled, the fleet advanced, notices decided, held for a focus answer and sent, and a frame
-//! presented. While the picture is out of sight no frame is composed or presented, and all the
+//! presented. A key is drawn ahead of its tick (`redraw`). While the picture is out of sight no frame is composed or presented, and all the
 //! rest goes on (docs/decisions/0099). Nothing on this path waits on the terminal: switches,
 //! focus checks and visibility checks are queued in the adapter and answered as input.
 //!
 //! Must not know: file formats, escape bytes.
 
 mod profile;
+mod redraw;
 #[cfg(test)]
 mod tests;
 mod trace;
@@ -25,9 +26,8 @@ use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
-use crate::ui::compose::{ComposeInput, Fit, fit};
-use crate::ui::settings::ScreenInfo;
 use crate::ui::text::notice_text;
+use redraw::{KeyFrames, key_frame_ms};
 
 /// Milliseconds between ticks: 5 frames a second.
 pub const TICK_MS: u64 = 200;
@@ -179,63 +179,15 @@ impl App {
                 self.flash = Some((format!("could not send a notification: {e}"), now_ms));
             }
         }
+        self.offsets = offsets.into_inner();
         if self.sight.paused() {
-            self.offsets = offsets.into_inner();
             self.end_tick(&view, term, &timer);
             return Ok(());
         }
         if self.sight.take_resumed() {
             self.composer.settle();
         }
-        // The keeper's answer says what to do about a refusal, so it gets rows of its own
-        // rather than the room the top bar leaves the notices.
-        let (said, flashed): (Vec<String>, Vec<String>) = self
-            .flash(now_ms)
-            .map(str::to_owned)
-            .into_iter()
-            .partition(|text| self.keeper_said.as_ref() == Some(text));
-        self.composer.say_keeper(said.into_iter().next());
-        let words: Vec<String> = flashed
-            .into_iter()
-            .chain(term.remote_status())
-            .chain((!view.hooks_installed).then(|| NO_HOOKS.to_owned()))
-            .collect();
-        timer.end(trace::Phase::Notify);
-        let input = ComposeInput {
-            view: &view,
-            selected: self.selection.get(),
-            rename: self.rename.as_ref(),
-            notices: &words,
-            now_ms,
-            offset_at: &offset_at,
-            t_ms,
-            sea_ice: self.prefs.sea_ice,
-            ice_start: self.prefs.ice_start,
-        };
-        let (cols, rows) = term.size();
-        self.composer
-            .select_lighthouse(self.selection.on_lighthouse());
-        let mut frame = self.composer.compose(&input, cols, rows);
-        // R30: below the minimum window only the size message is shown, so no box over it.
-        let room = fit(cols, rows) != Fit::TooSmall;
-        if let Some(screen) = self.settings.as_ref().filter(|_| room) {
-            let hints = [no_five_hour_hint(&view, screen.prefs())];
-            let path = self.prefs_file.path().to_string_lossy();
-            let info = ScreenInfo {
-                path: &path,
-                home: &self.home,
-                problem: self.prefs_file.problem(),
-                hints: &hints,
-            };
-            screen.draw(&mut frame, &info);
-        }
-        if room {
-            self.draw_usage(&mut frame);
-        }
-        self.offsets = offsets.into_inner();
-        timer.end(trace::Phase::Compose);
-        let shown = term.present(&frame);
-        timer.end(trace::Phase::Present);
+        let shown = self.draw(&view, term, (now_ms, t_ms), &mut timer);
         self.end_tick(&view, term, &timer);
         shown
     }
@@ -247,6 +199,11 @@ impl App {
         if let Some(marks) = &self.marks {
             marks.end_tick(timer.phases().iter().sum());
         }
+        self.count_frame(view, term, timer);
+    }
+
+    /// Tells the profiler about a frame; while the picture is out of sight there was none.
+    fn count_frame(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
         let Some(counters) = &self.profile else {
             return;
         };
@@ -401,6 +358,8 @@ fn no_five_hour_hint(view: &FleetView, p: &Prefs) -> Option<String> {
 /// is in sight again; ticks fall [`TICK_MS`] apart on `clock`. A tick
 /// that fell behind by more than a tick starts the count again from now, and so does a clock
 /// that stepped back, so no wait is ever longer than a tick.
+/// A key or paste is also drawn ahead of its tick, at once or one cap interval (50 ms, more in a
+/// big window) after the last frame drawn that way (docs/decisions/0120); the ticks fall when they did before.
 pub fn run(
     app: &mut App,
     sources: &mut Sources,
@@ -410,14 +369,17 @@ pub fn run(
 ) -> io::Result<()> {
     let mut next = clock();
     let mut ticks = 0;
+    let mut keys = KeyFrames::default();
     loop {
         let now = clock();
         // The wall clock can step back (an NTP step after wake, a corrected clock).
         if next > now + TICK_MS {
             next = now;
         }
-        let wait = next.saturating_sub(now);
+        let gap = key_frame_ms(term.size());
+        let wait = keys.cut(next.saturating_sub(now), now, gap);
         for input in term.poll_input(Duration::from_millis(wait)) {
+            keys.note(&input);
             app.handle_polled(&input, sources, term, clock());
         }
         if app.quit_requested() || term.signalled().is_some() {
@@ -429,6 +391,7 @@ pub fn run(
         }
         if now >= next {
             app.tick(sources, term, now)?;
+            keys.shown();
             next = if now - next > TICK_MS {
                 now + TICK_MS
             } else {
@@ -438,6 +401,8 @@ pub fn run(
             if max_ticks.is_some_and(|m| ticks >= m) {
                 return Ok(());
             }
+        } else if keys.due(now, gap) {
+            app.redraw(term)?;
         }
     }
 }

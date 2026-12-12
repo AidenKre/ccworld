@@ -9,10 +9,12 @@ use super::figure::{Figure, share_x100};
 use super::full::full_fleet;
 use super::schedule::{Cost, Schedule};
 use super::sizes::SIZES;
+use super::snow;
 use super::{
     NOW_MS, Profile, STARTUP_FRAMES, count, frame_count, measure_at, split_startup, synthetic_fleet,
 };
 use crate::model::types::{FleetView, Usage, UsageWindow};
+use crate::world::snowfall::Snow;
 
 /// The windows `--all` adds: the largest with every flake, and the supported maximum.
 const LARGE: [(u16, u16); 2] = [(680, 200), (4000, 1000)];
@@ -96,6 +98,8 @@ pub struct Scenario {
     pub sea: Sea,
     /// How often frames are painted.
     pub schedule: Schedule,
+    /// Which snow falls.
+    pub snow: Snow,
 }
 
 impl Scenario {
@@ -111,13 +115,19 @@ impl Scenario {
             fleet,
             sea,
             schedule,
+            snow: Snow::Today,
         }
     }
 
-    /// `<cols>x<rows>/<fleet>/<sea>/<fps>fps`.
+    /// `<cols>x<rows>/<fleet>/<sea>/<fps>fps`, with the snow before the rate when it is not
+    /// today's.
     pub fn name(self) -> String {
+        let snow = match self.snow {
+            Snow::Today => String::new(),
+            other => format!("{}/", other.word()),
+        };
         format!(
-            "{}x{}/{}/{}/{}fps",
+            "{}x{}/{}/{}/{snow}{}fps",
             self.cols,
             self.rows,
             self.fleet.word(),
@@ -160,6 +170,8 @@ pub enum Matrix {
     All,
     /// The few that tests and CI run.
     Quick,
+    /// Every snow over the harbours of the snow axis.
+    Snow,
     /// One scenario, by name.
     One(Scenario),
 }
@@ -181,6 +193,7 @@ impl Matrix {
                 all
             }
             Matrix::Quick => quick(schedule),
+            Matrix::Snow => snow::scenarios(),
             Matrix::One(scenario) => vec![scenario],
         }
     }
@@ -198,6 +211,7 @@ fn every(windows: &[(u16, u16)], schedule: Schedule) -> Vec<Scenario> {
                     fleet,
                     sea,
                     schedule,
+                    snow: Snow::Today,
                 });
             }
         }
@@ -214,23 +228,32 @@ fn quick(schedule: Schedule) -> Vec<Scenario> {
         sea: Sea::Frozen,
         ..basic(136, 40)
     };
+    let drifting = |of: Scenario| Scenario {
+        schedule: Schedule::Fps10,
+        snow: Snow::Medium,
+        ..of
+    };
     vec![
         basic(136, 40),
         frozen,
         full(136, 40),
         basic(272, 80),
         full(272, 80),
+        drifting(basic(136, 40)),
+        drifting(frozen),
     ]
 }
 
 /// The scenario called `name`; the error lists the names.
 pub fn find(name: &str) -> Result<Scenario, String> {
     let all = |schedule| Matrix::All.scenarios(schedule);
-    let mut known = all(Schedule::Fps5).into_iter().chain(all(Schedule::Fps10));
-    known.find(|s| s.name() == name).ok_or_else(|| {
+    let known = all(Schedule::Fps5).into_iter().chain(all(Schedule::Fps10));
+    let mut snowed = known.flat_map(|s| Snow::ALL.map(|snow| Scenario { snow, ..s }));
+    snowed.find(|s| s.name() == name).ok_or_else(|| {
         let names: Vec<String> = all(Schedule::Fps5).iter().map(|s| s.name()).collect();
         format!(
-            "unknown scenario '{name}'; the scenarios, each also at 10fps, are: {}",
+            "unknown scenario '{name}'; the scenarios, each also at 10fps, are: {}; and any of them \
+             with off, light, medium, heavy or extra before the rate",
             names.join(" ")
         )
     })
@@ -259,6 +282,7 @@ pub fn run(scenario: Scenario, frames: u32, out: &mut dyn Write) -> io::Result<V
     )?;
     let mut figures = vec![frame_count(&name, count(recorded))];
     figures.extend(cost.figures(&name, window));
+    snow::judge(scenario.snow, &mut figures);
     Ok(figures)
 }
 

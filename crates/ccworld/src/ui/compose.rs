@@ -31,8 +31,13 @@ use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
+use crate::world::snowfall::Snow;
 use text::{anchor, label_grid};
-use window::{blank, too_small};
+use window::{blank, scene_for, too_small};
+
+/// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
+/// frame before the step does that work and the frame that shows it does not.
+const SEA_LEAD_MS: u64 = 300;
 
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -141,12 +146,10 @@ pub struct Composer {
     /// Which slot each session holds and when its effects began.
     harbour: Harbour,
     /// (id, x, y) of the spotlight spot of every placed ship in the picture, in picture
-    /// pixels.
+    /// pixels: also where the walk keys see each ship.
     positions: Vec<(String, i32, i32)>,
-    /// (id, x, row y) of each ship of `positions`, by the slot it holds, in picture pixels.
-    berths: Vec<(String, i32, i32)>,
-    /// (id, x, row y) of the selected ship when it is not in the picture: the slot it holds,
-    /// or the last of its zone, from where the walk keys start.
+    /// (id, x, y) of the selected ship when it is not in the picture: the slot it holds, or
+    /// the last of its zone, from where the walk keys start.
     unberthed: Option<(String, i32, i32)>,
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
@@ -164,6 +167,8 @@ pub struct Composer {
     keeper_answer: Option<String>,
     /// Who is told where each part of a frame ends.
     marks: Marks,
+    /// Which snow falls.
+    snow: Snow,
 }
 
 /// The ships the scene draws, `placed` then `ghosts`, with their dories at `t_ms`. Ghosts go
@@ -197,7 +202,6 @@ impl Composer {
     /// The frame for `input` in a `cols` x `rows` window.
     pub fn compose(&mut self, input: &ComposeInput, cols: u16, rows: u16) -> Frame {
         self.positions.clear();
-        self.berths.clear();
         self.unberthed = None;
         self.lamp = None;
         self.marker = None;
@@ -210,23 +214,22 @@ impl Composer {
         frame
     }
 
+    /// Lets `snow` fall from the next frame on.
+    pub fn set_snow(&mut self, snow: Snow) {
+        self.snow = snow;
+    }
+
     /// Leaves `marks` at the parts of every frame from the next on; the cells stay the same.
     pub fn set_marks(&mut self, marks: Marks) {
         self.marks = marks;
     }
 
     /// The spot of each placed ship in the last frame as (id, x, y) in picture pixels; ships
-    /// sailing off, and ships less than half in the picture, are not in it.
+    /// sailing off, and ships less than half in the picture, are not in it. A ship under way is
+    /// where it was drawn, not where it is going. The walk keys move over these.
     #[must_use]
     pub fn positions(&self) -> &[(String, i32, i32)] {
         &self.positions
-    }
-
-    /// (id, x, row y) of every ship drawn in the last frame, in picture pixels, by the slot it
-    /// holds: where it lies, or where it is sailing to. The walk keys move over these.
-    #[must_use]
-    pub fn berths(&self) -> &[(String, i32, i32)] {
-        &self.berths
     }
 
     /// The selected ship of the last frame when it was not in the picture, with the slot it
@@ -238,7 +241,7 @@ impl Composer {
     }
 
     /// The lamp's x and the row beside the tower in the last frame, in picture pixels; `None`
-    /// when that frame had no picture. The walk keys do not use it: the lighthouse is no cell.
+    /// when that frame had no picture. A walk key from a selected lighthouse starts here.
     #[must_use]
     pub fn lighthouse(&self) -> Option<(i32, i32)> {
         self.lamp
@@ -289,6 +292,7 @@ impl Composer {
         let view = input.view;
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
+        scene.set_snow(self.snow);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
@@ -323,6 +327,7 @@ impl Composer {
             ice: share,
         };
         self.marks.mark(Mark::Ahead(Part::Fleet));
+        scene.paint_sea_ahead(SEA_LEAD_MS);
         let drawn = scene.paint_marked(&painted, &mut self.marks).1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
@@ -342,8 +347,8 @@ impl Composer {
         self.positions = in_view()
             .map(|((p, d), _)| (id_of(p).to_owned(), d.spot.0, d.spot.1))
             .collect();
-        (self.berths, self.unberthed) =
-            walk::cells(view, selected, &placed, &seen, &pic, &self.harbour.layout);
+        let at = (&pic, &self.harbour.layout);
+        self.unberthed = walk::unshown(view, selected, &placed, &self.positions, at);
         let lit = Marker::round(lighthouse_body(&pic, lamp), pic.k, rows);
         let on_light = (self.light_selected, &lit);
         let marker = if self.light_selected {
@@ -457,13 +462,7 @@ fn in_picture(pic: &View, d: &ShipDraw) -> bool {
     (0..pic.w).contains(&pic.to_screen(d.x, d.y).0)
 }
 
-/// The scene of a window `size` in cells, built when there is none or it was for another size.
-fn scene_for(held: &mut Option<((u16, u16), Scene)>, size: (u16, u16)) -> &mut Scene {
-    let current = held.take().filter(|(was, _)| *was == size);
-    let (_, scene) = held
-        .insert(current.unwrap_or_else(|| (size, Scene::for_view(View::sized(size.0, size.1)))));
-    scene
-}
-
+#[cfg(test)]
+mod snow_tests;
 #[cfg(test)]
 mod tests;

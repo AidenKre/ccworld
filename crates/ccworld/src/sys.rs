@@ -1,5 +1,5 @@
 //! System calls the rest goes through: `read_capped` (a regular file, under a size cap),
-//! `run_with_deadline`, `ensure_private_dir`, `write_atomic`, `create_once`. This is the only module of the
+//! `run_with_deadline`, `start`, `ensure_private_dir`, `write_atomic`, `create_once`. This is the only module of the
 //! crate that reads a file whole or starts a process, so every such read is capped and every
 //! process has a deadline.
 //!
@@ -135,9 +135,38 @@ pub fn run_with_deadline(
     stdin: Option<&[u8]>,
     deadline: Duration,
 ) -> io::Result<Spawned> {
-    let end = Instant::now()
-        .checked_add(deadline)
-        .ok_or(ErrorKind::InvalidInput)?;
+    let mut started = start(program, args, stdin, deadline)?;
+    let status = wait_until(&mut started.child, started.end)?;
+    // A grandchild can keep the output pipe open after the child exits, so the read is
+    // bounded by the same deadline.
+    let left = started.end.saturating_duration_since(Instant::now());
+    let output = started.output.recv_timeout(left);
+    let (read, _) = output.map_err(|_| ErrorKind::TimedOut)?;
+    Ok(Spawned {
+        status: status.code(),
+        stdout: read?,
+    })
+}
+
+/// A process started and not yet collected. Dropping it kills and reaps it.
+pub struct Started {
+    child: Child,
+    /// What the child wrote, and when it closed its output.
+    output: mpsc::Receiver<(io::Result<Vec<u8>>, Instant)>,
+    from: Instant,
+    end: Instant,
+    ran: Duration,
+}
+
+/// [`run_with_deadline`] without the wait: the same child, to be collected later.
+pub fn start(
+    program: &str,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    deadline: Duration,
+) -> io::Result<Started> {
+    let from = Instant::now();
+    let end = from.checked_add(deadline).ok_or(ErrorKind::InvalidInput)?;
     let mut child = Command::new(program)
         .args(args)
         .stdin(stdin.map_or_else(Stdio::null, |_| Stdio::piped()))
@@ -153,7 +182,7 @@ pub fn run_with_deadline(
             pipe.write_all(&bytes).ok();
         });
     }
-    let (tx, rx) = mpsc::channel();
+    let (tx, output) = mpsc::channel();
     if let Some(mut out) = child.stdout.take() {
         thread::spawn(move || {
             let read = match read_up_to(&mut out, MAX_STDOUT) {
@@ -164,19 +193,53 @@ pub fn run_with_deadline(
                 }
                 Err(e) => Err(e),
             };
-            // The receiver is gone only after `run_with_deadline` has given up.
-            tx.send(read).ok();
+            // The receiver is gone only after the child has been given up on.
+            tx.send((read, Instant::now())).ok();
         });
     }
-    let status = wait_until(&mut child, end)?;
-    // A grandchild can keep the output pipe open after the child exits, so the read is
-    // bounded by the same deadline.
-    let left = end.saturating_duration_since(Instant::now());
-    let stdout = rx.recv_timeout(left).map_err(|_| ErrorKind::TimedOut)??;
-    Ok(Spawned {
-        status: status.code(),
-        stdout,
+    Ok(Started {
+        child,
+        output,
+        from,
+        end,
+        ran: Duration::ZERO,
     })
+}
+
+impl Started {
+    /// The outcome as [`run_with_deadline`] gives it, once; `None` while the process still
+    /// runs within its deadline. Never waits: dropping `self` ends a late process.
+    pub fn try_finish(&mut self) -> Option<io::Result<Spawned>> {
+        let late = Instant::now() >= self.end;
+        let status = match self.child.try_wait() {
+            Ok(Some(status)) => status,
+            Ok(None) => return late.then(|| Err(ErrorKind::TimedOut.into())),
+            Err(e) => return Some(Err(e)),
+        };
+        match self.output.try_recv() {
+            Ok((read, closed)) => {
+                self.ran = closed.saturating_duration_since(self.from);
+                let status = status.code();
+                Some(read.map(|stdout| Spawned { status, stdout }))
+            }
+            Err(mpsc::TryRecvError::Empty) if !late => None,
+            Err(_) => Some(Err(ErrorKind::TimedOut.into())),
+        }
+    }
+
+    /// From its start until it closed its output; zero until [`Started::try_finish`] has
+    /// given that output.
+    pub fn ran(&self) -> Duration {
+        self.ran
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        // For a child already reaped neither call signals anything.
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
 }
 
 /// Starts `program` with `args` in `directory` and `env` alone, and returns at once. It has no

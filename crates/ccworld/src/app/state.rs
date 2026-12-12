@@ -322,12 +322,11 @@ impl App {
     /// A key while no rename is open.
     fn handle_key(&mut self, key: Key, term: &mut dyn Terminal, now_ms: u64) {
         if let Some(dir) = dir_of(key) {
-            let ships = self.composer.berths();
-            self.selection
-                .step_dir(dir, ships, self.composer.unberthed());
+            let ships = self.composer.positions();
+            let (ghost, lamp) = (self.composer.unberthed(), self.composer.lighthouse());
+            self.selection.step_dir(dir, ships, ghost, lamp);
             return;
         }
-        self.selection.forget_column();
         let selected = self.selection.get().map(str::to_owned);
         match key {
             Key::Char('q') | Key::CtrlC => self.quit = true,

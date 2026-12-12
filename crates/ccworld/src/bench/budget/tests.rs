@@ -13,6 +13,7 @@ fn the_table_holds_each_stated_budget() {
             ("frame_mean", 3_000, Unit::Us, false),
             ("frame_p99", 10_000, Unit::Us, true),
             ("changed_cells", 1_000, Unit::PctX100, true),
+            ("changed_cells_snow", 1_500, Unit::PctX100, true),
             ("bytes_per_frame", 100_000, Unit::Bytes, false),
             ("cpu_mean", 200, Unit::PctX100, false),
             ("first_frame", 500, Unit::Ms, true),
