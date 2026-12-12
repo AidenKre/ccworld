@@ -291,6 +291,12 @@ mod tests {
     fn every_snow_frame_differs_from_the_one_before() {
         let frames = snow();
         assert_eq!(frames.len(), usize::try_from(SNOW_FRAMES).unwrap_or(0));
+        assert!(frames.windows(2).count() > 0, "no frames to compare");
+        assert_ne!(
+            frames[0],
+            frames[frames.len() - 1],
+            "the snow ends as it began"
+        );
         for (i, w) in frames.windows(2).enumerate() {
             assert_ne!(w[0], w[1], "frame {} holds still", i + 1);
         }

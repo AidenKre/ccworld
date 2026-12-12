@@ -85,5 +85,6 @@ fn the_snow_moves_across_ticks_and_repeats_for_a_moment() {
             snow_moved(k, 2_000, 2_000 + TICK_MS) > 0,
             "k {k}: no snow moved in a tick"
         );
+        assert!(snow_moved(k, 0, 2_000) > 0, "k {k}: no snow moved in 2 s");
     }
 }

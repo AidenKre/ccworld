@@ -386,3 +386,33 @@ fn the_spotlight_scene_is_pinned() {
         [15_227_598_094_892_965_313, 12_238_246_546_153_531_031]
     );
 }
+
+/// The pixels the normal snow touches at `t_ms` on a black canvas at picture size `k`.
+fn snow_lit(k: i32, t_ms: u64) -> Vec<bool> {
+    let (mut c, view) = gloom(k);
+    Snowfall::new(&view, Snow::Normal).paint(&mut c, t_ms);
+    c.pixels().iter().map(|p| *p != Rgb::new(0, 0, 0)).collect()
+}
+
+#[test]
+fn the_snow_changes_with_every_tick() {
+    let (a, b, c) = (snow_lit(1, 0), snow_lit(1, 200), snow_lit(1, 400));
+    assert_ne!(a, b, "the first tick");
+    assert_ne!(b, c, "the second tick");
+    assert_ne!(a, c, "two ticks");
+    assert_ne!(snow_lit(2, 0), snow_lit(2, 200), "the larger picture");
+    let lit = |v: &[bool]| v.iter().filter(|l| **l).count();
+    assert!(lit(&a) > 0, "{} lit pixels", lit(&a));
+    assert!(
+        lit(&snow_lit(2, 0)) > lit(&a),
+        "more flakes in a larger picture"
+    );
+}
+
+#[test]
+fn the_snowfall_repeats_for_the_same_time() {
+    assert_eq!(snow_lit(1, 5_000), snow_lit(1, 5_000));
+    assert_eq!(snow_lit(2, 5_000), snow_lit(2, 5_000));
+    assert_eq!(snow_lit(1, 0), snow_lit(1, 0));
+    assert_ne!(snow_lit(1, 5_000), snow_lit(1, 5_200));
+}

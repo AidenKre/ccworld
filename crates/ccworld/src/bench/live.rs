@@ -475,6 +475,6 @@ pub fn write_details(
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod snow_tests;
+#[cfg(test)]
+mod tests;

@@ -215,3 +215,46 @@ fn a_logged_paint_is_a_paint_and_the_log_undoes_it() {
     }
     assert_eq!(canvas, before, "walking the log back restores every pixel");
 }
+
+/// The flakes of the normal snow of `view` and how many of them the snow holds.
+fn flake_counts(view: &View) -> (u64, usize) {
+    (
+        Snow::Normal.count(view),
+        Snowfall::new(view, Snow::Normal).flakes.len(),
+    )
+}
+
+#[test]
+fn a_picture_of_272_by_160_pixels_has_the_art_s_flakes() {
+    assert_eq!(flake_counts(&view()), (1455, 1455));
+}
+
+#[test]
+fn a_picture_one_and_a_half_times_as_wide_has_one_and_a_half_times_the_flakes() {
+    let wide = View::sized(204, 40);
+    assert_eq!((wide.w, wide.h), (408, 160));
+    assert_eq!(flake_counts(&wide), (2182, 2182));
+}
+
+#[test]
+fn flakes_follow_the_area() {
+    assert_eq!(flake_counts(&View::sized(160, 40)).0, 1711);
+    assert_eq!(flake_counts(&View::sized(272, 80)), (3300, 3300));
+    assert_eq!(flake_counts(&View::sized(408, 120)), (3300, 3300));
+    assert_eq!(flake_counts(&View::new(2)), (3300, 3300));
+}
+
+#[test]
+fn a_tiny_picture_has_no_flakes() {
+    let view = View::sized(1, 1);
+    assert_eq!(flake_counts(&view), (0, 0));
+}
+
+#[test]
+fn past_the_full_density_area_the_flakes_stop_growing() {
+    let full = (3300, 3300);
+    assert_eq!(flake_counts(&View::sized(540, 160)), full);
+    assert_eq!(flake_counts(&View::sized(680, 200)), full);
+    assert_eq!(flake_counts(&View::sized(1000, 400)), full);
+    assert_eq!(flake_counts(&View::sized(536, 160)), full);
+}

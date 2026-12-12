@@ -463,3 +463,12 @@ fn a_sea_painted_ahead_takes_the_last_time_of_the_clock() {
         assert_eq!(quiet(&mut ahead, u64::MAX).checksum(), want);
     }
 }
+
+#[test]
+fn the_snow_has_no_step_of_its_own_so_a_tick_always_moves_it() {
+    let view = View::new(1);
+    let (a, b) = (snow_at(&view, 0), snow_at(&view, 200));
+    assert_ne!(a, b, "the snow holds still for a tick");
+    assert!(a.iter().any(|t| *t), "no pixel is touched by the snow");
+    assert_eq!(snow_at(&view, 200), b, "the same moment, the same snow");
+}
