@@ -1,8 +1,10 @@
 //! Hand-written OTLP JSON and a store in a scratch directory, for the tests of this module.
 //! Every value is invented; the dropped email carries the value `fake-email-value`.
 
+use super::http::{Limits, handle};
 use super::store::{FILE, Store};
-use crate::testutil::TempDir;
+use crate::testutil::{PATIENCE, TempDir, watched};
+use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
@@ -15,6 +17,26 @@ pub fn open_store(dir: &TempDir) -> (Store, PathBuf) {
     let uid = std::fs::metadata(dir.path()).unwrap().uid();
     let telemetry = dir.path().join("state/telemetry");
     (Store::open(&telemetry, uid).unwrap(), telemetry.join(FILE))
+}
+
+/// `handle` on a thread of its own, with `stream` and `store` handed back when it returns. A
+/// request loop that never ends (a read that stops using up input) fails the test after
+/// `PATIENCE` and does not hold it, and a mutation run with it, until a timeout.
+///
+/// # Panics
+///
+/// If `handle` panics or has not returned in time.
+pub fn handle_within<S: Read + Write + Send + 'static>(
+    mut stream: S,
+    limits: &Limits,
+    mut store: Store,
+) -> (S, Store) {
+    let limits = *limits;
+    watched(move || {
+        handle(&mut stream, &limits, &mut store);
+        (stream, store)
+    })
+    .finish(PATIENCE)
 }
 
 /// The lines of the file at `path`.

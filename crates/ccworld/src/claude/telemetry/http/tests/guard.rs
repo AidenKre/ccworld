@@ -2,8 +2,8 @@
 //! browser, hostile chunk streams and connections that never end.
 
 use super::{After, Fake, Limits, NO_LINES, exchange, post_with, standard};
-use crate::claude::telemetry::fixtures::{api_request_body, lines_of, open_store};
-use crate::claude::telemetry::http::{FRAMING, handle};
+use crate::claude::telemetry::fixtures::{api_request_body, handle_within, lines_of, open_store};
+use crate::claude::telemetry::http::FRAMING;
 use crate::testutil::TempDir;
 use std::io::{self, Read, Write};
 use std::thread::sleep;
@@ -184,14 +184,14 @@ fn dripped(delay: Duration, total: Duration) -> (String, Vec<String>) {
     let mut inner = Fake::new(super::post(&api_request_body("req-1")));
     inner.step = 1;
     inner.after = After::Idle;
-    let mut stream = Drip { inner, delay };
+    let stream = Drip { inner, delay };
     let dir = TempDir::new("telemetry-drip");
-    let (mut store, file) = open_store(&dir);
+    let (store, file) = open_store(&dir);
     let limits = Limits {
         total,
         ..Limits::STANDARD
     };
-    handle(&mut stream, &limits, &mut store);
+    let (stream, _store) = handle_within(stream, &limits, store);
     (
         String::from_utf8(stream.inner.output).unwrap(),
         lines_of(&file),

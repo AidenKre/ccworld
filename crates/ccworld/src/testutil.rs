@@ -1,12 +1,14 @@
 //! Test helpers: `TempDir`, a scratch directory whose path is short enough to hold a unix
-//! socket.
+//! socket, and `watched`, a thread whose end a test waits for only up to a deadline.
 //!
 //! Must not know: any other module of this crate.
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -24,6 +26,42 @@ pub fn answered<T>(mut ask: impl FnMut() -> Option<T>) -> T {
         }
         assert!(Instant::now() < end, "no answer in 10 s");
         std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// How long a test waits for a thread or a peer of its own before it fails. Each of them
+/// answers in milliseconds; the rest is room for a loaded runner.
+pub const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A thread that sends back what its work returned, or the panic it ended in.
+pub struct Watched<T> {
+    done: mpsc::Receiver<std::thread::Result<T>>,
+}
+
+/// Runs `work` on a thread of its own. A test that waits on the thread with `Watched::finish`
+/// fails at the deadline when the code under test never returns; a thread left spinning ends
+/// with the test process.
+pub fn watched<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Watched<T> {
+    let (send, done) = mpsc::channel();
+    std::thread::spawn(move || {
+        // The test may have given up on the thread already; nobody is left to hear it.
+        send.send(catch_unwind(AssertUnwindSafe(work))).ok();
+    });
+    Watched { done }
+}
+
+impl<T> Watched<T> {
+    /// What the work returned.
+    ///
+    /// # Panics
+    ///
+    /// With the work's own panic if it ended in one, and if it has not ended within `limit`.
+    pub fn finish(self, limit: Duration) -> T {
+        match self.done.recv_timeout(limit) {
+            Ok(Ok(value)) => value,
+            Ok(Err(panic)) => resume_unwind(panic),
+            Err(e) => panic!("no result within {limit:?}: {e}"),
+        }
     }
 }
 
@@ -188,4 +226,25 @@ fn drop_removes_the_directory_and_its_files() {
     dir.write("sub/f.txt", "x");
     drop(dir);
     assert!(!path.exists());
+}
+
+#[test]
+fn a_watched_thread_hands_back_what_it_returned() {
+    assert_eq!(watched(|| 7).finish(PATIENCE), 7);
+}
+
+#[test]
+#[should_panic(expected = "the work failed")]
+fn a_watched_thread_that_panics_fails_the_waiter_with_its_message() {
+    watched(|| -> u8 { panic!("the work failed") }).finish(PATIENCE);
+}
+
+#[test]
+#[should_panic(expected = "no result within")]
+fn a_watched_thread_that_never_ends_fails_the_waiter_at_the_deadline() {
+    let (hold, wait) = mpsc::channel::<()>();
+    let stuck = watched(move || wait.recv().ok());
+    // `hold` lives to the end of the test, so the thread stays blocked past the deadline.
+    let _hold = hold;
+    stuck.finish(Duration::from_millis(50));
 }

@@ -2,10 +2,9 @@
 
 use super::{Limits, env_lines, serve};
 use crate::claude::telemetry::fixtures::{api_request_body, lines_of, open_store};
-use crate::testutil::TempDir;
+use crate::testutil::{PATIENCE, TempDir, watched};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::thread;
 use std::time::Duration;
 
 fn listener() -> (TcpListener, SocketAddr) {
@@ -56,7 +55,7 @@ fn connections_are_served_one_after_another_and_the_file_holds_what_was_allowed(
     let dir = TempDir::new("telemetry-serve");
     let (mut store, file) = open_store(&dir);
     let (listener, addr) = listener();
-    let server = thread::spawn(move || {
+    let server = watched(move || {
         serve(&listener, &mut store, &Limits::STANDARD, 3);
         store
     });
@@ -67,7 +66,7 @@ fn connections_are_served_one_after_another_and_the_file_holds_what_was_allowed(
     assert!(repeated.starts_with("HTTP/1.1 200 OK"));
     let missing = send(addr, "GET /v1/logs HTTP/1.1\r\n\r\n");
     assert!(missing.starts_with("HTTP/1.1 404 Not Found"), "{missing}");
-    server.join().unwrap();
+    server.finish(PATIENCE);
 
     assert_eq!(lines_of(&file).len(), 1);
     let text = std::fs::read_to_string(&file).unwrap();
@@ -100,7 +99,7 @@ fn a_connection_that_says_nothing_is_closed_after_the_idle_time_and_the_next_is_
         idle: Duration::from_millis(100),
         ..Limits::STANDARD
     };
-    let server = thread::spawn(move || serve(&listener, &mut store, &limits, 2));
+    let server = watched(move || serve(&listener, &mut store, &limits, 2));
     let mut silent = TcpStream::connect(addr).unwrap();
     silent
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -110,7 +109,7 @@ fn a_connection_that_says_nothing_is_closed_after_the_idle_time_and_the_next_is_
     assert_eq!(silent.read(&mut buf).unwrap(), 0);
     let answer = send(addr, "GET / HTTP/1.1\r\n\r\n");
     assert!(answer.starts_with("HTTP/1.1 404 Not Found"), "{answer}");
-    server.join().unwrap();
+    server.finish(PATIENCE);
 }
 
 #[test]
@@ -118,13 +117,13 @@ fn a_body_over_the_limit_is_refused_over_a_socket_and_no_line_is_written() {
     let dir = TempDir::new("telemetry-serve");
     let (mut store, file) = open_store(&dir);
     let (listener, addr) = listener();
-    let server = thread::spawn(move || serve(&listener, &mut store, &Limits::STANDARD, 1));
+    let server = watched(move || serve(&listener, &mut store, &Limits::STANDARD, 1));
     let request = "POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 1048577\r\n\r\n";
     let answer = send(addr, request);
     assert!(
         answer.starts_with("HTTP/1.1 413 Payload Too Large"),
         "{answer}"
     );
-    server.join().unwrap();
+    server.finish(PATIENCE);
     assert_eq!(lines_of(&file), Vec::<String>::new());
 }

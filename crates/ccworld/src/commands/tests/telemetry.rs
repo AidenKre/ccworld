@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::claude::telemetry::fixtures::api_request_body;
+use crate::testutil::{PATIENCE, watched};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 
 fn ephemeral() -> (TcpListener, SocketAddr) {
@@ -12,38 +13,48 @@ fn ephemeral() -> (TcpListener, SocketAddr) {
 }
 
 /// Runs `telemetry_cmd::run` on `listener` for `connections` connections.
+///
+/// The run is on a thread of its own, so a server that waits for a connection nobody makes
+/// fails the test at the deadline instead of holding it.
 fn serve_on(
     env: BTreeMap<String, String>,
     uid: u32,
     listener: &TcpListener,
     connections: usize,
 ) -> Done {
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let mut ctx = Ctx {
-        env,
-        stdin: &mut io::empty(),
-        stdout: &mut out,
-        stderr: &mut err,
-        now_ms: &|| 1_700_000_000_000,
-        exe: PathBuf::new(),
-        uid,
-        stdin_tty: false,
-        stdout_tty: false,
-        proc_exists: false,
-        open: &no_terminal,
-        end_by_signal: &|_| {},
-    };
-    let code = telemetry_cmd::run(&mut ctx, listener, connections);
-    Done {
-        code,
-        out: String::from_utf8(out).unwrap(),
-        err: String::from_utf8(err).unwrap(),
-        ended: None,
-    }
+    let listener = listener.try_clone().unwrap();
+    watched(move || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut ctx = Ctx {
+            env,
+            stdin: &mut io::empty(),
+            stdout: &mut out,
+            stderr: &mut err,
+            now_ms: &|| 1_700_000_000_000,
+            exe: PathBuf::new(),
+            uid,
+            stdin_tty: false,
+            stdout_tty: false,
+            proc_exists: false,
+            open: &no_terminal,
+            end_by_signal: &|_| {},
+        };
+        let code = telemetry_cmd::run(&mut ctx, &listener, connections);
+        Done {
+            code,
+            out: String::from_utf8(out).unwrap(),
+            err: String::from_utf8(err).unwrap(),
+            ended: None,
+        }
+    })
+    .finish(PATIENCE)
 }
 
 fn post(addr: SocketAddr, body: &str) -> String {
     let mut stream = TcpStream::connect(addr).unwrap();
+    // A server that never answers leaves the connection in the listener's backlog, where an
+    // unbounded read would wait for ever.
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
     let request = format!(
         "POST /v1/logs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
