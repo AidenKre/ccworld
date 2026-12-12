@@ -4,7 +4,7 @@
 //!
 //! Must not know: how the screen was written, or the app's types.
 
-use ccworld_term::testutil::Screen;
+use ccworld_term::testutil::{Screen, width};
 
 use super::place::Rect;
 
@@ -142,7 +142,7 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
         if !k.firm() || k.state != State::Blocked || cap_draws(i, known) != Some(true) {
             continue;
         }
-        let labelled = has_word(&rows, &k.name, k.state);
+        let labelled = has_word(&rows, &k.name, k.state, known);
         if !labelled {
             return Err(format!("rule 2: blocked {:?} has no blocked label", k.name));
         }
@@ -156,37 +156,98 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
     Ok(())
 }
 
-/// Whether the picture holds a label that says `name` and then `word`: on one row, or with the
+/// Cells of a name that must show, whole and in order, before a `…` that cuts the rest: the
+/// label is cut to the room its ship has, which is as little as the 9 cells of a berth at the
+/// gray dock, 8 of them the name, and not the 24 cells a name may take.
+const CUT_KEEPS: usize = 8;
+
+/// The text of `row` from cell `col` on: a wide char takes two cells but is one char.
+fn from_cell(row: &str, col: usize) -> String {
+    let mut at = 0;
+    row.chars()
+        .skip_while(|c| {
+            let before = at;
+            at += width(*c);
+            before < col
+        })
+        .collect()
+}
+
+/// The ways `name` may be written on the screen: whole, or cut after at least `CUT_KEEPS`
+/// cells and ended with `…`.
+fn spellings(name: &str) -> Vec<String> {
+    let mut out = vec![name.to_owned()];
+    let mut head = String::new();
+    let mut used = 0;
+    for c in name.chars() {
+        if used >= CUT_KEEPS {
+            out.push(format!("{head}…"));
+        }
+        head.push(c);
+        used += width(c);
+    }
+    out
+}
+
+/// Whether `after`, what follows `name` on its row, goes on as a longer name of the sessions
+/// `known` does (`srv 2` after `srv`): then `name` is a plain name inside another, numbered one,
+/// whose number may be covered by the label beside it.
+fn continues(after: &str, name: &str, known: &[Known]) -> bool {
+    let longer = format!("{name} ");
+    after
+        .strip_prefix(' ')
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(' '))
+        && known.iter().any(|k| k.name.starts_with(&longer))
+}
+
+/// Whether the picture holds a label that says `name` whole and then `word`: on one row, or with the
 /// name on a row and the word starting the row under it, in the same column, as a label of two
-/// lines does. The name starts a word: the tail of a longer name (`e` in `dockside`) is not
-/// the name.
-fn says(rows: &[String], name: &str, word: &str) -> bool {
+/// lines does. The name is a whole word: it starts a word (the tail of a longer name, `e` in
+/// `dockside`, is not the name) and no clash number follows it (`srv` is not the start of
+/// `srv 2` of a session the model has).
+fn says(rows: &[String], name: &str, word: &str, known: &[Known]) -> bool {
+    says_as(rows, &[name.to_owned()], (name, word), known)
+}
+
+/// Like `says`, and a label that cuts the name short with `…` counts as well (`spellings`). Used
+/// to find a label that must be there, not one that must not: a cut name is too short to tell
+/// from the first line of another label that lies under it.
+fn shows(rows: &[String], name: &str, word: &str, known: &[Known]) -> bool {
+    says_as(rows, &spellings(name), (name, word), known)
+}
+
+/// Whether the picture holds one of `spelt`, as `name` is written, and then `word`.
+fn says_as(rows: &[String], spelt: &[String], (name, word): (&str, &str), known: &[Known]) -> bool {
     rows.iter().enumerate().any(|(i, row)| {
-        row.match_indices(name).any(|(at, _)| {
-            let head = row.get(..at).unwrap_or_default();
-            if head.chars().next_back().is_some_and(char::is_alphanumeric) {
-                return false;
-            }
-            let after = row.get(at + name.len()..).unwrap_or_default();
-            let one = after
-                .strip_prefix(' ')
-                .is_some_and(|rest| rest.starts_with(word));
-            let col = head.chars().count();
-            let two = rows.get(i + 1).is_some_and(|under| {
-                under
-                    .chars()
-                    .skip(col)
-                    .collect::<String>()
-                    .starts_with(word)
-            });
-            one || two
+        spelt.iter().any(|spelling| {
+            row.match_indices(spelling.as_str()).any(|(at, _)| {
+                let head = row.get(..at).unwrap_or_default();
+                if head.chars().next_back().is_some_and(char::is_alphanumeric) {
+                    return false;
+                }
+                let after = row.get(at + spelling.len()..).unwrap_or_default();
+                if continues(after, name, known) {
+                    return false;
+                }
+                let one = after
+                    .strip_prefix(' ')
+                    .is_some_and(|rest| rest.starts_with(word));
+                let col: usize = head.chars().map(width).sum();
+                let two = rows
+                    .get(i + 1)
+                    .is_some_and(|under| from_cell(under, col).starts_with(word));
+                one || two
+            })
         })
     })
 }
 
 /// Whether the picture holds `name` followed by one of the state's label words.
-fn has_word(rows: &[String], name: &str, state: State) -> bool {
-    state.label_words().iter().any(|w| says(rows, name, w))
+fn has_word(rows: &[String], name: &str, state: State, known: &[Known]) -> bool {
+    state
+        .label_words()
+        .iter()
+        .any(|w| shows(rows, name, w, known))
 }
 
 /// Whether the panel row names the session and then one of the state's panel words.
@@ -231,7 +292,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
         if !k.firm() {
             let wrong = ALL_WORDS.iter().find(|w| {
                 let allowed = k.states().any(|s| s.label_words().contains(w));
-                !allowed && says(&rows, &k.name, w)
+                !allowed && says(&rows, &k.name, w, known)
             });
             if let Some(w) = wrong {
                 return Err(format!(
@@ -243,7 +304,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
         }
         let drawn = cap_draws(i, known);
         if k.state.label_words().is_empty() || drawn == Some(false) {
-            let wrong = ALL_WORDS.iter().find(|w| says(&rows, &k.name, w));
+            let wrong = ALL_WORDS.iter().find(|w| says(&rows, &k.name, w, known));
             if let Some(w) = wrong {
                 let is = if drawn == Some(false) {
                     "hidden past twelve".to_string()
@@ -257,7 +318,7 @@ pub(crate) fn views_agree(screen: &Screen, at: Rect, known: &[Known]) -> Result<
             }
         } else if k.state != State::Blocked
             && drawn == Some(true)
-            && !has_word(&rows, &k.name, k.state)
+            && !has_word(&rows, &k.name, k.state, known)
         {
             return Err(format!(
                 "rule 3: {:?} is {:?} but no label says so",

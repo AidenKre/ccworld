@@ -12,6 +12,8 @@ mod flow;
 mod notice_tests;
 mod place;
 #[cfg(test)]
+mod says_tests;
+#[cfg(test)]
 mod set_tests;
 pub(crate) mod shown;
 #[cfg(test)]
