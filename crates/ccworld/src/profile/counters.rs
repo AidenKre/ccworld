@@ -52,6 +52,8 @@ pub struct Interval {
     pub frame_buckets: Vec<(usize, u64)>,
     /// The workflow as of the last frame.
     pub context: Context,
+    /// Ticks that drew nothing because the picture was out of sight.
+    pub hidden_ticks: u64,
     /// Whether the token table is open.
     pub token_table: bool,
     /// Whether the token worker is busy.
@@ -74,6 +76,8 @@ pub struct Counters {
     frame_max: AtomicU64,
     /// Frames by bucket of their total time since the last take.
     frame_buckets: Vec<AtomicU64>,
+    /// Ticks since the last take that composed and presented nothing, the picture being hidden.
+    hidden_ticks: AtomicU64,
     /// Ships on the map.
     ships: AtomicU64,
     /// The keeper is up.
@@ -111,6 +115,7 @@ impl Counters {
             phase_max: std::array::from_fn(|_| AtomicU64::new(0)),
             frame_max: AtomicU64::new(0),
             frame_buckets: (0..BUCKETS).map(|_| AtomicU64::new(0)).collect(),
+            hidden_ticks: AtomicU64::new(0),
             ships: AtomicU64::new(0),
             keeper: AtomicBool::new(false),
             cols: AtomicU64::new(0),
@@ -141,8 +146,15 @@ impl Counters {
         self.set_context(context);
     }
 
-    /// Records the workflow as it stands without counting a frame, for a tick that drew none.
-    pub fn set_context(&self, context: Context) {
+    /// Records a tick that drew nothing because the picture was hidden: the workflow as it
+    /// stands, and one more hidden tick, but no frame.
+    pub fn record_hidden(&self, context: Context) {
+        self.hidden_ticks.fetch_add(1, Ordering::Relaxed);
+        self.set_context(context);
+    }
+
+    /// Records the workflow as it stands without counting a frame.
+    fn set_context(&self, context: Context) {
         let relaxed = Ordering::Relaxed;
         self.ships.store(context.ships, relaxed);
         self.keeper.store(context.keeper, relaxed);
@@ -180,6 +192,7 @@ impl Counters {
                 .map(|(i, n)| (i, n.swap(0, relaxed)))
                 .filter(|(_, n)| *n > 0)
                 .collect(),
+            hidden_ticks: self.hidden_ticks.swap(0, relaxed),
             context: Context {
                 ships: self.ships.load(relaxed),
                 keeper: self.keeper.load(relaxed),
@@ -246,6 +259,33 @@ mod tests {
         assert_eq!(again.frame_buckets, Vec::new());
         // The workflow is a state, not a count: it stays until the next frame says otherwise.
         assert_eq!(again.context, context());
+    }
+
+    #[test]
+    fn a_hidden_tick_is_counted_apart_from_frames_and_keeps_the_workflow() {
+        let c = Counters::new();
+        let wrote = |bytes, cells| PresentStats { bytes, cells };
+        c.record([10, 10, 10, 10], wrote(100, 1), Context::default());
+        assert_eq!(c.take().hidden_ticks, 0);
+        c.record_hidden(context());
+        c.record_hidden(Context {
+            ships: 6,
+            ..context()
+        });
+        c.record([10, 10, 10, 10], wrote(100, 1), context());
+        let got = c.take();
+        assert_eq!((got.hidden_ticks, got.frames), (2, 1));
+        assert_eq!((got.bytes, got.cells), (100, 1));
+        assert_eq!(got.context, context());
+        c.record_hidden(Context {
+            ships: 6,
+            ..context()
+        });
+        let hidden_only = c.take();
+        assert_eq!((hidden_only.hidden_ticks, hidden_only.frames), (1, 0));
+        assert_eq!(hidden_only.frame_buckets, Vec::new());
+        assert_eq!(hidden_only.context.ships, 6);
+        assert_eq!(c.take().hidden_ticks, 0);
     }
 
     #[test]

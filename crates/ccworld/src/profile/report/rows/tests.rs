@@ -77,6 +77,7 @@ fn report() -> Report {
         all,
         buckets: Default::default(),
         states: Default::default(),
+        visibility: Default::default(),
         frame_p99_us: Some(10_001),
         run_builds: Vec::new(),
     }

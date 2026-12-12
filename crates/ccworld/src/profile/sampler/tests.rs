@@ -241,6 +241,25 @@ fn a_sample_carries_the_frames_the_phases_the_terminal_and_the_workflow() {
 }
 
 #[test]
+fn a_sample_says_how_many_ticks_drew_nothing_because_the_picture_was_hidden() {
+    let mut rig = rig(Options::default());
+    frame(&rig, [10, 10, 10, 10], 100, 1);
+    rig.step_at(1);
+    for _ in 0..4 {
+        rig.counters.record_hidden(Context::default());
+    }
+    rig.step_at(2);
+    rig.step_at(3);
+    let hidden: Vec<Option<u64>> = rig
+        .of_kind("sample")
+        .iter()
+        .map(|s| num(s, "hidden_ticks"))
+        .collect();
+    assert_eq!(hidden, [Some(0), Some(4), Some(0)]);
+    assert_eq!(num(&rig.of_kind("sample")[1], "frames"), Some(0));
+}
+
+#[test]
 fn a_quiet_second_has_zero_frames_and_zero_means() {
     let mut rig = rig(Options::default());
     rig.step_at(1);
