@@ -1,8 +1,9 @@
 //! R38: the notices beside the top bar.
 
 use ccworld::app::run::NO_HOOKS;
+use ccworld::ui::countdown::Counting;
 use ccworld::ui::hud::MIN_NOTICE_COLS;
-use ccworld::ui::text::LocalTime;
+use ccworld::ui::text::{LocalTime, top_bar_counting};
 
 use super::*;
 
@@ -57,12 +58,17 @@ fn row_of(v: &FleetView, cols: u16, rows: u16, notices: &[String]) -> String {
 }
 
 /// R38: beside the widest usage bar the no-hooks notice is shown whole, never cut, at 136
-/// columns and at 272.
+/// columns and at 272. The 136-column row has no room for the seven-day window's countdown beside
+/// the notice and keeps the five-hour window's; at 272 both stay.
 #[test]
 fn the_no_hooks_notice_is_whole_beside_the_widest_bar() {
     let v = widest_bar();
-    let bar = text(&top_bar(&v, NOW_MS, LocalTime::utc()));
-    for (cols, rows) in [(MIN_COLS, MIN_ROWS), (2 * MIN_COLS, 2 * MIN_ROWS)] {
+    let local = LocalTime::utc();
+    for ((cols, rows), counting) in [
+        ((MIN_COLS, MIN_ROWS), Counting::LADDER[1]),
+        ((2 * MIN_COLS, 2 * MIN_ROWS), Counting::LADDER[0]),
+    ] {
+        let bar = text(&top_bar_counting(&v, NOW_MS, local, counting));
         let row = row_of(&v, cols, rows, &[NO_HOOKS.to_string()]);
         assert!(row.starts_with(&format!(".{bar}")), "{row}");
         assert!(row.ends_with(&format!("{NO_HOOKS}.")), "{row}");

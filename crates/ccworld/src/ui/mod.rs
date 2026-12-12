@@ -4,6 +4,7 @@
 
 pub mod cold;
 pub mod compose;
+pub mod countdown;
 pub mod fx;
 pub mod hud;
 pub mod labels;
