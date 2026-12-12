@@ -74,7 +74,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             "each dock fills in number order with no gap",
             "a ship waits offshore only while its dock is full",
             "a freed berth is taken by the ship waiting for that dock",
-            "every label sits right beside its own ship",
+            "every label hangs right under its own ship, in the same place in every frame; one too \
+                long for its berth goes on two lines, the name first, cut with `…`",
         ],
         fps: 5,
         scale: 1,

@@ -55,7 +55,8 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "every state reads at a glance: working, blocked, done, anchored, burning and frozen",
                 "the spotlight is on a blocked ship only",
                 "the island is small, and the stopped ships round it stand well clear of the working ones",
-                "catch, dories, fire and ice do not hide labels or the pier",
+                "catch, dories, fire and ice do not hide the pier; each label stays in one place under \
+                    its ship, over whatever lies there, on two lines when one will not do",
                 "a ship with dories out says how many agents it has at the end of its label",
                 "the picture is calm enough to leave on all day",
             ],
@@ -74,7 +75,8 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the top bar is on the very first row and spans the whole width",
                 "the panel's bottom border with the key hint is on the very last row",
                 "the island and the ships are the size they are in the smallest window",
-                "the labels stay beside their ships and none runs off the right edge",
+                "the labels stay under their ships, none runs off the right edge, and none moves \
+                    but with its ship",
             ],
             fps: 5,
             scale: 1,

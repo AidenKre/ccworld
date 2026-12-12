@@ -41,7 +41,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 following it.",
             check: &[
                 "the api ship moves between the fishing grounds, the pier and the anchorage as its state changes",
-                "its label sits beside the hull and its wording changes with each state",
+                "its label hangs under the hull and its wording changes with each state",
                 "the top bar counts the sessions and shows one that needs you while api is blocked or done, and zero once it is anchored",
                 "the selection marker stays round api and the spotlight lights it only while it is blocked",
                 "the panel at the bottom names api and its state, and nothing is drawn over the top bar",
@@ -60,7 +60,7 @@ pub(crate) fn entries() -> Vec<Entry> {
                 "the marker is four thin orange corners, each pair level with the mast tops and the waterline and centred on the hull, with the bow tip standing out between them and not pulling them off-centre",
                 "once a second it flares brighter, rests, then steps a pixel nearer the ship; every phase stays a glowing orange and never darkens to brown",
                 "the panel at the bottom changes to the selected session each time",
-                "the labels stay where they are and no label is hidden by the marker",
+                "the labels stay where they are and the marker hides none of their letters",
                 "the three rigs, ship, sloop and brig, are told apart at a glance",
             ],
             fps: 5,

@@ -171,7 +171,7 @@ fn states_and_after(name: &str) -> &'static [&'static str] {
             "world/layout/docks.rs:CALM",
             "world/layout/docks.rs:PIER",
             "world/layout/queue.rs:Layout::place",
-            "ui/labels/spot.rs:free_spot",
+            "ui/labels.rs:place_labels",
         ],
         "harbour-everything" => &[
             "gallery/everything.rs:frames",
