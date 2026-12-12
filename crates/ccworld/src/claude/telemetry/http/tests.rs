@@ -1,9 +1,9 @@
 //! Tests for the HTTP side over an in-memory stream: what is answered, what is written and
 //! how much of the request is read.
 
-use super::{Limits, handle};
+use super::Limits;
 use crate::claude::telemetry::fixtures::{
-    KEPT_LINE, api_request_body, lines_of, open_store, record, text,
+    KEPT_LINE, api_request_body, handle_within, lines_of, open_store, record, text,
 };
 use crate::testutil::TempDir;
 use std::fmt::Write as _;
@@ -93,10 +93,10 @@ impl Done {
     }
 }
 
-fn exchange(mut stream: Fake, limits: &Limits) -> Done {
+fn exchange(stream: Fake, limits: &Limits) -> Done {
     let dir = TempDir::new("telemetry-http");
-    let (mut store, file) = open_store(&dir);
-    handle(&mut stream, limits, &mut store);
+    let (store, file) = open_store(&dir);
+    let (stream, _store) = handle_within(stream, limits, store);
     Done {
         answer: String::from_utf8(stream.output).unwrap(),
         lines: lines_of(&file),
@@ -429,8 +429,9 @@ fn the_same_request_id_twice_writes_one_line() {
     let (mut store, file) = open_store(&dir);
     let text = api_request_body("req-1");
     for _ in 0..2 {
-        let mut stream = Fake::new(post(&text));
-        handle(&mut stream, &Limits::STANDARD, &mut store);
+        let stream = Fake::new(post(&text));
+        let (stream, back) = handle_within(stream, &Limits::STANDARD, store);
+        store = back;
         assert!(
             String::from_utf8(stream.output)
                 .unwrap()
@@ -438,7 +439,7 @@ fn the_same_request_id_twice_writes_one_line() {
         );
     }
     let other = api_request_body("req-2");
-    handle(&mut Fake::new(post(&other)), &Limits::STANDARD, &mut store);
+    handle_within(Fake::new(post(&other)), &Limits::STANDARD, store);
     let lines = lines_of(&file);
     assert_eq!(lines.len(), 2);
     assert!(lines[0].contains(r#""request_id":"req-1""#));
@@ -449,9 +450,9 @@ fn the_same_request_id_twice_writes_one_line() {
 fn a_file_that_cannot_be_written_is_answered_500() {
     let dir = TempDir::new("telemetry-http");
     let (store, file) = open_store(&dir);
-    let mut store = store.unwritable(&file);
-    let mut stream = Fake::new(post(&api_request_body("req-1")));
-    handle(&mut stream, &Limits::STANDARD, &mut store);
+    let store = store.unwritable(&file);
+    let stream = Fake::new(post(&api_request_body("req-1")));
+    let (stream, _store) = handle_within(stream, &Limits::STANDARD, store);
     assert!(
         String::from_utf8(stream.output)
             .unwrap()
@@ -464,8 +465,8 @@ fn a_client_that_has_gone_does_not_stop_the_line_being_kept() {
     let mut stream = Fake::new(post(&api_request_body("req-1")));
     stream.write_fails = true;
     let dir = TempDir::new("telemetry-http");
-    let (mut store, file) = open_store(&dir);
-    handle(&mut stream, &Limits::STANDARD, &mut store);
+    let (store, file) = open_store(&dir);
+    let (stream, _store) = handle_within(stream, &Limits::STANDARD, store);
     assert_eq!(stream.output, b"");
     assert_eq!(lines_of(&file).len(), 1);
 }
