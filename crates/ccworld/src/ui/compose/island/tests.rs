@@ -2,9 +2,9 @@
 //! under the tower at every window size, and inside the grid however long it is.
 
 use super::*;
+use crate::ui::compose::tests::tower_box;
 use crate::ui::text::Tone;
 use crate::world::geo::LandMask;
-use crate::world::pulse::lighthouse_box;
 use crate::world::scene::Scene;
 
 /// The window sizes checked: the smallest, odd ones, the two the owner looks at and larger.
@@ -57,7 +57,7 @@ fn the_label_is_under_the_tower_and_far_from_the_lamp_at_every_size() {
     for (cols, rows) in SIZES {
         let pic = View::sized(cols, rows);
         let lamp = Scene::for_view(pic).lamp();
-        let (x0, _, x1, foot) = lighthouse_box(&pic, lamp);
+        let (x0, _, x1, foot) = tower_box(&pic, lamp);
         let (col, row) = spot(&pic, LEN, (2, 4), cols);
         let top = 4 * i32::from(row);
         assert!(top > foot, "{cols}x{rows}: row {row}, foot {foot}");

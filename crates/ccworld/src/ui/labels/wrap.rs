@@ -2,13 +2,7 @@
 //!
 //! Must not know: where a label hangs, ships, the grid.
 
-use crate::text::width;
-use crate::ui::text::{SEP, Seg, Tone, fit};
-
-/// Cells a run of segments occupies.
-fn cells(segs: &[Seg]) -> usize {
-    segs.iter().map(|(t, _)| width(t)).sum()
-}
+use crate::ui::text::{SEP, Seg, Tone, cells, fit};
 
 /// What goes on a second line: `parts` without the separator or the spaces they start with.
 fn second_line(mut parts: Vec<Seg>) -> Vec<Seg> {

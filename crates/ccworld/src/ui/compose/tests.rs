@@ -8,6 +8,7 @@ use crate::ui::labels::place_labels;
 use crate::ui::text::{Seg, keeper_label, keeper_room, ship_label};
 use crate::world::effects::OLD_MS;
 use crate::world::fleet_draw::{DrawnShip, ShipDraw};
+use crate::world::geo::LIGHT;
 use ccworld_term::Cell;
 use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after};
 
@@ -144,6 +145,15 @@ fn reference(harbour: &mut Harbour, v: &FleetView, k: i32) -> (Vec<Placed>, Vec<
         })
         .1;
     (placed, drawn)
+}
+
+/// The box the keeper's label stands under, as (left, top, right, base) in picture pixels: the
+/// tower and the lantern's roof of the lighthouse whose lamp is at `lamp`.
+pub(super) fn tower_box(view: &View, lamp: (i32, i32)) -> (i32, i32, i32, i32) {
+    let half = view.len(fx(8), 3);
+    let top = lamp.1 - view.len(fx(16), 6);
+    let base = view.to_screen(LIGHT.0, LIGHT.1).1;
+    (lamp.0 - half, top, lamp.0 + half, base)
 }
 
 /// The pixel rows the marker keeps between at k: under the top bar, above the panel.

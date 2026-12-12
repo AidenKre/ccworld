@@ -7,7 +7,6 @@ use crate::bench::full::full_fleet;
 use crate::ui::compose::island;
 use crate::ui::labels::place_labels;
 use crate::world::layout::{FISHING_PITCH, PITCH};
-use crate::world::pulse::lighthouse_box;
 use crate::world::ship::Rig;
 
 /// The animation clock at which every ship of a twelve-ship fleet lies in its slot: four calls
@@ -128,7 +127,7 @@ fn laid_out(v: &FleetView, k: i32) -> Laid {
             &clear,
         ));
     }
-    let tower = lighthouse_box(scene.view(), scene.lamp());
+    let tower = tower_box(scene.view(), scene.lamp());
     Laid {
         anchors,
         spans,

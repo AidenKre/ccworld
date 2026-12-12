@@ -180,6 +180,12 @@ const RATE_CELLS: usize = 4;
 /// Cells each other figure of the keeper's label, an age or a clock time, is placed as.
 const FIGURE_CELLS: usize = 3;
 
+/// Cells a run of segments occupies.
+#[must_use]
+pub fn cells(segs: &[Seg]) -> usize {
+    segs.iter().map(|(t, _)| width(t)).sum()
+}
+
 /// The width a [`keeper_label`] is placed by, which no changing figure alters: a rate's figure
 /// counts as `RATE_CELLS`, each other run of digits as `FIGURE_CELLS`, and the count of agents,
 /// which comes and goes, not at all.

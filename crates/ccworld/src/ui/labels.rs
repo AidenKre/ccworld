@@ -89,7 +89,7 @@ impl TextGrid {
 
     /// Keeps an empty cell free of text from now on: it counts as taken, is drawn as nothing,
     /// and is never written over. A cell that already holds text is left as it is. Used for the
-    /// cells the selection marker lies on, which no label may cover.
+    /// cells the selection marker lies on, after the labels, so the marker never cuts one.
     pub fn reserve(&mut self, col: u16, row: u16) {
         if let Some(i) = self.index(col, row).filter(|&i| self.cells[i].is_none()) {
             self.cells[i] = Some((RESERVED, Tone::Dim));
@@ -162,14 +162,6 @@ impl TextGrid {
             }
         }
         at
-    }
-
-    /// True when `len` cells from (`col`, `row`) are all empty; cells past the right edge are
-    /// ignored and a row outside the grid is never free.
-    #[must_use]
-    pub fn is_free(&self, col: u16, row: u16, len: u16) -> bool {
-        row < self.rows
-            && (col..col.saturating_add(len)).all(|c| c >= self.cols || self.get(c, row).is_none())
     }
 
     /// Every occupied cell as (col, row, char, tone), row by row. The cell a wide char covers

@@ -98,19 +98,6 @@ fn overwriting_half_of_a_wide_pair_blanks_the_other_half() {
 }
 
 #[test]
-fn is_free_checks_every_cell_of_the_span() {
-    let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
-    g.put(10, 5, &seg("ab"));
-    assert!(g.is_free(8, 5, 2));
-    assert!(!g.is_free(8, 5, 3));
-    assert!(!g.is_free(11, 5, 4));
-    assert!(g.is_free(12, 5, 4));
-    assert!(g.is_free(10, 6, 2));
-    assert!(g.is_free(134, 5, 10), "past the edge is ignored");
-    assert!(!g.is_free(0, 40, 1), "outside the grid");
-}
-
-#[test]
 fn cells_lists_occupied_cells_row_major() {
     let mut g = TextGrid::new(10, 5);
     g.put(5, 3, &seg("b"));
@@ -468,7 +455,6 @@ fn a_reserved_cell_draws_nothing_and_is_never_written_over() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     g.reserve(19, 10);
     assert_eq!(g.get(19, 10), Some((RESERVED, Tone::Dim)));
-    assert!(!g.is_free(19, 10, 1));
     // A label running through it keeps its letters either side and leaves the cell as it was.
     g.put(18, 10, &seg("abc"));
     assert_eq!(text_at(&g, 18, 10, 3), "a\u{1}c");

@@ -7,7 +7,7 @@
 
 use super::labels::TextGrid;
 use super::rename::RenameState;
-use super::text::{OffsetAt, SEP, Seg, Tone, detail_lines, fit, top_bar, truncate};
+use super::text::{OffsetAt, SEP, Seg, Tone, cells, detail_lines, fit, top_bar, truncate};
 use crate::model::types::{FleetView, Session};
 use crate::text::{clean, width};
 
@@ -48,11 +48,6 @@ const LIGHT_NAME: &str = "lighthouse";
 const LIGHT_TEXT: &str = "the keeper: a Claude Code session of its own";
 /// Shown at the right of that row.
 const LIGHT_HINT: &str = "Enter: open the keeper";
-
-/// Cells a run of segments occupies.
-fn cells(segs: &[Seg]) -> usize {
-    segs.iter().map(|(t, _)| width(t)).sum()
-}
 
 /// `n` copies of `s` in the dim tone.
 fn dim(s: &str, n: usize) -> Seg {
