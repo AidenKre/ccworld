@@ -4,6 +4,7 @@ use super::{FILE, Store};
 use crate::claude::telemetry::otlp::Record;
 use crate::testutil::TempDir;
 use std::fs;
+use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
@@ -150,4 +151,30 @@ fn a_failed_write_remembers_nothing() {
     assert!(store.append(vec![rec(Some("a"), "{\"n\":1}")]).is_err());
     assert!(store.seen.is_empty());
     assert!(store.order.is_empty());
+}
+
+#[test]
+fn a_write_that_fails_half_way_leaves_no_half_line_for_the_next_batch() {
+    let dir = TempDir::new("telemetry-store");
+    let (mut store, file) = open(&dir);
+    store.append(vec![rec(None, "{\"first\":1}")]).unwrap();
+    let failed = store.put(b"{\"half\":", |file, bytes| {
+        file.write_all(&bytes[..4])?;
+        Err(io::Error::other("disk full"))
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "disk full");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"first\":1}\n");
+    store.append(vec![rec(None, "{\"next\":2}")]).unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "{\"first\":1}\n{\"next\":2}\n"
+    );
+}
+
+#[test]
+fn a_write_that_succeeds_is_kept_whole() {
+    let dir = TempDir::new("telemetry-store");
+    let (mut store, file) = open(&dir);
+    store.put(b"abc\n", Write::write_all).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "abc\n");
 }

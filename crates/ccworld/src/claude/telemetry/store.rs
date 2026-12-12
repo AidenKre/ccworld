@@ -80,11 +80,27 @@ impl Store {
         if lines == 0 {
             return Ok(0);
         }
-        self.file.write_all(batch.as_bytes())?;
+        self.put(batch.as_bytes(), Write::write_all)?;
         for id in ids {
             self.remember(id);
         }
         Ok(lines)
+    }
+
+    /// Writes `bytes` with `write`. A write that fails is cut back to where the file ended
+    /// before it, so a failure leaves no half line for the next batch to follow.
+    fn put(
+        &mut self,
+        bytes: &[u8],
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let before = self.file.metadata()?.len();
+        let written = write(&mut self.file, bytes);
+        if written.is_err() {
+            // The write's own error is the one worth reporting.
+            self.file.set_len(before).ok();
+        }
+        written
     }
 
     /// Notes `id` as written, forgetting the oldest id past the capacity.
