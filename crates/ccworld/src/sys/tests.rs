@@ -4,6 +4,7 @@ mod started;
 
 use super::*;
 use crate::testutil::TempDir;
+use std::io::Read;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
@@ -17,6 +18,14 @@ fn read_capped_takes_max_bytes_and_refuses_one_more() {
     assert_eq!(read_capped(&file, 5).unwrap().as_deref(), Some("abcd"));
     assert_eq!(read_capped(&file, 4).unwrap().as_deref(), Some("abcd"));
     assert_eq!(read_capped(&file, 3).unwrap(), None);
+}
+
+#[test]
+fn a_file_is_read_into_a_buffer_of_its_own_size() {
+    let dir = TempDir::new("sized");
+    let file = dir.write("f", &"x".repeat(100_000));
+    let bytes = read_capped_bytes(&file, 1 << 20).unwrap().unwrap();
+    assert_eq!((bytes.len(), bytes.capacity()), (100_000, 100_000));
 }
 
 #[test]

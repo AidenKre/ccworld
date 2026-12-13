@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -16,6 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
+
+mod read;
+use read::read_up_to;
 
 /// How often a running child is checked for having exited.
 const POLL: Duration = Duration::from_millis(5);
@@ -68,7 +71,10 @@ fn read_regular_after_stat(
     // The check above can be stale by now, so the open must not block and the type is checked
     // again on the handle.
     match open_regular(path)? {
-        Some(mut file) => read_up_to(&mut file, max),
+        Some(mut file) => {
+            let size = file.metadata()?.len();
+            read_up_to(&mut file, size, max)
+        }
         None => Ok(None),
     }
 }
@@ -101,15 +107,6 @@ pub fn open_regular(path: &Path) -> io::Result<Option<File>> {
     };
     // O_NONBLOCK does not change reads of a regular file, so the handle is safe to hand out.
     Ok(file.metadata()?.is_file().then_some(file))
-}
-
-/// Reads `reader` to its end if that is at most `max` bytes; `None` if there is more.
-fn read_up_to(reader: &mut impl Read, max: u64) -> io::Result<Option<Vec<u8>>> {
-    // One byte past the cap tells exactly `max` bytes from more, including a file that grew
-    // after it was checked.
-    let mut bytes = Vec::new();
-    reader.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= max).then_some(bytes))
 }
 
 /// What a finished process left behind.
@@ -185,7 +182,7 @@ pub fn start(
     let (tx, output) = mpsc::channel();
     if let Some(mut out) = child.stdout.take() {
         thread::spawn(move || {
-            let read = match read_up_to(&mut out, MAX_STDOUT) {
+            let read = match read_up_to(&mut out, 0, MAX_STDOUT) {
                 Ok(Some(bytes)) => Ok(bytes),
                 // Draining lets the child finish instead of blocking on a full pipe.
                 Ok(None) => {
