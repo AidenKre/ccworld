@@ -7,7 +7,7 @@ use ccworld_term::Rgb;
 
 use super::track::{Marks, Seen};
 use super::{DEPTHS, Snowfall};
-use crate::world::canvas::Canvas;
+use crate::world::canvas::Surface;
 
 impl Snowfall {
     /// Paints the snow at `t_ms` onto a `canvas` that holds the snow the last
@@ -18,7 +18,7 @@ impl Snowfall {
     /// painting nothing, when no logged paint came before.
     pub fn repaint_logged(
         &mut self,
-        canvas: &mut Canvas,
+        canvas: &mut impl Surface,
         t_ms: u64,
         undo: &mut Vec<(i32, i32, Rgb)>,
         moved: &mut dyn FnMut(i32, i32),
@@ -26,7 +26,7 @@ impl Snowfall {
         if !self.known {
             return false;
         }
-        let mut marks = Marks::new(canvas.width(), canvas.height());
+        let mut marks = Marks::new(self.size.0, self.size.1);
         self.walk(t_ms, |flake, drawn| {
             let now = Seen::of(drawn);
             if now != flake.seen {

@@ -13,7 +13,7 @@ mod tests;
 use ccworld_term::Rgb;
 
 use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
-use super::canvas::Canvas;
+use super::canvas::{Canvas, Over, Surface, Under};
 use super::dory::Water;
 use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
@@ -203,7 +203,7 @@ impl Scene {
     /// drift or has not been painted whole before.
     pub fn drift_onto(
         &mut self,
-        canvas: &mut Canvas,
+        canvas: &mut impl Surface,
         t_ms: u64,
         undo: &mut Vec<(i32, i32, Rgb)>,
         moved: &mut dyn FnMut(i32, i32),
@@ -215,6 +215,27 @@ impl Scene {
         self.drifting
             .get_or_insert_with(|| Snowfall::new(&self.view, level))
             .repaint_logged(canvas, t_ms, undo, moved)
+    }
+
+    /// [`Scene::drift_onto`] for the picture the last paint handed out, as it was before the
+    /// cells of `under` were drawn over: it paints the snow in the frame's own pixels and,
+    /// where a cell is kept, in the kept ones, so that the frame is left with the new snow
+    /// everywhere but in the kept cells, which the caller draws again from `under`.
+    pub fn drift_frame(
+        &mut self,
+        under: &mut Under,
+        t_ms: u64,
+        undo: &mut Vec<(i32, i32, Rgb)>,
+        moved: &mut dyn FnMut(i32, i32),
+    ) -> bool {
+        let level = self.snow;
+        if level == Snow::Off {
+            return false;
+        }
+        let mut over = Over::new(&mut self.frame, under);
+        self.drifting
+            .get_or_insert_with(|| Snowfall::new(&self.view, level))
+            .repaint_logged(&mut over, t_ms, undo, moved)
     }
 
     /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea

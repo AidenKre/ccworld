@@ -211,6 +211,55 @@ fn a_snow_frame_is_the_whole_compose_in_a_larger_window() {
 }
 
 #[test]
+fn a_snow_frame_is_the_whole_compose_in_windows_of_other_shapes() {
+    for (size, level) in [
+        ((137, 41), Snow::Normal),
+        ((150, 45), Snow::Heavy),
+        ((300, 40), Snow::ExtraHeavy),
+        ((136, 90), Snow::Normal),
+    ] {
+        let run = Run {
+            size,
+            ticks: 8,
+            views: &|_| two(),
+            selected: Some("s1"),
+            ring: None,
+            prepare: &|i, c| c.say_keeper((i % 4 > 1).then(|| "a word".to_owned())),
+        };
+        assert!(compare(level, &run) > 0, "{size:?} {level:?}");
+    }
+}
+
+#[test]
+fn a_snow_frame_is_the_whole_compose_after_a_resize_and_after_the_snow_stops_and_starts() {
+    let (mut fast, mut whole) = (Composer::new(), Composer::new());
+    let v = two();
+    for i in 0..36u64 {
+        let level = match i {
+            0..=9 => Snow::Normal,
+            10..=17 => Snow::Off,
+            _ => Snow::Heavy,
+        };
+        let (cols, rows) = if i < 24 { (136, 40) } else { (150, 44) };
+        fast.set_snow(level);
+        whole.set_snow(level);
+        let tick = ComposeInput {
+            t_ms: T0 + 200 * i,
+            now_ms: NOW_MS + 200 * i,
+            ..input(&v, None)
+        };
+        let mut a = fast.compose(&tick, cols, rows);
+        assert_eq!(a, whole.compose(&tick, cols, rows), "tick {i}");
+        let shown = fast.snow_frame(T0 + 200 * i + 100, &mut a);
+        let b = whole.compose_snowed(&tick, T0 + 200 * i + 100, cols, rows);
+        assert_eq!(shown.is_some(), level != Snow::Off, "tick {i}");
+        if shown.is_some() {
+            assert!(a == b, "tick {i}: the snow frame is not the compose");
+        }
+    }
+}
+
+#[test]
 fn there_is_no_snow_frame_for_a_snow_that_moves_with_the_ticks_or_before_a_compose() {
     let v = two();
     let tick = input(&v, None);
