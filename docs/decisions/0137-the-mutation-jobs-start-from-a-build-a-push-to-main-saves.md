@@ -42,10 +42,14 @@ report is judged, raises the parts from 16 to 256 codegen units, and can save at
 - A pull request that edits the workflow can plant a `target-` entry in its own scope (0134), now
   also under the mutation jobs. Before merging one, check that
   `gh cache list --ref refs/pull/N/merge --key target-` is empty.
-- Each push to main adds two entries, 21 to 63 merges a day, to 10 GB of cache; 0.37 GB was in
-  use before either. A local macOS target was 1.1 GB uncompressed; the Linux one is unmeasured.
-  The cache will probably fill within a day. Eviction is of the least recently read, and each run
-  reads the newest. The sizes and restore times that the seed run of a measurement logs decide
-  whether this is kept: a restore that costs what it saves is a reason to take it out.
+- Each push to main adds two entries, at 21 to 63 merges a day, to 10 GB of cache; 0.39 GB was
+  in use before either. One macOS entry, seeded for a measurement, is 0.38 GB; the Linux one is
+  unmeasured. The cache will fill within a day. Eviction is of the least recently read, and each
+  run reads the newest. The sizes and restore times that a seed run logs decide whether this is
+  kept: a restore that costs what it saves is a reason to take it out.
+- `crates/ccworld/build.rs` watches `crates/`, directories included, and a fresh checkout's are
+  newer than any saved build, so by cargo's rule ccworld is recompiled however its files are
+  dated; rustc's incremental cache is what is reused there. The dating of files decides for the
+  other crates, so a canary of it has to break one of those.
 - cargo-mutants already built each mutant incrementally on the one before. What is new is reuse
   across commits.
