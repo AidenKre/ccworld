@@ -75,6 +75,9 @@ pub struct Frame {
     cols: u16,
     rows: u16,
     cells: Vec<Cell>,
+    /// How many of `cells` are `Scaled`, kept so the diff can tell a frame with no enlarged
+    /// character from one that has some without reading every cell.
+    enlarged: usize,
 }
 
 impl Clone for Frame {
@@ -83,6 +86,7 @@ impl Clone for Frame {
             cols: self.cols,
             rows: self.rows,
             cells: self.cells.clone(),
+            enlarged: self.enlarged,
         }
     }
 
@@ -92,6 +96,7 @@ impl Clone for Frame {
         self.cols = source.cols;
         self.rows = source.rows;
         self.cells.clone_from(&source.cells);
+        self.enlarged = source.enlarged;
     }
 }
 
@@ -102,7 +107,17 @@ impl Frame {
             cols,
             rows,
             cells: vec![fill; usize::from(cols) * usize::from(rows)],
+            enlarged: if is_scaled(&fill) {
+                usize::from(cols) * usize::from(rows)
+            } else {
+                0
+            },
         }
+    }
+
+    /// Whether any cell is `Scaled`.
+    pub fn has_enlarged(&self) -> bool {
+        self.enlarged > 0
     }
 
     /// The width in cells.
@@ -125,13 +140,16 @@ impl Frame {
     /// Puts `cell` at (`col`, `row`). Returns false, changing nothing, outside the frame. Not
     /// for cells inside an enlarged character's block; see `Frame`.
     pub fn set(&mut self, col: u16, row: u16, cell: Cell) -> bool {
-        match self.index(col, row).and_then(|i| self.cells.get_mut(i)) {
-            Some(slot) => {
-                *slot = cell;
-                true
-            }
-            None => false,
-        }
+        let Some(i) = self.index(col, row) else {
+            return false;
+        };
+        let Some(slot) = self.cells.get_mut(i) else {
+            return false;
+        };
+        let was = usize::from(is_scaled(slot));
+        self.enlarged = self.enlarged - was + usize::from(is_scaled(&cell));
+        *slot = cell;
+        true
     }
 
     /// Puts `ch` enlarged to `scale` x `scale` cells with its top-left cell at (`col`, `row`):
@@ -163,6 +181,10 @@ impl Frame {
         (col < self.cols && row < self.rows)
             .then(|| usize::from(row) * usize::from(self.cols) + usize::from(col))
     }
+}
+
+fn is_scaled(cell: &Cell) -> bool {
+    matches!(cell, Cell::Scaled { .. })
 }
 
 #[cfg(test)]
@@ -293,5 +315,30 @@ mod tests {
         assert!(f.put_scaled(3, 2, 'a', 1, S));
         assert_eq!(f.get(3, 2), Some(scaled('a', 1, S)));
         assert_eq!(f.cells().iter().filter(|c| **c == glyph('.')).count(), 11);
+    }
+
+    #[test]
+    fn has_enlarged_follows_every_way_a_scaled_cell_comes_and_goes() {
+        let mut f = Frame::new(4, 3, glyph('.'));
+        assert!(!f.has_enlarged());
+        assert!(f.put_scaled(0, 0, 'a', 2, S));
+        assert!(f.has_enlarged());
+        assert!(f.clone().has_enlarged());
+        let mut other = Frame::new(4, 3, glyph('.'));
+        other.clone_from(&f);
+        assert!(other.has_enlarged());
+        f.set(0, 0, glyph('b'));
+        assert!(!f.has_enlarged());
+        assert!(!f.set(9, 9, scaled('c', 1, S)));
+        assert!(!f.has_enlarged());
+        f.set(1, 1, scaled('c', 1, S));
+        f.set(2, 1, scaled('d', 1, S));
+        f.set(1, 1, scaled('e', 1, S));
+        f.set(2, 1, glyph('x'));
+        assert!(f.has_enlarged());
+        f.set(1, 1, Cell::Covered);
+        assert!(!f.has_enlarged());
+        assert!(Frame::new(2, 2, scaled('f', 1, S)).has_enlarged());
+        assert!(!Frame::new(0, 0, scaled('f', 1, S)).has_enlarged());
     }
 }

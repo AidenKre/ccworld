@@ -4,10 +4,11 @@
 
 use std::fmt::Write;
 
+use super::legacy::to_write;
 use super::screen::{Screen, cells, play};
 use super::{A, B, BIG, PLAIN, g, run, sgr_of};
 use crate::Caps;
-use crate::diff::{safe_char, to_write};
+use crate::diff::safe_char;
 use crate::frame::{Cell, Frame, Style};
 
 /// Styles that differ from `A` in one attribute each, so a style change can be any subset.
