@@ -57,11 +57,14 @@ export const reportCatchers = (mutants) => {
 // The names a nextest filterset holds without quoting.
 const BINARY_ID = /^[\w./:-]+$/;
 const TEST_NAME = /^[\w:]+$/;
-// The tests that caught, or timed out on, a mutant of this run, by package, or `unknown`: why they
-// cannot all be named.
+// The tests that caught a mutant of this run, by package, or `unknown`: why they cannot all be
+// named. A mutant whose whole run timed out has none: its log names whichever tests were running
+// when the run was killed.
 export const caughtBy = ({ outcomes, caught, timeout }) => {
   const counted = Array.isArray(outcomes) ? outcomes.filter((m) => ['CaughtMutant', 'Timeout'].includes(m?.summary)) : [];
   if (counted.length !== caught + timeout) return { unknown: `the report describes ${counted.length} of the ${caught + timeout} mutants counted as caught` };
+  const stopped = counted.find((m) => m.summary === 'Timeout');
+  if (stopped) return { unknown: `the whole run of ${stopped.scenario?.Mutant?.name ?? 'a mutant'} timed out` };
   const tests = new Map();
   for (const m of counted) {
     const { test } = catchingTest(m.log_path);

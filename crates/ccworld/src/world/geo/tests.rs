@@ -155,6 +155,50 @@ fn land_finds_each_landmass_and_the_sea() {
 }
 
 #[test]
+fn a_point_more_than_a_quarter_of_a_radius_past_an_ellipses_box_is_not_near_it() {
+    let e = Ellipse {
+        cx: fx(10),
+        cy: fx(20),
+        rx: fx(40),
+        ry: fx(8),
+    };
+    // The reach is 50 units across and 10 down from the centre.
+    for (dx, dy, want) in [
+        (50, 10, true),
+        (-50, -10, true),
+        (51, 0, false),
+        (-51, 0, false),
+        (0, 11, false),
+        (0, -11, false),
+    ] {
+        assert_eq!(near(e.cx + fx(dx), e.cy + fx(dy), &e), want, "{dx}, {dy}");
+    }
+}
+
+#[test]
+fn land_is_what_the_ellipses_say_near_the_coasts_and_far_out_at_sea() {
+    let rule = |x, y| {
+        let w = wobble(x, y);
+        if inside(x, y, &BAY, 0, 0) {
+            None
+        } else if inside(x, y, &BODY, w, 0) || inside(x, y, &EAST_POINT, w, 0) {
+            Some(0)
+        } else {
+            (1u8..)
+                .zip(&ISLETS)
+                .find(|(_, e)| inside(x, y, e, w, 0))
+                .map(|(i, _)| i)
+        }
+    };
+    for y in -60..260 {
+        for x in -300..560 {
+            let (x, y) = (fx(x), fx(y));
+            assert_eq!(land(x, y), rule(x, y), "at {x}, {y}");
+        }
+    }
+}
+
+#[test]
 fn crag_is_a_small_part_of_the_island() {
     assert!(crag(CRAG.cx, CRAG.cy));
     assert!(crag(CRAG.cx + CRAG.rx - fx(8), CRAG.cy));
