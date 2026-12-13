@@ -18,7 +18,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod read;
-use read::read_up_to;
+pub use read::open_for_read;
+use read::{open_after_stat, read_up_to};
 
 /// How often a running child is checked for having exited.
 const POLL: Duration = Duration::from_millis(5);
@@ -64,13 +65,7 @@ fn read_regular_after_stat(
     max: u64,
     between: impl FnOnce(),
 ) -> io::Result<Option<Vec<u8>>> {
-    if !fs::metadata(path)?.is_file() {
-        return Ok(None);
-    }
-    between();
-    // The check above can be stale by now, so the open must not block and the type is checked
-    // again on the handle.
-    match open_regular(path)? {
+    match open_after_stat(path, between)? {
         Some(mut file) => {
             let size = file.metadata()?.len();
             read_up_to(&mut file, size, max)
