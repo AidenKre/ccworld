@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::testutil::TempDir;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::os::unix::fs::symlink;
 
 fn locked(tmp: &TempDir) -> (PathBuf, Lock) {
@@ -19,13 +19,8 @@ fn padded(path: &Path, len: u64) {
         format!(r#"{{"version":{VERSION},"backfill_done":true,"sessions":{{}},"files":{{}}}}"#);
     let mut file = fs::File::create(path).unwrap();
     file.write_all(text.as_bytes()).unwrap();
-    let mut left = len - text.len() as u64;
-    let block = vec![b' '; 1 << 20];
-    while left > 0 {
-        let n = left.min(block.len() as u64) as usize;
-        file.write_all(&block[..n]).unwrap();
-        left -= n as u64;
-    }
+    let rest = len - text.len() as u64;
+    io::copy(&mut io::repeat(b' ').take(rest), &mut file).unwrap();
 }
 
 #[test]
@@ -44,7 +39,7 @@ fn a_file_that_is_not_utf8_is_set_aside_and_a_saved_one_is_not_read() {
     let cut = good.len() - 5;
     let cases: [Vec<u8>; 3] = [
         [&good[..cut], b"\xff", &good[cut..]].concat(),
-        [&good[..], b" \xc3"].concat(),
+        [good, b" \xc3"].concat(),
         good.iter().copied().filter(|&b| b != 0xA9).collect(),
     ];
     let tmp = TempDir::new("tokens-bytes");

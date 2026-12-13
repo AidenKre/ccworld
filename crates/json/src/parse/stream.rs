@@ -101,8 +101,11 @@ impl Next<'_, '_> {
             return Next { stream, depth }.value().map(Some);
         }
         let (inner, empty) = stream.step(|p| p.open_object(depth))?;
-        while !empty {
-            let key = stream.step(|p| p.key())?;
+        if empty {
+            return Ok(None);
+        }
+        loop {
+            let key = stream.step(key)?;
             let at = stream.position();
             each(
                 key,
@@ -114,12 +117,29 @@ impl Next<'_, '_> {
             if stream.position() == at {
                 stream.step(|p| p.value(inner))?;
             }
-            if !stream.step(|p| p.more())? {
-                break;
+            if !stream.step(more)? {
+                return Ok(None);
             }
         }
-        Ok(None)
     }
+}
+
+// Free functions, since the lifetimes of a method of `Parser` are fixed where `step` needs
+// them left open.
+fn start(p: &mut Parser<'_>) -> Result<(), ParseError> {
+    p.start()
+}
+
+fn end(p: &mut Parser<'_>) -> Result<(), ParseError> {
+    p.end()
+}
+
+fn key(p: &mut Parser<'_>) -> Result<String, ParseError> {
+    p.key()
+}
+
+fn more(p: &mut Parser<'_>) -> Result<bool, ParseError> {
+    p.more()
 }
 
 /// The window: the text read from `base` on, and where the parser is in it.
@@ -141,7 +161,7 @@ impl Stream<'_> {
         &mut self,
         read: impl FnOnce(Next<'_, '_>) -> Result<T, StreamError>,
     ) -> Result<T, StreamError> {
-        self.step(|p| p.start())?;
+        self.step(start)?;
         let at = self.position();
         let taken = read(Next {
             stream: self,
@@ -150,7 +170,7 @@ impl Stream<'_> {
         if self.position() == at {
             self.step(|p| p.value(0))?;
         }
-        self.step(|p| p.end())?;
+        self.step(end)?;
         Ok(taken)
     }
 

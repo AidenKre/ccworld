@@ -75,7 +75,7 @@ fn read<C: Default + Extend<(PathBuf, Cursor)>>(
         Err(StreamError::Text(_)) => return Ok(None),
     };
     Ok(shaped(
-        not_object,
+        not_object.is_some(),
         version,
         backfill_done,
         sessions,
@@ -84,13 +84,13 @@ fn read<C: Default + Extend<(PathBuf, Cursor)>>(
 }
 
 fn shaped<C>(
-    not_object: Option<Value>,
+    not_object: bool,
     version: Option<Value>,
     backfill_done: Option<Value>,
     sessions: Option<BTreeMap<String, SessionHistory>>,
     cursors: Option<C>,
 ) -> Option<(History, C)> {
-    if not_object.is_some() || version?.as_u64()? != VERSION {
+    if not_object || version?.as_u64()? != VERSION {
         return None;
     }
     let history = History {
