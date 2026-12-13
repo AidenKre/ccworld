@@ -9,11 +9,12 @@ hands out differ widely in speed (0103). CI run 49038026493 (first attempt) ran 
 architectures on one commit. arm64 was 1.08 to 1.92 times as fast in the coverage parts and 1.15
 to 2.22 times in the mutation shards. The results were the same: 36,829 lines measured on each with
 none differing, and on each the same 100 mutants with 84 caught, 0 missed, 0 timed out and 16
-unviable.
+unviable. Its arm64 runners were `ubuntu-24.04-arm`. The label chosen below is the image of the Ubuntu
+release that `ubuntu-latest` runs.
 
 ## Decision
 The jobs that compile and test on Linux (`mutants`, `mutants-baseline`, `full-checks`) run on
-`ubuntu-24.04-arm` for a pull request and on `ubuntu-latest` (x64) for a push to `main` and the
+`ubuntu-26.04-arm` for a pull request and on `ubuntu-latest` (x64) for a push to `main` and the
 weekly run. A pull request waits less, and x86_64 is still compiled and tested on every merge.
 The jobs that build nothing stay on x64: listing mutants and adding up results do not depend on
 the processor, and nothing in `crates/` is compiled for one architecture only. `test-macos` is as

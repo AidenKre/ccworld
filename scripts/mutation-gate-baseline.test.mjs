@@ -170,7 +170,7 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
   const job = (name) => parts[parts.indexOf(name) + 1];
   // Pull requests run on arm64 and the other events on x64, so that both builds are tested. Cargo
   // reads the runner variable of its own target triple only, so each job sets the cap for both.
-  const runsOn = "    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}\n";
+  const runsOn = "    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}\n";
   const lld = "        if: ${{ runner.arch == 'ARM64' }}\n        run: scripts/ci-lld.sh\n";
   const caps = ['X86_64', 'AARCH64'].map((arch) => `          CARGO_TARGET_${arch}_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --\n`);
   for (const name of ['mutants', 'mutants-baseline', 'full-checks']) {
@@ -199,7 +199,7 @@ test('a push or weekly run seeds the cargo-mutants cache that arm64 pull request
   const job = (name) => parts[parts.indexOf(name) + 1] ?? '';
   const seed = job('cargo-mutants-cache');
   assert.match(seed, /^ {4}if: \$\{\{ github\.event_name != 'pull_request' \}\}$/m);
-  assert.match(seed, /^ {4}runs-on: ubuntu-24\.04-arm$/m);
+  assert.match(seed, /^ {4}runs-on: ubuntu-26\.04-arm$/m);
   // The path and the key decide whether a cache is found, and the command what it holds.
   const cached = (name) => [/^ {10}path: .+\n {10}key: cargo-mutants-.+$/m, /run: cargo install cargo-mutants .+$/m].map((re) => job(name).match(re)?.[0]);
   assert.ok(cached('cargo-mutants-cache').every(Boolean), 'the seeding job caches no cargo-mutants');
