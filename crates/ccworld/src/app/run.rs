@@ -6,6 +6,7 @@
 //!
 //! Must not know: file formats, escape bytes.
 
+#[cfg(any(test, feature = "dev"))]
 mod profile;
 mod redraw;
 mod snowing;
@@ -21,6 +22,7 @@ use std::time::Duration;
 use ccworld_term::{Input, Notification, Terminal};
 
 use crate::app::marks::{Job, mark};
+use crate::app::recorder::Tick;
 use crate::app::sources::Sources;
 use crate::app::state::App;
 use crate::debug::{self, Level};
@@ -212,17 +214,17 @@ impl App {
     /// Tells the profiler about a frame; while the picture is out of sight there was none, and
     /// it is told that instead.
     fn count_frame(&self, view: &FleetView, term: &dyn Terminal, timer: &trace::FrameTimer) {
-        let Some(counters) = &self.profile else {
+        let Some(recorder) = &self.profile else {
             return;
         };
-        let context = profile::context(view, term.size());
-        counters.set_token_table(self.usage_open());
-        counters.set_token_worker_busy(self.token_worker_busy());
-        if self.sight.paused() {
-            counters.record_hidden(context);
-        } else {
-            counters.record(timer.phases(), term.last_present(), context);
-        }
+        let drawn = !self.sight.paused();
+        recorder.tick(&Tick {
+            view,
+            size: term.size(),
+            token_table: self.usage_open(),
+            token_worker_busy: self.token_worker_busy(),
+            drawn: drawn.then(|| (timer.phases(), term.last_present())),
+        });
     }
 
     /// The animation's time at `now_ms`.

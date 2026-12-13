@@ -17,20 +17,19 @@ use crate::model::notify::Notifier;
 use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
-use crate::profile::Guard;
 use crate::tokens::worker::Worker;
 
 /// What a run is made of: the app, and the keeper directory whose approval the run looks for
 /// when it marks itself as running.
 pub(super) struct Built {
-    /// The app, with its keeper launcher, token worker and, when profiling, its counters.
+    /// The app, with its keeper launcher and token worker.
     pub app: App,
     /// The keeper's own directory, when it exists and the profile names no command.
     pub saved_in: Option<PathBuf>,
 }
 
 /// Builds the app for a run that began at `started` (milliseconds since the epoch).
-pub(super) fn build(ctx: &Ctx, paths: &Paths, profiler: Option<&Guard>, started: u64) -> Built {
+pub(super) fn build(ctx: &Ctx, paths: &Paths, started: u64) -> Built {
     let date = program(&ctx.env, "date");
     let prefs = PrefsFile::load(paths.prefs_file()).with_builtin(builtin_profile(paths));
     let profile = prefs.prefs().keeper;
@@ -66,10 +65,7 @@ pub(super) fn build(ctx: &Ctx, paths: &Paths, profiler: Option<&Guard>, started:
         uid: ctx.uid,
         home: paths.home.to_string_lossy().into_owned(),
     });
-    let mut app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
-    if let Some(profiler) = profiler {
-        app = app.with_profile(profiler.counters());
-    }
+    let app = app.with_keeper(Box::new(move |profile, now| launcher.start(profile, now)));
     Built {
         app: app.with_tokens(tokens),
         saved_in,

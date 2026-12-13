@@ -37,6 +37,12 @@ cargo install --path crates/ccworld --locked
 
 This puts `ccworld` in `~/.cargo/bin`. Install it somewhere permanent: the hooks that `ccworld setup` adds point at the path of the binary.
 
+A normal install leaves out the tools for working on ccworld itself: [the resource profiler](#the-resource-profiler) (`--profile`, `CCWORLD_PROFILE` and `ccworld profile`) and `ccworld bench`. It refuses those commands and says how to reinstall, and ignores the variable. For them, install the dev build over it:
+
+```
+cargo install --path crates/ccworld --locked --features dev
+```
+
 ## Set up
 
 1. Add two lines to `kitty.conf`, so ccworld can find kitty's remote-control socket and switch windows:
@@ -70,7 +76,7 @@ A `remote_control` command mapped in `kitty.conf` needs no `allow_remote_control
 
 Run `ccworld` in a kitty window that is large enough (see Requirements).
 
-While another tab is in front of ccworld's, it draws nothing; sessions, notifications, token totals and the keeper go on, and the picture is back the moment you are, with every ship in its place. A window you can see is drawn whether or not it has focus, and so is one ccworld cannot tell about ([record 0099](docs/decisions/0099-nothing-is-drawn-while-ccworlds-tab-is-hidden.md)). To measure the saving, run `ccworld --profile` for a few minutes with another tab in front for part of the time: `ccworld profile report --last 1` says how many seconds were hidden and sets the CPU, memory and footprint of the drawn time beside those of the hidden time. Runs written before this was recorded count as drawn throughout.
+While another tab is in front of ccworld's, it draws nothing; sessions, notifications, token totals and the keeper go on, and the picture is back the moment you are, with every ship in its place. A window you can see is drawn whether or not it has focus, and so is one ccworld cannot tell about ([record 0099](docs/decisions/0099-nothing-is-drawn-while-ccworlds-tab-is-hidden.md)). To measure the saving, with a [dev build](#install), run `ccworld --profile` for a few minutes with another tab in front for part of the time: `ccworld profile report --last 1` says how many seconds were hidden and sets the CPU, memory and footprint of the drawn time beside those of the hidden time. Runs written before this was recorded count as drawn throughout.
 
 | Key | Action |
 |---|---|
@@ -89,7 +95,7 @@ The token usage table (`u`) lists every session with tokens in the range, ended 
 
 The screen also shows [the keeper's profile](#the-profile).
 
-Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage`, a rounded whole number, and `resets_at`, in Unix epoch seconds, and `age_ms`, in milliseconds, or `{}` when none is saved; a state directory other users can read is refused with `{}` and one line on standard error), `ccworld tokens --json` prints the token totals (below, under Token totals) per session over a window, and `ccworld bench` measures how long a frame takes to draw, which part of the drawing takes it, and what the frame writes (`--check` adds a matrix of window sizes, fleet sizes and sea states and fails on a broken budget, `--quick` runs a few of that matrix, `--snow` measures every level of the drifting snow, the levels of the `snow` setting, and prints what each adds by itself, `--json` prints every figure for a program to read, `--live SECS` runs the real app for that long and reads its memory footprint and tick times at 272x80, with `--all` also at every other benched window size, each in a process of its own, and `--size COLSxROWS` at one of them alone). [The debug log](#the-debug-log) has its own commands.
+Other commands: `ccworld help` prints the list, `ccworld --version` the version, `ccworld status --json` prints the live sessions and their state for another program to read, `ccworld usage --json` prints the plan usage saved from the status line (the five-hour and seven-day windows, each with `used_percentage`, a rounded whole number, and `resets_at`, in Unix epoch seconds, and `age_ms`, in milliseconds, or `{}` when none is saved; a state directory other users can read is refused with `{}` and one line on standard error), `ccworld tokens --json` prints the token totals (below, under Token totals) per session over a window, and, in a [dev build](#install), `ccworld bench` measures how long a frame takes to draw, which part of the drawing takes it, and what the frame writes (`--check` adds a matrix of window sizes, fleet sizes and sea states and fails on a broken budget, `--quick` runs a few of that matrix, `--snow` measures every level of the drifting snow, the levels of the `snow` setting, and prints what each adds by itself, `--json` prints every figure for a program to read, `--live SECS` runs the real app for that long and reads its memory footprint and tick times at 272x80, with `--all` also at every other benched window size, each in a process of its own, and `--size COLSxROWS` at one of them alone). [The debug log](#the-debug-log) has its own commands.
 
 ## The debug log
 
@@ -126,6 +132,8 @@ The hook runs in Claude Code's process, not ccworld's, and never has a log; prob
 
 ## The resource profiler
 
+The profiler is only in a [dev build](#install) ([record 0139](docs/decisions/0139-the-profiler-and-the-bench-are-only-in-a-dev-build.md)). A normal build refuses `--profile` and `ccworld profile`, ignores `CCWORLD_PROFILE`, and leaves any run files an earlier build stored where they are.
+
 `ccworld --profile` (or `ccworld run --profile`, or `CCWORLD_PROFILE=1`) records what ccworld itself uses while you work, so that `ccworld profile report` can say how much that is. It is off unless you ask, and then no thread, directory or file exists; when off, a frame costs one test. The hook, the status line and the keeper's hooks never start it.
 
 Once a second a thread of its own writes one line to `~/.local/state/ccworld/profile/run-<start time>.jsonl` (under `$CCWORLD_STATE_DIR` or `$XDG_STATE_HOME` if you set them): CPU use and resident memory of the process (from `/proc`, or from `ps` every 10 seconds where there is no `/proc`), its memory footprint (the "Memory" column of Activity Monitor, from `/usr/bin/footprint` every 11 seconds where there is no `/proc`, [record 0117](docs/decisions/0117-the-profiler-reads-footprint-every-11-samples-and-keeps-its-cost-apart.md); the report gives its mean, median and p99 against the memory budgets), the frame loop's timing in four phases (poll, notify, compose, present), bytes and cells written, how many ticks drew nothing because the picture was hidden (`hidden_ticks`), and what the harbour looked like: ships, how many are working or waiting, the window size, whether the keeper and the token table are open. It records numbers and flags only: no session names, paths or text. A summary line is added every minute and at the end, so a run that is killed still leaves one. A file stops growing at 4 MiB by dropping its oldest samples one in two, and the newest 50 runs are kept. With `--debug` as well, the log's own busy time is recorded too. The profiler times its own work and says so in every sample, so a report can show ccworld with and without it.
@@ -153,7 +161,7 @@ Samples count for the time they stand for, so a run thinned to save space weighs
 Measured 2026-12-10 on a Linux cloud machine with 4 cores (Intel Xeon at 2.30 GHz, Linux 6.18, rustc 1.100.1, release build), with nothing else running. Every figure comes from the commands below; the same workload with the profiler off and on, three runs of each, alternating. `ccworld bench --live 60` runs the real app for 60 seconds over 20 synthetic sessions, and with `CCWORLD_PROFILE=1` it starts the profiler over that run and prints the run file's final summary as a `profile:` line. `--frames 1` keeps the bench's own frame measurement, which runs first, short. The bench draws to a terminal that is not there, so the profiler's byte counts read 0 and only its CPU, memory and timing figures mean anything.
 
 ```
-cargo build --release
+cargo build --release -p ccworld --features dev
 rustc --version; nproc; grep -m1 'model name' /proc/cpuinfo
 TIMEFORMAT='cpu user+sys: %U+%S s'
 for i in 1 2 3; do

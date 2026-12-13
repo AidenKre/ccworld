@@ -16,8 +16,23 @@ ccworld-term.workspace = true
 ccworld-term = { workspace = true, features = ["testutil"] }
 
 [features]
+# The profiler (`--profile`, `ccworld profile`) and `ccworld bench`, for working on ccworld
+# itself; a normal install has neither (docs/decisions/0139).
+dev = []
 # The development gallery of animations (`make gallery`); never in a release build.
-gallery = []
+gallery = ["dev"]
+
+[[test]]
+name = "hunt_run_bench"
+required-features = ["dev"]
+
+[[test]]
+name = "profile"
+required-features = ["dev"]
+
+[[test]]
+name = "soak"
+required-features = ["dev"]
 
 [[example]]
 name = "gallery"

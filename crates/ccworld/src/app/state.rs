@@ -19,6 +19,7 @@ use std::sync::mpsc::Receiver;
 use ccworld_term::{Input, Key, Terminal};
 
 use crate::app::marks::Marks;
+use crate::app::recorder::Recorder;
 use crate::app::sight::Sight;
 use crate::clock::{DateFn, Offsets};
 use crate::keeper_launch::Answer;
@@ -27,7 +28,6 @@ use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
 use crate::names_file::NamesFile;
 use crate::prefs::{Prefs, PrefsFile};
-use crate::profile::Counters;
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::ui::compose::{Composer, Fit, fit};
 use crate::ui::rename::{RenameOutcome, RenameState};
@@ -132,7 +132,7 @@ pub struct App {
     /// The line the last answer was raised as; a flash that equals it is the keeper's.
     pub(crate) keeper_said: Option<String>,
     /// Where each frame's timing is recorded for the profiler; `None` while it is off.
-    pub(crate) profile: Option<Arc<Counters>>,
+    pub(crate) profile: Option<Arc<dyn Recorder>>,
     /// Where each job's time is recorded; `None` unless somebody measures.
     pub(crate) marks: Option<Marks>,
     /// The worker that reads transcripts into the token history, if one was started.
@@ -211,10 +211,10 @@ impl App {
         }
     }
 
-    /// This app recording each frame's timing in `counters`, for the profiler.
+    /// This app telling `recorder` of each frame, for the profiler.
     #[must_use]
-    pub fn with_profile(mut self, counters: Arc<Counters>) -> App {
-        self.profile = Some(counters);
+    pub fn with_profile<R: Recorder + 'static>(mut self, recorder: Arc<R>) -> App {
+        self.profile = Some(recorder);
         self
     }
 

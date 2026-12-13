@@ -75,6 +75,7 @@ fn unknown_command_exits_2_and_says_why_on_stderr() {
     assert!(String::from_utf8(out.stderr).unwrap().contains("bogus"));
 }
 
+#[cfg(feature = "dev")]
 #[test]
 fn live_bench_runs_end_to_end_and_cleans_up() {
     let dir = TempDir::new("live").unwrap();

@@ -1,16 +1,30 @@
-//! What a tick tells the profiler about the person's workflow: how many ships, which are
-//! working or waiting, how big the window is. Numbers only, never a name or a path.
+//! The profiler's side of a tick: its counters take the frame's figures and what they say of the
+//! person's workflow: how many ships, which are working or waiting, how big the window is.
+//! Numbers only, never a name or a path.
 //!
 //! Must not know: how the profiler stores or writes them.
 
+use crate::app::recorder::{Recorder, Tick};
 use crate::model::types::{Activity, FleetView};
-use crate::profile::Context;
+use crate::profile::{Context, Counters};
 use crate::ui::compose::{Fit, fit};
+
+impl Recorder for Counters {
+    fn tick(&self, tick: &Tick<'_>) {
+        let context = context(tick.view, tick.size);
+        self.set_token_table(tick.token_table);
+        self.set_token_worker_busy(tick.token_worker_busy);
+        match tick.drawn {
+            Some((phases, present)) => self.record(phases, present, context),
+            None => self.record_hidden(context),
+        }
+    }
+}
 
 /// The workflow as `view` and the window show it. A ship is waiting when its activity is
 /// `Blocked`, whatever it waits for, or `Done`, a turn the person has not looked at; `Anchored`
 /// (seen), `Limited` and `Error` are not.
-pub(super) fn context(view: &FleetView, (cols, rows): (u16, u16)) -> Context {
+fn context(view: &FleetView, (cols, rows): (u16, u16)) -> Context {
     let count = |wanted: fn(&Activity) -> bool| {
         view.ships.iter().filter(|s| wanted(&s.activity)).count() as u64
     };

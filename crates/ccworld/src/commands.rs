@@ -7,26 +7,30 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufReader, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
-use std::thread::{self, JoinHandle};
+use std::path::PathBuf;
+// The tests take these through `use super::*`.
+#[cfg(test)]
+use std::{path::Path, thread};
 
 use ccworld_term::{OpenArgs, Terminal, find_program};
 
 use crate::app::run::run;
 use crate::app::slow::Slow;
-use crate::app::sources::{Ask, Probe, Sources};
+use crate::app::sources::Sources;
 use crate::claude::settings::valid_exe;
 use crate::claude::settings_gen::rules::rule_file;
-use crate::claude::settings_gen::run_record::{prepare, quit};
+use crate::claude::settings_gen::run_record::quit;
 use crate::cli::{Command, KeeperHook, USAGE, keeper_hook, parse};
 use crate::clock::system_date;
 use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::paths::Paths;
-use crate::procs::{ask_starts, probe_starts};
+use crate::procs::probe_starts;
 use crate::setup::{SetupArgs, SetupEnv, run_setup};
 use crate::statusline::{Original, run_statusline};
 use crate::sys::ensure_private_dir;
+
+use running::{liveness, liveness_aside, mark_running};
 
 /// Opens the terminal; `main.rs` passes `ccworld_term::open`, tests pass a fake.
 pub type OpenFn<'a> = &'a dyn Fn(&OpenArgs) -> io::Result<Box<dyn Terminal>>;
@@ -106,11 +110,14 @@ pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
         Command::Statusline { original } => statusline(ctx, original.as_deref()),
         Command::Setup { remove, yes } => setup(ctx, SetupArgs { remove, yes }),
         Command::Status => session_status(ctx),
+        #[cfg(any(test, feature = "dev"))]
         Command::ProfileReport { select, json } => profile_report::report(ctx, select, json),
+        #[cfg(any(test, feature = "dev"))]
         Command::ProfileClear { yes } => profile_report::clear(ctx, yes),
         Command::Usage => usage_cmd::plan_usage(ctx),
         Command::Tokens(window) => tokens_cmd::token_totals(ctx, window),
         Command::TelemetryServe(port) => telemetry_cmd::serve(ctx, port),
+        #[cfg(any(test, feature = "dev"))]
         Command::Bench {
             frames,
             schedule,
@@ -205,31 +212,9 @@ fn temp_dir(env: &BTreeMap<String, String>) -> PathBuf {
         .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
 }
 
-/// Records that this ccworld is running, which approvals the keeper saved depend on. On its
-/// own thread, because finding the start time asks `ps` and the first frame must not wait.
-///
-/// A saved approval is removed from the rule file of `directory`, the keeper's if that exists,
-/// and so again when ccworld quits. A directory chosen later is cleared when the keeper is
-/// launched.
-fn mark_running(
-    state_dir: &Path,
-    directory: Option<PathBuf>,
-    proc_exists: bool,
-    ps: Option<PathBuf>,
-    now_ms: u64,
-) -> JoinHandle<()> {
-    let state_dir = state_dir.to_path_buf();
-    thread::spawn(move || {
-        let probe = |pids: &[u32], now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref());
-        let directories: Vec<PathBuf> = directory.into_iter().collect();
-        let pid = std::process::id();
-        prepare(&state_dir, pid, &directories, now_ms, &probe);
-    })
-}
-
 /// Shows the fleet until the person quits, a signal arrives or a frame cannot be shown, with a
-/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one, and a profile if `profile_flag`
-/// or `CCWORLD_PROFILE` does.
+/// debug log if `debug_flag` or `CCWORLD_DEBUG` asks for one, and, in a dev build, a profile if
+/// `profile_flag` or `CCWORLD_PROFILE` does.
 fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     let Some(paths) = Paths::from_env(&ctx.env) else {
         return fail(ctx, "ccworld: HOME is not set to an absolute path");
@@ -244,6 +229,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
         Ok(log) => log,
         Err(reason) => return fail(ctx, &reason),
     };
+    #[cfg(any(test, feature = "dev"))]
     let profiler = match profile_cmd::start(ctx, &paths, profile_flag, debug_log.as_ref()) {
         Ok(profiler) => profiler,
         Err(reason) => {
@@ -251,6 +237,8 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
             return fail(ctx, &reason);
         }
     };
+    #[cfg(not(any(test, feature = "dev")))]
+    let _ = profile_flag;
     let args = OpenArgs {
         env: &ctx.env,
         own_uid: ctx.uid,
@@ -260,6 +248,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     let mut term = match (ctx.open)(&args) {
         Ok(term) => term,
         Err(e) => {
+            #[cfg(any(test, feature = "dev"))]
             profile_cmd::end(profiler);
             debug_cmd::end(debug_log, "the terminal could not be opened");
             return fail(ctx, &format!("ccworld: {e}"));
@@ -275,8 +264,11 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     let started = (ctx.now_ms)();
     let proc_exists = ctx.proc_exists;
     let state_dir = paths.state_dir.clone();
-    let fleet_app::Built { mut app, saved_in } =
-        fleet_app::build(ctx, &paths, profiler.as_ref(), started);
+    let fleet_app::Built { mut app, saved_in } = fleet_app::build(ctx, &paths, started);
+    #[cfg(any(test, feature = "dev"))]
+    if let Some(profiler) = &profiler {
+        app = app.with_profile(profiler.counters());
+    }
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);
@@ -310,6 +302,7 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
         .collect();
     quit(&state_dir, std::process::id(), &spare);
     // The profiler ends first, so its last summary can still read the log's busy time.
+    #[cfg(any(test, feature = "dev"))]
     profile_cmd::end(profiler);
     // Before a signal ends the process, which would lose what is still queued.
     debug_cmd::end(debug_log, &debug_cmd::quit_reason(&result, signalled));
@@ -320,23 +313,6 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
             status(128 + signo)
         }),
     }
-}
-
-/// Asks `/proc`, or else the `ps` on the environment's PATH, which processes exist.
-fn liveness(ctx: &Ctx) -> Probe {
-    let (proc_exists, ps) = (ctx.proc_exists, program(&ctx.env, "ps"));
-    Box::new(move |pids, now_s| probe_starts(pids, now_s, proc_exists, ps.as_deref()))
-}
-
-/// How the fleet's periodic probes are started without a tick waiting for `ps`; `None` where
-/// `/proc` answers at once.
-fn liveness_aside(proc_exists: bool, ps: Option<PathBuf>) -> Option<Ask> {
-    (!proc_exists).then(|| -> Ask {
-        Box::new(move |pids, now_s| {
-            let mut asking = ask_starts(pids, now_s, ps.as_deref());
-            Box::new(move || asking.answer())
-        })
-    })
 }
 
 /// Prints the live sessions and their state as one line of JSON.
@@ -480,11 +456,15 @@ fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
     }
 }
 
+#[cfg(any(test, feature = "dev"))]
 mod bench_cmd;
 mod debug_cmd;
 mod fleet_app;
+#[cfg(any(test, feature = "dev"))]
 mod profile_cmd;
+#[cfg(any(test, feature = "dev"))]
 mod profile_report;
+mod running;
 mod telemetry_cmd;
 #[cfg(test)]
 mod tests;
