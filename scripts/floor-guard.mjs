@@ -134,7 +134,7 @@ const BAR_FILES = [
   /^\.github\/workflows\//,
   /^\.claude\/settings\.json$/,
   /^scripts\/floor-guard\.mjs$/,
-  /^scripts\/mutation-gate\.mjs$/,
+  /^scripts\/mutation-gate(-[^/]+)?\.mjs$/, // the gate, the modules it is split into and what its tests share
   /^scripts\/agent-hook\.sh$/,
   /^scripts\/ci-base\.sh$/,
   /^scripts\/test-changed\.mjs$/,

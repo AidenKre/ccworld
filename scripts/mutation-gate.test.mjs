@@ -1,46 +1,16 @@
 // Tests for mutation-gate.mjs in its three CI modes (docs/decisions/0010 and 0012): the plan
 // picks how many shards a change needs, a shard records its counts, and check-full sums every
-// shard's record. Each test builds a throwaway git
+// shard's record. Also the jobs and environment it gives cargo. Each test builds a throwaway git
 // repository and runs the script there, so nothing here reads this repository or cargo.
-// Run with `node --test scripts/`.
+// Run with `node --test scripts/*.test.mjs`.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync, execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const GATE = fileURLToPath(new URL('./mutation-gate.mjs', import.meta.url));
-const EMPTY_DIFF = createHash('sha256').update('').digest('hex');
-
-const repo = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'gate-'));
-  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
-  git('init', '-q');
-  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base');
-  return dir;
-};
-
-const run = (dir, env) =>
-  spawnSync('node', [GATE, '--min', '80', '--base', 'HEAD'], {
-    cwd: dir,
-    encoding: 'utf8',
-    env: { PATH: process.env.PATH, ...env },
-  });
-
-const shard = (shardsDir, k, of, counts, extra = {}) => {
-  mkdirSync(shardsDir, { recursive: true });
-  const record = { shard: k, of, diff: EMPTY_DIFF, caught: 0, missed: 0, timeout: 0, unviable: 0, missedLines: [], ...counts, ...extra };
-  writeFileSync(join(shardsDir, `shard-${k}.json`), JSON.stringify(record));
-};
-
-const fourShards = (dir, counts) => {
-  const shards = join(dir, 'shards');
-  counts.forEach((c, k) => shard(shards, k, 4, c));
-  return shards;
-};
+import { EMPTY_DIFF, fakeCargo, fourShards, GATE, repo, run, shard } from './mutation-gate-test-support.mjs';
 
 test('a shard with nothing to mutate records zero counts for the change it saw', () => {
   const dir = repo();
@@ -113,27 +83,6 @@ test('a shard record with a negative or fractional count cannot be summed', () =
   }
 });
 
-// A stand-in for cargo-mutants: it logs its arguments, then writes the report kept for its
-// shard (`all` when unsharded) where cargo-mutants would, and exits 2 when a mutant was missed.
-const fakeCargo = (reports) => {
-  const bin = mkdtempSync(join(tmpdir(), 'fake-cargo-'));
-  for (const [k, { outcomes, missed }] of Object.entries(reports)) {
-    writeFileSync(join(bin, `outcomes-${k}.json`), JSON.stringify({ outcomes: [], total_mutants: 0, success: 0, ...outcomes }));
-    if (missed) writeFileSync(join(bin, `missed-${k}.txt`), missed.map((l) => l + '\n').join(''));
-  }
-  const script = `#!/bin/sh
-case "$*" in *--list*) exit 0 ;; esac
-echo "$*" >> "${bin}/args.log"
-k=all
-while [ $# -gt 0 ]; do [ "$1" = --shard ] && k=\${2%/*}; shift; done
-mkdir -p target/mutants.out
-cp "${bin}/outcomes-$k.json" target/mutants.out/outcomes.json
-if [ -f "${bin}/missed-$k.txt" ]; then cp "${bin}/missed-$k.txt" target/mutants.out/missed.txt; exit 2; fi
-`;
-  writeFileSync(join(bin, 'cargo'), script, { mode: 0o755 });
-  return bin;
-};
-
 test('four real shard runs sum to the same verdict as one unsharded run', () => {
   const counts = [
     { caught: 5, missed: 1, timeout: 0, unviable: 2 },
@@ -165,6 +114,8 @@ test('four real shard runs sum to the same verdict as one unsharded run', () => 
   assert.ok(args.every((a) => a.startsWith('mutants ') && a.includes('--in-diff target/mutants.diff')));
   assert.ok(args.every((a) => a.includes('--sharding round-robin')));
   assert.ok(args.every((a) => a.includes('--caught --unviable')));
+  // The copy a mutant is tested in leaves out ignored files, as the copy of --baseline-only does.
+  assert.ok(args.every((a) => a.includes(' --gitignore=true ')));
 
   const summed = run(dir, { MUTATION_SHARDS_FROM: join(dir, 'target/mutants-shards') });
   const whole = run(dir, env);
@@ -436,65 +387,6 @@ test('a local run passes its cap to every build and test run', () => {
   assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2 2');
 });
 
-// A stand-in cargo that records its arguments and finds no mutants; returns how the tests ran.
-const testToolOf = (files) => {
-  const dir = repo();
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
-  const bin = join(dir, 'bin');
-  mkdirSync(bin);
-  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${dir}/args"\n`, { mode: 0o755 });
-  const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
-  assert.equal(r.status, 0, r.stderr);
-  return { tool: /--test-tool (\S+)/.exec(readFileSync(join(dir, 'args'), 'utf8'))?.[1], stdout: r.stdout };
-};
-
-test('the tests run under nextest when no doc comment can hold a doctest', () => {
-  const plain = [
-    '//! A module.',
-    '/// A function; ```code``` would be a fence, and so are the lines below if they were doc.',
-    '// ```',
-    '//// ```',
-    '/// a paragraph',
-    '///     with a deeper line that continues it',
-    'fn f() { let _ = "src/**/x"; }',
-  ].join('\n');
-  const { tool, stdout } = testToolOf({ 'new.rs': '/// One.\nfn f() {}\n', 'other.rs': plain.replace('```code```', 'code') });
-  assert.equal(tool, 'nextest');
-  assert.doesNotMatch(stdout, /doctest/);
-});
-
-test('an attribute that only asks whether rustdoc is building adds no doctest', () => {
-  const conditions = {
-    cfg: '#[cfg(doc)]\nuse crate::Thing;\n',
-    negated: '#![cfg(not(doc))]\n',
-    'cfg_attr that adds no doc text': '#[cfg_attr(doc, allow(dead_code))]\nfn f() {}\n',
-  };
-  for (const [name, text] of Object.entries(conditions)) {
-    assert.equal(testToolOf({ 'lib.rs': text }).tool, 'nextest', name);
-  }
-});
-
-test('a doc comment that may hold a doctest keeps the tests under cargo test', () => {
-  const doctests = {
-    fenced: '/// x\n/// ```\n/// assert!(true);\n/// ```\nfn f() {}\n',
-    tilde: '//! ~~~\n//! 1;\n//! ~~~\n',
-    indented: '/// x\n///\n///     assert!(true);\nfn f() {}\n',
-    'indented first': '///     assert!(true);\nfn f() {}\n',
-    attribute: '#![doc = include_str!("README.md")]\n',
-    'conditional attribute': '#[cfg_attr(doc, doc = include_str!("README.md"))]\nfn f() {}\n',
-    'conditional attribute over several lines': '#[cfg_attr(\n    doc,\n    doc = include_str!("README.md")\n)]\nfn f() {}\n',
-    'attribute list': '#[doc(alias = "g")]\nfn f() {}\n',
-    'block comment': '/** x */\nfn f() {}\n',
-    'block comment, opened alone': '/**\n x\n */\nfn f() {}\n',
-    'inner block comment': '/*! x */\n',
-  };
-  for (const [name, text] of Object.entries(doctests)) {
-    const { tool, stdout } = testToolOf({ 'new.rs': 'fn g() {}\n', 'lib.rs': text });
-    assert.equal(tool, 'cargo', name);
-    assert.match(stdout, /may hold a doctest, which nextest would not run; testing with cargo test/, name);
-  }
-});
-
 test('a local run caps the threads of nextest as well as of cargo test', () => {
   const dir = repo();
   writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
@@ -516,49 +408,4 @@ test('no CARGO_PROFILE variable reaches cargo-mutants to change what the ci prof
   assert.equal(r.status, 0, r.stderr);
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
   assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_')), []);
-});
-
-// Runs the gate on `files` with a stand-in cargo; returns its arguments and the ordering it wrote.
-const orderOf = (files) => {
-  const dir = repo();
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  const bin = mkdtempSync(join(tmpdir(), 'order-cargo-'));
-  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${bin}/args"\n`, { mode: 0o755 });
-  const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
-  assert.equal(r.status, 0, r.stderr);
-  const config = join(dir, 'target/mutants-nextest.toml');
-  return { args: readFileSync(join(bin, 'args'), 'utf8'), config: existsSync(config) ? readFileSync(config, 'utf8') : null };
-};
-
-test('nextest runs the tests of the changed modules first, then those of their top modules', () => {
-  const { args, config } = orderOf({
-    'crates/a/src/world/snow/wind.rs': 'fn f() {}\n',
-    'crates/a/src/world/mod.rs': 'fn f() {}\n',
-    'crates/b/src/ui.rs': 'fn f() {}\n',
-    'crates/a/src/main.rs': 'fn f() {}\n',
-    'crates/a/tests/it.rs': 'fn f() {}\n',
-    'crates/a/tests/data/anim/drifting-snow.txt': '1\n',
-    'crates/a/tests/data/other.txt': '1\n',
-  });
-  assert.equal(
-    config,
-    "[[profile.default.overrides]]\nfilter = 'test(/^(gallery::pins::drifting_snow)$/)'\npriority = 100\n" +
-      "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world|world::snow::wind)::/)'\npriority = 90\n" +
-      "[[profile.default.overrides]]\nfilter = 'test(/^(ui|world)::/)'\npriority = 50\n",
-  );
-  assert.match(args, /--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
-});
-
-test('a change outside any module, or tests under cargo test, leaves the order alone', () => {
-  for (const files of [
-    { 'crates/a/src/lib.rs': 'fn f() {}\n', 'crates/a/tests/it.rs': 'fn f() {}\n' },
-    { 'crates/a/src/world.rs': '/// ```\n/// 1;\n/// ```\nfn f() {}\n' },
-  ]) {
-    const { args, config } = orderOf(files);
-    assert.equal(config, null);
-    assert.doesNotMatch(args, /tool-config-file/);
-  }
 });

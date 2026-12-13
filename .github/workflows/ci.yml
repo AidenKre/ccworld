@@ -66,7 +66,9 @@ jobs:
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
   # Mutation testing of the change, one shard per runner. A shard only records its counts;
-  # check-full sums them and applies the minimum.
+  # check-full sums them and applies the minimum. The shards skip cargo-mutants' run of the
+  # unmutated tree, which mutants-baseline does once for all of them; each shard then runs the
+  # tests that caught its mutants on the unmutated tree, on its own runner (docs/decisions/0129).
   mutants:
     needs: mutants-plan
     if: ${{ github.event_name != 'push' }}
@@ -104,6 +106,7 @@ jobs:
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          MUTATION_BASELINE: skip
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,6 +115,34 @@ jobs:
           path: target/mutants-shards/shard-${{ matrix.shard }}.json
           if-no-files-found: error
           retention-days: 7
+
+  # The unmutated tree, once for all shards: copied as cargo-mutants copies it, then built and
+  # tested as the shards build and test a mutant, under the same memory cap, so that a test which
+  # fails only there cannot make every mutant look caught. It runs beside the shards, and
+  # check-full fails unless it passed.
+  mutants-baseline:
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+
+      - name: make mutants-baseline
+        run: make mutants-baseline BASE="$(scripts/ci-base.sh)"
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
   # Every check of check-full but mutation testing, at the same time as the shards
   # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
@@ -170,8 +201,12 @@ jobs:
         if: ${{ matrix.part == 1 }}
         run: make check-static BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
 
+      # The same memory cap the mutation shards put on every test binary (see the mutants job),
+      # so that no test passes or fails in one of the two only.
       - name: make coverage-part
         run: make coverage-part COVERAGE_PART=${{ matrix.part }}/${{ strategy.job-total }}
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -181,9 +216,9 @@ jobs:
           retention-days: 7
 
   check-full:
-    needs: [mutants-plan, mutants, full-checks]
-    # A skipped required check counts as passed, so this job runs whatever became of the
-    # shards and of full-checks, and fails when any of them did not pass.
+    needs: [mutants-plan, mutants, mutants-baseline, full-checks]
+    # A skipped required check counts as passed, so this job runs whatever became of the shards,
+    # mutants-baseline and full-checks, and fails when any of them did not pass.
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -223,11 +258,12 @@ jobs:
         env:
           MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
 
-      # On a push the plan and the shards are skipped on purpose, so only full-checks counts.
-      - name: Every mutation shard and full-checks finished
-        if: ${{ always() && (needs.full-checks.result != 'success' || (github.event_name != 'push' && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success'))) }}
+      # On a push the plan, the shards and mutants-baseline are skipped on purpose, so only
+      # full-checks counts.
+      - name: Every mutation job and full-checks finished
+        if: ${{ always() && (needs.full-checks.result != 'success' || (github.event_name != 'push' && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success' || needs.mutants-baseline.result != 'success'))) }}
         run: |
-          echo "check-full did not pass: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}, full-checks ${{ needs.full-checks.result }}" >&2
+          echo "check-full did not pass: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}, unmutated tree ${{ needs.mutants-baseline.result }}, full-checks ${{ needs.full-checks.result }}" >&2
           exit 1
 
   # Only a pull request is still open to the owner's judgement; on main the change is merged.

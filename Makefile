@@ -32,7 +32,7 @@ COVERAGE_RUN = $(HERMETIC) LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
 	cargo llvm-cov nextest --cargo-profile ci --all-features --locked --lcov
 COVERAGE_JUDGE = diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
-.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants secrets deps
+.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants mutants-baseline secrets deps
 
 check-fast: guard fmt
 check-task: check-fast lint docs test-changed secrets
@@ -102,6 +102,11 @@ coverage-judge:
 	mkdir -p $(dir $(LCOV))
 	node scripts/merge-lcov.mjs "$(COVERAGE_PARTS)" $(LCOV)
 	$(COVERAGE_JUDGE)
+
+# CI's one run of the unmutated tree for the mutation shards, which skip their own baseline: a copy
+# of the tree as cargo-mutants makes it, built and tested as a mutant of it would be.
+mutants-baseline:
+	$(HERMETIC) node scripts/mutation-gate.mjs --base $(BASE) --baseline-only
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.
 mutants:
