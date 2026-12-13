@@ -97,13 +97,15 @@ export const PER_TEST_LIMIT = '[profile.default]\nslow-timeout = { period = "30s
 // A stand-in cargo for a run that proves the unmutated tree. `--list` prints `mutants`, a
 // mutants run writes `outcomes`, and every build or test logs its arguments and environment and
 // the files of the tree it was started in; `then` is shell run at the end of it.
-export const provingCargo = ({ mutants = [{ package: 'b' }, { package: 'a' }, { package: 'b' }], outcomes, then = '' } = {}) => {
+export const provingCargo = ({ mutants = [{ package: 'b' }, { package: 'a' }, { package: 'b' }], outcomes, then = '', metadata = { packages: [{ name: 'b' }, { name: 'a' }] } } = {}) => {
   const bin = mkdtempSync(join(tmpdir(), 'proof-cargo-'));
   writeFileSync(join(bin, 'list.json'), JSON.stringify(mutants));
   writeFileSync(join(bin, 'outcomes.json'), JSON.stringify(outcomes ?? {}));
+  writeFileSync(join(bin, 'metadata.json'), JSON.stringify(metadata));
   const script = `#!/bin/sh
 case "$*" in
   "mutants --list"*) cat "${bin}/list.json"; exit 0 ;;
+  "metadata "*) cat "${bin}/metadata.json"; exit 0 ;;
   mutants*) echo "$*" >> "${bin}/runs.log"; mkdir -p target/mutants.out; cp "${bin}/outcomes.json" target/mutants.out/; exit 0 ;;
 esac
 echo "$*" >> "${bin}/calls.log"

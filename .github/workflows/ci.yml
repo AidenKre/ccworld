@@ -78,6 +78,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.mutants-plan.outputs.shards) }}
+    env:
+      CARGO_INCREMENTAL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,12 +89,37 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0087).
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+
+      - &name-build
+        name: Name the saved build
+        id: cache
+        run: node scripts/warm-target.mjs name mutants >> "$GITHUB_OUTPUT"
+
+      # What warm-mutants saved on main. A restore that fails or stalls leaves the run to build cold.
+      - &restore-build
+        name: Restore the build of main
+        id: restore
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
+
+      - &settle-build
+        name: Make the restored build safe to build on
+        if: steps.restore.outcome != 'skipped'
+        env:
+          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: node scripts/warm-target.mjs settle
 
       # Cargo starts every test binary through prlimit, which caps its address space (and that
       # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its
@@ -127,6 +154,8 @@ jobs:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,17 +165,52 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+
+      # The same three steps as in mutants, so that both start from the same build.
+      - *name-build
+      - *restore-build
+      - *settle-build
 
       - name: make mutants-baseline
         run: make mutants-baseline BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_IN_PLACE: "1"
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+
+  # What the mutation jobs of a pull request start from (docs/decisions/0137): a push to main runs
+  # none of them, so this builds what they build, from nothing, and saves it. No concurrency group:
+  # a job it cancelled would mark main's run cancelled.
+  warm-mutants:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest@0.9.152
+
+      - *name-build
+
+      - name: make warm-mutants
+        run: make warm-mutants
+
+      - name: Save the build for pull requests
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
 
   # Every check of check-full but mutation testing, at the same time as the shards
   # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
