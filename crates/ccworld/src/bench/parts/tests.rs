@@ -19,7 +19,7 @@ fn small() -> Scenario {
         fleet: Fleet::Basic,
         sea: Sea::Open,
         schedule: Schedule::Fps5,
-        snow: Snow::Today,
+        snow: Snow::Normal,
     }
 }
 
