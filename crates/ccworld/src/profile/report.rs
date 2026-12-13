@@ -9,6 +9,7 @@ mod figures;
 mod read;
 mod render;
 mod rows;
+mod sizes;
 
 use std::path::Path;
 
@@ -16,6 +17,7 @@ pub use clear::{Doomed, doomed, remove};
 use figures::{Acc, Stats};
 pub use render::{json, text};
 pub use rows::{Row, Verdict};
+use sizes::{Sizes, Tally};
 
 use super::files;
 
@@ -59,6 +61,8 @@ pub struct Report {
     /// The worst 99th percentile of frame time of any run, in microseconds: the percentiles
     /// of separate runs cannot be merged, but the pooled one cannot be above the highest.
     pub frame_p99_us: Option<u64>,
+    /// The window sizes seen, and how often the size changed.
+    pub sizes: Sizes,
     /// Each run read, oldest first, so a figure can be tied to the build that made it.
     pub run_builds: Vec<RunBuild>,
 }
@@ -118,6 +122,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     let mut buckets: [Acc; 4] = Default::default();
     let mut states: [Acc; 2] = Default::default();
     let mut visibility: [Acc; 2] = Default::default();
+    let mut sizes = Tally::default();
     let mut runs = 0u64;
     let mut frame_p99_us = None;
     let mut run_builds = Vec::new();
@@ -135,6 +140,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             build: run.build.clone(),
         });
+        sizes.add_run(&run.samples);
         for sample in &run.samples {
             all.add(sample);
             buckets[bucket_of(sample.ships)].add(sample);
@@ -150,6 +156,7 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         states: states.map(|a| a.stats()),
         visibility: visibility.map(|a| a.stats()),
         frame_p99_us,
+        sizes: sizes.sizes(),
         run_builds,
     })
 }

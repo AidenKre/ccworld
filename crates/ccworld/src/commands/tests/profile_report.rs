@@ -16,7 +16,7 @@ fn write_run(w: &World, start_s: u64, text: &str) -> PathBuf {
 
 fn sample(t_ms: u64, cpu: u64, fmean: u64) -> String {
     format!(
-        r#"{{"kind":"sample","t_ms":{t_ms},"cpu_pct_x100":{cpu},"cpu_window_s":1,"rss":20000000,"frames":2,"bytes":2000,"frame_mean_us":{fmean},"ships":2,"working":1,"self_wall_us":0,"self_rss_est":0}}"#
+        r#"{{"kind":"sample","t_ms":{t_ms},"cpu_pct_x100":{cpu},"cpu_window_s":1,"rss":20000000,"cols":272,"rows":80,"frames":2,"bytes":2000,"frame_mean_us":{fmean},"ships":2,"working":1,"self_wall_us":0,"self_rss_est":0}}"#
     )
 }
 
@@ -65,11 +65,14 @@ fn the_report_prints_the_text_of_the_runs() {
         cpu.split_whitespace().collect::<Vec<_>>(),
         ["CPU", "mean", "2.00%", "2.00%", "<", "2.00%", "over"]
     );
-    // The run list is the last section, and a run file from before the header named its build
-    // says so.
+    // The run list is the last section, after the window sizes, and a run file from before the
+    // header named its build says so.
     assert!(
-        done.out
-            .ends_with("  present  -\n\nRuns and their builds\n  run-1699999000.jsonl  unknown\n"),
+        done.out.ends_with(
+            "  present  -\n\
+             \nWindow sizes (columns x rows): 272x80 100.00%; changed 0 times\n\
+             \nRuns and their builds\n  run-1699999000.jsonl  unknown\n"
+        ),
         "{}",
         done.out
     );

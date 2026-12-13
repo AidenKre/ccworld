@@ -81,7 +81,7 @@ pub struct Acc {
 }
 
 /// `a / b` rounded to nearest; `None` for no weight.
-fn ratio(a: u128, b: u128) -> Option<u64> {
+pub(super) fn ratio(a: u128, b: u128) -> Option<u64> {
     let q = a.saturating_add(b / 2).checked_div(b)?;
     Some(u64::try_from(q).unwrap_or(u64::MAX))
 }

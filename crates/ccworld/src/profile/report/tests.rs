@@ -8,6 +8,7 @@ use std::fs;
 
 mod hidden;
 mod select;
+mod sizes;
 
 /// The members of a sample line a test cares about; the rest is zero or absent.
 #[derive(Clone, Debug, Default)]
@@ -26,6 +27,8 @@ pub(super) struct S {
     /// Ticks that drew nothing; the member is left out when it is `None`, as in an old run.
     pub hidden: Option<u64>,
     pub footprint: Option<u64>,
+    /// Columns and rows; both members are left out when it is `None`.
+    pub size: Option<(u64, u64)>,
 }
 
 impl S {
@@ -55,6 +58,9 @@ impl S {
         ).ok();
         if let Some(ticks) = self.hidden {
             write!(text, r#","hidden_ticks":{ticks}"#).ok();
+        }
+        if let Some((cols, rows)) = self.size {
+            write!(text, r#","cols":{cols},"rows":{rows}"#).ok();
         }
         if let Some(bytes) = self.footprint {
             write!(text, r#","footprint":{bytes}"#).ok();
@@ -288,6 +294,10 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         })
         .collect();
     let loaded: Vec<&read::Run> = read_back.iter().map(|(_, run)| run).collect();
+    let mut tally = super::sizes::Tally::default();
+    for run in &loaded {
+        tally.add_run(&run.samples);
+    }
     let mut all = figures::Acc::default();
     let mut buckets: [figures::Acc; 4] = Default::default();
     let mut states: [figures::Acc; 2] = Default::default();
@@ -306,6 +316,7 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         states: states.map(|a| a.stats()),
         visibility: visibility.map(|a| a.stats()),
         frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
+        sizes: tally.sizes(),
         run_builds,
     }
 }
@@ -320,6 +331,7 @@ fn adding_each_run_as_it_is_read_gives_what_adding_them_all_together_gives() {
         s.fmean = 300 + i;
         s.ships = i * 3;
         s.working = i % 2;
+        s.size = Some((80 + i % 3, 24));
         s.self_wall = 5_000;
         s.est = 100_000;
     };

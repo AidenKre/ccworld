@@ -3,6 +3,7 @@
 use super::*;
 use crate::profile::report::RunBuild;
 use crate::profile::report::figures::Stats;
+use crate::profile::report::sizes::Sizes;
 use ccworld_json::{Value, parse};
 
 fn stats(time_ms: u64) -> Stats {
@@ -40,6 +41,7 @@ fn report() -> Report {
         states: [stats(5000), stats(6000)],
         visibility: [stats(3_000_000), stats(725_000)],
         frame_p99_us: Some(12_000),
+        sizes: Sizes::default(),
         run_builds: Vec::new(),
     }
 }

@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use super::super::line::quote;
 use super::figures::Stats;
 use super::rows::{Row, Unit, rows};
+use super::sizes::Sizes;
 use super::{BUCKETS, Report, STATES, VISIBILITY};
 
 /// The phases of a frame, in the order the sampler times them.
@@ -152,6 +153,37 @@ sight.\n",
     out
 }
 
+/// The line naming the window sizes, their shares of the time and how often they changed.
+fn window_sizes(sizes: &Sizes) -> String {
+    let mut parts: Vec<String> = sizes
+        .named
+        .iter()
+        .map(|s| {
+            let share = show(Unit::PctX100, Some(s.share_pct_x100));
+            format!("{}x{} {share}", s.cols, s.rows)
+        })
+        .collect();
+    if sizes.others > 0 {
+        parts.push(format!(
+            "{} other{} {}",
+            sizes.others,
+            if sizes.others == 1 { "" } else { "s" },
+            show(Unit::PctX100, Some(sizes.others_pct_x100)),
+        ));
+    }
+    let seen = if parts.is_empty() {
+        "unknown".to_string()
+    } else {
+        format!(
+            "{}; changed {} time{}",
+            parts.join(", "),
+            sizes.changes,
+            if sizes.changes == 1 { "" } else { "s" },
+        )
+    };
+    format!("\nWindow sizes (columns x rows): {seen}\n")
+}
+
 /// The report for a person.
 pub fn text(report: &Report) -> String {
     let skipped = if report.skipped > 0 {
@@ -201,6 +233,7 @@ pub fn text(report: &Report) -> String {
     for (name, share) in PHASES.iter().zip(report.all.phase_share) {
         writeln!(out, "  {name:<8} {}", show(Unit::PctX100, share)).ok();
     }
+    out.push_str(&window_sizes(&report.sizes));
     out.push_str("\nRuns and their builds\n");
     for run in &report.run_builds {
         writeln!(out, "  {:<20}  {}", run.file, run.build).ok();
@@ -280,6 +313,17 @@ fn visibility_json(report: &Report) -> String {
     }))
 }
 
+/// The named window sizes as objects.
+fn sizes_json(sizes: &Sizes) -> String {
+    array(sizes.named.iter().map(|s| {
+        object(&[
+            ("cols", number(Some(s.cols))),
+            ("rows", number(Some(s.rows))),
+            ("share_pct_x100", number(Some(s.share_pct_x100))),
+        ])
+    }))
+}
+
 /// The report as one line of JSON. Percent is times 100, as in the run files.
 pub fn json(report: &Report) -> String {
     let list = |names: &[&str], stats: &[Stats]| {
@@ -300,6 +344,13 @@ pub fn json(report: &Report) -> String {
         ("hidden_ms", number(Some(report.visibility[1].time_ms))),
         ("by_visibility", visibility_json(report)),
         ("phases", array(phases)),
+        ("window_sizes", sizes_json(&report.sizes)),
+        ("window_others", number(Some(report.sizes.others))),
+        (
+            "window_others_pct_x100",
+            number(Some(report.sizes.others_pct_x100)),
+        ),
+        ("window_changes", number(Some(report.sizes.changes))),
         (
             "run_builds",
             array(
