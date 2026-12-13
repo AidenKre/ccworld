@@ -315,7 +315,7 @@ impl Collector {
         files: &[FileMeta],
         stat: &dyn Fn(&Path) -> io::Result<()>,
     ) -> bool {
-        let mut present: BTreeSet<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
+        let mut present: BTreeSet<&Path> = files.iter().map(|f| f.path.as_path()).collect();
         // Only a cursor the listing lacks is asked about: a stat of each of thousands of listed
         // files would cost a whole pass for nothing.
         let unlisted: Vec<PathBuf> = self
@@ -325,8 +325,9 @@ impl Collector {
             .filter(|path| !matches!(stat(path), Err(e) if e.kind() == ErrorKind::NotFound))
             .map(Cow::into_owned)
             .collect();
-        present.extend(unlisted);
-        self.ledger.forget_missing(&present)
+        present.extend(unlisted.iter().map(PathBuf::as_path));
+        self.ledger
+            .forget_missing_where(|path| present.contains(path))
     }
 
     /// Reads `file` from where it was left, at most `left` bytes and until the clock says
