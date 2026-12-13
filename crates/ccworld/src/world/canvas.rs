@@ -17,6 +17,7 @@ use ccworld_term::Rgb;
 use super::fixed::{
     Fx, HALF, ONE, ceil, clamp_u8, div, floor, fx, hypot, line_points, mul, polygon_spans, round,
 };
+use super::layer::Layer;
 
 /// Opacity from 0 (none) to 256 (full); larger values count as 256.
 pub type Alpha = u16;
@@ -265,6 +266,21 @@ impl Canvas {
         for (i, p) in pixels.iter().enumerate() {
             if let (Some(c), Ok(col), Ok(row)) = (p, i32::try_from(i % w), i32::try_from(i / w)) {
                 self.set(at.0.saturating_add(col), at.1.saturating_add(row), *c);
+            }
+        }
+    }
+
+    /// Writes every pixel `layer` covers, with its top left at `at`; what falls outside is
+    /// ignored. The result is that of [`Canvas::paste`] of the same pixels, run by run.
+    pub fn lay(&mut self, layer: &Layer, at: (i32, i32)) {
+        for (row, col, len, colour) in layer.runs() {
+            let (x, y) = (at.0.saturating_add(col), at.1.saturating_add(row));
+            let first = x.max(0);
+            let last = x.saturating_add(len).min(self.w);
+            if let (Some(i), Ok(n)) = (self.index(first, y), usize::try_from(last - first))
+                && let Some(run) = self.px.get_mut(i..i + n)
+            {
+                run.fill(colour);
             }
         }
     }

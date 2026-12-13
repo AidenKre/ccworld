@@ -201,7 +201,22 @@ impl View {
     }
 }
 
-/// Which landmass and crag every screen pixel stands on, for rows `hz + 1 ..= bottom`.
+/// A stretch of one landmass in one row of a [`LandMask`].
+#[derive(Clone, Copy, Debug)]
+struct Stretch {
+    /// The first column.
+    from: i32,
+    /// One past the last column.
+    to: i32,
+    /// The landmass.
+    who: u8,
+    /// Whether it is crag on the home island.
+    crag: bool,
+}
+
+/// Which landmass and crag every screen pixel stands on, for rows `hz + 1 ..= bottom`. Only
+/// the land is kept, as stretches, so the mask takes memory in proportion to the land, which
+/// does not grow with the window.
 #[derive(Clone, Debug)]
 pub struct LandMask {
     /// Picture width.
@@ -210,47 +225,67 @@ pub struct LandMask {
     y0: i32,
     /// Last row held.
     y1: i32,
-    /// The landmass at each pixel, row by row.
-    land: Vec<Option<u8>>,
-    /// Whether each pixel is crag on the home island.
-    crag: Vec<bool>,
+    /// For each row held, where its stretches start in `stretches`, and one more entry for the
+    /// end of the last.
+    starts: Vec<u32>,
+    /// The land, row by row, left to right, without overlap.
+    stretches: Vec<Stretch>,
 }
 
 impl LandMask {
     /// Samples the world once for every pixel of `view`.
     pub fn new(view: &View) -> LandMask {
         let (y0, y1) = (view.hz + 1, view.bottom);
-        let mut land_px = Vec::new();
-        let mut crag_px = Vec::new();
+        let mut starts = vec![0];
+        let mut stretches: Vec<Stretch> = Vec::new();
         for y in y0..=y1 {
+            let mut open = false;
             for x in 0..view.w {
                 let (wx, wy) = view.to_world(x, y);
-                let l = land(wx, wy);
-                land_px.push(l);
-                crag_px.push(l == Some(0) && crag(wx, wy));
+                let Some(who) = land(wx, wy) else {
+                    open = false;
+                    continue;
+                };
+                let crag = who == 0 && crag(wx, wy);
+                match stretches.last_mut() {
+                    Some(s) if open && s.who == who && s.crag == crag => s.to = x + 1,
+                    _ => {
+                        stretches.push(Stretch {
+                            from: x,
+                            to: x + 1,
+                            who,
+                            crag,
+                        });
+                        open = true;
+                    }
+                }
             }
+            starts.push(u32::try_from(stretches.len()).unwrap_or(u32::MAX));
         }
         LandMask {
             w: view.w,
             y0,
             y1,
-            land: land_px,
-            crag: crag_px,
+            starts,
+            stretches,
         }
     }
 
-    /// The pixel's index, or `None` outside the mask.
-    fn index(&self, x: i32, y: i32) -> Option<usize> {
+    /// The stretch of land the pixel is in, `None` for sea and for pixels outside the mask.
+    fn stretch(&self, x: i32, y: i32) -> Option<&Stretch> {
         if !(0..self.w).contains(&x) || !(self.y0..=self.y1).contains(&y) {
             return None;
         }
-        usize::try_from((y - self.y0) * self.w + x).ok()
+        let row = usize::try_from(y - self.y0).ok()?;
+        let at = |i: usize| usize::try_from(*self.starts.get(i)?).ok();
+        let stretches = self.stretches.get(at(row)?..at(row + 1)?)?;
+        let first = stretches.partition_point(|s| s.to <= x);
+        stretches.get(first).filter(|s| s.from <= x)
     }
 
     /// The landmass under a pixel: `None` for sea and for pixels outside the mask.
     pub fn landmass(&self, x: i32, y: i32) -> Option<u8> {
-        self.index(x, y)
-            .and_then(|i| self.land.get(i).copied().flatten())
+        self.stretch(x, y).map(|s| s.who)
     }
 
     /// Whether the pixel is land; false outside the mask.
@@ -260,8 +295,6 @@ impl LandMask {
 
     /// Whether the pixel is crag; false outside the mask.
     pub fn is_crag(&self, x: i32, y: i32) -> bool {
-        self.index(x, y)
-            .and_then(|i| self.crag.get(i).copied())
-            .unwrap_or(false)
+        self.stretch(x, y).is_some_and(|s| s.crag)
     }
 }
