@@ -1,12 +1,13 @@
 // Tests for how mutation-gate.mjs mutates the checkout itself in CI (docs/decisions/0136): when it
-// does, what it passes cargo-mutants, where it confirms and proves, and that a checkout that is
-// not clean fails the run. Each runs the script in a throwaway git repository with a stand-in
+// does, what it passes cargo-mutants, where it confirms and proves, that a checkout not clean
+// before the run or changed in a tracked file fails it, and that new untracked paths are removed.
+// Each runs the script in a throwaway git repository with a stand-in
 // cargo, so nothing here reads this repository or cargo.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GATE, logOf, mutantLog, outcome, repo } from './mutation-gate-test-support.mjs';
@@ -33,7 +34,9 @@ const checkout = () => {
 
 // Runs the gate against the change of `checkout()` with a stand-in cargo. `run` and `proof` say
 // what a mutants run and a build or test do beyond their ordinary answer: files to `write` where
-// they are started, a `commit` to make there, what to `say` and the `status` to exit with.
+// they are started, a `commit` to make there, paths to `stage` or `remove`, `stray` ones to make
+// (a file, a `link` to somewhere, or a `repo` of its own; each name is its bytes, one per
+// character), a directory to `lock`, what to `say` and the `status` to exit with.
 const gate = ({ env = SHARD, mutants = [{ package: 'a' }], report, run = {}, proof = {}, prepare, args = [] } = {}) => {
   const bin = realpathSync(mkdtempSync(join(tmpdir(), 'place-cargo-')));
   const temp = realpathSync(mkdtempSync(join(tmpdir(), 'place-tmp-')));
@@ -66,7 +69,17 @@ if (mutating) {
   if (spec.report) fs.writeFileSync('target/mutants.out/outcomes.json', JSON.stringify(spec.report));
   fs.writeFileSync('target/mutants.out/log/m1.log', spec.log);
 }
+const bytes = (name) => Buffer.from(name, 'latin1');
 for (const [name, text] of Object.entries(does.write ?? {})) fs.writeFileSync(name, text);
+for (const { path: name, link, repo, text = 'x' } of does.stray ?? []) {
+  fs.mkdirSync(bytes(require('node:path').dirname(name)), { recursive: true });
+  if (link) fs.symlinkSync(link, bytes(name));
+  else if (repo) execFileSync('git', ['init', '-q', name]);
+  else fs.writeFileSync(bytes(name), text);
+}
+for (const name of does.stage ?? []) execFileSync('git', ['add', name]);
+for (const name of does.remove ?? []) fs.rmSync(name);
+if (does.lock) fs.chmodSync(does.lock, 0o555);
 if (does.commit) execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'moved']);
 if (does.say) process.stderr.write(does.say + '\\n');
 else if (!mutating && args.includes('-E')) process.stderr.write('        PASS [   0.001s] (1/1) a world::tests::sails\\n');
@@ -122,6 +135,12 @@ test('a test that fails on the checkout fails an in-place shard, which keeps the
   intact(s);
 });
 
+test('a long list of changes is cut short', () => {
+  const s = gate({ prepare: (dir) => [...Array(23).keys()].forEach((n) => writeFileSync(join(dir, `mine${n}`), '')) });
+  assert.equal(s.r.status, 2, s.r.stdout);
+  assert.match(s.r.stderr, /\n {2}and 3 more$/m);
+});
+
 test('a checkout with changes of its own is not mutated, and keeps them', () => {
   const cases = { 'new.rs': MUTANT, 'notes.txt': 'mine\n' };
   for (const [name, text] of Object.entries(cases)) {
@@ -140,18 +159,20 @@ test('a mutant left in a source, or a file written to the checkout, fails the sh
     'a mutant left, some missed': { write: { 'new.rs': MUTANT }, status: 2 },
     'a mutant left, some timed out': { write: { 'new.rs': MUTANT }, status: 3 },
     'a mutant left by a run that crashed': { write: { 'new.rs': MUTANT }, status: 70 },
-    'a file added': { write: { 'junk.txt': 'x' } },
+    'a source deleted': { remove: ['new.rs'] },
+    'a file added to the index': { write: { 'junk.txt': 'x' }, stage: ['junk.txt'] },
     'a commit made': { write: { 'new.rs': MUTANT }, commit: true },
   };
   for (const [why, run] of Object.entries(cases)) {
-    const s = gate({ run });
+    const s = gate({ run: { ...run, stray: [{ path: 'left.txt' }] } });
     assert.equal(s.r.status, 2, `${why}: ${s.r.stdout}`);
     assert.match(s.r.stderr, /after cargo mutants ran, the checkout is not as it was/, why);
     assert.match(s.r.stderr, run.commit ? /HEAD moved from [0-9a-f]+ to [0-9a-f]+/ : /new\.rs|junk\.txt/, why);
     assert.deepEqual(s.calls, [], why);
     assert.equal(s.recorded, false, why);
-    // The gate restores nothing: what was left is there to read.
-    for (const [name, text] of Object.entries(run.write)) assert.equal(readFileSync(join(s.dir, name), 'utf8'), text, why);
+    // The gate restores and removes nothing: what was left is there to read.
+    for (const [name, text] of Object.entries(run.write ?? {})) assert.equal(readFileSync(join(s.dir, name), 'utf8'), text, why);
+    assert.ok(existsSync(join(s.dir, 'left.txt')), why);
   }
 });
 
@@ -163,19 +184,79 @@ test('a run that leaves no report still fails on a mutant left in place', () => 
   assert.equal(s.recorded, false);
 });
 
-test('a test that writes to the checkout while it confirms fails the shard', () => {
-  const s = gate({ proof: { write: { 'junk.txt': 'x' } } });
-  assert.equal(s.r.status, 2, s.r.stdout);
-  assert.match(s.r.stderr, /after the unmutated tests ran[^\n]*\n {2}\?\? junk\.txt/);
-  assert.equal(s.recorded, false);
-  intact(s);
+const gone = (dir, name) => lstatSync(Buffer.concat([Buffer.from(`${dir}/`), Buffer.from(name, 'latin1')]), { throwIfNoEntry: false }) === undefined;
+
+test('new untracked paths are printed, removed and nothing else, and the shard goes on', () => {
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'place-outside-')));
+  writeFileSync(join(outside, 'precious'), 'keep');
+  const names = [
+    'junk.txt',
+    'stray/deep/er/file',
+    'stray/other',
+    'with space',
+    'two\nlines',
+    'a "quote"',
+    '-rf',
+    '?? new.rs',
+    Buffer.from('p\u00e5ske', 'utf8').toString('latin1'),
+    // Only Linux takes a name that is not UTF-8.
+    ...(process.platform === 'linux' ? ['not-utf8-\xff'] : []),
+  ];
+  const links = [
+    { path: 'to-outside', link: outside },
+    { path: 'to-file-outside', link: join(outside, 'precious') },
+    { path: 'to-source', link: 'new.rs' },
+    { path: 'stray/to-nowhere', link: '/nonexistent/x' },
+  ];
+  for (const status of [0, 2, 3]) {
+    const stray = [...names.map((path) => ({ path })), ...links, { path: 'nested', repo: true }, { path: 'target/kept', text: 'built' }];
+    const s = gate({ run: { stray, status } });
+    assert.equal(s.r.status, 0, s.r.stderr);
+    assert.equal(s.recorded, true);
+    assert.equal(s.calls.length, 2, 'the confirm step runs after');
+    for (const name of [...names, ...links.map((l) => l.path), 'nested', 'stray']) assert.ok(gone(s.dir, name), JSON.stringify(name));
+    assert.match(s.r.stdout, /removing the untracked path "junk\.txt", which was not there before cargo mutants ran$/m);
+    assert.match(s.r.stdout, /removing the untracked path "two\\nlines"/);
+    assert.match(s.r.stdout, /removing the untracked path "p\u00e5ske"/);
+    assert.equal(s.r.stdout.match(/removing the untracked path/g).length, names.length + links.length + 1);
+    assert.equal(readFileSync(join(outside, 'precious'), 'utf8'), 'keep');
+    assert.equal(readFileSync(join(s.dir, 'new.rs'), 'utf8'), SOURCE);
+    assert.equal(readFileSync(join(s.dir, 'target/kept'), 'utf8'), 'built');
+    intact(s);
+  }
 });
 
-test('a long list of changes is cut short', () => {
-  const write = Object.fromEntries([...Array(23).keys()].map((n) => [`junk${n}`, '']));
-  const s = gate({ run: { write } });
+test('a file the unmutated tests write is removed too, and a source they change fails the shard', () => {
+  const junk = gate({ proof: { stray: [{ path: 'junk.txt' }] } });
+  assert.equal(junk.r.status, 0, junk.r.stderr);
+  assert.equal(junk.recorded, true);
+  assert.ok(gone(junk.dir, 'junk.txt'));
+  assert.match(junk.r.stdout, /not there before the unmutated tests ran$/m);
+  const changed = gate({ proof: { write: { 'new.rs': MUTANT } } });
+  assert.equal(changed.r.status, 2, changed.r.stdout);
+  assert.match(changed.r.stderr, /after the unmutated tests ran[^\n]*\n {2}M "new\.rs"$/m);
+  assert.equal(changed.recorded, false);
+  intact(changed);
+});
+
+test('a checkout that removing the new paths does not make clean fails the shard', () => {
+  // The stray .gitignore hides a file that shows once it is gone.
+  const stray = [{ path: 'd/.gitignore', text: 'hidden\n' }, { path: 'd/hidden' }, { path: 'd/shown' }];
+  const s = gate({ run: { stray } });
   assert.equal(s.r.status, 2, s.r.stdout);
-  assert.match(s.r.stderr, /\n {2}and 3 more$/m);
+  assert.match(s.r.stderr, /still not as it was[^\n]*\n {2}\?\? "d\/hidden"$/m);
+  assert.equal(s.recorded, false);
+  assert.deepEqual(s.calls, []);
+});
+
+test('a new path that cannot be removed fails the shard', () => {
+  // Root removes from a read-only directory all the same.
+  if (process.getuid() === 0) return;
+  const s = gate({ run: { stray: [{ path: 'locked/file' }], lock: 'locked' } });
+  chmodSync(join(s.dir, 'locked'), 0o755);
+  assert.equal(s.r.status, 2, s.r.stdout);
+  assert.match(s.r.stderr, /could not remove "locked\/file"/);
+  assert.equal(s.recorded, false);
 });
 
 test('a run outside CI, a local run, an unsharded run and one not asked all copy the tree', () => {
@@ -195,6 +276,7 @@ test('a run outside CI, a local run, an unsharded run and one not asked all copy
     assert.equal(inPlace(s), false, why);
     assert.ok(s.runs[0].args.includes('--gitignore=true'), why);
     assert.ok(s.runs[0].args.includes('--jobs'), why);
+    assert.equal(readFileSync(join(s.dir, 'notes.txt'), 'utf8'), 'mine\n', why);
   }
   const bad = gate({ env: { ...SHARD, MUTATION_IN_PLACE: 'yes' } });
   assert.equal(bad.r.status, 2);
@@ -236,7 +318,7 @@ test('the baseline of shards that copy proves a copy', () => {
   intact(long);
 });
 
-test('the baseline of an in-place change fails on a dirty checkout, a failing test or a test that writes to it', () => {
+test('the baseline of an in-place change fails on a dirty checkout, a failing test or a test that changes a source', () => {
   const dirty = gate({ ...baseline, prepare: (dir) => writeFileSync(join(dir, 'new.rs'), MUTANT) });
   assert.equal(dirty.r.status, 2, dirty.r.stdout);
   assert.deepEqual(dirty.calls, []);
@@ -244,8 +326,11 @@ test('the baseline of an in-place change fails on a dirty checkout, a failing te
   assert.equal(red.r.status, 1, red.r.stdout);
   assert.match(red.r.stderr, /the build of a failed on the unmutated checkout/);
   intact(red);
-  const writes = gate({ ...baseline, proof: { write: { 'junk.txt': 'x' } } });
-  assert.equal(writes.r.status, 2, writes.r.stdout);
-  assert.match(writes.r.stderr, /after the unmutated tests ran/);
-  intact(writes);
+  const changes = gate({ ...baseline, proof: { write: { 'new.rs': MUTANT } } });
+  assert.equal(changes.r.status, 2, changes.r.stdout);
+  assert.match(changes.r.stderr, /after the unmutated tests ran/);
+  intact(changes);
+  const junk = gate({ ...baseline, proof: { stray: [{ path: 'junk.txt' }] } });
+  assert.equal(junk.r.status, 0, junk.r.stderr);
+  assert.ok(gone(junk.dir, 'junk.txt'));
 });

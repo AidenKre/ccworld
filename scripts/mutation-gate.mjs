@@ -32,8 +32,9 @@
 //
 // cargo-mutants mutates a copy of the tree. With MUTATION_IN_PLACE=1 on a GitHub runner, a shard
 // that runs one job mutates the checkout instead (--in-place), so that its target/ is reused, and
-// confirms and proves in that same tree; it, and --baseline-only for such shards, fail where the
-// checkout is not clean, before or after (docs/decisions/0136).
+// confirms and proves in that same tree; it, and --baseline-only for such shards, run nothing where
+// the checkout is not clean, fail where a tracked file or HEAD then changed, and remove paths that
+// are merely new (docs/decisions/0136).
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
@@ -41,7 +42,7 @@
 // Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
 //        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, a plan printed, or the unmutated tree passed
 //        1 the score is below the minimum, the unmutated tree or a test that caught failed on it, or the baseline was skipped and every mutant of the whole change was unviable
-//        2 the check could not run, a shard's record is missing or does not match, or an in-place run's checkout is not clean
+//        2 the check could not run, a shard's record is missing or does not match, or an in-place run's checkout was not clean or did not stay as it was
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -337,7 +338,8 @@ const run = spawnSync(
   ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', ...treeFlags, '--no-shuffle', '--caught', '--unviable', ...jobFlags, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...leakFlags, ...nextestFlags, '--', '--locked'],
   { stdio: 'inherit', env: runEnv },
 );
-// Before anything else reads the run or the tree: a mutant left in place makes both worthless.
+// Before anything else reads the run or the tree: a mutant left in place makes both worthless, and
+// the confirm step must not find files the mutants' tests wrote.
 unchanged?.('cargo mutants ran');
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
 // 0: every mutant caught, or none found. 2: some missed. 3: some timed out. Anything else is a failure to run.

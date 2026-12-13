@@ -17,9 +17,16 @@ they will copy, which holds while both jobs run on runners with the same cores. 
 `MUTATION_JOBS`: `make mutants` and `make pre-push` always copy.
 
 The checkout must be clean (`git status`, untracked files included) before the run, or nothing
-runs. It must be at the same commit and clean again after cargo-mutants, and after the confirm
-step or the unmutated tests, or the gate exits 2 and records nothing. The gate restores nothing. cargo-mutants
-puts a source back with LF line ends, so a changed source with CRLF would fail this; there is none.
+runs. After cargo-mutants, and again after the confirm step or the unmutated tests, a moved HEAD or
+a tracked file that differs from it makes the gate exit 2 and record nothing; it restores no file.
+cargo-mutants puts a source back with LF line ends, so a changed source with CRLF would fail this;
+there is none. Where the only differences are new untracked paths that git does not ignore, the
+gate prints each, removes exactly those (a link, not its target) and the directories that leaves
+empty, checks that the tree is clean, and goes on.
+
+A copy keeps such files and nothing looks: a mutant's junk stays for the later mutants of its job,
+and the confirm step leaves that copy for a fresh one. In place the junk is removed only once
+cargo-mutants has finished, so later mutants of the shard see it too, but it cannot fail the shard.
 
 ## A mutant left in a source
 cargo-mutants puts the source back after each mutant: after a test timeout, and after SIGINT,
@@ -35,8 +42,7 @@ job dies, no record exists and `check-full` fails on the missing shard.
 
 ## Consequences
 The mutated tree now has `.git`, `target/` and the build's commit name (`-dirty` for a mutant)
-where a copy had none, as the coverage run's tree does. A mutant or test that writes a file into
-the tree, such as a path mutated to empty, now fails its shard where a copy kept it unseen, and
-does so on every run of that change. Revisit if that happens for a mutant no test can be written
-against. Shards of 16 mutants or more still copy. The saving depends on a warm `target/`, which
+where a copy had none, as the coverage run's tree does. Ignored files and empty directories that a
+test leaves are not seen. A mutant that changes a tracked file still fails its shard, on every run
+of that change; revisit if that happens for a mutant no test can be written against. Shards of 16 mutants or more still copy. The saving depends on a warm `target/`, which
 this decision does not provide.
