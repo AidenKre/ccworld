@@ -18,12 +18,13 @@ nextest config and memory cap. `check-full` requires it. Under nextest, a test s
 120 s is ended and counts as a failure.
 
 Another runner passing the tree says nothing about a shard's own, so each shard then confirms its
-catches. The first failed test in each caught or timed-out mutant's log runs again on the unmutated
+catches. The first failed test in each caught mutant's log runs again on the unmutated
 tree, with the mutants' profile, environment, memory cap and nextest config, and a failure or a
 timeout there fails the shard, naming the test. It builds in a scratch directory cargo-mutants left
 (`--leak-dirs`), once every file there equals the checkout's, and otherwise in a fresh copy. Where
 a mutant's test cannot be named (no status line, or `cargo test`), or a named test is not seen to
-pass, the whole unmutated suite runs instead.
+pass, the whole unmutated suite runs instead. So it does when a mutant's whole run timed out: the
+tests its log names were only the ones running when it was killed.
 The profile has no debug information: no test reads it, and it took a coverage part's compile from
 74 s to 65 s. This replaces the line tables 0087 kept for backtraces.
 
