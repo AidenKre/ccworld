@@ -96,6 +96,27 @@ fn a_look_after_the_first_offers_what_can_have_changed_and_counts_all() {
 }
 
 #[test]
+fn room_for_every_file_is_kept_for_a_whole_look_only() {
+    let dir = TempDir::new("lister-room");
+    for n in 0..50 {
+        let path = dir.write(&format!("p/s{n:02}.jsonl"), "x\n");
+        set_time(&path, now() - 3_600_000);
+    }
+    let mut lister = Lister::new(dir.path().to_path_buf());
+    lister.list(now(), false);
+    let partial = lister.list(now() + 1_000, false);
+    assert_eq!(partial.found, 50);
+    assert!(
+        partial.files.capacity() < 50,
+        "{}",
+        partial.files.capacity()
+    );
+    let whole = lister.list(now() + 2_000, true);
+    assert_eq!(whole.files.len(), 50);
+    assert_eq!(whole.files.capacity(), 50);
+}
+
+#[test]
 fn a_new_file_is_offered_at_the_next_look() {
     let dir = TempDir::new("lister-new");
     let old = dir.write("p/old.jsonl", "x\n");

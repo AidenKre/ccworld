@@ -73,8 +73,12 @@ impl Lister {
     /// Looks again; `whole` goes over every file, as a pass must after one that did not get
     /// through its files.
     pub(super) fn list(&mut self, now_ms: u64, whole: bool) -> Listing {
-        let mut seen = Vec::new();
-        let removed = self.tree.look(now_ms, whole, &|_| true, &mut seen);
+        // A normal look hands on about a sixth of the files, so room for all is kept for a whole one.
+        let mut files = Vec::with_capacity(if whole { self.tree.count() } else { 0 });
+        let Lister { projects, tree, .. } = &mut *self;
+        let removed = tree.look_with(now_ms, whole, &|_| true, &mut |seen| {
+            files.extend(meta(projects, seen));
+        });
         let due = self
             .pruned_ms
             .is_none_or(|at| now_ms.saturating_sub(at) >= PRUNE_MS);
@@ -82,7 +86,6 @@ impl Lister {
         if prune {
             self.pruned_ms = Some(now_ms);
         }
-        let files = seen.into_iter().filter_map(|s| self.meta(s)).collect();
         Listing {
             files,
             found: self.tree.count(),
@@ -90,30 +93,30 @@ impl Lister {
             whole,
         }
     }
+}
 
-    /// The file `seen` is, by where it lies below the projects folder.
-    fn meta(&self, seen: Seen) -> Option<FileMeta> {
-        let mut parts = seen.path.strip_prefix(&self.projects).ok()?.components();
-        let _project = parts.next()?;
-        let Some(Component::Normal(second)) = parts.next() else {
-            return None;
-        };
-        let subagent = parts.next().is_some();
-        let second = Path::new(second);
-        let session = if subagent {
-            second.to_str()?
-        } else {
-            second.file_stem()?.to_str()?
-        };
-        Some(FileMeta {
-            session: session.to_owned(),
-            subagent,
-            len: seen.len,
-            mtime_ms: seen.at_ms,
-            born_ms: seen.born_ms,
-            path: seen.path,
-        })
-    }
+/// The file `seen` is, by where it lies below the projects folder.
+fn meta(projects: &Path, seen: Seen) -> Option<FileMeta> {
+    let mut parts = seen.path.strip_prefix(projects).ok()?.components();
+    let _project = parts.next()?;
+    let Some(Component::Normal(second)) = parts.next() else {
+        return None;
+    };
+    let subagent = parts.next().is_some();
+    let second = Path::new(second);
+    let session = if subagent {
+        second.to_str()?
+    } else {
+        second.file_stem()?.to_str()?
+    };
+    Some(FileMeta {
+        session: session.to_owned(),
+        subagent,
+        len: seen.len,
+        mtime_ms: seen.at_ms,
+        born_ms: seen.born_ms,
+        path: seen.path,
+    })
 }
 
 /// Lists every transcript under `projects`: `<project>/<session>.jsonl` and the agent files
