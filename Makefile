@@ -26,12 +26,13 @@ HERMETIC = rm -rf "$(TEST_HOME)" && mkdir -p "$(TEST_HOME)" && env \
 	HOME="$(TEST_HOME)"
 
 # The one coverage run and the one verdict on it, whether the suite runs whole or in parts.
-COVERAGE_RUN = $(HERMETIC) CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_LTO=off \
-	LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
-	cargo llvm-cov nextest --all-features --locked --lcov
+# `--cargo-profile` is the build profile; to `cargo llvm-cov nextest`, `--profile` names a
+# nextest profile.
+COVERAGE_RUN = $(HERMETIC) LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
+	cargo llvm-cov nextest --cargo-profile ci --all-features --locked --lcov
 COVERAGE_JUDGE = diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
-.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants secrets deps
+.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants mutants-baseline warm-mutants secrets deps
 
 check-fast: guard fmt
 check-task: check-fast lint docs test-changed secrets
@@ -77,8 +78,7 @@ test-changed:
 	$(HERMETIC) node scripts/test-changed.mjs --base $(BASE)
 
 # One test run produces both the verdict and the coverage report (docs/decisions/0103).
-# Opt-level 1, as the mutation gate uses, keeps debug assertions and overflow checks. Local ThinLTO
-# is off because it adds a fifth to the build and changes no line's verdict (docs/decisions/0116).
+# It builds with the `ci` profile of Cargo.toml, as the mutation gate does.
 # nextest gives every test its own process and so its own coverage counters: in one process the
 # lib tests' threads write the same counters, and on some runners that took the lib tests from
 # about 750 s to 1,700 s, past the full-checks job's 30 minute limit. Pooled, merging names keep
@@ -102,6 +102,17 @@ coverage-judge:
 	mkdir -p $(dir $(LCOV))
 	node scripts/merge-lcov.mjs "$(COVERAGE_PARTS)" $(LCOV)
 	$(COVERAGE_JUDGE)
+
+# CI's one run of the unmutated tree for the mutation shards, which skip their own baseline: the
+# tree they mutate (the CI checkout, or a copy as cargo-mutants makes it), built and tested as a
+# mutant of it would be.
+mutants-baseline:
+	$(HERMETIC) node scripts/mutation-gate.mjs --base $(BASE) --baseline-only
+
+# CI's build on a push to main, saved for the mutation jobs of pull requests to start from: every
+# package built as a mutant of it is, with no test run and nothing judged.
+warm-mutants:
+	$(HERMETIC) node scripts/mutation-gate.mjs --build-only
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.
 mutants:

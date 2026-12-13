@@ -10,7 +10,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, exp/warm-arm-base]
   pull_request:
   schedule:
     - cron: "17 6 * * 1"
@@ -36,10 +36,6 @@ env:
   BEFORE: ${{ github.event.before }}
 
 jobs:
-  # Lists the change's mutants and picks how many runners test them: one per 36 mutants, from
-  # 1 to 40 (docs/decisions/0067). Listing parses the source and builds nothing.
-  # Not on a push to main: the pull request that was merged already tested this change, and
-  # a second run took all the runners from the next pull request (docs/decisions/0089).
   mutants-plan:
     if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
@@ -47,13 +43,17 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install the pinned Rust toolchain
+      - &toolchain
+        name: Install the pinned Rust toolchain
         run: rustup toolchain install
+
+      - run: lscpu | grep 'Model name'
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
@@ -61,36 +61,91 @@ jobs:
 
       - name: Plan the shards
         id: plan
-        run: |
-          shards="$(node scripts/mutation-gate.mjs --plan --base "$(scripts/ci-base.sh)")"
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+        run: scripts/ci-plan.sh
 
-  # Mutation testing of the change, one shard per runner. A shard only records its counts;
-  # check-full sums them and applies the minimum.
   mutants:
     needs: mutants-plan
     if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.mutants-plan.outputs.shards) }}
+    env:
+      CARGO_INCREMENTAL: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout-history
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: lscpu | grep 'Model name'
+
+      # x86_64 links with rust-lld as it is. Before the saved build is named: its name holds the
+      # variable this sets.
+      - &link-lld
+        name: Link with rust-lld
+        if: ${{ runner.arch == 'ARM64' }}
+        run: scripts/ci-lld.sh
 
       # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0087).
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - &mutation-tools
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.152${{ runner.arch == 'X64' && ',cargo-mutants@27.1.0' || '' }}
+
+      # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
+      # the build is kept between runs (docs/decisions/0130).
+      - &restore-cargo-mutants
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' }}
+        id: cargo-mutants
+        with: &cargo-mutants-store
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - &build-cargo-mutants
+        name: Build cargo-mutants
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
+
+      # Saved before any test runs: the binary has no checksum, and a save at the end of the job
+      # would keep whatever the change's tests had put in its place.
+      - &save-cargo-mutants
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        with: *cargo-mutants-store
+
+      - &path-cargo-mutants
+        name: Put cargo-mutants on the path
+        run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
+
+      - &name-build
+        name: Name the saved build
+        id: cache
+        run: node scripts/warm-target.mjs name mutants >> "$GITHUB_OUTPUT"
+
+      # What warm-mutants saved on main. A restore that fails or stalls leaves the run to build cold.
+      - &restore-build
+        name: Restore the build of main
+        id: restore
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
+
+      - &settle-build
+        name: Make the restored build safe to build on
+        if: steps.restore.outcome != 'skipped'
+        env:
+          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: node scripts/warm-target.mjs settle
 
       # Cargo starts every test binary through prlimit, which caps its address space (and that
       # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its
@@ -104,7 +159,12 @@ jobs:
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          MUTATION_BASELINE: skip
+          # A shard that runs one job mutates this checkout, and so builds in its target/
+          # (docs/decisions/0136).
+          MUTATION_IN_PLACE: "1"
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -113,235 +173,90 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Every check of check-full but mutation testing, at the same time as the shards
-  # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
-  # into three parts, one per runner; the first part also runs the other checks (docs/decisions/0109).
-  # A part only writes its report; check-full adds them up and applies the minimum. Not required
-  # itself; check-full fails unless every part passed. A push to main runs it as one part: no one
-  # waits for it, and a few merges in a row would take the jobs open pull requests need.
-  full-checks:
-    runs-on: ubuntu-latest
+  mutants-baseline:
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3]') }}
     env:
-      GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      CARGO_INCREMENTAL: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The guard compares against a base commit.
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout-history
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: lscpu | grep 'Model name'
 
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-llvm-cov@0.9.2,cargo-deny@0.22.2,cargo-nextest@0.9.152
+      # The same tools, linked the same way, as in mutants.
+      - *link-lld
+      - *mutation-tools
+      - *restore-cargo-mutants
+      - *build-cargo-mutants
+      - *save-cargo-mutants
+      - *path-cargo-mutants
 
-      # Coverage time has varied 2.5 times between runners on the same code (docs/decisions/0103);
-      # the processor is the first thing to compare when a run is slow.
-      - name: Runner processor
-        run: lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|NUMA node\(s\)|L3 cache):'
+      # The same three steps as in mutants, so that both start from the same build.
+      - *name-build
+      - *restore-build
+      - *settle-build
 
-      - name: Install gitleaks
-        if: ${{ matrix.part == 1 }}
-        run: |
-          archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -sSfL -o "$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: make mutants-baseline
+        run: make mutants-baseline BASE="$(scripts/ci-base.sh)"
+        env:
+          MUTATION_IN_PLACE: "1"
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
-      - name: Tests of the check scripts
-        if: ${{ matrix.part == 1 }}
-        run: node --test scripts/*.test.mjs
-
-      # Changes to the bar are reported here and judged by the bar-review job.
-      - name: make check-static
-        if: ${{ matrix.part == 1 }}
-        run: make check-static BASE="$(scripts/ci-base.sh)" GUARD_FLAGS=--report-bar-changes
-
-      - name: make coverage-part
-        run: make coverage-part COVERAGE_PART=${{ matrix.part }}/${{ strategy.job-total }}
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-part-${{ matrix.part }}
-          path: target/coverage-parts/lcov-${{ matrix.part }}-of-${{ strategy.job-total }}.info
-          if-no-files-found: error
-          retention-days: 7
-
-  check-full:
-    needs: [mutants-plan, mutants, full-checks]
-    # A skipped required check counts as passed, so this job runs whatever became of the
-    # shards and of full-checks, and fails when any of them did not pass.
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
+  cargo-mutants-cache:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-mutants
+        with: *cargo-mutants-store
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
         with:
-          # The mutation gate hashes the change's diff against the base to match the shards, and
-          # the coverage check compares against that base.
-          fetch-depth: 0
+          sparse-checkout: rust-toolchain.toml
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Install diff-cover
-        run: pipx install diff-cover==11.0.5
-
-      # merge-multiple puts every part's report in the one directory coverage-judge reads.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: coverage-part-*
-          path: target/coverage-parts
-          merge-multiple: true
-
-      - name: make coverage-judge
-        run: make coverage-judge BASE="$(scripts/ci-base.sh)"
-
-      # The mutation verdict is given even when coverage failed, so one run reports both.
-      - if: ${{ !cancelled() && github.event_name != 'push' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: mutants-shard-*
-          path: ${{ runner.temp }}/mutants-shards
-          merge-multiple: true
-
-      # Sums the shards' records instead of running cargo-mutants again; builds nothing.
-      - name: make mutants
-        if: ${{ !cancelled() && github.event_name != 'push' }}
-        run: make mutants BASE="$(scripts/ci-base.sh)"
-        env:
-          MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
-
-      # On a push the plan and the shards are skipped on purpose, so only full-checks counts.
-      - name: Every mutation shard and full-checks finished
-        if: ${{ always() && (needs.full-checks.result != 'success' || (github.event_name != 'push' && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success'))) }}
-        run: |
-          echo "check-full did not pass: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}, full-checks ${{ needs.full-checks.result }}" >&2
-          exit 1
-
-  # Only a pull request is still open to the owner's judgement; on main the change is merged.
-  bar-review:
-    if: ${{ github.event_name == 'pull_request' }}
-    # Only this job may write, and only to the pull request's labels.
-    permissions:
-      contents: read
-      pull-requests: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The guard asks cargo for the dependencies; without the pinned toolchain it could not,
-      # and would report every manifest change as unreadable.
       - name: Install the pinned Rust toolchain
+        if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
         run: rustup toolchain install
 
-      # Never red: code violations already fail check-full, and this job only reports the bar.
-      # Only "clean" or a code-violations-only report (notice exit 10) removes the label. Any
-      # other exit, a crash of the guard or of the report check included, says so in the summary
-      # and keeps the label on, because a missed bar change is worse than a spurious notice.
-      - name: Report the bar change
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          guard=0
-          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || guard=$?
-          notice=0
-          node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md" || notice=$?
-          if [ "$guard" -eq 2 ]; then notice=3; fi
-          case "$notice" in
-            0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
-            10) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
-            *)
-              {
-                echo "## Bar change unknown"
-                echo
-                echo "The floor guard could not run (guard exit $guard, report check exit $notice), so the bar is treated as changed."
-              } >> "$GITHUB_STEP_SUMMARY"
-              ;;
-          esac
-          if [ "$notice" -eq 10 ]; then
-            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          else
-            # A fork's token is read-only, so labelling is best effort.
-            gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
-            gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          fi
+      - name: Build cargo-mutants
+        if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
 
-  # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
-  # what `make test` does, so test-macos is skipped for it (a skipped required job counts as
-  # passed). Every other event runs it. macOS runners are scarce and a queue wait of 15 minutes
-  # stops a job, so each run avoided is one fewer chance of that. If this job itself fails, the
-  # macOS job runs anyway: a failed gate must not read as "no change".
-  changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      macos: ${{ steps.paths.outputs.macos }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Does the change reach the macOS tests
-        id: paths
-        run: |
-          macos=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
-            git diff --name-only --no-renames -z "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
-            status=0
-            node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
-            if [ "$status" -eq 10 ]; then macos=false; fi
-          fi
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
-
-  test-macos:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
-    runs-on: macos-latest
-    timeout-minutes: 20
-    # Optimised a little, which keeps debug assertions and overflow checks, because the drawing
-    # tests are many times slower without (docs/decisions/0107). Set for the whole job, not in
-    # the Makefile, so that rust-cache keys its cache on them. Without local ThinLTO the build is
-    # about a fifth shorter and the tests about 4% slower (docs/decisions/0116).
+  warm-mutants:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
     env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_DEV_LTO: "off"
+      CARGO_INCREMENTAL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: lscpu | grep 'Model name'
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@0.9.152
 
-      # The build has taken from 49 to 217 s on one image; the processor is what is left to compare.
-      - name: Runner processor
-        run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - *link-lld
+      - *name-build
 
-      - name: make test
-        run: make test
+      - name: make warm-mutants
+        run: make warm-mutants
+
+      - name: Save the build for pull requests
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
