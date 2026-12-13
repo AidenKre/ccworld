@@ -267,8 +267,9 @@ impl Collector {
 
     /// Whether `file` is as it was when last read to its end.
     fn current(&self, file: &FileMeta) -> bool {
-        self.ledger.cursors().get(&file.path).is_some_and(|c| {
-            c.at.ino != 0 && c.at.len == file.len && c.at.mtime_ms == file.mtime_ms
+        let stamp = self.ledger.stamp(&file.path);
+        stamp.is_some_and(|[ino, len, mtime_ms]| {
+            ino != 0 && len == file.len && mtime_ms == file.mtime_ms
         })
     }
 
@@ -292,16 +293,13 @@ impl Collector {
         // files would cost a whole pass for nothing.
         let unlisted: Vec<PathBuf> = self
             .ledger
-            .cursors()
-            .keys()
+            .paths()
             .filter(|path| !present.contains(*path))
             .filter(|path| !matches!(stat(path), Err(e) if e.kind() == ErrorKind::NotFound))
-            .cloned()
+            .map(Path::to_path_buf)
             .collect();
         present.extend(unlisted);
-        let before = self.ledger.cursors().len();
-        self.ledger.forget_missing(&present);
-        self.ledger.cursors().len() != before
+        self.ledger.forget_missing(&present)
     }
 
     /// Reads `file` from where it was left, at most `left` bytes and until the clock says

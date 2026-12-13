@@ -76,14 +76,14 @@ impl Model {
 
 /// `ledger` as a load would give it back: the same ids, listed twice over and backwards.
 fn reloaded(ledger: &Ledger) -> Ledger {
-    let cursors = ledger.cursors().iter().map(|(file, c)| {
+    let cursors = ledger.cursors().into_iter().map(|(file, c)| {
         let twice = c.ids.iter().rev().chain(c.ids.iter()).copied();
         let cursor = Cursor {
-            at: c.at.clone(),
             ids: twice.collect(),
             last_counted: None,
+            ..c
         };
-        (file.clone(), cursor)
+        (file, cursor)
     });
     Ledger::from_cursors(cursors.collect())
 }
@@ -153,7 +153,7 @@ fn the_ledger_answers_as_plain_collections_do() {
     assert!(counted > 500 && refused > 500, "{counted} {refused}");
     assert_eq!(ledger.cursors().len(), model.files.len());
     for (file, cursor) in ledger.cursors() {
-        let ids: Vec<u64> = model.files[file].0.iter().copied().collect();
+        let ids: Vec<u64> = model.files[&file].0.iter().copied().collect();
         assert_eq!(cursor.ids.to_vec(), ids, "{file:?}");
     }
     for name in &names {
@@ -189,7 +189,7 @@ fn ids(name: &str, count: u64) -> IdSet {
 #[test]
 fn a_union_of_many_ids_takes_few_absent_ones_for_a_maybe() {
     let held = ids("msg", 100_000);
-    let union = Union::of([&held].into_iter());
+    let union = Union::of([&*held].into_iter());
     assert!(held.iter().all(|id| union.sure(*id).is_none()));
     let maybes = ids("absent", 100_000)
         .iter()
@@ -208,7 +208,7 @@ fn the_filter_grows_with_the_ids_and_denies_none_of_them() {
     let mut sizes = BTreeSet::new();
     for n in 0..5000 {
         let id = id_hash(&format!("msg_{n}"));
-        union.add(id, [&set].into_iter());
+        union.add(id, [&*set].into_iter());
         set.insert(id);
         let bits = union.filter.words.len() * 64;
         // Built again as soon as it is full, so at most one id is ever over.
@@ -231,7 +231,7 @@ fn the_filter_grows_with_the_ids_and_denies_none_of_them() {
 #[test]
 fn searches_are_counted_until_the_ids_are_copied() {
     let (a, b): (IdSet, IdSet) = (ids("a", 3), ids("b", 3));
-    let sets = || [&a, &b].into_iter();
+    let sets = || [&*a, &*b].into_iter();
     let (first, later) = (id_hash("a_0"), id_hash("b_0"));
     let mut union = Union::of(sets());
     assert!(union.find(first, sets()));
@@ -263,7 +263,7 @@ fn searches_are_counted_until_the_ids_are_copied() {
 #[test]
 fn searches_that_find_nothing_are_not_counted() {
     let held = ids("msg", 5000);
-    let sets = || std::iter::once(&held);
+    let sets = || std::iter::once(&*held);
     let mut union = Union::of(sets());
     let absent = (0..1_000_000)
         .map(|n| id_hash(&format!("absent_{n}")))

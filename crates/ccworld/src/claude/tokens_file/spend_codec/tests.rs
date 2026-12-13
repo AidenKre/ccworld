@@ -67,8 +67,8 @@ fn a_history_of_the_previous_format_loads_and_saves_unchanged() {
     assert_eq!(s.hour_detail[&1_767_322_800].requests, 2);
     assert_eq!(s.hour_detail[&1_767_322_800].spend, Spend::default());
     assert_eq!(s.day_detail[&20_453].compactions, 1);
-    let started = ledger.cursors().values().map(|c| c.at.started);
-    assert!(started.into_iter().all(|s| s == [Starter::Other; 2]));
+    let mut started = ledger.entries().map(|(_, c)| c.started);
+    assert!(started.all(|s| s == [Starter::Other; 2]));
     assert_eq!(encode(&history, &ledger).unwrap(), PREVIOUS);
 }
 

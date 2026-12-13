@@ -6,7 +6,7 @@
 //! Must not know: how transcripts are found or read, the file format, pixels.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use crate::claude::transcript::marks::Starter;
 pub use crate::claude::transcript::usage::{Compaction, Counts, Reply, StreamState};
@@ -15,7 +15,10 @@ mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 mod ids;
 pub use ids::IdSet;
-use ids::Union;
+mod ledger;
+pub use ledger::Ledger;
+mod packed;
+pub use packed::{CursorRef, Entries, Packer, Settled};
 pub mod ingest;
 pub mod range;
 pub mod spend;
@@ -329,114 +332,6 @@ pub struct Cursor {
     /// Not saved: a reader resumed part way has forgotten every reply, so the first thing it
     /// gives is never a top-up.
     pub last_counted: Option<u64>,
-}
-
-/// What makes counting exactly-once: a cursor per transcript file. A reply is counted the
-/// first time any file shows it, and stays known while any file that showed it is listed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ledger {
-    cursors: BTreeMap<PathBuf, Cursor>,
-    /// Answers for the ids of every cursor together, so a lookup need not visit each. Every id
-    /// put in a cursor goes through [`Ledger::note`], or the union would deny it.
-    union: Union,
-}
-
-impl Ledger {
-    /// A ledger of `cursors`, as loaded.
-    pub fn from_cursors(cursors: BTreeMap<PathBuf, Cursor>) -> Ledger {
-        let union = Union::of(id_sets(&cursors));
-        Ledger { cursors, union }
-    }
-
-    /// Every cursor, by file.
-    pub fn cursors(&self) -> &BTreeMap<PathBuf, Cursor> {
-        &self.cursors
-    }
-
-    /// Where reading `file` has got to; a file not seen before starts at the default.
-    pub fn position(&mut self, file: &Path) -> &mut Position {
-        &mut self.cursor(file).at
-    }
-
-    /// Some file listed has shown the reply.
-    pub fn seen(&self, id_hash: u64) -> bool {
-        self.union.holds(id_hash, id_sets(&self.cursors))
-    }
-
-    /// Whether `reply`, just read from `file`, is to be counted. It is noted as held by
-    /// `file` either way. A reply is new only if no file has shown it; a top-up counts only
-    /// if the reply read from `file` just before it did.
-    pub fn admit(&mut self, file: &Path, reply: &Reply) -> bool {
-        let id = id_hash(&reply.id);
-        if reply.top_up {
-            return self.cursor(file).last_counted == Some(id);
-        }
-        self.note(file, id, true)
-    }
-
-    /// Whether the compaction known by `key`, just read from `file`, is to be counted: only if
-    /// no file has shown it. It is noted as held by `file` either way, as a reply is, and
-    /// leaves the reply a top-up may follow as it was.
-    pub fn admit_compaction(&mut self, file: &Path, key: &str) -> bool {
-        self.admit_key(file, key)
-    }
-
-    /// Whether the mark known by `key` (a tool call or result), just read from `file`, is to
-    /// be counted, as [`Ledger::admit_compaction`] decides for a compaction.
-    pub fn admit_key(&mut self, file: &Path, key: &str) -> bool {
-        self.note(file, id_hash(key), false)
-    }
-
-    /// Drops the cursor, and so the ids, of every file not in `present`. `present` must list
-    /// every transcript that exists: a file left out of a failed or partial scan loses its
-    /// ids, and its replies are counted again when it is next read.
-    pub fn forget_missing(&mut self, present: &BTreeSet<PathBuf>) {
-        let before = self.cursors.len();
-        self.cursors.retain(|file, _| present.contains(file));
-        if self.cursors.len() != before {
-            // Built again rather than counted down: files go rarely, and a filter cannot
-            // give an id back.
-            self.union = Union::of(id_sets(&self.cursors));
-        }
-    }
-
-    /// Gives back what a long stretch of reading held to look ids up faster.
-    pub fn rest(&mut self) {
-        self.union.rest();
-    }
-
-    /// Puts `id` in `file`'s cursor; whether no file had shown it. Of a `reply`, which a
-    /// top-up may follow, the cursor keeps whether it was counted.
-    fn note(&mut self, file: &Path, id: u64, reply: bool) -> bool {
-        // One walk to the cursor where no search is needed: comparing paths costs more than
-        // everything else here.
-        let mut cursor = self.cursors.entry(file.to_path_buf()).or_default();
-        // The file itself is asked first: a transcript repeats an id on the lines after it.
-        let held = cursor.ids.holds(id)
-            || if let Some(held) = self.union.sure(id) {
-                held
-            } else {
-                let found = self.union.find(id, id_sets(&self.cursors));
-                cursor = self.cursors.entry(file.to_path_buf()).or_default();
-                found
-            };
-        cursor.ids.insert(id);
-        if reply {
-            cursor.last_counted = (!held).then_some(id);
-        }
-        if !held {
-            self.union.add(id, id_sets(&self.cursors));
-        }
-        !held
-    }
-
-    fn cursor(&mut self, file: &Path) -> &mut Cursor {
-        self.cursors.entry(file.to_path_buf()).or_default()
-    }
-}
-
-fn id_sets(cursors: &BTreeMap<PathBuf, Cursor>) -> impl Iterator<Item = &IdSet> + Clone {
-    cursors.values().map(|c| &c.ids)
 }
 
 /// Counts `reply`, read from `file`, into `session` if [`Ledger::admit`] says so; whether it

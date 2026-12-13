@@ -87,15 +87,14 @@ fn probes(words: usize, id: u64) -> impl Iterator<Item = (usize, u64)> {
 
 impl Filter {
     /// A filter of the ids in `sets`, sized for `times` as many.
-    fn of<'a>(sets: impl Iterator<Item = &'a IdSet> + Clone, times: usize) -> Filter {
-        let room = sets.clone().map(|set| set.len()).sum::<usize>() * times;
+    fn of<'a>(sets: impl Iterator<Item = &'a [u64]> + Clone, times: usize) -> Filter {
+        let room = sets.clone().map(<[u64]>::len).sum::<usize>() * times;
         let bits = (room * BITS).next_power_of_two().max(LEAST_BITS);
         let mut filter = Filter {
             words: vec![0; bits / 64],
             added: 0,
         };
-        sets.flat_map(|set| set.iter())
-            .for_each(|&id| filter.mark(id));
+        sets.flatten().for_each(|&id| filter.mark(id));
         filter
     }
 
@@ -148,7 +147,7 @@ impl Eq for Union {}
 
 impl Union {
     /// The union of `sets`.
-    pub fn of<'a>(sets: impl Iterator<Item = &'a IdSet> + Clone) -> Union {
+    pub fn of<'a>(sets: impl Iterator<Item = &'a [u64]> + Clone) -> Union {
         Union {
             filter: Filter::of(sets, 1),
             ..Union::default()
@@ -157,7 +156,7 @@ impl Union {
 
     /// Takes in `id`, which no set held. `sets` are read when the filter is full and is built
     /// again, at least twice as large.
-    pub fn add<'a>(&mut self, id: u64, sets: impl Iterator<Item = &'a IdSet> + Clone) {
+    pub fn add<'a>(&mut self, id: u64, sets: impl Iterator<Item = &'a [u64]> + Clone) {
         if self.filter.full() {
             self.filter = Filter::of(sets, 2);
         }
@@ -179,27 +178,28 @@ impl Union {
     }
 
     /// Whether one of `sets` holds `id`.
-    pub fn holds<'a>(&self, id: u64, mut sets: impl Iterator<Item = &'a IdSet>) -> bool {
+    pub fn holds<'a>(&self, id: u64, mut sets: impl Iterator<Item = &'a [u64]>) -> bool {
         self.sure(id)
-            .unwrap_or_else(|| sets.any(|set| set.holds(id)))
+            .unwrap_or_else(|| sets.any(|set| set.binary_search(&id).is_ok()))
     }
 
     /// Searches `sets` for an `id` that [`Union::sure`] could not answer. After [`SCANS`]
     /// searches it copies their ids instead, so that the rest cost none, until
     /// [`Union::rest`].
-    pub fn find<'a>(&mut self, id: u64, mut sets: impl Iterator<Item = &'a IdSet>) -> bool {
+    pub fn find<'a>(&mut self, id: u64, mut sets: impl Iterator<Item = &'a [u64]>) -> bool {
         if self.scans < SCANS {
-            let found = sets.find(|set| set.holds(id));
+            let found = sets.find(|set| set.binary_search(&id).is_ok());
             if let Some(set) = found {
                 // Not counted when nothing holds the id: the filter's false maybes are few
                 // however many ids are new, and a first reading is all of them.
                 self.scans += 1;
-                self.run.clone_from(set);
+                self.run.0.clear();
+                self.run.0.extend_from_slice(set);
             }
             return found.is_some();
         }
         self.exact
-            .get_or_insert_with(|| sets.flat_map(|set| set.iter().copied()).collect())
+            .get_or_insert_with(|| sets.flatten().copied().collect())
             .contains(&id)
     }
 

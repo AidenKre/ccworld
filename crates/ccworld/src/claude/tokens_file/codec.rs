@@ -10,8 +10,8 @@ use super::{VERSION, spend_codec};
 use crate::claude::transcript::usage::is_model_name;
 use crate::tokens::Starter;
 use crate::tokens::{
-    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, StreamState,
-    Tally,
+    Counts, Cursor, CursorRef, Detail, History, Label, Ledger, Position, SessionHistory, Start,
+    StreamState, Tally,
 };
 use ccworld_json::Value;
 use ccworld_json::write::quote;
@@ -42,12 +42,12 @@ pub(super) fn write(history: &History, ledger: &Ledger, out: &mut impl Write) ->
     }
     out.write_all(b"},\"files\":{")?;
     between = "";
-    for (path, c) in ledger.cursors() {
+    for (path, c) in ledger.entries() {
         let Some(path) = path.to_str() else {
             return Err(io::Error::new(ErrorKind::InvalidData, "path is not UTF-8"));
         };
         write!(out, "{between}{}:", quote(path))?;
-        write_cursor(c, out)?;
+        write_cursor(&c, out)?;
         between = ",";
     }
     out.write_all(b"}}\n")
@@ -315,29 +315,28 @@ fn read_tally(v: &Value) -> Option<Tally> {
     })
 }
 
-fn write_cursor(c: &Cursor, out: &mut impl Write) -> io::Result<()> {
-    let at = &c.at;
+fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
     let head = object(vec![
-        ("ino", at.ino.into()),
-        ("len", at.len.into()),
-        ("mtime", at.mtime_ms.into()),
-        ("offset", at.offset.into()),
-        ("first", at.stream.first_seen_main.into()),
-        ("first_side", at.stream.first_seen_sidechain.into()),
-        ("session", at.session.as_str().into()),
+        ("ino", c.ino.into()),
+        ("len", c.len.into()),
+        ("mtime", c.mtime_ms.into()),
+        ("offset", c.offset.into()),
+        ("first", c.stream.first_seen_main.into()),
+        ("first_side", c.stream.first_seen_sidechain.into()),
+        ("session", c.session.into()),
     ])
     .to_compact();
     // The object is left open: the ids and starters are members of it too.
     write!(out, "{},\"ids\":[", head.strip_suffix('}').unwrap_or(&head))?;
     let mut between = "";
-    for id in c.ids.iter() {
+    for id in c.ids {
         write!(out, "{between}\"{id:016x}\"")?;
         between = ",";
     }
     out.write_all(b"]")?;
     // Left out when nothing is known, so that a file with no prompt read is as before.
-    if at.started != [Starter::Other; 2] {
-        let started = at.started.iter().map(|s| Value::from(s.name()));
+    if c.started != [Starter::Other; 2] {
+        let started = c.started.iter().map(|s| Value::from(s.name()));
         let started = Value::Array(started.collect()).to_compact();
         write!(out, ",\"started\":{started}")?;
     }

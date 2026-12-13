@@ -4,6 +4,7 @@
 use super::fold::local_day;
 use super::*;
 use crate::claude::transcript::usage::ReplyReader;
+use std::path::PathBuf;
 
 /// 2026-01-02T03:00:00Z, the start of an hour.
 const H: u64 = 1_767_322_800;
