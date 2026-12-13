@@ -10,10 +10,12 @@ use std::time::Duration;
 use super::figure::{Figure, Unit};
 use super::scenario::Scenario;
 use super::schedule::{Cost, Schedule};
+use super::snow;
 use super::{Profile, STARTUP_FRAMES, Stats, measure_at, split_startup, stats, time_us};
 use crate::sys;
 use crate::world::geo::View;
 use crate::world::scene::Scene;
+use crate::world::snowfall::Snow;
 
 /// The window sizes, in cells, in rising order: the smallest the harbour fills, two between
 /// and the largest the budgets are held at. Rising, so the memory read after each is the peak
@@ -66,6 +68,8 @@ impl SizeReport {
     pub fn figures(&self) -> Vec<Figure> {
         let scenario = self.scenario();
         let mut figures = self.cost.figures(&scenario, self.window());
+        // The harbour of a size carries the default snow.
+        snow::judge(Snow::Normal, &mut figures);
         for (key, value, unit) in [
             ("scene_us", self.scene_us, Unit::Us),
             ("rss_kb", self.rss_kb, Unit::Kb),

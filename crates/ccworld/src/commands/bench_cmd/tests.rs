@@ -357,8 +357,8 @@ fn a_narrowed_run_takes_its_scenarios_and_no_section() {
             "row 136x40/full/frozen/10fps 7",
             "row 272x80/basic/open/10fps 7",
             "row 272x80/full/frozen/10fps 7",
-            "row 136x40/basic/open/medium/10fps 7",
-            "row 136x40/basic/frozen/medium/10fps 7",
+            "row 136x40/basic/open/10fps 7",
+            "row 136x40/basic/frozen/10fps 7",
         ]
     );
 }
@@ -418,7 +418,7 @@ fn the_quick_bench_prints_json_with_the_figures_of_its_seven_scenarios() {
         .collect();
     assert_eq!(bytes.len(), 7);
     assert_eq!(bytes[4], "272x80/full/frozen/5fps");
-    assert_eq!(bytes[6], "136x40/basic/frozen/medium/10fps");
+    assert_eq!(bytes[6], "136x40/basic/frozen/10fps");
 }
 
 #[test]
