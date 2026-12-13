@@ -35,6 +35,7 @@ pub(super) const COVERED: u64 = 0x7FFF << CODE_SHIFT;
 const BOLD: u64 = 1 << 48;
 
 /// The word for `cell`, or `None` when it has to be kept elsewhere.
+#[inline]
 pub(super) fn pack(cell: &Cell) -> Option<u64> {
     match *cell {
         Cell::Glyph { ch, style } => {
