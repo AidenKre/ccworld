@@ -199,13 +199,17 @@ impl Scene {
         &self.flaked
     }
 
-    /// Paints the drifting snow at `t_ms` onto `canvas`, noting in `undo` what it changed;
-    /// `false`, painting nothing, when the snow is not one that drifts.
+    /// Paints the drifting snow at `t_ms` onto `canvas`, which holds the snow of the last paint
+    /// with `undo` its log, taking that snow off first. `undo` is left as the new paint's log
+    /// and `moved` is told each pixel of a flake that is not where it was, in its old place and
+    /// its new one; no other pixel differs. `false`, painting nothing, when the snow does not
+    /// drift or has not been painted whole before.
     pub fn drift_onto(
         &mut self,
         canvas: &mut Canvas,
         t_ms: u64,
         undo: &mut Vec<(i32, i32, Rgb)>,
+        moved: &mut dyn FnMut(i32, i32),
     ) -> bool {
         let level = self.snow;
         if level == Snow::Off {
@@ -213,8 +217,7 @@ impl Scene {
         }
         self.drifting
             .get_or_insert_with(|| Snowfall::new(&self.view, level))
-            .paint_logged(canvas, t_ms, undo);
-        true
+            .repaint_logged(canvas, t_ms, undo, moved)
     }
 
     /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea

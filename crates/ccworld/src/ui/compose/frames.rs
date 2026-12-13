@@ -234,8 +234,8 @@ pub(super) fn ring_age(pressed: Option<u64>, t_ms: u64) -> Option<u64> {
 
 impl Composer {
     /// Draws the frame `snow_ms` on the animation clock into `frame`, which holds the last
-    /// whole compose or snow frame, changing only the cells the flakes touched, and returns
-    /// those cells, `(col, row)` in row-major order. The result is what [`Composer::compose_snowed`]
+    /// whole compose or snow frame, changing only the cells in which a flake moved or changed
+    /// strength, and returns those cells, `(col, row)` in row-major order. The result is what [`Composer::compose_snowed`]
     /// gives for the same inputs. The snow's moment never goes back: an earlier or equal one
     /// touches nothing. `None`, with `frame` untouched, when a whole compose has to be drawn:
     /// none came before at this size, the snow has no second layer, or a ring of light is out.
@@ -266,20 +266,13 @@ impl Composer {
             reached,
             ..
         } = snowing;
-        for &(x, y, was) in flaked.iter().rev() {
-            snowed.set(x, y, was);
-            reach(reached, cell_of(x, y));
-        }
-        flaked.clear();
-        if !scene.drift_onto(snowed, snow_ms, flaked) {
+        let mut note = |x: i32, y: i32| reach(reached, cell_of(x, y));
+        if !scene.drift_onto(snowed, snow_ms, flaked, &mut note) {
             reached.fill(0);
             snowing.live = false;
             return None;
         }
         snowing.at_ms = snow_ms;
-        for &(x, y, _) in flaked.iter() {
-            reach(reached, cell_of(x, y));
-        }
         let hit = drain(reached);
         let down = usize::from(size.1);
         let Snowing {
