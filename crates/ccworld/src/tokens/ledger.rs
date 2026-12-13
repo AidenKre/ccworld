@@ -38,7 +38,8 @@ impl PartialEq for Ledger {
 impl Eq for Ledger {}
 
 impl Ledger {
-    /// A ledger of `cursors`, as loaded.
+    /// A ledger of `cursors` held in a map: what the tests make. A load gives its cursors to a
+    /// [`Packer`] and does not build the map.
     pub fn from_cursors(cursors: BTreeMap<PathBuf, Cursor>) -> Ledger {
         let ids: usize = cursors.values().map(|c| c.ids.len()).sum();
         let text = cursors

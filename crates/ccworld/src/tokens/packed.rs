@@ -1,8 +1,9 @@
 //! The cursors of the files nobody is reading at the moment, in three large blocks: a record
 //! of numbers for each file, every path and session name end to end, and every id end to end.
 //! A cursor of its own, with a path, a session name and a block of ids, was thousands of small
-//! blocks, and what was freed between them stayed in the process's footprint; a block over
-//! 128 KB goes back to the system when it is freed.
+//! blocks, and what was freed between them stayed in the process's footprint. A large block
+//! freed does not give its pages back either (measured on macOS), so the three blocks keep
+//! their room and are changed in place: a block that moves leaves its old pages behind.
 //!
 //! Must not know: what an id stands for, how the file is read, JSON.
 
@@ -216,19 +217,21 @@ impl Settled {
                 Err(at) => fresh.push((at, self.record(&path, &cursor, None))),
             }
         }
+        // Placed in the room the block has, the held records moved up from the back.
         if !fresh.is_empty() {
-            let mut merged = Vec::with_capacity(self.records.len() + fresh.len());
-            let mut from = 0;
-            for (at, record) in fresh {
-                merged.extend_from_slice(&self.records[from..at]);
-                merged.push(record);
-                from = at;
+            let mut tail = self.records.len();
+            self.records.extend(fresh.iter().map(|f| f.1));
+            let mut end = self.records.len();
+            for (at, record) in fresh.into_iter().rev() {
+                self.records.copy_within(at..tail, end - (tail - at));
+                end -= tail - at;
+                end -= 1;
+                self.records[end] = record;
+                tail = at;
             }
-            merged.extend_from_slice(&self.records[from..]);
-            self.records = merged;
         }
         // Ids moved to the end leave their old place behind; the places are closed up once
-        // they are a quarter, which costs a copy of the ids within their block.
+        // they are a quarter, which moves the ids within their block.
         if self.spare > self.ids.len() / 4 {
             self.close_up();
         }
@@ -245,22 +248,7 @@ impl Settled {
             return false;
         }
         self.close_up();
-        // Rebuilt, not closed up: names are shared between records.
-        let mut text = Vec::with_capacity(self.text.len());
-        // The session name last copied, where it was and where it went.
-        let mut last: Option<(Span, Span)> = None;
-        for r in &mut self.records {
-            r.path = copy_to(&mut text, &self.text, r.path);
-            let session = match last {
-                Some((was, now)) if slice(&self.text, was) == slice(&self.text, r.session) => now,
-                _ => copy_to(&mut text, &self.text, r.session),
-            };
-            last = Some((r.session, session));
-            r.session = session;
-        }
-        text.shrink_to_fit();
-        self.text = text;
-        self.records.shrink_to_fit();
+        self.close_up_text();
         true
     }
 
@@ -324,6 +312,48 @@ impl Settled {
         span(at, bytes.len())
     }
 
+    /// Moves the paths and names of the records down over what no record points at. A name
+    /// the record before says too is held once.
+    fn close_up_text(&mut self) {
+        let mut prev: Option<Span> = None;
+        for r in &mut self.records {
+            match prev {
+                Some(p) if slice(&self.text, p) == slice(&self.text, r.session) => r.session = p,
+                _ => {}
+            }
+            prev = Some(r.session);
+        }
+        // Where each is, and whose; one place is moved once however many say it.
+        let mut places = Vec::with_capacity(self.records.len() * 2);
+        for (i, r) in self.records.iter().enumerate() {
+            places.push((r.path.at, r.path.len, i, false));
+            places.push((r.session.at, r.session.len, i, true));
+        }
+        places.sort_unstable();
+        let mut write = 0;
+        let mut last: Option<((u32, u32), Span)> = None;
+        for (at, len, i, is_session) in places {
+            let now = match last {
+                Some((key, now)) if key == (at, len) => now,
+                _ => {
+                    let (from, n) = (at as usize, len as usize);
+                    if from + n <= self.text.len() {
+                        self.text.copy_within(from..from + n, write);
+                    }
+                    write += n;
+                    span(write - n, n)
+                }
+            };
+            last = Some(((at, len), now));
+            if is_session {
+                self.records[i].session = now;
+            } else {
+                self.records[i].path = now;
+            }
+        }
+        self.text.truncate(write);
+    }
+
     /// Moves the ids of the records down over what no record points at, in the order they lie.
     fn close_up(&mut self) {
         let mut order: Vec<usize> = (0..self.records.len()).collect();
@@ -339,16 +369,8 @@ impl Settled {
             write += len;
         }
         self.ids.truncate(write);
-        self.ids.shrink_to_fit();
         self.spare = 0;
     }
-}
-
-/// Appends the bytes `from` says in `block` to `to`, and says where they went.
-fn copy_to(to: &mut Vec<u8>, block: &[u8], from: Span) -> Span {
-    let at = to.len();
-    to.extend_from_slice(slice(block, from));
-    span(at, from.len as usize)
 }
 
 /// The cursors of a ledger, settled and not, in the order of their paths.

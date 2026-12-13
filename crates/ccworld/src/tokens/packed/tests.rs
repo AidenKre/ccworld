@@ -205,3 +205,44 @@ fn a_cursor_that_is_not_given_can_be_made_a_cursor_again() {
     c.last_counted = Some(id_hash("m2"));
     assert_eq!(CursorRef::from(&c).to_cursor(), c);
 }
+
+#[test]
+fn the_blocks_keep_their_place_while_the_room_lasts() {
+    let mut want = map();
+    let mut settled = packed(&want);
+    let place = |s: &Settled| (s.records.as_ptr(), s.text.as_ptr(), s.ids.as_ptr());
+    let at = place(&settled);
+
+    // New files before, among and after the held ones.
+    let new = ["/p/0", "/p/a/bb", "/p/a/bc", "/zzz"];
+    let mut live: BTreeMap<PathBuf, Cursor> = new
+        .iter()
+        .map(|p| (PathBuf::from(p), cursor("n", &["x1", "x2"])))
+        .collect();
+    want.extend(live.clone());
+    settled.fold(&mut live);
+    assert_eq!(settled.to_map(), want);
+    assert_eq!(place(&settled), at);
+
+    // Ids that grow until what they leave behind is closed up.
+    let mut closed = false;
+    for round in 0..40 {
+        let file = PathBuf::from(new[round % 3]);
+        let mut c = settled.take(&file).unwrap();
+        c.ids.insert(id_hash(&format!("more{round}")));
+        want.insert(file.clone(), c.clone());
+        let before = settled.spare;
+        settled.fold(&mut BTreeMap::from([(file, c)]));
+        closed |= settled.spare < before;
+    }
+    assert!(closed);
+    assert_eq!(settled.to_map(), want);
+    assert_eq!(place(&settled), at);
+
+    // A file that is gone.
+    assert!(settled.retain(|p| p != Path::new("/p/a/bb") && p != Path::new("/p/b")));
+    want.remove(Path::new("/p/a/bb"));
+    want.remove(Path::new("/p/b"));
+    assert_eq!(settled.to_map(), want);
+    assert_eq!(place(&settled), at);
+}
