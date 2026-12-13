@@ -1,4 +1,5 @@
 name: ci
+# A measuring branch for the macOS job, never merged.
 
 # check-full and test-macos are required for merging into main. bar-review is not: when a
 # change moves the quality bar itself it labels the pull request and writes a job summary,
