@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedRepo, fakeCargo, fourShards, logOf, provingCargo, repo, run } from './mutation-gate-test-support.mjs';
+import { changedRepo, fakeCargo, fourShards, logOf, provingCargo, repo, run, expandAliases } from './mutation-gate-test-support.mjs';
 
 // With MUTATION_BASELINE=skip no unmutated run has shown that the tree builds, so a tree that
 // does not compile (every mutant unviable) must not read as a change with nothing to judge.
@@ -166,10 +166,22 @@ test('a shard that skipped the baseline and could judge nothing proves the tree 
 // The workflow is what makes a skipped baseline safe, so its wiring is pinned here.
 test('CI skips the baseline only where mutants-baseline proves the tree, and check-full requires it', () => {
   const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
-  const parts = read('.github/workflows/ci.yml').split(/^ {2}([a-z-]+):\n/m);
+  const parts = expandAliases(read('.github/workflows/ci.yml')).split(/^ {2}([a-z-]+):\n/m);
   const job = (name) => parts[parts.indexOf(name) + 1];
-  const cap = 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --';
-  for (const name of ['mutants', 'mutants-baseline', 'full-checks']) assert.ok(job(name).includes(cap), name);
+  // Pull requests run on arm64 and the other events on x64, so that both builds are tested. Cargo
+  // reads the runner variable of its own target triple only, so each job sets the cap for both.
+  const runsOn = "    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}\n";
+  const lld = "        if: ${{ runner.arch == 'ARM64' }}\n        run: scripts/ci-lld.sh\n";
+  const caps = ['X86_64', 'AARCH64'].map((arch) => `          CARGO_TARGET_${arch}_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --\n`);
+  for (const name of ['mutants', 'mutants-baseline', 'full-checks']) {
+    for (const wiring of [runsOn, lld, ...caps]) assert.ok(job(name).includes(wiring), `${name} lacks ${wiring}`);
+  }
+  // Each architecture's archive goes with its own checksum.
+  assert.ok(job('full-checks').includes("        if: ${{ matrix.part == 1 }}\n        run: scripts/ci-gitleaks.sh\n"));
+  assert.match(read('scripts/ci-gitleaks.sh'), /X64\) arch=x64 sum="\$GITLEAKS_SHA256_X64"/);
+  assert.match(read('scripts/ci-gitleaks.sh'), /ARM64\) arch=arm64 sum="\$GITLEAKS_SHA256_ARM64"/);
+  assert.match(job('full-checks'), /GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb\n/);
+  assert.match(job('full-checks'), /GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080\n/);
   assert.match(job('mutants'), /^ {10}MUTATION_BASELINE: skip$/m);
   assert.match(job('mutants-baseline'), /run: make mutants-baseline BASE=/);
   assert.match(job('mutants-baseline'), /^ {4}if: \$\{\{ github\.event_name != 'push' \}\}$/m);
@@ -179,4 +191,33 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
   assert.match(job('check-full'), /MUTATION_SHARDS_FROM: /);
   assert.doesNotMatch(job('check-full'), /MUTATION_BASELINE/);
   assert.match(read('Makefile'), /^mutants-baseline:\n\t\$\(HERMETIC\) node scripts\/mutation-gate\.mjs --base \$\(BASE\) --baseline-only$/m);
+});
+
+// A pull request reads only its own caches and main's, so main has to save the one they restore.
+test('a push or weekly run seeds the cargo-mutants cache that arm64 pull requests restore', () => {
+  const read = (name) => expandAliases(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+  const workflow = read('.github/workflows/ci.yml');
+  const parts = workflow.split(/^ {2}([a-z-]+):\n/m);
+  const job = (name) => parts[parts.indexOf(name) + 1] ?? '';
+  const seed = job('cargo-mutants-cache');
+  assert.match(seed, /^ {4}if: \$\{\{ github\.event_name != 'pull_request' \}\}$/m);
+  assert.match(seed, /^ {4}runs-on: ubuntu-26\.04-arm$/m);
+  // The path and the key decide whether a cache is found, and the command what it holds.
+  const cached = (name) => [/^ {10}path: .+\n {10}key: cargo-mutants-.+$/m, /run: cargo install cargo-mutants .+$/m].map((re) => job(name).match(re)?.[0]);
+  assert.ok(cached('cargo-mutants-cache').every(Boolean), 'the seeding job caches no cargo-mutants');
+  for (const name of ['mutants', 'mutants-baseline']) assert.deepEqual(cached(name), cached('cargo-mutants-cache'), name);
+  const [entry, install] = cached('cargo-mutants-cache');
+  assert.equal(entry.match(/key: cargo-mutants-([\d.]+)-/)?.[1], install.match(/--version ([\d.]+) /)?.[1]);
+  // The jobs that run the change's tests save the binary before any of them runs, under the key
+  // they restore, so that no test can put another in the cache.
+  for (const name of ['mutants', 'mutants-baseline']) {
+    const steps = job(name).split(/^(?= {6}- )/m);
+    const at = steps.findIndex((step) => step.includes('uses: actions/cache/restore@'));
+    const [restore, build, save, ...later] = steps.slice(at);
+    assert.ok(at >= 0 && build.includes(install), `${name} does not build after its restore`);
+    assert.match(save, /uses: actions\/cache\/save@/, `${name} does not save right after the build`);
+    assert.ok(restore.includes(entry) && save.includes(entry), `${name} saves another entry than it restores`);
+    assert.ok(later.some((step) => step.includes(`run: make ${name} `)), `${name} tests before it saves`);
+    assert.doesNotMatch(job(name), /uses: actions\/cache@/);
+  }
 });

@@ -102,12 +102,11 @@ test('the tests that caught run again, and only they, in the scratch directory t
       m3: failLine('a::bin/a', 'tests::starts', 'SIGSEGV'),
       m4: failLine('b::hunt_keys', 'presses', 'TIMEOUT'),
     },
-    timedOut: { m5: failLine('a', 'clock::tests::ticks') },
   });
   assert.equal(s.r.status, 0, s.r.stderr);
   assert.equal(s.recorded, true);
   assert.deepEqual(s.filters, [
-    [only('a', 'clock::tests::ticks'), only('a', 'world::tests::sails'), only('a::bin/a', 'tests::starts')].join(' | '),
+    [only('a', 'world::tests::sails'), only('a::bin/a', 'tests::starts')].join(' | '),
     only('b::hunt_keys', 'presses'),
   ]);
   assert.match(s.mutants.args, / --leak-dirs .*-- --locked$/);
@@ -166,6 +165,17 @@ test('a catch whose test cannot be named runs the whole unmutated suite of every
   assert.equal(failing.r.status, 1, failing.r.stdout);
   assert.match(failing.r.stderr, /the tests of a failed in an unmutated copy of the tree: a world::tests::sails fails/);
   assert.equal(failing.recorded, false);
+});
+
+test('a mutant whose whole run timed out has no catching test, so the whole suite runs', () => {
+  const s = confirmShard({
+    caught: { m1: failLine('a', 'world::tests::sails') },
+    timedOut: { m2: failLine('a', 'slow::but_innocent', 'SIGTERM') },
+  });
+  assert.equal(s.r.status, 0, s.r.stderr);
+  assert.match(s.r.stdout, /^mutation-gate: the whole run of m2 timed out, so the whole unmutated suite runs$/m);
+  assert.deepEqual(s.filters, [null, null]);
+  assert.equal(s.recorded, true);
 });
 
 test('a confirming run that does not show each named test passing runs the whole suite', () => {

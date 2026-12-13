@@ -9,6 +9,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// A workflow with each step or step's mapping named `&name` written out wherever `*name` repeats
+// it, so that a test reads what every job runs.
+export const expandAliases = (workflow) => {
+  const steps = new Map();
+  for (const [, name, body] of workflow.matchAll(/^ {6}- &([\w-]+)\n((?: {8}.*\n)+)/gm)) steps.set(name, '      - ' + body.slice(8));
+  const mappings = new Map();
+  for (const [, name, body] of workflow.matchAll(/^ {8}[\w-]+: &([\w-]+)\n((?: {10}.*\n)+)/gm)) mappings.set(name, body);
+  return workflow
+    .replace(/^ {6}- \*([\w-]+)\n/gm, (alias, name) => steps.get(name) ?? alias)
+    .replace(/^( {8}[\w-]+:) \*([\w-]+)\n/gm, (alias, key, name) => (mappings.has(name) ? `${key}\n${mappings.get(name)}` : alias));
+};
+
 // The script under test.
 export const GATE = fileURLToPath(new URL('./mutation-gate.mjs', import.meta.url));
 // The hash a shard record holds for a change with no Rust in it.
