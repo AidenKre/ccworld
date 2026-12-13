@@ -236,9 +236,12 @@ impl Collector {
                 cycle.reach = Reach::Partial;
             }
         }
-        if cycle.reach == Reach::Whole && self.forget_missing(files) {
-            cycle.dirty = true;
-            cycle.reach = Reach::Pruned;
+        if cycle.reach == Reach::Whole {
+            // Not while there is more to read: the next pass would copy the ids again.
+            self.ledger.rest();
+            if self.forget_missing(files) {
+                (cycle.dirty, cycle.reach) = (true, Reach::Pruned);
+            }
         }
         self.live
             .retain(|_, live| now_ms.saturating_sub(live.written_ms) < KEEP_MS);

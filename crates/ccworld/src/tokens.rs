@@ -15,7 +15,7 @@ mod fold;
 pub use fold::{FOLD_LOOKUPS, OffsetAt, TryOffsetAt, day_start, local_day};
 mod ids;
 pub use ids::IdSet;
-use ids::Known;
+use ids::Union;
 pub mod ingest;
 pub mod range;
 pub mod spend;
@@ -336,15 +336,16 @@ pub struct Cursor {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
     cursors: BTreeMap<PathBuf, Cursor>,
-    /// The ids of every cursor, so a lookup does not visit every one.
-    known: Known,
+    /// Answers for the ids of every cursor together, so a lookup need not visit each. Every id
+    /// put in a cursor goes through [`Ledger::note`], or the union would deny it.
+    union: Union,
 }
 
 impl Ledger {
     /// A ledger of `cursors`, as loaded.
     pub fn from_cursors(cursors: BTreeMap<PathBuf, Cursor>) -> Ledger {
-        let known = known_in(&cursors);
-        Ledger { cursors, known }
+        let union = Union::of(id_sets(&cursors));
+        Ledger { cursors, union }
     }
 
     /// Every cursor, by file.
@@ -359,7 +360,7 @@ impl Ledger {
 
     /// Some file listed has shown the reply.
     pub fn seen(&self, id_hash: u64) -> bool {
-        self.known.holds(id_hash)
+        self.union.holds(id_hash, id_sets(&self.cursors))
     }
 
     /// Whether `reply`, just read from `file`, is to be counted. It is noted as held by
@@ -370,13 +371,7 @@ impl Ledger {
         if reply.top_up {
             return self.cursor(file).last_counted == Some(id);
         }
-        let new = !self.seen(id);
-        let cursor = self.cursor(file);
-        cursor.last_counted = new.then_some(id);
-        if cursor.ids.insert(id) {
-            self.known.insert(id);
-        }
-        new
+        self.note(file, id, true)
     }
 
     /// Whether the compaction known by `key`, just read from `file`, is to be counted: only if
@@ -389,12 +384,7 @@ impl Ledger {
     /// Whether the mark known by `key` (a tool call or result), just read from `file`, is to
     /// be counted, as [`Ledger::admit_compaction`] decides for a compaction.
     pub fn admit_key(&mut self, file: &Path, key: &str) -> bool {
-        let id = id_hash(key);
-        let new = !self.seen(id);
-        if self.cursor(file).ids.insert(id) {
-            self.known.insert(id);
-        }
-        new
+        self.note(file, id_hash(key), false)
     }
 
     /// Drops the cursor, and so the ids, of every file not in `present`. `present` must list
@@ -404,11 +394,40 @@ impl Ledger {
         let before = self.cursors.len();
         self.cursors.retain(|file, _| present.contains(file));
         if self.cursors.len() != before {
-            // Built again rather than counted down: files go rarely, and a count of the files
-            // holding each id would cost more memory than the ids. The old one goes first.
-            self.known = Known::default();
-            self.known = known_in(&self.cursors);
+            // Built again rather than counted down: files go rarely, and a filter cannot
+            // give an id back.
+            self.union = Union::of(id_sets(&self.cursors));
         }
+    }
+
+    /// Gives back what a long stretch of reading held to look ids up faster.
+    pub fn rest(&mut self) {
+        self.union.rest();
+    }
+
+    /// Puts `id` in `file`'s cursor; whether no file had shown it. Of a `reply`, which a
+    /// top-up may follow, the cursor keeps whether it was counted.
+    fn note(&mut self, file: &Path, id: u64, reply: bool) -> bool {
+        // One walk to the cursor where no search is needed: comparing paths costs more than
+        // everything else here.
+        let mut cursor = self.cursors.entry(file.to_path_buf()).or_default();
+        // The file itself is asked first: a transcript repeats an id on the lines after it.
+        let held = cursor.ids.holds(id)
+            || if let Some(held) = self.union.sure(id) {
+                held
+            } else {
+                let found = self.union.find(id, id_sets(&self.cursors));
+                cursor = self.cursors.entry(file.to_path_buf()).or_default();
+                found
+            };
+        cursor.ids.insert(id);
+        if reply {
+            cursor.last_counted = (!held).then_some(id);
+        }
+        if !held {
+            self.union.add(id, id_sets(&self.cursors));
+        }
+        !held
     }
 
     fn cursor(&mut self, file: &Path) -> &mut Cursor {
@@ -416,8 +435,8 @@ impl Ledger {
     }
 }
 
-fn known_in(cursors: &BTreeMap<PathBuf, Cursor>) -> Known {
-    cursors.values().flat_map(|c| c.ids.iter()).collect()
+fn id_sets(cursors: &BTreeMap<PathBuf, Cursor>) -> impl Iterator<Item = &IdSet> + Clone {
+    cursors.values().map(|c| &c.ids)
 }
 
 /// Counts `reply`, read from `file`, into `session` if [`Ledger::admit`] says so; whether it
