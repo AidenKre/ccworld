@@ -9,6 +9,7 @@ use std::time::Duration;
 use super::tests::{append, big, collector, cycle, line, sum, text};
 use super::*;
 use crate::testutil::TempDir;
+use crate::tokens::Ledger;
 
 /// A time far after every file below.
 const LATE: u64 = super::tests::T0 + 10 * KEEP_MS;
@@ -128,4 +129,27 @@ fn a_compaction_copied_into_a_fork_is_credited_to_its_original_once() {
             .map_or(0, |s| s.hour_detail.values().map(|d| d.compactions).sum())
     };
     assert_eq!((compactions("orig"), compactions("fork")), (1, 0));
+}
+
+#[test]
+fn what_lookups_copied_is_kept_only_while_there_is_more_to_read() {
+    let tmp = TempDir::new("ord-rest");
+    tmp.write("p/a/s1.jsonl", &text(&[line("m1", 5)]));
+    tmp.write("p/a/s2.jsonl", &text(&[line("m2", 6)]));
+    // More ids, each from a file of its own, than are looked for one file at a time.
+    let mut ledger = Ledger::default();
+    for n in 0..1100 {
+        ledger.admit_key(&tmp.path().join(format!("old{n}")), &format!("k{n}"));
+    }
+    for n in 0..1100 {
+        ledger.admit_key(Path::new("/nowhere"), &format!("k{n}"));
+    }
+    assert!(ledger.union.copied());
+    let mut c = Collector::new(History::default(), ledger);
+    let little = Budget { bytes: 1, ..big() };
+    let part = cycle(&mut c, &tmp.path().join("p"), &little, LATE);
+    assert_eq!(part.reach, Reach::Partial);
+    assert!(c.ledger.union.copied());
+    cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
+    assert!(!c.ledger.union.copied());
 }
