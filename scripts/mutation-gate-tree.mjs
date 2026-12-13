@@ -25,6 +25,12 @@ const bytes = (name) => Buffer.from(name, 'latin1');
 // which the runner could read as a command.
 const printed = (name) => JSON.stringify(bytes(name).toString('utf8'));
 
+// The environment of the builds and tests run in the checkout: git looks for a repository no higher
+// than `top`, so that from a crate it finds none and build.rs names the build `unknown`, as in a
+// copy. Otherwise a mutant would be built as `<commit>-dirty` and the confirm step as `<commit>`,
+// and a test failing only on the first would catch every mutant.
+export const placedEnv = (env, top) => ({ ...env, GIT_CEILING_DIRECTORIES: top });
+
 // The commit checked out and every path that differs from it, untracked files included; ignored
 // ones, target/ among them, are not the tree under test. Each change is git's two letters of
 // state, a space and the path; a renamed file's old path follows as an entry of its own.

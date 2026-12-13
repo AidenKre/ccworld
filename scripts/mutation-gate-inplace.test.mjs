@@ -61,7 +61,11 @@ if (args.includes('--list')) {
   process.exit(0);
 }
 const mutating = args[0] === 'mutants';
-fs.appendFileSync(bin + (mutating ? '/runs' : '/calls') + '.jsonl', JSON.stringify({ args, cwd: process.cwd(), tmpdir: process.env.TMPDIR }) + '\\n');
+// Whether git finds a repository from below the top, as build.rs asks it to from a crate.
+fs.mkdirSync('target/below', { recursive: true });
+const found = require('node:child_process').spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: 'target/below' }).status === 0;
+const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+fs.appendFileSync(bin + (mutating ? '/runs' : '/calls') + '.jsonl', JSON.stringify({ args, cwd: process.cwd(), tmpdir: process.env.TMPDIR, found, ceiling }) + '\\n');
 const does = mutating ? spec.run : spec.proof;
 if (mutating) {
   fs.mkdirSync('target/mutants.out/log', { recursive: true });
@@ -297,6 +301,24 @@ test('a shard of 16 mutants has two jobs, which copy the tree, and one of 15 mut
 });
 
 const baseline = { args: ['--baseline-only'], env: CI };
+const repositoryOf = (s) => [...s.runs, ...s.calls].map((c) => [c.found, c.ceiling]);
+
+test('in place no build or test finds the repository, so each names the build as a copy does', () => {
+  const confirmed = gate();
+  const whole = gate({ report: { caught: 1, missed: 0, timeout: 0, unviable: 0, outcomes: [] } });
+  const unviable = gate({ report: { caught: 0, missed: 0, timeout: 0, unviable: 1, outcomes: [] } });
+  const proven = gate(baseline);
+  for (const s of [confirmed, whole, unviable, proven]) {
+    assert.equal(s.r.status, 0, s.r.stderr);
+    assert.ok(s.calls.length > 0);
+    assert.deepEqual(repositoryOf(s), repositoryOf(s).map(() => [false, s.dir]));
+  }
+  // A copy has no repository to hide, and its commands are left as they were.
+  const copied = gate({ env: { ...SHARD, MUTATION_IN_PLACE: '0' } });
+  assert.equal(copied.r.status, 0, copied.r.stderr);
+  assert.deepEqual(copied.runs.map((c) => [c.found, c.ceiling]), [[true, undefined]]);
+  assert.deepEqual(copied.calls.map((c) => c.ceiling), copied.calls.map(() => undefined));
+});
 
 test('the baseline of shards that mutate the checkout proves the checkout', () => {
   const s = gate(baseline);

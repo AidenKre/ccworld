@@ -51,7 +51,7 @@ import { join } from 'node:path';
 import { bail, cargoEnv, git, localJobs } from './mutation-gate-common.mjs';
 import { reportCatchers } from './mutation-gate-log.mjs';
 import { chooseTestTool, toolConfig } from './mutation-gate-order.mjs';
-import { holdTree, inPlaceAsked } from './mutation-gate-tree.mjs';
+import { holdTree, inPlaceAsked, placedEnv } from './mutation-gate-tree.mjs';
 import { confirmCatches, failUnmutated, proveUnmutated, UNBASELINED_TIMEOUT_S } from './mutation-gate-unmutated.mjs';
 
 const arg = (name) => {
@@ -127,6 +127,8 @@ const untracked = untrackedFiles
 const diff = tracked + untracked;
 const diffHash = createHash('sha256').update(diff).digest('hex');
 const change = { top, mergeBase, diff };
+// How a proof runs where the mutants ran in place: in the checkout, its repository hidden.
+const placed = { tree: top, env: placedEnv(cargoEnv, top) };
 
 // The mutants cargo-mutants would test for the diff, which it reads from target/mutants.diff.
 const listMutants = () => {
@@ -180,7 +182,7 @@ if (baselineOnly) {
   // The tree the shards of this change will mutate is the one to prove, on a runner like theirs.
   const inPlace = mutants.length > 0 && inPlaceAsked() && jobsFor(mutants.length / shardsFor(mutants.length)) === 1;
   const unchanged = inPlace ? holdTree() : null;
-  const failed = proveUnmutated(change, mutants, inPlace ? { tree: top } : {});
+  const failed = proveUnmutated(change, mutants, inPlace ? placed : {});
   unchanged?.('the unmutated tests ran');
   failUnmutated(failed);
   console.log(mutants.length === 0 ? 'mutation-gate: no mutants in the change, so nothing to prove' : 'mutation-gate: the unmutated tree passes as a mutant of it would be tested');
@@ -329,7 +331,8 @@ if (home !== null) {
     }
   });
 }
-const runEnv = home === null ? cargoEnv : { ...cargoEnv, TMPDIR: home };
+const copyEnv = home === null ? cargoEnv : { ...cargoEnv, TMPDIR: home };
+const runEnv = inPlace ? placed.env : copyEnv;
 const leakFlags = home === null ? [] : ['--leak-dirs'];
 const run = spawnSync(
   'cargo',
@@ -364,7 +367,7 @@ if (shardMatch || baselineSkipped) {
 }
 reportCatchers(report.outcomes);
 if (shardMatch) {
-  if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(change, listed, inPlace ? { tree: top } : {}));
+  if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(change, listed, inPlace ? placed : {}));
   const unconfirmed = confirming ? confirmCatches(change, report, listed, { tree: inPlace ? top : null, home, env: runEnv }) : null;
   // The tests of the two proofs ran in the checkout too, and may have written to it.
   unchanged?.('the unmutated tests ran');

@@ -16,6 +16,12 @@ size from the same count and proves the checkout when the shards will mutate the
 they will copy, which holds while both jobs run on runners with the same cores. The variable is honoured only with `GITHUB_ACTIONS=true` and without
 `MUTATION_JOBS`: `make mutants` and `make pre-push` always copy.
 
+In place, cargo-mutants, the confirm step and the unmutated tests run with
+`GIT_CEILING_DIRECTORIES` set to the checkout's root (the gate's own git calls do not), so git
+finds no repository from a crate and `build.rs` names every build `unknown`, as in a copy. Without
+it a mutant would be named `<commit>-dirty` and the confirm step `<commit>`, and a test that fails
+only on the first would catch every mutant.
+
 The checkout must be clean (`git status`, untracked files included) before the run, or nothing
 runs. After cargo-mutants, and again after the confirm step or the unmutated tests, a moved HEAD or
 a tracked file that differs from it makes the gate exit 2 and record nothing; it restores no file.
@@ -41,8 +47,8 @@ job dies, no record exists and `check-full` fails on the missing shard.
 - Restoring a dirty checkout and going on: the outcomes may already depend on what changed.
 
 ## Consequences
-The mutated tree now has `.git`, `target/` and the build's commit name (`-dirty` for a mutant)
-where a copy had none, as the coverage run's tree does. Ignored files and empty directories that a
+The mutated tree now has `.git` and `target/` where a copy had neither, as the coverage run's tree
+does; code that looks for `.git` in the files themselves still finds it. Ignored files and empty directories that a
 test leaves are not seen. A mutant that changes a tracked file still fails its shard, on every run
 of that change; revisit if that happens for a mutant no test can be written against. Shards of 16 mutants or more still copy. The saving depends on a warm `target/`, which
 this decision does not provide.
