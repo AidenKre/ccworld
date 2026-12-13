@@ -42,11 +42,12 @@ fn stepped_run(plan: &[(bool, bool)]) -> Result<(), String> {
 
 #[test]
 fn rule_6_only_the_frame_of_a_forward_clock_step_is_left_out() {
-    // Four floods in one window are over budget; ADR 0014 follows a forward step at once.
-    let on_steps = [(true, true), (false, false)].repeat(4);
+    // Seven floods in one window are over the 20% budget (six are exactly at it); ADR 0014
+    // follows a forward step at once.
+    let on_steps = [(true, true), (false, false)].repeat(7);
     assert_eq!(stepped_run(&on_steps), Ok(()));
-    let no_steps = [(false, true), (false, false)].repeat(4);
+    let no_steps = [(false, true), (false, false)].repeat(7);
     fails(stepped_run(&no_steps), "rule 6: ");
-    let a_tick_early = [(true, false), (false, true)].repeat(4);
+    let a_tick_early = [(true, false), (false, true)].repeat(7);
     fails(stepped_run(&a_tick_early), "rule 6: ");
 }

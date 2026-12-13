@@ -14,6 +14,7 @@ use crate::prefs::{Prefs, SeaIce};
 use crate::text::{clean, truncate, width};
 use crate::ui::compose::tone_rgb;
 use crate::ui::text::Tone;
+use crate::world::snowfall::Snow;
 
 /// Box width in cells.
 const BOX_W: u16 = 56;
@@ -39,7 +40,7 @@ struct Row {
 }
 
 /// How many rows there are.
-const ROW_COUNT: u16 = 5;
+const ROW_COUNT: u16 = 6;
 
 /// How far one key moves where the sea ice starts, in percent.
 const ICE_START_STEP: u8 = 5;
@@ -59,6 +60,14 @@ fn step_ice_start(start: u8, forward: bool) -> u8 {
         (false, s) if s == below => below - ICE_START_STEP,
         (false, _) => below,
     }
+}
+
+/// The next snow from `snow` toward more, or toward less when not `forward`, wrapping round
+/// from extra heavy to off and back.
+fn step_snow(snow: Snow, forward: bool) -> Snow {
+    let all = Snow::ALL;
+    let at = all.iter().position(|&s| s == snow).unwrap_or(0);
+    all[(at + if forward { 1 } else { all.len() - 1 }) % all.len()]
 }
 
 /// `s` in cells, as a column offset; cleaned text never comes near the limit.
@@ -105,6 +114,14 @@ const ROWS: [Row; ROW_COUNT as usize] = [
                 Hours::Twelve => Hours::TwentyFour,
             };
         },
+    },
+    Row {
+        label: "snow",
+        value: |p| match p.snow {
+            Snow::ExtraHeavy => "extra heavy".to_string(),
+            other => other.word().to_string(),
+        },
+        change: |p, forward| p.snow = step_snow(p.snow, forward),
     },
     Row {
         label: "keeper safety",

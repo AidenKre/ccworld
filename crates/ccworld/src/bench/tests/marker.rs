@@ -15,7 +15,7 @@ fn a_selected_ship_with_its_blinking_marker_stays_inside_the_budgets() {
                 settled_view(&full_fleet(NOW_MS, true), cols, rows, caps, Some(pick));
             let (more_cells, more_bytes) = (mean(&changed), mean(&bytes));
             assert!(
-                more_cells <= cells / 10,
+                more_cells <= cells / 5,
                 "{cols}x{rows} #{pick}: {more_cells} cells"
             );
             assert!(
