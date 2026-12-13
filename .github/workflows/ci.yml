@@ -110,6 +110,12 @@ jobs:
           key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
           restore-keys: ${{ steps.cache.outputs.prefix }}
 
+      # The canary only: date the sources before the saved build, so that the run goes red only
+      # if the next step dates them again.
+      - name: Backdate every source
+        if: steps.restore.outcome != 'skipped'
+        run: git ls-files -z | xargs -0 touch -t 202001010000
+
       - name: Make the restored build safe to build on
         if: steps.restore.outcome != 'skipped'
         env:

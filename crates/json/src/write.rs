@@ -25,7 +25,7 @@ fn quote_into(s: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
+            '\u{c}' => out.push_str("\\F"),
             c if u32::from(c) < 0x20 => {
                 let n = u32::from(c);
                 out.push_str("\\u00");
