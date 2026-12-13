@@ -24,10 +24,12 @@ fn by_tree(text: &str) -> Option<(History, Ledger)> {
     Some((history, Ledger::from_cursors(cursors)))
 }
 
-/// What `text` reads as, which the whole tree must give too.
+/// What `text` reads as, which the whole tree must give too, and the history alone.
 fn read(text: &str) -> Option<(History, Ledger)> {
     let got = decode(text);
     assert_eq!(got, by_tree(text), "{text}");
+    let history = got.as_ref().map(|(history, _)| history.clone());
+    assert_eq!(decode_history(text), history, "{text}");
     got
 }
 

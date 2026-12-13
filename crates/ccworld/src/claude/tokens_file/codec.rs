@@ -20,7 +20,7 @@ use std::io::{self, ErrorKind, Write};
 use std::str::FromStr;
 
 mod decode;
-pub(super) use decode::decode;
+pub(super) use decode::{decode, decode_history};
 
 /// Writes the file's text to `out`, a session or a file at a time and each id by itself: a
 /// tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
