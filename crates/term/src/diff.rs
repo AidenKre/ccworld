@@ -17,6 +17,7 @@ use crate::Caps;
 use crate::frame::{Cell, Frame, Style};
 use plan::Plan;
 
+mod order;
 mod plan;
 
 const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
@@ -50,9 +51,14 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     };
     let mut written = 0;
     let width = usize::from(next.cols()).max(1);
+    let mut row_cells = order::Row::new(next.words().len());
     for (y, row_words) in next.words().chunks(width).enumerate() {
         let (first, row) = (y * width, u32::try_from(y).unwrap_or(u32::MAX));
         if plan.row_is_unchanged(first, row_words.len(), next) {
+            continue;
+        }
+        if plan.keeps_order_free() && row_cells.gather(&plan, next, first, row_words.len()) {
+            written += row_cells.write(&mut pen, row);
             continue;
         }
         for (x, i) in (0..row_words.len()).zip(first..) {
@@ -107,18 +113,21 @@ pub fn diff_cells(
         matches!(f.get(col, row), Some(Cell::Glyph { .. }))
             && f.get(col.saturating_add(1), row) != Some(Cell::Covered)
     };
+    if cells
+        .iter()
+        .any(|&(col, row)| !plain(prev, col, row) || !plain(next, col, row))
+    {
+        out.truncate(start);
+        return None;
+    }
     let mut written = 0;
-    for &(col, row) in cells {
-        if !plain(prev, col, row) || !plain(next, col, row) {
-            out.truncate(start);
-            return None;
-        }
-        let (old, new) = (prev.get(col, row), next.get(col, row));
-        if let (true, Some(cell)) = (old != new, new)
-            && pen.cell(u32::from(col), u32::from(row), cell)
-        {
-            written += 1;
-        }
+    let mut row_cells = order::Row::new(next.words().len());
+    for line in cells.chunk_by(|a, b| a.1 == b.1) {
+        let Some(&(_, row)) = line.first() else {
+            continue;
+        };
+        row_cells.gather_listed(prev, next, line);
+        written += row_cells.write(&mut pen, u32::from(row));
     }
     if written == 0 {
         out.truncate(start);

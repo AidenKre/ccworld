@@ -98,16 +98,16 @@ fn the_json_form_is_the_same_rows_as_one_object() {
     };
     assert_eq!(
         figure("cpu_mean"),
-        r#"{"name":"cpu_mean","unit":"pct_x100","measured":200,"without_profiler":200,"budget":200,"verdict":"over"}"#
+        r#"{"name":"cpu_mean","unit":"pct_x100","measured":200,"without_profiler":200,"budget":200,"verdict":"over","drawn_measured":null,"drawn_without_profiler":null,"drawn_verdict":"unknown"}"#
     );
     // Two frames a second at a mean of 2000 us, 1000 bytes a frame.
     assert_eq!(
         figure("frame_mean"),
-        r#"{"name":"frame_mean","unit":"us","measured":2000,"without_profiler":null,"budget":3000,"verdict":"met"}"#
+        r#"{"name":"frame_mean","unit":"us","measured":2000,"without_profiler":null,"budget":3000,"verdict":"met","drawn_measured":null,"drawn_without_profiler":null,"drawn_verdict":"unknown"}"#
     );
     assert_eq!(
         figure("bytes_per_frame"),
-        r#"{"name":"bytes_per_frame","unit":"bytes","measured":1000,"without_profiler":null,"budget":100000,"verdict":"met"}"#
+        r#"{"name":"bytes_per_frame","unit":"bytes","measured":1000,"without_profiler":null,"budget":100000,"verdict":"met","drawn_measured":null,"drawn_without_profiler":null,"drawn_verdict":"unknown"}"#
     );
 }
 

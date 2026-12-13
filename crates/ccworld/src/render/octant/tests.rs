@@ -12,6 +12,7 @@ mod cells;
 mod control;
 mod encoder;
 mod split;
+mod tracked;
 
 const BLACK: Rgb = Rgb::new(0, 0, 0);
 const WHITE: Rgb = Rgb::new(255, 255, 255);

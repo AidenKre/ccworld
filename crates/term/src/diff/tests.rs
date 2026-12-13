@@ -6,6 +6,7 @@ mod cells;
 mod equivalence;
 mod frozen;
 mod legacy;
+mod order;
 mod pen;
 mod screen;
 

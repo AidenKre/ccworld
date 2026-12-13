@@ -45,15 +45,18 @@ pub enum Verdict {
     Over,
     /// There is no budget, or no figure to judge.
     None,
+    /// The run files do not say enough to judge it: they predate the count of hidden ticks.
+    Unknown,
 }
 
 impl Verdict {
-    /// The word shown: `met`, `over` or `-`.
+    /// The word shown: `met`, `over`, `unknown` or `-`.
     pub fn word(self) -> &'static str {
         match self {
             Verdict::Met => "met",
             Verdict::Over => "over",
             Verdict::None => "-",
+            Verdict::Unknown => "unknown",
         }
     }
 }
@@ -152,7 +155,40 @@ fn footprint(a: &Stats) -> [Row; 4] {
 
 /// The rows of the whole report, in the order they are shown.
 pub fn rows(report: &Report) -> Vec<Row> {
-    let a = &report.all;
+    rows_of(&report.all, report.frame_p99_us)
+}
+
+/// A row of the report as it reads for the drawn time alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DrawnRow {
+    /// The figure for the drawn time; every figure of it is `None` when there is none.
+    pub row: Row,
+    /// Judged as the row of all time is, but only where there is drawn time to judge. It is
+    /// `Unknown` for a budgeted row when the only time that could have been drawn is in runs
+    /// that did not count hidden ticks, and `None` when the picture was never drawn.
+    pub verdict: Verdict,
+}
+
+/// The rows of [`rows`], in the same order, for the drawn time alone. No minimum of drawn time
+/// is asked for: the report has no rule for a run too short to judge. Frames are only made
+/// while the picture is drawn, so the p99 of frame time is the one figure of all time.
+pub fn drawn_rows(report: &Report) -> Vec<DrawnRow> {
+    let judged = report.drawn.time_ms > 0;
+    rows_of(&report.drawn, report.frame_p99_us.filter(|_| judged))
+        .into_iter()
+        .map(|row| {
+            let verdict = match (row.budget, judged) {
+                (Some(_), true) => row.verdict(),
+                (Some(_), false) if report.undated_ms > 0 => Verdict::Unknown,
+                (None, _) | (Some(_), false) => Verdict::None,
+            };
+            DrawnRow { row, verdict }
+        })
+        .collect()
+}
+
+/// The rows for the figures `a` and the 99th percentile of frame time.
+fn rows_of(a: &Stats, frame_p99_us: Option<u64>) -> Vec<Row> {
     let with_budget = |row: Row, budget| Row {
         budget: Some(budget),
         ..row
@@ -208,7 +244,7 @@ pub fn rows(report: &Report) -> Vec<Row> {
             FRAME_MEAN,
         ),
         with_budget(
-            plain("frame_p99", "Frame time p99", Unit::Us, report.frame_p99_us),
+            plain("frame_p99", "Frame time p99", Unit::Us, frame_p99_us),
             FRAME_P99,
         ),
         with_budget(

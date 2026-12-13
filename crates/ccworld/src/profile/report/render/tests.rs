@@ -40,6 +40,8 @@ fn report() -> Report {
         buckets: [stats(1000), stats(2000), Stats::default(), stats(4000)],
         states: [stats(5000), stats(6000)],
         visibility: [stats(3_000_000), stats(725_000)],
+        drawn: stats(3_000_000),
+        undated_ms: 0,
         frame_p99_us: Some(12_000),
         sizes: Sizes::default(),
         run_builds: Vec::new(),
@@ -320,4 +322,13 @@ fn the_json_gives_the_hidden_time_and_the_figures_for_drawn_and_hidden() {
     ] {
         assert_eq!(hidden.get(k), Some(&Value::Null), "{k}");
     }
+}
+
+#[test]
+fn notes_are_broken_at_spaces_into_lines_no_longer_than_the_width() {
+    assert_eq!(wrap("aaa bbb ccc", 7), "aaa bbb\nccc\n");
+    assert_eq!(wrap("aaa bbb ccc", 6), "aaa\nbbb\nccc\n");
+    assert_eq!(wrap("aaa bbb ccc", 11), "aaa bbb ccc\n");
+    assert_eq!(wrap("a  toolongword b", 5), "a\ntoolongword\nb\n");
+    assert_eq!(wrap("", 5), "\n");
 }

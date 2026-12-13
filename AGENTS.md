@@ -15,6 +15,14 @@ Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
   say so. Do not add a suppression, skip or delete a test, edit a threshold, change a
   checker's configuration or add an exception row yourself.
 
+## Shell commands
+
+- Combine related read-only checks (`git status`, `git diff`, `git log`, `grep`) into one
+  command, or send them as parallel tool calls: every separate call re-reads the whole session.
+- Run the usual check sequence with `sh scripts/check-quiet.sh`. It runs the steps of
+  `make check-task` in order, prints nothing for a step that passes and one line at the end, and
+  on a failure prints `FAILED: <step>` and the last 40 lines of that step's output.
+
 ## Tests
 
 - Write the test with the change. Changed lines need 80% coverage, and 80% of the ways

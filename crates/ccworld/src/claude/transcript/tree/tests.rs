@@ -17,6 +17,7 @@ const RULES: Rules = Rules {
             .is_some_and(|e| e == "jsonl")
     },
     dir: |level, _| level < 1,
+    link: |_, _| false,
 };
 
 fn set_time(path: &std::path::Path, ms_after_epoch: u64) {
@@ -247,4 +248,108 @@ fn a_file_carries_its_length_and_both_times() {
         (path, 5_000_000, 4)
     );
     assert!(out[0].born_ms > 0);
+}
+
+/// How many of `files` cold files named as `cold` names them have their turn at the look the
+/// tree has just made.
+fn share(tree: &Tree, files: usize) -> u64 {
+    let turns = (0..files).filter(|i| turn(&format!("f{i:03}.jsonl")) == tree.round);
+    u64::try_from(turns.count()).unwrap()
+}
+
+/// Makes the folder `dir` look changed to the tree, whatever the clock's granularity.
+fn touched(dir: &std::path::Path, at: u64) {
+    set_time(dir, now() - at);
+}
+
+#[test]
+fn in_one_look_a_folder_is_removed_another_is_new_and_the_rest_are_not_read_again() {
+    let dir = TempDir::new("tree-subs");
+    for (sub, files) in [("a/", 2), ("c/", 3), ("d/", 4)] {
+        cold(&dir, sub, files);
+    }
+    let mut tree = Tree::new(dir.path().to_path_buf(), RULES);
+    tree.look(now(), false, &all, &mut Vec::new());
+    assert_eq!(tree.count(), 9);
+    std::fs::remove_dir_all(dir.path().join("a")).unwrap();
+    cold(&dir, "b/", 5);
+    touched(dir.path(), 2_000_000);
+    let before = tree.stats();
+    let mut out = Vec::new();
+    assert!(tree.look(now(), false, &all, &mut out), "a folder went");
+    assert_eq!(tree.count(), 12);
+    // The root, read; two folders kept, each looked at and not read; the new one, read, and
+    // each of its files, which no one knew; and the share of the kept folders' files.
+    let kept = share(&tree, 3) + share(&tree, 4);
+    assert_eq!(tree.stats() - before, 2 + 2 + 2 + 5 + kept);
+    let of_b = out
+        .iter()
+        .filter(|s| s.path.starts_with(dir.path().join("b")));
+    assert_eq!(of_b.count(), 5, "every file of the new folder");
+    touched(dir.path(), 1_000_000);
+    let mut every = Vec::new();
+    assert!(!tree.look(now(), true, &all, &mut every));
+    let found: Vec<_> = every
+        .iter()
+        .map(|s| {
+            let folder = s.path.parent().unwrap().file_name().unwrap();
+            folder.to_str().unwrap().to_owned()
+        })
+        .collect();
+    let of = |sub: &str| found.iter().filter(|f| *f == sub).count();
+    assert_eq!((of("a"), of("b"), of("c"), of("d")), (0, 5, 3, 4));
+}
+
+#[test]
+fn folders_are_found_again_however_the_file_system_lists_them() {
+    let dir = TempDir::new("tree-order");
+    let folders = 40;
+    for i in 0..folders {
+        // Not in order, in case the file system lists them as they were made.
+        cold(&dir, &format!("s{:02}/", (i * 17) % folders), 1);
+    }
+    let mut tree = Tree::new(dir.path().to_path_buf(), RULES);
+    tree.look(now(), false, &all, &mut Vec::new());
+    for (n, extra) in ["zz", "mm", "aa"].into_iter().enumerate() {
+        cold(&dir, &format!("{extra}/"), 1);
+        touched(dir.path(), 2_000_000 + 1_000 * u64::try_from(n).unwrap());
+        let known = u64::try_from(folders + n).unwrap();
+        let before = tree.stats();
+        assert!(!tree.look(now(), false, &all, &mut Vec::new()));
+        // A folder is read at one stat of itself and one of its only file: the kept ones are
+        // not, so that only the new one costs those.
+        assert_eq!(
+            tree.stats() - before,
+            2 + known + known * share(&tree, 1) + 2 + 1
+        );
+    }
+    assert_eq!(tree.count(), folders + 3);
+}
+
+#[test]
+fn a_file_written_lately_is_looked_at_every_time_after_its_folder_is_read_again() {
+    let dir = TempDir::new("tree-warm");
+    cold(&dir, "", 12);
+    let lately = ["zeta", "alpha", "mid"].map(|n| {
+        let path = dir.write(&format!("{n}.jsonl"), "a");
+        set_time(&path, now() - 10_000);
+        path
+    });
+    let mut tree = Tree::new(dir.path().to_path_buf(), RULES);
+    tree.look(now(), false, &all, &mut Vec::new());
+    dir.write("new.jsonl", "n");
+    touched(dir.path(), 2_000_000);
+    tree.look(now(), false, &all, &mut Vec::new());
+    for path in &lately {
+        std::fs::write(path, "grown").unwrap();
+        set_time(path, now() - 1_000);
+    }
+    for _ in 0..ROUNDS {
+        let mut out = Vec::new();
+        tree.look(now(), false, &all, &mut out);
+        for path in &lately {
+            let len = out.iter().find(|s| s.path == *path).map(|s| s.len);
+            assert_eq!(len, Some(5), "{}", path.display());
+        }
+    }
 }

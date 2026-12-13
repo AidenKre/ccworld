@@ -103,6 +103,7 @@ fn every_member_of_a_sample_is_read() {
         footprint_call_us: 0,
         frames: 3,
         hidden: false,
+        counted: false,
         bytes: 4,
         frame_mean_us: 5,
         phase_mean_us: [11, 0, 0, 44],

@@ -66,6 +66,12 @@ impl<'a> Plan<'a> {
         }
     }
 
+    /// Whether the cells this plan writes can be written in any order: no cell is enlarged, so
+    /// a write reaches no cell but its own.
+    pub(super) fn keeps_order_free(&self) -> bool {
+        matches!(self, Plan::Changed(_) | Plan::Differing(_))
+    }
+
     /// Whether the row of `next` that starts at index `first` and is `len` cells long can be
     /// passed over unread: it is what the screen shows already.
     pub(super) fn row_is_unchanged(&self, first: usize, len: usize, next: &Frame) -> bool {

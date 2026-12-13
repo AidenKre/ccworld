@@ -226,6 +226,7 @@ fn a_hostile_run_file_adds_up_without_overflowing() {
         rss: Some(u64::MAX),
         frames: u64::MAX,
         hidden: false,
+        counted: false,
         bytes: u64::MAX,
         frame_mean_us: u64::MAX,
         phase_mean_us: [u64::MAX; PHASES],
