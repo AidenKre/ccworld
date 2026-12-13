@@ -1,5 +1,6 @@
 //! Tests for `sys`, each inside its own `TempDir`.
 
+mod opened;
 mod started;
 
 use super::*;

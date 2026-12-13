@@ -1,7 +1,8 @@
 //! System calls the rest goes through: `read_capped` (a regular file, under a size cap),
-//! `run_with_deadline`, `start`, `ensure_private_dir`, `write_atomic`, `create_once`. This is the only module of the
-//! crate that reads a file whole or starts a process, so every such read is capped and every
-//! process has a deadline.
+//! `open_for_read` (the same file, for a caller that reads it in parts and holds to a cap of
+//! its own), `run_with_deadline`, `start`, `ensure_private_dir`, `write_atomic`,
+//! `create_once`. This is the only module of the crate that reads a file whole or starts a
+//! process, so every such read is capped and every process has a deadline.
 //!
 //! Must not know: file formats.
 
