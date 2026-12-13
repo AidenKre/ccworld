@@ -54,10 +54,11 @@ pub fn all_agent_files(dir: &Path, out: &mut Vec<(PathBuf, u64, u64)>) {
 const RULES: Rules = Rules {
     file: |_, name| is_agent_file(name),
     dir: |level, _| level < MAX_DEPTH,
+    link: |_, _| false,
 };
 
 /// Whether `name` is the name of an agent transcript.
-fn is_agent_file(name: &str) -> bool {
+pub fn is_agent_file(name: &str) -> bool {
     name.starts_with("agent-") && Path::new(name).extension().is_some_and(|e| e == "jsonl")
 }
 

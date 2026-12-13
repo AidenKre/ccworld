@@ -3,27 +3,28 @@
 //! home.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
 use crate::testutil::TempDir;
-use crate::tokens::ingest::tests::{append, big, line, sum, text};
+use crate::tokens::ingest::tests::{big, line, sum, text};
 use crate::tokens::ingest::{Collector, KEEP_MS};
 use crate::tokens::{Label, Labels};
 
 /// 2026-01-02T03:04:05Z in milliseconds, and a time long after the fixtures.
 const T0: u64 = crate::tokens::ingest::tests::T0;
-const LATE: u64 = T0 + 10 * KEEP_MS;
+pub(super) const LATE: u64 = T0 + 10 * KEEP_MS;
 
-struct Home {
+pub(super) struct Home {
     _tmp: TempDir,
-    paths: Paths,
+    pub(super) paths: Paths,
     uid: u32,
 }
 
-fn home(tag: &str) -> Home {
+pub(super) fn home(tag: &str) -> Home {
     let tmp = TempDir::new(tag);
     let env = BTreeMap::from([("HOME".to_owned(), tmp.path().to_string_lossy().into_owned())]);
     let paths = Paths::from_env(&env).unwrap();
@@ -36,10 +37,11 @@ fn home(tag: &str) -> Home {
 }
 
 impl Home {
-    fn transcript(&self, rel: &str, lines: &[String]) -> PathBuf {
+    pub(super) fn transcript(&self, rel: &str, lines: &[String]) -> PathBuf {
         let path = self.paths.projects_dir().join(rel);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, text(lines)).unwrap();
+        written_at_late(&path);
         path
     }
 
@@ -47,7 +49,7 @@ impl Home {
         tokens_file::dir(&self.paths.state_dir)
     }
 
-    fn settings(&self, save_every_ms: u64) -> Settings<'_> {
+    pub(super) fn settings(&self, save_every_ms: u64) -> Settings<'_> {
         Settings {
             paths: &self.paths,
             uid: self.uid,
@@ -57,12 +59,26 @@ impl Home {
         }
     }
 
-    fn run(&self, c: &mut Collector, budget: &Budget, now_ms: u64) -> io::Result<Pass> {
+    pub(super) fn run(&self, c: &mut Collector, budget: &Budget, now_ms: u64) -> io::Result<Pass> {
         c.run(&self.settings(0), budget, now_ms, &|_| Some(0), &|| 0)
     }
 }
 
-fn fresh() -> Collector {
+/// Dates the last write to a transcript at `LATE`, the time the passes are given, so that it
+/// counts as written lately.
+fn written_at_late(path: &Path) {
+    File::open(path)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_millis(LATE))
+        .unwrap();
+}
+
+fn append(path: &Path, more: &str) {
+    crate::tokens::ingest::tests::append(path, more);
+    written_at_late(path);
+}
+
+pub(super) fn fresh() -> Collector {
     Collector::new(History::default(), Ledger::default())
 }
 
