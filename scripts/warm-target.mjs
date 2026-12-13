@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // warm-target.mjs: what a CI job does around restoring the target/ that a push to main saved: it
-// names the saved build, and makes what was restored safe to build on (docs/decisions/0134, 0134).
+// names the saved build, and makes what was restored safe to build on (docs/decisions/0134).
 // It must not know how a build is restored or saved, or what is built in it.
 //
 // Usage: node scripts/warm-target.mjs name <test|mutants>
