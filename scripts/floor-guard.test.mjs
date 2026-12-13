@@ -242,7 +242,7 @@ test("an edit to the check scripts' own tests is reported to the owner", () => {
 });
 
 test('an edit to a script that is a step of the CI workflow is reported to the owner', () => {
-  const names = ['bar-report', 'gitleaks', 'macos-paths', 'plan'].map((part) => `scripts/ci-${part}.sh`);
+  const names = [...['bar-report', 'gitleaks', 'macos-paths', 'plan'].map((part) => `scripts/ci-${part}.sh`), 'scripts/warm-target.mjs'];
   const files = (text) => Object.fromEntries(names.map((name) => [`repo/${name}`, text]));
   const r = guard(files('set -e\n'), files('\n'));
   const changed = [...r.stderr.matchAll(/\[check-config-changed\] (.*)/g)].map((m) => m[1]);
