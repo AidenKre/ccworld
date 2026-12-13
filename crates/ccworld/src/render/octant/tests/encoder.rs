@@ -223,9 +223,9 @@ fn a_pattern_whose_complement_is_swapped_has_one_way_to_draw() {
     // 0x01 is drawn as its complement 0xFE with the colours exchanged, so 0xFE must be drawn
     // by its own glyph however well the exchanged colours would match the pen.
     let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
-    let old = ('x', BLACK, BLACK);
+    let old = Held::default();
     assert_eq!(
-        choose((0xFE, hi, lo), Some((lo, hi)), old),
+        choose((0xFE, hi, lo), Some((lo, hi)), old).shown(),
         (tables::GLYPHS[0xFE], hi, lo)
     );
 }
@@ -233,9 +233,9 @@ fn a_pattern_whose_complement_is_swapped_has_one_way_to_draw() {
 #[test]
 fn a_swapped_pattern_is_drawn_as_its_complement_with_the_colours_exchanged() {
     let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
-    let old = ('x', BLACK, BLACK);
+    let old = Held::default();
     assert_eq!(
-        choose((0x01, hi, lo), Some((hi, lo)), old),
+        choose((0x01, hi, lo), Some((hi, lo)), old).shown(),
         (tables::GLYPHS[0xFE], lo, hi)
     );
 }
@@ -243,9 +243,40 @@ fn a_swapped_pattern_is_drawn_as_its_complement_with_the_colours_exchanged() {
 #[test]
 fn a_pattern_and_complement_both_unswapped_may_swap_to_match_the_pen() {
     let (hi, lo) = (Rgb::new(200, 0, 0), Rgb::new(0, 0, 200));
-    let old = ('x', BLACK, BLACK);
+    let old = Held::default();
     assert_eq!(
-        choose((0x0F, hi, lo), Some((lo, hi)), old),
+        choose((0x0F, hi, lo), Some((lo, hi)), old).shown(),
         (tables::GLYPHS[0xF0], lo, hi)
     );
+}
+
+#[test]
+fn the_encoder_keeps_31_bytes_a_cell() {
+    // 24 for the pixels and 7 for the drawing: the memory that grows with the window.
+    assert_eq!(std::mem::size_of::<Key>() + std::mem::size_of::<Held>(), 31);
+}
+
+#[test]
+fn two_patterns_that_share_a_glyph_are_the_same_drawing() {
+    // The table gives a few glyphs to two patterns; keeping the pattern must not make the
+    // encoder think a cell changed when only the pattern did.
+    let twin = (0..=255u8)
+        .flat_map(|a| (0..a).map(move |b| (a, b)))
+        .find(|&(a, b)| tables::GLYPHS[usize::from(a)] == tables::GLYPHS[usize::from(b)]);
+    let (a, b) = twin.expect("the glyph table repeats a glyph");
+    let held = |pattern| Held {
+        pattern,
+        fg: WHITE,
+        bg: BLUE,
+    };
+    assert!(held(a).draws_as(held(b)));
+    assert!(!held(a).draws_as(Held {
+        fg: BLUE,
+        ..held(a)
+    }));
+    assert!(!held(a).draws_as(Held {
+        bg: WHITE,
+        ..held(a)
+    }));
+    assert!(!held(0).draws_as(held(255)));
 }
