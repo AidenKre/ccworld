@@ -44,8 +44,9 @@ impl FromIterator<u64> for IdSet {
         let mut ids: Vec<u64> = ids.into_iter().collect();
         ids.sort_unstable();
         ids.dedup();
-        ids.shrink_to_fit();
-        IdSet(ids)
+        // A copy, not `shrink_to_fit`: macOS leaves a block of up to 32 KB as large as it was
+        // unless more than half of it goes, though the capacity reads as the length.
+        IdSet(ids.as_slice().to_vec())
     }
 }
 
