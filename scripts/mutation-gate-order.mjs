@@ -43,11 +43,75 @@ export const chooseTestTool = () => {
   if (tool === 'cargo') console.log('mutation-gate: a doc comment may hold a doctest, which nextest would not run; testing with cargo test');
   return tool;
 };
+// The module a file is, as segments from its crate's src/; null for a crate root.
+const moduleOf = (path) => {
+  const parts = path.replace(/\.rs$/, '').replace(/\/mod$/, '').split('/');
+  return ['lib', 'main'].includes(parts[0]) || !parts.every((p) => /^\w+$/.test(p)) ? null : parts;
+};
+// A file's text without line comments; empty for one that is gone.
+const code = (file) => {
+  try {
+    return readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '');
+  } catch {
+    return '';
+  }
+};
+// Every path the `use` statements of `text` name, braces opened: `super::{a::B, c}` names
+// super::a::B and super::c.
+const usedPaths = (text) => {
+  const paths = [];
+  for (const [, tree] of text.matchAll(/^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?use\s+([^;]+);/gm)) {
+    const outer = [''];
+    let path = '';
+    for (const token of tree.replace(/\s+as\s+\w+/g, '').replace(/\s+/g, '').match(/[{},]|[^{},]+/g) ?? []) {
+      if (token === '{') outer.push(outer.at(-1) + path);
+      else if (token !== ',' && token !== '}') {
+        path = token;
+        continue;
+      } else if (path) paths.push(outer.at(-1) + path);
+      if (token === '}') outer.pop();
+      path = '';
+    }
+    if (path) paths.push(path);
+  }
+  return paths;
+};
+// A used path as segments from the crate root, read in the module `from`.
+const fromRoot = (path, from) => {
+  const parts = path.split('::');
+  if (parts[0] === 'crate') return parts.slice(1);
+  let up = 0;
+  while (parts[up] === 'super') up++;
+  return [...from.slice(0, from.length - up), ...parts.slice(parts[0] === 'self' ? 1 : up)];
+};
+const OWN_TESTS = /#\[\s*(?:\w+::)*test\b|^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w*tests\b/m;
+// The test filters of the modules that import a changed file without tests of its own: only
+// another module's tests can notice a break in it (gallery/sheet_sources.rs is tested by
+// gallery::sheets alone). A module that holds the file gives only its `tests`, because all of it
+// would run ahead of the other changed modules. A path named outside a `use` is not seen, and
+// `super` in an inline module is read one level too high; either costs only speed.
+const importerTests = (changed) =>
+  changed
+    .filter(({ file }) => !OWN_TESTS.test(code(file)))
+    .flatMap(({ src, parts }) =>
+      (git(['ls-files', '-co', '--exclude-standard', '--', `${src}*.rs`]) ?? '').split('\n').flatMap((file) => {
+        const from = file === '' ? null : moduleOf(file.slice(src.length));
+        if (!from || from.join('::') === parts.join('::')) return [];
+        const imports = usedPaths(code(file)).some((path) => {
+          const used = fromRoot(path, from);
+          return parts.every((p, i) => used[i] === p);
+        });
+        if (!imports) return [];
+        const holds = from.every((p, i) => parts[i] === p);
+        return [(holds ? [...from, 'tests'] : from).join('::')];
+      }),
+    );
 // Under nextest the tests likeliest to notice run first: the picture test of each gallery entry whose
-// pins the change moved, then the tests of each changed file's module, then those of its top module,
-// then the rest. A caught mutant stops at its first failing test, and in name order the tests of a
-// late module such as `world` ran only after nearly all the others. The order is all that changes: a
-// mutant that survives still runs every test (docs/decisions/0113).
+// pins the change moved, then the tests of the modules that import a changed file with none of its
+// own, then the tests of each changed file's module, then those of its top module, then the rest.
+// A caught mutant stops at its first failing test, and in name order the tests of a late module such
+// as `world` ran only after nearly all the others. The order is all that changes: a mutant that
+// survives still runs every test (docs/decisions/0113 and 0131).
 // The config also ends a test still running after 4 periods of 30 s, and nextest counts that as a
 // failure: a mutant that makes one test loop or wait forever is caught in two minutes instead of
 // holding its shard until the whole run times out. The limit is about ten times the longest test.
@@ -56,9 +120,10 @@ const PER_TEST_LIMIT = '[profile.default]\nslow-timeout = { period = "30s", term
 // The flags that hand nextest that order and limit for the change `diff` from `mergeBase`; writes
 // the config they name to target/mutants-nextest.toml.
 export const toolConfig = ({ diff, mergeBase }) => {
-  const changed = [...diff.matchAll(/^\+\+\+ b\/(?:\S*?\/)?src\/(\S+)\.rs$/gm)]
-    .map((m) => m[1].replace(/\/mod$/, '').split('/'))
-    .filter((parts) => !['lib', 'main'].includes(parts[0]) && parts.every((p) => /^\w+$/.test(p)));
+  const files = [...diff.matchAll(/^\+\+\+ b\/((?:\S*?\/)?src\/)(\S+\.rs)$/gm)]
+    .map(([, src, path]) => ({ src, file: src + path, parts: moduleOf(path) }))
+    .filter(({ parts }) => parts);
+  const changed = files.map(({ parts }) => parts);
   const pins = ['diff', '--name-only', mergeBase, '--', '*/tests/data/anim/*.txt'];
   const moved = [pins, ['ls-files', '--others', '--exclude-standard', '--', '*/tests/data/anim/*.txt']]
     .flatMap((args) => (git(args) ?? '').split('\n'))
@@ -71,6 +136,7 @@ export const toolConfig = ({ diff, mergeBase }) => {
   const config =
     PER_TEST_LIMIT +
     tier(moved.map((n) => `gallery::pins::${n}`), '$', 100) +
+    tier(importerTests(files), '::', 95) +
     tier(changed.map((p) => p.join('::')), '::', 90) +
     tier(changed.map((p) => p[0]), '::', 50);
   mkdirSync('target', { recursive: true });
