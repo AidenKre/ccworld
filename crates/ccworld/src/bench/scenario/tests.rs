@@ -53,8 +53,8 @@ fn the_quick_set_is_seven_scenarios_and_only_it_and_one_skip_the_sections() {
             "136x40/full/frozen/5fps",
             "272x80/basic/open/5fps",
             "272x80/full/frozen/5fps",
-            "136x40/basic/open/medium/10fps",
-            "136x40/basic/frozen/medium/10fps",
+            "136x40/basic/open/10fps",
+            "136x40/basic/frozen/10fps",
         ]
     );
     let one = find("204x60/four/half/10fps").unwrap();
@@ -155,7 +155,7 @@ fn every_quick_scenario_keeps_the_byte_and_cell_budgets_per_period() {
         let of = |key: &str| figures.iter().find(|f| f.key == key).unwrap().value;
         let a_tick = u64::from(scenario.schedule.frames_per_period());
         assert_eq!(of("frames"), 40 * a_tick);
-        let cells = if scenario.snow == Snow::Medium {
+        let cells = if scenario.snow == Snow::Normal {
             budget::CHANGED_CELLS_SNOW
         } else {
             budget::CHANGED_CELLS
