@@ -35,16 +35,16 @@ fn frames(snow: Option<Snow>) -> Vec<Frame> {
 }
 
 #[test]
-fn todays_snow_is_what_a_composer_has_untold() {
-    assert_eq!(frames(Some(Snow::Today)), frames(None));
+fn normal_snow_is_what_a_composer_has_untold() {
+    assert_eq!(frames(Some(Snow::Normal)), frames(None));
     assert_ne!(frames(Some(Snow::Off)), frames(None));
 }
 
 #[test]
 fn a_flake_under_a_letter_changes_only_the_cells_background() {
-    let (off, medium) = (frames(Some(Snow::Off)), frames(Some(Snow::Medium)));
+    let (off, normal) = (frames(Some(Snow::Off)), frames(Some(Snow::Normal)));
     let (mut letters, mut behind) = (0, 0);
-    for (a, b) in off.iter().zip(&medium) {
+    for (a, b) in off.iter().zip(&normal) {
         for row in 0..40 {
             for col in 0..136 {
                 let Some(Cell::Glyph { ch, style }) = a.get(col, row) else {

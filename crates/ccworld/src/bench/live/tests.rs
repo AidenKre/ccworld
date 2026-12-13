@@ -209,6 +209,10 @@ fn run_live_refuses_a_run_longer_than_the_cap() {
 #[test]
 fn run_live_writes_one_labelled_line_and_presents_frames() {
     let dir = TempDir::new("live-run");
+    // Snow off: the fast levels draw frames between ticks, as many as the machine has time for.
+    let prefs = paths_of(dir.path()).prefs_file();
+    fs::create_dir_all(prefs.parent().unwrap()).unwrap();
+    fs::write(&prefs, r#"{"snow":"off"}"#).unwrap();
     let spec = LiveSpec {
         secs: 1,
         sessions: 3,

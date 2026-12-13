@@ -40,7 +40,7 @@ fn twelve_ships_going_cold_hold_the_byte_and_cell_budgets_all_the_way_to_frozen(
                 "{cols}x{rows} {name}: {bytes} bytes a frame"
             );
             assert!(
-                share <= 100,
+                CHANGED_CELLS_SNOW.holds(share * 10),
                 "{cols}x{rows} {name}: {share} per mille change"
             );
         }
