@@ -138,6 +138,7 @@ const BAR_FILES = [
   /^scripts\/agent-hook\.sh$/,
   /^scripts\/ci-base\.sh$/,
   /^scripts\/ci-(bar-report|gitleaks|macos-paths|plan)\.sh$/, // steps of the CI workflow
+  /^scripts\/warm-target\.mjs$/, // steps of the CI workflow too
   /^scripts\/test-changed\.mjs$/,
   /^scripts\/[^/]+\.test\.mjs$/,
 ];

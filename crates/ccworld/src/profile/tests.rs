@@ -182,7 +182,10 @@ fn a_directory_that_cannot_hold_a_file_is_an_error_and_starts_no_thread() {
 #[test]
 fn nothing_of_the_machine_or_the_person_is_in_a_run_file() {
     let dir = TempDir::new("profile-privacy");
-    let home = dir.path().join("home/ada");
+    let name = "zoltan";
+    // A commit hash in the file must not be able to spell the name.
+    assert!(!name.chars().all(|c| c.is_ascii_hexdigit()));
+    let home = dir.path().join(format!("home/{name}"));
     fs::create_dir_all(&home).unwrap();
     let runs = home.join(".local/state/ccworld/profile");
     fs::create_dir_all(&runs).unwrap();
@@ -200,7 +203,7 @@ fn nothing_of_the_machine_or_the_person_is_in_a_run_file() {
     assert!(text.lines().count() >= 3);
     for secret in [
         home.to_string_lossy().as_ref(),
-        "ada",
+        name,
         ".local",
         "ccworld/profile",
         "/",

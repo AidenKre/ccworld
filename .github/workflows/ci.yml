@@ -433,6 +433,10 @@ jobs:
       CARGO_PROFILE_DEV_LTO: "off"
       # A pull request builds on top of what a push to main built (docs/decisions/0134).
       CARGO_INCREMENTAL: "1"
+      # nextest starts each test through a copy of itself, an extra exec that only guards
+      # against a Ctrl-Z during the spawn. No one can send one here, and a process start is
+      # slow on macOS (docs/decisions/0138). Not for the Makefile: a terminal needs the guard.
+      NEXTEST_DOUBLE_SPAWN: "0"
     steps:
       # The decision below compares against a base commit.
       - *checkout-history
