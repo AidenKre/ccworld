@@ -241,7 +241,8 @@ jobs:
 
   # Every check of check-full but mutation testing, at the same time as the shards
   # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
-  # into three parts, one per runner; the first part also runs the other checks (docs/decisions/0109).
+  # into three parts, one per runner; the first part also runs the other checks (docs/decisions/0109)
+  # and so is given fewer seconds of tests (docs/decisions/0139).
   # A part only writes its report; check-full adds them up and applies the minimum. Not required
   # itself; check-full fails unless every part passed. A push to main runs it as one part: no one
   # waits for it, and a few merges in a row would take the jobs open pull requests need.

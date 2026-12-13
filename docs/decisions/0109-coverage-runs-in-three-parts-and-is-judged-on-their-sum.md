@@ -1,7 +1,7 @@
 # 0109. Coverage runs in three parts and is judged on their sum
 
 Date: 2026-12-11
-Status: accepted; supersedes the rejection of splitting in 0103
+Status: accepted; supersedes the rejection of splitting in 0103; its split by position is superseded by 0139
 
 ## Context
 

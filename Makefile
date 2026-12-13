@@ -87,15 +87,16 @@ coverage:
 	$(COVERAGE_RUN) --output-path $(LCOV)
 	$(COVERAGE_JUDGE)
 
-# CI splits the same run over several runners (docs/decisions/0109). Part k of n runs every n-th
-# test and writes its own report; coverage-judge adds all n up and judges the sum, and fails if
-# one is missing or measured other code.
+# CI splits the same run over several runners (docs/decisions/0109). Part k of n runs the tests
+# scripts/coverage-parts.mjs gives it (docs/decisions/0139) and writes its own report;
+# coverage-judge adds all n up and judges the sum, and fails if one is missing or measured other
+# code.
 COVERAGE_PART ?=
 COVERAGE_PARTS ?= target/coverage-parts
 
 coverage-part:
 	mkdir -p "$(COVERAGE_PARTS)"
-	$(COVERAGE_RUN) --partition count:$(COVERAGE_PART) \
+	filter="$$(node scripts/coverage-parts.mjs $(COVERAGE_PART))" && $(COVERAGE_RUN) --filterset="$$filter" \
 		--output-path "$(COVERAGE_PARTS)/lcov-$(subst /,-of-,$(COVERAGE_PART)).info"
 
 coverage-judge:
