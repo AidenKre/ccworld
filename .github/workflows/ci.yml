@@ -336,6 +336,10 @@ jobs:
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_DEV_LTO: "off"
+      # nextest starts each test through a copy of itself, an extra exec that only guards
+      # against a Ctrl-Z during the spawn. No one can send one here, and a process start is
+      # slow on macOS (docs/decisions/0138). Not for the Makefile: a terminal needs the guard.
+      NEXTEST_DOUBLE_SPAWN: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
