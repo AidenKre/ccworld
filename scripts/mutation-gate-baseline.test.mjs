@@ -204,4 +204,18 @@ test('a push or weekly run seeds the cargo-mutants cache that arm64 pull request
   const cached = (name) => [/^ {10}path: .+\n {10}key: cargo-mutants-.+$/m, /run: cargo install cargo-mutants .+$/m].map((re) => job(name).match(re)?.[0]);
   assert.ok(cached('cargo-mutants-cache').every(Boolean), 'the seeding job caches no cargo-mutants');
   for (const name of ['mutants', 'mutants-baseline']) assert.deepEqual(cached(name), cached('cargo-mutants-cache'), name);
+  const [entry, install] = cached('cargo-mutants-cache');
+  assert.equal(entry.match(/key: cargo-mutants-([\d.]+)-/)?.[1], install.match(/--version ([\d.]+) /)?.[1]);
+  // The jobs that run the change's tests save the binary before any of them runs, under the key
+  // they restore, so that no test can put another in the cache.
+  for (const name of ['mutants', 'mutants-baseline']) {
+    const steps = job(name).split(/^(?= {6}- )/m);
+    const at = steps.findIndex((step) => step.includes('uses: actions/cache/restore@'));
+    const [restore, build, save, ...later] = steps.slice(at);
+    assert.ok(at >= 0 && build.includes(install), `${name} does not build after its restore`);
+    assert.match(save, /uses: actions\/cache\/save@/, `${name} does not save right after the build`);
+    assert.ok(restore.includes(entry) && save.includes(entry), `${name} saves another entry than it restores`);
+    assert.ok(later.some((step) => step.includes(`run: make ${name} `)), `${name} tests before it saves`);
+    assert.doesNotMatch(job(name), /uses: actions\/cache@/);
+  }
 });
