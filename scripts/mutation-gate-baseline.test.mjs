@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedRepo, fakeCargo, fourShards, logOf, provingCargo, repo, run } from './mutation-gate-test-support.mjs';
+import { changedRepo, fakeCargo, fourShards, logOf, provingCargo, repo, run, expandAliases } from './mutation-gate-test-support.mjs';
 
 // With MUTATION_BASELINE=skip no unmutated run has shown that the tree builds, so a tree that
 // does not compile (every mutant unviable) must not read as a change with nothing to judge.
@@ -166,7 +166,7 @@ test('a shard that skipped the baseline and could judge nothing proves the tree 
 // The workflow is what makes a skipped baseline safe, so its wiring is pinned here.
 test('CI skips the baseline only where mutants-baseline proves the tree, and check-full requires it', () => {
   const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
-  const parts = read('.github/workflows/ci.yml').split(/^ {2}([a-z-]+):\n/m);
+  const parts = expandAliases(read('.github/workflows/ci.yml')).split(/^ {2}([a-z-]+):\n/m);
   const job = (name) => parts[parts.indexOf(name) + 1];
   // Pull requests run on arm64 and the other events on x64, so that both builds are tested. Cargo
   // reads the runner variable of its own target triple only, so each job sets the cap for both.
@@ -177,8 +177,9 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
     for (const wiring of [runsOn, lld, ...caps]) assert.ok(job(name).includes(wiring), `${name} lacks ${wiring}`);
   }
   // Each architecture's archive goes with its own checksum.
-  assert.match(job('full-checks'), /X64\) arch=x64 sum="\$GITLEAKS_SHA256_X64"/);
-  assert.match(job('full-checks'), /ARM64\) arch=arm64 sum="\$GITLEAKS_SHA256_ARM64"/);
+  assert.ok(job('full-checks').includes("        if: ${{ matrix.part == 1 }}\n        run: scripts/ci-gitleaks.sh\n"));
+  assert.match(read('scripts/ci-gitleaks.sh'), /X64\) arch=x64 sum="\$GITLEAKS_SHA256_X64"/);
+  assert.match(read('scripts/ci-gitleaks.sh'), /ARM64\) arch=arm64 sum="\$GITLEAKS_SHA256_ARM64"/);
   assert.match(job('full-checks'), /GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb\n/);
   assert.match(job('full-checks'), /GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080\n/);
   assert.match(job('mutants'), /^ {10}MUTATION_BASELINE: skip$/m);
@@ -194,7 +195,8 @@ test('CI skips the baseline only where mutants-baseline proves the tree, and che
 
 // A pull request reads only its own caches and main's, so main has to save the one they restore.
 test('a push or weekly run seeds the cargo-mutants cache that arm64 pull requests restore', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const read = (name) => expandAliases(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+  const workflow = read('.github/workflows/ci.yml');
   const parts = workflow.split(/^ {2}([a-z-]+):\n/m);
   const job = (name) => parts[parts.indexOf(name) + 1] ?? '';
   const seed = job('cargo-mutants-cache');

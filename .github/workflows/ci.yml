@@ -47,12 +47,14 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout-history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install the pinned Rust toolchain
+      - &toolchain
+        name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
@@ -61,9 +63,7 @@ jobs:
 
       - name: Plan the shards
         id: plan
-        run: |
-          shards="$(node scripts/mutation-gate.mjs --plan --base "$(scripts/ci-base.sh)")"
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+        run: scripts/ci-plan.sh
 
   # The jobs that compile and test run on arm64 for a pull request, which is faster, and on x64
   # for a push to main and the weekly run, so that x86_64 is still tested (docs/decisions/0130).
@@ -83,13 +83,9 @@ jobs:
     env:
       CARGO_INCREMENTAL: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout-history
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
       # x86_64 links with rust-lld as it is. Before the saved build is named: its name holds the
       # variable this sets.
@@ -99,32 +95,35 @@ jobs:
         run: scripts/ci-lld.sh
 
       # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0087).
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - &mutation-tools
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@0.9.152${{ runner.arch == 'X64' && ',cargo-mutants@27.1.0' || '' }}
 
       # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
       # the build is kept between runs (docs/decisions/0130).
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &restore-cargo-mutants
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ runner.arch == 'ARM64' }}
         id: cargo-mutants
-        with:
+        with: &cargo-mutants-store
           path: ~/.cargo-mutants
           key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Build cargo-mutants
+      - &build-cargo-mutants
+        name: Build cargo-mutants
         if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
         run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
 
       # Saved before any test runs: the binary has no checksum, and a save at the end of the job
       # would keep whatever the change's tests had put in its place.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &save-cargo-mutants
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
-        with:
-          path: ~/.cargo-mutants
-          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+        with: *cargo-mutants-store
 
-      - name: Put cargo-mutants on the path
+      - &path-cargo-mutants
+        name: Put cargo-mutants on the path
         run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
 
       - &name-build
@@ -140,9 +139,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         timeout-minutes: 5
-        env:
+        env: &restore-env
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
-        with:
+        with: &restore-target
           path: target
           key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
           restore-keys: ${{ steps.cache.outputs.prefix }}
@@ -191,47 +190,17 @@ jobs:
     env:
       CARGO_INCREMENTAL: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout-history
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
-      # x86_64 links with rust-lld as it is. Before the saved build is named: its name holds the
-      # variable this sets.
-      - name: Link with rust-lld
-        if: ${{ runner.arch == 'ARM64' }}
-        run: scripts/ci-lld.sh
-
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-nextest@0.9.152${{ runner.arch == 'X64' && ',cargo-mutants@27.1.0' || '' }}
-
-      # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
-      # the build is kept between runs (docs/decisions/0130).
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ runner.arch == 'ARM64' }}
-        id: cargo-mutants
-        with:
-          path: ~/.cargo-mutants
-          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Build cargo-mutants
-        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
-        run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
-
-      # Saved before any test runs: the binary has no checksum, and a save at the end of the job
-      # would keep whatever the change's tests had put in its place.
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
-        with:
-          path: ~/.cargo-mutants
-          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Put cargo-mutants on the path
-        run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
+      # The same tools, linked the same way, as in mutants.
+      - *link-lld
+      - *mutation-tools
+      - *restore-cargo-mutants
+      - *build-cargo-mutants
+      - *save-cargo-mutants
+      - *path-cargo-mutants
 
       # The same three steps as in mutants, so that both start from the same build.
       - *name-build
@@ -255,9 +224,7 @@ jobs:
     steps:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cargo-mutants
-        with:
-          path: ~/.cargo-mutants
-          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+        with: *cargo-mutants-store
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
@@ -289,8 +256,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
@@ -304,7 +270,7 @@ jobs:
 
       - name: Save the build for pull requests
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        with: &save-target
           path: target
           key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
 
@@ -326,20 +292,14 @@ jobs:
       GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
       GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The guard compares against a base commit.
-          fetch-depth: 0
-          persist-credentials: false
+      # The guard compares against a base commit.
+      - *checkout-history
 
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
       # x86_64 links with rust-lld as it is. Before rust-cache, whose key covers the variable
       # this sets.
-      - name: Link with rust-lld
-        if: ${{ runner.arch == 'ARM64' }}
-        run: scripts/ci-lld.sh
+      - *link-lld
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -354,18 +314,7 @@ jobs:
 
       - name: Install gitleaks
         if: ${{ matrix.part == 1 }}
-        run: |
-          case "$RUNNER_ARCH" in
-            X64) arch=x64 sum="$GITLEAKS_SHA256_X64" ;;
-            ARM64) arch=arm64 sum="$GITLEAKS_SHA256_ARM64" ;;
-          esac
-          archive="$RUNNER_TEMP/gitleaks.tar.gz"
-          curl -sSfL -o "$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
-          echo "${sum}  ${archive}" | sha256sum --check -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+        run: scripts/ci-gitleaks.sh
 
       - name: Tests of the check scripts
         if: ${{ matrix.part == 1 }}
@@ -399,12 +348,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The mutation gate hashes the change's diff against the base to match the shards, and
-          # the coverage check compares against that base.
-          fetch-depth: 0
-          persist-credentials: false
+      # The mutation gate hashes the change's diff against the base to match the shards, and
+      # the coverage check compares against that base.
+      - *checkout-history
 
       - name: Install diff-cover
         run: pipx install diff-cover==11.0.5
@@ -452,15 +398,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout-history
 
       # The guard asks cargo for the dependencies; without the pinned toolchain it could not,
       # and would report every manifest change as unreadable.
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
+      - *toolchain
 
       # Never red: code violations already fail check-full, and this job only reports the bar.
       # Only "clean" or a code-violations-only report (notice exit 10) removes the label. Any
@@ -470,30 +412,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: |
-          guard=0
-          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || guard=$?
-          notice=0
-          node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md" || notice=$?
-          if [ "$guard" -eq 2 ]; then notice=3; fi
-          case "$notice" in
-            0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
-            10) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
-            *)
-              {
-                echo "## Bar change unknown"
-                echo
-                echo "The floor guard could not run (guard exit $guard, report check exit $notice), so the bar is treated as changed."
-              } >> "$GITHUB_STEP_SUMMARY"
-              ;;
-          esac
-          if [ "$notice" -eq 10 ]; then
-            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          else
-            # A fork's token is read-only, so labelling is best effort.
-            gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
-            gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          fi
+        run: scripts/ci-bar-report.sh
 
   # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
   # what `make test` does, so every step after the decision is skipped for it and the job passes.
@@ -515,24 +434,12 @@ jobs:
       # A pull request builds on top of what a push to main built (docs/decisions/0134).
       CARGO_INCREMENTAL: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The decision below compares against a base commit.
-          fetch-depth: 0
-          persist-credentials: false
+      # The decision below compares against a base commit.
+      - *checkout-history
 
       - name: Does the change reach the macOS tests
         id: paths
-        run: |
-          macos=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
-            git diff --name-only --no-renames -z "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
-            status=0
-            node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
-            if [ "$status" -eq 10 ]; then macos=false; fi
-          fi
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+        run: scripts/ci-macos-paths.sh
 
       - name: Install the pinned Rust toolchain
         if: steps.paths.outputs.macos != 'false'
@@ -565,18 +472,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
-        with:
-          path: target
-          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.cache.outputs.prefix }}
+        env: *restore-env
+        with: *restore-target
 
-      - name: Make the restored build safe to build on
-        if: steps.restore.outcome != 'skipped'
-        env:
-          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
-        run: node scripts/warm-target.mjs settle
+      - *settle-build
 
       - name: make test
         if: steps.paths.outputs.macos != 'false'
@@ -586,6 +485,4 @@ jobs:
       - name: Save the build for pull requests
         if: ${{ steps.paths.outputs.macos != 'false' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target
-          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+        with: *save-target

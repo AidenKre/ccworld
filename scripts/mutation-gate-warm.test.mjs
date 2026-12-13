@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedRepo, GATE, logOf, provingCargo, repo } from './mutation-gate-test-support.mjs';
+import { changedRepo, expandAliases, GATE, logOf, provingCargo, repo } from './mutation-gate-test-support.mjs';
 
 const gate = (dir, bin, args, env = {}) =>
   spawnSync('node', [GATE, ...args], { cwd: dir, encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, ...env } });
@@ -80,10 +80,13 @@ test('CI saves on main what the mutation jobs look for, and only a pull request 
   assert.match(job('warm-mutants'), /run: make warm-mutants$/m);
   // The mutation jobs save their cargo-mutants (docs/decisions/0130) and never a build.
   const saved = (body) => [...body.matchAll(/uses: actions\/cache\/save@.*\n(?: {8}.*\n)*? {10}path: (.+)$/gm)].map((m) => m[1]);
-  assert.equal(saved(text).length, text.match(/uses: actions\/cache\/save@/g).length);
-  assert.deepEqual(saved(text).filter((path) => path === 'target'), ['target', 'target']);
-  assert.deepEqual(saved(job('warm-mutants')), ['target']);
-  for (const name of ['mutants', 'mutants-baseline']) assert.deepEqual(saved(job(name)), ['~/.cargo-mutants'], name);
+  const written = expandAliases(text);
+  const run = written.split(/^ {2}([a-z-]+):\n/m);
+  const steps = (name) => run[run.indexOf(name) + 1];
+  assert.equal(saved(written).length, written.match(/uses: actions\/cache\/save@/g).length);
+  assert.deepEqual(saved(written).filter((path) => path === 'target'), ['target', 'target']);
+  assert.deepEqual(saved(steps('warm-mutants')), ['target']);
+  for (const name of ['mutants', 'mutants-baseline']) assert.deepEqual(saved(steps(name)), ['~/.cargo-mutants'], name);
 });
 
 // A saved build is found only by a job of the same architecture and image, and reused only if it
@@ -100,7 +103,7 @@ test('the build is saved where pull requests look for it, and linked as they lin
   // The name holds the linker's variable, so the linker is set before the build is named.
   for (const [name, link, naming] of [
     ['mutants', '&link-lld', '&name-build'],
-    ['mutants-baseline', 'run: scripts/ci-lld.sh', '*name-build'],
+    ['mutants-baseline', '*link-lld', '*name-build'],
     ['warm-mutants', '*link-lld', '*name-build'],
   ]) {
     const at = job(name).indexOf(link);
