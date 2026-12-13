@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -68,13 +69,20 @@ test('a doc comment that may hold a doctest keeps the tests under cargo test', (
   }
 });
 
-// Runs the gate on `files` with a stand-in cargo; returns its arguments and the ordering it wrote.
-const orderOf = (files) => {
+// Runs the gate on a change that writes `files` over the `committed` ones, with a stand-in cargo;
+// returns its arguments and the ordering it wrote.
+const orderOf = (files, committed = {}) => {
   const dir = repo();
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
+  const write = (tree) => {
+    for (const [name, text] of Object.entries(tree)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+  };
+  write(committed);
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'tree'], { cwd: dir });
+  write(files);
   const bin = mkdtempSync(join(tmpdir(), 'order-cargo-'));
   writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "$@" > "${bin}/args"\n`, { mode: 0o755 });
   const r = run(dir, { PATH: `${bin}:${process.env.PATH}` });
@@ -107,6 +115,65 @@ test('a change outside any module keeps the order and still limits each test', (
   const { args, config } = orderOf({ 'crates/a/src/lib.rs': 'fn f() {}\n', 'crates/a/tests/it.rs': 'fn f() {}\n' });
   assert.equal(config, PER_TEST_LIMIT);
   assert.match(args, /--test-tool nextest .*--cargo-test-arg=--tool-config-file=ccworld-gate:\/\S*target\/mutants-nextest\.toml .*-- --locked/);
+});
+
+const override = (filter, priority) => `[[profile.default.overrides]]\nfilter = '${filter}'\npriority = ${priority}\n`;
+const UNTESTED = { 'crates/a/src/gallery/sheet_sources.rs': 'pub fn sources() {}\n' };
+const SHEETS = { 'crates/a/src/gallery/sheets.rs': 'use super::sheet_sources::sources;\n' };
+
+test('the modules that import a changed file with no tests of its own run before the changed modules', () => {
+  const { config } = orderOf(
+    { ...UNTESTED, 'crates/a/tests/data/anim/snow.txt': '1\n' },
+    {
+      ...SHEETS,
+      'crates/a/src/ui/index.rs': 'pub(crate) use crate::gallery::{\n    Entry, // kept\n    sheet_sources::{self, sources as of},\n};\n',
+      'crates/a/src/gallery/sheets/page.rs': 'use super::super::sheet_sources::*;\n',
+      'crates/a/src/gallery.rs': 'mod sheet_sources;\nuse self::sheet_sources::sources;\n',
+      'crates/a/src/gallery/only_declares.rs': 'mod sheet_sources;\n// use super::sheet_sources::sources;\n',
+      'crates/a/src/gallery/namesake.rs': 'use crate::sheet_sources::sources;\nuse super::sheet_sources_more::x;\n',
+      'crates/a/src/lib.rs': 'use gallery::sheet_sources::sources;\n',
+      'crates/b/src/gallery/other.rs': 'use super::sheet_sources::sources;\n',
+    },
+  );
+  assert.equal(
+    config,
+    PER_TEST_LIMIT +
+      override('test(/^(gallery::pins::snow)$/)', 100) +
+      override('test(/^(gallery::sheets|gallery::sheets::page|gallery::tests|ui::index)::/)', 95) +
+      override('test(/^(gallery::sheet_sources)::/)', 90) +
+      override('test(/^(gallery)::/)', 50),
+  );
+});
+
+test('a changed file with tests of its own lifts no importer', () => {
+  const own = {
+    inline: '#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n',
+    'in another file': '#[cfg(test)]\nmod tests;\n',
+    'of another name': 'mod snow_tests;\n',
+  };
+  for (const [name, text] of Object.entries(own)) {
+    const { config } = orderOf({ 'crates/a/src/gallery/sheet_sources.rs': text }, SHEETS);
+    assert.doesNotMatch(config, /priority = 95/, name);
+  }
+  // A helper for tests is not a test.
+  const helper = orderOf({ 'crates/a/src/gallery/sheet_sources.rs': '#[cfg(test)]\nfn fixture() {}\n' }, SHEETS);
+  assert.match(helper.config, /priority = 95/);
+});
+
+// A nextest override changes how the tests its filter names are run, here when, and never which
+// tests run: that is `default-filter` or the filters on the command line.
+test('lifting the importers reorders the tests and leaves the same set to run', () => {
+  const without = orderOf(UNTESTED, { 'crates/a/src/gallery/sheets.rs': 'fn f() {}\n' });
+  const lifted = orderOf(UNTESTED, SHEETS);
+  const command = ({ args }) => args.replace(/ccworld-gate:\S+/, 'ccworld-gate:config');
+  assert.equal(command(lifted), command(without));
+  assert.doesNotMatch(lifted.args, / -E | --filterset| --run-ignored| --skip/);
+  const added = override('test(/^(gallery::sheets)::/)', 95);
+  assert.ok(lifted.config.includes(added));
+  assert.equal(lifted.config.replace(added, ''), without.config);
+  const [limit, ...overrides] = lifted.config.split('[[profile.default.overrides]]\n');
+  assert.equal(limit, PER_TEST_LIMIT);
+  for (const block of overrides) assert.match(block, /^filter = '[^'\n]+'\npriority = \d+\n$/);
 });
 
 test('tests under cargo test get no nextest config', () => {

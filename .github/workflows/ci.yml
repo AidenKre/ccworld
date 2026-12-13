@@ -65,6 +65,8 @@ jobs:
           shards="$(node scripts/mutation-gate.mjs --plan --base "$(scripts/ci-base.sh)")"
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
+  # The jobs that compile and test run on arm64 for a pull request, which is faster, and on x64
+  # for a push to main and the weekly run, so that x86_64 is still tested (docs/decisions/0130).
   # Mutation testing of the change, one shard per runner. A shard only records its counts;
   # check-full sums them and applies the minimum. The shards skip cargo-mutants' run of the
   # unmutated tree, which mutants-baseline does once for all of them; each shard then runs the
@@ -72,7 +74,7 @@ jobs:
   mutants:
     needs: mutants-plan
     if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -87,12 +89,42 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
+      # x86_64 links with rust-lld as it is. Before rust-cache, whose key covers the variable
+      # this sets.
+      - name: Link with rust-lld
+        if: ${{ runner.arch == 'ARM64' }}
+        run: scripts/ci-lld.sh
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0087).
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.152${{ runner.arch == 'X64' && ',cargo-mutants@27.1.0' || '' }}
+
+      # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
+      # the build is kept between runs (docs/decisions/0130).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' }}
+        id: cargo-mutants
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build cargo-mutants
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
+
+      # Saved before any test runs: the binary has no checksum, and a save at the end of the job
+      # would keep whatever the change's tests had put in its place.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Put cargo-mutants on the path
+        run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
 
       # Cargo starts every test binary through prlimit, which caps its address space (and that
       # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its
@@ -108,6 +140,7 @@ jobs:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           MUTATION_BASELINE: skip
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -122,7 +155,7 @@ jobs:
   # check-full fails unless it passed.
   mutants-baseline:
     if: ${{ github.event_name != 'push' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -133,16 +166,76 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
 
+      # x86_64 links with rust-lld as it is. Before rust-cache, whose key covers the variable
+      # this sets.
+      - name: Link with rust-lld
+        if: ${{ runner.arch == 'ARM64' }}
+        run: scripts/ci-lld.sh
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.152${{ runner.arch == 'X64' && ',cargo-mutants@27.1.0' || '' }}
+
+      # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
+      # the build is kept between runs (docs/decisions/0130).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' }}
+        id: cargo-mutants
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build cargo-mutants
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
+
+      # Saved before any test runs: the binary has no checksum, and a save at the end of the job
+      # would keep whatever the change's tests had put in its place.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Put cargo-mutants on the path
+        run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
 
       - name: make mutants-baseline
         run: make mutants-baseline BASE="$(scripts/ci-base.sh)"
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+
+  # Saves on main the arm64 cargo-mutants that pull requests restore: they can read no other pull
+  # request's cache, and no compile job runs on arm64 here (docs/decisions/0130). Nothing needs
+  # this job.
+  cargo-mutants-cache:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-mutants
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        with:
+          sparse-checkout: rust-toolchain.toml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        run: rustup toolchain install
+
+      - name: Build cargo-mutants
+        if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
 
   # Every check of check-full but mutation testing, at the same time as the shards
   # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
@@ -151,7 +244,7 @@ jobs:
   # itself; check-full fails unless every part passed. A push to main runs it as one part: no one
   # waits for it, and a few merges in a row would take the jobs open pull requests need.
   full-checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -159,7 +252,8 @@ jobs:
         part: ${{ fromJSON(github.event_name == 'push' && '[1]' || '[1, 2, 3]') }}
     env:
       GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_X64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      GITLEAKS_SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -169,6 +263,12 @@ jobs:
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
+
+      # x86_64 links with rust-lld as it is. Before rust-cache, whose key covers the variable
+      # this sets.
+      - name: Link with rust-lld
+        if: ${{ runner.arch == 'ARM64' }}
+        run: scripts/ci-lld.sh
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
@@ -184,10 +284,14 @@ jobs:
       - name: Install gitleaks
         if: ${{ matrix.part == 1 }}
         run: |
+          case "$RUNNER_ARCH" in
+            X64) arch=x64 sum="$GITLEAKS_SHA256_X64" ;;
+            ARM64) arch=arm64 sum="$GITLEAKS_SHA256_ARM64" ;;
+          esac
           archive="$RUNNER_TEMP/gitleaks.tar.gz"
           curl -sSfL -o "$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check -
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz"
+          echo "${sum}  ${archive}" | sha256sum --check -
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$archive" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -207,6 +311,7 @@ jobs:
         run: make coverage-part COVERAGE_PART=${{ matrix.part }}/${{ strategy.job-total }}
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -338,6 +443,10 @@ jobs:
       CARGO_PROFILE_DEV_LTO: "off"
       # A pull request builds on top of what a push to main built (docs/decisions/0134).
       CARGO_INCREMENTAL: "1"
+      # nextest starts each test through a copy of itself, an extra exec that only guards
+      # against a Ctrl-Z during the spawn. No one can send one here, and a process start is
+      # slow on macOS (docs/decisions/0138). Not for the Makefile: a terminal needs the guard.
+      NEXTEST_DOUBLE_SPAWN: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
