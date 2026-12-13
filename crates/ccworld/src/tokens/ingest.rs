@@ -7,6 +7,7 @@
 //!
 //! Must not know: the file format of the history, threads, pixels.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind};
@@ -320,9 +321,9 @@ impl Collector {
         let unlisted: Vec<PathBuf> = self
             .ledger
             .paths()
-            .filter(|path| !present.contains(*path))
+            .filter(|path| !present.contains(&**path))
             .filter(|path| !matches!(stat(path), Err(e) if e.kind() == ErrorKind::NotFound))
-            .map(Path::to_path_buf)
+            .map(Cow::into_owned)
             .collect();
         present.extend(unlisted);
         self.ledger.forget_missing(&present)

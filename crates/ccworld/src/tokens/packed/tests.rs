@@ -2,7 +2,7 @@
 //! by hand may give, and what is left when records go.
 
 use super::*;
-use crate::tokens::id_hash;
+use crate::tokens::{Position, id_hash};
 
 fn cursor(session: &str, names: &[&str]) -> Cursor {
     Cursor {
@@ -58,11 +58,10 @@ fn settled_cursors_come_back_as_they_went_in_in_the_order_of_their_paths() {
     let settled = packed(&want);
     assert_eq!(settled.to_map(), want);
     let live = BTreeMap::new();
-    let listed: Vec<&Path> = Entries::new(&settled, &live).map(|e| e.0).collect();
-    assert_eq!(
-        listed,
-        want.keys().map(PathBuf::as_path).collect::<Vec<_>>()
-    );
+    let listed: Vec<PathBuf> = Entries::new(&settled, &live)
+        .map(|e| e.0.into_owned())
+        .collect();
+    assert_eq!(listed, want.keys().cloned().collect::<Vec<_>>());
     assert!(listed[1] < listed[2] && listed[1].to_str() > listed[2].to_str());
     assert_eq!(settled.paths().count(), 5);
     assert_eq!(
@@ -81,15 +80,17 @@ fn settled_cursors_come_back_as_they_went_in_in_the_order_of_their_paths() {
         );
     }
     assert_eq!(settled.stamp(Path::new("/p/zz")), None);
-    assert_eq!(settled.last_path(), Some(Path::new("/p/é")));
+    assert_eq!(settled.last_path().as_deref(), Some(Path::new("/p/é")));
 }
 
 #[test]
 fn a_session_name_said_by_the_record_before_is_held_once() {
     let settled = packed(&map());
-    let names: usize = paths().iter().map(|p| p.len()).sum();
+    // Two folders, said once each however many files are in them.
+    let folders = "/p/a/".len() + "/p/".len();
+    let files: usize = ["b", "c", "a.b", "b", "é"].iter().map(|n| n.len()).sum();
     // s1 twice in a row, s2, none, s1: three names of two bytes, not four.
-    assert_eq!(settled.text.len(), names + 3 * 2);
+    assert_eq!(settled.text.len(), folders + files + 3 * 2);
 }
 
 #[test]
@@ -193,9 +194,10 @@ fn records_that_are_dropped_take_their_names_and_ids_with_them() {
     want.remove(Path::new("/p/b"));
     assert_eq!(settled.to_map(), want);
     assert_eq!(settled.ids.len(), 2);
-    // Three paths and the one name left, held once for the three records that say it.
-    let paths: usize = ["/p/a/b", "/p/a/c", "/p/é"].iter().map(|p| p.len()).sum();
-    assert_eq!(settled.text.len(), paths + 2);
+    // Two folders, three file names and the one session name left, held once for the three
+    // records that say it.
+    let files: usize = ["b", "c", "é"].iter().map(|n| n.len()).sum();
+    assert_eq!(settled.text.len(), "/p/a/".len() + "/p/".len() + files + 2);
     assert_eq!(settled.spare, 0);
 }
 
@@ -245,4 +247,27 @@ fn the_blocks_keep_their_place_while_the_room_lasts() {
     want.remove(Path::new("/p/b"));
     assert_eq!(settled.to_map(), want);
     assert_eq!(place(&settled), at);
+}
+
+#[test]
+fn files_of_folders_that_alternate_say_each_folder_once() {
+    // A session's subagents' folder comes before the session's own file, so folders alternate.
+    let c = cursor("s", &[]);
+    let paths = [
+        "/p/x/s1/subagents/a1.jsonl",
+        "/p/x/s1/subagents/a2.jsonl",
+        "/p/x/s1.jsonl",
+        "/p/x/s2/subagents/a1.jsonl",
+        "/p/x/s2.jsonl",
+    ];
+    let want: BTreeMap<PathBuf, Cursor> = paths
+        .iter()
+        .map(|p| (PathBuf::from(p), c.clone()))
+        .collect();
+    let settled = packed(&want);
+    assert_eq!(settled.to_map(), want);
+    let folders = ["/p/x/s1/subagents/", "/p/x/", "/p/x/s2/subagents/"];
+    let names = ["a1.jsonl", "a2.jsonl", "s1.jsonl", "a1.jsonl", "s2.jsonl"];
+    let held: usize = folders.iter().chain(&names).map(|t| t.len()).sum();
+    assert_eq!(settled.text.len(), held + 1);
 }

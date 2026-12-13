@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
+mod room;
 mod touched;
 
 #[cfg(test)]
@@ -375,6 +376,7 @@ impl Terminal for Kitty {
             return Ok(());
         }
         let written = write_all_blocking(&mut self.out, &self.buf);
+        room::trim(&mut self.buf, self.prev.as_ref(), frame);
         match (&written, &mut self.prev) {
             // A failed write leaves the screen unknown, so the next frame repaints it all.
             (Err(_), _) => self.prev = None,

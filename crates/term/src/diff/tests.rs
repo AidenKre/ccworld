@@ -4,6 +4,8 @@
 
 mod cells;
 mod equivalence;
+mod frozen;
+mod legacy;
 mod pen;
 mod screen;
 

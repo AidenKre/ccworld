@@ -122,16 +122,40 @@ pub fn encode(canvas: &Canvas, frame: &mut Frame, col0: u16, row0: u16) {
 /// A glyph and its foreground and background.
 type Drawing = (char, Rgb, Rgb);
 
+/// A cell's drawing as the encoder keeps it: the pattern whose glyph it is, not the glyph, so
+/// that a cell takes 7 bytes instead of 12.
+#[derive(Clone, Copy, Debug, Default)]
+struct Held {
+    /// The pattern, an index into the glyph table; 0 is a space.
+    pattern: u8,
+    /// The foreground.
+    fg: Rgb,
+    /// The background.
+    bg: Rgb,
+}
+
+impl Held {
+    /// The glyph and colours to draw.
+    fn shown(self) -> Drawing {
+        (tables::GLYPHS[usize::from(self.pattern)], self.fg, self.bg)
+    }
+
+    /// Whether `other` draws the same: two patterns may share a glyph.
+    fn draws_as(self, other: Held) -> bool {
+        self.shown() == other.shown()
+    }
+}
+
 /// Encodes canvases of one size frame after frame, remembering each cell's pixels and drawing
 /// so that only cells whose pixels changed are worked out again.
 #[derive(Debug, Default)]
 pub struct Encoder {
     /// Width and height of the canvas the memory is for.
     size: (i32, i32),
-    /// Each cell's pixels as last encoded, row-major, packed by [`pack`]; black at first.
-    px: Vec<[u64; 4]>,
+    /// Each cell's pixels as last encoded, row-major; black at first.
+    px: Vec<Key>,
     /// Each cell's drawing as last encoded, row-major; a black space at first.
-    drawn: Vec<Drawing>,
+    drawn: Vec<Held>,
 }
 
 impl Encoder {
@@ -150,8 +174,8 @@ impl Encoder {
             let n = across * usize::try_from(size.1 / PH).unwrap_or(0);
             *self = Encoder {
                 size,
-                px: vec![[0; 4]; n],
-                drawn: vec![(' ', Rgb::default(), Rgb::default()); n],
+                px: vec![Key::default(); n],
+                drawn: vec![Held::default(); n],
             };
         }
         let cols_on = usize::from(frame.cols().saturating_sub(col0));
@@ -172,7 +196,7 @@ impl Encoder {
                 .zip(pxs.iter_mut().zip(drawn.iter_mut()));
             for ((col, ((a, b), (e, f))), (seen, d)) in cells.take(cols_on) {
                 settle(seen, d, &mut pen, [a, b, e, f]);
-                let (ch, fg, bg) = *d;
+                let (ch, fg, bg) = d.shown();
                 let style = Style {
                     fg,
                     bg,
@@ -221,7 +245,7 @@ impl Encoder {
                 continue;
             };
             settle(seen, drawing, &mut pen, [a, b, e, f]);
-            put(col, row, *drawing);
+            put(col, row, drawing.shown());
         }
         true
     }
@@ -230,18 +254,13 @@ impl Encoder {
 /// Works out the drawing of one cell whose four rows of two pixels are `rows`, unless they are
 /// those `seen` holds; a drawing that changes becomes `pen`, the colours of the cell worked
 /// out last.
-fn settle(
-    seen: &mut [u64; 4],
-    drawing: &mut Drawing,
-    pen: &mut Option<(Rgb, Rgb)>,
-    rows: [&[Rgb; 2]; 4],
-) {
-    let key = rows.map(|two| pack(*two));
+fn settle(seen: &mut Key, drawing: &mut Held, pen: &mut Option<(Rgb, Rgb)>, rows: [&[Rgb; 2]; 4]) {
+    let key = rows.map(|two| bytes(*two));
     if *seen != key {
         let px: [Rgb; 8] = std::array::from_fn(|i| rows[i / 2][i % 2]);
         let new = choose(two_colours(&px), *pen, *drawing);
-        if new != *drawing {
-            *pen = Some((new.1, new.2));
+        if !new.draws_as(*drawing) {
+            *pen = Some((new.fg, new.bg));
         }
         (*seen, *drawing) = (key, new);
     }
@@ -252,20 +271,22 @@ fn pairs(row: &[Rgb]) -> std::slice::Iter<'_, [Rgb; 2]> {
     row.as_chunks().0.iter()
 }
 
-/// Two pixels as one number, 8 bits a channel.
-fn pack(two: [Rgb; 2]) -> u64 {
-    two.iter().fold(0, |k, p| {
-        k << 24 | u64::from(p.r) << 16 | u64::from(p.g) << 8 | u64::from(p.b)
-    })
+/// A cell's pixels as bytes, four rows of two pixels: compared as one block of 24 bytes.
+type Key = [[u8; 6]; 4];
+
+/// Two pixels as bytes.
+fn bytes(two: [Rgb; 2]) -> [u8; 6] {
+    let [a, b] = two;
+    [a.r, a.g, a.b, b.r, b.g, b.b]
 }
 
 /// The drawing of the split `(pattern, hi, lo)`: `old` when it is one of the two ways to draw
 /// it, else the way sharing more of the colours `pen` holds, with a space in `pen`'s
 /// foreground.
-fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawing {
+fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Held) -> Held {
     let (pattern, hi, lo) = split;
     let swapped = |p: u8| tables::SWAPPED.contains(&p);
-    let glyph = |p: u8, fg, bg| (tables::GLYPHS[usize::from(p)], fg, bg);
+    let glyph = |pattern: u8, fg, bg| Held { pattern, fg, bg };
     // Of a pattern and its complement at most one is swapped, so there is always a first way.
     let (first, second) = if swapped(pattern) {
         (glyph(!pattern, lo, hi), None)
@@ -275,17 +296,17 @@ fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Drawing) -> Drawi
             (!swapped(!pattern)).then(|| glyph(!pattern, lo, hi)),
         )
     };
-    let score = |(ch, fg, bg): Drawing| {
+    let score = |way: Held| {
         let fg = match pen {
-            Some((pen_fg, _)) if ch == ' ' => pen_fg,
-            _ => fg,
+            Some((pen_fg, _)) if way.shown().0 == ' ' => pen_fg,
+            _ => way.fg,
         };
-        let shared = pen.map_or(0, |(f, b)| u8::from(fg == f) + u8::from(bg == b));
-        (shared, (ch, fg, bg))
+        let shared = pen.map_or(0, |(f, b)| u8::from(fg == f) + u8::from(way.bg == b));
+        (shared, Held { fg, ..way })
     };
     let mut best = score(first);
     for way in std::iter::once(first).chain(second) {
-        if old == way {
+        if old.draws_as(way) {
             return way;
         }
     }

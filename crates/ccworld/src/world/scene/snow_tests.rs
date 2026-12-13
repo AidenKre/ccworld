@@ -131,20 +131,43 @@ fn a_paint_tells_the_pixels_its_flakes_changed_and_what_they_held() {
 }
 
 #[test]
-fn a_drifting_scene_paints_its_flakes_onto_another_canvas_and_says_so() {
+fn a_drifting_scene_paints_its_flakes_again_and_says_which_pixels_moved() {
     let mut scene = under(Snow::Normal);
     painted(&mut scene, 2_000);
-    let mut elsewhere = Canvas::new(view().w, view().h);
-    let mut log = Vec::new();
-    assert!(scene.drift_onto(&mut elsewhere, 2_300, &mut log));
-    let mut plain = Canvas::new(view().w, view().h);
-    Snowfall::new(&view(), Snow::Normal).paint(&mut plain, 2_300);
-    assert_eq!(elsewhere, plain);
-    for &(x, y, was) in log.iter().rev() {
-        elsewhere.set(x, y, was);
+    let mut canvas = scene.frame_mut().clone();
+    let before = canvas.pixels().to_vec();
+    let mut log = scene.flake_log().to_vec();
+    let mut moved = Vec::new();
+    assert!(scene.drift_onto(&mut canvas, 2_300, &mut log, &mut |x, y| moved.push((x, y))));
+    let expected = with(2_000, |c| {
+        Snowfall::new(&view(), Snow::Normal).paint(c, 2_300);
+    });
+    assert_eq!(canvas.pixels(), expected.as_slice());
+    assert_ne!(moved, []);
+    let w = usize::try_from(canvas.width()).unwrap();
+    for (i, (was, now)) in before.iter().zip(canvas.pixels()).enumerate() {
+        let (x, y) = (i32::try_from(i % w).unwrap(), i32::try_from(i / w).unwrap());
+        assert!(
+            was == now || moved.contains(&(x, y)),
+            "{x},{y} changed unsaid"
+        );
     }
-    assert_eq!(elsewhere, Canvas::new(view().w, view().h));
-    let mut scene = under(Snow::Off);
+    for &(x, y, was) in log.iter().rev() {
+        canvas.set(x, y, was);
+    }
+    assert_eq!(canvas.pixels(), with(2_000, |_| {}).as_slice());
+}
+
+#[test]
+fn a_scene_that_has_not_painted_whole_or_does_not_drift_paints_nothing_again() {
+    let mut canvas = Canvas::new(view().w, view().h);
     let mut log = Vec::new();
-    assert!(!scene.drift_onto(&mut elsewhere, 2_300, &mut log));
+    let mut said = 0;
+    let mut scene = under(Snow::Normal);
+    assert!(!scene.drift_onto(&mut canvas, 2_300, &mut log, &mut |_, _| said += 1));
+    let mut scene = under(Snow::Off);
+    painted(&mut scene, 2_000);
+    assert!(!scene.drift_onto(&mut canvas, 2_300, &mut log, &mut |_, _| said += 1));
+    assert_eq!((said, log.len()), (0, 0));
+    assert_eq!(canvas, Canvas::new(view().w, view().h));
 }

@@ -2,6 +2,11 @@
 //!
 //! Must not know: escape sequences.
 
+use std::fmt;
+
+mod kept;
+mod pack;
+
 /// A 24-bit colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgb {
@@ -68,13 +73,23 @@ pub const MAX_SCALE: u8 = 7;
 /// it. Each write replaces just the cells it names, so a `Covered` cell written by `set`
 /// becomes that cell while the block's `Scaled` origin keeps its scale.
 ///
-/// `clone_from` reuses the target's cell buffer, so keeping the last frame shown costs no
+/// A cell takes 8 bytes (see `pack`). The few that do not fit, enlarged characters and
+/// characters far from the Latin, box and octant ranges, are kept in a list the frame carries.
+///
+/// `clone_from` reuses the target's buffers, so keeping the last frame shown costs no
 /// allocation per tick.
-#[derive(Debug, PartialEq, Eq)]
 pub struct Frame {
     cols: u16,
     rows: u16,
-    cells: Vec<Cell>,
+    words: Vec<u64>,
+    /// The cells whose words point here; empty when none do. An entry stays after the cell
+    /// that used it is overwritten, until none is left or the list is rebuilt (see `kept`).
+    elsewhere: Vec<Cell>,
+    /// How many of `words` point into `elsewhere`.
+    kept: usize,
+    /// How many of `words` are `Scaled` cells, kept so the diff can tell a frame with no
+    /// enlarged character from one that has some without reading every cell.
+    enlarged: usize,
 }
 
 impl Clone for Frame {
@@ -82,7 +97,10 @@ impl Clone for Frame {
         Frame {
             cols: self.cols,
             rows: self.rows,
-            cells: self.cells.clone(),
+            words: self.words.clone(),
+            elsewhere: self.elsewhere.clone(),
+            kept: self.kept,
+            enlarged: self.enlarged,
         }
     }
 
@@ -91,18 +109,55 @@ impl Clone for Frame {
     fn clone_from(&mut self, source: &Frame) {
         self.cols = source.cols;
         self.rows = source.rows;
-        self.cells.clone_from(&source.cells);
+        self.words.clone_from(&source.words);
+        self.elsewhere.clone_from(&source.elsewhere);
+        self.kept = source.kept;
+        self.enlarged = source.enlarged;
+    }
+}
+
+impl PartialEq for Frame {
+    fn eq(&self, other: &Frame) -> bool {
+        (self.cols, self.rows) == (other.cols, other.rows)
+            && (0..self.words.len()).all(|i| self.same_at(other, i))
+    }
+}
+
+impl Eq for Frame {}
+
+impl fmt::Debug for Frame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Frame")
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .field("cells", &self.cells().collect::<Vec<_>>())
+            .finish_non_exhaustive()
     }
 }
 
 impl Frame {
     /// A frame of `cols` x `rows` cells, each one `fill`.
     pub fn new(cols: u16, rows: u16, fill: Cell) -> Frame {
-        Frame {
+        let n = usize::from(cols) * usize::from(rows);
+        let mut frame = Frame {
             cols,
             rows,
-            cells: vec![fill; usize::from(cols) * usize::from(rows)],
-        }
+            words: Vec::new(),
+            elsewhere: Vec::new(),
+            kept: 0,
+            enlarged: 0,
+        };
+        let word = frame.keep(fill);
+        frame.words = vec![word; n];
+        // Every cell shares the one entry.
+        frame.kept = if frame.elsewhere.is_empty() { 0 } else { n };
+        frame.enlarged = if is_scaled(&fill) { n } else { 0 };
+        frame
+    }
+
+    /// Whether any cell is `Scaled`.
+    pub fn has_enlarged(&self) -> bool {
+        self.enlarged > 0
     }
 
     /// The width in cells.
@@ -117,21 +172,35 @@ impl Frame {
 
     /// The cell at (`col`, `row`), counted from 0 at the top left; `None` outside the frame.
     pub fn get(&self, col: u16, row: u16) -> Option<Cell> {
-        self.index(col, row)
-            .and_then(|i| self.cells.get(i))
-            .copied()
+        self.index(col, row).and_then(|i| self.cell_at(i))
     }
 
     /// Puts `cell` at (`col`, `row`). Returns false, changing nothing, outside the frame. Not
     /// for cells inside an enlarged character's block; see `Frame`.
     pub fn set(&mut self, col: u16, row: u16, cell: Cell) -> bool {
-        match self.index(col, row).and_then(|i| self.cells.get_mut(i)) {
-            Some(slot) => {
-                *slot = cell;
-                true
+        let Some(i) = self.index(col, row).filter(|&i| i < self.words.len()) else {
+            return false;
+        };
+        // An enlarged cell is always kept elsewhere, so the other cells are not looked into.
+        if let Some(old) = self.words.get(i).filter(|&&w| pack::is_elsewhere(w)) {
+            self.kept -= 1;
+            if is_scaled(&self.cell_of(*old).unwrap_or(Cell::Covered)) {
+                self.enlarged -= 1;
             }
-            None => false,
         }
+        let word = self.keep(cell);
+        if pack::is_elsewhere(word) {
+            self.kept += 1;
+        }
+        self.enlarged += usize::from(is_scaled(&cell));
+        if self.kept == 0 {
+            self.elsewhere.clear();
+        }
+        if let Some(slot) = self.words.get_mut(i) {
+            *slot = word;
+        }
+        self.compact_if_long();
+        true
     }
 
     /// Puts `ch` enlarged to `scale` x `scale` cells with its top-left cell at (`col`, `row`):
@@ -155,8 +224,49 @@ impl Frame {
     }
 
     /// Every cell, row by row from the top, each row left to right.
-    pub fn cells(&self) -> &[Cell] {
-        &self.cells
+    pub fn cells(&self) -> impl ExactSizeIterator<Item = Cell> + '_ {
+        self.words
+            .iter()
+            .map(|&w| self.cell_of(w).unwrap_or(Cell::Covered))
+    }
+
+    /// The cell at index `i`, row by row from the top; `None` past the end.
+    pub(crate) fn cell_at(&self, i: usize) -> Option<Cell> {
+        self.words.get(i).and_then(|&w| self.cell_of(w))
+    }
+
+    /// The words of the cells, which say the same as the cells where `has_kept` is false.
+    pub(crate) fn words(&self) -> &[u64] {
+        &self.words
+    }
+
+    /// Whether some cell is not in its word, so that two words can be equal and the cells not.
+    pub(crate) fn has_kept(&self) -> bool {
+        self.kept > 0
+    }
+
+    /// Whether cell `i` of this frame and of `other`, which has the same size, are the same.
+    pub(crate) fn same_at(&self, other: &Frame, i: usize) -> bool {
+        match (self.words.get(i), other.words.get(i)) {
+            (Some(a), Some(b)) if !pack::is_elsewhere(*a) && !pack::is_elsewhere(*b) => a == b,
+            _ => self.cell_at(i) == other.cell_at(i),
+        }
+    }
+
+    fn cell_of(&self, word: u64) -> Option<Cell> {
+        if pack::is_elsewhere(word) {
+            self.elsewhere.get(pack::index_of(word)).copied()
+        } else {
+            pack::unpack(word)
+        }
+    }
+
+    /// The word for `cell`, put in `elsewhere` when it does not fit.
+    fn keep(&mut self, cell: Cell) -> u64 {
+        pack::pack(&cell).unwrap_or_else(|| {
+            self.elsewhere.push(cell);
+            pack::elsewhere(self.elsewhere.len() - 1)
+        })
     }
 
     fn index(&self, col: u16, row: u16) -> Option<usize> {
@@ -165,9 +275,17 @@ impl Frame {
     }
 }
 
+fn is_scaled(cell: &Cell) -> bool {
+    matches!(cell, Cell::Scaled { .. })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Cell, Frame, Rgb, Style};
+
+    fn all(f: &Frame) -> Vec<Cell> {
+        f.cells().collect()
+    }
 
     const S: Style = Style {
         fg: Rgb::new(1, 2, 3),
@@ -193,8 +311,8 @@ mod tests {
     fn new_fills_every_cell_and_keeps_its_size() {
         let f = Frame::new(3, 2, glyph('.'));
         assert_eq!((f.cols(), f.rows()), (3, 2));
-        assert_eq!(f.cells(), &[glyph('.'); 6]);
-        assert_eq!(Frame::new(0, 5, glyph('.')).cells(), []);
+        assert_eq!(all(&f), &[glyph('.'); 6]);
+        assert_eq!(all(&Frame::new(0, 5, glyph('.'))), []);
     }
 
     #[test]
@@ -205,7 +323,7 @@ mod tests {
         }
         let [a, b, c, d] = ['a', 'b', 'c', 'd'].map(glyph);
         let gap = Cell::Covered;
-        assert_eq!(frame.cells(), &[a, gap, b, c, gap, d]);
+        assert_eq!(all(&frame), &[a, gap, b, c, gap, d]);
         assert_eq!((frame.get(2, 0), frame.get(0, 1)), (Some(b), Some(c)));
     }
 
@@ -227,7 +345,7 @@ mod tests {
         let mut f = Frame::new(4, 3, glyph('.'));
         assert!(f.put_scaled(1, 1, 'a', 2, S));
         let (d, a, c) = (glyph('.'), scaled('a', 2, S), Cell::Covered);
-        assert_eq!(f.cells(), &[d, d, d, d, d, a, c, d, d, c, c, d]);
+        assert_eq!(all(&f), &[d, d, d, d, d, a, c, d, d, c, c, d]);
     }
 
     #[test]
@@ -271,10 +389,10 @@ mod tests {
         let mut source = Frame::new(4, 3, glyph('.'));
         assert!(source.put_scaled(1, 1, 'a', 2, S));
         let mut target = Frame::new(4, 3, glyph('x'));
-        let buffer = target.cells.as_ptr();
+        let buffer = target.words.as_ptr();
         target.clone_from(&source);
         assert_eq!(target, source);
-        assert_eq!(target.cells.as_ptr(), buffer, "the cells were reallocated");
+        assert_eq!(target.words.as_ptr(), buffer, "the cells were reallocated");
         assert_eq!(source.clone(), source);
     }
 
@@ -292,6 +410,31 @@ mod tests {
         let mut f = Frame::new(4, 3, glyph('.'));
         assert!(f.put_scaled(3, 2, 'a', 1, S));
         assert_eq!(f.get(3, 2), Some(scaled('a', 1, S)));
-        assert_eq!(f.cells().iter().filter(|c| **c == glyph('.')).count(), 11);
+        assert_eq!(f.cells().filter(|c| *c == glyph('.')).count(), 11);
+    }
+
+    #[test]
+    fn has_enlarged_follows_every_way_a_scaled_cell_comes_and_goes() {
+        let mut f = Frame::new(4, 3, glyph('.'));
+        assert!(!f.has_enlarged());
+        assert!(f.put_scaled(0, 0, 'a', 2, S));
+        assert!(f.has_enlarged());
+        assert!(f.clone().has_enlarged());
+        let mut other = Frame::new(4, 3, glyph('.'));
+        other.clone_from(&f);
+        assert!(other.has_enlarged());
+        f.set(0, 0, glyph('b'));
+        assert!(!f.has_enlarged());
+        assert!(!f.set(9, 9, scaled('c', 1, S)));
+        assert!(!f.has_enlarged());
+        f.set(1, 1, scaled('c', 1, S));
+        f.set(2, 1, scaled('d', 1, S));
+        f.set(1, 1, scaled('e', 1, S));
+        f.set(2, 1, glyph('x'));
+        assert!(f.has_enlarged());
+        f.set(1, 1, Cell::Covered);
+        assert!(!f.has_enlarged());
+        assert!(Frame::new(2, 2, scaled('f', 1, S)).has_enlarged());
+        assert!(!Frame::new(0, 0, scaled('f', 1, S)).has_enlarged());
     }
 }

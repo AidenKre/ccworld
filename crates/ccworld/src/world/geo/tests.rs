@@ -407,3 +407,40 @@ fn a_shaft_reaches_two_fifths_of_the_width_up_to_the_longest_reach() {
     assert_eq!((reach(680), reach(1000)), (BEAM_REACH_MAX, BEAM_REACH_MAX));
     assert_eq!(View::new(2).beam_reach(), 217);
 }
+
+#[test]
+fn the_mask_answers_as_the_world_does_at_every_pixel_of_several_windows() {
+    for view in [
+        View::new(1),
+        View::new(2),
+        View::sized(136, 40),
+        View::sized(204, 60),
+        View::sized(300, 90),
+    ] {
+        let m = LandMask::new(&view);
+        let (mut lands, mut crags) = (0, 0);
+        for y in -2..view.h + 2 {
+            for x in -2..view.w + 2 {
+                let (wx, wy) = view.to_world(x, y);
+                let held = x >= 0 && x < view.w && y > view.hz && y <= view.bottom;
+                let who = land(wx, wy).filter(|_| held);
+                let crag = who == Some(0) && crag(wx, wy);
+                assert_eq!(m.landmass(x, y), who, "{x},{y}");
+                assert_eq!(m.is_crag(x, y), crag, "{x},{y}");
+                lands += usize::from(who.is_some());
+                crags += usize::from(crag);
+            }
+        }
+        assert!(lands > 1000 && crags > 100, "{lands} {crags}");
+    }
+}
+
+#[test]
+fn the_mask_keeps_only_the_land_so_it_does_not_grow_with_the_window() {
+    let (small, big) = (
+        LandMask::new(&View::sized(136, 40)),
+        LandMask::new(&View::sized(408, 120)),
+    );
+    assert_eq!(small.stretches.len(), big.stretches.len());
+    assert!(big.stretches.len() < 1000);
+}

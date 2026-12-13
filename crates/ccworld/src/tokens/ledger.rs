@@ -4,6 +4,7 @@
 //!
 //! Must not know: how transcripts are read or saved.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -70,15 +71,15 @@ impl Ledger {
     /// Every cursor, by file.
     #[cfg(test)]
     pub fn cursors(&self) -> BTreeMap<PathBuf, Cursor> {
-        let each = |(path, cursor): (&Path, super::CursorRef<'_>)| {
-            (path.to_path_buf(), cursor.to_cursor())
+        let each = |(path, cursor): (Cow<'_, Path>, super::CursorRef<'_>)| {
+            (path.into_owned(), cursor.to_cursor())
         };
         self.entries().map(each).collect()
     }
 
     /// Every path a cursor is held for, some of them twice.
-    pub fn paths(&self) -> impl Iterator<Item = &Path> {
-        let live = self.live.keys().map(PathBuf::as_path);
+    pub fn paths(&self) -> impl Iterator<Item = Cow<'_, Path>> {
+        let live = self.live.keys().map(|p| Cow::Borrowed(p.as_path()));
         self.settled.paths().chain(live)
     }
 

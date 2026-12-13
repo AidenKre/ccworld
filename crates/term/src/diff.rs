@@ -15,6 +15,9 @@
 
 use crate::Caps;
 use crate::frame::{Cell, Frame, Style};
+use plan::Plan;
+
+mod plan;
 
 const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
 const SYNC_END: &[u8] = b"\x1b[?2026l";
@@ -31,11 +34,11 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     out.extend_from_slice(SYNC_BEGIN);
     let same_size = |p: &&Frame| (p.cols(), p.rows()) == (next.cols(), next.rows());
     let same = prev.filter(same_size);
-    let write = if let Some(prev) = same {
-        to_write(prev, next)
+    let plan = if let Some(prev) = same {
+        Plan::of(prev, next)
     } else {
         out.extend_from_slice(b"\x1b[0m\x1b[2J");
-        vec![true; next.cells().len()]
+        Plan::All
     };
     let mut pen = Pen {
         caps,
@@ -47,13 +50,21 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     };
     let mut written = 0;
     let width = usize::from(next.cols()).max(1);
-    let lines = next.cells().chunks(width).zip(write.chunks(width));
-    for (row, (cells, wanted)) in (0..).zip(lines) {
-        let after = cells.iter().skip(1).map(Some).chain([None]);
-        for (col, ((&cell, &w), after)) in (0..).zip(cells.iter().zip(wanted).zip(after)) {
-            if w && pen.cell(col, row, cell) {
+    for (y, row_words) in next.words().chunks(width).enumerate() {
+        let (first, row) = (y * width, u32::try_from(y).unwrap_or(u32::MAX));
+        if plan.row_is_unchanged(first, row_words.len(), next) {
+            continue;
+        }
+        for (x, i) in (0..row_words.len()).zip(first..) {
+            let Some(cell) = next.cell_at(i).filter(|_| plan.wants(i, next)) else {
+                continue;
+            };
+            let col = u32::try_from(x).unwrap_or(u32::MAX);
+            if pen.cell(col, row, cell) {
                 written += 1;
-                if matches!(cell, Cell::Glyph { .. }) && after == Some(&Cell::Covered) {
+                let covered_after =
+                    x + 1 < row_words.len() && next.cell_at(i + 1) == Some(Cell::Covered);
+                if matches!(cell, Cell::Glyph { .. }) && covered_after {
                     pen.at = None;
                 }
             }
@@ -235,69 +246,6 @@ impl Pen<'_> {
             self.out.push(b' ');
         }
     }
-}
-
-/// Which cells of `next` to write over a screen showing `prev` of the same size, by index.
-///
-/// kitty erases an enlarged character whole when any cell of its block is written, so a write
-/// into an old block brings back every cell of that block, and a change anywhere in a new
-/// block rewrites its `Scaled` cell, whose own write may land in further old blocks and paints
-/// over any glyph inside its own.
-fn to_write(prev: &Frame, next: &Frame) -> Vec<bool> {
-    let (old, new) = (owners(prev), owners(next));
-    let (prev_cells, next_cells) = (prev.cells(), next.cells());
-    let mut write = vec![false; next_cells.len()];
-    let mut erased = vec![false; next_cells.len()];
-    let mut pending: Vec<usize> = (0..next_cells.len())
-        .filter(|&i| prev_cells.get(i) != next_cells.get(i))
-        .collect();
-    while let Some(i) = pending.pop() {
-        let own = (next_cells.get(i) != Some(&Cell::Covered)).then_some(i);
-        let owner = new.get(i).copied().flatten();
-        for t in own.into_iter().chain(owner) {
-            if write.get(t) != Some(&false) {
-                continue;
-            }
-            write[t] = true;
-            for p in area(next, t) {
-                // A glyph the frame put inside the block is painted over, so it is due again.
-                pending.push(p);
-                if let Some(o) = old.get(p).copied().flatten()
-                    && erased.get(o) == Some(&false)
-                {
-                    erased[o] = true;
-                    pending.extend(area(prev, o));
-                }
-            }
-        }
-    }
-    write
-}
-
-/// For each index of `f`, the index of the `Scaled` cell whose block covers it, if any.
-fn owners(f: &Frame) -> Vec<Option<usize>> {
-    let mut owner = vec![None; f.cells().len()];
-    for (i, cell) in f.cells().iter().enumerate() {
-        if matches!(cell, Cell::Scaled { .. }) {
-            for p in area(f, i) {
-                owner[p] = Some(i);
-            }
-        }
-    }
-    owner
-}
-
-/// The indexes a write of cell `i` of `f` paints: its block, clipped to the frame, for a
-/// `Scaled` cell, else just `i`.
-fn area(f: &Frame, i: usize) -> impl Iterator<Item = usize> {
-    let (cols, rows) = (usize::from(f.cols()), usize::from(f.rows()));
-    let side = match f.cells().get(i) {
-        Some(Cell::Scaled { scale, .. }) => usize::from(*scale),
-        _ => 1,
-    };
-    let (row, col) = (i / cols.max(1), i % cols.max(1));
-    (row..(row + side).min(rows))
-        .flat_map(move |r| (col..(col + side).min(cols)).map(move |c| r * cols + c))
 }
 
 fn push_num(out: &mut Vec<u8>, n: u32) {
