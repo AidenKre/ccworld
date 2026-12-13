@@ -114,7 +114,7 @@ Measured 2026-12-04 on an Apple M4 Pro, macOS 27.2.1, release binary, other agen
 not running (background system load about 130% of one core on 14 cores). The binary size, frame,
 bytes, CPU, RSS and first-frame rows were measured again for task fu11 the same way, with no
 cargo or rustc running (load average 1.0 to 1.5). Commands: `cargo
-build --release`; `ccworld bench --frames 200` (272 x 80, 12 ships); `ccworld bench --live 60`
+build --release -p ccworld --features dev`; `ccworld bench --frames 200` (272 x 80, 12 ships); `ccworld bench --live 60`
 under `/usr/bin/time -l`; `ccworld hook` with HOME in a temporary directory.
 
 | Metric | Today | Direction |

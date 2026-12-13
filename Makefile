@@ -60,8 +60,10 @@ guard:
 fmt:
 	cargo fmt --all --check
 
+# The second run is the build a normal install gets, which no --all-features stage compiles.
 lint:
 	cargo clippy --all-targets --all-features --locked -- -D warnings
+	cargo clippy --all-targets --locked -- -D warnings
 
 # Doc comments must build, and every link in them must resolve.
 docs:
