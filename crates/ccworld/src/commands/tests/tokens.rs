@@ -6,7 +6,8 @@ use super::tokens_spend::{NO_SPEND, example_spend};
 use super::*;
 use crate::claude::tokens_file;
 use crate::tokens::{
-    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, Tally,
+    Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, SmallMap, Start,
+    Tally,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -423,7 +424,7 @@ fn example_history() -> History {
     let detail = Detail {
         requests: 5,
         compactions: 1,
-        models: BTreeMap::from([(
+        models: SmallMap::from([(
             "claude-alpha".to_owned(),
             Counts {
                 input: 10,
@@ -444,10 +445,10 @@ fn example_history() -> History {
             folder: "shipyard".to_string(),
             keeper: false,
         },
-        hours: BTreeMap::from([(H, tally), (H - 2 * 3600, self::tally(1, 2, 3, 5, 0))]),
+        hours: SmallMap::from([(H, tally), (H - 2 * 3600, self::tally(1, 2, 3, 5, 0))]),
         // An empty day long before the window, so that the history reaches back past it.
-        days: BTreeMap::from([(i64::try_from(H / 86_400).unwrap() - 9, Tally::default())]),
-        hour_detail: BTreeMap::from([(H, detail)]),
+        days: SmallMap::from([(i64::try_from(H / 86_400).unwrap() - 9, Tally::default())]),
+        hour_detail: SmallMap::from([(H, detail)]),
         repo: "fleet".to_owned(),
         start: Start::Known(4096),
         ..SessionHistory::default()
