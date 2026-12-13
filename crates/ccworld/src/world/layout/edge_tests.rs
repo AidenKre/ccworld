@@ -364,13 +364,14 @@ fn the_middle_rows_move_in_step_with_a_taller_window() {
 /// every dory has a place; returns how many ships it checked.
 fn cut_off_ships_checked(view: View) -> usize {
     let mut checked = 0;
+    // The water is the view's alone, so one serves all three rigs.
+    let water = Water::for_view(&view);
     for rig in [Rig::Ship, Rig::Brig, Rig::Sloop] {
         // The most dories a ship can have, every ship at once.
         let draws: Vec<ShipDraw> = (0_u64..)
             .zip(&fishing_slots(&view))
             .map(|(key, s)| working(key, s, rig, MAX_DORIES))
             .collect();
-        let water = Water::for_view(&view);
         for ((i, d), (r, _)) in draws.iter().enumerate().zip(reaches(view, &draws)) {
             let at = format!("{}x{} k{} slot {i} {rig:?}", view.w, view.h, view.k);
             assert!(r.x0 >= 0 && r.x1 < view.w, "{at}: {r:?} cut off");
