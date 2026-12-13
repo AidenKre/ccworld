@@ -4,6 +4,7 @@
 //! Must not know: escape sequences or any terminal protocol; those are `ccworld_term`'s.
 
 pub mod app;
+#[cfg(any(test, feature = "dev"))]
 pub mod bench;
 pub mod build;
 pub mod build_name;
@@ -25,6 +26,7 @@ pub mod names_file;
 pub mod paths;
 pub mod prefs;
 pub mod procs;
+#[cfg(any(test, feature = "dev"))]
 pub mod profile;
 pub mod render;
 pub mod setup;

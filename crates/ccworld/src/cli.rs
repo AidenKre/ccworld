@@ -2,17 +2,26 @@
 //!
 //! Must not know: rendering.
 
+#[cfg(any(test, feature = "dev"))]
 mod bench;
+mod dev;
 mod keeper;
+#[cfg(any(test, feature = "dev"))]
 mod profile;
 mod telemetry;
 mod tokens;
+mod usage;
 pub use keeper::{KeeperHook, keeper_hook};
 pub use tokens::TokensWindow;
+pub use usage::USAGE;
 
+#[cfg(any(test, feature = "dev"))]
 pub use crate::bench::live::LiveShape;
+#[cfg(any(test, feature = "dev"))]
 use crate::bench::scenario::Matrix;
+#[cfg(any(test, feature = "dev"))]
 pub use crate::bench::schedule::Schedule;
+#[cfg(any(test, feature = "dev"))]
 pub use crate::profile::Select;
 
 /// What the command line asked ccworld to do.
@@ -22,7 +31,7 @@ pub enum Command {
     Run {
         /// Write a debug log (`--debug`); `CCWORLD_DEBUG` can ask for one too.
         debug: bool,
-        /// Sample CPU, memory and frame time (`--profile`); `CCWORLD_PROFILE` can ask too.
+        /// Sample CPU, memory and frame time (`--profile`, dev builds); `CCWORLD_PROFILE` asks too.
         profile: bool,
     },
     /// Print where the debug log is kept and its newest file.
@@ -57,6 +66,7 @@ pub enum Command {
     /// Receive Claude Code's OpenTelemetry log events on this port of 127.0.0.1.
     TelemetryServe(u16),
     /// Measure frame cost.
+    #[cfg(any(test, feature = "dev"))]
     Bench {
         /// How many ticks of frames to draw.
         frames: u32,
@@ -74,6 +84,7 @@ pub enum Command {
         json: bool,
     },
     /// Print what the stored profile runs add up to.
+    #[cfg(any(test, feature = "dev"))]
     ProfileReport {
         /// Which runs to read.
         select: Select,
@@ -81,6 +92,7 @@ pub enum Command {
         json: bool,
     },
     /// Delete the stored profile runs, after asking.
+    #[cfg(any(test, feature = "dev"))]
     ProfileClear {
         /// Skip the question.
         yes: bool,
@@ -91,33 +103,14 @@ pub enum Command {
     Help,
 }
 
-/// One line per command, plain words, at most 100 columns each.
-pub const USAGE: &str = "\
-usage: ccworld [command]
-  ccworld, ccworld run          show the fleet of Claude sessions
-  ccworld [run] --debug         the same, writing a debug log (CCWORLD_DEBUG=1 or trace does too)
-  ccworld [run] --profile       the same, sampling CPU and memory (CCWORLD_PROFILE=1 does too)
-  ccworld profile report [--last N | --since 7d] [--json]   what the stored profile runs add up to
-  ccworld profile clear [--yes]   delete the stored profile runs, after asking
-  ccworld debug path            print where the debug log is kept and its newest file
-  ccworld debug tail [N]        print the last N lines of the debug log (N 1-10000, default 50)
-  ccworld hook                  record a Claude hook event read from standard input
-  ccworld keeper-hook WHICH     run a keeper hook: approval DIR, status DIR or sent
-  ccworld statusline [-- CMD]   print the status line, running CMD first if given
-  ccworld setup [--remove] [--yes]   add (or with --remove, take out) ccworld's settings
-  ccworld status --json         print the live sessions and their state as JSON
-  ccworld usage --json          print the saved plan usage as JSON (resets_at in epoch seconds)
-  ccworld tokens --json WHEN    token totals as JSON; --range R|--since S [--until U]|--plan-window
-  ccworld telemetry serve [--port N]   file Claude Code's OpenTelemetry requests (N 1-65535, 4318)
-  ccworld bench [--frames N] [--live SECS [--sessions N] [--busy]] [--fps 5|10] [--check] [--json]
-                [--all | --quick | --snow | --scenario NAME] [--size COLSxROWS]
-                                measure frame cost (N 1-10000, SECS 1-3600)
-  ccworld --version, -V         print the version
-  ccworld help, -h, --help      print this text";
-
 /// Turns the arguments (without the program name) into a `Command`.
 /// The error is a plain reason, ready to show beside the usage text.
 pub fn parse(args: &[String]) -> Result<Command, String> {
+    parse_in(args, dev::DEV)
+}
+
+/// As `parse`, for a build that has the profiler and the bench (`dev`) or has not.
+fn parse_in(args: &[String], dev: bool) -> Result<Command, String> {
     let Some((first, rest)) = args.split_first() else {
         return Ok(Command::Run {
             debug: false,
@@ -125,8 +118,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         });
     };
     match first.as_str() {
-        "run" | "--debug" | "--profile" => parse_run(args),
+        "run" | "--debug" | "--profile" => parse_run(args, dev),
         "debug" => parse_debug(rest),
+        "profile" | "bench" if !dev => Err(dev::refusal(first)),
+        #[cfg(any(test, feature = "dev"))]
         "profile" => profile::parse_profile(rest),
         "hook" => no_more(rest, "hook").map(|()| Command::Hook),
         "--version" | "-V" => no_more(rest, "--version").map(|()| Command::Version),
@@ -137,6 +132,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "usage" => json_only(rest, "usage", Command::Usage),
         "telemetry" => telemetry::parse_telemetry(rest).map(Command::TelemetryServe),
         "tokens" => tokens::parse_tokens(rest).map(Command::Tokens),
+        #[cfg(any(test, feature = "dev"))]
         "bench" => bench::parse_bench(rest),
         other => Err(format!("unknown command '{other}'")),
     }
@@ -144,12 +140,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
 
 /// `run`, `--debug` and `--profile`, each once and in any order: the fleet view, with a debug
 /// log and a profile if asked.
-fn parse_run(args: &[String]) -> Result<Command, String> {
+fn parse_run(args: &[String], dev: bool) -> Result<Command, String> {
     let (mut run, mut debug, mut profile) = (false, false, false);
     for arg in args {
         let seen = match arg.as_str() {
             "run" => &mut run,
             "--debug" => &mut debug,
+            "--profile" if !dev => return Err(dev::refusal(arg)),
             "--profile" => &mut profile,
             other => return Err(format!("unknown argument '{other}' for '{}'", args[0])),
         };
