@@ -1,7 +1,8 @@
-//! The sets, and the ledger over them against one that keeps a tree of ids per file and counts
-//! the files holding each: every answer must be the same, or a total would change.
+//! The sets, the union of them, and the ledger over both against one that keeps a tree of ids
+//! per file and counts the files holding each: every answer must be the same, or a total would
+//! change.
 
-use super::{IdSet, Known};
+use super::{BITS, IdSet, LEAST_BITS, SCANS, Union};
 use crate::tokens::{Counts, Cursor, Ledger, Reply, id_hash};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -135,6 +136,10 @@ fn the_ledger_answers_as_plain_collections_do() {
                 model.forget_missing(&present);
                 None
             }
+            99 if dice.roll(2) == 0 => {
+                ledger.rest();
+                None
+            }
             _ => {
                 ledger = reloaded(&ledger);
                 model.files.values_mut().for_each(|f| f.1 = None);
@@ -175,15 +180,144 @@ fn a_set_keeps_ids_once_in_order_with_little_to_spare() {
     assert_eq!(loaded.0.capacity(), 3);
 }
 
+fn ids(name: &str, count: u64) -> IdSet {
+    (0..count)
+        .map(|n| id_hash(&format!("{name}_{n}")))
+        .collect()
+}
+
 #[test]
-fn ids_are_known_in_many_even_parts() {
-    let ids: Vec<u64> = (0..20_000).map(|n| id_hash(&format!("msg_{n}"))).collect();
-    let known: Known = ids.iter().chain(&ids).collect();
-    assert!(ids.iter().all(|id| known.holds(*id)));
-    assert!(!known.holds(id_hash("msg_20000")));
-    assert!(!Known::default().holds(0));
-    let sizes: Vec<usize> = known.0.values().map(|part| part.len()).collect();
-    assert_eq!(sizes.iter().sum::<usize>(), 20_000, "each id once");
-    assert!(sizes.len() > 1000 && sizes.len() <= 1024, "{}", sizes.len());
-    assert!(sizes.iter().all(|n| *n < 60), "{sizes:?}");
+fn a_union_of_many_ids_takes_few_absent_ones_for_a_maybe() {
+    let held = ids("msg", 100_000);
+    let union = Union::of([&held].into_iter());
+    assert!(held.iter().all(|id| union.sure(*id).is_none()));
+    let maybes = ids("absent", 100_000)
+        .iter()
+        .filter(|id| union.sure(**id) != Some(false))
+        .count();
+    // Ten bits and a half an id and seven probes: 0.65% expected.
+    assert!(maybes > 0 && maybes < 1000, "{maybes}");
+    assert_eq!(union.filter.words.len() * 64, 1 << 20);
+}
+
+#[test]
+fn the_filter_grows_with_the_ids_and_denies_none_of_them() {
+    let mut union = Union::default();
+    assert_eq!(union.sure(id_hash("msg_0")), Some(false));
+    let mut set = IdSet::default();
+    let mut sizes = BTreeSet::new();
+    for n in 0..5000 {
+        let id = id_hash(&format!("msg_{n}"));
+        union.add(id, [&set].into_iter());
+        set.insert(id);
+        let bits = union.filter.words.len() * 64;
+        // Built again as soon as it is full, so at most one id is ever over.
+        assert!(bits + BITS > set.len() * BITS, "{n}: {bits}");
+        assert!(bits <= LEAST_BITS.max(set.len() * 4 * BITS), "{n}: {bits}");
+        sizes.insert(bits);
+    }
+    assert!(sizes.len() > 2 && sizes.len() < 6, "{sizes:?}");
+    assert!(set.iter().all(|id| union.sure(*id).is_none()));
+
+    // One with room left is not built again: the sets, empty here, are not read.
+    let mut small = Union::of(std::iter::empty());
+    for id in set.iter().take(LEAST_BITS / BITS) {
+        small.add(*id, std::iter::empty());
+    }
+    let mut first = set.iter().take(LEAST_BITS / BITS);
+    assert!(first.all(|id| small.sure(*id).is_none()));
+}
+
+#[test]
+fn searches_are_counted_until_the_ids_are_copied() {
+    let (a, b): (IdSet, IdSet) = (ids("a", 3), ids("b", 3));
+    let sets = || [&a, &b].into_iter();
+    let (first, later) = (id_hash("a_0"), id_hash("b_0"));
+    let mut union = Union::of(sets());
+    assert!(union.find(first, sets()));
+    // The set that answered answers for its other ids at once.
+    assert_eq!(union.sure(id_hash("a_1")), Some(true));
+    assert_eq!(union.sure(later), None);
+    for _ in 1..SCANS {
+        assert!(union.find(later, sets()));
+    }
+    assert!(!union.copied());
+    assert!(union.find(first, sets()));
+    assert!(union.copied());
+    assert_eq!(union.sure(first), Some(true));
+    assert!(union.holds(later, sets()));
+    // What is added later is in the copy too.
+    let added = id_hash("new");
+    union.add(added, sets());
+    assert_eq!(union.sure(added), Some(true));
+
+    union.rest();
+    assert!(!union.copied());
+    assert_eq!(union.sure(later), None);
+    for _ in 0..SCANS {
+        assert!(union.find(later, sets()));
+    }
+    assert!(!union.copied(), "counted from nothing again");
+}
+
+#[test]
+fn searches_that_find_nothing_are_not_counted() {
+    let held = ids("msg", 5000);
+    let sets = || std::iter::once(&held);
+    let mut union = Union::of(sets());
+    let absent = (0..1_000_000)
+        .map(|n| id_hash(&format!("absent_{n}")))
+        .find(|&id| union.sure(id).is_none())
+        .unwrap();
+    for _ in 0..=SCANS {
+        assert!(!union.find(absent, sets()));
+    }
+    assert!(!union.copied());
+}
+
+#[test]
+fn a_maybe_that_no_set_holds_is_a_no() {
+    let held = ids("msg", 800);
+    let mut ledger = Ledger::default();
+    for n in 0..800 {
+        assert!(ledger.admit_key(Path::new("/p/a"), &format!("msg_{n}")));
+    }
+    let absent = (0..1_000_000)
+        .map(|n| format!("absent_{n}"))
+        .find(|name| ledger.union.sure(id_hash(name)).is_none())
+        .unwrap();
+    assert!(!held.holds(id_hash(&absent)));
+    assert!(!ledger.seen(id_hash(&absent)));
+    assert!(ledger.admit_key(Path::new("/p/b"), &absent));
+    assert!(ledger.seen(id_hash(&absent)));
+}
+
+/// Files of one reply each, more than a union searches, and their replies' names.
+fn many_files() -> (Ledger, Vec<String>) {
+    let names: Vec<String> = (0..SCANS + 100).map(|n| format!("msg_{n}")).collect();
+    let mut ledger = Ledger::default();
+    for name in &names {
+        assert!(ledger.admit_key(&Path::new("/p").join(name), name));
+    }
+    (ledger, names)
+}
+
+#[test]
+fn replies_copied_from_one_file_cost_no_copy_and_scattered_ones_do() {
+    let (mut ledger, names) = many_files();
+    for n in 0..2000 {
+        assert!(ledger.admit_key(Path::new("/p/original"), &format!("run_{n}")));
+    }
+    for n in 0..2000 {
+        assert!(!ledger.admit_key(Path::new("/p/resumed"), &format!("run_{n}")));
+    }
+    assert!(!ledger.union.copied());
+    for name in &names {
+        assert!(!ledger.admit_key(Path::new("/p/scattered"), name));
+    }
+    assert!(ledger.union.copied());
+    let held = ledger.cursors()[Path::new("/p/scattered")].ids.len();
+    assert_eq!(held, names.len());
+    ledger.rest();
+    assert!(!ledger.union.copied());
 }
