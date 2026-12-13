@@ -4,6 +4,7 @@
 use ccworld_json::{MAX_DEPTH, parse};
 
 use super::*;
+use std::collections::BTreeMap;
 
 fn by_tree(text: &str) -> Option<(History, Ledger)> {
     let top = parse(text).ok()?;
@@ -69,9 +70,10 @@ fn names(read: Option<(History, Ledger)>) -> Option<Vec<String>> {
 
 fn paths(read: Option<(History, Ledger)>) -> Option<Vec<String>> {
     let cursors = read?.1;
-    let each = cursors.cursors().iter();
     Some(
-        each.map(|(p, c)| format!("{}={}", p.display(), c.at.session))
+        cursors
+            .entries()
+            .map(|(p, c)| format!("{}={}", p.display(), c.session))
             .collect(),
     )
 }

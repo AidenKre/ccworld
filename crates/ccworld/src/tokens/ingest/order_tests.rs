@@ -104,8 +104,8 @@ fn only_the_cursors_of_unlisted_files_are_asked_about() {
     };
     assert!(c.forget_missing_with(&listed, &absent));
     assert_eq!(*asked.borrow(), std::slice::from_ref(&c_file));
-    let kept: Vec<&PathBuf> = c.ledger().cursors().keys().collect();
-    assert_eq!(kept, [&a, &b]);
+    let kept: Vec<PathBuf> = c.ledger().cursors().into_keys().collect();
+    assert_eq!(kept, [a, b]);
 }
 
 #[test]

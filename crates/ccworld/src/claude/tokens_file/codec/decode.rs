@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use ccworld_json::{Next, StreamError, Value, parse_stream};
 
 use super::{VERSION, read_cursor, read_session};
-use crate::tokens::{Cursor, History, Ledger, SessionHistory};
+use crate::tokens::{Cursor, History, Ledger, Packer, SessionHistory};
 
 /// The history and ledger in `reader`, of at most `max` bytes, read `window` bytes at a time;
 /// `None` if it is not a version 1 file in every part. `Err` if the reader fails.
@@ -21,8 +21,8 @@ pub(in super::super) fn decode_stream(
     max: u64,
     window: usize,
 ) -> io::Result<Option<(History, Ledger)>> {
-    Ok(read::<BTreeMap<PathBuf, Cursor>>(reader, max, window)?
-        .map(|(history, cursors)| (history, Ledger::from_cursors(cursors))))
+    Ok(read::<Packer>(reader, max, window)?
+        .map(|(history, cursors)| (history, Ledger::settled(cursors.finish()))))
 }
 
 /// The history of [`decode_stream`], refusing the same files. Each file's cursor is checked and then
