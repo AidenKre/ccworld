@@ -13,12 +13,14 @@ use crate::tokens::{
     Counts, Cursor, Detail, History, Label, Ledger, Position, SessionHistory, Start, StreamState,
     Tally,
 };
+use ccworld_json::Value;
 use ccworld_json::write::quote;
-use ccworld_json::{Value, parse};
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, Write};
-use std::path::PathBuf;
 use std::str::FromStr;
+
+mod decode;
+pub(super) use decode::{decode, decode_history};
 
 /// Writes the file's text to `out`, a session or a file at a time and each id by itself: a
 /// tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
@@ -55,26 +57,6 @@ pub(super) fn encode(history: &History, ledger: &Ledger) -> io::Result<String> {
     let mut text = Vec::new();
     write(history, ledger, &mut text)?;
     String::from_utf8(text).map_err(io::Error::other)
-}
-
-/// The history and ledger in `text`; `None` if it is not a version 1 file in every part.
-pub(super) fn decode(text: &str) -> Option<(History, Ledger)> {
-    let top = parse(text).ok()?;
-    if top.get("version")?.as_u64()? != VERSION {
-        return None;
-    }
-    let mut history = History {
-        backfill_done: top.get("backfill_done")?.as_bool()?,
-        ..History::default()
-    };
-    for (id, s) in top.get("sessions")?.as_object()? {
-        history.sessions.insert(id.clone(), read_session(s)?);
-    }
-    let mut cursors = BTreeMap::new();
-    for (path, c) in top.get("files")?.as_object()? {
-        cursors.insert(PathBuf::from(path), read_cursor(c)?);
-    }
-    Some((history, Ledger::from_cursors(cursors)))
 }
 
 fn session(s: &SessionHistory) -> Value {

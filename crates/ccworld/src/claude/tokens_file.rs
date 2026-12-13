@@ -125,7 +125,7 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
 pub fn read_saved(dir: &Path) -> Option<History> {
     let bytes = read_capped_bytes(&dir.join(FILE), MAX_FILE).ok()??;
     let text = String::from_utf8(bytes).ok()?;
-    codec::decode(&text).map(|(history, _)| history)
+    codec::decode_history(&text)
 }
 
 /// When the history in `dir` was last saved, in milliseconds since the epoch: its modification

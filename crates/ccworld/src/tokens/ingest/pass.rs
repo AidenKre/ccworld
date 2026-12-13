@@ -139,13 +139,18 @@ impl Collector {
         };
         let mut changed = false;
         if tokens_file::stamp(&dir) != self.disk.stamp {
+            // The old ledger goes before the new one comes: with both held, a reload of
+            // 344,000 ids took 62 MB against 36. No file has this stamp, its inode being 0,
+            // so if the load fails the next pass loads again before it reads a line.
+            self.ledger = Ledger::default();
+            self.disk.stamp = Some(Stamp::default());
+            self.disk.unsaved = false;
             let (history, ledger) = match tokens_file::load(&held, &dir, now_ms)? {
                 Loaded::Ok(history, ledger) => (history, ledger),
                 Loaded::Missing | Loaded::SetAside(_) => (History::default(), Ledger::default()),
             };
             self.replace(history, ledger);
             self.disk.stamp = tokens_file::stamp(&dir);
-            self.disk.unsaved = false;
             self.disk.too_big = false;
             changed = true;
         }
