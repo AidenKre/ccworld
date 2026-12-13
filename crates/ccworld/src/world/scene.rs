@@ -9,6 +9,8 @@
 mod snow_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod track_tests;
 
 use ccworld_term::Rgb;
 
@@ -135,6 +137,16 @@ pub struct Scene {
     flaked: Vec<(i32, i32, Rgb)>,
 }
 
+/// Pixels (30,000 cells) from which the frame's canvas notes its writes: below this the
+/// marking of every written pixel costs more than the cells it saves the encoder (measured:
+/// 136x40 +8% of a frame, 272x80 even, 408x120 -8%).
+const TRACK_PIXELS: i64 = 240_000;
+
+/// Whether the frame of a scene of `view` is large enough to track.
+fn tracks(view: &View) -> bool {
+    i64::from(view.w) * i64::from(view.h) >= TRACK_PIXELS
+}
+
 impl Scene {
     /// The scene at pixel multiplier `k` (clamped to 1..=2), with its static layer painted.
     pub fn new(k: i32) -> Scene {
@@ -156,6 +168,9 @@ impl Scene {
         let mut base = sea.clone();
         let water = Water::painted(&view, &mask, &mut frame, &mut base);
         frame.copy_from(&sea);
+        if tracks(&view) {
+            frame.track();
+        }
         base.copy_from(&sea);
         Scene {
             view,
