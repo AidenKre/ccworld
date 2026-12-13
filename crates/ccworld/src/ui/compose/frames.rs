@@ -14,6 +14,9 @@ use crate::text;
 use crate::world::canvas::{Alpha, Canvas};
 use crate::world::pulse::PULSE_MS;
 
+#[cfg(test)]
+mod tests;
+
 /// Pixels across a cell.
 const CELL_W: i32 = 2;
 /// Pixels down a cell.
@@ -110,13 +113,21 @@ impl Index {
             .map(|&(_, op)| op)
     }
 
-    /// The text cells that write `cell`.
-    fn texts(&self, cell: usize) -> impl Iterator<Item = usize> + '_ {
-        let start = self.text.partition_point(|&(c, _)| c < cell);
-        self.text[start..]
-            .iter()
-            .take_while(move |&&(c, _)| c == cell)
-            .map(|&(_, t)| t)
+    /// The text cells that write any of `cells`, which rise, each once and in rising order.
+    fn texts_in(&self, cells: &[usize]) -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut at = 0;
+        for &(cell, t) in &self.text {
+            while at < cells.len() && cells[at] < cell {
+                at += 1;
+            }
+            if cells.get(at) == Some(&cell) {
+                found.push(t);
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 }
 
@@ -134,6 +145,9 @@ pub(super) struct Snowing {
     snowed: Canvas,
     /// The pixels the snow painted in `snowed`, with what they held before.
     flaked: Vec<(i32, i32, Rgb)>,
+    /// One bit for each cell, set while a snow frame collects the cells its flakes touch;
+    /// empty between snow frames.
+    reached: Vec<u64>,
     /// What was drawn over the snow, in order.
     pub(super) ops: Vec<Op>,
     /// The text of the last frame.
@@ -168,6 +182,10 @@ impl Snowing {
         }
         self.flaked.clear();
         self.flaked.extend_from_slice(flaked);
+        let rows = usize::try_from((canvas.height() + CELL_H - 1) / CELL_H).unwrap_or(0);
+        let cells = usize::from(at.1.0) * rows;
+        self.reached.clear();
+        self.reached.resize(cells.div_ceil(64), 0);
         (self.at_ms, self.size) = at;
     }
 
@@ -186,6 +204,25 @@ impl Snowing {
     pub(super) fn stop(&mut self) {
         self.live = false;
     }
+}
+
+/// Sets the bit of `cell` in `bits`.
+fn reach(bits: &mut [u64], cell: usize) {
+    if let Some(word) = bits.get_mut(cell / 64) {
+        *word |= 1 << (cell % 64);
+    }
+}
+
+/// The cells whose bits are set in `bits`, in rising order, and clears them.
+fn drain(bits: &mut [u64]) -> Vec<usize> {
+    let mut cells = Vec::new();
+    for (i, word) in bits.iter_mut().enumerate() {
+        while *word != 0 {
+            cells.push(i * 64 + word.trailing_zeros() as usize);
+            *word &= *word - 1;
+        }
+    }
+    cells
 }
 
 /// How long ago the ring of light was sent, given when `pressed` it was and the time `t_ms`
@@ -223,20 +260,27 @@ impl Composer {
             let (col, row) = (x / CELL_W, y / CELL_H);
             usize::try_from(row * i32::from(size.0) + col).unwrap_or(0)
         };
-        let mut hit = Vec::with_capacity(snowing.flaked.len() * 2);
-        for &(x, y, was) in snowing.flaked.iter().rev() {
-            snowing.snowed.set(x, y, was);
-            hit.push(cell_of(x, y));
+        let Snowing {
+            snowed,
+            flaked,
+            reached,
+            ..
+        } = snowing;
+        for &(x, y, was) in flaked.iter().rev() {
+            snowed.set(x, y, was);
+            reach(reached, cell_of(x, y));
         }
-        snowing.flaked.clear();
-        if !scene.drift_onto(&mut snowing.snowed, snow_ms, &mut snowing.flaked) {
+        flaked.clear();
+        if !scene.drift_onto(snowed, snow_ms, flaked) {
+            reached.fill(0);
             snowing.live = false;
             return None;
         }
         snowing.at_ms = snow_ms;
-        hit.extend(snowing.flaked.iter().map(|&(x, y, _)| cell_of(x, y)));
-        hit.sort_unstable();
-        hit.dedup();
+        for &(x, y, _) in flaked.iter() {
+            reach(reached, cell_of(x, y));
+        }
+        let hit = drain(reached);
         let down = usize::from(size.1);
         let Snowing {
             snowed,
@@ -254,7 +298,7 @@ impl Composer {
                 i32::try_from(col).unwrap_or(0) * CELL_W,
                 i32::try_from(row).unwrap_or(0) * CELL_H,
             );
-            canvas.copy_block(snowed, corner, (CELL_W, CELL_H));
+            canvas.copy_cell(snowed, col, row);
             for op in index.blends(cell).map(|i| ops[i]) {
                 let from = (op.from.0.max(corner.0), op.from.1.max(corner.1));
                 let to = (
@@ -280,10 +324,7 @@ impl Composer {
             snowing.live = false;
             return None;
         }
-        let mut texts: Vec<usize> = hit.iter().flat_map(|&cell| index.texts(cell)).collect();
-        texts.sort_unstable();
-        texts.dedup();
-        for t in texts {
+        for t in index.texts_in(&hit) {
             overlay_text(frame, canvas, &cells[t..=t]);
         }
         Some(at)
