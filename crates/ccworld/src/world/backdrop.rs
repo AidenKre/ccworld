@@ -9,6 +9,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::sync::OnceLock;
+
 use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas, mix};
@@ -151,10 +153,16 @@ fn moon(c: &mut Canvas, v: &View) {
     }
 }
 
+/// The aurora's two fall-off curves, built once: they depend on nothing, and building them
+/// took a tenth of a sea step's time.
+fn curves() -> &'static ([Fx; 257], [Fx; 257]) {
+    static CURVES: OnceLock<([Fx; 257], [Fx; 257])> = OnceLock::new();
+    CURVES.get_or_init(|| (pow_table(282), pow_table(358)))
+}
+
 /// The green-to-violet curtains above the horizon, from under the top bar down to the ridge.
 fn aurora(canvas: &mut Canvas, v: &View, t: Fx) {
-    let to_violet = pow_table(282);
-    let fade = pow_table(358);
+    let (to_violet, fade) = curves();
     let (green, violet) = (Rgb::new(50, 235, 150), Rgb::new(130, 80, 210));
     for x in 0..v.w {
         let u = frac(x, v.k);
@@ -215,10 +223,15 @@ fn sea(c: &mut Canvas, v: &View, t: Fx) {
         (256, Rgb::new(5, 14, 32)),
     ];
     c.vgrad(v.hz, v.bottom + 1, &stops);
+    // The glints of a row fade the same in every column, and a division costs more than the
+    // glint it scales.
+    let rows: Vec<(i32, Fx)> = (v.hz + 1..v.hz + 46 * v.k)
+        .step_by(2)
+        .map(|y| (y, ONE - frac(y - v.hz, 50 * v.k)))
+        .collect();
     for x in 0..v.w {
         let glint = curtain(frac(x, v.k), t);
-        for y in (v.hz + 1..v.hz + 46 * v.k).step_by(2) {
-            let falloff = ONE - frac(y - v.hz, 50 * v.k);
+        for &(y, falloff) in &rows {
             // Quantised, so a sea step leaves most glints unchanged and the repaint is calm.
             let a = mul(mul(glint, falloff), 51) / 17 * 17;
             c.add(x + (y / 2) % 3 - 1, y, Rgb::new(30, 150, 104), alpha(a));

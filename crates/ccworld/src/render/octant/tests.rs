@@ -11,6 +11,7 @@ use crate::world::canvas::Canvas;
 mod cells;
 mod control;
 mod encoder;
+mod scene_frames;
 mod split;
 mod tracked;
 

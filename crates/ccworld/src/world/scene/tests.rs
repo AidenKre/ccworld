@@ -1,4 +1,5 @@
 mod ice;
+mod packed;
 mod water;
 
 use std::cell::RefCell;

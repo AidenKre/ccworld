@@ -15,7 +15,7 @@ mod track_tests;
 use ccworld_term::Rgb;
 
 use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
-use super::canvas::{Canvas, Over, Surface, Under};
+use super::canvas::{Canvas, Over, Packed, Surface, Under};
 use super::dory::Water;
 use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
@@ -39,6 +39,13 @@ fn sea_step(t_ms: u64) -> u64 {
 /// How many of the floes a thaw has not yet melted at step `n`, out of 256.
 fn thaw_kept(n: u64) -> u16 {
     u16::try_from(256 * THAW_STEPS.saturating_sub(n) / THAW_STEPS).unwrap_or(0)
+}
+
+/// `canvas` as runs.
+fn packed(canvas: &Canvas) -> Packed {
+    let mut packed = Packed::default();
+    packed.pack(canvas);
+    packed
 }
 
 /// Steps of a thaw.
@@ -110,8 +117,9 @@ pub struct Scene {
     thaw: Option<(u16, u16, u64)>,
     /// How many times `ice` was built.
     ice_builds: u64,
-    /// Sky, sea and aurora of `sea_second`.
-    sea: Canvas,
+    /// Sky, sea and aurora of `sea_second`, packed: it is read only at a sea step, and takes
+    /// a sixth of the memory it has as pixels.
+    sea: Packed,
     /// `sea` with the ice and then the statics over it.
     base: Canvas,
     /// The second of the clock `sea` was painted for, the start of a sea step; `None` before
@@ -121,7 +129,8 @@ pub struct Scene {
     base_second: Option<u64>,
     /// How long before a step its sea may be painted; 0 paints it when the step turns.
     sea_lead_ms: u64,
-    /// The frame handed out by `paint`.
+    /// The frame handed out by `paint`. It is also where the sea is painted, so that no third
+    /// picture of the window's size is held or allocated again and again.
     frame: Canvas,
     /// The ship sprites of the last frame: rebuilding them was most of a frame's cost.
     sprites: SpriteCache,
@@ -184,7 +193,7 @@ impl Scene {
             ice_builds: 0,
             base,
             frame,
-            sea,
+            sea: packed(&sea),
             sea_second: None,
             base_second: None,
             sea_lead_ms: 0,
@@ -267,7 +276,16 @@ impl Scene {
             return false;
         }
         let at = fx(i32::try_from(second).unwrap_or(0));
-        paint_sky_and_sea(&mut self.sea, &self.view, at);
+        // On the frame's pixels, which the frame copies from the base again at once: a scratch,
+        // so that the encoder is not told that the whole frame changed.
+        let (sea, view) = (&self.sea, &self.view);
+        self.frame.scratch(|frame| {
+            // Every row down to the last sea row is painted from its first pixel to its last;
+            // what lies below is only ever added to, so it is taken from the last sea.
+            sea.unpack_rows_from(frame, view.bottom.saturating_add(1));
+            paint_sky_and_sea(frame, view, at);
+        });
+        self.sea.pack(&self.frame);
         self.sea_second = Some(second);
         true
     }
@@ -295,8 +313,8 @@ impl Scene {
 
     /// The sky, sea and aurora of the sea step of the last `paint`, or of the next one after
     /// a paint made ahead (see [`Scene::paint_sea_ahead`]).
-    pub fn sea_layer(&self) -> &Canvas {
-        &self.sea
+    pub fn sea_layer(&self) -> Canvas {
+        self.sea.to_canvas()
     }
 
     /// The share of sea ice drawn in the last `paint`: the input's, or on its way down to it
@@ -401,7 +419,7 @@ impl Scene {
         if turned || iced {
             // New ice on a frame that painted ahead: this step's sea has to come back.
             self.hold_sea(second);
-            self.base.copy_from(&self.sea);
+            self.sea.unpack_into(&mut self.base);
             self.base.lay(&self.ice, (0, 0));
             self.base.lay(&self.statics, (0, 0));
             self.base_second = Some(second);

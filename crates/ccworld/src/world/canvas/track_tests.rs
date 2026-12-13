@@ -297,3 +297,27 @@ fn a_tracked_canvas_as_the_source_of_a_copy_is_not_taken_for_the_same_state_afte
     assert!(b.copy_from(&a));
     assert_eq!(b, a);
 }
+
+#[test]
+fn a_scratch_is_put_back_by_the_next_copy_and_is_no_change_for_a_reader() {
+    let (mut c, base, seen) = settled(32, 16);
+    c.set(3, 3, RED);
+    c.scratch(|c| {
+        c.set(20, 9, BLUE);
+        c.vgrad(0, 15, &[]);
+        c.set(30, 14, BLUE);
+    });
+    assert_eq!(c.get(20, 9), Some(BLUE));
+    assert!(c.copy_from(&base));
+    assert_eq!(c, base);
+    // Only the block of the pixel written outside the scratch is changed.
+    assert_eq!(changed(&c, seen), Some(vec![(0, 0)]));
+}
+
+#[test]
+fn a_scratch_on_a_canvas_that_does_not_track_is_a_plain_write() {
+    let mut c = Canvas::new(8, 4);
+    c.scratch(|c| c.set(1, 1, RED));
+    assert_eq!(c.get(1, 1), Some(RED));
+    assert!(c.changes(None).is_none());
+}
