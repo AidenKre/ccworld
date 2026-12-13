@@ -8,6 +8,7 @@
 
 use super::{VERSION, spend_codec};
 use crate::claude::transcript::usage::is_model_name;
+use crate::tokens::SmallMap;
 use crate::tokens::Starter;
 use crate::tokens::{
     Counts, Cursor, CursorRef, Detail, History, Label, Ledger, Position, SessionHistory, Start,
@@ -15,7 +16,6 @@ use crate::tokens::{
 };
 use ccworld_json::Value;
 use ccworld_json::write::quote;
-use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, Write};
 use std::str::FromStr;
 
@@ -110,7 +110,7 @@ fn extras(s: &SessionHistory) -> Option<Value> {
     (!none(&hours) || !none(&days)).then(|| object(vec![("hours", hours), ("days", days)]))
 }
 
-fn extra_part<K: ToString>(details: &BTreeMap<K, Detail>) -> Value {
+fn extra_part<K: ToString>(details: &SmallMap<K, Detail>) -> Value {
     let kept = details.iter().filter(|(_, d)| extra(d) != [0; 4]);
     let numbers = |d: &Detail| Value::Array(extra(d).into_iter().map(Value::from).collect());
     Value::Object(kept.map(|(k, d)| (k.to_string(), numbers(d))).collect())
@@ -128,7 +128,7 @@ fn extra(d: &Detail) -> [u64; 4] {
 
 /// Sets the four numbers of each bucket `v` names on its detail, making one where the bucket
 /// has none (a file read by an older ccworld and saved again has the numbers but no models).
-fn read_extras<K: FromStr + Ord>(v: &Value, details: &mut BTreeMap<K, Detail>) -> Option<()> {
+fn read_extras<K: FromStr + Ord>(v: &Value, details: &mut SmallMap<K, Detail>) -> Option<()> {
     for (key, numbers) in v.as_object()? {
         let n: Vec<u64> = numbers
             .as_array()?
@@ -194,7 +194,7 @@ fn read_session(v: &Value) -> Option<SessionHistory> {
 /// Drops the models of a bucket whose models hold more than its tally, which only a file
 /// edited by hand or damaged in part can hold: its tokens are then all `unknown`, and the
 /// parts still add up to the totals.
-fn fit_models<K: Ord>(tallies: &BTreeMap<K, Tally>, details: &mut BTreeMap<K, Detail>) {
+fn fit_models<K: Ord>(tallies: &SmallMap<K, Tally>, details: &mut SmallMap<K, Detail>) {
     for (key, d) in details.iter_mut() {
         let total = tallies.get(key).map_or_else(Counts::default, |t| t.counts);
         let known = d.known();
@@ -211,7 +211,7 @@ fn fit_models<K: Ord>(tallies: &BTreeMap<K, Tally>, details: &mut BTreeMap<K, De
 fn buckets<K: FromStr + Ord, T>(
     v: &Value,
     read: fn(&Value) -> Option<T>,
-) -> Option<BTreeMap<K, T>> {
+) -> Option<SmallMap<K, T>> {
     v.as_object()?
         .iter()
         .map(|(k, t)| Some((k.parse().ok()?, read(t)?)))
@@ -254,7 +254,7 @@ fn read_detail(v: &Value) -> Option<Detail> {
     let [requests, compactions, models] = v.as_array()? else {
         return None;
     };
-    let mut models: BTreeMap<String, Counts> = models
+    let mut models: SmallMap<String, Counts> = models
         .as_object()?
         .iter()
         .map(|(m, c)| Some((m.clone(), read_kinds(c)?)))

@@ -3,8 +3,8 @@
 //! All on text written by hand.
 
 use super::codec::{decode, encode};
+use crate::tokens::SmallMap;
 use crate::tokens::{Counts, Detail, History, Ledger};
-use std::collections::BTreeMap;
 
 /// A version 1 file as ccworld wrote it before the detail was kept: one session with an hour
 /// and a day, one file with two ids.
@@ -29,7 +29,7 @@ fn with_detail() -> (History, Ledger) {
         Detail {
             requests: 4,
             compactions: 0,
-            models: BTreeMap::from([("claude-alpha".to_owned(), counts(1, 2, 20, 4))]),
+            models: SmallMap::from([("claude-alpha".to_owned(), counts(1, 2, 20, 4))]),
             ..Detail::default()
         },
     );

@@ -11,7 +11,7 @@ use super::{Entry, Rgb, RgbFrame, raster};
 use crate::clock::{Hours, day_month};
 use crate::tokens::ingest::Progress;
 use crate::tokens::range::{Period, Range, Table, breakdown, query};
-use crate::tokens::{Counts, History, Label, SessionHistory, Tally};
+use crate::tokens::{Counts, History, Label, SessionHistory, SmallMap, Tally};
 use crate::ui::tokens::{TokensScreen, TokensView};
 
 /// Window size of every frame, in cells: the smallest the picture is drawn in.
@@ -187,7 +187,7 @@ fn history(n: usize) -> History {
                     keeper: *name == "keeper",
                 },
                 hours: [(NOW_S / 3600 * 3600 - 3 * 3600, tally)].into(),
-                days: std::collections::BTreeMap::new(),
+                days: SmallMap::new(),
                 ..SessionHistory::default()
             },
         );

@@ -5,6 +5,7 @@
 //!
 //! Must not know: how transcripts are found or read, the file format, pixels.
 
+pub use small_map::SmallMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -21,6 +22,7 @@ mod packed;
 pub use packed::{CursorRef, Entries, Packer, Settled};
 pub mod ingest;
 pub mod range;
+pub mod small_map;
 pub mod spend;
 pub mod summary;
 pub mod worker;
@@ -70,7 +72,7 @@ pub struct Detail {
     pub compactions: u64,
     /// The four kinds by the model the transcript names. What the bucket's [`Tally`] holds
     /// beyond their sum was counted before models were kept, or of a reply that named none.
-    pub models: BTreeMap<String, Counts>,
+    pub models: SmallMap<String, Counts>,
     /// Where the requests went: helpers, context sizes and what started them.
     pub spend: spend::Spend,
     /// The cache-write tokens of the requests counted in [`Tally::cold`]. Kept only from the
@@ -161,14 +163,14 @@ pub struct SessionHistory {
     /// Who it is.
     pub label: Label,
     /// Totals by the UTC start of their hour, in seconds since the epoch.
-    pub hours: BTreeMap<u64, Tally>,
+    pub hours: SmallMap<u64, Tally>,
     /// Older totals by local date, as days since 1970-01-01.
-    pub days: BTreeMap<i64, Tally>,
+    pub days: SmallMap<i64, Tally>,
     /// The [`Detail`] of the hours, by the same keys as `hours`. A compaction with no reply in
     /// its hour has a detail and no tally.
-    pub hour_detail: BTreeMap<u64, Detail>,
+    pub hour_detail: SmallMap<u64, Detail>,
     /// The [`Detail`] of the days, by the same keys as `days`.
-    pub day_detail: BTreeMap<i64, Detail>,
+    pub day_detail: SmallMap<i64, Detail>,
     /// The name of the git repository its working directory is in; empty when unknown.
     pub repo: String,
     /// How large the session started.
