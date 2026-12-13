@@ -1,4 +1,5 @@
-//! Parses JSON text into a `Value`. Depth is at most 128, checked before recursing.
+//! Parses JSON text into a `Value`, whole or an object's members one at a time. Depth is at
+//! most 128, checked before recursing.
 //!
 //! Must not know: what any file means.
 
@@ -29,6 +30,24 @@ impl fmt::Display for ParseError {
 /// Nesting deeper than `MAX_DEPTH` is an error, so the result is always safe to walk and drop
 /// recursively. A lone surrogate escape becomes U+FFFD instead of failing the input.
 pub fn parse(text: &str) -> Result<Value, ParseError> {
+    parse_with(text, whole)
+}
+
+// A closure or `Next::value` would fix the lifetimes of the one `Next` it takes.
+fn whole(top: Next<'_, '_>) -> Result<Value, ParseError> {
+    top.value()
+}
+
+/// Parses as `parse` does, accepting and refusing the same texts, but gives the top value to
+/// `read` unread, so that a large object need never be held as one `Value`. What `read` leaves
+/// unread is checked all the same.
+///
+/// `read`, and any closure it gives to [`Next::members`], must return every error it is
+/// given: only then is what is refused here refused.
+pub fn parse_with<T>(
+    text: &str,
+    read: impl FnOnce(Next<'_, '_>) -> Result<T, ParseError>,
+) -> Result<T, ParseError> {
     let mut p = Parser {
         text,
         b: text.as_bytes(),
@@ -38,12 +57,47 @@ pub fn parse(text: &str) -> Result<Value, ParseError> {
         return p.fail("byte order mark before JSON");
     }
     p.skip_ws();
-    let value = p.value(0)?;
+    let at = p.i;
+    let taken = read(Next {
+        parser: &mut p,
+        depth: 0,
+    })?;
+    if p.i == at {
+        p.value(0)?;
+    }
     p.skip_ws();
     if p.i < p.b.len() {
         return p.fail("trailing characters");
     }
-    Ok(value)
+    Ok(taken)
+}
+
+/// A value the parser has reached and not yet read.
+pub struct Next<'p, 'a> {
+    parser: &'p mut Parser<'a>,
+    depth: usize,
+}
+
+impl Next<'_, '_> {
+    /// Reads the value whole.
+    pub fn value(self) -> Result<Value, ParseError> {
+        self.parser.value(self.depth)
+    }
+
+    /// Reads an object a member at a time, in source order, duplicate keys and all: `each`
+    /// gets the key and the value, unread, and the answer is `None`. A value that is not an
+    /// object is read whole and handed back.
+    pub fn members(
+        self,
+        each: impl FnMut(String, Next<'_, '_>) -> Result<(), ParseError>,
+    ) -> Result<Option<Value>, ParseError> {
+        if self.parser.peek() == Some(b'{') {
+            self.parser.members(self.depth, each)?;
+            Ok(None)
+        } else {
+            self.value().map(Some)
+        }
+    }
 }
 
 /// A cursor over the input; `b` is `text` as bytes.
@@ -137,13 +191,25 @@ impl Parser<'_> {
     }
 
     fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
+        let mut members = Vec::new();
+        self.members(depth, |key, next| {
+            members.push((key, next.value()?));
+            Ok(())
+        })?;
+        Ok(Value::Object(members))
+    }
+
+    fn members(
+        &mut self,
+        depth: usize,
+        mut each: impl FnMut(String, Next<'_, '_>) -> Result<(), ParseError>,
+    ) -> Result<(), ParseError> {
         let inner = self.enter(depth)?;
         self.i += 1;
-        let mut members = Vec::new();
         self.skip_ws();
         if self.peek() == Some(b'}') {
             self.i += 1;
-            return Ok(Value::Object(members));
+            return Ok(());
         }
         loop {
             self.skip_ws();
@@ -154,13 +220,23 @@ impl Parser<'_> {
             self.skip_ws();
             self.expect(b':', "expected ':'")?;
             self.skip_ws();
-            members.push((key, self.value(inner)?));
+            let at = self.i;
+            each(
+                key,
+                Next {
+                    parser: self,
+                    depth: inner,
+                },
+            )?;
+            if self.i == at {
+                self.value(inner)?;
+            }
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.i += 1,
                 Some(b'}') => {
                     self.i += 1;
-                    return Ok(Value::Object(members));
+                    return Ok(());
                 }
                 _ => return self.fail("expected ',' or '}'"),
             }
