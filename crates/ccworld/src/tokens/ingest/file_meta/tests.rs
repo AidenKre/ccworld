@@ -90,6 +90,18 @@ fn neighbours_in_one_folder_share_it_and_a_different_folder_or_session_does_not(
 }
 
 #[test]
+fn a_session_folder_is_shared_across_subagent_folders_listed_between() {
+    let mut folders = Folders::default();
+    let project = folders.at(Path::new("/p/proj"), "");
+    let subagents = folders.at(Path::new("/p/proj/s3/subagents"), "s3");
+    let project_again = folders.at(Path::new("/p/proj"), "");
+    let subagents_again = folders.at(Path::new("/p/proj/s3/subagents"), "s3");
+    assert!(Arc::ptr_eq(&project, &project_again));
+    assert!(Arc::ptr_eq(&subagents, &subagents_again));
+    assert!(!Arc::ptr_eq(&project, &subagents));
+}
+
+#[test]
 fn a_record_is_no_larger_than_a_name_a_path_and_three_numbers() {
     // The listing is a few thousand records in one block; a growing record grows the peak.
     assert!(size_of::<FileMeta>() <= 104, "{}", size_of::<FileMeta>());

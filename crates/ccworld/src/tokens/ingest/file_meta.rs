@@ -60,17 +60,25 @@ impl Name {
     }
 }
 
-/// Hands out the folder of each file, the same one for files that lie in the same folder one
-/// after another.
+/// Hands out the folder of each file: the same one for files of one kind (a session's own or
+/// a subagent's) that lie in the same folder, whatever files of the other kind come between.
 #[derive(Default)]
 pub(super) struct Folders {
-    last: Option<Arc<Folder>>,
+    /// The last project folder handed out, for session files.
+    project: Option<Arc<Folder>>,
+    /// The last subagent folder handed out, for subagent files.
+    subagent: Option<Arc<Folder>>,
 }
 
 impl Folders {
     /// The folder at `path` that belongs to `session`.
     pub(super) fn at(&mut self, path: &Path, session: &str) -> Arc<Folder> {
-        if let Some(last) = &self.last
+        let slot = if session.is_empty() {
+            &mut self.project
+        } else {
+            &mut self.subagent
+        };
+        if let Some(last) = slot
             && last.path == path
             && *last.session == *session
         {
@@ -80,7 +88,7 @@ impl Folders {
             path: path.to_owned(),
             session: session.into(),
         });
-        self.last = Some(Arc::clone(&made));
+        *slot = Some(Arc::clone(&made));
         made
     }
 }
