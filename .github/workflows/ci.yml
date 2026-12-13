@@ -120,6 +120,9 @@ jobs:
         name: Put cargo-mutants on the path
         run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
 
+      # Sources older than any build: only the settle step stands between them and stale binaries.
+      - run: git ls-files -z | xargs -0 touch -t 202001010000
+
       - &name-build
         name: Name the saved build
         id: cache
@@ -193,6 +196,9 @@ jobs:
       - *build-cargo-mutants
       - *save-cargo-mutants
       - *path-cargo-mutants
+
+      # Sources older than any build: only the settle step stands between them and stale binaries.
+      - run: git ls-files -z | xargs -0 touch -t 202001010000
 
       # The same three steps as in mutants, so that both start from the same build.
       - *name-build
