@@ -29,7 +29,8 @@ pub struct Under {
     cells: usize,
     /// One bit per cell, set for a kept one.
     bits: Vec<u64>,
-    /// The kept cells and their pixels, by rising cell once [`Under::seal`] has run.
+    /// The kept cells and their pixels, in the order they were kept; `order` ranks them once
+    /// [`Under::seal`] has run.
     kept: Vec<(u32, CellPixels)>,
     /// For each word of `bits`, how many cells are kept before it, once [`Under::seal`] has run.
     before: Vec<u32>,
