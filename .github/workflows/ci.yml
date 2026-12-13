@@ -382,9 +382,7 @@ jobs:
       - name: Name the saved build
         id: cache
         if: steps.paths.outputs.macos != 'false'
-        run: |
-          build="$(env | grep -E '^(CARGO_INCREMENTAL|CARGO_PROFILE_|CARGO_BUILD_|RUSTFLAGS)' | LC_ALL=C sort | shasum -a 256 | cut -c1-16)"
-          echo "prefix=target-$RUNNER_OS-$RUNNER_ARCH-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-$build-" >> "$GITHUB_OUTPUT"
+        run: node scripts/warm-target.mjs name test >> "$GITHUB_OUTPUT"
 
       # Only a pull request starts from a saved build. A push to main builds from nothing, so what
       # it saves does not grow from one push to the next, and main is still tested as a clean
@@ -406,18 +404,7 @@ jobs:
         if: steps.restore.outcome != 'skipped'
         env:
           RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
-        run: |
-          if [ -z "$RESTORED" ]; then
-            # A restore that stopped part way may have left half a build.
-            rm -rf target
-          else
-            # Cargo keeps an output that is newer than its sources. The checkout is normally the
-            # newer, but not if the build was saved after it, so date every source now. Never
-            # earlier: that would run the tests on the old code.
-            git ls-files -z | xargs -0 touch
-            # What the tests wrote belongs to the run that saved it.
-            rm -rf target/tmp target/test-home target/nextest
-          fi
+        run: node scripts/warm-target.mjs settle
 
       - name: make test
         if: steps.paths.outputs.macos != 'false'
