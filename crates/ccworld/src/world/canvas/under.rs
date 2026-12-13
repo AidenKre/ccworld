@@ -31,6 +31,10 @@ pub struct Under {
     bits: Vec<u64>,
     /// The kept cells and their pixels, by rising cell once [`Under::seal`] has run.
     kept: Vec<(u32, CellPixels)>,
+    /// For each word of `bits`, how many cells are kept before it, once [`Under::seal`] has run.
+    before: Vec<u32>,
+    /// For each kept cell by rising cell, its place in `kept`.
+    order: Vec<u32>,
 }
 
 impl Under {
@@ -55,23 +59,52 @@ impl Under {
             return;
         }
         self.bits[cell / 64] |= mask;
-        let px = std::array::from_fn(|i| canvas.get(spot(col, row, i).0, spot(col, row, i).1));
-        let px = px.map(Option::unwrap_or_default);
+        let px = canvas.cell(col, row).unwrap_or_else(|| {
+            let px = std::array::from_fn(|i| canvas.get(spot(col, row, i).0, spot(col, row, i).1));
+            px.map(Option::unwrap_or_default)
+        });
         self.kept
             .push((u32::try_from(cell).unwrap_or(u32::MAX), px));
     }
 
     /// Ends the keeping: cells can be looked up from now on, not kept any more.
     pub fn seal(&mut self) {
-        self.kept.sort_unstable_by_key(|&(cell, _)| cell);
+        self.before.clear();
+        let mut total = 0;
+        for word in &self.bits {
+            self.before.push(total);
+            total += word.count_ones();
+        }
+        // Each cell's place among the kept ones is its rank, so the places are written down
+        // in one pass where sorting the cells would compare them about n log n times.
+        self.order.clear();
+        self.order.resize(self.kept.len(), 0);
+        for (i, &(cell, _)) in self.kept.iter().enumerate() {
+            let place = self
+                .rank(usize::try_from(cell).unwrap_or(0))
+                .and_then(|rank| self.order.get_mut(rank));
+            if let Some(place) = place {
+                *place = u32::try_from(i).unwrap_or(0);
+            }
+        }
+        self.order.shrink_to_fit();
         self.kept.shrink_to_fit();
+    }
+
+    /// How many kept cells come before `cell` of the picture, once [`Under::seal`] has run.
+    fn rank(&self, cell: usize) -> Option<usize> {
+        let word = self.bits.get(cell / 64)?;
+        let base = usize::try_from(*self.before.get(cell / 64)?).ok()?;
+        let below = (word & ((1 << (cell % 64)) - 1)).count_ones();
+        Some(base + usize::try_from(below).ok()?)
     }
 
     /// The place in `kept` of the cell that holds `cell` of the picture, if it is kept.
     fn slot(&self, cell: usize) -> Option<usize> {
-        let set = self.bits.get(cell / 64)? & (1 << (cell % 64)) != 0;
-        let cell = u32::try_from(cell).ok()?;
-        set.then(|| self.kept.binary_search_by_key(&cell, |&(c, _)| c).ok())?
+        if self.bits.get(cell / 64)? & (1 << (cell % 64)) == 0 {
+            return None;
+        }
+        usize::try_from(*self.order.get(self.rank(cell)?)?).ok()
     }
 
     /// Puts the kept pixels of cell (`col`, `row`) onto `canvas`; `false` when the cell is not
