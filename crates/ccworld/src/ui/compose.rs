@@ -404,7 +404,7 @@ impl Composer {
         let cells = text_cells(&grid);
         shade_text(canvas, &cells, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
-        self.encoder.encode(canvas, frame, 0, 0);
+        self.encoder.encode_tracked(canvas, frame, 0, 0);
         self.marks.mark(Mark::Ran(Part::Encode));
         overlay_text(frame, canvas, &cells);
         self.snowing.finish(cells, pulse.is_some());

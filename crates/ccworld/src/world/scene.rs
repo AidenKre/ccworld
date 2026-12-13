@@ -156,6 +156,7 @@ impl Scene {
         let mut base = sea.clone();
         let water = Water::painted(&view, &mask, &mut frame, &mut base);
         frame.copy_from(&sea);
+        frame.track();
         base.copy_from(&sea);
         Scene {
             view,

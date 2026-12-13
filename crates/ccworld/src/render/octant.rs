@@ -14,7 +14,7 @@ mod tests;
 use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::text;
-use crate::world::canvas::Canvas;
+use crate::world::canvas::{BLOCK_CELLS, Canvas, Changes, Seen};
 
 /// Pixels across one cell.
 const PW: i32 = 2;
@@ -22,6 +22,11 @@ const PW: i32 = 2;
 const PH: i32 = 4;
 /// Rounds of regrouping in `two_colours`; the groups of a 2 x 4 cell rarely move after two.
 const ROUNDS: usize = 3;
+/// Cells in a block of a canvas's changes, across.
+const CELLS: usize = BLOCK_CELLS;
+/// Cells in a block when every cell is worked out: a whole row, since a block of no more than
+/// a row is one (a constant, so that the loop over the blocks is unrolled for each size).
+const WHOLE_ROW: usize = usize::MAX;
 /// [`PH`] as an index.
 const PH_USIZE: usize = 4;
 
@@ -156,6 +161,9 @@ pub struct Encoder {
     px: Vec<Key>,
     /// Each cell's drawing as last encoded, row-major; a black space at first.
     drawn: Vec<Held>,
+    /// What the canvas last encoded with [`Encoder::encode_tracked`] said when its changes
+    /// were taken; `None` when the memory is not known to be that canvas's.
+    seen: Option<Seen>,
 }
 
 impl Encoder {
@@ -167,17 +175,63 @@ impl Encoder {
     /// tie), and a space takes that cell's foreground, so the terminal changes colour less
     /// often. A canvas of another size starts the memory again.
     pub fn encode(&mut self, canvas: &Canvas, frame: &mut Frame, col0: u16, row0: u16) {
+        self.fit(canvas);
+        self.seen = None;
+        self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None);
+    }
+
+    /// [`Encoder::encode`] of a canvas that tracks its writes ([`Canvas::track`]): when this
+    /// encoder took the changes of the canvas at its last frame and no other did since, only
+    /// the blocks written since are worked out again and the rest keep their drawings, which
+    /// is what `encode` gives. A frame that does not take the whole canvas, or a canvas that
+    /// does not track, is encoded as `encode` does.
+    pub fn encode_tracked(&mut self, canvas: &mut Canvas, frame: &mut Frame, col0: u16, row0: u16) {
+        self.fit(canvas);
+        let (across, down) = (self.across(), self.px.len() / self.across().max(1));
+        let whole = (col0, row0) == (0, 0)
+            && usize::from(frame.cols()) >= across
+            && usize::from(frame.rows()) >= down;
+        let changes = canvas.changes(self.seen).filter(|_| whole);
+        if changes.is_some() {
+            self.run::<CELLS>(canvas, frame, (col0, row0), changes);
+        } else {
+            self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None);
+        }
+        self.seen = canvas.take_changes().filter(|_| whole);
+    }
+
+    /// Cells across the canvas the memory is for.
+    fn across(&self) -> usize {
+        usize::try_from(self.size.0).unwrap_or(0) / 2
+    }
+
+    /// Starts the memory again when `canvas` is of another size.
+    fn fit(&mut self, canvas: &Canvas) {
         let size = (canvas.width(), canvas.height());
-        let w = usize::try_from(size.0).unwrap_or(0);
-        let across = w / 2;
         if self.size != size {
-            let n = across * usize::try_from(size.1 / PH).unwrap_or(0);
+            let n = usize::try_from(size.0).unwrap_or(0) / 2
+                * usize::try_from(size.1 / PH).unwrap_or(0);
             *self = Encoder {
                 size,
+                seen: None,
                 px: vec![Key::default(); n],
                 drawn: vec![Held::default(); n],
             };
         }
+    }
+
+    /// Encodes the cells of `canvas` into `frame` with the top-left cell at `at`; of the
+    /// blocks of eight cells only those `changes` names, or all of them without `changes`.
+    fn run<const N: usize>(
+        &mut self,
+        canvas: &Canvas,
+        frame: &mut Frame,
+        at: (u16, u16),
+        changes: Option<Changes>,
+    ) {
+        let (col0, row0) = at;
+        let w = usize::try_from(self.size.0).unwrap_or(0);
+        let across = w / 2;
         let cols_on = usize::from(frame.cols().saturating_sub(col0));
         let rows_on = usize::from(frame.rows().saturating_sub(row0));
         let mut pen = None;
@@ -186,23 +240,45 @@ impl Encoder {
         let bands = canvas.pixels().chunks_exact((w * 4).max(1));
         let memory = self.px.chunks_exact_mut(across.max(1));
         let memory = memory.zip(self.drawn.chunks_exact_mut(across.max(1)));
-        for ((row, band), (pxs, drawn)) in (row0..).zip(bands).zip(memory).take(rows_on) {
+        for ((cell_row, band), (pxs, drawn)) in (0..).zip(bands).zip(memory).take(rows_on) {
+            let row = row0.saturating_add(u16::try_from(cell_row).unwrap_or(u16::MAX));
             let (r0, rest) = band.split_at(w);
             let (r1, rest) = rest.split_at(w);
             let (r2, r3) = rest.split_at(w);
-            let pairs = pairs(r0).zip(pairs(r1)).zip(pairs(r2).zip(pairs(r3)));
-            let cells = (col0..)
-                .zip(pairs)
-                .zip(pxs.iter_mut().zip(drawn.iter_mut()));
-            for ((col, ((a, b), (e, f))), (seen, d)) in cells.take(cols_on) {
-                settle(seen, d, &mut pen, [a, b, e, f]);
-                let (ch, fg, bg) = d.shown();
-                let style = Style {
-                    fg,
-                    bg,
-                    bold: false,
-                };
-                frame.set(col, row, Cell::Glyph { ch, style });
+            let blocks = pxs.chunks_mut(N).zip(drawn.chunks_mut(N));
+            for (block, (seen, drawn)) in blocks.enumerate() {
+                let first = block * N;
+                let left = cols_on.saturating_sub(first).min(seen.len());
+                if left == 0 {
+                    break;
+                }
+                if changes.is_none_or(|c| c.block(cell_row, block)) {
+                    let at = 2 * first..2 * (first + left);
+                    let lines = [
+                        r0.get(at.clone()),
+                        r1.get(at.clone()),
+                        r2.get(at.clone()),
+                        r3.get(at),
+                    ];
+                    if let [Some(a), Some(b), Some(e), Some(f)] = lines {
+                        let pairs = pairs(a).zip(pairs(b)).zip(pairs(e).zip(pairs(f)));
+                        for (((a, b), (e, f)), (seen, d)) in
+                            pairs.zip(seen.iter_mut().zip(drawn.iter_mut()))
+                        {
+                            settle(seen, d, &mut pen, [a, b, e, f]);
+                        }
+                    }
+                }
+                let col = col0.saturating_add(u16::try_from(first).unwrap_or(0));
+                for (col, held) in (col..).zip(drawn.iter().take(left)) {
+                    let (ch, fg, bg) = held.shown();
+                    let style = Style {
+                        fg,
+                        bg,
+                        bold: false,
+                    };
+                    frame.set(col, row, Cell::Glyph { ch, style });
+                }
             }
         }
     }
