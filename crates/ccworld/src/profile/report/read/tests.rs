@@ -84,6 +84,7 @@ fn every_member_of_a_sample_is_read() {
         working: 2,
         self_wall: 8,
         est: 9,
+        size: Some((272, 80)),
         ..S::at(1000)
     };
     let line = sample
@@ -107,6 +108,7 @@ fn every_member_of_a_sample_is_read() {
         phase_mean_us: [11, 0, 0, 44],
         ships: 6,
         working: 2,
+        size: Some((272, 80)),
         self_wall_us: 8,
         self_rss_est: 9,
         log_busy_us: 0,

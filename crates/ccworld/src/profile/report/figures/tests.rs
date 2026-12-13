@@ -231,6 +231,7 @@ fn a_hostile_run_file_adds_up_without_overflowing() {
         phase_mean_us: [u64::MAX; PHASES],
         ships: u64::MAX,
         working: u64::MAX,
+        size: Some((u64::MAX, u64::MAX)),
         self_wall_us: u64::MAX,
         self_rss_est: u64::MAX,
         log_busy_us: u64::MAX,

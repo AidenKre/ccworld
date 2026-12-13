@@ -59,6 +59,9 @@ pub struct Sample {
     pub ships: u64,
     /// Ships working.
     pub working: u64,
+    /// The window's columns and rows, when the line says both and neither is zero, as both
+    /// are before the first frame.
+    pub size: Option<(u64, u64)>,
     /// The profiler's own wall-clock time this cycle, in microseconds.
     pub self_wall_us: u64,
     /// The profiler's estimate of its own buffers, in bytes.
@@ -136,6 +139,9 @@ fn sample(line: &Value, interval_ms: u64, prev: &mut Before) -> Sample {
         phase_mean_us: MEAN.map(n),
         ships: n("ships"),
         working: n("working"),
+        size: num(line, "cols")
+            .zip(num(line, "rows"))
+            .filter(|(cols, rows)| *cols > 0 && *rows > 0),
         self_wall_us: n("self_wall_us"),
         self_rss_est: n("self_rss_est"),
         log_busy_us,

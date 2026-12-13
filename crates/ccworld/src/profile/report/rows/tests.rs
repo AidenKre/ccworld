@@ -79,6 +79,7 @@ fn report() -> Report {
         states: Default::default(),
         visibility: Default::default(),
         frame_p99_us: Some(10_001),
+        sizes: crate::profile::report::sizes::Sizes::default(),
         run_builds: Vec::new(),
     }
 }
