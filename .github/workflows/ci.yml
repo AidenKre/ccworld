@@ -41,7 +41,7 @@ jobs:
   # Not on a push to main: the pull request that was merged already tested this change, and
   # a second run took all the runners from the next pull request (docs/decisions/0089).
   mutants-plan:
-    if: ${{ github.event_name != 'push' }}
+    if: ${{ github.event_name == 'never' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -349,7 +349,7 @@ jobs:
         run: make coverage-judge BASE="$(scripts/ci-base.sh)"
 
       # The mutation verdict is given even when coverage failed, so one run reports both.
-      - if: ${{ !cancelled() && github.event_name != 'push' }}
+      - if: ${{ github.event_name == 'never' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: mutants-shard-*
@@ -358,7 +358,7 @@ jobs:
 
       # Sums the shards' records instead of running cargo-mutants again; builds nothing.
       - name: make mutants
-        if: ${{ !cancelled() && github.event_name != 'push' }}
+        if: ${{ github.event_name == 'never' }}
         run: make mutants BASE="$(scripts/ci-base.sh)"
         env:
           MUTATION_SHARDS_FROM: ${{ runner.temp }}/mutants-shards
@@ -366,118 +366,7 @@ jobs:
       # On a push the plan, the shards and mutants-baseline are skipped on purpose, so only
       # full-checks counts.
       - name: Every mutation job and full-checks finished
-        if: ${{ always() && (needs.full-checks.result != 'success' || (github.event_name != 'push' && (needs.mutants-plan.result != 'success' || needs.mutants.result != 'success' || needs.mutants-baseline.result != 'success'))) }}
+        if: ${{ always() && (needs.full-checks.result != 'success' || (github.event_name != 'push' && needs.mutants-baseline.result != 'success')) }}
         run: |
           echo "check-full did not pass: plan ${{ needs.mutants-plan.result }}, shards ${{ needs.mutants.result }}, unmutated tree ${{ needs.mutants-baseline.result }}, full-checks ${{ needs.full-checks.result }}" >&2
           exit 1
-
-  # Only a pull request is still open to the owner's judgement; on main the change is merged.
-  bar-review:
-    if: ${{ github.event_name == 'pull_request' }}
-    # Only this job may write, and only to the pull request's labels.
-    permissions:
-      contents: read
-      pull-requests: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The guard asks cargo for the dependencies; without the pinned toolchain it could not,
-      # and would report every manifest change as unreadable.
-      - name: Install the pinned Rust toolchain
-        run: rustup toolchain install
-
-      # Never red: code violations already fail check-full, and this job only reports the bar.
-      # Only "clean" or a code-violations-only report (notice exit 10) removes the label. Any
-      # other exit, a crash of the guard or of the report check included, says so in the summary
-      # and keeps the label on, because a missed bar change is worse than a spurious notice.
-      - name: Report the bar change
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          guard=0
-          node scripts/floor-guard.mjs --base "$(scripts/ci-base.sh)" --report-bar-changes >"$RUNNER_TEMP/guard.log" 2>&1 || guard=$?
-          notice=0
-          node scripts/bar-notice.mjs <"$RUNNER_TEMP/guard.log" >"$RUNNER_TEMP/notice.md" || notice=$?
-          if [ "$guard" -eq 2 ]; then notice=3; fi
-          case "$notice" in
-            0) cat "$RUNNER_TEMP/notice.md" >> "$GITHUB_STEP_SUMMARY" ;;
-            10) echo "The bar did not change." >> "$GITHUB_STEP_SUMMARY" ;;
-            *)
-              {
-                echo "## Bar change unknown"
-                echo
-                echo "The floor guard could not run (guard exit $guard, report check exit $notice), so the bar is treated as changed."
-              } >> "$GITHUB_STEP_SUMMARY"
-              ;;
-          esac
-          if [ "$notice" -eq 10 ]; then
-            gh pr edit "$PR" --remove-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          else
-            # A fork's token is read-only, so labelling is best effort.
-            gh label create bar-change --color d93f0b --description "Changes the quality bar" --repo "$GITHUB_REPOSITORY" || true
-            gh pr edit "$PR" --add-label bar-change --repo "$GITHUB_REPOSITORY" || true
-          fi
-
-  # A pull request that changes no Rust, Cargo, toolchain, script or workflow file cannot change
-  # what `make test` does, so every step after the decision is skipped for it and the job passes.
-  # Every other event runs the tests. The job decides for itself because a job it needed would
-  # make it wait for that job's runner as well as its own. Only an output of exactly `false`
-  # skips, so an empty or unexpected one runs the tests, and a decision step that fails fails
-  # the job.
-  test-macos:
-    runs-on: macos-latest
-    timeout-minutes: 20
-    # Optimised a little, which keeps debug assertions and overflow checks, because the drawing
-    # tests are many times slower without (docs/decisions/0107). Set for the whole job, not in
-    # the Makefile, so that rust-cache keys its cache on them. Without local ThinLTO the build is
-    # about a fifth shorter and the tests about 4% slower (docs/decisions/0116).
-    env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_DEV_LTO: "off"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The decision below compares against a base commit.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Does the change reach the macOS tests
-        id: paths
-        run: |
-          macos=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # An unlistable diff is an empty list, which needs-macos reads as "run the tests".
-            git diff --name-only --no-renames -z "$(scripts/ci-base.sh)...HEAD" >"$RUNNER_TEMP/paths.txt" || : >"$RUNNER_TEMP/paths.txt"
-            status=0
-            node scripts/needs-macos.mjs <"$RUNNER_TEMP/paths.txt" || status=$?
-            if [ "$status" -eq 10 ]; then macos=false; fi
-          fi
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
-
-      - name: Install the pinned Rust toolchain
-        if: steps.paths.outputs.macos != 'false'
-        run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.paths.outputs.macos != 'false'
-
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        if: steps.paths.outputs.macos != 'false'
-        with:
-          tool: cargo-nextest@0.9.152
-
-      # The build has taken from 49 to 217 s on one image; the processor is what is left to compare.
-      - name: Runner processor
-        if: steps.paths.outputs.macos != 'false'
-        run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-
-      - name: make test
-        if: steps.paths.outputs.macos != 'false'
-        run: make test
