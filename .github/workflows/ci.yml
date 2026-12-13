@@ -1,5 +1,7 @@
 name: ci
 
+# Experiment a: the coverage parts split by count.
+
 # check-full and test-macos are required for merging into main. bar-review is not: when a
 # change moves the quality bar itself it labels the pull request and writes a job summary,
 # and that label is the notice to the owner. It never fails. Only the owner adds the separate
