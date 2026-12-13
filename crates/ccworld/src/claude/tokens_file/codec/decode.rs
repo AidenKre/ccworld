@@ -1,27 +1,45 @@
-//! Reads the file's text a session and a file at a time: as one tree, a history of 9 MB took
-//! 69 MB to load. A member that is there twice counts the last time, as `Value::get` has it,
-//! while every entry of the `sessions` and `files` that count must be of the right shape.
+//! Reads the file through a small window, a session and a file at a time: as one text and one
+//! tree, a history of 9 MB took 69 MB to load, and the text alone stays mapped after it is
+//! freed. A member that is there twice counts the last time, as `Value::get` has it, while
+//! every entry of the `sessions` and `files` that count must be of the right shape.
 //!
 //! Must not know: where the file is, locks, what is counted.
 
 use std::collections::BTreeMap;
+use std::io::{self, Read};
 use std::path::PathBuf;
 
-use ccworld_json::{Next, ParseError, Value, parse_with};
+use ccworld_json::{Next, StreamError, Value, parse_stream};
 
 use super::{VERSION, read_cursor, read_session};
-use crate::tokens::{Cursor, History, Ledger};
+use crate::tokens::{Cursor, History, Ledger, SessionHistory};
 
-/// The history and ledger in `text`; `None` if it is not a version 1 file in every part.
-pub(in super::super) fn decode(text: &str) -> Option<(History, Ledger)> {
-    let (history, cursors) = read::<BTreeMap<PathBuf, Cursor>>(text)?;
-    Some((history, Ledger::from_cursors(cursors)))
+/// The history and ledger in `reader`, of at most `max` bytes, read `window` bytes at a time;
+/// `None` if it is not a version 1 file in every part. `Err` if the reader fails.
+pub(in super::super) fn decode_stream(
+    reader: &mut dyn Read,
+    max: u64,
+    window: usize,
+) -> io::Result<Option<(History, Ledger)>> {
+    Ok(read::<BTreeMap<PathBuf, Cursor>>(reader, max, window)?
+        .map(|(history, cursors)| (history, Ledger::from_cursors(cursors))))
 }
 
-/// The history of [`decode`], refusing the same texts. Each file's cursor is checked and then
+/// The history of [`decode_stream`], refusing the same files. Each file's cursor is checked and then
 /// dropped, as a reader that counts nothing needs no ledger.
-pub(in super::super) fn decode_history(text: &str) -> Option<History> {
-    read::<Unkept>(text).map(|(history, _)| history)
+pub(in super::super) fn history_stream(
+    reader: &mut dyn Read,
+    max: u64,
+    window: usize,
+) -> io::Result<Option<History>> {
+    Ok(read::<Unkept>(reader, max, window)?.map(|(history, _)| history))
+}
+
+/// The history and ledger in `text`, read as a file is.
+#[cfg(test)]
+pub(in super::super) fn decode(text: &str) -> Option<(History, Ledger)> {
+    let (max, window) = (super::super::MAX_FILE, super::super::WINDOW);
+    decode_stream(&mut text.as_bytes(), max, window).unwrap()
 }
 
 /// Where cursors go that nobody wants.
@@ -32,10 +50,14 @@ impl Extend<(PathBuf, Cursor)> for Unkept {
     fn extend<I: IntoIterator<Item = (PathBuf, Cursor)>>(&mut self, _: I) {}
 }
 
-fn read<C: Default + Extend<(PathBuf, Cursor)>>(text: &str) -> Option<(History, C)> {
+fn read<C: Default + Extend<(PathBuf, Cursor)>>(
+    reader: &mut dyn Read,
+    max: u64,
+    window: usize,
+) -> io::Result<Option<(History, C)>> {
     let (mut version, mut backfill_done) = (None, None);
     let (mut sessions, mut cursors) = (None, None);
-    let not_object = parse_with(text, |top| {
+    let parsed = parse_stream(reader, max, window, |top| {
         top.members(|key, next| {
             match key.as_str() {
                 "version" => version = Some(next.value()?),
@@ -46,9 +68,29 @@ fn read<C: Default + Extend<(PathBuf, Cursor)>>(text: &str) -> Option<(History, 
             }
             Ok(())
         })
-    })
-    .ok()?;
-    if not_object.is_some() || version?.as_u64()? != VERSION {
+    });
+    let not_object = match parsed {
+        Ok(not_object) => not_object,
+        Err(StreamError::Io(e)) => return Err(e),
+        Err(StreamError::Text(_)) => return Ok(None),
+    };
+    Ok(shaped(
+        not_object.is_some(),
+        version,
+        backfill_done,
+        sessions,
+        cursors,
+    ))
+}
+
+fn shaped<C>(
+    not_object: bool,
+    version: Option<Value>,
+    backfill_done: Option<Value>,
+    sessions: Option<BTreeMap<String, SessionHistory>>,
+    cursors: Option<C>,
+) -> Option<(History, C)> {
+    if not_object || version?.as_u64()? != VERSION {
         return None;
     }
     let history = History {
@@ -65,7 +107,7 @@ fn entries<K, T, C: Default + Extend<(K, T)>>(
     next: Next<'_, '_>,
     key: fn(String) -> K,
     read: fn(&Value) -> Option<T>,
-) -> Result<Option<C>, ParseError> {
+) -> Result<Option<C>, StreamError> {
     let mut kept = C::default();
     let mut good = true;
     let not_object = next.members(|name, value| {

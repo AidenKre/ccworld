@@ -9,7 +9,7 @@
 pub mod parse;
 pub mod write;
 
-pub use parse::{MAX_DEPTH, Next, ParseError, parse, parse_with};
+pub use parse::{MAX_DEPTH, Next, ParseError, StreamError, parse, parse_stream};
 
 /// A JSON value as it was written.
 #[derive(Clone, Debug, PartialEq)]

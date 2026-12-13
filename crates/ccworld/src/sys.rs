@@ -1,7 +1,8 @@
 //! System calls the rest goes through: `read_capped` (a regular file, under a size cap),
-//! `run_with_deadline`, `start`, `ensure_private_dir`, `write_atomic`, `create_once`. This is the only module of the
-//! crate that reads a file whole or starts a process, so every such read is capped and every
-//! process has a deadline.
+//! `open_for_read` (the same file, for a caller that reads it in parts and holds to a cap of
+//! its own), `run_with_deadline`, `start`, `ensure_private_dir`, `write_atomic`,
+//! `create_once`. This is the only module of the crate that reads a file whole or starts a
+//! process, so every such read is capped and every process has a deadline.
 //!
 //! Must not know: file formats.
 
@@ -18,7 +19,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod read;
-use read::read_up_to;
+pub use read::open_for_read;
+use read::{open_after_stat, read_up_to};
 
 /// How often a running child is checked for having exited.
 const POLL: Duration = Duration::from_millis(5);
@@ -64,13 +66,7 @@ fn read_regular_after_stat(
     max: u64,
     between: impl FnOnce(),
 ) -> io::Result<Option<Vec<u8>>> {
-    if !fs::metadata(path)?.is_file() {
-        return Ok(None);
-    }
-    between();
-    // The check above can be stale by now, so the open must not block and the type is checked
-    // again on the handle.
-    match open_regular(path)? {
+    match open_after_stat(path, between)? {
         Some(mut file) => {
             let size = file.metadata()?.len();
             read_up_to(&mut file, size, max)

@@ -6,7 +6,7 @@
 //!
 //! Must not know: how transcripts are read, what is counted, pixels.
 
-use crate::sys::{ensure_private_dir, read_capped_bytes, write_atomic_by};
+use crate::sys::{ensure_private_dir, open_for_read, write_atomic_by};
 use crate::tokens::{History, Ledger};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufWriter, ErrorKind, Write};
@@ -24,6 +24,10 @@ pub const VERSION: u64 = 1;
 
 /// The largest file read: about two million reply ids.
 pub const MAX_FILE: u64 = 64 << 20;
+
+/// How much of the file is read at a time: a read that stays out of the way of the memory a
+/// history takes, and large enough that reading is a small part of the time.
+const WINDOW: usize = 64 << 10;
 
 const FILE: &str = "history.json";
 const LOCK: &str = "lock";
@@ -103,9 +107,10 @@ pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
 /// `Err` only when the file cannot be read or set aside.
 pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
     let path = dir.join(FILE);
-    let decoded = read_capped_bytes(&path, MAX_FILE)?
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(|text| codec::decode(&text));
+    let decoded = match open_for_read(&path)? {
+        Some(mut file) => codec::decode_stream(&mut file, MAX_FILE, WINDOW)?,
+        None => None,
+    };
     if let Some((history, ledger)) = decoded {
         return Ok(Loaded::Ok(history, ledger));
     }
@@ -123,9 +128,8 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
 /// step, so this sees the old file or the new, never a part. `None` when there is no file or
 /// it cannot be decoded; unlike [`load`] it never sets a file aside.
 pub fn read_saved(dir: &Path) -> Option<History> {
-    let bytes = read_capped_bytes(&dir.join(FILE), MAX_FILE).ok()??;
-    let text = String::from_utf8(bytes).ok()?;
-    codec::decode_history(&text)
+    let mut file = open_for_read(&dir.join(FILE)).ok()??;
+    codec::history_stream(&mut file, MAX_FILE, WINDOW).ok()?
 }
 
 /// When the history in `dir` was last saved, in milliseconds since the epoch: its modification
@@ -212,5 +216,7 @@ fn prune(dir: &Path) -> io::Result<()> {
 mod detail_tests;
 #[cfg(test)]
 mod fields_tests;
+#[cfg(test)]
+mod read_tests;
 #[cfg(test)]
 mod tests;

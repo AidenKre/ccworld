@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn ok(text: &str) -> Value {
+pub(super) fn ok(text: &str) -> Value {
     parse(text).unwrap_or_else(|e| panic!("{text:?} should parse: {e}"))
 }
 
@@ -10,7 +10,7 @@ fn s(text: &str) -> Value {
     Value::String(text.to_string())
 }
 
-fn n(text: &str) -> Value {
+pub(super) fn n(text: &str) -> Value {
     Value::Number(text.to_string())
 }
 
@@ -152,7 +152,7 @@ fn control_characters_in_strings_are_errors() {
     assert!(parse("\"\u{1f}\"").is_err());
 }
 
-fn nested(open: &str, close: &str, depth: usize) -> String {
+pub(super) fn nested(open: &str, close: &str, depth: usize) -> String {
     format!("{}0{}", open.repeat(depth), close.repeat(depth))
 }
 
@@ -190,7 +190,7 @@ fn error_display_has_reason_and_offset() {
     assert_eq!(e.to_string(), "boom at byte 7");
 }
 
-const MALFORMED: &[&str] = &[
+pub(super) const MALFORMED: &[&str] = &[
     "",
     " ",
     "[",
@@ -321,100 +321,4 @@ fn mangled_fixtures_never_panic() {
         }
     }
     assert!(accepted > 0);
-}
-
-/// The value `next` is, put together from its members all the way down.
-fn assembled(next: Next<'_, '_>) -> Result<Value, ParseError> {
-    let mut members = Vec::new();
-    let other = next.members(|key, value| {
-        members.push((key, assembled(value)?));
-        Ok(())
-    })?;
-    Ok(other.unwrap_or(Value::Object(members)))
-}
-
-/// `parse_with` gives what `parse` gives, errors and their places too, whether the members
-/// are read, left unread or the whole value is.
-fn agrees(text: &str) {
-    let whole = parse(text);
-    assert_eq!(parse_with(text, assembled), whole, "{text:?}");
-    let nothing = whole.clone().map(drop);
-    assert_eq!(parse_with(text, |_| Ok(())), nothing, "{text:?}");
-    let unread = parse_with(text, |top| top.members(|_, _| Ok(())));
-    let other = whole.map(|v| v.as_object().is_none().then_some(v));
-    assert_eq!(unread, other, "{text:?}");
-}
-
-#[test]
-fn members_come_in_source_order_duplicates_and_all() {
-    let mut seen = Vec::new();
-    let mut inner = Vec::new();
-    let object = parse_with(r#" {"b":1,"a":{"x":[2]},"b":3,"c":4} "#, |top| {
-        top.members(|key, next| {
-            match key.as_str() {
-                "a" => {
-                    next.members(|key, next| {
-                        inner.push((key, next.value()?));
-                        Ok(())
-                    })?;
-                }
-                // Left unread.
-                "c" => {}
-                _ => seen.push((key, next.value()?)),
-            }
-            Ok(())
-        })
-    });
-    assert_eq!(object, Ok(None));
-    assert_eq!(seen, [("b".into(), n("1")), ("b".into(), n("3"))]);
-    assert_eq!(inner, [("x".into(), Value::Array(vec![n("2")]))]);
-}
-
-#[test]
-fn what_is_not_an_object_has_no_members() {
-    for text in ["[{}]", "1", "\"{}\"", "null"] {
-        let mut calls = 0;
-        let object = parse_with(text, |top| {
-            top.members(|_, _| {
-                calls += 1;
-                Ok(())
-            })
-        });
-        assert_eq!((object, calls), (Ok(Some(ok(text))), 0), "{text}");
-    }
-}
-
-#[test]
-fn an_error_in_a_member_is_the_texts_error() {
-    let read = parse_with(r#"{"a":1,"b":tru}"#, |top| {
-        top.members(|_, next| next.value().map(drop))
-    });
-    assert_eq!(read, Err(parse(r#"{"a":1,"b":tru}"#).unwrap_err()));
-}
-
-#[test]
-fn walking_the_members_accepts_and_refuses_what_parse_does() {
-    for text in MALFORMED {
-        agrees(text);
-    }
-    for text in ["\u{feff}{}", " {} ", "{}x", "{\"a\":{\"a\":{}},\"a\":[{}]}"] {
-        agrees(text);
-    }
-    for depth in [MAX_DEPTH - 1, MAX_DEPTH, MAX_DEPTH + 1] {
-        agrees(&nested("{\"a\":", "}", depth));
-        agrees(&nested("[", "]", depth));
-        agrees(&format!("{{\"a\":{}}}", nested("[", "]", depth)));
-    }
-    let fixture = r#" { "a" : {"b":[1,{"c":null}], "d":"e\n"} , "a":-1.5e3,"f":{} } "#;
-    for at in 0..fixture.len() {
-        let (head, tail) = fixture.split_at(at);
-        agrees(head);
-        agrees(&format!(
-            "{head}{}",
-            tail.chars().skip(1).collect::<String>()
-        ));
-        for c in ['{', '}', '"', ',', ':', '1', ' '] {
-            agrees(&format!("{head}{c}{tail}"));
-        }
-    }
 }
