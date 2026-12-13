@@ -70,9 +70,26 @@ pub fn wobble(x: Fx, y: Fx) -> Fx {
     broad + diagonal + fine
 }
 
+/// Whether the point is near enough to `e` to be inside it however the coast wobbles. The
+/// wobble is at most `W1 + W2 + W3`, under a third, so a point a quarter of a radius past the
+/// ellipse's box is outside: there `1.25 * 1.25 - 79 / 256` is still over 1.
+fn near(x: Fx, y: Fx, e: &Ellipse) -> bool {
+    let within = |v: Fx, c: Fx, r: Fx| v.abs_diff(c) <= (r + r / 4).unsigned_abs();
+    within(x, e.cx, e.rx) && within(y, e.cy, e.ry)
+}
+
 /// Which landmass a world point is on: 0 for the home island, 1.. for islets, `None` for
 /// sea. The bay is sea.
 pub fn land(x: Fx, y: Fx) -> Option<u8> {
+    // Most points are open sea, and turning them away here saves every division and sine
+    // below, which is nearly the whole cost of a land mask.
+    if ![BODY, EAST_POINT]
+        .iter()
+        .chain(&ISLETS)
+        .any(|e| near(x, y, e))
+    {
+        return None;
+    }
     if inside(x, y, &BAY, 0, 0) {
         return None;
     }
