@@ -17,6 +17,7 @@ const RULES: Rules = Rules {
             .is_some_and(|e| e == "jsonl")
     },
     dir: |level, _| level < 1,
+    link: |_, _| false,
 };
 
 fn set_time(path: &std::path::Path, ms_after_epoch: u64) {

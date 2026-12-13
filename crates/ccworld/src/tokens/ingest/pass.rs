@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::{Budget, Collector, FileMeta, Progress, Reach, scan};
+use super::{Budget, Collector, FileMeta, Lister, Progress, Reach};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
 use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, TryOffsetAt};
@@ -36,6 +36,18 @@ pub struct Pass {
     pub progress: Option<Progress>,
     /// The totals changed, by this pass or by another writer's.
     pub changed: bool,
+}
+
+/// What one pass is given of the transcripts.
+struct Part<'a> {
+    /// The files to consider.
+    files: &'a [FileMeta],
+    /// How many transcripts there are, listed or not.
+    found: usize,
+    /// Whether to look for files that are gone.
+    prune: bool,
+    /// Whether `files` is every transcript.
+    whole: bool,
 }
 
 /// What the collector knows of the file on disk.
@@ -106,8 +118,25 @@ impl Collector {
         offset_at: TryOffsetAt,
         clock: &dyn Fn() -> u64,
     ) -> io::Result<Pass> {
-        let files = scan(&settings.paths.projects_dir());
-        self.run_listed(&files, settings, budget, now_ms, offset_at, clock)
+        let projects = settings.paths.projects_dir();
+        let mut lister = self
+            .lister
+            .take()
+            .filter(|l| l.projects() == projects)
+            .unwrap_or_else(|| Lister::new(projects));
+        // A history changed on disk since this one was read is read again from it, and files
+        // it lacks must then be offered, not only those that changed.
+        let stale =
+            tokens_file::stamp(&tokens_file::dir(&settings.paths.state_dir)) != self.disk.stamp;
+        let listing = lister.list(now_ms, !self.settled || stale);
+        self.lister = Some(lister);
+        let part = Part {
+            files: &listing.files,
+            found: listing.found,
+            prune: listing.prune,
+            whole: listing.whole,
+        };
+        self.run_part(&part, settings, budget, now_ms, offset_at, clock)
     }
 
     /// [`Collector::run`] over a listing of the transcripts the caller made already, so that
@@ -121,11 +150,36 @@ impl Collector {
         offset_at: TryOffsetAt,
         clock: &dyn Fn() -> u64,
     ) -> io::Result<Pass> {
+        let part = Part {
+            files,
+            found: files.len(),
+            prune: true,
+            whole: true,
+        };
+        self.run_part(&part, settings, budget, now_ms, offset_at, clock)
+    }
+
+    /// [`Collector::run_listed`] over the part of the listing that can have changed.
+    fn run_part(
+        &mut self,
+        part: &Part,
+        settings: &Settings,
+        budget: &Budget,
+        now_ms: u64,
+        offset_at: TryOffsetAt,
+        clock: &dyn Fn() -> u64,
+    ) -> io::Result<Pass> {
+        let Part {
+            files,
+            found,
+            prune,
+            whole,
+        } = *part;
+        // Set again by the cycle once it has read what it was given; until then a look that
+        // went unread must be made again in full.
+        self.settled = false;
         let dir = tokens_file::dir(&settings.paths.state_dir);
-        if files.is_empty()
-            && tokens_file::stamp(&dir).is_none()
-            && self.history().sessions.is_empty()
-        {
+        if found == 0 && tokens_file::stamp(&dir).is_none() && self.history().sessions.is_empty() {
             return Ok(Pass {
                 progress: Some(Progress::NoData),
                 changed: false,
@@ -154,17 +208,20 @@ impl Collector {
             self.disk.too_big = false;
             changed = true;
         }
+        if changed && !whole {
+            return Ok(Pass {
+                progress: self.last,
+                changed,
+            });
+        }
         if !settings.backfill && !self.history().backfill_done {
             return Ok(Pass {
-                progress: Some(Progress::Reading {
-                    done: 0,
-                    found: files.len(),
-                }),
+                progress: Some(Progress::Reading { done: 0, found }),
                 changed,
             });
         }
         let was_done = self.history().backfill_done;
-        let mut cycle = self.cycle(files, budget, now_ms, clock);
+        let mut cycle = self.cycle_of(files, found, prune, budget, now_ms, clock);
         if cycle.reach != Reach::Partial
             && self
                 .history
@@ -197,5 +254,7 @@ impl Collector {
         })
     }
 }
+#[cfg(test)]
+mod listing_tests;
 #[cfg(test)]
 mod tests;

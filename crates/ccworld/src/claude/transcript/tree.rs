@@ -36,6 +36,8 @@ pub struct Rules {
     pub file: fn(level: u8, name: &str) -> bool,
     /// Whether the folder called `name` in a folder of `level` is entered.
     pub dir: fn(level: u8, name: &str) -> bool,
+    /// Whether a link to a folder, called `name` in a folder of `level`, is entered as one.
+    pub link: fn(level: u8, name: &str) -> bool,
 }
 
 /// A file the last look went over.
@@ -212,7 +214,11 @@ impl Folder {
             let Some(name) = name.to_str() else {
                 continue;
             };
-            if kind.is_dir() && (look.rules.dir)(level, name) {
+            let linked = kind.is_symlink() && (look.rules.link)(level, name) && {
+                look.stats += 1;
+                fs::metadata(entry.path()).is_ok_and(|m| m.is_dir())
+            };
+            if (kind.is_dir() || linked) && (look.rules.dir)(level, name) {
                 let path = &self.path;
                 let sub = self
                     .subs
