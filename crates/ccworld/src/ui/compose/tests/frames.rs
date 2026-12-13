@@ -8,7 +8,7 @@ use crate::world::pulse::PULSE_MS;
 use crate::world::snowfall::Snow;
 
 /// The levels that ask for frames between ticks.
-const FAST: [Snow; 3] = [Snow::Medium, Snow::Heavy, Snow::ExtraHeavy];
+const FAST: [Snow; 3] = [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy];
 
 /// What a run of ticks needs: how big the window is, the fleet at each tick and what to
 /// tell both composers before it.
@@ -216,7 +216,7 @@ fn there_is_no_snow_frame_for_a_snow_that_moves_with_the_ticks_or_before_a_compo
     let tick = input(&v, None);
     let mut frame = Frame::new(136, 40, Cell::Covered);
     assert_eq!(Composer::new().snow_frame(T0 + 100, &mut frame), None);
-    for level in [Snow::Today, Snow::Off, Snow::Light] {
+    for level in [Snow::Off, Snow::Light] {
         let mut c = Composer::new();
         c.set_snow(level);
         let mut a = c.compose(&tick, 136, 40);
@@ -229,7 +229,7 @@ fn there_is_no_snow_frame_for_a_frame_of_another_size_or_a_window_too_small() {
     let v = two();
     let tick = input(&v, None);
     let mut c = Composer::new();
-    c.set_snow(Snow::Medium);
+    c.set_snow(Snow::Normal);
     let mut a = c.compose(&tick, 136, 40);
     let mut other = Frame::new(140, 40, Cell::Covered);
     assert_eq!(c.snow_frame(T0 + 100, &mut other), None);
@@ -257,7 +257,7 @@ fn a_ring_of_light_is_drawn_whole_not_as_a_snow_frame() {
     let v = two();
     let tick = input(&v, None);
     let mut c = Composer::new();
-    c.set_snow(Snow::Medium);
+    c.set_snow(Snow::Normal);
     c.press_lighthouse(T0 - 100);
     let mut a = c.compose(&tick, 136, 40);
     assert_eq!(c.snow_frame(T0 + 100, &mut a), None);

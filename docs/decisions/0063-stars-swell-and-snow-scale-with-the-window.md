@@ -1,7 +1,7 @@
 # 0063. Stars, swell and snow scale with the window, and past 86,400 cells the output stops growing
 
 Date: 2026-12-09
-Status: accepted
+Status: accepted (the snow part is superseded by 0126)
 
 ## Context
 
