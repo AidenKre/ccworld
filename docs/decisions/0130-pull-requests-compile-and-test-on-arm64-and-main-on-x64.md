@@ -24,6 +24,9 @@ before.
 - cargo-mutants 27.1.0 has no aarch64 Linux binary, and taiki-e/install-action would fall back to a
   third party's. On arm64 it is built from crates.io and kept with `actions/cache`, keyed on
   version and architecture. x64 installs the published binary.
+- The cached binary has no checksum: upstream publishes none, and nothing promises that another
+  build from source gives the same bytes. So `mutants` and `mutants-baseline` save it right after
+  building it, before any test of the change runs, and not at the end of the job.
 - A pull request can read only its own caches and `main`'s. So on a push and on the weekly run
   `cargo-mutants-cache`, an arm64 job, restores that cache and builds cargo-mutants only when it is
   missing.

@@ -104,7 +104,7 @@ jobs:
 
       # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
       # the build is kept between runs (docs/decisions/0130).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ runner.arch == 'ARM64' }}
         id: cargo-mutants
         with:
@@ -114,6 +114,14 @@ jobs:
       - name: Build cargo-mutants
         if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
         run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
+
+      # Saved before any test runs: the binary has no checksum, and a save at the end of the job
+      # would keep whatever the change's tests had put in its place.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
 
       - name: Put cargo-mutants on the path
         run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
@@ -172,7 +180,7 @@ jobs:
 
       # cargo-mutants publishes no aarch64 Linux binary, so there it is built from crates.io and
       # the build is kept between runs (docs/decisions/0130).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ runner.arch == 'ARM64' }}
         id: cargo-mutants
         with:
@@ -182,6 +190,14 @@ jobs:
       - name: Build cargo-mutants
         if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
         run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
+
+      # Saved before any test runs: the binary has no checksum, and a save at the end of the job
+      # would keep whatever the change's tests had put in its place.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ runner.arch == 'ARM64' && steps.cargo-mutants.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cargo-mutants
+          key: cargo-mutants-27.1.0-${{ runner.os }}-${{ runner.arch }}
 
       - name: Put cargo-mutants on the path
         run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
