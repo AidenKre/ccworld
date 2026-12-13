@@ -1,6 +1,7 @@
 //! Tests for the following of subagent transcripts, each inside its own `TempDir`.
 
 use super::*;
+use crate::claude::transcript::tree::ROUNDS;
 use crate::testutil::TempDir;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -247,4 +248,36 @@ fn every_agent_transcript_is_listed_with_its_time_and_length_however_old() {
     let mut none = Vec::new();
     all_agent_files(&r.dir.path().join("absent"), &mut none);
     assert_eq!(none, []);
+}
+
+#[test]
+fn a_folder_of_old_files_costs_a_share_of_its_files_at_each_scan() {
+    let mut r = rig();
+    let mut paths = Vec::new();
+    for n in 0..60 {
+        let path = r.append(&format!("agent-{n:02}.jsonl"), "x");
+        written_at(&path, NOW - 3_600_000);
+        paths.push(path);
+    }
+    r.poll(NOW);
+    let first = r.subagents.tree.stats();
+    let rounds = u64::try_from(ROUNDS).unwrap();
+    for round in 1..=rounds {
+        r.poll(NOW + SCAN_MS * round);
+    }
+    assert_eq!(
+        r.subagents.tree.stats() - first,
+        rounds + 60,
+        "a folder each scan and every file once in a round"
+    );
+    assert!(r.subagents.files.is_empty());
+
+    // An old agent that is resumed is followed within a round of scans.
+    let mut at = NOW + SCAN_MS * (rounds + 1);
+    written_at(&paths[41], at);
+    for _ in 0..ROUNDS {
+        at += SCAN_MS;
+        r.poll(at);
+    }
+    assert_eq!(r.subagents.files.keys().collect::<Vec<_>>(), [&paths[41]]);
 }

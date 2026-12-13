@@ -13,6 +13,7 @@ use std::time::UNIX_EPOCH;
 use ccworld_json::{Value, parse};
 
 use super::rate::{self, Counted};
+use super::tree::{Rules, Seen, Tree};
 use super::{READ_BUDGET, line_type};
 use crate::clock::parse_iso_ms;
 use crate::jsonl::Tail;
@@ -48,10 +49,22 @@ pub fn all_agent_files(dir: &Path, out: &mut Vec<(PathBuf, u64, u64)>) {
     });
 }
 
+/// What the tree follows below a `subagents` folder: agent transcripts, down to [`MAX_DEPTH`]
+/// folders.
+const RULES: Rules = Rules {
+    file: |_, name| is_agent_file(name),
+    dir: |level, _| level < MAX_DEPTH,
+};
+
+/// Whether `name` is the name of an agent transcript.
+fn is_agent_file(name: &str) -> bool {
+    name.starts_with("agent-") && Path::new(name).extension().is_some_and(|e| e == "jsonl")
+}
+
 /// The followed subagent transcripts of one session.
 pub(super) struct Subagents {
-    /// The `subagents` folder, which may not exist.
-    dir: PathBuf,
+    /// The `subagents` folder, which may not exist, as last looked through.
+    tree: Tree,
     /// When the folder was last looked through.
     scanned_ms: Option<u64>,
     /// The files followed now.
@@ -64,7 +77,7 @@ impl Subagents {
     /// Those of the session whose own transcript is `transcript`.
     pub(super) fn beside(transcript: &Path) -> Subagents {
         Subagents {
-            dir: subagents_dir(transcript),
+            tree: Tree::new(subagents_dir(transcript), RULES),
             scanned_ms: None,
             files: BTreeMap::new(),
             counted: Counted::new(),
@@ -101,14 +114,22 @@ impl Subagents {
     /// Follows the files written lately and those followed that have not been quiet long,
     /// keeping the place in those already followed.
     fn scan(&mut self, now_ms: u64) {
+        let mut seen = Vec::new();
+        // Anything quieter than a followed file may be kept is never followed, so the tree
+        // passes on no other.
+        let wanted = |at: u64| at.saturating_add(KEPT_MS) >= now_ms;
+        self.tree.look(now_ms, false, &wanted, &mut seen);
         let mut found = Vec::new();
-        walk(&self.dir, MAX_DEPTH, &mut |path, at, _| {
-            let followed = self.files.contains_key(&path);
-            let quiet = if followed { KEPT_MS } else { FRESH_MS };
-            if at.saturating_add(quiet) >= now_ms {
-                found.push((at, path));
+        for Seen { path, at_ms, .. } in seen {
+            let quiet = if self.files.contains_key(&path) {
+                KEPT_MS
+            } else {
+                FRESH_MS
+            };
+            if at_ms.saturating_add(quiet) >= now_ms {
+                found.push((at_ms, path));
             }
-        });
+        }
         found.sort_unstable_by(|a, b| b.cmp(a));
         found.truncate(MAX_FOLLOWED);
         let mut files = BTreeMap::new();
@@ -144,9 +165,7 @@ fn walk(dir: &Path, depth: u8, take: &mut dyn FnMut(PathBuf, u64, u64)) {
 /// The modification time in ms and the length of the agent transcript at `entry`; `None` for
 /// any other file.
 fn written(entry: &DirEntry) -> Option<(u64, u64)> {
-    let path = entry.path();
-    let named = path.file_name()?.to_str()?.starts_with("agent-");
-    if !named || path.extension()? != "jsonl" {
+    if !is_agent_file(entry.file_name().to_str()?) {
         return None;
     }
     let meta = entry.metadata().ok()?;
