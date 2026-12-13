@@ -267,3 +267,33 @@ fn a_canvas_that_is_not_a_multiple_of_a_block_covers_its_last_partial_block() {
 fn a_block_is_a_row_of_cells_that_many_across() {
     assert_eq!(BLOCK_SIZE, (i32::try_from(2 * BLOCK_CELLS).unwrap(), 4));
 }
+
+#[test]
+fn a_clone_before_and_after_a_write_of_a_tracked_canvas_is_not_taken_for_the_same_state() {
+    let base = named_base();
+    let mut a = Canvas::new(40, 16);
+    a.track();
+    assert!(a.copy_from(&base));
+    let before = a.clone();
+    a.set(18, 9, RED);
+    let after = a.clone();
+    let mut b = Canvas::new(40, 16);
+    b.track();
+    assert!(b.copy_from(&before));
+    assert!(b.copy_from(&after));
+    assert_eq!(b, after);
+}
+
+#[test]
+fn a_tracked_canvas_as_the_source_of_a_copy_is_not_taken_for_the_same_state_after_a_write() {
+    let base = named_base();
+    let mut a = Canvas::new(40, 16);
+    a.track();
+    assert!(a.copy_from(&base));
+    let mut b = Canvas::new(40, 16);
+    b.track();
+    assert!(b.copy_from(&a));
+    a.set(18, 9, RED);
+    assert!(b.copy_from(&a));
+    assert_eq!(b, a);
+}

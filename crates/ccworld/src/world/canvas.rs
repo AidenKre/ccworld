@@ -98,7 +98,7 @@ impl Clone for Canvas {
             w: self.w,
             h: self.h,
             px: self.px.clone(),
-            stamp: self.stamp,
+            stamp: self.state_name(),
             track: None,
         }
     }
@@ -159,6 +159,12 @@ impl Canvas {
         if self.track.is_none() {
             self.stamp = fresh();
         }
+    }
+
+    /// The name of the state of the pixels for a canvas that copies from this one: 0, which
+    /// names nothing, when this canvas tracks, since its writes do not renew `stamp`.
+    fn state_name(&self) -> u64 {
+        if self.track.is_some() { 0 } else { self.stamp }
     }
 
     /// Width in pixels.
@@ -225,7 +231,10 @@ impl Canvas {
         if self.w != other.w || self.h != other.h {
             return false;
         }
-        let put_back = self.track.as_ref().map(|track| track.matches(other.stamp));
+        let put_back = self
+            .track
+            .as_ref()
+            .map(|track| track.matches(other.state_name()));
         if put_back == Some(true) {
             // Out of `self` while its blocks are copied, as `copy_block` would note them.
             if let Some(mut track) = self.track.take() {
@@ -235,7 +244,7 @@ impl Canvas {
         } else {
             self.px.clone_from(&other.px);
             if let Some(track) = self.track.as_mut() {
-                track.copied(other.stamp);
+                track.copied(other.state_name());
             }
         }
         self.stamp = fresh();
