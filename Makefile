@@ -32,7 +32,7 @@ COVERAGE_RUN = $(HERMETIC) LLVM_PROFILE_FILE_NAME='ccworld-%8m.profraw' \
 	cargo llvm-cov nextest --cargo-profile ci --all-features --locked --lcov
 COVERAGE_JUDGE = diff-cover $(LCOV) --compare-branch $(BASE) --include-untracked --fail-under 80
 
-.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants mutants-baseline secrets deps
+.PHONY: check-fast check-task check-full check-full-checks check-static pre-push guard fmt lint docs test test-changed coverage coverage-part coverage-judge mutants mutants-baseline warm-mutants secrets deps
 
 check-fast: guard fmt
 check-task: check-fast lint docs test-changed secrets
@@ -108,6 +108,11 @@ coverage-judge:
 # mutant of it would be.
 mutants-baseline:
 	$(HERMETIC) node scripts/mutation-gate.mjs --base $(BASE) --baseline-only
+
+# CI's build on a push to main, saved for the mutation jobs of pull requests to start from: every
+# package built as a mutant of it is, with no test run and nothing judged.
+warm-mutants:
+	$(HERMETIC) node scripts/mutation-gate.mjs --build-only
 
 # Breaks the changed code on purpose and counts how many of the breaks a test notices.
 mutants:

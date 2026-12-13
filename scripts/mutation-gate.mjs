@@ -37,11 +37,12 @@
 // are merely new (docs/decisions/0136).
 //
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
+//        node scripts/mutation-gate.mjs --build-only
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
 //        node scripts/mutation-gate.mjs --baseline-only [--base <ref>]
 // Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
-//        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, a plan printed, or the unmutated tree passed
-//        1 the score is below the minimum, the unmutated tree or a test that caught failed on it, or the baseline was skipped and every mutant of the whole change was unviable
+//        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, a plan printed, the unmutated tree passed, or the workspace built
+//        1 a --build-only build failed, the score is below the minimum, the unmutated tree or a test that caught failed on it, or the baseline was skipped and every mutant of the whole change was unviable
 //        2 the check could not run, a shard's record is missing or does not match, or an in-place run's checkout was not clean or did not stay as it was
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -52,7 +53,7 @@ import { bail, cargoEnv, git, localJobs } from './mutation-gate-common.mjs';
 import { reportCatchers } from './mutation-gate-log.mjs';
 import { chooseTestTool, toolConfig } from './mutation-gate-order.mjs';
 import { holdTree, inPlaceAsked, placedEnv } from './mutation-gate-tree.mjs';
-import { confirmCatches, failUnmutated, proveUnmutated, UNBASELINED_TIMEOUT_S } from './mutation-gate-unmutated.mjs';
+import { buildWorkspace, confirmCatches, failUnmutated, proveUnmutated, UNBASELINED_TIMEOUT_S } from './mutation-gate-unmutated.mjs';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -61,8 +62,9 @@ const arg = (name) => {
 const base = arg('--base') ?? 'origin/main';
 const plan = process.argv.includes('--plan');
 const baselineOnly = process.argv.includes('--baseline-only');
+const buildOnly = process.argv.includes('--build-only');
 const min = Number(arg('--min'));
-if (!plan && !baselineOnly && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
+if (!plan && !baselineOnly && !buildOnly && (!Number.isFinite(min) || min <= 0 || min > 100)) bail('--min <percent> is required');
 
 // A shard spends setup and a first build from nothing before its first mutant's tests (2.3 to 3.7
 // minutes when it also ran the unmutated tests, which is when SHARD_AIM was chosen),
@@ -102,6 +104,13 @@ const TOO_BIG = 3;
 const top = git(['rev-parse', '--show-toplevel'])?.trim();
 if (!top) bail('not inside a git work tree');
 process.chdir(top);
+// What a push to main saves for the shards of pull requests to build on (docs/decisions/0137).
+// Built as they build in place, repository hidden; it needs no change and no base.
+if (buildOnly) {
+  const failed = buildWorkspace({ tree: top, env: placedEnv(cargoEnv, top) });
+  if (failed) console.error(`mutation-gate: ${failed}`);
+  process.exit(failed ? 1 : 0);
+}
 // A stale origin/main would make the diff include changes already merged, so fetch first. Offline
 // the local origin/main is used, with a warning.
 if (spawnSync('git', ['fetch', '-q', 'origin', 'main'], { stdio: 'ignore' }).status !== 0) {

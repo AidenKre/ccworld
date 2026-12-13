@@ -1,8 +1,9 @@
 // mutation-gate-unmutated.mjs: the proof that the unmutated tree builds and passes as a mutant of
 // it would be tested: whole for a skipped baseline, or only the tests that caught, on the runner
 // that caught with them. The tree is a copy, or the checkout where the mutants ran in place; only a
-// copy is ever removed. It must not know about shard records or the score; it is told the change
-// as `top`, `mergeBase` and `diff`.
+// copy is ever removed. The same build, of every package and with no test, is what a push to main
+// saves. It must not know about shard records or the score; it is told the change as `top`,
+// `mergeBase` and `diff`.
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
@@ -50,19 +51,44 @@ const copyTree = (top) => {
   return to;
 };
 
-// Builds and tests `tree`, which is unmutated, as cargo-mutants 27.1.0 (its src/cargo.rs) builds and
-// tests a mutant of the package `name`: the same profile, features, nextest config and flags.
+// The cargo command cargo-mutants 27.1.0 (its src/cargo.rs) starts for a mutant of the package
+// `name`, up to where its build and its tests differ.
+const cargoArgs = (tool, name) => ({
+  runner: tool === 'nextest' ? ['nextest', 'run'] : ['test'],
+  flags: [tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci', '--verbose', `--package=${name}`, '--all-features'],
+});
+const buildArgs = ({ runner, flags }) => [...runner, '--no-run', ...flags];
+
+// Builds every package of the workspace in `tree` as a mutant of it is built, one at a time, so
+// that a later run there compiles only what differs. Runs no test. Returns what failed, or null.
+export const buildWorkspace = ({ tree, env }) => {
+  const listed = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1', '--locked'], { cwd: tree, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 256 * 1024 * 1024 });
+  if (listed.error || listed.status !== 0) bail('cargo metadata could not list the packages of the workspace');
+  let names;
+  try {
+    names = JSON.parse(listed.stdout).packages.map((p) => p.name).sort();
+  } catch (e) {
+    bail('could not read the packages of the workspace: ' + e.message);
+  }
+  const tool = chooseTestTool();
+  for (const name of names) {
+    const r = spawnSync('cargo', buildArgs(cargoArgs(tool, name)), { cwd: tree, env, stdio: 'inherit' });
+    if (r.error || r.status !== 0) return `the build of ${name} failed`;
+  }
+  return null;
+};
+
+// Builds and tests `tree`, which is unmutated, as cargo-mutants builds and tests a mutant of the
+// package `name`: the same profile, features, nextest config and flags.
 // `only` limits the run to those tests. With `capture` the output is returned as well as printed.
 // `phase` is the one that failed, or null.
 const testUnmutated = (name, { change, tool, tree, env, capture = false, only = null }) => {
-  const runner = tool === 'nextest' ? ['nextest', 'run'] : ['test'];
-  const profile = tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci';
+  const command = cargoArgs(tool, name);
   const testFlags = [...(tool === 'nextest' ? toolConfig(change) : []), '--locked'];
   const filter = only === null ? [] : ['-E', only.map((t) => `(binary_id(=${t.binary}) & test(=${t.name}))`).join(' | ')];
-  const flags = [profile, '--verbose', `--package=${name}`, '--all-features'];
   const phases = [
-    ['build', [...runner, '--no-run', ...flags], undefined],
-    ['tests', [...runner, ...flags, ...filter, ...testFlags], BASELINE_LIMIT_S * 1000],
+    ['build', buildArgs(command), undefined],
+    ['tests', [...command.runner, ...command.flags, ...filter, ...testFlags], BASELINE_LIMIT_S * 1000],
   ];
   const piped = { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 };
   let output = '';

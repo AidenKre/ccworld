@@ -80,19 +80,19 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.mutants-plan.outputs.shards) }}
+    env:
+      CARGO_INCREMENTAL: "1"
     steps:
       - *checkout-history
 
       - *toolchain
 
-      # x86_64 links with rust-lld as it is. Before rust-cache, whose key covers the variable
-      # this sets.
+      # x86_64 links with rust-lld as it is. Before the saved build is named: its name holds the
+      # variable this sets.
       - &link-lld
         name: Link with rust-lld
         if: ${{ runner.arch == 'ARM64' }}
         run: scripts/ci-lld.sh
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # nextest runs each mutant's tests (scripts/mutation-gate.mjs, docs/decisions/0087).
       - &mutation-tools
@@ -125,6 +125,33 @@ jobs:
       - &path-cargo-mutants
         name: Put cargo-mutants on the path
         run: echo "$HOME/.cargo-mutants/bin" >> "$GITHUB_PATH"
+
+      - &name-build
+        name: Name the saved build
+        id: cache
+        run: node scripts/warm-target.mjs name mutants >> "$GITHUB_OUTPUT"
+
+      # What warm-mutants saved on main. A restore that fails or stalls leaves the run to build cold.
+      - &restore-build
+        name: Restore the build of main
+        id: restore
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        timeout-minutes: 5
+        env: &restore-env
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
+        with: &restore-target
+          path: target
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
+
+      - &settle-build
+        name: Make the restored build safe to build on
+        if: steps.restore.outcome != 'skipped'
+        env:
+          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: node scripts/warm-target.mjs settle
 
       # Cargo starts every test binary through prlimit, which caps its address space (and that
       # of anything it starts) at 6 GiB. A mutant that allocates without bound then fails its
@@ -160,6 +187,8 @@ jobs:
     if: ${{ github.event_name != 'push' }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "1"
     steps:
       - *checkout-history
 
@@ -167,14 +196,16 @@ jobs:
 
       # The same tools, linked the same way, as in mutants.
       - *link-lld
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
       - *mutation-tools
       - *restore-cargo-mutants
       - *build-cargo-mutants
       - *save-cargo-mutants
       - *path-cargo-mutants
+
+      # The same three steps as in mutants, so that both start from the same build.
+      - *name-build
+      - *restore-build
+      - *settle-build
 
       - name: make mutants-baseline
         run: make mutants-baseline BASE="$(scripts/ci-base.sh)"
@@ -209,6 +240,39 @@ jobs:
       - name: Build cargo-mutants
         if: ${{ steps.cargo-mutants.outputs.cache-hit != 'true' }}
         run: cargo install cargo-mutants --version 27.1.0 --locked --root "$HOME/.cargo-mutants"
+
+  # What the mutation jobs of a pull request start from (docs/decisions/0137): a push to main runs
+  # none of them, so this builds what they build, from nothing, and saves it. It runs where they run
+  # for a pull request: a build saved on another architecture or image is never restored there. No
+  # concurrency group: a job it cancelled would mark main's run cancelled.
+  warm-mutants:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - *toolchain
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest@0.9.152
+
+      - *link-lld
+      - *name-build
+
+      - name: make warm-mutants
+        run: make warm-mutants
+
+      - name: Save the build for pull requests
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &save-target
+          path: target
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
 
   # Every check of check-full but mutation testing, at the same time as the shards
   # (docs/decisions/0087). The coverage run, 11 minutes of tests on the slower runners, is split
@@ -412,18 +476,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         timeout-minutes: 5
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
-        with:
-          path: target
-          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.cache.outputs.prefix }}
+        env: *restore-env
+        with: *restore-target
 
-      - name: Make the restored build safe to build on
-        if: steps.restore.outcome != 'skipped'
-        env:
-          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
-        run: node scripts/warm-target.mjs settle
+      - *settle-build
 
       - name: make test
         if: steps.paths.outputs.macos != 'false'
@@ -433,6 +489,4 @@ jobs:
       - name: Save the build for pull requests
         if: ${{ steps.paths.outputs.macos != 'false' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target
-          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+        with: *save-target
