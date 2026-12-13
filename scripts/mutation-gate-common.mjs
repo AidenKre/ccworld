@@ -11,9 +11,9 @@ export const bail = (msg) => {
 };
 
 // What `git args` printed, or null where it failed; with `diffExit`, status 1 is an answer too.
-export const git = (args, { diffExit = false } = {}) => {
+export const git = (args, { diffExit = false, encoding = 'utf8' } = {}) => {
   try {
-    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+    return execFileSync('git', args, { encoding, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
   } catch (e) {
     return diffExit && e.status === 1 && typeof e.stdout === 'string' ? e.stdout : null;
   }

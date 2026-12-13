@@ -103,8 +103,9 @@ coverage-judge:
 	node scripts/merge-lcov.mjs "$(COVERAGE_PARTS)" $(LCOV)
 	$(COVERAGE_JUDGE)
 
-# CI's one run of the unmutated tree for the mutation shards, which skip their own baseline: a copy
-# of the tree as cargo-mutants makes it, built and tested as a mutant of it would be.
+# CI's one run of the unmutated tree for the mutation shards, which skip their own baseline: the
+# tree they mutate (the CI checkout, or a copy as cargo-mutants makes it), built and tested as a
+# mutant of it would be.
 mutants-baseline:
 	$(HERMETIC) node scripts/mutation-gate.mjs --base $(BASE) --baseline-only
 

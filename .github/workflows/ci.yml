@@ -139,6 +139,9 @@ jobs:
         env:
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           MUTATION_BASELINE: skip
+          # A shard that runs one job mutates this checkout, and so builds in its target/
+          # (docs/decisions/0136).
+          MUTATION_IN_PLACE: "1"
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 
@@ -149,10 +152,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The unmutated tree, once for all shards: copied as cargo-mutants copies it, then built and
-  # tested as the shards build and test a mutant, under the same memory cap, so that a test which
-  # fails only there cannot make every mutant look caught. It runs beside the shards, and
-  # check-full fails unless it passed.
+  # The unmutated tree, once for all shards: the checkout where the shards mutate theirs, or else a
+  # copy as cargo-mutants makes it, built and tested as the shards build and test a mutant, under
+  # the same memory cap, so that a test which fails only there cannot make every mutant look
+  # caught. It runs beside the shards, and check-full fails unless it passed.
   mutants-baseline:
     if: ${{ github.event_name != 'push' }}
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-26.04-arm' || 'ubuntu-latest' }}
@@ -176,6 +179,7 @@ jobs:
       - name: make mutants-baseline
         run: make mutants-baseline BASE="$(scripts/ci-base.sh)"
         env:
+          MUTATION_IN_PLACE: "1"
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=6442450944 --core=0 --
 

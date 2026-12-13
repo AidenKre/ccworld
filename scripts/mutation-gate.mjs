@@ -5,8 +5,9 @@
 // function returns 0) and runs the tests against each break. A break that no test notices is
 // a "missed mutant", and it means the tests run that code without checking what it does.
 // This script only builds the diff, runs cargo-mutants on it and applies the minimum score. How the
-// tests are ordered, what their output says and the proof of the unmutated tree are in the
-// mutation-gate-*.mjs modules beside it; it must not know how any of those three is done.
+// tests are ordered, what their output says, the proof of the unmutated tree and the check of a
+// checkout mutated in place are in the mutation-gate-*.mjs modules beside it; it must not know how
+// any of those four is done.
 //
 // CI splits one run across runners (docs/decisions/0012, 0067). With --plan it lists the change's
 // mutants and prints, as a JSON list, the shard numbers CI should run. With MUTATION_SHARD=k/n
@@ -29,13 +30,19 @@
 // A shard that skipped the baseline then runs those tests on the unmutated tree, on its own runner,
 // and records nothing if one of them fails there.
 //
+// cargo-mutants mutates a copy of the tree. With MUTATION_IN_PLACE=1 on a GitHub runner, a shard
+// that runs one job mutates the checkout instead (--in-place), so that its target/ is reused, and
+// confirms and proves in that same tree; it, and --baseline-only for such shards, run nothing where
+// the checkout is not clean, fail where a tracked file or HEAD then changed, and remove paths that
+// are merely new (docs/decisions/0136).
+//
 // Usage: node scripts/mutation-gate.mjs --min <percent> [--base <ref>]
 //        node scripts/mutation-gate.mjs --plan [--base <ref>]
 //        node scripts/mutation-gate.mjs --baseline-only [--base <ref>]
 // Exit:  3 a local run (MUTATION_JOBS set) has more mutants than the local cap, and ran none
 //        0 the score meets the minimum, the change has nothing to mutate, a shard recorded, a plan printed, or the unmutated tree passed
 //        1 the score is below the minimum, the unmutated tree or a test that caught failed on it, or the baseline was skipped and every mutant of the whole change was unviable
-//        2 the check could not run, or a shard's record is missing or does not match
+//        2 the check could not run, a shard's record is missing or does not match, or an in-place run's checkout was not clean or did not stay as it was
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,6 +51,7 @@ import { join } from 'node:path';
 import { bail, cargoEnv, git, localJobs } from './mutation-gate-common.mjs';
 import { reportCatchers } from './mutation-gate-log.mjs';
 import { chooseTestTool, toolConfig } from './mutation-gate-order.mjs';
+import { holdTree, inPlaceAsked, placedEnv } from './mutation-gate-tree.mjs';
 import { confirmCatches, failUnmutated, proveUnmutated, UNBASELINED_TIMEOUT_S } from './mutation-gate-unmutated.mjs';
 
 const arg = (name) => {
@@ -119,6 +127,8 @@ const untracked = untrackedFiles
 const diff = tracked + untracked;
 const diffHash = createHash('sha256').update(diff).digest('hex');
 const change = { top, mergeBase, diff };
+// How a proof runs where the mutants ran in place: in the checkout, its repository hidden.
+const placed = { tree: top, env: placedEnv(cargoEnv, top) };
 
 // The mutants cargo-mutants would test for the diff, which it reads from target/mutants.diff.
 const listMutants = () => {
@@ -143,11 +153,25 @@ const listMutants = () => {
   return mutants;
 };
 
-if (plan) {
-  const count = diff.trim() === '' ? 0 : listMutants().length;
+// The shards CI runs for a change of `count` mutants.
+const shardsFor = (count) => {
   const aimed = Math.min(ONE_WAVE, Math.ceil(count / SHARD_AIM));
   const needed = Math.min(MAX_SHARDS, Math.ceil(count / PER_SHARD));
-  const shards = Math.max(1, aimed, needed);
+  return Math.max(1, aimed, needed);
+};
+// Run one mutant per two cores, at most four, and one alone in a short shard. Serially, a 264-mutant change took 15 to over 30
+// minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
+// the tree, so more jobs than half the cores slow the builds down.
+// MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
+// An unsharded run is as long as a shard can be.
+const jobsFor = (perShard) => {
+  const mostJobs = perShard < TWO_JOBS_FROM ? 1 : Math.max(1, Math.floor(availableParallelism() / 2));
+  return Math.min(4, localJobs || 4, mostJobs);
+};
+
+if (plan) {
+  const count = diff.trim() === '' ? 0 : listMutants().length;
+  const shards = shardsFor(count);
   console.error(`mutation-gate: ${count} mutants in the change, so ${shards} shard${shards === 1 ? '' : 's'}`);
   console.log(JSON.stringify([...Array(shards).keys()]));
   process.exit(0);
@@ -155,7 +179,12 @@ if (plan) {
 
 if (baselineOnly) {
   const mutants = diff.trim() === '' ? [] : listMutants();
-  failUnmutated(proveUnmutated(change, mutants));
+  // The tree the shards of this change will mutate is the one to prove, on a runner like theirs.
+  const inPlace = mutants.length > 0 && inPlaceAsked() && jobsFor(mutants.length / shardsFor(mutants.length)) === 1;
+  const unchanged = inPlace ? holdTree() : null;
+  const failed = proveUnmutated(change, mutants, inPlace ? placed : {});
+  unchanged?.('the unmutated tests ran');
+  failUnmutated(failed);
   console.log(mutants.length === 0 ? 'mutation-gate: no mutants in the change, so nothing to prove' : 'mutation-gate: the unmutated tree passes as a mutant of it would be tested');
   process.exit(0);
 }
@@ -274,12 +303,13 @@ mkdirSync('target', { recursive: true });
 rmSync('target/mutants.out', { recursive: true, force: true });
 writeFileSync('target/mutants.diff', diff);
 
-// Run one mutant per two cores, at most four, and one alone in a short shard. Serially, a 264-mutant change took 15 to over 30
-// minutes on a 4-vCPU CI runner; each job also builds with every core and keeps its own copy of
-// the tree, so more jobs than half the cores slow the builds down.
-// MUTATION_JOBS caps it further for a local run (`make pre-push` sets 2); it never raises it.
-const mostJobs = perShard < TWO_JOBS_FROM ? 1 : Math.max(1, Math.floor(availableParallelism() / 2));
-const jobs = String(Math.min(4, localJobs || 4, mostJobs));
+const jobs = jobsFor(perShard);
+// --in-place allows neither --jobs nor any option of the copy it does not make.
+const inPlace = shardMatch !== null && jobs === 1 && inPlaceAsked();
+const unchanged = inPlace ? holdTree() : null;
+if (inPlace) console.log('mutation-gate: one job, so cargo-mutants mutates the checkout itself (--in-place)');
+const treeFlags = inPlace ? ['--in-place'] : ['--gitignore=true'];
+const jobFlags = inPlace ? [] : ['--jobs', String(jobs)];
 // Round-robin deals the mutants out one by one. Slices keep a file's mutants together, and so its
 // missed and timed-out ones, the slowest (docs/decisions/0067); the longest shard of a run has been
 // 1.06 to 1.32 times the mean.
@@ -287,10 +317,11 @@ const shardFlags = shardMatch ? ['--shard', shardArg, '--sharding', 'round-robin
 const testTool = chooseTestTool();
 const nextestFlags = testTool === 'nextest' ? toolConfig(change).map((flag) => `--cargo-test-arg=${flag}`) : [];
 const baselineFlags = baselineSkipped ? ['--baseline=skip', '--timeout', String(UNBASELINED_TIMEOUT_S)] : [];
-// A shard that will confirm its catches keeps cargo-mutants' scratch directories, already built, in
-// a temporary directory of its own: everything in it is this run's, to use and to remove.
+// A shard that will confirm its catches in a copy keeps cargo-mutants' scratch directories, already
+// built, in a temporary directory of its own: everything in it is this run's, to use and to remove.
+// In place the checkout is the tree that is already built.
 const confirming = shardMatch !== null && baselineSkipped;
-const home = confirming ? mkdtempSync(join(tmpdir(), 'gm-')) : null;
+const home = confirming && !inPlace ? mkdtempSync(join(tmpdir(), 'gm-')) : null;
 if (home !== null) {
   process.on('exit', () => {
     try {
@@ -300,15 +331,19 @@ if (home !== null) {
     }
   });
 }
-const runEnv = home === null ? cargoEnv : { ...cargoEnv, TMPDIR: home };
+const copyEnv = home === null ? cargoEnv : { ...cargoEnv, TMPDIR: home };
+const runEnv = inPlace ? placed.env : copyEnv;
 const leakFlags = home === null ? [] : ['--leak-dirs'];
 const run = spawnSync(
   'cargo',
   // --caught and --unviable print every mutant with its build and test time, which is where a slow
   // shard's time is read from.
-  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', '--gitignore=true', '--no-shuffle', '--caught', '--unviable', '--jobs', jobs, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...leakFlags, ...nextestFlags, '--', '--locked'],
+  ['mutants', ...shardFlags, '--in-diff', 'target/mutants.diff', '--output', 'target', ...treeFlags, '--no-shuffle', '--caught', '--unviable', ...jobFlags, '--test-tool', testTool, '--profile', 'ci', '--all-features', ...baselineFlags, ...leakFlags, ...nextestFlags, '--', '--locked'],
   { stdio: 'inherit', env: runEnv },
 );
+// Before anything else reads the run or the tree: a mutant left in place makes both worthless, and
+// the confirm step must not find files the mutants' tests wrote.
+unchanged?.('cargo mutants ran');
 if (run.error) bail('could not start cargo mutants: ' + run.error.message);
 // 0: every mutant caught, or none found. 2: some missed. 3: some timed out. Anything else is a failure to run.
 if (![0, 2, 3].includes(run.status)) bail('cargo mutants exited with ' + run.status);
@@ -332,8 +367,10 @@ if (shardMatch || baselineSkipped) {
 }
 reportCatchers(report.outcomes);
 if (shardMatch) {
-  if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(change, listed));
-  const unconfirmed = confirming ? confirmCatches(change, report, listed, home, runEnv) : null;
+  if (baselineSkipped && unviable > 0 && caught + missed + timeout === 0) failUnmutated(proveUnmutated(change, listed, inPlace ? placed : {}));
+  const unconfirmed = confirming ? confirmCatches(change, report, listed, { tree: inPlace ? top : null, home, env: runEnv }) : null;
+  // The tests of the two proofs ran in the checkout too, and may have written to it.
+  unchanged?.('the unmutated tests ran');
   if (unconfirmed !== null) {
     console.error(`mutation-gate: ${unconfirmed}. What this runner caught cannot be told from what fails on it anyway, so the shard records nothing.`);
     process.exit(1);
