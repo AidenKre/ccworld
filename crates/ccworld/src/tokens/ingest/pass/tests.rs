@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
 use super::*;
@@ -436,4 +436,26 @@ fn a_label_for_a_session_with_no_totals_adds_no_session() {
     h.run(&mut c, &big(), LATE).unwrap();
     let saved = tokens_file::read_saved(&h.tokens_dir()).unwrap();
     assert_eq!(saved.sessions.keys().collect::<Vec<_>>(), ["s1"]);
+}
+
+#[test]
+fn a_reload_that_fails_has_let_the_old_ledger_go_and_counts_nothing_twice() {
+    let h = home("pass-reload-fails");
+    h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut c = fresh();
+    h.run(&mut c, &big(), LATE).unwrap();
+    let file = h.tokens_dir().join("history.json");
+    // A link to itself cannot be read.
+    fs::remove_file(&file).unwrap();
+    symlink("history.json", &file).unwrap();
+    assert!(h.run(&mut c, &big(), LATE).is_err());
+    assert_eq!(c.ledger(), &Ledger::default());
+    assert_eq!(sum(&c, "s1").counts.output, 5, "still there to be shown");
+    c.flush(&h.settings(0), LATE).unwrap();
+    assert!(fs::symlink_metadata(&file).unwrap().is_symlink());
+    // With no file either, what is shown must not be added to from an empty ledger.
+    fs::remove_file(&file).unwrap();
+    h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(sum(&c, "s1").counts.output, 5);
+    assert_eq!(c.ledger().cursors().len(), 1);
 }
