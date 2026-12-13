@@ -78,6 +78,32 @@ test('CI saves on main what the mutation jobs look for, and only a pull request 
   for (const step of ['name', 'restore', 'settle']) assert.match(job('mutants-baseline'), new RegExp(`- \\*${step}-build$`, 'm'), step);
   assert.match(job('warm-mutants'), /^ {4}if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' \}\}$/m);
   assert.match(job('warm-mutants'), /run: make warm-mutants$/m);
-  assert.equal(text.match(/uses: actions\/cache\/save@/g).length, 2);
-  for (const name of ['mutants', 'mutants-baseline']) assert.doesNotMatch(job(name), /actions\/cache\/save/, name);
+  // The mutation jobs save their cargo-mutants (docs/decisions/0130) and never a build.
+  const saved = (body) => [...body.matchAll(/uses: actions\/cache\/save@.*\n(?: {8}.*\n)*? {10}path: (.+)$/gm)].map((m) => m[1]);
+  assert.equal(saved(text).length, text.match(/uses: actions\/cache\/save@/g).length);
+  assert.deepEqual(saved(text).filter((path) => path === 'target'), ['target', 'target']);
+  assert.deepEqual(saved(job('warm-mutants')), ['target']);
+  for (const name of ['mutants', 'mutants-baseline']) assert.deepEqual(saved(job(name)), ['~/.cargo-mutants'], name);
+});
+
+// A saved build is found only by a job of the same architecture and image, and reused only if it
+// was linked as that job links.
+test('the build is saved where pull requests look for it, and linked as they link it', () => {
+  const text = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const parts = text.split(/^ {2}([a-z-]+):\n/m);
+  const job = (name) => parts[parts.indexOf(name) + 1];
+  const runsOn = (name) => job(name).match(/^ {4}runs-on: (.+)$/m)[1];
+  const label = runsOn('mutants').match(/github\.event_name == 'pull_request' && '([^']+)'/)[1];
+  assert.equal(runsOn('mutants-baseline'), runsOn('mutants'));
+  assert.equal(runsOn('warm-mutants'), label);
+  assert.match(job('mutants'), /- &link-lld\n {8}name: .*\n {8}if: \$\{\{ runner\.arch == 'ARM64' \}\}\n {8}run: scripts\/ci-lld\.sh$/m);
+  // The name holds the linker's variable, so the linker is set before the build is named.
+  for (const [name, link, naming] of [
+    ['mutants', '&link-lld', '&name-build'],
+    ['mutants-baseline', 'run: scripts/ci-lld.sh', '*name-build'],
+    ['warm-mutants', '*link-lld', '*name-build'],
+  ]) {
+    const at = job(name).indexOf(link);
+    assert.ok(at >= 0 && at < job(name).indexOf(naming), name);
+  }
 });
