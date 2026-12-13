@@ -19,6 +19,7 @@ mod subagents;
 #[cfg(test)]
 mod tests;
 pub mod tools;
+pub mod tree;
 pub mod usage;
 
 use std::mem;
