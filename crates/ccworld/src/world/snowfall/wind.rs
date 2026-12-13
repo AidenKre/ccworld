@@ -131,6 +131,9 @@ const BUSY_PCT: i64 = 85;
 /// A region's height over its width.
 const SQUASH: i64 = milli(700);
 
+/// A beginning no instant is within a turn of.
+const NEVER_BEGAN: i64 = i64::MIN / 4;
+
 /// One gust: a turn of a slot.
 #[derive(Clone, Copy, Debug, Default)]
 struct Gust {
@@ -158,6 +161,9 @@ struct Slot {
     /// Added to the clock, so that slots are out of step; 64 whole turns ahead, so the
     /// instants just before time 0 count on like any other.
     phase_ms: i64,
+    /// The turn last asked about, and the instant it began, on the clock of the caller: a
+    /// frame's flakes ask about instants a second or two apart, nearly all in one turn.
+    asked: (i64, i64),
     /// The last two gusts worked out, by the turn's parity: a frame asks about instants a few
     /// seconds apart at most.
     gusts: [Gust; 2],
@@ -182,6 +188,7 @@ impl Wind {
             life_ms: 1,
             turn_ms: 1,
             phase_ms: 0,
+            asked: (0, NEVER_BEGAN),
             gusts: [Gust::default(); 2],
         };
         let mut slots = [empty; SLOTS];
@@ -230,31 +237,35 @@ impl Wind {
     pub(super) fn held(&mut self, x: i64, y: i64, t_ms: i64) -> i64 {
         let mut held = 0;
         for i in 0..SLOTS {
-            let slot = self.slots[i];
-            let at = t_ms + slot.phase_ms;
-            let turn = at.div_euclid(slot.turn_ms);
-            let age = at - turn * slot.turn_ms;
-            if age >= slot.life_ms || turn < 0 {
+            let slot = &mut self.slots[i];
+            let (mut turn, began) = slot.asked;
+            if !(0..slot.turn_ms).contains(&(t_ms - began)) {
+                turn = (t_ms + slot.phase_ms).div_euclid(slot.turn_ms);
+                slot.asked = (turn, turn * slot.turn_ms - slot.phase_ms);
+            }
+            let age = t_ms - slot.asked.1;
+            let (kind, life_ms) = (slot.kind, slot.life_ms);
+            if age >= life_ms || turn < 0 {
                 continue;
             }
             let kept = usize::from(turn & 1 == 1);
-            if slot.gusts[kept].turn != turn + 1 {
+            if self.slots[i].gusts[kept].turn != turn + 1 {
                 let id = i as u64 + 1;
-                self.slots[i].gusts[kept] = self.gust(id, &KINDS[slot.kind], turn);
+                self.slots[i].gusts[kept] = self.gust(id, &KINDS[kind], turn);
             }
             let g = &self.slots[i].gusts[kept];
             let dy = y - g.centre.1;
             if dy.abs() >= 3 * g.radius.1 {
                 continue;
             }
-            let dx = x - g.centre.0 - g.velocity * (age - slot.life_ms / 2) / 1000;
+            let dx = x - g.centre.0 - g.velocity * (age - life_ms / 2) / 1000;
             if dx.abs() >= 3 * g.radius.0 {
                 continue;
             }
             let (dx, dy) = (dx * ONE / g.radius.0, dy * ONE / g.radius.1);
             let near = bell(times(dx, dx) + times(dy, dy));
             if near > 0 {
-                let p = age * ONE / slot.life_ms;
+                let p = age * ONE / life_ms;
                 held += times(times(g.push, swell(p)), near);
             }
         }

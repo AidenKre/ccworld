@@ -6,6 +6,8 @@
 //!
 //! Must not know: sessions, files, cells.
 
+#[cfg(test)]
+mod cell_tests;
 mod png;
 #[cfg(test)]
 mod tests;
@@ -133,6 +135,25 @@ impl Canvas {
             {
                 let n = usize::try_from(x1 - x0).unwrap_or(0);
                 self.px[to..to + n].copy_from_slice(&other.px[from..from + n]);
+            }
+        }
+    }
+
+    /// Copies the 2 x 4 pixels of cell (`col`, `row`) of `other` into the same place here;
+    /// nothing when the cell is not whole in both. A block of fixed size, so that a snow
+    /// frame's thousand cells are moved without a call to `memmove` for each row.
+    pub fn copy_cell(&mut self, other: &Canvas, col: usize, row: usize) {
+        let width = usize::try_from(self.w).unwrap_or(0);
+        if self.w != other.w || self.h != other.h || col * 2 + 2 > width {
+            return;
+        }
+        for line in 0..4 {
+            let at = (row * 4 + line) * width + col * 2;
+            if let (Some(to), Some(from)) = (self.px.get_mut(at..at + 2), other.px.get(at..at + 2))
+                && let (Ok(to), Ok(from)) =
+                    (<&mut [Rgb; 2]>::try_from(to), <&[Rgb; 2]>::try_from(from))
+            {
+                *to = *from;
             }
         }
     }
