@@ -57,9 +57,13 @@ report is judged, raises the parts from 16 to 256 codegen units, and can save at
   `gh cache list --ref refs/pull/N/merge --key target-` is empty.
 - Each push to main adds two entries, at 21 to 63 merges a day, to 10 GB of cache; 0.39 GB was
   in use before either. Entries seeded for a measurement were 0.38 GB on macOS and 0.31 GB on
-  x64 Linux; the arm64 one is unmeasured. The cache will fill within a day. Eviction is of the
-  least recently read, and each run reads the newest. The sizes and restore times that a seed run
-  logs decide whether this is kept: a restore that costs what it saves is a reason to take it out.
+  x64 Linux and 0.29 GB on arm64. The cache will fill within a day. Eviction is of the least
+  recently read, and each run reads the newest. The sizes and restore times that a seed run logs
+  decide whether this is kept: a restore that costs what it saves is a reason to take it out.
+- On arm64, 100 mutants in 15 shards: a shard averaged 173 and 166 s with in-place shards and a
+  cold build (2 runs), and 146, 142 and 141 s from the saved build (3 runs). The verdicts were
+  identical (84 caught, 16 unviable, 0 missed). The canary failed on the restored build and the
+  control passed.
 - `crates/ccworld/build.rs` watches `crates/`, directories included, and a fresh checkout's are
   newer than any saved build, so by cargo's rule ccworld is recompiled however its files are
   dated; rustc's incremental cache is what is reused there. The dating of files decides for the
