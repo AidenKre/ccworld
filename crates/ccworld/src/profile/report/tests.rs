@@ -6,6 +6,7 @@ use crate::testutil::TempDir;
 use std::fmt::Write as _;
 use std::fs;
 
+mod drawn;
 mod hidden;
 mod select;
 mod sizes;
@@ -302,11 +303,18 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
     let mut buckets: [figures::Acc; 4] = Default::default();
     let mut states: [figures::Acc; 2] = Default::default();
     let mut visibility: [figures::Acc; 2] = Default::default();
+    let mut drawn = figures::Acc::default();
+    let mut undated_ms = 0;
     for sample in loaded.iter().flat_map(|r| &r.samples) {
         all.add(sample);
         buckets[bucket_of(sample.ships)].add(sample);
         states[usize::from(sample.working > 0)].add(sample);
         visibility[usize::from(sample.hidden)].add(sample);
+        if !sample.counted {
+            undated_ms += sample.dt_ms;
+        } else if !sample.hidden {
+            drawn.add(sample);
+        }
     }
     Report {
         runs: loaded.len() as u64,
@@ -315,6 +323,8 @@ fn all_runs_at_once(dir: &TempDir) -> Report {
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
         visibility: visibility.map(|a| a.stats()),
+        drawn: drawn.stats(),
+        undated_ms,
         frame_p99_us: loaded.iter().filter_map(|r| r.frame_p99_us).max(),
         sizes: tally.sizes(),
         run_builds,

@@ -58,6 +58,13 @@ pub struct Report {
     /// out of sight and nothing was composed or presented (decision 0099). Hidden time has
     /// CPU and memory but no frames.
     pub visibility: [Stats; 2],
+    /// The drawn time that the drawn-only verdicts are judged on: samples that counted their
+    /// hidden ticks and were mostly drawn. Unlike the drawn row of `visibility`, it leaves out
+    /// samples of runs that never counted hidden ticks, which read as drawn without being known
+    /// to have been.
+    pub drawn: Stats,
+    /// Milliseconds the samples stand for that did not count their hidden ticks (decision 0128).
+    pub undated_ms: u64,
     /// The worst 99th percentile of frame time of any run, in microseconds: the percentiles
     /// of separate runs cannot be merged, but the pooled one cannot be above the highest.
     pub frame_p99_us: Option<u64>,
@@ -122,6 +129,8 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
     let mut buckets: [Acc; 4] = Default::default();
     let mut states: [Acc; 2] = Default::default();
     let mut visibility: [Acc; 2] = Default::default();
+    let mut drawn = Acc::default();
+    let mut undated_ms = 0u64;
     let mut sizes = Tally::default();
     let mut runs = 0u64;
     let mut frame_p99_us = None;
@@ -146,6 +155,11 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
             buckets[bucket_of(sample.ships)].add(sample);
             states[usize::from(sample.working > 0)].add(sample);
             visibility[usize::from(sample.hidden)].add(sample);
+            if !sample.counted {
+                undated_ms = undated_ms.saturating_add(sample.dt_ms);
+            } else if !sample.hidden {
+                drawn.add(sample);
+            }
         }
     }
     Some(Report {
@@ -155,6 +169,8 @@ pub fn build(dir: &Path, select: Select, now_s: u64) -> Option<Report> {
         buckets: buckets.map(|a| a.stats()),
         states: states.map(|a| a.stats()),
         visibility: visibility.map(|a| a.stats()),
+        drawn: drawn.stats(),
+        undated_ms,
         frame_p99_us,
         sizes: sizes.sizes(),
         run_builds,
