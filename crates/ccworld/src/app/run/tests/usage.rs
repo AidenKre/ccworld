@@ -6,6 +6,7 @@ use std::sync::Arc;
 use ccworld_term::Cell;
 
 use super::*;
+use crate::tokens::SmallMap;
 use crate::tokens::ingest::Progress;
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::tokens::{Counts, History, Label, SessionHistory, Tally};
@@ -50,7 +51,7 @@ pub(super) fn history(sessions: &[(&str, &str, u64)]) -> History {
                     keeper: false,
                 },
                 hours: [(HOUR_S - 3600, tally)].into(),
-                days: std::collections::BTreeMap::new(),
+                days: SmallMap::new(),
                 ..SessionHistory::default()
             },
         );

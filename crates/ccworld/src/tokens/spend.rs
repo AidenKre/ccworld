@@ -7,9 +7,9 @@
 //!
 //! Must not know: how transcripts are read, the file format, pixels.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use super::{Counts, History, Reply, SessionHistory, add_counts};
+use super::{Counts, History, Reply, SessionHistory, SmallMap, add_counts};
 use crate::claude::transcript::marks::Starter;
 use crate::claude::transcript::tools::{ToolCall, ToolResult};
 
@@ -94,7 +94,7 @@ impl Use {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Spend {
     /// By helper: the hash of its transcript's name in hex, or [`MORE`].
-    pub helpers: BTreeMap<String, HelperUse>,
+    pub helpers: SmallMap<String, HelperUse>,
     /// Requests by the size of their context (input, cache write and cache read): under
     /// 50,000, from 50,000, from 100,000 and over 150,000.
     pub context: [u64; 4],
@@ -103,7 +103,7 @@ pub struct Spend {
     /// Requests and kinds by what started them, in the order of [`Starter::ALL`].
     pub started_by: [Use; 4],
     /// By tool name, or [`UNKNOWN`].
-    pub tools: BTreeMap<String, ToolUse>,
+    pub tools: SmallMap<String, ToolUse>,
     /// `Read` calls on a file the session had already read.
     pub repeat_reads: u64,
 }
@@ -255,7 +255,7 @@ fn session_key<V>(
     hour: u64,
     key: &str,
     cap: usize,
-    of: impl Fn(&Spend) -> &BTreeMap<String, V>,
+    of: impl Fn(&Spend) -> &SmallMap<String, V>,
 ) -> String {
     let current = held.hour_detail.get(&hour).into_iter();
     let all = current
@@ -270,7 +270,7 @@ fn session_key<V>(
 fn kept_key<'a, V: 'a>(
     key: &str,
     cap: usize,
-    maps: impl Iterator<Item = &'a BTreeMap<String, V>>,
+    maps: impl Iterator<Item = &'a SmallMap<String, V>>,
 ) -> String {
     let mut held = BTreeSet::new();
     for map in maps {

@@ -5,22 +5,22 @@
 //!
 //! Must not know: where the file is, locks, what is counted.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use ccworld_json::Value;
 
 use crate::claude::transcript::marks::is_kept_name;
 use crate::tokens::spend::{HelperUse, MAX_READ_FILES, MORE, Spend, ToolUse, UNKNOWN, Use};
-use crate::tokens::{Counts, Detail};
+use crate::tokens::{Counts, Detail, SmallMap};
 
 /// `{"hours":{"<key>":S},"days":{"<key>":S},"reads":["<hash>"]}` of the spend in `hours` and
 /// `days`, leaving out the buckets that spent nothing, and of the hashes of the files `reads`
 /// holds; `None` when there is nothing, so that a session counted only before the spend was
 /// kept is saved as it was.
 pub(super) fn encode<H: ToString, D: ToString>(
-    hours: &BTreeMap<H, Detail>,
-    days: &BTreeMap<D, Detail>,
+    hours: &SmallMap<H, Detail>,
+    days: &SmallMap<D, Detail>,
     reads: &BTreeSet<u64>,
 ) -> Option<Value> {
     let spent = Spend::default();
@@ -49,8 +49,8 @@ pub(super) fn encode<H: ToString, D: ToString>(
 /// [`MAX_READ_FILES`] are kept. `None` if any part is of the wrong shape.
 pub(super) fn decode<H: FromStr + Ord, D: FromStr + Ord>(
     v: &Value,
-    hours: &mut BTreeMap<H, Detail>,
-    days: &mut BTreeMap<D, Detail>,
+    hours: &mut SmallMap<H, Detail>,
+    days: &mut SmallMap<D, Detail>,
 ) -> Option<BTreeSet<u64>> {
     place(v.get("hours")?, hours)?;
     place(v.get("days")?, days)?;
@@ -68,7 +68,7 @@ pub(super) fn decode<H: FromStr + Ord, D: FromStr + Ord>(
     Some(reads)
 }
 
-fn place<K: FromStr + Ord>(v: &Value, details: &mut BTreeMap<K, Detail>) -> Option<()> {
+fn place<K: FromStr + Ord>(v: &Value, details: &mut SmallMap<K, Detail>) -> Option<()> {
     for (key, s) in v.as_object()? {
         details.entry(key.parse().ok()?).or_default().spend = read_spend(s)?;
     }

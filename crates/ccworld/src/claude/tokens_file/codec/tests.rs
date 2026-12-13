@@ -3,6 +3,7 @@
 
 use crate::claude::tokens_file::{Loaded, Lock, dir, load, lock, save, save_capped};
 use crate::testutil::TempDir;
+use crate::tokens::SmallMap;
 use crate::tokens::{Cursor, Position, SessionHistory, Start, Starter, StreamState, Tally};
 use crate::tokens::{History, Ledger};
 use std::collections::BTreeMap;
@@ -46,7 +47,7 @@ fn two_sessions() -> (History, Ledger) {
     };
     for name in ["a", "b"] {
         let session = SessionHistory {
-            hours: BTreeMap::from([(7200, Tally::default())]),
+            hours: SmallMap::from([(7200, Tally::default())]),
             start: Start::Lost,
             ..SessionHistory::default()
         };
