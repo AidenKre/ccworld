@@ -148,6 +148,20 @@ impl Canvas {
         self.track.as_mut().map(|t| t.take())
     }
 
+    /// Lets `paint` write what it likes on the canvas as a scratch, for a picture that is read
+    /// from it and then written over: the writes are put back by the next [`Canvas::copy_from`]
+    /// of the base the canvas was copied from, but are not changes for a reader, who holds the
+    /// blocks as they are put back. Only for a canvas that is made equal to that base again
+    /// before it is read.
+    pub fn scratch(&mut self, paint: impl FnOnce(&mut Canvas)) {
+        let track = self.track.take();
+        paint(self);
+        self.track = track;
+        if let Some(track) = self.track.as_mut() {
+            track.scratched();
+        }
+    }
+
     /// Notes that the pixels `x0..x1` of row `y`, which are on the canvas, were written.
     fn wrote_span(&mut self, y: i32, x0: i32, x1: i32) {
         if let Some(track) = self.track.as_mut() {

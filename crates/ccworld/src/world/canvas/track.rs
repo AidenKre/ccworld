@@ -71,6 +71,8 @@ pub(super) struct Track {
     taken: u64,
     /// One bit for each block: written since the canvas was last made equal to `matched`.
     touched: Vec<u64>,
+    /// One bit for each block: written as a scratch, to be put back and said to nobody.
+    scratch: Vec<u64>,
     /// One bit for each block: written or put back since the changes were last taken; a
     /// superset of `touched` while the canvas has not been put back since.
     changed: Vec<u64>,
@@ -88,6 +90,7 @@ impl Track {
             matched: 0,
             taken: 0,
             touched: vec![u64::MAX; words],
+            scratch: vec![0; words],
             changed: vec![u64::MAX; words],
         }
     }
@@ -125,8 +128,15 @@ impl Track {
     /// block is changed for a reader.
     pub(super) fn copied(&mut self, base: u64) {
         self.touched.fill(0);
+        self.scratch.fill(0);
         self.changed.fill(u64::MAX);
         self.matched = base;
+    }
+
+    /// Notes that every block was written as a scratch: it is put back with the others, but
+    /// is not changed for a reader, who holds what it is put back to.
+    pub(super) fn scratched(&mut self) {
+        self.scratch.fill(u64::MAX);
     }
 
     /// The blocks written, as the pixel `(x, y)` of the top-left of each, which are then
@@ -135,8 +145,9 @@ impl Track {
     pub(super) fn restore(&mut self, mut put: impl FnMut(i32, i32)) {
         let per_row = self.per_row.max(1);
         let coord = |v: usize| i32::try_from(v).unwrap_or(i32::MAX);
-        for (i, (touched, changed)) in self.touched.iter_mut().zip(&mut self.changed).enumerate() {
-            let mut bits = *touched;
+        let rows = self.touched.iter_mut().zip(&mut self.scratch);
+        for (i, ((touched, scratch), changed)) in rows.zip(&mut self.changed).enumerate() {
+            let mut bits = *touched | *scratch;
             while bits != 0 {
                 let block = i * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
@@ -147,6 +158,7 @@ impl Track {
             }
             *changed |= *touched;
             *touched = 0;
+            *scratch = 0;
         }
     }
 

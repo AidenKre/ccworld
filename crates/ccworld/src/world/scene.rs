@@ -276,11 +276,15 @@ impl Scene {
             return false;
         }
         let at = fx(i32::try_from(second).unwrap_or(0));
-        // Every row down to the last sea row is painted from its first pixel to its last; what
-        // lies below is only ever added to, so it is taken from the last sea.
-        self.sea
-            .unpack_rows_from(&mut self.frame, self.view.bottom.saturating_add(1));
-        paint_sky_and_sea(&mut self.frame, &self.view, at);
+        // On the frame's pixels, which the frame copies from the base again at once: a scratch,
+        // so that the encoder is not told that the whole frame changed.
+        let (sea, view) = (&self.sea, &self.view);
+        self.frame.scratch(|frame| {
+            // Every row down to the last sea row is painted from its first pixel to its last;
+            // what lies below is only ever added to, so it is taken from the last sea.
+            sea.unpack_rows_from(frame, view.bottom.saturating_add(1));
+            paint_sky_and_sea(frame, view, at);
+        });
         self.sea.pack(&self.frame);
         self.sea_second = Some(second);
         true
