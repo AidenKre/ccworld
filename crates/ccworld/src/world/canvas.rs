@@ -8,11 +8,13 @@
 
 #[cfg(test)]
 mod cell_tests;
+mod packed;
 mod png;
 #[cfg(test)]
 mod tests;
 mod under;
 
+pub use packed::Packed;
 pub use under::{CellPixels, Over, Under};
 
 use ccworld_term::Rgb;
