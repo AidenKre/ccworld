@@ -49,6 +49,9 @@ pub struct Sample {
     /// frames were drawn. A run written before the profiler counted hidden ticks has none, so
     /// every sample of it reads as drawn.
     pub hidden: bool,
+    /// Whether the line says how many ticks drew nothing, even if the answer is none. A line
+    /// without the member is read as drawn but cannot be known to have been.
+    pub counted: bool,
     /// Bytes sent to the terminal.
     pub bytes: u64,
     /// Mean frame time in microseconds.
@@ -134,6 +137,7 @@ fn sample(line: &Value, interval_ms: u64, prev: &mut Before) -> Sample {
         footprint_call_us,
         frames: n("frames"),
         hidden: n("hidden_ticks") > n("frames"),
+        counted: num(line, "hidden_ticks").is_some(),
         bytes: n("bytes"),
         frame_mean_us: n("frame_mean_us"),
         phase_mean_us: MEAN.map(n),

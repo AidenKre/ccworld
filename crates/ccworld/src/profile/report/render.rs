@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use super::super::line::quote;
 use super::figures::Stats;
-use super::rows::{Row, Unit, rows};
+use super::rows::{DrawnRow, Row, Unit, drawn_rows, rows};
 use super::sizes::Sizes;
 use super::{BUCKETS, Report, STATES, VISIBILITY};
 
@@ -19,6 +19,9 @@ time, at least the CPU it used, and its memory is its own estimate of its buffer
 const FOOTPRINT_NOTE: &str = "Footprint is as measured, the profiler included. Where it takes the \
 footprint program, it is read every 11 samples, the calls' own wall time is the row above, and \
 that program's CPU is in no CPU figure (decision 0117).";
+
+/// The longest line the notes of the drawn verdicts have.
+const WIDTH: usize = 80;
 
 /// A figure of `unit` for a person.
 fn show(unit: Unit, value: Option<u64>) -> String {
@@ -97,6 +100,75 @@ fn groups(title: &str, names: &[&str], stats: &[Stats]) -> String {
         "\n{title} (CPU and RSS without the profiler)\n{}",
         table(&cells)
     )
+}
+
+/// What is said under the drawn verdicts, whatever they are.
+const DRAWN_NOTE: &str = "Each figure is judged against the same budget over the time the \
+picture was drawn only. The report has no minimum of drawn time for a verdict, since it has no \
+rule for a run too short to judge: any drawn time is judged, and no drawn time gives '-'. Frame \
+time is only made while drawn, so its p99 is the one above.";
+
+/// `text` broken at spaces into lines of at most `width` characters; a longer word has a line
+/// to itself.
+fn wrap(text: &str, width: usize) -> String {
+    let mut out = String::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            out.push_str(&line);
+            out.push('\n');
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    out.push_str(&line);
+    out.push('\n');
+    out
+}
+
+/// The verdicts for the drawn time alone, in a table of their own so that the table above stays
+/// as wide as it was, with the notes that say what they leave out.
+fn drawn_verdicts(report: &Report) -> String {
+    let mut cells = vec![
+        ["figure", "drawn", "budget", "verdict"]
+            .map(String::from)
+            .to_vec(),
+    ];
+    for DrawnRow { row, verdict } in drawn_rows(report).iter().filter(|d| d.row.budget.is_some()) {
+        cells.push(vec![
+            row.name.to_string(),
+            show(row.unit, row.without.or(row.measured)),
+            row.budget.map_or("-".to_string(), |b| {
+                let sign = if b.at_limit { "<=" } else { "<" };
+                format!("{sign} {}", show(row.unit, Some(b.limit)))
+            }),
+            verdict.word().to_string(),
+        ]);
+    }
+    let mut out = format!(
+        "\nVerdict for the drawn time alone ({} of {})\n{}\n{}",
+        duration(report.drawn.time_ms),
+        duration(report.all.time_ms),
+        table(&cells),
+        wrap(DRAWN_NOTE, WIDTH),
+    );
+    if report.undated_ms > 0 {
+        let left_out = format!(
+            "{} of the time covered is from runs that did not count hidden ticks (decision \
+0128). It is left out here, and with no other drawn time a verdict is unknown, not met.",
+            duration(report.undated_ms),
+        );
+        out.push_str(&wrap(&left_out, WIDTH));
+    } else if report.drawn.time_ms == 0 {
+        out.push_str(&wrap(
+            "The picture was never drawn in the time covered.",
+            WIDTH,
+        ));
+    }
+    out
 }
 
 /// The line saying how long the picture was hidden, and when any of it was, the drawn and
@@ -221,6 +293,7 @@ pub fn text(report: &Report) -> String {
         ]);
     }
     out.push_str(&table(&cells));
+    out.push_str(&drawn_verdicts(report));
     write!(out, "\n{ESTIMATE_NOTE}\n{FOOTPRINT_NOTE}\n").ok();
     out.push_str(&visibility(report));
     out.push_str(&groups("By ships on the map", &BUCKETS, &report.buckets));
@@ -269,7 +342,7 @@ fn array(items: impl IntoIterator<Item = String>) -> String {
 }
 
 /// One figure as an object.
-fn row_json(row: &Row) -> String {
+fn row_json(row: &Row, drawn: &DrawnRow) -> String {
     object(&[
         ("name", string(row.key)),
         ("unit", string(row.unit.word())),
@@ -277,6 +350,9 @@ fn row_json(row: &Row) -> String {
         ("without_profiler", number(row.without)),
         ("budget", number(row.budget.map(|b| b.limit))),
         ("verdict", string(row.verdict().word())),
+        ("drawn_measured", number(drawn.row.measured)),
+        ("drawn_without_profiler", number(drawn.row.without)),
+        ("drawn_verdict", string(drawn.verdict.word())),
     ])
 }
 
@@ -338,7 +414,17 @@ pub fn json(report: &Report) -> String {
         ("skipped", number(Some(report.skipped))),
         ("time_ms", number(Some(report.all.time_ms))),
         ("estimate_note", string(ESTIMATE_NOTE)),
-        ("figures", array(rows(report).iter().map(row_json))),
+        (
+            "figures",
+            array(
+                rows(report)
+                    .iter()
+                    .zip(drawn_rows(report))
+                    .map(|(row, drawn)| row_json(row, &drawn)),
+            ),
+        ),
+        ("drawn_verdict_ms", number(Some(report.drawn.time_ms))),
+        ("undated_ms", number(Some(report.undated_ms))),
         ("by_ships", list(&BUCKETS, &report.buckets)),
         ("by_activity", list(&STATES, &report.states)),
         ("hidden_ms", number(Some(report.visibility[1].time_ms))),

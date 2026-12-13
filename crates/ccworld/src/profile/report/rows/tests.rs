@@ -41,6 +41,7 @@ fn verdicts_and_units_have_their_words() {
     assert_eq!(Verdict::Met.word(), "met");
     assert_eq!(Verdict::Over.word(), "over");
     assert_eq!(Verdict::None.word(), "-");
+    assert_eq!(Verdict::Unknown.word(), "unknown");
     let words = [
         Unit::PctX100,
         Unit::Bytes,
@@ -78,6 +79,8 @@ fn report() -> Report {
         buckets: Default::default(),
         states: Default::default(),
         visibility: Default::default(),
+        drawn: Stats::default(),
+        undated_ms: 0,
         frame_p99_us: Some(10_001),
         sizes: crate::profile::report::sizes::Sizes::default(),
         run_builds: Vec::new(),
@@ -177,4 +180,39 @@ fn the_footprint_rows_are_judged_as_measured_against_the_memory_budgets() {
     );
     assert_eq!(of("footprint_p99"), (Some(19_999_999), None, Verdict::Met));
     assert_eq!(of("footprint_calls"), (Some(8), None, Verdict::None));
+}
+
+#[test]
+fn the_drawn_rows_are_judged_on_the_drawn_figures_and_only_where_there_is_drawn_time() {
+    let mut r = report();
+    r.drawn = Stats {
+        time_ms: 1000,
+        cpu_mean_wo: Some(199),
+        frame_mean_us: Some(3000),
+        ..Stats::default()
+    };
+    let got: Vec<_> = drawn_rows(&r)
+        .iter()
+        .map(|d| (d.row.key, d.row.without.or(d.row.measured), d.verdict))
+        .filter(|(k, ..)| ["cpu_mean", "frame_mean", "frame_p99", "cpu_p95"].contains(k))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("cpu_mean", Some(199), Verdict::Met),
+            ("cpu_p95", None, Verdict::None),
+            ("frame_mean", Some(3000), Verdict::Over),
+            ("frame_p99", Some(10_001), Verdict::Over),
+        ]
+    );
+    r.drawn = Stats::default();
+    let none: Vec<_> = drawn_rows(&r).iter().map(|d| d.verdict).collect();
+    assert!(none.iter().all(|v| *v == Verdict::None), "{none:?}");
+    assert!(drawn_rows(&r).iter().all(|d| d.row.measured.is_none()));
+    r.undated_ms = 1;
+    let unknown = drawn_rows(&r)
+        .iter()
+        .filter(|d| d.verdict == Verdict::Unknown)
+        .count();
+    assert_eq!(unknown, 7);
 }
