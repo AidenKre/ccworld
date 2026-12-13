@@ -16,6 +16,16 @@ const LONGEST: usize = u8::MAX as usize;
 /// The pixels whose ends are found at once.
 const BLOCK: usize = 64;
 
+/// Tells `canvas` that every pixel of the rows from `row` down was written, as its own
+/// writers do: a canvas that tracks puts those blocks back and shows them to its readers, and
+/// one that does not renews the name of its state.
+fn wrote_rows(canvas: &mut Canvas, row: i32) {
+    for y in row.max(0)..canvas.h {
+        canvas.wrote_span(y, 0, canvas.w);
+    }
+    canvas.named();
+}
+
 /// A stretch of one colour, going on from the one before it, across the end of a row if need
 /// be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +113,7 @@ impl Packed {
             }
             rest = rest.split_at_mut(len).1;
         }
+        wrote_rows(canvas, 0);
         true
     }
 
@@ -124,6 +135,7 @@ impl Packed {
             }
             end = start;
         }
+        wrote_rows(canvas, row);
         true
     }
 

@@ -153,3 +153,64 @@ fn canvases_of_every_small_size_come_back_whole_whatever_their_runs() {
         }
     }
 }
+
+/// `canvas` with its state named, as a whole copy leaves it: a write of single pixels names
+/// nothing, and then no copy of it takes a part back.
+fn named(mut canvas: Canvas) -> Canvas {
+    let copy = canvas.clone();
+    canvas.copy_from(&copy);
+    canvas
+}
+
+/// A tracked canvas of the size of `base`, last copied from it.
+fn matched_to(base: &Canvas) -> Canvas {
+    let mut c = Canvas::new(base.width(), base.height());
+    c.track();
+    assert!(c.copy_from(base));
+    c
+}
+
+#[test]
+fn rows_unpacked_into_a_tracked_canvas_are_put_back_by_the_next_copy_from_its_base() {
+    let sea = Canvas::new(16, 8);
+    let mut base = Canvas::new(16, 8);
+    base.set(3, 6, grey(9));
+    base.set(12, 7, grey(5));
+    let base = named(base);
+    let mut c = matched_to(&base);
+    let seen = c.take_changes();
+    packed(&sea).unpack_rows_from(&mut c, 5);
+    assert_ne!(c, base, "the rows were written");
+    // The blocks of the rows written are changed for an encoder, and the rows above are not.
+    let changes = c.changes(seen).expect("the canvas tracks");
+    assert!(changes.block(1, 0) && changes.block(1, 1));
+    assert!(!changes.block(0, 0) && !changes.block(0, 1));
+    assert!(c.copy_from(&base));
+    assert_eq!(c, base);
+}
+
+#[test]
+fn a_tracked_canvas_unpacked_whole_is_put_back_whole() {
+    let sea = Canvas::new(16, 8);
+    let mut base = Canvas::new(16, 8);
+    base.set(0, 0, grey(9));
+    base.set(15, 7, grey(5));
+    let base = named(base);
+    let mut c = matched_to(&base);
+    packed(&sea).unpack_into(&mut c);
+    assert!(c.copy_from(&base));
+    assert_eq!(c, base);
+}
+
+#[test]
+fn a_base_unpacked_over_is_not_taken_for_the_state_a_copy_of_it_was_made_in() {
+    let mut base = Canvas::new(16, 8);
+    base.set(3, 3, grey(9));
+    let mut base = named(base);
+    let mut c = matched_to(&base);
+    let mut other = Canvas::new(16, 8);
+    other.set(8, 1, grey(4));
+    packed(&other).unpack_into(&mut base);
+    assert!(c.copy_from(&base));
+    assert_eq!(c, other);
+}
