@@ -146,7 +146,9 @@ impl Terminal for NullTerminal {
         if self.first_ms.is_none() {
             self.first_ms = Some(u64::try_from(self.born.elapsed().as_millis()).unwrap_or(0));
         }
-        self.prev = Some(frame.clone());
+        // Into the grid already held, as the terminal does: a new one for each frame is churn.
+        let held = self.prev.get_or_insert_with(|| frame.clone());
+        held.clone_from(frame);
         Ok(())
     }
 

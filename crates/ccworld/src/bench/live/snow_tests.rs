@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::testutil::TempDir;
+use ccworld_term::{Frame, Rgb, Style};
 
 /// Where the made-up clock starts, in milliseconds.
 const START_MS: u64 = 1_700_000_000_000;
@@ -81,4 +82,31 @@ fn slow_ticks_in_a_live_second_drop_every_snow_frame_and_no_tick_frame() {
     for snow in ["off", "light", "normal", "heavy", "extra"] {
         assert_eq!(frames_with_snow(snow, |_| 150), 5, "{snow}");
     }
+}
+
+#[test]
+fn null_terminal_diffs_each_frame_against_the_one_before_it() {
+    let glyph = |ch| {
+        let style = Style {
+            fg: Rgb::new(9, 9, 9),
+            bg: Rgb::new(0, 0, 0),
+            bold: false,
+        };
+        Frame::new(6, 3, ccworld_term::Cell::Glyph { ch, style })
+    };
+    let (a, b) = (glyph('a'), glyph('b'));
+    let caps = Caps { text_scale: true };
+    let (mut ab, mut ba, mut bb) = (Vec::new(), Vec::new(), Vec::new());
+    diff(Some(&a), &b, caps, &mut ab);
+    diff(Some(&b), &a, caps, &mut ba);
+    diff(Some(&b), &b, caps, &mut bb);
+    let mut t = NullTerminal::new(6, 3);
+    for shown in [&a, &b, &b, &a] {
+        t.present(shown).unwrap();
+    }
+    assert_eq!(
+        &t.per_frame[1..],
+        [ab.len(), bb.len(), ba.len()].map(|n| n as u64)
+    );
+    assert_ne!(ab.len(), bb.len());
 }
