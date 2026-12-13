@@ -32,6 +32,8 @@ use crate::tty::{find_program, run_with_deadline};
 #[cfg(test)]
 mod hidden_tests;
 #[cfg(test)]
+mod stop_tests;
+#[cfg(test)]
 mod system_tests;
 #[cfg(test)]
 mod tests;
@@ -97,6 +99,9 @@ pub struct Worker {
     requests: Sender<Request>,
     /// Answers a switch itself when the thread is gone.
     reply: Sender<Incoming>,
+    /// True once the thread has emptied its queue for the last time; `switch` sends only
+    /// while it is false, holding the lock.
+    ended: Arc<Mutex<bool>>,
     /// `None` while switching works, else why not.
     status: Arc<Mutex<Option<String>>>,
     /// Set while a focus check is queued or running.
@@ -114,33 +119,46 @@ impl Worker {
         let asking_hidden = Arc::new(AtomicBool::new(false));
         let (requests, rx) = mpsc::channel();
         let reply = parts.reply.clone();
+        let ended = Arc::new(Mutex::new(false));
         let state = State {
             parts,
+            ended: Arc::clone(&ended),
+            in_hand: None,
             status: Arc::clone(&status),
             in_flight: Arc::clone(&in_flight),
             asking_hidden: Arc::clone(&asking_hidden),
             envs: HashMap::new(),
             backoff: BACKOFF_START,
             quiet_until: None,
+            requests: rx,
         };
         let started = thread::Builder::new()
             .name("ccworld-remote".to_string())
-            .spawn(move || state.run(&rx));
+            .spawn(move || state.run());
         if started.is_err() {
             set(&status, Some(STOPPED.to_string()));
         }
         Worker {
             requests,
             reply,
+            ended,
             status,
             in_flight,
             asking_hidden,
         }
     }
 
-    /// Queues a switch to the window of `pid`; exactly one `Input::Switched` for it follows.
+    /// Queues a switch to the window of `pid`; exactly one `Input::Switched` for it follows,
+    /// `STOPPED` if the thread ends before it gets to the switch.
     pub fn switch(&self, pid: u32) {
-        if self.requests.send(Request::Switch(pid)).is_err() {
+        // Sent under the lock the thread's end takes before it empties the queue, so a
+        // switch is either queued while the thread still means to look at the queue, or
+        // refused here.
+        let queued = {
+            let ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
+            !*ended && self.requests.send(Request::Switch(pid)).is_ok()
+        };
+        if !queued {
             let result = Err(STOPPED.to_string());
             self.reply
                 .send(Incoming::Reply(Input::Switched { pid, result }))
@@ -195,6 +213,10 @@ fn left(end: Option<Instant>) -> Duration {
 struct State {
     /// What it was started with.
     parts: WorkerParts,
+    /// Shared with `Worker::switch`.
+    ended: Arc<Mutex<bool>>,
+    /// The switch being made, which a panic would otherwise leave unanswered.
+    in_hand: Option<u32>,
     /// Shared with `Worker::status`.
     status: Arc<Mutex<Option<String>>>,
     /// Shared with `Worker::ask_focused`.
@@ -208,25 +230,42 @@ struct State {
     backoff: Duration,
     /// Focus checks are answered empty without a call until then.
     quiet_until: Option<Instant>,
+    /// The queue, last so that it is dropped after `parts`: until then a switch can still be
+    /// sent into it, which is what `ended` guards against.
+    requests: Receiver<Request>,
 }
 
 impl Drop for State {
     fn drop(&mut self) {
         // Also reached when the thread panics: the app then sees the remote as off rather
-        // than waiting for an answer that never comes.
+        // than waiting for an answer that never comes. The lock is held through the
+        // emptying, so a switch sent before it is answered here and one after it by
+        // `Worker::switch`.
+        let mut ended = self.ended.lock().unwrap_or_else(PoisonError::into_inner);
+        *ended = true;
+        let queued = self.requests.try_iter().filter_map(|r| match r {
+            Request::Switch(pid) => Some(pid),
+            _ => None,
+        });
+        for pid in self.in_hand.take().into_iter().chain(queued) {
+            let result = Err(STOPPED.to_string());
+            let input = Input::Switched { pid, result };
+            self.parts.reply.send(Incoming::Reply(input)).ok();
+        }
         self.in_flight.store(false, Ordering::SeqCst);
         set(&self.status, Some(STOPPED.to_string()));
     }
 }
 
 impl State {
-    fn run(mut self, requests: &Receiver<Request>) {
-        for request in requests {
+    fn run(mut self) {
+        while let Ok(request) = self.requests.recv() {
             let input = match request {
-                Request::Switch(pid) => Input::Switched {
-                    pid,
-                    result: self.switch(pid),
-                },
+                Request::Switch(pid) => {
+                    self.in_hand = Some(pid);
+                    let result = self.switch(pid);
+                    Input::Switched { pid, result }
+                }
                 Request::Focused(pids) => {
                     let pids = self.focused(&pids);
                     // Cleared before the answer goes, so the next ask is never dropped.
@@ -243,6 +282,7 @@ impl State {
             let own = |e: &KittyEnv| instance_socket(e, &p.tmpdir, p.own_uid).is_some();
             let routed = self.envs.values().any(|(_, e)| own(e));
             set(&self.status, p.remote.clone().err().filter(|_| !routed));
+            self.in_hand = None;
             if self.parts.reply.send(Incoming::Reply(input)).is_err() {
                 return;
             }
