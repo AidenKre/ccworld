@@ -3,7 +3,7 @@
 use ccworld_term::Rgb;
 
 use super::{Scene, SceneInput};
-use crate::world::canvas::Canvas;
+use crate::world::canvas::{Canvas, Under};
 use crate::world::geo::View;
 use crate::world::mark::Marks;
 use crate::world::snowfall::{Snow, Snowfall};
@@ -170,4 +170,48 @@ fn a_scene_that_has_not_painted_whole_or_does_not_drift_paints_nothing_again() {
     assert!(!scene.drift_onto(&mut canvas, 2_300, &mut log, &mut |_, _| said += 1));
     assert_eq!((said, log.len()), (0, 0));
     assert_eq!(canvas, Canvas::new(view().w, view().h));
+}
+
+#[test]
+fn drifting_the_frame_with_cells_kept_gives_the_copy_outside_them_and_the_kept_pixels_in_them() {
+    let (mut copy, mut kept_scene) = (under(Snow::Normal), under(Snow::Normal));
+    painted(&mut copy, 2_000);
+    painted(&mut kept_scene, 2_000);
+    let mut whole = copy.frame_mut().clone();
+    let (across, down) = (usize::try_from(whole.width() / 2).unwrap(), 12);
+    let mut under = Under::default();
+    under.begin(across, down);
+    for (cols, rows) in [(3..60, 1..3), (20..40, 4..9)] {
+        for row in rows {
+            for col in cols.clone() {
+                under.keep(kept_scene.frame(), col, row);
+            }
+        }
+    }
+    under.seal();
+    for (from, to) in [((6, 4), (119, 11)), ((40, 16), (79, 35))] {
+        kept_scene
+            .frame_mut()
+            .rect(from, to, Rgb::new(255, 0, 0), 200);
+    }
+    let (mut a, mut b) = (copy.flake_log().to_vec(), kept_scene.flake_log().to_vec());
+    let (mut said_a, mut said_b) = (Vec::new(), Vec::new());
+    assert!(copy.drift_onto(&mut whole, 2_300, &mut a, &mut |x, y| said_a.push((x, y))));
+    assert!(kept_scene.drift_frame(&mut under, 2_300, &mut b, &mut |x, y| said_b.push((x, y))));
+    assert_eq!((said_a, a), (said_b, b));
+    let mut kept = 0;
+    for row in 0..down {
+        for col in 0..across {
+            let mut cell = Canvas::new(whole.width(), whole.height());
+            let drifted = under.restore(&mut cell, col, row);
+            let mut want = Canvas::new(whole.width(), whole.height());
+            want.copy_cell(&whole, col, row);
+            if !drifted {
+                cell.copy_cell(kept_scene.frame(), col, row);
+            }
+            kept += usize::from(drifted);
+            assert!(cell == want, "cell {col},{row}, kept {drifted}");
+        }
+    }
+    assert_eq!(kept, 57 * 2 + 20 * 5);
 }

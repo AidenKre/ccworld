@@ -236,6 +236,8 @@ pub struct Snowfall {
     w: i64,
     /// Rows the flakes fall through, below the top ones.
     rows: i64,
+    /// Picture width and height in pixels.
+    size: (i32, i32),
     /// The flakes, far ones first, so that nearer ones are painted over them.
     flakes: Vec<Flake>,
     /// The eddies.
@@ -268,6 +270,7 @@ impl Snowfall {
         Snowfall {
             w,
             rows,
+            size: (view.w, view.h),
             flakes,
             wind: Wind::new(w, rows),
             known: false,

@@ -355,7 +355,7 @@ impl Composer {
             (snow_ms, size),
         );
         let canvas = scene.frame_mut();
-        let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing.ops));
+        let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing));
         let pulse = ring_age(self.pressed_ms, input.t_ms);
         if let Some(age) = pulse {
             paint_pulse(canvas, &pic, lamp, age);
