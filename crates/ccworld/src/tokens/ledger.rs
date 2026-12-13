@@ -5,7 +5,9 @@
 //! Must not know: how transcripts are read or saved.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::ids::Union;
@@ -126,13 +128,19 @@ impl Ledger {
         self.note(file, id_hash(key), false)
     }
 
-    /// Drops the cursor, and so the ids, of every file not in `present`; whether any went.
-    /// `present` must list every transcript that exists: a file left out of a failed or
-    /// partial scan loses its ids, and its replies are counted again when it is next read.
+    /// [`Ledger::forget_missing_where`] for a set of paths held.
+    #[cfg(test)]
     pub fn forget_missing(&mut self, present: &BTreeSet<PathBuf>) -> bool {
+        self.forget_missing_where(|file| present.contains(file))
+    }
+
+    /// Drops the cursor, and so the ids, of every file `present` refuses; whether any went.
+    /// `present` must be true of every transcript that exists: a file left out of a failed or
+    /// partial scan loses its ids, and its replies are counted again when it is next read.
+    pub fn forget_missing_where(&mut self, present: impl Fn(&Path) -> bool) -> bool {
         let before = self.live.len();
-        self.live.retain(|file, _| present.contains(file));
-        let gone = self.settled.retain(|file| present.contains(file));
+        self.live.retain(|file, _| present(file));
+        let gone = self.settled.retain(&present);
         if gone || self.live.len() != before {
             // Built again rather than counted down: files go rarely, and a filter cannot
             // give an id back.
