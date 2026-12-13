@@ -9,21 +9,22 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, DirEntry, Metadata};
+use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use super::spend::Helper;
 use super::{History, Labels, Ledger, Position};
-use crate::claude::transcript::all_agent_files;
 use crate::claude::transcript::usage::ReplyReader;
 use crate::jsonl::{MAX_LINE, Tail};
 
 mod lines;
+mod lister;
 mod notes;
 mod pass;
+use lister::Lister;
+pub use lister::scan;
 use pass::Disk;
 pub use pass::{Pass, Settings};
 
@@ -142,6 +143,11 @@ pub struct Collector {
     /// Whether to look for repositories at all. Off for a caller with little time: the look
     /// walks parent directories, which can stall on a dead network mount.
     find_repos: bool,
+    /// The transcripts as the last pass listed them; `None` before the first.
+    lister: Option<Lister>,
+    /// The last cycle read every file it was given to its end, so that a pass may look at
+    /// the files that can have changed and no others.
+    settled: bool,
 }
 
 impl Collector {
@@ -156,6 +162,8 @@ impl Collector {
             wanted: Labels::new(),
             looked_in: BTreeMap::new(),
             find_repos: true,
+            lister: None,
+            settled: false,
         }
     }
 
@@ -186,6 +194,8 @@ impl Collector {
         self.history = history;
         self.ledger = ledger;
         self.live.clear();
+        // The new ledger may not hold the files as they are now.
+        self.settled = false;
     }
 
     /// Reads what is new in `files` within `budget`, oldest files first, then, when every
@@ -201,6 +211,21 @@ impl Collector {
         now_ms: u64,
         clock: &dyn Fn() -> u64,
     ) -> Cycle {
+        self.cycle_of(files, files.len(), true, budget, now_ms, clock)
+    }
+
+    /// [`Collector::cycle`] over `files`, of `found` transcripts in all; the ones not listed
+    /// are as they were when last read. The files that are gone are looked for only if
+    /// `prune`.
+    fn cycle_of(
+        &mut self,
+        files: &[FileMeta],
+        found: usize,
+        prune: bool,
+        budget: &Budget,
+        now_ms: u64,
+        clock: &dyn Fn() -> u64,
+    ) -> Cycle {
         let mut todo: Vec<&FileMeta> = files.iter().filter(|f| !self.current(f)).collect();
         // A fork or a resumed session starts as a copy of its original's replies, and a reply
         // is credited to the first file read that holds it. Live reading credits the original,
@@ -209,7 +234,7 @@ impl Collector {
         todo.sort_by(|a, b| {
             (a.born_ms, a.mtime_ms, &a.path).cmp(&(b.born_ms, b.mtime_ms, &b.path))
         });
-        let mut done = files.len() - todo.len();
+        let mut done = found.saturating_sub(todo.len());
         let mut cycle = Cycle {
             progress: Progress::NoData,
             totals_changed: false,
@@ -240,13 +265,14 @@ impl Collector {
         if cycle.reach == Reach::Whole {
             // Not while there is more to read: the next pass would copy the ids again.
             self.ledger.rest();
-            if self.forget_missing(files) {
+            if prune && self.forget_missing(files) {
                 (cycle.dirty, cycle.reach) = (true, Reach::Pruned);
             }
         }
         self.live
             .retain(|_, live| now_ms.saturating_sub(live.written_ms) < KEEP_MS);
-        cycle.progress = self.progress(files.len(), done);
+        self.settled = cycle.reach != Reach::Partial;
+        cycle.progress = self.progress(found, done);
         self.last = Some(cycle.progress);
         if cycle.progress == Progress::Ready && !self.history.backfill_done {
             self.history.backfill_done = true;
@@ -399,93 +425,6 @@ impl Collector {
             finished,
         }
     }
-}
-
-/// Lists every transcript under `projects`: `<project>/<session>.jsonl` and the agent files
-/// below `<project>/<session>/subagents`, found from the folders so that a subagent's file
-/// whose session file is gone is still read. A folder that cannot be read lists nothing.
-pub fn scan(projects: &Path) -> Vec<FileMeta> {
-    let mut out = Vec::new();
-    let Ok(projects) = fs::read_dir(projects) else {
-        return out;
-    };
-    for project in projects.flatten() {
-        let Ok(entries) = fs::read_dir(project.path()) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_file() {
-                out.extend(main_file(&entry));
-            } else if kind.is_dir() {
-                out.extend(agent_files(&entry.path()));
-            }
-        }
-    }
-    out
-}
-
-/// The file at `entry` if it is a session's own transcript.
-fn main_file(entry: &DirEntry) -> Option<FileMeta> {
-    let path = entry.path();
-    if path.extension()? != "jsonl" {
-        return None;
-    }
-    let session = path.file_stem()?.to_str()?.to_owned();
-    let meta = entry.metadata().ok()?;
-    Some(FileMeta {
-        path,
-        session,
-        subagent: false,
-        len: meta.len(),
-        mtime_ms: mtime_ms(&meta)?,
-        born_ms: born_ms(&meta)?,
-    })
-}
-
-/// The agent files of the session whose folder is `folder`.
-fn agent_files(folder: &Path) -> Vec<FileMeta> {
-    let Some(session) = folder.file_name().and_then(|n| n.to_str()) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    all_agent_files(&folder.join("subagents"), &mut found);
-    found
-        .into_iter()
-        .map(|(path, mtime_ms, len)| {
-            let born_ms = fs::metadata(&path)
-                .ok()
-                .and_then(|m| born_ms(&m))
-                .unwrap_or(mtime_ms);
-            FileMeta {
-                path,
-                session: session.to_owned(),
-                subagent: true,
-                len,
-                mtime_ms,
-                born_ms,
-            }
-        })
-        .collect()
-}
-
-/// When `meta`'s file was created, in milliseconds since the epoch, or its modification time
-/// where the file system does not keep one.
-fn born_ms(meta: &Metadata) -> Option<u64> {
-    let born = meta
-        .created()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .and_then(|d| u64::try_from(d.as_millis()).ok());
-    born.or_else(|| mtime_ms(meta))
-}
-
-/// The modification time of `meta`, in milliseconds since the epoch.
-fn mtime_ms(meta: &Metadata) -> Option<u64> {
-    let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    u64::try_from(since.as_millis()).ok()
 }
 
 #[cfg(test)]

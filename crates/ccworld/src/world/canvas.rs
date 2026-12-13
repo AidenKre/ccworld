@@ -11,6 +11,15 @@ mod cell_tests;
 mod png;
 #[cfg(test)]
 mod tests;
+mod track;
+#[cfg(test)]
+mod track_tests;
+
+pub use track::{BLOCK_CELLS, Changes, Seen};
+use track::{BLOCK_SIZE, Track, fresh};
+mod under;
+
+pub use under::{CellPixels, Over, Under};
 
 use ccworld_term::Rgb;
 
@@ -41,8 +50,32 @@ pub fn shade(c: Rgb, f: Fx) -> Rgb {
     Rgb::new(ch(c.r), ch(c.g), ch(c.b))
 }
 
+/// A picture whose pixels can be read and drawn on.
+pub trait Surface {
+    /// The pixel at `(x, y)`, `None` outside.
+    fn get(&self, x: i32, y: i32) -> Option<Rgb>;
+    /// Replaces the pixel at `(x, y)`; outside is ignored.
+    fn set(&mut self, x: i32, y: i32, c: Rgb);
+    /// Mixes `c` into the pixel at `(x, y)` by `a`.
+    fn blend(&mut self, x: i32, y: i32, c: Rgb, a: Alpha);
+}
+
+impl Surface for Canvas {
+    fn get(&self, x: i32, y: i32) -> Option<Rgb> {
+        Canvas::get(self, x, y)
+    }
+
+    fn set(&mut self, x: i32, y: i32, c: Rgb) {
+        Canvas::set(self, x, y, c);
+    }
+
+    fn blend(&mut self, x: i32, y: i32, c: Rgb, a: Alpha) {
+        Canvas::blend(self, x, y, c, a);
+    }
+}
+
 /// A grid of opaque pixels, black at first.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Canvas {
     /// Width in pixels.
     w: i32,
@@ -50,7 +83,34 @@ pub struct Canvas {
     h: i32,
     /// Row-major pixels, `w * h` of them.
     px: Vec<Rgb>,
+    /// Names the state of the pixels after the last whole copy or run of writes, so that a
+    /// canvas copied from this one can tell whether it holds this state; 0 after a write of
+    /// a single pixel, which names nothing.
+    stamp: u64,
+    /// The blocks written, for a canvas that is [`Canvas::track`]ed.
+    track: Option<Box<Track>>,
 }
+
+impl Clone for Canvas {
+    /// A copy of the pixels, which does not track what is written to it.
+    fn clone(&self) -> Canvas {
+        Canvas {
+            w: self.w,
+            h: self.h,
+            px: self.px.clone(),
+            stamp: self.state_name(),
+            track: None,
+        }
+    }
+}
+
+impl PartialEq for Canvas {
+    fn eq(&self, other: &Canvas) -> bool {
+        (self.w, self.h, &self.px) == (other.w, other.h, &other.px)
+    }
+}
+
+impl Eq for Canvas {}
 
 impl Canvas {
     /// A black canvas; a negative size counts as 0.
@@ -61,7 +121,50 @@ impl Canvas {
             w,
             h,
             px: vec![Rgb::default(); n],
+            stamp: 0,
+            track: None,
         }
+    }
+
+    /// Starts to note which blocks of 4 x 1 cells are written, so that [`Canvas::copy_from`]
+    /// a canvas it was last copied from again puts back only those, and so that a reader can
+    /// ask for [`Canvas::changes`]. Every block counts as changed until the first copy.
+    pub fn track(&mut self) {
+        self.track = Some(Box::new(Track::new(self.w, self.h)));
+    }
+
+    /// The blocks that may differ from the canvas as the reader, which was told `seen` when it
+    /// last took the changes, holds it; `None` when it holds nothing of this canvas, or the
+    /// canvas does not [`Canvas::track`].
+    pub fn changes(&self, seen: Option<Seen>) -> Option<Changes<'_>> {
+        self.track.as_ref()?.changes(seen)
+    }
+
+    /// Counts the changes as taken by one reader, who is to pass what this returns to the
+    /// next [`Canvas::changes`]; `None` when the canvas does not track.
+    pub fn take_changes(&mut self) -> Option<Seen> {
+        self.track.as_mut().map(|t| t.take())
+    }
+
+    /// Notes that the pixels `x0..x1` of row `y`, which are on the canvas, were written.
+    fn wrote_span(&mut self, y: i32, x0: i32, x1: i32) {
+        if let Some(track) = self.track.as_mut() {
+            track.touch_span(y, x0, x1);
+        }
+    }
+
+    /// Names the state after a run of writes that [`Canvas::wrote_span`] noted, when nobody
+    /// tracks the writes.
+    fn named(&mut self) {
+        if self.track.is_none() {
+            self.stamp = fresh();
+        }
+    }
+
+    /// The name of the state of the pixels for a canvas that copies from this one: 0, which
+    /// names nothing, when this canvas tracks, since its writes do not renew `stamp`.
+    fn state_name(&self) -> u64 {
+        if self.track.is_some() { 0 } else { self.stamp }
     }
 
     /// Width in pixels.
@@ -85,6 +188,10 @@ impl Canvas {
     /// The pixel at `(x, y)` for writing, `None` outside the canvas.
     fn at(&mut self, x: i32, y: i32) -> Option<&mut Rgb> {
         let i = self.index(x, y)?;
+        match self.track.as_mut() {
+            Some(track) => track.touch(x, y),
+            None => self.stamp = 0,
+        }
         self.px.get_mut(i)
     }
 
@@ -117,12 +224,30 @@ impl Canvas {
         h
     }
 
-    /// Copies every pixel of `other`; `false`, with no change, when the sizes differ.
+    /// Copies every pixel of `other`; `false`, with no change, when the sizes differ. A canvas
+    /// that tracks and was last copied from `other`, which has not changed since, puts back
+    /// only the blocks written since, and the result is the same.
     pub fn copy_from(&mut self, other: &Canvas) -> bool {
         if self.w != other.w || self.h != other.h {
             return false;
         }
-        self.px.clone_from(&other.px);
+        let put_back = self
+            .track
+            .as_ref()
+            .map(|track| track.matches(other.state_name()));
+        if put_back == Some(true) {
+            // Out of `self` while its blocks are copied, as `copy_block` would note them.
+            if let Some(mut track) = self.track.take() {
+                track.restore(|x, y| self.copy_block(other, (x, y), BLOCK_SIZE));
+                self.track = Some(track);
+            }
+        } else {
+            self.px.clone_from(&other.px);
+            if let Some(track) = self.track.as_mut() {
+                track.copied(other.state_name());
+            }
+        }
+        self.stamp = fresh();
         true
     }
 
@@ -136,8 +261,10 @@ impl Canvas {
             {
                 let n = usize::try_from(x1 - x0).unwrap_or(0);
                 self.px[to..to + n].copy_from_slice(&other.px[from..from + n]);
+                self.wrote_span(y, x0, x1);
             }
         }
+        self.named();
     }
 
     /// Copies the 2 x 4 pixels of cell (`col`, `row`) of `other` into the same place here;
@@ -155,8 +282,12 @@ impl Canvas {
                     (<&mut [Rgb; 2]>::try_from(to), <&[Rgb; 2]>::try_from(from))
             {
                 *to = *from;
+                let y = i32::try_from(row * 4 + line).unwrap_or(0);
+                let x = i32::try_from(col * 2).unwrap_or(0);
+                self.wrote_span(y, x, x + 2);
             }
         }
+        self.named();
     }
 
     /// Mixes `c` into the pixel at `(x, y)` by `a`.
@@ -281,8 +412,10 @@ impl Canvas {
                 && let Some(run) = self.px.get_mut(i..i + n)
             {
                 run.fill(colour);
+                self.wrote_span(y, first, last);
             }
         }
+        self.named();
     }
 
     /// The canvas as the bytes of an 8-bit RGB PNG (stored deflate); writes no file.

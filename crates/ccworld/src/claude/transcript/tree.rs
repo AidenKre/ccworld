@@ -6,9 +6,9 @@
 //!
 //! Must not know: what the files hold, which session they belong to, who asks.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fs::{self, Metadata};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A file not written for this long is looked at only with its share of a sweep.
@@ -36,6 +36,8 @@ pub struct Rules {
     pub file: fn(level: u8, name: &str) -> bool,
     /// Whether the folder called `name` in a folder of `level` is entered.
     pub dir: fn(level: u8, name: &str) -> bool,
+    /// Whether a link to a folder, called `name` in a folder of `level`, is entered as one.
+    pub link: fn(level: u8, name: &str) -> bool,
 }
 
 /// A file the last look went over.
@@ -51,22 +53,22 @@ pub struct Seen {
     pub born_ms: u64,
 }
 
-/// One folder as last read.
+/// One folder as last read. Packed, because a tree holds thousands: a folder with nothing
+/// below it and nothing written lately owns two small strings and no other allocation, and
+/// the path comes from the parent at each look and is not kept.
 struct Folder {
-    path: PathBuf,
     /// Its modification time when read; `None` before the first read.
     mtime: Option<SystemTime>,
     /// Read long enough after its last change to be trusted.
     settled: bool,
     /// The names of its wanted files, joined by `/`, which no name holds.
-    names: String,
+    names: Box<str>,
     /// How many names there are.
     count: usize,
-    /// The files written within [`WARM_MS`] when last looked at.
-    warm: HashSet<Box<str>>,
-    subs: BTreeMap<String, Folder>,
-    /// Whether the last read of the parent found it.
-    seen: bool,
+    /// The files written within [`WARM_MS`] when last looked at, in order.
+    warm: Box<[Box<str>]>,
+    /// The folders below, in order of their names.
+    subs: Box<[(Box<str>, Folder)]>,
 }
 
 /// What one look needs besides the folders.
@@ -77,13 +79,14 @@ struct Look<'a> {
     rules: Rules,
     /// Whether a file written at this time is passed on.
     want: &'a dyn Fn(u64) -> bool,
-    out: &'a mut Vec<Seen>,
+    out: &'a mut dyn FnMut(Seen),
     stats: u64,
     removed: bool,
 }
 
 /// The folders under one root, remembered between looks.
 pub struct Tree {
+    path: PathBuf,
     root: Folder,
     rules: Rules,
     round: usize,
@@ -105,7 +108,8 @@ impl Tree {
     /// A tree under `root`, which may not exist, following what `rules` allow.
     pub fn new(root: PathBuf, rules: Rules) -> Tree {
         Tree {
-            root: Folder::new(root),
+            path: root,
+            root: Folder::new(),
             rules,
             round: 0,
             stats: 0,
@@ -122,6 +126,18 @@ impl Tree {
         want: &dyn Fn(u64) -> bool,
         out: &mut Vec<Seen>,
     ) -> bool {
+        self.look_with(now_ms, full, want, &mut |seen| out.push(seen))
+    }
+
+    /// [`Tree::look`] handing each file to `out` as it is found, so that a caller that turns
+    /// them into something else need not hold both lists.
+    pub fn look_with(
+        &mut self,
+        now_ms: u64,
+        full: bool,
+        want: &dyn Fn(u64) -> bool,
+        out: &mut dyn FnMut(Seen),
+    ) -> bool {
         self.round = (self.round + 1) % ROUNDS;
         let mut look = Look {
             now_ms,
@@ -133,7 +149,7 @@ impl Tree {
             stats: 0,
             removed: false,
         };
-        self.root.look(0, &mut look);
+        self.root.look(&self.path, 0, &mut look);
         self.stats += look.stats;
         look.removed
     }
@@ -150,60 +166,57 @@ impl Tree {
 }
 
 impl Folder {
-    fn new(path: PathBuf) -> Folder {
+    fn new() -> Folder {
         Folder {
-            path,
             mtime: None,
             settled: false,
-            names: String::new(),
+            names: Box::default(),
             count: 0,
-            warm: HashSet::new(),
-            subs: BTreeMap::new(),
-            seen: false,
+            warm: Box::default(),
+            subs: Box::default(),
         }
     }
 
     fn total(&self) -> usize {
-        self.count + self.subs.values().map(Folder::total).sum::<usize>()
+        self.count + self.subs.iter().map(|(_, sub)| sub.total()).sum::<usize>()
     }
 
     /// Empties it, as a folder that is gone or cannot be read.
     fn clear(&mut self, look: &mut Look) {
         look.removed |= self.total() > 0;
-        *self = Folder::new(std::mem::take(&mut self.path));
+        *self = Folder::new();
     }
 
-    fn look(&mut self, level: u8, look: &mut Look) {
+    fn look(&mut self, path: &Path, level: u8, look: &mut Look) {
         look.stats += 1;
-        let Ok(meta) = fs::metadata(&self.path) else {
+        let Ok(meta) = fs::metadata(path) else {
             return self.clear(look);
         };
         let mtime = meta.modified().ok();
         if mtime.is_none() || mtime != self.mtime || !self.settled || look.full {
-            self.read(level, look);
+            self.read(path, level, look);
             self.mtime = mtime;
             self.settled = mtime
                 .and_then(ms)
                 .is_some_and(|t| look.now_ms.abs_diff(t) >= SETTLE_MS);
         } else {
-            self.visit(level, look);
+            self.visit(path, level, look);
         }
     }
 
     /// Reads the folder's entries; stats the files not known, those warm, this look's share of
     /// the others, and, with `full`, every one.
-    fn read(&mut self, level: u8, look: &mut Look) {
+    fn read(&mut self, path: &Path, level: u8, look: &mut Look) {
         look.stats += 1;
-        let Ok(entries) = fs::read_dir(&self.path) else {
+        let Ok(entries) = fs::read_dir(path) else {
             return self.clear(look);
         };
         let old = std::mem::take(&mut self.names);
         let known: HashSet<&str> = old.split('/').collect();
         let warm = std::mem::take(&mut self.warm);
-        for sub in self.subs.values_mut() {
-            sub.seen = false;
-        }
-        let (mut names, mut count) = (String::new(), 0);
+        let mut old_subs = std::mem::take(&mut self.subs).into_vec();
+        let (mut subs, mut matched) = (Vec::new(), 0);
+        let (mut names, mut count, mut keep) = (String::new(), 0, Vec::new());
         for entry in entries.flatten() {
             let Ok(kind) = entry.file_type() else {
                 continue;
@@ -212,14 +225,20 @@ impl Folder {
             let Some(name) = name.to_str() else {
                 continue;
             };
-            if kind.is_dir() && (look.rules.dir)(level, name) {
-                let path = &self.path;
-                let sub = self
-                    .subs
-                    .entry(name.to_owned())
-                    .or_insert_with(|| Folder::new(path.join(name)));
-                sub.seen = true;
-                sub.look(level + 1, look);
+            let linked = kind.is_symlink() && (look.rules.link)(level, name) && {
+                look.stats += 1;
+                fs::metadata(entry.path()).is_ok_and(|m| m.is_dir())
+            };
+            if (kind.is_dir() || linked) && (look.rules.dir)(level, name) {
+                let mut sub = match old_subs.binary_search_by(|(n, _)| (**n).cmp(name)) {
+                    Ok(i) => {
+                        matched += 1;
+                        std::mem::replace(&mut old_subs[i].1, Folder::new())
+                    }
+                    Err(_) => Folder::new(),
+                };
+                sub.look(&path.join(name), level + 1, look);
+                subs.push((Box::<str>::from(name), sub));
             } else if kind.is_file() && (look.rules.file)(level, name) {
                 if count > 0 {
                     names.push('/');
@@ -227,75 +246,86 @@ impl Folder {
                 names.push_str(name);
                 count += 1;
                 if look.full
-                    || warm.contains(name)
+                    || has(&warm, name)
                     || !known.contains(name)
                     || turn(name) == look.round
                 {
                     look.stats += 1;
                     if let Ok(meta) = entry.metadata() {
-                        self.note(name, &meta, look);
+                        note(path, name, &meta, look, &mut keep);
                     }
                 }
             }
         }
-        look.removed |= count < self.count || self.subs.values().any(|s| !s.seen);
-        self.subs.retain(|_, sub| sub.seen);
-        self.names = names;
+        look.removed |= count < self.count || matched < old_subs.len();
+        subs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        self.subs = subs.into_boxed_slice();
+        self.names = names.into_boxed_str();
         self.count = count;
+        self.warm = in_order(keep);
     }
 
     /// Stats the files written lately and this look's share of the others, and goes into the
     /// folders below.
-    fn visit(&mut self, level: u8, look: &mut Look) {
-        let warm = std::mem::take(&mut self.warm);
-        let share: Vec<String> = self
+    fn visit(&mut self, path: &Path, level: u8, look: &mut Look) {
+        let share: Vec<Box<str>> = self
             .names
             .split('/')
-            .filter(|name| !name.is_empty() && turn(name) == look.round && !warm.contains(*name))
-            .map(str::to_owned)
+            .filter(|name| !name.is_empty() && turn(name) == look.round && !has(&self.warm, name))
+            .map(Box::from)
             .collect();
-        for name in warm
-            .iter()
-            .map(|n| &**n)
-            .chain(share.iter().map(String::as_str))
-        {
-            self.touch(name, look);
+        let warm = std::mem::take(&mut self.warm);
+        let mut keep = Vec::new();
+        for name in warm.iter().chain(share.iter()) {
+            self.touch(path, name, look, &mut keep);
         }
-        for sub in self.subs.values_mut() {
-            sub.look(level + 1, look);
+        self.warm = in_order(keep);
+        for (name, sub) in &mut self.subs {
+            sub.look(&path.join(&**name), level + 1, look);
         }
     }
 
     /// Stats the file `name` and notes it; one that is gone is dropped from the names.
-    fn touch(&mut self, name: &str, look: &mut Look) {
+    fn touch(&mut self, path: &Path, name: &str, look: &mut Look, keep: &mut Vec<Box<str>>) {
         look.stats += 1;
-        match fs::metadata(self.path.join(name)) {
-            Ok(meta) if meta.is_file() => self.note(name, &meta, look),
+        match fs::metadata(path.join(name)) {
+            Ok(meta) if meta.is_file() => note(path, name, &meta, look, keep),
             _ => {
                 look.removed = true;
                 let kept: Vec<&str> = self.names.split('/').filter(|n| *n != name).collect();
                 self.count = kept.len();
-                self.names = kept.join("/");
+                self.names = kept.join("/").into_boxed_str();
             }
         }
     }
+}
 
-    /// Passes the file on if `want` says so, and counts it as warm if written lately.
-    fn note(&mut self, name: &str, meta: &Metadata, look: &mut Look) {
-        let Some((at_ms, born_ms)) = times(meta) else {
-            return;
-        };
-        if look.now_ms.abs_diff(at_ms) < WARM_MS {
-            self.warm.insert(name.into());
-        }
-        if (look.want)(at_ms) {
-            look.out.push(Seen {
-                path: self.path.join(name),
-                at_ms,
-                len: meta.len(),
-                born_ms,
-            });
-        }
+/// Whether `name` is among `warm`, which is in order.
+fn has(warm: &[Box<str>], name: &str) -> bool {
+    warm.binary_search_by(|w| (**w).cmp(name)).is_ok()
+}
+
+fn in_order(mut names: Vec<Box<str>>) -> Box<[Box<str>]> {
+    names.sort_unstable();
+    names.into_boxed_slice()
+}
+
+/// Passes the file `name` of the folder `path` on if `want` says so, and counts it as warm if
+/// written lately.
+fn note(path: &Path, name: &str, meta: &Metadata, look: &mut Look, keep: &mut Vec<Box<str>>) {
+    let Some((at_ms, born_ms)) = times(meta) else {
+        return;
+    };
+    if look.now_ms.abs_diff(at_ms) < WARM_MS {
+        keep.push(name.into());
+    }
+    if (look.want)(at_ms) {
+        (look.out)(Seen {
+            path: path.join(name),
+            at_ms,
+            len: meta.len(),
+            born_ms,
+        });
     }
 }
 
