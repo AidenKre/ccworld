@@ -1,7 +1,9 @@
 // mutation-gate-unmutated.mjs: the proof that the unmutated tree builds and passes as a mutant of
 // it would be tested: whole for a skipped baseline, or only the tests that caught, on the runner
-// that caught with them. It must not know about shard records or the score; it is told the change
-// as `top`, `mergeBase` and `diff`.
+// that caught with them. The tree is a copy, or the checkout where the mutants ran in place; only a
+// copy is ever removed. The same build, of every package and with no test, is what a push to main
+// saves. It must not know about shard records or the score; it is told the change as `top`,
+// `mergeBase` and `diff`.
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
@@ -49,19 +51,44 @@ const copyTree = (top) => {
   return to;
 };
 
-// Builds and tests `tree`, which is unmutated, as cargo-mutants 27.1.0 (its src/cargo.rs) builds and
-// tests a mutant of the package `name`: the same profile, features, nextest config and flags.
+// The cargo command cargo-mutants 27.1.0 (its src/cargo.rs) starts for a mutant of the package
+// `name`, up to where its build and its tests differ.
+const cargoArgs = (tool, name) => ({
+  runner: tool === 'nextest' ? ['nextest', 'run'] : ['test'],
+  flags: [tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci', '--verbose', `--package=${name}`, '--all-features'],
+});
+const buildArgs = ({ runner, flags }) => [...runner, '--no-run', ...flags];
+
+// Builds every package of the workspace in `tree` as a mutant of it is built, one at a time, so
+// that a later run there compiles only what differs. Runs no test. Returns what failed, or null.
+export const buildWorkspace = ({ tree, env }) => {
+  const listed = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1', '--locked'], { cwd: tree, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 256 * 1024 * 1024 });
+  if (listed.error || listed.status !== 0) bail('cargo metadata could not list the packages of the workspace');
+  let names;
+  try {
+    names = JSON.parse(listed.stdout).packages.map((p) => p.name).sort();
+  } catch (e) {
+    bail('could not read the packages of the workspace: ' + e.message);
+  }
+  const tool = chooseTestTool();
+  for (const name of names) {
+    const r = spawnSync('cargo', buildArgs(cargoArgs(tool, name)), { cwd: tree, env, stdio: 'inherit' });
+    if (r.error || r.status !== 0) return `the build of ${name} failed`;
+  }
+  return null;
+};
+
+// Builds and tests `tree`, which is unmutated, as cargo-mutants builds and tests a mutant of the
+// package `name`: the same profile, features, nextest config and flags.
 // `only` limits the run to those tests. With `capture` the output is returned as well as printed.
 // `phase` is the one that failed, or null.
 const testUnmutated = (name, { change, tool, tree, env, capture = false, only = null }) => {
-  const runner = tool === 'nextest' ? ['nextest', 'run'] : ['test'];
-  const profile = tool === 'nextest' ? '--cargo-profile=ci' : '--profile=ci';
+  const command = cargoArgs(tool, name);
   const testFlags = [...(tool === 'nextest' ? toolConfig(change) : []), '--locked'];
   const filter = only === null ? [] : ['-E', only.map((t) => `(binary_id(=${t.binary}) & test(=${t.name}))`).join(' | ')];
-  const flags = [profile, '--verbose', `--package=${name}`, '--all-features'];
   const phases = [
-    ['build', [...runner, '--no-run', ...flags], undefined],
-    ['tests', [...runner, ...flags, ...filter, ...testFlags], BASELINE_LIMIT_S * 1000],
+    ['build', buildArgs(command), undefined],
+    ['tests', [...command.runner, ...command.flags, ...filter, ...testFlags], BASELINE_LIMIT_S * 1000],
   ];
   const piped = { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 };
   let output = '';
@@ -88,15 +115,16 @@ export const proveUnmutated = (change, mutants, { tree = null, env = cargoEnv, c
   const tool = chooseTestTool();
   const testEnv = { ...env, INSTA_UPDATE: 'no', INSTA_FORCE_PASS: '0' };
   const copy = tree ?? copyTree(change.top);
+  const where = copy === change.top ? 'on the unmutated checkout' : 'in an unmutated copy of the tree';
   try {
     for (const name of packages) {
       const { phase, timedOut, output } = testUnmutated(name, { change, tool, tree: copy, env: testEnv, capture });
       const failed = phase === 'tests' ? failedTest(output) : null;
       const named = failed ? `: ${shown(failed)} fails on an unmutated tree` : '';
       if (timedOut) {
-        return `the tests of ${name} ran past ${BASELINE_LIMIT_S} s in an unmutated copy of the tree, too close to the ${UNBASELINED_TIMEOUT_S} s timeout of a mutant${named}`;
+        return `the tests of ${name} ran past ${BASELINE_LIMIT_S} s ${where}, too close to the ${UNBASELINED_TIMEOUT_S} s timeout of a mutant${named}`;
       }
-      if (phase) return `the ${phase} of ${name} failed in an unmutated copy of the tree${named}`;
+      if (phase) return `the ${phase} of ${name} failed ${where}${named}`;
     }
     return null;
   } finally {
@@ -143,12 +171,13 @@ const leakedTree = (home) => {
 // With the baseline skipped nothing has shown that this runner passes the tests that caught, and a
 // test that fails only here makes every mutant look caught. So each of them runs again, on the
 // unmutated tree, as the mutants ran it; where they cannot all be named and seen to pass, the whole
-// suite runs. Returns what failed, or null.
-export const confirmCatches = (change, report, listed, home, env) => {
+// suite runs. They run in `checkout`, the tree the mutants ran in place in, or, where that is null,
+// in a copy under `home`, which is removed. Returns what failed, or null.
+export const confirmCatches = (change, report, listed, { tree: checkout = null, home, env }) => {
   if (report.caught + report.timeout === 0) return null;
   if (listed.length === 0) return 'mutants were caught, but cargo mutants --list named none to take the packages from';
   let { tests, unknown } = caughtBy(report);
-  const tree = leakedTree(home) ?? copyTree(change.top);
+  const tree = checkout ?? leakedTree(home) ?? copyTree(change.top);
   try {
     const tool = chooseTestTool();
     const testEnv = { ...env, INSTA_UPDATE: 'no', INSTA_FORCE_PASS: '0' };
@@ -169,6 +198,7 @@ export const confirmCatches = (change, report, listed, home, env) => {
     console.log(`mutation-gate: ${unknown}, so the whole unmutated suite runs`);
     return proveUnmutated(change, listed, { tree, env, capture: true });
   } finally {
-    rmSync(tree, { recursive: true, force: true });
+    // Never the checkout: only a tree this function made or took over from cargo-mutants.
+    if (checkout === null) rmSync(tree, { recursive: true, force: true });
   }
 };
