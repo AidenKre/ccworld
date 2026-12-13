@@ -109,8 +109,8 @@ fn verdict_lines_name_the_figure_its_value_and_its_limit() {
             "recorded · rss · a · 5 KB · no limit",
         ]
     );
-    assert_eq!(lines[3], "not measured · frame_p99 · at most 10000 us");
-    assert_eq!(lines.len(), 3 + ALL.len() + DECIDED.len() - 2);
+    assert_eq!(lines[3], "not measured · frame_p99 · at most 15000 us");
+    assert_eq!(lines.len(), 3 + ALL.len() - 2);
 }
 
 #[test]

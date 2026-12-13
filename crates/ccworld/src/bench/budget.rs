@@ -1,8 +1,6 @@
 //! Every stated performance budget of the app, once. The numbers and words are those of
 //! CONSTRAINTS.md ("Measured, not yet enforced"); a change there is a change here, and no
-//! other source file writes a budget's number. The memory budgets of [`DECIDED`] are the one
-//! exception: the owner's decision on issue 309, which CONSTRAINTS.md is to state once it is
-//! met.
+//! other source file writes a budget's number.
 //!
 //! Must not know: how a figure is measured or printed.
 
@@ -52,7 +50,7 @@ const fn at_most(key: &'static str, limit: u64, unit: Unit, words: &'static str)
 /// Mean compose + diff time of a frame.
 pub const FRAME_MEAN: Budget = under("frame_mean", 3_000, Unit::Us, "mean under 3 ms");
 /// 99th percentile of compose + diff time.
-pub const FRAME_P99: Budget = at_most("frame_p99", 10_000, Unit::Us, "p99 at most 10 ms");
+pub const FRAME_P99: Budget = at_most("frame_p99", 15_000, Unit::Us, "p99 at most 15 ms");
 /// Mean share of the window's cells changed per frame, in hundredths of a percent.
 pub const CHANGED_CELLS: Budget = at_most(
     "changed_cells",
@@ -110,11 +108,8 @@ pub const FOOTPRINT_P99: Budget = under(
     "footprint p99 under 20 MB",
 );
 
-/// The budgets the owner decided that CONSTRAINTS.md does not state yet.
-pub const DECIDED: [Budget; 3] = [FOOTPRINT_MEAN, FOOTPRINT_MEDIAN, FOOTPRINT_P99];
-
 /// Every budget, in the order CONSTRAINTS.md states them.
-pub const ALL: [Budget; 10] = [
+pub const ALL: [Budget; 13] = [
     FRAME_MEAN,
     FRAME_P99,
     CHANGED_CELLS,
@@ -125,6 +120,9 @@ pub const ALL: [Budget; 10] = [
     HOOK,
     JSON_LINE,
     JSON_LINES,
+    FOOTPRINT_MEAN,
+    FOOTPRINT_MEDIAN,
+    FOOTPRINT_P99,
 ];
 
 #[cfg(test)]

@@ -81,7 +81,7 @@ fn report() -> Report {
         visibility: Default::default(),
         drawn: Stats::default(),
         undated_ms: 0,
-        frame_p99_us: Some(10_001),
+        frame_p99_us: Some(15_001),
         sizes: crate::profile::report::sizes::Sizes::default(),
         run_builds: Vec::new(),
     }
@@ -112,7 +112,7 @@ fn the_rows_carry_each_figure_and_the_budgets_of_constraints_md() {
             ("footprint_p99", None, None, Some(20_000_000), none),
             ("footprint_calls", None, None, None, none),
             ("frame_mean", Some(3000), None, Some(3000), Verdict::Over),
-            ("frame_p99", Some(10_001), None, Some(10_000), Verdict::Over),
+            ("frame_p99", Some(15_001), None, Some(15_000), Verdict::Over),
             (
                 "bytes_per_frame",
                 Some(100_000),
@@ -154,8 +154,8 @@ fn each_budget_judges_its_edge_by_its_own_wording() {
     assert_eq!(verdict_at("frame_mean", mean, 2999), Verdict::Met);
     assert_eq!(verdict_at("frame_mean", mean, 3000), Verdict::Over);
     let p99 = |r: &mut Report, v| r.frame_p99_us = Some(v);
-    assert_eq!(verdict_at("frame_p99", p99, 10_000), Verdict::Met);
-    assert_eq!(verdict_at("frame_p99", p99, 10_001), Verdict::Over);
+    assert_eq!(verdict_at("frame_p99", p99, 15_000), Verdict::Met);
+    assert_eq!(verdict_at("frame_p99", p99, 15_001), Verdict::Over);
     let cpu = |r: &mut Report, v| r.all.cpu_mean_wo = Some(v);
     assert_eq!(verdict_at("cpu_mean", cpu, 199), Verdict::Met);
     assert_eq!(verdict_at("cpu_mean", cpu, 200), Verdict::Over);
@@ -202,7 +202,7 @@ fn the_drawn_rows_are_judged_on_the_drawn_figures_and_only_where_there_is_drawn_
             ("cpu_mean", Some(199), Verdict::Met),
             ("cpu_p95", None, Verdict::None),
             ("frame_mean", Some(3000), Verdict::Over),
-            ("frame_p99", Some(10_001), Verdict::Over),
+            ("frame_p99", Some(15_001), Verdict::Over),
         ]
     );
     r.drawn = Stats::default();
