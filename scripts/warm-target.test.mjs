@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('./warm-target.mjs', import.meta.url));
-const RUNNER = { RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64', CARGO_INCREMENTAL: '1' };
+const RUNNER = { RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64', ImageOS: 'ubuntu26', CARGO_INCREMENTAL: '1' };
 
 const put = (dir, path, text = 'x') => {
   mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -31,17 +31,33 @@ const prefix = (dir, flavour = 'mutants', env = RUNNER) => {
 
 test('a name holds the runner and the kind of build, and no kind begins another', () => {
   const dir = pinned();
-  assert.match(prefix(dir), /^target-Linux-X64-mutants-[0-9a-f]{16}-[0-9a-f]{16}-$/);
-  assert.match(prefix(dir, 'test', { ...RUNNER, RUNNER_OS: 'macOS', RUNNER_ARCH: 'ARM64' }), /^target-macOS-ARM64-test-/);
+  assert.match(prefix(dir), /^target-Linux-X64-ubuntu26-mutants-[0-9a-f]{16}-[0-9a-f]{16}-$/);
+  assert.match(prefix(dir, 'test', { ...RUNNER, RUNNER_OS: 'macOS', RUNNER_ARCH: 'ARM64', ImageOS: 'macos15' }), /^target-macOS-ARM64-macos15-test-/);
   assert.ok(!prefix(dir, 'test').startsWith(prefix(dir)) && !prefix(dir).startsWith(prefix(dir, 'test')));
+});
+
+test('a name holds the runner image, and says so where the runner names none', () => {
+  const dir = pinned();
+  assert.notEqual(prefix(dir, 'mutants', { ...RUNNER, ImageOS: 'ubuntu24' }), prefix(dir));
+  for (const ImageOS of [undefined, '']) {
+    const env = { ...RUNNER, ImageOS };
+    if (ImageOS === undefined) delete env.ImageOS;
+    const r = run(dir, ['name', 'mutants'], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^prefix=target-Linux-X64-noimage-mutants-/);
+    assert.match(r.stderr, /ImageOS is not set/);
+  }
+  assert.equal(run(dir, ['name', 'mutants'], RUNNER).stderr, '');
 });
 
 test('a name changes with the toolchain, the lock file and the build variables, and nothing else', () => {
   const dir = pinned();
   const first = prefix(dir);
   put(dir, 'unrelated', 'y');
-  assert.equal(prefix(dir, 'mutants', { ...RUNNER, CARGO_TERM_COLOR: 'always', CARGO_TARGET_DIR: 'x', MUTATION_SHARD: '0/2' }), first);
-  for (const [variable, value] of Object.entries({ CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_OPT_LEVEL: '1', CARGO_BUILD_JOBS: '2', RUSTFLAGS: '-g' })) {
+  // The memory cap is a runner of test binaries, which only the jobs that run them set.
+  const irrelevant = { CARGO_TERM_COLOR: 'always', CARGO_TARGET_DIR: 'x', CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: 'prlimit --', MUTATION_SHARD: '0/2' };
+  assert.equal(prefix(dir, 'mutants', { ...RUNNER, ...irrelevant }), first);
+  for (const [variable, value] of Object.entries({ CARGO_INCREMENTAL: '0', CARGO_PROFILE_DEV_OPT_LEVEL: '1', CARGO_BUILD_JOBS: '2', CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: 'lld-cc', RUSTFLAGS: '-g' })) {
     assert.notEqual(prefix(dir, 'mutants', { ...RUNNER, [variable]: value }), first, variable);
   }
   put(dir, 'Cargo.lock', 'version = 5\n');

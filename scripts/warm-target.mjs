@@ -16,7 +16,7 @@ import { readFileSync, rmSync, utimesSync } from 'node:fs';
 const FLAVOURS = ['test', 'mutants'];
 // What makes an older build of no use: the files here and every variable that matches.
 const FILES = ['rust-toolchain.toml', 'Cargo.lock'];
-const VARIABLES = /^(CARGO_INCREMENTAL|CARGO_PROFILE_|CARGO_BUILD_|RUSTFLAGS)/;
+const VARIABLES = /^(CARGO_INCREMENTAL|CARGO_PROFILE_|CARGO_BUILD_|CARGO_TARGET_\w+_LINKER$|RUSTFLAGS)/;
 // What the tests and the mutation gate wrote in target/ belongs to the run that saved it.
 const LEFTOVERS = ['tmp', 'test-home', 'nextest', 'mutants.out', 'mutants.out.old', 'mutants-shards'];
 
@@ -28,14 +28,19 @@ const hash = (parts) => createHash('sha256').update(parts.join('\0')).digest('he
 
 const name = (flavour) => {
   if (!FLAVOURS.includes(flavour)) bail(`the kind of build must be one of ${FLAVOURS.join(', ')}`);
-  const { RUNNER_OS: os, RUNNER_ARCH: arch } = process.env;
+  const { RUNNER_OS: os, RUNNER_ARCH: arch, ImageOS } = process.env;
   if (!os || !arch) bail('RUNNER_OS and RUNNER_ARCH must be set');
+  // Binaries linked against a newer image's C library do not start on an older one. GitHub's
+  // images set ImageOS but do not promise to; without it the runner label alone pins the image,
+  // which is not worth failing the job for.
+  if (!ImageOS) console.error('warm-target: ImageOS is not set, so the name does not hold the runner image');
+  const image = ImageOS || 'noimage';
   const variables = Object.entries(process.env)
     .filter(([variable]) => VARIABLES.test(variable))
     .map(([variable, value]) => `${variable}=${value}`)
     .sort();
   const files = FILES.map((file) => readFileSync(file, 'utf8'));
-  console.log(`prefix=target-${os}-${arch}-${flavour}-${hash(files)}-${hash(variables)}-`);
+  console.log(`prefix=target-${os}-${arch}-${image}-${flavour}-${hash(files)}-${hash(variables)}-`);
 };
 
 const settle = () => {
