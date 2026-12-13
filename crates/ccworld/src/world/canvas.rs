@@ -290,6 +290,23 @@ impl Canvas {
         self.named();
     }
 
+    /// The 2 x 4 pixels of cell (`col`, `row`), a row of two after another; `None` unless the
+    /// cell is whole in the canvas.
+    pub fn cell(&self, col: usize, row: usize) -> Option<[Rgb; 8]> {
+        let width = usize::try_from(self.w).unwrap_or(0);
+        let at = row * 4 * width + col * 2;
+        let mut out = [Rgb::default(); 8];
+        if col * 2 + 2 > width {
+            return None;
+        }
+        for (line, to) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let from = at + line * width;
+            let pair = <&[Rgb; 2]>::try_from(self.px.get(from..from + 2)?).ok()?;
+            *to = *pair;
+        }
+        Some(out)
+    }
+
     /// Mixes `c` into the pixel at `(x, y)` by `a`.
     pub fn blend(&mut self, x: i32, y: i32, c: Rgb, a: Alpha) {
         if let Some(p) = self.at(x, y) {

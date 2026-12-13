@@ -143,3 +143,77 @@ fn drawing_through_the_picture_changes_a_kept_cell_and_not_the_canvas_under_it()
     assert_eq!(back.get(1, 3), Some(Rgb::new(1, 1, 1)));
     assert_eq!(back.get(0, 0), Some(Rgb::new(255, 255, 255)));
 }
+
+#[test]
+fn cells_kept_in_any_order_across_many_words_are_each_restored_and_the_rest_are_not() {
+    let (across, down) = (30, 10);
+    let c = graded(60, 40);
+    let mut u = Under::default();
+    u.begin(across, down);
+    let kept = [
+        (29, 9),
+        (0, 0),
+        (3, 2),
+        (4, 2),
+        (5, 2),
+        (0, 9),
+        (17, 3),
+        (29, 0),
+        (3, 2),
+    ];
+    for (col, row) in kept {
+        u.keep(&c, col, row);
+    }
+    u.seal();
+    for row in 0..down {
+        for col in 0..across {
+            let mut back = Canvas::new(60, 40);
+            let got = u.restore(&mut back, col, row);
+            assert_eq!(got, kept.contains(&(col, row)), "cell {col},{row}");
+            if got {
+                let mut want = Canvas::new(60, 40);
+                want.copy_cell(&c, col, row);
+                assert_eq!(back, want, "cell {col},{row}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cell_cut_by_the_bottom_of_the_picture_is_kept_with_black_below_it() {
+    let c = graded(4, 6);
+    let mut u = Under::default();
+    u.begin(2, 2);
+    u.keep(&c, 1, 1);
+    u.seal();
+    let mut back = Canvas::new(4, 8);
+    assert!(u.restore(&mut back, 1, 1));
+    assert_eq!(back.get(2, 4), c.get(2, 4));
+    assert_eq!(back.get(3, 5), c.get(3, 5));
+    assert_eq!(back.get(2, 6), Some(Rgb::default()));
+    assert_eq!(back.get(3, 7), Some(Rgb::default()));
+}
+
+#[test]
+fn a_restored_cell_is_noted_as_written_on_a_canvas_that_tracks() {
+    let before = graded(40, 16);
+    let mut u = Under::default();
+    u.begin(20, 4);
+    u.keep(&before, 5, 2);
+    u.seal();
+    let mut canvas = Canvas::new(40, 16);
+    canvas.track();
+    let seen = canvas.take_changes();
+    assert!(u.restore(&mut canvas, 5, 2));
+    let changes = canvas.changes(seen).unwrap();
+    // Cell column 5 lies in block 1 of 4 cells; cell row 2 is the third row of blocks.
+    for row in 0..4 {
+        for block in 0..5 {
+            assert_eq!(
+                changes.block(row, block),
+                (row, block) == (2, 1),
+                "{row},{block}"
+            );
+        }
+    }
+}
