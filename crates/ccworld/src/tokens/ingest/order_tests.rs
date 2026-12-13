@@ -29,10 +29,10 @@ fn a_fork_born_after_its_original_does_not_take_the_replies_they_share() {
     // so ordering by the last write would read the fork first and credit it the shared replies.
     append(&orig, &text(&[line("m4", 8)]));
     let files = scan(&tmp.path().join("p"));
-    let of = |name: &str| files.iter().find(|f| f.session == name).unwrap();
+    let of = |name: &str| files.iter().find(|f| f.session() == name).unwrap();
     assert!(of("orig").born_ms < of("fork").born_ms);
     assert!(of("orig").mtime_ms > of("fork").mtime_ms);
-    assert_eq!(of("fork").path, fork);
+    assert_eq!(of("fork").path(), fork);
     let mut c = collector();
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     assert_eq!(sum(&c, "orig").counts.output, 5 + 6 + 8);
@@ -80,7 +80,7 @@ fn only_the_cursors_of_unlisted_files_are_asked_about() {
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     let listed: Vec<FileMeta> = scan(&tmp.path().join("p"))
         .into_iter()
-        .filter(|f| f.path != c_file)
+        .filter(|f| f.path() != c_file)
         .collect();
     assert_eq!(listed.len(), 2);
 
@@ -152,4 +152,19 @@ fn what_lookups_copied_is_kept_only_while_there_is_more_to_read() {
     assert!(c.ledger.union.copied());
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     assert!(!c.ledger.union.copied());
+}
+
+#[test]
+fn files_made_and_written_in_the_same_millisecond_are_read_by_path() {
+    let tmp = TempDir::new("ord-tie");
+    tmp.write("p/z/b-second.jsonl", &text(&[line("m1", 5)]));
+    tmp.write("p/a/a-first.jsonl", &text(&[line("m1", 5)]));
+    let mut files = scan(&tmp.path().join("p"));
+    for file in &mut files {
+        (file.born_ms, file.mtime_ms) = (1, 1);
+    }
+    files.sort_by_key(|f| std::cmp::Reverse(f.path()));
+    let mut c = collector();
+    c.cycle(&files, &big(), LATE, &|| LATE);
+    assert_eq!(sum(&c, "a-first").counts.output, 5);
 }

@@ -2,8 +2,6 @@
 //! and of a total, the cut at [`MAX_ROWS`], the cleanup setting in each form, and that nothing
 //! that looks like a path gets in.
 
-use std::path::PathBuf;
-
 use super::*;
 use crate::tokens::{Counts, Label, Tally};
 
@@ -286,13 +284,13 @@ fn the_cleanup_setting_is_worded_for_each_form() {
 
 #[test]
 fn sizes_split_main_from_subagent_files() {
-    let file = |subagent, len| FileMeta {
-        path: PathBuf::from("x"),
-        session: "s".to_owned(),
-        subagent,
-        len,
-        mtime_ms: 0,
-        born_ms: 0,
+    let tmp = crate::testutil::TempDir::new("sizes-split");
+    tmp.write("p/a/s.jsonl", "x\n");
+    let base = crate::tokens::ingest::scan(&tmp.path().join("p")).remove(0);
+    let file = |subagent, len| {
+        let mut file = base.clone();
+        (file.subagent, file.len) = (subagent, len);
+        file
     };
     let files = [
         file(false, 10),

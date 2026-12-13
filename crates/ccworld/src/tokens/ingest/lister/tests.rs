@@ -33,8 +33,8 @@ fn kinds(files: &[FileMeta]) -> Vec<(String, String, bool)> {
     let mut v: Vec<_> = files
         .iter()
         .map(|f| {
-            let name = f.path.file_name().unwrap().to_str().unwrap().to_owned();
-            (name, f.session.clone(), f.subagent)
+            let name = f.path().file_name().unwrap().to_str().unwrap().to_owned();
+            (name, f.session().to_owned(), f.subagent)
         })
         .collect();
     v.sort();
@@ -68,7 +68,7 @@ fn a_session_file_and_the_agent_files_below_its_folder_are_listed_with_their_ses
     let agent = listing
         .files
         .iter()
-        .find(|f| f.path.ends_with("agent-a.jsonl"))
+        .find(|f| f.path().ends_with("agent-a.jsonl"))
         .unwrap();
     assert_eq!(agent.len, 6);
     assert!(agent.born_ms <= agent.mtime_ms);
@@ -88,7 +88,7 @@ fn a_look_after_the_first_offers_what_can_have_changed_and_counts_all() {
     assert!(!first.whole);
     let second = lister.list(now() + 1_000, false);
     assert_eq!(second.found, 13);
-    assert!(second.files.iter().any(|f| f.path == live));
+    assert!(second.files.iter().any(|f| f.path() == live));
     assert!(second.files.len() < 13);
     let whole = lister.list(now() + 2_000, true);
     assert!(whole.whole);
@@ -126,7 +126,7 @@ fn a_new_file_is_offered_at_the_next_look() {
     let fresh = dir.write("p/s9/subagents/agent-new.jsonl", "x\n");
     let next = lister.list(now() + 1_000, false);
     assert_eq!(next.found, 2);
-    assert!(next.files.iter().any(|f| f.path == fresh && f.subagent));
+    assert!(next.files.iter().any(|f| f.path() == fresh && f.subagent));
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn a_project_that_is_a_link_is_listed_as_the_scan_lists_it_and_links_below_it_ar
     assert!(
         next.files
             .iter()
-            .any(|f| f.path.ends_with("s1.jsonl") && f.len == 9)
+            .any(|f| f.path().ends_with("s1.jsonl") && f.len == 9)
     );
 }
 
@@ -244,4 +244,26 @@ fn files_not_offered_count_as_read_and_a_cycle_that_stops_short_is_not_settled()
     let rest = c.cycle_of(&two, 10, false, &big(), T0, &|| 0);
     assert_eq!(rest.progress, Progress::Ready);
     assert!(c.settled);
+}
+
+#[test]
+fn files_in_one_folder_share_its_path_and_those_in_another_do_not() {
+    let dir = TempDir::new("lister-share");
+    dir.write("p/s1.jsonl", "a\n");
+    dir.write("p/s2.jsonl", "b\n");
+    dir.write("p/s3/subagents/agent-a.jsonl", "c\n");
+    dir.write("p/s3/subagents/agent-b.jsonl", "d\n");
+    let mut watcher = Lister::new(dir.path().to_path_buf());
+    let first = watcher.list(now(), true).files;
+    for files in [first, scan(dir.path())] {
+        let folder = |name: &str| {
+            let file = files.iter().find(|f| f.path().ends_with(name)).unwrap();
+            std::ptr::from_ref(file.parts().0)
+        };
+        assert_eq!(folder("s1.jsonl"), folder("s2.jsonl"));
+        assert_eq!(folder("agent-a.jsonl"), folder("agent-b.jsonl"));
+        assert_ne!(folder("s1.jsonl"), folder("agent-a.jsonl"));
+        let agent = files.iter().find(|f| f.path().ends_with("agent-b.jsonl"));
+        assert_eq!(agent.unwrap().session(), "s3");
+    }
 }

@@ -7,9 +7,11 @@
 
 use std::fs::{self, DirEntry, Metadata};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use super::FileMeta;
+use super::file_meta::{Folder, Folders};
 use crate::claude::transcript::tree::{Rules, Seen, Tree};
 use crate::claude::transcript::{all_agent_files, is_agent_file};
 
@@ -76,8 +78,9 @@ impl Lister {
         // A normal look hands on about a sixth of the files, so room for all is kept for a whole one.
         let mut files = Vec::with_capacity(if whole { self.tree.count() } else { 0 });
         let Lister { projects, tree, .. } = &mut *self;
+        let mut folders = Folders::default();
         let removed = tree.look_with(now_ms, whole, &|_| true, &mut |seen| {
-            files.extend(meta(projects, seen));
+            files.extend(meta(projects, &seen, &mut folders));
         });
         let due = self
             .pruned_ms
@@ -96,27 +99,19 @@ impl Lister {
 }
 
 /// The file `seen` is, by where it lies below the projects folder.
-fn meta(projects: &Path, seen: Seen) -> Option<FileMeta> {
+fn meta(projects: &Path, seen: &Seen, folders: &mut Folders) -> Option<FileMeta> {
     let mut parts = seen.path.strip_prefix(projects).ok()?.components();
     let _project = parts.next()?;
     let Some(Component::Normal(second)) = parts.next() else {
         return None;
     };
-    let subagent = parts.next().is_some();
-    let second = Path::new(second);
-    let session = if subagent {
-        second.to_str()?
-    } else {
-        second.file_stem()?.to_str()?
-    };
-    Some(FileMeta {
-        session: session.to_owned(),
-        subagent,
-        len: seen.len,
-        mtime_ms: seen.at_ms,
-        born_ms: seen.born_ms,
-        path: seen.path,
-    })
+    let times = [seen.at_ms, seen.born_ms];
+    let (dir, name) = (seen.path.parent()?, seen.path.file_name()?);
+    if parts.next().is_some() {
+        let folder = folders.at(dir, second.to_str()?);
+        return Some(FileMeta::of_subagent(&folder, name, seen.len, times));
+    }
+    FileMeta::of_session(&folders.at(dir, ""), name, seen.len, times)
 }
 
 /// Lists every transcript under `projects`: `<project>/<session>.jsonl` and the agent files
@@ -128,15 +123,17 @@ pub fn scan(projects: &Path) -> Vec<FileMeta> {
         return out;
     };
     for project in projects.flatten() {
-        let Ok(entries) = fs::read_dir(project.path()) else {
+        let project = project.path();
+        let Ok(entries) = fs::read_dir(&project) else {
             continue;
         };
+        let folder = Folders::default().at(&project, "");
         for entry in entries.flatten() {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
             if kind.is_file() {
-                out.extend(main_file(&entry));
+                out.extend(main_file(&folder, &entry));
             } else if kind.is_dir() {
                 out.extend(agent_files(&entry.path()));
             }
@@ -145,22 +142,15 @@ pub fn scan(projects: &Path) -> Vec<FileMeta> {
     out
 }
 
-/// The file at `entry` if it is a session's own transcript.
-fn main_file(entry: &DirEntry) -> Option<FileMeta> {
-    let path = entry.path();
-    if path.extension()? != "jsonl" {
-        return None;
-    }
-    let session = path.file_stem()?.to_str()?.to_owned();
+/// The file at `entry` if it is a session's own transcript, lying in `folder`.
+fn main_file(folder: &Arc<Folder>, entry: &DirEntry) -> Option<FileMeta> {
+    let name = entry.file_name();
+    // Named first: most of what a project folder holds is not a transcript, and a stat of each
+    // is the cost of a pass.
+    FileMeta::session_of(&name)?;
     let meta = entry.metadata().ok()?;
-    Some(FileMeta {
-        path,
-        session,
-        subagent: false,
-        len: meta.len(),
-        mtime_ms: mtime_ms(&meta)?,
-        born_ms: born_ms(&meta)?,
-    })
+    let times = [mtime_ms(&meta)?, born_ms(&meta)?];
+    FileMeta::of_session(folder, &name, meta.len(), times)
 }
 
 /// The agent files of the session whose folder is `folder`.
@@ -170,23 +160,25 @@ fn agent_files(folder: &Path) -> Vec<FileMeta> {
     };
     let mut found = Vec::new();
     all_agent_files(&folder.join("subagents"), &mut found);
-    found
-        .into_iter()
-        .map(|(path, mtime_ms, len)| {
-            let born_ms = fs::metadata(&path)
-                .ok()
-                .and_then(|m| born_ms(&m))
-                .unwrap_or(mtime_ms);
-            FileMeta {
-                path,
-                session: session.to_owned(),
-                subagent: true,
-                len,
-                mtime_ms,
-                born_ms,
-            }
-        })
-        .collect()
+    let mut folders = Folders::default();
+    let mut files = Vec::with_capacity(found.len());
+    for (path, mtime_ms, len) in found {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        let born_ms = fs::metadata(&path)
+            .ok()
+            .and_then(|m| born_ms(&m))
+            .unwrap_or(mtime_ms);
+        let in_folder = folders.at(dir, session);
+        files.push(FileMeta::of_subagent(
+            &in_folder,
+            name,
+            len,
+            [mtime_ms, born_ms],
+        ));
+    }
+    files
 }
 
 /// When `meta`'s file was created, in milliseconds since the epoch, or its modification time

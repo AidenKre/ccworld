@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
@@ -19,10 +20,12 @@ use super::{History, Labels, Ledger, Position};
 use crate::claude::transcript::usage::ReplyReader;
 use crate::jsonl::{MAX_LINE, Tail};
 
+mod file_meta;
 mod lines;
 mod lister;
 mod notes;
 mod pass;
+pub use file_meta::FileMeta;
 use lister::Lister;
 pub use lister::scan;
 use pass::Disk;
@@ -35,25 +38,6 @@ pub const KEEP_MS: u64 = 600_000;
 /// The least a pass may read from its first file, so that a budget smaller than one line
 /// still gets a line: the longest line kept, and its newline.
 const LINE_FLOOR: u64 = MAX_LINE as u64 + 1;
-
-/// One transcript file as the last listing found it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileMeta {
-    /// Where it is.
-    pub path: PathBuf,
-    /// The session it belongs to: the file's name, or for a subagent's file the session's
-    /// folder.
-    pub session: String,
-    /// It is a subagent's own file.
-    pub subagent: bool,
-    /// Its length in bytes.
-    pub len: u64,
-    /// Its modification time, in milliseconds since the epoch.
-    pub mtime_ms: u64,
-    /// When it was created, in milliseconds since the epoch; its modification time where the
-    /// file system does not say.
-    pub born_ms: u64,
-}
 
 /// What one pass may read: it stops starting files once either is used up. A pass always reads
 /// at least one line, however small these are.
@@ -232,7 +216,9 @@ impl Collector {
         // which was written first, so reading must meet the original first too: by creation
         // time, not by the time of the last write, which is later for whichever was used last.
         todo.sort_by(|a, b| {
-            (a.born_ms, a.mtime_ms, &a.path).cmp(&(b.born_ms, b.mtime_ms, &b.path))
+            (a.born_ms, a.mtime_ms)
+                .cmp(&(b.born_ms, b.mtime_ms))
+                .then_with(|| a.path().cmp(&b.path()))
         });
         let mut done = found.saturating_sub(todo.len());
         let mut cycle = Cycle {
@@ -294,7 +280,7 @@ impl Collector {
 
     /// Whether `file` is as it was when last read to its end.
     fn current(&self, file: &FileMeta) -> bool {
-        let stamp = self.ledger.stamp(&file.path);
+        let stamp = self.ledger.stamp(&file.path());
         stamp.is_some_and(|[ino, len, mtime_ms]| {
             ino != 0 && len == file.len && mtime_ms == file.mtime_ms
         })
@@ -315,19 +301,24 @@ impl Collector {
         files: &[FileMeta],
         stat: &dyn Fn(&Path) -> io::Result<()>,
     ) -> bool {
-        let mut present: BTreeSet<&Path> = files.iter().map(|f| f.path.as_path()).collect();
+        // Listed files are told by folder and name: a set of their joined paths is a copy of the
+        // whole listing, held while the first pass is at its largest.
+        let listed: BTreeSet<(&Path, &OsStr)> = files.iter().map(FileMeta::parts).collect();
+        let is_listed = |path: &Path| match (path.parent(), path.file_name()) {
+            (Some(dir), Some(name)) => listed.contains(&(dir, name)),
+            _ => false,
+        };
         // Only a cursor the listing lacks is asked about: a stat of each of thousands of listed
         // files would cost a whole pass for nothing.
-        let unlisted: Vec<PathBuf> = self
+        let unlisted: BTreeSet<PathBuf> = self
             .ledger
             .paths()
-            .filter(|path| !present.contains(&**path))
+            .filter(|path| !is_listed(path))
             .filter(|path| !matches!(stat(path), Err(e) if e.kind() == ErrorKind::NotFound))
             .map(Cow::into_owned)
             .collect();
-        present.extend(unlisted.iter().map(PathBuf::as_path));
         self.ledger
-            .forget_missing_where(|path| present.contains(path))
+            .forget_missing_where(|path| is_listed(path) || unlisted.contains(path))
     }
 
     /// Reads `file` from where it was left, at most `left` bytes and until the clock says
@@ -346,26 +337,27 @@ impl Collector {
             changed: false,
             finished: true,
         };
-        let Some(stat) = fs::metadata(&file.path).ok().filter(Metadata::is_file) else {
-            self.live.remove(&file.path);
+        let path = file.path();
+        let Some(stat) = fs::metadata(&path).ok().filter(Metadata::is_file) else {
+            self.live.remove(&path);
             return gone;
         };
-        let held = self.ledger.position(&file.path).clone();
+        let held = self.ledger.position(&path).clone();
         let mut at = held.clone();
         // A replaced or shortened file starts over; its replies are known by their ids.
         if at.ino != 0 && (at.ino != stat.ino() || stat.len() < at.offset) {
             at = Position::default();
-            self.live.remove(&file.path);
+            self.live.remove(&path);
         }
-        at.session.clone_from(&file.session);
-        let live = self.live.entry(file.path.clone()).or_insert_with(|| Live {
+        file.session().clone_into(&mut at.session);
+        let live = self.live.entry(path.clone()).or_insert_with(|| Live {
             tail: if at.offset == 0 {
-                Tail::new(file.path.clone())
+                Tail::new(path.clone())
             } else {
-                Tail::resume(file.path.clone(), at.ino, at.offset)
+                Tail::resume(path.clone(), at.ino, at.offset)
             },
             reader: ReplyReader::new(file.subagent, at.stream),
-            helper: file.subagent.then(|| lines::helper(&file.path)),
+            helper: file.subagent.then(|| lines::helper(&path)),
             calls: lines::RecentCalls::default(),
             written_ms: file.mtime_ms,
         });
@@ -379,6 +371,7 @@ impl Collector {
                     ledger: &mut self.ledger,
                     looked_in: &mut self.looked_in,
                     find_repos: self.find_repos,
+                    path: &path,
                 };
                 counted |= lines::take(
                     &mut into,
@@ -414,10 +407,10 @@ impl Collector {
         }
         let finished = failed || read_to_end || live.tail.ino().is_none();
         if now_ms.saturating_sub(file.mtime_ms) >= KEEP_MS {
-            self.live.remove(&file.path);
+            self.live.remove(&path);
         }
         let changed = at != held;
-        *self.ledger.position(&file.path) = at;
+        *self.ledger.position(&path) = at;
         Read {
             bytes,
             counted,

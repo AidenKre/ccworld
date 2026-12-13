@@ -32,7 +32,7 @@ pub(super) fn take(
     let (history, ledger) = (&mut *into.history, &mut *into.ledger);
     let Some(reply) = reader.line(line) else {
         if let Some(mark) = compaction(line) {
-            return count_compaction(history, ledger, &file.path, &file.session, &mark)
+            return count_compaction(history, ledger, into.path, file.session(), &mark)
                 || used_tools;
         }
         if let Some(p) = prompt(line) {
@@ -40,17 +40,17 @@ pub(super) fn take(
         }
         return used_tools;
     };
-    let admitted = count(history, ledger, &file.path, &file.session, &reply);
+    let admitted = count(history, ledger, into.path, file.session(), &reply);
     if !admitted {
         return used_tools;
     }
     let stream = usize::from(reply.subagent && !file.subagent);
-    history.add_spend(&file.session, &reply, started[stream], helper);
+    history.add_spend(file.session(), &reply, started[stream], helper);
     if let Some(folder) = reply.cwd_folder {
-        note_folder(history, &file.session, folder);
+        note_folder(history, file.session(), folder);
     }
     if let (true, Some(cwd)) = (into.find_repos, reply.cwd) {
-        note_repo(history, into.looked_in, &file.session, cwd);
+        note_repo(history, into.looked_in, file.session(), cwd);
     }
     true
 }
@@ -86,19 +86,19 @@ fn take_tools(into: &mut Into<'_>, file: &FileMeta, calls: &mut RecentCalls, lin
         calls.note(&call.id, &call.name);
         if into
             .ledger
-            .admit_key(&file.path, &format!("tool_use {}", call.id))
+            .admit_key(into.path, &format!("tool_use {}", call.id))
         {
-            into.history.add_tool_call(&file.session, &call);
+            into.history.add_tool_call(file.session(), &call);
             counted = true;
         }
     }
     for result in tools::results(line) {
         if into
             .ledger
-            .admit_key(&file.path, &format!("tool_result {}", result.id))
+            .admit_key(into.path, &format!("tool_result {}", result.id))
         {
             let name = calls.name(&result.id);
-            into.history.add_tool_result(&file.session, name, &result);
+            into.history.add_tool_result(file.session(), name, &result);
             counted = true;
         }
     }
@@ -117,6 +117,8 @@ pub(super) struct Into<'a> {
     /// Whether a reply's working directory is searched for its repository; off, no directory
     /// is touched (see `Collector::find_repos`).
     pub(super) find_repos: bool,
+    /// The path of the file being read.
+    pub(super) path: &'a Path,
 }
 
 /// The helper whose transcript is at `path`: known by a hash of its file name, with the kind

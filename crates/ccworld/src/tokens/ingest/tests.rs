@@ -95,10 +95,10 @@ fn scan_lists_sessions_and_agent_files_with_their_session() {
     tmp.write("p/proj2/s2/subagents/workflows/w/agent-b.jsonl", "");
     tmp.write("p/stray.jsonl", "");
     let mut files = scan(&tmp.path().join("p"));
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.sort_by_key(FileMeta::path);
     let shape: Vec<(&str, bool, u64)> = files
         .iter()
-        .map(|f| (f.session.as_str(), f.subagent, f.len))
+        .map(|f| (f.session(), f.subagent, f.len))
         .collect();
     assert_eq!(shape.len(), 3);
     assert!(shape.contains(&("s1", false, text(&[line("m1", 5)]).len() as u64)));
@@ -138,16 +138,9 @@ fn a_file_is_current_only_when_length_and_time_are_those_read_to_the_end() {
     assert!(!c.current(&meta));
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     assert!(c.current(&meta));
-    let (longer, newer) = (
-        FileMeta {
-            len: meta.len + 1,
-            ..meta.clone()
-        },
-        FileMeta {
-            mtime_ms: meta.mtime_ms + 1,
-            ..meta.clone()
-        },
-    );
+    let (mut longer, mut newer) = (meta.clone(), meta.clone());
+    longer.len += 1;
+    newer.mtime_ms += 1;
     assert!(!c.current(&longer) && !c.current(&newer));
     let again = cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
     assert!(!again.dirty);
@@ -321,7 +314,7 @@ fn a_file_missing_from_the_listing_but_still_there_keeps_its_cursor() {
     fs::remove_file(&b).unwrap();
     let listing: Vec<FileMeta> = scan(&tmp.path().join("p"))
         .into_iter()
-        .filter(|f| f.path != a)
+        .filter(|f| f.path() != a)
         .collect();
     assert_eq!(listing.len(), 0);
     // A is there but was not listed, B is gone: only B is forgotten.
