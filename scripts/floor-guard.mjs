@@ -137,6 +137,7 @@ const BAR_FILES = [
   /^scripts\/mutation-gate(-[^/]+)?\.mjs$/, // the gate, the modules it is split into and what its tests share
   /^scripts\/agent-hook\.sh$/,
   /^scripts\/ci-base\.sh$/,
+  /^scripts\/ci-(bar-report|gitleaks|macos-paths|plan)\.sh$/, // steps of the CI workflow
   /^scripts\/test-changed\.mjs$/,
   /^scripts\/[^/]+\.test\.mjs$/,
 ];
