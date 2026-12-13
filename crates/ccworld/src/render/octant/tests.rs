@@ -281,7 +281,7 @@ fn encode_skips_cells_past_the_frame_edge() {
     let mut f = Frame::new(4, 3, dot);
     encode(&c, &mut f, 3, 2);
     assert_eq!(f.get(3, 2), Some(glyph(' ', AMBER, AMBER)));
-    assert_eq!(f.cells().iter().filter(|c| **c == dot).count(), 11);
+    assert_eq!(f.cells().filter(|c| *c == dot).count(), 11);
     let before = f.clone();
     encode(&c, &mut f, u16::MAX, u16::MAX);
     encode(&c, &mut f, 4, 0);
@@ -350,13 +350,7 @@ fn text_is_a_glyph_at_its_own_cell_on_the_darkened_picture() {
             style: want
         })
     );
-    assert_eq!(
-        f.cells()
-            .iter()
-            .filter(|c| **c == glyph('.', RED, RED))
-            .count(),
-        23
-    );
+    assert_eq!(f.cells().filter(|c| *c == glyph('.', RED, RED)).count(), 23);
 }
 
 #[test]

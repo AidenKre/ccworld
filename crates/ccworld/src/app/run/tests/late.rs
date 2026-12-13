@@ -118,11 +118,7 @@ fn changed_last(term: &Term) -> usize {
     let [.., a, b] = term.fake.frames.as_slice() else {
         panic!("fewer than two frames");
     };
-    a.cells()
-        .iter()
-        .zip(b.cells())
-        .filter(|(x, y)| x != y)
-        .count()
+    a.cells().zip(b.cells()).filter(|(x, y)| x != y).count()
 }
 
 /// Ticks to a settled frame a minute in, steps the clock back by `back_ms`, then ticks on for

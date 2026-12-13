@@ -36,20 +36,23 @@ fn style(rng: &mut Rng) -> Style {
 }
 
 /// Characters of every width, the controls the diff must not pass on, and one past the BMP.
-const CHARS: [char; 9] = [
+const CHARS: [char; 12] = [
     'a',
     'b',
     ' ',
     '雪',
+    '寒',
+    '😀',
     '\x1b',
     '\u{9b}',
     '\x7f',
     '\u{1CD00}',
+    '\u{1CE00}',
     'é',
 ];
 
 fn cell(rng: &mut Rng) -> Cell {
-    let ch = CHARS[usize::try_from(rng.below(9)).unwrap_or(0)];
+    let ch = CHARS[usize::try_from(rng.below(12)).unwrap_or(0)];
     match rng.below(10) {
         0 => Cell::Covered,
         1 => Cell::Scaled {
