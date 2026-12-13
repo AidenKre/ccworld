@@ -75,7 +75,7 @@ fn two_models_in_one_session_are_split_and_what_names_none_is_left_over() {
     let d = &s.hour_detail[&H];
     assert_eq!(
         d.models,
-        BTreeMap::from([
+        SmallMap::from([
             ("claude-alpha".to_owned(), counts(2, 4, 60, 16)),
             ("claude-beta".to_owned(), counts(1, 2, 30, 7)),
         ])
@@ -156,7 +156,7 @@ fn a_fold_moves_the_detail_with_its_hour_and_adds_to_the_day() {
     let held = Detail {
         requests: 3,
         compactions: 1,
-        models: BTreeMap::from([("claude-alpha".to_owned(), counts(0, 0, 0, 2))]),
+        models: SmallMap::from([("claude-alpha".to_owned(), counts(0, 0, 0, 2))]),
         ..Detail::default()
     };
     let s = h.sessions.get_mut("s1").unwrap();
@@ -169,7 +169,7 @@ fn a_fold_moves_the_detail_with_its_hour_and_adds_to_the_day() {
         Detail {
             requests: 4,
             compactions: 2,
-            models: BTreeMap::from([("claude-alpha".to_owned(), counts(1, 2, 30, 7))]),
+            models: SmallMap::from([("claude-alpha".to_owned(), counts(1, 2, 30, 7))]),
             ..Detail::default()
         }
     );
@@ -180,13 +180,13 @@ fn details_add_and_stop_at_the_largest_number() {
     let mut a = Detail {
         requests: u64::MAX,
         compactions: 1,
-        models: BTreeMap::from([("m".to_owned(), counts(1, 1, 1, u64::MAX))]),
+        models: SmallMap::from([("m".to_owned(), counts(1, 1, 1, u64::MAX))]),
         ..Detail::default()
     };
     let b = Detail {
         requests: 1,
         compactions: 2,
-        models: BTreeMap::from([
+        models: SmallMap::from([
             ("m".to_owned(), counts(1, 2, 3, 4)),
             ("n".to_owned(), counts(5, 0, 0, 0)),
         ]),

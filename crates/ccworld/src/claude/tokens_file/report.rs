@@ -129,6 +129,7 @@ fn models(total: &Counts, detail: &Detail) -> Value {
 #[cfg(test)]
 mod tests {
     use super::{Window, line};
+    use crate::tokens::SmallMap;
     use crate::tokens::range::{Row, Table};
     use crate::tokens::{Counts, Detail, History, Label, SessionHistory, Start, Tally};
     use std::collections::BTreeMap;
@@ -266,7 +267,7 @@ mod tests {
         let split = Detail {
             requests: 3,
             compactions: 2,
-            models: BTreeMap::from([
+            models: SmallMap::from([
                 ("claude-a".to_owned(), kinds(1, 1, 0, 3)),
                 ("claude-b".to_owned(), kinds(0, 1, 2, 0)),
             ]),
@@ -275,7 +276,7 @@ mod tests {
         let whole = Detail {
             requests: 1,
             compactions: 0,
-            models: BTreeMap::from([("claude-a".to_owned(), kinds(1, 2, 3, 4))]),
+            models: SmallMap::from([("claude-a".to_owned(), kinds(1, 2, 3, 4))]),
             ..Detail::default()
         };
         let details = BTreeMap::from([("s1".to_owned(), split), ("s2".to_owned(), whole)]);

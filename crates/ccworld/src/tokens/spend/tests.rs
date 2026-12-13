@@ -250,7 +250,7 @@ fn folding_an_hour_into_a_day_keeps_its_spend() {
 #[test]
 fn a_key_is_looked_for_no_further_than_the_first_bucket_holding_it() {
     use std::cell::Cell;
-    let map = |keys: &[&str]| -> BTreeMap<String, u64> {
+    let map = |keys: &[&str]| -> SmallMap<String, u64> {
         keys.iter().map(|k| ((*k).to_owned(), 1)).collect()
     };
     let first = map(&["a"]);

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::testutil::TempDir;
+use crate::tokens::SmallMap;
 use crate::tokens::{
     Counts, Cursor, Label, Position, Reply, SessionHistory, StreamState, Tally, count,
 };
@@ -63,8 +64,8 @@ fn sample() -> (History, Ledger) {
             folder: "alpha".into(),
             keeper: true,
         },
-        hours: BTreeMap::from([(H, tally), (H + 3600, Tally::default())]),
-        days: BTreeMap::from([(-1, tally), (20_000, tally)]),
+        hours: SmallMap::from([(H, tally), (H + 3600, Tally::default())]),
+        days: SmallMap::from([(-1, tally), (20_000, tally)]),
         ..SessionHistory::default()
     };
     let history = History {
