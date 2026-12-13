@@ -123,7 +123,7 @@ jobs:
 
       - &settle-build
         name: Make the restored build safe to build on
-        if: steps.restore.outcome != 'skipped'
+        if: github.event_name == 'never'
         env:
           RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
         run: node scripts/warm-target.mjs settle
