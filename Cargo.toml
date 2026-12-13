@@ -18,6 +18,23 @@ ccworld-json = { path = "crates/json", version = "0.0.0" }
 ccworld-term = { path = "crates/term", version = "0.0.0" }
 signal-hook = { version = "0.4.6", default-features = false }
 
+# The one profile of the mutation gate (scripts/mutation-gate.mjs) and the coverage run (Makefile),
+# so that both test the same build: optimised a little, which makes the tests several times
+# faster, with debug assertions and overflow checks on, so a mutant fails the same tests. No debug
+# information: no test reads it, and on a 4-core CI runner it cost a coverage part 93 to 98 s of
+# compile with all of it, 74 s with line tables and 65 s with none. A backtrace from such a build
+# names functions without file and line. No local ThinLTO, which took a rebuild from 5.5 s to 28 s
+# (docs/decisions/0111). CI's rust-cache sets CARGO_INCREMENTAL=0, which outranks `incremental`;
+# the gate sets the variable back.
+[profile.ci]
+inherits = "dev"
+opt-level = 1
+debug = 0
+lto = "off"
+incremental = true
+debug-assertions = true
+overflow-checks = true
+
 # The lint levels below are part of the quality bar in CONSTRAINTS.md, which gives
 # the reason for each group. They are warnings here and errors in every check
 # (`-D warnings`), so work in progress still compiles and finished work cannot
