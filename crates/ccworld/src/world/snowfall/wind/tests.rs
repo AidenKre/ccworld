@@ -104,3 +104,26 @@ fn a_big_gust_holds_most_at_its_centre() {
     assert_eq!(g.held(cx + 400 * ONE, cy), 0);
     assert_eq!(BigGusts::default().held(cx, cy), 0);
 }
+
+#[test]
+fn an_answer_holds_across_every_turn_of_every_slot_asked_back_and_forth() {
+    let mut worn = Wind::new(272, 156);
+    let edges: Vec<i64> = worn
+        .slots
+        .iter()
+        .flat_map(|s| (0..4).map(move |n| n * s.turn_ms - s.phase_ms + 64 * s.turn_ms))
+        .collect();
+    let mut asks: Vec<i64> = edges
+        .iter()
+        .flat_map(|&e| [e - 1, e, e + 1])
+        .chain((0..300).map(|n| n * 373))
+        .collect();
+    asks.sort_unstable();
+    let backwards: Vec<i64> = asks.iter().rev().copied().collect();
+    for t in asks.into_iter().chain(backwards) {
+        for (x, y) in [(60 * ONE, 40 * ONE), (200 * ONE, 100 * ONE)] {
+            let fresh = Wind::new(272, 156).held(x, y, t);
+            assert_eq!(worn.held(x, y, t), fresh, "t {t}");
+        }
+    }
+}
