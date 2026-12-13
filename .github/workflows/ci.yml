@@ -42,14 +42,12 @@ jobs:
     timeout-minutes: 20
     # Optimised a little, which keeps debug assertions and overflow checks, because the drawing
     # tests are many times slower without (docs/decisions/0107). Set for the whole job, not in
-    # the Makefile, so that the name of the saved build covers them. Without local ThinLTO the
-    # build is about a fifth shorter and the tests about 4% slower (docs/decisions/0116).
+    # the Makefile, so that rust-cache keys its cache on them. Without local ThinLTO the build is
+    # about a fifth shorter and the tests about 4% slower (docs/decisions/0116).
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_DEV_LTO: "off"
-      # A pull request builds on top of what a push to main built (docs/decisions/0134).
-      CARGO_INCREMENTAL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,6 +72,9 @@ jobs:
         if: steps.paths.outputs.macos != 'false'
         run: rustup toolchain install
 
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.paths.outputs.macos != 'false'
+
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         if: steps.paths.outputs.macos != 'false'
         with:
@@ -84,57 +85,6 @@ jobs:
         if: steps.paths.outputs.macos != 'false'
         run: sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
 
-      # The whole of target/ is kept, not rust-cache's part of it: rust-cache turns incremental
-      # builds off and drops the workspace's own crates, which are what takes the time. Its name
-      # holds all that makes an older build useless, and ends in the commit that was built.
-      - name: Name the saved build
-        id: cache
-        if: steps.paths.outputs.macos != 'false'
-        run: |
-          build="$(env | grep -E '^(CARGO_INCREMENTAL|CARGO_PROFILE_|CARGO_BUILD_|RUSTFLAGS)' | LC_ALL=C sort | shasum -a 256 | cut -c1-16)"
-          echo "prefix=target-$RUNNER_OS-$RUNNER_ARCH-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-$build-" >> "$GITHUB_OUTPUT"
-
-      # Only a pull request starts from a saved build. A push to main builds from nothing, so what
-      # it saves does not grow from one push to the next, and main is still tested as a clean
-      # build. A restore that fails or stalls leaves the run to build cold.
-      - name: Restore the build of main
-        id: restore
-        if: ${{ steps.paths.outputs.macos != 'false' && github.event_name == 'pull_request' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
-        with:
-          path: target
-          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.cache.outputs.prefix }}
-
-      - name: Make the restored build safe to build on
-        if: steps.restore.outcome != 'skipped'
-        env:
-          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
-        run: |
-          if [ -z "$RESTORED" ]; then
-            # A restore that stopped part way may have left half a build.
-            rm -rf target
-          else
-            # Cargo keeps an output that is newer than its sources. The checkout is normally the
-            # newer, but not if the build was saved after it, so date every source now. Never
-            # earlier: that would run the tests on the old code.
-            git ls-files -z | xargs -0 touch
-            # What the tests wrote belongs to the run that saved it.
-            rm -rf target/tmp target/test-home target/nextest
-          fi
-
       - name: make test
         if: steps.paths.outputs.macos != 'false'
         run: make test
-
-      # A pull request saves nothing, and what it could save would be seen by itself alone.
-      - name: Save the build for pull requests
-        if: ${{ steps.paths.outputs.macos != 'false' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/exp/warm-base') }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target
-          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
