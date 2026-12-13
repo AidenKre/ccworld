@@ -1,10 +1,12 @@
 //! Tests for `kitty`. A shared byte buffer stands in for the terminal's output, a channel
 //! scripted by each test for its input, and a fake `Runner` for `stty`.
 
+mod buffer;
 mod busy;
 mod drain;
 mod escape;
 mod leave;
+mod notify;
 mod panic_hook;
 mod resize;
 mod signals;
@@ -14,7 +16,7 @@ use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;
 use crate::textsize::PROBE;
 use crate::tty::{ENTER, LEAVE, MARK, Runner, UNMARK};
-use crate::{Caps, Cell, Frame, Input, Key, Notification, Rgb, Style, Terminal};
+use crate::{Caps, Cell, Frame, Input, Key, Rgb, Style, Terminal};
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -454,31 +456,6 @@ fn request_focused_gets_no_answer_while_switching_is_not_set_up() {
     let (mut kitty, _out, _tx) = started();
     kitty.request_focused(&[1, 2]);
     assert_eq!(kitty.poll_input(Duration::from_millis(20)), Vec::new());
-}
-
-#[test]
-fn notify_writes_the_notification_bytes() {
-    let (mut kitty, out, _tx) = started();
-    let n = Notification {
-        id: "s-1".to_string(),
-        title: "Ship waits".to_string(),
-        body: "needs a yes".to_string(),
-    };
-    kitty.notify(&n).unwrap();
-    assert_eq!(out.bytes(), crate::notify::notification_bytes(&n).unwrap());
-}
-
-#[test]
-fn notify_with_a_bad_id_fails_and_writes_nothing() {
-    let (mut kitty, out, _tx) = started();
-    let n = Notification {
-        id: "a;b".to_string(),
-        title: "t".to_string(),
-        body: "b".to_string(),
-    };
-    let err = kitty.notify(&n).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
-    assert_eq!(out.len(), 0);
 }
 
 #[test]
