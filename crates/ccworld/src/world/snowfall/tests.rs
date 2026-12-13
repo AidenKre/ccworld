@@ -261,3 +261,100 @@ fn past_the_full_density_area_the_flakes_stop_growing() {
     assert_eq!(flake_counts(&View::sized(1000, 400)), full);
     assert_eq!(flake_counts(&View::sized(536, 160)), full);
 }
+
+/// A canvas of `view`, of one colour, with the snow of `level` at `t_ms` painted whole and
+/// logged.
+fn laid(snow: &mut Snowfall, t_ms: u64) -> (Canvas, Vec<(i32, i32, Rgb)>) {
+    let view = view();
+    let mut canvas = Canvas::new(view.w, view.h);
+    canvas.rect((0, 0), (view.w - 1, view.h - 1), Rgb::new(30, 60, 90), 256);
+    let mut log = Vec::new();
+    snow.paint_logged(&mut canvas, t_ms, &mut log);
+    (canvas, log)
+}
+
+#[test]
+fn a_repaint_gives_the_picture_of_a_paint_and_a_log_that_undoes_it() {
+    for level in [Snow::Normal, Snow::Heavy, Snow::ExtraHeavy] {
+        let mut snow = Snowfall::new(&view(), level);
+        let (mut canvas, mut log) = laid(&mut snow, 4_000);
+        let bare = {
+            let mut c = canvas.clone();
+            for &(x, y, was) in log.iter().rev() {
+                c.set(x, y, was);
+            }
+            c
+        };
+        let mut moved = 0;
+        for t in [4_100, 4_200, 4_500, 9_000] {
+            assert!(snow.repaint_logged(&mut canvas, t, &mut log, &mut |_, _| moved += 1));
+            let mut plain = bare.clone();
+            Snowfall::new(&view(), level).paint(&mut plain, t);
+            assert_eq!(canvas, plain, "{level:?} at {t}");
+            let mut undone = canvas.clone();
+            for &(x, y, was) in log.iter().rev() {
+                undone.set(x, y, was);
+            }
+            assert_eq!(undone, bare, "{level:?} at {t}: the log takes the snow off");
+        }
+        assert!(moved > 0);
+    }
+}
+
+#[test]
+fn a_repaint_tells_every_pixel_that_changed_and_few_besides() {
+    let mut snow = Snowfall::new(&view(), Snow::Heavy);
+    let (mut canvas, mut log) = laid(&mut snow, 4_000);
+    let before = canvas.clone();
+    let mut moved = Vec::new();
+    snow.repaint_logged(&mut canvas, 4_100, &mut log, &mut |x, y| moved.push((x, y)));
+    let w = usize::try_from(canvas.width()).unwrap();
+    let changed = (0..canvas.pixels().len())
+        .filter(|&i| before.pixels()[i] != canvas.pixels()[i])
+        .map(|i| (i32::try_from(i % w).unwrap(), i32::try_from(i / w).unwrap()))
+        .collect::<Vec<_>>();
+    assert_ne!(changed, []);
+    for p in &changed {
+        assert!(moved.contains(p), "{p:?} changed unsaid");
+    }
+    let flakes = snow.flakes.len();
+    assert!(moved.len() < flakes, "{} of {flakes}", moved.len());
+}
+
+#[test]
+fn a_repaint_at_the_same_moment_moves_nothing() {
+    let mut snow = Snowfall::new(&view(), Snow::Normal);
+    let (mut canvas, mut log) = laid(&mut snow, 4_000);
+    let (before, kept) = (canvas.clone(), log.clone());
+    assert!(
+        snow.repaint_logged(&mut canvas, 4_000, &mut log, &mut |x, y| {
+            panic!("{x},{y} moved")
+        })
+    );
+    assert_eq!((canvas, log), (before, kept));
+}
+
+#[test]
+fn a_repaint_waits_for_a_logged_paint_and_an_unlogged_one_forgets_it() {
+    let mut snow = Snowfall::new(&view(), Snow::Normal);
+    let mut canvas = Canvas::new(view().w, view().h);
+    let mut log = Vec::new();
+    assert!(!snow.repaint_logged(&mut canvas, 4_000, &mut log, &mut |_, _| {}));
+    assert_eq!(
+        (canvas.clone(), log.len()),
+        (Canvas::new(view().w, view().h), 0)
+    );
+    laid(&mut snow, 4_000);
+    snow.paint(&mut canvas, 4_100);
+    assert!(!snow.repaint_logged(&mut canvas, 4_200, &mut log, &mut |_, _| {}));
+}
+
+#[test]
+fn a_picture_too_big_for_a_seen_is_never_repainted() {
+    let wide = View::sized(40_000, 8);
+    let mut snow = Snowfall::new(&wide, Snow::Light);
+    let mut canvas = Canvas::new(wide.w, wide.h);
+    let mut log = Vec::new();
+    snow.paint_logged(&mut canvas, 4_000, &mut log);
+    assert!(!snow.repaint_logged(&mut canvas, 4_100, &mut log, &mut |_, _| {}));
+}

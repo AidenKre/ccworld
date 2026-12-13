@@ -17,6 +17,9 @@ mod track_tests;
 
 pub use track::{BLOCK_CELLS, Changes, Seen};
 use track::{BLOCK_SIZE, Track, fresh};
+mod under;
+
+pub use under::{CellPixels, Over, Under};
 
 use ccworld_term::Rgb;
 
@@ -45,6 +48,30 @@ pub fn mix(a: Rgb, b: Rgb, t: Alpha) -> Rgb {
 pub fn shade(c: Rgb, f: Fx) -> Rgb {
     let ch = |v: u8| clamp_u8(round(mul(fx(i32::from(v)), f)));
     Rgb::new(ch(c.r), ch(c.g), ch(c.b))
+}
+
+/// A picture whose pixels can be read and drawn on.
+pub trait Surface {
+    /// The pixel at `(x, y)`, `None` outside.
+    fn get(&self, x: i32, y: i32) -> Option<Rgb>;
+    /// Replaces the pixel at `(x, y)`; outside is ignored.
+    fn set(&mut self, x: i32, y: i32, c: Rgb);
+    /// Mixes `c` into the pixel at `(x, y)` by `a`.
+    fn blend(&mut self, x: i32, y: i32, c: Rgb, a: Alpha);
+}
+
+impl Surface for Canvas {
+    fn get(&self, x: i32, y: i32) -> Option<Rgb> {
+        Canvas::get(self, x, y)
+    }
+
+    fn set(&mut self, x: i32, y: i32, c: Rgb) {
+        Canvas::set(self, x, y, c);
+    }
+
+    fn blend(&mut self, x: i32, y: i32, c: Rgb, a: Alpha) {
+        Canvas::blend(self, x, y, c, a);
+    }
 }
 
 /// A grid of opaque pixels, black at first.

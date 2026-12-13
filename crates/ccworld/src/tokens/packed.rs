@@ -7,14 +7,19 @@
 //!
 //! Must not know: what an id stands for, how the file is read, JSON.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::btree_map;
-use std::ffi::OsStr;
 use std::iter::Peekable;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use super::{Cursor, IdSet, Position, Starter, StreamState};
+use super::{Cursor, Starter, StreamState};
+
+mod cursor_ref;
+mod dirs;
+
+pub use cursor_ref::CursorRef;
 
 /// Where a run of bytes or ids sits in a block. A block past four billion is not held: such a
 /// span reads as empty.
@@ -36,6 +41,9 @@ fn slice<T>(block: &[T], span: Span) -> &[T] {
     block.get(at..at + span.len as usize).unwrap_or_default()
 }
 
+/// How many records back a folder is looked for when a path is added.
+const FOLDERS_BACK: usize = 8;
+
 const MAIN: u8 = 1;
 const SIDE: u8 = 2;
 const LAST: u8 = 4;
@@ -51,70 +59,12 @@ struct Record {
     mtime_ms: u64,
     offset: u64,
     last: u64,
-    path: Span,
+    folder: Span,
+    name: Span,
     session: Span,
     ids: Span,
     flags: u8,
     started: [Starter; 2],
-}
-
-/// A cursor read where it is held, without copying its ids.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CursorRef<'a> {
-    /// [`Position::ino`].
-    pub ino: u64,
-    /// [`Position::len`].
-    pub len: u64,
-    /// [`Position::mtime_ms`].
-    pub mtime_ms: u64,
-    /// [`Position::offset`].
-    pub offset: u64,
-    /// [`Position::stream`].
-    pub stream: StreamState,
-    /// [`Position::started`].
-    pub started: [Starter; 2],
-    /// [`Position::session`].
-    pub session: &'a str,
-    /// [`Cursor::ids`], in ascending order.
-    pub ids: &'a [u64],
-    /// [`Cursor::last_counted`].
-    pub last_counted: Option<u64>,
-}
-
-impl<'a> From<&'a Cursor> for CursorRef<'a> {
-    fn from(c: &'a Cursor) -> CursorRef<'a> {
-        let at = &c.at;
-        CursorRef {
-            ino: at.ino,
-            len: at.len,
-            mtime_ms: at.mtime_ms,
-            offset: at.offset,
-            stream: at.stream,
-            started: at.started,
-            session: &at.session,
-            ids: &c.ids,
-            last_counted: c.last_counted,
-        }
-    }
-}
-
-impl CursorRef<'_> {
-    /// The cursor, with a block of its own for its ids.
-    pub fn to_cursor(&self) -> Cursor {
-        Cursor {
-            at: Position {
-                ino: self.ino,
-                len: self.len,
-                mtime_ms: self.mtime_ms,
-                offset: self.offset,
-                stream: self.stream,
-                started: self.started,
-                session: self.session.to_string(),
-            },
-            ids: self.ids.iter().copied().collect::<IdSet>(),
-            last_counted: self.last_counted,
-        }
-    }
 }
 
 /// The settled cursors, by path in the order a map of paths has.
@@ -132,8 +82,8 @@ pub struct Settled {
 }
 
 impl Settled {
-    fn path_of(&self, r: &Record) -> &Path {
-        Path::new(OsStr::from_bytes(slice(&self.text, r.path)))
+    fn path_of(&self, r: &Record) -> Cow<'_, Path> {
+        path_in(&self.text, r)
     }
 
     fn view<'a>(&'a self, r: &Record) -> CursorRef<'a> {
@@ -155,11 +105,14 @@ impl Settled {
     }
 
     fn find(&self, file: &Path) -> Result<usize, usize> {
-        self.records.binary_search_by(|r| self.path_of(r).cmp(file))
+        self.records.binary_search_by(|r| {
+            let (folder, name) = (slice(&self.text, r.folder), slice(&self.text, r.name));
+            dirs::compare(folder, name, file)
+        })
     }
 
     /// The paths of the records, thawed ones too.
-    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+    pub fn paths(&self) -> impl Iterator<Item = Cow<'_, Path>> {
         self.records.iter().map(|r| self.path_of(r))
     }
 
@@ -194,13 +147,13 @@ impl Settled {
     }
 
     /// The last path held, if any.
-    pub fn last_path(&self) -> Option<&Path> {
+    pub fn last_path(&self) -> Option<Cow<'_, Path>> {
         self.records.last().map(|r| self.path_of(r))
     }
 
     /// Every cursor, by file.
     pub fn to_map(&self) -> BTreeMap<PathBuf, Cursor> {
-        let each = |r| (self.path_of(r).to_path_buf(), self.view(r).to_cursor());
+        let each = |r| (self.path_of(r).into_owned(), self.view(r).to_cursor());
         self.records.iter().map(each).collect()
     }
 
@@ -242,8 +195,7 @@ impl Settled {
     pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) -> bool {
         let before = self.records.len();
         let text = &self.text;
-        self.records
-            .retain(|r| keep(Path::new(OsStr::from_bytes(slice(text, r.path)))));
+        self.records.retain(|r| keep(&path_in(text, r)));
         if self.records.len() == before {
             return false;
         }
@@ -260,9 +212,11 @@ impl Settled {
             Some(o) if o.ids.len as usize == c.ids.len() => o.ids,
             _ => self.put_ids(old.map(|o| o.ids), c.ids),
         };
-        let path = match old {
-            Some(o) => o.path,
-            None => self.put_text(path.as_os_str().as_bytes(), None),
+        let (folder, name) = if let Some(o) = old {
+            (o.folder, o.name)
+        } else {
+            let (folder, name) = dirs::split(path.as_os_str().as_bytes());
+            (self.put_folder(folder), self.put_text(name, None))
         };
         let session = match old {
             Some(o) if slice(&self.text, o.session) == c.session.as_bytes() => o.session,
@@ -278,7 +232,8 @@ impl Settled {
             mtime_ms: c.mtime_ms,
             offset: c.offset,
             last: c.last_counted.unwrap_or_default(),
-            path,
+            folder,
+            name,
             session,
             ids,
             flags: flag(c.stream.first_seen_main, MAIN)
@@ -312,6 +267,16 @@ impl Settled {
         span(at, bytes.len())
     }
 
+    /// Puts a folder at the end of the text, unless one of the last few records says it too:
+    /// the files of a folder lie together, with a session's subagents' folder between.
+    fn put_folder(&mut self, folder: &[u8]) -> Span {
+        let said = self.records.iter().rev().take(FOLDERS_BACK);
+        let said = said
+            .map(|r| r.folder)
+            .find(|f| slice(&self.text, *f) == folder);
+        said.unwrap_or_else(|| self.put_text(folder, None))
+    }
+
     /// Moves the paths and names of the records down over what no record points at. A name
     /// the record before says too is held once.
     fn close_up_text(&mut self) {
@@ -324,15 +289,16 @@ impl Settled {
             prev = Some(r.session);
         }
         // Where each is, and whose; one place is moved once however many say it.
-        let mut places = Vec::with_capacity(self.records.len() * 2);
+        let mut places = Vec::with_capacity(self.records.len() * 3);
         for (i, r) in self.records.iter().enumerate() {
-            places.push((r.path.at, r.path.len, i, false));
-            places.push((r.session.at, r.session.len, i, true));
+            places.push((r.folder.at, r.folder.len, i, 0_u8));
+            places.push((r.name.at, r.name.len, i, 1));
+            places.push((r.session.at, r.session.len, i, 2));
         }
         places.sort_unstable();
         let mut write = 0;
         let mut last: Option<((u32, u32), Span)> = None;
-        for (at, len, i, is_session) in places {
+        for (at, len, i, part) in places {
             let now = match last {
                 Some((key, now)) if key == (at, len) => now,
                 _ => {
@@ -345,10 +311,10 @@ impl Settled {
                 }
             };
             last = Some(((at, len), now));
-            if is_session {
-                self.records[i].session = now;
-            } else {
-                self.records[i].path = now;
+            match part {
+                0 => self.records[i].folder = now,
+                1 => self.records[i].name = now,
+                _ => self.records[i].session = now,
             }
         }
         self.text.truncate(write);
@@ -392,7 +358,7 @@ impl<'a> Entries<'a> {
 }
 
 impl<'a> Iterator for Entries<'a> {
-    type Item = (&'a Path, CursorRef<'a>);
+    type Item = (Cow<'a, Path>, CursorRef<'a>);
 
     fn next(&mut self) -> Option<Self::Item> {
         let settled = self.settled;
@@ -405,7 +371,7 @@ impl<'a> Iterator for Entries<'a> {
             (None, None) => return None,
             (Some(_), None) => true,
             (None, Some(_)) => false,
-            (Some(r), Some((path, _))) => settled.path_of(r) < path.as_path(),
+            (Some(r), Some((path, _))) => *settled.path_of(r) < *path.as_path(),
         };
         if held_first {
             let r = head?;
@@ -413,7 +379,7 @@ impl<'a> Iterator for Entries<'a> {
             return Some((settled.path_of(r), settled.view(r)));
         }
         let (path, cursor) = self.live.next()?;
-        Some((path.as_path(), CursorRef::from(cursor)))
+        Some((Cow::Borrowed(path.as_path()), CursorRef::from(cursor)))
     }
 }
 
@@ -444,7 +410,10 @@ impl Extend<(PathBuf, Cursor)> for Packer {
     fn extend<I: IntoIterator<Item = (PathBuf, Cursor)>>(&mut self, entries: I) {
         for (path, cursor) in entries {
             if self.unordered.is_none()
-                && self.settled.last_path().is_none_or(|l| l < path.as_path())
+                && self
+                    .settled
+                    .last_path()
+                    .is_none_or(|l| *l < *path.as_path())
             {
                 self.settled.push(&path, &cursor);
                 continue;
@@ -480,6 +449,11 @@ impl Packer {
         }
         settled
     }
+}
+
+/// The path of the record `r`, whose folder and name are in `text`.
+fn path_in<'a>(text: &'a [u8], r: &Record) -> Cow<'a, Path> {
+    dirs::join(slice(text, r.folder), slice(text, r.name))
 }
 
 #[cfg(test)]

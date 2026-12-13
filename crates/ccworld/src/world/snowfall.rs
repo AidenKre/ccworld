@@ -10,8 +10,11 @@ use ccworld_term::Rgb;
 use super::backdrop::FULL_DENSITY_PIXELS;
 use super::canvas::Canvas;
 use super::geo::View;
+use track::Seen;
 use wind::{BigGusts, ONE, Wind, draw, milli, times};
 
+mod repaint;
+mod track;
 mod wind;
 
 #[cfg(test)]
@@ -193,6 +196,19 @@ struct Flake {
     step: i64,
     /// The eddies' hold at the instants `step - 1`, `step` and `step + 1`.
     leans: [i32; 3],
+    /// What the last logged paint drew of it.
+    seen: Seen,
+}
+
+impl Flake {
+    /// Pixels tall it is drawn.
+    fn rows(&self) -> i32 {
+        if DEPTHS[usize::from(self.depth)].tall {
+            2
+        } else {
+            1
+        }
+    }
 }
 
 /// A frame number no flake has been worked out for.
@@ -220,10 +236,17 @@ pub struct Snowfall {
     w: i64,
     /// Rows the flakes fall through, below the top ones.
     rows: i64,
+    /// Picture width and height in pixels.
+    size: (i32, i32),
     /// The flakes, far ones first, so that nearer ones are painted over them.
     flakes: Vec<Flake>,
     /// The eddies.
     wind: Wind,
+    /// Whether every flake's `seen` is what the last logged paint left on a canvas. Never for a
+    /// picture whose places do not fit in a `Seen`.
+    known: bool,
+    /// Whether a place in this picture fits in a `Seen`.
+    fits: bool,
 }
 
 impl Snowfall {
@@ -247,13 +270,17 @@ impl Snowfall {
         Snowfall {
             w,
             rows,
+            size: (view.w, view.h),
             flakes,
             wind: Wind::new(w, rows),
+            known: false,
+            fits: w < i64::from(u16::MAX) && rows < i64::from(u16::MAX) - i64::from(TOP) - 1,
         }
     }
 
     /// Paints the snow at `t_ms` onto `canvas`.
     pub fn paint(&mut self, canvas: &mut Canvas, t_ms: u64) {
+        self.known = false;
         self.each(t_ms, |f| {
             canvas.blend(f.x, f.y, f.colour, f.alpha);
             if f.tall {
@@ -271,7 +298,16 @@ impl Snowfall {
         t_ms: u64,
         undo: &mut Vec<(i32, i32, Rgb)>,
     ) {
-        self.each(t_ms, |f| {
+        self.lay(canvas, t_ms, undo);
+    }
+
+    /// The logged paint of the whole snow: notes in each flake where it is drawn.
+    fn lay(&mut self, canvas: &mut Canvas, t_ms: u64, undo: &mut Vec<(i32, i32, Rgb)>) {
+        self.walk(t_ms, |flake, drawn| {
+            flake.seen = Seen::of(drawn);
+            let Some(f) = drawn else {
+                return;
+            };
             let rows = if f.tall { 2 } else { 1 };
             for y in f.y..f.y + rows {
                 if let Some(was) = canvas.get(f.x, y) {
@@ -280,10 +316,21 @@ impl Snowfall {
                 }
             }
         });
+        self.known = self.fits;
     }
 
     /// Hands `see` every flake in the air at `t_ms`, far ones first.
     pub fn each(&mut self, t_ms: u64, mut see: impl FnMut(Drawn)) {
+        self.walk(t_ms, |_, drawn| {
+            if let Some(drawn) = drawn {
+                see(drawn);
+            }
+        });
+    }
+
+    /// Hands `see` every flake, far ones first, with where it is drawn at `t_ms`: `None` for
+    /// one that has landed and faded.
+    fn walk(&mut self, t_ms: u64, mut see: impl FnMut(&mut Flake, Option<Drawn>)) {
         let frame = i64::try_from(t_ms % WRAP_MS / FRAME_MS).unwrap_or(0);
         let mut big = [BigGusts::default(); WINDOW];
         for at in frame - SPREAD..=frame + SPREAD {
@@ -294,6 +341,7 @@ impl Snowfall {
             rows,
             flakes,
             wind,
+            ..
         } = self;
         for f in flakes {
             let row = rows_fallen(f, frame).div_euclid(i64::from(f.instants));
@@ -303,6 +351,7 @@ impl Snowfall {
             if !depth.tall {
                 let left = i64::from(f.land) - i64::from(y) * ONE;
                 if left <= 0 {
+                    see(f, None);
                     continue;
                 }
                 alpha = (alpha * left / (LAND_FADE * ONE)).min(alpha);
@@ -316,13 +365,14 @@ impl Snowfall {
             let mut near = f.offsets;
             near.sort_unstable();
             let x = (i64::from(f.x0) + i64::from(near[WINDOW / 2])).rem_euclid(*w);
-            see(Drawn {
+            let drawn = Drawn {
                 x: i32::try_from(x).unwrap_or(0),
                 y,
                 colour: depth.colour,
                 alpha: u16::try_from(alpha).unwrap_or(0),
                 tall: depth.tall,
-            });
+            };
+            see(f, Some(drawn));
         }
     }
 }
@@ -361,6 +411,7 @@ fn flake(view: &View, (w, rows): (i64, i64), (i, di): (u64, u8), (d, z): (i64, i
         offsets: [0; WINDOW],
         step: NEVER,
         leans: [0; 3],
+        seen: Seen::default(),
     }
 }
 

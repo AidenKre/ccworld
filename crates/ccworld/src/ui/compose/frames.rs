@@ -11,7 +11,7 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 use super::Composer;
 use crate::render::octant::{TextCell, overlay_text};
 use crate::text;
-use crate::world::canvas::{Alpha, Canvas};
+use crate::world::canvas::{Alpha, Canvas, Under};
 use crate::world::pulse::PULSE_MS;
 
 #[cfg(test)]
@@ -32,13 +32,22 @@ pub(super) struct Op {
     alpha: Alpha,
 }
 
-/// Draws rectangles over the picture and, while a snow frame may follow, notes each one.
-pub(super) struct Trace<'a>(Option<&'a mut Vec<Op>>);
+/// The cells from the one holding `lo` to the one holding `hi`, of `cell` pixels each, kept to
+/// the `count` there are.
+fn span(lo: i32, hi: i32, cell: i32, count: usize) -> Range<usize> {
+    let first = usize::try_from(lo.max(0) / cell).unwrap_or(0);
+    let last = usize::try_from(hi.max(-1) / cell).unwrap_or(0);
+    first.min(count)..(last + 1).min(count)
+}
+
+/// Draws rectangles over the picture and, while a snow frame may follow, notes each one and
+/// keeps the pixels it is about to cover.
+pub(super) struct Trace<'a>(Option<&'a mut Snowing>);
 
 impl<'a> Trace<'a> {
-    /// A trace that notes into `ops`, or draws only, with `None`.
-    pub(super) fn new(ops: Option<&'a mut Vec<Op>>) -> Trace<'a> {
-        Trace(ops)
+    /// A trace that notes into `snowing`, or draws only, with `None`.
+    pub(super) fn new(snowing: Option<&'a mut Snowing>) -> Trace<'a> {
+        Trace(snowing)
     }
 
     /// Blends `colour` over the rectangle with corners `corners`, ends included.
@@ -50,15 +59,22 @@ impl<'a> Trace<'a> {
         alpha: Alpha,
     ) {
         let (from, to) = corners;
-        canvas.rect(from, to, colour, alpha);
-        if let Some(ops) = self.0.as_mut() {
-            ops.push(Op {
+        if let Some(snowing) = self.0.as_mut() {
+            let op = Op {
                 from,
                 to,
                 colour,
                 alpha,
-            });
+            };
+            let cols = span(from.0, to.0, CELL_W, snowing.across);
+            for row in span(from.1, to.1, CELL_H, snowing.down) {
+                for col in cols.clone() {
+                    snowing.under.keep(canvas, col, row);
+                }
+            }
+            snowing.ops.push(op);
         }
+        canvas.rect(from, to, colour, alpha);
     }
 }
 
@@ -75,11 +91,6 @@ struct Index {
 impl Index {
     /// The index of `ops` and `cells` in a picture `across` cells wide and `down` high.
     fn build(ops: &[Op], cells: &[TextCell], across: usize, down: usize) -> Index {
-        let span = |lo: i32, hi: i32, cell: i32, count: usize| -> Range<usize> {
-            let first = usize::try_from(lo.max(0) / cell).unwrap_or(0);
-            let last = usize::try_from(hi.max(-1) / cell).unwrap_or(0);
-            first.min(count)..(last + 1).min(count)
-        };
         let mut reached = Vec::new();
         for (i, op) in ops.iter().enumerate() {
             if op.to.0 < 0 || op.to.1 < 0 || op.from.0 > op.to.0 || op.from.1 > op.to.1 {
@@ -141,9 +152,16 @@ pub(super) struct Snowing {
     size: (u16, u16),
     /// The snow's moment in the last frame, on the animation clock.
     at_ms: u64,
-    /// The picture after the snow and before anything drawn over it.
-    snowed: Canvas,
-    /// The pixels the snow painted in `snowed`, with what they held before.
+    /// Whether the compose records what it draws over the snow.
+    kept: bool,
+    /// The window's cells across and down.
+    across: usize,
+    /// See `across`.
+    down: usize,
+    /// The pixels of the cells something was drawn over, as the snow left them: every other
+    /// pixel of the picture is as the snow left it still.
+    under: Under,
+    /// The pixels the snow painted, with what they held before.
     flaked: Vec<(i32, i32, Rgb)>,
     /// One bit for each cell, set while a snow frame collects the cells its flakes touch;
     /// empty between snow frames.
@@ -171,19 +189,19 @@ impl Snowing {
         self.ops.clear();
         self.index = None;
         // A picture that is not as wide as its cells could not be indexed by them.
-        let keep = keep && canvas.width() == i32::from(at.1.0) * CELL_W;
-        if !keep {
-            self.snowed = Canvas::default();
+        self.kept = keep && canvas.width() == i32::from(at.1.0) * CELL_W;
+        if !self.kept {
+            self.under = Under::default();
             self.flaked = Vec::new();
             return;
-        }
-        if !self.snowed.copy_from(canvas) {
-            self.snowed = canvas.clone();
         }
         self.flaked.clear();
         self.flaked.extend_from_slice(flaked);
         let rows = usize::try_from((canvas.height() + CELL_H - 1) / CELL_H).unwrap_or(0);
-        let cells = usize::from(at.1.0) * rows;
+        self.across = usize::from(at.1.0);
+        self.down = rows;
+        self.under.begin(self.across, rows);
+        let cells = self.across * rows;
         self.reached.clear();
         self.reached.resize(cells.div_ceil(64), 0);
         (self.at_ms, self.size) = at;
@@ -191,12 +209,13 @@ impl Snowing {
 
     /// Whether the compose is recording what it draws over the snow.
     pub(super) fn keeping(&self) -> bool {
-        self.snowed.width() > 0
+        self.kept
     }
 
     /// Ends the compose: a snow frame may follow unless a ring of light is out.
     pub(super) fn finish(&mut self, cells: Vec<TextCell>, ring: bool) {
         self.live = self.keeping() && !ring;
+        self.under.seal();
         self.cells = cells;
     }
 
@@ -234,8 +253,8 @@ pub(super) fn ring_age(pressed: Option<u64>, t_ms: u64) -> Option<u64> {
 
 impl Composer {
     /// Draws the frame `snow_ms` on the animation clock into `frame`, which holds the last
-    /// whole compose or snow frame, changing only the cells the flakes touched, and returns
-    /// those cells, `(col, row)` in row-major order. The result is what [`Composer::compose_snowed`]
+    /// whole compose or snow frame, changing only the cells in which a flake moved or changed
+    /// strength, and returns those cells, `(col, row)` in row-major order. The result is what [`Composer::compose_snowed`]
     /// gives for the same inputs. The snow's moment never goes back: an earlier or equal one
     /// touches nothing. `None`, with `frame` untouched, when a whole compose has to be drawn:
     /// none came before at this size, the snow has no second layer, or a ring of light is out.
@@ -261,29 +280,22 @@ impl Composer {
             usize::try_from(row * i32::from(size.0) + col).unwrap_or(0)
         };
         let Snowing {
-            snowed,
+            under,
             flaked,
             reached,
             ..
         } = snowing;
-        for &(x, y, was) in flaked.iter().rev() {
-            snowed.set(x, y, was);
-            reach(reached, cell_of(x, y));
-        }
-        flaked.clear();
-        if !scene.drift_onto(snowed, snow_ms, flaked) {
+        let mut note = |x: i32, y: i32| reach(reached, cell_of(x, y));
+        if !scene.drift_frame(under, snow_ms, flaked, &mut note) {
             reached.fill(0);
             snowing.live = false;
             return None;
         }
         snowing.at_ms = snow_ms;
-        for &(x, y, _) in flaked.iter() {
-            reach(reached, cell_of(x, y));
-        }
         let hit = drain(reached);
         let down = usize::from(size.1);
         let Snowing {
-            snowed,
+            under,
             ops,
             cells,
             index,
@@ -298,8 +310,8 @@ impl Composer {
                 i32::try_from(col).unwrap_or(0) * CELL_W,
                 i32::try_from(row).unwrap_or(0) * CELL_H,
             );
-            canvas.copy_cell(snowed, col, row);
-            for op in index.blends(cell).map(|i| ops[i]) {
+            let kept = under.restore(canvas, col, row);
+            for op in index.blends(cell).filter(|_| kept).map(|i| ops[i]) {
                 let from = (op.from.0.max(corner.0), op.from.1.max(corner.1));
                 let to = (
                     op.to.0.min(corner.0 + CELL_W - 1),

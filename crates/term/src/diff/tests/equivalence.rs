@@ -4,10 +4,11 @@
 
 use std::fmt::Write;
 
+use super::legacy::to_write;
 use super::screen::{Screen, cells, play};
 use super::{A, B, BIG, PLAIN, g, run, sgr_of};
 use crate::Caps;
-use crate::diff::{safe_char, to_write};
+use crate::diff::safe_char;
 use crate::frame::{Cell, Frame, Style};
 
 /// Styles that differ from `A` in one attribute each, so a style change can be any subset.
@@ -29,7 +30,7 @@ fn reference(prev: Option<&Frame>, next: &Frame, caps: Caps) -> String {
     };
     let (cols, rows) = (usize::from(next.cols()), usize::from(next.rows()));
     let (mut at, mut pen) = (None, None);
-    for (i, &cell) in next.cells().iter().enumerate() {
+    for (i, cell) in next.cells().enumerate() {
         let (ch, style, scale) = match cell {
             Cell::Glyph { ch, style } if write[i] => (ch, style, None),
             Cell::Scaled { ch, scale, style } if write[i] => (ch, style, Some(scale)),
@@ -141,7 +142,7 @@ fn a_diff_leaves_the_screen_as_a_full_paint_of_next_would() {
                 painted(&next, caps),
                 "{caps:?} round {round}: {prev:?} -> {next:?}"
             );
-            let cells = next.cells().iter().filter(|c| **c != Cell::Covered).count();
+            let cells = next.cells().filter(|c| *c != Cell::Covered).count();
             assert!(n <= cells, "round {round}");
             assert_eq!(n == 0, out.is_empty(), "round {round}");
         }

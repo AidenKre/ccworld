@@ -33,10 +33,7 @@ fn speckled(w: i32, h: i32, seed: u64) -> Canvas {
 
 /// Whether every cell of `a` shows what the same cell of `b` shows.
 fn same_picture(a: &Frame, b: &Frame) -> bool {
-    a.cells()
-        .iter()
-        .zip(b.cells())
-        .all(|(x, y)| shown(*x) == shown(*y))
+    a.cells().zip(b.cells()).all(|(x, y)| shown(x) == shown(y))
 }
 
 #[test]
@@ -83,8 +80,12 @@ fn cells_whose_pixels_did_not_change_keep_their_glyph_and_colours() {
     let mut fresh = Frame::new(20, 8, glyph('.', RED, RED));
     Encoder::default().encode(&after, &mut fresh, 0, 0);
     assert!(same_picture(&second, &fresh));
-    let changed: Vec<usize> = (0..first.cells().len())
-        .filter(|&i| first.cells()[i] != second.cells()[i])
+    let changed: Vec<usize> = first
+        .cells()
+        .zip(second.cells())
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| i)
         .collect();
     assert_eq!(changed, [2 * 20 + 3]);
 }
