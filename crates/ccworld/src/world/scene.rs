@@ -19,6 +19,7 @@ use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
+use super::layer::Layer;
 use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
 use super::snowfall::{Snow, Snowfall};
@@ -95,10 +96,10 @@ pub struct Scene {
     mask: LandMask,
     /// Where a dory may lie: of this view, so it goes when the scene does.
     water: Water,
-    /// Every pixel the land, harbour and things cover, row-major; `None` shows the sea.
-    statics: Vec<Option<Rgb>>,
-    /// The sea ice of `ice_key`, row-major; empty when there is none.
-    ice: Vec<Option<Rgb>>,
+    /// Every pixel the land, harbour and things cover; the rest shows the sea.
+    statics: Layer,
+    /// The sea ice of `ice_key`; empty when there is none.
+    ice: Layer,
     /// What `ice` was built for: the share shown, the share a thaw began at (the share shown
     /// outside a thaw) and the thaw's step.
     ice_key: (u16, u16, u64),
@@ -147,12 +148,8 @@ impl Scene {
         paint_sky_and_sea(&mut sea, &view, 0);
         let mut all = sea.clone();
         let lamp = paint_statics(&mut all, &view, &mask);
-        let statics = all
-            .pixels()
-            .iter()
-            .zip(sea.pixels())
-            .map(|(&p, &s)| (p != s).then_some(p))
-            .collect();
+        let covered = all.pixels().iter().zip(sea.pixels());
+        let statics = Layer::from_pixels(covered.map(|(&p, &s)| (p != s).then_some(p)), view.w);
         // The two grounds the water is read from are painted on the frame's canvases, so the
         // build holds no third picture.
         let mut frame = all;
@@ -166,7 +163,7 @@ impl Scene {
             mask,
             water,
             statics,
-            ice: Vec::new(),
+            ice: Layer::default(),
             ice_key: (0, 0, 0),
             thaw: None,
             ice_builds: 0,
@@ -307,9 +304,10 @@ impl Scene {
         let (shown, from, n) = key;
         let kept = thaw_kept(n);
         self.ice = if from == 0 {
-            Vec::new()
+            Layer::default()
         } else {
-            thaw_layer(&self.view, &self.mask, shown, from, kept)
+            let pixels = thaw_layer(&self.view, &self.mask, shown, from, kept);
+            Layer::from_pixels(pixels, self.view.w)
         };
         true
     }
@@ -365,8 +363,8 @@ impl Scene {
             // New ice on a frame that painted ahead: this step's sea has to come back.
             self.hold_sea(second);
             self.base.copy_from(&self.sea);
-            self.base.paste(&self.ice, self.view.w, (0, 0));
-            self.base.paste(&self.statics, self.view.w, (0, 0));
+            self.base.lay(&self.ice, (0, 0));
+            self.base.lay(&self.statics, (0, 0));
             self.base_second = Some(second);
         }
         marks.mark(Mark::of(turned || iced, Part::Base));

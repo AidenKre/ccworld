@@ -15,6 +15,7 @@ pub mod fleet_draw;
 pub mod frost;
 pub mod geo;
 pub mod ice;
+pub mod layer;
 pub mod layout;
 pub mod mark;
 pub mod motion;
