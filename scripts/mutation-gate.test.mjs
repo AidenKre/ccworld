@@ -339,16 +339,35 @@ test('the plan needs no minimum, and a run still does', () => {
   assert.match(r.stderr, /--min <percent> is required/);
 });
 
-test('cargo-mutants builds incrementally at opt-level 1 without local ThinLTO, even where CI switched incremental off', () => {
+test('cargo-mutants builds incrementally with the ci profile, even where CI switched incremental off', () => {
   const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
-  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\necho "$*" > "${bin}/args"\n`, { mode: 0o755 });
   const dir = repo();
   writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
   const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_INCREMENTAL: '0', MUTATION_SHARD: '0/1', KEPT: 'yes' });
   assert.equal(r.status, 0, r.stderr);
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
-  for (const line of ['CARGO_INCREMENTAL=1', 'CARGO_PROFILE_DEV_OPT_LEVEL=1', 'CARGO_PROFILE_DEV_LTO=off', 'KEPT=yes']) assert.ok(env.includes(line), line);
+  for (const line of ['CARGO_INCREMENTAL=1', 'KEPT=yes']) assert.ok(env.includes(line), line);
   assert.equal(env.filter((l) => l.startsWith('CARGO_INCREMENTAL=')).length, 1);
+  assert.match(readFileSync(join(bin, 'args'), 'utf8'), / --profile ci /);
+});
+
+// The gate and the coverage run only name the profile; what they build is what Cargo.toml says.
+test('the ci profile is dev, optimised a little, with debug assertions and overflow checks on', () => {
+  const manifest = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+  const section = /^\[profile\.ci\]\n((?:[^[\n].*\n)+)/m.exec(manifest)?.[1];
+  assert.ok(section, 'no [profile.ci] in Cargo.toml');
+  assert.deepEqual(section.trim().split('\n'), [
+    'inherits = "dev"',
+    'opt-level = 1',
+    'debug = 0',
+    'lto = "off"',
+    'incremental = true',
+    'debug-assertions = true',
+    'overflow-checks = true',
+  ]);
+  const makefile = readFileSync(new URL('../Makefile', import.meta.url), 'utf8');
+  assert.match(makefile, /cargo llvm-cov nextest --cargo-profile ci /);
 });
 
 test('MUTATION_JOBS caps the jobs cargo-mutants runs and never raises them', () => {
@@ -487,15 +506,16 @@ test('a local run caps the threads of nextest as well as of cargo test', () => {
   assert.equal(readFileSync(join(dir, 'env'), 'utf8').trim(), '2');
 });
 
-test('cargo-mutants builds with line tables only, even where the environment asked for more', () => {
+test('no CARGO_PROFILE variable reaches cargo-mutants to change what the ci profile builds', () => {
   const bin = mkdtempSync(join(tmpdir(), 'env-cargo-'));
   writeFileSync(join(bin, 'cargo'), `#!/bin/sh\nenv > "${bin}/env.log"\n`, { mode: 0o755 });
   const dir = repo();
   writeFileSync(join(dir, 'new.rs'), 'fn f() {}\n');
-  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, CARGO_PROFILE_DEV_DEBUG: '2', MUTATION_SHARD: '0/1' });
+  const asked = { CARGO_PROFILE_DEV_DEBUG: '2', CARGO_PROFILE_CI_OPT_LEVEL: '0', CARGO_PROFILE_DEV_OVERFLOW_CHECKS: 'false' };
+  const r = run(dir, { PATH: `${bin}:${process.env.PATH}`, ...asked, MUTATION_SHARD: '0/1' });
   assert.equal(r.status, 0, r.stderr);
   const env = readFileSync(join(bin, 'env.log'), 'utf8').split('\n');
-  assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_DEV_DEBUG=')), ['CARGO_PROFILE_DEV_DEBUG=line-tables-only']);
+  assert.deepEqual(env.filter((l) => l.startsWith('CARGO_PROFILE_')), []);
 });
 
 // Runs the gate on `files` with a stand-in cargo; returns its arguments and the ordering it wrote.
