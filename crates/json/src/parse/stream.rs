@@ -10,10 +10,11 @@ use std::io::{self, Read};
 use super::{ParseError, Parser};
 use crate::Value;
 
-/// How near the end of the window a token may end before more is read: the parser looks at
-/// most six bytes ahead (the second half of a surrogate pair), so a token that ended further
-/// from the end than this was not cut short by it.
-const MARGIN: usize = 8;
+/// How much of the window must be left past where a step ended or failed for the step not to
+/// have been cut short by its end: a literal is judged by looking at its whole length, and
+/// `false` is five bytes. A surrogate pair cut by the end needs no more: the string it is in
+/// has no closing quote yet, and fails at the end.
+const LOOKAHEAD: usize = 5;
 
 /// Why a stream could not be read as JSON.
 #[derive(Debug)]
@@ -176,7 +177,7 @@ impl Stream<'_> {
                 Ok(_) => p.i,
                 Err(e) => e.offset,
             };
-            if self.eof || reached + MARGIN < self.win.len() {
+            if self.eof || reached + LOOKAHEAD <= self.win.len() {
                 let end = p.i;
                 return match result {
                     Ok(taken) => {
@@ -230,3 +231,6 @@ impl Stream<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

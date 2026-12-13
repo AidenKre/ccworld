@@ -16,7 +16,7 @@ use crate::tokens::{Cursor, History, Ledger, SessionHistory};
 
 /// The history and ledger in `reader`, of at most `max` bytes, read `window` bytes at a time;
 /// `None` if it is not a version 1 file in every part. `Err` if the reader fails.
-pub(in super::super) fn decode(
+pub(in super::super) fn decode_stream(
     reader: &mut dyn Read,
     max: u64,
     window: usize,
@@ -25,14 +25,21 @@ pub(in super::super) fn decode(
         .map(|(history, cursors)| (history, Ledger::from_cursors(cursors))))
 }
 
-/// The history of [`decode`], refusing the same files. Each file's cursor is checked and then
+/// The history of [`decode_stream`], refusing the same files. Each file's cursor is checked and then
 /// dropped, as a reader that counts nothing needs no ledger.
-pub(in super::super) fn decode_history(
+pub(in super::super) fn history_stream(
     reader: &mut dyn Read,
     max: u64,
     window: usize,
 ) -> io::Result<Option<History>> {
     Ok(read::<Unkept>(reader, max, window)?.map(|(history, _)| history))
+}
+
+/// The history and ledger in `text`, read as a file is.
+#[cfg(test)]
+pub(in super::super) fn decode(text: &str) -> Option<(History, Ledger)> {
+    let (max, window) = (super::super::MAX_FILE, super::super::WINDOW);
+    decode_stream(&mut text.as_bytes(), max, window).unwrap()
 }
 
 /// Where cursors go that nobody wants.
@@ -67,7 +74,13 @@ fn read<C: Default + Extend<(PathBuf, Cursor)>>(
         Err(StreamError::Io(e)) => return Err(e),
         Err(StreamError::Text(_)) => return Ok(None),
     };
-    Ok(shaped(not_object, version, backfill_done, sessions, cursors))
+    Ok(shaped(
+        not_object,
+        version,
+        backfill_done,
+        sessions,
+        cursors,
+    ))
 }
 
 fn shaped<C>(

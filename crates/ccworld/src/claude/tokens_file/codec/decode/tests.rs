@@ -24,13 +24,23 @@ fn by_tree(text: &str) -> Option<(History, Ledger)> {
     Some((history, Ledger::from_cursors(cursors)))
 }
 
-/// What `text` reads as, which the whole tree must give too, and the history alone.
+/// Windows that put an edge in the middle of the shortest token and a window that holds all.
+const WINDOWS: [usize; 4] = [1, 3, 7, 64 << 10];
+
+const BIG: u64 = 1 << 30;
+
+/// What `text` reads as, which the whole tree must give too whatever the window, and the
+/// history alone.
 fn read(text: &str) -> Option<(History, Ledger)> {
-    let got = decode(text);
-    assert_eq!(got, by_tree(text), "{text}");
-    let history = got.as_ref().map(|(history, _)| history.clone());
-    assert_eq!(decode_history(text), history, "{text}");
-    got
+    let want = by_tree(text);
+    let history = want.as_ref().map(|(history, _)| history.clone());
+    for window in WINDOWS {
+        let got = decode_stream(&mut text.as_bytes(), BIG, window).unwrap();
+        assert_eq!(got, want, "{window}: {text}");
+        let alone = history_stream(&mut text.as_bytes(), BIG, window).unwrap();
+        assert_eq!(alone, history, "{window}: {text}");
+    }
+    want
 }
 
 fn session_named(name: &str) -> String {
@@ -201,5 +211,59 @@ fn every_cut_and_every_changed_byte_reads_as_the_whole_tree_does() {
         for c in ['{', '}', '[', ']', '"', ',', ':', '1'] {
             read(&format!("{head}{c}{tail}"));
         }
+    }
+}
+
+#[test]
+fn a_file_is_read_to_its_cap_and_no_further() {
+    let text = file(r#""backfill_done":false,"sessions":{},"files":{}"#);
+    let len = text.len() as u64;
+    for window in WINDOWS {
+        let at = |text: &str, max| decode_stream(&mut text.as_bytes(), max, window).unwrap();
+        assert!(at(&text, len).is_some(), "{window}");
+        assert!(at(&text, len - 1).is_none(), "{window}");
+        assert!(at(&format!("{text} "), len).is_none(), "{window}");
+        let alone = history_stream(&mut text.as_bytes(), len - 1, window).unwrap();
+        assert!(alone.is_none(), "{window}");
+    }
+}
+
+/// A reader that has nothing but an error.
+struct Broken;
+
+impl Read for Broken {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::Error::other("unreadable"))
+    }
+}
+
+#[test]
+fn a_reader_that_fails_is_an_error_and_not_a_refused_file() {
+    assert!(decode_stream(&mut Broken, BIG, 8).is_err());
+    assert!(history_stream(&mut Broken, BIG, 8).is_err());
+    // The file is refused whatever follows, and what follows is an error all the same.
+    let mut cut = "not json".as_bytes().chain(Broken);
+    assert!(decode_stream(&mut cut, BIG, 8).is_err());
+}
+
+#[test]
+fn bytes_that_are_not_utf8_are_a_refused_file_wherever_they_are() {
+    let text = file(&format!(
+        r#""backfill_done":true,"sessions":{{"a":{}}},"files":{{}}"#,
+        session_named("n")
+    ));
+    let at = |bytes: &[u8], window| decode_stream(&mut { bytes }, BIG, window).unwrap();
+    for window in WINDOWS {
+        assert!(at(text.as_bytes(), window).is_some(), "{window}");
+        let inside = text.replace("\"n\"", "\"n\u{e9}\"");
+        assert!(at(inside.as_bytes(), window).is_some(), "{window}");
+        // The same without the character's last byte, and a lone byte after the file.
+        let mut cut = inside.clone().into_bytes();
+        cut.remove(cut.iter().position(|&b| b == 0xA9).unwrap());
+        assert!(at(&cut, window).is_none(), "{window}");
+        let after = [text.as_bytes(), b"\n\xff"].concat();
+        assert!(at(&after, window).is_none(), "{window}");
+        let end = [text.as_bytes(), b"\xe2\x82"].concat();
+        assert!(at(&end, window).is_none(), "{window}");
     }
 }

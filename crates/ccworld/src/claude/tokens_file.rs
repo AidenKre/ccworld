@@ -108,7 +108,7 @@ pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
 pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
     let path = dir.join(FILE);
     let decoded = match open_for_read(&path)? {
-        Some(mut file) => codec::decode(&mut file, MAX_FILE, WINDOW)?,
+        Some(mut file) => codec::decode_stream(&mut file, MAX_FILE, WINDOW)?,
         None => None,
     };
     if let Some((history, ledger)) = decoded {
@@ -129,7 +129,7 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
 /// it cannot be decoded; unlike [`load`] it never sets a file aside.
 pub fn read_saved(dir: &Path) -> Option<History> {
     let mut file = open_for_read(&dir.join(FILE)).ok()??;
-    codec::decode_history(&mut file, MAX_FILE, WINDOW).ok()?
+    codec::history_stream(&mut file, MAX_FILE, WINDOW).ok()?
 }
 
 /// When the history in `dir` was last saved, in milliseconds since the epoch: its modification
@@ -216,5 +216,7 @@ fn prune(dir: &Path) -> io::Result<()> {
 mod detail_tests;
 #[cfg(test)]
 mod fields_tests;
+#[cfg(test)]
+mod read_tests;
 #[cfg(test)]
 mod tests;
