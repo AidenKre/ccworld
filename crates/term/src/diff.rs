@@ -50,16 +50,21 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     };
     let mut written = 0;
     let width = usize::from(next.cols()).max(1);
-    for (y, cells) in next.cells().chunks(width).enumerate() {
+    for (y, row_words) in next.words().chunks(width).enumerate() {
         let (first, row) = (y * width, u32::try_from(y).unwrap_or(u32::MAX));
-        if plan.row_is_unchanged(first, cells) {
+        if plan.row_is_unchanged(first, row_words.len(), next) {
             continue;
         }
-        let after = cells.iter().skip(1).map(Some).chain([None]);
-        for (col, ((&cell, i), after)) in (0..).zip(cells.iter().zip(first..).zip(after)) {
-            if plan.wants(i, &cell) && pen.cell(col, row, cell) {
+        for (x, i) in (0..row_words.len()).zip(first..) {
+            let Some(cell) = next.cell_at(i).filter(|_| plan.wants(i, next)) else {
+                continue;
+            };
+            let col = u32::try_from(x).unwrap_or(u32::MAX);
+            if pen.cell(col, row, cell) {
                 written += 1;
-                if matches!(cell, Cell::Glyph { .. }) && after == Some(&Cell::Covered) {
+                let covered_after =
+                    x + 1 < row_words.len() && next.cell_at(i + 1) == Some(Cell::Covered);
+                if matches!(cell, Cell::Glyph { .. }) && covered_after {
                     pen.at = None;
                 }
             }

@@ -9,9 +9,13 @@ use crate::frame::{Cell, Frame};
 pub(super) enum Plan<'a> {
     /// Every cell: the screen is cleared first.
     All,
-    /// The cells that differ from these, the shown frame's: neither frame has an enlarged
-    /// character, so a write reaches no cell but its own.
-    Changed(&'a [Cell]),
+    /// The cells whose word differs from these, the shown frame's: neither frame has an
+    /// enlarged character, so a write reaches no cell but its own, and neither has a cell
+    /// outside its word, so equal words are equal cells.
+    Changed(&'a [u64]),
+    /// The cells that differ from this shown frame, with no enlarged character in either frame
+    /// but some cells that are not in their word.
+    Differing(&'a Frame),
     /// Exactly these cells.
     Marked(Marks),
 }
@@ -45,26 +49,31 @@ impl<'a> Plan<'a> {
     pub(super) fn of(prev: &'a Frame, next: &Frame) -> Plan<'a> {
         if prev.has_enlarged() || next.has_enlarged() {
             Plan::Marked(marked(prev, next))
+        } else if prev.has_kept() || next.has_kept() {
+            Plan::Differing(prev)
         } else {
-            Plan::Changed(prev.cells())
+            Plan::Changed(prev.words())
         }
     }
 
-    /// Whether to write `cell`, the one at index `i` of the next frame.
-    pub(super) fn wants(&self, i: usize, cell: &Cell) -> bool {
+    /// Whether to write cell `i` of `next`.
+    pub(super) fn wants(&self, i: usize, next: &Frame) -> bool {
         match self {
             Plan::All => true,
-            Plan::Changed(prev) => prev.get(i) != Some(cell),
+            Plan::Changed(prev) => prev.get(i) != next.words().get(i),
+            Plan::Differing(prev) => !prev.same_at(next, i),
             Plan::Marked(marks) => marks.contains(i),
         }
     }
 
-    /// Whether the row `cells`, starting at index `first`, can be passed over unread: it is
-    /// what the screen shows already.
-    pub(super) fn row_is_unchanged(&self, first: usize, cells: &[Cell]) -> bool {
+    /// Whether the row of `next` that starts at index `first` and is `len` cells long can be
+    /// passed over unread: it is what the screen shows already.
+    pub(super) fn row_is_unchanged(&self, first: usize, len: usize, next: &Frame) -> bool {
         match self {
-            Plan::Changed(prev) => prev.get(first..first + cells.len()) == Some(cells),
-            Plan::All | Plan::Marked(_) => false,
+            Plan::Changed(prev) => {
+                prev.get(first..first + len) == next.words().get(first..first + len)
+            }
+            Plan::All | Plan::Differing(_) | Plan::Marked(_) => false,
         }
     }
 }
@@ -79,14 +88,14 @@ impl<'a> Plan<'a> {
 /// order cells are taken in does not matter.
 fn marked(prev: &Frame, next: &Frame) -> Marks {
     let (old, new) = (Owners::of(prev), Owners::of(next));
-    let (prev_cells, next_cells) = (prev.cells(), next.cells());
-    let mut write = Marks::new(next_cells.len());
-    let mut erased = Marks::new(next_cells.len());
+    let cells = next.words().len();
+    let mut write = Marks::new(cells);
+    let mut erased = Marks::new(cells);
     let mut pending = Vec::new();
-    for seed in (0..next_cells.len()).filter(|&i| prev_cells.get(i) != next_cells.get(i)) {
+    for seed in (0..cells).filter(|&i| !prev.same_at(next, i)) {
         pending.push(seed);
         while let Some(i) = pending.pop() {
-            let own = (next_cells.get(i) != Some(&Cell::Covered)).then_some(i);
+            let own = (next.cell_at(i) != Some(Cell::Covered)).then_some(i);
             let owner = new.get(i);
             for t in own.into_iter().chain(owner) {
                 if !write.insert(t) {
@@ -115,7 +124,7 @@ impl Owners {
     fn of(f: &Frame) -> Owners {
         let mut pairs = Vec::new();
         if f.has_enlarged() {
-            for (i, cell) in f.cells().iter().enumerate() {
+            for (i, cell) in f.cells().enumerate() {
                 if matches!(cell, Cell::Scaled { .. }) {
                     pairs.extend(area(f, i).map(|p| (p, i)));
                 }
@@ -137,8 +146,8 @@ impl Owners {
 /// `Scaled` cell, else just `i`.
 pub(super) fn area(f: &Frame, i: usize) -> impl Iterator<Item = usize> {
     let (cols, rows) = (usize::from(f.cols()), usize::from(f.rows()));
-    let side = match f.cells().get(i) {
-        Some(Cell::Scaled { scale, .. }) => usize::from(*scale),
+    let side = match f.cell_at(i) {
+        Some(Cell::Scaled { scale, .. }) => usize::from(scale),
         _ => 1,
     };
     let (row, col) = (i / cols.max(1), i % cols.max(1));

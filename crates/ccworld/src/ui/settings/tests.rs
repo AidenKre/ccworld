@@ -354,9 +354,8 @@ fn blocks_are_whole(f: &Frame) -> bool {
         }
     }
     f.cells()
-        .iter()
         .zip(owned)
-        .all(|(cell, own)| own || *cell != Cell::Covered)
+        .all(|(cell, own)| own || cell != Cell::Covered)
 }
 
 fn fine() -> Frame {

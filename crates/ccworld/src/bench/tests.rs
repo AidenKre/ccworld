@@ -288,7 +288,7 @@ pub(super) fn settled_for(
         let mut out = Vec::new();
         diff(prev.as_ref(), &frame, caps, &mut out);
         if let (true, Some(p)) = (i >= SETTLE_FRAMES, prev.as_ref()) {
-            let n = p.cells().iter().zip(frame.cells()).filter(|(a, b)| a != b);
+            let n = p.cells().zip(frame.cells()).filter(|(a, b)| a != b);
             changed.push(n.count() as u64);
             bytes.push(out.len() as u64);
         }

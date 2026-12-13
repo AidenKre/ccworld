@@ -325,7 +325,6 @@ fn fiery_cells(frame: &Frame) -> usize {
     };
     frame
         .cells()
-        .iter()
         .filter(|cell| match cell {
             // A space shows no foreground: the encoder leaves it the colour of the cell it
             // worked out before.

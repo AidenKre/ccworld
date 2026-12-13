@@ -27,7 +27,8 @@ pub(super) fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec
     };
     let mut written = 0;
     let width = usize::from(next.cols()).max(1);
-    let lines = next.cells().chunks(width).zip(write.chunks(width));
+    let cells = cells_of(next);
+    let lines = cells.chunks(width).zip(write.chunks(width));
     for (row, (cells, wanted)) in (0..).zip(lines) {
         let after = cells.iter().skip(1).map(Some).chain([None]);
         for (col, ((&cell, &w), after)) in (0..).zip(cells.iter().zip(wanted).zip(after)) {
@@ -55,7 +56,7 @@ pub(super) fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec
 /// over any glyph inside its own.
 pub(super) fn to_write(prev: &Frame, next: &Frame) -> Vec<bool> {
     let (old, new) = (owners(prev), owners(next));
-    let (prev_cells, next_cells) = (prev.cells(), next.cells());
+    let (prev_cells, next_cells) = (cells_of(prev), cells_of(next));
     let mut write = vec![false; next_cells.len()];
     let mut erased = vec![false; next_cells.len()];
     let mut pending: Vec<usize> = (0..next_cells.len())
@@ -87,7 +88,7 @@ pub(super) fn to_write(prev: &Frame, next: &Frame) -> Vec<bool> {
 /// For each index of `f`, the index of the `Scaled` cell whose block covers it, if any.
 fn owners(f: &Frame) -> Vec<Option<usize>> {
     let mut owner = vec![None; f.cells().len()];
-    for (i, cell) in f.cells().iter().enumerate() {
+    for (i, cell) in f.cells().enumerate() {
         if matches!(cell, Cell::Scaled { .. }) {
             for p in area(f, i) {
                 owner[p] = Some(i);
@@ -101,11 +102,15 @@ fn owners(f: &Frame) -> Vec<Option<usize>> {
 /// `Scaled` cell, else just `i`.
 fn area(f: &Frame, i: usize) -> impl Iterator<Item = usize> {
     let (cols, rows) = (usize::from(f.cols()), usize::from(f.rows()));
-    let side = match f.cells().get(i) {
-        Some(Cell::Scaled { scale, .. }) => usize::from(*scale),
+    let side = match f.cell_at(i) {
+        Some(Cell::Scaled { scale, .. }) => usize::from(scale),
         _ => 1,
     };
     let (row, col) = (i / cols.max(1), i % cols.max(1));
     (row..(row + side).min(rows))
         .flat_map(move |r| (col..(col + side).min(cols)).map(move |c| r * cols + c))
+}
+
+fn cells_of(f: &Frame) -> Vec<Cell> {
+    f.cells().collect()
 }
