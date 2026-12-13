@@ -98,6 +98,9 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
 
+      # Sources older than any build: only the settle step stands between them and stale binaries.
+      - run: git ls-files -z | xargs -0 touch -t 202001010000
+
       - &name-build
         name: Name the saved build
         id: cache
@@ -174,6 +177,9 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.152
+
+      # Sources older than any build: only the settle step stands between them and stale binaries.
+      - run: git ls-files -z | xargs -0 touch -t 202001010000
 
       # The same three steps as in mutants, so that both start from the same build.
       - *name-build
