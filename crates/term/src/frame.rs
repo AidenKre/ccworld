@@ -6,6 +6,7 @@ use std::fmt;
 
 mod kept;
 mod pack;
+mod run;
 
 /// A 24-bit colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

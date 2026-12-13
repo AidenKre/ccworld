@@ -270,15 +270,16 @@ impl Encoder {
                     }
                 }
                 let col = col0.saturating_add(u16::try_from(first).unwrap_or(0));
-                for (col, held) in (col..).zip(drawn.iter().take(left)) {
+                let glyphs = drawn.iter().take(left).map(|held| {
                     let (ch, fg, bg) = held.shown();
                     let style = Style {
                         fg,
                         bg,
                         bold: false,
                     };
-                    frame.set(col, row, Cell::Glyph { ch, style });
-                }
+                    (ch, style)
+                });
+                frame.set_glyphs(col, row, glyphs);
             }
         }
     }

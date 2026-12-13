@@ -248,12 +248,22 @@ impl Pen<'_> {
     }
 }
 
+/// Appends `n` in decimal. The numbers of a cell's moves and colours are nearly all under 1000,
+/// and are written with one check of the buffer's room instead of one for each digit.
 fn push_num(out: &mut Vec<u8>, n: u32) {
-    if n >= 10 {
-        push_num(out, n / 10);
+    let digit = |d: u32| b'0' + u8::try_from(d % 10).unwrap_or_default();
+    match n {
+        0..=9 => out.push(digit(n)),
+        10..=99 => out.extend_from_slice(&[digit(n / 10), digit(n)]),
+        100..=999 => out.extend_from_slice(&[digit(n / 100), digit(n / 10), digit(n)]),
+        _ => {
+            push_num(out, n / 10);
+            out.push(digit(n));
+        }
     }
-    out.push(b'0' + u8::try_from(n % 10).unwrap_or_default());
 }
 
+#[cfg(test)]
+mod numbers;
 #[cfg(test)]
 mod tests;
