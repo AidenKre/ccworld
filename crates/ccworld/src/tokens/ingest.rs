@@ -29,7 +29,7 @@ pub use file_meta::FileMeta;
 use lister::Lister;
 pub use lister::scan;
 use pass::Disk;
-pub use pass::{Pass, Settings};
+pub use pass::{NewScratch, Pass, Settings};
 
 /// How long after its last write a file keeps its reader, in milliseconds. A reply's later
 /// lines (its top-ups) arrive within a minute of the first, so ten leaves room.
@@ -180,6 +180,7 @@ impl Collector {
         self.live.clear();
         // The new ledger may not hold the files as they are now.
         self.settled = false;
+        self.disk.doubt = false;
     }
 
     /// Reads what is new in `files` within `budget`, oldest files first, then, when every
@@ -254,6 +255,8 @@ impl Collector {
             if prune && self.forget_missing(files) {
                 (cycle.dirty, cycle.reach) = (true, Reach::Pruned);
             }
+        } else {
+            self.ledger.pause();
         }
         self.live
             .retain(|_, live| now_ms.saturating_sub(live.written_ms) < KEEP_MS);

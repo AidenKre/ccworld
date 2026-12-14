@@ -189,7 +189,7 @@ fn ids(name: &str, count: u64) -> IdSet {
 #[test]
 fn a_union_of_many_ids_takes_few_absent_ones_for_a_maybe() {
     let held = ids("msg", 100_000);
-    let union = Union::of([&*held].into_iter());
+    let union = Union::of(&[&*held].into_iter());
     assert!(held.iter().all(|id| union.sure(*id).is_none()));
     let maybes = ids("absent", 100_000)
         .iter()
@@ -208,7 +208,7 @@ fn the_filter_grows_with_the_ids_and_denies_none_of_them() {
     let mut sizes = BTreeSet::new();
     for n in 0..5000 {
         let id = id_hash(&format!("msg_{n}"));
-        union.add(id, [&*set].into_iter());
+        union.add(id, &[&*set].into_iter());
         set.insert(id);
         let bits = union.filter.words.len() * 64;
         // Built again as soon as it is full, so at most one id is ever over.
@@ -220,9 +220,9 @@ fn the_filter_grows_with_the_ids_and_denies_none_of_them() {
     assert!(set.iter().all(|id| union.sure(*id).is_none()));
 
     // One with room left is not built again: the sets, empty here, are not read.
-    let mut small = Union::of(std::iter::empty());
+    let mut small = Union::of(&std::iter::empty());
     for id in set.iter().take(LEAST_BITS / BITS) {
-        small.add(*id, std::iter::empty());
+        small.add(*id, &std::iter::empty());
     }
     let mut first = set.iter().take(LEAST_BITS / BITS);
     assert!(first.all(|id| small.sure(*id).is_none()));
@@ -233,29 +233,29 @@ fn searches_are_counted_until_the_ids_are_copied() {
     let (a, b): (IdSet, IdSet) = (ids("a", 3), ids("b", 3));
     let sets = || [&*a, &*b].into_iter();
     let (first, later) = (id_hash("a_0"), id_hash("b_0"));
-    let mut union = Union::of(sets());
-    assert!(union.find(first, sets()));
+    let mut union = Union::of(&sets());
+    assert!(union.find(first, &sets()));
     // The set that answered answers for its other ids at once.
     assert_eq!(union.sure(id_hash("a_1")), Some(true));
     assert_eq!(union.sure(later), None);
     for _ in 1..SCANS {
-        assert!(union.find(later, sets()));
+        assert!(union.find(later, &sets()));
     }
     assert!(!union.copied());
-    assert!(union.find(first, sets()));
+    assert!(union.find(first, &sets()));
     assert!(union.copied());
     assert_eq!(union.sure(first), Some(true));
-    assert!(union.holds(later, sets()));
+    assert!(union.holds(later, &sets()));
     // What is added later is in the copy too.
     let added = id_hash("new");
-    union.add(added, sets());
+    union.add(added, &sets());
     assert_eq!(union.sure(added), Some(true));
 
     union.rest();
     assert!(!union.copied());
     assert_eq!(union.sure(later), None);
     for _ in 0..SCANS {
-        assert!(union.find(later, sets()));
+        assert!(union.find(later, &sets()));
     }
     assert!(!union.copied(), "counted from nothing again");
 }
@@ -264,13 +264,13 @@ fn searches_are_counted_until_the_ids_are_copied() {
 fn searches_that_find_nothing_are_not_counted() {
     let held = ids("msg", 5000);
     let sets = || std::iter::once(&*held);
-    let mut union = Union::of(sets());
+    let mut union = Union::of(&sets());
     let absent = (0..1_000_000)
         .map(|n| id_hash(&format!("absent_{n}")))
         .find(|&id| union.sure(id).is_none())
         .unwrap();
     for _ in 0..=SCANS {
-        assert!(!union.find(absent, sets()));
+        assert!(!union.find(absent, &sets()));
     }
     assert!(!union.copied());
 }

@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use super::ingest::{Budget, Collector, Pass, Progress, Settings};
 use super::{History, Labels, Ledger};
+use crate::claude::tokens_file::ids_file;
 use crate::clock::{Offsets, now_ms, system_date};
 use crate::paths::Paths;
 
@@ -235,6 +236,8 @@ impl Worker {
             try_offset_at(s).unwrap_or_else(|| offsets.borrow_mut().current(at_s.get(), &date))
         };
         let mut collector = Collector::new(History::default(), Ledger::default());
+        // This process stays for hours, and the ids are most of what it would hold.
+        collector.ids_outside(ids_file);
         let (mut progress, mut pending, mut sent_at) = (None, false, None::<Instant>);
         let mut failures = 0_u32;
         loop {
@@ -249,7 +252,7 @@ impl Worker {
                 until_ms: now + BACKFILL_MS,
             };
             // A failed pass may have counted before it failed to save, so what it held is
-            // shown all the same.
+            // shown all the same, unless the reply ids could not be read.
             let ran = collector.run(&settings, &budget, now, &try_offset_at, &now_ms);
             let failed = ran.is_err();
             let pass = ran.unwrap_or_else(|_| Pass {
@@ -260,8 +263,9 @@ impl Worker {
             pending |= pass.changed || pass.progress.is_some_and(|p| Some(p) != progress);
             progress = pass.progress.or(progress);
             let due = sent_at.is_none_or(|at| at.elapsed() >= self.timing.send_every);
-            if let (true, true, Some(progress)) = (pending, due, progress) {
-                let history = collector.history();
+            if let (true, true, Some(progress), Some(history)) =
+                (pending, due, progress, collector.shown())
+            {
                 let snapshot = Snapshot {
                     earliest_s: history.earliest_s(&offset_at),
                     history: Arc::new(history.without_detail()),

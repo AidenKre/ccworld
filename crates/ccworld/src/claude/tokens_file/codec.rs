@@ -22,7 +22,7 @@ use std::str::FromStr;
 mod decode;
 #[cfg(test)]
 pub(super) use decode::decode;
-pub(super) use decode::{decode_stream, history_stream};
+pub(super) use decode::{decode_into, history_stream};
 
 /// Writes the file's text to `out`, a session or a file at a time and each id by itself: a
 /// tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
@@ -49,6 +49,10 @@ pub(super) fn write(history: &History, ledger: &Ledger, out: &mut impl Write) ->
         write!(out, "{between}{}:", quote(path))?;
         write_cursor(&c, out)?;
         between = ",";
+    }
+    // Every id has been read by now, and none was written for a set that could not be.
+    if ledger.broken() {
+        return Err(io::Error::other("the reply ids cannot be read back"));
     }
     out.write_all(b"}}\n")
 }
@@ -329,7 +333,7 @@ fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
     // The object is left open: the ids and starters are members of it too.
     write!(out, "{},\"ids\":[", head.strip_suffix('}').unwrap_or(&head))?;
     let mut between = "";
-    for id in c.ids {
+    for id in c.ids.iter() {
         write!(out, "{between}\"{id:016x}\"")?;
         between = ",";
     }

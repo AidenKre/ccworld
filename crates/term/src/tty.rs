@@ -1,13 +1,13 @@
 //! Raw mode through `stty` (from PATH, then /bin/stty), finding a program on PATH by absolute
-//! path, `run_with_deadline`, the stdin thread, and the bytes that enter and leave the full
-//! screen.
+//! path, `run_with_deadline`, the stdin thread, the bytes that enter and leave the full
+//! screen, and the variables no child is to inherit.
 //!
 //! Must not know: kitty remote control.
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -106,18 +106,38 @@ fn read_capped(mut out: impl Read) -> io::Result<Vec<u8>> {
     Err(io::ErrorKind::InvalidData.into())
 }
 
+/// What [`without_hidden`] takes out; nothing until [`hide_from_children`].
+static HIDDEN: OnceLock<&[&str]> = OnceLock::new();
+
+/// From now on, no child of a command passed through [`without_hidden`] gets the variables
+/// `names`. Only the first call counts.
+pub fn hide_from_children(names: &'static [&'static str]) {
+    HIDDEN.get_or_init(|| names);
+}
+
+/// Takes the variables named to [`hide_from_children`] out of the environment `command` gives
+/// its child, whether it inherits them or was handed them.
+pub fn without_hidden(command: &mut Command) -> &mut Command {
+    for name in HIDDEN.get().copied().unwrap_or_default() {
+        command.env_remove(name);
+    }
+    command
+}
+
 fn spawn(program: &str, args: &[&str], stdin_tty: bool) -> io::Result<Child> {
     let stdin = if stdin_tty {
         Stdio::inherit()
     } else {
         Stdio::null()
     };
-    Command::new(program)
-        .args(args)
-        .stdin(stdin)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+    without_hidden(
+        Command::new(program)
+            .args(args)
+            .stdin(stdin)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    )
+    .spawn()
 }
 
 /// Waits for `child` to exit; at `end` kills it, reaps it and fails with `TimedOut`.
