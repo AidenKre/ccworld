@@ -242,6 +242,13 @@ impl Motion {
         snap(&mut self.poses);
     }
 
+    /// Forgets what is only worked out from the view, for tests that judge what is kept.
+    #[cfg(test)]
+    pub(crate) fn cool(&mut self) {
+        self.edges = sail_edges(&self.view);
+        self.grid = None;
+    }
+
     /// Has the next `advance` put every ship, one new to it included, straight at its slot and
     /// forget the ghosts: for a picture drawn again after nobody could see it.
     pub fn settle(&mut self) {

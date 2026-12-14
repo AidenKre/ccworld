@@ -117,6 +117,22 @@ impl Harbour {
         self.motion.resize(view);
     }
 
+    /// Forgets all that is kept only to save work, leaving what the next picture depends on,
+    /// for tests that judge what is kept (docs/decisions/0152).
+    #[cfg(test)]
+    pub(crate) fn cool(&mut self) {
+        // Every field is named, so that a new one has to be looked at here.
+        let Harbour {
+            layout,
+            fx: _,
+            motion,
+            crews: _,
+            bands: _,
+        } = self;
+        layout.cool();
+        motion.cool();
+    }
+
     /// Has the next frame show the harbour as it is: every ship at its slot, none sailing,
     /// and no effect that began unseen played as new.
     pub fn settle(&mut self) {

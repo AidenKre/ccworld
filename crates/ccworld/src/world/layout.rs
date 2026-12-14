@@ -300,6 +300,14 @@ impl Layout {
         }
     }
 
+    /// Works the fishing slots out again, for tests that judge what is kept.
+    #[cfg(test)]
+    pub(crate) fn cool(&mut self) {
+        if let Some(view) = self.view {
+            self.fishing = fishing_slots(&view);
+        }
+    }
+
     /// The last slot of `area` in the current view, where a ship of that area with no slot is
     /// taken to stand.
     #[must_use]

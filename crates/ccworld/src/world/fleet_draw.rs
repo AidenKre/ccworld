@@ -162,6 +162,16 @@ impl SpriteCache {
         Hoist { key, flag, since }
     }
 
+    /// The flags on their way up without any built sprite: all that a scene made again from
+    /// nothing still needs of this.
+    #[cfg(test)]
+    pub(crate) fn hoists_alone(&self) -> SpriteCache {
+        SpriteCache {
+            kept: Vec::new(),
+            hoists: self.hoists.clone(),
+        }
+    }
+
     /// The sprite of `draw` as `look` with a hull `len` pixels long: taken out of the cache if
     /// it is there, built otherwise.
     fn take(&mut self, len: i32, draw: &ShipDraw, look: ShipLook) -> Built {
