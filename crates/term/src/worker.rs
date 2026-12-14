@@ -2,9 +2,10 @@
 //! switches, the focused-window check and the check whether this process's own tab is hidden,
 //! each under one overall deadline. The last asks the main socket and has no backoff: it is
 //! only asked for while ccworld's window is without focus. A focus check
-//! reads each pid's kitty environment once and keeps it while the pid is asked about and its
-//! process start time stays the same, so a pid reused by another session is read again; a
-//! switch always reads it again and stores what it read.
+//! reads each pid's kitty environment once and keeps it while the pid is asked about. It
+//! asks when the processes started only if kitty does not list some pid in the window its
+//! environment names (`listed`), and reads an environment again when that time has changed,
+//! so a pid reused elsewhere is read again; a switch always reads it and stores what it read.
 //!
 //! Every session is reached through its own kitty instance (`locate::instance_socket`), and
 //! through the main socket only when its own cannot be used. A failed focus check silences
@@ -25,12 +26,16 @@ use crate::kitty::Incoming;
 use crate::locate::{
     KittyEnv, ProcessInfo, SystemProcesses, instance_socket, kitty_env, tab_hidden, window_for,
 };
-use crate::ls::OsWindow;
 use crate::rc::{Remote, find_socket};
 use crate::tty::{find_program, run_with_deadline};
+use listed::Lists;
+
+mod listed;
 
 #[cfg(test)]
 mod hidden_tests;
+#[cfg(test)]
+mod listed_tests;
 #[cfg(test)]
 mod stop_tests;
 #[cfg(test)]
@@ -367,25 +372,34 @@ impl State {
             return Vec::new();
         }
         let end = Instant::now().checked_add(self.parts.focus_deadline);
-        let mut lists: HashMap<PathBuf, Option<Vec<OsWindow>>> = HashMap::new();
+        let mut lists = Lists::new(end);
+        // Read when a pid first needs it, not before: the instances are then asked in pid
+        // order, so a hung one takes the deadline only from the pids after its own.
+        let mut started = None;
         let mut found = Vec::new();
-        let mut started = self.started(pids, end);
+        // Only the instance a pid ends up routed to counts: the one an earlier holder of a
+        // reused pid was in may be gone, and must not silence the checks.
+        let mut failed = false;
         for &pid in pids {
-            let env = self.env(pid, started.remove(&pid));
-            let Ok((remote, env)) = self.route(&env) else {
-                continue;
+            let focused = if let Some(focused) = self.listed(pid, &mut lists) {
+                focused
+            } else {
+                let started = started.get_or_insert_with(|| self.started(pids, end));
+                let env = self.env(pid, started.remove(&pid));
+                let Ok((remote, env)) = self.route(&env) else {
+                    continue;
+                };
+                let windows = lists.of(&remote);
+                failed |= windows.is_none();
+                windows
+                    .and_then(|w| window_for(pid, &env, w, None))
+                    .is_some_and(|r| r.focused)
             };
-            let windows = lists
-                .entry(remote.path().to_path_buf())
-                .or_insert_with(|| remote.ls(left(end)).ok());
-            if (windows.as_deref())
-                .and_then(|w| window_for(pid, &env, w, None))
-                .is_some_and(|r| r.focused)
-            {
+            if focused {
                 found.push(pid);
             }
         }
-        if lists.values().any(Option::is_none) {
+        if failed {
             self.quiet_until = now.checked_add(self.backoff);
             self.backoff = self.backoff.saturating_mul(2).min(BACKOFF_MAX);
         } else {
