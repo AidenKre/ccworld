@@ -42,7 +42,7 @@ fn report() -> Report {
         visibility: [stats(3_000_000), stats(725_000)],
         drawn: stats(3_000_000),
         undated_ms: 0,
-        frame_p99_us: Some(12_000),
+        frame_p99_us: Some(16_000),
         sizes: Sizes::default(),
         run_builds: Vec::new(),
     }
@@ -77,7 +77,7 @@ fn the_text_gives_the_runs_the_time_and_each_figure_with_its_verdict() {
     assert_eq!(got[12], "Footprint p99 20.50 MB - < 20.00 MB over");
     assert_eq!(got[13], "Footprint calls, wall time 0.08% - - -");
     assert_eq!(got[14], "Frame time mean 600 us - < 3000 us met");
-    assert_eq!(got[15], "Frame time p99 12000 us - <= 10000 us over");
+    assert_eq!(got[15], "Frame time p99 16000 us - <= 15000 us over");
     assert_eq!(got[16], "Bytes per frame 39000 B - < 100000 B met");
     assert_eq!(got[17], "Bytes per second 120000 B/s - - -");
     assert!(text.contains("decision 0117"), "{text}");

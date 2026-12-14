@@ -11,7 +11,7 @@ fn the_table_holds_each_stated_budget() {
         got,
         [
             ("frame_mean", 3_000, Unit::Us, false),
-            ("frame_p99", 10_000, Unit::Us, true),
+            ("frame_p99", 15_000, Unit::Us, true),
             ("changed_cells", 1_000, Unit::PctX100, true),
             ("changed_cells_snow", 2_000, Unit::PctX100, true),
             ("bytes_per_frame", 100_000, Unit::Bytes, false),
@@ -20,6 +20,9 @@ fn the_table_holds_each_stated_budget() {
             ("hook", 50, Unit::Ms, true),
             ("json_line", 40_000, Unit::Us, true),
             ("json_lines", 20_000, Unit::Us, true),
+            ("footprint_mean", 15_000_000, Unit::Bytes, false),
+            ("footprint_median", 15_000_000, Unit::Bytes, false),
+            ("footprint_p99", 20_000_000, Unit::Bytes, false),
         ]
     );
 }

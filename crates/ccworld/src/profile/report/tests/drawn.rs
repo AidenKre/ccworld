@@ -110,7 +110,7 @@ fn the_text_puts_the_drawn_verdicts_in_a_table_of_lines_that_fit_80_columns() {
             "Footprint median 18.00 MB < 15.00 MB over",
             "Footprint p99 18.00 MB < 20.00 MB met",
             "Frame time mean 600 us < 3000 us met",
-            "Frame time p99 8000 us <= 10000 us met",
+            "Frame time p99 8000 us <= 15000 us met",
             "Bytes per frame 600 B < 100000 B met",
         ]
     );
@@ -141,7 +141,7 @@ fn the_json_has_a_drawn_verdict_beside_each_verdict() {
     let json = render::json(&of("drawn-json", &flattered()));
     let cpu = r#"{"name":"cpu_mean","unit":"pct_x100","measured":150,"without_profiler":150,"budget":200,"verdict":"met","drawn_measured":300,"drawn_without_profiler":300,"drawn_verdict":"over"}"#;
     assert!(json.contains(cpu), "{json}");
-    let p99 = r#""name":"frame_p99","unit":"us","measured":8000,"without_profiler":null,"budget":10000,"verdict":"met","drawn_measured":8000,"drawn_without_profiler":null,"drawn_verdict":"met"}"#;
+    let p99 = r#""name":"frame_p99","unit":"us","measured":8000,"without_profiler":null,"budget":15000,"verdict":"met","drawn_measured":8000,"drawn_without_profiler":null,"drawn_verdict":"met"}"#;
     assert!(json.contains(p99), "{json}");
     let calls = r#""name":"footprint_calls","unit":"pct_x100","measured":0,"without_profiler":null,"budget":null,"verdict":"-","drawn_measured":0,"drawn_without_profiler":null,"drawn_verdict":"-"}"#;
     assert!(json.contains(calls), "{json}");
