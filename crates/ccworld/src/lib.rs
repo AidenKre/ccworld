@@ -3,6 +3,7 @@
 //!
 //! Must not know: escape sequences or any terminal protocol; those are `ccworld_term`'s.
 
+pub mod allocator;
 pub mod app;
 #[cfg(any(test, feature = "dev"))]
 pub mod bench;

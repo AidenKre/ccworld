@@ -1,6 +1,6 @@
 //! ccworld: entry point. The only place that reads the real environment, arguments, clock,
-//! standard streams, tty-ness, the running binary and the user id; everything else is in
-//! `commands`, which is tested without any of them.
+//! standard streams, tty-ness, the running binary and the user id, and that replaces the
+//! process; everything else is in `commands`, which is tested without any of them.
 
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal};
@@ -8,8 +8,10 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::process::ExitCode;
 
+use ccworld::allocator;
 use ccworld::clock::now_ms;
 use ccworld::commands::{Ctx, run_args};
+use ccworld::sys::replace_process;
 
 /// Standard input, unlocked: term reads it on a thread of its own, which a lock held here
 /// would block for good, so no key would ever arrive.
@@ -71,6 +73,22 @@ fn probe_owner(dir: &Path) -> Option<u32> {
     owner.ok()
 }
 
+/// Starts this program again, once, where [`allocator::restart_wanted`] says so, and keeps the
+/// variables of such a start from every child.
+fn save_memory(args: &[String]) {
+    let has = |name: &str| std::env::var_os(name).is_some();
+    ccworld_term::hide_from_children(allocator::not_for_children(&has));
+    let (stdin_tty, stdout_tty) = (io::stdin().is_terminal(), io::stdout().is_terminal());
+    let macos = cfg!(target_os = "macos");
+    if allocator::restart_wanted(macos, &has, args, stdin_tty, stdout_tty)
+        && let Ok(exe) = std::env::current_exe().and_then(std::path::absolute)
+    {
+        let command_line: Vec<_> = std::env::args_os().collect();
+        // It comes back only if it failed, and then this process carries on as it is.
+        replace_process(&exe, &command_line, &allocator::ADDED);
+    }
+}
+
 fn main() -> ExitCode {
     // Not `args()` or `vars()`: those panic on text that is not UTF-8, and the hook and the
     // status line must run whatever the environment holds.
@@ -78,6 +96,8 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    // First, while no thread runs and nothing has been written or opened.
+    save_memory(&args);
     let env: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect();

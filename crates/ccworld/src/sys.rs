@@ -1,13 +1,13 @@
 //! System calls the rest goes through: `read_capped` (a regular file, under a size cap),
 //! `open_for_read` (the same file, for a caller that reads it in parts and holds to a cap of
 //! its own), `run_with_deadline`, `start`, `ensure_private_dir`, `write_atomic`,
-//! `create_once`. This is the only module of the crate that reads a file whole or starts a
-//! process, so every such read is capped and every process has a deadline.
+//! `create_once`, `replace_process`. This is the only module of the crate that reads a file
+//! whole or starts a process, so every such read is capped and every child has a deadline.
 //!
 //! Must not know: file formats.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -18,9 +18,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ccworld_term::without_hidden;
+
 mod read;
-pub use read::open_for_read;
 use read::{open_after_stat, read_up_to};
+pub use read::{open_for_read, open_regular};
 
 /// How often a running child is checked for having exited.
 const POLL: Duration = Duration::from_millis(5);
@@ -73,36 +75,6 @@ fn read_regular_after_stat(
         }
         None => Ok(None),
     }
-}
-
-/// `O_NONBLOCK` as `open(2)` takes it: 0o4000 in Linux's `fcntl.h`, 0x4 in macOS's
-/// `sys/fcntl.h`. `std` has no name for it and the crate takes no `libc`.
-#[cfg(target_os = "linux")]
-const O_NONBLOCK: i32 = 0o4000;
-/// `O_NONBLOCK` as `open(2)` takes it: 0o4000 in Linux's `fcntl.h`, 0x4 in macOS's
-/// `sys/fcntl.h`. `std` has no name for it and the crate takes no `libc`.
-#[cfg(target_os = "macos")]
-const O_NONBLOCK: i32 = 0x4;
-
-/// Opens `path` for reading if it is a regular file (after following links).
-///
-/// `Ok(None)` when the path is missing or is not a regular file. The open does not block, and
-/// the type is checked on the open handle, so a path swapped for a FIFO between a check and
-/// the open cannot freeze the caller.
-pub fn open_regular(path: &Path) -> io::Result<Option<File>> {
-    let file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(O_NONBLOCK)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(None);
-        }
-        Err(e) => return Err(e),
-    };
-    // O_NONBLOCK does not change reads of a regular file, so the handle is safe to hand out.
-    Ok(file.metadata()?.is_file().then_some(file))
 }
 
 /// What a finished process left behind.
@@ -160,12 +132,14 @@ pub fn start(
 ) -> io::Result<Started> {
     let from = Instant::now();
     let end = from.checked_add(deadline).ok_or(ErrorKind::InvalidInput)?;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(stdin.map_or_else(Stdio::null, |_| Stdio::piped()))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+    let mut child = without_hidden(
+        Command::new(program)
+            .args(args)
+            .stdin(stdin.map_or_else(Stdio::null, |_| Stdio::piped()))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    )
+    .spawn()?;
     // Both pipes are served from threads: a child that fills its output pipe before reading
     // all of its input would otherwise deadlock with us.
     if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
@@ -247,20 +221,34 @@ pub fn spawn_detached(
     env: &BTreeMap<String, String>,
 ) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(directory)
-        .env_clear()
-        .envs(env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
+    let mut child = without_hidden(
+        Command::new(program)
+            .args(args)
+            .current_dir(directory)
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0),
+    )
+    .spawn()?;
     thread::spawn(move || {
         child.wait().ok();
     });
     Ok(())
+}
+
+/// Runs `program` in place of this process, under the same pid and standard streams, with
+/// `argv` (its own name first) and with `vars` added to the environment. Returns only when
+/// that fails, with why; the signal of a broken pipe may then be back to ending the process.
+pub fn replace_process(program: &Path, argv: &[OsString], vars: &[(&str, &str)]) -> io::Error {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(program);
+    if let Some((name, args)) = argv.split_first() {
+        command.arg0(name).args(args);
+    }
+    command.envs(vars.iter().copied()).exec()
 }
 
 /// Runs `program` with the one argument `arg`, `home` as its whole environment and `input` as
