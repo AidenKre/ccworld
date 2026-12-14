@@ -6,6 +6,7 @@
 //!
 //! Must not know: sessions, files, cells.
 
+mod backing;
 #[cfg(test)]
 mod cell_tests;
 mod packed;
@@ -20,6 +21,7 @@ pub use track::{BLOCK_CELLS, Changes, Seen};
 use track::{BLOCK_SIZE, Track, fresh};
 mod under;
 
+pub use backing::Backing;
 pub use packed::Packed;
 pub use under::{CellPixels, Over, Under};
 

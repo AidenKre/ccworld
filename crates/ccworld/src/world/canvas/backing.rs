@@ -1,0 +1,162 @@
+//! A picture that a canvas is made from again and again, kept as runs of one colour that can
+//! be read from the middle of a row: a frame takes back only the blocks it wrote, and as runs
+//! the picture takes a fraction of the memory it has as pixels.
+//!
+//! Must not know: what the picture shows, sessions, files, cells.
+
+use ccworld_term::Rgb;
+
+use super::Canvas;
+use super::packed::{Run, differs};
+use super::track::{BLOCK_SIZE, fresh};
+
+#[cfg(test)]
+mod tests;
+
+/// The pixels of a row that one entry of the index finds. A multiple of a block's width, so
+/// that a block's first pixel is found by one entry, and few enough for one bit each of a
+/// `u64` and for the length of a run.
+const SEGMENT: usize = 64;
+
+/// The pixels of a [`Canvas`] as runs, from which a canvas of the same size is made again,
+/// whole or only where it was written ([`Canvas::restore_from`]).
+#[derive(Debug, Default)]
+pub struct Backing {
+    /// Width of the canvas held, in pixels.
+    w: i32,
+    /// Height of the canvas held, in pixels.
+    h: i32,
+    /// Names this packing, as `fresh` does a state of a canvas; 0 before the first.
+    name: u64,
+    /// For each [`SEGMENT`] of each row of pixels, where its runs start in `runs`.
+    starts: Vec<u32>,
+    /// Every run, row by row, left to right; none goes past the end of its segment.
+    runs: Vec<Run>,
+}
+
+/// `v` as an index no larger than `most`; a negative one is 0.
+fn within(v: i32, most: usize) -> usize {
+    usize::try_from(v).unwrap_or(0).min(most)
+}
+
+impl Backing {
+    /// Holds the pixels of `canvas`, replacing what was held; the room is kept.
+    fn pack(&mut self, canvas: &Canvas) {
+        (self.w, self.h) = (canvas.w, canvas.h);
+        self.name = fresh();
+        self.starts.clear();
+        self.runs.clear();
+        let width = usize::try_from(canvas.w).unwrap_or(0);
+        for row in canvas.px.chunks_exact(width.max(1)) {
+            for segment in row.chunks(SEGMENT) {
+                let first = u32::try_from(self.runs.len()).unwrap_or(u32::MAX);
+                self.starts.push(first);
+                // Bit `k` is set where a run ends after pixel `k`, found for the whole
+                // segment without a branch, as `Packed` does.
+                let mut ends = 1u64 << (segment.len() - 1);
+                for (k, (&a, &b)) in segment.iter().zip(segment.iter().skip(1)).enumerate() {
+                    ends |= u64::from(differs(a, b)) << k;
+                }
+                let mut start = 0;
+                while ends != 0 {
+                    let end = ends.trailing_zeros() as usize + 1;
+                    ends &= ends - 1;
+                    self.runs.push(Run {
+                        len: u8::try_from(end - start).unwrap_or(u8::MAX),
+                        colour: segment[start],
+                    });
+                    start = end;
+                }
+            }
+        }
+    }
+
+    /// How many bytes the runs and their index take.
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        size_of_val(self.starts.as_slice()) + size_of_val(self.runs.as_slice())
+    }
+
+    /// Writes the pixels `x0..x1` of row `y` into `row`, that row of a canvas, whole.
+    fn fill(&self, row: &mut [Rgb], y: usize, x0: usize, x1: usize) {
+        let first = x0 / SEGMENT;
+        let entry = y * row.len().div_ceil(SEGMENT) + first;
+        let Some(&start) = self.starts.get(entry) else {
+            return;
+        };
+        let runs = self.runs.get(start as usize..).unwrap_or_default();
+        let mut at = first * SEGMENT;
+        for run in runs {
+            let end = at + usize::from(run.len);
+            // The runs before `x0` give no span.
+            if let Some(span) = row.get_mut(at.max(x0)..end.min(x1)) {
+                span.fill(run.colour);
+            }
+            if end >= x1 {
+                break;
+            }
+            at = end;
+        }
+    }
+
+    /// Writes the pixels `x0..x1` of the rows of one block, from row `y` down, into `px`, the
+    /// pixels of a canvas of this size; what lies past the canvas is left out.
+    fn put(&self, px: &mut [Rgb], (x0, x1, y): (i32, i32, i32)) {
+        let w = usize::try_from(self.w).unwrap_or(0);
+        let h = usize::try_from(self.h).unwrap_or(0);
+        let (x0, x1) = (within(x0, w), within(x1, w));
+        for y in within(y, h)..within(y + BLOCK_SIZE.1, h) {
+            if let Some(row) = px.get_mut(y * w..(y + 1) * w) {
+                self.fill(row, y, x0, x1);
+            }
+        }
+    }
+}
+
+impl Canvas {
+    /// Holds the pixels in `backing`, replacing what it held, and counts this canvas as made
+    /// from it: the next [`Canvas::restore_from`] of a canvas that tracks puts back only the
+    /// blocks written from now on. For a reader every block counts as changed, as after a
+    /// copy.
+    pub fn keep_in(&mut self, backing: &mut Backing) {
+        backing.pack(self);
+        if let Some(track) = self.track.as_mut() {
+            track.copied(backing.name);
+        }
+    }
+
+    /// [`Canvas::copy_from`] of the canvas that `backing` holds: the same pixels and the same
+    /// changes, and `false`, with no change, when the sizes differ.
+    pub fn restore_from(&mut self, backing: &Backing) -> bool {
+        if (self.w, self.h) != (backing.w, backing.h) {
+            return false;
+        }
+        match self.track.take() {
+            Some(mut track) if track.matches(backing.name) => {
+                // The blocks come row by row, left to right: neighbours are written as one
+                // stretch, which is found in the runs once.
+                let (mut x0, mut x1, mut y) = (0, 0, 0);
+                track.restore(|x, top| {
+                    if top != y || x != x1 {
+                        backing.put(&mut self.px, (x0, x1, y));
+                        (x0, y) = (x, top);
+                    }
+                    x1 = x + BLOCK_SIZE.0;
+                });
+                backing.put(&mut self.px, (x0, x1, y));
+                self.track = Some(track);
+            }
+            mut track => {
+                for top in (0..self.h).step_by(usize::try_from(BLOCK_SIZE.1).unwrap_or(1)) {
+                    backing.put(&mut self.px, (0, self.w, top));
+                }
+                if let Some(track) = track.as_mut() {
+                    track.copied(backing.name);
+                }
+                self.track = track;
+            }
+        }
+        self.stamp = fresh();
+        true
+    }
+}
