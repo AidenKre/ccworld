@@ -26,14 +26,19 @@ fn wrote_rows(canvas: &mut Canvas, row: i32) {
     canvas.named();
 }
 
-/// A stretch of one colour, going on from the one before it, across the end of a row if need
-/// be.
+/// A stretch of one colour, going on from the one before it; in a [`Packed`] across the end
+/// of a row if need be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Run {
+pub(super) struct Run {
     /// How many pixels, 1 to `LONGEST`.
-    len: u8,
+    pub(super) len: u8,
     /// The colour.
-    colour: Rgb,
+    pub(super) colour: Rgb,
+}
+
+/// Whether two pixels differ, found without a branch.
+pub(super) fn differs(a: Rgb, b: Rgb) -> bool {
+    (a.r ^ b.r) | (a.g ^ b.g) | (a.b ^ b.b) != 0
 }
 
 /// The pixels of a [`Canvas`] as runs, to be written back into a canvas of the same size.
@@ -62,8 +67,7 @@ impl Packed {
             let mut ends = 0u64;
             let next = px.get(base + 1..).unwrap_or_default();
             for (k, (a, b)) in chunk.iter().zip(next).enumerate() {
-                let differs = (a.r ^ b.r) | (a.g ^ b.g) | (a.b ^ b.b) != 0;
-                ends |= u64::from(differs) << k;
+                ends |= u64::from(differs(*a, *b)) << k;
             }
             while ends != 0 {
                 let end = base + usize::try_from(ends.trailing_zeros()).unwrap_or(0) + 1;

@@ -5,6 +5,7 @@
 //!
 //! Must not know: sessions, files, cells.
 
+mod base;
 #[cfg(test)]
 mod snow_tests;
 #[cfg(test)]
@@ -14,8 +15,9 @@ mod track_tests;
 
 use ccworld_term::Rgb;
 
+use self::base::Base;
 use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
-use super::canvas::{Canvas, Over, Packed, Surface, Under};
+use super::canvas::{Backing, Canvas, Over, Packed, Surface, Under};
 use super::dory::Water;
 use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
@@ -121,7 +123,7 @@ pub struct Scene {
     /// a sixth of the memory it has as pixels.
     sea: Packed,
     /// `sea` with the ice and then the statics over it.
-    base: Canvas,
+    base: Base,
     /// The second of the clock `sea` was painted for, the start of a sea step; `None` before
     /// the first frame.
     sea_second: Option<u64>,
@@ -171,16 +173,20 @@ impl Scene {
         let lamp = paint_statics(&mut all, &view, &mask);
         let covered = all.pixels().iter().zip(sea.pixels());
         let statics = Layer::from_pixels(covered.map(|(&p, &s)| (p != s).then_some(p)), view.w);
-        // The two grounds the water is read from are painted on the frame's canvases, so the
-        // build holds no third picture.
+        let held = packed(&sea);
+        // The two grounds the water is read from are painted on the two pictures there are,
+        // so the build holds no third.
         let mut frame = all;
-        let mut base = sea.clone();
-        let water = Water::painted(&view, &mask, &mut frame, &mut base);
-        frame.copy_from(&sea);
-        if tracks(&view) {
+        let water = Water::painted(&view, &mask, &mut frame, &mut sea);
+        held.unpack_into(&mut frame);
+        // A frame that tracks takes back few blocks of its base, so reading them from runs
+        // costs little; any other takes all of it on every paint.
+        let base = if tracks(&view) {
             frame.track();
-        }
-        base.copy_from(&sea);
+            Base::Runs(Backing::default())
+        } else {
+            Base::Pixels(sea)
+        };
         Scene {
             view,
             lamp,
@@ -193,7 +199,7 @@ impl Scene {
             ice_builds: 0,
             base,
             frame,
-            sea: packed(&sea),
+            sea: held,
             sea_second: None,
             base_second: None,
             sea_lead_ms: 0,
@@ -419,14 +425,13 @@ impl Scene {
         if turned || iced {
             // New ice on a frame that painted ahead: this step's sea has to come back.
             self.hold_sea(second);
-            self.sea.unpack_into(&mut self.base);
-            self.base.lay(&self.ice, (0, 0));
-            self.base.lay(&self.statics, (0, 0));
+            let over = [&self.ice, &self.statics];
+            self.base.build(&self.sea, over, &mut self.frame);
             self.base_second = Some(second);
         }
         marks.mark(Mark::of(turned || iced, Part::Base));
         let frame = &mut self.frame;
-        frame.copy_from(&self.base);
+        self.base.put_into(frame);
         marks.mark(Mark::Ran(Part::Copy));
         let drawn = paint_fleet_cached(
             frame,
