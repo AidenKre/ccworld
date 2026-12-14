@@ -1,7 +1,7 @@
 # 0150. A large scene holds its base picture as runs
 
 Date: 2026-12-14
-Status: proposed until the owner accepts the cost in CPU
+Status: accepted
 
 ## Context
 
