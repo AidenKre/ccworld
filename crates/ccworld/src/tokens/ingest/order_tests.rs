@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::tests::{append, big, collector, cycle, line, sum, text};
 use super::*;
 use crate::testutil::TempDir;
-use crate::tokens::Ledger;
+use crate::tokens::{Ledger, fake};
 
 /// A time far after every file below.
 const LATE: u64 = super::tests::T0 + 10 * KEEP_MS;
@@ -151,6 +151,28 @@ fn what_lookups_copied_is_kept_only_while_there_is_more_to_read() {
     assert_eq!(part.reach, Reach::Partial);
     assert!(c.ledger.union.copied());
     cycle(&mut c, &tmp.path().join("p"), &big(), LATE);
+    assert!(!c.ledger.union.copied());
+}
+
+#[test]
+fn what_lookups_copied_of_filed_ids_is_dropped_after_any_pass() {
+    let tmp = TempDir::new("ord-pause");
+    tmp.write("p/a/s1.jsonl", &text(&[line("m1", 5)]));
+    tmp.write("p/a/s2.jsonl", &text(&[line("m2", 6)]));
+    let mut ledger = Ledger::default();
+    ledger.file_ids(fake::scratch());
+    for n in 0..10 {
+        ledger.admit_key(&tmp.path().join(format!("old{n}")), &format!("k{n}"));
+    }
+    ledger.rest();
+    for n in 0..10 {
+        ledger.admit_key(Path::new("/nowhere"), &format!("k{n}"));
+    }
+    assert!(ledger.union.copied());
+    let mut c = Collector::new(History::default(), ledger);
+    let little = Budget { bytes: 1, ..big() };
+    let part = cycle(&mut c, &tmp.path().join("p"), &little, LATE);
+    assert_eq!(part.reach, Reach::Partial);
     assert!(!c.ledger.union.copied());
 }
 

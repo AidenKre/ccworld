@@ -53,7 +53,6 @@ impl Settled {
     }
 
     /// Whether the ids are outside memory.
-    #[cfg(test)]
     pub fn is_filed(&self) -> bool {
         self.filed.is_some()
     }

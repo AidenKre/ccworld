@@ -169,6 +169,15 @@ impl Ledger {
         gone || self.live.len() != before
     }
 
+    /// Ends a pass that left files to read: what looking ids up copied of those outside
+    /// memory is dropped, since held it is what filing them is there to save. Copies of ids
+    /// in memory stay for the next pass.
+    pub fn pause(&mut self) {
+        if self.settled.is_filed() {
+            self.union.rest();
+        }
+    }
+
     /// Gives back what a long stretch of reading held to look ids up faster, and settles the
     /// cursors of the files read.
     pub fn rest(&mut self) {
@@ -235,6 +244,10 @@ impl Sets for All<'_> {
 
     fn find_set(&self, take: &mut dyn FnMut(&[u64]) -> bool) -> bool {
         self.settled.find_set(&mut *take) || self.live.values().any(|c| take(&c.ids))
+    }
+
+    fn costly(&self) -> bool {
+        self.settled.is_filed()
     }
 }
 

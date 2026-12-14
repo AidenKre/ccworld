@@ -122,6 +122,76 @@ fn many_replies_of_other_files_are_found_in_the_scratch_and_then_in_a_copy() {
 }
 
 #[test]
+fn a_resumed_session_reads_no_more_than_five_times_the_ids() {
+    let mut ledger = filed();
+    let (files, each) = (200_u64, 100_u64);
+    for f in 0..files {
+        for n in 0..each {
+            ledger.admit_key(&file(f), &format!("{f}-{n}"));
+        }
+    }
+    ledger.rest();
+    // Some grow, and their ids move: what lies together is no longer in path order.
+    for f in (0..files).step_by(3) {
+        ledger.admit_key(&file(f), &format!("{f}-late"));
+    }
+    ledger.rest();
+    let ids = usize::try_from(files * each + files.div_ceil(3)).unwrap();
+    // New ids the filter takes for held: each search for one reads every set.
+    let strangers: Vec<String> = (0..)
+        .map(|n| format!("new-{n}"))
+        .filter(|key| ledger.union.sure(id_hash(key)).is_none())
+        .take(8)
+        .collect();
+
+    let other = file(files);
+    let before = fake::bytes_read();
+    for key in &strangers {
+        assert!(ledger.admit_key(&other, key), "{key}");
+    }
+    // The replies of one file after another, so that no copy of one set answers for long.
+    for n in 0..each {
+        for f in (0..files).rev() {
+            assert!(!ledger.admit_key(&other, &format!("{f}-{n}")), "{f}-{n}");
+        }
+    }
+    let read = fake::bytes_read() - before;
+    assert!(read <= 5 * ids * 8, "{read} of {}", ids * 8);
+    assert!(ledger.union.copied());
+    ledger.pause();
+    assert!(!ledger.union.copied());
+}
+
+#[test]
+fn only_ids_outside_memory_are_copied_so_soon_and_dropped_at_a_pause() {
+    for (mut ledger, soon) in [(Ledger::default(), false), (filed(), true)] {
+        for n in 0..20 {
+            assert!(ledger.admit_key(&file(n), &format!("m{n}")));
+        }
+        ledger.rest();
+        for n in 0..20 {
+            assert!(!ledger.admit_key(&file(20), &format!("m{n}")));
+        }
+        assert_eq!(ledger.union.copied(), soon);
+        // What is in the copy and what came after it are both known.
+        assert!(ledger.admit_key(&file(20), "after"));
+        assert!(!ledger.admit_key(&file(21), "after"));
+        assert!(!ledger.admit_key(&file(21), "m3"));
+        ledger.pause();
+        assert!(!ledger.union.copied());
+    }
+    let mut ledger = Ledger::default();
+    for n in 0..1_100 {
+        ledger.admit_key(&file(n), &format!("m{n}"));
+    }
+    for n in 0..1_100 {
+        ledger.admit_key(&file(2_000), &format!("m{n}"));
+    }
+    ledger.pause();
+    assert!(ledger.union.copied(), "ids in memory keep their copy");
+}
+
+#[test]
 fn nothing_is_counted_once_ids_cannot_be_read() {
     let mut ledger = filed();
     assert!(ledger.admit_key(&file(1), "one"));

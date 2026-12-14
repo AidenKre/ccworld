@@ -12,27 +12,41 @@ use std::path::PathBuf;
 use ccworld_json::{Next, StreamError, Value, parse_stream};
 
 use super::{VERSION, read_cursor, read_session};
-use crate::tokens::{Cursor, History, Ledger, Packer, SessionHistory};
+use crate::tokens::{Cursor, History, Ledger, Packer, Scratch, SessionHistory};
 
 /// The history and ledger in `reader`, of at most `max` bytes, read `window` bytes at a time;
-/// `None` if it is not a version 1 file in every part. `Err` if the reader fails.
+/// `None` if it is not a version 1 file in every part. `Err` if the reader fails. The
+/// ledger's ids go to room that `scratch` makes as they are read, and stay in memory when it
+/// makes none.
+pub(in super::super) fn decode_into(
+    reader: &mut dyn Read,
+    max: u64,
+    window: usize,
+    scratch: &dyn Fn() -> Option<Box<dyn Scratch>>,
+) -> io::Result<Option<(History, Ledger)>> {
+    let packer = || scratch().map_or_else(Packer::default, Packer::filed);
+    Ok(read(reader, max, window, &packer)?
+        .map(|(history, cursors)| (history, Ledger::settled(cursors.finish()))))
+}
+
+/// [`decode_into`] with the ids in memory.
+#[cfg(test)]
 pub(in super::super) fn decode_stream(
     reader: &mut dyn Read,
     max: u64,
     window: usize,
 ) -> io::Result<Option<(History, Ledger)>> {
-    Ok(read::<Packer>(reader, max, window)?
-        .map(|(history, cursors)| (history, Ledger::settled(cursors.finish()))))
+    decode_into(reader, max, window, &|| None)
 }
 
-/// The history of [`decode_stream`], refusing the same files. Each file's cursor is checked and then
+/// The history of [`decode_into`], refusing the same files. Each file's cursor is checked and then
 /// dropped, as a reader that counts nothing needs no ledger.
 pub(in super::super) fn history_stream(
     reader: &mut dyn Read,
     max: u64,
     window: usize,
 ) -> io::Result<Option<History>> {
-    Ok(read::<Unkept>(reader, max, window)?.map(|(history, _)| history))
+    Ok(read(reader, max, window, &|| Unkept)?.map(|(history, _)| history))
 }
 
 /// The history and ledger in `text`, read as a file is.
@@ -43,17 +57,17 @@ pub(in super::super) fn decode(text: &str) -> Option<(History, Ledger)> {
 }
 
 /// Where cursors go that nobody wants.
-#[derive(Default)]
 struct Unkept;
 
 impl Extend<(PathBuf, Cursor)> for Unkept {
     fn extend<I: IntoIterator<Item = (PathBuf, Cursor)>>(&mut self, _: I) {}
 }
 
-fn read<C: Default + Extend<(PathBuf, Cursor)>>(
+fn read<C: Extend<(PathBuf, Cursor)>>(
     reader: &mut dyn Read,
     max: u64,
     window: usize,
+    keeper: &dyn Fn() -> C,
 ) -> io::Result<Option<(History, C)>> {
     let (mut version, mut backfill_done) = (None, None);
     let (mut sessions, mut cursors) = (None, None);
@@ -62,8 +76,8 @@ fn read<C: Default + Extend<(PathBuf, Cursor)>>(
             match key.as_str() {
                 "version" => version = Some(next.value()?),
                 "backfill_done" => backfill_done = Some(next.value()?),
-                "sessions" => sessions = entries(next, |id| id, read_session)?,
-                "files" => cursors = entries(next, PathBuf::from, read_cursor)?,
+                "sessions" => sessions = entries(next, |id| id, read_session, &BTreeMap::new)?,
+                "files" => cursors = entries(next, PathBuf::from, read_cursor, keeper)?,
                 _ => {}
             }
             Ok(())
@@ -103,12 +117,13 @@ fn shaped<C>(
 /// The entries of the object `next` is, each read by `read` and kept under `key` of its name;
 /// `None` if it is no object or `read` refuses any. Refusing is not an error of the text,
 /// since a later member of the same name may take this one's place.
-fn entries<K, T, C: Default + Extend<(K, T)>>(
+fn entries<K, T, C: Extend<(K, T)>>(
     next: Next<'_, '_>,
     key: fn(String) -> K,
     read: fn(&Value) -> Option<T>,
+    keeper: &dyn Fn() -> C,
 ) -> Result<Option<C>, StreamError> {
-    let mut kept = C::default();
+    let mut kept = keeper();
     let mut good = true;
     let not_object = next.members(|name, value| {
         match read(&value.value()?) {

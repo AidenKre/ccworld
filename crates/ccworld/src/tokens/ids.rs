@@ -61,6 +61,12 @@ const LEAST_BITS: usize = 1 << 13;
 /// 7,700 sets a search took under 50 us and the copy of 345,000 ids 10 ms, whose 5 MB stay
 /// in the process's footprint after it is dropped (Apple M4 Pro, macOS).
 const SCANS: u32 = 1024;
+/// The same for sets outside memory, where a search reads all of them, found or not: with the
+/// copy at most five times the ids are read, however the replies are spread. Not one: a
+/// filter at its fullest takes one new id in 120 for a maybe, so 6 passes in 100 over 50
+/// new ids have two and would make the copy that filing the ids is there to avoid, but one
+/// in 15,000 has five. A real run of 92 passes had no maybe at all.
+const COSTLY_SCANS: u32 = 4;
 
 /// Very many sets of ids, wherever they are, as a [`Union`] reads them.
 pub trait Sets {
@@ -68,6 +74,10 @@ pub trait Sets {
     fn total(&self) -> usize;
     /// Gives `take` each set, in ascending order, until it answers true; whether it did.
     fn find_set(&self, take: &mut dyn FnMut(&[u64]) -> bool) -> bool;
+    /// Whether searching them reads them from outside memory.
+    fn costly(&self) -> bool {
+        false
+    }
 }
 
 impl<'a, I: Iterator<Item = &'a [u64]> + Clone> Sets for I {
@@ -149,13 +159,41 @@ impl Filter {
 #[derive(Clone, Debug, Default)]
 pub struct Union {
     filter: Filter,
-    /// Searches of every set that found their id since [`Union::rest`].
+    /// Searches of every set counted since [`Union::rest`].
     scans: u32,
     /// A copy of the set the last search found its id in: the ids asked next are often there
     /// too, as when a resumed session's copy of earlier replies is read.
     run: IdSet,
     /// Every id of the sets, while searching them has been too slow.
-    exact: Option<HashSet<u64>>,
+    exact: Option<Exact>,
+}
+
+/// An exact copy of the ids: one block of them as they were, in order, so that it takes no
+/// more room than they do, and those taken in since.
+#[derive(Clone, Debug, Default)]
+struct Exact {
+    copied: Vec<u64>,
+    added: HashSet<u64>,
+}
+
+impl Exact {
+    fn of(sets: &impl Sets) -> Exact {
+        // Reserved in full: a block grown by doubling leaves the old one in the footprint.
+        let mut copied = Vec::with_capacity(sets.total());
+        sets.find_set(&mut |set| {
+            copied.extend_from_slice(set);
+            false
+        });
+        copied.sort_unstable();
+        Exact {
+            copied,
+            added: HashSet::new(),
+        }
+    }
+
+    fn holds(&self, id: u64) -> bool {
+        self.copied.binary_search(&id).is_ok() || self.added.contains(&id)
+    }
 }
 
 /// Equal whatever they hold: a union says nothing its sets do not, so it is no part of what
@@ -185,7 +223,7 @@ impl Union {
         }
         self.filter.mark(id);
         if let Some(exact) = &mut self.exact {
-            exact.insert(id);
+            exact.added.insert(id);
         }
     }
 
@@ -197,7 +235,7 @@ impl Union {
         if self.run.holds(id) {
             return Some(true);
         }
-        self.exact.as_ref().map(|exact| exact.contains(&id))
+        self.exact.as_ref().map(|exact| exact.holds(id))
     }
 
     /// Whether one of `sets` holds `id`.
@@ -207,10 +245,11 @@ impl Union {
     }
 
     /// Searches `sets` for an `id` that [`Union::sure`] could not answer. After [`SCANS`]
-    /// searches it copies their ids instead, so that the rest cost none, until
-    /// [`Union::rest`].
+    /// searches, [`COSTLY_SCANS`] of costly sets, it copies their ids instead, so that the
+    /// rest cost none, until [`Union::rest`].
     pub fn find(&mut self, id: u64, sets: &impl Sets) -> bool {
-        if self.scans < SCANS {
+        let costly = sets.costly();
+        if self.scans < if costly { COSTLY_SCANS } else { SCANS } {
             let run = &mut self.run.0;
             let found = sets.find_set(&mut |set| {
                 let here = set.binary_search(&id).is_ok();
@@ -220,20 +259,13 @@ impl Union {
                 }
                 here
             });
-            // Not counted when nothing holds the id: the filter's false maybes are few
-            // however many ids are new, and a first reading is all of them.
-            self.scans += u32::from(found);
+            // In memory, not counted when nothing holds the id: the filter's false maybes are
+            // few however many ids are new, and a first reading is all of them. Costly sets
+            // are bounded by what is read, whatever the answer.
+            self.scans += u32::from(found || costly);
             return found;
         }
-        let copy = || {
-            let mut all = HashSet::<u64>::new();
-            sets.find_set(&mut |set| {
-                all.extend(set);
-                false
-            });
-            all
-        };
-        self.exact.get_or_insert_with(copy).contains(&id)
+        self.exact.get_or_insert_with(|| Exact::of(sets)).holds(id)
     }
 
     /// Drops the copies and counts searches from nothing again.
