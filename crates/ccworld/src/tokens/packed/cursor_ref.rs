@@ -2,10 +2,12 @@
 //!
 //! Must not know: how the blocks it points into are laid out.
 
+use std::borrow::Cow;
+
 use crate::tokens::{Cursor, IdSet, Position, Starter, StreamState};
 
-/// A cursor read where it is held, without copying its ids.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A cursor read where it is held, without copying its ids when they are in memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorRef<'a> {
     /// [`Position::ino`].
     pub ino: u64,
@@ -22,7 +24,7 @@ pub struct CursorRef<'a> {
     /// [`Position::session`].
     pub session: &'a str,
     /// [`Cursor::ids`], in ascending order.
-    pub ids: &'a [u64],
+    pub ids: Cow<'a, [u64]>,
     /// [`Cursor::last_counted`].
     pub last_counted: Option<u64>,
 }
@@ -38,7 +40,7 @@ impl<'a> From<&'a Cursor> for CursorRef<'a> {
             stream: at.stream,
             started: at.started,
             session: &at.session,
-            ids: &c.ids,
+            ids: Cow::Borrowed(&c.ids),
             last_counted: c.last_counted,
         }
     }

@@ -19,7 +19,9 @@ pub use ids::IdSet;
 mod ledger;
 pub use ledger::Ledger;
 mod packed;
-pub use packed::{CursorRef, Entries, Packer, Settled};
+#[cfg(test)]
+pub use packed::fake;
+pub use packed::{CursorRef, Entries, Packer, Scratch, Settled};
 pub mod ingest;
 pub mod range;
 pub mod small_map;

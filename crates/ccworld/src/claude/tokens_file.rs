@@ -2,12 +2,13 @@
 //! file that cannot be read (docs/decisions/0045).
 //!
 //! Every writer holds [`Lock`] from loading to saving; loading, saving and setting a file
-//! aside take it as proof.
+//! aside take it as proof. A writer that stays may keep the loaded reply ids out of memory, in
+//! an unnamed file of the same folder ([`ids_file`]).
 //!
 //! Must not know: how transcripts are read, what is counted, pixels.
 
 use crate::sys::{ensure_private_dir, open_for_read, write_atomic_by};
-use crate::tokens::{History, Ledger};
+use crate::tokens::{History, Ledger, Scratch};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufWriter, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -17,7 +18,10 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod codec;
 pub mod report;
+mod scratch;
 mod spend_codec;
+
+pub use scratch::ids_file;
 
 /// The format written; a file of any other is set aside.
 pub const VERSION: u64 = 1;
@@ -43,7 +47,7 @@ const MAX_WAIT_MS: u64 = 86_400_000;
 /// How often a waiting writer tries the lock again.
 const RETRY: Duration = Duration::from_millis(10);
 
-/// What [`load`] found.
+/// What [`load_into`] found.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Loaded {
     /// There is no history yet.
@@ -103,12 +107,18 @@ pub fn lock(dir: &Path, uid: u32, wait_ms: u64) -> io::Result<Option<Lock>> {
 }
 
 /// Reads the history in `dir`. A file that cannot be decoded is renamed aside with `now_ms`
-/// in its name, only the newest three of those are kept, and the caller rebuilds.
+/// in its name, only the newest three of those are kept, and the caller rebuilds. The
+/// ledger's ids go to room `scratch` makes, or stay in memory when it makes none.
 /// `Err` only when the file cannot be read or set aside.
-pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
+pub fn load_into(
+    _held: &Lock,
+    dir: &Path,
+    now_ms: u64,
+    scratch: &dyn Fn() -> Option<Box<dyn Scratch>>,
+) -> io::Result<Loaded> {
     let path = dir.join(FILE);
     let decoded = match open_for_read(&path)? {
-        Some(mut file) => codec::decode_stream(&mut file, MAX_FILE, WINDOW)?,
+        Some(mut file) => codec::decode_into(&mut file, MAX_FILE, WINDOW, scratch)?,
         None => None,
     };
     if let Some((history, ledger)) = decoded {
@@ -124,9 +134,15 @@ pub fn load(_held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
     Ok(Loaded::SetAside(aside))
 }
 
+/// [`load_into`] with the ids in memory.
+#[cfg(test)]
+pub fn load(held: &Lock, dir: &Path, now_ms: u64) -> io::Result<Loaded> {
+    load_into(held, dir, now_ms, &|| None)
+}
+
 /// The history in `dir` as last saved, read without the lock. A save replaces the file in one
 /// step, so this sees the old file or the new, never a part. `None` when there is no file or
-/// it cannot be decoded; unlike [`load`] it never sets a file aside.
+/// it cannot be decoded; unlike [`load_into`] it never sets a file aside.
 pub fn read_saved(dir: &Path) -> Option<History> {
     let mut file = open_for_read(&dir.join(FILE)).ok()??;
     codec::history_stream(&mut file, MAX_FILE, WINDOW).ok()?
@@ -141,8 +157,9 @@ pub fn saved_at_ms(dir: &Path) -> Option<u64> {
 }
 
 /// Replaces the history in `dir` in one step; the stamp of what was written. Text longer than
-/// [`MAX_FILE`] never replaces the file, since [`load`] would set such a file aside: the error
-/// is of kind `FileTooLarge`, the old file stays, and the caller goes on counting in memory.
+/// [`MAX_FILE`] never replaces the file, since [`load_into`] would set such a file aside: the
+/// error is of kind `FileTooLarge`, the old file stays, and the caller goes on counting in
+/// memory.
 pub fn save(held: &Lock, dir: &Path, history: &History, ledger: &Ledger) -> io::Result<Stamp> {
     save_capped(held, dir, history, ledger, MAX_FILE)
 }

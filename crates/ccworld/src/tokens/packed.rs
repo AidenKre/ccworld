@@ -3,11 +3,13 @@
 //! A cursor of its own, with a path, a session name and a block of ids, was thousands of small
 //! blocks, and what was freed between them stayed in the process's footprint. A large block
 //! freed does not give its pages back either (measured on macOS), so the three blocks keep
-//! their room and are changed in place: a block that moves leaves its old pages behind.
+//! their room and are changed in place: a block that moves leaves its old pages behind. The
+//! block of ids, by far the largest, may be outside memory instead (`store`).
 //!
 //! Must not know: what an id stands for, how the file is read, JSON.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::collections::btree_map;
 use std::iter::Peekable;
@@ -18,8 +20,13 @@ use super::{Cursor, Starter, StreamState};
 
 mod cursor_ref;
 mod dirs;
+mod store;
 
 pub use cursor_ref::CursorRef;
+pub use store::Scratch;
+#[cfg(test)]
+pub use store::fake;
+use store::{Filed, Window};
 
 /// Where a run of bytes or ids sits in a block. A block past four billion is not held: such a
 /// span reads as empty.
@@ -72,13 +79,17 @@ struct Record {
 /// Blocks that grow by doubling leave what they were behind, in the footprint: a ledger built
 /// by adding to them would hold twice what it needs. [`Packer`] reserves room for the largest
 /// file read instead, which costs address space only until it is written.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Settled {
     records: Vec<Record>,
     text: Vec<u8>,
+    /// The block of ids, when it is in memory; empty while `filed` holds it.
     ids: Vec<u64>,
-    /// Ids in [`Settled::ids`] that no record points at.
+    filed: Option<Filed>,
+    /// Ids in the block that no record points at.
     spare: usize,
+    /// Set by a read of `filed` that failed.
+    broken: Cell<bool>,
 }
 
 impl Settled {
@@ -87,6 +98,10 @@ impl Settled {
     }
 
     fn view<'a>(&'a self, r: &Record) -> CursorRef<'a> {
+        self.view_with(r, self.ids_of(r.ids))
+    }
+
+    fn view_with<'a>(&'a self, r: &Record, ids: Cow<'a, [u64]>) -> CursorRef<'a> {
         let has = |flag| r.flags & flag != 0;
         CursorRef {
             ino: r.ino,
@@ -99,7 +114,7 @@ impl Settled {
             },
             started: r.started,
             session: str::from_utf8(slice(&self.text, r.session)).unwrap_or_default(),
-            ids: slice(&self.ids, r.ids),
+            ids,
             last_counted: has(LAST).then_some(r.last),
         }
     }
@@ -117,7 +132,8 @@ impl Settled {
     }
 
     /// The ids of every record, each in ascending order; a thawed record's are what it held
-    /// when it was thawed.
+    /// when it was thawed. Only for ids held in memory.
+    #[cfg(test)]
     pub fn sets(&self) -> impl Iterator<Item = &[u64]> + Clone {
         self.records.iter().map(|r| slice(&self.ids, r.ids))
     }
@@ -185,7 +201,7 @@ impl Settled {
         }
         // Ids moved to the end leave their old place behind; the places are closed up once
         // they are a quarter, which moves the ids within their block.
-        if self.spare > self.ids.len() / 4 {
+        if self.spare > self.id_len() / 4 {
             self.close_up();
         }
     }
@@ -210,7 +226,7 @@ impl Settled {
         let c = CursorRef::from(cursor);
         let ids = match old {
             Some(o) if o.ids.len as usize == c.ids.len() => o.ids,
-            _ => self.put_ids(old.map(|o| o.ids), c.ids),
+            _ => self.put_ids(old.map(|o| o.ids), &c.ids),
         };
         let (folder, name) = if let Some(o) = old {
             (o.folder, o.name)
@@ -241,20 +257,6 @@ impl Settled {
                 | flag(c.last_counted.is_some(), LAST),
             started: c.started,
         }
-    }
-
-    /// Puts `ids` at the end of the block, in place of those at `old` if they were the last.
-    fn put_ids(&mut self, old: Option<Span>, ids: &[u64]) -> Span {
-        if let Some(old) = old {
-            if old.at as usize + old.len as usize == self.ids.len() {
-                self.ids.truncate(old.at as usize);
-            } else {
-                self.spare += old.len as usize;
-            }
-        }
-        let at = self.ids.len();
-        self.ids.extend_from_slice(ids);
-        span(at, ids.len())
     }
 
     /// Puts `bytes` at the end of the text, unless `near` already says them.
@@ -319,24 +321,6 @@ impl Settled {
         }
         self.text.truncate(write);
     }
-
-    /// Moves the ids of the records down over what no record points at, in the order they lie.
-    fn close_up(&mut self) {
-        let mut order: Vec<usize> = (0..self.records.len()).collect();
-        order.sort_unstable_by_key(|&i| self.records[i].ids.at);
-        let mut write = 0;
-        for i in order {
-            let from = self.records[i].ids;
-            let (at, len) = (from.at as usize, from.len as usize);
-            if at + len <= self.ids.len() {
-                self.ids.copy_within(at..at + len, write);
-            }
-            self.records[i].ids = span(write, len);
-            write += len;
-        }
-        self.ids.truncate(write);
-        self.spare = 0;
-    }
 }
 
 /// The cursors of a ledger, settled and not, in the order of their paths.
@@ -344,6 +328,7 @@ pub struct Entries<'a> {
     settled: &'a Settled,
     next: usize,
     live: Peekable<btree_map::Iter<'a, PathBuf, Cursor>>,
+    window: Window,
 }
 
 impl<'a> Entries<'a> {
@@ -353,6 +338,7 @@ impl<'a> Entries<'a> {
             settled,
             next: 0,
             live: live.iter().peekable(),
+            window: Window::default(),
         }
     }
 }
@@ -375,8 +361,9 @@ impl<'a> Iterator for Entries<'a> {
         };
         if held_first {
             let r = head?;
+            let ids = settled.ids_through(self.next, &mut self.window);
             self.next += 1;
-            return Some((settled.path_of(r), settled.view(r)));
+            return Some((settled.path_of(r), settled.view_with(r, ids)));
         }
         let (path, cursor) = self.live.next()?;
         Some((Cow::Borrowed(path.as_path()), CursorRef::from(cursor)))
@@ -432,17 +419,25 @@ impl Packer {
                 records: Vec::with_capacity(records),
                 text: Vec::with_capacity(text),
                 ids: Vec::with_capacity(ids),
-                spare: 0,
+                ..Settled::default()
             },
             unordered: None,
         }
+    }
+
+    /// A packer whose ids go to `scratch` as they come, so that memory never holds them all.
+    pub fn filed(scratch: Box<dyn Scratch>) -> Packer {
+        let mut packer = Packer::with_room(0, ROOM_TEXT, ROOM_RECORDS);
+        packer.settled.file_ids(scratch);
+        packer
     }
 
     /// What was collected, held as the ledger holds settled cursors.
     pub fn finish(self) -> Settled {
         let mut settled = self.settled;
         if let Some(all) = self.unordered {
-            settled = Packer::default().settled;
+            // In place: the room is reserved already, and a scratch is written from its start.
+            settled.clear();
             for (path, cursor) in &all {
                 settled.push(path, cursor);
             }

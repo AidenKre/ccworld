@@ -1,6 +1,7 @@
 //! The ledger: which replies have been counted, held as a cursor per transcript file. Most
 //! cursors are settled in [`Settled`]'s few large blocks; the few a pass reads or writes are
-//! cursors of their own until the ledger rests.
+//! cursors of their own until the ledger rests. The settled ones' ids may be outside memory;
+//! if they cannot be read back the ledger is broken, and nothing it says may be counted.
 //!
 //! Must not know: how transcripts are read or saved.
 
@@ -10,8 +11,8 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::ids::Union;
-use super::packed::{Entries, Packer, Settled};
+use super::ids::{Sets, Union};
+use super::packed::{Entries, Packer, Scratch, Settled};
 use super::{Cursor, Position, Reply, id_hash};
 
 /// What makes counting exactly-once: a cursor per transcript file. A reply is counted the
@@ -57,12 +58,31 @@ impl Ledger {
 
     /// A ledger of the cursors `settled` holds.
     pub fn settled(settled: Settled) -> Ledger {
-        let union = Box::new(Union::of(settled.sets()));
+        let live = BTreeMap::new();
+        let union = Box::new(Union::of(&all(&settled, &live)));
         Ledger {
             settled,
-            live: BTreeMap::new(),
+            live,
             union,
         }
+    }
+
+    /// Moves the settled cursors' ids out of memory into `scratch`, where they stay until it
+    /// cannot be written.
+    pub fn file_ids(&mut self, scratch: Box<dyn Scratch>) {
+        self.settled.file_ids(scratch);
+    }
+
+    /// Ids could not be read back: nothing counted since is to be trusted, and the ledger is
+    /// to be loaded again.
+    pub fn broken(&self) -> bool {
+        self.settled.broken()
+    }
+
+    /// Whether the settled ids are outside memory.
+    #[cfg(test)]
+    pub fn is_filed(&self) -> bool {
+        self.settled.is_filed()
     }
 
     /// Every cursor, by file, in the order of their paths.
@@ -101,7 +121,7 @@ impl Ledger {
 
     /// Some file listed has shown the reply.
     pub fn seen(&self, id_hash: u64) -> bool {
-        self.union.holds(id_hash, sets(&self.settled, &self.live))
+        self.union.holds(id_hash, &all(&self.settled, &self.live))
     }
 
     /// Whether `reply`, just read from `file`, is to be counted. It is noted as held by
@@ -144,9 +164,18 @@ impl Ledger {
         if gone || self.live.len() != before {
             // Built again rather than counted down: files go rarely, and a filter cannot
             // give an id back.
-            *self.union = Union::of(sets(&self.settled, &self.live));
+            *self.union = Union::of(&all(&self.settled, &self.live));
         }
         gone || self.live.len() != before
+    }
+
+    /// Ends a pass that left files to read: what looking ids up copied of those outside
+    /// memory is dropped, since held it is what filing them is there to save. Copies of ids
+    /// in memory stay for the next pass.
+    pub fn pause(&mut self) {
+        if self.settled.is_filed() {
+            self.union.rest();
+        }
     }
 
     /// Gives back what a long stretch of reading held to look ids up faster, and settles the
@@ -167,16 +196,18 @@ impl Ledger {
             || if let Some(held) = self.union.sure(id) {
                 held
             } else {
-                let found = self.union.find(id, sets(&self.settled, &self.live));
+                let found = self.union.find(id, &all(&self.settled, &self.live));
                 cursor = thaw(&mut self.settled, &mut self.live, file);
                 found
             };
+        // An id that could not be read back may be one counted before.
+        let held = held || self.settled.broken();
         cursor.ids.insert(id);
         if reply {
             cursor.last_counted = (!held).then_some(id);
         }
         if !held {
-            self.union.add(id, sets(&self.settled, &self.live));
+            self.union.add(id, &all(&self.settled, &self.live));
         }
         !held
     }
@@ -195,12 +226,32 @@ fn thaw<'a>(
         .or_insert_with(|| settled.take(file).unwrap_or_default())
 }
 
-fn sets<'a>(
+/// The sets of every cursor, settled and live.
+struct All<'a> {
     settled: &'a Settled,
     live: &'a BTreeMap<PathBuf, Cursor>,
-) -> impl Iterator<Item = &'a [u64]> + Clone {
-    settled.sets().chain(live.values().map(|c| &*c.ids))
 }
 
+fn all<'a>(settled: &'a Settled, live: &'a BTreeMap<PathBuf, Cursor>) -> All<'a> {
+    All { settled, live }
+}
+
+impl Sets for All<'_> {
+    fn total(&self) -> usize {
+        let live: usize = self.live.values().map(|c| c.ids.len()).sum();
+        self.settled.set_ids() + live
+    }
+
+    fn find_set(&self, take: &mut dyn FnMut(&[u64]) -> bool) -> bool {
+        self.settled.find_set(&mut *take) || self.live.values().any(|c| take(&c.ids))
+    }
+
+    fn costly(&self) -> bool {
+        self.settled.is_filed()
+    }
+}
+
+#[cfg(test)]
+mod filed_tests;
 #[cfg(test)]
 mod tests;

@@ -9,7 +9,7 @@ use std::path::Path;
 use super::{Budget, Collector, FileMeta, Lister, Progress, Reach};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
-use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, TryOffsetAt};
+use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, Scratch, TryOffsetAt};
 
 /// Where a pass looks and writes.
 pub struct Settings<'a> {
@@ -61,7 +61,14 @@ pub(super) struct Disk {
     too_big: bool,
     /// When this writer last saved.
     saved_ms: Option<u64>,
+    /// The reply ids could not be read back, and the file has not been loaded since.
+    pub(super) doubt: bool,
+    /// Makes room in the history's folder for the reply ids; `None` holds them in memory.
+    scratch: Option<NewScratch>,
 }
+
+/// What makes room for reply ids in the history's folder.
+pub type NewScratch = fn(&Path) -> io::Result<Box<dyn Scratch>>;
 
 impl Collector {
     /// Sets the labels of the live sessions, by id. Each pass gives them, under the lock, to
@@ -69,6 +76,32 @@ impl Collector {
     /// nothing saves nothing, and one that does is saved as a new total would be.
     pub fn want_labels(&mut self, labels: Labels) {
         self.wanted = labels;
+    }
+
+    /// Keeps the reply ids of what is loaded or first read from now on outside memory, in
+    /// room `scratch` makes. Where none can be made or written, they are held in memory.
+    pub fn ids_outside(&mut self, scratch: NewScratch) {
+        self.disk.scratch = Some(scratch);
+    }
+
+    /// The totals, if they may be shown: `None` from a failed read of the reply ids, which
+    /// may leave them short, until the history is read from its file again.
+    pub fn shown(&self) -> Option<&History> {
+        (!self.disk.doubt && !self.ledger.broken()).then(|| self.history())
+    }
+
+    /// After a failed read of the reply ids, gives up what was counted since the last save:
+    /// the next pass reads the history and its ids again, and the transcripts from the places
+    /// saved. `Err` then.
+    fn check_ids(&mut self) -> io::Result<()> {
+        if !self.ledger.broken() {
+            return Ok(());
+        }
+        // No file has this stamp, so the next pass loads.
+        self.disk.stamp = Some(Stamp::default());
+        self.disk.unsaved = false;
+        self.disk.doubt = true;
+        Err(io::Error::other("the reply ids cannot be read back"))
     }
 
     /// Saves what a pass left unsaved because of `save_every_ms`, if the file is still as
@@ -100,7 +133,10 @@ impl Collector {
                 self.disk.saved_ms = Some(now_ms);
             }
             Err(e) if e.kind() == ErrorKind::FileTooLarge => self.disk.too_big = true,
-            Err(e) => return Err(e),
+            Err(e) => {
+                self.check_ids()?;
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -199,7 +235,9 @@ impl Collector {
             self.ledger = Ledger::default();
             self.disk.stamp = Some(Stamp::default());
             self.disk.unsaved = false;
-            let (history, ledger) = match tokens_file::load(&held, &dir, now_ms)? {
+            let scratch = self.disk.scratch;
+            let room = || scratch.and_then(|make| make(&dir).ok());
+            let (history, ledger) = match tokens_file::load_into(&held, &dir, now_ms, &room)? {
                 Loaded::Ok(history, ledger) => (history, ledger),
                 Loaded::Missing | Loaded::SetAside(_) => (History::default(), Ledger::default()),
             };
@@ -222,6 +260,16 @@ impl Collector {
         }
         let was_done = self.history().backfill_done;
         let mut cycle = self.cycle_of(files, found, prune, budget, now_ms, clock);
+        self.check_ids()?;
+        // A first reading that no load filed keeps its ids in memory to the end: the many
+        // replies a resumed session repeats cost no read there. One taken up from a saved
+        // file has had them filed since that load.
+        if !was_done
+            && self.history().backfill_done
+            && let Some(room) = self.disk.scratch.and_then(|make| make(&dir).ok())
+        {
+            self.ledger.file_ids(room);
+        }
         if cycle.reach != Reach::Partial
             && self
                 .history
@@ -254,6 +302,8 @@ impl Collector {
         })
     }
 }
+#[cfg(test)]
+mod filed_tests;
 #[cfg(test)]
 mod listing_tests;
 #[cfg(test)]
