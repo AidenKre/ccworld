@@ -1,6 +1,6 @@
 //! Sets of reply id hashes at about eight bytes an id: what the ledger holds. Every reply of
 //! every transcript kept is in them, for as long as the process runs. [`Union`] answers for all
-//! of them together without holding their ids a second time.
+//! of them together without holding their ids a second time, wherever they are held.
 //!
 //! Must not know: what an id stands for, files, tokens.
 
@@ -62,6 +62,24 @@ const LEAST_BITS: usize = 1 << 13;
 /// in the process's footprint after it is dropped (Apple M4 Pro, macOS).
 const SCANS: u32 = 1024;
 
+/// Very many sets of ids, wherever they are, as a [`Union`] reads them.
+pub trait Sets {
+    /// The ids of all of them together, repeats included.
+    fn total(&self) -> usize;
+    /// Gives `take` each set, in ascending order, until it answers true; whether it did.
+    fn find_set(&self, take: &mut dyn FnMut(&[u64]) -> bool) -> bool;
+}
+
+impl<'a, I: Iterator<Item = &'a [u64]> + Clone> Sets for I {
+    fn total(&self) -> usize {
+        self.clone().map(<[u64]>::len).sum()
+    }
+
+    fn find_set(&self, take: &mut dyn FnMut(&[u64]) -> bool) -> bool {
+        self.clone().any(take)
+    }
+}
+
 /// A Bloom filter: its "no" is certain, its "yes" only a maybe.
 #[derive(Clone, Debug, Default)]
 struct Filter {
@@ -87,14 +105,19 @@ fn probes(words: usize, id: u64) -> impl Iterator<Item = (usize, u64)> {
 
 impl Filter {
     /// A filter of the ids in `sets`, sized for `times` as many.
-    fn of<'a>(sets: impl Iterator<Item = &'a [u64]> + Clone, times: usize) -> Filter {
-        let room = sets.clone().map(<[u64]>::len).sum::<usize>() * times;
+    fn of(sets: &impl Sets, times: usize) -> Filter {
+        let room = sets.total() * times;
         let bits = (room * BITS).next_power_of_two().max(LEAST_BITS);
         let mut filter = Filter {
             words: vec![0; bits / 64],
             added: 0,
         };
-        sets.flatten().for_each(|&id| filter.mark(id));
+        sets.find_set(&mut |set| {
+            for &id in set {
+                filter.mark(id);
+            }
+            false
+        });
         filter
     }
 
@@ -147,7 +170,7 @@ impl Eq for Union {}
 
 impl Union {
     /// The union of `sets`.
-    pub fn of<'a>(sets: impl Iterator<Item = &'a [u64]> + Clone) -> Union {
+    pub fn of(sets: &impl Sets) -> Union {
         Union {
             filter: Filter::of(sets, 1),
             ..Union::default()
@@ -156,7 +179,7 @@ impl Union {
 
     /// Takes in `id`, which no set held. `sets` are read when the filter is full and is built
     /// again, at least twice as large.
-    pub fn add<'a>(&mut self, id: u64, sets: impl Iterator<Item = &'a [u64]> + Clone) {
+    pub fn add(&mut self, id: u64, sets: &impl Sets) {
         if self.filter.full() {
             self.filter = Filter::of(sets, 2);
         }
@@ -178,29 +201,39 @@ impl Union {
     }
 
     /// Whether one of `sets` holds `id`.
-    pub fn holds<'a>(&self, id: u64, mut sets: impl Iterator<Item = &'a [u64]>) -> bool {
+    pub fn holds(&self, id: u64, sets: &impl Sets) -> bool {
         self.sure(id)
-            .unwrap_or_else(|| sets.any(|set| set.binary_search(&id).is_ok()))
+            .unwrap_or_else(|| sets.find_set(&mut |set| set.binary_search(&id).is_ok()))
     }
 
     /// Searches `sets` for an `id` that [`Union::sure`] could not answer. After [`SCANS`]
     /// searches it copies their ids instead, so that the rest cost none, until
     /// [`Union::rest`].
-    pub fn find<'a>(&mut self, id: u64, mut sets: impl Iterator<Item = &'a [u64]>) -> bool {
+    pub fn find(&mut self, id: u64, sets: &impl Sets) -> bool {
         if self.scans < SCANS {
-            let found = sets.find(|set| set.binary_search(&id).is_ok());
-            if let Some(set) = found {
-                // Not counted when nothing holds the id: the filter's false maybes are few
-                // however many ids are new, and a first reading is all of them.
-                self.scans += 1;
-                self.run.0.clear();
-                self.run.0.extend_from_slice(set);
-            }
-            return found.is_some();
+            let run = &mut self.run.0;
+            let found = sets.find_set(&mut |set| {
+                let here = set.binary_search(&id).is_ok();
+                if here {
+                    run.clear();
+                    run.extend_from_slice(set);
+                }
+                here
+            });
+            // Not counted when nothing holds the id: the filter's false maybes are few
+            // however many ids are new, and a first reading is all of them.
+            self.scans += u32::from(found);
+            return found;
         }
-        self.exact
-            .get_or_insert_with(|| sets.flatten().copied().collect())
-            .contains(&id)
+        let copy = || {
+            let mut all = HashSet::<u64>::new();
+            sets.find_set(&mut |set| {
+                all.extend(set);
+                false
+            });
+            all
+        };
+        self.exact.get_or_insert_with(copy).contains(&id)
     }
 
     /// Drops the copies and counts searches from nothing again.
