@@ -3,7 +3,7 @@
 
 use ccworld_term::{Cell, Frame, Rgb, Style};
 
-use super::super::{Encoder, TextCell};
+use super::super::{Encoder, Held, Key, TextCell, settle};
 use crate::world::canvas::Canvas;
 
 const COLS: u16 = 16;
@@ -107,5 +107,61 @@ fn a_frame_the_memory_does_not_answer_for_is_written_whole() {
         let mut held = marked(8, 2);
         encoder.encode_over(&mut black, &mut held, &[]);
         assert!(held.cells().all(|c| c != MARK), "tracked {tracked}");
+    }
+}
+
+#[test]
+fn sparse_changes_and_old_text_across_words_match_a_full_encode() {
+    for cols in [520, 521] {
+        let mut canvas = Canvas::new(2 * i32::from(cols) + 1, 13);
+        canvas.track();
+        let (mut over, mut all) = (Encoder::default(), Encoder::default());
+        let (mut held, mut full) = (marked(cols, 3), marked(cols, 3));
+        over.encode_over(&mut canvas, &mut held, &[]);
+        all.encode(&canvas, &mut full, 0, 0);
+        assert_eq!(held, full);
+
+        let text = [
+            text_at(0, 0),
+            text_at(256, 0),
+            text_at(257, 0),
+            text_at(240, 1),
+            text_at(255, 2),
+            text_at(cols - 1, 2),
+        ];
+        for t in text {
+            held.set(t.col, t.row, MARK);
+        }
+        for (col, row) in [(0, 0), (239, 1), (240, 1), (244, 1), (cols - 1, 1)] {
+            canvas.set(2 * i32::from(col), 4 * i32::from(row), LIGHT);
+        }
+        // This space takes the foreground of the changed cell in the first block.
+        canvas.rect((1036, 0), (1037, 3), Rgb::new(10, 20, 30), 256);
+        canvas.set(2 * i32::from(cols), 3, LIGHT);
+        canvas.set(0, 12, LIGHT);
+        over.encode_over(&mut canvas, &mut held, &text);
+        all.encode(&canvas, &mut full, 0, 0);
+        assert_eq!(held, full);
+    }
+}
+
+#[test]
+fn each_byte_of_the_cell_key_can_change_the_drawing() {
+    let channels = [
+        Rgb::new(255, 0, 0),
+        Rgb::new(0, 255, 0),
+        Rgb::new(0, 0, 255),
+    ];
+    for byte in 0..24 {
+        let mut rows = [[DARK; 2]; 4];
+        rows[byte / 6][byte / 3 % 2] = channels[byte % 3];
+        let [a, b, c, d] = &rows;
+        let (mut key, mut drawing, mut pen) = (Key::default(), Held::default(), None);
+        assert!(settle(&mut key, &mut drawing, &mut pen, [a, b, c, d]));
+        let mut want = Key::default();
+        want[byte / 6][byte % 6] = 255;
+        assert_eq!(key, want);
+        assert_eq!(pen, Some((drawing.fg, drawing.bg)));
+        assert!(!settle(&mut key, &mut drawing, &mut None, [a, b, c, d]));
     }
 }
