@@ -8,6 +8,8 @@
 
 mod backing;
 #[cfg(test)]
+mod blend_tests;
+#[cfg(test)]
 mod cell_tests;
 mod fill;
 mod packed;
@@ -23,6 +25,7 @@ use track::{BLOCK_SIZE, Track, fresh};
 mod under;
 
 pub use backing::Backing;
+pub use fill::mix;
 pub use packed::Packed;
 pub use under::{CellPixels, Over, Under};
 
@@ -38,16 +41,6 @@ pub type Alpha = u16;
 
 /// The full opacity.
 const FULL: i64 = 256;
-
-/// `a` toward `b` by `t`/256 per channel, rounded half up; `t` above 256 counts as 256.
-pub fn mix(a: Rgb, b: Rgb, t: Alpha) -> Rgb {
-    let t = i64::from(t).min(FULL);
-    let ch = |a: u8, b: u8| {
-        let v = (i64::from(a) * (FULL - t) + i64::from(b) * t + 128) >> 8;
-        clamp_u8(i32::try_from(v).unwrap_or(0))
-    };
-    Rgb::new(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b))
-}
 
 /// `c` scaled by `f` (`ONE` is unchanged) per channel, rounded and clamped to 0..=255.
 pub fn shade(c: Rgb, f: Fx) -> Rgb {
