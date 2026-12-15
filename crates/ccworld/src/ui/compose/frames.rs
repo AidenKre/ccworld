@@ -161,8 +161,6 @@ pub(super) struct Snowing {
     /// The pixels of the cells something was drawn over, as the snow left them: every other
     /// pixel of the picture is as the snow left it still.
     under: Under,
-    /// The pixels the snow painted, with what they held before.
-    flaked: Vec<(i32, i32, Rgb)>,
     /// One bit for each cell, set while a snow frame collects the cells its flakes touch;
     /// empty between snow frames.
     reached: Vec<u64>,
@@ -176,15 +174,8 @@ pub(super) struct Snowing {
 
 impl Snowing {
     /// Starts to keep what the compose about to draw over `canvas` means to leave for a snow
-    /// frame, or stops keeping it when `keep` is false. `flaked` is what the snow just painted
-    /// in `canvas`, at `at_ms`, in a window of `size` cells.
-    pub(super) fn begin(
-        &mut self,
-        keep: bool,
-        canvas: &Canvas,
-        flaked: &[(i32, i32, Rgb)],
-        at: (u64, (u16, u16)),
-    ) {
+    /// frame at `at`, or stops keeping it when `keep` is false.
+    pub(super) fn begin(&mut self, keep: bool, canvas: &Canvas, at: (u64, (u16, u16))) {
         self.live = false;
         self.ops.clear();
         self.index = None;
@@ -192,11 +183,8 @@ impl Snowing {
         self.kept = keep && canvas.width() == i32::from(at.1.0) * CELL_W;
         if !self.kept {
             self.under = Under::default();
-            self.flaked = Vec::new();
             return;
         }
-        self.flaked.clear();
-        self.flaked.extend_from_slice(flaked);
         let rows = usize::try_from((canvas.height() + CELL_H - 1) / CELL_H).unwrap_or(0);
         self.across = usize::from(at.1.0);
         self.down = rows;
@@ -285,14 +273,9 @@ impl Composer {
             let (col, row) = (x / CELL_W, y / CELL_H);
             usize::try_from(row * i32::from(size.0) + col).unwrap_or(0)
         };
-        let Snowing {
-            under,
-            flaked,
-            reached,
-            ..
-        } = snowing;
+        let Snowing { under, reached, .. } = snowing;
         let mut note = |x: i32, y: i32| reach(reached, cell_of(x, y));
-        if !scene.drift_frame(under, snow_ms, flaked, &mut note) {
+        if !scene.drift_frame(under, snow_ms, &mut note) {
             reached.fill(0);
             snowing.live = false;
             return None;
@@ -339,6 +322,8 @@ impl Composer {
             frame.set(col, row, Cell::Glyph { ch, style });
         });
         if !wrote {
+            // The next compose must compare against the pixels from before this drift.
+            let _seen = canvas.take_changes();
             snowing.live = false;
             return None;
         }

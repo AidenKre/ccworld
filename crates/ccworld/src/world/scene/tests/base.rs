@@ -114,12 +114,17 @@ fn frames_and_cells_are_those_of_a_base_held_as_pixels() {
             whole.encode(pixels.frame(), &mut want, 0, 0);
             assert!(got == want, "cells {tag}");
             // A snow frame between two paints writes on the picture too.
-            for scene in [&mut runs, &mut pixels] {
-                let mut undo = scene.flake_log().to_vec();
-                let mut under = Under::default();
-                assert!(scene.drift_frame(&mut under, t_ms + 100, &mut undo, &mut |_, _| ()));
-            }
+            let mut moved = Vec::new();
+            assert!(
+                runs.drift_frame(&mut Under::default(), t_ms + 100, &mut |x, y| {
+                    moved.push((x, y));
+                })
+            );
+            assert!(pixels.drift_frame(&mut Under::default(), t_ms + 100, &mut |_, _| ()));
             assert!(runs.frame() == pixels.frame(), "snow {tag}");
+            for (x, y) in moved {
+                runs.frame_mut().mark_changed(x, y);
+            }
             follower.encode_tracked(runs.frame_mut(), &mut got, 0, 0);
             whole.encode(pixels.frame(), &mut want, 0, 0);
             assert!(got == want, "snow cells {tag}");

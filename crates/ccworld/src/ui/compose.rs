@@ -385,12 +385,8 @@ impl Composer {
         let (pic, lamp) = (*scene.view(), scene.lamp());
         let row = scene.view().to_screen(0, fx(ROWS_OF_SHIPS[1])).1;
         self.lamp = Some((lamp.0, row));
-        self.snowing.begin(
-            self.snow.is_fast(),
-            scene.frame(),
-            scene.flake_log(),
-            (snow_ms, size),
-        );
+        self.snowing
+            .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
         let canvas = scene.frame_mut();
         let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing));
         let pulse = ring_age(self.pressed_ms, input.t_ms);

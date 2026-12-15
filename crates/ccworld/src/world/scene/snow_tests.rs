@@ -194,11 +194,12 @@ fn drifting_the_frame_with_cells_kept_gives_the_copy_outside_them_and_the_kept_p
             .frame_mut()
             .rect(from, to, Rgb::new(255, 0, 0), 200);
     }
-    let (mut a, mut b) = (copy.flake_log().to_vec(), kept_scene.flake_log().to_vec());
+    let mut a = copy.flake_log().to_vec();
     let (mut said_a, mut said_b) = (Vec::new(), Vec::new());
     assert!(copy.drift_onto(&mut whole, 2_300, &mut a, &mut |x, y| said_a.push((x, y))));
-    assert!(kept_scene.drift_frame(&mut under, 2_300, &mut b, &mut |x, y| said_b.push((x, y))));
-    assert_eq!((said_a, a), (said_b, b));
+    assert!(kept_scene.drift_frame(&mut under, 2_300, &mut |x, y| said_b.push((x, y))));
+    assert_eq!(said_a, said_b);
+    assert_eq!(a, kept_scene.flake_log());
     let mut kept = 0;
     for row in 0..down {
         for col in 0..across {

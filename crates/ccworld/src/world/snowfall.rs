@@ -298,13 +298,26 @@ impl Snowfall {
         t_ms: u64,
         undo: &mut Vec<(i32, i32, Rgb)>,
     ) {
-        self.lay(canvas, t_ms, undo);
+        self.lay::<false>(canvas, t_ms, undo);
     }
 
     /// The logged paint of the whole snow: notes in each flake where it is drawn.
-    fn lay(&mut self, canvas: &mut Canvas, t_ms: u64, undo: &mut Vec<(i32, i32, Rgb)>) {
+    fn lay<const SPARSE: bool>(
+        &mut self,
+        canvas: &mut Canvas,
+        t_ms: u64,
+        undo: &mut Vec<(i32, i32, Rgb)>,
+    ) {
+        let known = self.known;
         self.walk(t_ms, |flake, drawn| {
-            flake.seen = Seen::of(drawn);
+            let now = Seen::of(drawn);
+            if SPARSE && (!known || now != flake.seen) {
+                let rows = flake.rows();
+                for (col, row) in flake.seen.pixels(rows).chain(now.pixels(rows)) {
+                    canvas.mark_changed(col, row);
+                }
+            }
+            flake.seen = now;
             let Some(f) = drawn else {
                 return;
             };
@@ -312,7 +325,11 @@ impl Snowfall {
             for y in f.y..f.y + rows {
                 if let Some(was) = canvas.get(f.x, y) {
                     undo.push((f.x, y, was));
-                    canvas.blend(f.x, y, f.colour, f.alpha);
+                    if SPARSE {
+                        canvas.blend_untracked(f.x, y, f.colour, f.alpha);
+                    } else {
+                        canvas.blend(f.x, y, f.colour, f.alpha);
+                    }
                 }
             }
         });
