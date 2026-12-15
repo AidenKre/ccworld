@@ -138,6 +138,13 @@ pub fn ice_share(
     })
 }
 
+/// The sea ice `input` asks for, before the first ice of a start has grown in.
+fn asked_share(input: &ComposeInput) -> u16 {
+    let usage = input.view.usage.as_ref();
+    let limit = input.view.plan_limit.as_ref();
+    ice_share(usage, limit, input.sea_ice, input.ice_start)
+}
+
 /// Builds frames and remembers where each ship was drawn.
 #[derive(Debug, Default)]
 pub struct Composer {
@@ -204,6 +211,21 @@ impl Composer {
         cols: u16,
         rows: u16,
     ) -> Frame {
+        self.compose_snowed_into(input, snow_ms, cols, rows, None)
+    }
+
+    /// [`Composer::compose_snowed`] that draws into `held` instead of a new frame, writing only
+    /// what differs from it. `held` is the frame this composer composed last, with any snow
+    /// frames drawn into it since and nothing else written to it (docs/decisions/0155), or
+    /// `None`. It is not used when it is of another size or has a cell kept out of its word.
+    pub fn compose_snowed_into(
+        &mut self,
+        input: &ComposeInput,
+        snow_ms: u64,
+        cols: u16,
+        rows: u16,
+        held: Option<Frame>,
+    ) -> Frame {
         self.snowing.stop();
         self.positions.clear();
         self.unberthed = None;
@@ -212,9 +234,11 @@ impl Composer {
         if fit(cols, rows) == Fit::TooSmall {
             return too_small(cols, rows);
         }
-        let mut frame = blank(cols, rows);
+        let held = held.filter(|f| (f.cols(), f.rows()) == (cols, rows) && !f.has_kept());
+        let reused = held.is_some();
+        let mut frame = held.unwrap_or_else(|| blank(cols, rows));
         self.marks.mark(Mark::Ahead(Part::Encode));
-        self.draw(input, snow_ms, &mut frame);
+        self.draw(input, snow_ms, &mut frame, reused);
         frame
     }
 
@@ -300,8 +324,9 @@ impl Composer {
         self.scene.as_ref().map_or(0, |(_, s)| s.ice_shown())
     }
 
-    /// Paints the picture and the text over it into `frame`, which the picture fills.
-    fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame) {
+    /// Paints the picture and the text over it into `frame`, which the picture fills; with
+    /// `reused` it holds the last frame.
+    fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
         let view = input.view;
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
@@ -326,13 +351,7 @@ impl Composer {
         // The scene wants an index into the ships it draws, not into `view.ships`.
         let spotlight = spotlight_target(view, selected, lit)
             .and_then(|i| placed.iter().position(|p| p.ship_idx == i));
-        let share = ice_share(
-            view.usage.as_ref(),
-            view.plan_limit.as_ref(),
-            input.sea_ice,
-            input.ice_start,
-        );
-        let share = self.creep.share(share, input.t_ms);
+        let share = self.creep.share(asked_share(input), input.t_ms);
         let painted = SceneInput {
             t_ms: input.t_ms,
             ships: &sprites,
@@ -404,7 +423,12 @@ impl Composer {
         let cells = text_cells(&grid);
         shade_text(canvas, &cells, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
-        self.encoder.encode_tracked(canvas, frame, 0, 0);
+        if reused {
+            // The last frame's text: `finish` below puts this one's in its place.
+            self.encoder.encode_over(canvas, frame, self.snowing.text());
+        } else {
+            self.encoder.encode_tracked(canvas, frame, 0, 0);
+        }
         self.marks.mark(Mark::Ran(Part::Encode));
         overlay_text(frame, canvas, &cells);
         self.snowing.finish(cells, pulse.is_some());
