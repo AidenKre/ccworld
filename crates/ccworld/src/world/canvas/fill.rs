@@ -1,11 +1,38 @@
-//! Blending a whole row of pixels: the run is clipped to the canvas and noted as written
-//! once, not once for each of its pixels.
+//! Blending individual pixels and horizontal spans clipped to the canvas.
 //!
 //! Must not know: sessions, files, cells.
 
 use ccworld_term::Rgb;
 
-use super::{Alpha, Canvas, mix};
+use super::{Alpha, Canvas};
+
+/// `a` toward `b` by `t`/256 per channel, rounded half up; `t` above 256 counts as 256.
+pub fn mix(a: Rgb, b: Rgb, t: Alpha) -> Rgb {
+    blend_toward(b, t)(a)
+}
+
+/// Prepares the fixed colour and opacity for blending into one pixel or a whole span.
+fn blend_toward(colour: Rgb, opacity: Alpha) -> impl Fn(Rgb) -> Rgb {
+    let incoming = opacity.min(256);
+    let retained = 256 - incoming;
+    let [red, green, blue] =
+        [colour.r, colour.g, colour.b].map(|channel| u16::from(channel) * incoming + 128);
+    move |pixel| {
+        let blend_channel = |old: u8, weighted: u16| {
+            // The sum is at most 255 * 256 + 128. Wrapping operations keep
+            // overflow checks out of the span loop even in checked builds.
+            u16::from(old)
+                .wrapping_mul(retained)
+                .wrapping_add(weighted)
+                .to_be_bytes()[0]
+        };
+        Rgb::new(
+            blend_channel(pixel.r, red),
+            blend_channel(pixel.g, green),
+            blend_channel(pixel.b, blue),
+        )
+    }
+}
 
 impl Canvas {
     /// Blends the pixels `x0..=x1` of row `y`, clipped to the canvas.
@@ -27,8 +54,9 @@ impl Canvas {
             Some(track) => track.touch_span(y, x0, x1 + 1),
             None => self.stamp = 0,
         }
-        for p in row {
-            *p = mix(*p, c, a);
+        let blend = blend_toward(c, a);
+        for pixel in row {
+            *pixel = blend(*pixel);
         }
     }
 }
