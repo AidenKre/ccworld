@@ -326,10 +326,10 @@ impl Terminal for Kitty {
         let begun = Instant::now();
         loop {
             let left = timeout.saturating_sub(begun.elapsed());
-            // Waits are cut to `IDLE` so a partial sequence is given up on in time; once
-            // something is ready, only what has already arrived is taken.
+            // Only a partial sequence needs a wait cut to `IDLE`, to be given up on in time;
+            // once something is ready, only what has already arrived is taken.
             let wait = if self.pending.is_empty() {
-                left.min(IDLE)
+                self.decoder.wait(left, IDLE)
             } else {
                 Duration::ZERO
             };

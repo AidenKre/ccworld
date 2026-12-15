@@ -3,6 +3,7 @@
 //! Must not know: what keys mean.
 
 use crate::{Input, Key};
+use std::time::Duration;
 
 /// The most bytes of an unfinished sequence kept; more than this is treated as garbage and
 /// discarded.
@@ -248,6 +249,18 @@ impl Decoder {
             vec![Input::Key(Key::Esc)]
         } else {
             Vec::new()
+        }
+    }
+
+    /// How long to wait for more bytes when `left` remains: at most `idle` while `flush` has
+    /// something to give up on, else all of `left`, so a quiet terminal wakes nobody early.
+    #[must_use]
+    pub fn wait(&self, left: Duration, idle: Duration) -> Duration {
+        // Exactly the state `flush` clears; a paste is left out because `flush` leaves it.
+        if self.pending.is_empty() && self.skip.is_none() {
+            left
+        } else {
+            left.min(idle)
         }
     }
 }
