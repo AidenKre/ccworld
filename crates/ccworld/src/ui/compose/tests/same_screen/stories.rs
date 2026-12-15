@@ -203,6 +203,12 @@ fn the_screen_holds_while_the_sea_freezes_thaws_and_the_alarm_sounds() {
     r.run(3);
     r.selected = Some("s1".to_owned());
     r.run(6);
+    let pressed = r.t_ms;
+    r.all(|c| c.press_lighthouse(pressed));
+    r.tick();
+    r.snow_frame();
+    r.size = (301, 101);
+    r.run(2);
     let tally = r.tally;
     assert!(tally.patches >= 30 && tally.held >= 30, "{tally:?}");
 }

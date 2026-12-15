@@ -123,6 +123,14 @@ impl Track {
         self.set(y * self.per_row + x);
     }
 
+    /// Reports an in-picture pixel's block without requiring it to be put back.
+    pub(super) fn mark_changed(&mut self, x: i32, y: i32) {
+        let block = index(y) / BLOCK_H * self.per_row + index(x) / BLOCK_W;
+        if let Some(word) = self.changed.get_mut(block / 64) {
+            *word |= 1 << (block % 64);
+        }
+    }
+
     /// Notes that the pixels `x0..x1` of row `y`, on the canvas, were written.
     pub(super) fn touch_span(&mut self, y: i32, x0: i32, x1: i32) {
         let row = index(y) / BLOCK_H * self.per_row;

@@ -3,6 +3,76 @@
 
 use super::*;
 
+#[test]
+fn a_whole_paint_marks_both_places_when_one_of_two_overlapping_flakes_moves() {
+    let view = view();
+    let mut snow = Snowfall::new(&view, Snow::Normal);
+    let still = Flake {
+        x0: 8,
+        y0: 0,
+        land: i32::MAX,
+        alpha: 128,
+        carry: 0,
+        depth: 0,
+        ..snow.flakes[0]
+    };
+    snow.flakes = vec![still, still];
+    let mut canvas = Canvas::new(view.w, view.h);
+    canvas.track();
+    canvas.take_changes().unwrap();
+    let mut log = Vec::new();
+    snow.paint_sparse(&mut canvas, 0, &mut log);
+    let (_, y, _) = log[0];
+    assert_eq!(log.len(), 2);
+    let overlapped = canvas.get(8, y);
+    let seen = canvas.take_changes();
+    for (x, y, was) in log.drain(..).rev() {
+        canvas.set_untracked(x, y, was);
+    }
+    snow.flakes[1].x0 = 32;
+    snow.paint_sparse(&mut canvas, 0, &mut log);
+    let row = usize::try_from(y / 4).unwrap();
+    let changes = canvas.changes(seen).unwrap();
+    assert!(changes.block(row, 1));
+    assert!(!changes.block(row, 2));
+    assert!(changes.block(row, 4));
+    let single = crate::world::canvas::mix(Rgb::default(), DEPTHS[0].colour, 128);
+    assert_eq!(canvas.get(8, y), Some(single));
+    assert_eq!(canvas.get(32, y), Some(single));
+    assert_ne!(overlapped, Some(single));
+}
+
+#[test]
+fn a_stationary_flake_blends_over_a_newly_painted_pixel() {
+    let view = view();
+    let mut snow = Snowfall::new(&view, Snow::Normal);
+    snow.flakes.truncate(1);
+    snow.flakes[0].land = i32::MAX;
+    snow.flakes[0].alpha = 128;
+    let mut canvas = Canvas::new(view.w, view.h);
+    canvas.track();
+    let mut log = Vec::new();
+    snow.paint_sparse(&mut canvas, 0, &mut log);
+    let (col, row, _) = log[0];
+    let frosted = canvas.get(col, row);
+    let seen = canvas.take_changes();
+    for (x, y, was) in log.drain(..).rev() {
+        canvas.set_untracked(x, y, was);
+    }
+    let hull = Rgb::new(80, 40, 20);
+    canvas.set(col, row, hull);
+    snow.paint_sparse(&mut canvas, 0, &mut log);
+    let depth = &DEPTHS[usize::from(snow.flakes[0].depth)];
+    let painted = crate::world::canvas::mix(hull, depth.colour, snow.flakes[0].seen.alpha);
+    assert_ne!(frosted, Some(painted));
+    assert_eq!(canvas.get(col, row), Some(painted));
+    assert_eq!(log.first(), Some(&(col, row, hull)));
+    assert!(canvas.changes(seen).unwrap().block(
+        usize::try_from(row / 4).unwrap(),
+        usize::try_from(col / 8).unwrap(),
+    ));
+}
+
 /// The view of a 136 x 40 window: 272 x 160 pixels.
 fn view() -> View {
     View::sized(136, 40)

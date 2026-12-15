@@ -33,6 +33,13 @@ impl Seen {
             None => Seen::default(),
         }
     }
+
+    /// The pixels this flake occupies when it is `rows` tall, before clipping.
+    pub(super) fn pixels(self, rows: i32) -> impl Iterator<Item = (i32, i32)> {
+        let top = i32::from(self.y);
+        let end = if self.alpha > 0 { top + rows } else { top };
+        (top..end).map(move |row| (i32::from(self.x), row))
+    }
 }
 
 /// One bit for each pixel of a picture, for noting which ones to paint again.

@@ -7,9 +7,24 @@ use ccworld_term::Rgb;
 
 use super::track::{Marks, Seen};
 use super::{DEPTHS, Snowfall};
-use crate::world::canvas::Surface;
+use crate::world::canvas::{Canvas, Surface};
 
 impl Snowfall {
+    /// Paints and logs the whole snow after the previous log was undone. When flake positions
+    /// fit in `Seen`, only moved flakes report changes, without asking the base to restore them.
+    pub(crate) fn paint_sparse(
+        &mut self,
+        canvas: &mut Canvas,
+        t_ms: u64,
+        undo: &mut Vec<(i32, i32, Rgb)>,
+    ) {
+        if self.fits {
+            self.lay::<true>(canvas, t_ms, undo);
+        } else {
+            self.paint_logged(canvas, t_ms, undo);
+        }
+    }
+
     /// Paints the snow at `t_ms` onto a `canvas` that holds the snow the last
     /// [`Snowfall::paint_logged`] or `repaint_logged` left, with `undo` as that left it; the
     /// result is as if the snow had been taken off and painted again. Hands `moved` each pixel
@@ -31,11 +46,9 @@ impl Snowfall {
             let now = Seen::of(drawn);
             if now != flake.seen {
                 let rows = flake.rows();
-                for seen in [flake.seen, now].into_iter().filter(|s| s.alpha > 0) {
-                    for y in i32::from(seen.y)..i32::from(seen.y) + rows {
-                        marks.set(i32::from(seen.x), y);
-                        moved(i32::from(seen.x), y);
-                    }
+                for (x, y) in flake.seen.pixels(rows).chain(now.pixels(rows)) {
+                    marks.set(x, y);
+                    moved(x, y);
                 }
                 flake.seen = now;
             }

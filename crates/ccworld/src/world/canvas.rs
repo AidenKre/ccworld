@@ -17,6 +17,7 @@ mod tests;
 mod track;
 #[cfg(test)]
 mod track_tests;
+mod untracked;
 
 pub use track::{BLOCK_CELLS, Changes, Seen};
 use track::{BLOCK_SIZE, Track, fresh};
