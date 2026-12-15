@@ -133,7 +133,7 @@ fn sparse_changes_and_old_text_across_words_match_a_full_encode() {
             held.set(t.col, t.row, MARK);
         }
         for (col, row) in [(0, 0), (239, 1), (240, 1), (244, 1), (cols - 1, 1)] {
-            canvas.set(2 * i32::from(col), 4 * i32::from(row), LIGHT);
+            canvas.set(2 * i32::from(col), 4 * row, LIGHT);
         }
         // This space takes the foreground of the changed cell in the first block.
         canvas.rect((1036, 0), (1037, 3), Rgb::new(10, 20, 30), 256);

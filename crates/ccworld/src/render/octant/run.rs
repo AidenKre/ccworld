@@ -22,23 +22,23 @@ impl Encoder {
         mut text: Option<&[TextCell]>,
     ) {
         let (col0, row0) = at;
-        let w = usize::try_from(self.size.0).unwrap_or(0);
-        let across = w / 2;
+        let pixel_width = usize::try_from(self.size.0).unwrap_or(0);
+        let across = pixel_width / 2;
         let cols_on = usize::from(frame.cols().saturating_sub(col0)).min(across);
         let rows_on = usize::from(frame.rows().saturating_sub(row0));
         let count = cols_on.div_ceil(N);
         let mut pen = None;
         // The 4 pixel rows of each row of cells are walked as slices: reaching each pixel by
         // its coordinates made this loop a third of a frame's cost.
-        let bands = canvas.pixels().chunks_exact((w * 4).max(1));
+        let bands = canvas.pixels().chunks_exact((pixel_width * 4).max(1));
         let memory = self.px.chunks_exact_mut(across.max(1));
         let memory = memory.zip(self.drawn.chunks_exact_mut(across.max(1)));
         for ((cell_row, band), (pxs, drawn)) in (0..).zip(bands).zip(memory).take(rows_on) {
             let row = row0.saturating_add(u16::try_from(cell_row).unwrap_or(u16::MAX));
-            let (r0, rest) = band.split_at(w);
-            let (r1, rest) = rest.split_at(w);
-            let (r2, r3) = rest.split_at(w);
-            let mut changed = changes
+            let (top_row, rest) = band.split_at(pixel_width);
+            let (upper_middle_row, rest) = rest.split_at(pixel_width);
+            let (lower_middle_row, bottom_row) = rest.split_at(pixel_width);
+            let mut changed_blocks = changes
                 .filter(|_| text.is_some())
                 .map(|c| c.blocks(cell_row, count).peekable());
             let mut next = 0;
@@ -46,9 +46,9 @@ impl Encoder {
                 let covered = text
                     .as_mut()
                     .and_then(|text| text_block::<N>(text, cell_row, next));
-                let (block, touched) = if let Some(changed) = changed.as_mut() {
+                let (block, touched) = if let Some(changed_blocks) = changed_blocks.as_mut() {
                     // Keep the order of the pen updates and visit a block in both sets once.
-                    let block = changed
+                    let block = changed_blocks
                         .peek()
                         .copied()
                         .unwrap_or(count)
@@ -56,7 +56,7 @@ impl Encoder {
                     if block >= count {
                         break;
                     }
-                    (block, changed.next_if_eq(&block).is_some())
+                    (block, changed_blocks.next_if_eq(&block).is_some())
                 } else {
                     (next, changes.is_none_or(|c| c.block(cell_row, next)))
                 };
@@ -67,13 +67,23 @@ impl Encoder {
                 let mut redrawn = false;
                 if touched {
                     let at = 2 * first..2 * end;
-                    let a = pairs(&r0[at.clone()]);
-                    let b = pairs(&r1[at.clone()]);
-                    let e = pairs(&r2[at.clone()]);
-                    let f = pairs(&r3[at]);
+                    let top_pairs = pairs(&top_row[at.clone()]);
+                    let upper_middle_pairs = pairs(&upper_middle_row[at.clone()]);
+                    let lower_middle_pairs = pairs(&lower_middle_row[at.clone()]);
+                    let bottom_pairs = pairs(&bottom_row[at]);
                     let memory = pxs[first..end].iter_mut().zip(drawn.iter_mut());
-                    for (((a, b), (e, f)), (seen, d)) in a.zip(b).zip(e.zip(f)).zip(memory) {
-                        redrawn |= settle(seen, d, &mut pen, [a, b, e, f]);
+                    for (((top, upper_middle), (lower_middle, bottom)), (seen, drawn_cell)) in
+                        top_pairs
+                            .zip(upper_middle_pairs)
+                            .zip(lower_middle_pairs.zip(bottom_pairs))
+                            .zip(memory)
+                    {
+                        redrawn |= settle(
+                            seen,
+                            drawn_cell,
+                            &mut pen,
+                            [top, upper_middle, lower_middle, bottom],
+                        );
                     }
                 }
                 if text.is_some() && !redrawn && covered != Some(block) {
