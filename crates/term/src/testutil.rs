@@ -1,15 +1,18 @@
 //! Test helpers: `TempDir`, a scratch directory whose path is short enough to hold a unix
-//! socket, for this crate's own tests; and `Screen`, a strict model of the screen ccworld's
-//! output leaves, also built with the `testutil` feature so the app's integration tests can
-//! read what a person would see (docs/decisions/0008).
+//! socket, for this crate's own tests; `Screen`, a strict model of the screen ccworld's
+//! output leaves; and `StandIn`, the real adapter on such a screen. The last two are also
+//! built with the `testutil` feature so the app's tests can read what a person would see
+//! (docs/decisions/0008).
 //!
 //! Must not know: the app's types.
 
 mod screen;
+mod stand_in;
 #[cfg(test)]
 mod tests;
 
 pub use screen::{Screen, Shown, width};
+pub use stand_in::StandIn;
 
 #[cfg(test)]
 use std::fs;

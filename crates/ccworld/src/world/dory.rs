@@ -33,6 +33,8 @@ use super::fleet_draw::{DrawnShip, ShipDraw};
 use super::geo::View;
 use super::rng::hash2;
 use super::ship::hull_len;
+#[cfg(test)]
+pub(crate) use plan::unremembered;
 use plan::{Way, plans};
 pub use water::Water;
 
