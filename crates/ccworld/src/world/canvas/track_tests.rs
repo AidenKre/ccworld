@@ -71,6 +71,32 @@ fn a_quiet_canvas_has_no_changed_block_after_its_changes_were_taken() {
 }
 
 #[test]
+fn changed_block_columns_stop_at_the_requested_row_prefix() {
+    // The 131-block stride puts row 1's blocks 60 and 61 on either side of a word boundary.
+    let (mut c, _, seen) = settled(1041, 12);
+    for (row, block) in [
+        (0, 0),
+        (0, 63),
+        (0, 128),
+        (0, 130),
+        (1, 0),
+        (1, 60),
+        (1, 61),
+    ] {
+        c.set(8 * block, 4 * row, RED);
+    }
+    let changes = c.changes(seen).unwrap();
+    assert_eq!(
+        changes.blocks(0, 131).collect::<Vec<_>>(),
+        [0, 63, 128, 130]
+    );
+    assert_eq!(changes.blocks(0, 130).collect::<Vec<_>>(), [0, 63, 128]);
+    assert_eq!(changes.blocks(1, 131).collect::<Vec<_>>(), [0, 60, 61]);
+    assert!(changes.blocks(1, 0).next().is_none());
+    assert!(changes.blocks(2, 131).next().is_none());
+}
+
+#[test]
 fn changes_are_given_only_to_the_reader_that_took_the_last() {
     let (mut c, _, seen) = settled(32, 8);
     let later = c.take_changes();

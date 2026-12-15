@@ -8,6 +8,7 @@
 //! Must not know: escape sequences, sessions, what the text says.
 
 mod codes;
+mod run;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -15,8 +16,7 @@ mod tests;
 use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::text;
-use crate::world::canvas::{BLOCK_CELLS, Canvas, Changes, Seen};
-use codes::CODES;
+use crate::world::canvas::{BLOCK_CELLS, Canvas, Seen};
 
 /// Pixels across one cell.
 const PW: i32 = 2;
@@ -248,84 +248,6 @@ impl Encoder {
         restart
     }
 
-    /// Encodes the cells of `canvas` into `frame` with the top-left cell at `at`; of the
-    /// blocks of `N` cells only those `changes` names, or all of them without `changes`. With
-    /// `text`, as [`Encoder::encode_over`] takes it, a block the frame still holds is not
-    /// written.
-    fn run<const N: usize>(
-        &mut self,
-        canvas: &Canvas,
-        frame: &mut Frame,
-        at: (u16, u16),
-        changes: Option<Changes>,
-        mut text: Option<&[TextCell]>,
-    ) {
-        let (col0, row0) = at;
-        let w = usize::try_from(self.size.0).unwrap_or(0);
-        let across = w / 2;
-        let cols_on = usize::from(frame.cols().saturating_sub(col0));
-        let rows_on = usize::from(frame.rows().saturating_sub(row0));
-        let mut pen = None;
-        // The 4 pixel rows of each row of cells are walked as slices: reaching each pixel by
-        // its coordinates made this loop a third of a frame's cost.
-        let bands = canvas.pixels().chunks_exact((w * 4).max(1));
-        let memory = self.px.chunks_exact_mut(across.max(1));
-        let memory = memory.zip(self.drawn.chunks_exact_mut(across.max(1)));
-        for ((cell_row, band), (pxs, drawn)) in (0..).zip(bands).zip(memory).take(rows_on) {
-            let row = row0.saturating_add(u16::try_from(cell_row).unwrap_or(u16::MAX));
-            let (r0, rest) = band.split_at(w);
-            let (r1, rest) = rest.split_at(w);
-            let (r2, r3) = rest.split_at(w);
-            let blocks = pxs.chunks_mut(N).zip(drawn.chunks_mut(N));
-            for (block, (seen, drawn)) in blocks.enumerate() {
-                let first = block * N;
-                let left = cols_on.saturating_sub(first).min(seen.len());
-                if left == 0 {
-                    break;
-                }
-                let mut redrawn = false;
-                if changes.is_none_or(|c| c.block(cell_row, block)) {
-                    let at = 2 * first..2 * (first + left);
-                    let lines = [
-                        r0.get(at.clone()),
-                        r1.get(at.clone()),
-                        r2.get(at.clone()),
-                        r3.get(at),
-                    ];
-                    if let [Some(a), Some(b), Some(e), Some(f)] = lines {
-                        let pairs = pairs(a).zip(pairs(b)).zip(pairs(e).zip(pairs(f)));
-                        for (((a, b), (e, f)), (seen, d)) in
-                            pairs.zip(seen.iter_mut().zip(drawn.iter_mut()))
-                        {
-                            redrawn |= settle(seen, d, &mut pen, [a, b, e, f]);
-                        }
-                    }
-                }
-                if let Some(text) = text.as_mut() {
-                    // The text is in row-major order, as the blocks are walked.
-                    while let [t, rest @ ..] = *text
-                        && (usize::from(t.row), usize::from(t.col)) < (cell_row, first)
-                    {
-                        *text = rest;
-                    }
-                    let covered = text.first().is_some_and(|t| {
-                        usize::from(t.row) == cell_row
-                            && usize::from(t.col) < first.saturating_add(N)
-                    });
-                    if !redrawn && !covered {
-                        continue;
-                    }
-                }
-                let col = col0.saturating_add(u16::try_from(first).unwrap_or(0));
-                let cells = drawn
-                    .iter()
-                    .take(left)
-                    .map(|held| (CODES[usize::from(held.pattern)], held.fg, held.bg));
-                frame.set_coded(col, row, cells);
-            }
-        }
-    }
-
     /// Works out only the cells named, `(col, row)` in row-major order without repeats, of a
     /// canvas that differs from the one last encoded in those cells alone, and hands `put` each
     /// with its drawing. What comes out is what [`Encoder::encode`] gives those cells: it
@@ -373,6 +295,7 @@ impl Encoder {
 /// Works out the drawing of one cell whose four rows of two pixels are `rows`, unless they are
 /// those `seen` holds; a drawing that changes becomes `pen`, the colours of the cell worked
 /// out last. Returns whether the cell now draws differently.
+#[inline]
 fn settle(
     seen: &mut Key,
     drawing: &mut Held,
@@ -380,9 +303,23 @@ fn settle(
     rows: [&[Rgb; 2]; 4],
 ) -> bool {
     let key = rows.map(|two| bytes(*two));
-    if *seen == key {
+    // Fixed-width comparisons let the unchanged path stay inside the cell loop.
+    let old = seen.as_flattened().as_chunks::<8>().0;
+    let new = key.as_flattened().as_chunks::<8>().0;
+    let same = |i: usize| u64::from_ne_bytes(old[i]) == u64::from_ne_bytes(new[i]);
+    if same(0) & same(1) & same(2) {
         return false;
     }
+    settle_changed(seen, drawing, pen, rows, key)
+}
+
+fn settle_changed(
+    seen: &mut Key,
+    drawing: &mut Held,
+    pen: &mut Option<(Rgb, Rgb)>,
+    rows: [&[Rgb; 2]; 4],
+    key: Key,
+) -> bool {
     let px: [Rgb; 8] = std::array::from_fn(|i| rows[i / 2][i % 2]);
     let new = choose(two_colours(&px), *pen, *drawing);
     let redrawn = !new.draws_as(*drawing);
@@ -391,11 +328,6 @@ fn settle(
     }
     (*seen, *drawing) = (key, new);
     redrawn
-}
-
-/// The pixels of a row two by two, as the cells across it take them.
-fn pairs(row: &[Rgb]) -> std::slice::Iter<'_, [Rgb; 2]> {
-    row.as_chunks().0.iter()
 }
 
 /// A cell's pixels as bytes, four rows of two pixels: compared as one block of 24 bytes.

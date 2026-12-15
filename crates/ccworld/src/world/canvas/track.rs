@@ -50,6 +50,28 @@ impl Changes<'_> {
     pub fn block(&self, row: usize, block: usize) -> bool {
         has(self.changed, row * self.per_row + block)
     }
+
+    /// The changed block columns among the first `count` blocks of `row`, in order.
+    /// The row and count must be within the canvas's block grid.
+    pub fn blocks(self, row: usize, count: usize) -> impl Iterator<Item = usize> {
+        let start = row * self.per_row;
+        let end = start + count;
+        let word = move |base: usize| self.changed.get(base / 64).copied().unwrap_or(u64::MAX);
+        let mut base = start / 64 * 64;
+        let mut bits = word(base) & (u64::MAX << (start % 64));
+        std::iter::from_fn(move || {
+            while bits == 0 && base + 64 < end {
+                base += 64;
+                bits = word(base);
+            }
+            let at = base + bits.trailing_zeros() as usize;
+            if at >= end {
+                return None;
+            }
+            bits &= bits - 1;
+            Some(at - start)
+        })
+    }
 }
 
 /// Whether bit `at` of `bits` is set; one past the end counts as set.
