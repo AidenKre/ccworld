@@ -9,6 +9,7 @@
 mod backing;
 #[cfg(test)]
 mod cell_tests;
+mod fill;
 mod packed;
 mod png;
 #[cfg(test)]
@@ -338,13 +339,6 @@ impl Canvas {
         let ch = |o: u8, v: u8| clamp_u8(i32::from(o) + ((i32::from(v) * a + 128) >> 8));
         if let Some(p) = self.at(x, y) {
             *p = Rgb::new(ch(p.r, c.r), ch(p.g, c.g), ch(p.b, c.b));
-        }
-    }
-
-    /// Blends the pixels `x0..=x1` of row `y`, clipped to the canvas.
-    pub fn hline(&mut self, x0: i32, x1: i32, y: i32, c: Rgb, a: Alpha) {
-        for x in x0.max(0)..=x1.min(self.w - 1) {
-            self.blend(x, y, c, a);
         }
     }
 
