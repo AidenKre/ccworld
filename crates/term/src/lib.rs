@@ -22,7 +22,7 @@ pub mod textsize;
 pub mod tty;
 pub mod worker;
 
-pub use frame::{Cell, Frame, MAX_SCALE, Rgb, Style};
+pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
 pub use kitty::end_by_signal;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
