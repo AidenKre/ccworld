@@ -335,6 +335,11 @@ impl Scene {
         &self.frame
     }
 
+    /// Whether this scene is large enough to take back only the blocks written.
+    pub(crate) fn takes_blocks_back(&self) -> bool {
+        tracks(&self.view)
+    }
+
     /// The canvas the last `paint` drew, to draw on after reading the scene's state: a canvas
     /// returned by `paint` keeps the scene borrowed.
     pub fn frame_mut(&mut self) -> &mut Canvas {

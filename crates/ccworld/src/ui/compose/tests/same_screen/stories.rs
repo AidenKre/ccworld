@@ -214,6 +214,51 @@ fn the_screen_holds_while_the_sea_freezes_thaws_and_the_alarm_sounds() {
 }
 
 #[test]
+fn the_screen_holds_as_snow_reaches_the_keepers_shaded_answer() {
+    let mut r = Rig::new(LARGE, pair());
+    r.snow(Snow::ExtraHeavy);
+    r.run(1);
+    assert!(r.composer.snowing.ops.is_empty());
+    r.all(|c| c.say_keeper(Some("two ships wait for you".to_owned())));
+    r.run(1);
+    let answer = "wait for the ships ".repeat(24);
+    r.all(|c| c.say_keeper(Some(answer.clone())));
+    let answer_cells = |frame: &Frame| -> Vec<_> {
+        (1..3)
+            .flat_map(|row| (0..frame.cols()).map(move |col| frame.get(col, row)))
+            .collect()
+    };
+    let mut snow_on_answer = false;
+    for _ in 0..8 {
+        r.tick();
+        let before = answer_cells(r.shown.as_ref().unwrap());
+        let patches = r.tally.patches;
+        r.snow_frame();
+        snow_on_answer |=
+            r.tally.patches > patches && before != answer_cells(r.shown.as_ref().unwrap());
+    }
+    assert!(snow_on_answer, "snow never changed a cell in the answer");
+
+    r.all(|c| c.say_keeper(None));
+    r.run(1);
+    r.t_ms += 4_000;
+    r.view.plan_limit = Some(PlanLimit {
+        window: "5h".to_owned(),
+        resets_at_s: 1_700_010_000,
+    });
+    r.run(1);
+    assert!(r.composer.ice_shown() > 0);
+    assert!(r.composer.snowing.ops.len() > 2);
+    r.view.plan_limit = None;
+    r.run(1);
+    r.t_ms += crate::world::ice::THAW_MS;
+    r.run(2);
+    assert_eq!(r.composer.ice_shown(), 0);
+    assert!(r.composer.snowing.ops.is_empty());
+    assert!(r.tally.held >= 10, "{:?}", r.tally);
+}
+
+#[test]
 fn the_screen_holds_when_the_picture_comes_back_into_sight() {
     let mut r = Rig::new(LARGE, pair());
     r.run(3);

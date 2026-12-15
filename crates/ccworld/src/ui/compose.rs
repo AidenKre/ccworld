@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
+mod bars;
 mod frames;
 mod island;
 mod parts;
@@ -14,7 +15,7 @@ use ccworld_term::{Frame, Rgb};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::{ICE_START_MAX, SeaIce};
-use crate::render::octant::{Encoder, overlay_text};
+use crate::render::octant::{Encoder, overlay_sampled_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::draw_answer;
 use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS};
@@ -29,10 +30,9 @@ use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 use crate::world::snowfall::Snow;
+use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
-use parts::{
-    answer_rows, in_picture, selected_body, shade_bars, shade_text, text_cells, with_crews,
-};
+use parts::{answer_rows, in_picture, selected_body, shade_text, text_cells, with_crews};
 use text::{anchor, label_grid};
 use window::{blank, scene_for, too_small};
 
@@ -184,6 +184,9 @@ pub struct Composer {
     /// Whether the last compose drew into the frame it was handed.
     #[cfg(test)]
     reused: bool,
+    /// Whether to paint the bars onto the canvas in the reference frames.
+    #[cfg(test)]
+    force_painted_bars: bool,
 }
 
 impl Composer {
@@ -382,24 +385,22 @@ impl Composer {
         let drawn = scene.paint_marked_at(&painted, snow_ms, &mut self.marks).1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
+        let defer_bars = scene.takes_blocks_back();
+        #[cfg(test)]
+        let defer_bars = defer_bars && !self.force_painted_bars;
         let (pic, lamp) = (*scene.view(), scene.lamp());
         let row = scene.view().to_screen(0, fx(ROWS_OF_SHIPS[1])).1;
         self.lamp = Some((lamp.0, row));
         self.snowing
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
         let canvas = scene.frame_mut();
-        let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing));
         let pulse = ring_age(self.pressed_ms, input.t_ms);
         if let Some(age) = pulse {
             paint_pulse(canvas, &pic, lamp, age);
         }
         let said = answer_rows(self.keeper_answer.as_deref(), size.0);
-        let rows = shade_bars(
-            canvas,
-            cell,
-            1 + i32::try_from(said.len()).unwrap_or(0),
-            &mut trace,
-        );
+        let bars = Bars::for_answer(said.len(), size.1);
+        let rows = bars.interior();
         let in_view = || placed.iter().zip(&drawn).zip(&seen).filter(|(_, s)| **s);
         let (labelled, anchors): (Vec<&Placed>, Vec<LabelAnchor>) = in_view()
             .map(|((p, d), _)| (p, anchor(p, d, &pic, cell, rows)))
@@ -429,6 +430,12 @@ impl Composer {
         );
         // Last, so that it is whole even where a label reached these rows.
         draw_answer(&mut grid, &said);
+        let deferred = defer_bars && bars.can_defer((named, iced), marker);
+        let shades = self.snowing.bar_shades(canvas, bars, size, deferred);
+        let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing));
+        if !deferred {
+            bars.paint(canvas, &mut trace);
+        }
         if let Some(m) = marker {
             m.paint_with(marker::phase(input.t_ms), |from, to, colour| {
                 trace.rect(canvas, (from, to), colour, 256);
@@ -437,14 +444,10 @@ impl Composer {
         let cells = text_cells(&grid);
         shade_text(canvas, &cells, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
-        if reused {
-            // The last frame's text: `finish` below puts this one's in its place.
-            self.encoder.encode_over(canvas, frame, self.snowing.text());
-        } else {
-            self.encoder.encode_tracked(canvas, frame, 0, 0);
-        }
+        let old_text = reused.then(|| self.snowing.text());
+        self.encoder.encode_sampled(canvas, frame, old_text, shades);
         self.marks.mark(Mark::Ran(Part::Encode));
-        overlay_text(frame, canvas, &cells);
+        overlay_sampled_text(frame, canvas, &cells, shades);
         self.snowing.finish(cells, pulse.is_some());
         self.marks.mark(Mark::Ran(Part::Overlay));
     }

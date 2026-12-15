@@ -46,3 +46,37 @@ fn text_is_found_on_the_reached_cells_only_each_once() {
     assert_eq!(index.texts_in(&[3, 10, 11]), [0, 1, 4]);
     assert_eq!(index.texts_in(&[]), Vec::<usize>::new());
 }
+
+#[test]
+fn the_bar_shades_change_only_the_rows_that_need_to_be_encoded_again() {
+    let size = (9, 8);
+    let mut canvas = Canvas::new(18, 32);
+    canvas.track();
+    let mut snowing = Snowing::default();
+    let mut seen = canvas.take_changes();
+    for (answer, deferred, shaded_rows) in [
+        (0, true, &[0, 5, 6, 7][..]),
+        (0, true, &[][..]),
+        (2, true, &[1, 2][..]),
+        (1, true, &[2][..]),
+        (0, false, &[0, 1, 5, 6, 7][..]),
+    ] {
+        let bars = Bars::for_answer(answer, size.1);
+        let shades = snowing.bar_shades(&mut canvas, bars, size, deferred);
+        assert_eq!(shades.is_some(), deferred);
+        let changes = canvas.changes(seen).unwrap();
+        for row in 0..usize::from(size.1) {
+            let blocks: Vec<_> = changes.blocks(row, 3).collect();
+            let want = if shaded_rows.contains(&row) {
+                &[0, 1, 2][..]
+            } else {
+                &[][..]
+            };
+            assert_eq!(
+                blocks, want,
+                "row {row}, answer {answer}, deferred {deferred}"
+            );
+        }
+        seen = canvas.take_changes();
+    }
+}

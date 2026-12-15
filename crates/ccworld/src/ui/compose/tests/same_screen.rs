@@ -43,6 +43,7 @@ fn forget(composer: &mut Composer, size: (u16, u16)) {
         light_selected: was.light_selected,
         pressed_ms: was.pressed_ms,
         keeper_answer: was.keeper_answer,
+        force_painted_bars: true,
         ..Composer::default()
     };
 }

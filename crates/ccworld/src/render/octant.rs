@@ -9,6 +9,7 @@
 
 mod codes;
 mod run;
+mod shades;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,8 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::text;
 use crate::world::canvas::{BLOCK_CELLS, Canvas, Seen};
+pub(crate) use shades::RowShades;
+use shades::settle_tinted;
 
 /// Pixels across one cell.
 const PW: i32 = 2;
@@ -179,7 +182,7 @@ impl Encoder {
     pub fn encode(&mut self, canvas: &Canvas, frame: &mut Frame, col0: u16, row0: u16) {
         self.fit(canvas);
         self.seen = None;
-        self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None, None);
+        self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None, None, None);
     }
 
     /// [`Encoder::encode`] of a canvas that tracks its writes ([`Canvas::track`]): when this
@@ -188,7 +191,7 @@ impl Encoder {
     /// is what `encode` gives. A frame that does not take the whole canvas, or a canvas that
     /// does not track, is encoded as `encode` does.
     pub fn encode_tracked(&mut self, canvas: &mut Canvas, frame: &mut Frame, col0: u16, row0: u16) {
-        self.tracked(canvas, frame, (col0, row0), None);
+        self.tracked(canvas, frame, (col0, row0), None, None);
     }
 
     /// [`Encoder::encode_tracked`] with the top-left cell at (0, 0), into a frame that holds
@@ -200,7 +203,20 @@ impl Encoder {
     /// again here, or the canvas does not fit the frame, every block is written
     /// (docs/decisions/0155).
     pub fn encode_over(&mut self, canvas: &mut Canvas, frame: &mut Frame, text: &[TextCell]) {
-        self.tracked(canvas, frame, (0, 0), Some(text));
+        self.tracked(canvas, frame, (0, 0), Some(text), None);
+    }
+
+    /// Encodes from (0, 0) with optional `shades` applied to the samples. When given the previous
+    /// `text`, uses the held frame as in [`Encoder::encode_over`]. The caller must report
+    /// rows whose shade changed in the canvas's changes, even if their pixels stayed put.
+    pub(crate) fn encode_sampled(
+        &mut self,
+        canvas: &mut Canvas,
+        frame: &mut Frame,
+        text: Option<&[TextCell]>,
+        shades: Option<RowShades>,
+    ) {
+        self.tracked(canvas, frame, (0, 0), text, shades);
     }
 
     /// [`Encoder::encode_tracked`], or with `text` [`Encoder::encode_over`].
@@ -210,6 +226,7 @@ impl Encoder {
         frame: &mut Frame,
         at: (u16, u16),
         text: Option<&[TextCell]>,
+        shades: Option<RowShades>,
     ) {
         let restarted = self.fit(canvas);
         let (across, down) = (self.across(), self.px.len() / self.across().max(1));
@@ -219,9 +236,9 @@ impl Encoder {
         let changes = canvas.changes(self.seen).filter(|_| whole);
         let text = text.filter(|_| whole && !restarted);
         if changes.is_some() || text.is_some() {
-            self.run::<CELLS>(canvas, frame, at, changes, text);
+            self.run::<CELLS>(canvas, frame, at, changes, text, shades);
         } else {
-            self.run::<WHOLE_ROW>(canvas, frame, at, None, None);
+            self.run::<WHOLE_ROW>(canvas, frame, at, None, None, shades);
         }
         self.seen = canvas.take_changes().filter(|_| whole);
     }
@@ -258,6 +275,17 @@ impl Encoder {
         &mut self,
         canvas: &Canvas,
         cells: &[(u16, u16)],
+        put: impl FnMut(u16, u16, Drawing),
+    ) -> bool {
+        self.encode_sampled_cells(canvas, cells, None, put)
+    }
+
+    /// [`Encoder::encode_cells`] with optional full-width shades applied to the samples.
+    pub(crate) fn encode_sampled_cells(
+        &mut self,
+        canvas: &Canvas,
+        cells: &[(u16, u16)],
+        shades: Option<RowShades>,
         mut put: impl FnMut(u16, u16, Drawing),
     ) -> bool {
         let size = (canvas.width(), canvas.height());
@@ -285,7 +313,8 @@ impl Encoder {
             let (Some(seen), Some(drawing)) = (self.px.get_mut(at), self.drawn.get_mut(at)) else {
                 continue;
             };
-            settle(seen, drawing, &mut pen, [a, b, e, f]);
+            let tint = shades.and_then(|bands| bands.at(down_at));
+            settle_tinted(seen, drawing, &mut pen, [a, b, e, f], tint);
             put(col, row, drawing.shown());
         }
         true
@@ -381,6 +410,10 @@ fn choose(split: (u8, Rgb, Rgb), pen: Option<(Rgb, Rgb)>, old: Held) -> Held {
 /// The colour behind label cell (`col`, `row`): the mean of the `PW` x `PH` pixels under it,
 /// halved and rounded. Only pixels on the canvas count; black when none are.
 pub fn text_backing(canvas: &Canvas, col: u16, row: u16) -> Rgb {
+    sampled_backing(canvas, col, row, std::convert::identity)
+}
+
+fn sampled_backing(canvas: &Canvas, col: u16, row: u16, blend: impl Fn(Rgb) -> Rgb) -> Rgb {
     let span = |start: i64, len: i64, size: i32| {
         let end = (start + len).min(i64::from(size));
         start.min(end)..end
@@ -394,6 +427,7 @@ pub fn text_backing(canvas: &Canvas, col: u16, row: u16) -> Rgb {
             if let (Ok(x), Ok(y)) = at
                 && let Some(p) = canvas.get(x, y)
             {
+                let p = blend(p);
                 n += 1;
                 sum[0] += u64::from(p.r);
                 sum[1] += u64::from(p.g);
@@ -409,10 +443,24 @@ pub fn text_backing(canvas: &Canvas, col: u16, row: u16) -> Rgb {
 /// A narrow char is a `Glyph`; a wide char is a `Glyph` with `Covered` to its right, and is left
 /// out when it would start in the last column. Control chars are skipped.
 pub fn overlay_text(frame: &mut Frame, canvas: &Canvas, cells: &[TextCell]) {
+    overlay_sampled_text(frame, canvas, cells, None);
+}
+
+/// [`overlay_text`] with optional full-width shades applied before the text background average.
+pub(crate) fn overlay_sampled_text(
+    frame: &mut Frame,
+    canvas: &Canvas,
+    cells: &[TextCell],
+    shades: Option<RowShades>,
+) {
     for t in cells.iter().filter(|t| !t.ch.is_control()) {
+        let tint = shades.and_then(|bands| bands.at(usize::from(t.row)));
         let style = Style {
             fg: t.fg,
-            bg: text_backing(canvas, t.col, t.row),
+            bg: tint.map_or_else(
+                || text_backing(canvas, t.col, t.row),
+                |shade| sampled_backing(canvas, t.col, t.row, shade.blend()),
+            ),
             bold: t.bold,
         };
         if text::width(t.ch.encode_utf8(&mut [0; 4])) > 1 {
