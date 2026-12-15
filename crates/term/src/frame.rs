@@ -8,6 +8,8 @@ mod kept;
 mod pack;
 mod run;
 
+pub use pack::{GlyphCode, glyph_code};
+
 /// A 24-bit colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Rgb {
