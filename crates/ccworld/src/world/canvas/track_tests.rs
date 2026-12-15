@@ -321,3 +321,83 @@ fn a_scratch_on_a_canvas_that_does_not_track_is_a_plain_write() {
     assert_eq!(c.get(1, 1), Some(RED));
     assert!(c.changes(None).is_none());
 }
+
+/// A tracked canvas of 21 x 10 pixels, all of them different, whose changes were taken.
+fn shaded() -> (Canvas, Option<Seen>) {
+    let mut base = Canvas::new(21, 10);
+    for y in 0..10_u8 {
+        for x in 0..21_u8 {
+            base.set(x.into(), y.into(), Rgb::new(x * 12, y * 25, 90));
+        }
+    }
+    let mut c = Canvas::new(21, 10);
+    c.track();
+    assert!(c.copy_from(&base));
+    let seen = c.take_changes();
+    (c, seen)
+}
+
+#[test]
+fn a_rectangle_blends_and_marks_what_a_blend_of_each_of_its_pixels_does() {
+    let far = (i32::MIN, i32::MAX);
+    let rects = [
+        ("off every side", (-3, -2), (30, 14)),
+        ("off the left and top", (-3, -2), (4, 1)),
+        ("off the right and bottom", (18, 8), (30, 14)),
+        ("ending on a block's first pixel", (5, 2), (8, 5)),
+        ("one pixel", (16, 4), (16, 4)),
+        ("x the wrong way round in a block", (6, 1), (3, 3)),
+        ("x the wrong way round across blocks", (12, 1), (2, 3)),
+        ("y the wrong way round", (1, 5), (4, 2)),
+        ("right of the canvas", (21, 0), (25, 9)),
+        ("left of the canvas", (-5, 0), (-1, 9)),
+        ("below the canvas", (0, 10), (20, 12)),
+        ("as far as numbers go", (far.0, far.0), (far.1, far.1)),
+        (
+            "as far, the wrong way round",
+            (far.1, far.0),
+            (far.0, far.1),
+        ),
+    ];
+    for (name, p0, p1) in rects {
+        let (mut whole, seen) = shaded();
+        whole.rect(p0, p1, RED, 100);
+        let (mut each, seen_each) = shaded();
+        for y in 0..10 {
+            for x in 0..21 {
+                if (p0.0..=p1.0).contains(&x) && (p0.1..=p1.1).contains(&y) {
+                    each.blend(x, y, RED, 100);
+                }
+            }
+        }
+        assert_eq!(whole, each, "{name}");
+        assert_eq!(changed(&whole, seen), changed(&each, seen_each), "{name}");
+    }
+}
+
+#[test]
+fn a_run_on_a_row_off_the_canvas_writes_and_marks_nothing() {
+    let (mut c, seen) = shaded();
+    let before = c.clone();
+    c.hline(0, 20, -1, RED, 256);
+    c.hline(0, 20, 10, RED, 256);
+    assert_eq!(c, before);
+    assert_eq!(changed(&c, seen), Some(vec![]));
+}
+
+#[test]
+fn only_a_run_that_writes_makes_the_next_copy_from_a_base_a_whole_one() {
+    let mut base = named_base();
+    let mut c = Canvas::new(40, 16);
+    c.track();
+    assert!(c.copy_from(&base));
+    let seen = c.take_changes();
+    base.hline(40, 50, 3, RED, 256);
+    base.hline(6, 3, 3, RED, 256);
+    base.hline(0, 39, 16, RED, 256);
+    assert!(c.copy_from(&base));
+    assert_eq!(changed(&c, seen), Some(vec![]));
+    base.hline(2, 9, 3, RED, 256);
+    assert!(c.copy_from(&base));
+    assert_eq!(c, base);
+}
