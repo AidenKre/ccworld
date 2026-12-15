@@ -56,7 +56,11 @@ fn still_snow_leaves_open_sky_blocks_clean_until_the_level_changes() {
         .map(|(x, y, _)| block_at(x, y))
         .filter(|&(row, block)| !ordinary.block(row, block))
         .collect();
-    assert!(!blocks.is_empty());
+    assert_ne!(
+        blocks.len(),
+        0,
+        "the snow touched no block of the ordinary frame"
+    );
     let seen = scene.frame_mut().take_changes();
     let snowy = scene.frame().clone();
     scene.paint(&input);
