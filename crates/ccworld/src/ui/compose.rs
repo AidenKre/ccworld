@@ -181,6 +181,9 @@ pub struct Composer {
     snowing: Snowing,
     /// How the first ice of a start grows in.
     creep: Creep,
+    /// Whether the last compose drew into the frame it was handed.
+    #[cfg(test)]
+    reused: bool,
 }
 
 impl Composer {
@@ -231,11 +234,19 @@ impl Composer {
         self.unberthed = None;
         self.lamp = None;
         self.marker = None;
+        #[cfg(test)]
+        {
+            self.reused = false;
+        }
         if fit(cols, rows) == Fit::TooSmall {
             return too_small(cols, rows);
         }
         let held = held.filter(|f| (f.cols(), f.rows()) == (cols, rows) && !f.has_kept());
         let reused = held.is_some();
+        #[cfg(test)]
+        {
+            self.reused = reused;
+        }
         let mut frame = held.unwrap_or_else(|| blank(cols, rows));
         self.marks.mark(Mark::Ahead(Part::Encode));
         self.draw(input, snow_ms, &mut frame, reused);
@@ -310,6 +321,13 @@ impl Composer {
     /// Sends a ring of light out from the lamp, starting at `t_ms` on the animation clock.
     pub fn press_lighthouse(&mut self, t_ms: u64) {
         self.pressed_ms = Some(t_ms);
+    }
+
+    /// Whether the last compose drew into the frame it was handed, for tests that have to
+    /// know they reached that path.
+    #[cfg(test)]
+    pub(crate) fn reused(&self) -> bool {
+        self.reused
     }
 
     /// Ships the last frame drew sailing, for tests of what the app asks of the picture.

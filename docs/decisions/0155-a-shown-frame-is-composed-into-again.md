@@ -27,4 +27,5 @@ Whoever writes into a frame the composer made must either add its cells to what 
 again at the next compose, or not hand that frame back: the app keeps no frame with a box on
 it. A new thing laid over the encoder's cells inside the composer goes with the text. A frame
 of another size, or with a cell kept out of its word, is not composed into, so a wide or far
-char on screen (most CJK, emoji) costs a whole frame.
+char on screen (most CJK, emoji) costs a whole frame. The same-screen harness (0152) composes
+into its shown frame as the app does, and compares with a compose into a blank one.

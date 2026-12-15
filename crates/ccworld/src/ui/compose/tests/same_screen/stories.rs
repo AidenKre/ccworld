@@ -75,14 +75,14 @@ fn snow_switched(size: (u16, u16)) -> Tally {
 #[test]
 fn the_screen_holds_while_the_snow_is_switched_in_a_small_window() {
     let tally = snow_switched(SMALL);
-    assert!(tally.patches >= 20, "{tally:?}");
+    assert!(tally.patches >= 20 && tally.held >= 10, "{tally:?}");
     assert_eq!(tally.blocks, 0, "{tally:?}");
 }
 
 #[test]
 fn the_screen_holds_while_the_snow_is_switched_where_blocks_are_taken_back() {
     let tally = snow_switched(LARGE);
-    assert!(tally.patches >= 20, "{tally:?}");
+    assert!(tally.patches >= 20 && tally.held >= 10, "{tally:?}");
     assert!(tally.blocks >= tally.whole, "{tally:?}");
 }
 
@@ -115,6 +115,7 @@ fn the_screen_holds_over_resizes_to_both_sides_of_every_limit() {
     }
     let tally = r.tally;
     assert!(tally.patches >= 10 && tally.blocks >= 10, "{tally:?}");
+    assert!(tally.held >= 8, "{tally:?}");
 }
 
 #[test]
@@ -203,7 +204,7 @@ fn the_screen_holds_while_the_sea_freezes_thaws_and_the_alarm_sounds() {
     r.selected = Some("s1".to_owned());
     r.run(6);
     let tally = r.tally;
-    assert!(tally.patches >= 30, "{tally:?}");
+    assert!(tally.patches >= 30 && tally.held >= 30, "{tally:?}");
 }
 
 #[test]
@@ -225,7 +226,7 @@ fn the_screen_holds_when_the_picture_comes_back_into_sight() {
     r.hidden_for(2, |_| {});
     r.run(2);
     let tally = r.tally;
-    assert!(tally.patches >= 10, "{tally:?}");
+    assert!(tally.patches >= 10 && tally.held >= 10, "{tally:?}");
 }
 
 #[test]
@@ -252,5 +253,46 @@ fn the_screen_holds_after_a_failed_write_and_after_a_box() {
         r.redraw();
         r.run(2);
         assert!(r.tally.patches >= 6, "{size:?}: {:?}", r.tally);
+        assert!(r.tally.held >= 8, "{size:?}: {:?}", r.tally);
+    }
+}
+
+/// The frame shown is composed into only while every char on it fits its word, which the
+/// names of `crowd` do not: these do, wide ones too, so that labels move, shrink and go over
+/// a composed frame.
+#[test]
+fn the_screen_holds_while_labels_move_and_go_over_the_frame_shown() {
+    let fleet = [
+        session("p1", "あいうえおかきくけこ", blocked(40)),
+        session("p2", "web", Activity::Working),
+        session("p3", "queue-worker-with-a-long-name", Activity::Working),
+    ];
+    for size in [SMALL, LARGE] {
+        let mut r = Rig::new(size, view(fleet.to_vec()));
+        r.run(3);
+        r.selected = Some("p3".to_owned());
+        r.redraw();
+        r.run(2);
+        r.selected = None;
+        // Two sail off, and their labels go from the open sea.
+        r.view = view(fleet[..1].to_vec());
+        r.run(3);
+        r.view = view(vec![session("p1", "a", blocked(40))]);
+        r.run(2);
+        r.view = view(fleet.to_vec());
+        r.run(3);
+        r.all(|c| c.say_keeper(Some("two ships wait for you".to_owned())));
+        r.run(2);
+        r.all(|c| c.say_keeper(None));
+        r.run(2);
+        // The lighthouse, whose brackets and ring of light no other story lays on a held frame.
+        r.all(|c| c.select_lighthouse(true));
+        r.run(2);
+        r.all(|c| c.select_lighthouse(false));
+        let t = r.t_ms;
+        r.all(|c| c.press_lighthouse(t));
+        r.redraw();
+        r.run(5);
+        assert!(r.tally.held >= 18, "{size:?}: {:?}", r.tally);
     }
 }

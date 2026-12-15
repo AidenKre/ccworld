@@ -63,7 +63,13 @@ impl Moment {
             now_ms: NOW_MS + self.t_ms,
             ..input(&self.view, self.selected.as_deref())
         };
-        unremembered(|| composer.compose_snowed(&input, snow_ms, self.size.0, self.size.1))
+        let frame =
+            unremembered(|| composer.compose_snowed(&input, snow_ms, self.size.0, self.size.1));
+        assert!(
+            !composer.reused(),
+            "the reference is not composed from scratch"
+        );
+        frame
     }
 }
 
@@ -78,6 +84,8 @@ struct Tally {
     failed: usize,
     /// Frames composed by a scene that takes blocks back.
     blocks: usize,
+    /// Frames composed into the frame shown last.
+    held: usize,
 }
 
 /// The app's part: the fleet, the window and the frame kept for a snow frame.
@@ -166,9 +174,11 @@ impl Rig {
             ..input(&moment.view, moment.selected.as_deref())
         };
         let (cols, rows) = self.size;
+        let held = self.shown.take();
         let mut frame = self
             .composer
-            .compose_snowed(&input, self.snow_ms, cols, rows);
+            .compose_snowed_into(&input, self.snow_ms, cols, rows, held);
+        self.tally.held += usize::from(self.composer.reused());
         let mut want = moment.compose(&mut self.at_tick, self.snow_ms);
         self.pending = Some(moment);
         if self.boxed {
