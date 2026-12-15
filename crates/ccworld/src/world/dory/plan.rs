@@ -78,10 +78,30 @@ const WIDE_ROWS: i32 = 4 * PITCH_Y;
 /// right corner of a 136 x 40 window is, on its inner side.
 const WIDE_REACH: i32 = REACH + 2 * (BOAT_W + GAP_X);
 
+#[cfg(test)]
+thread_local! {
+    /// Set while this thread plans without what is remembered.
+    static UNREMEMBERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with every plan worked out afresh on this thread, for tests that judge what the
+/// memory of plans hands out.
+#[cfg(test)]
+pub(crate) fn unremembered<T>(f: impl FnOnce() -> T) -> T {
+    UNREMEMBERED.set(true);
+    let made = f();
+    UNREMEMBERED.set(false);
+    made
+}
+
 /// The plans of `ship`'s dories at `view`'s zoom on `water`, which must be `view`'s own: the
 /// plans are remembered by view.
 pub(super) fn plans(view: &View, water: &Water, ship: &ShipDraw) -> Plans {
     static SEEN: Mutex<Vec<(Key, Plans)>> = Mutex::new(Vec::new());
+    #[cfg(test)]
+    if UNREMEMBERED.get() {
+        return Arc::new(Planner::new(view, water, ship).all());
+    }
     let rig = hull_len(ship.look.rig);
     let key = (*view, ship.key, ship.x, ship.y, rig);
     let found = SEEN

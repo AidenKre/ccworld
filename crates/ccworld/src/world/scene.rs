@@ -7,6 +7,8 @@
 
 mod base;
 #[cfg(test)]
+mod cold;
+#[cfg(test)]
 mod snow_tests;
 #[cfg(test)]
 mod tests;
