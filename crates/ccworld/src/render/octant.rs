@@ -7,6 +7,7 @@
 //!
 //! Must not know: escape sequences, sessions, what the text says.
 
+mod codes;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,7 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::text;
 use crate::world::canvas::{BLOCK_CELLS, Canvas, Changes, Seen};
+use codes::CODES;
 
 /// Pixels across one cell.
 const PW: i32 = 2;
@@ -314,16 +316,11 @@ impl Encoder {
                     }
                 }
                 let col = col0.saturating_add(u16::try_from(first).unwrap_or(0));
-                let glyphs = drawn.iter().take(left).map(|held| {
-                    let (ch, fg, bg) = held.shown();
-                    let style = Style {
-                        fg,
-                        bg,
-                        bold: false,
-                    };
-                    (ch, style)
-                });
-                frame.set_glyphs(col, row, glyphs);
+                let cells = drawn
+                    .iter()
+                    .take(left)
+                    .map(|held| (CODES[usize::from(held.pattern)], held.fg, held.bg));
+                frame.set_coded(col, row, cells);
             }
         }
     }

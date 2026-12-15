@@ -20,8 +20,8 @@ const OCTANT_CODE: u32 = 0x6000;
 /// The first octant block code point, U+1CD00, which code `OCTANTS` stands for.
 const OCTANT_START: u32 = 0x1CD00;
 
-/// How many code points follow `OCTANT_START` in the range.
-const OCTANT_LEN: u32 = 0x100;
+/// The code point just past the octant block's range.
+const OCTANT_END: u32 = OCTANT_START + 0x100;
 
 /// Where the code starts in a word.
 const CODE_SHIFT: u32 = 49;
@@ -34,19 +34,42 @@ pub(super) const COVERED: u64 = 0x7FFF << CODE_SHIFT;
 
 const BOLD: u64 = 1 << 48;
 
+/// A character as the code bits of a cell's word, for a writer that draws the same characters
+/// frame after frame and looks each one's code up once. Opaque: the layout of a word stays
+/// here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlyphCode(u64);
+
+impl GlyphCode {
+    /// The code of a space, for filling a table of codes before its entries are known.
+    pub const SPACE: GlyphCode = GlyphCode((' ' as u64) << CODE_SHIFT);
+}
+
+/// The code of `ch`, or `None` for a character no word holds, whose cells are kept elsewhere.
+/// `const`, so that a table of codes is read-only data.
+#[inline]
+pub const fn glyph_code(ch: char) -> Option<GlyphCode> {
+    let code = match ch as u32 {
+        c if (c as u64) < OCTANTS => c as u64,
+        c @ OCTANT_START..OCTANT_END => OCTANTS + (c - OCTANT_START) as u64,
+        _ => return None,
+    };
+    Some(GlyphCode(code << CODE_SHIFT))
+}
+
+/// The word of a glyph of `code` that is not bold.
+#[inline]
+pub(super) fn coded(code: GlyphCode, fg: Rgb, bg: Rgb) -> u64 {
+    code.0 | colours(fg, bg)
+}
+
 /// The word for `cell`, or `None` when it has to be kept elsewhere.
 #[inline]
 pub(super) fn pack(cell: &Cell) -> Option<u64> {
     match *cell {
         Cell::Glyph { ch, style } => {
-            let code = match u32::from(ch) {
-                c if u64::from(c) < OCTANTS => u64::from(c),
-                c if (OCTANT_START..OCTANT_START + OCTANT_LEN).contains(&c) => {
-                    OCTANTS + u64::from(c - OCTANT_START)
-                }
-                _ => return None,
-            };
-            Some((code << CODE_SHIFT) | (u64::from(style.bold) * BOLD) | colours(style))
+            let word = coded(glyph_code(ch)?, style.fg, style.bg);
+            Some(word | (u64::from(style.bold) * BOLD))
         }
         Cell::Scaled { .. } => None,
         Cell::Covered => Some(COVERED),
@@ -93,9 +116,9 @@ pub(super) fn is_elsewhere(word: u64) -> bool {
     word >> CODE_SHIFT == ELSEWHERE
 }
 
-fn colours(style: Style) -> u64 {
+fn colours(fg: Rgb, bg: Rgb) -> u64 {
     let rgb = |c: Rgb| u64::from(c.r) << 16 | u64::from(c.g) << 8 | u64::from(c.b);
-    rgb(style.fg) << 24 | rgb(style.bg)
+    rgb(fg) << 24 | rgb(bg)
 }
 
 #[cfg(test)]
