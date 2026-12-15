@@ -332,10 +332,9 @@ fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
     .to_compact();
     // The object is left open: the ids and starters are members of it too.
     write!(out, "{},\"ids\":[", head.strip_suffix('}').unwrap_or(&head))?;
-    let mut between = "";
-    for id in c.ids.iter() {
-        write!(out, "{between}\"{id:016x}\"")?;
-        between = ",";
+    let mut buf = [0; 19];
+    for (n, &id) in c.ids.iter().enumerate() {
+        out.write_all(put_id(&mut buf, id, n > 0))?;
     }
     out.write_all(b"]")?;
     // Left out when nothing is known, so that a file with no prompt read is as before.
@@ -345,6 +344,21 @@ fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
         write!(out, ",\"started\":{started}")?;
     }
     out.write_all(b"}")
+}
+
+/// `"<id as 16 lowercase hex digits>"` in `buf`, after a comma when `comma`.
+fn put_id(buf: &mut [u8; 19], id: u64, comma: bool) -> &[u8] {
+    // By hand: every save writes every reply id held, and with `fmt` this took 20 of the 31
+    // profile samples of that write.
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    buf[0] = b',';
+    buf[1] = b'"';
+    let (pairs, _) = buf[2..18].as_chunks_mut::<2>();
+    for (pair, byte) in pairs.iter_mut().zip(id.to_be_bytes()) {
+        *pair = [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0xf)]];
+    }
+    buf[18] = b'"';
+    &buf[usize::from(!comma)..]
 }
 
 fn read_cursor(v: &Value) -> Option<Cursor> {

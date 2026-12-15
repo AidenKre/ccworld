@@ -1,6 +1,7 @@
 //! The bytes a save writes, spelled out: a history file read by any ccworld, so how it is
 //! produced may change and what it holds may not.
 
+use super::put_id;
 use crate::claude::tokens_file::{Loaded, Lock, dir, load, lock, save, save_capped};
 use crate::testutil::TempDir;
 use crate::tokens::SmallMap;
@@ -84,6 +85,18 @@ fn expected() -> String {
 \"started\":[\"user\",\"task\"]}},\
 \"/p/z.jsonl\":{AT}\"session\":\"b\",\"ids\":[]}}}}}}\n"
     )
+}
+
+#[test]
+fn an_id_is_quoted_as_sixteen_hex_digits() {
+    let spread = (1..1000u64).map(|n| n.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    let picked = [0, 1, 0xab, u64::MAX, 0x0123_4567_89ab_cdef];
+    let mut buf = [0; 19];
+    for id in picked.into_iter().chain(spread) {
+        let quoted = format!("\"{id:016x}\"");
+        assert_eq!(put_id(&mut buf, id, false), quoted.as_bytes());
+        assert_eq!(put_id(&mut buf, id, true), format!(",{quoted}").as_bytes());
+    }
 }
 
 #[test]

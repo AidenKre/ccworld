@@ -1,5 +1,6 @@
 use super::{Decoder, ESC, MAX_PENDING, SKIP_LIMIT};
 use crate::{Input, Key};
+use std::time::Duration;
 
 fn keys(bytes: &[u8]) -> Vec<Input> {
     Decoder::new().feed(bytes)
@@ -329,6 +330,37 @@ fn other_p_values_are_not_clicks() {
     assert_eq!(keys(b"\x1b]99;p=close:i=ab;\x1b\\"), vec![]);
     assert_eq!(keys(b"\x1b]99;i=ab:p=;\x1b\\"), vec![]);
     assert_eq!(keys(b"\x1b]99;i=ab:p=report;\x1b\\"), vec![clicked("ab")]);
+}
+
+/// What `wait` gives, with a 50 ms idle time, after `bytes` were fed and `left` ms remain.
+fn wait_after(bytes: &[u8], left: u64) -> Duration {
+    let mut d = Decoder::new();
+    d.feed(bytes);
+    d.wait(Duration::from_millis(left), Duration::from_millis(50))
+}
+
+#[test]
+fn with_nothing_unfinished_the_whole_time_left_is_waited_in_one_go() {
+    let whole = Duration::from_millis(100);
+    assert_eq!(wait_after(b"", 100), whole);
+    assert_eq!(wait_after(b"j\x1b[A", 100), whole);
+    // `flush` does not end a paste, so there is nothing to wake for.
+    assert_eq!(wait_after(b"\x1b[200~ab", 100), whole);
+}
+
+#[test]
+fn an_unfinished_sequence_cuts_the_wait_to_the_idle_time() {
+    let idle = Duration::from_millis(50);
+    assert_eq!(wait_after(b"\x1b", 100), idle);
+    assert_eq!(wait_after(b"\x1b[", 100), idle);
+    assert_eq!(wait_after(b"\x1b", 20), Duration::from_millis(20));
+}
+
+#[test]
+fn an_oversized_sequence_being_dropped_cuts_the_wait_to_the_idle_time() {
+    let mut junk = b"\x1b]99;".to_vec();
+    junk.extend(std::iter::repeat_n(b'x', MAX_PENDING));
+    assert_eq!(wait_after(&junk, 100), Duration::from_millis(50));
 }
 
 #[test]
