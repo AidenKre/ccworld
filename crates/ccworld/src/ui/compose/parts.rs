@@ -1,14 +1,14 @@
-//! The helpers of one composed frame: the ships' crews, the text cells, the shades that darken
-//! the picture under bars and text, and the rows of the keeper's answer.
+//! The helpers of one composed frame: the ships' crews, the text cells, the shade under text,
+//! and the rows of the keeper's answer.
 //!
 //! Must not know: terminal bytes, how the picture itself is painted.
 
 use super::frames::Trace;
-use super::{BAR_ALPHA, ICE_TEXT_ALPHA, ISLAND_TEXT_ALPHA, PANEL_ALPHA, SHADE, tone_rgb};
+use super::{ICE_TEXT_ALPHA, ISLAND_TEXT_ALPHA, SHADE, tone_rgb};
 use crate::model::types::FleetView;
 use crate::render::octant::TextCell;
 use crate::ui::hud::answer_lines;
-use crate::ui::labels::{PANEL_ROWS, RESERVED, TextGrid};
+use crate::ui::labels::{RESERVED, TextGrid};
 use crate::ui::ships::Placed;
 use crate::world::canvas::Canvas;
 use crate::world::dory::Crews;
@@ -49,27 +49,6 @@ pub(super) fn text_cells(grid: &TextGrid) -> Vec<TextCell> {
             bold: tone.is_bold(),
         })
         .collect()
-}
-
-/// Darkens the top `bar_rows` rows of text cells of `cell` pixels (the top bar and the keeper's
-/// answer) and the panel's rows at the bottom of `canvas`. Returns the pixel rows between the
-/// two, which the selection marker keeps to.
-pub(super) fn shade_bars(
-    canvas: &mut Canvas,
-    cell: (i32, i32),
-    bar_rows: i32,
-    trace: &mut Trace,
-) -> (i32, i32) {
-    let (w, h) = (canvas.width(), canvas.height());
-    trace.rect(
-        canvas,
-        ((0, 0), (w - 1, bar_rows * cell.1 - 1)),
-        SHADE,
-        BAR_ALPHA,
-    );
-    let panel = h - PANEL_ROWS * cell.1;
-    trace.rect(canvas, ((0, panel), (w - 1, h - 1)), SHADE, PANEL_ALPHA);
-    (bar_rows * cell.1, panel - 1)
 }
 
 /// The box of what is drawn of the selected ship, `None` when it is not in the picture. `drawn`

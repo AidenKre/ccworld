@@ -13,6 +13,7 @@ mod control;
 mod encoder;
 mod held;
 mod scene_frames;
+mod shades;
 mod split;
 mod tracked;
 

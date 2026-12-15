@@ -3,7 +3,7 @@
 //!
 //! Must not know: who compares the pictures.
 
-use super::{Scene, tracks};
+use super::Scene;
 
 impl Scene {
     /// A new scene of the same view that carries over only what the next picture depends on:
@@ -17,10 +17,5 @@ impl Scene {
         // that the next paint builds the ice layer again.
         cold.ice_key = (self.ice_key.0, self.ice_key.1, u64::MAX);
         cold
-    }
-
-    /// Whether this scene is large enough to take back only the blocks written.
-    pub(crate) fn takes_blocks_back(&self) -> bool {
-        tracks(&self.view)
     }
 }

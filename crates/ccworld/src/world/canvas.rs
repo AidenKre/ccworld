@@ -26,6 +26,7 @@ use track::{BLOCK_SIZE, Track, fresh};
 mod under;
 
 pub use backing::Backing;
+pub(crate) use fill::blend_toward;
 pub use fill::mix;
 pub use packed::Packed;
 pub use under::{CellPixels, Over, Under};

@@ -5,7 +5,7 @@
 use ccworld_term::{Frame, Rgb};
 
 use super::codes::CODES;
-use super::{Encoder, TextCell, settle};
+use super::{Encoder, RowShades, TextCell, settle_tinted};
 use crate::world::canvas::{Canvas, Changes};
 
 impl Encoder {
@@ -20,6 +20,7 @@ impl Encoder {
         at: (u16, u16),
         changes: Option<Changes>,
         mut text: Option<&[TextCell]>,
+        shades: Option<RowShades>,
     ) {
         let (col0, row0) = at;
         let pixel_width = usize::try_from(self.size.0).unwrap_or(0);
@@ -35,6 +36,7 @@ impl Encoder {
         let memory = memory.zip(self.drawn.chunks_exact_mut(across.max(1)));
         for ((cell_row, band), (pxs, drawn)) in (0..).zip(bands).zip(memory).take(rows_on) {
             let row = row0.saturating_add(u16::try_from(cell_row).unwrap_or(u16::MAX));
+            let tint = shades.and_then(|bands| bands.at(cell_row));
             let (top_row, rest) = band.split_at(pixel_width);
             let (upper_middle_row, rest) = rest.split_at(pixel_width);
             let (lower_middle_row, bottom_row) = rest.split_at(pixel_width);
@@ -78,11 +80,12 @@ impl Encoder {
                             .zip(lower_middle_pairs.zip(bottom_pairs))
                             .zip(memory)
                     {
-                        redrawn |= settle(
+                        redrawn |= settle_tinted(
                             seen,
                             drawn_cell,
                             &mut pen,
                             [top, upper_middle, lower_middle, bottom],
+                            tint,
                         );
                     }
                 }

@@ -4,12 +4,14 @@
 //!
 //! Must not know: what the labels say, which ships sail, terminal bytes.
 
+use std::num::NonZeroU16;
 use std::ops::Range;
 
 use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use super::Composer;
-use crate::render::octant::{TextCell, overlay_text};
+use super::bars::Bars;
+use crate::render::octant::{RowShades, TextCell, overlay_sampled_text};
 use crate::text;
 use crate::world::canvas::{Alpha, Canvas, Under};
 use crate::world::pulse::PULSE_MS;
@@ -20,7 +22,7 @@ mod tests;
 /// Pixels across a cell.
 const CELL_W: i32 = 2;
 /// Pixels down a cell.
-const CELL_H: i32 = 4;
+pub(super) const CELL_H: i32 = 4;
 
 /// One blend over a rectangle of the picture, corners included, as the compose drew it over
 /// the snow.
@@ -154,6 +156,8 @@ pub(super) struct Snowing {
     at_ms: u64,
     /// Whether the compose records what it draws over the snow.
     kept: bool,
+    /// Top band height when the bars were deferred to sampling, including without fast snow.
+    deferred_bar: Option<NonZeroU16>,
     /// The window's cells across and down.
     across: usize,
     /// See `across`.
@@ -204,6 +208,23 @@ impl Snowing {
     /// Whether the compose is recording what it draws over the snow.
     pub(super) fn keeping(&self) -> bool {
         self.kept
+    }
+
+    /// Records deferred bars for snow frames and reports rows whose shade changed since the
+    /// last whole compose, even if their underlying pixels did not.
+    pub(super) fn bar_shades(
+        &mut self,
+        canvas: &mut Canvas,
+        bars: Bars,
+        size: (u16, u16),
+        deferred: bool,
+    ) -> Option<RowShades> {
+        let next = deferred.then_some(bars.top);
+        let previous = std::mem::replace(&mut self.deferred_bar, next);
+        if previous != next {
+            bars.mark_changes(canvas, size, previous, next);
+        }
+        deferred.then(|| bars.shades())
     }
 
     /// Ends the compose: a snow frame may follow unless a ring of light is out.
@@ -283,6 +304,9 @@ impl Composer {
         snowing.at_ms = snow_ms;
         let hit = drain(reached);
         let down = usize::from(size.1);
+        let shades = snowing
+            .deferred_bar
+            .map(|top| Bars::from_top(top, size.1).shades());
         let Snowing {
             under,
             ops,
@@ -313,7 +337,7 @@ impl Composer {
                 u16::try_from(row).unwrap_or(0),
             ));
         }
-        let wrote = encoder.encode_cells(canvas, &at, |col, row, (ch, fg, bg)| {
+        let wrote = encoder.encode_sampled_cells(canvas, &at, shades, |col, row, (ch, fg, bg)| {
             let style = Style {
                 fg,
                 bg,
@@ -328,7 +352,7 @@ impl Composer {
             return None;
         }
         for t in index.texts_in(&hit) {
-            overlay_text(frame, canvas, &cells[t..=t]);
+            overlay_sampled_text(frame, canvas, &cells[t..=t], shades);
         }
         Some(at)
     }

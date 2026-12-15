@@ -12,7 +12,7 @@ pub fn mix(a: Rgb, b: Rgb, t: Alpha) -> Rgb {
 }
 
 /// Prepares the fixed colour and opacity for blending into one pixel or a whole span.
-fn blend_toward(colour: Rgb, opacity: Alpha) -> impl Fn(Rgb) -> Rgb {
+pub(crate) fn blend_toward(colour: Rgb, opacity: Alpha) -> impl Fn(Rgb) -> Rgb {
     let incoming = opacity.min(256);
     let retained = 256 - incoming;
     let [red, green, blue] =
