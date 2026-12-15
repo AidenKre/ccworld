@@ -137,6 +137,6 @@ fn a_frame_of_another_size_or_with_a_char_out_of_its_word_is_not_composed_into()
         Frame::new(cols, rows, mark('港')),
     ] {
         let got = composer.compose_snowed_into(&input(&v, None), T0, cols, rows, Some(other));
-        assert!(got == want);
+        assert!(got == want, "not what a blank frame gives");
     }
 }
