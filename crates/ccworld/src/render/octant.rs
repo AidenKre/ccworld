@@ -179,7 +179,7 @@ impl Encoder {
     pub fn encode(&mut self, canvas: &Canvas, frame: &mut Frame, col0: u16, row0: u16) {
         self.fit(canvas);
         self.seen = None;
-        self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None);
+        self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None, None);
     }
 
     /// [`Encoder::encode`] of a canvas that tracks its writes ([`Canvas::track`]): when this
@@ -188,16 +188,40 @@ impl Encoder {
     /// is what `encode` gives. A frame that does not take the whole canvas, or a canvas that
     /// does not track, is encoded as `encode` does.
     pub fn encode_tracked(&mut self, canvas: &mut Canvas, frame: &mut Frame, col0: u16, row0: u16) {
-        self.fit(canvas);
+        self.tracked(canvas, frame, (col0, row0), None);
+    }
+
+    /// [`Encoder::encode_tracked`] with the top-left cell at (0, 0), into a frame that holds
+    /// what this encoder last gave it, through that, this or [`Encoder::encode_cells`], in
+    /// every cell the canvas covers but those of `text`: every cell written over it since, a
+    /// wide glyph's covered column included, in row-major order. Only the blocks of
+    /// [`BLOCK_CELLS`] cells in which a cell now draws differently, or which hold a cell of
+    /// `text`, are written, and the frame is left as if all had been. When the memory starts
+    /// again here, or the canvas does not fit the frame, every block is written
+    /// (docs/decisions/0155).
+    pub fn encode_over(&mut self, canvas: &mut Canvas, frame: &mut Frame, text: &[TextCell]) {
+        self.tracked(canvas, frame, (0, 0), Some(text));
+    }
+
+    /// [`Encoder::encode_tracked`], or with `text` [`Encoder::encode_over`].
+    fn tracked(
+        &mut self,
+        canvas: &mut Canvas,
+        frame: &mut Frame,
+        at: (u16, u16),
+        text: Option<&[TextCell]>,
+    ) {
+        let restarted = self.fit(canvas);
         let (across, down) = (self.across(), self.px.len() / self.across().max(1));
-        let whole = (col0, row0) == (0, 0)
+        let whole = at == (0, 0)
             && usize::from(frame.cols()) >= across
             && usize::from(frame.rows()) >= down;
         let changes = canvas.changes(self.seen).filter(|_| whole);
-        if changes.is_some() {
-            self.run::<CELLS>(canvas, frame, (col0, row0), changes);
+        let text = text.filter(|_| whole && !restarted);
+        if changes.is_some() || text.is_some() {
+            self.run::<CELLS>(canvas, frame, at, changes, text);
         } else {
-            self.run::<WHOLE_ROW>(canvas, frame, (col0, row0), None);
+            self.run::<WHOLE_ROW>(canvas, frame, at, None, None);
         }
         self.seen = canvas.take_changes().filter(|_| whole);
     }
@@ -207,10 +231,11 @@ impl Encoder {
         usize::try_from(self.size.0).unwrap_or(0) / 2
     }
 
-    /// Starts the memory again when `canvas` is of another size.
-    fn fit(&mut self, canvas: &Canvas) {
+    /// Starts the memory again when `canvas` is of another size; whether it did.
+    fn fit(&mut self, canvas: &Canvas) -> bool {
         let size = (canvas.width(), canvas.height());
-        if self.size != size {
+        let restart = self.size != size;
+        if restart {
             let n = usize::try_from(size.0).unwrap_or(0) / 2
                 * usize::try_from(size.1 / PH).unwrap_or(0);
             *self = Encoder {
@@ -220,16 +245,20 @@ impl Encoder {
                 drawn: vec![Held::default(); n],
             };
         }
+        restart
     }
 
     /// Encodes the cells of `canvas` into `frame` with the top-left cell at `at`; of the
-    /// blocks of eight cells only those `changes` names, or all of them without `changes`.
+    /// blocks of `N` cells only those `changes` names, or all of them without `changes`. With
+    /// `text`, as [`Encoder::encode_over`] takes it, a block the frame still holds is not
+    /// written.
     fn run<const N: usize>(
         &mut self,
         canvas: &Canvas,
         frame: &mut Frame,
         at: (u16, u16),
         changes: Option<Changes>,
+        mut text: Option<&[TextCell]>,
     ) {
         let (col0, row0) = at;
         let w = usize::try_from(self.size.0).unwrap_or(0);
@@ -254,6 +283,7 @@ impl Encoder {
                 if left == 0 {
                     break;
                 }
+                let mut redrawn = false;
                 if changes.is_none_or(|c| c.block(cell_row, block)) {
                     let at = 2 * first..2 * (first + left);
                     let lines = [
@@ -267,8 +297,23 @@ impl Encoder {
                         for (((a, b), (e, f)), (seen, d)) in
                             pairs.zip(seen.iter_mut().zip(drawn.iter_mut()))
                         {
-                            settle(seen, d, &mut pen, [a, b, e, f]);
+                            redrawn |= settle(seen, d, &mut pen, [a, b, e, f]);
                         }
+                    }
+                }
+                if let Some(text) = text.as_mut() {
+                    // The text is in row-major order, as the blocks are walked.
+                    while let [t, rest @ ..] = *text
+                        && (usize::from(t.row), usize::from(t.col)) < (cell_row, first)
+                    {
+                        *text = rest;
+                    }
+                    let covered = text.first().is_some_and(|t| {
+                        usize::from(t.row) == cell_row
+                            && usize::from(t.col) < first.saturating_add(N)
+                    });
+                    if !redrawn && !covered {
+                        continue;
                     }
                 }
                 let col = col0.saturating_add(u16::try_from(first).unwrap_or(0));
@@ -327,17 +372,25 @@ impl Encoder {
 
 /// Works out the drawing of one cell whose four rows of two pixels are `rows`, unless they are
 /// those `seen` holds; a drawing that changes becomes `pen`, the colours of the cell worked
-/// out last.
-fn settle(seen: &mut Key, drawing: &mut Held, pen: &mut Option<(Rgb, Rgb)>, rows: [&[Rgb; 2]; 4]) {
+/// out last. Returns whether the cell now draws differently.
+fn settle(
+    seen: &mut Key,
+    drawing: &mut Held,
+    pen: &mut Option<(Rgb, Rgb)>,
+    rows: [&[Rgb; 2]; 4],
+) -> bool {
     let key = rows.map(|two| bytes(*two));
-    if *seen != key {
-        let px: [Rgb; 8] = std::array::from_fn(|i| rows[i / 2][i % 2]);
-        let new = choose(two_colours(&px), *pen, *drawing);
-        if !new.draws_as(*drawing) {
-            *pen = Some((new.fg, new.bg));
-        }
-        (*seen, *drawing) = (key, new);
+    if *seen == key {
+        return false;
     }
+    let px: [Rgb; 8] = std::array::from_fn(|i| rows[i / 2][i % 2]);
+    let new = choose(two_colours(&px), *pen, *drawing);
+    let redrawn = !new.draws_as(*drawing);
+    if redrawn {
+        *pen = Some((new.fg, new.bg));
+    }
+    (*seen, *drawing) = (key, new);
+    redrawn
 }
 
 /// The pixels of a row two by two, as the cells across it take them.

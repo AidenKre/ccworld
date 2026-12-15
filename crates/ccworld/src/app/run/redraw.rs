@@ -144,7 +144,9 @@ impl App {
             .select_lighthouse(self.selection.on_lighthouse());
         // The snow keeps the moment of the last frame when a key draws between ticks.
         let snow_ms = self.snow_ms.max(t_ms);
-        let mut frame = self.composer.compose_snowed(&input, snow_ms, cols, rows);
+        let mut frame =
+            self.composer
+                .compose_snowed_into(&input, snow_ms, cols, rows, self.shown.take());
         self.snow_ms = snow_ms;
         // R30: below the minimum window only the size message is shown, so no box over it.
         let room = fit(cols, rows) != Fit::TooSmall;

@@ -243,8 +243,9 @@ impl Frame {
         &self.words
     }
 
-    /// Whether some cell is not in its word, so that two words can be equal and the cells not.
-    pub(crate) fn has_kept(&self) -> bool {
+    /// Whether some cell, an enlarged one or a char far from the Latin, box and octant
+    /// ranges, is in the list the frame carries and not in its own word.
+    pub fn has_kept(&self) -> bool {
         self.kept > 0
     }
 
@@ -341,6 +342,16 @@ mod tests {
         assert!(!f.set(0, 2, glyph('y')));
         assert!(!f.set(u16::MAX, u16::MAX, glyph('y')));
         assert_eq!(f, before);
+    }
+
+    #[test]
+    fn has_kept_says_whether_any_cell_is_out_of_its_word() {
+        let mut f = Frame::new(2, 1, glyph('港'));
+        assert!(f.has_kept());
+        f.set(0, 0, glyph('a'));
+        assert!(f.has_kept());
+        f.set(1, 0, glyph('b'));
+        assert!(!f.has_kept());
     }
 
     #[test]

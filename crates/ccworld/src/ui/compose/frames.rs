@@ -207,6 +207,12 @@ impl Snowing {
         (self.at_ms, self.size) = at;
     }
 
+    /// The text of the last whole compose, in row-major order; kept whether or not a snow
+    /// frame may follow.
+    pub(super) fn text(&self) -> &[TextCell] {
+        &self.cells
+    }
+
     /// Whether the compose is recording what it draws over the snow.
     pub(super) fn keeping(&self) -> bool {
         self.kept
