@@ -193,11 +193,12 @@ impl Encoder {
 
     /// [`Encoder::encode_tracked`] with the top-left cell at (0, 0), into a frame that holds
     /// what this encoder last gave it, through that, this or [`Encoder::encode_cells`], in
-    /// every cell the canvas covers but those of `text`, the text laid over it since, in
-    /// row-major order. Only the blocks of [`BLOCK_CELLS`] cells in which a cell now draws
-    /// differently, or which hold a cell of `text`, are written, and the frame is left as if
-    /// all had been. When the memory starts again here, or the canvas does not fit the frame,
-    /// every block is written (docs/decisions/0155).
+    /// every cell the canvas covers but those of `text`: every cell written over it since, a
+    /// wide glyph's covered column included, in row-major order. Only the blocks of
+    /// [`BLOCK_CELLS`] cells in which a cell now draws differently, or which hold a cell of
+    /// `text`, are written, and the frame is left as if all had been. When the memory starts
+    /// again here, or the canvas does not fit the frame, every block is written
+    /// (docs/decisions/0155).
     pub fn encode_over(&mut self, canvas: &mut Canvas, frame: &mut Frame, text: &[TextCell]) {
         self.tracked(canvas, frame, (0, 0), Some(text));
     }
