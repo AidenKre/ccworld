@@ -11,6 +11,8 @@ use super::packed::{Run, differs};
 use super::track::{BLOCK_H, BLOCK_SIZE, BLOCK_W, fresh, mark};
 
 #[cfg(test)]
+mod differing_tests;
+#[cfg(test)]
 mod tests;
 
 /// The pixels of a row that one entry of the index finds. A multiple of a block's width, so
@@ -85,15 +87,29 @@ impl Backing {
         }
         let w = usize::try_from(self.w).unwrap_or(0);
         let across = w.div_ceil(BLOCK_W);
-        // One row at a time, read from the runs into a buffer that stays in the cache.
-        let mut held = vec![Rgb::default(); w];
+        // The runs of one row end with it and the next row's follow, so they are read in order.
+        let mut runs = self.runs.iter();
         for (y, row) in canvas.px.chunks_exact(w.max(1)).enumerate() {
-            self.fill(&mut held, y, 0, w);
             let first = y / BLOCK_H * across;
-            let pairs = row.chunks(BLOCK_W).zip(held.chunks(BLOCK_W));
-            for (at, (now, then)) in pairs.enumerate() {
-                if now != then {
-                    mark(blocks, first + at);
+            let mut x = 0;
+            for run in runs.by_ref() {
+                let end = x + usize::from(run.len);
+                while x < end {
+                    // The pixels of one block that the run covers, read against its colour
+                    // alone: what differs in any channel is found by one fold, without a
+                    // branch, and the block is marked once for the stretch.
+                    let stop = (x / BLOCK_W * BLOCK_W + BLOCK_W).min(end);
+                    let seen = row.get(x..stop).unwrap_or_default().iter();
+                    let diff = seen.fold(0u8, |acc, p| {
+                        acc | (p.r ^ run.colour.r) | (p.g ^ run.colour.g) | (p.b ^ run.colour.b)
+                    });
+                    if diff != 0 {
+                        mark(blocks, first + x / BLOCK_W);
+                    }
+                    x = stop;
+                }
+                if x >= w {
+                    break;
                 }
             }
         }
