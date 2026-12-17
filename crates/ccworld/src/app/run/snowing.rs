@@ -35,6 +35,14 @@ impl SnowFrames {
             .map_or(wait_ms, |due| wait_ms.min(due.saturating_sub(now_ms)))
     }
 
+    /// The moment of the snow frame owed at `now_ms` if its time has passed, taking it; none
+    /// while it is not yet due.
+    pub(super) fn take_late(&mut self, now_ms: u64) -> Option<u64> {
+        let at = self.due.filter(|at| *at <= now_ms)?;
+        self.due = None;
+        Some(at)
+    }
+
     /// Whether to draw the snow frame at `now_ms`; says so once.
     pub(super) fn due(&mut self, now_ms: u64) -> bool {
         let due = self.due.is_some_and(|at| at <= now_ms);

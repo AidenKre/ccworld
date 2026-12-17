@@ -24,7 +24,7 @@ use ccworld_term::{Input, Notification, Terminal};
 use crate::app::marks::{Job, mark};
 use crate::app::recorder::Tick;
 use crate::app::sources::Sources;
-use crate::app::state::App;
+use crate::app::state::{App, LateSnow};
 use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
@@ -408,6 +408,11 @@ pub fn run(
             next = now;
         }
         if now >= next {
+            if app.late_snow == LateSnow::Draw
+                && let Some(at) = snow.take_late(now)
+            {
+                app.snow_frame(term, at)?;
+            }
             app.tick(sources, term, now)?;
             keys.shown();
             snow.after_tick(clock(), app.wants_snow_frames(term));
