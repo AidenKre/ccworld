@@ -269,6 +269,14 @@ fn run_fleet(ctx: &mut Ctx, debug_flag: bool, profile_flag: bool) -> u8 {
     if let Some(profiler) = &profiler {
         app = app.with_profile(profiler.counters());
     }
+    #[cfg(any(test, feature = "dev"))]
+    if ctx
+        .env
+        .get("CCWORLD_SNOW_CATCH_UP")
+        .is_some_and(|v| v == "1")
+    {
+        app = app.with_snow_catch_up();
+    }
     let probe = liveness(ctx);
     let exe = valid_exe(&ctx.exe).unwrap_or_default();
     let slow = Slow::new(paths.clone(), ctx.uid).with_exe(exe);

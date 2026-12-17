@@ -74,6 +74,33 @@ fn a_snow_frame_that_is_late_when_the_next_tick_is_due_is_dropped() {
 }
 
 #[test]
+fn a_late_snow_frame_is_drawn_before_the_tick_when_catching_up() {
+    // The same overrun as above: the wait ends after the tick fell due. A benchmark on slow
+    // timers asks for the owed frame to be drawn first, at its own moment.
+    let r = rig("snow-catch-up");
+    r.session(41, ID);
+    let mut app = r.app().with_snow_catch_up();
+    app.composer.set_snow(Snow::Normal);
+    let (mut src, mut term) = (r.sources(), r.term());
+    term.lag = vec![0, 150];
+    r.run(&mut app, &mut src, &mut term, 3).unwrap();
+    let late = played("snow-late-ref", Some(Snow::Normal), 3, |t| {
+        t.lag = vec![0, 150];
+    });
+    assert_eq!(term.fake.frames.len(), late.fake.frames.len() + 1);
+    assert_eq!(term.fake.touched.len(), late.fake.touched.len() + 1);
+}
+
+#[test]
+fn a_snow_frame_not_yet_due_is_not_taken_early() {
+    let mut owed = SnowFrames::default();
+    owed.after_tick(1_000, true);
+    assert_eq!(owed.take_late(1_099), None);
+    assert_eq!(owed.take_late(1_100), Some(1_100));
+    assert_eq!(owed.take_late(1_200), None);
+}
+
+#[test]
 fn a_key_between_the_tick_and_its_snow_frame_is_drawn_at_once_and_delays_neither() {
     let term = played("snow-key", Some(Snow::Normal), 2, |t| {
         t.fake.inputs.push_back(vec![]);

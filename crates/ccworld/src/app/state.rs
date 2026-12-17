@@ -57,6 +57,15 @@ pub struct AppParts {
     pub home: String,
 }
 
+/// What becomes of a snow frame still owed when a tick falls due (docs/decisions/0166).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LateSnow {
+    /// It is dropped: the tick draws the snow itself.
+    Drop,
+    /// It is drawn first, at its own moment.
+    Draw,
+}
+
 /// The whole application state. Fields are crate-visible so the tick (`app::run`) and tests can
 /// reach them; only `handle` changes them in response to input.
 pub struct App {
@@ -133,6 +142,8 @@ pub struct App {
     pub(crate) keeper_said: Option<String>,
     /// Where each frame's timing is recorded for the profiler; `None` while it is off.
     pub(crate) profile: Option<Arc<dyn Recorder>>,
+    /// What becomes of a snow frame still owed when a tick falls due.
+    pub(crate) late_snow: LateSnow,
     /// Where each job's time is recorded; `None` unless somebody measures.
     pub(crate) marks: Option<Marks>,
     /// The worker that reads transcripts into the token history, if one was started.
@@ -201,6 +212,7 @@ impl App {
             keeper_wait: None,
             keeper_said: None,
             profile: None,
+            late_snow: LateSnow::Drop,
             marks: None,
             token_feed: None,
             tokens: None,
@@ -215,6 +227,16 @@ impl App {
     #[must_use]
     pub fn with_profile<R: Recorder + 'static>(mut self, recorder: Arc<R>) -> App {
         self.profile = Some(recorder);
+        self
+    }
+
+    /// This app drawing a snow frame that a late wake left owed before the tick that fell due, so
+    /// that a benchmark pinned to slow timers does the work a window at full speed does
+    /// (docs/decisions/0166).
+    #[cfg(any(test, feature = "dev"))]
+    #[must_use]
+    pub fn with_snow_catch_up(mut self) -> App {
+        self.late_snow = LateSnow::Draw;
         self
     }
 
