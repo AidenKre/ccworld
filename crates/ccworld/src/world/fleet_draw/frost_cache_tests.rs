@@ -148,3 +148,21 @@ fn laying_the_runs_of_a_ship_equals_pasting_its_sprite() {
         assert!(painted > 50, "the sprite has pixels to compare");
     }
 }
+
+#[test]
+fn a_crystal_is_grown_for_the_view_scale_asked_and_kept_for_the_same_one() {
+    let mut built = Built::new(15, false, frozen(None).look);
+    assert!(built.crystal().is_none());
+    built.grow_crystal(1);
+    let small = built.crystal().cloned().unwrap();
+    assert_eq!(Some(&small), built.crystal());
+    built.grow_crystal(1);
+    assert_eq!(Some(&small), built.crystal());
+    built.grow_crystal(2);
+    let big = built.crystal().unwrap();
+    assert_ne!(big, &small);
+    assert!(
+        big.reach((0, 0)).x1 - big.reach((0, 0)).x0
+            > small.reach((0, 0)).x1 - small.reach((0, 0)).x0
+    );
+}

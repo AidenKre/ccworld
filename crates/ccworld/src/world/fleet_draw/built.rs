@@ -49,11 +49,16 @@ impl Built {
         }
     }
 
-    /// The crystal round the sprite on a view of scale `k`, made the first time it is asked for.
-    pub(super) fn crystal(&mut self, k: i32) -> Option<&Shape> {
+    /// Makes [`Built::crystal`] hold the crystal round the sprite on a view of scale `k`, made the
+    /// first time it is asked for.
+    pub(super) fn grow_crystal(&mut self, k: i32) {
         if self.crystal.as_ref().is_none_or(|(at, _)| *at != k) {
             self.crystal = Some((k, Shape::around(&self.sprite, (0, 0), k)));
         }
+    }
+
+    /// The crystal [`Built::grow_crystal`] made last; `None` when the sprite has none.
+    pub(super) fn crystal(&self) -> Option<&Shape> {
         self.crystal.as_ref().and_then(|(_, shape)| shape.as_ref())
     }
 

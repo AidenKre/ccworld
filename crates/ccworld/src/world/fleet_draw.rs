@@ -323,10 +323,11 @@ fn ship_on_sea(
     let (time, raised) = now;
     let share = draw.fx.frozen_ms.map_or(0, frost_share);
     built.frost(share);
-    let ice = (draw.fx.cold > 0)
-        .then(|| built.crystal(view.k).cloned())
-        .flatten();
+    if draw.fx.cold > 0 {
+        built.grow_crystal(view.k);
+    }
     let built = &*built;
+    let ice = built.crystal().filter(|_| draw.fx.cold > 0);
     let sprite = built.sprite_at(share);
     let (tw, th) = (sprite.width(), sprite.height());
     let (sx, rest) = view.to_screen(draw.x, draw.y);
@@ -358,7 +359,7 @@ fn ship_on_sea(
         around::cable(canvas, view, &placed);
     }
     canvas.lay(built.layer_at(share), (placed.x, placed.top()));
-    if let Some(ice) = &ice {
+    if let Some(ice) = ice {
         let at = (placed.x, placed.top());
         paint_crystal(canvas, view, ice, at, draw.fx.cold, (draw.key, time));
     }
