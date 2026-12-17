@@ -18,6 +18,7 @@ const RULES: Rules = Rules {
     },
     dir: |level, _| level < 1,
     link: |_, _| false,
+    sole: |_| None,
 };
 
 fn set_time(path: &std::path::Path, ms_after_epoch: u64) {

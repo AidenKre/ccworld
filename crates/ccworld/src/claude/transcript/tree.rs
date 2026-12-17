@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 use std::fs::{self, Metadata};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -38,6 +39,10 @@ pub struct Rules {
     pub dir: fn(level: u8, name: &str) -> bool,
     /// Whether a link to a folder, called `name` in a folder of `level`, is entered as one.
     pub link: fn(level: u8, name: &str) -> bool,
+    /// The one folder a folder of `level` enters, when it wants no file of its own. Such a
+    /// folder, once read with that folder below it, is not looked at again: the folder below is,
+    /// and tells all that the one above could, since only it is followed.
+    pub sole: fn(level: u8) -> Option<&'static str>,
 }
 
 /// A file the last look went over.
@@ -188,8 +193,34 @@ impl Folder {
     }
 
     fn look(&mut self, path: &Path, level: u8, look: &mut Look) {
+        if let Some(name) = self.sole_below(level, look) {
+            let below = path.join(name);
+            // Not following a link: a link there was not entered when the folder was read.
+            if let Ok(meta) = fs::symlink_metadata(&below)
+                && meta.is_dir()
+            {
+                look.stats += 1;
+                return self.subs[0].1.look_at(&below, level + 1, look, Ok(meta));
+            }
+        }
         look.stats += 1;
-        let Ok(meta) = fs::metadata(path) else {
+        let meta = fs::metadata(path);
+        self.look_at(path, level, look, meta);
+    }
+
+    /// The name of the folder below that stands for this one, if it was read with that folder
+    /// below it and long enough after its last change, and is not looked at in full.
+    fn sole_below(&self, level: u8, look: &Look) -> Option<&'static str> {
+        let name = (look.rules.sole)(level)?;
+        match &*self.subs {
+            [(below, _)] if self.settled && !look.full && **below == *name => Some(name),
+            _ => None,
+        }
+    }
+
+    /// [`Folder::look`] given the folder's own `meta`, already asked for and counted.
+    fn look_at(&mut self, path: &Path, level: u8, look: &mut Look, meta: io::Result<Metadata>) {
+        let Ok(meta) = meta else {
             return self.clear(look);
         };
         let mtime = meta.modified().ok();
@@ -329,5 +360,7 @@ fn note(path: &Path, name: &str, meta: &Metadata, look: &mut Look, keep: &mut Ve
     }
 }
 
+#[cfg(test)]
+mod sole_tests;
 #[cfg(test)]
 mod tests;

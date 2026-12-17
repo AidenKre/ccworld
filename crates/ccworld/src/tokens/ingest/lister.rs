@@ -35,6 +35,7 @@ const RULES: Rules = Rules {
         _ => false,
     },
     link: |level, _| level == 0,
+    sole: |level| (level == 2).then_some("subagents"),
 };
 
 /// What a look found.
