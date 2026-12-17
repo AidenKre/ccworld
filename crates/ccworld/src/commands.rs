@@ -95,6 +95,8 @@ pub fn run_args(args: &[String], ctx: &mut Ctx) -> u8 {
 /// return 0; `Run` ends as the signal that stopped it would, or with 128 plus its number if
 /// that fails.
 pub fn run_command(cmd: Command, ctx: &mut Ctx) -> u8 {
+    #[cfg(any(test, feature = "dev"))]
+    dev_switches::read(&ctx.env);
     match cmd {
         Command::Version => {
             say(ctx.stdout, &version_line());
@@ -467,6 +469,8 @@ fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
 #[cfg(any(test, feature = "dev"))]
 mod bench_cmd;
 mod debug_cmd;
+#[cfg(any(test, feature = "dev"))]
+mod dev_switches;
 mod fleet_app;
 #[cfg(any(test, feature = "dev"))]
 mod profile_cmd;
