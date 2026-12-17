@@ -87,19 +87,26 @@ impl History {
         // A local day is at most one day from the UTC one, so an hour two days past the cutoff
         // is never before the cutoff day.
         let settled = keep_from.saturating_add(2 * 86_400);
-        let mut per_day: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
-        for hour in self.sessions.values().flat_map(|s| old_hours(s, settled)) {
-            per_day.entry(hour / 86_400).or_default().insert(hour);
+        // Each session's band hours go through this one buffer, which keeps the one allocation.
+        let mut band = Vec::new();
+        let mut distinct: Vec<u64> = Vec::new();
+        for session in self.sessions.values() {
+            old_hours(session, settled, &mut band);
+            for hour in &band {
+                if let Err(at) = distinct.binary_search(hour) {
+                    distinct.insert(at, *hour);
+                }
+            }
         }
         let mut asker = Asker {
             offset_at,
             left: lookups,
             failed: false,
             known: BTreeMap::new(),
-            crowded: per_day
-                .into_iter()
-                .filter(|(_, hours)| hours.len() > 2)
-                .map(|(day, _)| day)
+            crowded: distinct
+                .chunk_by(|a, b| a / 86_400 == b / 86_400)
+                .filter(|hours| hours.len() > 2)
+                .filter_map(|hours| Some(hours.first()? / 86_400))
                 .collect(),
             days: BTreeMap::new(),
         };
@@ -112,7 +119,8 @@ impl History {
         let cutoff_day = local_day_by(cutoff_hour, cutoff_offset);
         let mut folded = false;
         for session in self.sessions.values_mut() {
-            for hour in old_hours(session, settled) {
+            old_hours(session, settled, &mut band);
+            for &hour in &band {
                 let Some(offset) = asker.of_hour(hour) else {
                     continue;
                 };
@@ -153,11 +161,18 @@ impl History {
     }
 }
 
-/// The hours of `session` before `settled` that hold a tally or a detail, oldest first.
-fn old_hours(session: &SessionHistory, settled: u64) -> BTreeSet<u64> {
-    let tallies = session.hours.range(..settled).map(|(h, _)| *h);
-    let details = session.hour_detail.range(..settled).map(|(h, _)| *h);
-    tallies.chain(details).collect()
+/// Puts in `out` the hours of `session` before `settled` that hold a tally or a detail,
+/// oldest first and each once.
+fn old_hours(session: &SessionHistory, settled: u64, out: &mut Vec<u64>) {
+    out.clear();
+    out.extend(session.hours.range(..settled).map(|(h, _)| *h));
+    let tallies = out.len();
+    out.extend(session.hour_detail.range(..settled).map(|(h, _)| *h));
+    // Each map is in order and holds an hour once; only two together can need sorting.
+    if tallies > 0 && out.len() > tallies {
+        out.sort_unstable();
+        out.dedup();
+    }
 }
 
 /// The local date of instant `s`, as days since 1970-01-01.

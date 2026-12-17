@@ -139,3 +139,91 @@ fn kept_names_are_short_and_plain() {
     assert!(!is_kept_name("a b"));
     assert!(!is_kept_name("caf\u{e9}"));
 }
+
+/// What [`prompt`] was before it skipped lines that cannot name an origin.
+fn prompt_by_parsing(line: &str) -> Option<Prompt> {
+    let kind = line_type(line)?;
+    if kind != "user" && kind != "attachment" {
+        return None;
+    }
+    let v = parse(line).ok()?;
+    let origin = if kind == "user" {
+        v.get("origin")?
+    } else {
+        let attachment = v.get("attachment")?;
+        if attachment.get("type")?.as_str()? != "queued_command" {
+            return None;
+        }
+        v.get("origin").or_else(|| attachment.get("origin"))?
+    };
+    let starter = match origin.get("kind")?.as_str()? {
+        "human" => Starter::User,
+        "peer" if origin.get("handback").is_some() => Starter::Task,
+        "peer" => Starter::Session,
+        "task-notification" => Starter::Task,
+        _ => Starter::Other,
+    };
+    Some(Prompt {
+        starter,
+        sidechain: is_true(v.get("isSidechain")),
+    })
+}
+
+/// Members of a line's object: some with an origin, some spelling it by escapes, some that only
+/// look like one.
+const MEMBERS: [&str; 19] = [
+    r#""origin":{"kind":"human"}"#,
+    r#""origin":{"kind":"peer","handback":{"id":"x"}}"#,
+    r#""origin":{"kind":"task-notification"}"#,
+    r#""\u006frigin":{"kind":"human"}"#,
+    r#""orig\u0069n":{"kind":"peer"}"#,
+    r#""origin":{"k\u0069nd":"channel"}"#,
+    r#""origin":{"kind":7}"#,
+    r#""note":"the origin of it""#,
+    r#""note":"a \u00e9 and \\u006frigin""#,
+    r#""message":{"origin":{"kind":"human"},"content":"hi"}"#,
+    r#""attachment":{"type":"queued_command","origin":{"kind":"human"}}"#,
+    r#""attachment":{"type":"queued_command","prompt":"x"}"#,
+    r#""attachment":{"type":"file","origin":{"kind":"human"}}"#,
+    r#""isSidechain":true"#,
+    r#""isSidechain":false"#,
+    r#""content":[{"type":"tool_result","tool_use_id":"t","content":"line\nbreak \"q\""}]"#,
+    r#""big":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx""#,
+    r#""n":1"#,
+    r#""o":{"origi":"n","rigin":1}"#,
+];
+
+#[test]
+fn a_line_that_cannot_name_an_origin_is_not_parsed_and_every_other_gives_what_parsing_gave() {
+    let (mut seed, mut found, mut none) = (0x2545_F491_4F6C_DD1D_u64, 0, 0);
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        usize::try_from(seed % u64::try_from(n).unwrap()).unwrap()
+    };
+    let types = ["user", "attachment", "assistant", "system", "user", "user"];
+    for _ in 0..20_000 {
+        let members: Vec<&str> = (0..next(5))
+            .map(|_| MEMBERS.get(next(MEMBERS.len())).copied().unwrap())
+            .collect();
+        let kind = types.get(next(types.len())).copied().unwrap();
+        let mut line = format!(r#"{{"type":"{kind}",{}}}"#, members.join(","));
+        if next(10) == 0 {
+            line.truncate(line.len() - 1 - next(8));
+        }
+        let want = prompt_by_parsing(&line);
+        assert_eq!(prompt(&line), want, "{line}");
+        found += usize::from(want.is_some());
+        none += usize::from(want.is_none());
+    }
+    assert!(found > 1_000 && none > 1_000, "{found} found, {none} none");
+}
+
+#[test]
+fn an_origin_spelled_by_escapes_is_found_and_one_in_a_value_is_not() {
+    let escaped = r#"{"type":"user","\u006frigin":{"kind":"human"}}"#;
+    assert_eq!(starter(escaped), Some(Starter::User));
+    let in_value = r#"{"type":"user","note":"origin","message":{"content":"origin"}}"#;
+    assert_eq!(prompt(in_value), None);
+}

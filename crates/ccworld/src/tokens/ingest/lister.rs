@@ -5,7 +5,9 @@
 //!
 //! Must not know: what is done with a listing, how the history is saved.
 
+use std::ffi::OsStr;
 use std::fs::{self, DirEntry, Metadata};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -14,6 +16,8 @@ use super::FileMeta;
 use super::file_meta::{Folder, Folders};
 use crate::claude::transcript::tree::{Rules, Seen, Tree};
 use crate::claude::transcript::{all_agent_files, is_agent_file};
+
+mod clean;
 
 /// The longest between two checks that the files the history holds still exist, in
 /// milliseconds. A removal that empties a folder's name is seen at once; one that a new file
@@ -101,6 +105,22 @@ impl Lister {
 
 /// The file `seen` is, by where it lies below the projects folder.
 fn meta(projects: &Path, seen: &Seen, folders: &mut Folders) -> Option<FileMeta> {
+    // The tree builds clean paths, so their parts are read from the bytes; any other path takes
+    // the walk by components, which says what each path means.
+    let Some(parts) = clean::split(projects, &seen.path) else {
+        return meta_by_components(projects, seen, folders);
+    };
+    let times = [seen.at_ms, seen.born_ms];
+    let (dir, name) = (clean::path_of(parts.dir), OsStr::from_bytes(parts.name));
+    if parts.deeper {
+        let folder = folders.at(dir, std::str::from_utf8(parts.second).ok()?);
+        return Some(FileMeta::of_subagent(&folder, name, seen.len, times));
+    }
+    FileMeta::of_session(&folders.at(dir, ""), name, seen.len, times)
+}
+
+/// [`meta`] for any path, read component by component.
+fn meta_by_components(projects: &Path, seen: &Seen, folders: &mut Folders) -> Option<FileMeta> {
     let mut parts = seen.path.strip_prefix(projects).ok()?.components();
     let _project = parts.next()?;
     let Some(Component::Normal(second)) = parts.next() else {
