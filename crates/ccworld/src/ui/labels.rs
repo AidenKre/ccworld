@@ -33,7 +33,11 @@ pub const RESERVED: char = '\u{1}';
 
 /// A grid of text cells laid over the picture. A wide char fills its own cell and puts
 /// [`COVERED`] in the next one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Which cells hold text is also kept as one bit each, set when a cell is written and never
+/// cleared one by one, so listing the cells and emptying the grid visit the occupied words
+/// only: a window's grid has 136,000 cells and a frame's text takes about 2,000 of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextGrid {
     /// Columns.
     cols: u16,
@@ -41,6 +45,8 @@ pub struct TextGrid {
     rows: u16,
     /// Row-major cells; `None` is empty.
     cells: Vec<Option<(char, Tone)>>,
+    /// Bit `i` is set exactly when `cells[i]` is `Some`.
+    taken: Vec<u64>,
 }
 
 /// Cells a char occupies, 1 or 2.
@@ -56,11 +62,35 @@ impl TextGrid {
     /// An empty grid.
     #[must_use]
     pub fn new(cols: u16, rows: u16) -> TextGrid {
+        let n = usize::from(cols) * usize::from(rows);
         TextGrid {
             cols,
             rows,
-            cells: vec![None; usize::from(cols) * usize::from(rows)],
+            cells: vec![None; n],
+            taken: vec![0; n.div_ceil(64)],
         }
+    }
+
+    /// Empties the grid and gives it `cols` x `rows` cells. Of the same size, it blanks only the
+    /// cells that hold text and keeps the memory; of another, it frees the old cells before it
+    /// takes the new, so a window that shrinks holds no more than the new grid.
+    pub fn reset(&mut self, cols: u16, rows: u16) {
+        if (cols, rows) != (self.cols, self.rows) {
+            *self = TextGrid::default();
+            *self = TextGrid::new(cols, rows);
+            return;
+        }
+        for (w, word) in self.taken.iter_mut().enumerate() {
+            for bit in bits(std::mem::take(word)) {
+                self.cells[w * 64 + bit] = None;
+            }
+        }
+    }
+
+    /// Writes `value` to cell `i`, which is inside the grid, and notes that it holds text.
+    fn store(&mut self, i: usize, value: (char, Tone)) {
+        self.cells[i] = Some(value);
+        self.taken[i / 64] |= 1 << (i % 64);
     }
 
     /// Columns.
@@ -92,7 +122,7 @@ impl TextGrid {
     /// cells the selection marker lies on, after the labels, so the marker never cuts one.
     pub fn reserve(&mut self, col: u16, row: u16) {
         if let Some(i) = self.index(col, row).filter(|&i| self.cells[i].is_none()) {
-            self.cells[i] = Some((RESERVED, Tone::Dim));
+            self.store(i, (RESERVED, Tone::Dim));
         }
     }
 
@@ -143,9 +173,9 @@ impl TextGrid {
             _ => None,
         };
         if let Some(j) = partner.and_then(|p| self.index(p, row)) {
-            self.cells[j] = Some((' ', Tone::Text));
+            self.store(j, (' ', Tone::Text));
         }
-        self.cells[i] = Some(value);
+        self.store(i, value);
     }
 
     /// Writes the segments from (`col`, `row`) and returns the column after the last cell
@@ -180,19 +210,39 @@ impl TextGrid {
     }
 
     /// Every occupied cell as (col, row, char, tone), row by row. The cell a wide char covers
-    /// is listed with the char [`COVERED`].
+    /// is listed with the char [`COVERED`]. It reads the occupancy bits, not the cells, so it
+    /// takes time in proportion to the text and not to the window.
+    pub fn iter(&self) -> impl Iterator<Item = (u16, u16, char, Tone)> + '_ {
+        let cols = usize::from(self.cols.max(1));
+        self.taken
+            .iter()
+            .enumerate()
+            .flat_map(|(w, &word)| bits(word).map(move |bit| w * 64 + bit))
+            .filter_map(move |i| {
+                let (ch, tone) = self.cells[i]?;
+                Some((to_u16_cell(i % cols), to_u16_cell(i / cols), ch, tone))
+            })
+    }
+
+    /// [`TextGrid::iter`] collected.
     #[must_use]
     pub fn cells(&self) -> Vec<(u16, u16, char, Tone)> {
-        let mut out = Vec::new();
-        for row in 0..self.rows {
-            for col in 0..self.cols {
-                if let Some((ch, tone)) = self.get(col, row) {
-                    out.push((col, row, ch, tone));
-                }
-            }
-        }
-        out
+        self.iter().collect()
     }
+}
+
+/// The positions of the set bits of `word`, lowest first.
+fn bits(word: u64) -> impl Iterator<Item = usize> {
+    std::iter::successors((word != 0).then_some(word), |&w| {
+        let rest = w & (w - 1);
+        (rest != 0).then_some(rest)
+    })
+    .map(|w| w.trailing_zeros() as usize)
+}
+
+/// A cell index inside a grid whose sides are `u16` as that side.
+fn to_u16_cell(v: usize) -> u16 {
+    u16::try_from(v).unwrap_or(u16::MAX)
 }
 
 /// Where a ship's label hangs, in picture pixels. Only the ship's own place decides it.
@@ -377,6 +427,9 @@ mod crowd_tests;
 
 #[cfg(test)]
 mod size_tests;
+
+#[cfg(test)]
+mod occupancy_tests;
 
 #[cfg(test)]
 mod wrap_tests;

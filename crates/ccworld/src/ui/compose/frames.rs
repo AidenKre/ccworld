@@ -227,11 +227,13 @@ impl Snowing {
         deferred.then(|| bars.shades())
     }
 
-    /// Ends the compose: a snow frame may follow unless a ring of light is out.
-    pub(super) fn finish(&mut self, cells: Vec<TextCell>, ring: bool) {
+    /// Ends the compose: a snow frame may follow unless a ring of light is out. The text of
+    /// this compose, in `cells`, is kept and the text of the one before is handed back in its
+    /// place, so the two buffers are reused and never reallocated.
+    pub(super) fn finish(&mut self, cells: &mut Vec<TextCell>, ring: bool) {
         self.live = self.keeping() && !ring;
         self.under.seal();
-        self.cells = cells;
+        std::mem::swap(&mut self.cells, cells);
     }
 
     /// No snow frame may follow until the next whole compose.
