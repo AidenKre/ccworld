@@ -3,6 +3,7 @@
 
 mod buffer;
 mod busy;
+mod damaged;
 mod drain;
 mod escape;
 mod leave;

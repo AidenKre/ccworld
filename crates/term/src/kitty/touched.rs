@@ -33,6 +33,11 @@ pub(super) fn present(kitty: &mut Kitty, frame: &Frame, cells: &[(u16, u16)]) ->
     let written = write_all_blocking(&mut kitty.out, &kitty.buf);
     match (&written, &mut kitty.prev) {
         (Ok(()), Some(prev)) => {
+            // The copy now matches this frame; it stays settled with the frame it was settled
+            // with only when that is this one.
+            if !frame.follows(prev) {
+                prev.unpair();
+            }
             for &(col, row) in cells {
                 if let Some(cell) = frame.get(col, row) {
                     prev.set(col, row, cell);

@@ -4,7 +4,6 @@
 //!
 //! Must not know: the app's types.
 
-use crate::diff::diff;
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
@@ -23,6 +22,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 mod room;
+mod shown;
 mod touched;
 
 #[cfg(test)]
@@ -367,7 +367,7 @@ impl Terminal for Kitty {
             self.prev = None;
         }
         self.buf.clear();
-        let cells = diff(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        let (cells, by_damage) = shown::bytes(self.prev.as_ref(), frame, self.caps, &mut self.buf);
         self.last = PresentStats {
             bytes: self.buf.len() as u64,
             cells: cells as u64,
@@ -380,8 +380,7 @@ impl Terminal for Kitty {
         match (&written, &mut self.prev) {
             // A failed write leaves the screen unknown, so the next frame repaints it all.
             (Err(_), _) => self.prev = None,
-            (Ok(()), Some(prev)) => prev.clone_from(frame),
-            (Ok(()), None) => self.prev = Some(frame.clone()),
+            (Ok(()), prev) => shown::remember(prev, frame, by_damage),
         }
         written
     }
