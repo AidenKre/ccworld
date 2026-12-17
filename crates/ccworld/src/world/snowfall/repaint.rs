@@ -5,7 +5,7 @@
 
 use ccworld_term::Rgb;
 
-use super::track::{Marks, Seen};
+use super::track::Seen;
 use super::{DEPTHS, Snowfall};
 use crate::world::canvas::{Canvas, Surface};
 
@@ -41,7 +41,9 @@ impl Snowfall {
         if !self.known {
             return false;
         }
-        let mut marks = Marks::new(self.size.0, self.size.1);
+        // Taken out of `self` because `walk` borrows it whole.
+        let mut marks = std::mem::take(&mut self.marks);
+        marks.reset(self.size.0, self.size.1);
         self.walk(t_ms, |flake, drawn| {
             let now = Seen::of(drawn);
             if now != flake.seen {
@@ -79,6 +81,7 @@ impl Snowfall {
                 }
             }
         }
+        self.marks = marks;
         true
     }
 }

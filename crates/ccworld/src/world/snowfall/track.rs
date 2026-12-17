@@ -43,11 +43,14 @@ impl Seen {
 }
 
 /// One bit for each pixel of a picture, for noting which ones to paint again.
+#[derive(Debug, Default)]
 pub(super) struct Marks {
     /// Pixels across and down.
     size: (i32, i32),
     /// The bits, row-major.
     bits: Vec<u64>,
+    /// The words of `bits` that hold a mark, so a later frame clears those and not all of them.
+    used: Vec<usize>,
 }
 
 impl Marks {
@@ -57,6 +60,20 @@ impl Marks {
         Marks {
             size: (w, h),
             bits: vec![0; pixels.div_ceil(64)],
+            used: Vec::new(),
+        }
+    }
+
+    /// No pixel marked, in a picture `w` by `h`, reusing the bits when the picture is the same
+    /// size: a picture of 1360 by 800 is 136 KB, which a frame should not allocate and zero
+    /// again for the few words it marks.
+    pub(super) fn reset(&mut self, w: i32, h: i32) {
+        if self.size == (w, h) {
+            for word in self.used.drain(..) {
+                self.bits[word] = 0;
+            }
+        } else {
+            *self = Marks::new(w, h);
         }
     }
 
@@ -73,6 +90,9 @@ impl Marks {
     /// Marks `(x, y)`.
     pub(super) fn set(&mut self, x: i32, y: i32) {
         if let Some((word, mask)) = self.bit(x, y) {
+            if self.bits[word] == 0 {
+                self.used.push(word);
+            }
             self.bits[word] |= mask;
         }
     }
