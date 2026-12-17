@@ -24,8 +24,8 @@ mod decode;
 pub(super) use decode::decode;
 pub(super) use decode::{decode_into, history_stream};
 
-/// Writes the file's text to `out`, a session or a file at a time and each id by itself: a
-/// tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
+/// Writes the file's text to `out`, a session or a file at a time and the ids a few thousand at
+/// a time: a tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
 /// a transcript path is not UTF-8: saving the totals without that file's ids would count its
 /// replies again.
 pub(super) fn write(history: &History, ledger: &Ledger, out: &mut impl Write) -> io::Result<()> {
@@ -42,12 +42,13 @@ pub(super) fn write(history: &History, ledger: &Ledger, out: &mut impl Write) ->
     }
     out.write_all(b"},\"files\":{")?;
     between = "";
+    let mut chunk = Vec::new();
     for (path, c) in ledger.entries() {
         let Some(path) = path.to_str() else {
             return Err(io::Error::new(ErrorKind::InvalidData, "path is not UTF-8"));
         };
         write!(out, "{between}{}:", quote(path))?;
-        write_cursor(&c, out)?;
+        write_cursor(&c, out, &mut chunk)?;
         between = ",";
     }
     // Every id has been read by now, and none was written for a set that could not be.
@@ -319,7 +320,7 @@ fn read_tally(v: &Value) -> Option<Tally> {
     })
 }
 
-fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
+fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write, chunk: &mut Vec<u8>) -> io::Result<()> {
     let head = object(vec![
         ("ino", c.ino.into()),
         ("len", c.len.into()),
@@ -332,10 +333,7 @@ fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
     .to_compact();
     // The object is left open: the ids and starters are members of it too.
     write!(out, "{},\"ids\":[", head.strip_suffix('}').unwrap_or(&head))?;
-    let mut buf = [0; 19];
-    for (n, &id) in c.ids.iter().enumerate() {
-        out.write_all(put_id(&mut buf, id, n > 0))?;
-    }
+    put_ids(&c.ids, out, chunk)?;
     out.write_all(b"]")?;
     // Left out when nothing is known, so that a file with no prompt read is as before.
     if c.started != [Starter::Other; 2] {
@@ -346,16 +344,43 @@ fn write_cursor(c: &CursorRef<'_>, out: &mut impl Write) -> io::Result<()> {
     out.write_all(b"}")
 }
 
+/// How many ids go to the writer in one call: 3,000 of 19 bytes is 57 KB, which stays in cache
+/// and makes the writer's per-call work, and the size cap's check, negligible per id.
+const IDS_PER_WRITE: usize = 3000;
+
+/// The two lowercase hex digits of every byte value.
+const HEX_PAIRS: [[u8; 2]; 256] = {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut pairs = [[0; 2]; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        pairs[byte] = [HEX[byte >> 4], HEX[byte & 0xf]];
+        byte += 1;
+    }
+    pairs
+};
+
+/// Writes `ids` as the members of a JSON array, each `"<16 lowercase hex digits>"` after a
+/// comma but the first, a few thousand to a call; `chunk` holds them on their way.
+fn put_ids(ids: &[u64], out: &mut impl Write, chunk: &mut Vec<u8>) -> io::Result<()> {
+    let mut buf = [0; 19];
+    for (k, part) in ids.chunks(IDS_PER_WRITE).enumerate() {
+        chunk.clear();
+        for (n, &id) in part.iter().enumerate() {
+            chunk.extend_from_slice(put_id(&mut buf, id, k > 0 || n > 0));
+        }
+        out.write_all(chunk)?;
+    }
+    Ok(())
+}
+
 /// `"<id as 16 lowercase hex digits>"` in `buf`, after a comma when `comma`.
 fn put_id(buf: &mut [u8; 19], id: u64, comma: bool) -> &[u8] {
-    // By hand: every save writes every reply id held, and with `fmt` this took 20 of the 31
-    // profile samples of that write.
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     buf[0] = b',';
     buf[1] = b'"';
     let (pairs, _) = buf[2..18].as_chunks_mut::<2>();
     for (pair, byte) in pairs.iter_mut().zip(id.to_be_bytes()) {
-        *pair = [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 0xf)]];
+        *pair = HEX_PAIRS[usize::from(byte)];
     }
     buf[18] = b'"';
     &buf[usize::from(!comma)..]
