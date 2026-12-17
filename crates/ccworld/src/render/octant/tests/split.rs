@@ -4,6 +4,23 @@
 use super::*;
 use crate::world::rng::Rng;
 
+/// The rounded mean of the pixels whose bit in `bits` is `set`; black when there are none. The
+/// walk-per-group form `means` must match.
+fn mean(px: &[Rgb; 8], bits: u8, set: bool) -> Rgb {
+    let mut n = 0u32;
+    let mut sum = [0u32; 3];
+    for (i, p) in px.iter().enumerate() {
+        if (bits >> i & 1 == 1) == set {
+            n += 1;
+            sum[0] += u32::from(p.r);
+            sum[1] += u32::from(p.g);
+            sum[2] += u32::from(p.b);
+        }
+    }
+    let ch = |s: u32| u8::try_from((s + n / 2) / n.max(1)).unwrap_or(u8::MAX);
+    Rgb::new(ch(sum[0]), ch(sum[1]), ch(sum[2]))
+}
+
 /// `two_colours` running exactly `rounds` rounds; with `ROUNDS` it is the reference the
 /// early stop must match.
 fn fixed_rounds(px: &[Rgb; 8], rounds: usize) -> (u8, Rgb, Rgb) {
@@ -77,4 +94,25 @@ fn stopping_early_changes_no_cell() {
     }
     // Cells still regroup after one round and after two, so a stop made too soon would show.
     assert!(moved[1] > 500 && moved[2] > 5, "{moved:?}");
+}
+
+#[test]
+fn one_walk_gives_the_means_of_both_groups_for_every_grouping() {
+    let mut rng = Rng::new(0x3ea5_0001);
+    for _ in 0..2_000 {
+        let px: [Rgb; 8] = std::array::from_fn(|_| {
+            Rgb::new(
+                u8::try_from(rng.below(256)).unwrap(),
+                u8::try_from(rng.below(256)).unwrap(),
+                u8::try_from(rng.below(256)).unwrap(),
+            )
+        });
+        for bits in 0..=u8::MAX {
+            assert_eq!(
+                means(&px, bits),
+                (mean(&px, bits, true), mean(&px, bits, false)),
+                "{px:?} {bits:#010b}"
+            );
+        }
+    }
 }
