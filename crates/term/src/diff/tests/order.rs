@@ -214,3 +214,52 @@ fn the_cells_a_window_cannot_reach_wait_for_their_turn() {
     let text = String::from_utf8_lossy(&out);
     assert_eq!(text.matches('c').count(), 12);
 }
+
+/// `diff` with big frames' rows looking at `window` cells.
+fn run_windowed(window: usize, prev: &Frame, next: &Frame) -> Vec<u8> {
+    crate::diff::order::TESTING.with(|w| w.set(Some(window)));
+    let mut out = Vec::new();
+    diff(Some(prev), next, BIG, &mut out);
+    crate::diff::order::TESTING.with(|w| w.set(None));
+    out
+}
+
+#[test]
+fn every_window_shows_the_screen_column_order_shows() {
+    for seed in 1..30 {
+        let prev = frame(seed, seed % 4 == 0);
+        let next = changed(&prev, seed + 200, 5 + seed * 3);
+        let mut old = Vec::new();
+        legacy::diff(Some(&prev), &next, BIG, &mut old);
+        for window in [1, 2, 4, 10, 64] {
+            let new = run_windowed(window, &prev, &next);
+            assert_eq!(shown(&prev, &new), shown(&prev, &old), "{seed} {window}");
+        }
+    }
+}
+
+#[test]
+fn a_window_of_one_writes_column_order_and_a_wider_one_writes_fewer_bytes() {
+    let (mut bytes, mut old_bytes) = ([0; 3], 0);
+    for seed in 1..30 {
+        let prev = frame(seed, false);
+        let next = changed(&prev, seed + 300, 20);
+        let mut old = Vec::new();
+        legacy::diff(Some(&prev), &next, BIG, &mut old);
+        old_bytes += old.len();
+        for (n, window) in [1, 4, 10].into_iter().enumerate() {
+            let new = run_windowed(window, &prev, &next);
+            if window == 1 {
+                assert_eq!(new, old, "{seed}");
+            }
+            bytes[n] += new.len();
+        }
+    }
+    assert_eq!(bytes[0], old_bytes);
+    assert!(bytes[1] < bytes[0] && bytes[2] < bytes[1], "{bytes:?}");
+}
+
+#[test]
+fn a_window_not_asked_for_is_the_built_in_one() {
+    assert_eq!(crate::diff::order::window(), 10);
+}

@@ -20,6 +20,9 @@ use plan::Plan;
 mod order;
 mod plan;
 
+#[cfg(any(test, feature = "dev"))]
+pub use order::{asked_reorder_window, parse_window, set_reorder_window};
+
 const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
 const SYNC_END: &[u8] = b"\x1b[?2026l";
 

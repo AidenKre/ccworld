@@ -14,6 +14,8 @@ signal-hook.workspace = true
 [features]
 # Test support (`testutil::Screen`) for the app's integration tests; never in a release build.
 testutil = []
+# Switches for measuring the present path (docs/decisions/0167); never in a release build.
+dev = []
 
 [lints]
 workspace = true
