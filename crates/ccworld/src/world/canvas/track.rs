@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Cells across a block.
 pub const BLOCK_CELLS: usize = 4;
 /// Pixels across a block.
-const BLOCK_W: usize = 2 * BLOCK_CELLS;
+pub(super) const BLOCK_W: usize = 2 * BLOCK_CELLS;
 /// Pixels down a block: one row of cells.
-const BLOCK_H: usize = 4;
+pub(super) const BLOCK_H: usize = 4;
 /// A block's size in pixels, across and down, as `Canvas::copy_block` takes it.
 pub(super) const BLOCK_SIZE: (i32, i32) = (8, 4);
 
@@ -28,6 +28,14 @@ pub(super) fn fresh() -> u64 {
 /// `v` as an index; a negative one is 0.
 fn index(v: i32) -> usize {
     usize::try_from(v).unwrap_or(0)
+}
+
+/// Sets the bit of `block` in `bits`, which one bit a block holds; a block past the end is
+/// left out.
+pub(super) fn mark(bits: &mut [u64], block: usize) {
+    if let Some(word) = bits.get_mut(block / 64) {
+        *word |= 1 << (block % 64);
+    }
 }
 
 /// What a reader was told when it last took the changes of a canvas: the canvas, and how
@@ -160,6 +168,24 @@ impl Track {
         self.touched.fill(0);
         self.scratch.fill(0);
         self.changed.fill(u64::MAX);
+        self.matched = base;
+    }
+
+    /// The blocks written since the canvas was last made equal to `base`, one bit each, when
+    /// it was made equal to that; `None` when it was not.
+    pub(super) fn written_since(&self, base: u64) -> Option<Vec<u64>> {
+        self.matches(base).then(|| self.touched.clone())
+    }
+
+    /// Records that the whole canvas was made equal to `base`, the blocks in `differing`
+    /// being all that may differ from the state `written_since` reported on: nothing is
+    /// written, and a reader is told of those blocks and of the blocks changed already.
+    pub(super) fn rebased(&mut self, base: u64, differing: &[u64]) {
+        for (changed, bits) in self.changed.iter_mut().zip(differing) {
+            *changed |= bits;
+        }
+        self.touched.fill(0);
+        self.scratch.fill(0);
         self.matched = base;
     }
 

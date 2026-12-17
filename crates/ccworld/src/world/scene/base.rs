@@ -19,14 +19,12 @@ pub(super) enum Base {
 
 impl Base {
     /// Makes the base anew: `sea` with the layers of `over` laid over it in turn. `frame`,
-    /// which is to take the base with [`Base::put_into`] next, may be painted over.
+    /// which is to take the base with [`Base::put_into`] next, may be painted over. A frame
+    /// that tracks is changed for its reader only where the new base differs from the old.
     pub(super) fn build(&mut self, sea: &Packed, over: [&Layer; 2], frame: &mut Canvas) {
         match self {
             Base::Pixels(base) => compose(base, sea, over),
-            Base::Runs(runs) => {
-                compose(frame, sea, over);
-                frame.keep_in(runs);
-            }
+            Base::Runs(runs) => frame.rebase(runs, |frame| compose(frame, sea, over)),
         }
     }
 
