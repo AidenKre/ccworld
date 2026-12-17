@@ -15,10 +15,10 @@ use ccworld_term::{Frame, Rgb};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::{ICE_START_MAX, SeaIce};
-use crate::render::octant::{Encoder, overlay_sampled_text};
+use crate::render::octant::{Encoder, TextCell, overlay_sampled_text};
 use crate::ui::cold::chill;
 use crate::ui::hud::draw_answer;
-use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS};
+use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS, TextGrid};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
@@ -181,6 +181,12 @@ pub struct Composer {
     snowing: Snowing,
     /// How the first ice of a start grows in.
     creep: Creep,
+    /// The text layer, kept between frames: a frame blanks the cells the last one wrote and
+    /// writes its own, and never allocates the window's 136,000 cells again.
+    text_grid: TextGrid,
+    /// The buffer the next frame's text cells are listed into: `snowing` holds the last
+    /// frame's, and the two swap when a frame ends.
+    text_spare: Vec<TextCell>,
     /// Whether the last compose drew into the frame it was handed.
     #[cfg(test)]
     reused: bool,
@@ -419,17 +425,17 @@ impl Composer {
                 .map(|body| Marker::round(body, pic.k, rows))
         };
         self.marker = marker;
-        let (mut grid, named) = label_grid(
+        let named = label_grid(
+            &mut self.text_grid,
             input,
             selected,
-            &labelled,
-            &anchors,
+            (&labelled, &anchors),
             on_light,
             marker,
             (&pic, cell, size),
         );
         // Last, so that it is whole even where a label reached these rows.
-        draw_answer(&mut grid, &said);
+        draw_answer(&mut self.text_grid, &said);
         let deferred = defer_bars && bars.can_defer((named, iced), marker);
         let shades = self.snowing.bar_shades(canvas, bars, size, deferred);
         let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing));
@@ -441,14 +447,14 @@ impl Composer {
                 trace.rect(canvas, (from, to), colour, 256);
             });
         }
-        let cells = text_cells(&grid);
-        shade_text(canvas, &cells, cell, (named, iced), &mut trace);
+        text_cells(&self.text_grid, &mut self.text_spare);
+        shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
         let old_text = reused.then(|| self.snowing.text());
         self.encoder.encode_sampled(canvas, frame, old_text, shades);
         self.marks.mark(Mark::Ran(Part::Encode));
-        overlay_sampled_text(frame, canvas, &cells, shades);
-        self.snowing.finish(cells, pulse.is_some());
+        overlay_sampled_text(frame, canvas, &self.text_spare, shades);
+        self.snowing.finish(&mut self.text_spare, pulse.is_some());
         self.marks.mark(Mark::Ran(Part::Overlay));
     }
 }

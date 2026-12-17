@@ -187,11 +187,11 @@ fn label_starts(size: (u16, u16)) -> impl Fn(Session) -> (u16, u16) {
             keeper: Some(keeper),
             ..view(Vec::new())
         };
-        let (_, named) = label_grid(
+        let named = label_grid(
+            &mut TextGrid::default(),
             &input(&v, None),
             None,
-            &[],
-            &[],
+            (&[], &[]),
             (false, &lit),
             None,
             (&pic, cell, size),
@@ -293,11 +293,12 @@ fn a_marker_on_the_keepers_row_is_kept_and_a_ship_label_stays_where_it_hangs() {
         y1: 84,
     };
     let marker = Marker::round(body, 1, marker_rows(1));
-    let (g, named) = label_grid(
+    let mut g = TextGrid::default();
+    let named = label_grid(
+        &mut g,
         &input(&v, Some("s1")),
         Some("s1"),
-        &refs,
-        &[b],
+        (&refs, &[b]),
         (false, &nowhere()),
         Some(marker),
         (&pic, (2, 4), (MIN_COLS, MIN_ROWS)),
