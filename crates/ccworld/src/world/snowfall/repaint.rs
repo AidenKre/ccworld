@@ -68,7 +68,12 @@ impl Snowfall {
             let x = i32::from(f.seen.x);
             let colour = DEPTHS[usize::from(f.depth)].colour;
             for y in i32::from(f.seen.y)..i32::from(f.seen.y) + f.rows() {
-                if let Some(was) = canvas.get(x, y).filter(|_| marks.is_set(x, y)) {
+                // The mark is tested first: reading a pixel through an `Over` costs a lookup, and
+                // only the few marked pixels need it.
+                if !marks.is_set(x, y) {
+                    continue;
+                }
+                if let Some(was) = canvas.get(x, y) {
                     undo.push((x, y, was));
                     canvas.blend(x, y, colour, f.seen.alpha);
                 }
