@@ -7,17 +7,20 @@
 //!
 //! Must not know: files, pixels, the terminal, the UI.
 
+mod naming;
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_keeper;
+#[cfg(test)]
+mod tests_names;
 #[cfg(test)]
 mod tests_view;
 #[cfg(test)]
 mod tests_visit;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::claude::sessions::SessionFile;
@@ -25,12 +28,11 @@ use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens
 use crate::events::EventLine;
 use crate::model::cap::hidden_ids;
 use crate::model::machine::{Step, Tracker};
-use crate::model::names::{NameInput, base_name, display_names};
 use crate::model::types::{
     CacheClock, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
-use crate::text;
 use crate::tokens::History;
+use naming::display_cwd;
 
 pub use crate::model::cap::MAX_SHIPS;
 /// What the keeper's session is called wherever it is named: by the lighthouse, in its panel
@@ -67,6 +69,10 @@ pub struct Fleet {
     previous: BTreeMap<u32, String>,
     /// Renames made in ccworld, by session id.
     custom: BTreeMap<String, String>,
+    /// The display names of the live sessions, kept while nothing they are made from changes.
+    names: BTreeMap<String, String>,
+    /// Something a display name is made from changed since `names` was worked out.
+    names_stale: bool,
     /// Renames moved to a new id since the last `take_carried`.
     carried: Vec<(String, String)>,
     /// Ids a process took over from its old one since the last `take_restarted`.
@@ -97,9 +103,11 @@ impl Fleet {
     /// pid was focused, and returns the transitions ordered by when they happened.
     pub fn update(&mut self, snap: &Snapshot) -> Vec<Transition> {
         let now = snap.now_ms;
-        self.refresh_files(snap);
+        self.names_stale |= self.refresh_files(snap);
         for (id, facts) in &snap.transcripts {
             if self.files.contains_key(id) {
+                let branch = self.facts.get(id).map(|old| &old.branch);
+                self.names_stale |= branch != Some(&facts.branch);
                 self.facts.insert(id.clone(), facts.clone());
             }
         }
@@ -169,7 +177,9 @@ impl Fleet {
         self.refresh_plan_limit(now);
         self.usage.clone_from(&snap.usage);
         self.hooks = snap.hooks_installed;
+        self.names_stale |= self.keeper != snap.keeper;
         self.keeper = snap.keeper;
+        self.keep_names();
         self.adopted = snap.adopted;
         out.sort_by_key(Transition::since_ms);
         out
@@ -187,13 +197,13 @@ impl Fleet {
     /// `keeper`, and is not counted in `total`; its output still counts in every share.
     #[must_use]
     pub fn view(&self, now_ms: u64) -> FleetView {
-        let names = self.names();
+        let names = &self.names;
         let live = self.files.keys();
         let total_out: u64 = live.map(|id| self.share_output(id, now_ms)).sum();
         let (keeper, ships): (Vec<Session>, Vec<Session>) = self
             .live_ids()
             .iter()
-            .filter_map(|id| self.session(id, &names, now_ms, total_out))
+            .filter_map(|id| self.session(id, names, now_ms, total_out))
             .partition(|s| Some(s.pid) == self.keeper);
         FleetView {
             hidden: hidden_ids(&ships),
@@ -223,6 +233,8 @@ impl Fleet {
             Some(n) => self.custom.insert(id.to_owned(), n),
             None => self.custom.remove(id),
         };
+        self.names_stale = true;
+        self.keep_names();
     }
 
     /// The renames `/clear` or `/resume` moved since the last call, as (old id, new id), oldest
@@ -252,20 +264,6 @@ impl Fleet {
             .map(|(id, _)| id.clone())
     }
 
-    /// The display name of live session `id`.
-    #[must_use]
-    pub fn name_of(&self, id: &str) -> Option<String> {
-        self.names().remove(id)
-    }
-
-    /// The name the rename editor starts from for live session `id`: its rename, else Claude's
-    /// name, else its folder, before clashes are told apart and before any cut for the screen.
-    #[must_use]
-    pub fn edit_name_of(&self, id: &str) -> Option<String> {
-        let (id, f) = self.files.get_key_value(id)?;
-        Some(base_name(&self.name_input(id, f, &display_cwd(f))))
-    }
-
     /// How many unknown ids have events waiting for a session file, for the soak test.
     #[must_use]
     pub fn pending_ids(&self) -> usize {
@@ -281,19 +279,21 @@ impl Fleet {
     }
 
     /// Keeps the files whose pid is alive, the last per id, and drops whatever belongs to
-    /// sessions no longer live.
-    fn refresh_files(&mut self, snap: &Snapshot) {
+    /// sessions no longer live; whether the files are not what they were.
+    fn refresh_files(&mut self, snap: &Snapshot) -> bool {
         let old: BTreeMap<u32, String> = self
             .files
             .values()
             .map(|f| (f.pid, f.session_id.clone()))
             .collect();
-        self.files = snap
+        let files: BTreeMap<String, SessionFile> = snap
             .sessions
             .iter()
             .filter(|f| snap.alive.contains(&f.pid))
             .map(|f| (f.session_id.clone(), f.clone()))
             .collect();
+        let changed = files != self.files;
+        self.files = files;
         for f in self.files.values() {
             if let Some(was) = old.get(&f.pid).filter(|was| **was != f.session_id) {
                 self.previous.insert(f.pid, was.clone());
@@ -306,6 +306,7 @@ impl Fleet {
         self.facts.retain(|id, _| live.contains_key(id));
         self.points.retain(|id, _| live.contains_key(id));
         self.previous.retain(|pid, _| pids.contains(pid));
+        changed
     }
 
     /// Holds events for `id`, which has no session file yet, keeping the newest.
@@ -353,6 +354,7 @@ impl Fleet {
         }
         if let Some(name) = self.custom.remove(old) {
             self.custom.insert(id.to_owned(), name);
+            self.names_stale = true;
             self.carried.push((old.clone(), id.to_owned()));
         }
     }
@@ -378,35 +380,9 @@ impl Fleet {
         }
     }
 
-    /// What the naming rules need to know about live session `id`, whose file is `f` and whose
-    /// working directory cleaned for display is `cwd`.
-    fn name_input<'a>(&'a self, id: &'a str, f: &'a SessionFile, cwd: &'a Path) -> NameInput<'a> {
-        NameInput {
-            id,
-            cwd,
-            claude_name: f.name.as_deref(),
-            name_source: f.name_source.as_deref(),
-            branch: self.facts.get(id).and_then(|x| x.branch.as_deref()),
-            custom: self.custom.get(id).map(String::as_str),
-            started_ms: f.started_at_ms.unwrap_or(u64::MAX),
-        }
-    }
-
     /// Whether `file` is the keeper's session.
     fn is_keeper(&self, file: &SessionFile) -> bool {
         Some(file.pid) == self.keeper
-    }
-
-    /// Display names of the live sessions but the keeper's, by id: a ship is not told apart
-    /// from a session that is not drawn as one.
-    fn names(&self) -> BTreeMap<String, String> {
-        let ships = || self.files.iter().filter(|(_, f)| !self.is_keeper(f));
-        let cwds: BTreeMap<&String, PathBuf> =
-            ships().map(|(id, f)| (id, display_cwd(f))).collect();
-        let inputs: Vec<NameInput> = ships()
-            .map(|(id, f)| self.name_input(id, f, &cwds[id]))
-            .collect();
-        display_names(&inputs)
     }
 
     /// The output of session `id` that its share of usage counts at `now_ms`. From the token
@@ -474,9 +450,4 @@ fn cache_clock(f: &TranscriptFacts) -> Option<CacheClock> {
         lifetime_ms: f.cache_life_ms?,
         tokens: last.tokens,
     })
-}
-
-/// The session's working directory as it may be stored and drawn (R22).
-fn display_cwd(file: &SessionFile) -> PathBuf {
-    PathBuf::from(text::clean(&file.cwd.to_string_lossy()))
 }
