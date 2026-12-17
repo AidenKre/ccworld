@@ -121,7 +121,12 @@ pub fn clean(s: &str) -> String {
 
 /// Cells one cleaned char occupies.
 fn cells(c: char) -> usize {
-    if in_table(WIDE, u32::from(c)) { 2 } else { 1 }
+    // The lowest wide range starts at 0x1100, so Latin text skips the table search.
+    if c >= '\u{1100}' && in_table(WIDE, u32::from(c)) {
+        2
+    } else {
+        1
+    }
 }
 
 /// Cuts `s` to at most `max_cells` cells, ending with `…` when something was cut; a wide char
@@ -167,6 +172,10 @@ pub fn ago(ms: u64) -> String {
 /// input.
 #[must_use]
 pub fn width(s: &str) -> usize {
+    // Every ASCII char is one cell, so its byte length is its width.
+    if s.is_ascii() {
+        return s.len();
+    }
     s.chars().map(cells).sum()
 }
 
