@@ -1,7 +1,7 @@
 //! The bytes a save writes, spelled out: a history file read by any ccworld, so how it is
 //! produced may change and what it holds may not.
 
-use super::put_id;
+use super::{IDS_PER_WRITE, put_id, put_ids};
 use crate::claude::tokens_file::{Loaded, Lock, dir, load, lock, save, save_capped};
 use crate::testutil::TempDir;
 use crate::tokens::SmallMap;
@@ -9,7 +9,7 @@ use crate::tokens::{Cursor, Position, SessionHistory, Start, Starter, StreamStat
 use crate::tokens::{History, Ledger};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
@@ -142,4 +142,62 @@ fn a_save_over_the_cap_leaves_no_temporary_file() {
         fs::read_to_string(d.join("history.json")).unwrap(),
         expected()
     );
+}
+
+/// Counts what is written to it and how many calls the writes took.
+#[derive(Default)]
+struct Calls {
+    bytes: Vec<u8>,
+    calls: usize,
+}
+
+impl Write for Calls {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.bytes.extend_from_slice(bytes);
+        self.calls += 1;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn ids_are_written_as_a_comma_separated_list_a_chunk_to_a_call() {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let per = IDS_PER_WRITE;
+    for n in [0, 1, 2, per - 1, per, per + 1, 2 * per, 2 * per + 5] {
+        let ids: Vec<u64> = (0..n).map(|_| next()).collect();
+        let (mut out, mut chunk) = (Calls::default(), Vec::new());
+        put_ids(&ids, &mut out, &mut chunk).unwrap();
+        let want: Vec<String> = ids.iter().map(|id| format!("\"{id:016x}\"")).collect();
+        assert_eq!(
+            String::from_utf8(out.bytes).unwrap(),
+            want.join(","),
+            "{n} ids"
+        );
+        assert_eq!(out.calls, n.div_ceil(per), "{n} ids");
+    }
+}
+
+#[test]
+fn ids_fail_with_the_writer_that_fails() {
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(ErrorKind::FileTooLarge.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let err = put_ids(&[1, 2], &mut Full, &mut Vec::new()).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::FileTooLarge);
 }

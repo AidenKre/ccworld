@@ -118,6 +118,50 @@ fn the_live_names_and_the_keeper_go_to_the_worker_only_when_they_change() {
     assert!(labelled.try_recv().is_err());
 }
 
+/// The labels of `view` as the worker is given them, built the long way.
+fn labels_of(view: &FleetView) -> Labels {
+    let named = view
+        .ships
+        .iter()
+        .map(|s| (s.id.clone(), label(&s.name, false)));
+    let keeper = view.keeper.iter().map(|k| (k.id.clone(), label("", true)));
+    named.chain(keeper).collect()
+}
+
+#[test]
+fn the_check_for_current_labels_agrees_with_building_them() {
+    let dir = TempDir::new("app-tokens-labels-current");
+    let (_send, _labelled, feed) = Feed::wired();
+    let mut app = app(&dir.path().join("names.json")).with_tokens(feed);
+    let view = |ships: &[(&str, &str)], keeper: Option<&str>| FleetView {
+        ships: ships.iter().map(|(id, n)| ship(id, n)).collect(),
+        keeper: keeper.map(|k| ship(k, "keeper")),
+        ..FleetView::default()
+    };
+    let first = view(&[("a", "api"), ("b", "docs")], Some("k"));
+    app.send_token_labels(&first);
+    assert!(app.labels_are_current(&first));
+    let others = [
+        view(&[("a", "api"), ("b", "docs")], Some("k")),
+        view(&[("a", "web"), ("b", "docs")], Some("k")),
+        view(&[("a", "api"), ("b", "docs")], None),
+        view(&[("a", "api"), ("b", "docs")], Some("j")),
+        view(&[("a", "api")], Some("k")),
+        view(&[("a", "api"), ("b", "docs"), ("c", "x")], Some("k")),
+        view(&[("a", "api"), ("c", "docs")], Some("k")),
+        view(&[("a", "api"), ("b", "")], Some("k")),
+        view(&[("a", "api"), ("b", "docs")], Some("a")),
+        view(&[("a", "api"), ("a", "docs")], Some("k")),
+        view(&[("a", "api"), ("b", "docs"), ("k", "")], None),
+        view(&[], None),
+    ];
+    for (i, other) in others.iter().enumerate() {
+        let same = labels_of(other) == app.token_labels;
+        assert_eq!(app.labels_are_current(other), same, "view {i}");
+    }
+    assert!(!app.labels_are_current(&view(&[], None)));
+}
+
 #[test]
 fn an_app_with_no_worker_keeps_no_labels() {
     let dir = TempDir::new("app-tokens-labels-none");

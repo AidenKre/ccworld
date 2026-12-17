@@ -153,14 +153,24 @@ fn prune(dir: &Path, keep: &Path, now_ms: u64) {
 ///
 /// Damaged files, files that are not regular and files over [`MAX_SNAPSHOT`] are skipped.
 pub fn latest_usage(dir: &Path) -> Option<(Usage, u64)> {
-    latest_with(dir, |u| u.five_hour.is_some() || u.seven_day.is_some())
+    latest_usage_seen(dir, &mut Seen::default())
+}
+
+/// [`latest_usage`] that reads again only the files of `seen` whose stat changed.
+pub fn latest_usage_seen(dir: &Path, seen: &mut Seen) -> Option<(Usage, u64)> {
+    latest_with(
+        dir,
+        |u| u.five_hour.is_some() || u.seven_day.is_some(),
+        seen,
+    )
 }
 
 /// The seven-day window of the snapshot with the newest timestamp in `dir` that has one, as
 /// [`latest_usage`] ranks them: a newer snapshot with only a five-hour window does not hide
 /// it. `None` when no snapshot has one.
 pub fn latest_seven_day(dir: &Path) -> Option<UsageWindow> {
-    latest_with(dir, |u| u.seven_day.is_some()).and_then(|(usage, _)| usage.seven_day)
+    latest_with(dir, |u| u.seven_day.is_some(), &mut Seen::default())
+        .and_then(|(usage, _)| usage.seven_day)
 }
 
 /// One window as one snapshot read it, with the time of that snapshot.
@@ -189,27 +199,26 @@ fn keep_fresher(slot: &mut Option<Reading>, window: Option<&UsageWindow>, ts_ms:
 /// The usage and timestamp of the newest snapshot in `dir` for which `has` holds, or of the
 /// newest one when it holds for none, with each of its windows replaced by the freshest reading
 /// of that window in `dir`; the greater session id wins a tie.
-fn latest_with(dir: &Path, has: fn(&Usage) -> bool) -> Option<(Usage, u64)> {
+fn latest_with(dir: &Path, has: fn(&Usage) -> bool, seen: &mut Seen) -> Option<(Usage, u64)> {
     let rank = |s: &StatuslineSnapshot| (has(&s.usage), s.ts_ms, s.session_id.clone());
     let mut best: Option<StatuslineSnapshot> = None;
     let mut five_hour = None;
     let mut seven_day = None;
+    let mut scan = seen.start();
     for entry in fs::read_dir(dir).ok()?.take(MAX_SCAN).flatten() {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "json") {
             continue;
         }
-        let Ok(Some(text)) = sys::read_capped(&path, MAX_SNAPSHOT) else {
-            continue;
-        };
-        if let Some(s) = decode_snapshot(&text) {
+        if let Some(s) = scan.snapshot(path) {
             keep_fresher(&mut five_hour, s.usage.five_hour.as_ref(), s.ts_ms);
             keep_fresher(&mut seven_day, s.usage.seven_day.as_ref(), s.ts_ms);
-            if best.as_ref().is_none_or(|b| rank(&s) > rank(b)) {
-                best = Some(s);
+            if best.as_ref().is_none_or(|b| rank(s) > rank(b)) {
+                best = Some(s.clone());
             }
         }
     }
+    scan.finish();
     let best = best?;
     let mut usage = best.usage;
     let mut read_at: Option<u64> = None;
@@ -306,7 +315,12 @@ fn run_with(
     }
 }
 
+mod seen;
+#[cfg(test)]
+mod seen_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod usage_tests;
+
+pub use seen::Seen;

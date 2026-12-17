@@ -12,6 +12,9 @@ mod blend_tests;
 #[cfg(test)]
 mod cell_tests;
 mod fill;
+mod glow;
+#[cfg(test)]
+mod glow_tests;
 mod packed;
 mod png;
 #[cfg(test)]
@@ -33,9 +36,7 @@ pub use under::{CellPixels, Over, Under};
 
 use ccworld_term::Rgb;
 
-use super::fixed::{
-    Fx, HALF, ONE, ceil, clamp_u8, div, floor, fx, hypot, line_points, mul, polygon_spans, round,
-};
+use super::fixed::{Fx, ceil, clamp_u8, floor, fx, hypot, line_points, mul, polygon_spans, round};
 use super::layer::Layer;
 
 /// Opacity from 0 (none) to 256 (full); larger values count as 256.
@@ -361,33 +362,6 @@ impl Canvas {
                 if hypot(fx(x) - centre.0, fx(y) - centre.1) <= r {
                     self.blend(x, y, c, a);
                 }
-            }
-        }
-    }
-
-    /// Adds light that fades from `a` at `at` to nothing past `radius` pixels. Only the
-    /// pixels on the canvas are visited, so a huge radius costs no more than the canvas.
-    pub fn glow(&mut self, at: (i32, i32), c: Rgb, radius: i32, a: Alpha) {
-        let reach = fx(radius.max(0)).saturating_add(HALF);
-        let span = |at: i32, size: i32| {
-            let lo = (-i64::from(radius)).max(-i64::from(at));
-            let hi = i64::from(radius).min(i64::from(size) - 1 - i64::from(at));
-            lo..=hi
-        };
-        for dy in span(at.1, self.h) {
-            for dx in span(at.0, self.w) {
-                let (dx, dy) = (
-                    i32::try_from(dx).unwrap_or(0),
-                    i32::try_from(dy).unwrap_or(0),
-                );
-                let dist = hypot(fx(dx), fx(dy));
-                if dist > fx(radius) {
-                    continue;
-                }
-                let falloff = ONE - div(dist, reach);
-                let strength = round(mul(fx(i32::from(a)), mul(falloff, falloff)));
-                let strength = Alpha::try_from(strength).unwrap_or(0);
-                self.add(at.0 + dx, at.1 + dy, c, strength);
             }
         }
     }

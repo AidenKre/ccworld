@@ -228,12 +228,13 @@ pub fn paint_crystal(
     let shape = shape.moved(at);
     let from = shape.frozen_from(amount);
     for (x, &top) in (shape.x0..).zip(&shape.tops) {
-        let open = |nx: i32, y: i32| shape.top(nx).is_none_or(|t| y < t);
+        let (left, right) = (shape.top(x - 1), shape.top(x + 1));
+        let open = |side: Option<i32>, y: i32| side.is_none_or(|t| y < t);
         for y in top.max(from)..=shape.bottom {
             let edge = y == top || y == from && amount < FULL;
             if edge {
                 c.blend(x, y, EDGE, 230);
-            } else if open(x - 1, y) || open(x + 1, y) || y == shape.bottom {
+            } else if open(left, y) || open(right, y) || y == shape.bottom {
                 rim(c, x, y);
             } else {
                 tint(c, x, y, shape.face_at(x, y, 2 * view.k));
