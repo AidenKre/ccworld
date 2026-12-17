@@ -69,28 +69,35 @@ pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
         .copied()
         .min_by_key(|&p| luma(p))
         .unwrap_or_default();
+    // Each pixel's distance to `lo`, worked out once: it picks `hi` and is also the first
+    // round's distance to compare with.
+    let mut far = px.map(|p| dist(p, lo));
     let mut hi = px
         .iter()
         .copied()
-        .max_by_key(|&p| dist(p, lo))
-        .unwrap_or(lo);
+        .zip(far)
+        .max_by_key(|&(_, d)| d)
+        .map_or(lo, |(p, _)| p);
     if hi == lo {
         return (0, lo, lo);
     }
     let mut bits = 0;
-    for _ in 0..ROUNDS {
+    for round in 0..ROUNDS {
+        if round > 0 {
+            far = px.map(|p| dist(p, lo));
+        }
         let next = px
             .iter()
+            .zip(far)
             .enumerate()
-            .filter(|(_, p)| dist(**p, hi) < dist(**p, lo))
+            .filter(|&(_, (p, from_lo))| dist(*p, hi) < from_lo)
             .fold(0u8, |acc, (i, _)| acc | 1 << i);
         // The means depend only on the groups, so once they repeat every later round would too.
         if next == bits {
             break;
         }
         bits = next;
-        hi = mean(px, bits, true);
-        lo = mean(px, bits, false);
+        (hi, lo) = means(px, bits);
     }
     (bits, hi, lo)
 }
@@ -106,20 +113,23 @@ fn dist(a: Rgb, b: Rgb) -> u32 {
     d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
 }
 
-/// The rounded mean of the pixels whose bit in `bits` is `set`; black when there are none.
-fn mean(px: &[Rgb; 8], bits: u8, set: bool) -> Rgb {
-    let mut n = 0u32;
-    let mut sum = [0u32; 3];
+/// The rounded means of the pixels whose bit in `bits` is set and of those whose bit is not,
+/// in that order; black for a group with none. One walk over the pixels serves both.
+fn means(px: &[Rgb; 8], bits: u8) -> (Rgb, Rgb) {
+    let mut n = [0u32; 2];
+    let mut sum = [[0u32; 3]; 2];
     for (i, p) in px.iter().enumerate() {
-        if (bits >> i & 1 == 1) == set {
-            n += 1;
-            sum[0] += u32::from(p.r);
-            sum[1] += u32::from(p.g);
-            sum[2] += u32::from(p.b);
-        }
+        let group = usize::from(bits >> i & 1);
+        n[group] += 1;
+        sum[group][0] += u32::from(p.r);
+        sum[group][1] += u32::from(p.g);
+        sum[group][2] += u32::from(p.b);
     }
-    let ch = |s: u32| u8::try_from((s + n / 2) / n.max(1)).unwrap_or(u8::MAX);
-    Rgb::new(ch(sum[0]), ch(sum[1]), ch(sum[2]))
+    let of = |group: usize| {
+        let ch = |s: u32| u8::try_from((s + n[group] / 2) / n[group].max(1)).unwrap_or(u8::MAX);
+        Rgb::new(ch(sum[group][0]), ch(sum[group][1]), ch(sum[group][2]))
+    };
+    (of(1), of(0))
 }
 
 /// Writes the canvas as `width / 2` x `height / 4` octant cells with its top-left cell at

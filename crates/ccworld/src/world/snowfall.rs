@@ -10,7 +10,7 @@ use ccworld_term::Rgb;
 use super::backdrop::FULL_DENSITY_PIXELS;
 use super::canvas::Canvas;
 use super::geo::View;
-use track::Seen;
+use track::{Marks, Seen};
 use wind::{BigGusts, ONE, Wind, draw, milli, times};
 
 mod repaint;
@@ -247,6 +247,8 @@ pub struct Snowfall {
     known: bool,
     /// Whether a place in this picture fits in a `Seen`.
     fits: bool,
+    /// The pixels the last repaint marked, kept so the next one reuses its memory.
+    marks: Marks,
 }
 
 impl Snowfall {
@@ -275,6 +277,7 @@ impl Snowfall {
             wind: Wind::new(w, rows),
             known: false,
             fits: w < i64::from(u16::MAX) && rows < i64::from(u16::MAX) - i64::from(TOP) - 1,
+            marks: Marks::default(),
         }
     }
 
