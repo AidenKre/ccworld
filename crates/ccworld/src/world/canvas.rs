@@ -23,6 +23,8 @@ mod track;
 #[cfg(test)]
 mod track_tests;
 mod untracked;
+#[cfg(test)]
+mod vgrad_tests;
 
 pub use track::{BLOCK_CELLS, Changes, Seen};
 use track::{BLOCK_SIZE, Track, fresh};
@@ -370,13 +372,24 @@ impl Canvas {
     /// the rows, colour): the first row is the first stop, the last row the last.
     pub fn vgrad(&mut self, y0: i32, y1: i32, stops: &[(Alpha, Rgb)]) {
         let span = (i64::from(y1) - i64::from(y0) - 1).max(1);
+        let w = usize::try_from(self.w).unwrap_or(0);
+        if w == 0 {
+            return;
+        }
         for y in y0.max(0)..y1.min(self.h) {
             let t = ((i64::from(y) - i64::from(y0)) * FULL / span).clamp(0, FULL);
             let Some(c) = gradient_colour(stops, t) else {
                 return;
             };
-            for x in 0..self.w {
-                self.set(x, y, c);
+            let start = usize::try_from(y).unwrap_or(0) * w;
+            if let Some(row) = self.px.get_mut(start..start + w) {
+                row.fill(c);
+            }
+            // As a write of each pixel of the row would note it: one block touch a block,
+            // and no name for the state.
+            match self.track.as_mut() {
+                Some(track) => track.touch_span(y, 0, self.w),
+                None => self.stamp = 0,
             }
         }
     }
