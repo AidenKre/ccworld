@@ -23,7 +23,9 @@ use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
 use crate::ui::ships::{Drawn, Harbour, Placed, ship_draws, spotlight_target};
 use crate::ui::text::{LocalTime, Tone};
+use crate::world::backdrop::FULL_DENSITY_PIXELS;
 use crate::world::fixed::fx;
+use crate::world::geo::View;
 use crate::world::ice::{Creep, ICE_FULL};
 use crate::world::layout::ROWS as ROWS_OF_SHIPS;
 use crate::world::mark::{Mark, Marks, Part};
@@ -39,6 +41,19 @@ use window::{blank, scene_for, too_small};
 /// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
 /// frame before the step does that work and the frame that shows it does not.
 const SEA_LEAD_MS: u64 = 300;
+
+/// How far ahead the sea of `view` is painted: `SEA_LEAD_MS` for a picture of up to
+/// `FULL_DENSITY_CELLS` cells, where the frame that turns the step would otherwise pass the
+/// budget of 10 ms (docs/decisions/0168); none above, where a step's ticks already take more
+/// than a frame and one tick that paints, lays and rebases is less work than two.
+fn sea_lead_ms(view: &View) -> u64 {
+    let pixels = u64::try_from(view.w).unwrap_or(0) * u64::try_from(view.h).unwrap_or(0);
+    if pixels <= FULL_DENSITY_PIXELS {
+        SEA_LEAD_MS
+    } else {
+        0
+    }
+}
 
 /// The window background.
 const BLACK: Rgb = Rgb::new(0, 0, 0);
@@ -387,7 +402,7 @@ impl Composer {
             ice: share,
         };
         self.marks.mark(Mark::Ahead(Part::Fleet));
-        scene.paint_sea_ahead(SEA_LEAD_MS);
+        scene.paint_sea_ahead(sea_lead_ms(scene.view()));
         let drawn = scene.paint_marked_at(&painted, snow_ms, &mut self.marks).1;
         // After the paint, so the shade follows the ice drawn in this frame, not the last one.
         let iced = scene.ice_shown() > 0;
