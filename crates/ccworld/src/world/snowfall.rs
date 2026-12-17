@@ -13,6 +13,7 @@ use super::geo::View;
 use track::Seen;
 use wind::{BigGusts, ONE, Wind, draw, milli, times};
 
+mod median;
 mod repaint;
 mod track;
 mod wind;
@@ -379,9 +380,7 @@ impl Snowfall {
                 }
             }
             f.frame = frame;
-            let mut near = f.offsets;
-            near.sort_unstable();
-            let x = (i64::from(f.x0) + i64::from(near[WINDOW / 2])).rem_euclid(*w);
+            let x = (i64::from(f.x0) + i64::from(median::of_five(f.offsets))).rem_euclid(*w);
             let drawn = Drawn {
                 x: i32::try_from(x).unwrap_or(0),
                 y,
