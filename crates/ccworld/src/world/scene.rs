@@ -149,6 +149,13 @@ pub struct Scene {
     drifting: Option<Snowfall>,
     /// The pixels the drifting snow on `frame` blended, with what they held before.
     flaked: Vec<(i32, i32, Rgb)>,
+    /// Whether a build must write the sea into the frame even when the frame holds it: the
+    /// reference the tests compare the shortcut with.
+    #[cfg(test)]
+    always_unpack: bool,
+    /// How many builds took the shortcut.
+    #[cfg(test)]
+    unpacks_skipped: u64,
 }
 
 /// Pixels (30,000 cells) from which the frame's canvas notes its writes: below this the
@@ -212,6 +219,10 @@ impl Scene {
             snow: Snow::default(),
             drifting: None,
             flaked: Vec::new(),
+            #[cfg(test)]
+            always_unpack: false,
+            #[cfg(test)]
+            unpacks_skipped: 0,
         }
     }
 
@@ -249,6 +260,19 @@ impl Scene {
         self.sea.pack(&self.frame);
         self.sea_second = Some(second);
         true
+    }
+
+    /// Builds the base from the sea, the ice and the statics; `holds_sea` as for [`Base::build`].
+    fn build_base(&mut self, holds_sea: bool) {
+        #[cfg(test)]
+        let holds_sea = {
+            let holds_sea = holds_sea && !self.always_unpack;
+            assert!(!holds_sea || self.frame == self.sea.to_canvas());
+            self.unpacks_skipped += u64::from(holds_sea);
+            holds_sea
+        };
+        let over = [&self.ice, &self.statics];
+        self.base.build(&self.sea, over, &mut self.frame, holds_sea);
     }
 
     /// The camera of this scene.
@@ -384,10 +408,11 @@ impl Scene {
         marks.mark(Mark::of(painted, Part::Sea));
         let iced = self.step_ice(input.ice, input.t_ms);
         if turned || iced {
-            // New ice on a frame that painted ahead: this step's sea has to come back.
-            self.hold_sea(second);
-            let over = [&self.ice, &self.statics];
-            self.base.build(&self.sea, over, &mut self.frame);
+            // New ice on a frame that painted ahead: this step's sea has to come back. A
+            // sea just painted was packed from the frame, which nothing has written on
+            // since, so the frame holds it exactly.
+            let holds_sea = (turned && painted) || self.hold_sea(second);
+            self.build_base(holds_sea);
             self.base_second = Some(second);
         }
         marks.mark(Mark::of(turned || iced, Part::Base));
