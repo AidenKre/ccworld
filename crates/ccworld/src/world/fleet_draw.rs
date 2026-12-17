@@ -6,6 +6,7 @@
 mod around;
 #[cfg(test)]
 mod body_tests;
+mod built;
 #[cfg(test)]
 mod cache_tests;
 #[cfg(test)]
@@ -19,17 +20,19 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
-use super::crystal::{Shape, paint_crystal};
+use super::crystal::paint_crystal;
 use super::distress::{paint_fire, paint_flare};
 use super::dory::{Water, all_aboard, paint_dories};
 use super::effects::ShipFx;
 use super::extent::Rect;
 use super::fixed::{Fx, ONE, TAU, fx, mul, round, sin};
-use super::frost::{frost_share, frost_sprite, paint_ice_collar};
+use super::frost::{frost_share, paint_ice_collar};
 use super::geo::View;
-use super::ship::{Halyard, ShipLook, ShipSprite, flag, hull_len, ship_sprite_unflagged};
+use super::ship::{ShipLook, flag, hull_len};
 use super::sprite::Sprite;
 use super::sweep::swept_look;
+
+use built::Built;
 
 /// How long a signal flag takes to run up its halyard when a ship first shows it.
 pub const HOIST_MS: i64 = 1_400;
@@ -183,88 +186,6 @@ impl SpriteCache {
     }
 }
 
-/// One ship's sprite, built for a hull length, a look and a facing.
-#[derive(Debug)]
-struct Built {
-    /// Hull length in pixels.
-    len: i32,
-    /// The look it was built for.
-    look: ShipLook,
-    /// Faces left.
-    mirror: bool,
-    /// The sprite, already mirrored if the ship faces left.
-    sprite: Sprite,
-    /// Lantern points on the sprite.
-    lanterns: Vec<(i32, i32)>,
-    /// The hull's first and last columns on the sprite.
-    hull: (i32, i32),
-    /// Where the signal flag runs on the sprite, mirrored with it.
-    halyard: Halyard,
-    /// The sprite frosted by this share, kept while the share stays the same: frosting copies
-    /// and rewrites every pixel, and a frozen ship's share is the same for most of its life.
-    frosted: Option<(u16, Sprite)>,
-    /// The crystal round the sprite and the view scale it was made for, kept like `frosted`:
-    /// a cold ship's outline never changes, and making it walks every column.
-    crystal: Option<(i32, Option<Shape>)>,
-}
-
-impl Built {
-    /// Makes [`Built::sprite_at`] hold the sprite frosted by `share`; nothing at 0.
-    fn frost(&mut self, share: u16) {
-        if share > 0 && self.frosted.as_ref().is_none_or(|(s, _)| *s != share) {
-            let mut sprite = self.sprite.clone();
-            frost_sprite(&mut sprite, share, self.len);
-            self.frosted = Some((share, sprite));
-        }
-    }
-
-    /// The crystal round the sprite on a view of scale `k`, made the first time it is asked for.
-    fn crystal(&mut self, k: i32) -> Option<&Shape> {
-        if self.crystal.as_ref().is_none_or(|(at, _)| *at != k) {
-            self.crystal = Some((k, Shape::around(&self.sprite, (0, 0), k)));
-        }
-        self.crystal.as_ref().and_then(|(_, shape)| shape.as_ref())
-    }
-
-    /// The sprite to draw at frost `share`, which [`Built::frost`] must have been given.
-    fn sprite_at(&self, share: u16) -> &Sprite {
-        match &self.frosted {
-            Some((s, frosted)) if share > 0 && *s == share => frosted,
-            _ => &self.sprite,
-        }
-    }
-
-    /// Builds the sprite of `look` with a hull `len` pixels long. The signal flag is left off
-    /// it: the flag moves every few ticks and is drawn over the sprite, so the sprite can be
-    /// kept.
-    fn new(len: i32, mirror: bool, look: ShipLook) -> Built {
-        let made = ship_sprite_unflagged(len, &look);
-        let mut halyard = made.halyard;
-        let (sprite, lanterns) = oriented(made, mirror);
-        let (tw, th) = (sprite.width(), sprite.height());
-        if mirror {
-            halyard.x = tw - 1 - halyard.x;
-        }
-        // The hull is what touches the water: the two bottom rows.
-        let solid = |tx: i32| sprite.get(tx, th - 1).or(sprite.get(tx, th - 2)).is_some();
-        let hull: Vec<i32> = (0..tw).filter(|&tx| solid(tx)).collect();
-        Built {
-            len,
-            look,
-            mirror,
-            hull: (
-                hull.first().copied().unwrap_or(0),
-                hull.last().copied().unwrap_or(tw - 1),
-            ),
-            sprite,
-            lanterns,
-            halyard,
-            frosted: None,
-            crystal: None,
-        }
-    }
-}
-
 /// A ship's sprite and where it sits on this frame.
 struct Placed<'a> {
     /// The sprite, already mirrored if the ship faces left.
@@ -364,16 +285,6 @@ pub fn paint_fleet_cached(
     drawn
 }
 
-/// The sprite flipped, with its lantern points, when `mirror`.
-fn oriented(s: ShipSprite, mirror: bool) -> (Sprite, Vec<(i32, i32)>) {
-    if !mirror {
-        return (s.sprite, s.lanterns);
-    }
-    let w = s.sprite.width();
-    let lanterns = s.lanterns.iter().map(|&(x, y)| (w - 1 - x, y)).collect();
-    (s.sprite.flip_h(), lanterns)
-}
-
 /// The signal flag of the ship `built`, drawn over its sprite at `placed`: the staff, and the
 /// cloth `raised` of the way up the halyard (`ONE` is the top) with its fold in pose `pose`.
 /// It flies towards the bow, so to the left on a ship that faces left.
@@ -446,7 +357,7 @@ fn ship_on_sea(
     if draw.cable {
         around::cable(canvas, view, &placed);
     }
-    canvas.paste(placed.sprite.pixels(), tw, (placed.x, placed.top()));
+    canvas.lay(built.layer_at(share), (placed.x, placed.top()));
     if let Some(ice) = &ice {
         let at = (placed.x, placed.top());
         paint_crystal(canvas, view, ice, at, draw.fx.cold, (draw.key, time));
