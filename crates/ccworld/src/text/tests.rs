@@ -207,3 +207,13 @@ fn range_tables_are_sorted_and_disjoint() {
         }
     }
 }
+
+#[test]
+fn is_wide_is_the_table_search_for_every_char() {
+    assert_eq!(FIRST_WIDE, WIDE[0].0);
+    for c in '\0'..=char::MAX {
+        let expected = if in_table(WIDE, u32::from(c)) { 2 } else { 1 };
+        assert_eq!(width(c.encode_utf8(&mut [0; 4])), expected, "{c:?}");
+        assert_eq!(is_wide(c), expected == 2, "{c:?}");
+    }
+}

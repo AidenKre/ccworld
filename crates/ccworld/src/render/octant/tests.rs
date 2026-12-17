@@ -8,6 +8,7 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 use super::*;
 use crate::world::canvas::Canvas;
 
+mod backing;
 mod cells;
 mod control;
 mod encoder;
@@ -89,7 +90,7 @@ fn glyph(ch: char, fg: Rgb, bg: Rgb) -> Cell {
 }
 
 /// A canvas of `w` x `h` pixels, each `paint(x, y)`.
-fn canvas(w: i32, h: i32, paint: impl Fn(i32, i32) -> Rgb) -> Canvas {
+fn canvas(w: i32, h: i32, mut paint: impl FnMut(i32, i32) -> Rgb) -> Canvas {
     let mut c = Canvas::new(w, h);
     for y in 0..h {
         for x in 0..w {

@@ -109,7 +109,7 @@ impl Index {
         for (i, t) in cells.iter().enumerate().filter(|(_, t)| !t.ch.is_control()) {
             let at = usize::from(t.row) * across + usize::from(t.col);
             text.push((at, i));
-            if text::width(t.ch.encode_utf8(&mut [0; 4])) > 1 {
+            if text::is_wide(t.ch) {
                 text.push((at + 1, i));
             }
         }
