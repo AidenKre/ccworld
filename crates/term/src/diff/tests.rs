@@ -3,6 +3,7 @@
 //! the terminal.
 
 mod cells;
+mod damaged;
 mod equivalence;
 mod frozen;
 mod legacy;

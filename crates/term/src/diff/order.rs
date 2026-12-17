@@ -59,13 +59,20 @@ impl Row {
         }
     }
 
-    /// Collects the cells of the row at `first`, `len` long, that `plan` writes. False, with the
-    /// cells to be written in column order by the caller, when one is not a glyph, or sits before
-    /// a covered cell, so that the cursor is unknown after it.
-    pub(super) fn gather(&mut self, plan: &Plan, next: &Frame, first: usize, len: usize) -> bool {
+    /// Collects the cells of the row at `first`, `len` long, that `plan` writes, looking only at
+    /// the offsets `candidates` gives, in column order. False, with the cells to be written in
+    /// column order by the caller, when one is not a glyph, or sits before a covered cell, so
+    /// that the cursor is unknown after it.
+    pub(super) fn gather(
+        &mut self,
+        plan: &Plan,
+        next: &Frame,
+        (first, len): (usize, usize),
+        candidates: impl Iterator<Item = usize>,
+    ) -> bool {
         self.cells.clear();
         self.window = if self.big { WINDOW } else { 1 };
-        for x in 0..len {
+        for x in candidates {
             let i = first + x;
             if !plan.wants(i, next) {
                 continue;
