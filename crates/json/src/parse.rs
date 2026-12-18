@@ -7,8 +7,10 @@ use std::fmt;
 
 use crate::Value;
 
+mod prune;
 mod stream;
 
+pub use prune::parse_pruned;
 pub use stream::{Next, StreamError, parse_stream};
 
 /// The deepest nesting of arrays and objects `parse` accepts.
@@ -217,8 +219,9 @@ impl Parser<'_> {
         self.i - start
     }
 
-    fn number(&mut self) -> Result<Value, ParseError> {
-        let start = self.i;
+    // The end of a number is where its grammar stops, so the same walk serves `number` and the
+    // skipping of one that nobody will read.
+    fn scan_number(&mut self) -> Result<(), ParseError> {
         if self.peek() == Some(b'-') {
             self.i += 1;
         }
@@ -244,6 +247,12 @@ impl Parser<'_> {
                 return self.fail("digits expected in exponent");
             }
         }
+        Ok(())
+    }
+
+    fn number(&mut self) -> Result<Value, ParseError> {
+        let start = self.i;
+        self.scan_number()?;
         match self.text.get(start..self.i) {
             Some(s) => Ok(Value::Number(s.to_string())),
             None => self.fail("invalid number"),

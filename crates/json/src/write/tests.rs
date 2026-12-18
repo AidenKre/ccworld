@@ -149,6 +149,27 @@ fn as_u64_takes_whole_non_negative_numbers() {
 }
 
 #[test]
+fn as_u64_of_plain_digits_is_what_the_decimal_reading_gives() {
+    for text in [
+        "0",
+        "7",
+        "007",
+        "000",
+        "4294967296",
+        "18446744073709551615",
+        "18446744073709551616",
+        "99999999999999999999",
+        "000000000000000000000018446744073709551615",
+        "100000000000000000000000",
+    ] {
+        let slow = num(&format!("{text}.0")).as_u64();
+        assert_eq!(num(text).as_u64(), slow, "{text}");
+    }
+    assert_eq!(num("007").as_u64(), Some(7));
+    assert_eq!(Value::Number(String::new()).as_u64(), Some(0));
+}
+
+#[test]
 fn as_i64_takes_whole_numbers_in_range() {
     let i = |t: &str| num(t).as_i64();
     assert_eq!(i("-1"), Some(-1));
