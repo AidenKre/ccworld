@@ -21,17 +21,21 @@ pub(super) struct Parts<'a> {
     pub deeper: bool,
 }
 
-/// `path` below `projects` cut into parts, or `None` for every path whose components are not
-/// plain bytes between single slashes below `projects` (so the caller reads them as
-/// components), and for one with fewer than two components below `projects`.
-pub(super) fn split<'a>(projects: &Path, path: &'a Path) -> Option<Parts<'a>> {
-    let (projects, path) = (projects.as_os_str().as_bytes(), path.as_os_str().as_bytes());
+/// The file `name` in the folder `dir` below `projects`, cut into parts, or `None` for every
+/// folder whose components are not plain bytes between single slashes below `projects`, for a
+/// name that is empty, `.`, `..` or holds a `/` (so the caller reads the path as components),
+/// and for a file with fewer than two components below `projects`.
+pub(super) fn split<'a>(projects: &Path, dir: &'a Path, name: &'a str) -> Option<Parts<'a>> {
+    let (projects, dir) = (projects.as_os_str().as_bytes(), dir.as_os_str().as_bytes());
     // A projects folder written with a trailing slash (or as nothing) compares as components
     // otherwise than as bytes.
     if projects.is_empty() || projects.ends_with(b"/") {
         return None;
     }
-    let rest = path.strip_prefix(projects)?.strip_prefix(b"/")?;
+    if matches!(name, "" | "." | "..") || name.contains('/') {
+        return None;
+    }
+    let rest = dir.strip_prefix(projects)?.strip_prefix(b"/")?;
     let mut count = 0_usize;
     let mut second = None;
     for part in rest.split(|&b| b == b'/') {
@@ -43,12 +47,11 @@ pub(super) fn split<'a>(projects: &Path, path: &'a Path) -> Option<Parts<'a>> {
         }
         count += 1;
     }
-    let cut = path.iter().rposition(|&b| b == b'/')?;
     Some(Parts {
-        dir: path.get(..cut)?,
-        second: second?,
-        name: path.get(cut + 1..)?,
-        deeper: count > 2,
+        dir,
+        second: second.unwrap_or(name.as_bytes()),
+        name: name.as_bytes(),
+        deeper: count > 1,
     })
 }
 

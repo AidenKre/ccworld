@@ -7,8 +7,10 @@
 //! Must not know: what the files hold, which session they belong to, who asks.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -58,6 +60,22 @@ pub struct Seen {
     pub born_ms: u64,
 }
 
+/// A file the last look went over, as the look hands it on: the folder and name are borrowed
+/// from the look's own buffers and live only for the call that gets it.
+#[derive(Clone, Copy, Debug)]
+pub struct SeenRef<'a> {
+    /// The folder it is in.
+    pub dir: &'a Path,
+    /// Its name in that folder, which holds no `/`.
+    pub name: &'a str,
+    /// Its modification time, in milliseconds since the epoch.
+    pub at_ms: u64,
+    /// Its length in bytes.
+    pub len: u64,
+    /// When it was made, or its modification time where the file system does not say.
+    pub born_ms: u64,
+}
+
 /// One folder as last read. Packed, because a tree holds thousands: a folder with nothing
 /// below it and nothing written lately owns two small strings and no other allocation, and
 /// the path comes from the parent at each look and is not kept.
@@ -84,7 +102,7 @@ struct Look<'a> {
     rules: Rules,
     /// Whether a file written at this time is passed on.
     want: &'a dyn Fn(u64) -> bool,
-    out: &'a mut dyn FnMut(Seen),
+    out: &'a mut dyn FnMut(SeenRef<'_>),
     stats: u64,
     removed: bool,
 }
@@ -131,7 +149,14 @@ impl Tree {
         want: &dyn Fn(u64) -> bool,
         out: &mut Vec<Seen>,
     ) -> bool {
-        self.look_with(now_ms, full, want, &mut |seen| out.push(seen))
+        self.look_with(now_ms, full, want, &mut |seen| {
+            out.push(Seen {
+                path: seen.dir.join(seen.name),
+                at_ms: seen.at_ms,
+                len: seen.len,
+                born_ms: seen.born_ms,
+            });
+        })
     }
 
     /// [`Tree::look`] handing each file to `out` as it is found, so that a caller that turns
@@ -141,7 +166,7 @@ impl Tree {
         now_ms: u64,
         full: bool,
         want: &dyn Fn(u64) -> bool,
-        out: &mut dyn FnMut(Seen),
+        out: &mut dyn FnMut(SeenRef<'_>),
     ) -> bool {
         self.round = (self.round + 1) % ROUNDS;
         let mut look = Look {
@@ -154,7 +179,10 @@ impl Tree {
             stats: 0,
             removed: false,
         };
-        self.root.look(&self.path, 0, &mut look);
+        // The buffer is the tree's own and goes back as it came, so its room is kept.
+        let mut path = std::mem::take(&mut self.path);
+        self.root.look(&mut path, 0, &mut look);
+        self.path = path;
         self.stats += look.stats;
         look.removed
     }
@@ -192,19 +220,23 @@ impl Folder {
         *self = Folder::new();
     }
 
-    fn look(&mut self, path: &Path, level: u8, look: &mut Look) {
+    fn look(&mut self, path: &mut PathBuf, level: u8, look: &mut Look) {
         if let Some(name) = self.sole_below(level, look) {
-            let below = path.join(name);
+            let kept = path.as_os_str().len();
+            path.push(name);
             // Not following a link: a link there was not entered when the folder was read.
-            if let Ok(meta) = fs::symlink_metadata(&below)
+            if let Ok(meta) = fs::symlink_metadata(&*path)
                 && meta.is_dir()
             {
                 look.stats += 1;
-                return self.subs[0].1.look_at(&below, level + 1, look, Ok(meta));
+                self.subs[0].1.look_at(path, level + 1, look, Ok(meta));
+                cut(path, kept);
+                return;
             }
+            cut(path, kept);
         }
         look.stats += 1;
-        let meta = fs::metadata(path);
+        let meta = fs::metadata(&*path);
         self.look_at(path, level, look, meta);
     }
 
@@ -219,7 +251,13 @@ impl Folder {
     }
 
     /// [`Folder::look`] given the folder's own `meta`, already asked for and counted.
-    fn look_at(&mut self, path: &Path, level: u8, look: &mut Look, meta: io::Result<Metadata>) {
+    fn look_at(
+        &mut self,
+        path: &mut PathBuf,
+        level: u8,
+        look: &mut Look,
+        meta: io::Result<Metadata>,
+    ) {
         let Ok(meta) = meta else {
             return self.clear(look);
         };
@@ -237,9 +275,9 @@ impl Folder {
 
     /// Reads the folder's entries; stats the files not known, those warm, this look's share of
     /// the others, and, with `full`, every one.
-    fn read(&mut self, path: &Path, level: u8, look: &mut Look) {
+    fn read(&mut self, path: &mut PathBuf, level: u8, look: &mut Look) {
         look.stats += 1;
-        let Ok(entries) = fs::read_dir(path) else {
+        let Ok(entries) = fs::read_dir(&*path) else {
             return self.clear(look);
         };
         let old = std::mem::take(&mut self.names);
@@ -268,7 +306,10 @@ impl Folder {
                     }
                     Err(_) => Folder::new(),
                 };
-                sub.look(&path.join(name), level + 1, look);
+                let kept = path.as_os_str().len();
+                path.push(name);
+                sub.look(path, level + 1, look);
+                cut(path, kept);
                 subs.push((Box::<str>::from(name), sub));
             } else if kind.is_file() && (look.rules.file)(level, name) {
                 if count > 0 {
@@ -298,7 +339,7 @@ impl Folder {
 
     /// Stats the files written lately and this look's share of the others, and goes into the
     /// folders below.
-    fn visit(&mut self, path: &Path, level: u8, look: &mut Look) {
+    fn visit(&mut self, path: &mut PathBuf, level: u8, look: &mut Look) {
         let share: Vec<Box<str>> = self
             .names
             .split('/')
@@ -312,14 +353,21 @@ impl Folder {
         }
         self.warm = in_order(keep);
         for (name, sub) in &mut self.subs {
-            sub.look(&path.join(&**name), level + 1, look);
+            let kept = path.as_os_str().len();
+            path.push(&**name);
+            sub.look(path, level + 1, look);
+            cut(path, kept);
         }
     }
 
     /// Stats the file `name` and notes it; one that is gone is dropped from the names.
-    fn touch(&mut self, path: &Path, name: &str, look: &mut Look, keep: &mut Vec<Box<str>>) {
+    fn touch(&mut self, path: &mut PathBuf, name: &str, look: &mut Look, keep: &mut Vec<Box<str>>) {
         look.stats += 1;
-        match fs::metadata(path.join(name)) {
+        let kept = path.as_os_str().len();
+        path.push(name);
+        let meta = fs::metadata(&*path);
+        cut(path, kept);
+        match meta {
             Ok(meta) if meta.is_file() => note(path, name, &meta, look, keep),
             _ => {
                 look.removed = true;
@@ -329,6 +377,14 @@ impl Folder {
             }
         }
     }
+}
+
+/// Takes `path` back to its first `len` bytes, the folder it was before a name was pushed on:
+/// `pop` would also drop a trailing slash the path began with.
+fn cut(path: &mut PathBuf, len: usize) {
+    let mut bytes = std::mem::take(path).into_os_string().into_vec();
+    bytes.truncate(len);
+    *path = PathBuf::from(OsString::from_vec(bytes));
 }
 
 /// Whether `name` is among `warm`, which is in order.
@@ -351,8 +407,9 @@ fn note(path: &Path, name: &str, meta: &Metadata, look: &mut Look, keep: &mut Ve
         keep.push(name.into());
     }
     if (look.want)(at_ms) {
-        (look.out)(Seen {
-            path: path.join(name),
+        (look.out)(SeenRef {
+            dir: path,
+            name,
             at_ms,
             len: meta.len(),
             born_ms,
@@ -360,6 +417,8 @@ fn note(path: &Path, name: &str, meta: &Metadata, look: &mut Look, keep: &mut Ve
     }
 }
 
+#[cfg(test)]
+mod path_tests;
 #[cfg(test)]
 mod sole_tests;
 #[cfg(test)]
