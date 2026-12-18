@@ -92,6 +92,46 @@ fn the_bytes_are_the_full_diffs_over_many_frames() {
 }
 
 #[test]
+fn the_bytes_are_the_full_diffs_while_kept_cells_come_and_go() {
+    for (cols, rows) in [(9, 4), (70, 20), (130, 3)] {
+        for caps in [BIG, PLAIN] {
+            let mut rng = Lcg(u64::from(cols) * 17 + u64::from(rows) + 5);
+            let mut next = blank(cols, rows);
+            let mut shown = settled(&next);
+            let (mut kept_rounds, mut written) = (0, 0);
+            for round in 0..150 {
+                write_some(&mut next, &mut rng, true);
+                let (want, cells, damaged) = both(&shown, &next, caps);
+                assert_eq!(damaged, Some((want, cells)), "{cols}x{rows} {round}");
+                kept_rounds += usize::from(next.has_kept() || shown.has_kept());
+                written += usize::from(cells > 0);
+                assert!(next.copy_damaged_into(&mut shown));
+                next.settle(&mut shown);
+                assert_eq!(shown, next, "{cols}x{rows} round {round}");
+                assert_eq!(shown.has_kept(), next.has_kept(), "{cols}x{rows} {round}");
+            }
+            assert!(kept_rounds > 50 && written > 100, "{kept_rounds} {written}");
+        }
+    }
+}
+
+#[test]
+fn a_kept_cell_rewritten_to_the_same_char_writes_nothing() {
+    let mut next = blank(70, 20);
+    next.set(5, 5, g('雪', A));
+    next.set(6, 5, Cell::Covered);
+    let shown = settled(&next);
+    next.set(5, 5, g('雪', A));
+    let mut out = b"kept".to_vec();
+    assert_eq!(diff_damaged(&shown, &next, BIG, &mut out), Some(0));
+    assert_eq!(out, b"kept");
+    next.set(5, 5, g('雪', B));
+    let (want, cells, damaged) = both(&shown, &next, BIG);
+    assert_eq!(damaged, Some((want, cells)));
+    assert_eq!(cells, 1);
+}
+
+#[test]
 fn rounds_that_write_nothing_leave_the_marks_for_the_next_one() {
     let mut next = blank(70, 20);
     let mut shown = settled(&next);
@@ -133,24 +173,15 @@ fn a_write_before_a_covered_cell_is_written_as_the_full_diff_writes_it() {
 
 #[test]
 fn no_bytes_are_written_for_what_cannot_be_read_from_the_marks() {
-    let mut rng = Lcg(7);
     let base = blank(70, 20);
-    let mut kept = base.clone();
-    let shown = settled(&kept);
-    kept.set(1, 1, g('雪', A));
     let mut enlarged = base.clone();
     let shown_enlarged = settled(&enlarged);
     enlarged.put_scaled(4, 4, 'x', 2, B);
-    let mut wide = blank(70, 20);
-    let shown_wide = settled(&wide);
-    write_some(&mut wide, &mut rng, true);
-    wide.set(0, 0, g('雪', A));
+    let shown = settled(&base);
     let smaller = blank(69, 20);
     let stranger = base.clone();
     for (shown, next) in [
-        (&shown, &kept),
         (&shown_enlarged, &enlarged),
-        (&shown_wide, &wide),
         (&shown, &smaller),
         (&shown, &stranger),
     ] {

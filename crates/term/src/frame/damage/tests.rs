@@ -137,22 +137,54 @@ fn copying_the_marked_cells_makes_the_copy_equal_the_frame() {
 }
 
 #[test]
-fn nothing_is_copied_unless_the_copy_follows_and_neither_has_a_cell_kept_elsewhere() {
-    let (mut frame, mut copy) = shown(4, 2);
+fn nothing_is_copied_unless_the_copy_follows_the_frame() {
+    let (mut frame, copy) = shown(4, 2);
     frame.set(1, 1, glyph('a'));
     let before = copy.clone();
     let mut stranger = before.clone();
     assert!(!frame.copy_damaged_into(&mut stranger));
     assert_eq!(stranger, before);
-    frame.set(2, 0, glyph('雪'));
-    assert!(!frame.copy_damaged_into(&mut copy));
-    assert_eq!(copy, before);
+}
 
-    let (mut frame, mut copy) = shown(4, 2);
-    copy.set(0, 0, glyph('雪'));
-    frame.set(1, 1, glyph('a'));
-    assert!(!frame.copy_damaged_into(&mut copy));
-    assert_eq!(copy.get(1, 1), Some(glyph(' ')));
+#[test]
+fn cells_kept_elsewhere_are_copied_as_cells_whichever_side_holds_them() {
+    let (mut frame, mut copy) = shown(70, 3);
+    frame.set(2, 0, glyph('雪'));
+    frame.set(65, 2, glyph('😀'));
+    assert!(frame.copy_damaged_into(&mut copy));
+    assert_eq!(frame, copy);
+    assert!(copy.has_kept());
+    frame.settle(&mut copy);
+    // A kept cell goes back to a plain one, another stays kept as another char, and a plain
+    // cell becomes kept in a copy that already holds some.
+    frame.set(2, 0, glyph('a'));
+    frame.set(65, 2, glyph('默'));
+    frame.set(0, 1, glyph('猫'));
+    assert!(frame.copy_damaged_into(&mut copy));
+    assert_eq!(frame, copy);
+    assert_eq!(copy.get(2, 0), Some(glyph('a')));
+    assert_eq!(copy.get(65, 2), Some(glyph('默')));
+    assert_eq!(copy.get(0, 1), Some(glyph('猫')));
+    frame.settle(&mut copy);
+    frame.set(65, 2, glyph('b'));
+    frame.set(0, 1, glyph('c'));
+    assert!(frame.copy_damaged_into(&mut copy));
+    assert_eq!(frame, copy);
+    assert!(!copy.has_kept());
+}
+
+#[test]
+fn a_copy_that_keeps_cells_counts_them_so_that_it_can_be_copied_into_again() {
+    let (mut frame, mut copy) = shown(9, 4);
+    for round in 0..300u32 {
+        let ch = if round % 3 == 0 { 'x' } else { '雪' };
+        let col = u16::try_from(round % 9).unwrap_or(0);
+        frame.set(col, u16::try_from(round % 4).unwrap_or(0), glyph(ch));
+        assert!(frame.copy_damaged_into(&mut copy), "round {round}");
+        frame.settle(&mut copy);
+        assert_eq!(frame, copy, "round {round}");
+        assert_eq!(frame.has_kept(), copy.has_kept(), "round {round}");
+    }
 }
 
 #[test]

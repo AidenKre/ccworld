@@ -115,17 +115,21 @@ fn write_row(
 /// [`diff`] for a screen showing `prev` when `next` follows it (`Frame::follows`): the same
 /// bytes, found from the cells `next` was written to since, without reading the rest. `None`,
 /// with `out` as it was, when that is not safe to say: `next` does not follow `prev`, the
-/// frames differ in size, or either holds an enlarged character or a cell kept outside its word,
-/// where equal words would not be equal cells.
+/// frames differ in size, or either holds an enlarged character.
 pub fn diff_damaged(prev: &Frame, next: &Frame, caps: Caps, out: &mut Vec<u8>) -> Option<usize> {
-    let whole = |f: &Frame| !f.has_enlarged() && !f.has_kept();
     let same_size = (prev.cols(), prev.rows()) == (next.cols(), next.rows());
-    if !same_size || !whole(prev) || !whole(next) || !next.follows(prev) {
+    if !same_size || prev.has_enlarged() || next.has_enlarged() || !next.follows(prev) {
         return None;
     }
     let start = out.len();
     out.extend_from_slice(SYNC_BEGIN);
-    let plan = Plan::Changed(prev.words());
+    // Equal words are equal cells only while neither frame keeps a cell outside its word; a
+    // marked cell that was rewritten to the same kept char has a new word and is filtered here.
+    let plan = if prev.has_kept() || next.has_kept() {
+        Plan::Differing(prev)
+    } else {
+        Plan::Changed(prev.words())
+    };
     let mut pen = Pen {
         caps,
         cols: u32::from(next.cols()),
