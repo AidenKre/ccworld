@@ -79,6 +79,18 @@ fn quote_escapes_what_json_requires() {
 }
 
 #[test]
+fn quote_into_appends_what_quote_returns() {
+    let mut out = String::from("x");
+    let mut want = String::from("x");
+    for s in ["a\"b\\c\nd\te", "\u{1}\u{1f}", "é日本😀", ""] {
+        quote_into(s, &mut out);
+        want.push_str(&quote(s));
+    }
+    assert_eq!(out, want);
+    assert!(out.len() > 10);
+}
+
+#[test]
 fn keys_are_quoted_too() {
     let v = Value::Object(vec![("a\"b".into(), Value::Null)]);
     assert_eq!(v.to_compact(), r#"{"a\"b":null}"#);

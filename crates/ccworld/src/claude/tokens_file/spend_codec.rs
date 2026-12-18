@@ -9,15 +9,97 @@ use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use ccworld_json::Value;
+use ccworld_json::write::quote_into;
 
 use crate::claude::transcript::marks::is_kept_name;
 use crate::tokens::spend::{HelperUse, MAX_READ_FILES, MORE, Spend, ToolUse, UNKNOWN, Use};
 use crate::tokens::{Counts, Detail, SmallMap};
 
+use super::emit::{Key, array, hex16, member, named, num, object};
+
+/// Appends `,"spend":{"hours":{...},"days":{...},"reads":[...]}` for the buckets that spent
+/// anything and the hashes of the files read; nothing when there is none of either, so that a
+/// session counted only before the spend was kept is saved as it was.
+pub(super) fn write_member<H: Key, D: Key>(
+    out: &mut String,
+    hours: &SmallMap<H, Detail>,
+    days: &SmallMap<D, Detail>,
+    reads: &BTreeSet<u64>,
+) {
+    let spent = Spend::default();
+    let kept = |d: &&Detail| d.spend != spent;
+    let (hours, days) = (
+        hours.iter().map(|(k, d)| (*k, d)).filter(|(_, d)| kept(d)),
+        days.iter().map(|(k, d)| (*k, d)).filter(|(_, d)| kept(d)),
+    );
+    let (mut hours, mut days) = (hours.peekable(), days.peekable());
+    if hours.peek().is_none() && days.peek().is_none() && reads.is_empty() {
+        return;
+    }
+    out.push_str(",\"spend\":{\"hours\":");
+    object(out, hours, write_bucket);
+    out.push_str(",\"days\":");
+    object(out, days, write_bucket);
+    out.push_str(",\"reads\":");
+    array(out, reads, |out, h| hex16(out, *h));
+    out.push('}');
+}
+
+fn write_bucket<K: Key>(out: &mut String, (key, d): (K, &Detail)) {
+    member(out, key);
+    let s = &d.spend;
+    out.push('[');
+    object(out, &s.helpers, |out, (key, h)| {
+        named(out, key);
+        out.push('[');
+        quote_into(&h.label, out);
+        out.push(',');
+        quote_into(&h.model, out);
+        for n in kind_numbers(&h.counts).into_iter().chain([h.requests]) {
+            out.push(',');
+            num(out, n);
+        }
+        out.push(']');
+    });
+    out.push(',');
+    array(out, s.context.iter().chain([&s.largest]), |out, n| {
+        num(out, *n);
+    });
+    out.push(',');
+    array(out, &s.started_by, |out, u| {
+        out.push('[');
+        num(out, u.requests);
+        for n in kind_numbers(&u.counts) {
+            out.push(',');
+            num(out, n);
+        }
+        out.push(']');
+    });
+    out.push(',');
+    object(out, &s.tools, |out, (name, t)| {
+        named(out, name);
+        array(
+            out,
+            [t.calls, t.result_tokens, t.large_results],
+            |out, n| {
+                num(out, n);
+            },
+        );
+    });
+    out.push(',');
+    num(out, s.repeat_reads);
+    out.push(']');
+}
+
+fn kind_numbers(c: &Counts) -> [u64; 4] {
+    [c.input, c.cache_write, c.cache_read, c.output]
+}
+
 /// `{"hours":{"<key>":S},"days":{"<key>":S},"reads":["<hash>"]}` of the spend in `hours` and
 /// `days`, leaving out the buckets that spent nothing, and of the hashes of the files `reads`
 /// holds; `None` when there is nothing, so that a session counted only before the spend was
 /// kept is saved as it was.
+#[cfg(test)]
 pub(super) fn encode<H: ToString, D: ToString>(
     hours: &SmallMap<H, Detail>,
     days: &SmallMap<D, Detail>,
@@ -78,6 +160,7 @@ fn place<K: FromStr + Ord>(v: &Value, details: &mut SmallMap<K, Detail>) -> Opti
 /// `[{"<helper>":["label","model",in,cw,cr,out,requests]}, [under 50k, from 50k, from 100k,
 /// over 150k, largest], [[requests,in,cw,cr,out] for user, session, task, other],
 /// {"<tool>":[calls,result_tokens,large_results]}, repeat_reads]`.
+#[cfg(test)]
 fn spend(s: &Spend) -> Value {
     let helpers = s.helpers.iter().map(|(key, h)| {
         let mut fields = vec![h.label.as_str().into(), h.model.as_str().into()];
@@ -109,6 +192,7 @@ fn spend(s: &Spend) -> Value {
     ])
 }
 
+#[cfg(test)]
 fn kinds(c: &Counts) -> impl Iterator<Item = Value> {
     [c.input, c.cache_write, c.cache_read, c.output]
         .into_iter()

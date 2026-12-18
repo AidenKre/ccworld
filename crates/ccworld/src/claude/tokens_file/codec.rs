@@ -15,14 +15,18 @@ use crate::tokens::{
     StreamState, Tally,
 };
 use ccworld_json::Value;
-use ccworld_json::write::quote;
+use ccworld_json::write::{quote, quote_into};
 use std::io::{self, ErrorKind, Write};
 use std::str::FromStr;
 
 mod decode;
+mod encode;
+#[cfg(test)]
+pub(super) mod oracle;
 #[cfg(test)]
 pub(super) use decode::decode;
 pub(super) use decode::{decode_into, history_stream};
+use encode::write_session;
 
 /// Writes the file's text to `out`, a session or a file at a time and the ids a few thousand at
 /// a time: a tree of the whole history costs about 60 bytes for each id held. `Err` if `out` fails, or
@@ -35,9 +39,16 @@ pub(super) fn write(history: &History, ledger: &Ledger, out: &mut impl Write) ->
         history.backfill_done
     )?;
     let mut between = "";
+    // One buffer for every session: it takes the size of the largest, and a session is one
+    // write to the file's writer.
+    let mut text = String::new();
     for (id, s) in &history.sessions {
-        let (key, value) = (quote(id), session(s).to_compact());
-        write!(out, "{between}{key}:{value}")?;
+        text.clear();
+        text.push_str(between);
+        quote_into(id, &mut text);
+        text.push(':');
+        write_session(&mut text, s);
+        out.write_all(text.as_bytes())?;
         between = ",";
     }
     out.write_all(b"},\"files\":{")?;
@@ -64,61 +75,6 @@ pub(super) fn encode(history: &History, ledger: &Ledger) -> io::Result<String> {
     let mut text = Vec::new();
     write(history, ledger, &mut text)?;
     String::from_utf8(text).map_err(io::Error::other)
-}
-
-fn session(s: &SessionHistory) -> Value {
-    let hours = s.hours.iter().map(|(k, t)| (k.to_string(), tally(t)));
-    let days = s.days.iter().map(|(k, t)| (k.to_string(), tally(t)));
-    let hour_detail = s
-        .hour_detail
-        .iter()
-        .map(|(k, d)| (k.to_string(), detail(d)));
-    let day_detail = s.day_detail.iter().map(|(k, d)| (k.to_string(), detail(d)));
-    let mut members = vec![
-        ("name", s.label.name.as_str().into()),
-        ("folder", s.label.folder.as_str().into()),
-        ("keeper", s.label.keeper.into()),
-        ("hours", Value::Object(hours.collect())),
-        ("days", Value::Object(days.collect())),
-        (
-            "detail",
-            object(vec![
-                ("hours", Value::Object(hour_detail.collect())),
-                ("days", Value::Object(day_detail.collect())),
-            ]),
-        ),
-    ];
-    members.extend(
-        spend_codec::encode(&s.hour_detail, &s.day_detail, &s.read_files).map(|v| ("spend", v)),
-    );
-    if let Some(more) = extras(s) {
-        members.push(("more", more));
-    }
-    if !s.repo.is_empty() {
-        members.push(("repo", s.repo.as_str().into()));
-    }
-    let counted = !s.hours.is_empty() || !s.days.is_empty();
-    match s.start {
-        Start::Known(size) => members.push(("start", size.into())),
-        Start::Unseen if counted => members.push(("start", false.into())),
-        Start::Lost | Start::Unseen => {}
-    }
-    object(members)
-}
-
-/// `{"hours":{"<h>":[cold_write, sub_in, sub_cw, sub_cr]},"days":{...}}` for the buckets whose
-/// detail holds any of the four, in members the detail array has no room for; `None` when no
-/// bucket does.
-fn extras(s: &SessionHistory) -> Option<Value> {
-    let (hours, days) = (extra_part(&s.hour_detail), extra_part(&s.day_detail));
-    let none = |v: &Value| v.as_object().is_some_and(<[_]>::is_empty);
-    (!none(&hours) || !none(&days)).then(|| object(vec![("hours", hours), ("days", days)]))
-}
-
-fn extra_part<K: ToString>(details: &SmallMap<K, Detail>) -> Value {
-    let kept = details.iter().filter(|(_, d)| extra(d) != [0; 4]);
-    let numbers = |d: &Detail| Value::Array(extra(d).into_iter().map(Value::from).collect());
-    Value::Object(kept.map(|(k, d)| (k.to_string(), numbers(d))).collect())
 }
 
 /// The four numbers of a detail that are kept apart from its array.
@@ -223,11 +179,6 @@ fn buckets<K: FromStr + Ord, T>(
         .collect()
 }
 
-fn kinds(c: &Counts) -> Value {
-    let fields = [c.input, c.cache_write, c.cache_read, c.output];
-    Value::Array(fields.into_iter().map(Value::from).collect())
-}
-
 fn read_kinds(v: &Value) -> Option<Counts> {
     let n: Vec<u64> = v
         .as_array()?
@@ -243,16 +194,6 @@ fn read_kinds(v: &Value) -> Option<Counts> {
         cache_read,
         output,
     })
-}
-
-/// `[requests, compactions, {"<model>": [in, cw, cr, out]}]`.
-fn detail(d: &Detail) -> Value {
-    let models = d.models.iter().map(|(m, c)| (m.clone(), kinds(c)));
-    Value::Array(vec![
-        d.requests.into(),
-        d.compactions.into(),
-        Value::Object(models.collect()),
-    ])
 }
 
 fn read_detail(v: &Value) -> Option<Detail> {
@@ -273,20 +214,6 @@ fn read_detail(v: &Value) -> Option<Detail> {
         models,
         ..Detail::default()
     })
-}
-
-fn tally(t: &Tally) -> Value {
-    let c = &t.counts;
-    let fields = [
-        c.input,
-        c.cache_write,
-        c.cache_read,
-        c.output,
-        t.cold,
-        t.counted,
-        t.subagent_output,
-    ];
-    Value::Array(fields.into_iter().map(Value::from).collect())
 }
 
 fn read_tally(v: &Value) -> Option<Tally> {

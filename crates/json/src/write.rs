@@ -14,8 +14,8 @@ pub fn quote(s: &str) -> String {
     out
 }
 
-/// Appends the literal `quote` would return.
-fn quote_into(s: &str, out: &mut String) {
+/// Appends the literal `quote` would return, for a writer that reuses one buffer.
+pub fn quote_into(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
