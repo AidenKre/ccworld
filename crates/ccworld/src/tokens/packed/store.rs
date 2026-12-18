@@ -241,6 +241,7 @@ impl Clone for Settled {
             spare: self.spare,
             // After the ids are read, which may have failed.
             broken: Cell::new(self.broken()),
+            hint: Cell::new(self.hint.get()),
         }
     }
 }

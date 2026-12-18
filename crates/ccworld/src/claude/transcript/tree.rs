@@ -291,7 +291,7 @@ impl Folder {
         look.removed |= count < self.count || matched < old_subs.len();
         subs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         self.subs = subs.into_boxed_slice();
-        self.names = names.into_boxed_str();
+        self.names = in_name_order(&names);
         self.count = count;
         self.warm = in_order(keep);
     }
@@ -334,6 +334,15 @@ impl Folder {
 /// Whether `name` is among `warm`, which is in order.
 fn has(warm: &[Box<str>], name: &str) -> bool {
     warm.binary_search_by(|w| (**w).cmp(name)).is_ok()
+}
+
+/// `joined`, names with a `/` between, in byte order: the order a folder's files have among a
+/// ledger's paths, which a search of the ledger that starts where the last one ended takes
+/// the most from. The order the disk lists them in is the order of their hashes.
+fn in_name_order(joined: &str) -> Box<str> {
+    let mut names: Vec<&str> = joined.split('/').collect();
+    names.sort_unstable();
+    names.join("/").into_boxed_str()
 }
 
 fn in_order(mut names: Vec<Box<str>>) -> Box<[Box<str>]> {

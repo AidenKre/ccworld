@@ -20,6 +20,7 @@ use super::{Cursor, Starter, StreamState};
 
 mod cursor_ref;
 mod dirs;
+mod gallop;
 mod store;
 
 pub use cursor_ref::CursorRef;
@@ -90,6 +91,8 @@ pub struct Settled {
     spare: usize,
     /// Set by a read of `filed` that failed.
     broken: Cell<bool>,
+    /// Where the last search ended: a lookup of the file after it starts there.
+    hint: Cell<usize>,
 }
 
 impl Settled {
@@ -121,10 +124,13 @@ impl Settled {
 
     fn find(&self, file: &Path) -> Result<usize, usize> {
         let probe = dirs::Probe::new(file);
-        self.records.binary_search_by(|r| {
+        let found = gallop::search(&self.records, self.hint.get(), |r| {
             let (folder, name) = (slice(&self.text, r.folder), slice(&self.text, r.name));
             dirs::compare(folder, name, &probe)
-        })
+        });
+        let (Ok(at) | Err(at)) = found;
+        self.hint.set(at);
+        found
     }
 
     /// The paths of the records, thawed ones too.
