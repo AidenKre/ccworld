@@ -141,16 +141,57 @@ pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
 
 /// Writes `words`, made for the size of `grid`, as [`draw_hud`] does.
 pub fn put_hud(grid: &mut TextGrid, words: &HudWords) {
+    put_bar(grid, words);
+    put_panel(grid, words);
+}
+
+impl HudWords {
+    /// Whether `other` writes the same cells as `self` on every row but the top one, which
+    /// [`put_bar`] writes.
+    #[must_use]
+    pub fn same_below_bar(&self, other: &HudWords) -> bool {
+        match (&self.parts, &other.parts) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                let HudParts {
+                    cols,
+                    rows,
+                    bar: _,
+                    notice: _,
+                    name,
+                    lines,
+                    rename,
+                } = a;
+                *cols == b.cols
+                    && *rows == b.rows
+                    && *name == b.name
+                    && *lines == b.lines
+                    && *rename == b.rename
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Writes the top row of `words`: the bar and the notice beside it.
+pub fn put_bar(grid: &mut TextGrid, words: &HudWords) {
     let Some(p) = &words.parts else {
         return;
     };
-    let w = usize::from(p.cols);
     let end = grid.put(1, 0, &p.bar);
     if !p.notice.is_empty()
         && let Some((start, text)) = place_notice(end, p.cols - 1, &p.notice)
     {
         grid.put(start, 0, &[(text, Tone::Alert)]);
     }
+}
+
+/// Writes the three rows of the detail panel of `words`.
+fn put_panel(grid: &mut TextGrid, words: &HudWords) {
+    let Some(p) = &words.parts else {
+        return;
+    };
+    let w = usize::from(p.cols);
     let top = p.rows - 3;
     let one = p.lines.as_ref().map(|l| l.0.as_slice());
     grid.put(0, top, &title_row(w, &p.name, one));

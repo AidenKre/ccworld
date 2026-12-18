@@ -3,6 +3,7 @@
 //! Must not know: files, terminal bytes, the layout of the harbour, which ship is where but its
 //! own anchor.
 
+mod patch;
 mod wrap;
 
 use super::text::{Seg, Tone, fit};
@@ -461,6 +462,9 @@ mod size_tests;
 
 #[cfg(test)]
 mod occupancy_tests;
+
+#[cfg(test)]
+mod patch_tests;
 
 #[cfg(test)]
 mod wrap_tests;

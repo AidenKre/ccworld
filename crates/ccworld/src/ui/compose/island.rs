@@ -30,7 +30,7 @@ pub(super) fn spot(pic: &View, len: u16, cell: (i32, i32), cols: u16) -> (u16, u
 }
 
 /// The row at or below `row` on which `len` cells from column `col` touch none of `clear`.
-fn below(clear: &[(u16, u16)], col: u16, len: u16, row: u16) -> u16 {
+pub(super) fn below(clear: &[(u16, u16)], col: u16, len: u16, row: u16) -> u16 {
     let end = col.saturating_add(len);
     let hit = |r: u16| {
         clear

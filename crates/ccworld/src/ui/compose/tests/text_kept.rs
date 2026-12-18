@@ -8,19 +8,19 @@ use crate::ui::compose::text::TextKept;
 
 /// Everything one frame of these tests is made from.
 #[derive(Clone)]
-struct Moment {
-    view: FleetView,
-    selected: Option<&'static str>,
-    notices: Vec<String>,
-    rename: Option<RenameState>,
-    now_ms: u64,
-    size: (u16, u16),
-    answer: Option<String>,
-    light: bool,
+pub(super) struct Moment {
+    pub(super) view: FleetView,
+    pub(super) selected: Option<&'static str>,
+    pub(super) notices: Vec<String>,
+    pub(super) rename: Option<RenameState>,
+    pub(super) now_ms: u64,
+    pub(super) size: (u16, u16),
+    pub(super) answer: Option<String>,
+    pub(super) light: bool,
 }
 
 impl Moment {
-    fn new() -> Moment {
+    pub(super) fn new() -> Moment {
         let mut v = two();
         v.keeper = Some(session("k", "keeper", Activity::Working));
         v.usage = Some(Usage {
@@ -42,7 +42,7 @@ impl Moment {
         }
     }
 
-    fn show(&self, c: &mut Composer, t_ms: u64) -> Frame {
+    pub(super) fn show(&self, c: &mut Composer, t_ms: u64) -> Frame {
         c.say_keeper(self.answer.clone());
         c.select_lighthouse(self.light);
         let input = ComposeInput {

@@ -5,6 +5,8 @@
 //!
 //! Must not know: pixels beyond where the island's middle falls, how the text is drawn over it.
 
+mod part;
+
 use super::parts::text_cells;
 use super::{ComposeInput, island};
 use crate::render::octant::TextCell;
@@ -207,7 +209,8 @@ pub(super) fn write_text(grid: &mut TextGrid, plan: &TextPlan) -> Option<(u16, u
 }
 
 /// The text layer of the last frame: its plan, and the keeper label's cells it wrote. A frame
-/// whose plan equals it writes nothing.
+/// whose plan equals it writes nothing, and one that differs only in the top bar and in the words
+/// of some ship labels writes only those.
 #[derive(Debug, Default)]
 pub(super) struct TextKept {
     /// The plan the composer's grid holds the cells of; `None` before the first frame.
@@ -217,12 +220,16 @@ pub(super) struct TextKept {
     /// Whether the last frame kept the grid.
     #[cfg(test)]
     hit: bool,
+    /// Whether the last frame wrote only the labels that changed.
+    #[cfg(test)]
+    patched: bool,
 }
 
 impl TextKept {
     /// Brings `grid` and the cell list `out` to `plan`, writing the grid only when `plan` is not
-    /// the last one's. `prev` is the list of the last frame, which is the grid's then. Returns
-    /// the keeper label's first cell and width.
+    /// the last one's, and then only the top bar and the labels that changed when it can. `prev`
+    /// is the list of the last frame, which is the grid's then. Returns the keeper label's first
+    /// cell and width.
     pub(super) fn bring(
         &mut self,
         grid: &mut TextGrid,
@@ -239,7 +246,17 @@ impl TextKept {
             out.clear();
             out.extend_from_slice(prev);
         } else {
-            self.named = write_text(grid, &plan);
+            let patched = self
+                .plan
+                .as_ref()
+                .is_some_and(|old| part::patch(grid, old, &plan));
+            if !patched {
+                self.named = write_text(grid, &plan);
+            }
+            #[cfg(test)]
+            {
+                self.patched = patched;
+            }
             self.plan = Some(plan);
             text_cells(grid, out);
         }
@@ -250,6 +267,12 @@ impl TextKept {
     #[cfg(test)]
     pub(super) fn hit(&self) -> bool {
         self.hit
+    }
+
+    /// Whether the last frame wrote only the labels that changed.
+    #[cfg(test)]
+    pub(super) fn patched(&self) -> bool {
+        self.patched
     }
 }
 
