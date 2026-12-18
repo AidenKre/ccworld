@@ -15,7 +15,7 @@ use ccworld_term::{Frame, Rgb};
 
 use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::{ICE_START_MAX, SeaIce};
-use crate::render::octant::{Encoder, TextCell, overlay_sampled_text};
+use crate::render::octant::{Encoder, Over, TextCell};
 use crate::ui::cold::chill;
 use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS, TextGrid};
 use crate::ui::marker::{self, Marker};
@@ -478,10 +478,11 @@ impl Composer {
         }
         shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
-        let old_text = reused.then(|| self.snowing.text());
+        let old_text = reused.then(|| Over::new(self.snowing.text(), self.text_kept.same()));
         self.encoder.encode_sampled(canvas, frame, old_text, shades);
         self.marks.mark(Mark::Ran(Part::Encode));
-        overlay_sampled_text(frame, canvas, &self.text_spare, shades);
+        self.encoder
+            .overlay_held(frame, canvas, &self.text_spare, shades);
         self.snowing.finish(&mut self.text_spare, pulse.is_some());
         self.marks.mark(Mark::Ran(Part::Overlay));
     }

@@ -5,30 +5,38 @@
 use ccworld_term::{Frame, Rgb};
 
 use super::codes::CODES;
-use super::{Encoder, RowShades, TextCell, settle_tinted};
+use super::hold::Over;
+use super::{Encoder, MOVED, REDRAWN, RowShades, TextCell, settle_tinted};
 use crate::world::canvas::{Canvas, Changes};
 
 impl Encoder {
     /// Encodes the cells of `canvas` into `frame` with the top-left cell at `at`; of the
     /// blocks of `N` cells only those `changes` names, or all of them without `changes`. With
     /// `text`, as [`Encoder::encode_over`] takes it, a block the frame still holds is not
-    /// written.
+    /// written, and neither is one that holds text when the text is the last frame's and no
+    /// pixel of the block changed: the blocks that are written are listed for
+    /// [`Encoder::overlay_held`].
     pub(super) fn run<const N: usize>(
         &mut self,
         canvas: &Canvas,
         frame: &mut Frame,
         at: (u16, u16),
         changes: Option<Changes>,
-        mut text: Option<&[TextCell]>,
+        text: Option<Over<'_>>,
         shades: Option<RowShades>,
     ) {
         let (col0, row0) = at;
+        let hold = text.is_some_and(|over| over.same);
+        let mut text: Option<&[TextCell]> = text.map(|over| over.cells);
         let pixel_width = usize::try_from(self.size.0).unwrap_or(0);
         let across = pixel_width / 2;
         let cols_on = usize::from(frame.cols().saturating_sub(col0)).min(across);
         let rows_on = usize::from(frame.rows().saturating_sub(row0));
         let count = cols_on.div_ceil(N);
         let mut pen = None;
+        let written = &mut self.written;
+        written.clear();
+        self.holding = hold;
         // The 4 pixel rows of each row of cells are walked as slices: reaching each pixel by
         // its coordinates made this loop a third of a frame's cost.
         let bands = canvas.pixels().chunks_exact((pixel_width * 4).max(1));
@@ -66,7 +74,7 @@ impl Encoder {
                 let first = block * N;
                 let end = first + (cols_on - first).min(N);
                 let drawn = &mut drawn[first..end];
-                let mut redrawn = false;
+                let mut flags = 0;
                 if touched {
                     let at = 2 * first..2 * end;
                     let top_pairs = pairs(&top_row[at.clone()]);
@@ -80,7 +88,7 @@ impl Encoder {
                             .zip(lower_middle_pairs.zip(bottom_pairs))
                             .zip(memory)
                     {
-                        redrawn |= settle_tinted(
+                        flags |= settle_tinted(
                             seen,
                             drawn_cell,
                             &mut pen,
@@ -89,8 +97,14 @@ impl Encoder {
                         );
                     }
                 }
-                if text.is_some() && !redrawn && covered != Some(block) {
+                if text.is_some() && flags & REDRAWN == 0 && covered != Some(block) {
                     continue;
+                }
+                if hold && covered == Some(block) {
+                    if flags & MOVED == 0 {
+                        continue;
+                    }
+                    written.push((row, u16::try_from(block).unwrap_or(u16::MAX)));
                 }
                 let col = col0.saturating_add(u16::try_from(first).unwrap_or(0));
                 let cells = drawn
@@ -99,6 +113,7 @@ impl Encoder {
                 frame.set_coded(col, row, cells);
             }
         }
+        self.walked = (cols_on, rows_on.min(self.px.len() / across.max(1)));
     }
 }
 

@@ -31,6 +31,7 @@ mod same_screen;
 mod sea_ahead;
 mod size;
 mod spacing;
+mod text_hold;
 mod text_kept;
 mod text_layer;
 

@@ -8,6 +8,7 @@
 //! Must not know: escape sequences, sessions, what the text says.
 
 mod codes;
+mod hold;
 mod run;
 mod shades;
 mod split;
@@ -19,6 +20,8 @@ use ccworld_term::{Cell, Frame, Rgb, Style};
 
 use crate::text;
 use crate::world::canvas::{BLOCK_CELLS, Canvas, Seen};
+use hold::BlockAt;
+pub(crate) use hold::Over;
 pub(crate) use shades::RowShades;
 use shades::settle_tinted;
 pub use split::two_colours;
@@ -107,6 +110,12 @@ pub struct Encoder {
     /// What the canvas last encoded with [`Encoder::encode_tracked`] said when its changes
     /// were taken; `None` when the memory is not known to be that canvas's.
     seen: Option<Seen>,
+    /// The blocks of cells the last run held text over wrote, in row-major order.
+    written: Vec<BlockAt>,
+    /// The cells across and down the last run walked.
+    walked: (usize, usize),
+    /// Whether the last run held the text its frame showed.
+    holding: bool,
 }
 
 impl Encoder {
@@ -141,17 +150,19 @@ impl Encoder {
     /// again here, or the canvas does not fit the frame, every block is written
     /// (docs/decisions/0155).
     pub fn encode_over(&mut self, canvas: &mut Canvas, frame: &mut Frame, text: &[TextCell]) {
-        self.tracked(canvas, frame, (0, 0), Some(text), None);
+        self.tracked(canvas, frame, (0, 0), Some(Over::new(text, false)), None);
     }
 
     /// Encodes from (0, 0) with optional `shades` applied to the samples. When given the previous
-    /// `text`, uses the held frame as in [`Encoder::encode_over`]. The caller must report
-    /// rows whose shade changed in the canvas's changes, even if their pixels stayed put.
+    /// `text`, uses the held frame as in [`Encoder::encode_over`]; when that is also this
+    /// frame's, a block of it whose pixels did not change is left as it is, and
+    /// [`Encoder::overlay_held`] must write the text. The caller must report rows whose shade
+    /// changed in the canvas's changes, even if their pixels stayed put.
     pub(crate) fn encode_sampled(
         &mut self,
         canvas: &mut Canvas,
         frame: &mut Frame,
-        text: Option<&[TextCell]>,
+        text: Option<Over<'_>>,
         shades: Option<RowShades>,
     ) {
         self.tracked(canvas, frame, (0, 0), text, shades);
@@ -163,7 +174,7 @@ impl Encoder {
         canvas: &mut Canvas,
         frame: &mut Frame,
         at: (u16, u16),
-        text: Option<&[TextCell]>,
+        text: Option<Over<'_>>,
         shades: Option<RowShades>,
     ) {
         let restarted = self.fit(canvas);
@@ -198,6 +209,7 @@ impl Encoder {
                 seen: None,
                 px: vec![Key::default(); n],
                 drawn: vec![Held::default(); n],
+                ..Encoder::default()
             };
         }
         restart
@@ -259,23 +271,29 @@ impl Encoder {
     }
 }
 
+/// A flag of what [`settle`] returns: the cell's pixels are not those it held.
+const MOVED: u8 = 1;
+/// A flag of what [`settle`] returns: the cell now draws differently.
+const REDRAWN: u8 = 2;
+
 /// Works out the drawing of one cell whose four rows of two pixels are `rows`, unless they are
 /// those `seen` holds; a drawing that changes becomes `pen`, the colours of the cell worked
-/// out last. Returns whether the cell now draws differently.
+/// out last. Returns [`MOVED`] when the pixels changed, with [`REDRAWN`] when the cell now
+/// draws differently, else 0.
 #[inline]
 fn settle(
     seen: &mut Key,
     drawing: &mut Held,
     pen: &mut Option<(Rgb, Rgb)>,
     rows: [&[Rgb; 2]; 4],
-) -> bool {
+) -> u8 {
     let key = rows.map(|two| bytes(*two));
     // Fixed-width comparisons let the unchanged path stay inside the cell loop.
     let old = seen.as_flattened().as_chunks::<8>().0;
     let new = key.as_flattened().as_chunks::<8>().0;
     let same = |i: usize| u64::from_ne_bytes(old[i]) == u64::from_ne_bytes(new[i]);
     if same(0) & same(1) & same(2) {
-        return false;
+        return 0;
     }
     settle_changed(seen, drawing, pen, rows, key)
 }
@@ -286,7 +304,7 @@ fn settle_changed(
     pen: &mut Option<(Rgb, Rgb)>,
     rows: [&[Rgb; 2]; 4],
     key: Key,
-) -> bool {
+) -> u8 {
     let px: [Rgb; 8] = std::array::from_fn(|i| rows[i / 2][i % 2]);
     let new = choose(two_colours(&px), *pen, *drawing);
     let redrawn = !new.draws_as(*drawing);
@@ -294,7 +312,7 @@ fn settle_changed(
         *pen = Some((new.fg, new.bg));
     }
     (*seen, *drawing) = (key, new);
-    redrawn
+    MOVED | (u8::from(redrawn) * REDRAWN)
 }
 
 /// A cell's pixels as bytes, four rows of two pixels: compared as one block of 24 bytes.
@@ -410,23 +428,29 @@ pub(crate) fn overlay_sampled_text(
     shades: Option<RowShades>,
 ) {
     for t in cells.iter().filter(|t| !t.ch.is_control()) {
-        let tint = shades.and_then(|bands| bands.at(usize::from(t.row)));
-        let style = Style {
-            fg: t.fg,
-            bg: tint.map_or_else(
-                || text_backing(canvas, t.col, t.row),
-                |shade| sampled_backing(canvas, t.col, t.row, shade.blend()),
-            ),
-            bold: t.bold,
-        };
-        if text::is_wide(t.ch) {
-            // A wide char needs its right-hand cell, so the last column cannot hold one.
-            if u32::from(t.col) + 1 < u32::from(frame.cols()) {
-                frame.set(t.col, t.row, Cell::Glyph { ch: t.ch, style });
-                frame.set(t.col + 1, t.row, Cell::Covered);
-            }
-        } else {
+        put_text(frame, canvas, t, shades);
+    }
+}
+
+/// Writes the text cell `t` over the picture as [`overlay_sampled_text`] does.
+#[inline]
+fn put_text(frame: &mut Frame, canvas: &Canvas, t: &TextCell, shades: Option<RowShades>) {
+    let tint = shades.and_then(|bands| bands.at(usize::from(t.row)));
+    let style = Style {
+        fg: t.fg,
+        bg: tint.map_or_else(
+            || text_backing(canvas, t.col, t.row),
+            |shade| sampled_backing(canvas, t.col, t.row, shade.blend()),
+        ),
+        bold: t.bold,
+    };
+    if text::is_wide(t.ch) {
+        // A wide char needs its right-hand cell, so the last column cannot hold one.
+        if u32::from(t.col) + 1 < u32::from(frame.cols()) {
             frame.set(t.col, t.row, Cell::Glyph { ch: t.ch, style });
+            frame.set(t.col + 1, t.row, Cell::Covered);
         }
+    } else {
+        frame.set(t.col, t.row, Cell::Glyph { ch: t.ch, style });
     }
 }

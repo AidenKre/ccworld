@@ -215,8 +215,11 @@ pub(super) struct TextKept {
     /// What [`write_text`] returned for it.
     named: Option<(u16, u16, u16)>,
     /// Whether the last frame kept the grid.
-    #[cfg(test)]
     hit: bool,
+    /// Whether [`TextKept::same`] says no whatever the plan, so that a test has a composer that
+    /// writes all its text over the picture to compare with.
+    #[cfg(test)]
+    pub(super) full: bool,
 }
 
 impl TextKept {
@@ -231,10 +234,7 @@ impl TextKept {
         out: &mut Vec<TextCell>,
     ) -> Option<(u16, u16, u16)> {
         let same = self.plan.as_ref() == Some(&plan);
-        #[cfg(test)]
-        {
-            self.hit = same;
-        }
+        self.hit = same;
         if same {
             out.clear();
             out.extend_from_slice(prev);
@@ -244,6 +244,16 @@ impl TextKept {
             text_cells(grid, out);
         }
         self.named
+    }
+
+    /// Whether the last frame's text is the one before's, so that a frame drawn into the one
+    /// before still shows it.
+    pub(super) fn same(&self) -> bool {
+        #[cfg(test)]
+        let held_back = self.full;
+        #[cfg(not(test))]
+        let held_back = false;
+        self.hit && !held_back
     }
 
     /// Whether the last frame kept the grid.
