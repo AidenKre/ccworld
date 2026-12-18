@@ -7,6 +7,7 @@
 use ccworld_term::Rgb;
 
 use super::Canvas;
+use super::fill::fill_doubling;
 use super::packed::{Run, differs};
 use super::track::{BLOCK_H, BLOCK_SIZE, BLOCK_W, fresh, mark};
 
@@ -129,7 +130,12 @@ impl Backing {
             let end = at + usize::from(run.len);
             // The runs before `x0` give no span.
             if let Some(span) = row.get_mut(at.max(x0)..end.min(x1)) {
-                span.fill(run.colour);
+                // Below this a run is too short to repay the copies.
+                if span.len() >= 16 {
+                    fill_doubling(span, run.colour);
+                } else {
+                    span.fill(run.colour);
+                }
             }
             if end >= x1 {
                 break;

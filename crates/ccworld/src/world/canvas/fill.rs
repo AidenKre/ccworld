@@ -34,6 +34,23 @@ pub(crate) fn blend_toward(colour: Rgb, opacity: Alpha) -> impl Fn(Rgb) -> Rgb {
     }
 }
 
+/// Sets every pixel of `span` to `c`, as `span.fill(c)` does. From four pixels up it writes
+/// four and then copies the part written onto the part after it, doubling, which the
+/// compiler does as block moves; it does not do that for a 3-byte pixel one by one.
+pub(super) fn fill_doubling(span: &mut [Rgb], c: Rgb) {
+    let Some(head) = span.first_chunk_mut::<4>() else {
+        span.fill(c);
+        return;
+    };
+    *head = [c; 4];
+    let mut done = 4;
+    while done < span.len() {
+        let n = done.min(span.len() - done);
+        span.copy_within(0..n, done);
+        done += n;
+    }
+}
+
 impl Canvas {
     /// Blends the pixels `x0..=x1` of row `y`, clipped to the canvas.
     pub fn hline(&mut self, x0: i32, x1: i32, y: i32, c: Rgb, a: Alpha) {

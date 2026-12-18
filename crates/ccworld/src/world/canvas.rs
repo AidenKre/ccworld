@@ -383,7 +383,7 @@ impl Canvas {
             };
             let start = usize::try_from(y).unwrap_or(0) * w;
             if let Some(row) = self.px.get_mut(start..start + w) {
-                row.fill(c);
+                fill::fill_doubling(row, c);
             }
             // As a write of each pixel of the row would note it: one block touch a block,
             // and no name for the state.
