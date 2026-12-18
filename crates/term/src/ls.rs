@@ -5,7 +5,7 @@
 //!
 //! Must not know: the app's types.
 
-use ccworld_json::{Value, parse};
+use ccworld_json::{Value, parse_pruned};
 use std::collections::BTreeMap;
 
 /// One kitty window: a pane holding one shell.
@@ -49,11 +49,12 @@ pub struct OsWindow {
 
 /// Reads the `data` of kitty's `ls` reply: the list itself, or the list written as a JSON
 /// string (as kitty sends it), decoded with the depth-capped parser. Anything that is not a
-/// list gives an empty one.
+/// list gives an empty one. A string is decoded without the members this module never reads,
+/// which is most of kitty's answer (environments, command lines, titles).
 pub fn parse_ls(data: &Value) -> Vec<OsWindow> {
     let decoded;
     let list = match data {
-        Value::String(text) => match parse(text) {
+        Value::String(text) => match parse_pruned(text, &read_by_us) {
             Ok(v) => {
                 decoded = v;
                 &decoded
@@ -63,6 +64,24 @@ pub fn parse_ls(data: &Value) -> Vec<OsWindow> {
         other => other,
     };
     items(list).filter_map(os_window).collect()
+}
+
+/// Whether the member `key` of an object `depth` levels down is one of those read below. In
+/// kitty's shape depth 1 is an OS window, 3 a tab, 5 a window, 6 its user variables (every
+/// name is read) and 7 one of its foreground processes; an object anywhere else is reached only
+/// through a member that is itself not read, or read as the wrong type and so ignored.
+fn read_by_us(depth: usize, key: &str) -> bool {
+    match depth {
+        1 => matches!(key, "id" | "is_focused" | "tabs"),
+        3 => matches!(key, "id" | "is_focused" | "is_active" | "windows"),
+        5 => matches!(
+            key,
+            "id" | "is_focused" | "pid" | "foreground_processes" | "user_vars"
+        ),
+        6 => true,
+        7 => key == "pid",
+        _ => false,
+    }
 }
 
 /// The elements of `v` if it is an array, else none.
@@ -283,5 +302,65 @@ mod tests {
         let text = r#"[{"id": 1, "tabs": [{"id": 2, "windows": [{"id": 3, "pid": 4294967295}]}]}]"#;
         let got = parse_ls(&parse(text).unwrap());
         assert_eq!(got[0].tabs[0].windows[0].pid, Some(u32::MAX));
+    }
+
+    /// What kitty's `ls` sends for one window, with fields this module never reads, one of
+    /// them holding the names it does read.
+    const NOISY: &str = r#"[{"id": 1, "is_focused": true, "wm_class": "kitty",
+        "tabs": [{"id": 2, "title": "t\u00e9 \"q\"", "layout_state": {"id": 99, "tabs": [{"id": 1}]},
+          "enabled_layouts": ["tall", "fat"], "is_active": true, "is_focused": true, "windows": [
+          {"id": 3, "is_focused": true, "pid": 100, "title": "x", "cmdline": ["/bin/zsh", "-l"],
+           "env": {"HOME": "/h", "pid": "1", "id": 5, "PATH": "a\\b\n"},
+           "last_reported_cmdline": [], "lines": 50, "columns": 80, "scale": 1.5e0,
+           "id": 3, "at_prompt": false, "created_at": 1.7e18,
+           "user_vars": {"mark": "m", "n": 1},
+           "foreground_processes": [{"pid": 101, "cwd": "/x", "cmdline": ["claude"], "id": 7}, {"pid": 102}]}
+        ]}]},
+        {"id": 5, "is_focused": false, "tabs": []}]"#;
+
+    /// The list read from `text` written as a JSON string equals the list read from the
+    /// parsed text, whatever the text holds.
+    fn same_as_full_parse(text: &str) {
+        let full = parse_ls(&parse(text).unwrap());
+        assert_eq!(parse_ls(&Value::from(text)), full, "{text}");
+    }
+
+    #[test]
+    fn a_string_reply_reads_as_the_full_parse_does() {
+        same_as_full_parse(TWO);
+        same_as_full_parse(NOISY);
+        same_as_full_parse(
+            r#"[{"id": 1, "id": 2, "is_focused": false, "is_focused": true, "tabs": [{"id": 3}], "tabs": []}]"#,
+        );
+        same_as_full_parse(r#"[{"i\u0064": 4, "is_f\u006fcused": true}]"#);
+        same_as_full_parse(
+            r#"[{"tabs": {"id": 2}, "id": 1}, {"id": 3, "tabs": [{"id": 4, "windows": [{"id": 5, "foreground_processes": {"pid": 6}, "user_vars": [["a"]]}]}]}]"#,
+        );
+        same_as_full_parse(r#"{"id": 1, "tabs": [{"id": 2}]}"#);
+        same_as_full_parse(r#"[[{"id": 1}], 1, "a", null, [[{"id": 2, "tabs": []}]]]"#);
+    }
+
+    #[test]
+    fn a_string_reply_keeps_what_locate_reads() {
+        let got = parse_ls(&Value::from(NOISY));
+        let window = &got[0].tabs[0].windows[0];
+        assert_eq!(got.len(), 2);
+        assert_eq!((window.id, window.pid), (3, Some(100)));
+        assert_eq!(window.foreground_pids, vec![101, 102]);
+        assert_eq!(window.user_vars.get("mark").map(String::as_str), Some("m"));
+        assert!(got[0].is_focused && got[0].tabs[0].is_active && window.is_focused);
+    }
+
+    #[test]
+    fn a_string_reply_that_parse_refuses_gives_nothing() {
+        for text in [
+            "[{\"id\": 1, \"env\": {\"a\": \"\\q\"}}]",
+            "[{\"id\": 1, \"env\": [1,]}]",
+            "[{\"id\": 1}] x",
+            "[{\"id\": 1, \"cwd\": 01}]",
+        ] {
+            assert!(parse(text).is_err(), "{text}");
+            assert_eq!(parse_ls(&Value::from(text)), vec![], "{text}");
+        }
     }
 }
