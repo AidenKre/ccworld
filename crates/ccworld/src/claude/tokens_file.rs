@@ -17,6 +17,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod codec;
+mod emit;
 pub mod report;
 mod scratch;
 mod spend_codec;
