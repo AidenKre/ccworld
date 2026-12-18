@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 
 use super::FileMeta;
 use super::file_meta::{Folder, Folders};
-use crate::claude::transcript::tree::{Rules, Seen, Tree};
+use crate::claude::transcript::tree::{Rules, SeenRef, Tree};
 use crate::claude::transcript::{all_agent_files, is_agent_file};
 
 mod clean;
@@ -85,7 +85,7 @@ impl Lister {
         let Lister { projects, tree, .. } = &mut *self;
         let mut folders = Folders::default();
         let removed = tree.look_with(now_ms, whole, &|_| true, &mut |seen| {
-            files.extend(meta(projects, &seen, &mut folders));
+            files.extend(meta(projects, seen, &mut folders));
         });
         let due = self
             .pruned_ms
@@ -104,10 +104,10 @@ impl Lister {
 }
 
 /// The file `seen` is, by where it lies below the projects folder.
-fn meta(projects: &Path, seen: &Seen, folders: &mut Folders) -> Option<FileMeta> {
+fn meta(projects: &Path, seen: SeenRef<'_>, folders: &mut Folders) -> Option<FileMeta> {
     // The tree builds clean paths, so their parts are read from the bytes; any other path takes
     // the walk by components, which says what each path means.
-    let Some(parts) = clean::split(projects, &seen.path) else {
+    let Some(parts) = clean::split(projects, seen.dir, seen.name) else {
         return meta_by_components(projects, seen, folders);
     };
     let times = [seen.at_ms, seen.born_ms];
@@ -120,14 +120,19 @@ fn meta(projects: &Path, seen: &Seen, folders: &mut Folders) -> Option<FileMeta>
 }
 
 /// [`meta`] for any path, read component by component.
-fn meta_by_components(projects: &Path, seen: &Seen, folders: &mut Folders) -> Option<FileMeta> {
-    let mut parts = seen.path.strip_prefix(projects).ok()?.components();
+fn meta_by_components(
+    projects: &Path,
+    seen: SeenRef<'_>,
+    folders: &mut Folders,
+) -> Option<FileMeta> {
+    let path = seen.dir.join(seen.name);
+    let mut parts = path.strip_prefix(projects).ok()?.components();
     let _project = parts.next()?;
     let Some(Component::Normal(second)) = parts.next() else {
         return None;
     };
     let times = [seen.at_ms, seen.born_ms];
-    let (dir, name) = (seen.path.parent()?, seen.path.file_name()?);
+    let (dir, name) = (path.parent()?, path.file_name()?);
     if parts.next().is_some() {
         let folder = folders.at(dir, second.to_str()?);
         return Some(FileMeta::of_subagent(&folder, name, seen.len, times));
