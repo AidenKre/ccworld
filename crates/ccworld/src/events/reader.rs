@@ -28,6 +28,8 @@ pub const READ_CAP: u64 = 4 * 1024 * 1024;
 struct Followed {
     tail: Tail,
     mtime_ms: u64,
+    /// The number of the last listing that named the file.
+    scan: u64,
     /// The kind of the read error the last poll met, so it is told to the log once.
     failing: Option<ErrorKind>,
 }
@@ -39,6 +41,8 @@ pub struct EventReader {
     replay: u64,
     last_scan_ms: Option<u64>,
     listed: bool,
+    /// The number of the listing in progress or last done.
+    scan: u64,
     seq: u64,
 }
 
@@ -53,6 +57,7 @@ impl EventReader {
             replay: replay_bytes,
             last_scan_ms: None,
             listed: false,
+            scan: 0,
             seq: 0,
         }
     }
@@ -105,61 +110,72 @@ impl EventReader {
         self.tails.len()
     }
 
-    /// Lists the directory and hands the regular `<valid id>.jsonl` files to [`Self::adopt`].
-    /// A directory that cannot be listed changes nothing, so a passing error never makes a
-    /// file be read again from its start, nor costs the replay window.
+    /// Lists the directory and follows the regular `<valid id>.jsonl` files in it: a new one
+    /// from the replay window on the first listing and from its start later, a known one has
+    /// its modification time refreshed. A directory that cannot be listed changes nothing, so
+    /// a passing error never makes a file be read again from its start, nor costs the replay
+    /// window.
     fn discover(&mut self) {
         let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
         let first = !self.listed;
         self.listed = true;
-        let found = entries
-            .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().into_string().ok()?;
-                let id = name
-                    .strip_suffix(".jsonl")
-                    .filter(|id| valid_session_id(id))?;
-                let meta = entry.metadata().ok().filter(Metadata::is_file)?;
-                Some((id.to_string(), entry.path(), mtime_ms(&meta)))
-            })
-            .collect();
-        self.adopt(found, first);
-    }
-
-    /// Takes one listing's `(id, path, mtime_ms)` files: follows the new ones (from the replay
-    /// window when `first`), refreshes the modification times of the rest, and forgets
-    /// sessions with neither `<id>.jsonl` nor `<id>.jsonl.1` on disk.
-    fn adopt(&mut self, found: Vec<(String, PathBuf, u64)>, first: bool) {
-        let seen: BTreeSet<String> = found.iter().map(|(id, ..)| id.clone()).collect();
-        for (id, path, mtime_ms) in found {
-            if let Some(followed) = self.tails.get_mut(&id) {
+        self.begin_scan();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(id) = name
+                .to_str()
+                .and_then(|n| n.strip_suffix(".jsonl"))
+                .filter(|id| valid_session_id(id))
+            else {
+                continue;
+            };
+            let Some(meta) = entry.metadata().ok().filter(Metadata::is_file) else {
+                continue;
+            };
+            let mtime_ms = mtime_ms(&meta);
+            // Looked up by name, so the listing of a quiet directory allocates no id or path.
+            if let Some(followed) = self.tails.get_mut(id) {
                 followed.mtime_ms = mtime_ms;
+                followed.scan = self.scan;
                 continue;
             }
+            let path = entry.path();
             let tail = if first {
                 Tail::from_end(path, self.replay)
             } else {
                 Tail::new(path)
             };
-            let tail = tail.rotated_to(self.dir.join(rotated_name(&id)));
+            let tail = tail.rotated_to(self.dir.join(rotated_name(id)));
             self.tails.insert(
-                id,
+                id.to_owned(),
                 Followed {
                     tail,
                     mtime_ms,
+                    scan: self.scan,
                     failing: None,
                 },
             );
         }
+        self.end_scan();
+    }
+
+    /// Starts a listing: the files it names are stamped with a number no earlier one had.
+    fn begin_scan(&mut self) {
+        self.scan += 1;
+    }
+
+    /// Ends a listing: forgets sessions it did not name that have neither `<id>.jsonl` nor
+    /// `<id>.jsonl.1` on disk.
+    fn end_scan(&mut self) {
         // A readdir racing the hook's rename may list neither name, and a file between its
         // rename to `.1` and the next create has only the `.1`. Either way the tail must stay to
         // drain the old file's unread end. The rename is atomic, so a stat taken after the
         // listing finds one of the two names.
-        let dir = &self.dir;
+        let (dir, scan) = (&self.dir, self.scan);
         self.tails.retain(|id, followed| {
-            seen.contains(id) || followed.tail.exists() || dir.join(rotated_name(id)).is_file()
+            followed.scan == scan || followed.tail.exists() || dir.join(rotated_name(id)).is_file()
         });
     }
 }

@@ -342,6 +342,26 @@ fn a_deleted_file_is_forgotten() {
 }
 
 #[test]
+fn a_file_that_reappears_after_being_forgotten_is_read_from_its_start() {
+    let d = TempDir::new("er");
+    let a = d.path().join("a.jsonl");
+    append(&a, &line("a", 1, "old"));
+    let mut r = EventReader::new(d.path().to_path_buf(), 1 << 20);
+    assert_eq!(names(&r.poll(NOW, &live(&["a"]))), s(&["old"]));
+    // A listing that still names the file keeps its offset: nothing is read twice.
+    assert_eq!(names(&r.poll(NOW + DISCOVER_MS, &live(&["a"]))), s(&[]));
+    fs::remove_file(&a).unwrap();
+    r.poll(NOW + 2 * DISCOVER_MS, &live(&["a"]));
+    assert_eq!(r.tracked(), 0);
+    append(&a, &(line("a", 2, "new1") + &line("a", 3, "new2")));
+    assert_eq!(
+        names(&r.poll(NOW + 3 * DISCOVER_MS, &live(&["a"]))),
+        s(&["new1", "new2"])
+    );
+    assert_eq!(r.tracked(), 1);
+}
+
+#[test]
 fn a_thousand_short_lived_files_leave_only_the_live_ones_tracked() {
     let d = TempDir::new("er");
     append(&d.path().join("keep.jsonl"), &line("keep", 1, "k"));
@@ -419,7 +439,8 @@ fn a_listing_that_misses_both_names_mid_rotation_keeps_the_tail() {
     append(&a, &line("a", 2, "l2"));
     fs::rename(&a, d.path().join("a.jsonl.1")).unwrap();
     append(&a, &line("a", 3, "l3"));
-    r.adopt(Vec::new(), false);
+    r.begin_scan();
+    r.end_scan();
     assert_eq!(r.tracked(), 1);
     assert_eq!(names(&r.poll(NOW + 200, &live(&["a"]))), s(&["l2", "l3"]));
 }
@@ -432,7 +453,8 @@ fn a_listing_that_misses_a_file_still_there_keeps_its_tail() {
     let mut r = EventReader::new(d.path().to_path_buf(), 1 << 20);
     r.poll(NOW, &live(&["a"]));
     append(&a, &line("a", 2, "l2"));
-    r.adopt(Vec::new(), false);
+    r.begin_scan();
+    r.end_scan();
     assert_eq!(r.tracked(), 1);
     assert_eq!(names(&r.poll(NOW + 200, &live(&["a"]))), s(&["l2"]));
 }
