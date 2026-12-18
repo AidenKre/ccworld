@@ -271,3 +271,41 @@ fn files_of_folders_that_alternate_say_each_folder_once() {
     let held: usize = folders.iter().chain(&names).map(|t| t.len()).sum();
     assert_eq!(settled.text.len(), held + 1);
 }
+
+#[test]
+fn a_file_is_found_where_a_search_of_the_paths_finds_it_whatever_the_order_of_the_lookups() {
+    let mut map = BTreeMap::new();
+    for session in ["a", "a.jsonl", "a-b", "ab", "b"] {
+        for agent in 0..4 {
+            let path = format!("/p/{session}/subagents/agent-{agent}.jsonl");
+            map.insert(PathBuf::from(path), cursor("s", &[]));
+        }
+        map.insert(
+            PathBuf::from(format!("/p/{session}.jsonl")),
+            cursor("s", &[]),
+        );
+    }
+    let settled = packed(&map);
+    let keys: Vec<&PathBuf> = map.keys().collect();
+    // Present ones, and ones that go between and beyond them.
+    let mut probes: Vec<PathBuf> = map.keys().cloned().collect();
+    for key in &keys {
+        probes.push(PathBuf::from(format!("{}.x", key.display())));
+    }
+    probes.push(PathBuf::from("/"));
+    probes.push(PathBuf::from("/zz"));
+    let mut orders = vec![probes.clone(), probes.iter().rev().cloned().collect()];
+    orders.push(
+        (0..probes.len())
+            .map(|i| probes[(i * 29) % probes.len()].clone())
+            .collect(),
+    );
+    for order in orders {
+        for probe in order.iter().chain(&order) {
+            let expect = keys.binary_search_by(|k| (*k).as_path().cmp(probe));
+            assert_eq!(settled.find(probe), expect, "{probe:?}");
+        }
+    }
+    assert_eq!(settled.stamp(Path::new("/p/a.jsonl")), Some([7, 90, 1_100]));
+    assert_eq!(settled.stamp(Path::new("/p/a.jsonl.x")), None);
+}
