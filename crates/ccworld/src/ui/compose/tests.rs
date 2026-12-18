@@ -34,6 +34,7 @@ mod spacing;
 mod text_hold;
 mod text_kept;
 mod text_layer;
+mod text_patch;
 
 const NOW_MS: u64 = 1_700_006_400_000;
 /// The animation clock of most frames here: by then the ships `warmed` saw lie in their slots.
