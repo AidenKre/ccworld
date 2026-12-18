@@ -54,6 +54,7 @@ impl Tint {
 }
 
 /// Compares the shaded pixels so even raw changes that round to the same colour keep the pen.
+/// Returns what [`settle`] does.
 #[inline]
 pub(super) fn settle_tinted(
     seen: &mut Key,
@@ -61,7 +62,7 @@ pub(super) fn settle_tinted(
     pen: &mut Option<(Rgb, Rgb)>,
     rows: [&[Rgb; 2]; 4],
     tint: Option<Tint>,
-) -> bool {
+) -> u8 {
     if let Some(tint) = tint {
         let blend = tint.blend();
         let tinted = rows.map(|pair| pair.map(&blend));

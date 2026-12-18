@@ -13,6 +13,7 @@ mod cells;
 mod control;
 mod encoder;
 mod held;
+mod hold;
 mod scene_frames;
 mod shades;
 mod split;
