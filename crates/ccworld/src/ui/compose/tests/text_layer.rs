@@ -1,6 +1,7 @@
 //! Tests that the text layer a composer keeps between frames gives the cells a fresh one would.
 
 use super::*;
+use crate::ui::compose::parts::text_cells;
 
 /// The cells of a grid the way a scan of all of them lists them, as the picture draws them.
 fn scanned(g: &TextGrid) -> Vec<TextCell> {

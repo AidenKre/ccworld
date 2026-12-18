@@ -17,7 +17,6 @@ use crate::model::types::{FleetView, PlanLimit, Usage};
 use crate::prefs::{ICE_START_MAX, SeaIce};
 use crate::render::octant::{Encoder, TextCell, overlay_sampled_text};
 use crate::ui::cold::chill;
-use crate::ui::hud::draw_answer;
 use crate::ui::labels::{LabelAnchor, MIN_COLS, MIN_ROWS, TextGrid};
 use crate::ui::marker::{self, Marker};
 use crate::ui::rename::RenameState;
@@ -34,8 +33,10 @@ use crate::world::scene::{Scene, SceneInput};
 use crate::world::snowfall::Snow;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
-use parts::{answer_rows, in_picture, selected_body, shade_text, text_cells, with_crews};
-use text::{anchor, label_grid};
+use parts::{answer_rows, in_picture, selected_body, shade_text, with_crews};
+#[cfg(test)]
+use text::label_grid;
+use text::{TextKept, anchor, plan_text};
 use window::{blank, scene_for, too_small};
 
 /// How long before a sea step its sea is painted: over the 200 ms between ticks, so that the
@@ -202,6 +203,8 @@ pub struct Composer {
     /// The buffer the next frame's text cells are listed into: `snowing` holds the last
     /// frame's, and the two swap when a frame ends.
     text_spare: Vec<TextCell>,
+    /// The plan the text grid holds the cells of: a frame with the same plan writes none.
+    text_kept: TextKept,
     /// Whether the last compose drew into the frame it was handed.
     #[cfg(test)]
     reused: bool,
@@ -354,6 +357,13 @@ impl Composer {
         self.reused
     }
 
+    /// Whether the last compose left the text grid as it was, because its plan was the one
+    /// before's.
+    #[cfg(test)]
+    pub(crate) fn text_kept(&self) -> bool {
+        self.text_kept.hit()
+    }
+
     /// Ships the last frame drew sailing, for tests of what the app asks of the picture.
     #[cfg(test)]
     pub(crate) fn underway(&self) -> usize {
@@ -440,17 +450,21 @@ impl Composer {
                 .map(|body| Marker::round(body, pic.k, rows))
         };
         self.marker = marker;
-        let named = label_grid(
-            &mut self.text_grid,
+        let plan = plan_text(
             input,
             selected,
             (&labelled, &anchors),
             on_light,
             marker,
             (&pic, cell, size),
+            &said,
         );
-        // Last, so that it is whole even where a label reached these rows.
-        draw_answer(&mut self.text_grid, &said);
+        let named = self.text_kept.bring(
+            &mut self.text_grid,
+            plan,
+            self.snowing.text(),
+            &mut self.text_spare,
+        );
         let deferred = defer_bars && bars.can_defer((named, iced), marker);
         let shades = self.snowing.bar_shades(canvas, bars, size, deferred);
         let mut trace = Trace::new(self.snowing.keeping().then_some(&mut self.snowing));
@@ -462,7 +476,6 @@ impl Composer {
                 trace.rect(canvas, (from, to), colour, 256);
             });
         }
-        text_cells(&self.text_grid, &mut self.text_spare);
         shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
         self.marks.mark(Mark::Ran(Part::Labels));
         let old_text = reused.then(|| self.snowing.text());
