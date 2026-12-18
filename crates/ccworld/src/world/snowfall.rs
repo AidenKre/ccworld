@@ -10,9 +10,13 @@ use ccworld_term::Rgb;
 use super::backdrop::FULL_DENSITY_PIXELS;
 use super::canvas::Canvas;
 use super::geo::View;
+use fall::{next_wrap_frame, rows_fallen};
+use lean::offset;
 use track::{Marks, Seen};
 use wind::{BigGusts, ONE, Wind, draw, milli, times};
 
+mod fall;
+mod lean;
 mod median;
 mod repaint;
 mod track;
@@ -189,7 +193,9 @@ struct Flake {
     instants: u8,
     /// Its depth, an index into [`DEPTHS`].
     depth: u8,
-    /// The frame `offsets` are around.
+    /// The frame `offsets` are around, or [`NEVER`] for none. Below [`NEVER`] the flake has
+    /// landed and is asleep: [`NEVER`] less the first frame it can be in the air at again. The
+    /// two share a field because a landed flake keeps no offsets, and a flake is 64 bytes.
     frame: i64,
     /// Columns off its own in the frames around `frame`, by frame number modulo 5.
     offsets: [i8; WINDOW],
@@ -208,6 +214,26 @@ impl Flake {
             2
         } else {
             1
+        }
+    }
+
+    /// Whether it has landed and cannot be in the air at `frame`, and the last visit left it
+    /// unseen, so a visit would change nothing.
+    fn sleeps_at(&self, frame: i64) -> bool {
+        frame < NEVER - self.frame && self.seen == Seen::default()
+    }
+
+    /// Puts it to sleep until `frame`, if a visit has left it unseen.
+    fn sleep_until(&mut self, frame: i64) {
+        if self.seen == Seen::default() {
+            self.frame = NEVER - frame;
+        }
+    }
+
+    /// Wakes it, for a walk of a time before the one it went to sleep at.
+    fn wake(&mut self) {
+        if self.frame < NEVER {
+            self.frame = NEVER;
         }
     }
 }
@@ -250,6 +276,9 @@ pub struct Snowfall {
     fits: bool,
     /// The pixels the last repaint marked, kept so the next one reuses its memory.
     marks: Marks,
+    /// The latest frame walked. A sleeping flake is only known to be on the ground from the
+    /// frame it went to sleep at, so a walk of an earlier frame wakes them all.
+    walked: i64,
 }
 
 impl Snowfall {
@@ -279,6 +308,7 @@ impl Snowfall {
             known: false,
             fits: w < i64::from(u16::MAX) && rows < i64::from(u16::MAX) - i64::from(TOP) - 1,
             marks: Marks::default(),
+            walked: NEVER,
         }
     }
 
@@ -357,6 +387,10 @@ impl Snowfall {
         for at in frame - SPREAD..=frame + SPREAD {
             big[slot(at)] = BigGusts::at(self.w, self.rows, at * FRAME_MS.cast_signed());
         }
+        if frame < self.walked {
+            self.flakes.iter_mut().for_each(Flake::wake);
+        }
+        self.walked = frame;
         let Snowfall {
             w,
             rows,
@@ -365,6 +399,9 @@ impl Snowfall {
             ..
         } = self;
         for f in flakes {
+            if f.sleeps_at(frame) {
+                continue;
+            }
             let row = rows_fallen(f, frame).div_euclid(i64::from(f.instants));
             let y = TOP + i32::try_from(row.rem_euclid(*rows)).unwrap_or(0);
             let depth = &DEPTHS[usize::from(f.depth)];
@@ -373,6 +410,7 @@ impl Snowfall {
                 let left = i64::from(f.land) - i64::from(y) * ONE;
                 if left <= 0 {
                     see(f, None);
+                    f.sleep_until(next_wrap_frame(f, *rows, row));
                     continue;
                 }
                 alpha = (alpha * left / (LAND_FADE * ONE)).min(alpha);
@@ -437,47 +475,4 @@ fn flake(view: &View, (w, rows): (i64, i64), (i, di): (u64, u8), (d, z): (i64, i
 /// Where frame `at` is kept.
 fn slot(at: i64) -> usize {
     usize::try_from(at.rem_euclid(2 * SPREAD + 1)).unwrap_or(0)
-}
-
-/// Rows `f` is below its start at frame `at`, in fixed point.
-fn height(f: &Flake, at: i64) -> i64 {
-    i64::from(f.y0) + i64::from(f.fall) * at * FRAME_MS.cast_signed() / 1000
-}
-
-/// The instant of its fall `f` is at in frame `at`: `instants` of them to a row.
-fn rows_fallen(f: &Flake, at: i64) -> i64 {
-    (height(f, at) * i64::from(f.instants)) >> 16
-}
-
-/// The eddies' hold on `f` at the instant `step` of its fall, read where and when it was
-/// there.
-fn lean(f: &Flake, wind: &mut Wind, rows: i64, step: i64) -> i32 {
-    let reached = step * ONE / i64::from(f.instants);
-    let t_ms = (reached - i64::from(f.y0)) * 1000 / i64::from(f.fall);
-    let y = reached.rem_euclid(rows * ONE);
-    let held = wind.held(i64::from(f.x0) * ONE, y, t_ms);
-    i32::try_from(times(i64::from(f.carry), held)).unwrap_or(0)
-}
-
-/// Columns `f` is off its own in frame `at`. The eddies' lean is the middle one of those at
-/// its last, this and next instant, and it is rounded with the big gust's, so that the two
-/// never tick in one frame and make a two-pixel step.
-fn offset(f: &mut Flake, wind: &mut Wind, rows: i64, at: i64, big: &BigGusts) -> i8 {
-    let step = rows_fallen(f, at);
-    if step != f.step {
-        f.leans = if step == f.step + 1 {
-            [f.leans[1], f.leans[2], lean(f, wind, rows, step + 1)]
-        } else {
-            [-1, 0, 1].map(|d| lean(f, wind, rows, step + d))
-        };
-        f.step = step;
-    }
-    let [a, b, c] = f.leans;
-    let eddy = i64::from(a.max(b).min(a.min(b).max(c)));
-    // The height wraps exactly when the drawn flake does.
-    let wraps = step.div_euclid(i64::from(f.instants)).div_euclid(rows);
-    let high = height(f, at) - wraps * rows * ONE;
-    let held = eddy + times(i64::from(f.carry), big.held(i64::from(f.x0) * ONE, high));
-    let columns = (held.abs() + ONE / 2) / ONE * held.signum();
-    i8::try_from(columns.clamp(-127, 127)).unwrap_or(0)
 }
