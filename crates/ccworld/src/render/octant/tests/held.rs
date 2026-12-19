@@ -3,7 +3,7 @@
 
 use ccworld_term::{Cell, Frame, Rgb, Style};
 
-use super::super::{Encoder, Held, Key, TextCell, settle};
+use super::super::{Encoder, Held, Key, MOVED, REDRAWN, TextCell, settle};
 use crate::world::canvas::Canvas;
 
 const COLS: u16 = 16;
@@ -157,11 +157,14 @@ fn each_byte_of_the_cell_key_can_change_the_drawing() {
         rows[byte / 6][byte / 3 % 2] = channels[byte % 3];
         let [a, b, c, d] = &rows;
         let (mut key, mut drawing, mut pen) = (Key::default(), Held::default(), None);
-        assert!(settle(&mut key, &mut drawing, &mut pen, [a, b, c, d]));
+        assert_eq!(
+            settle(&mut key, &mut drawing, &mut pen, [a, b, c, d]),
+            MOVED | REDRAWN
+        );
         let mut want = Key::default();
         want[byte / 6][byte % 6] = 255;
         assert_eq!(key, want);
         assert_eq!(pen, Some((drawing.fg, drawing.bg)));
-        assert!(!settle(&mut key, &mut drawing, &mut None, [a, b, c, d]));
+        assert_eq!(settle(&mut key, &mut drawing, &mut None, [a, b, c, d]), 0);
     }
 }

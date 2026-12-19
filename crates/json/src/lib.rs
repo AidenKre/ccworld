@@ -9,7 +9,7 @@
 pub mod parse;
 pub mod write;
 
-pub use parse::{MAX_DEPTH, Next, ParseError, StreamError, parse, parse_stream};
+pub use parse::{MAX_DEPTH, Next, ParseError, StreamError, parse, parse_pruned, parse_stream};
 
 /// A JSON value as it was written.
 #[derive(Clone, Debug, PartialEq)]
@@ -197,6 +197,10 @@ impl Value {
         let Value::Number(text) = self else {
             return None;
         };
+        // Ids and pids are plain digits; the decimal reading below allocates for every number.
+        if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) {
+            return text.parse().ok();
+        }
         let d = Decimal::read(text)?;
         let n = d.whole_u64()?;
         (d.fraction_is_zero && (!d.negative || n == 0)).then_some(n)

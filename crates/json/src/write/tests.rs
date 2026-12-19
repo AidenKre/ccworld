@@ -79,6 +79,18 @@ fn quote_escapes_what_json_requires() {
 }
 
 #[test]
+fn quote_into_appends_what_quote_returns() {
+    let mut out = String::from("x");
+    let mut want = String::from("x");
+    for s in ["a\"b\\c\nd\te", "\u{1}\u{1f}", "é日本😀", ""] {
+        quote_into(s, &mut out);
+        want.push_str(&quote(s));
+    }
+    assert_eq!(out, want);
+    assert!(out.len() > 10);
+}
+
+#[test]
 fn keys_are_quoted_too() {
     let v = Value::Object(vec![("a\"b".into(), Value::Null)]);
     assert_eq!(v.to_compact(), r#"{"a\"b":null}"#);
@@ -134,6 +146,27 @@ fn as_u64_takes_whole_non_negative_numbers() {
     assert_eq!(u("1e-1"), None);
     assert_eq!(u("1e-400"), None);
     assert_eq!(u("1e99999999999999999999"), None);
+}
+
+#[test]
+fn as_u64_of_plain_digits_is_what_the_decimal_reading_gives() {
+    for text in [
+        "0",
+        "7",
+        "007",
+        "000",
+        "4294967296",
+        "18446744073709551615",
+        "18446744073709551616",
+        "99999999999999999999",
+        "000000000000000000000018446744073709551615",
+        "100000000000000000000000",
+    ] {
+        let slow = num(&format!("{text}.0")).as_u64();
+        assert_eq!(num(text).as_u64(), slow, "{text}");
+    }
+    assert_eq!(num("007").as_u64(), Some(7));
+    assert_eq!(Value::Number(String::new()).as_u64(), Some(0));
 }
 
 #[test]
