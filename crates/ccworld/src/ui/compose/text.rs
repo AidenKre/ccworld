@@ -1,11 +1,15 @@
 //! The text layer of a frame: the top bar and panel, the label of each ship and of the keeper,
-//! and the cells the selection marker keeps free of text.
+//! and the cells the selection marker keeps free of text. It is made in two steps: a [`TextPlan`]
+//! of the words and cells, and the grid written from it, so that a frame whose plan is the last
+//! one's keeps the grid it has.
 //!
 //! Must not know: pixels beyond where the island's middle falls, how the text is drawn over it.
 
+use super::parts::text_cells;
 use super::{ComposeInput, island};
-use crate::ui::hud::{Hud, draw_hud, draw_lighthouse_panel};
-use crate::ui::labels::{LabelAnchor, TextGrid, place_labels};
+use crate::render::octant::TextCell;
+use crate::ui::hud::{Hud, HudWords, draw_answer, draw_lighthouse_panel, hud_words, put_hud};
+use crate::ui::labels::{LabelAnchor, LabelSpot, TextGrid, place_spots, spot_of};
 use crate::ui::marker::Marker;
 use crate::ui::ships::Placed;
 use crate::ui::text::{Seg, detail_lines, keeper_label, keeper_room, ship_label};
@@ -69,27 +73,63 @@ fn facing_right_edge(p: &Placed, d: &DrawnShip, pic: &View) -> i32 {
     }
 }
 
-/// Writes the text layer into `grid`, which it empties and sizes to `cols` x `rows` first: top
-/// bar and panel, the keeper's label across the island of picture `pic` while it runs, one
-/// label per ship of `placed`, and the cells of `marker`, the brackets round the selection,
-/// kept free of text. While `light.0` says the lighthouse is selected it has its panel;
-/// `light.1` is the lighthouse's own marker, whose cells the keeper's label keeps off whether
-/// or not it is selected. Returns the keeper label's first cell and width, for the shade under
-/// it. The composer hands in the one grid it keeps between frames, so a frame blanks only the
-/// cells the last one wrote.
-pub(super) fn label_grid(
-    grid: &mut TextGrid,
+/// The panel rows of the lighthouse while it is selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Panel {
+    /// The lighthouse is not selected: the panel is the HUD's.
+    Off,
+    /// Selected with no keeper running.
+    Idle,
+    /// Selected with the keeper's session's name and two lines.
+    Keeper(String, Vec<Seg>, Vec<Seg>),
+}
+
+/// Everything the text layer is written from, as words and cells. Every input of the layer is a
+/// field, already worked into the words it gives or the cells it reaches (the time into the
+/// ages and the countdowns, the pictures into the cells of the labels and brackets), so two
+/// plans that are equal write the same cells, and a frame whose plan is the last one's needs no
+/// writing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TextPlan {
+    /// Columns and rows of the grid.
+    size: (u16, u16),
+    /// The top bar and panel.
+    hud: HudWords,
+    /// The label of each ship in the picture.
+    labels: Vec<Vec<Seg>>,
+    /// The cells each label hangs from.
+    spots: Vec<LabelSpot>,
+    /// The label drawn last, over the rest.
+    chosen: Option<usize>,
+    /// The keeper's label with the cell the island gives it and the room it is placed by.
+    keeper: Option<(Vec<Seg>, (u16, u16), usize)>,
+    /// The cells of the lighthouse's brackets, which the keeper's label keeps off.
+    lit: Vec<(u16, u16)>,
+    /// The lighthouse's panel rows.
+    panel: Panel,
+    /// The cells of the selection marker, kept free of text.
+    reserved: Vec<(u16, u16)>,
+    /// The rows of the keeper's answer.
+    said: Vec<String>,
+}
+
+/// The plan of the text layer for `input` in a window of `size` cells: top bar and panel, the
+/// keeper's label across the island of picture `pic` while it runs, one label per ship of
+/// `placed`, the cells of `marker`, the brackets round the selection, kept free of text, and
+/// the rows of the keeper's answer. While `light.0` says the lighthouse is selected it has its
+/// panel; `light.1` is the lighthouse's own marker, whose cells the keeper's label keeps off
+/// whether or not it is selected.
+pub(super) fn plan_text(
     input: &ComposeInput,
     selected: Option<&str>,
     (placed, anchors): (&[&Placed], &[LabelAnchor]),
     light: (bool, &Marker),
     marker: Option<Marker>,
-    (pic, cell, (cols, rows)): (&View, (i32, i32), (u16, u16)),
-) -> Option<(u16, u16, u16)> {
+    (pic, cell, size): (&View, (i32, i32), (u16, u16)),
+    said: &[String],
+) -> TextPlan {
     let view = input.view;
-    grid.reset(cols, rows);
-    draw_hud(
-        grid,
+    let hud = hud_words(
         &Hud {
             view,
             selected: selected.and_then(|id| view.ships.iter().find(|s| s.id == id)),
@@ -98,8 +138,9 @@ pub(super) fn label_grid(
             now_ms: input.now_ms,
             local: input.local,
         },
+        size.0,
+        size.1,
     );
-    let (now_ms, local) = (input.now_ms, input.local);
     let labels: Vec<Vec<Seg>> = placed
         .iter()
         .map(|p| ship_label(&view.ships[p.ship_idx], input.now_ms))
@@ -107,28 +148,124 @@ pub(super) fn label_grid(
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    place_labels(grid, anchors, &labels, cell, chosen);
+    let spots = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
+    let keeper = view.keeper.as_ref().map(|k| {
+        let words = keeper_label(k, input.now_ms);
+        let room = keeper_room(&words);
+        let room_cells = u16::try_from(room).unwrap_or(u16::MAX);
+        (words, island::spot(pic, room_cells, cell, size.0), room)
+    });
+    let panel = match (light.0, view.keeper.as_ref()) {
+        (false, _) => Panel::Off,
+        (true, None) => Panel::Idle,
+        (true, Some(k)) => {
+            let (one, two) = detail_lines(k, view, input.now_ms, input.local);
+            Panel::Keeper(k.name.clone(), one, two)
+        }
+    };
+    TextPlan {
+        size,
+        hud,
+        labels,
+        spots,
+        chosen,
+        keeper,
+        lit: light.1.cells(cell, size),
+        panel,
+        reserved: marker.map_or_else(Vec::new, |m| m.cells(cell, size)),
+        said: said.to_vec(),
+    }
+}
+
+/// Writes the text layer of `plan` into `grid`, which it empties and sizes first. The keeper
+/// label's first cell and width are returned, for the shade under it. The composer hands in the
+/// one grid it keeps between frames, so a frame blanks only the cells the last one wrote.
+pub(super) fn write_text(grid: &mut TextGrid, plan: &TextPlan) -> Option<(u16, u16, u16)> {
+    grid.reset(plan.size.0, plan.size.1);
+    put_hud(grid, &plan.hud);
+    place_spots(grid, &plan.spots, &plan.labels, plan.chosen);
     // After the ship labels, which may lie over the island, so its name is never cut; below the
     // lighthouse's own brackets, which would otherwise be lost under it.
-    let lit = light.1.cells(cell, (cols, rows));
-    let named = view.keeper.as_ref().map(|k| {
-        let words = keeper_label(k, now_ms);
-        let room = keeper_room(&words);
-        island::put(grid, pic, &words, room, cell, &lit)
-    });
-    if light.0 {
-        let doing = view
-            .keeper
-            .as_ref()
-            .map(|k| (k.name.as_str(), detail_lines(k, view, now_ms, local)));
-        let panel = doing
-            .as_ref()
-            .map(|(name, (one, two))| (*name, one.as_slice(), two.as_slice()));
-        draw_lighthouse_panel(grid, panel);
+    let named = plan
+        .keeper
+        .as_ref()
+        .map(|(words, at, room)| island::put_at(grid, *at, words, *room, &plan.lit));
+    match &plan.panel {
+        Panel::Off => {}
+        Panel::Idle => draw_lighthouse_panel(grid, None),
+        Panel::Keeper(name, one, two) => {
+            draw_lighthouse_panel(grid, Some((name.as_str(), one.as_slice(), two.as_slice())));
+        }
     }
-    // Last, so that it takes only the cells no text holds: a label is never cut by it.
-    if let Some(marker) = marker {
-        marker.reserve(grid, cell);
+    // After the labels, so that it takes only the cells no text holds: a label is never cut by it.
+    for &(col, row) in &plan.reserved {
+        grid.reserve(col, row);
     }
+    // Last, so that it is whole even where a label reached these rows.
+    draw_answer(grid, &plan.said);
     named
+}
+
+/// The text layer of the last frame: its plan, and the keeper label's cells it wrote. A frame
+/// whose plan equals it writes nothing.
+#[derive(Debug, Default)]
+pub(super) struct TextKept {
+    /// The plan the composer's grid holds the cells of; `None` before the first frame.
+    plan: Option<TextPlan>,
+    /// What [`write_text`] returned for it.
+    named: Option<(u16, u16, u16)>,
+    /// Whether the last frame kept the grid.
+    #[cfg(test)]
+    hit: bool,
+}
+
+impl TextKept {
+    /// Brings `grid` and the cell list `out` to `plan`, writing the grid only when `plan` is not
+    /// the last one's. `prev` is the list of the last frame, which is the grid's then. Returns
+    /// the keeper label's first cell and width.
+    pub(super) fn bring(
+        &mut self,
+        grid: &mut TextGrid,
+        plan: TextPlan,
+        prev: &[TextCell],
+        out: &mut Vec<TextCell>,
+    ) -> Option<(u16, u16, u16)> {
+        let same = self.plan.as_ref() == Some(&plan);
+        #[cfg(test)]
+        {
+            self.hit = same;
+        }
+        if same {
+            out.clear();
+            out.extend_from_slice(prev);
+        } else {
+            self.named = write_text(grid, &plan);
+            self.plan = Some(plan);
+            text_cells(grid, out);
+        }
+        self.named
+    }
+
+    /// Whether the last frame kept the grid.
+    #[cfg(test)]
+    pub(super) fn hit(&self) -> bool {
+        self.hit
+    }
+}
+
+/// Writes the text layer into `grid` as [`plan_text`] says, with no answer rows.
+#[cfg(test)]
+pub(super) fn label_grid(
+    grid: &mut TextGrid,
+    input: &ComposeInput,
+    selected: Option<&str>,
+    placed: (&[&Placed], &[LabelAnchor]),
+    light: (bool, &Marker),
+    marker: Option<Marker>,
+    at: (&View, (i32, i32), (u16, u16)),
+) -> Option<(u16, u16, u16)> {
+    write_text(
+        grid,
+        &plan_text(input, selected, placed, light, marker, at, &[]),
+    )
 }

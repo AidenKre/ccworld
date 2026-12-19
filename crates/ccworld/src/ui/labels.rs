@@ -283,27 +283,49 @@ struct Hung {
     lines: Vec<Vec<Seg>>,
 }
 
-/// The lines `segs` make in the width `anchor` gives and where they hang in `grid`. The grid's
-/// edges move a label by the room the anchor gives it and by two lines, never by its words, so a
+/// The cells an anchor gives a label: how wide its slot is and the cell it hangs from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LabelSpot {
+    /// Cells wide the label may be.
+    room: usize,
+    /// First column.
+    col: u16,
+    /// Row of the first line.
+    row: u16,
+}
+
+/// Where the label of `anchor` hangs in a grid of `cols` x `rows`, in cells. The grid's edges
+/// move a label by the room the anchor gives it and by two lines, never by its words, so a
 /// figure that grows or a second line that appears moves nothing.
-fn hang(grid: &TextGrid, anchor: &LabelAnchor, segs: &[Seg], cell: (i32, i32)) -> Hung {
+#[must_use]
+pub fn spot_of(anchor: &LabelAnchor, cell: (i32, i32), (cols, rows): (u16, u16)) -> LabelSpot {
+    let cell = (cell.0.max(1), cell.1.max(1));
     let room = width_cells(anchor.room, cell.0);
-    // The second line, which holds the state, may be wider than the name's slot: the label to
-    // its right is drawn later and cuts only what lies past the slot.
     let reach = room.max(usize::from(FREE_CELLS));
-    let lines = wrap(segs, room, reach);
-    let max_col = (i32::from(grid.cols()) - i32::try_from(reach).unwrap_or(i32::MAX) - 1).max(0);
+    let max_col = (i32::from(cols) - i32::try_from(reach).unwrap_or(i32::MAX) - 1).max(0);
     let col = anchor.left.div_euclid(cell.0).clamp(0, max_col);
-    let last = (i32::from(grid.rows()) - BOTTOM_ROWS - 1).max(FIRST_ROW);
+    let last = (i32::from(rows) - BOTTOM_ROWS - 1).max(FIRST_ROW);
     let row = anchor
         .below
         .div_euclid(cell.1)
         .saturating_add(1)
         .clamp(FIRST_ROW, last);
-    Hung {
+    LabelSpot {
+        room,
         col: to_u16(col),
         row: to_u16(row),
-        lines,
+    }
+}
+
+/// The lines `segs` make in the width `spot` gives and where they hang.
+fn hang(spot: &LabelSpot, segs: &[Seg]) -> Hung {
+    // The second line, which holds the state, may be wider than the name's slot: the label to
+    // its right is drawn later and cuts only what lies past the slot.
+    let reach = spot.room.max(usize::from(FREE_CELLS));
+    Hung {
+        col: spot.col,
+        row: spot.row,
+        lines: wrap(segs, spot.room, reach),
     }
 }
 
@@ -354,11 +376,20 @@ pub fn place_labels(
     cell: (i32, i32),
     top: Option<usize>,
 ) -> Vec<(u16, u16)> {
-    let cell = (cell.0.max(1), cell.1.max(1));
-    let n = anchors.len().min(labels.len());
-    let hung: Vec<Hung> = (0..n)
-        .map(|i| hang(grid, &anchors[i], &labels[i], cell))
-        .collect();
+    let size = (grid.cols(), grid.rows());
+    let spots: Vec<LabelSpot> = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
+    place_spots(grid, &spots, labels, top)
+}
+
+/// [`place_labels`] for anchors already turned into the cells they give.
+pub fn place_spots(
+    grid: &mut TextGrid,
+    spots: &[LabelSpot],
+    labels: &[Vec<Seg>],
+    top: Option<usize>,
+) -> Vec<(u16, u16)> {
+    let n = spots.len().min(labels.len());
+    let hung: Vec<Hung> = (0..n).map(|i| hang(&spots[i], &labels[i])).collect();
     let top = top.filter(|&t| t < n);
     // Left to right, so a label's right neighbour covers its far end and never its start, and
     // the `top` label last. All the first lines go down before any second line, so a state,

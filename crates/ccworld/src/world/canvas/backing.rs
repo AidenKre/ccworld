@@ -7,7 +7,8 @@
 use ccworld_term::Rgb;
 
 use super::Canvas;
-use super::packed::{Run, differs};
+use super::fill::fill_doubling;
+use super::packed::{BLOCK, Run, run_ends};
 use super::track::{BLOCK_H, BLOCK_SIZE, BLOCK_W, fresh, mark};
 
 #[cfg(test)]
@@ -19,6 +20,8 @@ mod tests;
 /// that a block's first pixel is found by one entry, and few enough for one bit each of a
 /// `u64` and for the length of a run.
 const SEGMENT: usize = 64;
+// A segment's ends are found by one call of `run_ends`, which finds those of `BLOCK` pixels.
+const _: () = assert!(SEGMENT <= BLOCK);
 
 /// The pixels of a [`Canvas`] as runs, from which a canvas of the same size is made again,
 /// whole or only where it was written ([`Canvas::restore_from`]).
@@ -55,10 +58,8 @@ impl Backing {
                 self.starts.push(first);
                 // Bit `k` is set where a run ends after pixel `k`, found for the whole
                 // segment without a branch, as `Packed` does.
-                let mut ends = 1u64 << (segment.len() - 1);
-                for (k, (&a, &b)) in segment.iter().zip(segment.iter().skip(1)).enumerate() {
-                    ends |= u64::from(differs(a, b)) << k;
-                }
+                let mut ends = run_ends(segment, segment.get(1..).unwrap_or_default())
+                    | 1u64 << (segment.len() - 1);
                 let mut start = 0;
                 while ends != 0 {
                     let end = ends.trailing_zeros() as usize + 1;
@@ -129,7 +130,12 @@ impl Backing {
             let end = at + usize::from(run.len);
             // The runs before `x0` give no span.
             if let Some(span) = row.get_mut(at.max(x0)..end.min(x1)) {
-                span.fill(run.colour);
+                // Below this a run is too short to repay the copies.
+                if span.len() >= 16 {
+                    fill_doubling(span, run.colour);
+                } else {
+                    span.fill(run.colour);
+                }
             }
             if end >= x1 {
                 break;

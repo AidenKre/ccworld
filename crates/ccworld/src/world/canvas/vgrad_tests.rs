@@ -156,3 +156,42 @@ fn an_untracked_canvas_loses_the_name_of_its_state_when_a_row_is_painted_and_not
         assert_eq!(c.stamp == 0, painted, "{w}x{h}");
     }
 }
+
+/// The gradient as rows were once written: each row of the canvas set by `[Rgb]::fill`.
+fn vgrad_by_fill(c: &mut Canvas, y0: i32, y1: i32, stops: &[(Alpha, Rgb)]) {
+    let span = (i64::from(y1) - i64::from(y0) - 1).max(1);
+    let w = usize::try_from(c.w).unwrap();
+    for y in y0.max(0)..y1.min(c.h) {
+        let t = ((i64::from(y) - i64::from(y0)) * FULL / span).clamp(0, FULL);
+        let colour = gradient_colour(stops, t).unwrap();
+        let start = usize::try_from(y).unwrap() * w;
+        c.px[start..start + w].fill(colour);
+    }
+}
+
+#[test]
+fn rows_written_by_doubling_are_those_written_by_fill_at_every_width_and_height() {
+    let stops = [(30, RED), (128, GREY), (200, BLUE)];
+    for w in [1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 63, 64, 65, 1360] {
+        for h in [1, 2, 3, 100, 800] {
+            let mut fast = Canvas::new(w, h);
+            let mut slow = Canvas::new(w, h);
+            fast.vgrad(0, h, &stops);
+            vgrad_by_fill(&mut slow, 0, h, &stops);
+            assert!(fast == slow, "{w}x{h}");
+            // A gradient of more than one colour was written, so the rows differ.
+            assert!(h < 3 || fast.get(0, 0) != fast.get(0, h - 1), "{w}x{h}");
+        }
+    }
+}
+
+#[test]
+fn a_doubling_fill_sets_every_pixel_of_any_length_and_none_beyond() {
+    let (old, new) = (Rgb::new(1, 2, 3), Rgb::new(200, 100, 50));
+    for len in 0..=70 {
+        let mut buffer = vec![old; len + 2];
+        fill::fill_doubling(&mut buffer[1..=len], new);
+        assert!(buffer[1..=len].iter().all(|&p| p == new), "inside {len}");
+        assert_eq!((buffer[0], buffer[len + 1]), (old, old), "outside {len}");
+    }
+}

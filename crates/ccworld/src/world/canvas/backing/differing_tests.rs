@@ -6,8 +6,10 @@
 use ccworld_term::Rgb;
 
 use super::super::Canvas;
+use super::super::packed::Run;
+use super::super::packed::ends_tests::{Lcg, stretches};
 use super::super::track::{BLOCK_H, BLOCK_W, mark};
-use super::Backing;
+use super::{Backing, SEGMENT};
 
 /// A repeatable stream of numbers.
 struct Dice(u64);
@@ -178,4 +180,51 @@ fn a_difference_in_any_channel_bit_of_any_pixel_of_a_run_marks_its_block_alone()
             }
         }
     }
+}
+
+/// The runs of the segments of `canvas` as a pack found them: the ends one pair of pixels at
+/// a time, and the last pixel of a segment always ending a run.
+fn segments_by_pairs(canvas: &Canvas) -> (Vec<u32>, Vec<Run>) {
+    let (mut starts, mut runs) = (Vec::new(), Vec::new());
+    let width = usize::try_from(canvas.w).unwrap();
+    for row in canvas.px.chunks_exact(width) {
+        for segment in row.chunks(SEGMENT) {
+            starts.push(u32::try_from(runs.len()).unwrap());
+            let mut start = 0;
+            for end in 1..=segment.len() {
+                if end == segment.len() || segment[end - 1] != segment[end] {
+                    runs.push(Run {
+                        len: u8::try_from(end - start).unwrap(),
+                        colour: segment[start],
+                    });
+                    start = end;
+                }
+            }
+        }
+    }
+    (starts, runs)
+}
+
+#[test]
+fn three_hundred_random_canvases_are_held_as_the_runs_a_pair_by_pair_pack_makes() {
+    let mut dice = Lcg(0x1234_5678_9abc_def1);
+    let mut held = Backing::default();
+    let mut runs = 0;
+    for case in 0..300 {
+        let (w, h) = (1 + dice.below(200), 1 + dice.below(5));
+        let mut canvas = Canvas::new(i32::try_from(w).unwrap(), i32::try_from(h).unwrap());
+        canvas.px = stretches(&mut dice, w * h);
+        held.pack(&canvas);
+        let (starts, expected) = segments_by_pairs(&canvas);
+        assert_eq!(held.starts, starts, "case {case}: {w}x{h}");
+        assert_eq!(held.runs, expected, "case {case}: {w}x{h}");
+        let mut blocks = vec![0u64; (w.div_ceil(BLOCK_W) * h.div_ceil(BLOCK_H)).div_ceil(64)];
+        assert!(held.mark_differing(&canvas, &mut blocks));
+        assert!(
+            blocks.iter().all(|&word| word == 0),
+            "case {case}: the same canvas"
+        );
+        runs += held.runs.len();
+    }
+    assert!(runs > 2_500, "{runs} runs");
 }

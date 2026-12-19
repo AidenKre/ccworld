@@ -61,24 +61,101 @@ fn name_of(s: &str) -> String {
     truncate(&clean(s), NAME_MAX)
 }
 
-/// Draws the top bar on row 0 and the detail panel on the last three rows. Other rows are not
-/// touched. A grid too small for the panel gets nothing.
-pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
-    let (w, rows) = (usize::from(grid.cols()), grid.rows());
+/// What [`draw_hud`] draws, as the words and nothing else: two of these are equal exactly when
+/// they draw the same cells, so a caller that has drawn one may keep its cells while the next
+/// is equal to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HudWords {
+    /// `None` for a grid too small for the panel, which gets nothing.
+    parts: Option<HudParts>,
+}
+
+/// The words of a top bar and panel that fit their grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HudParts {
+    /// Columns of the grid.
+    cols: u16,
+    /// Rows of the grid.
+    rows: u16,
+    /// The top bar, cut to its margins.
+    bar: Vec<Seg>,
+    /// The notices, cleaned and joined; empty when there are none.
+    notice: String,
+    /// The panel's title.
+    name: String,
+    /// The selected session's two lines.
+    lines: Option<(Vec<Seg>, Vec<Seg>)>,
+    /// The rename editor's session name and its cleaned buffer, while it is open.
+    rename: Option<(String, String)>,
+}
+
+/// The words of the top bar and panel of `hud` for a grid of `cols` x `rows`, with the time and
+/// the fleet already worked into them.
+#[must_use]
+pub fn hud_words(hud: &Hud, cols: u16, rows: u16) -> HudWords {
+    let w = usize::from(cols);
     if w < 40 || rows < 5 {
-        return;
+        return HudWords { parts: None };
     }
-    draw_top(grid, hud);
-    let top = rows - 3;
+    let notices: Vec<String> = hud
+        .notices
+        .iter()
+        .map(|n| clean(n))
+        .filter(|n| !n.is_empty())
+        .collect();
+    let notice = notices.join(SEP);
+    let bar = fit(&bar::bar_for(hud, cols, &notice), w - 2);
     let lines = hud
         .selected
         .map(|s| detail_lines(s, hud.view, hud.now_ms, hud.local));
     let name = hud
         .selected
         .map_or_else(|| "ccworld".to_string(), |s| name_of(&s.name));
-    let one = lines.as_ref().map(|l| l.0.as_slice());
-    grid.put(0, top, &title_row(w, &name, one));
-    grid.put(0, top + 1, &body_row(w, hud, lines.as_ref().map(|l| &l.1)));
+    let rename = hud.rename.map(|r| {
+        let name = hud
+            .view
+            .ships
+            .iter()
+            .find(|s| s.id == r.id)
+            .map_or_else(|| name_of(&r.id), |s| name_of(&s.name));
+        (name, clean(&r.buffer))
+    });
+    HudWords {
+        parts: Some(HudParts {
+            cols,
+            rows,
+            bar,
+            notice,
+            name,
+            lines,
+            rename,
+        }),
+    }
+}
+
+/// Draws the top bar on row 0 and the detail panel on the last three rows. Other rows are not
+/// touched. A grid too small for the panel gets nothing.
+pub fn draw_hud(grid: &mut TextGrid, hud: &Hud) {
+    put_hud(grid, &hud_words(hud, grid.cols(), grid.rows()));
+}
+
+/// Writes `words`, made for the size of `grid`, as [`draw_hud`] does.
+pub fn put_hud(grid: &mut TextGrid, words: &HudWords) {
+    let Some(p) = &words.parts else {
+        return;
+    };
+    let w = usize::from(p.cols);
+    let end = grid.put(1, 0, &p.bar);
+    if !p.notice.is_empty()
+        && let Some((start, text)) = place_notice(end, p.cols - 1, &p.notice)
+    {
+        grid.put(start, 0, &[(text, Tone::Alert)]);
+    }
+    let top = p.rows - 3;
+    let one = p.lines.as_ref().map(|l| l.0.as_slice());
+    grid.put(0, top, &title_row(w, &p.name, one));
+    let body = body_row(w, p.rename.as_ref(), p.lines.as_ref().map(|l| &l.1));
+    grid.put(0, top + 1, &body);
     grid.put(0, top + 2, &bottom_row(w));
 }
 
@@ -127,26 +204,6 @@ pub fn answer_lines(answer: &str, cols: u16) -> Vec<String> {
 pub fn draw_answer(grid: &mut TextGrid, lines: &[String]) {
     for (row, line) in (1..).zip(lines) {
         grid.put(1, row, &[(line.clone(), Tone::Alert)]);
-    }
-}
-
-/// Row 0: the bar from column 1, the notices flush right.
-fn draw_top(grid: &mut TextGrid, hud: &Hud) {
-    let w = grid.cols();
-    let notices: Vec<String> = hud
-        .notices
-        .iter()
-        .map(|n| clean(n))
-        .filter(|n| !n.is_empty())
-        .collect();
-    let notice = notices.join(SEP);
-    let bar = fit(&bar::bar_for(hud, w, &notice), usize::from(w) - 2);
-    let end = grid.put(1, 0, &bar);
-    if notices.is_empty() {
-        return;
-    }
-    if let Some((start, text)) = place_notice(end, w - 1, &notice) {
-        grid.put(start, 0, &[(text, Tone::Alert)]);
     }
 }
 
@@ -199,29 +256,24 @@ fn tail_of(s: &str, max: usize) -> String {
     out
 }
 
-/// The panel's inner row: line two, or the rename prompt, or the empty-fleet words.
-fn body_row(w: usize, hud: &Hud, two: Option<&Vec<Seg>>) -> Vec<Seg> {
-    let hint = match (hud.rename, two) {
+/// The panel's inner row: line two, or the rename prompt of the session named `.0` with the
+/// text `.1` typed so far, or the empty-fleet words.
+fn body_row(w: usize, rename: Option<&(String, String)>, two: Option<&Vec<Seg>>) -> Vec<Seg> {
+    let hint = match (rename, two) {
         (Some(_), _) => RENAME_HINT,
         (None, Some(_)) => SWITCH_HINT,
         (None, None) => "",
     };
     let room = room_beside(w, hint);
-    let content = if let Some(r) = hud.rename {
-        let name = hud
-            .view
-            .ships
-            .iter()
-            .find(|s| s.id == r.id)
-            .map_or_else(|| name_of(&r.id), |s| name_of(&s.name));
+    let content = if let Some((name, typed)) = rename {
         let lead = format!("rename {name}: ");
         // The cursor takes one cell; the typed text keeps what is left, from its end.
         let left = room.saturating_sub(width(&lead) + 1);
         vec![
             ("rename ".to_string(), Tone::Quiet),
-            (name, Tone::Bright),
+            (name.clone(), Tone::Bright),
             (": ".to_string(), Tone::Quiet),
-            (tail_of(&clean(&r.buffer), left), Tone::Text),
+            (tail_of(typed, left), Tone::Text),
             ("\u{258F}".to_string(), Tone::Alert),
         ]
     } else if let Some(two) = two {

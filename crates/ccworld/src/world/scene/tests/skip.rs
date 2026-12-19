@@ -142,3 +142,53 @@ fn a_build_is_skipped_exactly_when_the_sea_was_painted_into_the_frame_in_the_sam
         assert_eq!(scene.unpacks_skipped, skipped, "at {t_ms} ms");
     }
 }
+
+/// Paints `lead_a` and `lead_b` scenes of `cols` x `rows` over `steps` sea steps, a tick every
+/// 200 ms with ships, ice and the alarm changing, and asserts that every frame, the base and the
+/// blocks told to a reader are the same.
+fn equal_for_leads(cols: u16, rows: u16, steps: u64, lead_a: u64, lead_b: u64) {
+    let view = View::sized(cols, rows);
+    let (mut a, mut b) = (scene(view, lead_a, false), scene(view, lead_b, false));
+    let (mut seen_a, mut seen_b) = (a.frame_mut().take_changes(), b.frame_mut().take_changes());
+    for tick in 0..steps * 20 {
+        let t_ms = tick * 200;
+        let ships = [ship_at(&view, (60, view.h - 60), Rig::Ship, 1)];
+        let input = SceneInput {
+            t_ms,
+            ships: &ships[..usize::from(tick % 3 != 0)],
+            spotlight: None,
+            alarm: tick % 7 == 0,
+            ice: [0, 0, 600, 600, 1_000][usize::try_from(tick / 10 % 5).unwrap()],
+        };
+        a.paint(&input);
+        b.paint(&input);
+        let tag = format!("{cols}x{rows} at {t_ms} ms");
+        assert!(a.frame() == b.frame(), "pixels {tag}");
+        // Only a scene large enough to track its frame tells a reader of blocks.
+        if a.takes_blocks_back() {
+            let (told_a, told_b) = (flags(a.frame(), seen_a), flags(b.frame(), seen_b));
+            assert_eq!(told_a, told_b, "blocks {tag}");
+        }
+        let (mut held_a, mut held_b) = (Canvas::new(view.w, view.h), Canvas::new(view.w, view.h));
+        a.base.put_into(&mut held_a);
+        b.base.put_into(&mut held_b);
+        assert!(held_a == held_b, "base {tag}");
+        seen_a = a.frame_mut().take_changes();
+        seen_b = b.frame_mut().take_changes();
+    }
+    // The scene without a lead paints and builds in one paint at every step but the first
+    // and the ones that only thaw ice; the other did so only when the unpack was needed.
+    assert!(a.unpacks_skipped > b.unpacks_skipped, "{cols}x{rows}");
+}
+
+#[test]
+fn a_680_by_200_scene_without_a_lead_draws_the_frames_of_one_with_a_lead() {
+    assert!(scene(View::sized(680, 200), 0, false).takes_blocks_back());
+    equal_for_leads(680, 200, 3, 0, 300);
+}
+
+#[test]
+fn a_136_by_40_scene_without_a_lead_draws_the_frames_of_one_with_a_lead() {
+    assert!(!scene(View::sized(136, 40), 0, false).takes_blocks_back());
+    equal_for_leads(136, 40, 3, 0, 300);
+}

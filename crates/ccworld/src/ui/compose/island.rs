@@ -44,6 +44,7 @@ fn below(clear: &[(u16, u16)], col: u16, len: u16, row: u16) -> u16 {
 /// those cells off every cell of `clear`, and returns that first cell with the label's own
 /// width. `clear` holds the cells of the lighthouse's selection brackets whether or not it is
 /// selected, so the label never covers them and never moves when the selection does.
+#[cfg(test)]
 pub(super) fn put(
     grid: &mut TextGrid,
     pic: &View,
@@ -52,10 +53,23 @@ pub(super) fn put(
     cell: (i32, i32),
     clear: &[(u16, u16)],
 ) -> (u16, u16, u16) {
+    let room_cells = u16::try_from(room).unwrap_or(u16::MAX);
+    let at = spot(pic, room_cells, cell, grid.cols());
+    put_at(grid, at, label, room, clear)
+}
+
+/// Writes `label` as `put` does, from the [`spot`] `at` that the picture and the cells gave:
+/// the picture decides nothing else about where the label goes.
+pub(super) fn put_at(
+    grid: &mut TextGrid,
+    (col, row): (u16, u16),
+    label: &[Seg],
+    room: usize,
+    clear: &[(u16, u16)],
+) -> (u16, u16, u16) {
     let len = label.iter().map(|(text, _)| width(text)).sum::<usize>();
     let len = u16::try_from(len).unwrap_or(u16::MAX);
     let room = u16::try_from(room).unwrap_or(u16::MAX);
-    let (col, row) = spot(pic, room, cell, grid.cols());
     let row = below(clear, col, room, row);
     grid.put(col, row, label);
     (col, row, len)
