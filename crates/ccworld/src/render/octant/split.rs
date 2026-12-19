@@ -105,10 +105,11 @@ pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
         let c = px[0];
         return (0, c, c);
     };
+    let rgb = |c: [u8; 3]| Rgb::new(c[0], c[1], c[2]);
     // The low group's sum is the total less the high group's, which saves a second pass.
-    let total = p.totals();
+    let mut total = [0; 3];
     let mut bits = 0;
-    for _ in 0..ROUNDS {
+    for round in 0..ROUNDS {
         let (from_hi, from_lo) = (p.dist(hi), p.dist(lo));
         let next = (0..8).fold(0u8, |acc, i| acc | u8::from(from_hi[i] < from_lo[i]) << i);
         // The means depend only on the groups, so once they repeat every later round would too.
@@ -116,6 +117,15 @@ pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
             break;
         }
         bits = next;
+        // The first mask always holds `hi`'s own pixel, so the stop above cannot skip this and
+        // leave `total` unset. If every pixel is `lo` or `hi`, the mask is the `hi` pixels, each
+        // group's mean is its own value, and the next round would stop on the same mask.
+        if round == 0 {
+            if (0..8).fold(0, |far, i| far | from_hi[i].min(from_lo[i])) == 0 {
+                return (bits, rgb(hi), rgb(lo));
+            }
+            total = p.totals();
+        }
         let n = bits.count_ones();
         let sum_hi = p.sums_in(bits);
         for c in 0..3 {
@@ -123,6 +133,5 @@ pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
             lo[c] = rounded_mean(total[c] - sum_hi[c], 8 - n);
         }
     }
-    let rgb = |c: [u8; 3]| Rgb::new(c[0], c[1], c[2]);
     (bits, rgb(hi), rgb(lo))
 }
