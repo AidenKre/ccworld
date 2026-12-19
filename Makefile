@@ -154,3 +154,49 @@ deps:
 e2e:
 	cargo build --release --locked
 	python3 -I scripts/e2e-pty.py target/release/ccworld
+
+# Not a check: installs ccworld where `cargo install --path crates/ccworld --locked` does, built
+# with profile-guided optimisation (docs/decisions/0170). FEATURES=dev installs the dev build. An
+# instrumented build runs the bench in an empty home, then the installed build is made from what
+# it ran. All of it is made in one temporary directory, removed however the run ends.
+FEATURES ?=
+# What the training paints besides the two live runs, which have the default snow and no ice:
+# half-iced and frozen sea, the full fleet, and heavy snow, at a large and at the smallest window.
+# Each is counted in frames, not seconds, so it costs a few seconds of the build.
+PGO_SCENARIOS ?= 680x200/basic/half/5fps 680x200/full/frozen/5fps 680x200/basic/open/heavy/5fps \
+	136x40/basic/half/5fps 136x40/full/frozen/10fps 136x40/basic/open/heavy/5fps
+INSTALL = cargo install --path crates/ccworld --locked $(if $(FEATURES),--features "$(FEATURES)")
+
+# The first build gets the bench from `--cfg`, not from a feature: Cargo names symbols by the
+# features asked for, and a profile is matched to code by symbol name. Its build script is
+# instrumented too: what that wrote is removed, so that a training run which writes nothing fails
+# the merge instead of installing a build with no profile.
+.PHONY: install
+install:
+	@set -e; \
+	profdata="$$(dirname "$$(rustc --print target-libdir)")/bin/llvm-profdata"; \
+	if [ ! -x "$$profdata" ]; then \
+		echo "make install: there is no llvm-profdata at $$profdata" >&2; \
+		echo "It comes with llvm-tools-preview, which rust-toolchain.toml lists. Install it with:" >&2; \
+		echo "  rustup component add llvm-tools-preview" >&2; \
+		exit 1; \
+	fi; \
+	tmp="$$(mktemp -d)"; \
+	trap 'rm -rf "$${tmp:?}"' EXIT; trap 'exit 130' INT; trap 'exit 143' HUP TERM; \
+	mkdir "$$tmp/home"; \
+	export CARGO_TARGET_DIR="$$tmp/target"; \
+	RUSTFLAGS="$$RUSTFLAGS -Cprofile-generate=$$tmp/raw --cfg feature=\"dev\"" \
+		$(INSTALL) --root "$$tmp/instrumented"; \
+	rm -rf "$${tmp:?}/raw"; \
+	for size in 680x200 136x40; do \
+		echo "make install: training on the bench at $$size for 30 s"; \
+		env -i HOME="$$tmp/home" TMPDIR="$$tmp" PATH=/usr/bin:/bin LANG=en_US.UTF-8 \
+			"$$tmp/instrumented/bin/ccworld" bench --live 30 --size "$$size" >/dev/null; \
+	done; \
+	for name in $(PGO_SCENARIOS); do \
+		echo "make install: training on the bench scenario $$name"; \
+		env -i HOME="$$tmp/home" TMPDIR="$$tmp" PATH=/usr/bin:/bin LANG=en_US.UTF-8 \
+			"$$tmp/instrumented/bin/ccworld" bench --scenario "$$name" --frames 300 >/dev/null; \
+	done; \
+	"$$profdata" merge -o "$$tmp/merged.profdata" "$$tmp/raw"; \
+	RUSTFLAGS="$$RUSTFLAGS -Cprofile-use=$$tmp/merged.profdata" $(INSTALL)
