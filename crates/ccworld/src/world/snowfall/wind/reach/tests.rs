@@ -2,6 +2,7 @@
 //! slots out.
 
 use super::*;
+use crate::world::snowfall::wind::Gust;
 
 /// Pictures in pixels: smaller than the parts, a small window's and a very wide one's.
 const SIZES: [(i64, i64); 5] = [(1, 1), (2, 3), (7, 1), (272, 156), (1360, 796)];
@@ -37,6 +38,41 @@ fn rims(wind: &mut Wind, t_ms: i64) -> Vec<(i64, i64)> {
         rims.extend([(cx - rx, cy), (cx + rx, cy), (cx, cy - ry), (cx, cy + ry)]);
     }
     rims
+}
+
+/// Checks that a planned wind holds at `(x, y)` at `t_ms` what one that asks every slot
+/// does, and that it asks slot `i` if that one holds anything there; says whether it does.
+fn agrees(planned: &mut Wind, every: &mut Wind, i: usize, x: i64, y: i64, t_ms: i64) -> bool {
+    assert_eq!(
+        planned.held(x, y, t_ms),
+        every.held(x, y, t_ms),
+        "slot {i} t {t_ms} x {x} y {y}"
+    );
+    let holds = every.held_by(i, x, y, t_ms) != 0;
+    assert!(
+        !holds || planned.reach.slots(x, y, t_ms) & (1 << i) != 0,
+        "slot {i} left out at t {t_ms} x {x} y {y}"
+    );
+    holds
+}
+
+/// The centre of a gust at `(cx, cy)`, its outermost places, and both sides of every part
+/// boundary it lies across, for a picture of `wide` by `high` pixels.
+fn telling(g: &Gust, cx: i64, wide: i64, high: i64) -> Vec<(i64, i64)> {
+    let cy = g.centre.1;
+    let (rx, ry) = (3 * g.radius.0 - 1, 3 * g.radius.1 - 1);
+    let mut places = vec![
+        (cx, cy),
+        (cx - rx, cy),
+        (cx + rx, cy),
+        (cx, cy - ry),
+        (cx, cy + ry),
+    ];
+    let across = along(wide, ACROSS).into_iter();
+    places.extend(across.filter(|x| (x - cx).abs() <= rx).map(|x| (x, cy)));
+    let down = along(high, DOWN).into_iter();
+    places.extend(down.filter(|y| (y - cy).abs() <= ry).map(|y| (cx, y)));
+    places
 }
 
 #[test]
@@ -92,6 +128,63 @@ fn a_planned_wind_agrees_at_every_instant_of_many_turns() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_gust_at_either_end_of_a_span_is_still_asked() {
+    // This far from either end of a life, most slots' swell is just above nothing.
+    const STIR_MS: i64 = 3;
+    let (wide, high) = (1360, 796);
+    let mut planned = Wind::new(wide, high);
+    let mut every = Wind::new(wide, high);
+    let mut holding = [0_u32; 4];
+    for i in 0..SLOTS {
+        let Slot {
+            life_ms,
+            turn_ms,
+            phase_ms,
+            ..
+        } = planned.slots[i];
+        // Turn 64 began a few seconds before instant 0, where a plan's instants are below 0.
+        for turn in [64, 65, 1_000] {
+            let began = turn * turn_ms - phase_ms;
+            let (stir, fade) = (began + STIR_MS, began + life_ms - 1 - STIR_MS);
+            let half = began + life_ms / 2;
+            // The instant asked about, at one end of the span planned around the other.
+            let asks = [
+                (stir, stir - SPAN_MS),
+                (fade, fade + SPAN_MS),
+                (half, half - SPAN_MS),
+                (half, half + SPAN_MS),
+            ];
+            for ((t, now), count) in asks.into_iter().zip(&mut holding) {
+                planned.plan(now);
+                assert!(planned.planned_for(t), "t {t} now {now}");
+                let gust = *every.kept(i, turn);
+                let cx = gust.across(t - began, life_ms);
+                for (x, y) in telling(&gust, cx, wide, high) {
+                    *count += u32::from(agrees(&mut planned, &mut every, i, x, y, t));
+                }
+            }
+        }
+    }
+    assert!(holding.iter().all(|&n| n > 20), "{holding:?}");
+}
+
+#[test]
+fn a_gust_centred_on_the_top_edge_is_asked_for_below_it() {
+    // A gust whose draw down the picture is 0, which one turn in 65,536 is.
+    let (i, turn) = (2, 8_652);
+    let mut planned = Wind::new(272, 156);
+    let mut every = Wind::new(272, 156);
+    let gust = *every.kept(i, turn);
+    assert_eq!(gust.centre.1, 0, "no longer such a gust");
+    let slot = every.slots[i];
+    let t = turn * slot.turn_ms - slot.phase_ms + slot.life_ms / 2;
+    planned.plan(t);
+    for y in [0, 40, 80, 105].map(|y| y * ONE) {
+        assert!(agrees(&mut planned, &mut every, i, gust.centre.0, y, t));
     }
 }
 
