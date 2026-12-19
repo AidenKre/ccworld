@@ -8,11 +8,65 @@
 use super::Pen;
 use super::plan::Plan;
 use crate::frame::{Cell, Frame, Style};
+#[cfg(any(test, feature = "dev"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How many of the cells still to write are looked at to pick the next one. Measured on the
 /// snow benchmark: 4 gives 4% fewer bytes, 8 gives 6%, 10 gives 7% for 1 to 2% more
 /// instructions a frame, 16 gives 8% for 2.4% more.
 const WINDOW: usize = 10;
+
+/// The window a dev build was asked for, 0 while it was not asked.
+#[cfg(any(test, feature = "dev"))]
+static ASKED: AtomicUsize = AtomicUsize::new(0);
+
+/// The most cells a window may look at, so that a typo cannot make a frame quadratic.
+#[cfg(any(test, feature = "dev"))]
+const WINDOW_MAX: usize = 64;
+
+/// The window a dev build was asked to use for big frames, if it was: a number from 1 to 64
+/// as text, as read from `CCWORLD_REORDER_WINDOW`. `None` for anything else.
+#[cfg(any(test, feature = "dev"))]
+pub fn parse_window(text: &str) -> Option<usize> {
+    text.trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|n| (1..=WINDOW_MAX).contains(n))
+}
+
+/// Makes every big frame written from now on look at `window` cells at a time instead of the
+/// built-in number, for measuring what the look costs and saves. Called once at start by a dev
+/// build; `window` is clamped to 1 to 64.
+#[cfg(any(test, feature = "dev"))]
+pub fn set_reorder_window(window: usize) {
+    ASKED.store(window.clamp(1, WINDOW_MAX), Ordering::Relaxed);
+}
+
+/// The window set by [`set_reorder_window`], if one was.
+#[cfg(any(test, feature = "dev"))]
+pub fn asked_reorder_window() -> Option<usize> {
+    Some(ASKED.load(Ordering::Relaxed)).filter(|&n| n != 0)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The window a test asks of the diffs its own thread runs, without touching the process.
+    pub(super) static TESTING: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// How many cells a big frame's rows look at: the built-in number, or in a dev build the one it
+/// was asked for.
+pub(super) fn window() -> usize {
+    #[cfg(test)]
+    if let Some(n) = TESTING.with(std::cell::Cell::get) {
+        return n;
+    }
+    #[cfg(any(test, feature = "dev"))]
+    if let Some(n) = asked_reorder_window() {
+        return n;
+    }
+    WINDOW
+}
 
 /// The fewest cells a frame has for its rows to be reordered. A smaller frame is at most a few
 /// kilobytes whatever it holds, and its bytes are not worth the look.
@@ -59,13 +113,20 @@ impl Row {
         }
     }
 
-    /// Collects the cells of the row at `first`, `len` long, that `plan` writes. False, with the
-    /// cells to be written in column order by the caller, when one is not a glyph, or sits before
-    /// a covered cell, so that the cursor is unknown after it.
-    pub(super) fn gather(&mut self, plan: &Plan, next: &Frame, first: usize, len: usize) -> bool {
+    /// Collects the cells of the row at `first`, `len` long, that `plan` writes, looking only at
+    /// the offsets `candidates` gives, in column order. False, with the cells to be written in
+    /// column order by the caller, when one is not a glyph, or sits before a covered cell, so
+    /// that the cursor is unknown after it.
+    pub(super) fn gather(
+        &mut self,
+        plan: &Plan,
+        next: &Frame,
+        (first, len): (usize, usize),
+        candidates: impl Iterator<Item = usize>,
+    ) -> bool {
         self.cells.clear();
-        self.window = if self.big { WINDOW } else { 1 };
-        for x in 0..len {
+        self.window = if self.big { window() } else { 1 };
+        for x in candidates {
             let i = first + x;
             if !plan.wants(i, next) {
                 continue;
@@ -85,7 +146,7 @@ impl Row {
     /// between `prev` and `next`; all of them are glyphs with no covered cell after.
     pub(super) fn gather_listed(&mut self, prev: &Frame, next: &Frame, line: &[(u16, u16)]) {
         self.cells.clear();
-        self.window = if self.big { WINDOW } else { 1 };
+        self.window = if self.big { window() } else { 1 };
         for &(col, row) in line {
             let old = prev.get(col, row);
             if let Some(new @ Cell::Glyph { ch, style }) = next.get(col, row)

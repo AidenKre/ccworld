@@ -305,6 +305,8 @@ impl Collector {
 #[cfg(test)]
 mod filed_tests;
 #[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
 mod listing_tests;
 #[cfg(test)]
 mod tests;

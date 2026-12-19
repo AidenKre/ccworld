@@ -55,6 +55,7 @@ const RULES: Rules = Rules {
     file: |_, name| is_agent_file(name),
     dir: |level, _| level < MAX_DEPTH,
     link: |_, _| false,
+    sole: |_| None,
 };
 
 /// Whether `name` is the name of an agent transcript.

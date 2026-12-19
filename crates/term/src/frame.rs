@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+mod damage;
 mod kept;
 mod pack;
 mod run;
@@ -93,6 +94,11 @@ pub struct Frame {
     /// How many of `words` are `Scaled` cells, kept so the diff can tell a frame with no
     /// enlarged character from one that has some without reading every cell.
     enlarged: usize,
+    /// Which cells were written since a terminal last showed this frame (see `damage`).
+    damage: damage::Damage,
+    /// Tells this frame from every other, so that a terminal's copy can say whose cells it
+    /// follows; a clone is another frame and gets its own.
+    serial: u64,
 }
 
 impl Clone for Frame {
@@ -104,6 +110,8 @@ impl Clone for Frame {
             elsewhere: self.elsewhere.clone(),
             kept: self.kept,
             enlarged: self.enlarged,
+            damage: damage::Damage::new(self.words.len()),
+            serial: damage::fresh_serial(),
         }
     }
 
@@ -116,6 +124,8 @@ impl Clone for Frame {
         self.elsewhere.clone_from(&source.elsewhere);
         self.kept = source.kept;
         self.enlarged = source.enlarged;
+        self.damage.reset(self.words.len());
+        self.serial = damage::fresh_serial();
     }
 }
 
@@ -149,6 +159,8 @@ impl Frame {
             elsewhere: Vec::new(),
             kept: 0,
             enlarged: 0,
+            damage: damage::Damage::new(n),
+            serial: damage::fresh_serial(),
         };
         let word = frame.keep(fill);
         frame.words = vec![word; n];
@@ -199,8 +211,9 @@ impl Frame {
         if self.kept == 0 {
             self.elsewhere.clear();
         }
-        if let Some(slot) = self.words.get_mut(i) {
+        if let Some(slot) = self.words.get_mut(i).filter(|slot| **slot != word) {
             *slot = word;
+            self.damage.mark(i);
         }
         self.compact_if_long();
         true

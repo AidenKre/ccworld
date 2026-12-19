@@ -1,8 +1,37 @@
-//! Tests that `two_colours` stopping once its groups settle gives exactly what running every
-//! round gives, over seeded random cells.
+//! Tests that `two_colours` gives exactly what the plain form (a scan per pixel, a division per
+//! mean, every round run) gives, over seeded random cells and cells made of ties.
 
 use super::*;
+use crate::render::octant::split::{ROUNDS, rounded_mean};
 use crate::world::rng::Rng;
+
+/// Brightness in thousandths, with the Rec. 601 weights.
+fn luma(c: Rgb) -> u32 {
+    299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b)
+}
+
+/// Squared distance between two colours.
+fn dist(a: Rgb, b: Rgb) -> u32 {
+    let d = |x: u8, y: u8| u32::from(x.abs_diff(y)).pow(2);
+    d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
+}
+
+/// The rounded mean of the pixels whose bit in `bits` is `set`; black when there are none. The
+/// division the reciprocal multiply must match.
+fn mean(px: &[Rgb; 8], bits: u8, set: bool) -> Rgb {
+    let mut n = 0u32;
+    let mut sum = [0u32; 3];
+    for (i, p) in px.iter().enumerate() {
+        if (bits >> i & 1 == 1) == set {
+            n += 1;
+            sum[0] += u32::from(p.r);
+            sum[1] += u32::from(p.g);
+            sum[2] += u32::from(p.b);
+        }
+    }
+    let ch = |s: u32| u8::try_from((s + n / 2) / n.max(1)).unwrap_or(u8::MAX);
+    Rgb::new(ch(sum[0]), ch(sum[1]), ch(sum[2]))
+}
 
 /// `two_colours` running exactly `rounds` rounds; with `ROUNDS` it is the reference the
 /// early stop must match.
@@ -77,4 +106,89 @@ fn stopping_early_changes_no_cell() {
     }
     // Cells still regroup after one round and after two, so a stop made too soon would show.
     assert!(moved[1] > 500 && moved[2] > 5, "{moved:?}");
+}
+
+/// The form `two_colours` had before it was restructured: it stops once the groups repeat.
+fn old_two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
+    let mut lo = px
+        .iter()
+        .copied()
+        .min_by_key(|&p| luma(p))
+        .unwrap_or_default();
+    let mut hi = px
+        .iter()
+        .copied()
+        .max_by_key(|&p| dist(p, lo))
+        .unwrap_or(lo);
+    if hi == lo {
+        return (0, lo, lo);
+    }
+    let mut bits = 0;
+    for _ in 0..ROUNDS {
+        let next = px
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| dist(**p, hi) < dist(**p, lo))
+            .fold(0u8, |acc, (i, _)| acc | 1 << i);
+        if next == bits {
+            break;
+        }
+        bits = next;
+        hi = mean(px, bits, true);
+        lo = mean(px, bits, false);
+    }
+    (bits, hi, lo)
+}
+
+#[test]
+fn the_reciprocal_multiply_is_the_rounded_division_for_every_sum() {
+    for n in 1..=8u32 {
+        for sum in 0..=255 * n {
+            let want = u8::try_from((sum + n / 2) / n).unwrap();
+            assert_eq!(rounded_mean(sum, n), want, "{sum} / {n}");
+        }
+    }
+    assert_eq!(rounded_mean(0, 0), 0);
+}
+
+#[test]
+fn cells_of_few_colours_from_a_tiny_palette_split_as_before() {
+    let mut rng = Rng::new(0x71e5_0002);
+    // Values at both ends and in the middle, so that distances and brightness often tie.
+    let levels = [0u8, 1, 2, 100, 128, 254, 255];
+    let level = |rng: &mut Rng| levels[rng.below(7) as usize];
+    let mut split = [0usize; 2];
+    for _ in 0..200_000 {
+        let palette: Vec<Rgb> = (0..2 + rng.below(3))
+            .map(|_| Rgb::new(level(&mut rng), level(&mut rng), level(&mut rng)))
+            .collect();
+        let px: [Rgb; 8] = std::array::from_fn(|_| {
+            palette[rng.below(u32::try_from(palette.len()).unwrap()) as usize]
+        });
+        let want = old_two_colours(&px);
+        assert_eq!(two_colours(&px), want, "{px:?}");
+        split[usize::from(want.0 != 0)] += 1;
+    }
+    // Most cells split, and some are one colour, so that both returns are checked.
+    assert!(split[0] > 100 && split[1] > 100_000, "{split:?}");
+}
+
+#[test]
+fn of_two_equally_dark_colours_the_first_pixel_found_is_the_darkest() {
+    // Both have brightness 3876, so only their order tells which one `lo` is.
+    let a = Rgb::new(0, 0, 34);
+    let b = Rgb::new(11, 1, 0);
+    let a_first = [a, b, b, a, a, b, a, b];
+    assert_eq!(two_colours(&a_first), (0b1010_0110, b, a));
+    let b_first = [b, a, a, b, b, a, b, a];
+    assert_eq!(two_colours(&b_first), (0b1010_0110, a, b));
+    for px in [a_first, b_first] {
+        assert_eq!(two_colours(&px), old_two_colours(&px));
+    }
+}
+
+#[test]
+fn one_colour_cells_are_pattern_zero_and_that_colour() {
+    let same = [Rgb::new(10, 20, 30); 8];
+    assert_eq!(two_colours(&same), (0, same[0], same[0]));
 }

@@ -215,3 +215,165 @@ fn a_range_of_days_counts_the_hour_after_midnight_on_a_day_of_a_clock_change() {
     let table = query(&h, fortnight, now, &BTreeSet::new(), &sydney_2026);
     assert_eq!(table.total.tally.counts.output, 7);
 }
+
+/// What [`History::fold_within`] was before it kept its hours in one reused buffer: a set of
+/// each session's hours, and a set of hours for each day.
+fn fold_within_reference(
+    history: &mut History,
+    now_s: u64,
+    offset_at: TryOffsetAt,
+    lookups: usize,
+) -> bool {
+    fn old_hours(session: &SessionHistory, settled: u64) -> BTreeSet<u64> {
+        let tallies = session.hours.range(..settled).map(|(h, _)| *h);
+        let details = session.hour_detail.range(..settled).map(|(h, _)| *h);
+        tallies.chain(details).collect()
+    }
+    let keep_from = now_s.saturating_sub(HOURLY_KEEP_S);
+    let settled = keep_from.saturating_add(2 * 86_400);
+    let mut per_day: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
+    for hour in history
+        .sessions
+        .values()
+        .flat_map(|s| old_hours(s, settled))
+    {
+        per_day.entry(hour / 86_400).or_default().insert(hour);
+    }
+    let mut asker = Asker {
+        offset_at,
+        left: lookups,
+        failed: false,
+        known: BTreeMap::new(),
+        crowded: per_day
+            .into_iter()
+            .filter(|(_, hours)| hours.len() > 2)
+            .map(|(day, _)| day)
+            .collect(),
+        days: BTreeMap::new(),
+    };
+    let cutoff_hour = keep_from / 3600 * 3600;
+    let Some(cutoff_offset) = asker.at(cutoff_hour) else {
+        return false;
+    };
+    let cutoff_day = local_day_by(cutoff_hour, cutoff_offset);
+    let mut folded = false;
+    for session in history.sessions.values_mut() {
+        for hour in old_hours(session, settled) {
+            let Some(offset) = asker.of_hour(hour) else {
+                continue;
+            };
+            if local_day_by(hour, offset) >= cutoff_day {
+                continue;
+            }
+            let day = local_day_by(hour, offset);
+            if let Some(tally) = session.hours.remove(&hour) {
+                session.days.entry(day).or_default().add(&tally);
+                folded = true;
+            }
+            if let Some(detail) = session.hour_detail.remove(&hour) {
+                session.day_detail.entry(day).or_default().add(&detail);
+                folded = true;
+            }
+        }
+    }
+    folded
+}
+
+/// A deterministic stream of numbers.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// Sessions with tallies, details or both in hours around the band that cannot fold yet, and
+/// some far older.
+fn random_history(rng: &mut Rng, now: u64) -> History {
+    let mut h = History::default();
+    let first = (now - HOURLY_KEEP_S) / 3600 - 3 * 24;
+    for n in 0..rng.below(30) {
+        let session = h.sessions.entry(format!("s{n:02}")).or_default();
+        for _ in 0..rng.below(14) {
+            let hour = match rng.below(6) {
+                0 => first - rng.below(24 * 30),
+                _ => first + rng.below(24 * 8),
+            } * 3600;
+            if rng.below(3) != 0 {
+                session.hours.entry(hour).or_default().counts.output = 1 + rng.below(9);
+            }
+            if rng.below(3) != 0 {
+                session.hour_detail.entry(hour).or_default().requests = 1 + rng.below(9);
+            }
+        }
+    }
+    h
+}
+
+#[test]
+fn folding_with_the_hours_in_one_buffer_does_what_the_sets_did_and_asks_the_same_questions() {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut folded_any = 0;
+    for _ in 0..300 {
+        let mut now = H + HOURLY_KEEP_S + 30 * 86_400 + rng.below(86_400);
+        let (mut new, mut old) = (random_history(&mut rng, now), History::default());
+        old.clone_from(&new);
+        let change = now - HOURLY_KEEP_S - rng.below(5 * 86_400);
+        let (asked_new, asked_old) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let fail = rng.below(5);
+        let zone = move |s: u64| {
+            (fail == 0 || s / 3600 % 11 != fail).then_some(if s < change { 39_600 } else { 36_000 })
+        };
+        let logged = |log: &RefCell<Vec<(u64, Option<i32>)>>| log.borrow().clone();
+        for pass in 0..3 {
+            let lookups = [0, 1, 2, 5, 16, 40, usize::MAX]
+                .get(usize::try_from(rng.below(7)).unwrap())
+                .copied()
+                .unwrap();
+            let ask = |log: &RefCell<Vec<(u64, Option<i32>)>>, s: u64| {
+                let answer = zone(s);
+                log.borrow_mut().push((s, answer));
+                answer
+            };
+            let got = new.fold_within(now, &|s| ask(&asked_new, s), lookups);
+            let want = fold_within_reference(&mut old, now, &|s| ask(&asked_old, s), lookups);
+            assert_eq!(got, want, "pass {pass}");
+            assert_eq!(new, old, "pass {pass}");
+            assert_eq!(logged(&asked_new), logged(&asked_old), "pass {pass}");
+            folded_any += usize::from(got);
+            now += 3600 * (1 + rng.below(30));
+        }
+    }
+    assert!(folded_any > 100, "{folded_any}");
+}
+
+#[test]
+fn an_hour_with_a_tally_and_a_detail_is_folded_once_and_a_session_with_only_one_of_them_folds() {
+    let now = H + HOURLY_KEEP_S + 20 * 86_400;
+    // Noon, so that the hours either side of it are of its day.
+    let old = (now - HOURLY_KEEP_S) / 86_400 * 86_400 + 12 * 3600 - 5 * 86_400;
+    let mut h = History::default();
+    let both = h.sessions.entry("both".into()).or_default();
+    both.hours.entry(old).or_default().counts.output = 3;
+    both.hour_detail.entry(old).or_default().requests = 4;
+    both.hour_detail.entry(old - 3600).or_default().requests = 1;
+    h.sessions
+        .entry("tally".into())
+        .or_default()
+        .hours
+        .entry(old + 3600)
+        .or_default()
+        .counts
+        .output = 5;
+    assert!(h.fold(now, &|_| 0));
+    let day = local_day_by(old, 0);
+    let both = &h.sessions["both"];
+    assert!(both.hours.is_empty() && both.hour_detail.is_empty());
+    assert_eq!(both.days.get(&day).unwrap().counts.output, 3);
+    assert_eq!(both.day_detail.get(&day).unwrap().requests, 5);
+    assert_eq!(h.sessions["tally"].days.get(&day).unwrap().counts.output, 5);
+}

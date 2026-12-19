@@ -69,25 +69,27 @@ fn facing_right_edge(p: &Placed, d: &DrawnShip, pic: &View) -> i32 {
     }
 }
 
-/// The text layer: top bar and panel, the keeper's label across the island of picture `pic`
-/// while it runs, one label per ship of `placed`, and the cells of `marker`, the brackets round
-/// the selection, kept free of text. While `light.0` says the lighthouse is selected it has its
-/// panel; `light.1` is the lighthouse's own marker, whose cells the keeper's label keeps off
-/// whether or not it is selected. Also returns the keeper label's first cell and width,
-/// for the shade under it.
+/// Writes the text layer into `grid`, which it empties and sizes to `cols` x `rows` first: top
+/// bar and panel, the keeper's label across the island of picture `pic` while it runs, one
+/// label per ship of `placed`, and the cells of `marker`, the brackets round the selection,
+/// kept free of text. While `light.0` says the lighthouse is selected it has its panel;
+/// `light.1` is the lighthouse's own marker, whose cells the keeper's label keeps off whether
+/// or not it is selected. Returns the keeper label's first cell and width, for the shade under
+/// it. The composer hands in the one grid it keeps between frames, so a frame blanks only the
+/// cells the last one wrote.
 pub(super) fn label_grid(
+    grid: &mut TextGrid,
     input: &ComposeInput,
     selected: Option<&str>,
-    placed: &[&Placed],
-    anchors: &[LabelAnchor],
+    (placed, anchors): (&[&Placed], &[LabelAnchor]),
     light: (bool, &Marker),
     marker: Option<Marker>,
     (pic, cell, (cols, rows)): (&View, (i32, i32), (u16, u16)),
-) -> (TextGrid, Option<(u16, u16, u16)>) {
+) -> Option<(u16, u16, u16)> {
     let view = input.view;
-    let mut grid = TextGrid::new(cols, rows);
+    grid.reset(cols, rows);
     draw_hud(
-        &mut grid,
+        grid,
         &Hud {
             view,
             selected: selected.and_then(|id| view.ships.iter().find(|s| s.id == id)),
@@ -105,14 +107,14 @@ pub(super) fn label_grid(
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    place_labels(&mut grid, anchors, &labels, cell, chosen);
+    place_labels(grid, anchors, &labels, cell, chosen);
     // After the ship labels, which may lie over the island, so its name is never cut; below the
     // lighthouse's own brackets, which would otherwise be lost under it.
     let lit = light.1.cells(cell, (cols, rows));
     let named = view.keeper.as_ref().map(|k| {
         let words = keeper_label(k, now_ms);
         let room = keeper_room(&words);
-        island::put(&mut grid, pic, &words, room, cell, &lit)
+        island::put(grid, pic, &words, room, cell, &lit)
     });
     if light.0 {
         let doing = view
@@ -122,11 +124,11 @@ pub(super) fn label_grid(
         let panel = doing
             .as_ref()
             .map(|(name, (one, two))| (*name, one.as_slice(), two.as_slice()));
-        draw_lighthouse_panel(&mut grid, panel);
+        draw_lighthouse_panel(grid, panel);
     }
     // Last, so that it takes only the cells no text holds: a label is never cut by it.
     if let Some(marker) = marker {
-        marker.reserve(&mut grid, cell);
+        marker.reserve(grid, cell);
     }
-    (grid, named)
+    named
 }

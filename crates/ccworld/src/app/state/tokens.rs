@@ -93,6 +93,9 @@ impl App {
         let Some(feed) = &self.token_feed else {
             return;
         };
+        if self.labels_are_current(view) {
+            return;
+        }
         let named = view.ships.iter().map(|ship| {
             let label = Label {
                 name: ship.name.clone(),
@@ -112,6 +115,22 @@ impl App {
             feed.label(labels.clone());
             self.token_labels = labels;
         }
+    }
+
+    /// Whether the labels last given to the worker are exactly those `view` would give, found
+    /// without building them: nearly every tick changes nothing. Same size and every ship and
+    /// the keeper present as built means the same map, since ids in `view` are told apart.
+    pub(super) fn labels_are_current(&self, view: &FleetView) -> bool {
+        let kept = &self.token_labels;
+        kept.len() == view.ships.len() + usize::from(view.keeper.is_some())
+            && view.ships.iter().all(|ship| {
+                kept.get(&ship.id)
+                    .is_some_and(|l| l.name == ship.name && l.folder.is_empty() && !l.keeper)
+            })
+            && view.keeper.iter().all(|keeper| {
+                kept.get(&keeper.id)
+                    .is_some_and(|l| l.name.is_empty() && l.folder.is_empty() && l.keeper)
+            })
     }
 
     /// Stops the worker and waits for the pass it is in to end, so that nothing of it is left

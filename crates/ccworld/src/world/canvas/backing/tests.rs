@@ -231,3 +231,116 @@ fn a_run_ends_where_any_channel_differs_and_nowhere_else() {
         assert!(back == two, "{other:?}");
     }
 }
+
+/// Whether bit `block` is set in `bits`.
+fn is_set(bits: &[u64], block: usize) -> bool {
+    bits[block / 64] >> (block % 64) & 1 == 1
+}
+
+/// `canvas` with the pixel `(x, y)` changed in its last channel only.
+fn nudged(canvas: &Canvas, x: i32, y: i32) -> Canvas {
+    let mut other = named(canvas);
+    let p = canvas.get(x, y).unwrap();
+    other.set(x, y, Rgb::new(p.r, p.g, p.b ^ 1));
+    other
+}
+
+#[test]
+fn a_changed_pixel_marks_its_block_and_no_other_at_any_size() {
+    for (w, h) in SIZES {
+        let first = picture(w, h, 11);
+        let runs = backing(&first);
+        let across = usize::try_from(w).unwrap().div_ceil(8);
+        let words = (across * usize::try_from(h).unwrap().div_ceil(4)).div_ceil(64) + 1;
+        let mut none = vec![0; words];
+        assert!(runs.mark_differing(&first, &mut none));
+        assert!(none.iter().all(|&word| word == 0), "{w}x{h} same");
+        for y in (0..h).step_by(if w > 200 { 5 } else { 1 }) {
+            for x in (0..w).step_by(if w > 200 { 7 } else { 1 }) {
+                let mut bits = vec![0; words];
+                assert!(runs.mark_differing(&nudged(&first, x, y), &mut bits));
+                let want =
+                    usize::try_from(y / 4).unwrap() * across + usize::try_from(x / 8).unwrap();
+                let set: Vec<usize> = (0..words * 64).filter(|&b| is_set(&bits, b)).collect();
+                assert_eq!(set, vec![want], "{w}x{h} pixel {x},{y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_canvas_of_another_size_is_not_compared() {
+    let runs = backing(&picture(16, 8, 0));
+    let mut bits = vec![0; 1];
+    assert!(!runs.mark_differing(&picture(16, 4, 9), &mut bits));
+    assert!(!runs.mark_differing(&picture(8, 8, 9), &mut bits));
+    assert_eq!(bits, vec![0]);
+}
+
+/// A canvas of 40 x 16 pixels, tracked, that was put back from `runs` and read.
+fn read_from(runs: &Backing) -> (Canvas, Option<Seen>) {
+    let mut c = Canvas::new(40, 16);
+    c.track();
+    assert!(c.restore_from(runs));
+    assert!(c.restore_from(runs));
+    let seen = c.take_changes();
+    (c, seen)
+}
+
+#[test]
+fn a_rebuilt_base_changes_only_what_was_written_and_what_differs() {
+    let first = picture(40, 16, 5);
+    let mut runs = backing(&first);
+    let (mut c, seen) = read_from(&runs);
+    // A ship's block, a flake's block, then a base that differs in one block.
+    c.set(1, 1, grey(250));
+    c.mark_changed(17, 5);
+    let mut second = named(&first);
+    second.set(35, 13, grey(77));
+    c.rebase(&mut runs, |c| {
+        c.paste(
+            &first.pixels().iter().copied().map(Some).collect::<Vec<_>>(),
+            40,
+            (0, 0),
+        );
+        c.set(35, 13, grey(77));
+    });
+    assert!(c == second, "the new base");
+    assert_eq!(changed(&c, seen), vec![(0, 0), (1, 2), (3, 4)]);
+    // Nothing is left to put back, and the runs hold the new base.
+    let after = c.take_changes();
+    assert!(c.restore_from(&runs));
+    assert_eq!(changed(&c, after), vec![]);
+    let mut again = Canvas::new(40, 16);
+    assert!(again.restore_from(&runs));
+    assert!(again == second, "the runs");
+    // The base is rebuilt again: the next rebuild is measured against the new runs.
+    let seen = c.take_changes();
+    c.rebase(&mut runs, |c| c.set(35, 13, grey(78)));
+    assert_eq!(changed(&c, seen), vec![(3, 4)]);
+}
+
+#[test]
+fn a_canvas_not_made_from_the_runs_is_changed_everywhere_by_a_rebuilt_base() {
+    let first = picture(40, 16, 5);
+    let mut runs = backing(&first);
+    let all: Vec<(usize, usize)> = (0..4).flat_map(|r| (0..5).map(move |b| (r, b))).collect();
+    // Made from other runs, and never made from any.
+    for made in [true, false] {
+        let mut c = Canvas::new(40, 16);
+        c.track();
+        if made {
+            assert!(c.restore_from(&backing(&first)));
+            assert!(c.restore_from(&backing(&first)));
+        }
+        let seen = c.take_changes();
+        c.rebase(&mut runs, |c| c.set(3, 3, grey(9)));
+        assert_eq!(changed(&c, seen), all, "made {made}");
+    }
+    // Without a tracker the pixels are held all the same.
+    let mut plain = named(&first);
+    plain.rebase(&mut runs, |c| c.set(3, 3, grey(9)));
+    let mut back = Canvas::new(40, 16);
+    assert!(back.restore_from(&runs));
+    assert!(back == plain, "plain");
+}

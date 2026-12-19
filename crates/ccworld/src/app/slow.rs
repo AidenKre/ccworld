@@ -11,7 +11,7 @@ use crate::claude::settings::read_hooks_installed;
 use crate::events::reader::{PruneRule, prune_dir};
 use crate::model::types::{Usage, UsageWindow};
 use crate::paths::Paths;
-use crate::statusline::latest_usage;
+use crate::statusline::{Seen, latest_usage_seen};
 use crate::sys::ensure_private_dir;
 use ccworld_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,6 +78,8 @@ pub struct Slow {
     usage: Option<(Stamp, Option<Usage>)>,
     /// Snapshot directory scans so far.
     scans: u64,
+    /// The snapshot files the scans read, so that a scan reads only those that changed.
+    seen: Seen,
 }
 
 /// The stamp of the file at `path`; `None` when it cannot be stat-ed.
@@ -110,6 +112,7 @@ impl Slow {
             parses: 0,
             usage: None,
             scans: 0,
+            seen: Seen::default(),
         }
     }
 
@@ -120,7 +123,7 @@ impl Slow {
         self
     }
 
-    /// The plan usage from the statusline snapshots, as [`latest_usage`] reads it, without
+    /// The plan usage from the statusline snapshots, as [`latest_usage_seen`] reads it, without
     /// windows that reset at or before `now_ms`; `None` when no snapshot or no live window is left.
     pub fn usage(&mut self, now_ms: u64) -> Option<Usage> {
         let dir = self.paths.statusline_dir();
@@ -134,7 +137,7 @@ impl Slow {
             usage.clone()?
         } else {
             self.scans += 1;
-            let usage = latest_usage(&dir).map(|(u, _)| u);
+            let usage = latest_usage_seen(&dir, &mut self.seen).map(|(u, _)| u);
             self.usage = Some((now, usage.clone()));
             usage?
         };
@@ -270,6 +273,11 @@ impl Slow {
     /// Times the snapshot directory was read and decoded so far (tests).
     pub fn scans(&self) -> u64 {
         self.scans
+    }
+
+    /// Snapshot files read, not taken from the last scan, so far (tests).
+    pub fn snapshot_reads(&self) -> u64 {
+        self.seen.reads()
     }
 }
 

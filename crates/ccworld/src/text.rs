@@ -119,9 +119,19 @@ pub fn clean(s: &str) -> String {
     s.chars().filter_map(clean_char).collect()
 }
 
+/// The first char of the first range of `WIDE`: nothing below it takes two cells.
+const FIRST_WIDE: u32 = 0x1100;
+
+/// Whether a cleaned char occupies two cells.
+pub(crate) fn is_wide(c: char) -> bool {
+    let n = u32::from(c);
+    // Text is mostly ASCII; skip the table search for everything below the first range.
+    n >= FIRST_WIDE && in_table(WIDE, n)
+}
+
 /// Cells one cleaned char occupies.
 fn cells(c: char) -> usize {
-    if in_table(WIDE, u32::from(c)) { 2 } else { 1 }
+    if is_wide(c) { 2 } else { 1 }
 }
 
 /// Cuts `s` to at most `max_cells` cells, ending with `…` when something was cut; a wide char
@@ -167,6 +177,10 @@ pub fn ago(ms: u64) -> String {
 /// input.
 #[must_use]
 pub fn width(s: &str) -> usize {
+    // Every ASCII char is one cell, so its byte length is its width.
+    if s.is_ascii() {
+        return s.len();
+    }
     s.chars().map(cells).sum()
 }
 

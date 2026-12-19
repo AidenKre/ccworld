@@ -79,7 +79,7 @@ impl Folders {
             &mut self.subagent
         };
         if let Some(last) = slot
-            && last.path == path
+            && (last.path.as_os_str() == path.as_os_str() || last.path == path)
             && *last.session == *session
         {
             return Arc::clone(last);

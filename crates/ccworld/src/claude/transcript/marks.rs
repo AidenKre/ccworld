@@ -78,6 +78,11 @@ pub fn prompt(line: &str) -> Option<Prompt> {
     if kind != "user" && kind != "attachment" {
         return None;
     }
+    // The key is spelled in the bytes or, escaped, with `\u`, which is the only escape that
+    // makes a letter; most tool results have neither and are not worth parsing.
+    if !line.contains("origin") && !line.contains("\\u") {
+        return None;
+    }
     let v = parse(line).ok()?;
     let origin = if kind == "user" {
         v.get("origin")?

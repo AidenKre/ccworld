@@ -100,11 +100,12 @@ fn the_selection_marker_never_cuts_another_ships_label() {
         y1: waterline,
     };
     let marker = Marker::round(body, 1, (cell.1, 36 * cell.1));
-    let (g, _) = label_grid(
+    let mut g = TextGrid::default();
+    label_grid(
+        &mut g,
         &input(&v, Some("s2")),
         Some("s2"),
-        &refs,
-        &boxes,
+        (&refs, &boxes),
         (false, &nowhere()),
         Some(marker),
         (&View::sized(MIN_COLS, MIN_ROWS), cell, (MIN_COLS, MIN_ROWS)),

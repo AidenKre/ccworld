@@ -12,6 +12,9 @@ mod blend_tests;
 #[cfg(test)]
 mod cell_tests;
 mod fill;
+mod glow;
+#[cfg(test)]
+mod glow_tests;
 mod packed;
 mod png;
 #[cfg(test)]
@@ -20,6 +23,8 @@ mod track;
 #[cfg(test)]
 mod track_tests;
 mod untracked;
+#[cfg(test)]
+mod vgrad_tests;
 
 pub use track::{BLOCK_CELLS, Changes, Seen};
 use track::{BLOCK_SIZE, Track, fresh};
@@ -33,9 +38,7 @@ pub use under::{CellPixels, Over, Under};
 
 use ccworld_term::Rgb;
 
-use super::fixed::{
-    Fx, HALF, ONE, ceil, clamp_u8, div, floor, fx, hypot, line_points, mul, polygon_spans, round,
-};
+use super::fixed::{Fx, ceil, clamp_u8, floor, fx, hypot, line_points, mul, polygon_spans, round};
 use super::layer::Layer;
 
 /// Opacity from 0 (none) to 256 (full); larger values count as 256.
@@ -365,44 +368,28 @@ impl Canvas {
         }
     }
 
-    /// Adds light that fades from `a` at `at` to nothing past `radius` pixels. Only the
-    /// pixels on the canvas are visited, so a huge radius costs no more than the canvas.
-    pub fn glow(&mut self, at: (i32, i32), c: Rgb, radius: i32, a: Alpha) {
-        let reach = fx(radius.max(0)).saturating_add(HALF);
-        let span = |at: i32, size: i32| {
-            let lo = (-i64::from(radius)).max(-i64::from(at));
-            let hi = i64::from(radius).min(i64::from(size) - 1 - i64::from(at));
-            lo..=hi
-        };
-        for dy in span(at.1, self.h) {
-            for dx in span(at.0, self.w) {
-                let (dx, dy) = (
-                    i32::try_from(dx).unwrap_or(0),
-                    i32::try_from(dy).unwrap_or(0),
-                );
-                let dist = hypot(fx(dx), fx(dy));
-                if dist > fx(radius) {
-                    continue;
-                }
-                let falloff = ONE - div(dist, reach);
-                let strength = round(mul(fx(i32::from(a)), mul(falloff, falloff)));
-                let strength = Alpha::try_from(strength).unwrap_or(0);
-                self.add(at.0 + dx, at.1 + dy, c, strength);
-            }
-        }
-    }
-
     /// Fills rows `y0..y1` with a vertical gradient through `stops` (position 0..=256 down
     /// the rows, colour): the first row is the first stop, the last row the last.
     pub fn vgrad(&mut self, y0: i32, y1: i32, stops: &[(Alpha, Rgb)]) {
         let span = (i64::from(y1) - i64::from(y0) - 1).max(1);
+        let w = usize::try_from(self.w).unwrap_or(0);
+        if w == 0 {
+            return;
+        }
         for y in y0.max(0)..y1.min(self.h) {
             let t = ((i64::from(y) - i64::from(y0)) * FULL / span).clamp(0, FULL);
             let Some(c) = gradient_colour(stops, t) else {
                 return;
             };
-            for x in 0..self.w {
-                self.set(x, y, c);
+            let start = usize::try_from(y).unwrap_or(0) * w;
+            if let Some(row) = self.px.get_mut(start..start + w) {
+                row.fill(c);
+            }
+            // As a write of each pixel of the row would note it: one block touch a block,
+            // and no name for the state.
+            match self.track.as_mut() {
+                Some(track) => track.touch_span(y, 0, self.w),
+                None => self.stamp = 0,
             }
         }
     }

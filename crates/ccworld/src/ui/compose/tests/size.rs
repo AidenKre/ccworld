@@ -29,11 +29,12 @@ fn the_label_grid_has_the_size_it_is_asked_for() {
         below: 80,
         room: None,
     };
-    let (g, _) = label_grid(
+    let mut g = TextGrid::default();
+    label_grid(
+        &mut g,
         &input(&v, None),
         None,
-        &refs,
-        &[b],
+        (&refs, &[b]),
         (false, &nowhere()),
         None,
         (&View::sized(204, 60), (2, 4), (204, 60)),

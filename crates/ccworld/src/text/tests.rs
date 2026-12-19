@@ -207,3 +207,59 @@ fn range_tables_are_sorted_and_disjoint() {
         }
     }
 }
+
+/// The table search the fast paths replace.
+fn cells_by_table(c: char) -> usize {
+    if in_table(WIDE, u32::from(c)) { 2 } else { 1 }
+}
+
+#[test]
+fn cells_agrees_with_the_table_search_for_every_char() {
+    for n in 0..=0x11_0000_u32 {
+        if let Some(c) = char::from_u32(n) {
+            assert_eq!(cells(c), cells_by_table(c), "U+{n:X}");
+        }
+    }
+}
+
+#[test]
+fn width_agrees_with_summing_the_cells_of_ascii_and_mixed_text() {
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let pool: Vec<char> = (0x20_u32..0x7F)
+        .chain([
+            0x09, 0x0A, 0x7F, 0xE5, 0x10FF, 0x1100, 0x115F, 0x1160, 0x65E5, 0xFF01,
+        ])
+        .filter_map(char::from_u32)
+        .collect();
+    for round in 0..2000 {
+        let len = usize::try_from(next() % 40).unwrap();
+        // Every fourth string is pure ASCII so both branches are checked on many inputs.
+        let s: String = (0..len)
+            .map(|_| {
+                let i = usize::try_from(next() % 95).unwrap();
+                let j = usize::try_from(next() % u64::try_from(pool.len()).unwrap()).unwrap();
+                if round % 4 == 0 { pool[i] } else { pool[j] }
+            })
+            .collect();
+        let expect: usize = s.chars().map(cells_by_table).sum();
+        assert_eq!(width(&s), expect, "{s:?}");
+    }
+    assert_eq!(width(""), 0);
+    assert_eq!(width("a\tb"), 3);
+}
+
+#[test]
+fn is_wide_is_the_table_search_for_every_char() {
+    assert_eq!(FIRST_WIDE, WIDE[0].0);
+    for c in '\0'..=char::MAX {
+        let expected = if in_table(WIDE, u32::from(c)) { 2 } else { 1 };
+        assert_eq!(width(c.encode_utf8(&mut [0; 4])), expected, "{c:?}");
+        assert_eq!(is_wide(c), expected == 2, "{c:?}");
+    }
+}

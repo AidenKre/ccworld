@@ -1,6 +1,8 @@
 //! The keeper's session in the fleet: not a ship, but still counted where its work and its
 //! questions matter (docs/decisions/0043).
 
+use std::path::PathBuf;
+
 use super::tests::{START, ev, file, fleet, output, permission, snap};
 use super::*;
 use crate::model::notify::Notifier;

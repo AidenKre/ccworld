@@ -120,9 +120,10 @@ impl Settled {
     }
 
     fn find(&self, file: &Path) -> Result<usize, usize> {
+        let probe = dirs::Probe::new(file);
         self.records.binary_search_by(|r| {
             let (folder, name) = (slice(&self.text, r.folder), slice(&self.text, r.name));
-            dirs::compare(folder, name, file)
+            dirs::compare(folder, name, &probe)
         })
     }
 

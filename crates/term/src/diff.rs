@@ -20,6 +20,9 @@ use plan::Plan;
 mod order;
 mod plan;
 
+#[cfg(any(test, feature = "dev"))]
+pub use order::{asked_reorder_window, parse_window, set_reorder_window};
+
 const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
 const SYNC_END: &[u8] = b"\x1b[?2026l";
 
@@ -53,28 +56,20 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     let width = usize::from(next.cols()).max(1);
     let mut row_cells = order::Row::new(next.words().len());
     for (y, row_words) in next.words().chunks(width).enumerate() {
-        let (first, row) = (y * width, u32::try_from(y).unwrap_or(u32::MAX));
+        let first = y * width;
         if plan.row_is_unchanged(first, row_words.len(), next) {
             continue;
         }
-        if plan.keeps_order_free() && row_cells.gather(&plan, next, first, row_words.len()) {
-            written += row_cells.write(&mut pen, row);
-            continue;
-        }
-        for (x, i) in (0..row_words.len()).zip(first..) {
-            let Some(cell) = next.cell_at(i).filter(|_| plan.wants(i, next)) else {
-                continue;
-            };
-            let col = u32::try_from(x).unwrap_or(u32::MAX);
-            if pen.cell(col, row, cell) {
-                written += 1;
-                let covered_after =
-                    x + 1 < row_words.len() && next.cell_at(i + 1) == Some(Cell::Covered);
-                if matches!(cell, Cell::Glyph { .. }) && covered_after {
-                    pen.at = None;
-                }
-            }
-        }
+        let row = u32::try_from(y).unwrap_or(u32::MAX);
+        let at = (first, row_words.len(), row);
+        written += write_row(
+            &mut pen,
+            &plan,
+            next,
+            &mut row_cells,
+            at,
+            0..row_words.len(),
+        );
     }
     if written == 0 && same.is_some() {
         out.truncate(start);
@@ -82,6 +77,83 @@ pub fn diff(prev: Option<&Frame>, next: &Frame, caps: Caps, out: &mut Vec<u8>) -
     }
     out.extend_from_slice(SYNC_END);
     written
+}
+
+/// Writes the cells of one row that `plan` wants and whose offset in the row is among
+/// `candidates`, which come in column order; `at` is the row's first cell index, its length and
+/// its number. Returns how many were written.
+fn write_row(
+    pen: &mut Pen,
+    plan: &Plan,
+    next: &Frame,
+    row_cells: &mut order::Row,
+    at: (usize, usize, u32),
+    candidates: impl Iterator<Item = usize> + Clone,
+) -> usize {
+    let (first, len, row) = at;
+    if plan.keeps_order_free() && row_cells.gather(plan, next, (first, len), candidates.clone()) {
+        return row_cells.write(pen, row);
+    }
+    let mut written = 0;
+    for x in candidates {
+        let i = first + x;
+        let Some(cell) = next.cell_at(i).filter(|_| plan.wants(i, next)) else {
+            continue;
+        };
+        let col = u32::try_from(x).unwrap_or(u32::MAX);
+        if pen.cell(col, row, cell) {
+            written += 1;
+            let covered_after = x + 1 < len && next.cell_at(i + 1) == Some(Cell::Covered);
+            if matches!(cell, Cell::Glyph { .. }) && covered_after {
+                pen.at = None;
+            }
+        }
+    }
+    written
+}
+
+/// [`diff`] for a screen showing `prev` when `next` follows it (`Frame::follows`): the same
+/// bytes, found from the cells `next` was written to since, without reading the rest. `None`,
+/// with `out` as it was, when that is not safe to say: `next` does not follow `prev`, the
+/// frames differ in size, or either holds an enlarged character or a cell kept outside its word,
+/// where equal words would not be equal cells.
+pub fn diff_damaged(prev: &Frame, next: &Frame, caps: Caps, out: &mut Vec<u8>) -> Option<usize> {
+    let whole = |f: &Frame| !f.has_enlarged() && !f.has_kept();
+    let same_size = (prev.cols(), prev.rows()) == (next.cols(), next.rows());
+    if !same_size || !whole(prev) || !whole(next) || !next.follows(prev) {
+        return None;
+    }
+    let start = out.len();
+    out.extend_from_slice(SYNC_BEGIN);
+    let plan = Plan::Changed(prev.words());
+    let mut pen = Pen {
+        caps,
+        cols: u32::from(next.cols()),
+        rows: u32::from(next.rows()),
+        at: None,
+        style: None,
+        out,
+    };
+    let width = usize::from(next.cols()).max(1);
+    let mut row_cells = order::Row::new(next.words().len());
+    let mut written = 0;
+    let mut from = 0;
+    while let Some(i) = next.damaged_from(from) {
+        let first = i / width * width;
+        from = first + width;
+        let row = u32::try_from(first / width).unwrap_or(u32::MAX);
+        let marked = std::iter::successors(Some(i), |&j| next.damaged_from(j + 1))
+            .take_while(move |&j| j < from)
+            .map(move |j| j - first);
+        let at = (first, width, row);
+        written += write_row(&mut pen, &plan, next, &mut row_cells, at, marked);
+    }
+    if written == 0 {
+        out.truncate(start);
+        return Some(0);
+    }
+    out.extend_from_slice(SYNC_END);
+    Some(written)
 }
 
 /// [`diff`] for a screen showing `prev` when only `cells`, `(col, row)` in row-major order

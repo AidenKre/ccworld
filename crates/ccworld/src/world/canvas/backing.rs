@@ -8,8 +8,10 @@ use ccworld_term::Rgb;
 
 use super::Canvas;
 use super::packed::{Run, differs};
-use super::track::{BLOCK_SIZE, fresh};
+use super::track::{BLOCK_H, BLOCK_SIZE, BLOCK_W, fresh, mark};
 
+#[cfg(test)]
+mod differing_tests;
 #[cfg(test)]
 mod tests;
 
@@ -77,6 +79,43 @@ impl Backing {
         size_of_val(self.starts.as_slice()) + size_of_val(self.runs.as_slice())
     }
 
+    /// Sets, in `blocks`, the bit of every block of `canvas` whose pixels are not those held,
+    /// numbered as a tracker numbers them; `false`, with nothing set, when the sizes differ.
+    fn mark_differing(&self, canvas: &Canvas, blocks: &mut [u64]) -> bool {
+        if (self.w, self.h) != (canvas.w, canvas.h) {
+            return false;
+        }
+        let w = usize::try_from(self.w).unwrap_or(0);
+        let across = w.div_ceil(BLOCK_W);
+        // The runs of one row end with it and the next row's follow, so they are read in order.
+        let mut runs = self.runs.iter();
+        for (y, row) in canvas.px.chunks_exact(w.max(1)).enumerate() {
+            let first = y / BLOCK_H * across;
+            let mut x = 0;
+            for run in runs.by_ref() {
+                let end = x + usize::from(run.len);
+                while x < end {
+                    // The pixels of one block that the run covers, read against its colour
+                    // alone: what differs in any channel is found by one fold, without a
+                    // branch, and the block is marked once for the stretch.
+                    let stop = (x / BLOCK_W * BLOCK_W + BLOCK_W).min(end);
+                    let seen = row.get(x..stop).unwrap_or_default().iter();
+                    let diff = seen.fold(0u8, |acc, p| {
+                        acc | (p.r ^ run.colour.r) | (p.g ^ run.colour.g) | (p.b ^ run.colour.b)
+                    });
+                    if diff != 0 {
+                        mark(blocks, first + x / BLOCK_W);
+                    }
+                    x = stop;
+                }
+                if x >= w {
+                    break;
+                }
+            }
+        }
+        true
+    }
+
     /// Writes the pixels `x0..x1` of row `y` into `row`, that row of a canvas, whole.
     fn fill(&self, row: &mut [Rgb], y: usize, x0: usize, x1: usize) {
         let first = x0 / SEGMENT;
@@ -122,6 +161,30 @@ impl Canvas {
         backing.pack(self);
         if let Some(track) = self.track.as_mut() {
             track.copied(backing.name);
+        }
+    }
+
+    /// Lets `paint` replace the pixels of the canvas, then holds them in `backing` as
+    /// [`Canvas::keep_in`] does, with this difference for a reader: a canvas that was made from
+    /// `backing` and tracks is changed only in the blocks that were written since, the blocks
+    /// already changed, and the blocks whose pixels are not those `backing` held. Any other
+    /// canvas is changed everywhere.
+    pub fn rebase(&mut self, backing: &mut Backing, paint: impl FnOnce(&mut Canvas)) {
+        // Untracked while `paint` writes: its writes are no change for a reader, which is told
+        // only of the blocks found to differ.
+        let track = self.track.take();
+        let written = track.as_ref().and_then(|t| t.written_since(backing.name));
+        paint(self);
+        self.track = track;
+        if let Some(mut blocks) = written
+            && backing.mark_differing(self, &mut blocks)
+        {
+            backing.pack(self);
+            if let Some(track) = self.track.as_mut() {
+                track.rebased(backing.name, &blocks);
+            }
+        } else {
+            self.keep_in(backing);
         }
     }
 

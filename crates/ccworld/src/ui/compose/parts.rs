@@ -37,18 +37,17 @@ pub(super) fn with_crews(
     sprites
 }
 
-/// The glyphs of `grid` in the colours of their tones.
-pub(super) fn text_cells(grid: &TextGrid) -> Vec<TextCell> {
-    grid.cells()
-        .into_iter()
-        .map(|(col, row, ch, tone)| TextCell {
-            col,
-            row,
-            ch,
-            fg: tone_rgb(tone),
-            bold: tone.is_bold(),
-        })
-        .collect()
+/// Replaces the contents of `out` with the glyphs of `grid` in the colours of their tones, in
+/// row-major order. `out` keeps its memory, so a frame allocates nothing for them.
+pub(super) fn text_cells(grid: &TextGrid, out: &mut Vec<TextCell>) {
+    out.clear();
+    out.extend(grid.iter().map(|(col, row, ch, tone)| TextCell {
+        col,
+        row,
+        ch,
+        fg: tone_rgb(tone),
+        bold: tone.is_bold(),
+    }));
 }
 
 /// The box of what is drawn of the selected ship, `None` when it is not in the picture. `drawn`

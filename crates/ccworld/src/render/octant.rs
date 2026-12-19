@@ -10,6 +10,7 @@
 mod codes;
 mod run;
 mod shades;
+mod split;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -20,13 +21,12 @@ use crate::text;
 use crate::world::canvas::{BLOCK_CELLS, Canvas, Seen};
 pub(crate) use shades::RowShades;
 use shades::settle_tinted;
+pub use split::two_colours;
 
 /// Pixels across one cell.
 const PW: i32 = 2;
 /// Pixels down one cell.
 const PH: i32 = 4;
-/// Rounds of regrouping in `two_colours`; the groups of a 2 x 4 cell rarely move after two.
-const ROUNDS: usize = 3;
 /// Cells in a block of a canvas's changes, across.
 const CELLS: usize = BLOCK_CELLS;
 /// Cells in a block when every cell is worked out: a whole row, since a block of no more than
@@ -58,68 +58,6 @@ pub fn octant_char(pattern: u8) -> (char, bool) {
         tables::GLYPHS[usize::from(pattern)],
         tables::SWAPPED.contains(&pattern),
     )
-}
-
-/// Splits a cell's 8 pixels into two colour groups: (pattern, fg, bg), where bit i of the
-/// pattern is set when pixel i belongs to fg, the group of the pixel farthest from the darkest
-/// one, and each colour is its group's rounded mean. A cell of one colour gives (0, c, c).
-pub fn two_colours(px: &[Rgb; 8]) -> (u8, Rgb, Rgb) {
-    let mut lo = px
-        .iter()
-        .copied()
-        .min_by_key(|&p| luma(p))
-        .unwrap_or_default();
-    let mut hi = px
-        .iter()
-        .copied()
-        .max_by_key(|&p| dist(p, lo))
-        .unwrap_or(lo);
-    if hi == lo {
-        return (0, lo, lo);
-    }
-    let mut bits = 0;
-    for _ in 0..ROUNDS {
-        let next = px
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| dist(**p, hi) < dist(**p, lo))
-            .fold(0u8, |acc, (i, _)| acc | 1 << i);
-        // The means depend only on the groups, so once they repeat every later round would too.
-        if next == bits {
-            break;
-        }
-        bits = next;
-        hi = mean(px, bits, true);
-        lo = mean(px, bits, false);
-    }
-    (bits, hi, lo)
-}
-
-/// Brightness in thousandths, with the Rec. 601 weights.
-fn luma(c: Rgb) -> u32 {
-    299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b)
-}
-
-/// Squared distance between two colours.
-fn dist(a: Rgb, b: Rgb) -> u32 {
-    let d = |x: u8, y: u8| u32::from(x.abs_diff(y)).pow(2);
-    d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
-}
-
-/// The rounded mean of the pixels whose bit in `bits` is `set`; black when there are none.
-fn mean(px: &[Rgb; 8], bits: u8, set: bool) -> Rgb {
-    let mut n = 0u32;
-    let mut sum = [0u32; 3];
-    for (i, p) in px.iter().enumerate() {
-        if (bits >> i & 1 == 1) == set {
-            n += 1;
-            sum[0] += u32::from(p.r);
-            sum[1] += u32::from(p.g);
-            sum[2] += u32::from(p.b);
-        }
-    }
-    let ch = |s: u32| u8::try_from((s + n / 2) / n.max(1)).unwrap_or(u8::MAX);
-    Rgb::new(ch(sum[0]), ch(sum[1]), ch(sum[2]))
 }
 
 /// Writes the canvas as `width / 2` x `height / 4` octant cells with its top-left cell at
@@ -414,6 +352,24 @@ pub fn text_backing(canvas: &Canvas, col: u16, row: u16) -> Rgb {
 }
 
 fn sampled_backing(canvas: &Canvas, col: u16, row: u16, blend: impl Fn(Rgb) -> Rgb) -> Rgb {
+    if let Some(pixels) = canvas.cell(usize::from(col), usize::from(row)) {
+        // A whole cell counts 8 pixels, so `(s + n) / (2 * n)` is `(s + 8) >> 4`; at most 128,
+        // which the low byte holds.
+        let sum = pixels.iter().map(|&p| blend(p)).fold([0u32; 3], |sum, p| {
+            [
+                sum[0] + u32::from(p.r),
+                sum[1] + u32::from(p.g),
+                sum[2] + u32::from(p.b),
+            ]
+        });
+        let [r, g, b] = sum.map(|s| ((s + 8) >> 4).to_le_bytes()[0]);
+        return Rgb::new(r, g, b);
+    }
+    clipped_backing(canvas, col, row, blend)
+}
+
+/// [`sampled_backing`] of a cell the canvas's edge cuts or lies wholly outside of.
+fn clipped_backing(canvas: &Canvas, col: u16, row: u16, blend: impl Fn(Rgb) -> Rgb) -> Rgb {
     let span = |start: i64, len: i64, size: i32| {
         let end = (start + len).min(i64::from(size));
         start.min(end)..end
@@ -463,7 +419,7 @@ pub(crate) fn overlay_sampled_text(
             ),
             bold: t.bold,
         };
-        if text::width(t.ch.encode_utf8(&mut [0; 4])) > 1 {
+        if text::is_wide(t.ch) {
             // A wide char needs its right-hand cell, so the last column cannot hold one.
             if u32::from(t.col) + 1 < u32::from(frame.cols()) {
                 frame.set(t.col, t.row, Cell::Glyph { ch: t.ch, style });

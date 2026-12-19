@@ -23,8 +23,11 @@ impl Frame {
         if self.kept == 0 {
             let end = start + usize::from(self.cols - col);
             if let Some(slots) = self.words.get_mut(start..end) {
-                for (slot, word) in slots.iter_mut().zip(words) {
-                    *slot = word;
+                for ((slot, word), i) in slots.iter_mut().zip(words).zip(start..) {
+                    if *slot != word {
+                        *slot = word;
+                        self.damage.mark(i);
+                    }
                 }
             }
             return;
@@ -50,7 +53,12 @@ impl Frame {
             let cell = Cell::Glyph { ch, style };
             let word = pack::pack(&cell).filter(|_| self.kept == 0);
             match (word, self.words.get_mut(start + i)) {
-                (Some(word), Some(slot)) => *slot = word,
+                (Some(word), Some(slot)) => {
+                    if *slot != word {
+                        *slot = word;
+                        self.damage.mark(start + i);
+                    }
+                }
                 _ => {
                     // Not a plain word, or a frame that keeps cells elsewhere: `set` counts them.
                     self.set(

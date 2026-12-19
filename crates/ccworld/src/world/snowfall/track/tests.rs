@@ -60,3 +60,44 @@ fn a_pixel_outside_the_picture_is_never_marked() {
     }
     assert!(marks.bits.iter().all(|&word| word == 0));
 }
+
+#[test]
+fn a_reset_picture_of_the_same_size_has_no_pixel_marked_and_keeps_its_bits() {
+    let mut marks = Marks::new(130, 4);
+    for (x, y) in [(0, 0), (64, 0), (129, 3), (64, 0), (1, 1)] {
+        marks.set(x, y);
+    }
+    let bits = marks.bits.as_ptr();
+    marks.reset(130, 4);
+    assert!(
+        (0..4).all(|y| (0..130).all(|x| !marks.is_set(x, y))),
+        "a mark outlived the reset"
+    );
+    assert_eq!(marks.bits.as_ptr(), bits);
+    marks.set(129, 3);
+    assert!(marks.is_set(129, 3));
+    assert!(!marks.is_set(0, 0));
+}
+
+#[test]
+fn a_reset_to_another_size_is_a_new_picture() {
+    let mut marks = Marks::new(70, 3);
+    marks.set(69, 2);
+    marks.reset(10, 2);
+    assert_eq!(marks.bits.len(), 1);
+    assert!(!marks.is_set(9, 1));
+    marks.set(9, 1);
+    assert!(marks.is_set(9, 1));
+    assert!(!marks.is_set(69, 2));
+}
+
+#[test]
+fn a_word_marked_twice_is_cleared_once_and_untouched_words_stay_zero() {
+    let mut marks = Marks::new(128, 2);
+    marks.set(3, 0);
+    marks.set(4, 0);
+    assert_eq!(marks.used, [0]);
+    marks.reset(128, 2);
+    assert_eq!(marks.used.len(), 0);
+    assert!(marks.bits.iter().all(|&word| word == 0));
+}

@@ -5,7 +5,7 @@
 
 use ccworld_term::Rgb;
 
-use super::track::{Marks, Seen};
+use super::track::Seen;
 use super::{DEPTHS, Snowfall};
 use crate::world::canvas::{Canvas, Surface};
 
@@ -41,7 +41,9 @@ impl Snowfall {
         if !self.known {
             return false;
         }
-        let mut marks = Marks::new(self.size.0, self.size.1);
+        // Taken out of `self` because `walk` borrows it whole.
+        let mut marks = std::mem::take(&mut self.marks);
+        marks.reset(self.size.0, self.size.1);
         self.walk(t_ms, |flake, drawn| {
             let now = Seen::of(drawn);
             if now != flake.seen {
@@ -68,12 +70,18 @@ impl Snowfall {
             let x = i32::from(f.seen.x);
             let colour = DEPTHS[usize::from(f.depth)].colour;
             for y in i32::from(f.seen.y)..i32::from(f.seen.y) + f.rows() {
-                if let Some(was) = canvas.get(x, y).filter(|_| marks.is_set(x, y)) {
+                // The mark is tested first: reading a pixel through an `Over` costs a lookup, and
+                // only the few marked pixels need it.
+                if !marks.is_set(x, y) {
+                    continue;
+                }
+                if let Some(was) = canvas.get(x, y) {
                     undo.push((x, y, was));
                     canvas.blend(x, y, colour, f.seen.alpha);
                 }
             }
         }
+        self.marks = marks;
         true
     }
 }

@@ -327,6 +327,7 @@ fn unchanged_snapshot_directory_is_not_scanned_again() {
     let got = s.usage(NOW).unwrap().five_hour.unwrap();
     assert_eq!(got.resets_at_s, NOW / 1000 + 900);
     assert_eq!(s.scans(), 2);
+    assert_eq!(s.snapshot_reads(), 2, "a, then only the new b");
 }
 
 #[test]
