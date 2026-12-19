@@ -354,3 +354,36 @@ fn a_file_written_lately_is_looked_at_every_time_after_its_folder_is_read_again(
         }
     }
 }
+
+#[test]
+fn the_files_of_a_folder_are_passed_on_in_the_order_of_their_names() {
+    let dir = TempDir::new("tree-name-order");
+    let files = 61;
+    for i in 0..files {
+        // Not in order, in case the file system lists them as they were made.
+        let path = dir.write(&format!("f{:03}.jsonl", (i * 37) % files), "x");
+        set_time(&path, now() - 3_600_000);
+    }
+    let mut tree = Tree::new(dir.path().to_path_buf(), RULES);
+    tree.look(now(), false, &all, &mut Vec::new());
+    let mut passed = 0;
+    for _ in 0..ROUNDS {
+        let mut out = Vec::new();
+        tree.look(now(), false, &all, &mut out);
+        let seen: Vec<_> = out.iter().map(|s| s.path.clone()).collect();
+        assert!(seen.is_sorted(), "{seen:?}");
+        passed += seen.len();
+    }
+    assert_eq!(passed, files, "each file once in a round of looks");
+    let held: Vec<&str> = tree.root.names.split('/').collect();
+    assert!(held.is_sorted() && held.len() == files);
+}
+
+#[test]
+fn a_folder_that_lists_no_file_holds_no_name() {
+    assert_eq!(&*in_name_order(""), "");
+    assert_eq!(
+        &*in_name_order("b.jsonl/a.jsonl/é.jsonl"),
+        "a.jsonl/b.jsonl/é.jsonl"
+    );
+}

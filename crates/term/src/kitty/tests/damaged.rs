@@ -69,6 +69,30 @@ fn the_first_frame_is_shown_whole_and_the_next_by_its_written_cells() {
 }
 
 #[test]
+fn a_frame_holding_kept_cells_is_still_shown_by_its_written_cells() {
+    let mut prev = None;
+    let mut frame = Frame::new(70, 20, glyph(' '));
+    frame.set(4, 4, glyph('雪'));
+    shown::remember(&mut prev, &frame, false);
+    for (round, ch) in ['😀', 'a', '雪', '猫'].into_iter().enumerate() {
+        frame.set(4, 4, glyph(ch));
+        frame.set(30, 9, glyph('z'));
+        let (mut want, mut got) = (Vec::new(), Vec::new());
+        let cells = crate::diff::diff(prev.as_ref(), &frame, CAPS, &mut want);
+        assert_eq!(
+            shown::bytes(prev.as_ref(), &frame, CAPS, &mut got),
+            (cells, true),
+            "round {round}"
+        );
+        assert_eq!(got, want, "round {round}");
+        shown::remember(&mut prev, &frame, true);
+        assert_eq!(prev.as_ref(), Some(&frame), "round {round}");
+        frame.set(30, 9, glyph(' '));
+        shown::remember(&mut prev, &frame, true);
+    }
+}
+
+#[test]
 fn a_frame_the_copy_does_not_follow_is_compared_whole() {
     let mut frame = Frame::new(70, 20, glyph(' '));
     let mut prev = None;

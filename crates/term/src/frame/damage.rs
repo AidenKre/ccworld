@@ -6,7 +6,7 @@
 //!
 //! Must not know: escape sequences, how a frame is drawn.
 
-use super::Frame;
+use super::{Frame, pack};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The last serial handed out; 0 is never one, so a partner of 0 pairs with no frame.
@@ -96,19 +96,33 @@ impl Frame {
     }
 
     /// Makes `shown` agree with this frame by copying the marked cells' words into it, when
-    /// `shown` follows this frame and neither holds an enlarged character or a cell kept
-    /// elsewhere. False, with `shown` as it was, when one of those is not so.
+    /// `shown` follows this frame and neither holds an enlarged character. False, with `shown`
+    /// as it was, when one does or `shown` does not follow.
     pub(crate) fn copy_damaged_into(&self, shown: &mut Frame) -> bool {
-        let plain = |f: &Frame| !f.has_enlarged() && !f.has_kept();
-        if !self.follows(shown) || !plain(self) || !plain(shown) {
+        if !self.follows(shown) || self.has_enlarged() || shown.has_enlarged() {
             return false;
         }
+        let width = usize::from(self.cols).max(1);
         let mut from = 0;
         while let Some(i) = self.damaged_from(from) {
-            if let (Some(word), Some(slot)) = (self.words.get(i), shown.words.get_mut(i)) {
-                *slot = *word;
-            }
             from = i + 1;
+            let Some((&word, &old)) = self.words.get(i).zip(shown.words.get(i)) else {
+                continue;
+            };
+            if !pack::is_elsewhere(word) && !pack::is_elsewhere(old) {
+                if let Some(slot) = shown.words.get_mut(i) {
+                    *slot = word;
+                }
+            } else if let Some(cell) = self.cell_at(i) {
+                // An index into this frame's list means nothing to `shown`, whose own list and
+                // counts the write keeps; the cell goes in as a cell.
+                let (col, row) = (i % width, i / width);
+                shown.set(
+                    u16::try_from(col).unwrap_or(u16::MAX),
+                    u16::try_from(row).unwrap_or(u16::MAX),
+                    cell,
+                );
+            }
         }
         true
     }

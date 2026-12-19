@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod asleep;
+
 #[test]
 fn a_whole_paint_marks_both_places_when_one_of_two_overlapping_flakes_moves() {
     let view = view();
