@@ -6,6 +6,9 @@
 //! Must not know: flakes, sessions, files, cells, painting.
 
 use crate::world::rng::Rng;
+use reach::Reach;
+
+mod reach;
 
 #[cfg(test)]
 mod tests;
@@ -149,6 +152,13 @@ struct Gust {
     push: i64,
 }
 
+impl Gust {
+    /// Where its centre is across at `age` of a life of `life_ms`.
+    fn across(&self, age: i64, life_ms: i64) -> i64 {
+        self.centre.0 + self.velocity * (age - life_ms / 2) / 1000
+    }
+}
+
 /// What never changes about a slot.
 #[derive(Clone, Copy, Debug)]
 struct Slot {
@@ -178,6 +188,8 @@ pub(super) struct Wind {
     rows: i64,
     /// The slots.
     slots: [Slot; SLOTS],
+    /// Which slots can hold anything where, around the instant last planned for.
+    reach: Reach,
 }
 
 impl Wind {
@@ -207,7 +219,12 @@ impl Wind {
                 ..empty
             };
         }
-        Wind { w, rows, slots }
+        Wind {
+            w,
+            rows,
+            slots,
+            reach: Reach::NONE,
+        }
     }
 
     /// The gust of slot `id` in its turn `turn`.
@@ -232,44 +249,59 @@ impl Wind {
         }
     }
 
+    /// The gust of slot `i`'s turn `turn`, kept by the turn's parity.
+    fn kept(&mut self, i: usize, turn: i64) -> &Gust {
+        let parity = usize::from(turn & 1 == 1);
+        if self.slots[i].gusts[parity].turn != turn + 1 {
+            let (id, kind) = (i as u64 + 1, self.slots[i].kind);
+            self.slots[i].gusts[parity] = self.gust(id, &KINDS[kind], turn);
+        }
+        &self.slots[i].gusts[parity]
+    }
+
     /// How far the eddies hold a near flake at `(x, y)` off its column at `t_ms`: pixels in
     /// fixed point, right positive.
     pub(super) fn held(&mut self, x: i64, y: i64, t_ms: i64) -> i64 {
         let mut held = 0;
-        for i in 0..SLOTS {
-            let slot = &mut self.slots[i];
-            let (mut turn, began) = slot.asked;
-            if !(0..slot.turn_ms).contains(&(t_ms - began)) {
-                turn = (t_ms + slot.phase_ms).div_euclid(slot.turn_ms);
-                slot.asked = (turn, turn * slot.turn_ms - slot.phase_ms);
-            }
-            let age = t_ms - slot.asked.1;
-            let (kind, life_ms) = (slot.kind, slot.life_ms);
-            if age >= life_ms || turn < 0 {
-                continue;
-            }
-            let kept = usize::from(turn & 1 == 1);
-            if self.slots[i].gusts[kept].turn != turn + 1 {
-                let id = i as u64 + 1;
-                self.slots[i].gusts[kept] = self.gust(id, &KINDS[kind], turn);
-            }
-            let g = &self.slots[i].gusts[kept];
-            let dy = y - g.centre.1;
-            if dy.abs() >= 3 * g.radius.1 {
-                continue;
-            }
-            let dx = x - g.centre.0 - g.velocity * (age - life_ms / 2) / 1000;
-            if dx.abs() >= 3 * g.radius.0 {
-                continue;
-            }
-            let (dx, dy) = (dx * ONE / g.radius.0, dy * ONE / g.radius.1);
-            let near = bell(times(dx, dx) + times(dy, dy));
-            if near > 0 {
-                let p = age * ONE / life_ms;
-                held += times(times(g.push, swell(p)), near);
-            }
+        let mut left = self.reach.slots(x, y, t_ms);
+        while left != 0 {
+            let i = usize::try_from(left.trailing_zeros()).unwrap_or(0);
+            left &= left - 1;
+            held += self.held_by(i, x, y, t_ms);
         }
         held
+    }
+
+    /// What slot `i` alone adds to [`Wind::held`].
+    fn held_by(&mut self, i: usize, x: i64, y: i64, t_ms: i64) -> i64 {
+        let slot = &mut self.slots[i];
+        let (mut turn, began) = slot.asked;
+        if !(0..slot.turn_ms).contains(&(t_ms - began)) {
+            turn = (t_ms + slot.phase_ms).div_euclid(slot.turn_ms);
+            slot.asked = (turn, turn * slot.turn_ms - slot.phase_ms);
+        }
+        let age = t_ms - slot.asked.1;
+        let life_ms = slot.life_ms;
+        if age >= life_ms || turn < 0 {
+            return 0;
+        }
+        let gust = self.kept(i, turn);
+        let dy = y - gust.centre.1;
+        if dy.abs() >= 3 * gust.radius.1 {
+            return 0;
+        }
+        let dx = x - gust.across(age, life_ms);
+        if dx.abs() >= 3 * gust.radius.0 {
+            return 0;
+        }
+        let (dx, dy) = (dx * ONE / gust.radius.0, dy * ONE / gust.radius.1);
+        let near = bell(times(dx, dx) + times(dy, dy));
+        if near > 0 {
+            let share = age * ONE / life_ms;
+            times(times(gust.push, swell(share)), near)
+        } else {
+            0
+        }
     }
 }
 

@@ -387,6 +387,7 @@ impl Snowfall {
         for at in frame - SPREAD..=frame + SPREAD {
             big[slot(at)] = BigGusts::at(self.w, self.rows, at * FRAME_MS.cast_signed());
         }
+        self.wind.plan(frame * FRAME_MS.cast_signed());
         if frame < self.walked {
             self.flakes.iter_mut().for_each(Flake::wake);
         }
