@@ -35,6 +35,11 @@ incremental = true
 debug-assertions = true
 overflow-checks = true
 
+# Thin and not fat: fat LTO drops the vector arithmetic of the hot colour split
+# (docs/decisions/0170).
+[profile.release]
+lto = "thin"
+
 # The lint levels below are part of the quality bar in CONSTRAINTS.md, which gives
 # the reason for each group. They are warnings here and errors in every check
 # (`-D warnings`), so work in progress still compiles and finished work cannot
