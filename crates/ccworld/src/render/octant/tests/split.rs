@@ -192,3 +192,93 @@ fn one_colour_cells_are_pattern_zero_and_that_colour() {
     let same = [Rgb::new(10, 20, 30); 8];
     assert_eq!(two_colours(&same), (0, same[0], same[0]));
 }
+
+#[test]
+fn the_rounded_mean_of_equal_values_is_that_value() {
+    for n in 1..=8u32 {
+        for v in 0..=u8::MAX {
+            assert_eq!(rounded_mean(u32::from(v) * n, n), v, "{n} x {v}");
+        }
+    }
+}
+
+/// Pairs of different colours: far apart, one unit apart in each channel, close in all three,
+/// and equal in brightness.
+fn pairs() -> Vec<(Rgb, Rgb)> {
+    let c = Rgb::new(100, 150, 200);
+    vec![
+        (BLACK, WHITE),
+        (RED, BLUE),
+        (c, Rgb::new(101, 150, 200)),
+        (c, Rgb::new(100, 151, 200)),
+        (c, Rgb::new(100, 150, 201)),
+        (c, Rgb::new(99, 151, 199)),
+        (BLACK, Rgb::new(0, 0, 1)),
+        (WHITE, Rgb::new(254, 255, 255)),
+        // Both weigh 3876 in brightness.
+        (Rgb::new(11, 1, 0), Rgb::new(0, 0, 34)),
+    ]
+}
+
+/// The cell with `b` where `mask` has a bit and `a` elsewhere.
+fn two_valued(a: Rgb, b: Rgb, mask: u8) -> [Rgb; 8] {
+    std::array::from_fn(|i| if mask >> i & 1 == 1 { b } else { a })
+}
+
+#[test]
+fn a_cell_of_two_colours_is_those_colours_and_the_pixels_of_one() {
+    // Every mask but the empty and full ones: all splits of 1 to 7 pixels, in every place.
+    for (a, b) in pairs() {
+        for mask in 1..u8::MAX {
+            let px = two_valued(a, b, mask);
+            let got = two_colours(&px);
+            assert_eq!(got, fixed_rounds(&px, ROUNDS), "{px:?}");
+            // One round already gives the answer, and it is the two colours themselves.
+            assert_eq!(got, fixed_rounds(&px, 1), "{px:?}");
+            let (bits, fg, bg) = got;
+            assert!(fg != bg && [a, b].contains(&fg) && [a, b].contains(&bg));
+            assert_eq!(two_valued(bg, fg, bits), px);
+        }
+    }
+}
+
+/// `c` with channel `channel` one unit up, or down where it cannot go up.
+fn one_off(c: Rgb, channel: usize) -> Rgb {
+    let mut v = [c.r, c.g, c.b];
+    v[channel] = v[channel].checked_add(1).unwrap_or(u8::MAX - 1);
+    Rgb::new(v[0], v[1], v[2])
+}
+
+#[test]
+fn a_third_colour_one_unit_off_is_still_split_in_full() {
+    let mut moved = 0;
+    for (a, b) in pairs() {
+        for mask in 1..u8::MAX {
+            for (near, channel) in [a, b]
+                .into_iter()
+                .flat_map(|c| (0..3).map(move |ch| (c, ch)))
+            {
+                let third = one_off(near, channel);
+                // One pixel off, and two alike, whose equal distances could cancel out.
+                for i in 0..8 {
+                    for off in [1u8 << i, 1u8 << i | 1u8 << ((i + 3) % 8)] {
+                        let mut px = two_valued(a, b, mask);
+                        for (j, p) in px.iter_mut().enumerate() {
+                            if off >> j & 1 == 1 {
+                                *p = third;
+                            }
+                        }
+                        let want = fixed_rounds(&px, ROUNDS);
+                        assert_eq!(two_colours(&px), want, "{px:?}");
+                        // A mean that is not the colour of the pixel that seeded its group.
+                        let lo = px.iter().copied().min_by_key(|&p| luma(p)).unwrap();
+                        let hi = px.iter().copied().max_by_key(|&p| dist(p, lo)).unwrap();
+                        moved += usize::from(want.0 != 0 && (want.1, want.2) != (hi, lo));
+                    }
+                }
+            }
+        }
+    }
+    // Many of these cells would come out wrong if taken for two colours.
+    assert!(moved > 10_000, "{moved}");
+}

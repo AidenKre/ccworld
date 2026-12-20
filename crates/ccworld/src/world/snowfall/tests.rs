@@ -430,3 +430,21 @@ fn a_picture_too_big_for_a_seen_is_never_repainted() {
     snow.paint_logged(&mut canvas, 4_000, &mut log);
     assert!(!snow.repaint_logged(&mut canvas, 4_100, &mut log, &mut |_, _| {}));
 }
+
+#[test]
+fn a_walk_plans_the_wind_for_every_instant_its_flakes_ask_about() {
+    let mut snow = Snowfall::new(&view(), Snow::Normal);
+    for t in [0, 60_000, 60_100, 60_200, 1 << 39] {
+        snow.walk(t, |_, _| {});
+        let mut asked = 0;
+        for f in snow.flakes.iter().filter(|f| f.frame == snow.walked) {
+            for step in f.step - 1..=f.step + 1 {
+                let reached = step * ONE / i64::from(f.instants);
+                let t_ms = (reached - i64::from(f.y0)) * 1000 / i64::from(f.fall);
+                assert!(snow.wind.planned_for(t_ms), "walk {t}: {t_ms}");
+                asked += 1;
+            }
+        }
+        assert!(asked > 300, "{asked}");
+    }
+}
