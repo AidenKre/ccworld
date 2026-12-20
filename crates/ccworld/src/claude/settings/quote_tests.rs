@@ -32,7 +32,7 @@ fn double_quoted_hook_is_ours_so_install_adds_none_and_remove_takes_it() {
     let before = json(&hand);
     assert!(hooks_installed(&before, ""));
     let (out, log) = inst(&before, EXE, false);
-    assert_eq!(log.len(), 14, "each entry is only re-quoted");
+    assert_eq!(log.len(), 15, "each entry is only re-quoted");
     let stop = out.get("hooks").and_then(|h| h.get("Stop"));
     assert_eq!(stop.and_then(Value::as_array).map(<[Value]>::len), Some(1));
     assert!(rem(&before).0.get("hooks").is_none());

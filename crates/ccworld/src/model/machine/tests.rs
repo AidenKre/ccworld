@@ -25,6 +25,14 @@ fn file(status: Option<SessionStatus>) -> SessionFile {
     }
 }
 
+/// The session's file, idle since `since_ms`.
+pub(super) fn idle_since(since_ms: u64) -> SessionFile {
+    SessionFile {
+        status_updated_at_ms: Some(since_ms),
+        ..file(Some(SessionStatus::Idle))
+    }
+}
+
 /// `"<ts> <event> key=value ..."`. Keys: `t` tool, `i` tool use id, `d` detail, `a` agent,
 /// `n` note, `e` error (`~` for a space), `s` source, `bg` background tasks. Tool `Ask` stands for
 /// `AskUserQuestion` and `Plan` for `ExitPlanMode`, so that each table row fits on a line.
