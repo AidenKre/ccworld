@@ -292,8 +292,12 @@ impl Worker {
             let ran = if whole {
                 let ran = collector.run(&settings, &budget, now, &try_offset_at, &now_ms);
                 ran.map(Some)
-            } else {
+            } else if failures == 0 {
                 collector.run_live(&settings, &budget, now, &try_offset_at, &now_ms)
+            } else {
+                // Each pass that reads tries a failed save again, and a live session writes
+                // every few seconds: the back-off would be lost.
+                Ok(None)
             };
             // A failed pass may have counted before it failed to save, so what it held is
             // shown all the same, unless the reply ids could not be read.
@@ -308,13 +312,17 @@ impl Worker {
                 failures = failures_after(failures, failed, pass.progress);
                 pending |= pass.changed || pass.progress.is_some_and(|p| Some(p) != progress);
                 progress = pass.progress.or(progress);
-                // A look at the live files leaves the next whole pass where it was, unless it
-                // could not run, or ran into a budget used up or a history saved by another,
-                // after which only a whole pass goes on.
-                if whole || failures > 0 {
-                    pass_at = Instant::now() + self.timing.nap(progress, failures);
+                // A look at the live files never puts the next whole pass off, or a session
+                // that writes often would starve the others of it. It brings it forward when
+                // it could not run, or ran into a budget used up or a history saved by
+                // another, after which only a whole pass goes on.
+                let next = Instant::now() + self.timing.nap(progress, failures);
+                if whole {
+                    pass_at = next;
+                } else if failures > 0 {
+                    pass_at = pass_at.min(next);
                 } else if !collector.settled() {
-                    pass_at = Instant::now() + self.timing.backfill_nap;
+                    pass_at = pass_at.min(Instant::now() + self.timing.backfill_nap);
                 }
             }
             let due = sent_at.is_none_or(|at| at.elapsed() >= self.timing.send_every);

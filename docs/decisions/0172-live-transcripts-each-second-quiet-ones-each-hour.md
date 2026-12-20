@@ -48,3 +48,9 @@ This replaces what record 0145 says of how late a quiet file may be seen.
   agent folders, one for each warm agent file up to about 64 a folder, and reads a
   `subagents` folder again when an agent file is made in it.
 - The names of a live session's agent files are held twice.
+- While a pass cannot run, because the lock is busy or a save fails, only the whole passes go
+  on, at their backed-off spacing.
+- A quiet background agent of a session id left by `/clear` or `/resume` may be counted up to
+  an hour late.
+- A reply copied into a fork before the original is read may be credited to the fork. The
+  totals are unchanged.
