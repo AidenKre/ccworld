@@ -20,6 +20,11 @@ use crate::model::types::{Activity, BlockReason, Transition};
 /// that `Esc` ended (docs/decisions/0171).
 const QUEUED_PROMPT_MS: u64 = 500;
 
+/// How far before its `Interrupt` a line can be and still be the interrupted turn's. A turn
+/// ends within seconds of its last line, so a minute covers any late landing; past it the line
+/// is taken as later work, which keeps a clock that stepped back from hiding the session.
+const INTERRUPT_WINDOW_MS: u64 = 60_000;
+
 /// Applies one event to the tracker, pushing any transition it causes onto `out`.
 pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.saw_hooks = true;
@@ -140,9 +145,12 @@ fn predates_end(t: &Tracker, ev: &EventLine) -> bool {
     )
 }
 
-/// Stamped before the interrupt that ended a turn, so no sign the session works again.
+/// Stamped just before the interrupt that ended a turn, so no sign the session works again. A
+/// line stamped further back is later work: the wall clock can step back after an interrupt, and
+/// a line from after the step would otherwise stay ignored until the clock passed the interrupt.
 fn predates_interrupt(t: &Tracker, ts_ms: u64) -> bool {
-    t.interrupted_ms.is_some_and(|interrupt| ts_ms < interrupt)
+    t.interrupted_ms
+        .is_some_and(|interrupt| ts_ms < interrupt && interrupt - ts_ms <= INTERRUPT_WINDOW_MS)
 }
 
 fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {

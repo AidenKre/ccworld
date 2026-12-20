@@ -31,8 +31,8 @@ entry has no `async` key.
 An `Interrupt` line of the main agent anchors a `Working` or `Blocked` session at the line's time,
 after closing the main agent's open prompts. It changes nothing when the session already rests,
 erred or hit a plan limit, when a turn or main-agent work began after it (a line that landed a poll late),
-or while a subagent's prompt is open. Work and prompt lines stamped before it that land later do
-not put the session back to work.
+or while a subagent's prompt is open. Work and prompt lines stamped within 60 s before it that land later do
+not put the session back to work; an older stamp is taken as later work, so a wall clock that stepped back cannot hide the session.
 
 It is left to the idle fallback, as if the hook did not exist, in two cases:
 

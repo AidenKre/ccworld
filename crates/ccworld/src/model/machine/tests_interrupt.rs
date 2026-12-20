@@ -212,3 +212,25 @@ fn a_prompt_older_than_the_interrupt_does_not_open_again() {
         "newer prompt"
     );
 }
+
+#[test]
+fn work_stamped_long_before_the_interrupt_is_applied_after_a_clock_step_back() {
+    // The clock stepped back after the interrupt: this line is stamped 60 s and 1 ms before it.
+    let applied =
+        |stamp: &'static str| run_polls(BUSY, &[&["100000 Interrupt s=user"], &[stamp]]).0;
+    assert_eq!(
+        applied("39999 PostToolUse t=Bash").activity(),
+        &W,
+        "more than 60 s before"
+    );
+    assert_eq!(
+        applied("40000 PostToolUse t=Bash").activity(),
+        &anchored(100_000),
+        "exactly 60 s before is still the interrupted turn's"
+    );
+    assert_eq!(
+        applied("40001 PostToolUse t=Bash").activity(),
+        &anchored(100_000),
+        "within 60 s before"
+    );
+}
