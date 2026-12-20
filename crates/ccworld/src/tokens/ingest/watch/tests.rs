@@ -279,3 +279,24 @@ fn a_history_saved_by_another_is_taken_by_a_look_which_then_waits_for_a_whole_pa
     assert_eq!(output(&c, "s1"), 6);
     assert!(c.settled());
 }
+
+#[test]
+fn hours_past_the_hourly_keep_are_folded_by_a_whole_pass_and_not_by_a_look_at_live_files() {
+    let h = home("watch-fold");
+    let main = h.transcript("p/s1.jsonl", "m1", 5, NOW);
+    let mut c = collector();
+    h.whole(&mut c, NOW);
+    h.watch(&mut c, &[("s1", &main)], NOW);
+    assert_eq!(c.history().sessions["s1"].hours.len(), 1);
+    // Ten days on, the reply written is dated as the first was: an hour old enough to fold.
+    let later = NOW + 10 * 86_400_000;
+    reply(&main, "m2", 6, later);
+    assert!(h.look(&mut c, later + 1_000));
+    let held = &c.history().sessions["s1"];
+    assert_eq!((held.hours.len(), held.days.len()), (1, 0));
+    assert_eq!(output(&c, "s1"), 11);
+    h.whole(&mut c, later + 2_000);
+    let held = &c.history().sessions["s1"];
+    assert_eq!((held.hours.len(), held.days.len()), (0, 1));
+    assert_eq!(output(&c, "s1"), 11);
+}

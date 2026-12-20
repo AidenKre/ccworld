@@ -37,6 +37,7 @@ fn a_history_replaced_during_a_partial_look_is_taken_and_the_next_look_is_whole(
         found: 2,
         prune: false,
         whole: false,
+        fold: true,
     };
     let pass = a
         .run_part(&part, &h.settings(0), &big(), LATE, &|_| Some(0), &|| 0)
