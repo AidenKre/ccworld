@@ -4,7 +4,7 @@
 mod exe;
 
 use super::*;
-use crate::claude::settings::HOOK_EVENTS;
+use crate::claude::settings::{HOOK_EVENTS, LATER_EVENTS};
 use crate::testutil::TempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
@@ -239,7 +239,7 @@ fn a_yes_to_the_status_line_wraps_it_and_remove_restores_it() {
 fn the_change_list_names_every_hook_event() {
     let f = Fixture::new();
     let (_, out) = f.run(SetupArgs::default(), "n\n");
-    for (event, _) in HOOK_EVENTS {
+    for (event, _) in HOOK_EVENTS.iter().chain(&LATER_EVENTS) {
         assert!(out.contains(event), "{event} missing from {out}");
     }
     assert!(out.contains("Apply these changes to"));

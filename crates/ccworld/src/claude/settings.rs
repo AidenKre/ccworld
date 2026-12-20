@@ -7,23 +7,8 @@
 use ccworld_json::Value;
 use std::path::Path;
 
-/// The events ccworld listens to, each with the matcher it needs (`None` for all).
-pub const HOOK_EVENTS: [(&str, Option<&str>); 14] = [
-    ("SessionStart", None),
-    ("SessionEnd", None),
-    ("UserPromptSubmit", None),
-    ("PermissionRequest", None),
-    ("Notification", None),
-    ("Stop", None),
-    ("StopFailure", None),
-    ("SubagentStart", None),
-    ("SubagentStop", None),
-    ("PreCompact", None),
-    ("PostCompact", None),
-    ("PostToolUse", None),
-    ("PostToolUseFailure", None),
-    ("PreToolUse", Some("AskUserQuestion|ExitPlanMode")),
-];
+mod events;
+pub use events::{HOOK_EVENTS, LATER_EVENTS};
 
 /// Seconds a hook may run; Claude Code's default of 600 would let a wedged hook live.
 pub const HOOK_TIMEOUT_S: u64 = 10;
@@ -267,7 +252,7 @@ fn install_hooks(out: &mut Value, exe: &str, log: &mut Log) {
             .push("leave hooks alone: \"hooks\" is not an object".to_string());
         return;
     };
-    for (event, matcher) in HOOK_EVENTS {
+    for &(event, matcher) in HOOK_EVENTS.iter().chain(&LATER_EVENTS) {
         if hooks.get(event).is_none() {
             hooks.set(event, Value::Array(Vec::new()));
         }

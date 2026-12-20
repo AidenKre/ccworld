@@ -1,0 +1,29 @@
+//! The hook events ccworld asks Claude Code for: those its rules need, and those that only make
+//! a state show sooner and are installed without being required.
+//!
+//! Must not know: how a settings file is edited, what the state rules do with an event.
+
+/// The events ccworld listens to, each with the matcher it needs (`None` for all). Every one must
+/// carry ccworld's hook for the hooks to count as installed.
+pub const HOOK_EVENTS: [(&str, Option<&str>); 14] = [
+    ("SessionStart", None),
+    ("SessionEnd", None),
+    ("UserPromptSubmit", None),
+    ("PermissionRequest", None),
+    ("Notification", None),
+    ("Stop", None),
+    ("StopFailure", None),
+    ("SubagentStart", None),
+    ("SubagentStop", None),
+    ("PreCompact", None),
+    ("PostCompact", None),
+    ("PostToolUse", None),
+    ("PostToolUseFailure", None),
+    ("PreToolUse", Some("AskUserQuestion|ExitPlanMode")),
+];
+
+/// Events installed beside [`HOOK_EVENTS`] but not required by the installed check: an install
+/// made before one was added still counts as installed, and without the event the state shows
+/// as it did before, only later. `Interrupt` (Claude Code 2.1.335 and later) ends a turn that
+/// fires no `Stop` (docs/decisions/0171).
+pub const LATER_EVENTS: [(&str, Option<&str>); 1] = [("Interrupt", None)];

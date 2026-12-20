@@ -1,5 +1,8 @@
 //! State rules driven by hook events.
 //!
+//! An interrupt ends the main turn without a `Stop`; its own hook rests the session at once,
+//! where the idle fallback would wait for the session file.
+//!
 //! Prompts are held per agent, and one closes only on evidence that it resolved: the blocked
 //! call's own result, its agent stopping, a new prompt, the end of the turn or a new session.
 //! The session file turning `busy` after `waiting` also closes a permission prompt, in `fallback`.
@@ -32,6 +35,7 @@ pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) 
         "SubagentStart" | "SubagentStop" => subagent(t, ev, out),
         "PreCompact" | "SessionStart" => session(t, ev, out),
         "Stop" | "StopFailure" => stop(t, ev, out),
+        "Interrupt" => interrupt(t, ev, out),
         _ => {}
     }
 }
@@ -226,4 +230,26 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
             t.answers(&None).end(ev.ts_ms);
         }
     }
+}
+
+/// Spec R15 anchors an interrupted turn: the idle fallback does it once the file has shown idle
+/// for a while, and this hook does it at once. Only a turn still running or waiting on the person
+/// ends; an error, a plan limit or a rest stays, and so does a turn or work that began after the
+/// interrupt, whose line landed a poll late. A subagent's open prompt keeps the session blocked,
+/// as it does for the fallback.
+fn interrupt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
+    if ev.agent_id.is_some() {
+        return;
+    }
+    // A main-agent prompt line older than the interrupt can still land a poll late.
+    t.answers(&None).end(ev.ts_ms);
+    let later = t
+        .turn_start
+        .max(t.worked_ms)
+        .is_some_and(|ms| ms > ev.ts_ms);
+    if later || !matches!(t.activity, Activity::Working | Activity::Blocked { .. }) {
+        return;
+    }
+    t.close_blocks(ev.ts_ms, Option::is_none);
+    t.settle(Activity::Anchored { since_ms: ev.ts_ms }, out);
 }

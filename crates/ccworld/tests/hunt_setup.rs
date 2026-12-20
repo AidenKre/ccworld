@@ -159,7 +159,7 @@ fn a_hook_command_quotes_any_path_without_quote_or_control_chars() {
     let (code, text) = home.run_as(exe, &["--yes"], "");
     assert_eq!(code, 0, "{text}");
     let hooks = hook_commands(&home.settings());
-    assert_eq!(hooks.len(), 14, "{hooks:?}");
+    assert_eq!(hooks.len(), 15, "{hooks:?}");
     let want = format!("'{exe}' hook");
     assert!(
         hooks
@@ -236,7 +236,7 @@ fn the_status_line_is_asked_about_first_and_a_no_there_still_installs_hooks() {
             .and_then(Value::as_str),
         Some("echo hi")
     );
-    assert_eq!(hook_commands(&home.settings()).len(), 14);
+    assert_eq!(hook_commands(&home.settings()).len(), 15);
     assert_eq!(text.matches("[y/N]").count(), 2, "{text}");
 }
 
@@ -262,7 +262,7 @@ fn a_chain_of_relative_links_is_edited_at_its_end_and_restored_with_links_kept()
             .file_type()
             .is_symlink()
     );
-    assert_eq!(hook_commands(&real).len(), 14);
+    assert_eq!(hook_commands(&real).len(), 15);
     assert_eq!(home.run(&["--remove", "--yes"], "").0, 0);
     assert!(
         fs::symlink_metadata(home.settings())
