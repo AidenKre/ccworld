@@ -72,6 +72,11 @@ impl Lister {
         }
     }
 
+    /// How many transcripts there are, as last looked at.
+    pub(super) fn count(&self) -> usize {
+        self.tree.count()
+    }
+
     /// The folder it lists.
     pub(super) fn projects(&self) -> &Path {
         &self.projects
@@ -104,7 +109,7 @@ impl Lister {
 }
 
 /// The file `seen` is, by where it lies below the projects folder.
-fn meta(projects: &Path, seen: SeenRef<'_>, folders: &mut Folders) -> Option<FileMeta> {
+pub(super) fn meta(projects: &Path, seen: SeenRef<'_>, folders: &mut Folders) -> Option<FileMeta> {
     // The tree builds clean paths, so their parts are read from the bytes; any other path takes
     // the walk by components, which says what each path means.
     let Some(parts) = clean::split(projects, seen.dir, seen.name) else {

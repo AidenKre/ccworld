@@ -25,11 +25,14 @@ mod lines;
 mod lister;
 mod notes;
 mod pass;
+mod watch;
 pub use file_meta::FileMeta;
 use lister::Lister;
 pub use lister::scan;
 use pass::Disk;
 pub use pass::{NewScratch, Pass, Settings};
+use watch::Watch;
+pub use watch::{LINGER_MS, LiveSessions};
 
 /// How long after its last write a file keeps its reader, in milliseconds. A reply's later
 /// lines (its top-ups) arrive within a minute of the first, so ten leaves room.
@@ -129,6 +132,8 @@ pub struct Collector {
     find_repos: bool,
     /// The transcripts as the last pass listed them; `None` before the first.
     lister: Option<Lister>,
+    /// The live sessions' files; `None` when nobody has said which sessions are live.
+    watch: Option<Watch>,
     /// The last cycle read every file it was given to its end, so that a pass may look at
     /// the files that can have changed and no others.
     settled: bool,
@@ -147,6 +152,7 @@ impl Collector {
             looked_in: BTreeMap::new(),
             find_repos: true,
             lister: None,
+            watch: None,
             settled: false,
         }
     }

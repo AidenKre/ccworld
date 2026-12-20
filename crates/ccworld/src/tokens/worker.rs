@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::ingest::{Budget, Collector, Pass, Progress, Settings};
+use super::ingest::{Budget, Collector, LiveSessions, Pass, Progress, Settings};
 use super::{History, Labels, Ledger};
 use crate::claude::tokens_file::ids_file;
 use crate::clock::{Offsets, now_ms, system_date};
@@ -51,6 +51,8 @@ pub struct Timing {
     pub backfill_nap: Duration,
     /// The sleep between passes once every transcript is read.
     pub idle_nap: Duration,
+    /// The sleep between looks at the live sessions' files alone.
+    pub live_nap: Duration,
     /// The shortest time between two snapshots.
     pub send_every: Duration,
     /// The shortest time between two saves of the history file while transcripts are read.
@@ -62,11 +64,13 @@ pub struct Timing {
 }
 
 impl Timing {
-    /// 50 ms while reading, 10 s when idle, a snapshot at most every 2 s, a save at most every
-    /// 5 s while reading and every 30 s after, and `date` asked again 30 s after it failed.
+    /// 50 ms while reading, 10 s when idle, the live sessions' files every second, a snapshot
+    /// at most every 2 s, a save at most every 5 s while reading and every 30 s after, and
+    /// `date` asked again 30 s after it failed.
     pub const DEFAULT: Timing = Timing {
         backfill_nap: Duration::from_millis(50),
         idle_nap: Duration::from_secs(10),
+        live_nap: Duration::from_secs(1),
         send_every: Duration::from_secs(2),
         save_backfill: Duration::from_secs(5),
         save_live: Duration::from_secs(30),
@@ -120,6 +124,8 @@ pub struct Feed {
     snapshots: Receiver<Snapshot>,
     /// The live sessions' labels, for the thread to save.
     labels: Sender<Labels>,
+    /// Which sessions are live, for the thread to look at their files between passes.
+    live: Sender<LiveSessions>,
     /// Dropped to stop the thread: its sleep is a wait on this channel.
     stop: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -136,6 +142,13 @@ impl Feed {
     /// nothing; the caller sends only when they changed. A thread that has ended drops them.
     pub fn label(&self, labels: Labels) {
         self.labels.send(labels).ok();
+    }
+
+    /// Gives the thread the live sessions and their transcripts, whose files it then looks at
+    /// every `live_nap` ([`super::ingest::Collector::watch_live`]). The caller sends only when
+    /// they changed. A thread that has ended drops them.
+    pub fn watch(&self, live: LiveSessions) {
+        self.live.send(live).ok();
     }
 
     /// Stops the thread and waits for the pass it is in, at most a chunk, to end.
@@ -159,13 +172,24 @@ impl Feed {
     pub fn wired() -> (Sender<Snapshot>, Receiver<Labels>, Feed) {
         let (send, snapshots) = channel();
         let (labels, labelled) = channel();
+        let (live, _) = channel();
         let feed = Feed {
             snapshots,
             labels,
+            live,
             stop: None,
             thread: None,
         };
         (send, labelled, feed)
+    }
+
+    /// A feed with no thread behind it, and where the live sessions it is given arrive.
+    #[cfg(test)]
+    pub fn watching() -> (Receiver<LiveSessions>, Feed) {
+        let (_, mut feed) = Feed::from_sender();
+        let (live, watched) = channel();
+        feed.live = live;
+        (watched, feed)
     }
 }
 
@@ -193,16 +217,24 @@ impl Worker {
         let (send, snapshots) = channel();
         let (stop, stopped) = channel();
         let (labels, labelled) = channel();
-        let thread = thread::spawn(move || self.run(&stopped, &send, &labelled));
+        let (live, watched) = channel();
+        let thread = thread::spawn(move || self.run(&stopped, &send, &labelled, &watched));
         Feed {
             snapshots,
             labels,
+            live,
             stop: Some(stop),
             thread: Some(thread),
         }
     }
 
-    fn run(self, stopped: &Receiver<()>, send: &Sender<Snapshot>, labelled: &Receiver<Labels>) {
+    fn run(
+        self,
+        stopped: &Receiver<()>,
+        send: &Sender<Snapshot>,
+        labelled: &Receiver<Labels>,
+        watched: &Receiver<LiveSessions>,
+    ) {
         let date = self.date.clone();
         let date = move |args: &[&str]| system_date(date.as_deref(), args);
         let offsets = RefCell::new(Offsets::new());
@@ -240,6 +272,8 @@ impl Worker {
         collector.ids_outside(ids_file);
         let (mut progress, mut pending, mut sent_at) = (None, false, None::<Instant>);
         let mut failures = 0_u32;
+        // When the next pass over the whole tree is due.
+        let mut pass_at = Instant::now();
         loop {
             let now = now_ms();
             at_s.set(now / 1000);
@@ -247,21 +281,42 @@ impl Worker {
             if let Some(labels) = labelled.try_iter().last() {
                 collector.want_labels(labels);
             }
+            if let Some(live) = watched.try_iter().last() {
+                collector.watch_live(&self.paths.projects_dir(), &live, now);
+            }
             let budget = Budget {
                 bytes: BACKFILL_BYTES,
                 until_ms: now + BACKFILL_MS,
             };
+            let whole = Instant::now() >= pass_at;
+            let ran = if whole {
+                let ran = collector.run(&settings, &budget, now, &try_offset_at, &now_ms);
+                ran.map(Some)
+            } else {
+                collector.run_live(&settings, &budget, now, &try_offset_at, &now_ms)
+            };
             // A failed pass may have counted before it failed to save, so what it held is
             // shown all the same, unless the reply ids could not be read.
-            let ran = collector.run(&settings, &budget, now, &try_offset_at, &now_ms);
             let failed = ran.is_err();
-            let pass = ran.unwrap_or_else(|_| Pass {
-                progress: collector.progress_now(),
-                changed: true,
+            let ran = ran.unwrap_or_else(|_| {
+                Some(Pass {
+                    progress: collector.progress_now(),
+                    changed: true,
+                })
             });
-            failures = failures_after(failures, failed, pass.progress);
-            pending |= pass.changed || pass.progress.is_some_and(|p| Some(p) != progress);
-            progress = pass.progress.or(progress);
+            if let Some(pass) = ran {
+                failures = failures_after(failures, failed, pass.progress);
+                pending |= pass.changed || pass.progress.is_some_and(|p| Some(p) != progress);
+                progress = pass.progress.or(progress);
+                // A look at the live files leaves the next whole pass where it was, unless it
+                // could not run, or ran into a budget used up or a history saved by another,
+                // after which only a whole pass goes on.
+                if whole || failures > 0 {
+                    pass_at = Instant::now() + self.timing.nap(progress, failures);
+                } else if !collector.settled() {
+                    pass_at = Instant::now() + self.timing.backfill_nap;
+                }
+            }
             let due = sent_at.is_none_or(|at| at.elapsed() >= self.timing.send_every);
             if let (true, true, Some(progress), Some(history)) =
                 (pending, due, progress, collector.shown())
@@ -276,7 +331,10 @@ impl Worker {
                 }
                 (pending, sent_at) = (false, Some(Instant::now()));
             }
-            let mut nap = self.timing.nap(progress, failures);
+            // Woken this often whether or not a session is live yet, so that one that
+            // appears is looked at within it.
+            let until_pass = pass_at.saturating_duration_since(Instant::now());
+            let mut nap = until_pass.min(self.timing.live_nap);
             if let (true, Some(at)) = (pending, sent_at) {
                 nap = nap.min(self.timing.send_every.saturating_sub(at.elapsed()));
             }

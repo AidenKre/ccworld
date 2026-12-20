@@ -39,15 +39,15 @@ pub struct Pass {
 }
 
 /// What one pass is given of the transcripts.
-struct Part<'a> {
+pub(super) struct Part<'a> {
     /// The files to consider.
-    files: &'a [FileMeta],
+    pub(super) files: &'a [FileMeta],
     /// How many transcripts there are, listed or not.
-    found: usize,
+    pub(super) found: usize,
     /// Whether to look for files that are gone.
-    prune: bool,
+    pub(super) prune: bool,
     /// Whether `files` is every transcript.
-    whole: bool,
+    pub(super) whole: bool,
 }
 
 /// What the collector knows of the file on disk.
@@ -196,7 +196,7 @@ impl Collector {
     }
 
     /// [`Collector::run_listed`] over the part of the listing that can have changed.
-    fn run_part(
+    pub(super) fn run_part(
         &mut self,
         part: &Part,
         settings: &Settings,

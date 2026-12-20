@@ -15,6 +15,7 @@ use crate::tokens::{Label, Labels};
 const QUICK: Timing = Timing {
     backfill_nap: Duration::from_millis(5),
     idle_nap: Duration::from_millis(20),
+    live_nap: Duration::from_millis(5),
     send_every: Duration::from_millis(0),
     save_backfill: Duration::from_millis(0),
     save_live: Duration::from_millis(0),
@@ -354,4 +355,27 @@ fn names_and_the_keeper_given_to_the_feed_are_saved_and_shown_after_a_restart() 
     let reloaded = until(&feed, |s| s.progress == Progress::Ready);
     assert!(labelled(&reloaded), "{:?}", reloaded.history.sessions);
     feed.finish();
+}
+
+#[test]
+fn a_reply_written_to_a_live_transcript_is_shown_without_waiting_for_a_whole_pass() {
+    assert_eq!(Timing::DEFAULT.live_nap, Duration::from_secs(1));
+    let (_tmp, paths, uid) = home("worker-live");
+    let file = transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);
+    let slow = Timing {
+        idle_nap: Duration::from_secs(3600),
+        ..QUICK
+    };
+    let mut feed = Worker {
+        timing: slow,
+        ..Worker::new(paths.clone(), uid, None)
+    }
+    .start();
+    until(&feed, |s| s.progress == Progress::Ready);
+    // The next whole pass is an hour away: only a look at the live files can read this.
+    feed.watch(LiveSessions::from([("s1".to_owned(), Some(file.clone()))]));
+    append(&file, &text(&[line("m2", 6)]));
+    let grown = until(&feed, |s| output(s) == 11);
+    feed.finish();
+    assert_eq!(grown.progress, Progress::Ready);
 }

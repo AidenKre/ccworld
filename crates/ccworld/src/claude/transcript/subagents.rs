@@ -51,7 +51,7 @@ pub fn all_agent_files(dir: &Path, out: &mut Vec<(PathBuf, u64, u64)>) {
 
 /// What the tree follows below a `subagents` folder: agent transcripts, down to [`MAX_DEPTH`]
 /// folders.
-const RULES: Rules = Rules {
+pub const AGENT_RULES: Rules = Rules {
     file: |_, name| is_agent_file(name),
     dir: |level, _| level < MAX_DEPTH,
     link: |_, _| false,
@@ -79,7 +79,7 @@ impl Subagents {
     /// Those of the session whose own transcript is `transcript`.
     pub(super) fn beside(transcript: &Path) -> Subagents {
         Subagents {
-            tree: Tree::new(subagents_dir(transcript), RULES),
+            tree: Tree::new(subagents_dir(transcript), AGENT_RULES),
             scanned_ms: None,
             files: BTreeMap::new(),
             counted: Counted::new(),

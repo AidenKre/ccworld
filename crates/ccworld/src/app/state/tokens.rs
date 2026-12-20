@@ -7,14 +7,16 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use ccworld_term::{Frame, Key, Terminal};
 
 use super::App;
+use crate::app::sources::Sources;
 use crate::clock::day_month;
 use crate::model::types::FleetView;
-use crate::tokens::ingest::Progress;
+use crate::tokens::ingest::{LiveSessions, Progress};
 use crate::tokens::range::{Period, Range, Table, breakdown, query};
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::tokens::{History, Label, Labels};
@@ -114,6 +116,30 @@ impl App {
         if labels != self.token_labels {
             feed.label(labels.clone());
             self.token_labels = labels;
+        }
+    }
+
+    /// Gives the worker the live sessions of `sources` and their transcripts when they
+    /// changed since they were last given, so that it looks at those files every second.
+    pub(crate) fn send_token_watch(&mut self, sources: &Sources) {
+        let Some(feed) = &self.token_feed else {
+            return;
+        };
+        let live = sources.live_transcripts();
+        let given = self.token_live.as_ref().is_some_and(|kept| {
+            kept.len() == live.len()
+                && kept
+                    .iter()
+                    .map(|(id, path)| (id.as_str(), path.as_deref()))
+                    .eq(live.iter().map(|(&id, &path)| (id, path)))
+        });
+        if !given {
+            let live: LiveSessions = live
+                .into_iter()
+                .map(|(id, path)| (id.to_owned(), path.map(Path::to_path_buf)))
+                .collect();
+            feed.watch(live.clone());
+            self.token_live = Some(live);
         }
     }
 
