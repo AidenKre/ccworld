@@ -28,6 +28,8 @@ pub type LiveSessions = BTreeMap<String, Option<PathBuf>>;
 
 /// The files of one session.
 struct Followed {
+    /// The session's name in its project's folder.
+    session: String,
     /// The agent files below its folder.
     agents: Tree,
     /// When the session left the live set; `None` while it is in it.
@@ -37,17 +39,20 @@ struct Followed {
 /// The live sessions and those that left a moment ago.
 #[derive(Default)]
 pub(super) struct Watch {
+    /// The ids of the live sessions.
+    ids: BTreeSet<String>,
     /// Their transcripts, by where each session's own lies.
     files: BTreeMap<PathBuf, Followed>,
 }
 
-/// Where the session of the transcript `path` lies under `projects`, as the listing names it.
-/// A hook's path has its links resolved, so only the project's and the file's
+/// Where the session of the transcript `path` lies under `projects`, as the listing names it,
+/// and its name. A hook's path has its links resolved, so only the project's and the file's
 /// names are taken from it.
-fn placed(projects: &Path, path: &Path) -> Option<PathBuf> {
+fn placed(projects: &Path, path: &Path) -> Option<(PathBuf, String)> {
     let session = FileMeta::session_of(path.file_name()?)?;
     let project = path.parent()?.file_name()?.to_str()?;
-    Some(projects.join(project).join(format!("{session}.jsonl")))
+    let file = projects.join(project).join(format!("{session}.jsonl"));
+    Some((file, session.to_owned()))
 }
 
 /// The length and the times of `meta`: modification and creation, in milliseconds.
@@ -69,23 +74,31 @@ fn is_folder(path: &Path) -> bool {
 impl Watch {
     /// Takes `live` as the sessions that are live at `now_ms`, under `projects`.
     fn set(&mut self, projects: &Path, live: &LiveSessions, now_ms: u64) {
-        let wanted: BTreeSet<PathBuf> = live
+        self.ids = live.keys().cloned().collect();
+        let wanted: BTreeMap<PathBuf, String> = live
             .values()
             .flatten()
             .filter_map(|path| placed(projects, path))
             .collect();
         for (file, followed) in &mut self.files {
-            if !wanted.contains(file) {
+            if !wanted.contains_key(file) {
                 followed.left_ms.get_or_insert(now_ms);
             }
         }
-        for file in wanted {
+        for (file, session) in wanted {
             let followed = self.files.entry(file.clone()).or_insert_with(|| Followed {
+                session,
                 agents: Tree::new(subagents_dir(&file), AGENT_RULES),
                 left_ms: None,
             });
             followed.left_ms = None;
         }
+    }
+
+    /// The sessions whose quiet files are still looked at as a live session's.
+    pub(super) fn owned(&self) -> BTreeSet<String> {
+        let followed = self.files.values().map(|f| f.session.clone());
+        self.ids.iter().cloned().chain(followed).collect()
     }
 
     /// The files that may have been written since the look before: each session's own, the
@@ -127,7 +140,8 @@ impl Watch {
 
 impl Collector {
     /// Says which sessions are live at `now_ms`, with their transcripts under `projects`.
-    /// From then on [`Collector::run_live`] looks at their files.
+    /// From then on [`Collector::run_live`] looks at their files, and [`Collector::run`]
+    /// looks at a quiet file of any other session once an hour.
     pub fn watch_live(&mut self, projects: &Path, live: &LiveSessions, now_ms: u64) {
         self.watch
             .get_or_insert_default()

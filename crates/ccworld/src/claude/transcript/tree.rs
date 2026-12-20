@@ -16,8 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod share;
 
-use share::turn;
-pub use share::{ROUNDS, Share, WARM_PER_LOOK};
+pub use share::{ROUNDS, SWEEP_MS, Share, WARM_PER_LOOK};
+use share::{Slots, turn};
 
 /// A file not written for this long is looked at only with its share of a sweep.
 pub const WARM_MS: u64 = 15 * 60_000;
@@ -95,7 +95,10 @@ struct Look<'a> {
     round: usize,
     /// The number of this look.
     looks: usize,
-    share: Share,
+    slots: Slots,
+    share: Share<'a>,
+    /// The folder being looked at is owned, or lies in one that is.
+    owned: bool,
     rules: Rules,
     /// Whether a file written at this time is passed on.
     want: &'a dyn Fn(u64) -> bool,
@@ -105,10 +108,13 @@ struct Look<'a> {
 }
 
 impl Look<'_> {
-    /// Whether the file called `name`, not written lately, is to be looked at all the same.
-    fn due(&self, name: &str) -> bool {
+    /// Whether the file called `name` of a folder of `level`, not written lately, is to be
+    /// looked at all the same.
+    fn due(&self, level: u8, name: &str) -> bool {
         match self.share {
             Share::Rounds => turn(name) == self.round,
+            Share::Hourly { owns } if self.owned || owns(level, name) => turn(name) == self.round,
+            Share::Hourly { .. } => self.slots.holds(name),
             Share::Warm => false,
         }
     }
@@ -121,10 +127,15 @@ impl Look<'_> {
 
     /// Looks at the folder `sub`, called `name` in a folder of `level`, at `path`.
     fn enter(&mut self, sub: &mut Folder, path: &mut PathBuf, level: u8, name: &str) {
+        let was = self.owned;
+        if let Share::Hourly { owns } = self.share {
+            self.owned |= owns(level, name);
+        }
         let kept = path.as_os_str().len();
         path.push(name);
         sub.look(path, level + 1, self);
         cut(path, kept);
+        self.owned = was;
     }
 }
 
@@ -136,6 +147,8 @@ pub struct Tree {
     round: usize,
     /// How many looks were made.
     looks: usize,
+    /// When it was last looked at.
+    looked_ms: Option<u64>,
     stats: u64,
 }
 
@@ -159,6 +172,7 @@ impl Tree {
             rules,
             round: 0,
             looks: 0,
+            looked_ms: None,
             stats: 0,
         }
     }
@@ -201,18 +215,21 @@ impl Tree {
         &mut self,
         now_ms: u64,
         full: bool,
-        share: Share,
+        share: Share<'_>,
         want: &dyn Fn(u64) -> bool,
         out: &mut dyn FnMut(SeenRef<'_>),
     ) -> bool {
         self.round = (self.round + 1) % ROUNDS;
         self.looks = self.looks.wrapping_add(1);
+        let slots = Slots::since(self.looked_ms.replace(now_ms), now_ms);
         let mut look = Look {
             now_ms,
             full,
             round: self.round,
             looks: self.looks,
+            slots,
             share,
+            owned: false,
             rules: self.rules,
             want,
             out,
@@ -357,7 +374,10 @@ impl Folder {
                 let warm_at = warm.binary_search_by(|w| (**w).cmp(name)).ok();
                 if warm_at.is_some_and(|i| look.rests(i, warm.len())) {
                     keep.push(name.into());
-                } else if look.full || warm_at.is_some() || !known.contains(name) || look.due(name)
+                } else if look.full
+                    || warm_at.is_some()
+                    || !known.contains(name)
+                    || look.due(level, name)
                 {
                     look.stats += 1;
                     if let Ok(meta) = entry.metadata() {
@@ -380,7 +400,7 @@ impl Folder {
         let share: Vec<Box<str>> = self
             .names
             .split('/')
-            .filter(|name| !name.is_empty() && look.due(name) && !has(&self.warm, name))
+            .filter(|name| !name.is_empty() && look.due(level, name) && !has(&self.warm, name))
             .map(Box::from)
             .collect();
         let warm = std::mem::take(&mut self.warm);

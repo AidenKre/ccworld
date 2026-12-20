@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::{Budget, Collector, FileMeta, Lister, Progress, Reach};
+use super::{Budget, Collector, FileMeta, Lister, Progress, Reach, Watch};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
 use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, Scratch, TryOffsetAt};
@@ -160,6 +160,7 @@ impl Collector {
             .take()
             .filter(|l| l.projects() == projects)
             .unwrap_or_else(|| Lister::new(projects));
+        lister.own(self.watch.as_ref().map(Watch::owned));
         // A history changed on disk since this one was read is read again from it, and files
         // it lacks must then be offered, not only those that changed.
         let stale =

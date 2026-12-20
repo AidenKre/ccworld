@@ -1,5 +1,6 @@
 //! Tests for the looks at the live sessions' files between the passes over the whole tree,
-//! each inside its own `TempDir` with the time passed in.
+//! and for how often those passes look at a quiet file, each inside its own `TempDir` with
+//! the time passed in.
 
 use std::fs::{self, File};
 use std::os::unix::fs::{MetadataExt, symlink};
@@ -7,6 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
+use crate::claude::transcript::tree::{ROUNDS, SWEEP_MS};
 use crate::paths::Paths;
 use crate::testutil::TempDir;
 use crate::tokens::ingest::Progress;
@@ -204,11 +206,57 @@ fn a_look_does_not_follow_a_link_that_the_listing_does_not() {
 fn a_transcript_is_looked_for_where_the_listing_has_it() {
     let projects = Path::new("/h/.claude/projects");
     let at = |path: &str| placed(projects, Path::new(path));
-    let want = Some(PathBuf::from("/h/.claude/projects/p/s1.jsonl"));
+    let want = Some((
+        PathBuf::from("/h/.claude/projects/p/s1.jsonl"),
+        "s1".to_owned(),
+    ));
     assert_eq!(at("/h/.claude/projects/p/s1.jsonl"), want);
     assert_eq!(at("/elsewhere/real/p/s1.jsonl"), want);
     assert_eq!(at("/h/.claude/projects/p/s1.txt"), None);
     assert_eq!(at("s1.jsonl"), None);
+}
+
+#[test]
+fn a_quiet_file_of_a_live_session_is_seen_in_a_round_and_any_other_within_the_hour() {
+    let h = home("watch-sweep");
+    let old = NOW - 3_600_000;
+    let live = h.transcript("p/s1.jsonl", "m1", 1, old);
+    let gone = h.transcript("p/s2.jsonl", "m2", 1, old);
+    let agent = h.transcript("p/s1/subagents/agent-a.jsonl", "a1", 1, old);
+    let other = h.transcript("p/s2/subagents/agent-b.jsonl", "b1", 1, old);
+    let mut c = collector();
+    // Said before the first pass: from the first look on, `s2` is nobody's.
+    let mut ids = LiveSessions::new();
+    ids.insert("s1".to_owned(), None);
+    c.watch_live(&h.paths.projects_dir(), &ids, NOW);
+    assert!(!c.watching(), "no transcript is named");
+    h.whole(&mut c, NOW);
+    for (path, id) in [(&live, "m3"), (&gone, "m4"), (&agent, "a2"), (&other, "b2")] {
+        reply(path, id, 10, NOW);
+    }
+    for _ in 0..ROUNDS {
+        h.whole(&mut c, NOW);
+    }
+    assert_eq!(output(&c, "s1"), 22);
+    assert_eq!(output(&c, "s2"), 2, "not yet");
+    for look in 1..=SWEEP_MS / 10_000 {
+        h.whole(&mut c, NOW + look * 10_000);
+    }
+    assert_eq!(output(&c, "s2"), 22);
+}
+
+#[test]
+fn the_quiet_files_of_a_session_still_watched_are_owned() {
+    let mut watch = Watch::default();
+    let projects = Path::new("/h/projects");
+    let mut live = LiveSessions::new();
+    // The transcript may be named for another id than the session's.
+    live.insert("id".to_owned(), Some(projects.join("p/name.jsonl")));
+    watch.set(projects, &live, NOW);
+    let both = BTreeSet::from(["id".to_owned(), "name".to_owned()]);
+    assert_eq!(watch.owned(), both);
+    watch.set(projects, &LiveSessions::new(), NOW + 1);
+    assert_eq!(watch.owned(), BTreeSet::from(["name".to_owned()]));
 }
 
 #[test]
