@@ -43,6 +43,8 @@ A normal install leaves out the tools for working on ccworld itself: [the resour
 cargo install --path crates/ccworld --locked --features dev
 ```
 
+`make install` (`make install FEATURES=dev` for the dev build) installs to the same place with profile-guided optimisation, which uses slightly less CPU in a large window: it builds ccworld twice and runs the bench for a minute in between ([record 0170](docs/decisions/0170-the-release-build-is-thin-lto-and-make-install-adds-a-profile.md)).
+
 ## Set up
 
 1. Add two lines to `kitty.conf`, so ccworld can find kitty's remote-control socket and switch windows:
