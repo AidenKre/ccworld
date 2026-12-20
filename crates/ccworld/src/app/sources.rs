@@ -45,6 +45,10 @@ const PROBE_FAILURE_LIMIT: u32 = 3;
 const EVENT_REPLAY: u64 = 1 << 20;
 /// Bytes of each transcript replayed when it is first followed.
 const TRANSCRIPT_REPLAY: u64 = 2 << 20;
+/// Polls after a `SessionEnd` line that read the session directory again. Claude Code removes the
+/// pid file within milliseconds of that hook, measured on either side of its line, so the first
+/// read can still find it; three ticks cover that without waiting for the next 1 s read.
+const END_REREADS: u8 = 3;
 
 /// True when a job last run at `last` is due at `now` after `every` ms; a clock that went back
 /// makes it due.
@@ -105,6 +109,8 @@ pub struct Sources {
     slow: Slow,
     /// When the session directory was last read.
     files_at: Option<u64>,
+    /// Polls still to read the session directory because a session ended.
+    rereads: u8,
     /// When liveness was last probed.
     probe_at: Option<u64>,
     /// When the slow jobs last ran.
@@ -144,6 +150,7 @@ impl Sources {
             cheap_probe,
             slow,
             files_at: None,
+            rereads: 0,
             probe_at: None,
             slow_at: None,
             prune_at: None,
@@ -210,19 +217,25 @@ impl Sources {
     /// Runs the session file, event, liveness and transcript jobs that are due; returns the new
     /// events and the changed transcript facts.
     fn read(&mut self, now_ms: u64) -> (Vec<EventLine>, BTreeMap<String, TranscriptFacts>) {
-        let files_due = due(self.files_at, now_ms, FILES_MS);
+        let files_due = due(self.files_at, now_ms, FILES_MS) || self.rereads > 0;
         let mut force_probe = false;
         if files_due {
             let _mark = mark(self.marks.as_ref(), Job::SessionFiles);
             force_probe = self.read_files();
             self.files_at = Some(now_ms);
+            self.rereads = self.rereads.saturating_sub(1);
         }
         let marked = mark(self.marks.as_ref(), Job::Events);
         let live = self.live_ids();
         let events = self.events.poll(now_ms, &live);
         drop(marked);
-        for e in &events {
-            force_probe |= e.event == "SessionEnd";
+        if events.iter().any(|e| e.event == "SessionEnd") {
+            // The ended session's pid file goes with its process, which outlives the hook, so
+            // the probe below finds it alive; the file's absence is what ends it sooner.
+            let _mark = mark(self.marks.as_ref(), Job::SessionFiles);
+            force_probe = true;
+            self.read_files();
+            self.rereads = END_REREADS;
         }
         self.probe_liveness(now_ms, force_probe);
         // After the probe: before it `alive` can still be empty, and a path held for a session
