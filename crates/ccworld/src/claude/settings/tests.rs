@@ -1,5 +1,6 @@
 //! Tests for `settings`: pure edits on parsed values, and the capped read in a `TempDir`.
 
+mod later;
 mod matchers;
 
 use super::*;
@@ -34,13 +35,21 @@ pub(super) fn command_at(v: &Value) -> Option<&str> {
 #[test]
 fn install_into_empty_adds_every_event_async_with_timeout() {
     let (out, log) = inst(&json("{}"), EXE, false);
-    assert_eq!(log.len(), 14);
+    assert_eq!(log.len(), 15);
     assert_eq!(
         log[5],
         "add hook Stop: '/opt/ccworld' hook (async, 10 s timeout)"
     );
     let hooks = out.get("hooks").unwrap();
-    assert_eq!(hooks.as_object().unwrap().len(), 14);
+    assert_eq!(hooks.as_object().unwrap().len(), 15);
+    assert_eq!(
+        log[14],
+        "add hook Interrupt: '/opt/ccworld' hook (10 s timeout)"
+    );
+    assert_eq!(
+        hooks.get("Interrupt").unwrap().to_compact(),
+        r#"[{"hooks":[{"type":"command","command":"'/opt/ccworld' hook","timeout":10}]}]"#
+    );
     let stop = hooks.get("Stop").unwrap().as_array().unwrap();
     assert_eq!(
         stop[0].to_compact(),
@@ -52,6 +61,24 @@ fn install_into_empty_adds_every_event_async_with_timeout() {
         Some("AskUserQuestion|ExitPlanMode")
     );
     assert!(hooks_installed(&out, ""));
+}
+
+#[test]
+fn an_install_without_a_later_event_still_counts_and_a_new_install_adds_it() {
+    let mut out = installed("{}", false);
+    let Some(Value::Object(hooks)) = out.get_mut("hooks") else {
+        panic!("no hooks");
+    };
+    hooks.retain(|(event, _)| event.as_str() != "Interrupt");
+    assert!(hooks_installed(&out, EXE));
+    let (again, log) = inst(&out, EXE, false);
+    assert_eq!(
+        log,
+        ["add hook Interrupt: '/opt/ccworld' hook (10 s timeout)"]
+    );
+    assert!(again.get("hooks").unwrap().get("Interrupt").is_some());
+    let (removed, _) = rem(&again);
+    assert!(removed.get("hooks").is_none());
 }
 
 #[test]
@@ -83,7 +110,7 @@ fn install_twice_changes_nothing_and_a_moved_exe_updates_in_place() {
     assert_eq!(twice, once);
     assert_eq!(log, Vec::<String>::new());
     let (moved, log) = inst(&once, "/srv/ccworld", true);
-    assert_eq!(log.len(), 15);
+    assert_eq!(log.len(), 16);
     assert_eq!(log[0], "update hook SessionStart: '/srv/ccworld' hook");
     assert!(log.contains(&"update status line: '/opt/ccworld' statusline".to_string()));
     let stop = moved.get("hooks").unwrap().get("Stop").unwrap();
@@ -304,7 +331,7 @@ fn malformed_hooks_are_skipped_with_a_note() {
     let e = install(&json(r#"{"hooks":{"Stop":5}}"#), EXE, false);
     assert_eq!(e.value.get("hooks").unwrap().get("Stop"), Some(&json("5")));
     assert_eq!(e.notes, ["leave hook Stop alone: it is not a list"]);
-    assert_eq!(e.changes.len(), 13);
+    assert_eq!(e.changes.len(), 14);
 }
 
 #[test]

@@ -14,6 +14,8 @@ mod tests_edges;
 #[cfg(test)]
 mod tests_error;
 #[cfg(test)]
+mod tests_interrupt;
+#[cfg(test)]
 mod tests_late;
 #[cfg(test)]
 mod tests_parallel;
@@ -152,6 +154,9 @@ pub struct Tracker {
     /// subagent it started or a compaction. A transcript error older than it is stale (R16).
     worked_ms: Option<u64>,
     saw_hooks: bool,
+    /// Time of the newest `Interrupt` the hook rules took; work and prompt lines older than it
+    /// are of the turn it ended.
+    interrupted_ms: Option<u64>,
     last_event_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
     pending_rate_limit: Option<u64>,
@@ -189,6 +194,7 @@ impl Tracker {
             turn_start: None,
             worked_ms: None,
             saw_hooks: false,
+            interrupted_ms: None,
             last_event_ms: None,
             plan_limit: None,
             pending_rate_limit: None,
@@ -266,7 +272,7 @@ impl Tracker {
         self.saw_hooks
     }
 
-    /// Time of the newest hook event seen, in milliseconds since the epoch.
+    /// Time of the newest hook event seen, `Interrupt` apart, in milliseconds since the epoch.
     #[must_use]
     pub fn last_event_ms(&self) -> Option<u64> {
         self.last_event_ms

@@ -26,7 +26,7 @@ use crate::debug;
 use crate::hook::{HookDirs, MAX_DRAIN, keeper, run_hook};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
-use crate::setup::{SetupArgs, SetupEnv, run_setup};
+use crate::setup::{SetupArgs, SetupEnv, claude_version, run_setup};
 use crate::statusline::{Original, run_statusline};
 use crate::sys::ensure_private_dir;
 
@@ -453,11 +453,13 @@ fn setup(ctx: &mut Ctx, args: SetupArgs) -> u8 {
         return fail(ctx, "ccworld: HOME is not set to an absolute path");
     };
     let temp = temp_dir(&ctx.env);
+    let claude = program(&ctx.env, "claude");
     let env = SetupEnv {
         paths: &paths,
         uid: ctx.uid,
         exe: &ctx.exe,
         temp_dir: &temp,
+        claude_version: &|| claude_version(claude.as_deref()),
     };
     let mut input = BufReader::new(&mut *ctx.stdin);
     match run_setup(args, &env, &mut input, ctx.stdout) {

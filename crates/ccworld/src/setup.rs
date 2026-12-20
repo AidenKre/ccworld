@@ -11,13 +11,17 @@ pub mod files;
 
 use crate::claude::settings::{self, MAX_SETTINGS};
 use crate::paths::Paths;
-use crate::sys::read_capped_bytes;
+use crate::sys::{read_capped_bytes, run_with_deadline};
 use crate::text;
 use ccworld_json::Value;
 use files::{Before, Images, delete_settings, write_settings};
 use std::fs;
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::path::Path;
+use std::time::Duration;
+
+/// Far past what `claude --version` takes, so that only a hung one is given up on.
+const VERSION_DEADLINE: Duration = Duration::from_secs(10);
 
 /// What the user asked `ccworld setup` to do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,6 +42,16 @@ pub struct SetupEnv<'a> {
     pub exe: &'a Path,
     /// The system temp directory, a place no installed binary should live.
     pub temp_dir: &'a Path,
+    /// What `claude --version` prints, `None` if that cannot be learned; asked only by install.
+    pub claude_version: &'a dyn Fn() -> Option<String>,
+}
+
+/// What `program --version` prints; `None` if there is no program, it cannot be run, it fails
+/// or it takes too long.
+pub fn claude_version(program: Option<&Path>) -> Option<String> {
+    let program = program?.to_str()?;
+    let run = run_with_deadline(program, &["--version"], None, VERSION_DEADLINE).ok()?;
+    (run.status == Some(0)).then(|| String::from_utf8_lossy(&run.stdout).into_owned())
 }
 
 /// The settings file as read: its parsed value and its bytes (`None`: there is no file).
@@ -148,6 +162,20 @@ fn warn_exe(out: &mut dyn Write, env: &SetupEnv) -> io::Result<()> {
     Ok(())
 }
 
+/// Says why the hook only a newer Claude Code knows is not among the changes.
+fn note_left_out(out: &mut dyn Write, version: Option<&str>) -> io::Result<()> {
+    let found = version.map_or_else(
+        || "`claude --version` gave no answer".to_string(),
+        |v| format!("`claude --version` says {}", text::clean(v.trim())),
+    );
+    writeln!(
+        out,
+        "The Interrupt hook is left out: it needs Claude Code 2.1.335 or later, and {found}. \
+         An interrupted session shows as rested a few seconds later without it; run setup again \
+         after updating Claude Code."
+    )
+}
+
 /// Whether to wrap the status line: a status line that is already ccworld's is refreshed
 /// without asking, and none at all is never wrapped.
 fn wrap_choice(
@@ -189,8 +217,18 @@ fn install_flow(
     };
     warn_exe(out, env)?;
     let wrap = wrap_choice(args, (&value, exe), input, out)?;
-    let edit = settings::install(&value, exe, wrap);
+    let version = (env.claude_version)();
+    let later = version.as_deref().is_some_and(settings::knows_later_events);
+    let install = if later {
+        settings::install
+    } else {
+        settings::install_without_later
+    };
+    let edit = install(&value, exe, wrap);
     print_edit(out, &edit)?;
+    if !later {
+        note_left_out(out, version.as_deref())?;
+    }
     let disabled = settings::hooks_disabled(&value);
     if disabled {
         writeln!(

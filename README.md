@@ -58,6 +58,7 @@ cargo install --path crates/ccworld --locked --features dev
 
 2. Run `ccworld setup`. It lists what it will change in Claude Code's `settings.json` and asks before it writes anything. `--yes` skips the question.
    - It adds a hook for 14 events (session start and end, prompts, permission requests, stops, subagents, compaction and tool use). Each runs `ccworld hook` as an async command with a 10 second timeout.
+   - With Claude Code 2.1.335 or later it adds a 15th, `Interrupt`, so a session you stop with `Esc` shows as rested at once rather than some seconds later. Claude Code runs this one synchronously (it ignores `async` there), with the same timeout. Setup asks `claude --version`; if that gives no answer or an older version, it leaves the hook out and says so, because an older Claude Code warns about the unknown name at every start. Run setup again after updating Claude Code.
    - If you have a status line, it offers to wrap it so ccworld can read your plan usage. Your own status line still runs first. With `--yes` it wraps one only if it exists.
 
 3. Restart any Claude Code session that was already running. A session started before setup has no hooks. ccworld shows `no hooks in this session` for it and falls back to the files Claude writes.

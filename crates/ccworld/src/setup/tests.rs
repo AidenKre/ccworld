@@ -4,16 +4,19 @@
 mod exe;
 
 use super::*;
-use crate::claude::settings::HOOK_EVENTS;
+use crate::claude::settings::{HOOK_EVENTS, LATER_EVENTS};
 use crate::testutil::TempDir;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
 mod notes;
+mod version;
 
 struct Fixture {
     dir: TempDir,
     paths: Paths,
+    /// What `claude --version` prints for this run.
+    version: Option<&'static str>,
 }
 
 impl Fixture {
@@ -30,7 +33,11 @@ impl Fixture {
             state_dir,
             config_dir,
         };
-        Fixture { dir, paths }
+        Fixture {
+            dir,
+            paths,
+            version: Some("2.1.335 (Claude Code)"),
+        }
     }
 
     fn with_settings(text: &str) -> Fixture {
@@ -54,6 +61,7 @@ impl Fixture {
             uid,
             exe: Path::new(exe),
             temp_dir: Path::new("/scratch-temp"),
+            claude_version: &|| self.version.map(str::to_string),
         };
         let mut out = Vec::new();
         let code = run_setup(args, &env, &mut answers.as_bytes(), &mut out).unwrap();
@@ -239,7 +247,7 @@ fn a_yes_to_the_status_line_wraps_it_and_remove_restores_it() {
 fn the_change_list_names_every_hook_event() {
     let f = Fixture::new();
     let (_, out) = f.run(SetupArgs::default(), "n\n");
-    for (event, _) in HOOK_EVENTS {
+    for (event, _) in HOOK_EVENTS.iter().chain(&LATER_EVENTS) {
         assert!(out.contains(event), "{event} missing from {out}");
     }
     assert!(out.contains("Apply these changes to"));
@@ -469,6 +477,7 @@ fn two_config_dirs_sharing_a_state_dir_each_restore_their_own_file_byte_for_byte
             claude_dir: b_dir,
             ..a.paths.clone()
         },
+        version: a.version,
     };
     a.install();
     b.install();
