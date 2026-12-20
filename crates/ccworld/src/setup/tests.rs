@@ -10,10 +10,13 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 
 mod notes;
+mod version;
 
 struct Fixture {
     dir: TempDir,
     paths: Paths,
+    /// What `claude --version` prints for this run.
+    version: Option<&'static str>,
 }
 
 impl Fixture {
@@ -30,7 +33,11 @@ impl Fixture {
             state_dir,
             config_dir,
         };
-        Fixture { dir, paths }
+        Fixture {
+            dir,
+            paths,
+            version: Some("2.1.335 (Claude Code)"),
+        }
     }
 
     fn with_settings(text: &str) -> Fixture {
@@ -54,6 +61,7 @@ impl Fixture {
             uid,
             exe: Path::new(exe),
             temp_dir: Path::new("/scratch-temp"),
+            claude_version: &|| self.version.map(str::to_string),
         };
         let mut out = Vec::new();
         let code = run_setup(args, &env, &mut answers.as_bytes(), &mut out).unwrap();
@@ -469,6 +477,7 @@ fn two_config_dirs_sharing_a_state_dir_each_restore_their_own_file_byte_for_byte
             claude_dir: b_dir,
             ..a.paths.clone()
         },
+        version: a.version,
     };
     a.install();
     b.install();

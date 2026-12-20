@@ -8,7 +8,10 @@ use ccworld_json::Value;
 use std::path::Path;
 
 mod events;
-pub use events::{HOOK_EVENTS, LATER_EVENTS};
+mod quote;
+pub use events::{HOOK_EVENTS, LATER_EVENTS, knows_later_events};
+use quote::split_words;
+pub use quote::{shell_quote, shell_unquote};
 
 /// Seconds a hook may run; Claude Code's default of 600 would let a wedged hook live.
 pub const HOOK_TIMEOUT_S: u64 = 10;
@@ -26,68 +29,6 @@ pub fn valid_exe(exe: &Path) -> Result<&str, String> {
         return Err("the path of ccworld holds a quote or a control character".to_string());
     }
     Ok(text)
-}
-
-/// `s` as one POSIX shell word in single quotes.
-pub fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
-
-/// The one word `s` stands for in a POSIX shell (quotes and backslashes undone); `None` if it
-/// is not exactly one word.
-pub fn shell_unquote(s: &str) -> Option<String> {
-    let (word, rest) = next_word(s)?;
-    rest.trim().is_empty().then_some(word)
-}
-
-/// The first word of `s` and what follows it; `None` if there is none or a quote is open.
-fn next_word(s: &str) -> Option<(String, &str)> {
-    let s = s.trim_start();
-    if s.is_empty() {
-        return None;
-    }
-    // Double quotes are read because a hand-edited command may use them and the shell runs it.
-    let (mut word, mut quote, mut escaped) = (String::new(), None, false);
-    for (i, c) in s.char_indices() {
-        if escaped {
-            // Inside double quotes a backslash only escapes these; elsewhere it keeps itself.
-            if quote == Some('"') && !matches!(c, '\\' | '"' | '$' | '`') {
-                word.push('\\');
-            }
-            word.push(c);
-            escaped = false;
-        } else if quote.is_some() {
-            if quote == Some(c) {
-                quote = None;
-            } else if c == '\\' && quote == Some('"') {
-                escaped = true;
-            } else {
-                word.push(c);
-            }
-        } else if c == '\'' || c == '"' {
-            quote = Some(c);
-        } else if c == '\\' {
-            escaped = true;
-        } else if c.is_whitespace() {
-            return Some((word, s.get(i..)?));
-        } else {
-            word.push(c);
-        }
-    }
-    (quote.is_none() && !escaped).then_some((word, ""))
-}
-
-fn split_words(cmd: &str) -> Option<Vec<String>> {
-    let (mut words, mut rest) = (Vec::new(), cmd);
-    // Every word takes at least one byte, so a command has no more words than bytes. The bound
-    // keeps a `next_word` that does not move on (as cargo-mutants' replacements of it returning
-    // a fixed tail do) from pushing words until the memory runs out, which took CI runners down.
-    while !rest.trim().is_empty() && words.len() <= cmd.len() {
-        let (word, tail) = next_word(rest)?;
-        words.push(word);
-        rest = tail;
-    }
-    rest.trim().is_empty().then_some(words)
 }
 
 /// The command a hook entry runs.
@@ -157,13 +98,20 @@ fn object(members: Vec<(&str, Value)>) -> Value {
     )
 }
 
-fn new_group(matcher: Option<&str>, cmd: &str) -> Value {
-    let handler = object(vec![
-        ("type", "command".into()),
-        ("command", cmd.into()),
-        ("async", Value::Bool(true)),
-        ("timeout", Value::Number(HOOK_TIMEOUT_S.to_string())),
-    ]);
+/// The fields of a ccworld handler for `event`, after its `type`.
+fn handler_fields(event: &str, cmd: &str) -> Vec<(&'static str, Value)> {
+    let mut fields = vec![("command", Value::from(cmd))];
+    if events::runs_async(event) {
+        fields.push(("async", Value::Bool(true)));
+    }
+    fields.push(("timeout", Value::Number(HOOK_TIMEOUT_S.to_string())));
+    fields
+}
+
+fn new_group((event, matcher): (&str, Option<&str>), cmd: &str) -> Value {
+    let mut fields = vec![("type", "command".into())];
+    fields.extend(handler_fields(event, cmd));
+    let handler = object(fields);
     let mut members = Vec::new();
     if let Some(m) = matcher {
         members.push(("matcher", m.into()));
@@ -173,14 +121,9 @@ fn new_group(matcher: Option<&str>, cmd: &str) -> Value {
 }
 
 /// Sets the fields of a ccworld handler to what [`install`] writes; true if any differed.
-fn refresh(handler: &mut Value, cmd: &str) -> bool {
-    let wanted = [
-        ("command", Value::from(cmd)),
-        ("async", Value::Bool(true)),
-        ("timeout", Value::Number(HOOK_TIMEOUT_S.to_string())),
-    ];
+fn refresh(handler: &mut Value, event: &str, cmd: &str) -> bool {
     let mut changed = false;
-    for (key, value) in wanted {
+    for (key, value) in handler_fields(event, cmd) {
         if handler.get(key) != Some(&value) {
             handler.set(key, value);
             changed = true;
@@ -213,7 +156,7 @@ fn install_event(
         }
         for handler in handlers.iter_mut().filter(|h| is_ours(h, exe)) {
             found = true;
-            if refresh(handler, cmd) {
+            if refresh(handler, event, cmd) {
                 log.changes.push(format!("update hook {event}: {cmd}"));
             }
         }
@@ -225,9 +168,14 @@ fn install_event(
         ));
     }
     if !found {
-        groups.push(new_group(matcher, cmd));
+        groups.push(new_group((event, matcher), cmd));
         let verb = if moved { "move" } else { "add" };
-        let note = format!("{verb} hook {event}: {cmd} (async, {HOOK_TIMEOUT_S} s timeout)");
+        let mode = if events::runs_async(event) {
+            "async, "
+        } else {
+            ""
+        };
+        let note = format!("{verb} hook {event}: {cmd} ({mode}{HOOK_TIMEOUT_S} s timeout)");
         log.changes.push(note);
     }
 }
@@ -242,7 +190,7 @@ fn matcher_fits(group: &Value, wanted: Option<&str>) -> bool {
     }
 }
 
-fn install_hooks(out: &mut Value, exe: &str, log: &mut Log) {
+fn install_hooks(out: &mut Value, exe: &str, later: bool, log: &mut Log) {
     let cmd = hook_command(exe);
     if out.get("hooks").is_none() {
         out.set("hooks", Value::Object(Vec::new()));
@@ -252,7 +200,11 @@ fn install_hooks(out: &mut Value, exe: &str, log: &mut Log) {
             .push("leave hooks alone: \"hooks\" is not an object".to_string());
         return;
     };
-    for &(event, matcher) in HOOK_EVENTS.iter().chain(&LATER_EVENTS) {
+    let wanted: &[_] = if later { &LATER_EVENTS } else { &[] };
+    if !later {
+        remove_later(hooks, exe, log);
+    }
+    for &(event, matcher) in HOOK_EVENTS.iter().chain(wanted) {
         if hooks.get(event).is_none() {
             hooks.set(event, Value::Array(Vec::new()));
         }
@@ -263,6 +215,25 @@ fn install_hooks(out: &mut Value, exe: &str, log: &mut Log) {
                 .push(format!("leave hook {event} alone: it is not a list")),
         }
     }
+}
+
+/// Takes out what an install for a newer Claude Code added, which an older one warns about at
+/// every start.
+fn remove_later(hooks: &mut Value, exe: &str, log: &mut Log) {
+    let Value::Object(members) = hooks else {
+        return;
+    };
+    let mut emptied = Vec::new();
+    for (event, groups) in members.iter_mut() {
+        if LATER_EVENTS.iter().any(|(name, _)| name == event)
+            && let Value::Array(groups) = groups
+            && strip_event(groups, event, exe, log)
+            && groups.is_empty()
+        {
+            emptied.push(event.clone());
+        }
+    }
+    members.retain(|(event, _)| !emptied.contains(event));
 }
 
 fn install_statusline(out: &mut Value, exe: &str, wrap: bool, log: &mut Log) {
@@ -351,12 +322,22 @@ fn refusal(settings: &Value) -> Option<Edit> {
 /// timeout, and only a real difference is a change. A value that is not an object, or has
 /// duplicate keys, is returned unchanged with a note.
 pub fn install(settings: &Value, exe: &str, wrap_statusline: bool) -> Edit {
+    edit(settings, exe, wrap_statusline, true)
+}
+
+/// [`install`] for a Claude Code that does not know the [`LATER_EVENTS`], or may not: none of
+/// them is added, and ccworld's entries under them are taken out.
+pub fn install_without_later(settings: &Value, exe: &str, wrap_statusline: bool) -> Edit {
+    edit(settings, exe, wrap_statusline, false)
+}
+
+fn edit(settings: &Value, exe: &str, wrap_statusline: bool, later: bool) -> Edit {
     if let Some(refused) = refusal(settings) {
         return refused;
     }
     let mut value = settings.clone();
     let mut log = Log::default();
-    install_hooks(&mut value, exe, &mut log);
+    install_hooks(&mut value, exe, later, &mut log);
     install_statusline(&mut value, exe, wrap_statusline, &mut log);
     Edit {
         value,

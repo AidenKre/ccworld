@@ -1,5 +1,6 @@
 //! Tests for `settings`: pure edits on parsed values, and the capped read in a `TempDir`.
 
+mod later;
 mod matchers;
 
 use super::*;
@@ -43,7 +44,11 @@ fn install_into_empty_adds_every_event_async_with_timeout() {
     assert_eq!(hooks.as_object().unwrap().len(), 15);
     assert_eq!(
         log[14],
-        "add hook Interrupt: '/opt/ccworld' hook (async, 10 s timeout)"
+        "add hook Interrupt: '/opt/ccworld' hook (10 s timeout)"
+    );
+    assert_eq!(
+        hooks.get("Interrupt").unwrap().to_compact(),
+        r#"[{"hooks":[{"type":"command","command":"'/opt/ccworld' hook","timeout":10}]}]"#
     );
     let stop = hooks.get("Stop").unwrap().as_array().unwrap();
     assert_eq!(
@@ -69,7 +74,7 @@ fn an_install_without_a_later_event_still_counts_and_a_new_install_adds_it() {
     let (again, log) = inst(&out, EXE, false);
     assert_eq!(
         log,
-        ["add hook Interrupt: '/opt/ccworld' hook (async, 10 s timeout)"]
+        ["add hook Interrupt: '/opt/ccworld' hook (10 s timeout)"]
     );
     assert!(again.get("hooks").unwrap().get("Interrupt").is_some());
     let (removed, _) = rem(&again);

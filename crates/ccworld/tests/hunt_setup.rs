@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use ccworld::commands::{Ctx, run_args};
 use ccworld_json::Value;
 
-/// A home directory with `.claude` in it, removed on drop.
+/// A home directory with `.claude` in it, removed on drop. There is no `PATH` unless a test
+/// puts a `claude` of its own in `bin`, so no real one is ever asked its version.
 struct Home(PathBuf);
 
 #[cfg(test)]
@@ -41,10 +42,14 @@ impl Home {
 
     /// Runs `ccworld setup <args>` as `exe`, answering with `answers`; exit code and stdout.
     fn run_as(&self, exe: &str, args: &[&str], answers: &str) -> (u8, String) {
-        let env = BTreeMap::from([
+        let mut env = BTreeMap::from([
             ("HOME".to_string(), self.0.display().to_string()),
             ("TMPDIR".to_string(), "/scratch-temp".to_string()),
         ]);
+        let bin = self.0.join("bin");
+        if bin.is_dir() {
+            env.insert("PATH".to_string(), bin.display().to_string());
+        }
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let clock = || 1_700_000_000_000;
         let open =
@@ -153,13 +158,33 @@ fn install_remove_install_remove_restores_the_file_each_time() {
 }
 
 #[test]
+fn the_interrupt_hook_is_added_when_the_claude_on_path_is_new_enough() {
+    let home = Home::new("version");
+    let bin = home.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let claude = bin.join("claude");
+    fs::write(&claude, "#!/bin/sh\necho '2.1.335 (Claude Code)'\n").unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o700)).unwrap();
+    let (code, text) = home.run(&["--yes"], "");
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        parsed(&home.settings())
+            .get("hooks")
+            .unwrap()
+            .get("Interrupt")
+            .is_some()
+    );
+    assert_eq!(hook_commands(&home.settings()).len(), 15);
+}
+
+#[test]
 fn a_hook_command_quotes_any_path_without_quote_or_control_chars() {
     let exe = "/opt/my tools/$HOME/`x`/\"q\"\\b/é 🌊/ccworld";
     let home = Home::new("quote");
     let (code, text) = home.run_as(exe, &["--yes"], "");
     assert_eq!(code, 0, "{text}");
     let hooks = hook_commands(&home.settings());
-    assert_eq!(hooks.len(), 15, "{hooks:?}");
+    assert_eq!(hooks.len(), 14, "{hooks:?}");
     let want = format!("'{exe}' hook");
     assert!(
         hooks
@@ -236,7 +261,7 @@ fn the_status_line_is_asked_about_first_and_a_no_there_still_installs_hooks() {
             .and_then(Value::as_str),
         Some("echo hi")
     );
-    assert_eq!(hook_commands(&home.settings()).len(), 15);
+    assert_eq!(hook_commands(&home.settings()).len(), 14);
     assert_eq!(text.matches("[y/N]").count(), 2, "{text}");
 }
 
@@ -262,7 +287,7 @@ fn a_chain_of_relative_links_is_edited_at_its_end_and_restored_with_links_kept()
             .file_type()
             .is_symlink()
     );
-    assert_eq!(hook_commands(&real).len(), 15);
+    assert_eq!(hook_commands(&real).len(), 14);
     assert_eq!(home.run(&["--remove", "--yes"], "").0, 0);
     assert!(
         fs::symlink_metadata(home.settings())

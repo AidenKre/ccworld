@@ -1,7 +1,8 @@
 //! State rules driven by hook events.
 //!
 //! An interrupt ends the main turn without a `Stop`; its own hook rests the session at once,
-//! where the idle fallback would wait for the session file.
+//! where the idle fallback would wait for the session file. Where it cannot tell that the session
+//! stopped, it leaves the session to that fallback.
 //!
 //! Prompts are held per agent, and one closes only on evidence that it resolved: the blocked
 //! call's own result, its agent stopping, a new prompt, the end of the turn or a new session.
@@ -15,10 +16,18 @@ use super::{Answers, Tracker};
 use crate::events::EventLine;
 use crate::model::types::{Activity, BlockReason, Transition};
 
+/// How close before its `Interrupt` a prompt is taken as the next one, queued behind the turn
+/// that `Esc` ended (docs/decisions/0171).
+const QUEUED_PROMPT_MS: u64 = 500;
+
 /// Applies one event to the tracker, pushing any transition it causes onto `out`.
 pub(super) fn apply(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     t.saw_hooks = true;
-    t.last_event_ms = Some(t.last_event_ms.unwrap_or(0).max(ev.ts_ms));
+    // The idle fallback waits for a status no older than the newest line. Counted here, an
+    // interrupt that rests nothing would hold the fallback off for good.
+    if ev.event != "Interrupt" {
+        t.last_event_ms = Some(t.last_event_ms.unwrap_or(0).max(ev.ts_ms));
+    }
     if shows_main_working(ev) {
         t.worked_ms = t.worked_ms.max(Some(ev.ts_ms));
     }
@@ -98,6 +107,11 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     ) {
         return;
     }
+    // Work of the interrupted turn landing late. An open prompt is a subagent's, which outlives
+    // the interrupt and may be answered by this very result.
+    if t.blocks.is_empty() && predates_interrupt(t, ev.ts_ms) {
+        return;
+    }
     // A notice block names no tool, so any result of its agent resolves it; the call's own
     // block comes first, or that block would wait on a result already spent.
     let own = |b: &super::Block| b.call.tool.is_some() && b.resolved_by(ev);
@@ -126,8 +140,15 @@ fn predates_end(t: &Tracker, ev: &EventLine) -> bool {
     )
 }
 
+/// Stamped before the interrupt that ended a turn, so no sign the session works again.
+fn predates_interrupt(t: &Tracker, ts_ms: u64) -> bool {
+    t.interrupted_ms.is_some_and(|interrupt| ts_ms < interrupt)
+}
+
 fn user_prompt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
-    if predates_end(t, ev) {
+    // A queued prompt's line can land after the interrupt it was stamped just before.
+    let interrupted = predates_interrupt(t, ev.ts_ms.saturating_add(QUEUED_PROMPT_MS));
+    if interrupted || predates_end(t, ev) {
         return;
     }
     t.close_blocks(ev.ts_ms, Option::is_none);
@@ -177,7 +198,9 @@ fn session(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
         return;
     }
     if ev.event == "PreCompact" || ev.source.as_deref() == Some("compact") {
-        t.settle(Activity::Working, out);
+        if !predates_interrupt(t, ev.ts_ms) {
+            t.settle(Activity::Working, out);
+        }
         return;
     }
     t.close_blocks(ev.ts_ms, |_| true);
@@ -237,10 +260,18 @@ fn stop(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
 /// ends; an error, a plan limit or a rest stays, and so does a turn or work that began after the
 /// interrupt, whose line landed a poll late. A subagent's open prompt keeps the session blocked,
 /// as it does for the fallback.
+///
+/// It does nothing at all while a subagent runs, which `Esc` does not stop, or when a prompt came
+/// within [`QUEUED_PROMPT_MS`] before it: a queued message starts the next turn at once.
 fn interrupt(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
-    if ev.agent_id.is_some() {
+    if ev.agent_id.is_some() || !t.agents.is_empty() {
         return;
     }
+    let near = ev.ts_ms.saturating_sub(QUEUED_PROMPT_MS)..=ev.ts_ms;
+    if t.turn_start.is_some_and(|start| near.contains(&start)) {
+        return;
+    }
+    t.interrupted_ms = t.interrupted_ms.max(Some(ev.ts_ms));
     // A main-agent prompt line older than the interrupt can still land a poll late.
     t.answers(&None).end(ev.ts_ms);
     let later = t
