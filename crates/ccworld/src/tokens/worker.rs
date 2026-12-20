@@ -65,15 +65,15 @@ pub struct Timing {
 
 impl Timing {
     /// 50 ms while reading, 10 s when idle, the live sessions' files every second, a snapshot
-    /// at most every 2 s, a save at most every 5 s while reading and every 30 s after, and
-    /// `date` asked again 30 s after it failed.
+    /// at most every 2 s, a save at most every 5 s while reading and every 120 s after
+    /// (record 0173), and `date` asked again 30 s after it failed.
     pub const DEFAULT: Timing = Timing {
         backfill_nap: Duration::from_millis(50),
         idle_nap: Duration::from_secs(10),
         live_nap: Duration::from_secs(1),
         send_every: Duration::from_secs(2),
         save_backfill: Duration::from_secs(5),
-        save_live: Duration::from_secs(30),
+        save_live: Duration::from_secs(120),
         date_retry: Duration::from_secs(30),
     };
 }

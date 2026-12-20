@@ -477,3 +477,11 @@ fn a_save_that_keeps_failing_is_not_retried_at_each_look_at_a_live_file() {
     worker.finish();
     assert!((1..=8).contains(&passes), "{passes}");
 }
+
+#[test]
+fn the_history_is_saved_every_two_minutes_once_read_and_never_less_often_than_five() {
+    let t = Timing::DEFAULT;
+    assert_eq!(t.save_live, Duration::from_secs(120));
+    assert!(t.save_live <= Duration::from_secs(300));
+    assert!(t.save_backfill < t.save_live);
+}

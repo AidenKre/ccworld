@@ -304,6 +304,8 @@ impl Collector {
     }
 }
 #[cfg(test)]
+mod crash_tests;
+#[cfg(test)]
 mod filed_tests;
 #[cfg(test)]
 mod fixture_tests;

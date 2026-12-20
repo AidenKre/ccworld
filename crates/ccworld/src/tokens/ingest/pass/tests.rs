@@ -45,7 +45,7 @@ impl Home {
         path
     }
 
-    fn tokens_dir(&self) -> PathBuf {
+    pub(super) fn tokens_dir(&self) -> PathBuf {
         tokens_file::dir(&self.paths.state_dir)
     }
 
@@ -73,7 +73,7 @@ fn written_at_late(path: &Path) {
         .unwrap();
 }
 
-fn append(path: &Path, more: &str) {
+pub(super) fn append(path: &Path, more: &str) {
     crate::tokens::ingest::tests::append(path, more);
     written_at_late(path);
 }
