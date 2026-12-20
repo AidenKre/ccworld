@@ -17,6 +17,7 @@ mod adopt;
 mod aside;
 mod hook_paths;
 mod probe;
+mod session_end;
 mod shown;
 mod subagents;
 
@@ -473,7 +474,6 @@ fn a_symlinked_component_cannot_lead_out_of_the_projects_directory() {
     r.event("s1", "Start", Some(link.join("s1.jsonl").to_str().unwrap()));
     assert_eq!(r.sources(false).poll(NOW).transcripts.len(), 0);
 }
-
 #[test]
 fn a_failed_probe_keeps_the_live_sessions_and_spares_their_event_files() {
     let r = rig();
