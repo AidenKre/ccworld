@@ -15,8 +15,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use self::mirror::Mirror;
 use super::ingest::{Budget, Collector, LiveSessions, Pass, Progress, Settings};
-use super::{History, Labels, Ledger};
+use super::{History, Labels, Ledger, OffsetAt};
 use crate::claude::tokens_file::ids_file;
 use crate::clock::{Offsets, now_ms, system_date};
 use crate::paths::Paths;
@@ -103,6 +104,23 @@ fn failures_after(failures: u32, failed: bool, progress: Option<Progress>) -> u3
         failures.saturating_add(1)
     } else {
         0
+    }
+}
+
+/// The snapshot of what `collector` holds now, made by `mirror` from the sessions changed since
+/// the last one.
+fn snapshot_of(
+    collector: &mut Collector,
+    mirror: &mut Mirror,
+    progress: Progress,
+    offset_at: OffsetAt,
+) -> Snapshot {
+    let touched = collector.take_touched();
+    let history = collector.history();
+    Snapshot {
+        earliest_s: history.earliest_s(offset_at),
+        history: mirror.next(history, touched),
+        progress,
     }
 }
 
@@ -272,6 +290,7 @@ impl Worker {
         collector.ids_outside(ids_file);
         let (mut progress, mut pending, mut sent_at) = (None, false, None::<Instant>);
         let mut failures = 0_u32;
+        let mut mirror = Mirror::default();
         // When the next pass over the whole tree is due.
         let mut pass_at = Instant::now();
         loop {
@@ -326,14 +345,10 @@ impl Worker {
                 }
             }
             let due = sent_at.is_none_or(|at| at.elapsed() >= self.timing.send_every);
-            if let (true, true, Some(progress), Some(history)) =
-                (pending, due, progress, collector.shown())
+            if let (true, true, Some(progress), true) =
+                (pending, due, progress, collector.shown().is_some())
             {
-                let snapshot = Snapshot {
-                    earliest_s: history.earliest_s(&offset_at),
-                    history: Arc::new(history.without_detail()),
-                    progress,
-                };
+                let snapshot = snapshot_of(&mut collector, &mut mirror, progress, &offset_at);
                 if send.send(snapshot).is_err() {
                     break;
                 }
@@ -371,5 +386,6 @@ impl Worker {
     }
 }
 
+pub mod mirror;
 #[cfg(test)]
 mod tests;

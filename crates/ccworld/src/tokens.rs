@@ -182,6 +182,20 @@ pub struct SessionHistory {
     pub read_files: BTreeSet<u64>,
 }
 
+impl SessionHistory {
+    /// A copy with the label, hours and days and nothing else: what [`History::without_detail`]
+    /// keeps of a session.
+    #[must_use]
+    pub fn without_detail(&self) -> SessionHistory {
+        SessionHistory {
+            label: self.label.clone(),
+            hours: self.hours.clone(),
+            days: self.days.clone(),
+            ..SessionHistory::default()
+        }
+    }
+}
+
 /// All sessions' totals: what the table, the range query and the keeper's summary read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct History {
@@ -268,15 +282,10 @@ impl History {
     /// saved file, so copying it into every snapshot would cost for nothing.
     #[must_use]
     pub fn without_detail(&self) -> History {
-        let sessions = self.sessions.iter().map(|(id, s)| {
-            let kept = SessionHistory {
-                label: s.label.clone(),
-                hours: s.hours.clone(),
-                days: s.days.clone(),
-                ..SessionHistory::default()
-            };
-            (id.clone(), kept)
-        });
+        let sessions = self
+            .sessions
+            .iter()
+            .map(|(id, s)| (id.clone(), s.without_detail()));
         History {
             sessions: sessions.collect(),
             backfill_done: self.backfill_done,

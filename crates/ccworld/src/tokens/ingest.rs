@@ -25,12 +25,14 @@ mod lines;
 mod lister;
 mod notes;
 mod pass;
+mod touched;
 mod watch;
 pub use file_meta::FileMeta;
 use lister::Lister;
 pub use lister::scan;
 use pass::Disk;
 pub use pass::{NewScratch, Pass, Settings};
+pub use touched::Touched;
 use watch::Watch;
 pub use watch::{LINGER_MS, LiveSessions};
 
@@ -137,6 +139,8 @@ pub struct Collector {
     /// The last cycle read every file it was given to its end, so that a pass may look at
     /// the files that can have changed and no others.
     settled: bool,
+    /// The sessions whose totals or labels may have changed since the snapshot last made.
+    touched: Touched,
 }
 
 impl Collector {
@@ -154,6 +158,7 @@ impl Collector {
             lister: None,
             watch: None,
             settled: false,
+            touched: Touched::All,
         }
     }
 
@@ -187,6 +192,13 @@ impl Collector {
         // The new ledger may not hold the files as they are now.
         self.settled = false;
         self.disk.doubt = false;
+        self.touched = Touched::All;
+    }
+
+    /// The sessions that may have changed since the last call, and none after it. A snapshot
+    /// made from [`Collector::history`] right after need copy only these.
+    pub fn take_touched(&mut self) -> Touched {
+        std::mem::take(&mut self.touched)
     }
 
     /// Reads what is new in `files` within `budget`, oldest files first, then, when every
@@ -419,6 +431,10 @@ impl Collector {
             self.live.remove(&path);
         }
         let changed = at != held;
+        // Every change to the history by this file goes to its session, whatever the line.
+        if bytes > 0 {
+            self.touched.mark(file.session());
+        }
         *self.ledger.position(&path) = at;
         Read {
             bytes,
