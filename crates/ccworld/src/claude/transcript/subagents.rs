@@ -49,7 +49,7 @@ pub fn all_agent_files(dir: &Path, out: &mut Vec<(PathBuf, u64, u64)>) {
     });
 }
 
-/// What the tree follows below a `subagents` folder: agent transcripts, down to [`MAX_DEPTH`]
+/// What the tree follows below a `subagents` folder: agent transcripts, down to `MAX_DEPTH`
 /// folders.
 pub const AGENT_RULES: Rules = Rules {
     file: |_, name| is_agent_file(name),
