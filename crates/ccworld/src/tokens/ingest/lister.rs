@@ -5,6 +5,7 @@
 //!
 //! Must not know: what is done with a listing, how the history is saved.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, DirEntry, Metadata};
 use std::os::unix::ffi::OsStrExt;
@@ -14,7 +15,7 @@ use std::time::UNIX_EPOCH;
 
 use super::FileMeta;
 use super::file_meta::{Folder, Folders};
-use crate::claude::transcript::tree::{Rules, SeenRef, Tree};
+use crate::claude::transcript::tree::{Rules, SeenRef, Share, Tree};
 use crate::claude::transcript::{all_agent_files, is_agent_file};
 
 mod clean;
@@ -60,6 +61,8 @@ pub(super) struct Lister {
     projects: PathBuf,
     tree: Tree,
     pruned_ms: Option<u64>,
+    /// The sessions that are live; `None` when nobody says.
+    owned: Option<BTreeSet<String>>,
 }
 
 impl Lister {
@@ -69,7 +72,19 @@ impl Lister {
             tree: Tree::new(projects.clone(), RULES),
             projects,
             pruned_ms: None,
+            owned: None,
         }
+    }
+
+    /// Says which sessions are live. Once said, a quiet file of any other is looked at once
+    /// an hour; while `None`, any file may be a live session's and all are looked at alike.
+    pub(super) fn own(&mut self, sessions: Option<BTreeSet<String>>) {
+        self.owned = sessions;
+    }
+
+    /// How many transcripts there are, as last looked at.
+    pub(super) fn count(&self) -> usize {
+        self.tree.count()
     }
 
     /// The folder it lists.
@@ -82,9 +97,26 @@ impl Lister {
     pub(super) fn list(&mut self, now_ms: u64, whole: bool) -> Listing {
         // A normal look hands on about a sixth of the files, so room for all is kept for a whole one.
         let mut files = Vec::with_capacity(if whole { self.tree.count() } else { 0 });
-        let Lister { projects, tree, .. } = &mut *self;
+        let Lister {
+            projects,
+            tree,
+            owned,
+            ..
+        } = &mut *self;
+        let owns = |level: u8, name: &str| {
+            // A session's file and its folder lie side by side in the project's folder.
+            level == 1
+                && owned
+                    .as_ref()
+                    .is_some_and(|ids| ids.contains(name.strip_suffix(".jsonl").unwrap_or(name)))
+        };
+        let share = if owned.is_some() {
+            Share::Hourly { owns: &owns }
+        } else {
+            Share::Rounds
+        };
         let mut folders = Folders::default();
-        let removed = tree.look_with(now_ms, whole, &|_| true, &mut |seen| {
+        let removed = tree.look_shared(now_ms, whole, share, &|_| true, &mut |seen| {
             files.extend(meta(projects, seen, &mut folders));
         });
         let due = self
@@ -104,7 +136,7 @@ impl Lister {
 }
 
 /// The file `seen` is, by where it lies below the projects folder.
-fn meta(projects: &Path, seen: SeenRef<'_>, folders: &mut Folders) -> Option<FileMeta> {
+pub(super) fn meta(projects: &Path, seen: SeenRef<'_>, folders: &mut Folders) -> Option<FileMeta> {
     // The tree builds clean paths, so their parts are read from the bytes; any other path takes
     // the walk by components, which says what each path means.
     let Some(parts) = clean::split(projects, seen.dir, seen.name) else {

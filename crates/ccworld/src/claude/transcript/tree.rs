@@ -1,8 +1,8 @@
 //! A remembered view of the transcript folders, looked at again only where something can have
 //! changed. A folder's modification time changes when a file in it is made, removed or
 //! renamed, but not when one grows; so a file written lately is looked at every time, and
-//! the rest of a folder a part at a time, so that each is looked at within [`ROUNDS`] looks and
-//! no look has to stat thousands of files at once.
+//! the rest of a folder a part at a time ([`Share`]), so that no look has to stat thousands
+//! of files at once.
 //!
 //! Must not know: what the files hold, which session they belong to, who asks.
 
@@ -14,19 +14,13 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod share;
+
+pub use share::{ROUNDS, SWEEP_MS, Share, WARM_PER_LOOK};
+use share::{Slots, turn};
+
 /// A file not written for this long is looked at only with its share of a sweep.
 pub const WARM_MS: u64 = 15 * 60_000;
-/// Looks it takes to go over every file of a folder that did not change.
-pub const ROUNDS: usize = 6;
-/// The look of a round that goes over the file called `name` when it is not written lately.
-/// Chosen by the name, so that a folder listed in another order at its next read still has
-/// each file looked at once in a round.
-fn turn(name: &str) -> usize {
-    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    usize::try_from(hash).unwrap_or(0) % ROUNDS
-}
 
 /// A folder changed this lately may change again within its clock's granularity, so it is read
 /// again at the next look.
@@ -99,6 +93,12 @@ struct Look<'a> {
     now_ms: u64,
     full: bool,
     round: usize,
+    /// The number of this look.
+    looks: usize,
+    slots: Slots,
+    share: Share<'a>,
+    /// The folder being looked at is owned, or lies in one that is.
+    owned: bool,
     rules: Rules,
     /// Whether a file written at this time is passed on.
     want: &'a dyn Fn(u64) -> bool,
@@ -107,12 +107,48 @@ struct Look<'a> {
     removed: bool,
 }
 
+impl Look<'_> {
+    /// Whether the file called `name` of a folder of `level`, not written lately, is to be
+    /// looked at all the same.
+    fn due(&self, level: u8, name: &str) -> bool {
+        match self.share {
+            Share::Rounds => turn(name) == self.round,
+            Share::Hourly { owns } if self.owned || owns(level, name) => turn(name) == self.round,
+            Share::Hourly { .. } => self.slots.holds(name),
+            Share::Warm => false,
+        }
+    }
+
+    /// Whether the warm file at `index` of `warm`, in order of their names, is left for a
+    /// later look.
+    fn rests(&self, index: usize, warm: usize) -> bool {
+        !self.full && self.share.rests(index, warm, self.looks)
+    }
+
+    /// Looks at the folder `sub`, called `name` in a folder of `level`, at `path`.
+    fn enter(&mut self, sub: &mut Folder, path: &mut PathBuf, level: u8, name: &str) {
+        let was = self.owned;
+        if let Share::Hourly { owns } = self.share {
+            self.owned |= owns(level, name);
+        }
+        let kept = path.as_os_str().len();
+        path.push(name);
+        sub.look(path, level + 1, self);
+        cut(path, kept);
+        self.owned = was;
+    }
+}
+
 /// The folders under one root, remembered between looks.
 pub struct Tree {
     path: PathBuf,
     root: Folder,
     rules: Rules,
     round: usize,
+    /// How many looks were made.
+    looks: usize,
+    /// When it was last looked at.
+    looked_ms: Option<u64>,
     stats: u64,
 }
 
@@ -135,6 +171,8 @@ impl Tree {
             root: Folder::new(),
             rules,
             round: 0,
+            looks: 0,
+            looked_ms: None,
             stats: 0,
         }
     }
@@ -168,11 +206,30 @@ impl Tree {
         want: &dyn Fn(u64) -> bool,
         out: &mut dyn FnMut(SeenRef<'_>),
     ) -> bool {
+        self.look_shared(now_ms, full, Share::Rounds, want, out)
+    }
+
+    /// [`Tree::look_with`] going over the `share` of the files not written lately in place
+    /// of one in [`ROUNDS`].
+    pub fn look_shared(
+        &mut self,
+        now_ms: u64,
+        full: bool,
+        share: Share<'_>,
+        want: &dyn Fn(u64) -> bool,
+        out: &mut dyn FnMut(SeenRef<'_>),
+    ) -> bool {
         self.round = (self.round + 1) % ROUNDS;
+        self.looks = self.looks.wrapping_add(1);
+        let slots = Slots::since(self.looked_ms.replace(now_ms), now_ms);
         let mut look = Look {
             now_ms,
             full,
             round: self.round,
+            looks: self.looks,
+            slots,
+            share,
+            owned: false,
             rules: self.rules,
             want,
             out,
@@ -306,10 +363,7 @@ impl Folder {
                     }
                     Err(_) => Folder::new(),
                 };
-                let kept = path.as_os_str().len();
-                path.push(name);
-                sub.look(path, level + 1, look);
-                cut(path, kept);
+                look.enter(&mut sub, path, level, name);
                 subs.push((Box::<str>::from(name), sub));
             } else if kind.is_file() && (look.rules.file)(level, name) {
                 if count > 0 {
@@ -317,10 +371,13 @@ impl Folder {
                 }
                 names.push_str(name);
                 count += 1;
-                if look.full
-                    || has(&warm, name)
+                let warm_at = warm.binary_search_by(|w| (**w).cmp(name)).ok();
+                if warm_at.is_some_and(|i| look.rests(i, warm.len())) {
+                    keep.push(name.into());
+                } else if look.full
+                    || warm_at.is_some()
                     || !known.contains(name)
-                    || turn(name) == look.round
+                    || look.due(level, name)
                 {
                     look.stats += 1;
                     if let Ok(meta) = entry.metadata() {
@@ -343,20 +400,25 @@ impl Folder {
         let share: Vec<Box<str>> = self
             .names
             .split('/')
-            .filter(|name| !name.is_empty() && turn(name) == look.round && !has(&self.warm, name))
+            .filter(|name| !name.is_empty() && look.due(level, name) && !has(&self.warm, name))
             .map(Box::from)
             .collect();
         let warm = std::mem::take(&mut self.warm);
         let mut keep = Vec::new();
-        for name in warm.iter().chain(share.iter()) {
+        let kept = warm.len();
+        for (index, name) in warm.into_vec().into_iter().enumerate() {
+            if look.rests(index, kept) {
+                keep.push(name);
+            } else {
+                self.touch(path, &name, look, &mut keep);
+            }
+        }
+        for name in &share {
             self.touch(path, name, look, &mut keep);
         }
         self.warm = in_order(keep);
         for (name, sub) in &mut self.subs {
-            let kept = path.as_os_str().len();
-            path.push(&**name);
-            sub.look(path, level + 1, look);
-            cut(path, kept);
+            look.enter(sub, path, level, name);
         }
     }
 

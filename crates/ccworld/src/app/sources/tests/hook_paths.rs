@@ -32,3 +32,32 @@ fn a_hook_path_without_a_path_keeps_the_one_held() {
     assert_eq!(model_of(&s.poll(NOW), "s1").as_deref(), Some("from-hook"));
     assert_eq!(s.cache_sizes().0, 1);
 }
+
+#[test]
+fn each_live_session_is_given_with_the_transcript_its_hook_named_or_else_the_one_followed() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.session(12, "s2", true);
+    r.session(13, "s3", true);
+    r.session(14, "dead", false);
+    let derived = r.derived_transcript("s1");
+    Rig::reply(&derived, "one");
+    let named = r.paths.projects_dir().join("custom/s2.jsonl");
+    Rig::reply(&named, "two");
+    r.event("s2", "SessionStart", Some(named.to_str().unwrap()));
+    let mut s = r.sources(false);
+    s.poll(NOW);
+    let live = s.live_transcripts();
+    let ids: Vec<&str> = live.keys().copied().collect();
+    assert_eq!(ids, ["s1", "s2", "s3"]);
+    assert_eq!(live["s1"], Some(derived.as_path()));
+    assert_eq!(live["s2"], Some(named.canonicalize().unwrap().as_path()));
+    assert_eq!(live["s3"], None, "nothing written yet");
+    // Named anew while the old one is still followed: the new one is given.
+    let moved = r.paths.projects_dir().join("custom/s1.jsonl");
+    Rig::reply(&moved, "three");
+    r.event("s1", "SessionStart", Some(moved.to_str().unwrap()));
+    s.poll(NOW + 1000);
+    let live = s.live_transcripts();
+    assert_eq!(live["s1"], Some(moved.canonicalize().unwrap().as_path()));
+}

@@ -2,11 +2,16 @@
 //! no worker has none, stopping an app with no worker does nothing, and the live sessions'
 //! labels go to the worker when they change.
 
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 
 use super::*;
+use crate::app::slow::Slow;
+use crate::app::sources::{Probe, Sources};
 use crate::claude::transcript::TranscriptFacts;
 use crate::model::types::{Activity, FleetView, Session};
+use crate::paths::Paths;
 use crate::tokens::ingest::Progress;
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::tokens::{Counts, History, Label, Labels, Tally};
@@ -272,4 +277,52 @@ fn a_saved_history_gives_no_shares_until_this_run_has_caught_up() {
     // A transcript that appears later is read without the shares going back.
     assert_eq!(share_after(reading, 600, 400), Some(60));
     assert_eq!(share_after(Progress::Ready, 200, 800), Some(20));
+}
+
+#[test]
+fn the_live_sessions_and_their_transcripts_go_to_the_worker_only_when_they_change() {
+    let dir = TempDir::new("app-tokens-watch");
+    let paths = Paths {
+        claude_dir: dir.path().join(".claude"),
+        state_dir: dir.path().join("state"),
+        config_dir: dir.path().join("config"),
+        home: dir.path().to_path_buf(),
+    };
+    let session = |pid: u32, id: &str| {
+        let text = format!(r#"{{"pid":{pid},"sessionId":"{id}","cwd":"/w","startedAt":1000}}"#);
+        dir.write(&format!(".claude/sessions/{pid}.json"), &text);
+    };
+    let probe: Probe = Box::new(|pids, _| Some(pids.iter().map(|&pid| (pid, 1)).collect()));
+    let uid = fs::metadata(dir.path()).unwrap().uid();
+    let slow = Slow::new(paths.clone(), uid);
+    let mut sources = Sources::new(paths.clone(), probe, false, slow);
+    let (watched, feed) = Feed::watching();
+    let mut app = app(&dir.path().join("names.json")).with_tokens(feed);
+    sources.poll(2_000);
+    app.send_token_watch(&sources);
+    // No session is live, which the worker must hear too.
+    assert!(watched.try_recv().unwrap().is_empty());
+    app.send_token_watch(&sources);
+    assert!(watched.try_recv().is_err(), "nothing changed: nothing sent");
+    session(11, "s1");
+    sources.poll(4_000);
+    app.send_token_watch(&sources);
+    let given = watched.try_recv().unwrap();
+    assert_eq!(
+        given.into_iter().collect::<Vec<_>>(),
+        [("s1".to_owned(), None)]
+    );
+    app.send_token_watch(&sources);
+    assert!(watched.try_recv().is_err());
+    let main = paths.projects_dir().join("-w/s1.jsonl");
+    fs::create_dir_all(main.parent().unwrap()).unwrap();
+    fs::write(&main, "{}\n").unwrap();
+    sources.poll(6_000);
+    app.send_token_watch(&sources);
+    assert_eq!(watched.try_recv().unwrap()["s1"], Some(main));
+    session(11, "s2");
+    sources.poll(8_000);
+    app.send_token_watch(&sources);
+    let ids: Vec<String> = watched.try_recv().unwrap().into_keys().collect();
+    assert_eq!(ids, ["s2"]);
 }

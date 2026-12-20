@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::testutil::TempDir;
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::time::Duration;
 
@@ -386,4 +387,85 @@ fn a_folder_that_lists_no_file_holds_no_name() {
         &*in_name_order("b.jsonl/a.jsonl/é.jsonl"),
         "a.jsonl/b.jsonl/é.jsonl"
     );
+}
+
+#[test]
+fn a_look_for_the_warm_files_alone_leaves_the_quiet_ones_it_knows() {
+    let dir = TempDir::new("tree-warm");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = u64::try_from(now.as_millis()).unwrap() + 100_000;
+    let old = UNIX_EPOCH + Duration::from_millis(now - WARM_MS - 1);
+    for n in 0..20 {
+        let path = dir.write(&format!("old{n:02}"), "x");
+        File::open(path).unwrap().set_modified(old).unwrap();
+    }
+    let rules = Rules {
+        file: |_, _| true,
+        dir: |_, _| false,
+        link: |_, _| false,
+        sole: |_| None,
+    };
+    let mut tree = Tree::new(dir.path().to_path_buf(), rules);
+    let mut looked = |at: u64, full: bool| {
+        let before = tree.stats();
+        let mut files = 0;
+        tree.look_shared(at, full, Share::Warm, &|_| true, &mut |_| files += 1);
+        (files, tree.stats() - before)
+    };
+    // All are new: the folder, its listing and each file.
+    assert_eq!(looked(now, false), (20, 22));
+    for k in 1..=2 * ROUNDS as u64 {
+        assert_eq!(looked(now + k * 1_000, false), (0, 1), "the folder alone");
+    }
+    assert_eq!(looked(now, true), (20, 22));
+}
+
+#[test]
+fn a_warm_look_takes_turns_at_a_folder_of_many_warm_files() {
+    let dir = TempDir::new("tree-warm-many");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = u64::try_from(now.as_millis()).unwrap() + 100_000;
+    let many = 2 * WARM_PER_LOOK;
+    let paths: Vec<PathBuf> = (0..many)
+        .map(|n| dir.write(&format!("f{n:03}"), "x"))
+        .collect();
+    let written = |path: &Path| {
+        let at = UNIX_EPOCH + Duration::from_millis(now);
+        File::open(path).unwrap().set_modified(at).unwrap();
+    };
+    for path in &paths {
+        written(path);
+    }
+    let rules = Rules {
+        file: |_, _| true,
+        dir: |_, _| false,
+        link: |_, _| false,
+        sole: |_| None,
+    };
+    let mut tree = Tree::new(dir.path().to_path_buf(), rules);
+    let mut looked = |at: u64, full: bool| {
+        let before = tree.stats();
+        let mut files = Vec::new();
+        tree.look_shared(at, full, Share::Warm, &|_| true, &mut |seen| {
+            files.push(seen.name.to_owned());
+        });
+        (files, tree.stats() - before)
+    };
+    assert_eq!(looked(now, false).0.len(), many);
+    let (one, first) = looked(now, false);
+    let (other, second) = looked(now, false);
+    let each = 1 + WARM_PER_LOOK as u64;
+    assert_eq!(
+        (first, second),
+        (each, each),
+        "the folder and half the files"
+    );
+    let all: BTreeSet<&String> = one.iter().chain(&other).collect();
+    assert_eq!(all.len(), many, "every file in two looks");
+    // A folder read again takes turns too, and keeps those it leaves warm.
+    let new = dir.write("g", "x");
+    written(&new);
+    let (read, _) = looked(now + 60_000, false);
+    assert!(read.iter().any(|n| n == "g") && read.len() <= WARM_PER_LOOK + 1);
+    assert_eq!(looked(now + 60_000, true).0.len(), many + 1);
 }

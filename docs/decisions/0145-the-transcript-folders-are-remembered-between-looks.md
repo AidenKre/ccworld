@@ -1,7 +1,7 @@
 # 0145. The transcript folders are remembered between looks
 
 Date: 2026-12-13
-Status: accepted
+Status: accepted; superseded in part by 0172
 
 ## Context
 A real 7 h run with about 7,700 transcript files (most under `<project>/<session>/subagents/`)

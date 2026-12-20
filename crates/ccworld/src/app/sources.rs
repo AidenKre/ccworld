@@ -208,6 +208,19 @@ impl Sources {
         self.snapshot(now_ms, events, transcripts)
     }
 
+    /// The live sessions by id, each with its transcript: the one a hook named last, or else
+    /// the one followed; `None` while there is none.
+    pub fn live_transcripts(&self) -> BTreeMap<&str, Option<&Path>> {
+        self.live_files()
+            .map(|f| {
+                let id = f.session_id.as_str();
+                let named = self.hook_paths.get(id).map(PathBuf::as_path);
+                let path = named.or_else(|| self.transcripts.get(id).map(TranscriptReader::path));
+                (id, path)
+            })
+            .collect()
+    }
+
     /// True when the last liveness probe could not run, so an empty list of sessions says
     /// nothing about which are running.
     pub fn probe_failed(&self) -> bool {

@@ -154,6 +154,8 @@ pub struct App {
     pub(crate) tokens_caught_up: bool,
     /// The live sessions' labels as last given to the worker.
     pub(crate) token_labels: crate::tokens::Labels,
+    /// The live sessions and their transcripts as last given to the worker.
+    pub(crate) token_live: Option<crate::tokens::ingest::LiveSessions>,
     /// The usage table while it is open; keys go to it instead of the map.
     pub(crate) usage: Option<tokens::UsageBox>,
     /// Whether the picture is out of sight, and so not drawn.
@@ -218,6 +220,7 @@ impl App {
             tokens: None,
             tokens_caught_up: false,
             token_labels: crate::tokens::Labels::new(),
+            token_live: None,
             usage: None,
             sight: Sight::default(),
         }

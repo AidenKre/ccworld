@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::{Budget, Collector, FileMeta, Lister, Progress, Reach};
+use super::{Budget, Collector, FileMeta, Lister, Progress, Reach, Watch};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
 use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, Scratch, TryOffsetAt};
@@ -39,15 +39,15 @@ pub struct Pass {
 }
 
 /// What one pass is given of the transcripts.
-struct Part<'a> {
+pub(super) struct Part<'a> {
     /// The files to consider.
-    files: &'a [FileMeta],
+    pub(super) files: &'a [FileMeta],
     /// How many transcripts there are, listed or not.
-    found: usize,
+    pub(super) found: usize,
     /// Whether to look for files that are gone.
-    prune: bool,
+    pub(super) prune: bool,
     /// Whether `files` is every transcript.
-    whole: bool,
+    pub(super) whole: bool,
 }
 
 /// What the collector knows of the file on disk.
@@ -160,6 +160,7 @@ impl Collector {
             .take()
             .filter(|l| l.projects() == projects)
             .unwrap_or_else(|| Lister::new(projects));
+        lister.own(self.watch.as_ref().map(Watch::owned));
         // A history changed on disk since this one was read is read again from it, and files
         // it lacks must then be offered, not only those that changed.
         let stale =
@@ -196,7 +197,7 @@ impl Collector {
     }
 
     /// [`Collector::run_listed`] over the part of the listing that can have changed.
-    fn run_part(
+    pub(super) fn run_part(
         &mut self,
         part: &Part,
         settings: &Settings,

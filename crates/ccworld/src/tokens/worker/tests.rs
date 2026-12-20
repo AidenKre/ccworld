@@ -15,6 +15,7 @@ use crate::tokens::{Label, Labels};
 const QUICK: Timing = Timing {
     backfill_nap: Duration::from_millis(5),
     idle_nap: Duration::from_millis(20),
+    live_nap: Duration::from_millis(5),
     send_every: Duration::from_millis(0),
     save_backfill: Duration::from_millis(0),
     save_live: Duration::from_millis(0),
@@ -354,4 +355,125 @@ fn names_and_the_keeper_given_to_the_feed_are_saved_and_shown_after_a_restart() 
     let reloaded = until(&feed, |s| s.progress == Progress::Ready);
     assert!(labelled(&reloaded), "{:?}", reloaded.history.sessions);
     feed.finish();
+}
+
+#[test]
+fn a_reply_written_to_a_live_transcript_is_shown_without_waiting_for_a_whole_pass() {
+    assert_eq!(Timing::DEFAULT.live_nap, Duration::from_secs(1));
+    let (_tmp, paths, uid) = home("worker-live");
+    let file = transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);
+    let slow = Timing {
+        idle_nap: Duration::from_secs(3600),
+        ..QUICK
+    };
+    let mut feed = Worker {
+        timing: slow,
+        ..Worker::new(paths.clone(), uid, None)
+    }
+    .start();
+    until(&feed, |s| s.progress == Progress::Ready);
+    // The next whole pass is an hour away: only a look at the live files can read this.
+    feed.watch(LiveSessions::from([("s1".to_owned(), Some(file.clone()))]));
+    append(&file, &text(&[line("m2", 6)]));
+    let grown = until(&feed, |s| output(s) == 11);
+    feed.finish();
+    assert_eq!(grown.progress, Progress::Ready);
+}
+
+/// A worker whose saves all fail, with `s1` live and `s2` not, its whole passes 400 ms apart.
+struct FailingSaves {
+    _tmp: TempDir,
+    dir: PathBuf,
+    feed: Feed,
+    live: PathBuf,
+    other: PathBuf,
+    written: u32,
+}
+
+impl FailingSaves {
+    fn new(tag: &str) -> FailingSaves {
+        let (tmp, paths, uid) = home(tag);
+        let live = transcript(&paths, "p/s1.jsonl", &[line("m1", 5)]);
+        let other = transcript(&paths, "p/s2.jsonl", &[line("m2", 6)]);
+        let timing = Timing {
+            idle_nap: Duration::from_millis(400),
+            ..QUICK
+        };
+        let feed = Worker {
+            timing,
+            ..Worker::new(paths.clone(), uid, None)
+        }
+        .start();
+        until(&feed, |s| s.progress == Progress::Ready);
+        let dir = crate::claude::tokens_file::dir(&paths.state_dir);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        feed.watch(LiveSessions::from([("s1".to_owned(), Some(live.clone()))]));
+        FailingSaves {
+            _tmp: tmp,
+            dir,
+            feed,
+            live,
+            other,
+            written: 0,
+        }
+    }
+
+    /// Writes a reply to the live transcript every 10 ms until `span` is over or a snapshot
+    /// for which `done` holds arrives. How many snapshots came, and whether that one did.
+    fn write(&mut self, span: Duration, done: impl Fn(&Snapshot) -> bool) -> (usize, bool) {
+        let deadline = Instant::now() + span;
+        let mut seen = 0;
+        while Instant::now() < deadline {
+            self.written += 1;
+            let id = format!("live{}", self.written);
+            append(&self.live, &text(&[line(&id, 1)]));
+            std::thread::sleep(Duration::from_millis(10));
+            for snapshot in self.feed.snapshots.try_iter() {
+                seen += 1;
+                if done(&snapshot) {
+                    return (seen, true);
+                }
+            }
+        }
+        (seen, false)
+    }
+
+    /// Lets the saves succeed again, so that the folder can be removed, and stops the worker.
+    fn finish(mut self) {
+        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700)).unwrap();
+        self.feed.finish();
+    }
+}
+
+fn session_output(s: &Snapshot, id: &str) -> u64 {
+    s.history.sessions.get(id).map_or(0, |session| {
+        session.hours.values().map(|t| t.counts.output).sum()
+    })
+}
+
+#[test]
+fn a_live_session_does_not_put_off_the_whole_pass_while_saves_fail() {
+    let mut worker = FailingSaves::new("worker-save-starves");
+    // Long enough for the back-off to reach the idle sleep.
+    worker.write(Duration::from_secs(1), |_| false);
+    // Only a whole pass reads the transcript of a session that is not live.
+    append(&worker.other, &text(&[line("m3", 1000)]));
+    let (_, counted) = worker.write(Duration::from_secs(10), |s| session_output(s, "s2") == 1006);
+    worker.finish();
+    assert!(
+        counted,
+        "no whole pass while the live transcript was written"
+    );
+}
+
+#[test]
+fn a_save_that_keeps_failing_is_not_retried_at_each_look_at_a_live_file() {
+    let mut worker = FailingSaves::new("worker-save-retries");
+    worker.write(Duration::from_secs(1), |_| false);
+    worker.feed.snapshots.try_iter().for_each(drop);
+    // A failed pass sends a snapshot, so their count bounds the saves tried: at most one for
+    // each idle sleep of 400 ms.
+    let (passes, _) = worker.write(Duration::from_secs(2), |_| false);
+    worker.finish();
+    assert!((1..=8).contains(&passes), "{passes}");
 }

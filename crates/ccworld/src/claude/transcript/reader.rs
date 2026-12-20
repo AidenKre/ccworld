@@ -3,7 +3,7 @@
 //! Must not know: state rules, pixels, when to poll.
 
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::rate::{self, Counted};
 use super::subagents::Subagents;
@@ -68,6 +68,11 @@ impl TranscriptReader {
         read_result("transcript", self.tail.path(), &mut self.failing, &read);
         changed |= self.subagents.poll(now_ms, &mut self.facts.rate_samples);
         changed
+    }
+
+    /// The transcript followed.
+    pub fn path(&self) -> &Path {
+        self.tail.path()
     }
 
     /// What the transcript says so far.
