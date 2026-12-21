@@ -124,6 +124,15 @@ fn snapshot_of(
     }
 }
 
+/// How long after the last snapshot the spare copy of the [`Mirror`] is let go: a session that
+/// is working sends one every few seconds and keeps it, a quiet one has no use for the room.
+const MIRROR_REST: Duration = Duration::from_secs(30);
+
+/// Whether the spare copy of the mirror is let go, `since_send` after the last snapshot.
+fn spare_unused(since_send: Option<Duration>) -> bool {
+    since_send.is_some_and(|since| since >= MIRROR_REST)
+}
+
 /// What starts the thread.
 pub struct Worker {
     /// Where the transcripts and the history are.
@@ -353,6 +362,9 @@ impl Worker {
                     break;
                 }
                 (pending, sent_at) = (false, Some(Instant::now()));
+            }
+            if mirror.has_spare() && spare_unused(sent_at.map(|at| at.elapsed())) {
+                mirror.rest();
             }
             // Woken this often whether or not a session is live yet, so that one that
             // appears is looked at within it.

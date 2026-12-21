@@ -84,6 +84,10 @@ fn a_copy_made_by_patching_equals_a_whole_copy_after_every_random_edit() {
             1 => held.clear(),
             _ => {}
         }
+        if dice.below(10) == 0 {
+            mirror.rest();
+            assert!(!mirror.has_spare(), "step {step}");
+        }
     }
 }
 
@@ -151,4 +155,20 @@ fn most_sessions_touched_is_a_whole_copy() {
     }
     let copy = mirror.next(&history, touched);
     assert_eq!(*copy, history.without_detail());
+}
+
+#[test]
+fn a_copy_after_the_spare_is_let_go_is_a_whole_one_and_the_spare_is_not_held() {
+    let mut history = history_of(40);
+    let mut mirror = Mirror::default();
+    drop(mirror.next(&history, Touched::All));
+    drop(mirror.next(&history, Touched::default()));
+    assert!(mirror.has_spare());
+    mirror.rest();
+    assert!(!mirror.has_spare());
+    // Unnamed, as above, and found now: no patch ran, the whole history was copied.
+    history.add("s5", &reply(900, 1, 3));
+    let copy = mirror.next(&history, Touched::default());
+    assert_eq!(*copy, history.without_detail());
+    assert!(mirror.has_spare());
 }
