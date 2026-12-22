@@ -1,7 +1,7 @@
 # 0173. The history is saved at most every 120 s once it is read
 
 Date: 2026-12-20
-Status: accepted
+Status: accepted; supersedes the save every 30 s after the first reading of 0045
 
 ## Context
 
@@ -23,9 +23,13 @@ places). What a restart cannot get back:
 - the replies of a transcript Claude Code deleted in that time, which it does only for files
   older than `cleanupPeriodDays`.
 
-A clean exit (end of the loop, SIGTERM, SIGHUP, SIGQUIT) already saves what was held back
-(`Collector::flush`, after the worker's stop). The keeper's hook and the commands save at
-once (`save_every_ms` 0) and the worker adopts their file, so their numbers are not made older.
+A clean exit (end of the loop, SIGTERM, SIGHUP, SIGQUIT) saves what was held back
+(`Collector::flush`, after the worker's stop). It skips that save when the lock is busy or
+another writer saved since. The keeper's hook and the commands save at once
+(`save_every_ms` 0) and the worker adopts their file, so their numbers are not made older.
+
+Adopting another writer's file (`Collector::replace`) drops what the worker had not saved.
+The replies are read again. The labels of sessions that already ended are not.
 
 ## Decision
 
@@ -44,9 +48,12 @@ each session end would be a full rewrite for a label.
 
 ## Consequences
 
-- A killed ccworld (SIGKILL, a panic, a power cut) loses at most the labels of sessions that
-  began and ended within the last 120 s; its totals are read again at the next start, from
-  places up to 120 s old, which is a few hundred KB of transcript.
+- A killed ccworld (SIGKILL, a panic, a power cut), or one whose save at exit is skipped, can
+  lose the labels of sessions that began and ended within the last 120 s. Its totals are read
+  again at the next start, from places up to 120 s old, which is a few hundred KB of
+  transcript.
+- A running ccworld that adopts another writer's file can lose the same labels, over the same
+  window of up to 120 s.
 - `ccworld tokens` reads the saved file and says how old it is: while ccworld runs it can be
   up to 120 s behind, not 30 s.
 - The keeper's hook, when it loads the file, has up to 120 s of transcript to read within its
