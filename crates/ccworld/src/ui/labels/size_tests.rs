@@ -94,13 +94,13 @@ fn a_label_near_the_bottom_may_use_rows_55_and_56_and_never_row_57() {
 fn labels_that_cross_in_a_wide_grid_each_keep_the_column_they_wish() {
     let mut g = TextGrid::new(COLS_204, ROWS_60);
     let long = |name: &str| vec![(name.repeat(45), Tone::Alert)];
-    // Cut to 18 cells each, the labels of boxes 35 columns apart do not touch; either way
-    // the middle of the grid decides nothing.
+    // The left name is cut one cell before the right one, which has the room to be whole; the
+    // middle of the grid decides nothing.
     let boxes = [boxed(130, 80), boxed(200, 80)];
     let at = place_labels(&mut g, &boxes, &[long("a"), long("b")], CELL, None);
     assert_eq!(at[1], (101, 21));
     assert_eq!(at[0], (66, 21));
-    assert_eq!(text_at(&g, 66, 21, 18), "aaaaaaaaaaaaaaaaa…");
+    assert_eq!(text_at(&g, 66, 21, 35), format!("{}….", "a".repeat(33)));
 }
 
 #[test]

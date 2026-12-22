@@ -265,7 +265,7 @@ fn the_editor_starts_from_the_uncut_name_even_for_a_clashing_long_folder() {
     let mut f = fleet();
     let mut a = file("a", 1, false, 1);
     let mut b = file("b", 2, false, 2);
-    let long = "/srv/my-very-long-project-name-here";
+    let long = "/srv/my-very-long-project-name-here-and-then-some";
     a.cwd = long.into();
     b.cwd = long.into();
     f.update(&snap(START, &[a, b], vec![]));
@@ -273,7 +273,7 @@ fn the_editor_starts_from_the_uncut_name_even_for_a_clashing_long_folder() {
     assert!(shown.ends_with(" 2") && shown.contains('…'), "{shown}");
     assert_eq!(
         f.edit_name_of("b").as_deref(),
-        Some("my-very-long-project-name-here")
+        Some("my-very-long-project-name-here-and-then-some")
     );
     f.set_custom("a", Some("Loading…".to_owned()));
     assert_eq!(f.edit_name_of("a").as_deref(), Some("Loading…"));

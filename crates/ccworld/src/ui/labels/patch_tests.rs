@@ -11,7 +11,12 @@ fn words(parts: &[&str]) -> Vec<Seg> {
 }
 
 fn spot(room: usize, col: u16, row: u16) -> LabelSpot {
-    LabelSpot { room, col, row }
+    LabelSpot {
+        room,
+        free: room,
+        col,
+        row,
+    }
 }
 
 #[test]
@@ -38,6 +43,16 @@ fn a_label_that_does_not_fit_has_its_name_cut_to_the_slot_and_the_figure_on_a_se
         spot(30, 58, 28).touched(&words(&["ab", &long])),
         (56..88, 28..30)
     );
+}
+
+#[test]
+fn a_name_that_runs_past_the_slot_touches_the_cells_it_runs_to() {
+    let at = LabelSpot {
+        free: 30,
+        ..spot(9, 58, 28)
+    };
+    let name = "n".repeat(20);
+    assert_eq!(at.touched(&words(&[&name, " 1k"])), (56..78, 28..30));
 }
 
 #[test]

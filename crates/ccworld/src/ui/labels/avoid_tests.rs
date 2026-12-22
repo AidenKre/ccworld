@@ -144,7 +144,7 @@ fn a_row_of_docked_ships_keeps_each_label_in_its_own_slot() {
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = place_labels(&mut g, &anchors, &labels, (2, 4), None);
     assert_eq!(at, vec![(30, 21), (40, 21), (51, 21)]);
-    assert_eq!(text_at(&g, 29, 21, 33), ".alpha.....beta-ser…..gamma......");
+    assert_eq!(text_at(&g, 29, 21, 33), ".alpha.....beta-serv….gamma......");
     assert_eq!(text_at(&g, 29, 22, 33), ".done 3m...limit......840/min....");
 }
 

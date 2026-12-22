@@ -10,6 +10,7 @@ mod bar;
 use super::labels::TextGrid;
 use super::rename::RenameState;
 use super::text::{LocalTime, SEP, Seg, Tone, cells, detail_lines, fit, truncate};
+use crate::model::names::MAX_NAME;
 use crate::model::types::{FleetView, Session};
 use crate::text::{clean, width};
 
@@ -36,8 +37,6 @@ pub const KEYS_HINT: &str =
 pub const MIN_NOTICE_COLS: u16 = 12;
 /// Blank columns kept between the top bar and the notices.
 const NOTICE_GAP: u16 = 3;
-/// Longest session name shown in the panel, in cells.
-const NAME_MAX: usize = 40;
 /// Shown on the panel's second row at the right when a session is selected.
 const SWITCH_HINT: &str = "Enter: switch to it";
 /// Shown at the right of the second row while renaming.
@@ -58,7 +57,7 @@ fn dim(s: &str, n: usize) -> Seg {
 
 /// A cleaned, shortened session name.
 fn name_of(s: &str) -> String {
-    truncate(&clean(s), NAME_MAX)
+    truncate(&clean(s), MAX_NAME)
 }
 
 /// What [`draw_hud`] draws, as the words and nothing else: two of these are equal exactly when

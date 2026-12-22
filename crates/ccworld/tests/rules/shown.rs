@@ -158,7 +158,7 @@ pub(crate) fn blocked_shows(screen: &Screen, at: Rect, known: &[Known]) -> Resul
 
 /// Cells of a name that must show, whole and in order, before a `…` that cuts the rest: the
 /// label is cut to the room its ship has, which is as little as the 9 cells of a berth at the
-/// gray dock, 8 of them the name, and not the 24 cells a name may take.
+/// gray dock, 8 of them the name, and not the 40 cells a name may take.
 const CUT_KEEPS: usize = 8;
 
 /// The text of `row` from cell `col` on: a wide char takes two cells but is one char.

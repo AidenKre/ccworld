@@ -59,7 +59,7 @@ fn the_count_goes_on_the_second_line_and_is_cut_first() {
     assert_eq!(shown(8), "api|plan 5s · 2 agents");
     assert_eq!(shown(7), "api|plan 5s · 2 agents");
     assert_eq!(shown(3), "api|plan 5s · 2 agents");
-    assert_eq!(shown(2), "a…|plan 5s · 2 agents");
+    assert_eq!(shown(2), "api|plan 5s · 2 agents");
 }
 
 #[test]

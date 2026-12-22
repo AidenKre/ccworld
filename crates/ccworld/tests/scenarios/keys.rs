@@ -416,24 +416,37 @@ fn pasted_text_in_the_rename_editor_is_inserted_without_control_characters() {
     }
 }
 
-/// R44: a paste longer than the room left in the editor fills it to its 24-cell cap and the rest is
+/// R44: a paste longer than the room left in the editor fills it to its 40-cell cap and the rest is
 /// dropped, not typed afterwards and not kept for the next key.
 #[test]
 fn a_paste_longer_than_the_editor_fills_it_to_the_cap_and_drops_the_rest() {
-    let long = b"abcdefghijklmnopqrstuvwxyz\nq r s 0123456789";
-    for cuts in [vec![], vec![7, 20], (1..48).collect()] {
+    let long = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJ\nq r s 0123456789";
+    for cuts in [vec![], vec![7, 20], (1..58).collect()] {
         let mut w = editing();
         paste(&mut w, long, &cuts);
-        w.sees(PANEL_ROW + 1, "rename harbour: harbourxabcdefghijklmnop");
-        assert!(w.term.screen.find("harbourxabcdefghijklmnopq").is_none());
+        w.sees(
+            PANEL_ROW + 1,
+            "rename harbour: harbourxabcdefghijklmnopqrstuvwxyzABCDEF",
+        );
+        assert!(
+            w.term
+                .screen
+                .find("harbourxabcdefghijklmnopqrstuvwxyzABCDEFG")
+                .is_none()
+        );
         assert!(!w.app.quit_requested(), "{cuts:?}");
         w.press(Key::Char('z'));
         w.advance(1_000);
-        assert!(w.term.screen.find("harbourxabcdefghijklmnopz").is_none());
-        saves_as(&mut w, "harbourxabcdefghijklmnop");
+        assert!(
+            w.term
+                .screen
+                .find("harbourxabcdefghijklmnopqrstuvwxyzABCDEz")
+                .is_none()
+        );
+        saves_as(&mut w, "harbourxabcdefghijklmnopqrstuvwxyzABCDEF");
         assert_eq!(
             w.names_on_disk().get(SID),
-            Some("harbourxabcdefghijklmnop"),
+            Some("harbourxabcdefghijklmnopqrstuvwxyzABCDEF"),
             "{cuts:?}"
         );
     }

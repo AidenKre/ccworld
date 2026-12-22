@@ -418,12 +418,8 @@ fn labels_shift_left_near_the_right_edge_and_stop_at_column_0() {
     assert_eq!(at, vec![(0, 35)], "a label wider than the grid starts at 0");
     let mut g = TextGrid::new(MIN_COLS, MIN_ROWS);
     let at = place_labels(&mut g, &[below(200, 400)], &[seg(&long)], (2, 4), None);
-    assert_eq!(
-        at,
-        vec![(100, 35)],
-        "a ship with no berth cuts it to the cap"
-    );
-    assert_eq!(text_at(&g, 100, 35, 19), "xxxxxxxxxxxxxxxxx….");
+    assert_eq!(at, vec![(100, 35)], "a ship with no berth hangs by the cap");
+    assert_eq!(text_at(&g, 100, 35, 36), format!("{}…", "x".repeat(35)));
 }
 
 #[test]
