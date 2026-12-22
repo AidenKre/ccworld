@@ -6,7 +6,7 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::{Budget, Collector, FileMeta, Lister, Progress, Reach, Watch};
+use super::{Budget, Collector, FileMeta, Lister, Progress, Reach, Touched, Watch};
 use crate::claude::tokens_file::{self, Loaded, Stamp};
 use crate::paths::Paths;
 use crate::tokens::{FOLD_LOOKUPS, History, Labels, Ledger, Scratch, TryOffsetAt};
@@ -287,12 +287,14 @@ impl Collector {
         {
             cycle.totals_changed = true;
             cycle.dirty = true;
+            self.touched = Touched::All;
         }
         // After the reading, so that a session whose first reply this pass counted is named
         // in the same save.
         if self.history.relabel(&self.wanted) {
             cycle.totals_changed = true;
             cycle.dirty = true;
+            self.touched.mark_all(self.wanted.keys());
         }
         self.disk.unsaved |= cycle.dirty;
         if cycle.reach == Reach::Pruned {
@@ -322,3 +324,5 @@ mod fixture_tests;
 mod listing_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod touched_tests;
