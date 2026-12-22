@@ -92,3 +92,27 @@ fn status_without_json_is_a_usage_error() {
     let said = String::from_utf8(out.stderr).unwrap();
     assert!(said.contains("usage: ccworld"), "{said}");
 }
+
+#[test]
+fn status_lists_a_session_whose_process_predates_its_file() {
+    let home = Home::new("older").unwrap();
+    // The process is this test, which started before the file says the session did; the file
+    // says the session started a minute from now, as one waiting at the trust prompt would.
+    let pid = std::process::id();
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
+    let started = now_ms + 60_000;
+    let session = format!(
+        r#"{{"pid":{pid},"sessionId":"waiting-1","cwd":"/work/dock","name":"pier","startedAt":{started},"status":"busy"}}"#
+    );
+    fs::write(home.0.join(format!(".claude/sessions/{pid}.json")), session).unwrap();
+    let out = home.status(&["--json"]).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains(r#""id":"waiting-1""#), "{text}");
+}
