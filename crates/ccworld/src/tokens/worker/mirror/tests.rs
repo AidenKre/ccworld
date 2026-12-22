@@ -158,6 +158,24 @@ fn most_sessions_touched_is_a_whole_copy() {
 }
 
 #[test]
+fn a_quarter_of_the_sessions_named_is_a_whole_copy_and_fewer_are_patched() {
+    for (named, whole) in [(1, false), (2, true)] {
+        let mut history = history_of(8);
+        let mut mirror = Mirror::default();
+        drop(mirror.next(&history, Touched::All));
+        drop(mirror.next(&history, Touched::default()));
+        let mut touched = Touched::default();
+        for n in 0..named {
+            touched.mark(&format!("s{n}"));
+        }
+        // Changed without being named, so only a whole copy holds it.
+        history.add("s7", &reply(800, 1, 3));
+        let copy = mirror.next(&history, touched);
+        assert_eq!(*copy == history.without_detail(), whole, "{named} named");
+    }
+}
+
+#[test]
 fn a_copy_after_the_spare_is_let_go_is_a_whole_one_and_the_spare_is_not_held() {
     let mut history = history_of(40);
     let mut mirror = Mirror::default();

@@ -71,6 +71,7 @@ impl Mirror {
     }
 
     /// Whether a spare copy is held.
+    #[cfg(test)]
     pub fn has_spare(&self) -> bool {
         self.spare.is_some()
     }

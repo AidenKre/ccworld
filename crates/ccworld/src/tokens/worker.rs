@@ -363,7 +363,7 @@ impl Worker {
                 }
                 (pending, sent_at) = (false, Some(Instant::now()));
             }
-            if mirror.has_spare() && spare_unused(sent_at.map(|at| at.elapsed())) {
+            if spare_unused(sent_at.map(|at| at.elapsed())) {
                 mirror.rest();
             }
             // Woken this often whether or not a session is live yet, so that one that
