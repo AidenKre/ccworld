@@ -317,20 +317,20 @@ fn open_is_false_off_the_grid_and_takes_the_nearest_cell() {
 #[test]
 fn a_ship_keeps_four_units_from_a_wharf() {
     // The west wharf runs from x 34 to 82 at y 77.
-    assert!(clear(fx(34), fx(73)));
-    assert!(!clear(fx(34), fx(73) + 1));
-    assert!(clear(fx(34), fx(81)));
-    assert!(!clear(fx(34), fx(81) - 1));
-    assert!(clear(fx(30), fx(81)) && clear(fx(38), fx(81)));
+    assert!(clear(&mut near_isles(), fx(34), fx(73)));
+    assert!(!clear(&mut near_isles(), fx(34), fx(73) + 1));
+    assert!(clear(&mut near_isles(), fx(34), fx(81)));
+    assert!(!clear(&mut near_isles(), fx(34), fx(81) - 1));
+    assert!(clear(&mut near_isles(), fx(30), fx(81)) && clear(&mut near_isles(), fx(38), fx(81)));
 }
 
 #[test]
 fn a_ship_keeps_ten_units_from_the_middle_of_a_skerry() {
     // The skerry at (400, 40), 8 wide: a 6-unit disc round (404, 40), plus the clearance.
-    assert!(clear(fx(404), fx(50)));
-    assert!(!clear(fx(404), fx(50) - 1));
-    assert!(clear(fx(394), fx(40)));
-    assert!(!clear(fx(394) + 1, fx(40)));
+    assert!(clear(&mut near_isles(), fx(404), fx(50)));
+    assert!(!clear(&mut near_isles(), fx(404), fx(50) - 1));
+    assert!(clear(&mut near_isles(), fx(394), fx(40)));
+    assert!(!clear(&mut near_isles(), fx(394) + 1, fx(40)));
 }
 
 #[test]
@@ -342,15 +342,15 @@ fn a_ship_keeps_its_hull_and_keel_off_land() {
         .map(|i| fx(420 - i))
         .find(|&x| land(x, y).is_some())
         .unwrap();
-    assert!(!clear(coast + fx(16), y));
-    assert!(clear(coast + fx(17), y));
+    assert!(!clear(&mut near_isles(), coast + fx(16), y));
+    assert!(clear(&mut near_isles(), coast + fx(17), y));
     // And down to the northernmost point of the island's coast, where the land along the
     // hull is no nearer: the keel reaches 4 units below the waterline.
     let shore = |x: i32| (-20..120).find(|&y| land(fx(x), fx(y)).is_some()).unwrap();
     let top = (80..=190).min_by_key(|&x| (shore(x), x)).unwrap();
     let y = fx(shore(top));
-    assert!(!clear(fx(top), y - fx(4)));
-    assert!(clear(fx(top), y - fx(5)));
+    assert!(!clear(&mut near_isles(), fx(top), y - fx(4)));
+    assert!(clear(&mut near_isles(), fx(top), y - fx(5)));
 }
 
 #[test]
@@ -474,4 +474,10 @@ fn routes_round_the_island_are_pinned() {
     assert_eq!(east.points().len(), 4);
     assert_eq!(east.len_units(), 318);
     assert_eq!(east.points()[1], (63488, 35420));
+}
+
+/// The islands a view shows to a ship near the home island: the checks here lie there.
+fn near_isles() -> crate::world::geo::isles::Lookup {
+    use crate::world::geo::isles::{Lookup, Shown};
+    Lookup::new(Shown::ALL)
 }

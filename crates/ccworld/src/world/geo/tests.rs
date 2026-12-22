@@ -416,6 +416,7 @@ fn the_mask_answers_as_the_world_does_at_every_pixel_of_several_windows() {
         View::sized(136, 40),
         View::sized(204, 60),
         View::sized(300, 90),
+        View::sized(408, 120),
     ] {
         let m = LandMask::new(&view);
         let (mut lands, mut crags) = (0, 0);
@@ -423,8 +424,12 @@ fn the_mask_answers_as_the_world_does_at_every_pixel_of_several_windows() {
             for x in -2..view.w + 2 {
                 let (wx, wy) = view.to_world(x, y);
                 let held = x >= 0 && x < view.w && y > view.hz && y <= view.bottom;
-                let who = land(wx, wy).filter(|_| held);
-                let crag = who == Some(0) && crag(wx, wy);
+                let who = land_in(&view, wx, wy).filter(|_| held);
+                let crag = match who {
+                    Some(0) => crag(wx, wy),
+                    Some(ISLE) => on_ridge(&view, wx, wy),
+                    _ => false,
+                };
                 assert_eq!(m.landmass(x, y), who, "{x},{y}");
                 assert_eq!(m.is_crag(x, y), crag, "{x},{y}");
                 lands += usize::from(who.is_some());
@@ -435,14 +440,62 @@ fn the_mask_answers_as_the_world_does_at_every_pixel_of_several_windows() {
     }
 }
 
+/// Whether the point is on the rock of the big island of `view` it stands on.
+fn on_ridge(view: &View, wx: Fx, wy: Fx) -> bool {
+    let mut lookup = isles::Lookup::new(isles::Shown::of(view));
+    let ridge = lookup.at(wx, wy).and_then(isles::Isle::ridge);
+    ridge.is_some_and(|e| inside(wx, wy, &e, mul(CRAG_WOBBLE, wobble(wx, wy)), 0))
+}
+
+/// The runs of one landmass and one crag along every row of `view`'s sea, counted from the
+/// land the view shows: the runs of the home island and the islets, and those of the islands.
+fn land_runs(view: &View) -> (usize, usize) {
+    let (mut fixed, mut isle) = (0, 0);
+    for y in view.hz + 1..=view.bottom {
+        let mut last = None;
+        for x in 0..view.w {
+            let (wx, wy) = view.to_world(x, y);
+            let now = land_in(view, wx, wy).map(|who| {
+                let rock = match who {
+                    0 => crag(wx, wy),
+                    ISLE => on_ridge(view, wx, wy),
+                    _ => false,
+                };
+                (who, rock)
+            });
+            match now {
+                Some((ISLE, _)) if now != last => isle += 1,
+                Some(_) if now != last => fixed += 1,
+                _ => {}
+            }
+            last = now;
+        }
+    }
+    (fixed, isle)
+}
+
 #[test]
 fn the_mask_keeps_only_the_land_so_it_does_not_grow_with_the_window() {
-    let (small, big) = (
-        LandMask::new(&View::sized(136, 40)),
-        LandMask::new(&View::sized(408, 120)),
+    let (small_view, big_view) = (View::sized(136, 40), View::sized(408, 120));
+    let (small, big) = (LandMask::new(&small_view), LandMask::new(&big_view));
+    let (fixed, isle) = land_runs(&big_view);
+    assert_eq!(small.stretches.len(), land_runs(&small_view).0);
+    assert_eq!(big.stretches.len(), fixed + isle);
+    // The home island and the islets take what they take in the smallest window.
+    assert_eq!(fixed, small.stretches.len());
+    // Each island shown takes at most three runs (rock between two of snow) a row of its box.
+    let (lo, hi) = (
+        big_view.to_world(0, big_view.hz),
+        big_view.to_world(big_view.w, big_view.bottom),
     );
-    assert_eq!(small.stretches.len(), big.stretches.len());
-    assert!(big.stretches.len() < 1000);
+    let most: i32 = isles::around(isles::Shown::of(&big_view), lo, hi)
+        .map(|i| 3 * (big_view.len(2 * i.reach.ry, 1) + 1))
+        .sum();
+    assert!(
+        isle > 0 && isle <= usize::try_from(most).unwrap_or(0),
+        "{isle} of {most}"
+    );
+    assert!(small.stretches.len() < 1000);
 }
 
 #[test]
