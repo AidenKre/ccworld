@@ -1,7 +1,7 @@
 # 0045. Token totals live in a history file of ccworld's own, counted once by reply id
 
 Date: 2026-12-08
-Status: accepted
+Status: accepted; the save every 30 s after the first reading is superseded by 0173
 
 ## Context
 
