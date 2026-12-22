@@ -48,6 +48,11 @@ pub(super) struct Part<'a> {
     pub(super) prune: bool,
     /// Whether `files` is every transcript.
     pub(super) whole: bool,
+    /// Whether old hours are folded into days once the files are read. Not for a look at the
+    /// live files: it adds replies of the present, and walking every session's hours for each
+    /// look was about half of what a look cost. The next pass of the other kinds folds, and
+    /// the totals are the same either side of it.
+    pub(super) fold: bool,
 }
 
 /// What the collector knows of the file on disk.
@@ -172,6 +177,7 @@ impl Collector {
             found: listing.found,
             prune: listing.prune,
             whole: listing.whole,
+            fold: true,
         };
         self.run_part(&part, settings, budget, now_ms, offset_at, clock)
     }
@@ -192,6 +198,7 @@ impl Collector {
             found: files.len(),
             prune: true,
             whole: true,
+            fold: true,
         };
         self.run_part(&part, settings, budget, now_ms, offset_at, clock)
     }
@@ -211,6 +218,7 @@ impl Collector {
             found,
             prune,
             whole,
+            fold,
         } = *part;
         // Set again by the cycle once it has read what it was given; until then a look that
         // went unread must be made again in full.
@@ -272,6 +280,7 @@ impl Collector {
             self.ledger.file_ids(room);
         }
         if cycle.reach != Reach::Partial
+            && fold
             && self
                 .history
                 .fold_within(now_ms / 1000, offset_at, FOLD_LOOKUPS)

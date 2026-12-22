@@ -191,6 +191,7 @@ impl Collector {
             found,
             prune: false,
             whole: false,
+            fold: false,
         };
         self.run_part(&part, settings, budget, now_ms, offset_at, clock)
             .map(Some)
