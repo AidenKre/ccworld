@@ -1,6 +1,8 @@
 //! Tests for the JSON writer and the `Value` accessors and edits: round trips, number text,
 //! escapes, rounding and a mutation loop over the parser and writer together.
 
+use std::fmt::Write as _;
+
 use super::*;
 use crate::parse;
 
@@ -90,7 +92,7 @@ fn quoted_by_character(s: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c if u32::from(c) < 0x20 => write!(out, "\\u{:04x}", u32::from(c)).unwrap(),
             c => out.push(c),
         }
     }
