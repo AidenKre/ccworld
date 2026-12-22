@@ -11,7 +11,7 @@ mod tests;
 
 use ccworld_term::Rgb;
 
-use super::fixed::{Fx, ONE, cos, div, fx, mul, round, sin};
+use super::fixed::{Fx, ONE, TAU, cos, div, fx, hypot, mul, round, sin};
 
 pub use tables::*;
 
@@ -76,6 +76,33 @@ pub fn wobble(x: Fx, y: Fx) -> Fx {
 fn near(x: Fx, y: Fx, e: &Ellipse) -> bool {
     let within = |v: Fx, c: Fx, r: Fx| v.abs_diff(c) <= (r + r / 4).unsigned_abs();
     within(x, e.cx, e.rx) && within(y, e.cy, e.ry)
+}
+
+/// The furthest the wobble pushes a coast out of its ellipse, as a multiple of the radii in
+/// 1/256: land is where `d * d + wobble < 1` and the wobble is at least `-(W1 + W2 + W3)`, so
+/// `d` is under `sqrt(1 + 79 / 256)`, which is 1.144.
+const COAST: Fx = 293;
+/// How many points round a coast `clear_of_islets` measures to: under 4 units apart round the
+/// widest islet.
+const COAST_POINTS: i32 = 64;
+
+/// Whether there are at least `gap` of water between every islet and a level hull reaching
+/// `half` to either side of the point, however far that islet's coast wobbles out. A hull on an
+/// islet is not clear.
+pub fn clear_of_islets(x: Fx, y: Fx, half: Fx, gap: Fx) -> bool {
+    ISLETS.iter().all(|e| {
+        let along = |v: Fx| v.clamp(x - half, x + half);
+        let (rx, ry) = (mul(e.rx, COAST), mul(e.ry, COAST));
+        if (along(e.cx) - e.cx).abs() >= rx + gap || (y - e.cy).abs() >= ry + gap {
+            return true;
+        }
+        !inside(along(e.cx), y, e, -(W1 + W2 + W3), 0)
+            && (0..COAST_POINTS).all(|i| {
+                let turn = TAU * i / COAST_POINTS;
+                let (cx, cy) = (e.cx + mul(rx, cos(turn)), e.cy + mul(ry, sin(turn)));
+                hypot(cx - along(cx), cy - y) >= gap
+            })
+    })
 }
 
 /// Which landmass a world point is on: 0 for the home island, 1.. for islets, `None` for

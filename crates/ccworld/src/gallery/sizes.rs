@@ -36,7 +36,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             biggest canvas, black round the smaller windows). The ships snap to their places at \
             each change.",
         check: &[
-            "at 136 x 40 the ships lie as they always did",
+            "at 136 x 40 the working ships lie nearest the island, the south ones clear of the islets",
             "the stopped ships by the island and at the pier never move",
             "the working ships lie farther from the island as the window grows, left ones to \
              the left and right ones to the right",

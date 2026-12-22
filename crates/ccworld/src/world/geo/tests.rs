@@ -444,3 +444,36 @@ fn the_mask_keeps_only_the_land_so_it_does_not_grow_with_the_window() {
     assert_eq!(small.stretches.len(), big.stretches.len());
     assert!(big.stretches.len() < 1000);
 }
+
+#[test]
+fn a_hull_is_clear_of_the_islets_only_past_the_furthest_their_coasts_wobble() {
+    let (e, half, gap) = (ISLETS[0], fx(17), fx(20));
+    // 1.144 of each radius.
+    let (rx, ry) = (6446, 2637);
+    let (west, east) = (e.cx - rx - half - gap, e.cx + rx + half + gap);
+    for (x, y, nearer) in [
+        (e.cx, e.cy - ry - gap, (0, 8)),
+        (e.cx, e.cy + ry + gap, (0, -8)),
+        (west, e.cy, (8, 0)),
+        (east, e.cy, (-8, 0)),
+    ] {
+        assert!(clear_of_islets(x, y, half, gap), "({x}, {y})");
+        assert!(
+            !clear_of_islets(x + nearer.0, y + nearer.1, half, gap),
+            "({x}, {y}) moved {nearer:?}"
+        );
+    }
+    // Off a corner of the box round the coast, the curve lies further off than the box does.
+    let (x, y) = (e.cx + rx + half, e.cy - ry);
+    assert!(clear_of_islets(x, y, half, fx(6)));
+    assert!(!clear_of_islets(x, y, half, fx(9)));
+}
+
+#[test]
+fn a_hull_on_an_islet_is_never_clear_however_little_water_is_asked() {
+    for e in ISLETS {
+        assert!(!clear_of_islets(e.cx, e.cy, fx(1), 1));
+        assert!(!clear_of_islets(e.cx + e.rx, e.cy, fx(1), 1));
+    }
+    assert!(clear_of_islets(CX, CY, fx(17), fx(20)), "no islet there");
+}

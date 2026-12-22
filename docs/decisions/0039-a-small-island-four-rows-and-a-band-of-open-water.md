@@ -1,7 +1,7 @@
 # 0039. A small island, four slot rows and a band of open water
 
 Date: 2026-12-08
-Status: accepted
+Status: accepted; 0175 moves the south fishing slots off their row's line
 
 ## Context
 
