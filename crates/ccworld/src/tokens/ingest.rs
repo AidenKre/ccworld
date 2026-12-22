@@ -431,8 +431,10 @@ impl Collector {
             self.live.remove(&path);
         }
         let changed = at != held;
-        // Every change to the history by this file goes to its session, whatever the line.
-        if bytes > 0 {
+        // Every change to the history by this file goes to its session, whatever the line. A
+        // file cut shorter in place is read again from its start and may end before the reader
+        // stood, so a reply is counted while no bytes are.
+        if bytes > 0 || counted {
             self.touched.mark(file.session());
         }
         *self.ledger.position(&path) = at;

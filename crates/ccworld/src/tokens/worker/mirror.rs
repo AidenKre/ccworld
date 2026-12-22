@@ -1,10 +1,10 @@
 //! The copy of the history the screen reads, kept up to date by copying only the sessions that
-//! changed. A fresh copy of every session each time a snapshot is sent was the cost of a busy
-//! ccworld: thousands of sessions, a few of them changing.
+//! changed: a history holds thousands of sessions, of which few change between two snapshots,
+//! so a copy of every one would cost far more than the changes.
 //!
 //! Two copies take turns. The one last sent is held by the screen; the one before is, as a
 //! rule, no longer, and is brought up to date and sent next. When the screen still holds it,
-//! or too much changed, a whole copy is made, as before.
+//! or too much changed, a whole copy is made.
 //!
 //! Must not know: how the history is read, which window shows it.
 

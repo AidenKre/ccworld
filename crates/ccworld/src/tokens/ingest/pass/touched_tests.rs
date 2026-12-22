@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::tests::{LATE, append, fresh, home};
 use super::*;
-use crate::tokens::ingest::tests::{big, line, text};
+use crate::tokens::ingest::tests::{big, line, sum, text};
 use crate::tokens::worker::mirror::Mirror;
 use crate::tokens::{History, Label};
 
@@ -45,6 +45,26 @@ fn a_pass_that_reads_nothing_names_no_session() {
     assert_eq!(c.take_touched(), Touched::All);
     h.run(&mut c, &big(), LATE).unwrap();
     assert_eq!(c.take_touched(), Touched::default());
+}
+
+#[test]
+fn a_reply_in_a_file_cut_shorter_than_its_reader_stood_names_the_session() {
+    let h = home("pass-touched-cut");
+    let a = h.transcript("p/s1.jsonl", &[line("m1", 5)]);
+    let mut c = fresh();
+    h.run(&mut c, &big(), LATE).unwrap();
+    // The reader holds an unfinished line, so it stands past the offset the ledger keeps.
+    append(&a, "{\"type\":");
+    h.run(&mut c, &big(), LATE).unwrap();
+    c.take_touched();
+    // The same file, now one whole line: no shorter than the ledger's offset, so the reader
+    // is kept, and shorter than where the reader stood.
+    h.transcript("p/s1.jsonl", &[line("m2", 9)]);
+    h.run(&mut c, &big(), LATE).unwrap();
+    assert_eq!(sum(&c, "s1").counts.output, 14);
+    let mut named = Touched::default();
+    named.mark("s1");
+    assert_eq!(c.take_touched(), named);
 }
 
 #[test]
