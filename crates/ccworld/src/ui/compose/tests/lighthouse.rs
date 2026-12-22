@@ -187,7 +187,7 @@ fn a_selected_running_keeper_has_the_two_panel_lines_of_a_selected_ship() {
     assert!(title.starts_with(begins), "{title}");
     // Every fact fits at the smallest window, the share of usage last.
     let body = text(&f, 38);
-    let facts = "│ context 45% · 4.2k/min · 2 subagents · turn 3m · main · claude-sonnet-5-5 \
+    let facts = "│ context 90k/200k tokens (45%) · 4.2k/min · 2 subagents · turn 3m · main · claude-sonnet-5-5 \
                  · 18% of usage ";
     assert!(body.starts_with(facts), "{body}");
     assert!(body.ends_with("  Enter: open the keeper │"), "{body}");

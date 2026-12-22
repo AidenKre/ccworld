@@ -354,22 +354,32 @@ fn chill(s: &Session, now_ms: u64) -> Option<Cold> {
     cold::cold_of(s, now_ms).filter(|_| !urgent)
 }
 
+/// A token count as `120k`, or the plain count below a thousand.
+fn short_count(n: u64) -> String {
+    if n >= 1000 {
+        format!("{}k", n / 1000)
+    } else {
+        format!("{n}")
+    }
+}
+
 /// Tokens as `120k tokens`, or the plain count below a thousand.
 fn tokens_text(n: u64) -> String {
-    if n >= 1000 {
-        format!("{}k tokens", n / 1000)
-    } else {
-        format!("{n} tokens")
-    }
+    format!("{} tokens", short_count(n))
 }
 
 /// Line two of the detail panel: the facts that are known, joined with a dim separator.
 fn line_two(s: &Session, view: &FleetView, now_ms: u64) -> Vec<Seg> {
     let mut parts: Vec<String> = Vec::new();
     if let Some(c) = &s.context {
-        parts.push(match c.percent() {
-            Some(p) => format!("context {p}%"),
-            None => format!("context {}", tokens_text(c.used_tokens)),
+        // The percentage is known only with a point above zero, and then so is the point.
+        parts.push(match (c.percent(), c.point_tokens) {
+            (Some(p), Some(point)) => format!(
+                "context {}/{} tokens ({p}%)",
+                short_count(c.used_tokens),
+                short_count(point)
+            ),
+            _ => format!("context {}", tokens_text(c.used_tokens)),
         });
     }
     // A working session at 0 says so; elsewhere 0 is the ordinary state and tells nothing.
