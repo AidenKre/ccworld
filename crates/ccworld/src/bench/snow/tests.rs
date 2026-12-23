@@ -153,12 +153,14 @@ fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_
                 prev = Some(frame);
             });
             assert_eq!((got[1].1, got[1].2), want[1], "{snow:?} {sea:?}");
+            // Over the run and not pair by pair: a quiet tick can write less than the snow alone.
+            let (mut ticks, mut between) = (0, 0);
             for pair in got.chunks(2).skip(1) {
-                assert!(
-                    pair[1].1 > 0 && pair[1].2 <= pair[0].2,
-                    "{snow:?} {sea:?}: {pair:?}"
-                );
+                assert!(pair[1].1 > 0, "{snow:?} {sea:?}: {pair:?}");
+                ticks += pair[0].2;
+                between += pair[1].2;
             }
+            assert!(between <= ticks, "{snow:?} {sea:?}: {between} {ticks}");
         }
     }
 }
