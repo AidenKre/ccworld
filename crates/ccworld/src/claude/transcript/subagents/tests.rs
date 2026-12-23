@@ -62,7 +62,7 @@ impl Rig {
     }
 
     fn poll(&mut self, now_ms: u64) -> bool {
-        self.subagents.poll(now_ms, &mut self.output)
+        self.subagents.poll(now_ms, true, &mut self.output)
     }
 
     fn total(&self) -> u64 {

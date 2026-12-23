@@ -88,8 +88,14 @@ impl Subagents {
 
     /// Adds to `samples` what [`rate::count`] takes of each reply newly read, and drops the
     /// samples that have left the rate's span; true when one was added. A file whose read
-    /// fails adds only the replies read before the failure.
-    pub(super) fn poll(&mut self, now_ms: u64, samples: &mut Vec<(u64, u64)>) -> bool {
+    /// fails adds only the replies read before the failure. `followed` says the last poll was
+    /// recent enough for new lines to count as just written.
+    pub(super) fn poll(
+        &mut self,
+        now_ms: u64,
+        followed: bool,
+        samples: &mut Vec<(u64, u64)>,
+    ) -> bool {
         if self
             .scanned_ms
             .is_none_or(|at| now_ms.abs_diff(at) >= SCAN_MS)
@@ -100,7 +106,7 @@ impl Subagents {
         rate::forget(&mut self.counted, samples, now_ms);
         let mut added = false;
         for tail in self.files.values_mut() {
-            let arrived = tail.has_read();
+            let arrived = followed && tail.has_read();
             // An unreadable file is tried again at the next poll.
             tail.each_line(READ_BUDGET, &mut |_, line| {
                 if let Some((id, ts, tokens)) = reply(line) {
