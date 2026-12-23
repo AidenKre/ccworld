@@ -119,6 +119,7 @@ fn a_quiet_frame_at_time_zero_is_every_layer_painted_in_art_order() {
     paint_skerries(&mut want, &view, &mask);
     paint_harbour(&mut want, &view, &mask);
     let lamp = paint_things(&mut want, &view, &mask);
+    crate::world::things::racks::Rack::new(&view).lay(&mut want);
     paint_lamp(&mut want, &view, lamp, false, 0);
     Snowfall::new(&view, Snow::Normal).paint(&mut want, 0);
 
@@ -426,10 +427,7 @@ fn a_frame_with_no_ice_is_the_frame_from_before_the_ice() {
             scene.paint(&input(4_200, &ships)).0.checksum()
         })
         .collect();
-    assert_eq!(
-        sums,
-        [17_844_386_570_225_392_986, 12_823_531_583_255_928_898]
-    );
+    assert_eq!(sums, [4_008_777_369_712_886_583, 2_352_140_745_385_957_150]);
 }
 
 #[test]

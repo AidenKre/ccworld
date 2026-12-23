@@ -1,5 +1,5 @@
 //! What the caller has the world show from frame to frame: which snow falls and what hangs on
-//! the fish racks.
+//! the fish rack.
 //!
 //! Must not know: the fleet, or what either stands for.
 
@@ -23,7 +23,7 @@ impl Composer {
         self.snow
     }
 
-    /// Has the fish racks show `catch` from the next frame on.
+    /// Has the fish rack show `catch` from the next frame on.
     pub fn set_catch(&mut self, catch: Catch) {
         if catch != self.catch {
             self.catch = catch;
@@ -31,7 +31,7 @@ impl Composer {
         }
     }
 
-    /// What the fish racks show.
+    /// What the fish rack shows.
     #[cfg(test)]
     pub(crate) fn catch(&self) -> Catch {
         self.catch

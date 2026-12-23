@@ -21,12 +21,16 @@ fn a_scene_paints_its_ships_until_it_is_asked_for_their_pictures() {
     assert_eq!(scene.pieces(), []);
     scene.set_pictures(true);
     let bare = scene.paint(&input(0, &ships)).0.clone();
+    // The rack is a picture then too, so the wakes are told against an empty sea without it.
+    let mut other = Scene::new(1);
+    other.set_pictures(true);
+    let empty_bare = quiet(&mut other, 0);
     let keys: Vec<(u64, u32)> = scene.pieces().iter().map(|p| p.key).collect();
     assert_eq!(keys, [(2, HULL), (1, HULL)], "the farther ship first");
     // The wakes are still on the water; the hulls, sails and lights are not.
     let (ships_px, wakes) = (
         changed(&empty, &painted).len(),
-        changed(&empty, &bare).len(),
+        changed(&empty_bare, &bare).len(),
     );
     assert!(wakes > 20 && wakes * 5 < ships_px, "{wakes} of {ships_px}");
     scene.set_pictures(false);

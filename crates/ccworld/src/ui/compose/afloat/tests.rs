@@ -35,7 +35,7 @@ fn keys(shown: &Shown) -> Vec<u32> {
 /// `text`.
 fn stays(text: &[TextCell]) -> bool {
     let mut shown = Shown::default();
-    shown.take(&[dory(0, (20, 24))], &[]);
+    shown.take(&[dory(0, (20, 24))], None, &[]);
     shown.keep(text, (4, 159), 136);
     !shown.dories.is_empty()
 }
@@ -59,7 +59,7 @@ fn a_text_cell_under_any_part_of_the_picture_hides_the_dory() {
 fn a_dory_that_reaches_into_a_bar_is_hidden() {
     for (interior, kept) in [((20, 27), true), ((24, 159), false), ((4, 23), false)] {
         let mut shown = Shown::default();
-        shown.take(&[dory(0, (20, 24))], &[]);
+        shown.take(&[dory(0, (20, 24))], None, &[]);
         shown.keep(&[], interior, 136);
         assert_eq!(!shown.dories.is_empty(), kept, "{interior:?}");
     }
@@ -70,7 +70,7 @@ fn a_box_over_the_frame_hides_what_it_touches_and_no_more() {
     let mut composer = Composer::new();
     composer
         .afloat
-        .take(&[dory(0, (20, 24)), dory(1, (60, 24))], &[]);
+        .take(&[dory(0, (20, 24)), dory(1, (60, 24))], None, &[]);
     composer.cover((15, 0, 15, 40));
     assert_eq!(keys(&composer.afloat), [0, 1], "it starts beside the first");
     composer.cover((14, 6, 1, 1));
@@ -86,7 +86,7 @@ fn a_dory_is_placed_in_picture_pixels_at_its_box_and_its_picture_is_built_once()
     let mut composer = Composer::new();
     composer
         .afloat
-        .take(&[dory(0, (20, 24)), dory(1, (60, 24))], &[]);
+        .take(&[dory(0, (20, 24)), dory(1, (60, 24))], None, &[]);
     let small = composer.sprites();
     // The box starts four rows above the point; the terminal's adapter enlarges the picture.
     assert_eq!((small[0].key, small[0].x, small[0].y), ((9, 0), 20, 20));
@@ -106,7 +106,7 @@ fn a_dory_is_placed_in_picture_pixels_at_its_box_and_its_picture_is_built_once()
 #[test]
 fn a_dory_past_the_left_edge_keeps_its_negative_place() {
     let mut composer = Composer::new();
-    composer.afloat.take(&[dory(0, (-3, 24))], &[]);
+    composer.afloat.take(&[dory(0, (-3, 24))], None, &[]);
     assert_eq!(composer.sprites()[0].x, -3);
 }
 
@@ -139,7 +139,7 @@ fn clips(composer: &mut Composer) -> Vec<(u32, Option<Cells>)> {
 /// The clips of the hull with `text` on the frame.
 fn cut_by(text: &[TextCell]) -> Vec<(u32, Option<Cells>)> {
     let mut composer = Composer::new();
-    composer.afloat.take(&[], &[hull()]);
+    composer.afloat.take(&[], None, &[hull()]);
     composer.afloat.keep(text, (4, 159), 136);
     clips(&mut composer)
 }
@@ -147,7 +147,7 @@ fn cut_by(text: &[TextCell]) -> Vec<(u32, Option<Cells>)> {
 #[test]
 fn a_ship_that_nothing_touches_is_one_whole_picture_where_the_scene_has_it() {
     let mut composer = Composer::new();
-    composer.afloat.take(&[], &[hull()]);
+    composer.afloat.take(&[], None, &[hull()]);
     composer.afloat.keep(&[], (4, 159), 136);
     let shown = composer.sprites();
     assert_eq!(shown.len(), 1);
@@ -202,7 +202,7 @@ fn a_ship_is_cut_at_the_bars_and_at_the_edges_of_the_frame() {
         let mut composer = Composer::new();
         composer
             .afloat
-            .take(&[], &[piece((5, HULL), at, (12, 16), 4)]);
+            .take(&[], None, &[piece((5, HULL), at, (12, 16), 4)]);
         composer.afloat.keep(&[], interior, cols);
         clips(&mut composer)
     };
@@ -224,7 +224,7 @@ fn a_ship_is_cut_at_the_bars_and_at_the_edges_of_the_frame() {
 fn a_box_over_the_frame_takes_its_cells_from_the_ships() {
     let mut composer = Composer::new();
     let far = piece((6, HULL), (60, 16), (12, 16), 4);
-    composer.afloat.take(&[], &[hull(), far]);
+    composer.afloat.take(&[], None, &[hull(), far]);
     composer.afloat.keep(&[], (4, 159), 136);
     composer.cover((16, 0, 14, 40));
     assert_eq!(clips(&mut composer), [(HULL, None), (HULL, None)]);
@@ -251,7 +251,7 @@ fn a_dory_lies_over_the_ships_whose_waterline_it_has_passed() {
         piece((6, HULL), (40, 36), (12, 16), 12),
     ];
     let dories = [30, 31, 50, 51, 90].map(|y| dory(0, (100, y)));
-    composer.afloat.take(&dories, &ships);
+    composer.afloat.take(&dories, None, &ships);
     composer.afloat.keep(&[], (4, 159), 136);
     let shown = composer.sprites();
     let heights: Vec<i32> = shown.iter().map(|s| s.z).collect();
@@ -263,7 +263,7 @@ fn a_dory_lies_over_the_ships_whose_waterline_it_has_passed() {
 fn text_takes_cells_only_from_the_ships_in_its_row_and_each_frame_starts_afresh() {
     let mut composer = Composer::new();
     let low = piece((6, HULL), (20, 48), (12, 16), 12);
-    composer.afloat.take(&[], &[hull(), low]);
+    composer.afloat.take(&[], None, &[hull(), low]);
     composer.afloat.keep(&[glyph(10, 12, 'a')], (4, 159), 136);
     assert_eq!(
         clips(&mut composer),
@@ -274,7 +274,7 @@ fn text_takes_cells_only_from_the_ships_in_its_row_and_each_frame_starts_afresh(
         ]
     );
     // The same ships with the text gone: nothing of the last frame's cut is left.
-    composer.afloat.take(&[], &[hull()]);
+    composer.afloat.take(&[], None, &[hull()]);
     composer.afloat.keep(&[glyph(10, 12, 'a')], (4, 159), 136);
     assert_eq!(clips(&mut composer), [(HULL, None)]);
     composer.afloat.clear();

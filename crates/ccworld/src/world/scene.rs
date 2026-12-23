@@ -2,15 +2,13 @@
 //! Land, snow, skerries, harbour and things are painted once; the sea and aurora once every
 //! `SEA_STEP_S` seconds; ships, spotlight, lamp and snowfall on every frame. The sea ice is
 //! rebuilt only when the share it shows changes, which a thaw does in ten steps, and the fish
-//! on the racks change only when a bar's length does.
+//! rack changes only when a bar's length does.
 //!
 //! Must not know: sessions, files, cells.
 
 mod base;
 #[cfg(test)]
 mod cold;
-#[cfg(test)]
-mod hung;
 mod snow;
 #[cfg(test)]
 mod snow_tests;
@@ -34,8 +32,8 @@ use super::mark::{Mark, Marks, Part};
 use super::shore::{paint_harbour, paint_snow};
 use super::snowfall::{Snow, Snowfall};
 use super::spotlight::{Glide, paint_spotlight};
-use super::things::racks::{BARS, Catch, Heights, Hung};
-use super::things::{paint_lamp, paint_things_hung};
+use super::things::racks::{Catch, Rack};
+use super::things::{paint_lamp, paint_things};
 
 pub use super::backdrop::SEA_STEP_S;
 
@@ -66,31 +64,24 @@ const THAW_DROP: u16 = 100;
 /// ice, the harbour works and the things standing on the land. Returns the lighthouse lamp, in
 /// screen pixels.
 pub fn paint_statics(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) {
-    paint_fixed(c, view, mask, true, &[0; BARS])
+    paint_fixed(c, view, mask, true)
 }
 
 /// Paints the layers of [`paint_statics`] that stand out of the water, the same way: all but
 /// the drifting ice, which lies flat on it.
 pub fn paint_solid_statics(c: &mut Canvas, view: &View, mask: &LandMask) {
-    paint_fixed(c, view, mask, false, &[0; BARS]);
+    paint_fixed(c, view, mask, false);
 }
 
-/// [`paint_statics`], with the drifting ice only when `floes` and fish of `hung` lengths on
-/// the racks.
-fn paint_fixed(
-    c: &mut Canvas,
-    view: &View,
-    mask: &LandMask,
-    floes: bool,
-    hung: &Heights,
-) -> (i32, i32) {
+/// [`paint_statics`], with the drifting ice only when `floes`.
+fn paint_fixed(c: &mut Canvas, view: &View, mask: &LandMask, floes: bool) -> (i32, i32) {
     paint_snow(c, view, mask);
     paint_rocks(c, view, mask);
     if floes {
         paint_floes(c, view, mask);
     }
     paint_harbour(c, view, mask);
-    paint_things_hung(c, view, mask, hung)
+    paint_things(c, view, mask)
 }
 
 /// What changes from one frame to the next.
@@ -131,8 +122,8 @@ pub struct Scene {
     /// The thaw under way, if any: the share shown when it began, the share it thaws to, and
     /// when it began.
     thaw: Option<(u16, u16, u64)>,
-    /// The fish on the racks, which `statics` holds empty.
-    racks: Hung,
+    /// The fish rack, which `statics` does not hold.
+    rack: Rack,
     /// How many times `ice` was built.
     ice_builds: u64,
     /// Sky, sea and aurora of `sea_second`, packed: it is read only at a sea step, and takes
@@ -201,7 +192,6 @@ impl Scene {
         // so the build holds no third.
         let mut frame = all;
         let water = Water::painted(&view, &mask, &mut frame, &mut sea);
-        let racks = Hung::new(&view, &mask, &mut sea);
         held.unpack_into(&mut frame);
         // A frame that tracks takes back few blocks of its base, so reading them from runs
         // costs little; any other takes all of it on every paint.
@@ -220,7 +210,7 @@ impl Scene {
             ice: Layer::default(),
             ice_key: (0, 0, 0),
             thaw: None,
-            racks,
+            rack: Rack::new(&view),
             ice_builds: 0,
             base,
             frame,
@@ -249,9 +239,14 @@ impl Scene {
         }
     }
 
-    /// Has the fish racks show `catch` from the next `paint` on.
+    /// Has the fish rack show `catch` from the next `paint` on.
     pub fn set_catch(&mut self, catch: &Catch) {
-        self.racks.show(catch);
+        self.rack.show(catch);
+    }
+
+    /// The picture of the fish rack in the last `paint`; `None` while it is in the frame.
+    pub fn rack(&self) -> Option<&Piece> {
+        self.rack.piece()
     }
 
     /// From now on a paint within `lead_ms` of the next sea step repaints that step's sea
@@ -282,7 +277,7 @@ impl Scene {
         true
     }
 
-    /// Builds the base from the sea, the ice, the statics and the fish; `holds_sea` as for [`Base::build`].
+    /// Builds the base from the sea, the ice, the statics and the rack; `holds_sea` as for [`Base::build`].
     fn build_base(&mut self, holds_sea: bool) {
         #[cfg(test)]
         let holds_sea = {
@@ -291,7 +286,7 @@ impl Scene {
             self.unpacks_skipped += u64::from(holds_sea);
             holds_sea
         };
-        let over = ([&self.ice, &self.statics], &self.racks);
+        let over = ([&self.ice, &self.statics], &self.rack);
         self.base.build(&self.sea, over, &mut self.frame, holds_sea);
     }
 
@@ -311,12 +306,13 @@ impl Scene {
         &self.sprites.afloat
     }
 
-    /// Leaves the ships out of the picture from the next `paint` on and hands them out as
-    /// [`Scene::pieces`], for a terminal that lays pictures over its cells; or paints them
+    /// Leaves the ships and the fish rack out of the picture from the next `paint` on and
+    /// hands them out as [`Scene::pieces`] and [`Scene::rack`], for a terminal that lays pictures over its cells; or paints them
     /// again (docs/decisions/0183). What lies on the water, a wake or a fire's glow, is
     /// painted either way.
     pub fn set_pictures(&mut self, on: bool) {
         self.sprites.picture(on);
+        self.rack.set_pictures(on);
     }
 
     /// The pictures of the ships in the last `paint`, the farthest ship's first; none while
@@ -448,9 +444,9 @@ impl Scene {
         };
         marks.mark(Mark::of(painted, Part::Sea));
         let iced = self.step_ice(input.ice, input.t_ms);
-        let hung = self.racks.take_changed();
+        let hung = self.rack.take_changed();
         if turned || iced || hung {
-            // New ice or fish on a frame that painted ahead: this step's sea has to come back. A
+            // New ice or rack on a frame that painted ahead: this step's sea has to come back. A
             // sea just painted was packed from the frame, which nothing has written on
             // since, so the frame holds it exactly.
             let holds_sea = (turned && painted) || self.hold_sea(second);

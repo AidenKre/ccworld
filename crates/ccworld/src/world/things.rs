@@ -1,7 +1,8 @@
-//! Everything that stands on the land: pines, cottages, the church, the lighthouse, fish
-//! racks, boats hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp,
-//! which is drawn on its own every frame so it can turn into a red alarm light with a spinning
-//! beam.
+//! Everything that stands on the land: pines, cottages, the church, the lighthouse, boats
+//! hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp, which is
+//! drawn on its own every frame so it can turn into a red alarm light with a spinning beam.
+//! The fish rack, which changes while a scene keeps its size, is in [`racks`] and is not
+//! painted with the rest.
 //!
 //! Must not know: sessions, files, cells, the land's shape beyond the mask it is given.
 
@@ -58,8 +59,6 @@ impl Ctx<'_> {
 enum Thing {
     /// The lighthouse.
     Light,
-    /// The fish racks.
-    Racks,
     /// The boats hauled out.
     Hauled,
     /// The church.
@@ -71,24 +70,12 @@ enum Thing {
 }
 
 /// Paints every thing that stands on land onto `c` and returns the lamp position, which
-/// `paint_lamp` and the spotlight start from. Draws nothing of the lamp's light, and leaves the
-/// fish racks empty.
+/// `paint_lamp` and the spotlight start from. Draws nothing of the lamp's light.
 pub fn paint_things(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) {
-    paint_things_hung(c, view, mask, &[0; racks::BARS])
-}
-
-/// [`paint_things`] with fish of `hung` lengths on the racks.
-pub(super) fn paint_things_hung(
-    c: &mut Canvas,
-    view: &View,
-    mask: &LandMask,
-    hung: &racks::Heights,
-) -> (i32, i32) {
     let ctx = Ctx { view, mask };
     let at = |p: (Fx, Fx)| view.to_screen(p.0, p.1);
     let mut things = vec![
         (at(LIGHT).1, Thing::Light),
-        (view.to_screen(fx(187), fx(85)).1, Thing::Racks),
         (view.to_screen(fx(130), fx(97)).1, Thing::Hauled),
         (at(CHURCH).1, Thing::Church),
     ];
@@ -108,7 +95,6 @@ pub(super) fn paint_things_hung(
     for (_, thing) in things {
         match thing {
             Thing::Light => lighthouse(c, &ctx),
-            Thing::Racks => racks::paint(c, &ctx, hung),
             Thing::Hauled => hauled_out(c, &ctx),
             Thing::Church => {
                 let (x, y) = at(CHURCH);

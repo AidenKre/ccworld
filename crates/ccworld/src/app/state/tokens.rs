@@ -76,7 +76,7 @@ impl App {
 
     /// Takes the newest snapshot that has arrived. From the first that says every transcript is
     /// up to date, each one's totals go to the fleet for the shares of usage, and the hours up
-    /// to the one `now_ms` is in go to the fish racks, again when that hour changes.
+    /// to the one `now_ms` is in go to the fish rack, again when that hour changes.
     pub(crate) fn poll_tokens(&mut self, now_ms: u64) {
         let mut arrived = false;
         if let Some(latest) = self.token_feed.as_ref().and_then(Feed::latest) {

@@ -152,7 +152,7 @@ pub struct App {
     pub(crate) tokens: Option<Snapshot>,
     /// Whether the worker has said since this start that every transcript is up to date.
     pub(crate) tokens_caught_up: bool,
-    /// The hour of the clock the fish racks were last given their figures in.
+    /// The hour of the clock the fish rack was last given its figures in.
     pub(crate) catch_hour: u64,
     /// The live sessions' labels as last given to the worker.
     pub(crate) token_labels: crate::tokens::Labels,

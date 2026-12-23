@@ -1,4 +1,4 @@
-//! Tests that the fish racks follow the token history: nothing until it is read, then the
+//! Tests that the fish rack follows the token history: nothing until it is read, then the
 //! output of the hours up to the one the app's clock is in, moved on when that hour changes,
 //! also while the picture is out of sight.
 
@@ -9,10 +9,10 @@ use crate::tokens::ingest::Progress;
 /// An hour, in milliseconds.
 const HOUR_MS: u64 = 3_600_000;
 
-/// The racks' amounts with `n` tokens `ago` hours before the current one and nothing else.
-fn only(ago: usize, n: u64) -> [u64; 16] {
-    let mut catch = [0; 16];
-    catch[15 - ago] = n;
+/// The rack's amounts with `n` tokens `ago` hours before the current one and nothing else.
+fn only(ago: usize, n: u64) -> [u64; 8] {
+    let mut catch = [0; 8];
+    catch[7 - ago] = n;
     catch
 }
 
@@ -25,7 +25,7 @@ fn the_racks_show_the_history_once_it_is_read_and_move_on_with_the_hour() {
     let reading = Progress::Reading { done: 1, found: 2 };
     send.send(snapshot(made(), reading)).unwrap();
     app.tick(&mut src, &mut term, START).unwrap();
-    assert_eq!(app.composer.catch(), [0; 16]);
+    assert_eq!(app.composer.catch(), [0; 8]);
     send.send(snapshot(made(), Progress::Ready)).unwrap();
     app.tick(&mut src, &mut term, START).unwrap();
     assert_eq!(app.composer.catch(), only(1, 5_700));

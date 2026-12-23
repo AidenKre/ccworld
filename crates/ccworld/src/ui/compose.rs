@@ -198,7 +198,7 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
-    /// What the fish racks show.
+    /// What the fish rack shows.
     catch: Catch,
     /// What a snow frame works from, left by the last whole compose.
     snowing: Snowing,
@@ -418,7 +418,8 @@ impl Composer {
         self.lamp = Some((lamp.0, row));
         self.snowing
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
-        self.afloat.take(scene.dories(), scene.pieces());
+        self.afloat
+            .take(scene.dories(), scene.rack(), scene.pieces());
         let canvas = scene.frame_mut();
         let pulse = ring_age(self.pressed_ms, input.t_ms)
             .inspect(|&age| paint_pulse(canvas, &pic, lamp, age));

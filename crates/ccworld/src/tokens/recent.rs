@@ -5,7 +5,7 @@
 use super::{History, hour_of};
 
 /// How many hours [`History::recent_output`] gives.
-pub const RECENT_HOURS: usize = 16;
+pub const RECENT_HOURS: usize = 8;
 
 impl History {
     /// The output tokens of every session, live, ended and the keeper alike, in each of the

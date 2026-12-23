@@ -1,8 +1,9 @@
-//! The pictures over a composed frame (docs/decisions/0180, 0183): the ships' pictures with
+//! The pictures over a composed frame (docs/decisions/0180, 0183, 0186): the fish rack's and
+//! the ships' pictures with
 //! the cells each may show in, and the dories that nothing covers. A cell is taken from the
 //! pictures when it is in a bar, when the text layer writes it (the labels, and the cells the
 //! selection marker keeps), or when a box is drawn over it. A ship's picture is shown in the
-//! cells it has left; a dory whose picture loses any cell is not shown at all.
+//! cells it has left, and so is the rack's; a dory whose picture loses any cell is not shown at all.
 //!
 //! Must not know: terminal bytes, what the labels say.
 
@@ -35,7 +36,7 @@ pub(super) struct Shown {
     pub(super) on: bool,
     dories: Vec<Afloat>,
     pictures: [Option<Arc<Picture>>; Look::COUNT],
-    /// The ships' pictures, the farthest ship's first.
+    /// The rack's picture and then the ships', the farthest ship's first.
     parts: Vec<Part>,
     /// For each row of cells, which of `parts` touch it.
     rows: Vec<Vec<usize>>,
@@ -66,14 +67,15 @@ impl Shown {
         self.parts.clear();
     }
 
-    /// Takes the dories the scene has on the water and the pictures of its ships, all of
-    /// them until [`Shown::keep`].
-    pub(super) fn take(&mut self, afloat: &[Afloat], pieces: &[Piece]) {
+    /// Takes the dories the scene has on the water and the pictures of its rack and its
+    /// ships, all of them until [`Shown::keep`].
+    pub(super) fn take(&mut self, afloat: &[Afloat], rack: Option<&Piece>, pieces: &[Piece]) {
         self.dories.clear();
         self.dories.extend_from_slice(afloat);
         self.parts.clear();
+        let pieces = rack.into_iter().chain(pieces);
         self.parts
-            .extend(pieces.iter().map(|piece| Part::whole(piece, CELL)));
+            .extend(pieces.map(|piece| Part::whole(piece, CELL)));
     }
 
     /// Keeps the dories that stay in the pixel rows `interior`, between the bars, and off

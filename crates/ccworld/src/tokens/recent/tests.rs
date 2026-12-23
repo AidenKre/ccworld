@@ -37,8 +37,8 @@ fn sessions_are_summed_by_hour_with_the_current_one_last() {
         (
             "a",
             &[
-                (NOON - 16 * 3600, 1000),
-                (NOON - 15 * 3600, 3),
+                (NOON - 8 * 3600, 1000),
+                (NOON - 7 * 3600, 3),
                 (NOON - 3600, 40),
                 (NOON, 500),
                 (NOON + 3600, 9),
@@ -57,23 +57,23 @@ fn sessions_are_summed_by_hour_with_the_current_one_last() {
     let got = history.recent_output((NOON + 3599) * 1000 + 999);
     let mut want = [0; RECENT_HOURS];
     want[0] = 3;
-    want[14] = 42;
-    want[15] = 500;
+    want[6] = 42;
+    want[7] = 500;
     assert_eq!(got, want);
 
     // The next hour: every figure moves one place older and the oldest leaves.
     let got = history.recent_output((NOON + 3600) * 1000);
     let mut want = [0; RECENT_HOURS];
-    want[13] = 42;
-    want[14] = 500;
-    want[15] = 9;
+    want[5] = 42;
+    want[6] = 500;
+    want[7] = 9;
     assert_eq!(got, want);
 }
 
 #[test]
-fn an_empty_history_and_a_clock_before_the_sixteenth_hour_hold_nothing_wrong() {
+fn an_empty_history_and_a_clock_before_the_eighth_hour_hold_nothing_wrong() {
     assert_eq!(History::default().recent_output(0), [0; RECENT_HOURS]);
     let history = history(&[("a", &[(0, 5), (3600, 6)])]);
     let got = history.recent_output(3600 * 1000);
-    assert_eq!((got[14], got[15], got.iter().sum::<u64>()), (5, 6, 11));
+    assert_eq!((got[6], got[7], got.iter().sum::<u64>()), (5, 6, 11));
 }
