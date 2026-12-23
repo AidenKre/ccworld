@@ -8,8 +8,8 @@ use std::path::Path;
 
 use crate::text::{clean, truncate, width};
 
-/// The most cells a display name takes.
-pub const MAX_NAME: usize = 24;
+/// The most cells a display name takes, anywhere it is kept, edited or shown.
+pub const MAX_NAME: usize = 40;
 
 /// What the naming rules need to know about one session.
 pub struct NameInput<'a> {

@@ -18,7 +18,7 @@ them) and bytes that are not UTF-8, keeps at most `PASTE_KEEP` (256) characters,
 to the end marker so the rest of the paste never becomes keys. A paste whose end marker has
 not come after 1 MiB (`PASTE_LIMIT`) gives no input at all. The app routes the input by
 mode: the rename editor appends it as typed characters, cleaned and counted in cells as typing is, up to the editor's
-cap (`MAX_NAME`, 24 cells); the paste ends at the first character that does not fit; the map,
+cap (`MAX_NAME`, 40 cells); the paste ends at the first character that does not fit; the map,
 the settings screen and every other time drop it. A paste never saves, cancels, quits or
 opens a screen.
 

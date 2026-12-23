@@ -65,9 +65,9 @@ pub(crate) fn entries() -> Vec<Entry> {
                     reads whole; nothing slides to a free row",
                 "a label that does not fit 18 cells goes on two lines, the name first: \
                     `alpha` over `12k/min · 3 agents`",
-                "after the drift, three limited ships lie 24 cells apart: each label is cut \
-                    to 18 cells and keeps its own place, the long name with `…`, `limit` on \
-                    the second line",
+                "after the drift, three limited ships lie 24 cells apart: each label keeps \
+                    its own place, `documentation-sites` whole past the 18 cells into the free \
+                    water, `limit` on the second line",
                 "in the last frames the labels of ten blocked ships lie over one another \
                     from the same row: only the last is whole, `permission 2m · 3…`",
             ],
@@ -182,8 +182,8 @@ fn drift(i: i32, steps: i32) -> (i32, i32) {
     (8 + t * 104 / half, 112 - t * 104 / half)
 }
 
-/// Frames of the plan limit: three limited ships side by side, as long a label as a slot is wide:
-/// the names are long enough that "name limit" fills the 24 cells between one ship and the next.
+/// Frames of the plan limit: three limited ships side by side, whose "name limit" is wider than
+/// the 18 cells of a label, so the name has the first line and runs into the cells free of others.
 fn plan_limit_frames() -> Vec<RgbFrame> {
     let cols = [30, 54, 78];
     let boxes = cols.map(hull_anchor);

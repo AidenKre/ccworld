@@ -117,8 +117,8 @@ mod tests {
 
     #[test]
     fn a_long_current_name_is_capped_on_entry() {
-        let r = RenameState::new("s1", &"x".repeat(40));
-        assert_eq!(r.buffer, "x".repeat(24));
+        let r = RenameState::new("s1", &"x".repeat(56));
+        assert_eq!(r.buffer, "x".repeat(40));
     }
 
     #[test]
@@ -132,15 +132,15 @@ mod tests {
     }
 
     #[test]
-    fn the_25th_char_is_ignored_and_the_24th_kept() {
+    fn the_41st_char_is_ignored_and_the_40th_kept() {
         let mut r = RenameState::new("s1", "");
-        type_all(&mut r, &"x".repeat(23));
+        type_all(&mut r, &"x".repeat(39));
         r.key(Key::Char('y'));
-        assert_eq!(r.buffer.chars().count(), 24);
+        assert_eq!(r.buffer.chars().count(), 40);
         assert!(r.buffer.ends_with('y'));
         r.key(Key::Char('z'));
         assert!(r.buffer.ends_with('y'));
-        assert_eq!(r.buffer.chars().count(), 24);
+        assert_eq!(r.buffer.chars().count(), 40);
     }
 
     #[test]
@@ -154,10 +154,10 @@ mod tests {
     #[test]
     fn wide_characters_are_capped_by_cells() {
         let mut r = RenameState::new("s", "");
-        type_all(&mut r, &"日".repeat(13));
-        assert_eq!(r.buffer, "日".repeat(12));
-        let r = RenameState::new("s", &"日".repeat(20));
-        assert_eq!(r.buffer, "日".repeat(12));
+        type_all(&mut r, &"日".repeat(21));
+        assert_eq!(r.buffer, "日".repeat(20));
+        let r = RenameState::new("s", &"日".repeat(28));
+        assert_eq!(r.buffer, "日".repeat(20));
     }
 
     #[test]
@@ -226,20 +226,20 @@ mod tests {
     #[test]
     fn a_paste_stops_at_the_cap_and_drops_the_rest() {
         let mut r = RenameState::new("s1", "abc");
-        r.paste(&"x".repeat(50));
-        assert_eq!(r.buffer, format!("abc{}", "x".repeat(21)));
+        r.paste(&"x".repeat(60));
+        assert_eq!(r.buffer, format!("abc{}", "x".repeat(37)));
         r.paste("more");
-        assert_eq!(r.buffer.chars().count(), 24);
+        assert_eq!(r.buffer.chars().count(), 40);
         assert!(!r.buffer.contains('m'));
     }
 
     #[test]
     fn a_paste_that_just_fits_fills_the_editor_exactly() {
         let mut r = RenameState::new("s1", "");
-        r.paste(&"y".repeat(24));
-        assert_eq!(r.buffer, "y".repeat(24));
+        r.paste(&"y".repeat(40));
+        assert_eq!(r.buffer, "y".repeat(40));
         r.key(Key::Char('z'));
-        assert_eq!(r.buffer, "y".repeat(24));
+        assert_eq!(r.buffer, "y".repeat(40));
     }
 
     #[test]
@@ -248,8 +248,8 @@ mod tests {
         let mut pasted = RenameState::new("s1", "");
         pasted.paste(&text);
         // The ship is not in the width tables, so it is shown as `?`, one cell.
-        assert_eq!(pasted.buffer, "港?e日".repeat(4));
-        assert_eq!(width(&pasted.buffer), 24);
+        assert_eq!(pasted.buffer, format!("{}港?e", "港?e日".repeat(6)));
+        assert_eq!(width(&pasted.buffer), 40);
         let mut typed = RenameState::new("s1", "");
         for c in text.chars() {
             typed.key(Key::Char(c));
@@ -259,23 +259,23 @@ mod tests {
 
     #[test]
     fn a_wide_character_that_does_not_fit_is_not_inserted_and_ends_the_paste() {
-        let mut r = RenameState::new("s1", &"x".repeat(23));
+        let mut r = RenameState::new("s1", &"x".repeat(39));
         r.paste("日b");
-        assert_eq!(r.buffer, "x".repeat(23));
-        let mut r = RenameState::new("s1", &"x".repeat(22));
+        assert_eq!(r.buffer, "x".repeat(39));
+        let mut r = RenameState::new("s1", &"x".repeat(38));
         r.paste("日b");
-        assert_eq!(r.buffer, format!("{}日", "x".repeat(22)));
+        assert_eq!(r.buffer, format!("{}日", "x".repeat(38)));
     }
 
     #[test]
     fn combining_marks_take_no_room_at_the_cap() {
-        let mut r = RenameState::new("s1", &"x".repeat(23));
+        let mut r = RenameState::new("s1", &"x".repeat(39));
         r.paste("e\u{301}\u{301}");
-        assert_eq!(r.buffer, format!("{}e", "x".repeat(23)));
-        assert_eq!(width(&r.buffer), 24);
-        let mut r = RenameState::new("s1", &"x".repeat(24));
+        assert_eq!(r.buffer, format!("{}e", "x".repeat(39)));
+        assert_eq!(width(&r.buffer), 40);
+        let mut r = RenameState::new("s1", &"x".repeat(40));
         r.paste("\u{301}\u{200d}");
-        assert_eq!(r.buffer, "x".repeat(24));
+        assert_eq!(r.buffer, "x".repeat(40));
     }
 
     #[test]

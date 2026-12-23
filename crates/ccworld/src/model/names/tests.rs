@@ -101,21 +101,21 @@ fn unique_name_gets_no_branch() {
 }
 
 #[test]
-fn length_limit_is_24_cells() {
-    let exact = "a".repeat(24);
+fn length_limit_is_40_cells() {
+    let exact = "a".repeat(40);
     assert_eq!(one(input("a", &format!("/w/{exact}"), 1)), exact);
-    let long = "b".repeat(25);
+    let long = "b".repeat(41);
     let cut = one(input("a", &format!("/w/{long}"), 1));
-    assert_eq!(cut, format!("{}…", "b".repeat(23)));
+    assert_eq!(cut, format!("{}…", "b".repeat(39)));
 }
 
 #[test]
 fn numbered_names_stay_within_the_limit_and_distinct() {
-    let long = format!("/w/{}", "c".repeat(30));
+    let long = format!("/w/{}", "c".repeat(50));
     let names = display_names(&[input("a", &long, 1), input("b", &long, 2)]);
-    assert_eq!(names["a"], format!("{}…", "c".repeat(23)));
-    assert_eq!(names["b"], format!("{}… 2", "c".repeat(21)));
-    assert_eq!(width(&names["b"]), 24);
+    assert_eq!(names["a"], format!("{}…", "c".repeat(39)));
+    assert_eq!(names["b"], format!("{}… 2", "c".repeat(37)));
+    assert_eq!(width(&names["b"]), 40);
 }
 
 #[test]

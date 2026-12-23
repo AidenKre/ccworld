@@ -64,7 +64,7 @@ fn hand_written_file_keeps_only_what_is_valid() {
     let dir = TempDir::new("names");
     let text = r#"{"v":1,"names":{"../x":{"name":"bad","seen":1},"n":{"name":5,"seen":1},
         "bel":{"name":"a\u0007b","seen":7},"ok":{"name":"fine","seen":3},"noseen":{"name":"z"},
-        "long":{"name":"abcdefghijklmnopqrstuvwxyz","seen":1}}}"#;
+        "long":{"name":"abcdefghijklmnopqrstuvwxyzabcdefghijklmnop","seen":1}}}"#;
     fs::write(file(&dir), text).unwrap();
     let f = NamesFile::load(file(&dir));
     let all = f.all();
@@ -72,7 +72,7 @@ fn hand_written_file_keeps_only_what_is_valid() {
     assert_eq!(all["bel"], "ab");
     assert_eq!(all["ok"], "fine");
     assert_eq!(all["noseen"], "z");
-    assert_eq!(all["long"], "abcdefghijklmnopqrstuvw…");
+    assert_eq!(all["long"], "abcdefghijklmnopqrstuvwxyzabcdefghijklm…");
 }
 
 #[test]

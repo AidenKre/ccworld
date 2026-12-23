@@ -76,7 +76,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             "a ship waits offshore only while its dock is full",
             "a freed berth is taken by the ship waiting for that dock",
             "every label hangs right under its own ship, in the same place in every frame; one too \
-                long for its berth goes on two lines, the name first, cut with `…`",
+                long for its berth goes on two lines, the name first, which runs on into free \
+                cells and is cut with `…` where there are none",
         ],
         fps: 5,
         scale: 1,

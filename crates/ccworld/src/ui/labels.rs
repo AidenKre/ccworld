@@ -4,10 +4,12 @@
 //! own anchor.
 
 mod patch;
+mod widen;
 mod wrap;
 
 use super::text::{Seg, Tone, fit};
 use crate::text::width;
+pub use widen::widen;
 use wrap::wrap;
 
 /// Columns of the smallest window the harbour is drawn in.
@@ -289,6 +291,8 @@ struct Hung {
 pub struct LabelSpot {
     /// Cells wide the label may be.
     room: usize,
+    /// Cells its name may run to, `room` or more; see [`widen()`].
+    free: usize,
     /// First column.
     col: u16,
     /// Row of the first line.
@@ -313,6 +317,7 @@ pub fn spot_of(anchor: &LabelAnchor, cell: (i32, i32), (cols, rows): (u16, u16))
         .clamp(FIRST_ROW, last);
     LabelSpot {
         room,
+        free: room,
         col: to_u16(col),
         row: to_u16(row),
     }
@@ -323,10 +328,18 @@ fn hang(spot: &LabelSpot, segs: &[Seg]) -> Hung {
     // The second line, which holds the state, may be wider than the name's slot: the label to
     // its right is drawn later and cuts only what lies past the slot.
     let reach = spot.room.max(usize::from(FREE_CELLS));
+    let mut lines = wrap(segs, spot.room, reach);
+    // The slot alone decides between one line and two, so a label keeps its shape as its
+    // neighbours move; a name that may run past the slot is cut again, to the cells it has.
+    if spot.free > spot.room
+        && let Some(head) = lines.first_mut()
+    {
+        *head = fit(&segs[..1], spot.free);
+    }
     Hung {
         col: spot.col,
         row: spot.row,
-        lines: wrap(segs, spot.room, reach),
+        lines,
     }
 }
 
@@ -359,7 +372,8 @@ fn clip(line: &[Seg], col: u16, row: u16, names: &[(u16, u16, u16)]) -> Vec<Seg>
 /// Writes one label per anchor, each at the one spot its own anchor gives, and returns where
 /// each label's first line starts, in input order. A label that does not fit on a line in the
 /// width of its slot goes on a second line below the first, and a line that still does not fit
-/// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. Labels may lie over each other:
+/// is cut with `…`; see [`FREE_CELLS`] and [`LabelAnchor::room`]. A name also runs past its slot
+/// into free cells, as [`widen()`] says. Labels may lie over each other:
 /// they are drawn from left to right, each over the one before, and the `top` label is drawn
 /// last. Every first line is drawn before any second line, so a state is never covered by
 /// another ship's name, and the second line of a label that gives only a figure stops short of
@@ -378,11 +392,17 @@ pub fn place_labels(
     top: Option<usize>,
 ) -> Vec<(u16, u16)> {
     let size = (grid.cols(), grid.rows());
-    let spots: Vec<LabelSpot> = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
+    let mut spots: Vec<LabelSpot> = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
+    let reserved: Vec<(u16, u16)> = grid
+        .iter()
+        .filter(|&(_, _, ch, _)| ch == RESERVED)
+        .map(|(col, row, ..)| (col, row))
+        .collect();
+    widen(&mut spots, labels, size.0, &reserved, None);
     place_spots(grid, &spots, labels, top)
 }
 
-/// [`place_labels`] for anchors already turned into the cells they give.
+/// [`place_labels`] for anchors already turned into the cells they give, [`widen()`]ed or not.
 pub fn place_spots(
     grid: &mut TextGrid,
     spots: &[LabelSpot],
@@ -468,3 +488,6 @@ mod patch_tests;
 
 #[cfg(test)]
 mod wrap_tests;
+
+#[cfg(test)]
+mod widen_tests;

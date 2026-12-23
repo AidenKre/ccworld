@@ -142,7 +142,7 @@ fn a_label_with_a_neighbour_in_reach_is_written_with_the_rest() {
     then.view.ships[0].tokens_per_min = 1_100;
     assert!(!same_as_written_in_full(&base, &then));
     let mut apart = base.clone();
-    apart.view.ships[1].tokens_per_min = 1_100;
+    apart.view.ships[2].tokens_per_min = 1_100;
     assert!(same_as_written_in_full(&base, &apart));
 }
 
@@ -192,4 +192,63 @@ fn a_label_that_gets_shorter_leaves_none_of_its_old_cells() {
     let b = run(&base, &then);
     assert!(b.kept.text_kept.patched());
     assert!(same_as_written_in_full(&base, &then));
+}
+
+/// A name of forty cells, whose label hangs at column 21 of `row`, with `marker` and the
+/// keeper of `v` there too; the text of that row.
+fn long_name_on(v: &FleetView, row: i32, marker: Option<Marker>) -> String {
+    let (placed, _) = reference(&mut Harbour::default(), v, 1);
+    let anchors = [LabelAnchor {
+        left: 42,
+        below: (row - 1) * 4,
+        room: None,
+    }];
+    let mut g = TextGrid::default();
+    label_grid(
+        &mut g,
+        &input(v, None),
+        None,
+        (&[&placed[0]], &anchors),
+        (false, &nowhere()),
+        marker,
+        (
+            &View::sized(MIN_COLS, MIN_ROWS),
+            (2, 4),
+            (MIN_COLS, MIN_ROWS),
+        ),
+    );
+    let row = u16::try_from(row).unwrap_or(0);
+    (0..MIN_COLS)
+        .map(|c| g.get(c, row).map_or('.', |x| x.0))
+        .collect()
+}
+
+#[test]
+fn a_long_name_stops_before_the_markers_cells_and_the_keepers_label() {
+    let mut m = steady();
+    m.view.ships[0].name = "n".repeat(40);
+    let body = Rect {
+        x0: 100,
+        y0: 40,
+        x1: 160,
+        y1: 80,
+    };
+    let marker = Marker::round(body, 1, (4, 36 * 4));
+    let (col, row) = marker
+        .cells((2, 4), (MIN_COLS, MIN_ROWS))
+        .into_iter()
+        .filter(|&(col, _)| col > 39)
+        .min()
+        .unwrap();
+    let shown = long_name_on(&m.view, row.into(), Some(marker));
+    let cut = format!("{}…", "n".repeat(usize::from(col) - 22));
+    assert!(shown.contains(&cut), "{col},{row}: {shown}");
+
+    let words = keeper_label(m.view.keeper.as_ref().unwrap(), NOW_MS);
+    let room = u16::try_from(keeper_room(&words)).unwrap();
+    let pic = View::sized(MIN_COLS, MIN_ROWS);
+    let (col, row) = crate::ui::compose::island::spot(&pic, room, (2, 4), MIN_COLS);
+    let shown = long_name_on(&m.view, row.into(), None);
+    let cut = format!("{}….keeper", "n".repeat(usize::from(col) - 23));
+    assert!(shown.contains(&cut), "{col},{row}: {shown}");
 }

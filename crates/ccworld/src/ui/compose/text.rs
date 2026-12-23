@@ -11,10 +11,10 @@ use super::parts::text_cells;
 use super::{ComposeInput, island};
 use crate::render::octant::TextCell;
 use crate::ui::hud::{Hud, HudWords, draw_answer, draw_lighthouse_panel, hud_words, put_hud};
-use crate::ui::labels::{LabelAnchor, LabelSpot, TextGrid, place_spots, spot_of};
+use crate::ui::labels::{LabelAnchor, LabelSpot, TextGrid, place_spots, spot_of, widen};
 use crate::ui::marker::Marker;
 use crate::ui::ships::Placed;
-use crate::ui::text::{Seg, detail_lines, keeper_label, keeper_room, ship_label};
+use crate::ui::text::{Seg, cells, detail_lines, keeper_label, keeper_room, ship_label};
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::DrawnShip;
 use crate::world::geo::View;
@@ -150,7 +150,7 @@ pub(super) fn plan_text(
     let chosen = placed
         .iter()
         .position(|p| Some(view.ships[p.ship_idx].id.as_str()) == selected);
-    let spots = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
+    let mut spots: Vec<LabelSpot> = anchors.iter().map(|a| spot_of(a, cell, size)).collect();
     let keeper = view.keeper.as_ref().map(|k| {
         let words = keeper_label(k, input.now_ms);
         let room = keeper_room(&words);
@@ -165,6 +165,15 @@ pub(super) fn plan_text(
             Panel::Keeper(k.name.clone(), one, two)
         }
     };
+    let lit = light.1.cells(cell, size);
+    let reserved = marker.map_or_else(Vec::new, |m| m.cells(cell, size));
+    // A name runs on only where nothing drawn after it would cut it or be hidden by it.
+    let island = keeper.as_ref().map(|(words, (col, row), room)| {
+        let room = u16::try_from(*room).unwrap_or(u16::MAX);
+        let len = u16::try_from(cells(words)).unwrap_or(u16::MAX);
+        (*col, island::below(&lit, *col, room, *row), len)
+    });
+    widen(&mut spots, &labels, size.0, &reserved, island);
     TextPlan {
         size,
         hud,
@@ -172,9 +181,9 @@ pub(super) fn plan_text(
         spots,
         chosen,
         keeper,
-        lit: light.1.cells(cell, size),
+        lit,
         panel,
-        reserved: marker.map_or_else(Vec::new, |m| m.cells(cell, size)),
+        reserved,
         said: said.to_vec(),
     }
 }
