@@ -4,8 +4,9 @@
 //! Must not know: how slots are spread, only the pictures the composer gives for each size.
 
 use super::everything::{NOW_MS, fleet};
+use super::raster::composed;
 use super::resize::on_canvas;
-use super::{Entry, RgbFrame, raster};
+use super::{Entry, RgbFrame};
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
@@ -77,14 +78,15 @@ fn frames() -> Vec<RgbFrame> {
             sea_ice: SeaIce::Auto,
             ice_start: 0,
         };
-        composer.compose(&input, cols, rows)
+        let frame = composer.compose(&input, cols, rows);
+        composed(&mut composer, &frame, CELL.0, CELL.1)
     };
     (0..WARM_FRAMES).for_each(|i| drop(shot(i, SIZES[0])));
     let mut out = Vec::new();
     for (n, size) in (0..).zip(SIZES) {
         for i in 0..HOLD {
-            let frame = shot(WARM_FRAMES + n * HOLD + i, size);
-            out.push(on_canvas(&raster(&frame, CELL.0, CELL.1), CANVAS));
+            let picture = shot(WARM_FRAMES + n * HOLD + i, size);
+            out.push(on_canvas(&picture, CANVAS));
         }
     }
     out

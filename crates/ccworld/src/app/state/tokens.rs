@@ -297,7 +297,7 @@ impl App {
     }
 
     /// Draws the usage table over `frame` if it is open.
-    pub(crate) fn draw_usage(&mut self, frame: &mut Frame) {
+    pub(crate) fn draw_usage(&mut self, frame: &mut Frame) -> Option<(u16, u16, u16, u16)> {
         let progress = self.token_progress();
         if let Some(open) = self.usage.as_mut() {
             let view = TokensView {
@@ -307,7 +307,8 @@ impl App {
                 periods: &open.periods,
                 hours: self.prefs.hours,
             };
-            open.screen.draw(frame, &view);
+            return open.screen.draw(frame, &view);
         }
+        None
     }
 }

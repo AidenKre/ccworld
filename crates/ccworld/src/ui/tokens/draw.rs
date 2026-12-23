@@ -88,17 +88,17 @@ fn range_words(range: Range) -> String {
 impl TokensScreen {
     /// Draws the table centred over `frame`, or nothing when the frame cannot hold it: the app
     /// shows only the window's size message then, and the screen gets no keys. Scrolls so that
-    /// the chosen row is in view.
-    pub fn draw(&mut self, frame: &mut Frame, view: &TokensView) {
-        let Some(g) = Geometry::of(frame.cols(), frame.rows()) else {
-            return;
-        };
+    /// the chosen row is in view. Returns the box drawn, as left column, top row, columns
+    /// and rows.
+    pub fn draw(&mut self, frame: &mut Frame, view: &TokensView) -> Option<(u16, u16, u16, u16)> {
+        let g = Geometry::of(frame.cols(), frame.rows())?;
         clear_blocks(frame, (g.x, g.y), (g.w, g.h));
         draw_box(frame, (g.x, g.y), (g.w, g.h));
         let x = g.x + INSET;
+        let area = (g.x, g.y, g.w, g.h);
         if self.detail.is_some() {
             self.draw_detail(frame, &g, view);
-            return;
+            return Some(area);
         }
         let order = self.order(view.table);
         let chosen = self.at(view.table, &order);
@@ -144,6 +144,7 @@ impl TokensScreen {
         };
         let at = (x, rows_y + cells(visible) + 2);
         put(frame, at.0, at.1, &truncate(&words, g.inner()), tone);
+        Some(area)
     }
 
     /// The title: the range, how far reading has got, and where the history starts.
