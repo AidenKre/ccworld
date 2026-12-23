@@ -306,19 +306,3 @@ fn no_file_a_hook_writes_holds_the_text_of_a_peer_message() {
     assert!(text.contains(r#""target":"skiff""#), "{text}");
     assert!(!text.contains("anchor"), "{text}");
 }
-
-#[test]
-fn hook_commands_quote_the_program_and_the_directory() {
-    let got = commands(Path::new("/opt/a b/ccworld"), Path::new("/work/it's")).unwrap();
-    assert_eq!(
-        got,
-        HookCommands {
-            approval: r"'/opt/a b/ccworld' keeper-hook approval '/work/it'\''s'".to_string(),
-            status: r"'/opt/a b/ccworld' keeper-hook status '/work/it'\''s'".to_string(),
-            send_record: "'/opt/a b/ccworld' keeper-hook sent".to_string(),
-        }
-    );
-    assert!(commands(Path::new(""), Path::new("/work")).is_err());
-    let reason = commands(Path::new("/ccworld"), Path::new("work")).unwrap_err();
-    assert!(reason.contains("absolute"), "{reason}");
-}

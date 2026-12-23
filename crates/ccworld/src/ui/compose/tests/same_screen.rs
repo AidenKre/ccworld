@@ -24,6 +24,8 @@ use seen::Eye;
 const SMALL: (u16, u16) = (136, 40);
 /// A window of 30,000 cells, the smallest that does.
 const LARGE: (u16, u16) = (300, 100);
+/// The cell the pictures are compared at.
+const CELL: (u16, u16) = (8, 16);
 
 /// Forgets all that `composer` keeps only to save work, before it composes a window of `size`.
 /// A field of its own not named here starts anew, and new history fails a story that reaches it
@@ -87,6 +89,8 @@ struct Tally {
     blocks: usize,
     /// Frames composed into the frame shown last.
     held: usize,
+    /// Pictures held against those of a compose from scratch.
+    dories: usize,
 }
 
 /// The app's part: the fleet, the window and the frame kept for a snow frame.
@@ -181,6 +185,10 @@ impl Rig {
             .compose_snowed_into(&input, self.snow_ms, cols, rows, held);
         self.tally.held += usize::from(self.composer.reused());
         let mut want = moment.compose(&mut self.at_tick, self.snow_ms);
+        // The dories are no cells of the screen: they are held against the reference here.
+        let dories = self.composer.sprites(CELL);
+        assert_eq!(dories, self.at_tick.sprites(CELL), "t {}", self.t_ms);
+        self.tally.dories += dories.len();
         self.pending = Some(moment);
         if self.boxed {
             draw_box(&mut frame);

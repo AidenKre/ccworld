@@ -1,6 +1,7 @@
 //! Tests for the tool calls and results of transcript lines written by hand.
 
 use super::*;
+use crate::tokens::id_hash;
 
 const TS: &str = r#""timestamp":"2026-01-02T03:04:05.000Z""#;
 /// 2026-01-02T03:04:05Z.

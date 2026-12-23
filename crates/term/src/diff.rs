@@ -23,8 +23,10 @@ mod plan;
 #[cfg(any(test, feature = "dev"))]
 pub use order::{asked_reorder_window, parse_window, set_reorder_window};
 
-const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
-const SYNC_END: &[u8] = b"\x1b[?2026l";
+/// Begins a synchronized update.
+pub(crate) const SYNC_BEGIN: &[u8] = b"\x1b[?2026h";
+/// Ends a synchronized update.
+pub(crate) const SYNC_END: &[u8] = b"\x1b[?2026l";
 
 /// Appends to `out` the bytes that turn the screen showing `prev` into one showing `next`, and
 /// returns how many cells were written. With no `prev`, or one of another size, the screen is

@@ -6,6 +6,7 @@ mod busy;
 mod damaged;
 mod drain;
 mod escape;
+mod images;
 mod leave;
 mod notify;
 mod panic_hook;
@@ -15,6 +16,7 @@ mod stats;
 
 use super::{Incoming, Kitty, Parts, REMOTE_OFF};
 use crate::diff::diff;
+use crate::graphics::QUERY;
 use crate::textsize::PROBE;
 use crate::tty::{ENTER, LEAVE, MARK, Runner, UNMARK};
 use crate::{Caps, Cell, Frame, Input, Key, Rgb, Style, Terminal};
@@ -153,7 +155,7 @@ fn start_saves_and_raws_then_writes_enter_and_the_probe_and_reads_the_size() {
     let (parts, tx) = parts(&out, &stty);
     scaled_replies(&tx);
     let kitty = Kitty::start(parts).unwrap();
-    assert_eq!(out.bytes(), [ENTER, MARK, PROBE].concat());
+    assert_eq!(out.bytes(), [ENTER, MARK, QUERY, PROBE].concat());
     assert_eq!(stty.calls(), ["-g", "raw -echo", "size"]);
     assert_eq!(kitty.size(), (80, 24));
     assert_eq!(kitty.caps(), Caps { text_scale: true });
@@ -167,7 +169,10 @@ fn drop_writes_leave_and_restores_the_saved_mode() {
     scaled_replies(&tx);
     let kitty = Kitty::start(parts).unwrap();
     drop(kitty);
-    assert_eq!(out.bytes(), [ENTER, MARK, PROBE, LEAVE, UNMARK].concat());
+    assert_eq!(
+        out.bytes(),
+        [ENTER, MARK, QUERY, PROBE, LEAVE, UNMARK].concat()
+    );
     assert_eq!(stty.calls(), ["-g", "raw -echo", "size", SAVED]);
 }
 
@@ -180,7 +185,7 @@ fn drop_does_nothing_once_the_panic_hook_put_the_terminal_back() {
         .restored
         .store(true, std::sync::atomic::Ordering::SeqCst);
     drop(kitty);
-    assert_eq!(out.bytes(), [ENTER, MARK, PROBE].concat());
+    assert_eq!(out.bytes(), [ENTER, MARK, QUERY, PROBE].concat());
     assert_eq!(stty.calls(), ["-g", "raw -echo", "size"]);
 }
 
@@ -216,7 +221,7 @@ fn the_probe_stops_waiting_once_three_reports_arrived() {
     let begun = Instant::now();
     let kitty = Kitty::start(parts).unwrap();
     assert!(begun.elapsed() < Duration::from_secs(30));
-    assert_eq!(out.bytes(), [ENTER, MARK, PROBE].concat());
+    assert_eq!(out.bytes(), [ENTER, MARK, QUERY, PROBE].concat());
     assert!(kitty.caps().text_scale);
 }
 

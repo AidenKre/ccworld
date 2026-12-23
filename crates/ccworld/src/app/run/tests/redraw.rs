@@ -1,6 +1,8 @@
 //! Tests for the frame a key draws ahead of its tick: when it is drawn, how often, and that it
 //! moves nothing the key did not.
 
+mod sprites;
+
 use std::collections::VecDeque;
 use std::sync::Arc;
 

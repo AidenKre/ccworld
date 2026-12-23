@@ -1,8 +1,10 @@
 //! Tests for `setup::files`, each inside its own `TempDir`.
 
 use super::*;
+use crate::claude::settings_write::{MAX_SETTINGS, create_new_from, write_settings};
 use crate::testutil::TempDir;
-use std::os::unix::fs::symlink;
+use std::fs::{File, Permissions};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
 fn mode_of(path: &Path) -> u32 {
     fs::metadata(path).unwrap().mode() & 0o7777

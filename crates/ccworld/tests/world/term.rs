@@ -9,13 +9,15 @@ use ccworld_term::diff::diff;
 use ccworld_term::notify::notification_bytes;
 use ccworld_term::testutil::Screen;
 use ccworld_term::tty::{ENTER, LEAVE};
-use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
+use ccworld_term::{Caps, Frame, Input, Notification, Sprite, Terminal};
 
 /// The terminal as ccworld drives it, with a screen behind it: frames are diffed against the
 /// last one and played, notices are played as their OSC 99 bytes, and switches and focus
 /// checks are answered (switched, and focused as the story says) by the next poll.
 pub(crate) struct Term {
     pub(crate) screen: Screen,
+    /// The pictures wanted over the screen, as the last frame left them.
+    pub(crate) sprites: Vec<Sprite>,
     /// The window size the app is told, and whether the terminal can scale text.
     window: (u16, u16),
     caps: Caps,
@@ -39,6 +41,7 @@ impl Term {
     pub(crate) fn new(cols: u16, rows: u16, text_scale: bool) -> Term {
         let mut t = Term {
             screen: Screen::new(cols, rows),
+            sprites: Vec::new(),
             window: (cols, rows),
             caps: Caps { text_scale },
             focused: Vec::new(),
@@ -82,6 +85,14 @@ impl Terminal for Term {
 
     fn caps(&self) -> Caps {
         self.caps
+    }
+
+    fn cell_pixels(&self) -> Option<(u16, u16)> {
+        Some((8, 16))
+    }
+
+    fn set_sprites(&mut self, sprites: Vec<Sprite>) {
+        self.sprites = sprites;
     }
 
     fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use ccworld_json::write::quote;
 use ccworld_json::{Value, parse};
 
+use crate::events::valid_session_id;
 use crate::model::names::MAX_NAME;
 use crate::sys::{read_capped, write_atomic};
 use crate::text::{clean, truncate};
@@ -21,9 +22,6 @@ pub const MAX_FILE: u64 = 256 * 1024;
 /// How long a rename is kept after its session was last seen, in milliseconds.
 pub const KEEP_MS: u64 = 30 * 24 * 3600 * 1000;
 
-/// The most characters in a session id.
-const MAX_ID: usize = 128;
-
 /// Rename and last-seen time by session id.
 type Entries = BTreeMap<String, (String, u64)>;
 
@@ -31,14 +29,6 @@ type Entries = BTreeMap<String, (String, u64)>;
 pub struct NamesFile {
     path: PathBuf,
     entries: Entries,
-}
-
-/// Whether `id` is a safe session id: 1 to 128 of `A-Za-z0-9_-`.
-fn valid_id(id: &str) -> bool {
-    (1..=MAX_ID).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// A name as kept: cleaned and cut; `None` when nothing is left.
@@ -57,7 +47,7 @@ fn parse_entries(text: &str) -> Option<Entries> {
         .unwrap_or_default()
     {
         let name = v.get("name").and_then(Value::as_str).and_then(tidy);
-        if let (true, Some(name)) = (valid_id(id), name) {
+        if let (true, Some(name)) = (valid_session_id(id), name) {
             let seen = v.get("seen").and_then(Value::as_u64).unwrap_or(0);
             entries.insert(id.clone(), (name, seen));
         }
@@ -101,7 +91,7 @@ impl NamesFile {
     /// Renames `id` (`None`, or a name with nothing left after cleaning, removes the rename)
     /// and saves. If the save fails the names in memory stay as they were.
     pub fn set(&mut self, id: &str, name: Option<&str>, now_ms: u64) -> io::Result<()> {
-        if !valid_id(id) {
+        if !valid_session_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let name = name.and_then(tidy);
@@ -117,7 +107,7 @@ impl NamesFile {
     /// Moves the rename of `from` to `to`, as when `/clear` gives a session a new id, and
     /// saves. Nothing happens if `from` has none.
     pub fn carry(&mut self, from: &str, to: &str, now_ms: u64) -> io::Result<()> {
-        if !valid_id(to) {
+        if !valid_session_id(to) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         // The disk copy decides; ours only covers a rename the file has not got yet.

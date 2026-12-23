@@ -13,9 +13,11 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use ccworld_term::diff::{diff, diff_cells};
+use ccworld_term::graphics::Layer;
 use ccworld_term::{Caps, Frame};
 
 use crate::bench::figure::{Figure, Plan, Unit};
+use crate::bench::json_lines::{big_json_line, small_json_lines};
 use crate::bench::scenario::Scenario;
 use crate::bench::schedule::{Cost, Schedule};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
@@ -29,6 +31,7 @@ pub mod commands_cost;
 pub mod figure;
 pub mod gauge;
 pub mod jobs;
+pub mod json_lines;
 pub mod live;
 pub mod parts;
 pub mod scenario;
@@ -53,12 +56,6 @@ const STEP_MS: u64 = 200;
 const STARTUP_FRAMES: u32 = 30;
 /// Fixed "now" of the synthetic fleet, in milliseconds since the epoch.
 const NOW_MS: u64 = 1_700_000_000_000;
-/// Size the big JSON line must reach, in bytes.
-const BIG_BYTES: usize = 4 * 1024 * 1024;
-/// Number of lines in the many-small-lines parse test.
-const SMALL_LINES: usize = 10_000;
-/// Target length of one small line, in bytes.
-const SMALL_LEN: usize = 320;
 
 /// Summary of one series of samples.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -172,32 +169,6 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
     }
 }
 
-/// One JSON line of about 4 MiB, mostly escaped string content.
-pub fn big_json_line() -> String {
-    let chunk = "line one\\nline \\\"two\\\" caf\\u00e9 tab\\there \\\\ end ";
-    let mut s = String::with_capacity(BIG_BYTES + 64);
-    s.push_str("{\"type\":\"user\",\"text\":\"");
-    while s.len() < BIG_BYTES {
-        s.push_str(chunk);
-    }
-    s.push_str("\"}");
-    s
-}
-
-/// 10,000 assistant-like JSON lines of about 320 bytes each.
-pub fn small_json_lines() -> Vec<String> {
-    (0..SMALL_LINES)
-        .map(|i| {
-            let head = format!(
-                "{{\"type\":\"assistant\",\"uuid\":\"u-{i}\",\"message\":{{\"role\":\"assistant\",\"model\":\"opus\",\"usage\":{{\"input_tokens\":{i},\"output_tokens\":7}},\"content\":[{{\"type\":\"text\",\"text\":\""
-            );
-            let tail = "\"}]}}";
-            let pad = SMALL_LEN.saturating_sub(head.len() + tail.len());
-            format!("{head}{}{tail}", "x".repeat(pad))
-        })
-        .collect()
-}
-
 /// One frame's measurements: microseconds, cells written, bytes written.
 type Sample = (u64, u64, u64);
 
@@ -256,6 +227,9 @@ fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &Compos
 
 /// What every frame is diffed for.
 const CAPS: Caps = Caps { text_scale: true };
+/// The cell the pictures over a bench frame are built for, in device pixels: 680 x 200 cells in
+/// a window of 2720 x 1600.
+const CELL: (u16, u16) = (4, 8);
 
 /// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame.
 fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
@@ -265,6 +239,7 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();
+    let mut pictures = Layer::default();
     let per_period = scenario.schedule.frames_per_period();
     each_input(ticks, scenario, |i, input| {
         out.clear();
@@ -283,8 +258,11 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
             out.clear();
             let frame = composer.compose(input, scenario.cols, scenario.rows);
             let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
+            // As the app does with each frame it composes whole.
+            pictures.set(composer.sprites(CELL));
             (frame, cells)
         };
+        pictures.append(prev.is_none(), Some(CELL), &mut out);
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));
         prev = Some(frame);

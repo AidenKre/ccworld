@@ -2,7 +2,8 @@
 //!
 //! Must not know: how the bench times frames.
 
-use super::{Entry, RgbFrame, raster};
+use super::raster::composed;
+use super::{Entry, RgbFrame};
 use crate::bench::full::full_fleet;
 use crate::model::types::{Activity, FleetView};
 use crate::prefs::SeaIce;
@@ -120,12 +121,11 @@ fn frames_at(size: (u16, u16)) -> Vec<RgbFrame> {
             sea_ice: SeaIce::Auto,
             ice_start: 0,
         };
-        composer.compose(&input, size.0, size.1)
+        let frame = composer.compose(&input, size.0, size.1);
+        composed(&mut composer, &frame, CELL.0, CELL.1)
     };
     (0..WARM_FRAMES).for_each(|i| drop(shot(i)));
-    (WARM_FRAMES..WARM_FRAMES + FRAMES)
-        .map(|i| raster(&shot(i), CELL.0, CELL.1))
-        .collect()
+    (WARM_FRAMES..WARM_FRAMES + FRAMES).map(shot).collect()
 }
 
 /// The fleet in the smallest window.
@@ -198,9 +198,9 @@ mod tests {
         assert_eq!(
             got,
             [
-                8_700_104_245_354_728_190,
-                5_899_897_371_409_860_703,
-                11_837_031_465_135_343_017
+                17_645_036_399_770_547_166,
+                17_278_961_433_788_671_867,
+                870_731_449_586_892_753
             ]
         );
     }

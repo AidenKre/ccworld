@@ -8,7 +8,7 @@ use std::process::{Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ccworld::claude::settings_gen::run_record::{prepare, quit};
-use ccworld::hook::keeper::commands;
+use ccworld::keeper_launch::commands;
 use ccworld::procs::probe_starts;
 
 #[cfg(test)]

@@ -135,6 +135,7 @@ fn the_screen_holds_for_dories_and_voyages_after_a_resize() {
     }
     let tally = r.tally;
     assert!(tally.patches >= 20 && tally.blocks >= 8, "{tally:?}");
+    assert!(tally.dories >= 20, "{tally:?}");
 }
 
 #[test]

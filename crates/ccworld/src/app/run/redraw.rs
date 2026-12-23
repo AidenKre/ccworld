@@ -150,7 +150,12 @@ impl App {
         self.snow_ms = snow_ms;
         // R30: below the minimum window only the size message is shown, so no box over it.
         let room = fit(cols, rows) != Fit::TooSmall;
-        self.draw_boxes(view, &mut frame, room);
+        let covered = self.draw_boxes(view, &mut frame, room);
+        for area in covered.into_iter().flatten() {
+            self.composer.cover(area);
+        }
+        let device = term.cell_pixels();
+        term.set_sprites(device.map_or_else(Vec::new, |cell| self.composer.sprites(cell)));
         let boxed = room && (self.settings.is_some() || self.usage_open());
         self.offsets = offsets.into_inner();
         timer.end(trace::Phase::Compose);
@@ -162,8 +167,15 @@ impl App {
         shown
     }
 
-    /// Draws the settings screen and the token table over `frame` when `room` is left for them.
-    pub(super) fn draw_boxes(&mut self, view: &FleetView, frame: &mut Frame, room: bool) {
+    /// Draws the settings screen and the token table over `frame` when `room` is left for them,
+    /// and returns the boxes drawn.
+    pub(super) fn draw_boxes(
+        &mut self,
+        view: &FleetView,
+        frame: &mut Frame,
+        room: bool,
+    ) -> [Option<(u16, u16, u16, u16)>; 2] {
+        let mut boxes = [None; 2];
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
@@ -173,10 +185,11 @@ impl App {
                 problem: self.prefs_file.problem(),
                 hints: &hints,
             };
-            screen.draw(frame, &info);
+            boxes[0] = screen.draw(frame, &info);
         }
         if room {
-            self.draw_usage(frame);
+            boxes[1] = self.draw_usage(frame);
         }
+        boxes
     }
 }

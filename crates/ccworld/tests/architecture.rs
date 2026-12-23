@@ -1,6 +1,7 @@
 //! Fails when source code crosses a boundary the design relies on: the environment is read
 //! only at the edge, terminal details stay in `ccworld-term`, the model stays pure, the art
-//! uses integers, and nothing prints. It reads source text only and knows no program types.
+//! uses integers, and nothing prints; `layers` holds which module may import which. It reads
+//! source text only and knows no program types.
 
 use std::fs;
 use std::io;
@@ -407,6 +408,9 @@ fn the_walker_sees_all_three_crates() {
     }
     assert!(!files.iter().any(|f| f.ends_with("/testutil.rs")));
 }
+
+#[path = "architecture/layers.rs"]
+mod layers;
 
 #[path = "architecture/matcher_tests.rs"]
 mod matcher_tests;

@@ -22,7 +22,7 @@ use super::canvas::Canvas;
 use super::catch::paint_catch;
 use super::crystal::paint_crystal;
 use super::distress::{paint_fire, paint_flare};
-use super::dory::{Water, all_aboard, paint_dories};
+use super::dory::{Afloat, Water, all_aboard, place_dories};
 use super::effects::ShipFx;
 use super::extent::Rect;
 use super::fixed::{Fx, ONE, TAU, fx, mul, round, sin};
@@ -117,6 +117,8 @@ pub struct SpriteCache {
     kept: Vec<Built>,
     /// The flag each ship of the last frame flew, one entry per ship drawn.
     hoists: Vec<Hoist>,
+    /// The dories of the last frame's ships. They are not painted into it.
+    pub(super) afloat: Vec<Afloat>,
 }
 
 /// The signal flag one ship showed on a frame and, while it is still running up, when it was
@@ -172,6 +174,7 @@ impl SpriteCache {
         SpriteCache {
             kept: Vec::new(),
             hoists: self.hoists.clone(),
+            afloat: Vec::new(),
         }
     }
 
@@ -261,6 +264,7 @@ pub fn paint_fleet_cached(
     let mut drawn = vec![None; ships.len()];
     let mut dories = vec![Vec::new(); ships.len()];
     let mut used = Vec::with_capacity(ships.len());
+    cache.afloat.clear();
     let mut hoists = Vec::with_capacity(ships.len());
     for i in order {
         let draw = &ships[i];
@@ -268,7 +272,9 @@ pub fn paint_fleet_cached(
         let hoist = cache.hoist(draw.key, look.flag, time);
         let mut built = cache.take(view.len(hull_len(draw.look.rig), 9), draw, look);
         let d = ship_on_sea(canvas, view, draw, &mut built, (time, hoist.raised(time)));
-        dories[i] = paint_dories(canvas, view, water, draw, &d, time);
+        let afloat = place_dories(view, water, draw, &d, time);
+        dories[i] = afloat.iter().map(|d| d.at).collect();
+        cache.afloat.extend(afloat);
         drawn[i] = Some(d);
         used.push(built);
         hoists.push(hoist);

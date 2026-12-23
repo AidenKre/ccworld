@@ -5,7 +5,7 @@
 
 use super::SEND_TOOL;
 use crate::claude::settings::MAX_SETTINGS;
-use crate::setup::files::write_settings;
+use crate::claude::settings_write::write_settings;
 use crate::sys::{read_capped, read_capped_bytes};
 use ccworld_json::Value;
 use std::fs;

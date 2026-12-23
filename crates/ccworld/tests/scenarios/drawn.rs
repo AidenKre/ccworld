@@ -106,14 +106,22 @@ fn a_subagent_puts_a_dory_on_the_water_and_hauling_it_takes_it_off() {
     }
     a.advance(4_000);
     b.advance(4_000);
-    let out = differing(&a, &b);
-    assert!(out.len() >= 4, "{}", a.brief("no dories drawn", &[]));
+    let dories = a.term.sprites.clone();
+    assert_eq!(dories.len(), 2, "{}", a.brief("no dories drawn", &[]));
+    assert_ne!(dories[0].key, dories[1].key);
+    assert!(
+        dories[0].x != dories[1].x || dories[0].y != dories[1].y,
+        "one dory lies on the other"
+    );
+    assert!(dories.iter().all(|d| d.picture.rgba.iter().any(|&v| v > 0)));
+    assert_eq!(b.term.sprites, []);
     for id in ["a1", "a2"] {
         let extra = format!(r#","agent_id":"{id}","agent_type":"Explore""#);
         a.hook(&payload(&a, "SubagentStop", &extra));
     }
     a.advance(6_000);
     b.advance(6_000);
+    assert_eq!(a.term.sprites, [], "{}", a.brief("dories still out", &[]));
     assert_eq!(
         differing(&a, &b),
         [],

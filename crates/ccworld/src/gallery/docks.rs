@@ -3,7 +3,8 @@
 //!
 //! Must not know: how the layout chooses a berth; it only sends the fleet to the compositor.
 
-use super::{Entry, RgbFrame, raster};
+use super::raster::composed;
+use super::{Entry, RgbFrame};
 use crate::bench::full::full_fleet;
 use crate::model::types::{Activity, BlockReason, FleetView};
 use crate::prefs::SeaIce;
@@ -103,7 +104,8 @@ fn frames() -> Vec<RgbFrame> {
                 sea_ice: SeaIce::Auto,
                 ice_start: 0,
             };
-            raster(&composer.compose(&input, SIZE.0, SIZE.1), CELL.0, CELL.1)
+            let frame = composer.compose(&input, SIZE.0, SIZE.1);
+            composed(&mut composer, &frame, CELL.0, CELL.1)
         })
         .collect()
 }
