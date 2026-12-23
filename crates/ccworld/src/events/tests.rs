@@ -28,6 +28,8 @@ fn full() -> EventLine {
         source: Some("startup".to_string()),
         background_tasks: 2,
         transcript_path: Some("/srv/a/t.jsonl".to_string()),
+        file: Some(0x0123_4567_89ab_cdef),
+        place: Some(u64::MAX),
     }
 }
 
@@ -39,7 +41,8 @@ fn a_full_line_has_every_key_in_order_and_no_seq() {
         concat!(
             r#"{"v":1,"ts":1700000000123,"event":"PreToolUse","session":"abc-123","agent":"ag1","#,
             r#""tool":"Bash","tuid":"toolu_01","detail":"ls \"a b\"\\","note":"permission_prompt","#,
-            r#""error":"boom","source":"startup","bg":2,"transcript":"/srv/a/t.jsonl"}"#,
+            r#""error":"boom","source":"startup","bg":2,"file":"0123456789abcdef","#,
+            r#""place":"ffffffffffffffff","transcript":"/srv/a/t.jsonl"}"#,
             "\n"
         )
     );
@@ -259,13 +262,15 @@ fn worst() -> EventLine {
         source: Some(ctl(128)),
         background_tasks: u32::MAX,
         transcript_path: Some(ctl(4096)),
+        file: Some(u64::MAX),
+        place: Some(u64::MAX),
     }
 }
 
 #[test]
-fn the_worst_line_drops_detail_and_transcript_and_is_3722_bytes() {
+fn the_worst_line_drops_detail_and_transcript_and_is_3775_bytes() {
     let line = encode(&worst());
-    assert_eq!(line.len(), 3722);
+    assert_eq!(line.len(), 3775);
     assert!(line.len() < MAX_LINE);
     assert_eq!(
         decode(&line),
@@ -377,4 +382,30 @@ fn session_ids_are_1_to_128_safe_chars() {
 #[test]
 fn rotated_name_adds_dot_one() {
     assert_eq!(rotated_name("abc"), "abc.jsonl.1");
+}
+
+#[test]
+fn a_line_without_the_hashes_or_with_a_broken_one_reads_as_before() {
+    let before = r#"{"v":1,"ts":5,"event":"Stop","session":"s1"}"#;
+    assert_eq!(decode(before), Some(minimal()));
+    for bad in [
+        r#""""#,
+        r#""0123456789abcde""#,
+        r#""0123456789abcdef0""#,
+        r#""0123456789abcdeg""#,
+        r#""+123456789abcdef""#,
+        "12",
+        "null",
+    ] {
+        let line =
+            format!(r#"{{"v":1,"ts":5,"event":"Stop","session":"s1","file":{bad},"place":{bad}}}"#);
+        assert_eq!(decode(&line), Some(minimal()), "{bad}");
+    }
+    let one =
+        r#"{"v":1,"ts":5,"event":"Stop","session":"s1","file":"00000000000000fF","place":"x"}"#;
+    let want = EventLine {
+        file: Some(255),
+        ..minimal()
+    };
+    assert_eq!(decode(one), Some(want));
 }

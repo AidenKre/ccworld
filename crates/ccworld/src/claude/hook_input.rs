@@ -3,11 +3,14 @@
 //!
 //! Must not know: state rules, pixels.
 
-use std::path::Path;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Component, Path, PathBuf};
 
 use ccworld_json::{Value, parse};
 
+use crate::claude::repo::place_of;
 use crate::events::{EventLine, MAX_TRANSCRIPT, is_token, valid_session_id};
+use crate::paths::fnv1a;
 use crate::text::clean;
 
 /// The `source` of a prompt that another session sent.
@@ -71,7 +74,12 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
                 path.chars().count() <= MAX_TRANSCRIPT && !path.chars().any(char::is_control)
             })
             .map(str::to_string),
+        file: None,
+        place: None,
     };
+    if line.event == "PostToolUse" {
+        (line.file, line.place) = edited(&root).unwrap_or_default();
+    }
     let peer = (line.event == "UserPromptSubmit")
         .then(|| root.get("prompt").and_then(Value::as_str))
         .flatten()
@@ -82,6 +90,52 @@ pub fn event_from_hook_json(text: &str, now_ms: u64) -> Option<EventLine> {
         line.note = sender.mode;
     }
     Some(line)
+}
+
+/// The hashes of the file an edit tool changed, as ([`EventLine::file`], [`EventLine::place`]);
+/// `None` for any other tool, or without an absolute path. A relative path is taken from the
+/// payload's `cwd`. A file in a repository is hashed with the links above it resolved, so two
+/// sessions that reach it by different names agree.
+fn edited(root: &Value) -> Option<(Option<u64>, Option<u64>)> {
+    let tool = root.get("tool_name")?.as_str()?;
+    if !matches!(tool, "Edit" | "Write" | "MultiEdit" | "NotebookEdit") {
+        return None;
+    }
+    let input = root.get("tool_input")?;
+    let field = |key: &str| input.get(key).and_then(Value::as_str);
+    let named = field("file_path").or_else(|| field("notebook_path"))?;
+    let cwd = root.get("cwd").and_then(Value::as_str).unwrap_or("");
+    let path = plain(&Path::new(cwd).join(named));
+    if named.is_empty() || !path.is_absolute() {
+        return None;
+    }
+    let hash = |path: &Path| fnv1a(path.as_os_str().as_bytes());
+    let Some(found) = place_of(&path) else {
+        return Some((Some(hash(&path)), None));
+    };
+    // No path holds a NUL, so it parts the two without ambiguity.
+    let mut place = found.main.into_os_string();
+    place.push("\0");
+    place.push(&found.inside);
+    Some((
+        Some(hash(&found.copy.join(&found.inside))),
+        Some(hash(Path::new(&place))),
+    ))
+}
+
+/// `path` without its `.` and `..` parts, by the names alone.
+fn plain(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
 }
 
 /// Who sent a message that arrived as a prompt.
@@ -192,3 +246,6 @@ fn scan_value(bytes: &[u8], key: &str) -> Option<String> {
     let value = std::str::from_utf8(rest.get(..end)?).ok()?;
     Some(value.to_string())
 }
+
+#[cfg(test)]
+mod tests;

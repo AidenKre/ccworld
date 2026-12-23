@@ -191,6 +191,21 @@ pub struct Session {
     pub cache: Option<CacheClock>,
 }
 
+/// Another live session edited a file this one edited too, both of late.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clash {
+    /// The other session's id.
+    pub other: String,
+    /// The file's name.
+    pub file: String,
+    /// When the other session edited it, in milliseconds since the epoch.
+    pub at_ms: u64,
+    /// When the clash is over, in milliseconds since the epoch.
+    pub until_ms: u64,
+    /// The two edits were in two worktrees of one repository, not to one file.
+    pub weak: bool,
+}
+
 /// A plan limit that has been hit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanLimit {
@@ -222,6 +237,8 @@ pub struct FleetView {
     pub plan_limit: Option<PlanLimit>,
     /// True when ccworld's hooks are installed.
     pub hooks_installed: bool,
+    /// The clash each session's panel names, by session id.
+    pub clashes: BTreeMap<String, Clash>,
 }
 
 impl FleetView {

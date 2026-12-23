@@ -136,6 +136,7 @@ fn only_a_session_that_a_restart_could_help_is_told_it_has_no_hooks() {
         ships: vec![silent("s")],
         keeper: Some(silent("k")),
         hooks_installed: true,
+        clashes: std::collections::BTreeMap::new(),
         ..FleetView::default()
     };
     let told = |view: &FleetView, id: &str| {

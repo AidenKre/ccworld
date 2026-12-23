@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, colours, where anything is placed.
 
+mod clash;
 mod local;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
@@ -301,8 +302,10 @@ pub fn block_word(r: &BlockReason) -> &'static str {
     }
 }
 
-/// Line one of the detail panel: what the session is doing or waiting for.
-fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+/// Line one of the detail panel: a file shared with another session, then what the session is
+/// doing, then its cold cache. A narrow panel cuts from the end, so a long command cannot hide
+/// the warning; in an [`urgent`] state what the session waits for leads and the clash is last.
+fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let doing = s.doing.as_deref().map(tidy);
     let (text, tone) = match &s.activity {
@@ -336,22 +339,40 @@ fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
             Tone::Quiet,
         ),
     };
-    let mut out = vec![seg(truncate(&text, MAX), tone)];
+    let shared = clash::words(s, view, now_ms);
+    let (ahead, behind) = if urgent(s) {
+        (None, shared)
+    } else {
+        (shared, None)
+    };
+    let mut out = Vec::new();
+    if let Some(words) = ahead {
+        out.extend([words, seg(SEP, Tone::Dim)]);
+    }
+    out.push(seg(truncate(&text, MAX), tone));
     if let Some(c) = chill(s, now_ms) {
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(cold::panel_text(&c), Tone::Bright));
     }
+    if let Some(words) = behind {
+        out.extend([seg(SEP, Tone::Dim), words]);
+    }
     out
+}
+
+/// Whether what `s` waits for or failed at comes before anything else said of it: blocked, in
+/// error or at its plan limit.
+fn urgent(s: &Session) -> bool {
+    matches!(
+        s.activity,
+        Activity::Blocked { .. } | Activity::Error { .. } | Activity::Limited { .. }
+    )
 }
 
 /// The cold cache of `s` at `now_ms`, when its words are to be shown: never over the urgent
 /// words of a blocked or errored session, nor over a plan limit, which no message can beat.
 fn chill(s: &Session, now_ms: u64) -> Option<Cold> {
-    let urgent = matches!(
-        s.activity,
-        Activity::Blocked { .. } | Activity::Error { .. } | Activity::Limited { .. }
-    );
-    cold::cold_of(s, now_ms).filter(|_| !urgent)
+    cold::cold_of(s, now_ms).filter(|_| !urgent(s))
 }
 
 /// A token count as `120k`, or the plain count below a thousand.
@@ -421,7 +442,7 @@ pub fn detail_lines(
     now_ms: u64,
     local: LocalTime,
 ) -> (Vec<Seg>, Vec<Seg>) {
-    (line_one(s, now_ms, local), line_two(s, view, now_ms))
+    (line_one(s, view, now_ms, local), line_two(s, view, now_ms))
 }
 
 /// Title and body of a desktop notification. Bodies name the tool, never the command, and never

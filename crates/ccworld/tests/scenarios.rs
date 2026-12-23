@@ -70,6 +70,11 @@ mod terminal;
 #[path = "scenarios/states.rs"]
 mod states;
 
+/// Stories for two sessions that edit one file.
+#[cfg(test)]
+#[path = "scenarios/clash.rs"]
+mod clash;
+
 /// The world each story runs in. `cfg(test)` marks it as test support, where the bar lets an
 /// unwrap fail a story as it would fail a test.
 #[cfg(test)]
