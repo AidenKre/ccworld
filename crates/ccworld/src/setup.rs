@@ -10,11 +10,12 @@
 pub mod files;
 
 use crate::claude::settings::{self, MAX_SETTINGS};
+use crate::claude::settings_write::write_settings;
 use crate::paths::Paths;
 use crate::sys::{read_capped_bytes, run_with_deadline};
 use crate::text;
 use ccworld_json::Value;
-use files::{Before, Images, delete_settings, write_settings};
+use files::{Before, Images, delete_settings};
 use std::fs;
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::path::Path;
