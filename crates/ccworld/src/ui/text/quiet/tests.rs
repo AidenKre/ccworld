@@ -3,11 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use super::tests::{NOW_MS, session, view};
-use super::*;
-use crate::model::types::{CacheClock, Clash, QUIET_AFTER_MS};
+use crate::model::types::{
+    Activity, BlockReason, CacheClock, Clash, FleetView, QUIET_AFTER_MS, Session,
+};
 use crate::ui::hud::{Hud, draw_hud};
 use crate::ui::labels::TextGrid;
+use crate::ui::text::tests::{NOW_MS, session, view};
+use crate::ui::text::{LocalTime, Seg, Tone, detail_lines, keeper_label, keeper_room, ship_label};
 
 const MIN: u64 = 60_000;
 

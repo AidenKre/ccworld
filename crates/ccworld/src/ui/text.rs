@@ -6,6 +6,7 @@
 mod clash;
 mod local;
 mod notice;
+mod quiet;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
@@ -126,11 +127,6 @@ fn rate_text(n: u64) -> String {
     format!("{figure}{RATE_UNIT}")
 }
 
-/// `quiet 18m` while `s` shows no sign of life; see [`Session::quiet_ms`].
-fn quiet_text(s: &Session, now_ms: u64) -> Option<String> {
-    s.quiet_ms(now_ms).map(|age| format!("quiet {}", ago(age)))
-}
-
 /// The label under a ship: its name, one figure that depends on what it is doing, and, while
 /// it has subagents, how many. The count comes last, after a `Dim` separator: on a label cut by
 /// [`place_labels`](crate::ui::labels::place_labels) it is the first part to go.
@@ -154,7 +150,7 @@ pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
         Activity::Working => {
             let rate = || rate_text(s.tokens_per_min.into());
             Some((
-                format!(" {}", quiet_text(s, now_ms).unwrap_or_else(rate)),
+                format!(" {}", quiet::words(s, now_ms).unwrap_or_else(rate)),
                 Tone::Text,
             ))
         }
@@ -312,8 +308,8 @@ pub fn block_word(r: &BlockReason) -> &'static str {
 }
 
 /// Line one of the detail panel: a file shared with another session, then how long a quiet
-/// session has shown no sign, what the session is doing and its cold cache. A narrow panel cuts from the end, so a long command cannot hide
-/// the warning; in an [`urgent`] state what the session waits for leads and the clash is last.
+/// session has shown no sign, what the session is doing and its cold cache. A narrow panel cuts
+/// from the end, so a long command cannot hide the warning; in an [`urgent`] state what the session waits for leads and the clash is last.
 fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let doing = s.doing.as_deref().map(tidy);
@@ -358,7 +354,7 @@ fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec
     if let Some(words) = ahead {
         out.extend([words, seg(SEP, Tone::Dim)]);
     }
-    if let Some(words) = quiet_text(s, now_ms) {
+    if let Some(words) = quiet::words(s, now_ms) {
         out.extend([seg(words, Tone::Text), seg(SEP, Tone::Dim)]);
     }
     out.push(seg(truncate(&text, MAX), tone));
@@ -469,7 +465,5 @@ mod tests_dst;
 mod tests_hours;
 #[cfg(test)]
 mod tests_keeper;
-#[cfg(test)]
-mod tests_quiet;
 #[cfg(test)]
 mod tests_rate;
