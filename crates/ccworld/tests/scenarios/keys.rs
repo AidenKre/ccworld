@@ -48,32 +48,34 @@ fn walk(keys: &[Key]) -> Vec<&'static str> {
 /// R40: the arrows are `h j k l`.
 #[test]
 fn the_arrows_walk_as_h_j_k_and_l_do() {
-    let same = [
-        (Key::Right, Key::Char('l')),
-        (Key::Left, Key::Char('h')),
-        (Key::Down, Key::Char('j')),
-        (Key::Up, Key::Char('k')),
-    ];
-    for (arrow, letter) in same {
-        assert_eq!(walk(&[arrow; 5]), walk(&[letter; 5]), "{arrow:?}");
-    }
+    // Three steps each way, so that no two directions can stand in for each other.
+    let walked =
+        |right, left, down, up| walk(&[[right; 3], [left; 3], [down; 3], [up; 3]].concat());
+    assert_eq!(
+        walked(Key::Right, Key::Left, Key::Down, Key::Up),
+        walked(
+            Key::Char('l'),
+            Key::Char('h'),
+            Key::Char('j'),
+            Key::Char('k')
+        ),
+    );
 }
 
 /// The ship chosen after `key`, from the ship `name`: the walk first goes right until `name`
 /// is chosen.
-fn from(name: &str, key: Key) -> &'static str {
-    let mut w = three();
+fn from(w: &mut World, name: &str, key: Key) -> &'static str {
     for _ in 0..NAMES.len() {
-        if chosen(&w) == name {
+        if chosen(w) == name {
             break;
         }
         w.press(Key::Right);
         w.advance(400);
     }
-    assert_eq!(chosen(&w), name);
+    assert_eq!(chosen(w), name);
     w.press(key);
     w.advance(400);
-    chosen(&w)
+    chosen(w)
 }
 
 /// R40: each direction key goes to the nearest ship drawn that way, and at an edge comes round
@@ -87,11 +89,12 @@ fn each_direction_key_goes_to_the_nearest_ship_drawn_that_way_and_wraps() {
         ("anchorage", "harbour", "lantern", "lantern", "lantern"),
         ("harbour", "lantern", "anchorage", "lantern", "lantern"),
     ];
+    let mut w = three();
     for (name, right, left, up, down) in table {
-        assert_eq!(from(name, Key::Right), right, "right of {name}");
-        assert_eq!(from(name, Key::Left), left, "left of {name}");
-        assert_eq!(from(name, Key::Up), up, "up from {name}");
-        assert_eq!(from(name, Key::Down), down, "down from {name}");
+        assert_eq!(from(&mut w, name, Key::Right), right, "right of {name}");
+        assert_eq!(from(&mut w, name, Key::Left), left, "left of {name}");
+        assert_eq!(from(&mut w, name, Key::Up), up, "up from {name}");
+        assert_eq!(from(&mut w, name, Key::Down), down, "down from {name}");
     }
 }
 

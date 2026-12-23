@@ -72,8 +72,10 @@ fn apply_transcript(t: &mut Tracker, s: &Step, facts: &TranscriptFacts, out: &mu
     match &err.quota {
         Some(quota) => hit_limit(t, quota, err.ts_ms, s.now_ms, out),
         None if err.kind == RATE_LIMIT => {
+            // The transcript records the error its own StopFailure is waiting on: that one
+            // stays hooked.
+            t.rate_limit_hooked &= t.pending_rate_limit.is_some();
             t.pending_rate_limit = Some(err.ts_ms);
-            t.rate_limit_hooked = false;
         }
         None => {
             let next = Activity::Error {

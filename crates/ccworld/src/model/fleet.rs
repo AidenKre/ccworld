@@ -98,7 +98,7 @@ impl Fleet {
         }
     }
 
-    /// Applies one poll: keeps only sessions whose pid is alive, steps each with its events
+    /// Applies one poll: keeps only the live sessions it lists, steps each with its events
     /// (waiting ones first for a new session) and its last transcript facts, visits those whose
     /// pid was focused, and returns the transitions ordered by when they happened.
     pub fn update(&mut self, snap: &Snapshot) -> Vec<Transition> {
@@ -130,7 +130,7 @@ impl Fleet {
                 self.queue(id, evs);
             }
         }
-        self.prune_pending(now, &known);
+        self.prune_pending(now, &snap.dead);
         // After the wall clock stepped back, a turn that ends now is stamped before the start:
         // it is live, not replayed, so the cutoff never lies more than 30 minutes before now.
         let cutoff = self
@@ -278,7 +278,7 @@ impl Fleet {
         files.into_iter().map(|f| f.session_id.clone()).collect()
     }
 
-    /// Keeps the files whose pid is alive, the last per id, and drops whatever belongs to
+    /// Keeps the live files, the last per id, and drops whatever belongs to
     /// sessions no longer live; whether the files are not what they were.
     fn refresh_files(&mut self, snap: &Snapshot) -> bool {
         let old: BTreeMap<u32, String> = self
@@ -289,7 +289,6 @@ impl Fleet {
         let files: BTreeMap<String, SessionFile> = snap
             .sessions
             .iter()
-            .filter(|f| snap.alive.contains(&f.pid))
             .map(|f| (f.session_id.clone(), f.clone()))
             .collect();
         let changed = files != self.files;
@@ -320,10 +319,8 @@ impl Fleet {
 
     /// Drops waiting events that are too old or whose session has a file but is not alive,
     /// then the ids quiet longest beyond [`PENDING_IDS`].
-    fn prune_pending(&mut self, now_ms: u64, known: &BTreeSet<&str>) {
-        let live = &self.files;
-        self.pending
-            .retain(|id, _| !known.contains(id.as_str()) || live.contains_key(id));
+    fn prune_pending(&mut self, now_ms: u64, dead: &BTreeSet<String>) {
+        self.pending.retain(|id, _| !dead.contains(id));
         for q in self.pending.values_mut() {
             q.retain(|e| now_ms.saturating_sub(e.ts_ms) < PENDING_MS);
         }

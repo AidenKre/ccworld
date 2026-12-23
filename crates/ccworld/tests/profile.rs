@@ -312,7 +312,7 @@ fn a_live_bench_with_the_variable_profiles_its_run_and_prints_the_final_summary(
     let tmp = home.0.join("tmp");
     fs::create_dir(&tmp).unwrap();
     let extra = [("CCWORLD_PROFILE", "1"), ("TMPDIR", tmp.to_str().unwrap())];
-    let args = ["bench", "--frames", "1", "--live", "2"];
+    let args = ["bench", "--frames", "1", "--live", "2", "--size", "136x40"];
     let done = run(&home, &extra, &args, false).unwrap();
     assert_eq!(done.code, 0, "{}", done.stderr);
     let summary = bench_profile_line(&done).expect(&done.stdout);
@@ -335,7 +335,7 @@ fn a_live_bench_without_the_variable_starts_no_profiler_and_prints_no_profile_li
     let tmp = home.0.join("tmp");
     fs::create_dir(&tmp).unwrap();
     let extra = [("TMPDIR", tmp.to_str().unwrap())];
-    let args = ["bench", "--frames", "1", "--live", "1"];
+    let args = ["bench", "--frames", "1", "--live", "1", "--size", "136x40"];
     let done = run(&home, &extra, &args, false).unwrap();
     assert_eq!(done.code, 0, "{}", done.stderr);
     assert!(done.stdout.contains("live: first frame"), "{}", done.stdout);
@@ -353,7 +353,7 @@ fn a_live_bench_asked_to_profile_on_a_machine_with_no_reader_says_so_and_cleans_
         ("PATH", "/nonexistent"),
         ("TMPDIR", tmp.to_str().unwrap()),
     ];
-    let args = ["bench", "--frames", "1", "--live", "1"];
+    let args = ["bench", "--frames", "1", "--live", "1", "--size", "136x40"];
     let done = run(&home, &extra, &args, false).unwrap();
     assert_eq!(done.code, 1);
     assert!(done.stderr.contains("needs /proc or ps"), "{}", done.stderr);

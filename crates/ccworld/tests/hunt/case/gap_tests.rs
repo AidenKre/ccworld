@@ -27,7 +27,9 @@ fn a_session_that_moves_on_after_a_rate_limit_keeps_every_rule() {
                 ev: Ev::FailRate,
             },
             ends,
-            Step::Wait(70_000),
+            // Jumps most of the minute, so that only its edge is ticked through.
+            Step::Jump(50),
+            Step::Wait(15_000),
         ];
         assert_eq!(run_case(&steps), None);
     }
@@ -44,7 +46,8 @@ fn a_rate_limit_on_a_prompt_ends_in_an_error_after_its_minute() {
                 slot: 0,
                 ev: Ev::FailRate,
             },
-            Step::Wait(70_000),
+            Step::Jump(50),
+            Step::Wait(15_000),
         ];
         assert_eq!(run_case(&steps), None);
     }

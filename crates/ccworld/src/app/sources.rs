@@ -285,7 +285,7 @@ impl Sources {
             sessions,
             events,
             transcripts,
-            alive: self.alive.clone(),
+            dead: self.dead_ids(),
             usage: self.usage.clone(),
             hooks_installed: self.hooks_installed,
             points: self.points.clone(),
@@ -313,6 +313,17 @@ impl Sources {
     /// Ids of the live sessions.
     fn live_ids(&self) -> BTreeSet<String> {
         self.live_files().map(|f| f.session_id.clone()).collect()
+    }
+
+    /// Ids that have a session file and no live process.
+    fn dead_ids(&self) -> BTreeSet<String> {
+        // A failing probe leaves `alive` stale or dropped, so no session is known to be dead.
+        if self.probe_failed() {
+            return BTreeSet::new();
+        }
+        let live = self.live_ids();
+        let ids = self.files.iter().map(|f| &f.session_id);
+        ids.filter(|id| !live.contains(*id)).cloned().collect()
     }
 
     /// Remembers the transcript path a hook named for `id` when it lies under the projects

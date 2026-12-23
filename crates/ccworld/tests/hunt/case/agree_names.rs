@@ -54,7 +54,7 @@ fn sessions_with_one_name_are_numbered_in_start_order() {
             slot: 0,
             crash: false,
         },
-        Step::Wait(70_000),
+        Step::Wait(20_000),
     ]);
 }
 

@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// The pids of the sessions a poll lists.
+pub(super) fn pids(snap: &Snapshot) -> BTreeSet<u32> {
+    snap.sessions.iter().map(|f| f.pid).collect()
+}
+
 #[test]
 fn a_file_started_more_than_ten_seconds_from_its_process_is_not_shown() {
     let r = rig();
@@ -14,7 +19,7 @@ fn a_file_started_more_than_ten_seconds_from_its_process_is_not_shown() {
         r.alive.borrow_mut().insert(pid);
     }
     let snap = r.sources(false).poll(NOW);
-    assert_eq!(snap.alive, BTreeSet::from([11]));
+    assert_eq!(pids(&snap), BTreeSet::from([11]));
     let ids: Vec<&str> = snap
         .sessions
         .iter()
@@ -50,9 +55,22 @@ fn a_pid_taken_by_a_later_process_drops_its_session_at_the_next_probe() {
         false,
         Slow::new(r.paths.clone(), r.uid()),
     );
-    assert_eq!(s.poll(NOW).alive, BTreeSet::from([11]));
+    assert_eq!(pids(&s.poll(NOW)), BTreeSet::from([11]));
     start.set(STARTED_MS / 1000 + 60);
     let snap = s.poll(NOW + 60_000);
-    assert!(snap.alive.is_empty());
+    assert!(pids(&snap).is_empty());
     assert_eq!(snap.sessions.len(), 0);
+}
+
+#[test]
+fn a_file_whose_process_is_gone_is_dead_unless_its_id_lives_under_another_pid() {
+    let r = rig();
+    r.session(11, "s1", true);
+    r.session(12, "s2", true);
+    r.session(13, "s2", false);
+    let mut s = r.sources(false);
+    r.alive.borrow_mut().remove(&11);
+    let snap = s.poll(NOW);
+    assert_eq!(snap.dead, BTreeSet::from(["s1".to_owned()]));
+    assert_eq!(pids(&snap), BTreeSet::from([12]));
 }

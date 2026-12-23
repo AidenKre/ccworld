@@ -113,7 +113,7 @@ The events, by area (`--debug` writes info, warn and error; `CCWORLD_DEBUG=trace
 | Area and event | Level | Fields |
 |---|---|---|
 | `app` `resize` | info | `cols`, `rows` |
-| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `small`). Characters typed into the rename editor are always `char`. |
+| `keys` `key` | trace | `key` (a name such as `Tab`, `Enter`, `Esc`; a command letter as itself; any other character just `char`), `mode` (`fleet`, `rename`, `settings`, `usage` for the token table, `small`). Characters typed into the rename editor are always `char`. |
 | `keys` `paste` | trace | `mode`, `text` (only `<N chars>`) |
 | `app` `rename` | info | `id`, `action` (`set` or `clear`), `name` (only `<N chars>`), `saved` |
 | `sessions` `added`, `removed`, `state` | info | `id`, `state` or `from` and `to`, `reason` (a hook event name such as `Stop`, `found`, `restarted`, `session_end`, `process_gone`, `file_gone`, `session file`) |

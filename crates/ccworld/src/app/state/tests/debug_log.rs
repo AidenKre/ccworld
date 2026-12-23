@@ -58,11 +58,17 @@ fn the_other_keys_are_named_for_what_they_are() {
 
 #[test]
 fn the_modes_have_their_own_names() {
-    let names: Vec<&str> = [Mode::Fleet, Mode::Rename, Mode::Settings, Mode::Small]
-        .iter()
-        .map(|m| m.name())
-        .collect();
-    assert_eq!(names, ["fleet", "rename", "settings", "small"]);
+    let names: Vec<&str> = [
+        Mode::Fleet,
+        Mode::Rename,
+        Mode::Settings,
+        Mode::Usage,
+        Mode::Small,
+    ]
+    .iter()
+    .map(|m| m.name())
+    .collect();
+    assert_eq!(names, ["fleet", "rename", "settings", "usage", "small"]);
 }
 
 #[test]
@@ -78,6 +84,20 @@ fn the_app_knows_which_mode_the_keys_hit() {
     assert_eq!(app.mode(&term), Mode::Rename);
     term.size = (10, 3);
     assert_eq!(app.mode(&term), Mode::Small);
+}
+
+#[test]
+fn a_key_over_the_token_table_is_written_with_its_own_mode() {
+    let dir = TempDir::new("app-mode-usage");
+    let mut app = app(&dir.path().join("names.json"));
+    let mut term = term();
+    press(&mut app, &mut term, &[Key::Char('u')]);
+    let got = capture(Level::Trace, || press(&mut app, &mut term, &[Key::Tab]));
+    let lines = got.find("keys", "key", r#""key":"Tab""#);
+    assert!(
+        lines[0].ends_with(r#""fields":{"key":"Tab","mode":"usage"}}"#),
+        "{lines:?}"
+    );
 }
 
 #[test]

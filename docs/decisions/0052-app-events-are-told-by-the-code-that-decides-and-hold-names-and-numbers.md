@@ -14,7 +14,7 @@ and the frame loop must not pay for any of them while the log is off.
   closure, so nothing is built while the level is not wanted. `model/` never calls the log: the
   caller compares what the model reports before and after (`app::run::trace` does this for
   sessions) and writes the difference.
-- A key is written by name and by the mode it hits (`fleet`, `rename`, `settings`, `small`).
+- A key is written by name and by the mode it hits (`fleet`, `rename`, `settings`, `usage`, `small`).
   A character is named only when it is a command letter and the rename editor is not open;
   anything else, and everything typed in the editor, is `char`. A paste and a rename are
   written as `<N chars>`. Typed text is never a field.
