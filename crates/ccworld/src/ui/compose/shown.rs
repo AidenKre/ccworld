@@ -1,5 +1,5 @@
-//! What the caller has the world show from frame to frame: which snow falls and what hangs on
-//! the fish rack.
+//! What the caller has the world show from frame to frame: which snow falls, what hangs on
+//! the fish rack and whether pictures are laid over the cells.
 //!
 //! Must not know: the fleet, or what either stands for.
 
@@ -39,7 +39,8 @@ impl Composer {
 }
 
 /// Gives `scene` what it is to show in its next frame.
-pub(super) fn dress(scene: &mut Scene, snow: Snow, catch: &Catch) {
+pub(super) fn dress(scene: &mut Scene, (snow, catch): (Snow, &Catch), pictures: bool) {
     scene.set_snow(snow);
     scene.set_catch(catch);
+    scene.set_pictures(pictures);
 }

@@ -375,8 +375,7 @@ impl Composer {
     fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
         let (view, size) = (input.view, (frame.cols(), frame.rows()));
         let scene = scene_for(&mut self.scene, size);
-        shown::dress(scene, self.snow, &self.catch);
-        scene.set_pictures(self.afloat.on);
+        shown::dress(scene, (self.snow, &self.catch), self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
