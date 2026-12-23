@@ -12,6 +12,7 @@ use super::scenario::Scenario;
 use super::schedule::{Cost, Schedule};
 use super::snow;
 use super::{Profile, STARTUP_FRAMES, Stats, measure_at, split_startup, stats, time_us};
+use crate::profile::status_kb;
 use crate::sys;
 use crate::world::geo::View;
 use crate::world::scene::Scene;
@@ -78,17 +79,6 @@ impl SizeReport {
         }
         figures
     }
-}
-
-/// The kilobytes after `key` in the text of `/proc/self/status`, if there.
-fn status_kb(text: &str, key: &str) -> Option<u64> {
-    let rest = text.lines().find_map(|l| l.strip_prefix(key))?;
-    rest.trim_start_matches(':')
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse()
-        .ok()
 }
 
 /// The most the kernel's status file may hold: a few kilobytes.
