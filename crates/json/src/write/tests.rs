@@ -1,6 +1,8 @@
 //! Tests for the JSON writer and the `Value` accessors and edits: round trips, number text,
 //! escapes, rounding and a mutation loop over the parser and writer together.
 
+use std::fmt::Write as _;
+
 use super::*;
 use crate::parse;
 
@@ -76,6 +78,42 @@ fn quote_escapes_what_json_requires() {
     assert_eq!(quote("\u{1}\u{1f}\r\u{8}\u{c}"), r#""\u0001\u001f\r\b\f""#);
     assert_eq!(quote("é日本😀\u{7f}"), "\"é日本😀\u{7f}\"");
     assert_eq!(quote(""), "\"\"");
+}
+
+/// The text `quote` is meant to give, one character at a time.
+fn quoted_by_character(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if u32::from(c) < 0x20 => write!(out, "\\u{:04x}", u32::from(c)).unwrap(),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[test]
+fn quote_cuts_plain_text_from_escapes_at_every_place() {
+    let parts = [
+        "", "a", "é日", "😀", "\"", "\\", "\n", "\u{1}", "\u{1f}", "\u{8}", "\u{c}", "\u{7f}",
+        "x y",
+    ];
+    for a in parts {
+        for b in parts {
+            for c in parts {
+                let s = format!("{a}{b}{c}");
+                assert_eq!(quote(&s), quoted_by_character(&s), "{s:?}");
+            }
+        }
+    }
 }
 
 #[test]
