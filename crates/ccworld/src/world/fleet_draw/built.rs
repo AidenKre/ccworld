@@ -9,6 +9,7 @@ use super::super::frost::frost_sprite;
 use super::super::layer::Layer;
 use super::super::ship::{Halyard, ShipLook, ShipSprite, ship_sprite_unflagged};
 use super::super::sprite::Sprite;
+use super::pieces::Body;
 
 /// One ship's sprite, built for a hull length, a look and a facing.
 #[derive(Debug)]
@@ -36,6 +37,8 @@ pub(super) struct Built {
     /// The crystal round the sprite and the view scale it was made for, kept like `frosted`:
     /// a cold ship's outline never changes, and making it walks every column.
     pub(super) crystal: Option<(i32, Option<Shape>)>,
+    /// The picture of the hull, while the ships are handed out as pictures.
+    pub(super) body: Option<Body>,
 }
 
 impl Built {
@@ -106,6 +109,7 @@ impl Built {
             halyard,
             frosted: None,
             crystal: None,
+            body: None,
         }
     }
 }

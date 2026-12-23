@@ -147,7 +147,7 @@ fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_
                 let frame = whole.compose(input, 136, 40);
                 let cells =
                     ccworld_term::diff::diff(prev.as_ref(), &frame, crate::bench::CAPS, &mut out);
-                pictures.set(whole.sprites(crate::bench::CELL));
+                pictures.set(whole.sprites());
                 pictures.append(prev.is_none(), Some(crate::bench::CELL), &mut out);
                 want.push((cells as u64, out.len() as u64));
                 prev = Some(frame);

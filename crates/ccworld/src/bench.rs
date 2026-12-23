@@ -259,7 +259,7 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
             let frame = composer.compose(input, scenario.cols, scenario.rows);
             let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
             // As the app does with each frame it composes whole.
-            pictures.set(composer.sprites(CELL));
+            pictures.set(composer.sprites());
             (frame, cells)
         };
         pictures.append(prev.is_none(), Some(CELL), &mut out);

@@ -339,6 +339,7 @@ fn a_fresh_error_draws_the_flare_above_the_ship_and_an_old_one_does_not() {
     }
 }
 
+mod blaze;
 mod bob;
 mod exact;
 mod fire;

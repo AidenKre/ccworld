@@ -6,6 +6,7 @@ pub mod backdrop;
 pub mod canvas;
 pub mod catch;
 pub mod crystal;
+pub mod cutout;
 pub mod distress;
 pub mod dory;
 pub mod effects;

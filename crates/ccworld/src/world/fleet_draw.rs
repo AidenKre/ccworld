@@ -1,5 +1,7 @@
 //! Places and draws every ship on the sea: shadow, reflection, wake, anchor cable, lantern
 //! glow and a gentle bob. Returns each ship's box in screen pixels for labels and selection.
+//! For a terminal that lays pictures over its cells, the ships are not painted: what rides
+//! with each hull is handed out as pictures instead (docs/decisions/0182).
 //!
 //! Must not know: sessions, files, cells.
 
@@ -13,6 +15,8 @@ mod cache_tests;
 mod frost_cache_tests;
 #[cfg(test)]
 mod hoist_tests;
+mod one;
+mod pieces;
 #[cfg(test)]
 mod tests;
 
@@ -20,19 +24,19 @@ use ccworld_term::Rgb;
 
 use super::canvas::Canvas;
 use super::catch::paint_catch;
-use super::crystal::paint_crystal;
-use super::distress::{paint_fire, paint_flare};
+use super::distress::paint_flare;
 use super::dory::{Afloat, Water, all_aboard, place_dories};
 use super::effects::ShipFx;
 use super::extent::Rect;
 use super::fixed::{Fx, ONE, TAU, fx, mul, round, sin};
-use super::frost::{frost_share, paint_ice_collar};
 use super::geo::View;
 use super::ship::{ShipLook, flag, hull_len};
-use super::sprite::Sprite;
 use super::sweep::swept_look;
 
 use built::Built;
+use one::{Placed, ship_on_sea};
+pub use pieces::{FLAG, FLAMES, GLINT, HULL, Piece};
+use pieces::{Sink, Stock};
 
 /// How long a signal flag takes to run up its halyard when a ship first shows it.
 pub const HOIST_MS: i64 = 1_400;
@@ -119,6 +123,14 @@ pub struct SpriteCache {
     hoists: Vec<Hoist>,
     /// The dories of the last frame's ships. They are not painted into it.
     pub(super) afloat: Vec<Afloat>,
+    /// Whether the ships are handed out as pictures instead of painted.
+    pictured: bool,
+    /// The pictures of the last frame's ships, the farthest ship's first; none when painted.
+    pieces: Vec<Piece>,
+    /// Each pictured ship's key, where its hull is in `pieces` and its sprite in `kept`.
+    hulls: Vec<(u64, usize, usize)>,
+    /// The pictures ships share or cycle through: flags, flames, the glint.
+    stock: Stock,
 }
 
 /// The signal flag one ship showed on a frame and, while it is still running up, when it was
@@ -172,9 +184,36 @@ impl SpriteCache {
     #[cfg(test)]
     pub(crate) fn hoists_alone(&self) -> SpriteCache {
         SpriteCache {
-            kept: Vec::new(),
             hoists: self.hoists.clone(),
-            afloat: Vec::new(),
+            pictured: self.pictured,
+            ..SpriteCache::default()
+        }
+    }
+
+    /// Hands the ships out as pictures from the next frame on, or paints them again.
+    pub(super) fn picture(&mut self, on: bool) {
+        self.pictured = on;
+    }
+
+    /// The pictures of the ships of the last frame, the farthest ship's first, and each
+    /// ship's in the order they lie on each other; none while the ships are painted.
+    pub(super) fn pieces(&self) -> &[Piece] {
+        &self.pieces
+    }
+
+    /// Lets the spotlight's pool round `end` fall on the picture of the hull of the ship
+    /// `key`, as [`super::spotlight::paint_pool`] lets it fall on the cells. On the other
+    /// pictures it does not fall, and neither does the shaft: they pass behind them.
+    pub(super) fn light(&mut self, view: &View, end: (i32, i32), key: u64) {
+        let Some(&(_, piece, kept)) = self.hulls.iter().find(|hull| hull.0 == key) else {
+            return;
+        };
+        let body = self
+            .kept
+            .get_mut(kept)
+            .and_then(|built| built.body.as_mut());
+        if let (Some(piece), Some(body)) = (self.pieces.get_mut(piece), body) {
+            piece.picture = body.lit(view, (end.0 - piece.at.0, end.1 - piece.at.1));
         }
     }
 
@@ -186,43 +225,6 @@ impl SpriteCache {
             Some(at) => self.kept.swap_remove(at),
             None => Built::new(len, draw.mirror, look),
         }
-    }
-}
-
-/// A ship's sprite and where it sits on this frame.
-struct Placed<'a> {
-    /// The sprite, already mirrored if the ship faces left.
-    sprite: &'a Sprite,
-    /// Left edge on the canvas.
-    x: i32,
-    /// Waterline row this frame, bob included.
-    wl: i32,
-    /// The hull's first column on the canvas.
-    hx0: i32,
-    /// The hull's last column on the canvas.
-    hx1: i32,
-    /// Faces left.
-    mirror: bool,
-}
-
-impl Placed<'_> {
-    /// Top row of the sprite on the canvas.
-    fn top(&self) -> i32 {
-        self.wl - self.sprite.height() + 1
-    }
-
-    /// The stern column and the direction a wake trails in (+1 right, -1 left).
-    fn stern(&self) -> (i32, i32) {
-        if self.mirror {
-            (self.hx1, 1)
-        } else {
-            (self.hx0, -1)
-        }
-    }
-
-    /// The bow column.
-    fn bow(&self) -> i32 {
-        if self.mirror { self.hx0 } else { self.hx1 }
     }
 }
 
@@ -265,13 +267,25 @@ pub fn paint_fleet_cached(
     let mut dories = vec![Vec::new(); ships.len()];
     let mut used = Vec::with_capacity(ships.len());
     cache.afloat.clear();
+    cache.pieces.clear();
+    cache.hulls.clear();
+    cache.stock.begin();
     let mut hoists = Vec::with_capacity(ships.len());
-    for i in order {
+    for (rank, i) in (0..).zip(order) {
         let draw = &ships[i];
         let look = swept_look(&draw.look, &draw.fx);
         let hoist = cache.hoist(draw.key, look.flag, time);
         let mut built = cache.take(view.len(hull_len(draw.look.rig), 9), draw, look);
-        let d = ship_on_sea(canvas, view, draw, &mut built, (time, hoist.raised(time)));
+        let mut sink = cache.pictured.then(|| {
+            cache.hulls.push((draw.key, cache.pieces.len(), used.len()));
+            Sink {
+                pieces: &mut cache.pieces,
+                stock: &mut cache.stock,
+                rank,
+            }
+        });
+        let now = (time, hoist.raised(time));
+        let d = ship_on_sea(canvas, view, draw, &mut built, now, sink.as_mut());
         let afloat = place_dories(view, water, draw, &d, time);
         dories[i] = afloat.iter().map(|d| d.at).collect();
         cache.afloat.extend(afloat);
@@ -281,6 +295,7 @@ pub fn paint_fleet_cached(
     }
     cache.kept = used;
     cache.hoists = hoists;
+    cache.stock.end();
     let drawn: Vec<DrawnShip> = drawn.into_iter().flatten().collect();
     paint_catch(canvas, view, ships, &drawn, &dories, time);
     for (draw, d) in ships.iter().zip(&drawn) {
@@ -291,22 +306,6 @@ pub fn paint_fleet_cached(
     drawn
 }
 
-/// The signal flag of the ship `built`, drawn over its sprite at `placed`: the staff, and the
-/// cloth `raised` of the way up the halyard (`ONE` is the top) with its fold in pose `pose`.
-/// It flies towards the bow, so to the left on a ship that faces left.
-fn signal_flag(canvas: &mut Canvas, placed: &Placed, built: &Built, raised: Fx, pose: i32) {
-    let Some(colour) = built.look.flag else {
-        return;
-    };
-    let run = built.halyard;
-    let (x, top) = (placed.x + run.x, placed.top());
-    let row = run.deck + (run.top - run.deck) * raised / ONE;
-    let dir = if placed.mirror { -1 } else { 1 };
-    let put = &mut |px, py, c| canvas.set(px, py, c);
-    flag::staff(put, x, top + run.top, top + run.mast_top);
-    flag::cloth(put, (x, top + row), dir, built.len, colour, pose);
-}
-
 /// The pose of a flag's fold at scene time `time` for the ship `key`, which sets the pose it
 /// starts in so that a fleet's flags do not move as one. Taken to the nearest quarter of a
 /// pose's time: a tick's time is rounded down to 1/256 s on its way here, and must not fall
@@ -315,100 +314,4 @@ fn flag_pose(time: Fx, key: u64) -> i32 {
     let ms = i64::from(time) * 1000 / 256;
     let turn = (ms + RIPPLE_MS / 4) / RIPPLE_MS + i64::try_from(key % 4).unwrap_or(0);
     i32::try_from(turn.rem_euclid(i64::from(flag::POSES))).unwrap_or(0)
-}
-
-/// Draws one ship, from the sprite `built` for it, with everything around it, at scene time
-/// `now.0` with its signal flag `now.1` of the way up its halyard.
-fn ship_on_sea(
-    canvas: &mut Canvas,
-    view: &View,
-    draw: &ShipDraw,
-    built: &mut Built,
-    now: (Fx, Fx),
-) -> DrawnShip {
-    let (time, raised) = now;
-    let share = draw.fx.frozen_ms.map_or(0, frost_share);
-    built.frost(share);
-    if draw.fx.cold > 0 {
-        built.grow_crystal(view.k);
-    }
-    let built = &*built;
-    let ice = built.crystal().filter(|_| draw.fx.cold > 0);
-    let sprite = built.sprite_at(share);
-    let (tw, th) = (sprite.width(), sprite.height());
-    let (sx, rest) = view.to_screen(draw.x, draw.y);
-    // Locked in ice from the first of it: a crystal riding the swell would redraw every cell of
-    // its block at each step (about 2 KB a frame over twelve ships, on a budget with 900 B to spare).
-    let bob = if draw.fx.frozen_ms.is_some() || draw.fx.cold > 0 {
-        0
-    } else {
-        bob_row(BOB_RATE, view.k, draw.phase, time)
-    };
-    let mid = 3 + built.len / 2;
-    let x = sx - if draw.mirror { tw - 1 - mid } else { mid };
-    let placed = Placed {
-        x,
-        wl: rest + bob,
-        hx0: x + built.hull.0,
-        hx1: x + built.hull.1,
-        mirror: draw.mirror,
-        sprite,
-    };
-    around::shadow(canvas, view, &placed);
-    around::reflection(canvas, view, &placed);
-    if draw.wake {
-        // On the water at rest: foam lies on the sea and does not rise and fall with the hull.
-        let level = Placed { wl: rest, ..placed };
-        around::wake(canvas, view, &level);
-    }
-    if draw.cable {
-        around::cable(canvas, view, &placed);
-    }
-    canvas.lay(built.layer_at(share), (placed.x, placed.top()));
-    if let Some(ice) = ice {
-        let at = (placed.x, placed.top());
-        paint_crystal(canvas, view, ice, at, draw.fx.cold, (draw.key, time));
-    }
-    signal_flag(canvas, &placed, built, raised, flag_pose(time, draw.key));
-    let (x0, top, x1) = (x, rest - th + 1, x + tw - 1);
-    // The bowsprit, the jib and the rope to the bow stand out past the hull, so the body is the
-    // hull's columns: a box that held them would be centred on the bow tip, not the ship.
-    let hull_box = sprite.bounds_in(built.hull).map_or(
-        Rect {
-            x0: x + built.hull.0,
-            y0: top,
-            x1: x + built.hull.1,
-            y1: rest,
-        },
-        |(bx0, by0, bx1, by1)| Rect {
-            x0: x + bx0,
-            y0: top + by0,
-            x1: x + bx1,
-            y1: top + by1,
-        },
-    );
-    // A cold ship's marker goes round the whole block of ice, which stands out past the hull and
-    // is the thing to be seen; the box is the grown crystal's joined to the hull's, so it does
-    // not creep as the ice rises, and its middle is the block's, not the hull's.
-    let body = ice
-        .as_ref()
-        .map_or(hull_box, |shape| hull_box.union(shape.reach((x0, top))));
-    let drawn = DrawnShip {
-        x0,
-        top,
-        x1,
-        waterline: rest,
-        spot: (
-            i32::midpoint(placed.hx0, placed.hx1),
-            rest - view.len(fx(5), 1),
-        ),
-        body,
-        bare: hull_box,
-    };
-    paint_ice_collar(canvas, view, &drawn, share);
-    if let Some(ms) = draw.fx.error_ms {
-        paint_fire(canvas, view, &drawn, bob, draw.key, ms, time);
-    }
-    around::glow(canvas, view, &placed, &built.lanterns);
-    drawn
 }

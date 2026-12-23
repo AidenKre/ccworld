@@ -456,7 +456,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
         let frame = composer.compose(&input, COLS, ROWS);
         let mut out = Vec::new();
         let cells = diff(prev.as_ref(), &frame, CAPS, &mut out) as u64;
-        pictures.set(composer.sprites(CELL));
+        pictures.set(composer.sprites());
         pictures.append(prev.is_none(), Some(CELL), &mut out);
         assert_eq!(
             (got[i as usize].1, got[i as usize].2),

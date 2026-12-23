@@ -23,7 +23,7 @@ use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
 use super::canvas::{Backing, Canvas, Packed};
 use super::dory::{Afloat, Water};
 use super::fixed::{floor, fx, secs};
-use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
+use super::fleet_draw::{DrawnShip, Piece, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
 use super::ice::{ICE_FULL, THAW_MS, THAW_STEP_MS, thaw_layer};
 use super::layer::Layer;
@@ -291,6 +291,21 @@ impl Scene {
         &self.sprites.afloat
     }
 
+    /// Leaves the ships out of the picture from the next `paint` on and hands them out as
+    /// [`Scene::pieces`], for a terminal that lays pictures over its cells; or paints them
+    /// again (docs/decisions/0182). What lies on the water, a wake or a fire's glow, is
+    /// painted either way.
+    pub fn set_pictures(&mut self, on: bool) {
+        self.sprites.picture(on);
+    }
+
+    /// The pictures of the ships in the last `paint`, the farthest ship's first; none while
+    /// the ships are painted. The beam's pool lights the picture of the ship it rests on;
+    /// its shaft, the alarm's shafts and the snow pass behind the pictures.
+    pub fn pieces(&self) -> &[Piece] {
+        self.sprites.pieces()
+    }
+
     /// The lighthouse lamp, in screen pixels: where the spotlight starts.
     pub fn lamp(&self) -> (i32, i32) {
         self.lamp
@@ -440,6 +455,10 @@ impl Scene {
         self.beam = Glide::step(&mut self.glide, target, input.t_ms);
         if let Some(end) = self.beam {
             paint_spotlight(frame, &self.view, self.lamp, end);
+            // A pool still gliding would need the ship's picture made anew at every step.
+            if let Some((key, _)) = target.filter(|(_, spot)| *spot == end) {
+                self.sprites.light(&self.view, end, key);
+            }
         }
         paint_lamp(frame, &self.view, self.lamp, input.alarm, t);
         marks.mark(Mark::Ran(Part::Light));

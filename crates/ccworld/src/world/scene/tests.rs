@@ -2,6 +2,7 @@ mod base;
 mod delta;
 mod ice;
 mod packed;
+mod pictures;
 mod skip;
 mod water;
 

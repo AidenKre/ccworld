@@ -222,6 +222,23 @@ pub fn paint_crystal(
     amount: u16,
     glint: (u64, Fx),
 ) {
+    paint_block(c, view, shape, at, amount, None);
+    if let Some(tip) = glint_at(shape, at, amount, glint) {
+        paint_glint(c, tip);
+    }
+}
+
+/// The block of [`paint_crystal`] without its glint. `pale` says whether the block's outline
+/// is the dark one, for a pale ground, or the bright one; `None` reads each pixel's ground
+/// off `c`, which a picture cut out of its ground cannot.
+pub fn paint_block(
+    c: &mut Canvas,
+    view: &View,
+    shape: &Shape,
+    at: (i32, i32),
+    amount: u16,
+    pale: Option<bool>,
+) {
     if amount == 0 {
         return;
     }
@@ -235,22 +252,24 @@ pub fn paint_crystal(
             if edge {
                 c.blend(x, y, EDGE, 230);
             } else if open(left, y) || open(right, y) || y == shape.bottom {
-                rim(c, x, y);
+                rim(c, x, y, pale);
             } else {
                 tint(c, x, y, shape.face_at(x, y, 2 * view.k));
             }
         }
     }
-    if amount >= GLINT_FROM {
-        sparkle(c, &shape, glint);
-    }
+}
+
+/// Whether a ground of colour `p` is pale enough for the dark outline.
+pub fn is_pale(p: Rgb) -> bool {
+    3 * u32::from(p.r) + 6 * u32::from(p.g) + u32::from(p.b) > 10 * 140
 }
 
 /// Outlines the block at `(x, y)`: dark over a light background such as sea ice, bright over
-/// dark water, so the block's edge shows on either.
-fn rim(c: &mut Canvas, x: i32, y: i32) {
+/// dark water, so the block's edge shows on either. `pale` says which, or the pixel does.
+fn rim(c: &mut Canvas, x: i32, y: i32, pale: Option<bool>) {
     let Some(p) = c.get(x, y) else { return };
-    let light = 3 * u32::from(p.r) + 6 * u32::from(p.g) + u32::from(p.b) > 10 * 140;
+    let light = pale.unwrap_or_else(|| is_pale(p));
     c.blend(x, y, if light { RIM } else { GLOW }, 200);
 }
 
@@ -273,18 +292,28 @@ fn tint(c: &mut Canvas, x: i32, y: i32, face: Face) {
     }
 }
 
-/// The glint of `glint.0` at scene time `glint.1`, if one shows: a small star at a tip.
-fn sparkle(c: &mut Canvas, shape: &Shape, glint: (u64, Fx)) {
+/// Where the glint of the crystal `shape` round a ship drawn at `at` shows at `amount`: the
+/// middle of a small star at the tip that `glint.0` (the ship's key) picks at scene time
+/// `glint.1`. `None` below `GLINT_FROM` and between glints.
+pub fn glint_at(
+    shape: &Shape,
+    at: (i32, i32),
+    amount: u16,
+    glint: (u64, Fx),
+) -> Option<(i32, i32)> {
     let n = u64::try_from(shape.tips.len()).unwrap_or(0);
     let ms = u64::try_from(glint.1).unwrap_or(0) * 1000 / 256 + glint.0 % 7 * 257;
-    if n == 0 || ms % GLINT_MS >= GLINT_ON_MS {
-        return;
+    if amount < GLINT_FROM || n == 0 || ms % GLINT_MS >= GLINT_ON_MS {
+        return None;
     }
     let pick = usize::try_from((ms / GLINT_MS + glint.0) % n).unwrap_or(0);
     let x = shape.tips[pick];
-    let Some(y) = shape.top(x).map(|t| t + 1) else {
-        return;
-    };
+    let y = shape.top(x)? + 1;
+    Some((x + at.0, y + at.1))
+}
+
+/// Draws a glint, a small star, with its middle at `at`.
+pub fn paint_glint(c: &mut Canvas, (x, y): (i32, i32)) {
     c.blend(x, y, GLINT, 256);
     for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
         c.blend(x + dx, y + dy, GLINT, 150);
