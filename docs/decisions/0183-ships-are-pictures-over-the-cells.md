@@ -53,4 +53,5 @@ A ship is as sharp as a dory, and a ship that only moves changes no cell. Under 
 cells show the sea, not a tint of the ship. A flake of snow, a shaft of light and the pool on
 a ship the beam does not rest on are not seen on a ship. The harness of the scenario tests
 reports no pictures unless a story asks for them, so the stories go on reading ships from the
-cells. `ccworld bench` composes in cells; its numbers for pictures are still to be taken.
+cells. `ccworld bench` composes the ships as pictures. A fire's glow on the water lies under the
+burning hull's picture, where in the cells it reddens the hull's lowest rows.
