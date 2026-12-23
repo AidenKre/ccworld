@@ -26,6 +26,7 @@ pub use packed::fake;
 pub use packed::{CursorRef, Entries, Packer, Scratch, Settled};
 pub mod ingest;
 pub mod range;
+pub mod recent;
 pub mod small_map;
 pub mod spend;
 pub mod summary;
