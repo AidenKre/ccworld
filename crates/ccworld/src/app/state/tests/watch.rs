@@ -156,7 +156,7 @@ fn rows_are_named_as_the_usage_table_names_them() {
         earliest_s: None,
     })
     .unwrap();
-    app.poll_tokens();
+    app.poll_tokens(AT);
     app.open_watch(AT);
     let shown = screen(&mut app);
     for want in ["api-server · web", "  keeper", "  c "] {
