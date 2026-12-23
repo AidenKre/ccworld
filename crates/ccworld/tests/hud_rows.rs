@@ -97,6 +97,7 @@ fn view_of(ships: Vec<Session>) -> FleetView {
         total: ships.len(),
         ships,
         hooks_installed: true,
+        clashes: std::collections::BTreeMap::new(),
         ..FleetView::default()
     }
 }

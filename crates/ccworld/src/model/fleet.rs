@@ -27,6 +27,7 @@ use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::{TranscriptFacts, WINDOW_MS, output_since, tokens_per_min};
 use crate::events::EventLine;
 use crate::model::cap::hidden_ids;
+use crate::model::clash::Clashes;
 use crate::model::machine::{Step, Tracker};
 use crate::model::types::{
     CacheClock, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
@@ -62,6 +63,8 @@ pub struct Fleet {
     points: BTreeMap<String, u64>,
     /// The newest token history, for the shares of usage.
     history: Option<Arc<History>>,
+    /// The live sessions' edits and where two of them meet.
+    clashes: Clashes,
     /// Events for ids with no session file yet, oldest first.
     pending: BTreeMap<String, VecDeque<EventLine>>,
     /// For a live pid whose session id changed, the id it had before: `/clear` and `/resume`
@@ -150,6 +153,7 @@ impl Fleet {
             }
             evs.extend(by_id.remove(id.as_str()).unwrap_or_default());
             self.carry(&id, pid, &evs);
+            self.clashes.take(&id, &evs);
             let Some(file) = self.files.get(&id) else {
                 continue;
             };
@@ -181,6 +185,12 @@ impl Fleet {
         self.keeper = snap.keeper;
         self.keep_names();
         self.adopted = snap.adopted;
+        let keeper = self.keeper;
+        let ships = self
+            .files
+            .iter()
+            .filter(move |(_, f)| Some(f.pid) != keeper);
+        self.clashes.settle(now, ships.map(|(id, _)| id.as_str()));
         out.sort_by_key(Transition::since_ms);
         out
     }
@@ -217,6 +227,7 @@ impl Fleet {
             usage: self.usage.clone(),
             plan_limit: self.plan_limit.clone(),
             hooks_installed: self.hooks,
+            clashes: self.clashes.holding(now_ms),
         }
     }
 
@@ -304,6 +315,7 @@ impl Fleet {
         self.trackers.retain(|id, _| live.contains_key(id));
         self.facts.retain(|id, _| live.contains_key(id));
         self.points.retain(|id, _| live.contains_key(id));
+        self.clashes.retain(|id| live.contains_key(id));
         self.previous.retain(|pid, _| pids.contains(pid));
         changed
     }

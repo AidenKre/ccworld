@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, colours, where anything is placed.
 
+mod clash;
 mod local;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
@@ -301,8 +302,9 @@ pub fn block_word(r: &BlockReason) -> &'static str {
     }
 }
 
-/// Line one of the detail panel: what the session is doing or waiting for.
-fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+/// Line one of the detail panel: what the session is doing or waiting for, then what it
+/// shares with another. The clash comes last, so a narrow panel cuts it before anything else.
+fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let doing = s.doing.as_deref().map(tidy);
     let (text, tone) = match &s.activity {
@@ -341,6 +343,7 @@ fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(cold::panel_text(&c), Tone::Bright));
     }
+    out.extend(clash::words(s, view, now_ms));
     out
 }
 
@@ -421,7 +424,7 @@ pub fn detail_lines(
     now_ms: u64,
     local: LocalTime,
 ) -> (Vec<Seg>, Vec<Seg>) {
-    (line_one(s, now_ms, local), line_two(s, view, now_ms))
+    (line_one(s, view, now_ms, local), line_two(s, view, now_ms))
 }
 
 /// Title and body of a desktop notification. Bodies name the tool, never the command, and never
