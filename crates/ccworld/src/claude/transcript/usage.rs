@@ -99,7 +99,7 @@ impl Counts {
 
     /// The tokens the request was sent with: input, cache write and cache read, held at
     /// `u64::MAX`.
-    pub(super) fn input_total(&self) -> u64 {
+    pub fn input_total(&self) -> u64 {
         let total = self.input.saturating_add(self.cache_write);
         total.saturating_add(self.cache_read)
     }

@@ -31,7 +31,7 @@ use crate::model::machine::{Step, Tracker};
 use crate::model::types::{
     CacheClock, Compaction, Context, FleetView, PlanLimit, Session, Snapshot, Transition, Usage,
 };
-use crate::tokens::History;
+use crate::tokens::{History, hour_of};
 use naming::display_cwd;
 
 pub use crate::model::cap::MAX_SHIPS;
@@ -393,7 +393,7 @@ impl Fleet {
         let Some(history) = self.history.as_deref().filter(|h| h.backfill_done) else {
             return self.facts.get(id).map_or(0, |f| output_since(f, since));
         };
-        let first_hour = since / 1000 / 3600 * 3600;
+        let first_hour = hour_of(since);
         history.sessions.get(id).map_or(0, |session| {
             let hours = session.hours.range(first_hour..);
             hours.map(|(_, tally)| tally.counts.output).sum()

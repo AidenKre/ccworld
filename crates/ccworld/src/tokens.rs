@@ -58,6 +58,12 @@ impl Tally {
     }
 }
 
+/// The start of the hour `ts_ms` falls in, in seconds since the epoch: the key of an hourly
+/// bucket.
+pub fn hour_of(ts_ms: u64) -> u64 {
+    ts_ms / 1000 / 3600 * 3600
+}
+
 /// Adds `b` to `a` kind by kind.
 pub fn add_counts(a: &mut Counts, b: &Counts) {
     a.input = a.input.saturating_add(b.input);
@@ -224,13 +230,11 @@ impl History {
         if reply.subagent {
             tally.subagent_output = reply.counts.output;
         }
-        let hour = reply.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(reply.ts_ms);
         let held = self.session(session);
         held.hours.entry(hour).or_default().add(&tally);
         if held.start == Start::Unseen && !reply.subagent && !reply.top_up {
-            let c = &reply.counts;
-            let size = c.input.saturating_add(c.cache_write);
-            held.start = Start::Known(size.saturating_add(c.cache_read));
+            held.start = Start::Known(reply.counts.input_total());
         }
         let detail = held.hour_detail.entry(hour).or_default();
         if !reply.top_up {
@@ -255,7 +259,7 @@ impl History {
 
     /// Adds `compaction` to `session` in the hour of its time.
     pub fn add_compaction(&mut self, session: &str, compaction: &Compaction) {
-        let hour = compaction.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(compaction.ts_ms);
         let detail = self.session(session).hour_detail.entry(hour).or_default();
         detail.compactions = detail.compactions.saturating_add(1);
     }
