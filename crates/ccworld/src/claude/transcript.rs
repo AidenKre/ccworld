@@ -218,16 +218,14 @@ fn apply_assistant(
         return None;
     }
     last_id.clone_from(&id);
-    let usage = msg.get("usage").filter(|u| u.as_object().is_some())?;
-    let n = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let context = n("input_tokens")
-        .saturating_add(n("cache_creation_input_tokens"))
-        .saturating_add(n("cache_read_input_tokens"));
+    let usage = msg.get("usage")?;
+    let counts = usage::Counts::of(usage)?;
+    let context = counts.input_total();
     f.context_tokens = Some(context);
     let ts = ts?;
     cache::note_reply(f, usage, ts, context);
-    push_sample(f, ts, n("output_tokens"), now_ms);
-    Some((id, ts, n("output_tokens")))
+    push_sample(f, ts, counts.output, now_ms);
+    Some((id, ts, counts.output))
 }
 
 /// Adds a sample, then drops those past the window and the cap.
