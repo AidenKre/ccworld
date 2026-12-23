@@ -435,8 +435,7 @@ fn the_full_fleet_carries_its_times_and_numbers() {
 fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
     let frames = STARTUP_FRAMES + 3;
     let got = measure_profile(frames, Profile::Full);
-    let view = |arrived| full_fleet(NOW_MS, arrived);
-    let (before, after) = (view(false), view(true));
+    let (before, after) = (full_fleet(NOW_MS, false), full_fleet(NOW_MS, true));
     let mut composer = Composer::new().creeping();
     composer.set_pictures(true);
     let mut prev: Option<Frame> = None;
