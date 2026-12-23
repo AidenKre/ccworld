@@ -106,6 +106,8 @@ pub struct App {
     pub(crate) focused: BTreeSet<u32>,
     /// Notices waiting for a focus answer, each with when it was held.
     pub(crate) held: Vec<(Notice, u64)>,
+    /// Notices the terminal refused because it was not reading, oldest first.
+    pub(crate) unsent: Vec<Notice>,
     /// When the terminal was last asked which windows have focus.
     pub(crate) last_focus_ask_ms: Option<u64>,
     /// Focus checks a coming answer may belong to, oldest first, each with its pids and when it
@@ -199,6 +201,7 @@ impl App {
             pending_switch: BTreeMap::new(),
             focused: BTreeSet::new(),
             held: Vec::new(),
+            unsent: Vec::new(),
             last_focus_ask_ms: None,
             asked: VecDeque::new(),
             answered: BTreeSet::new(),

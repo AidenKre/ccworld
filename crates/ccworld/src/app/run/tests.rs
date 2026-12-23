@@ -24,7 +24,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ccworld_term::{Caps, Frame, Input, Key};
+use ccworld_term::{Caps, Frame, Input, Key, Notification};
 
 use super::*;
 use crate::app::fake::FakeTerminal;
@@ -40,7 +40,7 @@ use crate::names_file::NamesFile;
 use crate::paths::Paths;
 use crate::prefs::PrefsFile;
 use crate::testutil::TempDir;
-use crate::ui::text::{LocalTime, top_bar};
+use crate::ui::text::{LocalTime, notice_text, top_bar};
 
 const START: u64 = 1_700_000_000_000;
 const BORN: u64 = START - 60_000;

@@ -16,6 +16,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use self::mirror::Mirror;
+use self::slot::{Slot, SlotSender, slot};
 use super::ingest::{Budget, Collector, LiveSessions, Pass, Progress, Settings};
 use super::{History, Labels, Ledger, OffsetAt};
 use crate::claude::tokens_file::ids_file;
@@ -148,7 +149,8 @@ pub struct Worker {
 
 /// A running worker as the drawing thread holds it.
 pub struct Feed {
-    snapshots: Receiver<Snapshot>,
+    /// The newest snapshot not yet taken.
+    snapshots: Slot<Snapshot>,
     /// The live sessions' labels, for the thread to save.
     labels: Sender<Labels>,
     /// Which sessions are live, for the thread to look at their files between passes.
@@ -161,7 +163,7 @@ pub struct Feed {
 impl Feed {
     /// The newest snapshot that has arrived since the last call, if any.
     pub fn latest(&self) -> Option<Snapshot> {
-        self.snapshots.try_iter().last()
+        self.snapshots.take()
     }
 
     /// Gives the thread the labels of the live sessions, by id, to save with their totals at
@@ -188,7 +190,7 @@ impl Feed {
 
     /// A feed with no thread behind it, and the sender to give it snapshots.
     #[cfg(test)]
-    pub fn from_sender() -> (Sender<Snapshot>, Feed) {
+    pub fn from_sender() -> (SlotSender<Snapshot>, Feed) {
         let (send, _labels, feed) = Feed::wired();
         (send, feed)
     }
@@ -196,8 +198,8 @@ impl Feed {
     /// A feed with no thread behind it, the sender to give it snapshots, and where the labels
     /// it is given arrive.
     #[cfg(test)]
-    pub fn wired() -> (Sender<Snapshot>, Receiver<Labels>, Feed) {
-        let (send, snapshots) = channel();
+    pub fn wired() -> (SlotSender<Snapshot>, Receiver<Labels>, Feed) {
+        let (send, snapshots) = slot();
         let (labels, labelled) = channel();
         let (live, _) = channel();
         let feed = Feed {
@@ -241,7 +243,7 @@ impl Worker {
     /// snapshot when the totals or the progress changed, at most every `send_every`. It ends
     /// when the feed is finished or dropped, or the receiver is.
     pub fn start(self) -> Feed {
-        let (send, snapshots) = channel();
+        let (send, snapshots) = slot();
         let (stop, stopped) = channel();
         let (labels, labelled) = channel();
         let (live, watched) = channel();
@@ -258,7 +260,7 @@ impl Worker {
     fn run(
         self,
         stopped: &Receiver<()>,
-        send: &Sender<Snapshot>,
+        send: &SlotSender<Snapshot>,
         labelled: &Receiver<Labels>,
         watched: &Receiver<LiveSessions>,
     ) {
@@ -399,5 +401,8 @@ impl Worker {
 }
 
 pub mod mirror;
+pub mod slot;
+#[cfg(test)]
+mod slot_tests;
 #[cfg(test)]
 mod tests;
