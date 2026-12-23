@@ -154,6 +154,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
                 hooks_seen: true,
                 compaction: None,
                 cache: None,
+                sign_ms: None,
             }
         })
         .collect();
@@ -166,6 +167,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
         usage: None,
         plan_limit: None,
         hooks_installed: true,
+        clashes: std::collections::BTreeMap::new(),
     }
 }
 

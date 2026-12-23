@@ -11,6 +11,7 @@ pub mod num;
 use ccworld_term::Key;
 
 use self::cols::sort_key;
+pub(super) use self::cols::{aligned, who};
 use crate::clock::Hours;
 use crate::tokens::ingest::Progress;
 use crate::tokens::range::{Period, Range, Row, Table};

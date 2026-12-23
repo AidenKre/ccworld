@@ -154,6 +154,9 @@ pub struct CacheClock {
     pub tokens: u64,
 }
 
+/// How long a working session shows no sign of life before it is quiet, in milliseconds.
+pub const QUIET_AFTER_MS: u64 = 600_000;
+
 /// One Claude Code session as the rest of the app sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -189,6 +192,39 @@ pub struct Session {
     pub compaction: Option<Compaction>,
     /// When its prompt cache goes cold; `None` when the transcript does not say.
     pub cache: Option<CacheClock>,
+    /// Its last sign of life, in milliseconds since the epoch: the newest hook event, line of
+    /// its transcript or write to a subagent's.
+    pub sign_ms: Option<u64>,
+}
+
+impl Session {
+    /// How long, at `now_ms`, a working session has been without a sign of life, once that is
+    /// [`QUIET_AFTER_MS`] or more; `None` in every other state. A session with no sign, or
+    /// only one older than its turn, counts from the start of the turn. A time after `now_ms`
+    /// counts as now.
+    #[must_use]
+    pub fn quiet_ms(&self, now_ms: u64) -> Option<u64> {
+        if self.activity != Activity::Working {
+            return None;
+        }
+        let since = self.sign_ms.max(self.turn_started_ms)?;
+        Some(now_ms.saturating_sub(since)).filter(|age| *age >= QUIET_AFTER_MS)
+    }
+}
+
+/// Another live session edited a file this one edited too, both of late.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clash {
+    /// The other session's id.
+    pub other: String,
+    /// The file's name.
+    pub file: String,
+    /// When the other session edited it, in milliseconds since the epoch.
+    pub at_ms: u64,
+    /// When the clash is over, in milliseconds since the epoch.
+    pub until_ms: u64,
+    /// The two edits were in two worktrees of one repository, not to one file.
+    pub weak: bool,
 }
 
 /// A plan limit that has been hit.
@@ -222,6 +258,8 @@ pub struct FleetView {
     pub plan_limit: Option<PlanLimit>,
     /// True when ccworld's hooks are installed.
     pub hooks_installed: bool,
+    /// The clash each session's panel names, by session id.
+    pub clashes: BTreeMap<String, Clash>,
 }
 
 impl FleetView {

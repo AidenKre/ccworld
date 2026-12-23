@@ -5,6 +5,7 @@
 //!
 //! Must not know: state rules, pixels, the session's own facts.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs::{self, DirEntry};
 use std::path::{Path, PathBuf};
@@ -90,18 +91,22 @@ impl Subagents {
     /// samples that have left the rate's span; true when one was added. A file whose read
     /// fails adds only the replies read before the failure. `followed` says the last poll was
     /// recent enough for new lines to count as just written.
+    ///
+    /// `written_ms` is raised to the newest time a transcript the folder is looked through for
+    /// was written, however long ago: a modification time, so no file is opened for it.
     pub(super) fn poll(
         &mut self,
         now_ms: u64,
         followed: bool,
         samples: &mut Vec<(u64, u64)>,
+        written_ms: &mut Option<u64>,
     ) -> bool {
         if self
             .scanned_ms
             .is_none_or(|at| now_ms.abs_diff(at) >= SCAN_MS)
         {
             self.scanned_ms = Some(now_ms);
-            self.scan(now_ms);
+            self.scan(now_ms, written_ms);
         }
         rate::forget(&mut self.counted, samples, now_ms);
         let mut added = false;
@@ -121,12 +126,17 @@ impl Subagents {
 
     /// Follows the files written lately and those followed that have not been quiet long,
     /// keeping the place in those already followed.
-    fn scan(&mut self, now_ms: u64) {
+    fn scan(&mut self, now_ms: u64, written_ms: &mut Option<u64>) {
         let mut seen = Vec::new();
         // Anything quieter than a followed file may be kept is never followed, so the tree
         // passes on no other.
-        let wanted = |at: u64| at.saturating_add(KEPT_MS) >= now_ms;
+        let newest = Cell::new(*written_ms);
+        let wanted = |at: u64| {
+            newest.set(newest.get().max(Some(at)));
+            at.saturating_add(KEPT_MS) >= now_ms
+        };
         self.tree.look(now_ms, false, &wanted, &mut seen);
+        *written_ms = newest.get();
         let mut found = Vec::new();
         for Seen { path, at_ms, .. } in seen {
             let quiet = if self.files.contains_key(&path) {

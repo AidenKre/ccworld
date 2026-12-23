@@ -117,6 +117,7 @@ pub(super) fn fleet(pct: u32) -> FleetView {
             hooks_seen: true,
             compaction: None,
             cache: None,
+            sign_ms: None,
         })
         .collect();
     FleetView {

@@ -292,6 +292,7 @@ fn post_tool_use_keeps_the_tool_use_id_and_drops_the_response() {
         tool: Some("Edit".to_string()),
         tool_use_id: Some("toolu_4".to_string()),
         detail: Some("lib.rs".to_string()),
+        file: Some(crate::paths::fnv1a(b"/srv/a/lib.rs")),
         ..base("PostToolUse")
     };
     assert_eq!(read(text), want);

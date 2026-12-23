@@ -21,6 +21,7 @@ fn working(rate: u32) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

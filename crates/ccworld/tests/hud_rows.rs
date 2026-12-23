@@ -67,6 +67,7 @@ fn session(name: &str, activity: Activity) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 
@@ -97,6 +98,7 @@ fn view_of(ships: Vec<Session>) -> FleetView {
         total: ships.len(),
         ships,
         hooks_installed: true,
+        clashes: std::collections::BTreeMap::new(),
         ..FleetView::default()
     }
 }

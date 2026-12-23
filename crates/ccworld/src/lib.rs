@@ -22,6 +22,7 @@ pub mod jsonl;
 pub mod keeper_adopt;
 pub mod keeper_launch;
 pub mod keeper_profile;
+pub mod logbook;
 pub mod model;
 pub mod names_file;
 pub mod paths;

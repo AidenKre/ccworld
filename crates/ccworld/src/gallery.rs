@@ -63,6 +63,7 @@ mod tests;
 mod things;
 mod tokens;
 mod voyage;
+mod watch;
 
 use std::fmt::Write as _;
 use std::fs;

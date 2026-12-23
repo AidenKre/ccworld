@@ -62,6 +62,7 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
                 hooks_seen: true,
                 compaction: None,
                 cache: None,
+                sign_ms: None,
             }
         })
         .collect();
@@ -77,5 +78,6 @@ pub fn full_fleet(now_ms: u64, arrived: bool) -> FleetView {
             resets_at_s: now_ms / 1000 + 3_600,
         }),
         hooks_installed: true,
+        clashes: std::collections::BTreeMap::new(),
     }
 }

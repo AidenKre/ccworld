@@ -90,7 +90,7 @@ pub struct TranscriptFacts {
     pub last_unblock_ms: Option<u64>,
     /// End of the last turn in milliseconds.
     pub last_turn_end_ms: Option<u64>,
-    /// Time of the last line in milliseconds.
+    /// Time of the last line in milliseconds, or of a later write to a subagent's transcript.
     pub last_line_ms: Option<u64>,
     /// Latest API error.
     pub api_error: Option<ApiError>,

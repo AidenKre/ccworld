@@ -15,3 +15,4 @@ pub mod settings;
 pub mod ships;
 pub mod text;
 pub mod tokens;
+pub mod watch;
