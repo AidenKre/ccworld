@@ -126,8 +126,8 @@ impl Paths {
     }
 }
 
-/// FNV-1a, written out because `DefaultHasher` may change between Rust versions and the
-/// name must stay the same for as long as the copies it names exist.
+/// FNV-1a 64, written out because `DefaultHasher` may change between Rust versions and what
+/// it names or what `history.json` keeps of an id must stay the same across them.
 pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)

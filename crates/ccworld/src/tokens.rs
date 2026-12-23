@@ -9,6 +9,8 @@ pub use small_map::SmallMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::paths::fnv1a;
+
 pub use crate::claude::transcript::marks::Starter;
 pub use crate::claude::transcript::usage::{Compaction, Counts, Reply, StreamState};
 
@@ -381,9 +383,7 @@ pub fn count_compaction(
 
 /// FNV-1a 64 of a message id or a compaction's key: all that is kept of it.
 pub fn id_hash(id: &str) -> u64 {
-    id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
+    fnv1a(id.as_bytes())
 }
 
 #[cfg(test)]

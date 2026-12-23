@@ -477,6 +477,8 @@ mod fleet_app;
 #[cfg(any(test, feature = "dev"))]
 mod profile_cmd;
 #[cfg(any(test, feature = "dev"))]
+mod profile_record;
+#[cfg(any(test, feature = "dev"))]
 mod profile_report;
 mod running;
 mod telemetry_cmd;

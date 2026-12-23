@@ -106,10 +106,7 @@ fn post_tool_use(t: &mut Tracker, ev: &EventLine, out: &mut Vec<Transition>) {
     // order it came first, and Done and Error clear only by a visit or by new work (R12,
     // R16). Only the state is asked: a Stop with background tasks ends no turn, so an
     // answer to a prompt it left open must still clear it.
-    if matches!(
-        &t.activity,
-        Activity::Done { since_ms } | Activity::Error { since_ms, .. } if ev.ts_ms < *since_ms
-    ) {
+    if predates_end(t, ev) {
         return;
     }
     // Work of the interrupted turn landing late. An open prompt is a subagent's, which outlives

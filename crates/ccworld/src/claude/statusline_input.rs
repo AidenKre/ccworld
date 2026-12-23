@@ -4,8 +4,25 @@
 
 use crate::clock::plausible_epoch_s;
 use crate::events::valid_session_id;
-use crate::model::types::{Usage, UsageWindow};
 use ccworld_json::{Value, parse};
+
+/// One usage window of the plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageWindow {
+    /// Percent of the window used.
+    pub used_pct: u32,
+    /// When the window resets, in seconds since the epoch.
+    pub resets_at_s: u64,
+}
+
+/// Plan usage as last reported.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Usage {
+    /// The five-hour window.
+    pub five_hour: Option<UsageWindow>,
+    /// The seven-day window.
+    pub seven_day: Option<UsageWindow>,
+}
 
 /// What one status line call tells ccworld: which session, when, and the plan usage.
 #[derive(Clone, Debug, PartialEq, Eq)]

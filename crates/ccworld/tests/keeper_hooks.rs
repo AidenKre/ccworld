@@ -8,7 +8,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ccworld::claude::settings_gen::run_record::{prepare, quit};
-use ccworld::hook::keeper::commands;
+use ccworld::keeper_launch::commands;
 use ccworld::procs::probe_starts;
 
 const SEND: &str = r#"{"tool_name":"SendMessage","tool_input":{"to":"skiff","message":"hello"},"tool_response":{"success":true,"msg_id":"m-1"}}"#;
