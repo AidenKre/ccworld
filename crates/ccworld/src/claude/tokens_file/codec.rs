@@ -6,6 +6,7 @@
 //!
 //! Must not know: where the file is, locks, what is counted.
 
+use super::fixed::{fixed, kinds_from};
 use super::{VERSION, spend_codec};
 use crate::claude::transcript::usage::is_model_name;
 use crate::tokens::SmallMap;
@@ -91,20 +92,12 @@ fn extra(d: &Detail) -> [u64; 4] {
 /// has none (a file read by an older ccworld and saved again has the numbers but no models).
 fn read_extras<K: FromStr + Ord>(v: &Value, details: &mut SmallMap<K, Detail>) -> Option<()> {
     for (key, numbers) in v.as_object()? {
-        let n: Vec<u64> = numbers
-            .as_array()?
-            .iter()
-            .map(Value::as_u64)
-            .collect::<Option<_>>()?;
         let [
             cold_write,
             subagent_input,
             subagent_cache_write,
             subagent_cache_read,
-        ] = n[..]
-        else {
-            return None;
-        };
+        ] = fixed(numbers.as_array()?)?;
         let held = details.entry(key.parse().ok()?).or_default();
         held.cold_write = cold_write;
         held.subagent_input = subagent_input;
@@ -180,20 +173,7 @@ fn buckets<K: FromStr + Ord, T>(
 }
 
 fn read_kinds(v: &Value) -> Option<Counts> {
-    let n: Vec<u64> = v
-        .as_array()?
-        .iter()
-        .map(Value::as_u64)
-        .collect::<Option<_>>()?;
-    let [input, cache_write, cache_read, output] = n[..] else {
-        return None;
-    };
-    Some(Counts {
-        input,
-        cache_write,
-        cache_read,
-        output,
-    })
+    fixed(v.as_array()?).map(kinds_from)
 }
 
 fn read_detail(v: &Value) -> Option<Detail> {
@@ -217,11 +197,6 @@ fn read_detail(v: &Value) -> Option<Detail> {
 }
 
 fn read_tally(v: &Value) -> Option<Tally> {
-    let n: Vec<u64> = v
-        .as_array()?
-        .iter()
-        .map(Value::as_u64)
-        .collect::<Option<_>>()?;
     let [
         input,
         cache_write,
@@ -230,17 +205,9 @@ fn read_tally(v: &Value) -> Option<Tally> {
         cold,
         counted,
         subagent_output,
-    ] = n[..]
-    else {
-        return None;
-    };
+    ] = fixed(v.as_array()?)?;
     Some(Tally {
-        counts: Counts {
-            input,
-            cache_write,
-            cache_read,
-            output,
-        },
+        counts: kinds_from([input, cache_write, cache_read, output]),
         cold,
         counted,
         subagent_output,

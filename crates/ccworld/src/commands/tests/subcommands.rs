@@ -308,7 +308,7 @@ fn bench_live_runs_in_a_directory_that_is_removed_afterwards() {
         &mut io::empty(),
         false,
         &no_terminal,
-        &["bench", "--frames", "1", "--live", "1"],
+        &["bench", "--frames", "1", "--live", "1", "--size", "136x40"],
     );
     assert_eq!(done.code, 0, "{}", done.err);
     assert!(done.out.contains("live: first frame"), "{}", done.out);
@@ -342,7 +342,7 @@ fn bench_live_refuses_a_directory_somebody_made_first_and_writes_through_no_link
         &mut io::empty(),
         false,
         &no_terminal,
-        &["bench", "--frames", "1", "--live", "1"],
+        &["bench", "--frames", "1", "--live", "1", "--size", "136x40"],
     );
     assert_eq!(text_of(&victim), "precious");
     assert_eq!(done.code, 1);
@@ -361,7 +361,7 @@ fn bench_live_failure_is_reported_on_stderr() {
         &mut io::empty(),
         false,
         &no_terminal,
-        &["bench", "--frames", "1", "--live", "1"],
+        &["bench", "--frames", "1", "--live", "1", "--size", "136x40"],
     );
     assert_eq!(done.code, 1);
     assert!(done.err.contains("live bench failed"), "{}", done.err);

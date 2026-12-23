@@ -8,12 +8,11 @@
 use std::collections::BTreeMap;
 use std::fs::{self, DirEntry};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use ccworld_json::{Value, parse};
 
 use super::rate::{self, Counted};
-use super::tree::{Rules, Seen, Tree};
+use super::tree::{Rules, Seen, Tree, times};
 use super::{READ_BUDGET, line_type};
 use crate::clock::parse_iso_ms;
 use crate::jsonl::Tail;
@@ -39,14 +38,11 @@ pub fn subagents_dir(transcript: &Path) -> PathBuf {
     transcript.with_extension("").join("subagents")
 }
 
-/// Adds to `out` the (path, modification time in ms, length) of every agent transcript in
-/// `dir`, a [`subagents_dir`], and in the folders Claude Code makes below it, however old and
-/// however many, in no order. Symbolic links are not followed; what cannot be read is left
-/// out.
-pub fn all_agent_files(dir: &Path, out: &mut Vec<(PathBuf, u64, u64)>) {
-    walk(dir, MAX_DEPTH, &mut |path, at, len| {
-        out.push((path, at, len));
-    });
+/// Hands `take` every agent transcript in `dir`, a [`subagents_dir`], and in the folders
+/// Claude Code makes below it, however old and however many, in no order. Symbolic links are
+/// not followed; what cannot be read is left out.
+pub fn all_agent_files(dir: &Path, take: &mut dyn FnMut(Seen)) {
+    walk(dir, MAX_DEPTH, take);
 }
 
 /// What the tree follows below a `subagents` folder: agent transcripts, down to `MAX_DEPTH`
@@ -162,9 +158,9 @@ impl Subagents {
     }
 }
 
-/// Gives `take` the (path, modification time in ms, length) of each agent transcript in
-/// `dir` and in `depth` levels of folders below it. Symbolic links are not followed.
-fn walk(dir: &Path, depth: u8, take: &mut dyn FnMut(PathBuf, u64, u64)) {
+/// Gives `take` each agent transcript in `dir` and in `depth` levels of folders below it.
+/// Symbolic links are not followed.
+fn walk(dir: &Path, depth: u8, take: &mut dyn FnMut(Seen)) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -175,22 +171,27 @@ fn walk(dir: &Path, depth: u8, take: &mut dyn FnMut(PathBuf, u64, u64)) {
         if kind.is_dir() && depth > 0 {
             walk(&entry.path(), depth - 1, take);
         } else if kind.is_file()
-            && let Some((at, len)) = written(&entry)
+            && let Some(seen) = written(&entry)
         {
-            take(entry.path(), at, len);
+            take(seen);
         }
     }
 }
 
-/// The modification time in ms and the length of the agent transcript at `entry`; `None` for
-/// any other file.
-fn written(entry: &DirEntry) -> Option<(u64, u64)> {
+/// The agent transcript at `entry`, with its times as the tree gives them; `None` for any
+/// other file.
+fn written(entry: &DirEntry) -> Option<Seen> {
     if !is_agent_file(entry.file_name().to_str()?) {
         return None;
     }
     let meta = entry.metadata().ok()?;
-    let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some((u64::try_from(since.as_millis()).ok()?, meta.len()))
+    let (at_ms, born_ms) = times(&meta)?;
+    Some(Seen {
+        path: entry.path(),
+        at_ms,
+        len: meta.len(),
+        born_ms,
+    })
 }
 
 /// The (`message.id`, `ts_ms`, output tokens) of a reply line. Its model, context and the

@@ -86,7 +86,7 @@ pub struct StreamState {
 
 impl Counts {
     /// The counts of a `usage` object; a field that is missing or no whole number is 0.
-    fn of(usage: &Value) -> Option<Counts> {
+    pub(super) fn of(usage: &Value) -> Option<Counts> {
         usage.as_object()?;
         let n = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
         Some(Counts {
@@ -95,6 +95,13 @@ impl Counts {
             cache_read: n("cache_read_input_tokens"),
             output: n("output_tokens"),
         })
+    }
+
+    /// The tokens the request was sent with: input, cache write and cache read, held at
+    /// `u64::MAX`.
+    pub fn input_total(&self) -> u64 {
+        let total = self.input.saturating_add(self.cache_write);
+        total.saturating_add(self.cache_read)
     }
 
     /// `f` of each kind in `self` and `other`.
@@ -232,8 +239,7 @@ pub fn is_model_name(name: &str) -> bool {
 /// Whether less than half of the request's input came from the cache; `None` when it had no
 /// input at all.
 pub fn is_cold(c: &Counts) -> Option<bool> {
-    let total = c.input.saturating_add(c.cache_write);
-    let total = total.saturating_add(c.cache_read);
+    let total = c.input_total();
     (total > 0).then(|| c.cache_read.saturating_mul(2) < total)
 }
 

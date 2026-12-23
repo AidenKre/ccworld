@@ -266,17 +266,25 @@ fn dories_out_do_not_widen_the_body_the_marker_is_centred_on() {
         let (with_c, bare_c, drawn, _) = paint_with_and_without(k, &crewed);
         assert_eq!(drawn.body, without.body, "k={k}");
         assert_eq!(drawn.body, expected_body(&view, &crewed, &drawn), "k={k}");
-        // The dories are drawn, so the test would notice a body that took them in.
+        // The dories are on the water, so the test would notice a body that took them in.
         let ink_a = changed_box(&with_a, &bare_a, w, i32::MAX).expect("drawn");
         let ink_c = changed_box(&with_c, &bare_c, w, i32::MAX).expect("drawn");
-        assert_ne!(ink_c, ink_a, "k={k}: the dories add pixels to the picture");
-        assert!(
-            ink_c.x0 < ink_a.x0
-                || ink_c.x1 > ink_a.x1
-                || ink_c.y0 < ink_a.y0
-                || ink_c.y1 > ink_a.y1,
-            "k={k}: {ink_c:?} within {ink_a:?}"
-        );
+        assert_eq!(ink_c, ink_a, "k={k}: the dories are not painted into it");
+        let mut scene = Scene::new(k);
+        scene.paint(&SceneInput {
+            t_ms: 0,
+            ships: std::slice::from_ref(&crewed),
+            spotlight: None,
+            alarm: false,
+            ice: 0,
+        });
+        let outside = scene.dories().iter().any(|d| {
+            let (x, y, wide, high) = d.look.bounds();
+            let (x0, y0) = (d.at.0 + x, d.at.1 + y);
+            let (x1, y1) = (x0 + wide - 1, y0 + high - 1);
+            x0 < ink_a.x0 || x1 > ink_a.x1 || y0 < ink_a.y0 || y1 > ink_a.y1
+        });
+        assert!(outside, "k={k}: a dory lies past {ink_a:?}");
     }
 }
 

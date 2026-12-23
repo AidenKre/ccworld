@@ -183,7 +183,7 @@ fn small_lines_are_exactly_320_bytes() {
 #[test]
 fn report_line_carries_the_report_numbers() {
     let mut out = Vec::new();
-    let r = run_bench(3, &mut out).unwrap_or_default();
+    let r = run_bench_unsized(3, &mut out).unwrap_or_default();
     let text = String::from_utf8_lossy(&out).into_owned();
     let want = format!(
         "frames 3 · frame µs {}/{} · changed cells {}/{} · bytes {}/{}/{} · json 4MiB µs {} · json 10k µs {}\n",
@@ -211,7 +211,7 @@ fn the_start_up_frames_last_past_the_fleet_sailing_in() {
 #[test]
 fn the_recorded_frames_follow_the_start_up_frames_on_a_line_of_their_own() {
     let mut out = Vec::new();
-    let r = run_bench(3, &mut out).unwrap_or_default();
+    let r = run_bench_unsized(3, &mut out).unwrap_or_default();
     let text = String::from_utf8_lossy(&out).into_owned();
     let all = measure(STARTUP_FRAMES + 3);
     let series =
@@ -321,7 +321,7 @@ fn the_full_fleet_has_every_effect_on_at_once() {
 #[test]
 fn the_full_profile_prints_its_own_two_lines() {
     let mut out = Vec::new();
-    assert!(run_bench(3, &mut out).is_ok());
+    assert!(run_bench_unsized(3, &mut out).is_ok());
     let text = String::from_utf8_lossy(&out).into_owned();
     let full: Vec<&str> = text.lines().filter(|l| l.starts_with("full · ")).collect();
     assert_eq!(full.len(), 2, "{text}");
@@ -437,9 +437,9 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
     let got = measure_profile(frames, Profile::Full);
     let view = |arrived| full_fleet(NOW_MS, arrived);
     let (before, after) = (view(false), view(true));
-    let caps = Caps { text_scale: true };
     let mut composer = Composer::new().creeping();
     let mut prev: Option<Frame> = None;
+    let mut pictures = ccworld_term::graphics::Layer::default();
     for i in 0..frames {
         let (t_ms, now_ms) = tick_times(i);
         let input = ComposeInput {
@@ -455,7 +455,9 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
         };
         let frame = composer.compose(&input, COLS, ROWS);
         let mut out = Vec::new();
-        let cells = diff(prev.as_ref(), &frame, caps, &mut out) as u64;
+        let cells = diff(prev.as_ref(), &frame, CAPS, &mut out) as u64;
+        pictures.set(composer.sprites(CELL));
+        pictures.append(prev.is_none(), Some(CELL), &mut out);
         assert_eq!(
             (got[i as usize].1, got[i as usize].2),
             (cells, out.len() as u64),
@@ -468,7 +470,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
 #[test]
 fn the_full_lines_report_the_recorded_and_the_start_up_frames_apart() {
     let mut out = Vec::new();
-    assert!(run_bench(3, &mut out).is_ok());
+    assert!(run_bench_unsized(3, &mut out).is_ok());
     let text = String::from_utf8_lossy(&out).into_owned();
     let all = measure_profile(STARTUP_FRAMES + 3, Profile::Full);
     let (start, recorded) = all.split_at(STARTUP_FRAMES as usize);

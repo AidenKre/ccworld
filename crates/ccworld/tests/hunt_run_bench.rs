@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use ccworld::build::BUILD;
 use ccworld::commands::{Ctx, run_args};
+use ccworld_term::graphics::QUERY;
 use ccworld_term::kitty::{Incoming, Kitty, Parts};
 use ccworld_term::textsize::PROBE;
 use ccworld_term::tty::{ENTER, LEAVE, MARK, Runner, UNMARK};
@@ -286,7 +287,7 @@ fn a_panic_inside_the_terminal_still_gives_the_terminal_back() {
     }));
     std::panic::set_hook(previous);
     drop(caught);
-    let screen = [ENTER, MARK, PROBE, LEAVE, UNMARK].concat();
+    let screen = [ENTER, MARK, QUERY, PROBE, LEAVE, UNMARK].concat();
     assert_eq!(*out.0.lock().unwrap(), screen);
     assert_eq!(
         *stty.0.lock().unwrap(),

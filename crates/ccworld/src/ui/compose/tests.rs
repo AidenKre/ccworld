@@ -17,6 +17,7 @@ use picture::{shown, shows_marked, shows_picture, shows_scene, shows_scene_after
 mod berthless;
 mod countdown;
 mod creep;
+mod dories;
 mod fill;
 mod frames;
 mod gap;

@@ -1,5 +1,5 @@
-hero gif=73879b9062dbc5c1 frames=7a1a4307b0a16879
-working gif=7cf0c9da9079c9a9 frames=88949398e4db452b
+hero gif=12ab35138185a203 frames=c5ef380b4ae5b41d
+working gif=44a573340b12709a frames=5453395f39e8f55b
 blocked gif=6f29cb043d68351c frames=18fc54520f4a8ec6
 done gif=4d371fdacffe4101 frames=15cba8ff09760c37
 error gif=a19eff9c1ff28716 frames=8eb20553e5e5739e

@@ -216,7 +216,7 @@ fn a_copy_without_detail_keeps_everything_else() {
     );
     h.label(
         "s1",
-        Label {
+        &Label {
             name: "harbour".to_owned(),
             folder: "alpha".to_owned(),
             keeper: true,

@@ -8,11 +8,13 @@ use crate::ui::text::LocalTime;
 use ccworld_term::{Frame, Rgb};
 
 use super::compose::{CELL, COLS, FPS, NOW_MS, ROWS, WARM_MS, fleet, session, warmed};
-use super::{Entry, RgbFrame, raster};
+use super::raster::composed;
+use super::{Entry, RgbFrame};
 use crate::model::types::{Activity, BlockReason, FleetView, Session};
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
-use crate::world::dory::Crews;
+use crate::world::canvas::Canvas;
+use crate::world::dory::{Crews, paint_dory};
 use crate::world::effects::ShipFx;
 use crate::world::fixed::fx;
 use crate::world::fleet_draw::ShipDraw;
@@ -127,7 +129,10 @@ fn berth_story(composer: &mut Composer, i: u64) -> Frame {
 fn berth_frames() -> Vec<RgbFrame> {
     let mut composer = warmed(&berth_view(0));
     (0..BERTH_FRAMES)
-        .map(|i| raster(&berth_story(&mut composer, i), CELL.0, CELL.1))
+        .map(|i| {
+            let frame = berth_story(&mut composer, i);
+            composed(&mut composer, &frame, CELL.0, CELL.1)
+        })
         .collect()
 }
 
@@ -196,6 +201,17 @@ fn frames() -> Vec<RgbFrame> {
         .collect()
 }
 
+/// The canvas `scene` last painted, with its dories painted over it: at one picture pixel each,
+/// as their pictures lie over the cells.
+pub(super) fn with_dories(scene: &mut Scene) -> &Canvas {
+    let dories = scene.dories().to_vec();
+    let canvas = scene.frame_mut();
+    for dory in dories {
+        paint_dory(canvas, dory.at, dory.look.right, dory.look.size);
+    }
+    canvas
+}
+
 /// The story as frames at pixel multiplier `k`, cropped to 192 x 105 world pixels.
 fn story_frames(k: i32) -> Vec<RgbFrame> {
     let mut scene = Scene::new(k);
@@ -206,13 +222,14 @@ fn story_frames(k: i32) -> Vec<RgbFrame> {
             let t_ms = clock(i);
             let mut draws = [ship(i)];
             crews.advance(&mut draws, t_ms);
-            let (canvas, _) = scene.paint(&SceneInput {
+            scene.paint(&SceneInput {
                 t_ms,
                 ships: &draws,
                 spotlight: None,
                 alarm: false,
                 ice: 0,
             });
+            let canvas = with_dories(&mut scene);
             let mut px = Vec::new();
             for y in 45 * k..45 * k + h {
                 for x in 80 * k..80 * k + w {

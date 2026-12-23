@@ -181,7 +181,7 @@ pub fn local_day(s: u64, offset_at: OffsetAt) -> i64 {
 }
 
 /// The local date of instant `s` where the offset is `offset` seconds.
-fn local_day_by(s: u64, offset: i32) -> i64 {
+pub(super) fn local_day_by(s: u64, offset: i32) -> i64 {
     let local = i64::try_from(s)
         .unwrap_or(i64::MAX)
         .saturating_add(i64::from(offset));

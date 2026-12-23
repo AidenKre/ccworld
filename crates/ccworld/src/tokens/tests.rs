@@ -108,13 +108,19 @@ fn a_warm_request_is_counted_but_not_cold() {
 #[test]
 fn the_keeper_mark_survives_a_new_label() {
     let mut h = History::default();
-    h.mark_keeper("k");
+    h.label(
+        "k",
+        &Label {
+            keeper: true,
+            ..Label::default()
+        },
+    );
     let label = Label {
         name: "harbour".into(),
         folder: "alpha".into(),
         keeper: false,
     };
-    h.label("k", label.clone());
+    h.label("k", &label.clone());
     assert_eq!(
         h.sessions["k"].label,
         Label {
@@ -122,11 +128,11 @@ fn the_keeper_mark_survives_a_new_label() {
             ..label.clone()
         }
     );
-    h.label("s2", label.clone());
+    h.label("s2", &label.clone());
     assert!(!h.sessions["s2"].label.keeper);
     h.label(
         "s2",
-        Label {
+        &Label {
             keeper: true,
             ..label
         },
@@ -364,12 +370,12 @@ fn a_folder_learnt_later_does_not_wipe_the_name_and_a_new_name_does_not_wipe_the
         name: "docs".to_owned(),
         ..Label::default()
     };
-    h.label("s1", named);
+    h.label("s1", &named);
     let foldered = Label {
         folder: "alpha".to_owned(),
         ..Label::default()
     };
-    h.label("s1", foldered);
+    h.label("s1", &foldered);
     let held = &h.sessions["s1"].label;
     assert_eq!(
         (held.name.as_str(), held.folder.as_str()),
@@ -377,7 +383,7 @@ fn a_folder_learnt_later_does_not_wipe_the_name_and_a_new_name_does_not_wipe_the
     );
     h.label(
         "s1",
-        Label {
+        &Label {
             name: "notes".to_owned(),
             ..Label::default()
         },
@@ -387,7 +393,7 @@ fn a_folder_learnt_later_does_not_wipe_the_name_and_a_new_name_does_not_wipe_the
         (held.name.as_str(), held.folder.as_str()),
         ("notes", "alpha")
     );
-    h.label("s1", Label::default());
+    h.label("s1", &Label::default());
     assert_eq!(h.sessions["s1"].label.name, "notes");
 }
 

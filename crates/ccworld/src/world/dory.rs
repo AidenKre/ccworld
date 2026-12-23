@@ -10,6 +10,7 @@ mod edge_tests;
 mod fleet_tests;
 #[cfg(test)]
 mod harbour_tests;
+mod picture;
 #[cfg(test)]
 mod placing_tests;
 mod plan;
@@ -33,6 +34,7 @@ use super::fleet_draw::{DrawnShip, ShipDraw};
 use super::geo::View;
 use super::rng::hash2;
 use super::ship::hull_len;
+pub use picture::Look;
 #[cfg(test)]
 pub(crate) use plan::unremembered;
 use plan::{Way, plans};
@@ -344,11 +346,21 @@ pub fn dory_rest_points(view: &View, water: &Water, ship: &ShipDraw) -> Vec<(i32
         .collect()
 }
 
-/// Draws the dories of `ship`, whose sprite is at `drawn`, at scene time `t` (1/256 s), and
-/// returns the screen point of each one drawn. Every dory keeps to open water while it rows and
-/// fishes; one with no open water in reach is never drawn, though it still counts as out.
-/// `water` is `view`'s own.
-pub fn paint_dories(
+/// One dory on the water in a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Afloat {
+    /// Its ship's `ShipDraw::key` and its place in the crew: the same while it is out.
+    pub key: (u64, u32),
+    /// The screen point [`paint_dory`] is given.
+    pub at: (i32, i32),
+    /// The picture it shows.
+    pub look: Look,
+}
+
+/// Draws the dories of `ship` over `c`, as [`place_dories`] places them, and returns the screen
+/// point of each one.
+#[cfg(test)]
+pub(crate) fn paint_dories(
     c: &mut Canvas,
     view: &View,
     water: &Water,
@@ -356,6 +368,23 @@ pub fn paint_dories(
     drawn: &DrawnShip,
     t: Fx,
 ) -> Vec<(i32, i32)> {
+    let afloat = place_dories(view, water, ship, drawn, t);
+    for dory in &afloat {
+        paint_dory(c, dory.at, dory.look.right, dory.look.size);
+    }
+    afloat.iter().map(|d| d.at).collect()
+}
+
+/// The dories of `ship`, whose sprite is at `drawn`, at scene time `t` (1/256 s): none of them
+/// is painted. Every dory keeps to open water while it rows and fishes; one with no open water
+/// in reach is never on it, though it still counts as out. `water` is `view`'s own.
+pub fn place_dories(
+    view: &View,
+    water: &Water,
+    ship: &ShipDraw,
+    drawn: &DrawnShip,
+    t: Fx,
+) -> Vec<Afloat> {
     let ms = u64::try_from(t).unwrap_or(0) * 1000 / 256;
     let size = dory_size(view);
     let (x0, _, x1, _) = dory_box(view, (0, 0));
@@ -366,7 +395,7 @@ pub fn paint_dories(
         return Vec::new();
     }
     let plans = plans(view, water, ship);
-    let mut points = Vec::new();
+    let mut afloat = Vec::new();
     for ((j, phase), plan) in ship.fx.crew.phases.iter().enumerate().zip(plans.iter()) {
         let Some(plan) = plan.as_ref().filter(|_| *phase != DoryPhase::Aboard) else {
             continue;
@@ -388,8 +417,14 @@ pub fn paint_dories(
             (Way::Round(along), DoryPhase::Hauling { ms }) => follow(along, out, ROW - ms),
             _ => out,
         };
-        paint_dory(c, at, plan.right, size);
-        points.push(at);
+        afloat.push(Afloat {
+            key: (ship.key, u32::try_from(j).unwrap_or(0)),
+            at,
+            look: Look {
+                size,
+                right: plan.right,
+            },
+        });
     }
-    points
+    afloat
 }

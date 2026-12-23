@@ -141,21 +141,26 @@ fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_
             whole.set_snow(snow);
             let mut prev: Option<ccworld_term::Frame> = None;
             let mut want = Vec::new();
+            let mut pictures = ccworld_term::graphics::Layer::default();
             crate::bench::each_input(2, scenario, |_, input| {
                 let mut out = Vec::new();
                 let frame = whole.compose(input, 136, 40);
                 let cells =
                     ccworld_term::diff::diff(prev.as_ref(), &frame, crate::bench::CAPS, &mut out);
+                pictures.set(whole.sprites(crate::bench::CELL));
+                pictures.append(prev.is_none(), Some(crate::bench::CELL), &mut out);
                 want.push((cells as u64, out.len() as u64));
                 prev = Some(frame);
             });
             assert_eq!((got[1].1, got[1].2), want[1], "{snow:?} {sea:?}");
+            // Over the run and not pair by pair: a quiet tick can write less than the snow alone.
+            let (mut ticks, mut between) = (0, 0);
             for pair in got.chunks(2).skip(1) {
-                assert!(
-                    pair[1].1 > 0 && pair[1].2 <= pair[0].2,
-                    "{snow:?} {sea:?}: {pair:?}"
-                );
+                assert!(pair[1].1 > 0, "{snow:?} {sea:?}: {pair:?}");
+                ticks += pair[0].2;
+                between += pair[1].2;
             }
+            assert!(between <= ticks, "{snow:?} {sea:?}: {between} {ticks}");
         }
     }
 }

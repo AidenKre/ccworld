@@ -6,6 +6,7 @@
 //! clear) at or after it. Prints `ok` or the first rejected sequence, then one line of
 //! `alt=.. cursor=.. modes=..`, then `row N: text` for each requested row of the last screen.
 
+use ccworld_term::graphics::QUERY;
 use ccworld_term::testutil::Screen;
 use ccworld_term::textsize::PROBE;
 use std::io::{self, Write};
@@ -28,13 +29,17 @@ fn next_clear(bytes: &[u8], from: usize) -> usize {
         .map_or(bytes.len(), |p| from + p)
 }
 
-/// `bytes` without the text-size probe, which the model does not know: it is a question for
-/// the terminal, not a picture.
-fn without_probe(bytes: &[u8]) -> Vec<u8> {
-    match bytes.windows(PROBE.len()).position(|w| w == PROBE) {
-        Some(p) => [&bytes[..p], &bytes[p + PROBE.len()..]].concat(),
-        None => bytes.to_vec(),
-    }
+/// `bytes` without the graphics query and the text-size probe, which the model does not know:
+/// they are questions for the terminal, not a picture.
+fn without_questions(bytes: &[u8]) -> Vec<u8> {
+    [QUERY, PROBE]
+        .iter()
+        .fold(bytes.to_vec(), |bytes, question| {
+            match bytes.windows(question.len()).position(|w| w == *question) {
+                Some(p) => [&bytes[..p], &bytes[p + question.len()..]].concat(),
+                None => bytes,
+            }
+        })
 }
 
 fn main() -> io::Result<()> {
@@ -68,7 +73,9 @@ fn main() -> io::Result<()> {
         let from = if i == 0 { 0 } else { starts[i] };
         let end = starts.get(i + 1).copied().unwrap_or(bytes.len());
         screen = Screen::new(cols, height);
-        if let Err(e) = screen.try_play(&without_probe(bytes.get(from..end).unwrap_or_default())) {
+        if let Err(e) =
+            screen.try_play(&without_questions(bytes.get(from..end).unwrap_or_default()))
+        {
             verdict = format!("rejected in segment {i}: {e}");
             break;
         }

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::testutil::TempDir;
+use folder::in_name_order;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::time::Duration;

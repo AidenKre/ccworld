@@ -1,5 +1,5 @@
-//! The keeper's three hooks (docs/decisions/0032): the shell commands that fill their slots,
-//! and what each does with one payload.
+//! The keeper's three hooks (docs/decisions/0032): what each does with one payload. The shell
+//! commands that fill their slots are [`crate::keeper_launch::commands`].
 //!
 //! Must not know: terminal bytes, where the state directory is, the real clock, or how the
 //! process table is read. Nothing here stores a message's text, and nothing answers `deny`.
@@ -10,29 +10,11 @@ use std::path::Path;
 use super::MAX_INPUT;
 use crate::app::sources::Probe;
 use crate::claude::keeper_hook::{self, ALLOW};
-use crate::claude::settings::{shell_quote, valid_exe};
-use crate::claude::settings_gen::HookCommands;
 use crate::claude::settings_gen::run_record::{Starts, approval_saved};
 use crate::clock::DateFn;
 use crate::events::ledger;
 use crate::paths::Paths;
 use crate::sys::ensure_private_dir;
-
-/// The hook commands for a keeper started in `directory` by the ccworld at `exe`. The error
-/// is a plain reason: `exe` cannot go into a command ([`valid_exe`]), or `directory` is not
-/// an absolute path in UTF-8.
-pub fn commands(exe: &Path, directory: &Path) -> Result<HookCommands, String> {
-    let exe = shell_quote(valid_exe(exe)?);
-    let directory = directory
-        .to_str()
-        .filter(|_| directory.is_absolute())
-        .ok_or("the keeper's directory is not an absolute path in UTF-8")?;
-    Ok(HookCommands {
-        approval: format!("{exe} keeper-hook approval {}", shell_quote(directory)),
-        status: format!("{exe} keeper-hook status {}", shell_quote(directory)),
-        send_record: format!("{exe} keeper-hook sent"),
-    })
-}
 
 /// The `PermissionRequest` hook of a keeper started in `directory`: [`ALLOW`] if the payload
 /// on `stdin` is a `SendMessage` and the saved approval counts ([`approval_saved`]), else

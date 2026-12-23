@@ -9,7 +9,7 @@ use ccworld_json::{Value, parse};
 use super::line_type;
 use super::marks::is_kept_name;
 use crate::clock::parse_iso_ms;
-use crate::tokens::id_hash;
+use crate::paths::fnv1a;
 
 /// The tool whose repeated calls on one file are counted.
 pub const READ_TOOL: &str = "Read";
@@ -85,7 +85,7 @@ pub fn calls(line: &str) -> Vec<ToolCall> {
         let file = (name == READ_TOOL)
             .then(|| item.get_path(&["input", "file_path"])?.as_str())
             .flatten()
-            .map(id_hash);
+            .map(|path| fnv1a(path.as_bytes()));
         Some(ToolCall {
             id,
             name: if is_kept_name(name) { name } else { UNKNOWN }.to_owned(),
