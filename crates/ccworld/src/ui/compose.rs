@@ -3,6 +3,7 @@
 //!
 //! Must not know: files, terminal bytes, how the picture itself is painted.
 
+mod afloat;
 mod bars;
 mod frames;
 mod island;
@@ -175,6 +176,8 @@ pub struct Composer {
     /// (id, x, y) of the selected ship when it is not in the picture: the slot it holds, or
     /// the last of its zone, from where the walk keys start.
     unberthed: Option<(String, i32, i32)>,
+    /// The dories of the last frame that nothing covers.
+    afloat: afloat::Shown,
     /// Turns the picture into cells, working out again only the cells that changed: doing
     /// every cell was most of a frame's cost.
     encoder: Encoder,
@@ -259,6 +262,7 @@ impl Composer {
         self.snowing.stop();
         self.positions.clear();
         self.unberthed = None;
+        self.afloat.clear();
         self.lamp = None;
         self.marker = None;
         #[cfg(test)]
@@ -424,11 +428,10 @@ impl Composer {
         self.lamp = Some((lamp.0, row));
         self.snowing
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
+        self.afloat.take(scene.dories());
         let canvas = scene.frame_mut();
-        let pulse = ring_age(self.pressed_ms, input.t_ms);
-        if let Some(age) = pulse {
-            paint_pulse(canvas, &pic, lamp, age);
-        }
+        let pulse = ring_age(self.pressed_ms, input.t_ms)
+            .inspect(|&age| paint_pulse(canvas, &pic, lamp, age));
         let said = answer_rows(self.keeper_answer.as_deref(), size.0);
         let bars = Bars::for_answer(said.len(), size.1);
         let rows = bars.interior();
@@ -477,6 +480,7 @@ impl Composer {
             });
         }
         shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
+        self.afloat.keep(&self.text_spare, rows);
         self.marks.mark(Mark::Ran(Part::Labels));
         let old_text = reused.then(|| Over::new(self.snowing.text(), self.text_kept.same()));
         self.encoder.encode_sampled(canvas, frame, old_text, shades);

@@ -7,7 +7,7 @@ use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::time::Duration;
 
-use ccworld_term::{Caps, Frame, Input, Notification, Terminal};
+use ccworld_term::{Caps, Frame, Input, Notification, Sprite, Terminal};
 
 /// A terminal that answers nothing on its own: a test pushes each answer (`Input::Switched`,
 /// `Input::Focused`) into `inputs`, so it decides when and what arrives.
@@ -17,6 +17,10 @@ pub struct FakeTerminal {
     pub size: (u16, u16),
     /// Reported by `caps`.
     pub caps: Caps,
+    /// Reported by `cell_pixels`.
+    pub cell: Option<(u16, u16)>,
+    /// What every `set_sprites` call was given, oldest first.
+    pub sprites: Vec<Vec<Sprite>>,
     /// What each `poll_input` returns, one batch per call; empty once used up.
     pub inputs: VecDeque<Vec<Input>>,
     /// Every frame presented, oldest first.
@@ -45,6 +49,14 @@ impl Terminal for FakeTerminal {
 
     fn caps(&self) -> Caps {
         self.caps
+    }
+
+    fn cell_pixels(&self) -> Option<(u16, u16)> {
+        self.cell
+    }
+
+    fn set_sprites(&mut self, sprites: Vec<Sprite>) {
+        self.sprites.push(sprites);
     }
 
     fn poll_input(&mut self, _timeout: Duration) -> Vec<Input> {

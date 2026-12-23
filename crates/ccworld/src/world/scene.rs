@@ -21,7 +21,7 @@ use ccworld_term::Rgb;
 use self::base::Base;
 use super::backdrop::{paint_floes, paint_rocks, paint_sky_and_sea};
 use super::canvas::{Backing, Canvas, Packed};
-use super::dory::Water;
+use super::dory::{Afloat, Water};
 use super::fixed::{floor, fx, secs};
 use super::fleet_draw::{DrawnShip, ShipDraw, SpriteCache, paint_fleet_cached};
 use super::geo::{LandMask, View};
@@ -283,6 +283,12 @@ impl Scene {
     /// Where the dories of this scene may lie.
     pub fn water(&self) -> &Water {
         &self.water
+    }
+
+    /// The dories on the water in the last `paint`. They are not painted into its picture:
+    /// whoever shows the frame draws them over it (docs/decisions/0180).
+    pub fn dories(&self) -> &[Afloat] {
+        &self.sprites.afloat
     }
 
     /// The lighthouse lamp, in screen pixels: where the spotlight starts.

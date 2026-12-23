@@ -3,6 +3,7 @@
 //!
 //! Must not know: how a session's speed becomes a level.
 
+use super::dory::with_dories;
 use super::font::glyph;
 use super::{Entry, Rgb, RgbFrame};
 use crate::world::canvas::Canvas;
@@ -104,13 +105,15 @@ fn frames() -> Vec<RgbFrame> {
             let t_ms = i * FRAME_MS;
             let mut draws: Vec<ShipDraw> = (0..SHIPS.len()).map(ship).collect();
             crews.advance(&mut draws, t_ms);
-            let (canvas, boxes) = scene.paint(&SceneInput {
+            let (_, boxes) = scene.paint(&SceneInput {
                 t_ms,
                 ships: &draws,
                 spotlight: None,
                 alarm: false,
                 ice: 0,
             });
+            with_dories(&mut scene);
+            let canvas = scene.frame_mut();
             for (d, (_, text, _)) in boxes.iter().zip(SHIPS) {
                 let width = i32::try_from(text.len()).unwrap_or(0) * 6;
                 label(canvas, text, d.spot.0 - width / 2, d.waterline + 14);

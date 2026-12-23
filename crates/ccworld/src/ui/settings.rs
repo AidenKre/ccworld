@@ -204,11 +204,12 @@ impl SettingsScreen {
     }
 
     /// Draws the box centred over `frame`, or nothing when the frame cannot hold it: the app
-    /// shows only the window's size message then, and the screen gets no keys (R30).
-    pub fn draw(&self, frame: &mut Frame, info: &ScreenInfo) {
+    /// shows only the window's size message then, and the screen gets no keys (R30). Returns
+    /// the box drawn, as left column, top row, columns and rows.
+    pub fn draw(&self, frame: &mut Frame, info: &ScreenInfo) -> Option<(u16, u16, u16, u16)> {
         let h = ROW_COUNT + BOX_EXTRA;
         if frame.cols() < BOX_W || frame.rows() < h {
-            return;
+            return None;
         }
         let (x, y) = ((frame.cols() - BOX_W) / 2, (frame.rows() - h) / 2);
         clear_blocks(frame, (x, y), (BOX_W, h));
@@ -232,6 +233,7 @@ impl SettingsScreen {
             put(frame, x + INSET, below + 2, &text, Tone::Danger);
         }
         put(frame, x + INSET, below + 3, KEYS, Tone::Quiet);
+        Some((x, y, BOX_W, h))
     }
 
     /// One row at `(col, row)`: marker, label, value and the hint beside it.

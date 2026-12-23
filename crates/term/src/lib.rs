@@ -2,13 +2,15 @@
 //! remote-control socket, a process's `KITTY_*` environment and the words of terminal notices.
 //! The app sees only `Terminal`, `Frame`, `Cell`, `Rgb`, `Input`, `Key`, `Caps`,
 //! `Notification`, `OpenArgs`, `open()`, `find_program()`, `hide_from_children()` with
-//! `without_hidden()` for the processes it starts, and for a tab of its own
+//! `without_hidden()` for the processes it starts, `Sprite` and `Picture` for images over the cells,
+//! and for a tab of its own
 //! `open_or_focus()` and `focus_marked()` with `TabRequest`, `TabProgram`, `Outcome` and `Reason`.
 //!
 //! Must not know: the app's types.
 
 pub mod diff;
 pub mod frame;
+pub mod graphics;
 pub mod input;
 pub mod kitty;
 pub mod locate;
@@ -23,6 +25,7 @@ pub mod tty;
 pub mod worker;
 
 pub use frame::{Cell, Frame, GlyphCode, MAX_SCALE, Rgb, Style, glyph_code};
+pub use graphics::{Picture, Sprite};
 pub use kitty::end_by_signal;
 pub use tab::{Outcome, Reason, TabProgram, TabRequest, focus_marked, open_or_focus};
 pub use tty::{find_program, hide_from_children, without_hidden};
@@ -165,6 +168,17 @@ pub trait Terminal {
         self.present(frame)
     }
 
+    /// The size of one cell in device pixels, as (width, height): `None` while it is unknown
+    /// or the terminal has not said that it shows images. The default says `None`.
+    fn cell_pixels(&self) -> Option<(u16, u16)> {
+        None
+    }
+
+    /// Shows exactly `sprites` over the cells from the next `present` or `present_touched`
+    /// on, writing only what moved, changed or went. While `cell_pixels` is `None` nothing is
+    /// written. The default shows none.
+    fn set_sprites(&mut self, _sprites: Vec<Sprite>) {}
+
     /// What the last `present` wrote. A terminal that does not count says nothing was written.
     fn last_present(&self) -> PresentStats {
         PresentStats::default()
@@ -298,6 +312,8 @@ mod tests {
         assert_eq!(t.remote_status(), None);
         assert_eq!(t.signalled(), None);
         assert_eq!(t.last_present(), PresentStats::default());
+        assert_eq!(t.cell_pixels(), None);
+        t.set_sprites(Vec::new());
         t.present(&Frame::new(2, 1, Cell::Covered)).unwrap();
         let (id, title, body) = (String::new(), String::new(), String::new());
         t.notify(&Notification { id, title, body }).unwrap();

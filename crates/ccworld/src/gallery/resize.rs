@@ -5,7 +5,8 @@
 //! Must not know: how ships sail or snap, only the pictures the composer gives for each size.
 
 use super::everything::{NOW_MS, fleet};
-use super::{Entry, Rgb, RgbFrame, raster};
+use super::raster::composed;
+use super::{Entry, Rgb, RgbFrame};
 use crate::model::types::FleetView;
 use crate::prefs::SeaIce;
 use crate::ui::compose::{ComposeInput, Composer};
@@ -94,7 +95,8 @@ fn frames() -> Vec<RgbFrame> {
                 ice_start: 0,
             };
             let (cols, rows) = size_at(i);
-            let shot = raster(&composer.compose(&input, cols, rows), CELL.0, CELL.1);
+            let frame = composer.compose(&input, cols, rows);
+            let shot = composed(&mut composer, &frame, CELL.0, CELL.1);
             on_canvas(&shot, BIG)
         })
         .collect()
