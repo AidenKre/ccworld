@@ -23,16 +23,26 @@ fn event_file(case: &Case, slot: u8) -> PathBuf {
 
 #[test]
 fn strays_the_app_must_skip_never_show_and_the_valid_ones_do() {
-    for shape in Stray::ALL {
+    // Up to four strays share a world. The twin has one to itself, because the oracle gives up on
+    // it and would judge nothing else there; the mismatch goes fourth, where the pid it claims is
+    // no other stray's.
+    let mut shared = Stray::ALL.to_vec();
+    shared.retain(|s| !matches!(s, Stray::Twin | Stray::Mismatch));
+    shared.insert(3, Stray::Mismatch);
+    for shapes in shared.chunks(4).chain([&[Stray::Twin][..]]) {
         let mut case = started();
-        case.apply(&Step::Stray { n: 0, shape }).unwrap();
+        for (n, &shape) in (0..).zip(shapes) {
+            case.apply(&Step::Stray { n, shape }).unwrap();
+        }
         case.apply(&Step::Wait(12_000)).unwrap();
-        let shown = case.term.screen.find("stray0").is_some();
-        match shape {
-            Stray::Exact | Stray::Link | Stray::Early10 => assert!(shown, "{shape:?}"),
-            // Whether it takes a ship is for the oracle to leave open.
-            Stray::Twin => {}
-            _ => assert!(!shown, "{shape:?}"),
+        for (n, &shape) in shapes.iter().enumerate() {
+            let shown = case.term.screen.find(&format!("stray{n}")).is_some();
+            match shape {
+                Stray::Exact | Stray::Link | Stray::Early10 => assert!(shown, "{shape:?}"),
+                // Whether it takes a ship is for the oracle to leave open.
+                Stray::Twin => {}
+                _ => assert!(!shown, "{shape:?}"),
+            }
         }
     }
 }
