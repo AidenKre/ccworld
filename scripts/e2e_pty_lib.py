@@ -20,9 +20,12 @@ import tempfile
 import termios
 import time
 
-# Copied from crates/term/src/tty.rs (ENTER, LEAVE).
+# Copied from crates/term/src/tty.rs; crates/term/tests/e2e_ending.rs fails when these differ.
 LEAVE = b"\x1b[?2026l\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l\x1b[0m"
+UNMARK = b"\x1b]1337;SetUserVar=ccworld\x07"
 ENTER = b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[H\x1b[2J"
+# The last bytes a run writes; every look at how a run ends goes through this.
+ENDING = LEAVE + UNMARK
 # The text-size probe asks for the cursor position; a terminal without text sizing answers
 # the same column every time.
 CURSOR_ASK = b"\x1b[6n"
@@ -152,9 +155,9 @@ class Run:
         """Plays everything captured so far through the Rust screen model."""
         path = os.path.join(self.tmp, "capture.bin")
         # A read can end inside a frame: play only up to the last whole one, unless the
-        # program has left (LEAVE is its last word).
+        # program has left (ENDING is its last word).
         data = self.out
-        if not data.endswith(LEAVE):
+        if not data.endswith(ENDING):
             data = data[:data.rfind(SYNC_END) + len(SYNC_END)] if SYNC_END in data else b""
         with open(path, "wb") as f:
             f.write(data)
@@ -241,7 +244,7 @@ def expect(cond, reason, rows=()):
 def restored(run, code, want_code):
     """The child ended as `want_code` and left the terminal as found."""
     expect(code == want_code, "exit code %r, want %r" % (code, want_code))
-    expect(run.out.endswith(LEAVE), "output does not end with LEAVE: %r" % run.out[-40:])
+    expect(run.out.endswith(ENDING), "output does not end with LEAVE, UNMARK: %r" % run.out[-70:])
     expect(run.termios_before == termios.tcgetattr(run.master), "termios differs after exit")
     shot = run.shot()
     expect(shot.verdict == "ok", shot.verdict)
