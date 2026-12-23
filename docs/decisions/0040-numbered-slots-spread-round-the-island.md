@@ -1,7 +1,7 @@
 # 0040. Numbered slots, spread round the island
 
 Date: 2026-12-08
-Status: accepted
+Status: accepted; its fishing part superseded by 0177
 
 ## Decision
 
