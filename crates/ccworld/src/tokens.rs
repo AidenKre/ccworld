@@ -131,8 +131,10 @@ pub struct Label {
 }
 
 impl Label {
-    /// Takes `other`'s name and folder where they are not empty and its keeper mark, as
-    /// [`History::label`] does. Whether anything changed.
+    /// Takes `other`'s name and folder where they are not empty and its keeper mark. An empty
+    /// name or folder leaves the one held, so that a folder learnt from a transcript never
+    /// wipes a name the user gave. Once marked the keeper, it stays so. Whether anything
+    /// changed.
     pub fn merge(&mut self, other: &Label) -> bool {
         let before = self.clone();
         self.keeper |= other.keeper;
@@ -265,18 +267,9 @@ impl History {
         }
     }
 
-    /// Sets the name and folder of `session`. An empty name or folder leaves the one held, so
-    /// that a folder learnt from a transcript never wipes a name the user gave. Once marked the
-    /// keeper, it stays so.
-    pub fn label(&mut self, session: &str, label: Label) {
-        let held = &mut self.session(session).label;
-        held.keeper |= label.keeper;
-        if !label.name.is_empty() {
-            held.name = label.name;
-        }
-        if !label.folder.is_empty() {
-            held.folder = label.folder;
-        }
+    /// Sets the label of `session` as [`Label::merge`] does.
+    pub fn label(&mut self, session: &str, label: &Label) {
+        self.session(session).label.merge(label);
     }
 
     /// A copy with each session's label, hours and days and no `hour_detail` or
@@ -304,11 +297,6 @@ impl History {
             }
         }
         changed
-    }
-
-    /// Marks `session` as the keeper.
-    pub fn mark_keeper(&mut self, session: &str) {
-        self.session(session).label.keeper = true;
     }
 
     fn session(&mut self, session: &str) -> &mut SessionHistory {
@@ -365,8 +353,8 @@ pub fn count(
     counted
 }
 
-/// Counts `compaction`, read from `file`, into `session` if [`Ledger::admit_compaction`] says
-/// so; whether it did.
+/// Counts `compaction`, read from `file`, into `session` if [`Ledger::admit_key`] says so;
+/// whether it did.
 pub fn count_compaction(
     history: &mut History,
     ledger: &mut Ledger,
@@ -374,7 +362,7 @@ pub fn count_compaction(
     session: &str,
     compaction: &Compaction,
 ) -> bool {
-    let counted = ledger.admit_compaction(file, &compaction.key);
+    let counted = ledger.admit_key(file, &compaction.key);
     if counted {
         history.add_compaction(session, compaction);
     }

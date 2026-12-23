@@ -58,7 +58,7 @@ fn a_copy_made_by_patching_equals_a_whole_copy_after_every_random_edit() {
                 0 | 1 => history.add(&id, &reply(1_000 + step, dice.below(9), dice.below(50))),
                 2 => history.label(
                     &id,
-                    Label {
+                    &Label {
                         name: format!("n{step}"),
                         folder: String::new(),
                         keeper: dice.below(2) == 0,

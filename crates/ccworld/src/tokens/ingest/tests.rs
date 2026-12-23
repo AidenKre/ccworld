@@ -386,7 +386,7 @@ fn a_session_name_survives_the_folder_read_from_a_transcript() {
     let mut history = History::default();
     history.label(
         "s1",
-        Label {
+        &Label {
             name: "docs".to_owned(),
             ..Label::default()
         },
