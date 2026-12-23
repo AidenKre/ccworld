@@ -21,6 +21,7 @@ fn session(id: &str, pid: u32) -> Session {
         hooks_seen: false,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

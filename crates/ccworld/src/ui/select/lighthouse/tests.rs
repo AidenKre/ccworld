@@ -163,6 +163,7 @@ fn view(ids: &[(&str, Activity)]) -> FleetView {
             hooks_seen: true,
             compaction: None,
             cache: None,
+            sign_ms: None,
         })
         .collect();
     FleetView {

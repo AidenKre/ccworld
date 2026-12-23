@@ -1,15 +1,16 @@
 //! Tests for the words the screen shows.
 
 use super::*;
+use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Context, PlanLimit, Usage};
 use std::path::PathBuf;
 
 const DAY0: u64 = 1_700_006_400; // 2023-11-15 00:00:00 UTC, a Wednesday
 const NOW_S: u64 = DAY0 + 10 * 3600;
-const NOW_MS: u64 = NOW_S * 1000;
+pub(super) const NOW_MS: u64 = NOW_S * 1000;
 const AT_1305: u64 = DAY0 + 13 * 3600 + 300;
 
-fn session(activity: Activity) -> Session {
+pub(super) fn session(activity: Activity) -> Session {
     Session {
         id: "s1".into(),
         pid: 1,
@@ -27,6 +28,7 @@ fn session(activity: Activity) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 
@@ -117,7 +119,7 @@ fn name_is_cleaned() {
     assert!(!label(&s)[0].0.contains('\u{1b}'));
 }
 
-fn view() -> FleetView {
+pub(super) fn view() -> FleetView {
     FleetView {
         total: 2,
         ..FleetView::default()

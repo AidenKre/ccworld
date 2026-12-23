@@ -5,7 +5,7 @@
 
 use super::hud::{picture_when, view_of, working};
 use super::{Entry, RgbFrame};
-use crate::model::types::{FleetView, Usage, UsageWindow};
+use crate::model::types::{FleetView, Session, Usage, UsageWindow};
 use crate::ui::text::LocalTime;
 
 /// 2023-11-15 13:05:00 UTC, a Wednesday: when the five-hour window resets.
@@ -44,8 +44,13 @@ pub(crate) fn entries() -> Vec<Entry> {
     }]
 }
 
-/// The fleet whose windows reset at the times above.
-fn fleet() -> FleetView {
+/// The fleet at `now_ms`, whose windows reset at the times above. Its sessions are at work, so
+/// each has just shown a sign of life.
+fn fleet(now_ms: u64) -> FleetView {
+    let busy = |i, name, rate| Session {
+        sign_ms: Some(now_ms),
+        ..working(i, name, rate)
+    };
     let window = |used_pct, resets_at_s| UsageWindow {
         used_pct,
         resets_at_s,
@@ -55,22 +60,20 @@ fn fleet() -> FleetView {
             five_hour: Some(window(61, FIVE_HOUR_RESET_S)),
             seven_day: Some(window(23, SEVEN_DAY_RESET_S)),
         }),
-        ..view_of(
-            vec![working(0, "api", 3_120), working(1, "web", 2_460)],
-            false,
-        )
+        ..view_of(vec![busy(0, "api", 3_120), busy(1, "web", 2_460)], false)
     }
 }
 
 /// The bar with `left_s` seconds to the five-hour window's reset, and a notice if asked.
 fn bar_with(left_s: u64, notice: bool) -> RgbFrame {
     let notices: Vec<String> = notice.then(|| NOTICE.to_string()).into_iter().collect();
+    let now_ms = (FIVE_HOUR_RESET_S - left_s) * 1000;
     picture_when(
-        &fleet(),
+        &fleet(now_ms),
         0,
         None,
         &notices,
-        (LocalTime::utc(), (FIVE_HOUR_RESET_S - left_s) * 1000),
+        (LocalTime::utc(), now_ms),
     )
 }
 

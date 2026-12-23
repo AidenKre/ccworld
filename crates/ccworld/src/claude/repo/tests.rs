@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::name_of;
+use super::{Place, name_of, place_of};
 use crate::testutil::TempDir;
 
 fn mkdir(path: &Path) {
@@ -93,4 +93,32 @@ fn a_git_file_that_points_nowhere_gives_none_and_so_does_one_that_is_not_a_point
     assert_eq!(name_of(&dir), None);
     fs::write(dir.join(".git"), "not a pointer\n").unwrap();
     assert_eq!(name_of(&dir), None);
+}
+
+#[test]
+fn a_file_has_the_main_folder_its_working_copy_and_its_path_inside() {
+    let tmp = TempDir::new("repo-place");
+    let top = fs::canonicalize(tmp.path()).unwrap();
+    let main = top.join("harbour");
+    let admin = main.join(".git/worktrees/w");
+    let linked = top.join("linked");
+    mkdir(&admin);
+    mkdir(&linked);
+    fs::write(linked.join(".git"), format!("gitdir: {}", admin.display())).unwrap();
+    let inside = Path::new("src/new/a.rs").to_path_buf();
+    for copy in [&main, &linked] {
+        assert_eq!(
+            place_of(&copy.join(&inside)),
+            Some(Place {
+                main: main.clone(),
+                copy: copy.clone(),
+                inside: inside.clone(),
+            })
+        );
+    }
+    assert_eq!(place_of(&top.join("loose.rs")), None);
+    fs::write(linked.join(".git"), "gitdir: nowhere").unwrap();
+    assert_eq!(place_of(&linked.join("a.rs")), None);
+    fs::write(linked.join(".git"), "not a pointer").unwrap();
+    assert_eq!(place_of(&linked.join("a.rs")), None);
 }

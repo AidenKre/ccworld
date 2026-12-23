@@ -49,6 +49,11 @@ pub struct EventLine {
     pub background_tasks: u32,
     /// Path of the transcript file.
     pub transcript_path: Option<String>,
+    /// For an edit, the hash of the whole path of the file (docs/decisions/0184).
+    pub file: Option<u64>,
+    /// For an edit inside a repository, the hash of the main repository's folder and the path
+    /// inside the working copy, so it is the same in every worktree.
+    pub place: Option<u64>,
 }
 
 /// Every line [`encode`] returns, newline included, is shorter than this many bytes.
@@ -75,7 +80,7 @@ pub const MAX_TRANSCRIPT: usize = 4096;
 const MAX_TEXT: usize = 128;
 
 /// Keys given up, in this order, when a line would reach [`MAX_LINE`]. Without both, the
-/// widest line possible is 3722 bytes, so nothing else is ever dropped.
+/// widest line possible is 3775 bytes, so nothing else is ever dropped.
 const DROP_ORDER: [&str; 2] = ["detail", "transcript"];
 
 /// True if `s` is 1 to 128 bytes of `A-Z`, `a-z`, `0-9`, `_` and `-`: the shape of session,
@@ -102,7 +107,8 @@ pub fn rotated_name(id: &str) -> String {
 /// `e` as one line of format v1: a JSON object and a newline, shorter than [`MAX_LINE`] bytes.
 ///
 /// Keys come in the order `v ts event session agent tool tuid detail note error source bg
-/// transcript`; a `None` or a zero `bg` is left out and `seq` is never written. `agent`,
+/// file place transcript`; a `None` or a zero `bg` is left out and `seq` is never written.
+/// `file` and `place` are 16 lower-case hex digits. `agent`,
 /// `tool` and `tuid` are written as they are when they pass [`is_token`] and left out when
 /// not; a `session` that fails it is written as `""`. The free text is cut to 200 chars
 /// (`detail`) or 128 (`event`, `note`, `error`, `source`), ending in `…` when cut. The
@@ -155,6 +161,11 @@ fn fields(e: &EventLine) -> Vec<(&'static str, String)> {
     if e.background_tasks != 0 {
         out.push(("bg", e.background_tasks.to_string()));
     }
+    for (key, hash) in [("file", e.file), ("place", e.place)] {
+        if let Some(hash) = hash {
+            out.push((key, format!("\"{hash:016x}\"")));
+        }
+    }
     if let Some(s) = e
         .transcript_path
         .as_ref()
@@ -168,6 +179,12 @@ fn fields(e: &EventLine) -> Vec<(&'static str, String)> {
 /// `s` if it is a token.
 fn token(s: Option<&str>) -> Option<&str> {
     s.filter(|s| is_token(s))
+}
+
+/// The hash that `s` spells, when it is exactly 16 hex digits.
+fn hash(s: &str) -> Option<u64> {
+    let digits = s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    digits.then(|| u64::from_str_radix(s, 16).ok()).flatten()
 }
 
 /// `s` cut to `max` chars, `…` last when cut, as a JSON string literal.
@@ -223,6 +240,8 @@ pub fn decode(line: &str) -> Option<EventLine> {
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0),
         transcript_path: s("transcript"),
+        file: s("file").as_deref().and_then(hash),
+        place: s("place").as_deref().and_then(hash),
     })
 }
 

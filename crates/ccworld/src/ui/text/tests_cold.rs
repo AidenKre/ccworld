@@ -32,6 +32,7 @@ fn chilled(activity: Activity, expires_in: i64) -> Session {
             lifetime_ms: 3_600_000,
             tokens: 158_000,
         }),
+        sign_ms: None,
     }
 }
 

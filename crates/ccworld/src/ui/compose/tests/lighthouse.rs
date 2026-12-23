@@ -235,6 +235,7 @@ fn a_selected_launched_keeper_is_not_told_to_restart_for_hooks() {
     let v = FleetView {
         keeper: Some(keeper),
         hooks_installed: true,
+        clashes: std::collections::BTreeMap::new(),
         ..two()
     };
     let mut c = warmed(&v);

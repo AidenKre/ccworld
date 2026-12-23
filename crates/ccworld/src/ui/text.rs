@@ -3,16 +3,19 @@
 //!
 //! Must not know: files, terminal bytes, colours, where anything is placed.
 
+mod clash;
 mod local;
+mod notice;
+mod quiet;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
-use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
 use crate::text::width;
 pub use crate::text::{ago, clean, truncate};
 use crate::ui::cold::{self, Cold};
 use crate::ui::countdown::{Counting, countdown};
 pub use local::{LocalTime, OffsetAt};
+pub use notice::notice_text;
 
 /// How a piece of text is meant to look; the colours are chosen elsewhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,10 +147,13 @@ pub fn ship_label(s: &Session, now_ms: u64) -> Vec<Seg> {
         (format!(" {}", cold::label_text(&c)), tone)
     });
     let figure = cold.or_else(|| match &s.activity {
-        Activity::Working => Some((
-            format!(" {}", rate_text(s.tokens_per_min.into())),
-            Tone::Text,
-        )),
+        Activity::Working => {
+            let rate = || rate_text(s.tokens_per_min.into());
+            Some((
+                format!(" {}", quiet::words(s, now_ms).unwrap_or_else(rate)),
+                Tone::Text,
+            ))
+        }
         Activity::Anchored { .. } => None,
         Activity::Blocked { reason, since_ms } => Some((
             format!(" {} {}", block_word(reason), age(*since_ms)),
@@ -301,8 +307,10 @@ pub fn block_word(r: &BlockReason) -> &'static str {
     }
 }
 
-/// Line one of the detail panel: what the session is doing or waiting for.
-fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
+/// Line one of the detail panel: a file shared with another session, then how long a quiet
+/// session has shown no sign, what the session is doing and its cold cache. A narrow panel cuts
+/// from the end, so a long command cannot hide the warning; in an [`urgent`] state what the session waits for leads and the clash is last.
+fn line_one(s: &Session, view: &FleetView, now_ms: u64, local: LocalTime) -> Vec<Seg> {
     let age = |since: u64| ago(now_ms.saturating_sub(since));
     let doing = s.doing.as_deref().map(tidy);
     let (text, tone) = match &s.activity {
@@ -336,22 +344,43 @@ fn line_one(s: &Session, now_ms: u64, local: LocalTime) -> Vec<Seg> {
             Tone::Quiet,
         ),
     };
-    let mut out = vec![seg(truncate(&text, MAX), tone)];
+    let shared = clash::words(s, view, now_ms);
+    let (ahead, behind) = if urgent(s) {
+        (None, shared)
+    } else {
+        (shared, None)
+    };
+    let mut out = Vec::new();
+    if let Some(words) = ahead {
+        out.extend([words, seg(SEP, Tone::Dim)]);
+    }
+    if let Some(words) = quiet::words(s, now_ms) {
+        out.extend([seg(words, Tone::Text), seg(SEP, Tone::Dim)]);
+    }
+    out.push(seg(truncate(&text, MAX), tone));
     if let Some(c) = chill(s, now_ms) {
         out.push(seg(SEP, Tone::Dim));
         out.push(seg(cold::panel_text(&c), Tone::Bright));
     }
+    if let Some(words) = behind {
+        out.extend([seg(SEP, Tone::Dim), words]);
+    }
     out
+}
+
+/// Whether what `s` waits for or failed at comes before anything else said of it: blocked, in
+/// error or at its plan limit.
+fn urgent(s: &Session) -> bool {
+    matches!(
+        s.activity,
+        Activity::Blocked { .. } | Activity::Error { .. } | Activity::Limited { .. }
+    )
 }
 
 /// The cold cache of `s` at `now_ms`, when its words are to be shown: never over the urgent
 /// words of a blocked or errored session, nor over a plan limit, which no message can beat.
 fn chill(s: &Session, now_ms: u64) -> Option<Cold> {
-    let urgent = matches!(
-        s.activity,
-        Activity::Blocked { .. } | Activity::Error { .. } | Activity::Limited { .. }
-    );
-    cold::cold_of(s, now_ms).filter(|_| !urgent)
+    cold::cold_of(s, now_ms).filter(|_| !urgent(s))
 }
 
 /// A token count as `120k`, or the plain count below a thousand.
@@ -421,37 +450,7 @@ pub fn detail_lines(
     now_ms: u64,
     local: LocalTime,
 ) -> (Vec<Seg>, Vec<Seg>) {
-    (line_one(s, now_ms, local), line_two(s, view, now_ms))
-}
-
-/// Title and body of a desktop notification. Bodies name the tool, never the command, and never
-/// quote a question: they may show on a lock screen.
-#[must_use]
-pub fn notice_text(n: &Notice, view: &FleetView, now_s: u64, local: LocalTime) -> (String, String) {
-    let name = n
-        .session_id
-        .as_ref()
-        .and_then(|id| view.session(id))
-        .map_or_else(|| "a session".to_string(), |s| tidy(&s.name));
-    match &n.kind {
-        NoticeKind::Blocked(reason) => {
-            let body = match reason {
-                BlockReason::Permission { tool } => format!("permission: {}", tidy(tool)),
-                BlockReason::Question => "question waiting".to_string(),
-                BlockReason::Plan => "plan ready for approval".to_string(),
-                BlockReason::Waiting => "waiting for you".to_string(),
-            };
-            (format!("{name} needs you"), body)
-        }
-        NoticeKind::Errored(message) => (
-            format!("{name} stopped with an error"),
-            error_text(message).unwrap_or_else(|| "see the session".to_string()),
-        ),
-        NoticeKind::PlanLimit(limit) => (
-            "Plan limit reached".to_string(),
-            reset_text(limit.resets_at_s, now_s, local),
-        ),
-    }
+    (line_one(s, view, now_ms, local), line_two(s, view, now_ms))
 }
 
 #[cfg(test)]
