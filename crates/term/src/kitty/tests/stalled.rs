@@ -236,13 +236,14 @@ fn a_picture_that_moved_while_the_terminal_did_not_read_ends_up_where_it_is() {
     let dot = |x| Sprite {
         key: (1, 0),
         picture: Arc::new(Picture {
-            key: 0,
             width: 1,
             height: 1,
             rgba: vec![0; 4],
         }),
         x,
         y: 0,
+        z: 0,
+        clip: None,
     };
     let [a, b, c] = frames();
     // What a terminal that was never shown the middle frame and place is sent.
