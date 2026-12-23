@@ -5,15 +5,16 @@
 
 mod clash;
 mod local;
+mod notice;
 
 use crate::clock::{same_local_day, time_of_day, weekday};
-use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Activity, BlockReason, FleetView, Session, UsageWindow};
 use crate::text::width;
 pub use crate::text::{ago, clean, truncate};
 use crate::ui::cold::{self, Cold};
 use crate::ui::countdown::{Counting, countdown};
 pub use local::{LocalTime, OffsetAt};
+pub use notice::notice_text;
 
 /// How a piece of text is meant to look; the colours are chosen elsewhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,36 +444,6 @@ pub fn detail_lines(
     local: LocalTime,
 ) -> (Vec<Seg>, Vec<Seg>) {
     (line_one(s, view, now_ms, local), line_two(s, view, now_ms))
-}
-
-/// Title and body of a desktop notification. Bodies name the tool, never the command, and never
-/// quote a question: they may show on a lock screen.
-#[must_use]
-pub fn notice_text(n: &Notice, view: &FleetView, now_s: u64, local: LocalTime) -> (String, String) {
-    let name = n
-        .session_id
-        .as_ref()
-        .and_then(|id| view.session(id))
-        .map_or_else(|| "a session".to_string(), |s| tidy(&s.name));
-    match &n.kind {
-        NoticeKind::Blocked(reason) => {
-            let body = match reason {
-                BlockReason::Permission { tool } => format!("permission: {}", tidy(tool)),
-                BlockReason::Question => "question waiting".to_string(),
-                BlockReason::Plan => "plan ready for approval".to_string(),
-                BlockReason::Waiting => "waiting for you".to_string(),
-            };
-            (format!("{name} needs you"), body)
-        }
-        NoticeKind::Errored(message) => (
-            format!("{name} stopped with an error"),
-            error_text(message).unwrap_or_else(|| "see the session".to_string()),
-        ),
-        NoticeKind::PlanLimit(limit) => (
-            "Plan limit reached".to_string(),
-            reset_text(limit.resets_at_s, now_s, local),
-        ),
-    }
 }
 
 #[cfg(test)]

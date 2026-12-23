@@ -1,6 +1,7 @@
 //! Tests for the words the screen shows.
 
 use super::*;
+use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{Context, PlanLimit, Usage};
 use std::path::PathBuf;
 

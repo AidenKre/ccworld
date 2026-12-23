@@ -1,6 +1,7 @@
 //! Tests that every time the words show follows the clock setting.
 
 use super::*;
+use crate::model::notify::{Notice, NoticeKind};
 use crate::clock::Hours;
 use crate::model::types::{PlanLimit, Usage};
 use std::path::PathBuf;
