@@ -27,8 +27,37 @@ fn line_two_keeps_the_spec_order() {
     let (_, two) = detail_lines(&s, &view_of(vec![]), NOW_MS, LocalTime::utc());
     assert_eq!(
         text(&two),
-        "context 41% · 12/min · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
+        "context 41k/100k tokens (41%) · 12/min · 2 subagents · turn 14m · main · claude-opus-5-5 · 9% of usage"
     );
+}
+
+/// R37: line two shows the context as `used/point tokens (p%)`, each count shortened, and as
+/// `used tokens` when the compaction point is unknown or zero.
+#[test]
+fn line_two_context_shows_tokens_and_percent_with_a_point() {
+    let mut s = session("a", Activity::Working);
+    let mut with = |used_tokens, point_tokens| {
+        s.context = Some(Context {
+            used_tokens,
+            point_tokens,
+        });
+        text(&detail_lines(&s, &view_of(vec![]), NOW_MS, LocalTime::utc()).1)
+    };
+    assert_eq!(
+        with(84_200, Some(167_000)),
+        "context 84k/167k tokens (50%) · 0/min"
+    );
+    assert_eq!(with(800, Some(900)), "context 800/900 tokens (88%) · 0/min");
+    assert_eq!(
+        with(800, Some(1_000)),
+        "context 800/1k tokens (80%) · 0/min"
+    );
+    assert_eq!(
+        with(150_000, Some(100_000)),
+        "context 150k/100k tokens (150%) · 0/min"
+    );
+    assert_eq!(with(120_000, Some(0)), "context 120k tokens · 0/min");
+    assert_eq!(with(120_000, None), "context 120k tokens · 0/min");
 }
 
 /// A working session states its rate even at 0; the others name a rate only while there is one.

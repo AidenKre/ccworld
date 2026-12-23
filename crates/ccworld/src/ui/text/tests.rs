@@ -308,7 +308,7 @@ fn line_two_joins_known_parts() {
     s.usage_share_pct = Some(9);
     assert_eq!(
         line2(&s, &view()),
-        "context 41% · 12/min · 2 subagents · turn 14m · main · opus · 9% of usage"
+        "context 41k/100k tokens (41%) · 12/min · 2 subagents · turn 14m · main · opus · 9% of usage"
     );
     s.subagents = 1;
     assert!(line2(&s, &view()).contains("1 subagent ·"));
