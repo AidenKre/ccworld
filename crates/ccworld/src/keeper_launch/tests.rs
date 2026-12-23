@@ -1,6 +1,7 @@
 //! Opening the keeper over fake tab functions, in a temp directory that is its own repository.
 
 use super::*;
+use crate::hook;
 use crate::testutil::TempDir;
 use std::cell::RefCell;
 use std::fs;
@@ -143,7 +144,7 @@ fn claude_is_started_by_absolute_path_with_the_generated_arguments() {
     let program = program.unwrap();
     assert_eq!(program.program, w.tmp.path().join("bin/claude"));
     assert_eq!(program.directory, profile.directory);
-    let hooks = hook::keeper::commands(&w.exe, &profile.directory).unwrap();
+    let hooks = commands(&w.exe, &profile.directory).unwrap();
     let mut told = profile.clone();
     told.extra_args = appended(&profile.extra_args, SHIPPED.to_string()).unwrap();
     let launch = generate(&told, &hooks, None).unwrap();

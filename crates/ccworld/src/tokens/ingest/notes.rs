@@ -32,7 +32,7 @@ pub(super) fn note_folder(history: &mut History, session: &str, folder: String) 
     if known.is_none_or(|held| held.label.folder != folder) {
         history.label(
             session,
-            Label {
+            &Label {
                 folder,
                 ..Label::default()
             },

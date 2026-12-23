@@ -6,6 +6,7 @@
 
 use super::{extra, spend_codec};
 use crate::claude::tokens_file::emit::{Key, array, member, named, num, numbers, object};
+use crate::claude::tokens_file::fixed::kind_numbers;
 use crate::tokens::{Detail, SessionHistory, SmallMap, Start, Tally};
 use ccworld_json::write::quote_into;
 
@@ -50,12 +51,12 @@ pub(super) fn write_session(out: &mut String, s: &SessionHistory) {
 
 fn tally_member<K: Key>(out: &mut String, (key, t): (&K, &Tally)) {
     member(out, *key);
-    let c = &t.counts;
+    let [input, cache_write, cache_read, output] = kind_numbers(&t.counts);
     let fields = [
-        c.input,
-        c.cache_write,
-        c.cache_read,
-        c.output,
+        input,
+        cache_write,
+        cache_read,
+        output,
         t.cold,
         t.counted,
         t.subagent_output,
@@ -72,7 +73,7 @@ fn detail_member<K: Key>(out: &mut String, (key, d): (&K, &Detail)) {
     out.push(',');
     object(out, &d.models, |out, (model, c)| {
         named(out, model);
-        numbers(out, &[c.input, c.cache_write, c.cache_read, c.output]);
+        numbers(out, &kind_numbers(c));
     });
     out.push(']');
 }

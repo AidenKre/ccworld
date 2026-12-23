@@ -14,6 +14,7 @@ use ccworld_json::Value;
 
 use crate::app::slow::Slow;
 use crate::app::sources::{Probe, Sources};
+use crate::claude::keeper_hook::MAX_STATUS_CHARS;
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::keeper_profile::builtin_profile;
 use crate::model::fleet::Fleet;
@@ -22,10 +23,6 @@ use crate::paths::Paths;
 use crate::prefs::PrefsFile;
 use crate::sys::ensure_private_dir;
 use crate::text::truncate;
-
-/// The printed line, newline included, is at most this many characters: a hook's context is
-/// cut at about 10,000 (docs/decisions/0025).
-pub const MAX_STATUS_CHARS: usize = 8_000;
 
 /// The most cells a name or a folder takes; no character takes less than one, so also the
 /// most characters.

@@ -15,6 +15,7 @@ pub mod cache;
 pub mod marks;
 mod rate;
 mod reader;
+mod scan;
 mod subagents;
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,8 @@ use crate::text::clean;
 use api_error::api_error;
 pub use rate::tokens_per_min;
 pub use reader::TranscriptReader;
+use scan::{Members, plain_string};
+pub use scan::{line_problem, line_type, top_level_members, top_level_raw};
 pub use subagents::{AGENT_RULES, all_agent_files, is_agent_file, subagents_dir};
 
 /// How far back output samples are kept, in milliseconds.
@@ -103,155 +106,6 @@ pub struct TranscriptFacts {
     pub cache_life_ms: Option<u64>,
 }
 
-/// The raw JSON text of the value of `key` in the object `line`, found only among the
-/// object's own members: never inside a nested value or a string. Surrounding whitespace is
-/// trimmed and nothing is parsed. `None` when `line` is not an object, has no such member,
-/// or ends before the value does.
-pub fn top_level_raw<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    let [raw] = top_level_members(line, [key]);
-    raw
-}
-
-/// What [`top_level_raw`] gives for each of `keys`, found in one pass over `line` that stops
-/// once every key has its value. The first of duplicate members counts.
-pub fn top_level_members<'a, const N: usize>(
-    line: &'a str,
-    keys: [&str; N],
-) -> [Option<&'a str>; N] {
-    let mut out = [None; N];
-    let mut depth = 0usize;
-    let mut in_str = false;
-    let mut escaped = false;
-    let mut str_start = 0;
-    let mut expect_key = false;
-    let mut found = None;
-    // A value runs from its `:` to the next member boundary, even past a later key, so values
-    // of several keys can be open at once.
-    let mut starts = [None; N];
-    for (i, c) in line.bytes().enumerate() {
-        if in_str {
-            if escaped {
-                escaped = false;
-            } else if c == b'\\' {
-                escaped = true;
-            } else if c == b'"' {
-                in_str = false;
-                if expect_key {
-                    expect_key = false;
-                    let name = line.get(str_start..i);
-                    found = keys.iter().position(|k| Some(*k) == name);
-                }
-            }
-            continue;
-        }
-        match c {
-            b' ' | b'\t' | b'\r' | b'\n' => {}
-            _ if depth == 0 && c != b'{' => return out,
-            b'"' => {
-                in_str = true;
-                str_start = i + 1;
-            }
-            b'{' | b'[' => {
-                depth += 1;
-                expect_key = depth == 1;
-            }
-            b':' if depth == 1 => {
-                if let Some(k) = found.filter(|&k| out[k].is_none()) {
-                    starts[k] = Some(i + 1);
-                }
-            }
-            b',' | b'}' | b']' if depth == 1 => {
-                for (k, start) in starts.iter_mut().enumerate() {
-                    if let Some(start) = start.take() {
-                        out[k] = line.get(start..i).map(str::trim);
-                    }
-                }
-                if c != b',' || out.iter().all(Option::is_some) {
-                    return out;
-                }
-                expect_key = true;
-            }
-            b'}' | b']' => depth -= 1,
-            _ => {}
-        }
-    }
-    out
-}
-
-/// The line's top-level `type` without quotes; `None` when there is none or it is not a
-/// string free of escapes.
-pub fn line_type(line: &str) -> Option<&str> {
-    plain_string(top_level_raw(line, "type")?)
-}
-
-/// What is wrong with `line` as a transcript line, if anything: `not_an_object` for text that
-/// is not a JSON object, `no_type` for an object that names no type. Blank lines are fine.
-pub fn line_problem(line: &str) -> Option<&'static str> {
-    let text = line.trim();
-    if text.is_empty() {
-        None
-    } else if !text.starts_with('{') {
-        Some("not_an_object")
-    } else if line_type(text).is_none() {
-        Some("no_type")
-    } else {
-        None
-    }
-}
-
-/// The text of a raw JSON string that holds no escapes.
-fn plain_string(raw: &str) -> Option<&str> {
-    let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
-    (!inner.contains(['"', '\\'])).then_some(inner)
-}
-
-/// The members `apply_line` and `user_answered` read from a line over `BIG_USER_LINE`.
-const BIG_LINE_KEYS: [&str; 10] = [
-    "timestamp",
-    "type",
-    "toolUseResult",
-    "message",
-    "origin",
-    "isSidechain",
-    "isCompactSummary",
-    "permissionDecision",
-    "toolDenialKind",
-    "isMeta",
-];
-
-/// A line's top-level members: a short line is scanned once per key asked for, a line over
-/// `BIG_USER_LINE` once for all of `BIG_LINE_KEYS`, which are then the only keys it has.
-enum Members<'a> {
-    /// Scanned on demand.
-    Short(&'a str),
-    /// The raw value of each of `BIG_LINE_KEYS`.
-    Big([Option<&'a str>; 10]),
-}
-
-impl<'a> Members<'a> {
-    fn of(line: &'a str) -> Members<'a> {
-        if line.len() > BIG_USER_LINE {
-            Members::Big(top_level_members(line, BIG_LINE_KEYS))
-        } else {
-            Members::Short(line)
-        }
-    }
-
-    fn raw(&self, key: &str) -> Option<&'a str> {
-        match self {
-            Members::Short(line) => top_level_raw(line, key),
-            Members::Big(found) => {
-                let i = BIG_LINE_KEYS.iter().position(|k| *k == key)?;
-                found[i]
-            }
-        }
-    }
-
-    fn field(&self, key: &str) -> Option<Value> {
-        parse(self.raw(key)?).ok()
-    }
-}
-
 /// Applies one transcript line to `f`; returns whether any fact changed. `last_id` is the
 /// `message.id` of the last reply counted, since one reply spans several lines. Output
 /// samples older than `WINDOW_MS` before `now_ms`, and past `MAX_SAMPLES`, are dropped.
@@ -291,7 +145,7 @@ fn apply(
                 f.last_unblock_ms = Some(ts);
             }
         }
-        Some("system") => apply_system(f, line, ts),
+        Some("system") => apply_system(f, &Members::Short(line), ts),
         _ => {}
     }
     (before != (without_output(f), ends(&f.output)), said)
@@ -322,16 +176,6 @@ type Sample = (u64, u64);
 /// Enough of the samples to see a change: each change pushes one, and pruning drops the first.
 fn ends(o: &[Sample]) -> (usize, Option<Sample>, Option<Sample>) {
     (o.len(), o.first().copied(), o.last().copied())
-}
-
-/// The parsed value of a top-level member.
-fn field(line: &str, key: &str) -> Option<Value> {
-    parse(top_level_raw(line, key)?).ok()
-}
-
-/// The text of a top-level string member.
-fn str_field(line: &str, key: &str) -> Option<String> {
-    field(line, key)?.as_str().map(str::to_owned)
 }
 
 /// True when `v` is the boolean `true`.
@@ -374,16 +218,14 @@ fn apply_assistant(
         return None;
     }
     last_id.clone_from(&id);
-    let usage = msg.get("usage").filter(|u| u.as_object().is_some())?;
-    let n = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let context = n("input_tokens")
-        .saturating_add(n("cache_creation_input_tokens"))
-        .saturating_add(n("cache_read_input_tokens"));
+    let usage = msg.get("usage")?;
+    let counts = usage::Counts::of(usage)?;
+    let context = counts.input_total();
     f.context_tokens = Some(context);
     let ts = ts?;
     cache::note_reply(f, usage, ts, context);
-    push_sample(f, ts, n("output_tokens"), now_ms);
-    Some((id, ts, n("output_tokens")))
+    push_sample(f, ts, counts.output, now_ms);
+    Some((id, ts, counts.output))
 }
 
 /// Adds a sample, then drops those past the window and the cap.
@@ -396,11 +238,12 @@ fn push_sample(f: &mut TranscriptFacts, ts: u64, out: u64, now_ms: u64) {
 }
 
 /// A `system` line: a finished turn, or a compaction and its sizes.
-fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
-    match str_field(line, "subtype").as_deref() {
+fn apply_system(f: &mut TranscriptFacts, line: &Members, ts: Option<u64>) {
+    let subtype = line.field("subtype");
+    match subtype.as_ref().and_then(Value::as_str) {
         Some("turn_duration") if ts.is_some() => f.last_turn_end_ms = ts,
         Some("compact_boundary") => {
-            let Some(meta) = field(line, "compactMetadata") else {
+            let Some(meta) = line.field("compactMetadata") else {
                 return;
             };
             stamp_compaction(f, &meta, ts);

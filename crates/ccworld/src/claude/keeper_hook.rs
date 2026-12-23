@@ -11,11 +11,14 @@ use ccworld_json::write::quote;
 
 use super::settings_gen::SEND_TOOL;
 use crate::events::{is_token, valid_session_id};
-use crate::status::MAX_STATUS_CHARS;
 use crate::text::{clean, truncate};
 
 /// The answer to a `PermissionRequest` that lets the call run without a prompt.
 pub const ALLOW: &str = r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#;
+
+/// The printed status line, newline included, is at most this many characters: a hook's context
+/// is cut at about 10,000 (docs/decisions/0025).
+pub const MAX_STATUS_CHARS: usize = 8_000;
 
 /// The most characters [`usage_note`] takes, so that the status line, which has its own limit,
 /// is never cut to make room for it.

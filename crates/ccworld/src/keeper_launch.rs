@@ -18,17 +18,18 @@ use crate::claude::compact::read_settings;
 use crate::claude::sessions::read_sessions;
 use crate::claude::settings_gen::run_record::prepare;
 use crate::claude::settings_gen::{Profile, generate};
-use crate::hook;
 use crate::keeper_adopt;
 use crate::keeper_profile::{SHIPPED_INSTRUCTIONS, builtin_profile, install};
 use crate::paths::Paths;
 use crate::procs::probe_starts;
 use crate::sys::{ensure_private_dir, read_capped, spawn_detached, write_atomic};
 
+mod hook_commands;
 mod launcher;
 #[cfg(test)]
 mod tests;
 
+pub use hook_commands::commands;
 pub use launcher::{FocusFn, Launcher, TabFn};
 
 /// The user variable that marks the keeper's tab, which also names its launch record in the
@@ -244,7 +245,7 @@ impl Keeper<'_> {
             let shown = directory.display();
             return Err(format!("the keeper's directory does not exist: {shown}"));
         }
-        let hooks = hook::keeper::commands(self.exe, directory)?;
+        let hooks = commands(self.exe, directory)?;
         let mut told = profile.clone();
         let mut user = None;
         if profile.safety {

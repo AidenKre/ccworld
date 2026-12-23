@@ -22,12 +22,7 @@ pub fn details(
 /// The detail of each session from `from_s` up to `until_s`, summed from the same hours as
 /// [`super::query_hours`] sums its rows from.
 pub fn details_hours(history: &History, from_s: u64, until_s: u64) -> BTreeMap<String, Detail> {
-    let window = Window {
-        hours_from_s: from_s,
-        hours_until_s: until_s,
-        days_from: None,
-        bounded: true,
-    };
+    let window = Window::hours_between(from_s, until_s);
     sum(history, &window)
 }
 
@@ -35,15 +30,7 @@ fn sum(history: &History, window: &Window) -> BTreeMap<String, Detail> {
     let mut out = BTreeMap::new();
     for (id, session) in &history.sessions {
         let mut detail = Detail::default();
-        let hours = window.hours_from_s..window.hours_until_s.max(window.hours_from_s);
-        for part in session.hour_detail.range(hours).map(|(_, d)| d) {
-            detail.add(part);
-        }
-        for part in window
-            .days_from
-            .iter()
-            .flat_map(|&from| session.day_detail.range(from..).map(|(_, d)| d))
-        {
+        for part in window.parts(&session.hour_detail, &session.day_detail) {
             detail.add(part);
         }
         if detail != Detail::default() {
