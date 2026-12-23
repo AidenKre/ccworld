@@ -43,6 +43,7 @@ fn session(id: &str, activity: Activity) -> Session {
         tokens_per_min: 0,
         subagents: 0,
         turn_started_ms: None,
+        sign_ms: None,
         doing: Some("gutting".to_owned()),
         usage_share_pct: None,
         hooks_seen: true,
