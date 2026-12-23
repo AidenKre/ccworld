@@ -383,10 +383,10 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, which the picture fills; with
     /// `reused` it holds the last frame.
     fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
-        let view = input.view;
-        let size = (frame.cols(), frame.rows());
+        let (view, size) = (input.view, (frame.cols(), frame.rows()));
         let scene = scene_for(&mut self.scene, size);
         scene.set_snow(self.snow);
+        scene.set_pictures(self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);
@@ -428,7 +428,7 @@ impl Composer {
         self.lamp = Some((lamp.0, row));
         self.snowing
             .begin(self.snow.is_fast(), scene.frame(), (snow_ms, size));
-        self.afloat.take(scene.dories());
+        self.afloat.take(scene.dories(), scene.pieces());
         let canvas = scene.frame_mut();
         let pulse = ring_age(self.pressed_ms, input.t_ms)
             .inspect(|&age| paint_pulse(canvas, &pic, lamp, age));
@@ -480,7 +480,7 @@ impl Composer {
             });
         }
         shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
-        self.afloat.keep(&self.text_spare, rows);
+        self.afloat.keep(&self.text_spare, rows, size.0);
         self.marks.mark(Mark::Ran(Part::Labels));
         let old_text = reused.then(|| Over::new(self.snowing.text(), self.text_kept.same()));
         self.encoder.encode_sampled(canvas, frame, old_text, shades);

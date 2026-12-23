@@ -78,9 +78,18 @@ impl Glide {
 
 /// Paints the pool of light around `target` and the shaft from `lamp` to it.
 pub fn paint_spotlight(c: &mut Canvas, view: &View, lamp: (i32, i32), target: (i32, i32)) {
-    let r = (view.len(fx(27), 9), view.len(fx(11), 4));
-    pool(c, target, r);
-    shaft(c, view, lamp, target, r);
+    paint_pool(c, view, target);
+    shaft(c, view, lamp, target, radii(view));
+}
+
+/// Paints the pool of light around `target` alone, as [`paint_spotlight`] does.
+pub fn paint_pool(c: &mut Canvas, view: &View, target: (i32, i32)) {
+    pool(c, target, radii(view));
+}
+
+/// The pool's reach across and down.
+fn radii(view: &View) -> (i32, i32) {
+    (view.len(fx(27), 9), view.len(fx(11), 4))
 }
 
 /// An ellipse of light with a brighter rim and a hard edge.

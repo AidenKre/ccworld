@@ -4,7 +4,8 @@
 
 use ccworld::render::octant::octant_char;
 use ccworld::ui::marker;
-use ccworld_term::Key;
+use ccworld::world::fleet_draw::HULL;
+use ccworld_term::{Key, Sprite};
 
 use super::settle::{Effect, bound_s};
 use super::world::{PANEL_ROW, PID, SID, State, World, iso, sid, start};
@@ -99,6 +100,7 @@ fn bracket_cells(w: &World) -> Vec<(usize, usize)> {
 #[test]
 fn a_subagent_puts_a_dory_on_the_water_and_hauling_it_takes_it_off() {
     let (mut a, mut b) = (working(), working());
+    (a.term.pictures, b.term.pictures) = (true, true);
     assert_eq!(differing(&a, &b), []);
     for id in ["a1", "a2"] {
         let extra = format!(r#","agent_id":"{id}","agent_type":"Explore""#);
@@ -106,22 +108,28 @@ fn a_subagent_puts_a_dory_on_the_water_and_hauling_it_takes_it_off() {
     }
     a.advance(4_000);
     b.advance(4_000);
-    let dories = a.term.sprites.clone();
-    assert_eq!(dories.len(), 2, "{}", a.brief("no dories drawn", &[]));
-    assert_ne!(dories[0].key, dories[1].key);
+    // A ship's own pictures have its part in their key; a dory's has its number in the crew.
+    let dories = |w: &World| -> Vec<Sprite> {
+        let all = w.term.sprites.iter();
+        all.filter(|s| s.key.1 < HULL).cloned().collect()
+    };
+    assert!(b.term.sprites.iter().any(|s| s.key.1 == HULL), "no ship");
+    let out = dories(&a);
+    assert_eq!(out.len(), 2, "{}", a.brief("no dories drawn", &[]));
+    assert_ne!(out[0].key, out[1].key);
     assert!(
-        dories[0].x != dories[1].x || dories[0].y != dories[1].y,
+        out[0].x != out[1].x || out[0].y != out[1].y,
         "one dory lies on the other"
     );
-    assert!(dories.iter().all(|d| d.picture.rgba.iter().any(|&v| v > 0)));
-    assert_eq!(b.term.sprites, []);
+    assert!(out.iter().all(|d| d.picture.rgba.iter().any(|&v| v > 0)));
+    assert_eq!(dories(&b), []);
     for id in ["a1", "a2"] {
         let extra = format!(r#","agent_id":"{id}","agent_type":"Explore""#);
         a.hook(&payload(&a, "SubagentStop", &extra));
     }
     a.advance(6_000);
     b.advance(6_000);
-    assert_eq!(a.term.sprites, [], "{}", a.brief("dories still out", &[]));
+    assert_eq!(dories(&a), [], "{}", a.brief("dories still out", &[]));
     assert_eq!(
         differing(&a, &b),
         [],

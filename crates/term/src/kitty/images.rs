@@ -14,6 +14,11 @@ use crate::input::Decoder;
 #[cfg(test)]
 mod tests;
 
+/// The most device pixels a side of a cell is taken to have. A report of more is wrong: the
+/// smallest window the harbour is drawn in would be tens of thousands of pixels wide, and the
+/// pictures enlarged to such cells would take gigabytes.
+const LARGEST_CELL: u16 = 256;
+
 /// What the adapter knows of images.
 #[derive(Debug, Default)]
 pub(super) struct Images {
@@ -34,12 +39,14 @@ impl Images {
         self.window = decoder.window_pixels();
     }
 
-    /// One cell of a window of `cells` in pixels, rounded down; `None` while unknown or while
-    /// the terminal has not said that it shows images.
+    /// One cell of a window of `cells` in pixels, rounded down; `None` while unknown, while
+    /// the terminal has not said that it shows images, and for a side of 0 or more than
+    /// `LARGEST_CELL`.
     pub(super) fn cell(&self, cells: (u16, u16)) -> Option<(u16, u16)> {
         let (width, height) = self.window.filter(|_| self.shown)?;
         let cell = (width.checked_div(cells.0)?, height.checked_div(cells.1)?);
-        (cell.0 > 0 && cell.1 > 0).then_some(cell)
+        let sides = 1..=LARGEST_CELL;
+        (sides.contains(&cell.0) && sides.contains(&cell.1)).then_some(cell)
     }
 
     /// See `Terminal::set_sprites`.

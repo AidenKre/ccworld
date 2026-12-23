@@ -140,6 +140,8 @@ impl App {
             ice_start: self.prefs.ice_start,
         };
         let (cols, rows) = term.size();
+        let pictures = term.cell_pixels().is_some();
+        self.composer.set_pictures(pictures);
         self.composer
             .select_lighthouse(self.selection.on_lighthouse());
         // The snow keeps the moment of the last frame when a key draws between ticks.
@@ -154,8 +156,11 @@ impl App {
         for area in covered.into_iter().flatten() {
             self.composer.cover(area);
         }
-        let device = term.cell_pixels();
-        term.set_sprites(device.map_or_else(Vec::new, |cell| self.composer.sprites(cell)));
+        term.set_sprites(if pictures {
+            self.composer.sprites()
+        } else {
+            Vec::new()
+        });
         let boxed = room && self.boxed();
         self.offsets = offsets.into_inner();
         timer.end(trace::Phase::Compose);

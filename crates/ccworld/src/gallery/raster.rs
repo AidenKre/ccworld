@@ -5,53 +5,14 @@
 
 use std::collections::HashMap;
 
-use ccworld_term::{Cell, Frame, Sprite, Style};
+use ccworld_term::{Cell, Frame, Style};
 
 use super::font::glyph;
 use super::{Rgb, RgbFrame};
 use crate::render::octant::octant_char;
-use crate::ui::compose::Composer;
 
-/// [`raster`] of the `frame` `composer` has just composed, with its pictures laid over the
-/// cells as the terminal lays them.
-pub(super) fn composed(
-    composer: &mut Composer,
-    frame: &Frame,
-    cell_w: u16,
-    cell_h: u16,
-) -> RgbFrame {
-    let mut out = raster(frame, cell_w, cell_h);
-    for sprite in composer.sprites((cell_w, cell_h)) {
-        overlay(&mut out, &sprite);
-    }
-    out
-}
-
-/// Blends the picture of `sprite` over `out`, leaving out what falls outside.
-fn overlay(out: &mut RgbFrame, sprite: &Sprite) {
-    let picture = &sprite.picture;
-    let wide = i32::from(out.width);
-    let lines = picture.rgba.chunks(usize::from(picture.width.max(1)) * 4);
-    for (row, line) in (sprite.y..).zip(lines) {
-        for (col, px) in (sprite.x..).zip(line.as_chunks::<4>().0) {
-            let inside = (0..wide).contains(&col) && (0..i32::from(out.height)).contains(&row);
-            let at = usize::try_from(row * wide + col).ok().filter(|_| inside);
-            let Some(under) = at.and_then(|at| out.px.get_mut(at)) else {
-                continue;
-            };
-            let mix = |over: u8, under: u8| {
-                let a = u16::from(px[3]);
-                let sum = u16::from(over) * a + u16::from(under) * (255 - a);
-                u8::try_from((sum + 127) / 255).unwrap_or(u8::MAX)
-            };
-            *under = Rgb::new(
-                mix(px[0], under.r),
-                mix(px[1], under.g),
-                mix(px[2], under.b),
-            );
-        }
-    }
-}
+mod over;
+pub(super) use over::composed;
 
 /// A glyph's width in pixels at scale 1.
 const GLYPH_W: u16 = 5;
