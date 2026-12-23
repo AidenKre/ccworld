@@ -18,6 +18,8 @@ pub(super) enum Mode {
     Rename,
     /// The settings screen.
     Settings,
+    /// The token table.
+    Usage,
     /// The window is too small for the picture; only quitting works.
     Small,
 }
@@ -29,6 +31,7 @@ impl Mode {
             Mode::Fleet => "fleet",
             Mode::Rename => "rename",
             Mode::Settings => "settings",
+            Mode::Usage => "usage",
             Mode::Small => "small",
         }
     }
@@ -80,6 +83,8 @@ impl App {
             Mode::Rename
         } else if self.settings.is_some() {
             Mode::Settings
+        } else if self.usage.is_some() {
+            Mode::Usage
         } else {
             Mode::Fleet
         }
