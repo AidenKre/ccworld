@@ -75,8 +75,26 @@ fn alive_honours_the_start_slack() {
         (5, Some(100)),
         (6, None),
     ];
-    assert_eq!(alive(&wanted, &starts), BTreeSet::from([1, 3, 4]));
+    assert_eq!(alive(&wanted, &starts), BTreeSet::from([1, 2, 3, 4]));
     assert_eq!(alive(&[(4, Some(89))], &starts), BTreeSet::new());
+}
+
+#[test]
+fn alive_keeps_a_process_started_long_before_its_file() {
+    // A session waiting at the trust-folder prompt writes its file only once the folder is
+    // trusted, so its process is older than `startedAt` by the whole wait.
+    let starts = BTreeMap::from([(1, 850)]);
+    assert_eq!(alive(&[(1, Some(1_000))], &starts), BTreeSet::from([1]));
+}
+
+#[test]
+fn alive_keeps_a_process_up_to_the_slack_after_its_file() {
+    let at_slack = 100 + START_SLACK_S;
+    let starts = BTreeMap::from([(1, at_slack), (2, at_slack + 1)]);
+    assert_eq!(
+        alive(&[(1, Some(100)), (2, Some(100))], &starts),
+        BTreeSet::from([1])
+    );
 }
 
 #[test]

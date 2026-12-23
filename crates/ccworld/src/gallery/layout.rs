@@ -56,7 +56,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             pier, out to the fishing grounds and back to the anchorage.",
         check: &[
             "the first ships of an area lie spread round the island, not bunched on one side",
-            "when a ship leaves an area at most one other ship there moves, into its spot",
+            "when a ship leaves a dock or the anchorage at most one other ship there moves, into \
+                its spot; when one leaves the fishing grounds none does",
             "no two ships share a spot",
             "a ship that changes area jumps straight to a spot in its new area, with no drift",
             "no ship lies in an area it was not sent to, nor on the small island",

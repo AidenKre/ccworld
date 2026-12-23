@@ -159,8 +159,24 @@ fn check_tick(
     }
 }
 
+/// The fishing grounds, which may have gaps: no number is held twice, and a ship that stayed
+/// at sea holds the number it held.
+fn check_at_sea(
+    held: &[usize],
+    before: &BTreeMap<String, (Area, usize)>,
+    after: &BTreeMap<String, (Area, usize)>,
+    at: &str,
+) {
+    assert!(held.windows(2).all(|w| w[0] < w[1]), "{at}: {held:?}");
+    for (id, was) in before.iter().filter(|(_, v)| v.0 == Area::Fishing) {
+        if let Some(now) = after.get(id).filter(|v| v.0 == Area::Fishing) {
+            assert_eq!(now, was, "{at} {id}");
+        }
+    }
+}
+
 #[test]
-fn any_run_of_arrivals_and_departures_leaves_no_gap_and_moves_one_ship_a_departure() {
+fn any_run_of_arrivals_and_departures_keeps_the_docks_closed_up_and_moves_no_ship_at_sea() {
     let names = names();
     for seed in 0..40 {
         let mut draws = Draws(seed);
@@ -197,6 +213,10 @@ fn any_run_of_arrivals_and_departures_leaves_no_gap_and_moves_one_ship_a_departu
                     .map(|v| v.1)
                     .collect();
                 held.sort_unstable();
+                if area == Area::Fishing {
+                    check_at_sea(&held, &before, &after, &at);
+                    continue;
+                }
                 let want: Vec<usize> = (0..held.len()).collect();
                 assert_eq!(held, want, "{at} {area:?}");
                 check_tick(area, &before, &after, &at);

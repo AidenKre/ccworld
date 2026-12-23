@@ -485,3 +485,11 @@ fn the_history_is_saved_every_two_minutes_once_read_and_never_less_often_than_fi
     assert!(t.save_live <= Duration::from_secs(300));
     assert!(t.save_backfill < t.save_live);
 }
+
+#[test]
+fn the_spare_copy_of_the_snapshot_is_let_go_thirty_seconds_after_the_last_send() {
+    assert!(!spare_unused(None));
+    assert!(!spare_unused(Some(Duration::from_secs(29))));
+    assert!(spare_unused(Some(Duration::from_secs(30))));
+    assert!(spare_unused(Some(Duration::from_secs(300))));
+}

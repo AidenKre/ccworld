@@ -25,6 +25,22 @@ fn a_number_is_its_decimal_text() {
 }
 
 #[test]
+fn every_number_to_a_few_thousand_and_each_edge_is_its_decimal_text() {
+    let mut edges: Vec<u64> = (0..5_000).collect();
+    let mut power = 1_u64;
+    while let Some(next) = power.checked_mul(10) {
+        edges.extend([power - 1, power, power + 1, power * 5, next - 1]);
+        power = next;
+    }
+    edges.extend([u64::MAX - 1, u64::MAX]);
+    for n in edges {
+        let mut out = String::new();
+        num(&mut out, n);
+        assert_eq!(out, n.to_string(), "{n}");
+    }
+}
+
+#[test]
 fn a_key_is_quoted_as_to_string_would() {
     for n in [0, 7, 1_767_322_800, u64::MAX] {
         let mut out = String::new();

@@ -87,6 +87,7 @@ mod tests {
                 "startup-sail-in",
                 "sail-off",
                 "gap-fills",
+                "home-waters",
                 "ship-states",
                 "scene-tick",
                 "scene-alarm",
