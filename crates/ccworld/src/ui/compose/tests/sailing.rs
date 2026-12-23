@@ -380,15 +380,16 @@ fn the_walk_sees_a_sailing_ship_where_it_is_drawn() {
 
 #[test]
 fn a_walk_key_pressed_while_a_ship_is_under_way_goes_to_where_it_is_seen() {
-    // s1 sails in to the pier and s3 fills its place at the far side of the sea.
-    let fleet = |first| {
+    // s1 sails in to the pier as s3 sails out from it, to the place at sea s1 left.
+    let fleet = |first, third| {
         view(vec![
             session("s1", "api", first),
             session("s2", "web", Activity::Working),
-            session("s3", "docs", Activity::Working),
+            session("s3", "docs", third),
         ])
     };
-    let (calm, v) = (fleet(Activity::Working), fleet(blocked(40)));
+    let calm = fleet(Activity::Working, blocked(40));
+    let v = fleet(blocked(40), Activity::Working);
     let mut c = warmed(&calm);
     let up_from_s2 = |c: &mut Composer, t_ms| {
         c.compose(

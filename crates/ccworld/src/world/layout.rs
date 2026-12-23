@@ -1,7 +1,10 @@
 //! Where ships lie: fixed, numbered slots in each area of the scene, and which ship holds
-//! which. An area's n ships hold its first n numbers with no gap, at the cost of at most one
-//! ship moving for each that leaves. The first n fishing slots lie spread round the island; the
-//! docks fill in the order their berths are numbered.
+//! which. The n ships of a dock or of the anchorage hold its first n numbers with no gap, at the
+//! cost of at most one ship moving for each that leaves. The fishing slots make six quadrants,
+//! one for each side and row: a ship that starts work takes the lowest free number, which spreads
+//! new ships round the island, a ship that leaves moves nobody, and one that comes back goes to
+//! the quadrant it last worked in, or the nearest with room (`quadrants`). The docks fill in the
+//! order their berths are numbered.
 //!
 //! A ship that has stopped ties up at the gray dock, the breakwater south of the island, and
 //! a blocked one at the wooden docks, the wharves west and east of it; neither takes the
@@ -20,6 +23,7 @@ mod edge_tests;
 mod isle_tests;
 #[cfg(test)]
 mod islet_tests;
+mod quadrants;
 mod queue;
 #[cfg(test)]
 mod tests;
@@ -303,6 +307,8 @@ fn slots(area: Area) -> &'static [Slot] {
 pub struct Layout {
     /// What each known id holds: where it lies, which number, and the area it wants.
     held: BTreeMap<String, Held>,
+    /// The fishing number each id of the last call held when it last went to sea.
+    fished: BTreeMap<String, usize>,
     /// The view the fishing slots were made for, if any.
     view: Option<View>,
     /// The fishing slots of that view.
@@ -313,6 +319,7 @@ impl Default for Layout {
     fn default() -> Layout {
         Layout {
             held: BTreeMap::new(),
+            fished: BTreeMap::new(),
             view: None,
             fishing: FISHING,
         }

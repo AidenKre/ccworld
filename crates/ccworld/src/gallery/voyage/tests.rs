@@ -3,7 +3,13 @@ use super::*;
 #[test]
 fn the_entry_is_registered_as_ship_voyage() {
     let names: Vec<&str> = entries().iter().map(|e| e.name).collect();
-    let want = ["ship-voyage", "startup-sail-in", "sail-off", "gap-fills"];
+    let want = [
+        "ship-voyage",
+        "startup-sail-in",
+        "sail-off",
+        "gap-fills",
+        "home-waters",
+    ];
     assert_eq!(names, want);
     for name in names {
         assert!(crate::gallery::registry().iter().any(|e| e.name == name));
@@ -191,6 +197,32 @@ fn when_ships_go_back_to_sea_one_ship_of_each_area_fills_the_gap() {
     for id in ["b2", "a1", "a2", "a3", "w0", "w1", "w2", "w3"] {
         assert_eq!(spot(end, id), spot(0, id), "{id} stays");
     }
+}
+
+#[test]
+fn a_ship_goes_back_to_its_own_waters_and_to_the_nearest_when_they_are_full() {
+    let all = positions(|each| home_story(each));
+    assert_eq!(all.len(), usize::try_from(HOME_FRAMES).unwrap_or(0));
+    let spot = |i: u64, id: &str| {
+        let frame = &all[usize::try_from(i).unwrap_or(0)];
+        frame.iter().find(|p| p.0 == id).map(|p| (p.1, p.2))
+    };
+    for id in ["cli", "docs", "auth", "db"] {
+        for i in 0..HOME_FRAMES {
+            assert_eq!(spot(i, id), spot(0, id), "{id} moved at {i}");
+        }
+    }
+    // Each state's last frame.
+    let [away, back, joined, end] = [1, 2, 3, 4].map(|n| LEAD + n * HOLD - 1);
+    assert_ne!(spot(away, "api"), spot(0, "api"));
+    assert_eq!(spot(back, "api"), spot(0, "api"), "api is back");
+    assert_eq!(spot(end, "api"), spot(0, "api"));
+    assert_eq!(spot(joined, "ci"), spot(0, "web"), "ci takes web's slot");
+    // web ends west of the island, north of where it first fished.
+    let (first, last) = (spot(0, "web"), spot(end, "web"));
+    let ((x0, y0), (x1, y1)) = (first.unwrap_or_default(), last.unwrap_or_default());
+    assert!(x0 < 136 && x1 < 136, "{first:?} {last:?}");
+    assert!(y1 < y0, "{first:?} {last:?}");
 }
 
 #[test]

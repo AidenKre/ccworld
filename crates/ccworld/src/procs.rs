@@ -7,8 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
-/// How far a process's start may be from the session file's `startedAt` before the pid is
-/// taken to belong to another process.
+/// How long after the session file's `startedAt` a process may start before the pid is taken
+/// to belong to another process. A process that started before `startedAt` is always kept,
+/// however long before: a session waiting at the trust-folder prompt writes its file only once
+/// the folder is trusted, so its process predates the file by the whole wait, and a reused pid
+/// always belongs to a process that started after the file was written.
 pub const START_SLACK_S: u64 = 10;
 
 /// Kernel clock ticks per second in `/proc/<pid>/stat`.
@@ -94,7 +97,9 @@ pub fn parse_btime(proc_stat: &str) -> Option<u64> {
 }
 
 /// The pids among `wanted` that are alive: present in `starts` and, when the session file's
-/// start (seconds) is known, within [`START_SLACK_S`] of it.
+/// start (seconds) is known, not started more than [`START_SLACK_S`] after it. A process
+/// started any time before that start is kept, since a session's file is written after its
+/// process began, however long after.
 #[must_use]
 pub fn alive(wanted: &[(u32, Option<u64>)], starts: &BTreeMap<u32, u64>) -> BTreeSet<u32> {
     wanted
@@ -102,7 +107,7 @@ pub fn alive(wanted: &[(u32, Option<u64>)], starts: &BTreeMap<u32, u64>) -> BTre
         .filter(|(pid, started)| {
             starts
                 .get(pid)
-                .is_some_and(|s| started.is_none_or(|t| s.abs_diff(t) <= START_SLACK_S))
+                .is_some_and(|s| started.is_none_or(|t| *s <= t.saturating_add(START_SLACK_S)))
         })
         .map(|(pid, _)| *pid)
         .collect()

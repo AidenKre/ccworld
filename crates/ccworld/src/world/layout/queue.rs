@@ -1,5 +1,5 @@
-//! Who takes which number: the queue for the two docks, the overflow into the anchorage and
-//! the closing of gaps in every area.
+//! Who takes which number: the queue for the two docks, the overflow into the anchorage, the
+//! closing of gaps at the docks and the anchorage, and the way back to sea.
 //!
 //! A dock holds its first n numbers. A ship that finds the dock it wants full waits in the
 //! anchorage, and when a berth frees the waiting ship with the highest anchorage number takes
@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Area, Layout, Slot, slots};
+use super::{Area, Layout, Slot, quadrants, slots};
 
 /// What one ship holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,23 +24,26 @@ pub(super) struct Held {
 
 /// The docks: the areas whose ships wait in the anchorage when they find them full.
 const DOCKS: [Area; 2] = [Area::Calm, Area::Pier];
-/// Every area.
-const AREAS: [Area; 4] = [Area::Fishing, Area::Anchorage, Area::Pier, Area::Calm];
+/// The areas that close their gaps. The fishing grounds keep theirs, so that a ship that
+/// leaves them moves nobody.
+const CLOSING: [Area; 3] = [Area::Anchorage, Area::Pier, Area::Calm];
 
 impl Layout {
     /// Slots for `ships` (id and wanted area), in the same order. `None` keeps the area the
     /// ship wants already, or the gray dock for a new id; such a ship is not moved out of the
-    /// anchorage for a berth. After the call the n ids holding a slot of an area hold its
-    /// first n.
+    /// anchorage for a berth. After the call the n ids holding a slot of the anchorage or a
+    /// dock hold its first n; the fishing numbers may have gaps.
     ///
     /// In this order: ids missing from the call, or wanting another area than before, release
     /// their slots, except a ship waiting in the anchorage that is sent to a dock or the
     /// anchorage, which keeps its number there. Each dock gives its free numbers, lowest first, to the ships waiting for it,
-    /// highest anchorage number first. New and moved ids then take the lowest free number of
-    /// the area they want, in call order; one that finds its dock full waits in the anchorage.
-    /// While a gap remains in an area the highest number moves into the lowest gap. So a ship
+    /// highest anchorage number first. New and moved ids then take a number of the area they
+    /// want, in call order: the lowest free one, but at sea a ship that has fished before goes
+    /// back to its slot or as near it as there is room (`quadrants::back`). One that finds its
+    /// dock full waits in the anchorage. While a gap remains in the anchorage or a dock the
+    /// highest number moves into the lowest gap. So a working ship never moves, a stopped one
     /// that stays moves only for a departure no arrival made up for, and an id with no slot,
-    /// because its area and the anchorage are both full, gets `None`.
+    /// because what it wants is full, gets `None`. An id missing from a call is forgotten.
     pub fn place(&mut self, ships: &[(&str, Option<Area>)]) -> Vec<Option<Slot>> {
         let wishes: Vec<(&str, Area, bool)> = ships
             .iter()
@@ -60,6 +63,7 @@ impl Layout {
         // Releases before arrivals, so a newcomer can take any slot freed in the same call.
         self.held
             .retain(|id, h| wishes.iter().any(|w| w.0 == id && w.1 == h.want));
+        self.fished.retain(|id, _| wishes.iter().any(|w| w.0 == id));
         for dock in DOCKS {
             self.call_in(dock, &wishes);
         }
@@ -68,7 +72,7 @@ impl Layout {
                 self.arrive(id, want);
             }
         }
-        for area in AREAS {
+        for area in CLOSING {
             self.fill_gaps(area);
         }
         ships
@@ -95,16 +99,27 @@ impl Layout {
 
     /// Seats a new or moved ship that wants `want` at the lowest free number there, or, when
     /// that is a full dock, at the lowest free number of the anchorage to wait; it holds nothing
-    /// if neither has room.
+    /// if neither has room. A ship that has fished before and wants the sea is seated by
+    /// `quadrants::back` instead.
     fn arrive(&mut self, id: &str, want: Area) {
         let at = |area: Area, layout: &Layout| layout.free_number(area).map(|n| (area, n));
-        let seat = at(want, self).or_else(|| {
-            DOCKS
-                .contains(&want)
-                .then(|| at(Area::Anchorage, self))
-                .flatten()
-        });
+        let last = self.fished.get(id).filter(|_| want == Area::Fishing);
+        let seat = match last {
+            Some(&last) => {
+                let taken = self.taken(want);
+                quadrants::back(last, |n| !taken.contains(&n)).map(|n| (want, n))
+            }
+            None => at(want, self).or_else(|| {
+                DOCKS
+                    .contains(&want)
+                    .then(|| at(Area::Anchorage, self))
+                    .flatten()
+            }),
+        };
         if let Some((area, number)) = seat {
+            if area == Area::Fishing {
+                self.fished.insert(id.to_string(), number);
+            }
             self.held
                 .insert(id.to_string(), Held { area, number, want });
         }
