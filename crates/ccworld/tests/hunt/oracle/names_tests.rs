@@ -29,7 +29,10 @@ fn odd_names_are_held_to_the_label_the_spec_gives() {
     ];
     play(&mut o, &steps);
     let names: Vec<String> = o.known().unwrap().into_iter().map(|k| k.name).collect();
-    assert_eq!(names, ["abcdefghijklmnopqrstuvw…", "?", "srv"]);
+    assert_eq!(
+        names,
+        ["abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM…", "?", "srv"]
+    );
     assert_eq!(o.lost_because(), None);
 }
 

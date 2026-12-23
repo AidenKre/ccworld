@@ -61,7 +61,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Fleet keys | too small through a real terminal: only the size message, s r Tab h j k l Enter ignored, q quits, growing back shows the same selection | R30 | scripts/e2e_pty_cases.py::case_small_map | pty |
 | Settings | settings open in a window too small through a real terminal: keys ignored, unchanged and still open when it grows, Ctrl-C quits | R30 | scripts/e2e_pty_cases.py::case_small_settings | pty |
 | Rename | the editor with typed text in a window too small through a real terminal: keys and a paste ignored, the text is still there when it grows, q quits | R30, R43 | scripts/e2e_pty_cases.py::case_small_rename | pty |
-| Rename | a paste through a real terminal is inserted without its newline, ends at 24 characters and is saved only by Enter | R44, R43 | scripts/e2e_pty_cases.py::case_paste_in_the_editor | pty |
+| Rename | a paste through a real terminal is inserted without its newline, ends at 40 characters and is saved only by Enter | R44, R43 | scripts/e2e_pty_cases.py::case_paste_in_the_editor | pty |
 | Fleet keys | a paste through a real terminal on the map changes nothing and does not quit | R44 | scripts/e2e_pty_cases.py::case_paste_on_the_map | pty |
 | Fleet keys | a late switch answer for an unasked pid | R42 | src/app/state/tests.rs::a_late_answer_for_an_unasked_pid_visits_nothing | unit |
 
@@ -100,7 +100,7 @@ Failure output of the scenario helpers is short: a summary line with the tick, a
 | Area | Row | R | Covered by | Kind |
 |---|---|---|---|---|
 | Rename | typing appends to the name | R43 | src/ui/rename.rs::typing_appends_to_the_current_name | unit |
-| Rename | the name is capped at 24 characters | R21 | src/ui/rename.rs::the_25th_char_is_ignored_and_the_24th_kept, a_long_current_name_is_capped_on_entry | unit |
+| Rename | the name is capped at 40 characters | R21 | src/ui/rename.rs::the_41st_char_is_ignored_and_the_40th_kept, a_long_current_name_is_capped_on_entry | unit |
 | Rename | control characters are ignored | R22 | src/ui/rename.rs::control_chars_are_ignored | unit |
 | Rename | Backspace, also on an empty buffer | R43 | src/ui/rename.rs::backspace_removes_the_last_char_and_is_safe_when_empty | unit |
 | Rename | wide names keep their pairs in the panel | R22 | src/ui/hud/tests.rs::wide_chars_in_the_rename_buffer_keep_their_pairs, a_wide_rename_tail_keeps_its_pairs | unit |

@@ -26,10 +26,10 @@ pub(crate) const NAMES: [&str; 22] = [
     "e\u{301}e\u{301}\u{200d}\u{202e}rtl",
     "wide-name-that-goes-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on-and-on",
     "../../etc/passwd",
-    // 23 narrow cells and one wide char: the 24-cell cut falls inside the wide char.
-    "abcdefghijklmnopqrstuvw港",
-    "港口港口港口港口港口港口",
-    "港口港口港口港口港口港口港",
+    // 39 narrow cells and one wide char: the 40-cell cut falls inside the wide char.
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM港",
+    "港口港口港口港口港口港口港口港口港口港口",
+    "港口港口港口港口港口港口港口港口港口港口港",
     "한국어이름을붙인배",
     "ＦＵＬＬＷＩＤＴＨ",
     "👨\u{200d}👩\u{200d}👧\u{200d}👦🇯🇵👍🏽❤\u{fe0f}",
@@ -45,7 +45,7 @@ pub(crate) const WIDE_NAME: u8 = 10;
 /// The names the oracle can match to labels.
 pub(crate) const PLAIN_NAMES: [u8; 3] = [0, 1, 2];
 
-/// Names of wide characters, to be cut at 24 cells.
+/// Names of wide characters, to be cut at 40 cells.
 pub(crate) const CJK_NAMES: [u8; 6] = [6, 12, 13, 14, 15, 16];
 
 /// Names that hold control characters, nothing visible, emoji sequences or reversed text.

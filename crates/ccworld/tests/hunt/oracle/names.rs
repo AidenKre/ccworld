@@ -1,13 +1,13 @@
 //! The label each corpus name must carry on the screen, written by hand from the spec: a
 //! session shows the last part of its working directory (R21), cleaned of anything a terminal
-//! must not be given and of anything not known to be one or two cells wide (R22), cut to 24
+//! must not be given and of anything not known to be one or two cells wide (R22), cut to 40
 //! cells with `…`, and numbered ` 2`, ` 3` in start order when two sessions would show the same.
 //!
 //! Must not know: files, the app or the screen. The table below does not call the app's own
 //! `clean` or `truncate`: a test compares the two.
 
 /// Most cells a label takes (R21).
-pub(super) const MAX_CELLS: usize = 24;
+pub(super) const MAX_CELLS: usize = 40;
 
 /// The cleaned stem of each name of the corpus, in the order of `NAMES`, as far as it matters
 /// for the cut. The working directory is `/srv/<name>` with the name cleaned, so a name with a slash shows its last
@@ -25,9 +25,9 @@ const STEMS: [&str; 22] = [
     "eertl",
     "wide-name-that-goes-on-and-on-and-on-and-on",
     "passwd",
-    "abcdefghijklmnopqrstuvw港",
-    "港口港口港口港口港口港口",
-    "港口港口港口港口港口港口港",
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM港",
+    "港口港口港口港口港口港口港口港口港口港口",
+    "港口港口港口港口港口港口港口港口港口港口港",
     "한국어이름을붙인배",
     "ＦＵＬＬＷＩＤＴＨ",
     "?????????",

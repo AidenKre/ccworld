@@ -222,7 +222,7 @@ def case_paste_on_the_map(binary):
 
 
 def case_paste_in_the_editor(binary):
-    """In the rename editor a paste is inserted as text, newline dropped, capped at 24, saved on Enter."""
+    """In the rename editor a paste is inserted as text, newline dropped, capped at 40, saved on Enter."""
     run = Run(binary)
     try:
         run.settle()
@@ -238,9 +238,9 @@ def case_paste_in_the_editor(binary):
         expect(run.child.poll() is None, "the paste ended the program")
         expect(saved(run) == disk, "a paste saved before Enter: %r" % (saved(run),))
         run.send(PASTE_START + b"x" * 40 + PASTE_END)
-        full = "smokeshipapiquux" + "x" * 8
-        run.until(lambda s: s.has(full + "▏"), "paste not capped at 24 characters")
-        expect(not run.shot().has(full + "x"), "a 25th character got in")
+        full = "smokeshipapiquux" + "x" * 24
+        run.until(lambda s: s.has(full + "▏"), "paste not capped at 40 characters")
+        expect(not run.shot().has(full + "x"), "a 41st character got in")
         run.send("enter")
         run.until(lambda s: panel(s) == full, "enter did not save the pasted name")
         expect(run.pump(2, lambda: full in stored(run, run.state, "names.json")), "names.json lacks the name")
