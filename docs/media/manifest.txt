@@ -1,7 +1,7 @@
-hero gif=bfb6758ff9c59080 frames=50f4a2050d3e62c3
+hero gif=73879b9062dbc5c1 frames=7a1a4307b0a16879
 working gif=7cf0c9da9079c9a9 frames=88949398e4db452b
 blocked gif=6f29cb043d68351c frames=18fc54520f4a8ec6
 done gif=4d371fdacffe4101 frames=15cba8ff09760c37
 error gif=a19eff9c1ff28716 frames=8eb20553e5e5739e
 plan-limit gif=cb30ec79d12050b7 frames=15f0bb1fdbdcd006
-selection gif=58b41b21501f6d57 frames=3c81198a9b0f1bea
+selection gif=78c6d43357c2b21c frames=f00c6d10bbab6c81

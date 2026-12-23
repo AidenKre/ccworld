@@ -60,7 +60,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             "no two ships share a spot",
             "a ship that changes area jumps straight to a spot in its new area, with no drift",
             "no ship lies in an area it was not sent to, nor on the small island",
-            "the slot dots form four rows, with open water between fishing grounds and the rest",
+            "the slot dots form four rows (the south fishing dots a little north of theirs), with open water between fishing grounds and the rest",
         ],
         fps: 4,
         scale: 3,

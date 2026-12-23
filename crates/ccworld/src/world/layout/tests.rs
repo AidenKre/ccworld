@@ -2,7 +2,7 @@ mod docks;
 mod moor;
 mod spread;
 
-use super::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, ROWS, Slot};
+use super::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, ROWS, SOUTH_FISHING, Slot};
 use crate::world::fixed::{Fx, fx, hypot};
 use crate::world::geo::{CX, CY, View, land};
 use crate::world::shore::{BREAKWATER, WHARVES};
@@ -136,8 +136,14 @@ fn every_slot_lies_on_one_of_the_rows() {
         // A berth lies where its dock puts it; it counts in the row nearest its waterline.
         let nearest = rows.iter().min_by_key(|&&r| (r - s.y).abs());
         assert_eq!(nearest, Some(&s.row), "{area:?} slot {s:?}");
+        // The south fishing slots lie north of their line, clear of the islets below it.
+        let line = if area == Area::Fishing && s.row == fx(ROWS[3]) {
+            fx(SOUTH_FISHING)
+        } else {
+            s.row
+        };
         if !matches!(area, Area::Pier | Area::Calm) {
-            assert_eq!(s.y, s.row, "{area:?} slot {s:?}");
+            assert_eq!(s.y, line, "{area:?} slot {s:?}");
         }
     }
     assert!(ROWS.windows(2).all(|w| w[1] - w[0] >= 48), "{ROWS:?}");

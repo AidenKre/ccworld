@@ -1,8 +1,8 @@
 use super::{
     ANCHORAGE, Area, FISHING, Layout, PIER, Spread, fishing_slots, full_move, spread_slots,
 };
-use crate::world::fixed::hypot;
-use crate::world::geo::View;
+use crate::world::fixed::{fx, hypot};
+use crate::world::geo::{View, clear_of_islets};
 use crate::world::route::{SeaGrid, open_at};
 
 /// A layout set to `view`, as the harbour sets it.
@@ -289,7 +289,8 @@ fn a_shortened_move_keeps_the_furthest_sixteenth_across_then_down_at_which_the_g
             let open = |kx: i32, ky: i32| {
                 group.iter().all(|o| {
                     let (dx, dy) = full_move(o, &s);
-                    open_at(&view, o.x + dx * kx / 16, o.y + dy * ky / 16)
+                    let (x, y) = (o.x + dx * kx / 16, o.y + dy * ky / 16);
+                    open_at(&view, x, y) && clear_of_islets(x, y, fx(17), fx(20))
                 })
             };
             assert!(open(kx, ky), "{at} at {kx}/16, {ky}/16 is closed");
@@ -307,7 +308,7 @@ fn a_shortened_move_keeps_the_furthest_sixteenth_across_then_down_at_which_the_g
 }
 
 #[test]
-fn the_south_ships_at_193_by_47_move_apart_and_only_the_south_west_is_cut_short_down() {
+fn the_south_ships_at_193_by_47_move_apart_and_are_both_cut_short_down() {
     let (view, s) = (View::sized(193, 47), spread(193, 47));
     let got = spread_slots(&view);
     let whole = |i: usize| full_move(&FISHING[i], &s);
@@ -320,15 +321,15 @@ fn the_south_ships_at_193_by_47_move_apart_and_only_the_south_west_is_cut_short_
         );
     }
     assert_eq!(
-        (moved(3), moved(7)),
-        (whole(3), whole(7)),
-        "south-east whole"
-    );
-    assert_eq!(
-        (moved(1).0, moved(6).0),
-        (whole(1).0, whole(6).0),
+        (moved(3).0, moved(7).0, moved(1).0, moved(6).0),
+        (whole(3).0, whole(7).0, whole(1).0, whole(6).0),
         "across whole"
     );
-    // The islet at (-96, 194) closes the whole move down.
-    assert!(0 < moved(6).1 && moved(6).1 < whole(6).1, "cut short down");
+    // The islets below both sides leave no room for the whole move down: the south-east group
+    // stays where it lies at 136 x 40, the south-west one goes part of the way.
+    assert_eq!((moved(3).1, moved(7).1), (0, 0), "south-east not down");
+    assert!(
+        0 < moved(6).1 && moved(6).1 < whole(6).1,
+        "south-west cut short down"
+    );
 }

@@ -1,7 +1,7 @@
 # 0084. Working ships spread to the edges of a big window
 
 Date: 2026-12-09
-Status: accepted; supersedes the spread rule of 0058
+Status: accepted; supersedes the spread rule of 0058; 0175 changes it for the south row and near islets
 
 ## Context
 

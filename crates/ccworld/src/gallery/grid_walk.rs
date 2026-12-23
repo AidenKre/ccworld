@@ -66,7 +66,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             "each key goes to the nearest ship drawn that way, judged by eye on the screen, not by rows",
             "the lighthouse is never a stop of the walk",
             "the opposite key goes by the picture too: k then j at the start goes up to the ship above and down to the one below it",
-            "a key with no ship that way comes round from the far edge: the second j at the bottom goes to a ship higher up",
+            "a key with no ship that way comes round from the far edge: the first j at the bottom goes to a ship higher up",
             "three h cross from the east side of the harbour towards the west",
             "L selects the lighthouse and L again goes back; h from it then goes to a ship west of it",
         ],
@@ -139,12 +139,12 @@ mod tests {
         assert_eq!(chosen[..3], ["p2", "p0", "p2"]);
         // l east to p3, k and j up to p1 and back down, h and l to p2 and back.
         assert_eq!(chosen[3..8], ["p3", "p1", "p3", "p2", "p3"]);
-        // l out to a fishing ship, then j twice: down and round to the one above.
-        assert_eq!(chosen[8..11], ["w0", "w3", "w0"]);
+        // l out to the south fishing ship, then j twice: round to the one above and down again.
+        assert_eq!(chosen[8..11], ["w3", "w0", "w3"]);
         // h three times back over the harbour, then j, h and k; never the lighthouse.
-        assert_eq!(chosen[11..17], ["p1", "p5", "p4", "p2", "w2", "p6"]);
+        assert_eq!(chosen[11..17], ["p3", "p2", "w1", "w2", "w0", "p7"]);
         assert!(!held[..68].iter().any(|h| h == "lighthouse"));
-        // L to the lighthouse, L back to p6, L again, then h goes west from the lamp.
-        assert_eq!(chosen[17..], ["lighthouse", "p6", "lighthouse", "p0"]);
+        // L to the lighthouse, L back to p7, L again, then h goes west from the lamp.
+        assert_eq!(chosen[17..], ["lighthouse", "p7", "lighthouse", "p0"]);
     }
 }
