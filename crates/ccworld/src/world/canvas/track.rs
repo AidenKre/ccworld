@@ -134,9 +134,7 @@ impl Track {
     /// Reports an in-picture pixel's block without requiring it to be put back.
     pub(super) fn mark_changed(&mut self, x: i32, y: i32) {
         let block = index(y) / BLOCK_H * self.per_row + index(x) / BLOCK_W;
-        if let Some(word) = self.changed.get_mut(block / 64) {
-            *word |= 1 << (block % 64);
-        }
+        mark(&mut self.changed, block);
     }
 
     /// Notes that the pixels `x0..x1` of row `y`, on the canvas, were written.
@@ -149,11 +147,8 @@ impl Track {
 
     /// Marks `block` written and changed.
     fn set(&mut self, block: usize) {
-        for bits in [&mut self.touched, &mut self.changed] {
-            if let Some(word) = bits.get_mut(block / 64) {
-                *word |= 1 << (block % 64);
-            }
-        }
+        mark(&mut self.touched, block);
+        mark(&mut self.changed, block);
     }
 
     /// Whether the canvas, last made equal to `base`, can be made equal to it again by

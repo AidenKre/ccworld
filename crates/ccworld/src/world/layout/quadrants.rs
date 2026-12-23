@@ -6,14 +6,18 @@
 use super::{FISHING, Slot};
 use crate::world::geo::CX;
 
+/// Whether two fishing slots make up one quadrant: the same side of the island and the same
+/// row.
+pub(super) fn same_quadrant(a: &Slot, b: &Slot) -> bool {
+    (a.x < CX) == (b.x < CX) && a.row == b.row
+}
+
 /// The quadrant of fishing slot `number`, the same in every view: a view swaps numbers only
 /// between the two slots of a quadrant.
 fn quadrant(number: usize) -> usize {
-    let side_and_row = |s: &Slot| (s.x < CX, s.row);
-    let own = side_and_row(&FISHING[number]);
     FISHING
         .iter()
-        .position(|s| side_and_row(s) == own)
+        .position(|s| same_quadrant(s, &FISHING[number]))
         .unwrap_or(number)
 }
 

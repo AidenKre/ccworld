@@ -38,6 +38,7 @@ use super::route::open_at_home;
 use super::ship::{Rig, hull_len};
 
 pub use docks::{CALM, PIER, PITCH};
+use quadrants::same_quadrant;
 use queue::Held;
 
 /// Where a ship lies, by what it is doing.
@@ -259,11 +260,7 @@ fn spread_slots(view: &View) -> [Slot; 12] {
             .flat_map(|kx| (0..=MOVE_PARTS).rev().map(move |ky| (kx, ky)))
     };
     FISHING.map(|base| {
-        let group = || {
-            FISHING
-                .iter()
-                .filter(|s| (s.x < CX) == (base.x < CX) && s.row == base.row)
-        };
+        let group = || FISHING.iter().filter(|s| same_quadrant(s, &base));
         let all_open = |k: (i32, i32)| {
             group().all(|s| {
                 let (x, y) = moved(s, k);
@@ -281,9 +278,7 @@ fn spread_slots(view: &View) -> [Slot; 12] {
 /// differ only in where they lie, so only the numbers move.
 fn edge_first(slots: &mut [Slot; 12]) {
     for first in 0..6 {
-        let partner = (6..12).find(|&j| {
-            (slots[j].x < CX) == (slots[first].x < CX) && slots[j].row == slots[first].row
-        });
+        let partner = (6..12).find(|&j| same_quadrant(&slots[j], &slots[first]));
         if let Some(j) = partner
             && (slots[j].x - CX).abs() > (slots[first].x - CX).abs()
         {
