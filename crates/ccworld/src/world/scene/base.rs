@@ -7,6 +7,7 @@
 
 use super::super::canvas::{Backing, Canvas, Packed};
 use super::super::layer::Layer;
+use super::super::things::racks::Hung;
 
 /// The base picture of a scene, as it is held.
 #[derive(Debug)]
@@ -18,7 +19,8 @@ pub(super) enum Base {
 }
 
 impl Base {
-    /// Makes the base anew: `sea` with the layers of `over` laid over it in turn. `frame`,
+    /// Makes the base anew: `sea` with the layers of `over` laid over it in turn, and then the
+    /// fish of `hung`. `frame`,
     /// which is to take the base with [`Base::put_into`] next, may be painted over. A frame
     /// that tracks is changed for its reader only where the new base differs from the old.
     /// `holds_sea` says that `frame` already holds `sea` pixel for pixel, so that a base held
@@ -26,7 +28,7 @@ impl Base {
     pub(super) fn build(
         &mut self,
         sea: &Packed,
-        over: [&Layer; 2],
+        over: ([&Layer; 2], &Hung),
         frame: &mut Canvas,
         holds_sea: bool,
     ) {
@@ -47,16 +49,17 @@ impl Base {
 }
 
 /// Paints `sea` on `canvas` and lays the layers of `over` on it.
-fn compose(canvas: &mut Canvas, sea: &Packed, over: [&Layer; 2]) {
+fn compose(canvas: &mut Canvas, sea: &Packed, over: ([&Layer; 2], &Hung)) {
     sea.unpack_into(canvas);
     lay_over(canvas, over);
 }
 
-/// Lays the layers of `over` on `canvas` in turn.
-fn lay_over(canvas: &mut Canvas, over: [&Layer; 2]) {
-    for layer in over {
+/// Lays the layers of `over` on `canvas` in turn, then hangs the fish.
+fn lay_over(canvas: &mut Canvas, (layers, hung): ([&Layer; 2], &Hung)) {
+    for layer in layers {
         canvas.lay(layer, (0, 0));
     }
+    hung.hang(canvas);
 }
 
 #[cfg(test)]
