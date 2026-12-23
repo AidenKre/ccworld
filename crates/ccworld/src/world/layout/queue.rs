@@ -22,6 +22,16 @@ pub(super) struct Held {
     pub(super) want: Area,
 }
 
+/// What one call asks for one ship.
+struct Wish<'a> {
+    /// The ship.
+    id: &'a str,
+    /// The area it is to lie in.
+    want: Area,
+    /// Whether the call named an area, and `want` was not kept from before.
+    told: bool,
+}
+
 /// The docks: the areas whose ships wait in the anchorage when they find them full.
 const DOCKS: [Area; 2] = [Area::Calm, Area::Pier];
 /// The areas that close their gaps. The fishing grounds keep theirs, so that a ship that
@@ -45,29 +55,37 @@ impl Layout {
     /// that stays moves only for a departure no arrival made up for, and an id with no slot,
     /// because what it wants is full, gets `None`. An id missing from a call is forgotten.
     pub fn place(&mut self, ships: &[(&str, Option<Area>)]) -> Vec<Option<Slot>> {
-        let wishes: Vec<(&str, Area, bool)> = ships
+        let wishes: Vec<Wish<'_>> = ships
             .iter()
             .map(|&(id, area)| {
                 let kept = self.held.get(id).map(|h| h.want);
-                (id, area.or(kept).unwrap_or(Area::Calm), area.is_some())
+                Wish {
+                    id,
+                    want: area.or(kept).unwrap_or(Area::Calm),
+                    told: area.is_some(),
+                }
             })
             .collect();
         // A waiting ship sent to the other dock, or to the anchorage itself, keeps its place
         // there rather than leave it and queue again at another number.
         for (id, h) in &mut self.held {
-            let sent = wishes.iter().find(|w| w.0 == id).map(|w| w.1);
-            if h.area == Area::Anchorage && sent.is_some_and(|want| want != Area::Fishing) {
-                h.want = sent.unwrap_or(h.want);
+            let sent = wishes.iter().find(|w| w.id == id).map(|w| w.want);
+            if h.area == Area::Anchorage
+                && let Some(want) = sent
+                && want != Area::Fishing
+            {
+                h.want = want;
             }
         }
         // Releases before arrivals, so a newcomer can take any slot freed in the same call.
         self.held
-            .retain(|id, h| wishes.iter().any(|w| w.0 == id && w.1 == h.want));
-        self.fished.retain(|id, _| wishes.iter().any(|w| w.0 == id));
+            .retain(|id, h| wishes.iter().any(|w| w.id == id && w.want == h.want));
+        self.fished
+            .retain(|id, _| wishes.iter().any(|w| w.id == id));
         for dock in DOCKS {
             self.call_in(dock, &wishes);
         }
-        for &(id, want, _) in &wishes {
+        for &Wish { id, want, .. } in &wishes {
             if !self.held.contains_key(id) {
                 self.arrive(id, want);
             }
@@ -83,9 +101,9 @@ impl Layout {
 
     /// Gives `dock`'s free numbers, lowest first, to the ships waiting for it that the call
     /// sent there, highest anchorage number first.
-    fn call_in(&mut self, dock: Area, wishes: &[(&str, Area, bool)]) {
+    fn call_in(&mut self, dock: Area, wishes: &[Wish<'_>]) {
         while let Some(number) = self.free_number(dock) {
-            let sent = |id: &str| wishes.iter().any(|w| w.0 == id && w.2);
+            let sent = |id: &str| wishes.iter().any(|w| w.id == id && w.told);
             let next = self
                 .held
                 .iter_mut()
