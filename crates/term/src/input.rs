@@ -1,4 +1,5 @@
 //! Bytes to `Input`: keys, mode-2048 resizes, focus, OSC 99 clicks and cursor position reports.
+//! The window's size in pixels and the answer to the graphics query are kept, not given out.
 //!
 //! Must not know: what keys mean.
 
@@ -19,6 +20,10 @@ pub struct Decoder {
     pending: Vec<u8>,
     skip: Option<Skip>,
     paste: Option<Paste>,
+    /// The window in pixels, as the last resize report said.
+    pixels: Option<(u16, u16)>,
+    /// The graphics query was answered with `OK`.
+    images: bool,
 }
 
 /// The sequence that ends a bracketed paste.
@@ -169,6 +174,11 @@ enum Step {
     Took(usize, Option<Input>),
     /// A bracketed paste starts after these bytes.
     Paste(usize),
+    /// A resize report of this many bytes, with the window's (width, height) in pixels if it
+    /// says them.
+    Resize(usize, Input, Option<(u16, u16)>),
+    /// The answer of this many bytes that the terminal shows images.
+    Images(usize),
 }
 
 impl Decoder {
@@ -210,6 +220,15 @@ impl Decoder {
                     at += n;
                     out.extend(input);
                 }
+                Step::Resize(n, input, pixels) => {
+                    at += n;
+                    self.pixels = pixels;
+                    out.push(input);
+                }
+                Step::Images(n) => {
+                    at += n;
+                    self.images = true;
+                }
                 Step::Paste(n) => {
                     at += n;
                     let mut paste = Paste::default();
@@ -237,6 +256,19 @@ impl Decoder {
             self.pending.clear();
         }
         out
+    }
+
+    /// The window as (width, height) in pixels, as the last resize report said; `None` when
+    /// no report came or the last said nothing or 0.
+    #[must_use]
+    pub fn window_pixels(&self) -> Option<(u16, u16)> {
+        self.pixels
+    }
+
+    /// Whether the terminal has answered that it shows images.
+    #[must_use]
+    pub fn shows_images(&self) -> bool {
+        self.images
     }
 
     /// Gives up on what is pending: a lone Escape becomes `Key::Esc`, any other partial
@@ -349,7 +381,12 @@ fn csi(buf: &[u8]) -> Step {
                 if params == b"200" && b == b'~' {
                     return Step::Paste(i + 1);
                 }
-                return Step::Took(i + 1, csi_input(params, b));
+                return match csi_input(params, b) {
+                    Some(input @ Input::Resize { .. }) => {
+                        Step::Resize(i + 1, input, pixels(params))
+                    }
+                    input => Step::Took(i + 1, input),
+                };
             }
             // A byte that cannot be in a sequence ends it; it is decoded on its own.
             _ => return Step::Took(i, None),
@@ -376,6 +413,14 @@ fn csi_input(params: &[u8], final_byte: u8) -> Option<Input> {
     }
 }
 
+/// The (width, height) of a resize report's last two numbers, both more than 0.
+fn pixels(params: &[u8]) -> Option<(u16, u16)> {
+    match numbers(params)?.as_slice() {
+        &[_, _, _, height, width] if height > 0 && width > 0 => Some((width, height)),
+        _ => None,
+    }
+}
+
 /// The `;`-separated numbers in `params`, or `None` if any part is not a plain number.
 fn numbers(params: &[u8]) -> Option<Vec<u16>> {
     std::str::from_utf8(params)
@@ -385,6 +430,9 @@ fn numbers(params: &[u8]) -> Option<Vec<u16>> {
         .collect()
 }
 
+/// What follows ESC in the answer to `graphics::QUERY` from a terminal that shows images.
+const IMAGES_OK: &[u8] = b"_Gi=31;OK";
+
 /// An OSC, DCS, APC, PM or SOS string, ended by BEL or by ESC followed by a backslash.
 fn string(buf: &[u8]) -> Step {
     for (i, &b) in buf.iter().enumerate().skip(2) {
@@ -392,6 +440,7 @@ fn string(buf: &[u8]) -> Step {
             BEL => return Step::Took(i + 1, osc_input(buf, i)),
             ESC => match buf.get(i + 1) {
                 None => return Step::Wait,
+                Some(b'\\') if buf.get(1..i) == Some(IMAGES_OK) => return Step::Images(i + 2),
                 Some(b'\\') => return Step::Took(i + 2, osc_input(buf, i)),
                 // A new sequence starts here, so this string was cut short.
                 Some(_) => return Step::Took(i, None),

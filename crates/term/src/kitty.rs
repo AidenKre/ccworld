@@ -4,6 +4,7 @@
 //!
 //! Must not know: the app's types.
 
+use crate::graphics::{self, Sprite};
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
@@ -12,7 +13,7 @@ use crate::tty::{
 };
 use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
-use signal_hook::consts::{SIGHUP, SIGQUIT, SIGTERM};
+pub use signals::{end_by_signal, first_signal, register_signals};
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -21,8 +22,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
+mod images;
 mod room;
 mod shown;
+mod signals;
 mod touched;
 
 #[cfg(test)]
@@ -95,50 +98,6 @@ impl Parts {
     }
 }
 
-/// Makes SIGTERM, SIGHUP and SIGQUIT store their number in `number` instead of ending the
-/// process, so the loop can return and `Kitty`'s drop can put the terminal back. The handler
-/// does nothing else: restoring from inside it would not be safe. A second signal of the same kind,
-/// arriving once the first has been stored, ends the process with status 1, so a loop that hangs
-/// cannot ignore a kill, and it leaves the first number in place. A signal of another kind
-/// stores its own number over the first, since the flag API has no store-if-zero;
-/// `first_signal` keeps the first number once it has been read.
-pub fn register_signals(number: &Arc<AtomicUsize>) -> io::Result<()> {
-    for signal in [SIGTERM, SIGHUP, SIGQUIT] {
-        // One flag per signal: a different signal arriving before the loop has returned must
-        // not end the process ahead of the restore.
-        let seen = Arc::new(AtomicBool::new(false));
-        // Registered before the setters so that the first signal finds `seen` clear.
-        signal_hook::flag::register_conditional_shutdown(signal, 1, Arc::clone(&seen))?;
-        signal_hook::flag::register_usize(
-            signal,
-            Arc::clone(number),
-            usize::try_from(signal).unwrap_or(0),
-        )?;
-        signal_hook::flag::register(signal, Arc::clone(&seen))?;
-    }
-    Ok(())
-}
-
-/// The number in `number`, 0 being none, except that once one has been read it is kept in
-/// `first` and returned from then on, so a signal of another kind arriving later cannot change
-/// it. Two signals of different kinds that both arrive before the first read give the later.
-pub fn first_signal(number: &AtomicUsize, first: &OnceLock<i32>) -> Option<i32> {
-    if let Some(kept) = first.get() {
-        return Some(*kept);
-    }
-    let now = i32::try_from(number.load(Ordering::SeqCst))
-        .ok()
-        .filter(|n| *n != 0)?;
-    Some(*first.get_or_init(|| now))
-}
-
-/// Ends the process as `signo` would have, with the default action for it (so a shell sees a
-/// kill by that signal). Returns only when that is not possible; the caller then exits with
-/// 128 + `signo`. Call it after the terminal has been put back.
-pub fn end_by_signal(signo: i32) {
-    signal_hook::low_level::emulate_default_handler(signo).ok();
-}
-
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
 pub struct Kitty {
     /// Where escape bytes go.
@@ -179,6 +138,8 @@ pub struct Kitty {
     signalled: Arc<AtomicUsize>,
     /// The first number `signalled` answered; see `first_signal`.
     first_signal: OnceLock<i32>,
+    /// The pictures over the cells.
+    images: images::Images,
 }
 
 impl Kitty {
@@ -206,6 +167,7 @@ impl Kitty {
             held: Arc::default(),
             signalled: parts.signalled,
             first_signal: OnceLock::new(),
+            images: images::Images::default(),
         };
         // From here every early return drops `kitty`, which leaves the full screen and
         // restores whatever was saved.
@@ -213,7 +175,9 @@ impl Kitty {
         if let Some(size) = size(kitty.runner.as_ref()) {
             kitty.size = size;
         }
-        write_all_blocking(&mut kitty.out, &[ENTER, MARK, PROBE].concat())?;
+        // The graphics query goes first: its answer then comes before the probe's last report.
+        let hello = [ENTER, MARK, graphics::QUERY, PROBE].concat();
+        write_all_blocking(&mut kitty.out, &hello)?;
         let cols = kitty.probe(parts.probe_timeout);
         kitty.caps.text_scale = scale_supported(&cols);
         Ok(kitty)
@@ -237,9 +201,11 @@ impl Kitty {
         let (saved, done) = (self.saved.clone(), Arc::clone(&self.restored));
         let (dirty, held) = (Arc::clone(&self.dirty), Arc::clone(&self.held));
         let owner = thread::current().id();
+        let drew = self.images.drew();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             if thread::current().id() == owner {
+                images::drop_once(&mut io::stdout(), &done, &drew);
                 put_back_once(&mut io::stdout(), &runner, saved.as_deref(), (&done, owner));
                 previous(info);
             } else if done.load(Ordering::SeqCst) {
@@ -285,6 +251,7 @@ impl Kitty {
                 }
                 self.last_bytes = read;
                 let inputs = self.decoder.feed(&bytes);
+                self.images.note(&self.decoder);
                 self.keep(inputs, reports);
             }
             Incoming::Reply(input) => self.pending.push_back(input),
@@ -367,7 +334,15 @@ impl Terminal for Kitty {
             self.prev = None;
         }
         self.buf.clear();
+        let size = (frame.cols(), frame.rows());
+        // The diff erases the screen, and with it every image, unless it has one of this size.
+        let erased = self
+            .prev
+            .as_ref()
+            .is_none_or(|p| (p.cols(), p.rows()) != size);
         let (cells, by_damage) = shown::bytes(self.prev.as_ref(), frame, self.caps, &mut self.buf);
+        self.images
+            .append(erased, self.cell_pixels(), &mut self.buf);
         self.last = PresentStats {
             bytes: self.buf.len() as u64,
             cells: cells as u64,
@@ -387,6 +362,14 @@ impl Terminal for Kitty {
 
     fn present_touched(&mut self, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
         touched::present(self, frame, cells)
+    }
+
+    fn cell_pixels(&self) -> Option<(u16, u16)> {
+        self.images.cell(self.size)
+    }
+
+    fn set_sprites(&mut self, sprites: Vec<Sprite>) {
+        self.images.set(sprites);
     }
 
     fn last_present(&self) -> PresentStats {
@@ -429,6 +412,7 @@ impl Terminal for Kitty {
 impl Drop for Kitty {
     fn drop(&mut self) {
         if !self.restored.swap(true, Ordering::SeqCst) {
+            images::drop_all(&mut self.out, &self.images.drew());
             let incoming = &self.incoming;
             put_back_after(
                 &mut self.out,

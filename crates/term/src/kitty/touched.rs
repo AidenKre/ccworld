@@ -23,6 +23,8 @@ pub(super) fn present(kitty: &mut Kitty, frame: &Frame, cells: &[(u16, u16)]) ->
     let Some(count) = wrote else {
         return kitty.present(frame);
     };
+    let size = kitty.cell_pixels();
+    kitty.images.append(false, size, &mut kitty.buf);
     kitty.last = PresentStats {
         bytes: kitty.buf.len() as u64,
         cells: count as u64,
