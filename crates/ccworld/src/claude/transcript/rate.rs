@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use super::TranscriptFacts;
 
 /// The span `tokens_per_min` counts over, in milliseconds: the minute of a per-minute rate.
-const SPAN_MS: u64 = 60_000;
+/// Also the longest gap between two polls across which the files still count as followed.
+pub(super) const SPAN_MS: u64 = 60_000;
 /// A line that arrives stamped longer ago than this is not a reply just finished but a file
 /// written anew, or one read after the machine slept, so it counts at its time.
 const LATE_MS: u64 = 300_000;
