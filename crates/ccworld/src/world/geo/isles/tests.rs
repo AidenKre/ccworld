@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::world::fixed::{floor, hypot};
-use crate::world::geo::{ISLE, ISLETS, LandMask, land_in, land_with};
+use crate::world::geo::{CX, CY, ISLE, ISLETS, LandMask, land_in, land_with};
 
 /// The land with every island of the world shown.
 fn land(x: Fx, y: Fx) -> Option<u8> {
@@ -120,7 +120,7 @@ fn an_island_one_view_shows_and_a_bigger_one_does_not_is_in_a_ships_way() {
 
 #[test]
 fn a_window_that_grows_shows_more_islands() {
-    for (cols, rows, range) in [(272, 80, 4..=6), (408, 120, 10..=14), (680, 200, 25..=35)] {
+    for (cols, rows, range) in [(272, 80, 7..=9), (408, 120, 20..=26), (680, 200, 65..=85)] {
         let view = View::sized(cols, rows);
         let count = shown(&view).iter().filter(|i| reaches(&view, i)).count();
         assert!(range.contains(&count), "{cols}x{rows}: {count}");
@@ -170,12 +170,65 @@ fn islands_keep_sixty_units_of_water_between_their_coasts() {
     }
 }
 
+/// How many islands lie for each million units of water, among those centred between `from`
+/// and `to` units from the harbour's middle, one across counting for 5/9 of one down.
+fn per_million(from: i64, to: i64) -> i64 {
+    let far = |x: i64, y: i64| {
+        let (across, down) = (x * 5 / 9, y);
+        (across * across + down * down).isqrt()
+    };
+    let ring = |x: i64, y: i64| (from..to).contains(&far(x, y));
+    let at = |v: Fx, c: Fx| i64::from(floor(v - c));
+    let islands = all()
+        .iter()
+        .filter(|i| ring(at(i.reach.cx, CX), at(i.reach.cy, CY)))
+        .count();
+    // The ring's water, counted in squares of 20 units.
+    let squares = (-400_i64..400)
+        .flat_map(|x| (-200_i64..200).map(move |y| (x * 20 + 10, y * 20 + 10)))
+        .filter(|&(x, y)| ring(x, y))
+        .count();
+    i64::try_from(islands).unwrap_or(0) * 1_000_000 / i64::try_from(squares * 400).unwrap_or(1)
+}
+
 #[test]
-fn islands_are_sparser_than_the_four_islets() {
-    // The islets lie about one to 25 000 units of their 500 by 200.
-    let area = i64::from(60 * CELL_W) * i64::from(60 * CELL_H);
-    let each = area / i64::try_from(all().len()).unwrap_or(1);
-    assert!((60_000..200_000).contains(&each), "{each} units each");
+fn islands_thicken_away_from_the_harbour_and_stay_sparser_than_the_islets() {
+    let (near, middle, far) = (
+        per_million(0, 400),
+        per_million(400, 800),
+        per_million(800, 1600),
+    );
+    assert!(near < middle && middle < far, "{near} {middle} {far}");
+    assert!(near * 4 < far * 3, "{near} {middle} {far}");
+    // The islets lie about one to 25 000 units of their 500 by 200: 40 to the million.
+    assert!(far < 40, "{near} {middle} {far}");
+}
+
+#[test]
+fn a_crowded_island_gives_way_to_its_neighbour_of_higher_rank() {
+    let (mut crowded_out, mut big_drawn, mut big_stands) = (0, 0, 0);
+    for r in -12..12 {
+        for c in -12..12 {
+            let Some(first) = drawn(c, r) else {
+                assert_eq!(isle(c, r), None);
+                continue;
+            };
+            big_drawn += u32::from(first.big);
+            match isle(c, r) {
+                Some(stands) => {
+                    assert_eq!(stands, first);
+                    big_stands += u32::from(first.big);
+                }
+                None => crowded_out += 1,
+            }
+        }
+    }
+    assert!(crowded_out > 20, "{crowded_out}");
+    // Big ones outrank small ones, so few of them are lost.
+    assert!(
+        big_stands * 10 > big_drawn * 8,
+        "{big_stands} of {big_drawn}"
+    );
 }
 
 #[test]

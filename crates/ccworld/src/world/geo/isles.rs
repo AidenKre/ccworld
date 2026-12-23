@@ -1,10 +1,13 @@
 //! The islands of the open water beyond the 136 x 40 view: where each lies, its shape, its
 //! ridge and its pines, all from the position alone. The world is cut into cells of
-//! `CELL_W` by `CELL_H` units, each row of cells slid sideways by its own amount, and a cell
-//! holds at most one island wholly inside it, so a point asks one cell and the list of islands
+//! `CELL_W` by `CELL_H` units, each row of cells slid sideways by its own amount. An island is
+//! drawn anywhere wholly inside its cell, and dropped if a higher ranked neighbour comes too
+//! near, so a point asks its own cell and at most the cells round it, and the list of islands
 //! never has to be held.
 //!
-//! Islands gather in loose groups, with wide empty water between them.
+//! Islands gather in loose groups with open water between them, and lie thicker the farther
+//! they are from the harbour: a window shows more of them for its water the bigger it is,
+//! while the water round the harbour stays open.
 //!
 //! A view shows the islands that lie wholly below its horizon and clear of its fishing slots
 //! (`layout::fishing_slots`): one the horizon would cut, or one in a ship's way, is left out,
@@ -17,35 +20,46 @@ mod tests;
 
 use std::cell::Cell;
 
-use super::super::fixed::{Fx, fx};
+use super::super::fixed::{Fx, floor, fx, hypot};
 use super::super::layout::fishing_slots;
 use super::super::rng::{Rng, hash2};
 use super::super::ship::{Rig, hull_len};
-use super::{COAST, Ellipse, View, clear_of, inside, wobble};
+use super::{COAST, CX, CY, Ellipse, View, clear_of, inside, wobble};
 
 /// The seed of the rows' slides.
 const SEED: u64 = 0x151E;
 /// The seed of the cells' islands. It and `GROUPS` were picked for the counts in sight at the
 /// common window sizes, which the tests hold.
-const CELLS: u64 = SEED + 131;
+const CELLS: u64 = SEED + 38_131;
 /// The seed of the groups' centres.
-const GROUPS: u64 = SEED + 13;
+const GROUPS: u64 = SEED + 38_013;
 /// The width of a cell in world units.
-const CELL_W: i32 = 220;
+const CELL_W: i32 = 200;
 /// The height of a cell in world units.
-const CELL_H: i32 = 140;
+const CELL_H: i32 = 120;
 /// World y where row 0 starts.
 const ROW_0: i32 = -90;
-/// The water kept between an island's coast and its cell's edge, so that two islands are
-/// never closer than twice this.
-const MARGIN: i32 = 30;
+/// The least water between the coasts of two islands, in world units.
+const APART: i32 = 60;
+/// Cells whose answer to "is it crowded out" a `Lookup` keeps: more than lie across a window
+/// of 4000 cells.
+const KEPT: usize = 128;
 /// Out of 100 cells near the middle of a group, how many hold an island, and how many away
-/// from every group.
-const PRESENT: (u32, u32) = (70, 3);
+/// from every group: beside the harbour, and far out from it.
+const PRESENT_NEAR: (i32, i32) = (100, 10);
+/// See `PRESENT_NEAR`.
+const PRESENT_FAR: (i32, i32) = (100, 25);
+/// How far from the harbour's middle the islands start to thicken, and where they are as
+/// thick as they get, in world units, one across counting for 5/9 of one down, as a window
+/// is that much wider than tall.
+const THICKEN: (i32, i32) = (350, 800);
 /// Groups are centred at most one to a square of this many world units.
-const GROUP: (i32, i32) = (650, 450);
-/// How far a group reaches from its centre, across and down, in world units.
+const GROUP: (i32, i32) = (550, 380);
+/// How far a group reaches from its centre beside the harbour, across and down, in world
+/// units.
 const GROUP_REACH: (i32, i32) = (240, 170);
+/// How far a group reaches far out, in hundredths of `GROUP_REACH`.
+const REACH_FAR: i32 = 150;
 /// The water kept between a shown island's coast and the hull of any fishing slot.
 const BERTH_WATER: i32 = 50;
 /// The sea round a fishing slot that its ship's dories take when all are out, as how far to
@@ -236,47 +250,89 @@ fn shape(rng: &mut Rng, big: bool) -> ([Ellipse; 3], usize) {
     ([lobe(0, 0, rx, ry), second, second], count)
 }
 
-/// Whether the world point is in the reach of a group of islands.
-fn grouped((x, y): (Fx, Fx)) -> bool {
+/// How far out the world point is, in hundredths: 0 by the harbour, 100 where the islands are
+/// as thick as they get.
+fn outward((x, y): (Fx, Fx)) -> i32 {
+    let across = i64::from(floor(x - CX)) * 5 / 9;
+    let down = i64::from(floor(y - CY));
+    let far = i32::try_from((across * across + down * down).isqrt()).unwrap_or(i32::MAX);
+    let (from, to) = THICKEN;
+    (far.clamp(from, to) - from) * 100 / (to - from)
+}
+
+/// The number `out` hundredths of the way from `near` to `far`.
+fn between(near: i32, far: i32, out: i32) -> i32 {
+    near + (far - near) * out / 100
+}
+
+/// Out of 100 cells with their middle at the world point, how many hold an island: more in the
+/// reach of a group, and more far out, where the groups also reach further.
+fn present((x, y): (Fx, Fx)) -> u32 {
+    let out = outward((x, y));
+    let scale = between(100, REACH_FAR, out);
+    let (rw, rh) = (GROUP_REACH.0 * scale / 100, GROUP_REACH.1 * scale / 100);
     let (w, h) = (fx(GROUP.0), fx(GROUP.1));
     let (gc, gr) = (x.div_euclid(w), y.div_euclid(h));
-    (gc - 1..=gc + 1).any(|c| {
+    let grouped = (gc - 1..=gc + 1).any(|c| {
         (gr - 1..=gr + 1).any(|r| {
             let mut rng = Rng::new(u64::from(hash2(GROUPS, c, r)));
             let cx = c * w + rng.range(0, w);
             let cy = r * h + rng.range(0, h);
-            let dx = i64::from(x - cx) * i64::from(GROUP_REACH.1);
-            let dy = i64::from(y - cy) * i64::from(GROUP_REACH.0);
-            let reach = i64::from(fx(GROUP_REACH.0)) * i64::from(GROUP_REACH.1);
+            let dx = i64::from(x - cx) * i64::from(rh);
+            let dy = i64::from(y - cy) * i64::from(rw);
+            let reach = i64::from(fx(rw)) * i64::from(rh);
             dx * dx + dy * dy < reach * reach
+        })
+    });
+    let of = |near: (i32, i32)| if grouped { near.0 } else { near.1 };
+    between(of(PRESENT_NEAR), of(PRESENT_FAR), out).unsigned_abs()
+}
+
+/// The island of the cell in column `c` of row `r`, if it has one: the one drawn for the cell
+/// unless a neighbour drawn with a higher rank lies nearer than `APART`.
+pub fn isle(c: i32, r: i32) -> Option<Isle> {
+    drawn(c, r).filter(|i| !crowded(i, (c, r)))
+}
+
+/// Whether an island drawn for another cell, of a higher rank, comes nearer `isle`, of `cell`,
+/// than `APART`. A big one outranks a small one. A neighbour that is itself crowded out still
+/// counts, so no cell has to ask further than its neighbours.
+fn crowded(isle: &Isle, cell: (i32, i32)) -> bool {
+    let b = isle.reach;
+    let apart = fx(APART);
+    let rank = |i: &Isle| (i.big, i.seed);
+    (cell.1 - 1..=cell.1 + 1).any(|r| {
+        let col = |x: Fx| (x - slide(r)).div_euclid(fx(CELL_W));
+        (col(b.cx - b.rx - apart)..=col(b.cx + b.rx + apart)).any(|c| {
+            (c, r) != cell
+                && drawn(c, r).is_some_and(|other| {
+                    let o = other.reach;
+                    let dx = ((b.cx - o.cx).abs() - b.rx - o.rx).max(0);
+                    let dy = ((b.cy - o.cy).abs() - b.ry - o.ry).max(0);
+                    rank(&other) > rank(isle) && hypot(dx, dy) < apart
+                })
         })
     })
 }
 
-/// The island of the cell in column `c` of row `r`, if it has one.
-pub fn isle(c: i32, r: i32) -> Option<Isle> {
+/// The island drawn for the cell in column `c` of row `r`, wholly inside it, before the
+/// neighbours have their say.
+fn drawn(c: i32, r: i32) -> Option<Isle> {
     let mut rng = Rng::new(u64::from(hash2(CELLS, c, r)));
     let drawn = rng.below(100);
     let middle = (
         c * fx(CELL_W) + slide(r) + fx(CELL_W / 2),
         fx(ROW_0) + r * fx(CELL_H) + fx(CELL_H / 2),
     );
-    let present = if grouped(middle) {
-        PRESENT.0
-    } else {
-        PRESENT.1
-    };
-    if drawn >= present {
+    if drawn >= present(middle) {
         return None;
     }
     let big = rng.below(BIG_ONE_IN) == 0;
     let (mut lobes, count) = shape(&mut rng, big);
     let (x0, y0, x1, y1) = extent(lobes.get(..count)?);
     let (w, h) = (x1 - x0, y1 - y0);
-    let left = c * fx(CELL_W) + slide(r) + fx(MARGIN);
-    let top = fx(ROW_0) + r * fx(CELL_H) + fx(MARGIN);
-    let left = left + rng.range(0, fx(CELL_W - 2 * MARGIN) - w + 1);
-    let top = top + rng.range(0, fx(CELL_H - 2 * MARGIN) - h + 1);
+    let left = c * fx(CELL_W) + slide(r) + rng.range(0, fx(CELL_W) - w + 1);
+    let top = fx(ROW_0) + r * fx(CELL_H) + rng.range(0, fx(CELL_H) - h + 1);
     let (hx0, hy0, hx1, hy1) = HOME;
     if left < fx(hx1) && left + w > fx(hx0) && top < fx(hy1) && top + h > fx(hy0) {
         return None;
@@ -311,15 +367,17 @@ pub fn around(shown: Shown, (x0, y0): (Fx, Fx), (x1, y1): (Fx, Fx)) -> impl Iter
         .filter(move |i| shown.shows(i))
 }
 
-/// The island under a point, for many points in a row: the last row's slide and the last
-/// cell's island are kept.
+/// The island under a point, for many points in a row: the last row's slide, the last cell's
+/// island and which cells are crowded out are kept.
 pub struct Lookup {
     /// Which islands count.
     shown: Shown,
     /// The last row asked and its slide.
     row: Option<(i32, Fx)>,
-    /// The last cell asked, and its island if it is shown.
+    /// The last cell asked, and the island drawn for it if it would be shown.
     cell: Option<((i32, i32), Option<Isle>)>,
+    /// For cells asked about, whether their island stands; a cell has one place here.
+    stands: [Option<((i32, i32), bool)>; KEPT],
 }
 
 impl Lookup {
@@ -329,10 +387,12 @@ impl Lookup {
             shown,
             row: None,
             cell: None,
+            stands: [None; KEPT],
         }
     }
 
-    /// The shown island of the cell the point is in: the only one that can cover it.
+    /// The shown island of the cell the point is in, the only one that can cover it, if the
+    /// point is in its box.
     pub fn at(&mut self, x: Fx, y: Fx) -> Option<&Isle> {
         if self.shown == Shown::NONE {
             return None;
@@ -348,9 +408,27 @@ impl Lookup {
         };
         let key = ((x - slid).div_euclid(fx(CELL_W)), r);
         if self.cell.is_none_or(|(k, _)| k != key) {
-            let found = isle(key.0, key.1).filter(|i| self.shown.shows(i));
+            let found = drawn(key.0, key.1).filter(|i| self.shown.shows(i));
             self.cell = Some((key, found));
         }
-        self.cell.as_ref().and_then(|(_, i)| i.as_ref())
+        let (_, found) = self.cell.as_ref()?;
+        let isle = found.as_ref()?;
+        // Asking the neighbours costs far more than the box, so only a point in it asks.
+        let reach = isle.reach;
+        if (x - reach.cx).abs() > reach.rx || (y - reach.cy).abs() > reach.ry {
+            return None;
+        }
+        let at =
+            (i64::from(key.0) + 31 * i64::from(key.1)).rem_euclid(i64::try_from(KEPT).unwrap_or(1));
+        let place = self.stands.get_mut(usize::try_from(at).unwrap_or(0))?;
+        let stands = match *place {
+            Some((cell, stands)) if cell == key => stands,
+            _ => {
+                let stands = !crowded(isle, key);
+                *place = Some((key, stands));
+                stands
+            }
+        };
+        stands.then_some(isle)
     }
 }
