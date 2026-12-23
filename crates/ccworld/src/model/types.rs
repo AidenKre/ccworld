@@ -5,6 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+pub use crate::claude::statusline_input::{Usage, UsageWindow};
+
 use crate::claude::sessions::SessionFile;
 use crate::claude::transcript::TranscriptFacts;
 use crate::events::EventLine;
@@ -187,24 +189,6 @@ pub struct Session {
     pub compaction: Option<Compaction>,
     /// When its prompt cache goes cold; `None` when the transcript does not say.
     pub cache: Option<CacheClock>,
-}
-
-/// One usage window of the plan.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UsageWindow {
-    /// Percent of the window used.
-    pub used_pct: u32,
-    /// When the window resets, in seconds since the epoch.
-    pub resets_at_s: u64,
-}
-
-/// Plan usage as last reported.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct Usage {
-    /// The five-hour window.
-    pub five_hour: Option<UsageWindow>,
-    /// The seven-day window.
-    pub seven_day: Option<UsageWindow>,
 }
 
 /// A plan limit that has been hit.
