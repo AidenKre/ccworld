@@ -106,6 +106,16 @@ impl Paths {
         self.state_dir.join("names.json")
     }
 
+    /// When each session changed state (docs/decisions/0188).
+    pub fn logbook_file(&self) -> PathBuf {
+        self.state_dir.join("logbook.jsonl")
+    }
+
+    /// The lock of the one ccworld that writes the logbook.
+    pub fn logbook_lock(&self) -> PathBuf {
+        self.state_dir.join("logbook.lock")
+    }
+
     /// ccworld's own settings.
     pub fn prefs_file(&self) -> PathBuf {
         self.config_dir.join("settings.json")
@@ -163,6 +173,11 @@ mod tests {
         assert_eq!(p.statusline_dir(), PathBuf::from(format!("{s}/statusline")));
         assert_eq!(p.telemetry_dir(), PathBuf::from(format!("{s}/telemetry")));
         assert_eq!(p.names_file(), PathBuf::from(format!("{s}/names.json")));
+        assert_eq!(
+            p.logbook_file(),
+            PathBuf::from(format!("{s}/logbook.jsonl"))
+        );
+        assert_eq!(p.logbook_lock(), PathBuf::from(format!("{s}/logbook.lock")));
         assert_eq!(
             p.setup_dir(),
             PathBuf::from(format!("{s}/setup/{:016x}", fnv1a(b"/h/.claude")))

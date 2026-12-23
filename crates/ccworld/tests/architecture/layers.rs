@@ -48,6 +48,7 @@ const LAYERS: &[(&str, &str)] = &[
         "claude debug keeper_adopt keeper_profile paths procs sys",
     ),
     ("keeper_profile", "claude paths sys"),
+    ("logbook", "debug events model paths sys"),
     ("model", "claude events text tokens"),
     ("names_file", "events model sys text"),
     ("prefs", "claude clock sys text world"),
