@@ -3,42 +3,26 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
-
-/// A scratch directory used as HOME, removed on drop.
-struct TempDir(PathBuf);
+use std::process::{Output, Stdio};
 
 #[cfg(test)]
-impl TempDir {
-    fn new(tag: &str) -> TempDir {
-        let dir = std::env::temp_dir().join(format!("ccw-sl-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-}
+#[path = "support/env.rs"]
+mod env;
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
 
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
+use env::hermetic;
+use scratch::Scratch;
 
 /// Runs the binary with HOME at `home` and `input` on standard input, fed from a thread;
 /// also returns how many bytes the child accepted.
 #[cfg(test)]
-fn run(home: &TempDir, args: &[&str], input: Vec<u8>) -> (Output, usize) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
-    cmd.env_clear()
-        .args(args)
-        .current_dir(&home.0)
-        .env("HOME", &home.0);
-    for (key, value) in std::env::vars() {
-        if key == "PATH" || key == "LLVM_PROFILE_FILE" || key.starts_with("CARGO_LLVM_COV") {
-            cmd.env(key, value);
-        }
-    }
+fn run(home: &Scratch, args: &[&str], input: Vec<u8>) -> (Output, usize) {
+    let mut cmd = hermetic(env!("CARGO_BIN_EXE_ccworld"));
+    cmd.args(args)
+        .current_dir(home.path())
+        .env("HOME", home.path());
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -62,7 +46,7 @@ fn run(home: &TempDir, args: &[&str], input: Vec<u8>) -> (Output, usize) {
 
 #[test]
 fn statusline_pipes_a_two_mib_payload_to_the_original_whole_and_saves_its_snapshot() {
-    let dir = TempDir::new("sl-big");
+    let dir = Scratch::new("sl-big").unwrap();
     let mut body = br#"{"session_id":"sess-sl","rate_limits":{"five_hour":{"used_percentage":61,"resets_at":1000}},"pad":""#.to_vec();
     body.resize(2 << 20, b'b');
     body.extend_from_slice(b"\"}");
@@ -73,6 +57,8 @@ fn statusline_pipes_a_two_mib_payload_to_the_original_whole_and_saves_its_snapsh
         out.stdout == body,
         "the original did not get the same bytes"
     );
-    let saved = dir.0.join(".local/state/ccworld/statusline/sess-sl.json");
+    let saved = dir
+        .path()
+        .join(".local/state/ccworld/statusline/sess-sl.json");
     assert!(fs::read_to_string(saved).unwrap().contains("sess-sl"));
 }

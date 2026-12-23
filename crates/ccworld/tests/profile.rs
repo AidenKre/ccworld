@@ -16,6 +16,12 @@ use ccworld::commands::{Ctx, run_args};
 use ccworld_json::{Value, parse};
 use ccworld_term::{Caps, Frame, Input, Key, Notification, Terminal};
 
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
+
 static TURN: Mutex<()> = Mutex::new(());
 
 /// Takes the turn; a test that failed while holding it does not stop the others.
@@ -24,24 +30,19 @@ fn turn() -> MutexGuard<'static, ()> {
 }
 
 /// A scratch home directory, removed on drop.
-struct Home(PathBuf);
+struct Home(Scratch);
 
 impl Home {
     fn new(tag: &str) -> io::Result<Home> {
-        let dir = std::env::temp_dir().join(format!("ccw-prof-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir)?;
-        Ok(Home(dir))
+        Ok(Home(Scratch::new(tag)?))
+    }
+
+    fn dir(&self) -> &Path {
+        self.0.path()
     }
 
     fn profile_dir(&self) -> PathBuf {
-        self.0.join(".local/state/ccworld/profile")
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        self.dir().join(".local/state/ccworld/profile")
     }
 }
 
@@ -86,7 +87,7 @@ struct Done {
 /// `/proc` as the machine has it.
 fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) -> io::Result<Done> {
     let mut env = BTreeMap::from([
-        ("HOME".to_string(), home.0.display().to_string()),
+        ("HOME".to_string(), home.dir().display().to_string()),
         ("PATH".to_string(), "/bin:/usr/bin".to_string()),
     ]);
     env.extend(
@@ -94,7 +95,7 @@ fn run(home: &Home, extra: &[(&str, &str)], args: &[&str], proc_exists: bool) ->
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
     );
-    let uid = fs::metadata(&home.0)?.uid();
+    let uid = fs::metadata(home.dir())?.uid();
     let opened = AtomicBool::new(false);
     let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn Terminal>> {
         opened.store(true, Ordering::SeqCst);
@@ -198,7 +199,7 @@ fn the_variable_asks_for_a_profile_and_run_takes_the_flag_too() {
 fn the_state_directory_override_moves_the_profile_with_it() {
     let _turn = turn();
     let home = Home::new("state").unwrap();
-    let state = home.0.join("elsewhere");
+    let state = home.dir().join("elsewhere");
     let extra = [("CCWORLD_STATE_DIR", state.to_str().unwrap())];
     let done = run(&home, &extra, &["--profile"], false).unwrap();
     assert_eq!(done.code, 0, "{}", done.stderr);
@@ -250,7 +251,7 @@ fn a_machine_with_neither_proc_nor_ps_is_told_so_before_anything_is_drawn() {
 fn a_profile_directory_that_cannot_be_used_is_a_reason_not_a_crash() {
     let _turn = turn();
     let home = Home::new("blocked").unwrap();
-    let state = home.0.join(".local/state/ccworld");
+    let state = home.dir().join(".local/state/ccworld");
     fs::create_dir_all(&state).unwrap();
     fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     fs::write(home.profile_dir(), "a file where the directory belongs").unwrap();
@@ -277,7 +278,7 @@ fn the_commands_that_run_inside_claude_never_start_one() {
         run(&home, &[("CCWORLD_PROFILE", "1")], &args, false).unwrap();
         assert!(!home.profile_dir().exists(), "{tag}");
         assert!(
-            !home.0.join(".local/state/ccworld/profile").exists(),
+            !home.dir().join(".local/state/ccworld/profile").exists(),
             "{tag}"
         );
     }
@@ -290,7 +291,7 @@ fn nothing_of_the_home_directory_or_the_machine_is_in_the_run_file() {
     run(&home, &[], &["--profile"], false).unwrap();
     let (path, _) = run_file(&home.profile_dir()).unwrap();
     let text = fs::read_to_string(path).unwrap();
-    let home_text = home.0.display().to_string();
+    let home_text = home.dir().display().to_string();
     assert!(!text.contains(&home_text), "{text}");
     assert!(!text.contains(".local"), "{text}");
     assert!(!text.contains('/'), "{text}");
@@ -309,7 +310,7 @@ fn bench_profile_line(done: &Done) -> Option<Value> {
 fn a_live_bench_with_the_variable_profiles_its_run_and_prints_the_final_summary() {
     let _turn = turn();
     let home = Home::new("bench").unwrap();
-    let tmp = home.0.join("tmp");
+    let tmp = home.dir().join("tmp");
     fs::create_dir(&tmp).unwrap();
     let extra = [("CCWORLD_PROFILE", "1"), ("TMPDIR", tmp.to_str().unwrap())];
     let args = ["bench", "--frames", "1", "--live", "2", "--size", "136x40"];
@@ -332,7 +333,7 @@ fn a_live_bench_with_the_variable_profiles_its_run_and_prints_the_final_summary(
 fn a_live_bench_without_the_variable_starts_no_profiler_and_prints_no_profile_line() {
     let _turn = turn();
     let home = Home::new("bench-off").unwrap();
-    let tmp = home.0.join("tmp");
+    let tmp = home.dir().join("tmp");
     fs::create_dir(&tmp).unwrap();
     let extra = [("TMPDIR", tmp.to_str().unwrap())];
     let args = ["bench", "--frames", "1", "--live", "1", "--size", "136x40"];
@@ -346,7 +347,7 @@ fn a_live_bench_without_the_variable_starts_no_profiler_and_prints_no_profile_li
 fn a_live_bench_asked_to_profile_on_a_machine_with_no_reader_says_so_and_cleans_up() {
     let _turn = turn();
     let home = Home::new("bench-noreader").unwrap();
-    let tmp = home.0.join("tmp");
+    let tmp = home.dir().join("tmp");
     fs::create_dir(&tmp).unwrap();
     let extra = [
         ("CCWORLD_PROFILE", "1"),
