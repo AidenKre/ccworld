@@ -3,6 +3,7 @@
 //!
 //! Must not know: what the pictures show, or what covers them.
 
+use crate::diff::{SYNC_BEGIN, SYNC_END};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -144,6 +145,32 @@ impl Layer {
 fn free_id(placed: &BTreeMap<(u64, u32), (u32, Spot)>) -> u32 {
     let taken: BTreeSet<u32> = placed.values().map(|(id, _)| *id).collect();
     (1..u32::MAX).find(|id| !taken.contains(id)).unwrap_or(1)
+}
+
+impl Layer {
+    /// Adds to `frame`, the bytes of a frame or nothing, what [`Layer::write`] writes for cells
+    /// of `cell` device pixels, inside the frame's synchronized update, and says whether that
+    /// was anything. `erased` says that the frame erases the screen, which forgets all first.
+    /// With no `cell` nothing is added.
+    pub fn append(&mut self, erased: bool, cell: Option<(u16, u16)>, frame: &mut Vec<u8>) -> bool {
+        if erased {
+            self.forget();
+        }
+        let Some(cell) = cell else { return false };
+        let mut commands = Vec::new();
+        self.write(cell, &mut commands);
+        if commands.is_empty() {
+            return false;
+        }
+        if frame.ends_with(SYNC_END) {
+            frame.truncate(frame.len() - SYNC_END.len());
+        } else {
+            frame.extend_from_slice(SYNC_BEGIN);
+        }
+        frame.append(&mut commands);
+        frame.extend_from_slice(SYNC_END);
+        true
+    }
 }
 
 /// Appends the command that deletes every image a [`Layer`] can upload, with its placements.

@@ -12,8 +12,7 @@ use ccworld_term::{Caps, Frame, Input, Notification, Sprite, Terminal};
 use super::chores::Chores;
 use super::pace::{self, Wait};
 
-/// The cell reported, in device pixels: 680 x 200 cells in a window of 2720 x 1600.
-const CELL: (u16, u16) = (4, 8);
+use crate::bench::CELL;
 
 /// A terminal that diffs every frame into a counter and shows nothing. It reports a fine size
 /// and text scaling, and answers every focus check with "no window is focused".
@@ -109,14 +108,11 @@ impl Terminal for NullTerminal {
         let mut out = Vec::new();
         diff(self.prev.as_ref(), frame, self.caps(), &mut out);
         let size = (frame.cols(), frame.rows());
-        if self
+        let erased = self
             .prev
             .as_ref()
-            .is_none_or(|p| (p.cols(), p.rows()) != size)
-        {
-            self.pictures.forget();
-        }
-        self.pictures.write(CELL, &mut out);
+            .is_none_or(|p| (p.cols(), p.rows()) != size);
+        self.pictures.append(erased, Some(CELL), &mut out);
         let written = out.len() as u64;
         self.bytes += written;
         self.frames += 1;

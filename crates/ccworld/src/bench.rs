@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use ccworld_term::diff::{diff, diff_cells};
+use ccworld_term::graphics::Layer;
 use ccworld_term::{Caps, Frame};
 
 use crate::bench::figure::{Figure, Plan, Unit};
@@ -256,6 +257,9 @@ fn each_input(ticks: u32, scenario: Scenario, mut frame: impl FnMut(u32, &Compos
 
 /// What every frame is diffed for.
 const CAPS: Caps = Caps { text_scale: true };
+/// The cell the pictures over a bench frame are built for, in device pixels: 680 x 200 cells in
+/// a window of 2720 x 1600.
+const CELL: (u16, u16) = (4, 8);
 
 /// Paints `ticks` ticks of `scenario`, timing compose + diff for each frame.
 fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
@@ -265,6 +269,7 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();
+    let mut pictures = Layer::default();
     let per_period = scenario.schedule.frames_per_period();
     each_input(ticks, scenario, |i, input| {
         out.clear();
@@ -283,8 +288,11 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
             out.clear();
             let frame = composer.compose(input, scenario.cols, scenario.rows);
             let cells = diff(prev.as_ref(), &frame, CAPS, &mut out);
+            // As the app does with each frame it composes whole.
+            pictures.set(composer.sprites(CELL));
             (frame, cells)
         };
+        pictures.append(prev.is_none(), Some(CELL), &mut out);
         let us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
         samples.push((us, cells as u64, out.len() as u64));
         prev = Some(frame);

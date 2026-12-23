@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::write_all_blocking;
-use crate::diff::{SYNC_BEGIN, SYNC_END};
 use crate::graphics::{self, Layer, Sprite};
 use crate::input::Decoder;
 
@@ -57,23 +56,9 @@ impl Images {
     /// now, inside its synchronized update; `erased` says that the frame erases the screen.
     /// Nothing is added while `cell` is unknown.
     pub(super) fn append(&mut self, erased: bool, cell: Option<(u16, u16)>, frame: &mut Vec<u8>) {
-        if erased {
-            self.layer.forget();
+        if self.layer.append(erased, cell, frame) {
+            self.drew.store(true, Ordering::SeqCst);
         }
-        let Some(cell) = cell else { return };
-        let mut commands = Vec::new();
-        self.layer.write(cell, &mut commands);
-        if commands.is_empty() {
-            return;
-        }
-        self.drew.store(true, Ordering::SeqCst);
-        if frame.ends_with(SYNC_END) {
-            frame.truncate(frame.len() - SYNC_END.len());
-        } else {
-            frame.extend_from_slice(SYNC_BEGIN);
-        }
-        frame.append(&mut commands);
-        frame.extend_from_slice(SYNC_END);
     }
 }
 

@@ -141,11 +141,14 @@ fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_
             whole.set_snow(snow);
             let mut prev: Option<ccworld_term::Frame> = None;
             let mut want = Vec::new();
+            let mut pictures = ccworld_term::graphics::Layer::default();
             crate::bench::each_input(2, scenario, |_, input| {
                 let mut out = Vec::new();
                 let frame = whole.compose(input, 136, 40);
                 let cells =
                     ccworld_term::diff::diff(prev.as_ref(), &frame, crate::bench::CAPS, &mut out);
+                pictures.set(whole.sprites(crate::bench::CELL));
+                pictures.append(prev.is_none(), Some(crate::bench::CELL), &mut out);
                 want.push((cells as u64, out.len() as u64));
                 prev = Some(frame);
             });
