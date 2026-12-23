@@ -114,23 +114,37 @@ impl Parser<'_> {
     }
 
     fn array(&mut self, depth: usize) -> Result<Value, ParseError> {
+        let mut items = Vec::new();
+        self.elements(depth, |p, inner| {
+            items.push(p.value(inner)?);
+            Ok(())
+        })?;
+        Ok(Value::Array(items))
+    }
+
+    // The one walk of an array, so that building, pruning and skipping accept and refuse the
+    // same text. `each` takes one element, at the depth it is given.
+    fn elements(
+        &mut self,
+        depth: usize,
+        mut each: impl FnMut(&mut Self, usize) -> Result<(), ParseError>,
+    ) -> Result<(), ParseError> {
         let inner = self.enter(depth)?;
         self.i += 1;
-        let mut items = Vec::new();
         self.skip_ws();
         if self.peek() == Some(b']') {
             self.i += 1;
-            return Ok(Value::Array(items));
+            return Ok(());
         }
         loop {
             self.skip_ws();
-            items.push(self.value(inner)?);
+            each(self, inner)?;
             self.skip_ws();
             match self.peek() {
                 Some(b',') => self.i += 1,
                 Some(b']') => {
                     self.i += 1;
-                    return Ok(Value::Array(items));
+                    return Ok(());
                 }
                 _ => return self.fail("expected ',' or ']'"),
             }

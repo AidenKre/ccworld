@@ -126,13 +126,20 @@ pub fn parse_proc_cpu(stat: &str) -> Option<u64> {
 
 /// Resident memory in bytes from the text of `/proc/<pid>/status`, whose `VmRSS` is in kB.
 pub fn parse_proc_rss(status: &str) -> Option<u64> {
-    let kb = status
+    status_kb(status, "VmRSS")?.checked_mul(1024)
+}
+
+/// The number of the first `<key>: <number> kB` line in the text of `/proc/<pid>/status`, if
+/// that line reads so.
+pub fn status_kb(status: &str, key: &str) -> Option<u64> {
+    status
         .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))?
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))?
         .trim()
         .strip_suffix("kB")?
-        .trim();
-    kb.parse::<u64>().ok()?.checked_mul(1024)
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// The output of `ps -o cputime=,rss=`: the CPU time as `[[dd-]hh:]mm:ss[.cc]` and the resident

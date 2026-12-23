@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 pub use counters::{Context, Counters, Interval, PHASES};
 pub use files::{KEEP_RUNS, MAX_FILE_BYTES, file_name, list};
-pub use process::{PS_EVERY_S, Reader, Reading};
+pub use process::{PS_EVERY_S, Reader, Reading, status_kb};
 pub use report::{
     BUCKETS, Doomed, Report, Row, STATES, Select, Verdict, build, doomed, json, remove, text,
 };

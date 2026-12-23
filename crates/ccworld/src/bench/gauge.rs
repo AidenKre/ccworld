@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::stats;
-use crate::profile::Reader;
+use crate::profile::{Reader, status_kb};
 use crate::sys;
 
 /// Longest wait for one footprint reading.
@@ -73,11 +73,7 @@ fn parse_tool(out: &str) -> Option<u64> {
 
 /// `RssAnon` plus `VmSwap` of the text of `/proc/<pid>/status`, which are in kB, in bytes.
 fn parse_status(status: &str) -> Option<u64> {
-    let kb = |name: &str| {
-        let value = status.lines().find_map(|line| line.strip_prefix(name))?;
-        value.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()
-    };
-    (kb("RssAnon:")? + kb("VmSwap:")?).checked_mul(1024)
+    (status_kb(status, "RssAnon")? + status_kb(status, "VmSwap")?).checked_mul(1024)
 }
 
 /// The share of one core used between two readings of CPU time `wall_us` apart, in

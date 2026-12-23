@@ -43,27 +43,12 @@ impl<'a> Parser<'a> {
         depth: usize,
         keep: &dyn Fn(usize, &str) -> bool,
     ) -> Result<Value, ParseError> {
-        let inner = self.enter(depth)?;
-        self.i += 1;
         let mut items = Vec::new();
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.i += 1;
-            return Ok(Value::Array(items));
-        }
-        loop {
-            self.skip_ws();
-            items.push(self.value_pruned(inner, keep)?);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.i += 1,
-                Some(b']') => {
-                    self.i += 1;
-                    return Ok(Value::Array(items));
-                }
-                _ => return self.fail("expected ',' or ']'"),
-            }
-        }
+        self.elements(depth, |p, inner| {
+            items.push(p.value_pruned(inner, keep)?);
+            Ok(())
+        })?;
+        Ok(Value::Array(items))
     }
 
     fn object_pruned(
@@ -117,33 +102,10 @@ impl<'a> Parser<'a> {
     fn skip_value(&mut self, depth: usize) -> Result<(), ParseError> {
         match self.peek() {
             Some(b'{') => self.skip_object(depth),
-            Some(b'[') => self.skip_array(depth),
+            Some(b'[') => self.elements(depth, Self::skip_value),
             Some(b'"') => self.skip_string(),
             Some(b'-' | b'0'..=b'9') => self.scan_number(),
             _ => self.value(depth).map(drop),
-        }
-    }
-
-    fn skip_array(&mut self, depth: usize) -> Result<(), ParseError> {
-        let inner = self.enter(depth)?;
-        self.i += 1;
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.i += 1;
-            return Ok(());
-        }
-        loop {
-            self.skip_ws();
-            self.skip_value(inner)?;
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.i += 1,
-                Some(b']') => {
-                    self.i += 1;
-                    return Ok(());
-                }
-                _ => return self.fail("expected ',' or ']'"),
-            }
         }
     }
 
