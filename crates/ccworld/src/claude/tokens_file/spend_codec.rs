@@ -12,10 +12,13 @@ use ccworld_json::Value;
 use ccworld_json::write::quote_into;
 
 use crate::claude::transcript::marks::is_kept_name;
+#[cfg(test)]
+use crate::tokens::Counts;
 use crate::tokens::spend::{HelperUse, MAX_READ_FILES, MORE, Spend, ToolUse, UNKNOWN, Use};
-use crate::tokens::{Counts, Detail, SmallMap};
+use crate::tokens::{Detail, SmallMap};
 
 use super::emit::{Key, array, hex16, member, named, num, object};
+use super::fixed::{fixed, kind_numbers, kinds_from};
 
 /// Appends `,"spend":{"hours":{...},"days":{...},"reads":[...]}` for the buckets that spent
 /// anything and the hashes of the files read; nothing when there is none of either, so that a
@@ -89,10 +92,6 @@ fn write_bucket<K: Key>(out: &mut String, (key, d): (K, &Detail)) {
     out.push(',');
     num(out, s.repeat_reads);
     out.push(']');
-}
-
-fn kind_numbers(c: &Counts) -> [u64; 4] {
-    [c.input, c.cache_write, c.cache_read, c.output]
 }
 
 /// `{"hours":{"<key>":S},"days":{"<key>":S},"reads":["<hash>"]}` of the spend in `hours` and
@@ -199,22 +198,6 @@ fn kinds(c: &Counts) -> impl Iterator<Item = Value> {
         .map(Value::from)
 }
 
-fn numbers(v: &[Value]) -> Option<Vec<u64>> {
-    v.iter().map(Value::as_u64).collect()
-}
-
-fn counts(n: &[u64]) -> Option<Counts> {
-    let [input, cache_write, cache_read, output] = *n else {
-        return None;
-    };
-    Some(Counts {
-        input,
-        cache_write,
-        cache_read,
-        output,
-    })
-}
-
 /// A bucket's spend. Its tools and repeated reads may be missing; elements past them are left
 /// for a later version.
 fn read_spend(v: &Value) -> Option<Spend> {
@@ -228,9 +211,7 @@ fn read_spend(v: &Value) -> Option<Spend> {
             spend.helpers.insert(key.clone(), used);
         }
     }
-    let [under, from_50k, from_100k, over, largest] = numbers(context.as_array()?)?[..] else {
-        return None;
-    };
+    let [under, from_50k, from_100k, over, largest] = fixed(context.as_array()?)?;
     spend.context = [under, from_50k, from_100k, over];
     spend.largest = largest;
     let started = started.as_array()?;
@@ -238,20 +219,15 @@ fn read_spend(v: &Value) -> Option<Spend> {
         return None;
     }
     for (slot, used) in spend.started_by.iter_mut().zip(started) {
-        let fields = numbers(used.as_array()?)?;
-        let [requests, kinds @ ..] = &fields[..] else {
-            return None;
-        };
+        let [requests, input, cache_write, cache_read, output] = fixed(used.as_array()?)?;
         *slot = Use {
-            requests: *requests,
-            counts: counts(kinds)?,
+            requests,
+            counts: kinds_from([input, cache_write, cache_read, output]),
         };
     }
     if let [tools, rest @ ..] = rest {
         for (name, used) in tools.as_object()? {
-            let [calls, result_tokens, large_results] = numbers(used.as_array()?)?[..] else {
-                return None;
-            };
+            let [calls, result_tokens, large_results] = fixed(used.as_array()?)?;
             let name = if is_kept_name(name) { name } else { UNKNOWN };
             let used = ToolUse {
                 calls,
@@ -272,10 +248,7 @@ fn read_helper(v: &Value) -> Option<HelperUse> {
     let [label, model, rest @ ..] = v.as_array()? else {
         return None;
     };
-    let fields = numbers(rest)?;
-    let [kinds @ .., requests] = &fields[..] else {
-        return None;
-    };
+    let [input, cache_write, cache_read, output, requests] = fixed(rest)?;
     let name = |v: &Value| {
         let name = v.as_str()?;
         Some(if is_kept_name(name) { name } else { UNKNOWN }.to_owned())
@@ -283,8 +256,8 @@ fn read_helper(v: &Value) -> Option<HelperUse> {
     Some(HelperUse {
         label: name(label)?,
         model: name(model)?,
-        counts: counts(kinds)?,
-        requests: *requests,
+        counts: kinds_from([input, cache_write, cache_read, output]),
+        requests,
     })
 }
 

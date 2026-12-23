@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Counts, History, Reply, SessionHistory, SmallMap, add_counts};
+use super::{Counts, History, Reply, SessionHistory, SmallMap, add_counts, hour_of};
 use crate::claude::transcript::marks::Starter;
 use crate::claude::transcript::tools::{ToolCall, ToolResult};
 
@@ -175,7 +175,7 @@ impl History {
         helper: Option<&Helper>,
     ) {
         let requests = u64::from(!reply.top_up);
-        let hour = reply.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(reply.ts_ms);
         let held = self.sessions.entry(session.to_owned()).or_default();
         let key = helper.map(|h| session_key(held, hour, &h.key, MAX_HELPERS, |s| &s.helpers));
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
@@ -184,11 +184,7 @@ impl History {
             counts: reply.counts,
         });
         if !reply.top_up {
-            let c = &reply.counts;
-            let tokens = c
-                .input
-                .saturating_add(c.cache_write)
-                .saturating_add(c.cache_read);
+            let tokens = reply.counts.input_total();
             spend.context[context_size(tokens)] += 1;
             spend.largest = spend.largest.max(tokens);
         }
@@ -222,7 +218,7 @@ impl History {
             }
             known
         });
-        let hour = call.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(call.ts_ms);
         let name = session_key(held, hour, &call.name, MAX_TOOLS, |s| &s.tools);
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;
         spend.repeat_reads += u64::from(repeat);
@@ -238,7 +234,7 @@ impl History {
             result_tokens: tokens,
             large_results: u64::from(tokens > LARGE_RESULT),
         };
-        let hour = result.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(result.ts_ms);
         let held = self.sessions.entry(session.to_owned()).or_default();
         let name = session_key(held, hour, name, MAX_TOOLS, |s| &s.tools);
         let spend = &mut held.hour_detail.entry(hour).or_default().spend;

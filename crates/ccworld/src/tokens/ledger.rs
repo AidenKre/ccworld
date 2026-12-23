@@ -135,15 +135,9 @@ impl Ledger {
         self.note(file, id, true)
     }
 
-    /// Whether the compaction known by `key`, just read from `file`, is to be counted: only if
-    /// no file has shown it. It is noted as held by `file` either way, as a reply is, and
-    /// leaves the reply a top-up may follow as it was.
-    pub fn admit_compaction(&mut self, file: &Path, key: &str) -> bool {
-        self.admit_key(file, key)
-    }
-
-    /// Whether the mark known by `key` (a tool call or result), just read from `file`, is to
-    /// be counted, as [`Ledger::admit_compaction`] decides for a compaction.
+    /// Whether the mark known by `key` (a compaction, or a tool call or result), just read
+    /// from `file`, is to be counted: only if no file has shown it. It is noted as held by
+    /// `file` either way, as a reply is, and leaves the reply a top-up may follow as it was.
     pub fn admit_key(&mut self, file: &Path, key: &str) -> bool {
         self.note(file, id_hash(key), false)
     }

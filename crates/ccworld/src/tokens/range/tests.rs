@@ -244,7 +244,11 @@ fn a_session_with_nothing_in_the_range_is_left_out_and_ended_ones_and_the_keeper
     hour(&mut h, "keeper", H, 8);
     hour(&mut h, "alive", H, 6);
     hour(&mut h, "zero", H, 0);
-    h.mark_keeper("keeper");
+    let mark = Label {
+        keeper: true,
+        ..Label::default()
+    };
+    h.label("keeper", &mark);
     let live = BTreeSet::from(["alive".to_owned()]);
     let table = query(&h, range("5h"), NOW, &live, &utc);
     let shape: Vec<(&str, bool, bool)> = table

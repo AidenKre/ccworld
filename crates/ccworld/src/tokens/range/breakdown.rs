@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use super::{Range, Window, permille};
+use crate::tokens::fold::local_day_by;
 use crate::tokens::{History, OffsetAt, Tally};
 
 /// When a period was.
@@ -99,14 +100,6 @@ impl Zone {
     }
 }
 
-/// The local date of instant `s` where the offset is `offset` seconds.
-fn day_of(s: u64, offset: i32) -> i64 {
-    let local = i64::try_from(s)
-        .unwrap_or(i64::MAX)
-        .saturating_add(i64::from(offset));
-    local.div_euclid(86_400)
-}
-
 /// The periods of `session` in `range` at `now_s`, newest first, with the ones that hold
 /// nothing left out. Hours for a range summed from hours, local days for the others. Empty
 /// when the session is not in `history`.
@@ -144,7 +137,7 @@ pub fn breakdown(
             days.entry(*day).or_default().add(tally);
         }
         for &(start, tally) in &hours {
-            days.entry(day_of(start, zone.at(start)))
+            days.entry(local_day_by(start, zone.at(start)))
                 .or_default()
                 .add(tally);
         }

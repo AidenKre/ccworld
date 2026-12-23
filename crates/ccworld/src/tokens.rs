@@ -58,6 +58,12 @@ impl Tally {
     }
 }
 
+/// The start of the hour `ts_ms` falls in, in seconds since the epoch: the key of an hourly
+/// bucket.
+pub fn hour_of(ts_ms: u64) -> u64 {
+    ts_ms / 1000 / 3600 * 3600
+}
+
 /// Adds `b` to `a` kind by kind.
 pub fn add_counts(a: &mut Counts, b: &Counts) {
     a.input = a.input.saturating_add(b.input);
@@ -131,8 +137,10 @@ pub struct Label {
 }
 
 impl Label {
-    /// Takes `other`'s name and folder where they are not empty and its keeper mark, as
-    /// [`History::label`] does. Whether anything changed.
+    /// Takes `other`'s name and folder where they are not empty and its keeper mark. An empty
+    /// name or folder leaves the one held, so that a folder learnt from a transcript never
+    /// wipes a name the user gave. Once marked the keeper, it stays so. Whether anything
+    /// changed.
     pub fn merge(&mut self, other: &Label) -> bool {
         let before = self.clone();
         self.keeper |= other.keeper;
@@ -222,13 +230,11 @@ impl History {
         if reply.subagent {
             tally.subagent_output = reply.counts.output;
         }
-        let hour = reply.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(reply.ts_ms);
         let held = self.session(session);
         held.hours.entry(hour).or_default().add(&tally);
         if held.start == Start::Unseen && !reply.subagent && !reply.top_up {
-            let c = &reply.counts;
-            let size = c.input.saturating_add(c.cache_write);
-            held.start = Start::Known(size.saturating_add(c.cache_read));
+            held.start = Start::Known(reply.counts.input_total());
         }
         let detail = held.hour_detail.entry(hour).or_default();
         if !reply.top_up {
@@ -253,7 +259,7 @@ impl History {
 
     /// Adds `compaction` to `session` in the hour of its time.
     pub fn add_compaction(&mut self, session: &str, compaction: &Compaction) {
-        let hour = compaction.ts_ms / 1000 / 3600 * 3600;
+        let hour = hour_of(compaction.ts_ms);
         let detail = self.session(session).hour_detail.entry(hour).or_default();
         detail.compactions = detail.compactions.saturating_add(1);
     }
@@ -265,18 +271,9 @@ impl History {
         }
     }
 
-    /// Sets the name and folder of `session`. An empty name or folder leaves the one held, so
-    /// that a folder learnt from a transcript never wipes a name the user gave. Once marked the
-    /// keeper, it stays so.
-    pub fn label(&mut self, session: &str, label: Label) {
-        let held = &mut self.session(session).label;
-        held.keeper |= label.keeper;
-        if !label.name.is_empty() {
-            held.name = label.name;
-        }
-        if !label.folder.is_empty() {
-            held.folder = label.folder;
-        }
+    /// Sets the label of `session` as [`Label::merge`] does.
+    pub fn label(&mut self, session: &str, label: &Label) {
+        self.session(session).label.merge(label);
     }
 
     /// A copy with each session's label, hours and days and no `hour_detail` or
@@ -304,11 +301,6 @@ impl History {
             }
         }
         changed
-    }
-
-    /// Marks `session` as the keeper.
-    pub fn mark_keeper(&mut self, session: &str) {
-        self.session(session).label.keeper = true;
     }
 
     fn session(&mut self, session: &str) -> &mut SessionHistory {
@@ -365,8 +357,8 @@ pub fn count(
     counted
 }
 
-/// Counts `compaction`, read from `file`, into `session` if [`Ledger::admit_compaction`] says
-/// so; whether it did.
+/// Counts `compaction`, read from `file`, into `session` if [`Ledger::admit_key`] says so;
+/// whether it did.
 pub fn count_compaction(
     history: &mut History,
     ledger: &mut Ledger,
@@ -374,7 +366,7 @@ pub fn count_compaction(
     session: &str,
     compaction: &Compaction,
 ) -> bool {
-    let counted = ledger.admit_compaction(file, &compaction.key);
+    let counted = ledger.admit_key(file, &compaction.key);
     if counted {
         history.add_compaction(session, compaction);
     }

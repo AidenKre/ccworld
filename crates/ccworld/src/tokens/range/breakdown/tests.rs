@@ -90,7 +90,7 @@ fn a_range_over_seven_days_is_by_local_day_with_recent_hours_folded_in() {
     let noon = H + 3 * 3600;
     hour(&mut h, "a", noon, 10);
     hour(&mut h, "a", noon + 3600, 20);
-    let day_of_noon = day_of(noon, 36_000);
+    let day_of_noon = local_day_by(noon, 36_000);
     let s = h.sessions.get_mut("a").unwrap();
     s.days.insert(day_of_noon - 12, tally(500));
     s.days.insert(day_of_noon - 11, tally(0));
@@ -116,7 +116,7 @@ fn a_day_holds_the_hours_and_the_folded_day_that_share_its_date() {
     let mut h = History::default();
     hour(&mut h, "a", H, 7);
     hour(&mut h, "a", H - 3600, 5);
-    let today = day_of(H, 0);
+    let today = local_day_by(H, 0);
     h.sessions
         .get_mut("a")
         .unwrap()

@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 mod codec;
 mod emit;
+mod fixed;
 pub mod report;
 mod scratch;
 mod spend_codec;
