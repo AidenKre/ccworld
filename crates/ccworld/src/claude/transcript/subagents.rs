@@ -71,6 +71,9 @@ pub(super) struct Subagents {
     scanned_ms: Option<u64>,
     /// The files followed now.
     files: BTreeMap<PathBuf, Tail>,
+    /// Followed files that newer ones pushed past [`MAX_FOLLOWED`], each with its last known
+    /// modification time, so that a reply landing later is read from where the file was left.
+    parked: BTreeMap<PathBuf, (u64, Tail)>,
     /// The replies the rate has taken.
     counted: Counted,
 }
@@ -82,14 +85,21 @@ impl Subagents {
             tree: Tree::new(subagents_dir(transcript), AGENT_RULES),
             scanned_ms: None,
             files: BTreeMap::new(),
+            parked: BTreeMap::new(),
             counted: Counted::new(),
         }
     }
 
     /// Adds to `samples` what [`rate::count`] takes of each reply newly read, and drops the
     /// samples that have left the rate's span; true when one was added. A file whose read
-    /// fails adds only the replies read before the failure.
-    pub(super) fn poll(&mut self, now_ms: u64, samples: &mut Vec<(u64, u64)>) -> bool {
+    /// fails adds only the replies read before the failure. `followed` says the last poll was
+    /// recent enough for new lines to count as just written.
+    pub(super) fn poll(
+        &mut self,
+        now_ms: u64,
+        followed: bool,
+        samples: &mut Vec<(u64, u64)>,
+    ) -> bool {
         if self
             .scanned_ms
             .is_none_or(|at| now_ms.abs_diff(at) >= SCAN_MS)
@@ -100,7 +110,7 @@ impl Subagents {
         rate::forget(&mut self.counted, samples, now_ms);
         let mut added = false;
         for tail in self.files.values_mut() {
-            let arrived = tail.ino().is_some();
+            let arrived = followed && tail.has_read();
             // An unreadable file is tried again at the next poll.
             tail.each_line(READ_BUDGET, &mut |_, line| {
                 if let Some((id, ts, tokens)) = reply(line) {
@@ -133,13 +143,21 @@ impl Subagents {
             }
         }
         found.sort_unstable_by(|a, b| b.cmp(a));
-        found.truncate(MAX_FOLLOWED);
+        let crowded = found.split_off(found.len().min(MAX_FOLLOWED));
         let mut files = BTreeMap::new();
         for (_, path) in found {
-            let tail = self.files.remove(&path);
+            let parked = || self.parked.remove(&path).map(|(_, tail)| tail);
+            let tail = self.files.remove(&path).or_else(parked);
             let tail = tail.unwrap_or_else(|| Tail::from_end(path.clone(), REPLAY));
             files.insert(path, tail);
         }
+        for (at_ms, path) in crowded {
+            if let Some(tail) = self.files.remove(&path) {
+                self.parked.insert(path, (at_ms, tail));
+            }
+        }
+        self.parked
+            .retain(|_, (at_ms, _)| at_ms.saturating_add(KEPT_MS) >= now_ms);
         self.files = files;
     }
 }

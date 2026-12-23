@@ -158,3 +158,29 @@ fn a_reply_too_old_to_ever_count_is_not_remembered() {
     assert_eq!(counted.keys().collect::<Vec<_>>(), ["recent"]);
     assert_eq!(samples, []);
 }
+
+#[test]
+fn what_was_written_while_nothing_polled_is_not_new() {
+    let mut r = rig();
+    written_at(&r.agent, ms(100));
+    assert_eq!(r.rate(100), 0);
+    // The app is stopped, or the machine sleeps, for four minutes.
+    for (i, sec) in [(1, 130), (2, 200), (3, 330)] {
+        put(&r.own, &said(false, &format!("m{i}"), 300, sec));
+        put(&r.agent, &said(true, &format!("a{i}"), 600, sec));
+    }
+    written_at(&r.agent, ms(330));
+    // Only the replies of the last minute are in the last minute.
+    assert_eq!(r.rate(340), 900);
+    // The next poll follows the files again.
+    put(&r.own, &said(false, "m4", 100, 250));
+    assert_eq!(r.rate(341), 1000);
+}
+
+#[test]
+fn a_poll_a_minute_after_the_last_still_follows_the_files() {
+    let mut r = rig();
+    assert_eq!(r.rate(100), 0);
+    put(&r.own, &said(false, "m1", 300, 90));
+    assert_eq!(r.rate(160), 300);
+}

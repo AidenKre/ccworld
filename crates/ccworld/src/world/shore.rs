@@ -15,10 +15,11 @@ use ccworld_term::Rgb;
 
 use super::canvas::{Alpha, Canvas, mix, shade};
 use super::fixed::{Fx, ONE, div, floor, fx, mul, round, sin, sqrt};
+use super::geo::isles::{Lookup, Shown};
 use super::geo::{
-    BAY, BODY, Ellipse, ISLETS, LAMPS, LandMask, PATHS, SNOW, SNOW_SHADE, View, inside,
+    BAY, BODY, Ellipse, ISLE, ISLETS, LAMPS, LandMask, PATHS, SNOW, SNOW_SHADE, View, inside,
 };
-use super::rng::Rng;
+use super::rng::{Rng, hash2};
 
 /// The wharves as (west x, east x, y) in world units, one on each flank of the island.
 pub const WHARVES: &[(Fx, Fx, Fx)] = &[(fx(34), fx(82), fx(77)), (fx(204), fx(240), fx(77))];
@@ -86,23 +87,30 @@ pub fn paint_snow(c: &mut Canvas, view: &View, mask: &LandMask) {
 /// with a line of ice on the sea pixel above the far shore.
 fn land_fill(c: &mut Canvas, view: &View, mask: &LandMask, rng: &mut Rng) {
     let (lo, hi) = (frac(45, 100), frac(75, 100));
+    let mut isles = Lookup::new(Shown::of(view));
     for y in view.hz + 1..=view.bottom {
         for x in 0..view.w {
             let Some(who) = mask.landmass(x, y) else {
                 continue;
             };
-            let e: &Ellipse = usize::from(who)
-                .checked_sub(1)
-                .and_then(|i| ISLETS.get(i))
-                .unwrap_or(&BODY);
             let (wx, wy) = view.to_world(x, y);
+            let fixed = usize::from(who).checked_sub(1).and_then(|i| ISLETS.get(i));
+            let e: Ellipse = match who {
+                ISLE => isles.at(wx, wy).map_or(BODY, |i| i.reach),
+                _ => *fixed.unwrap_or(&BODY),
+            };
             let q =
                 (mul(div(wx - e.cx, e.rx), lo) + mul(div(wy - e.cy, e.ry), lo) + lo).clamp(0, ONE);
             let mut col = mix(SNOW, SNOW_SHADE, alpha(mul(q, hi)));
             if mask.is_crag(x, y) {
                 col = mix(col, Rgb::new(242, 247, 254), 154);
             }
-            let r = rng.unit();
+            // An island's speckle comes from the place itself: drawing it from `rng` would
+            // change the speckle of the home island with every island above it.
+            let r = match who {
+                ISLE => Rng::new(u64::from(hash2(SEED, floor(wx), floor(wy)))).unit(),
+                _ => rng.unit(),
+            };
             if r < 13 {
                 col = shade(col, 236);
             } else if r < 20 {

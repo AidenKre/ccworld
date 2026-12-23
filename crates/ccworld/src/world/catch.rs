@@ -13,7 +13,7 @@ use ccworld_term::Rgb;
 use super::canvas::Canvas;
 use super::fixed::{Fx, TAU, cos, fx, mul, round, sin};
 use super::fleet_draw::{DrawnShip, ShipDraw};
-use super::geo::{View, land};
+use super::geo::{View, land_in};
 use super::rng::hash2;
 
 /// Gulls circling above a ship, by catch level.
@@ -132,7 +132,7 @@ fn gulls(view: &View, at: &CatchAt, t: Fx, plot: &mut dyn FnMut(i32, i32)) {
 /// Whether `(x, y)` is open sea.
 fn open_sea(view: &View, x: i32, y: i32) -> bool {
     let (wx, wy) = view.to_world(x, y);
-    view.on_sea_row(y) && land(wx, wy).is_none()
+    view.on_sea_row(y) && land_in(view, wx, wy).is_none()
 }
 
 /// Where a fish rises for hash `h`: by a dory when the ship has some out, otherwise on the

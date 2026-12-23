@@ -5,7 +5,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use super::rate::{self, Counted};
+use super::rate::{self, Counted, SPAN_MS};
 use super::subagents::Subagents;
 use super::{READ_BUDGET, TranscriptFacts, apply, line_problem};
 use crate::debug::{self, Level};
@@ -26,6 +26,8 @@ pub struct TranscriptReader {
     subagents: Subagents,
     /// The kind of the read error the last poll met, so it is told to the log once.
     failing: Option<ErrorKind>,
+    /// When the last poll was.
+    polled_ms: Option<u64>,
 }
 
 impl TranscriptReader {
@@ -39,6 +41,7 @@ impl TranscriptReader {
             last_id: None,
             counted: Counted::new(),
             failing: None,
+            polled_ms: None,
         }
     }
 
@@ -47,8 +50,13 @@ impl TranscriptReader {
     /// on from there.
     pub fn poll(&mut self, now_ms: u64) -> bool {
         // What the first read of a file finds was already there; what a later one finds arrived
-        // while it was followed.
-        let arrived = self.tail.ino().is_some();
+        // while it was followed. After a stop or a sleep longer than the rate's span, what
+        // has piled up is not the last minute's output, so it counts at its own times.
+        let followed = self
+            .polled_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) <= SPAN_MS);
+        self.polled_ms = Some(now_ms);
+        let arrived = followed && self.tail.has_read();
         rate::forget(&mut self.counted, &mut self.facts.rate_samples, now_ms);
         let warned = debug::enabled(Level::Warn).then(|| self.tail.path().to_path_buf());
         let mut changed = false;
@@ -66,7 +74,9 @@ impl TranscriptReader {
             }
         });
         read_result("transcript", self.tail.path(), &mut self.failing, &read);
-        changed |= self.subagents.poll(now_ms, &mut self.facts.rate_samples);
+        changed |= self
+            .subagents
+            .poll(now_ms, followed, &mut self.facts.rate_samples);
         changed
     }
 

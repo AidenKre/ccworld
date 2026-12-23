@@ -5,6 +5,9 @@
 //!
 //! Must not know: sessions, files, cells, painting.
 
+pub mod isles;
+#[cfg(test)]
+mod mask_tests;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -14,6 +17,9 @@ use ccworld_term::Rgb;
 use super::fixed::{Fx, ONE, TAU, cos, div, fx, hypot, mul, round, sin};
 
 pub use tables::*;
+
+/// The landmass number of every island of the open water (`isles`).
+pub const ISLE: u8 = 5;
 
 /// An ellipse in world units: centre and radii.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,23 +96,43 @@ const COAST_POINTS: i32 = 64;
 /// `half` to either side of the point, however far that islet's coast wobbles out. A hull on an
 /// islet is not clear.
 pub fn clear_of_islets(x: Fx, y: Fx, half: Fx, gap: Fx) -> bool {
-    ISLETS.iter().all(|e| {
-        let along = |v: Fx| v.clamp(x - half, x + half);
-        let (rx, ry) = (mul(e.rx, COAST), mul(e.ry, COAST));
-        if (along(e.cx) - e.cx).abs() >= rx + gap || (y - e.cy).abs() >= ry + gap {
-            return true;
-        }
-        !inside(along(e.cx), y, e, -(W1 + W2 + W3), 0)
-            && (0..COAST_POINTS).all(|i| {
-                let turn = TAU * i / COAST_POINTS;
-                let (cx, cy) = (e.cx + mul(rx, cos(turn)), e.cy + mul(ry, sin(turn)));
-                hypot(cx - along(cx), cy - y) >= gap
-            })
-    })
+    ISLETS.iter().all(|e| clear_of(e, x, y, half, gap))
 }
 
-/// Which landmass a world point is on: 0 for the home island, 1.. for islets, `None` for
-/// sea. The bay is sea.
+/// Whether the coast of `e`, however far it wobbles out, is `gap` or more from the level hull.
+fn clear_of(e: &Ellipse, x: Fx, y: Fx, half: Fx, gap: Fx) -> bool {
+    let along = |v: Fx| v.clamp(x - half, x + half);
+    let (rx, ry) = (mul(e.rx, COAST), mul(e.ry, COAST));
+    if (along(e.cx) - e.cx).abs() >= rx + gap || (y - e.cy).abs() >= ry + gap {
+        return true;
+    }
+    !inside(along(e.cx), y, e, -(W1 + W2 + W3), 0)
+        && (0..COAST_POINTS).all(|i| {
+            let turn = TAU * i / COAST_POINTS;
+            let (cx, cy) = (e.cx + mul(rx, cos(turn)), e.cy + mul(ry, sin(turn)));
+            hypot(cx - along(cx), cy - y) >= gap
+        })
+}
+
+/// [`land`] as `view` shows it: without the islands it leaves out ([`isles::Shown`]).
+pub fn land_in(view: &View, x: Fx, y: Fx) -> Option<u8> {
+    land_with(&mut isles::Lookup::new(isles::Shown::of(view)), x, y)
+}
+
+/// [`land`] with the islands `lookup` shows, for many points in a row: [`ISLE`] on one.
+pub fn land_with(lookup: &mut isles::Lookup, x: Fx, y: Fx) -> Option<u8> {
+    land(x, y).or_else(|| isle_land(lookup, x, y))
+}
+
+/// [`ISLE`] if an island of `lookup` covers the point.
+fn isle_land(lookup: &mut isles::Lookup, x: Fx, y: Fx) -> Option<u8> {
+    let isle = lookup.at(x, y)?;
+    isle.covers(x, y).then_some(ISLE)
+}
+
+/// Which landmass of the home waters a world point is on: 0 for the home island, 1.. for
+/// islets, `None` for sea. The bay is sea. The islands of the open water are not asked about:
+/// which of them there are depends on the window ([`land_in`]).
 pub fn land(x: Fx, y: Fx) -> Option<u8> {
     // Most points are open sea, and turning them away here saves every division and sine
     // below, which is nearly the whole cost of a land mask.
@@ -132,7 +158,12 @@ pub fn land(x: Fx, y: Fx) -> Option<u8> {
 
 /// Whether the point is on the crag the lighthouse stands on.
 pub fn crag(x: Fx, y: Fx) -> bool {
-    inside(x, y, &CRAG, mul(CRAG_WOBBLE, wobble(x, y)), 0)
+    on_crag(x, y, &CRAG)
+}
+
+/// Whether the point is on the rock of the ellipse `e`, its edge a little rougher than a coast.
+fn on_crag(x: Fx, y: Fx, e: &Ellipse) -> bool {
+    inside(x, y, e, mul(CRAG_WOBBLE, wobble(x, y)), 0)
 }
 
 /// The camera: a fixed zoom at pixel multiplier `k`, with the screen's key rows.
@@ -242,8 +273,7 @@ struct Stretch {
 }
 
 /// Which landmass and crag every screen pixel stands on, for rows `hz + 1 ..= bottom`. Only
-/// the land is kept, as stretches, so the mask takes memory in proportion to the land, which
-/// does not grow with the window.
+/// the land is kept, as stretches, so the mask takes memory in proportion to the land.
 #[derive(Clone, Debug)]
 pub struct LandMask {
     /// Picture width.
@@ -265,15 +295,21 @@ impl LandMask {
         let (y0, y1) = (view.hz + 1, view.bottom);
         let mut starts = vec![0];
         let mut stretches: Vec<Stretch> = Vec::new();
+        let mut lookup = isles::Lookup::new(isles::Shown::of(view));
         for y in y0..=y1 {
             let mut open = false;
             for x in 0..view.w {
                 let (wx, wy) = view.to_world(x, y);
-                let Some(who) = land(wx, wy) else {
+                let Some(who) = land_with(&mut lookup, wx, wy) else {
                     open = false;
                     continue;
                 };
-                let crag = who == 0 && crag(wx, wy);
+                let ridge = |i: &isles::Isle| i.ridge().is_some_and(|e| on_crag(wx, wy, &e));
+                let crag = match who {
+                    0 => crag(wx, wy),
+                    ISLE => lookup.at(wx, wy).is_some_and(ridge),
+                    _ => false,
+                };
                 match stretches.last_mut() {
                     Some(s) if open && s.who == who && s.crag == crag => s.to = x + 1,
                     _ => {

@@ -62,7 +62,7 @@ impl Rig {
     }
 
     fn poll(&mut self, now_ms: u64) -> bool {
-        self.subagents.poll(now_ms, &mut self.output)
+        self.subagents.poll(now_ms, true, &mut self.output)
     }
 
     fn total(&self) -> u64 {
@@ -155,6 +155,41 @@ fn the_latest_written_files_are_followed_up_to_the_cap() {
     assert_eq!(r.total(), 32);
     let oldest = r.dir.path().join("s1/subagents/agent-00.jsonl");
     assert!(!r.subagents.files.contains_key(&oldest));
+}
+
+#[test]
+fn a_late_reply_is_counted_after_newer_files_crowded_its_file_out() {
+    let mut r = rig();
+    let slow = r.append("agent-slow.jsonl", &reply_line("a", RECENT, 1));
+    written_at(&slow, NOW - 1_000);
+    r.poll(NOW);
+    for i in 0..MAX_FOLLOWED {
+        r.append(&format!("agent-{i:02}.jsonl"), "x");
+    }
+    r.poll(NOW + 5_000);
+    assert!(!r.subagents.files.contains_key(&slow));
+    // Its reply lands stamped from before the rate's span.
+    let late = reply_line("late", "2023-11-14T22:13:50.000Z", 600);
+    r.append("agent-slow.jsonl", &late);
+    written_at(&slow, NOW + 9_000);
+    assert!(r.poll(NOW + 10_000));
+    assert_eq!(r.total(), 601);
+}
+
+#[test]
+fn the_place_in_a_crowded_out_file_is_held_while_it_could_still_be_kept() {
+    let mut r = rig();
+    let slow = r.append("agent-slow.jsonl", &reply_line("a", RECENT, 1));
+    written_at(&slow, NOW - 1_000);
+    r.poll(NOW);
+    for i in 0..MAX_FOLLOWED {
+        r.append(&format!("agent-{i:02}.jsonl"), "x");
+    }
+    r.poll(NOW + 5_000);
+    r.poll(NOW + 599_000);
+    assert_eq!(r.subagents.parked.keys().collect::<Vec<_>>(), [&slow]);
+    r.poll(NOW + 604_000);
+    assert!(r.subagents.parked.is_empty());
 }
 
 #[test]

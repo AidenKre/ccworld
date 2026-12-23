@@ -3,7 +3,7 @@
 //! Must not know: sessions or the real ship art; ships here are plain blocks.
 
 use super::{Entry, Rgb, RgbFrame};
-use crate::world::geo::{View, land};
+use crate::world::geo::{View, land_in};
 use crate::world::layout::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, Slot};
 
 /// Open water.
@@ -75,7 +75,11 @@ fn backdrop(view: &View) -> Vec<Rgb> {
     for y in 0..view.h {
         for x in 0..view.w {
             let (wx, wy) = view.to_world(x, y);
-            px.push(if land(wx, wy).is_some() { SNOW } else { SEA });
+            px.push(if land_in(view, wx, wy).is_some() {
+                SNOW
+            } else {
+                SEA
+            });
         }
     }
     let w = usize::try_from(view.w).unwrap_or(0);

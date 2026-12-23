@@ -20,6 +20,8 @@ mod docks;
 #[cfg(test)]
 mod edge_tests;
 #[cfg(test)]
+mod isle_tests;
+#[cfg(test)]
 mod islet_tests;
 mod quadrants;
 mod queue;
@@ -32,7 +34,7 @@ use std::collections::BTreeMap;
 
 use super::fixed::{Fx, fx};
 use super::geo::{CX, View, clear_of_islets};
-use super::route::open_at;
+use super::route::open_at_home;
 use super::ship::{Rig, hull_len};
 
 pub use docks::{CALM, PIER, PITCH};
@@ -143,9 +145,10 @@ pub const FISHING: [Slot; 12] = [
 pub const ISLET_WATER: i32 = 20;
 
 /// Whether a fishing ship can lie at the world point in `view`: open water for its hull
-/// (`route::open_at`) with `ISLET_WATER` to every islet for the longest hull.
+/// (`route::open_at_home`) with `ISLET_WATER` to every islet for the longest hull. The islands
+/// of the open water give way to the slots, so they are not asked about.
 fn fishable(view: &View, x: Fx, y: Fx) -> bool {
-    open_at(view, x, y) && clear_of_islets(x, y, hull_len(Rig::Ship) / 2, fx(ISLET_WATER))
+    open_at_home(view, x, y) && clear_of_islets(x, y, hull_len(Rig::Ship) / 2, fx(ISLET_WATER))
 }
 
 /// World units between the two columns of fishing slots of one side and row, which is as wide as

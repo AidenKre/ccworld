@@ -43,6 +43,7 @@ pub(crate) fn entries() -> Vec<Entry> {
              the left and right ones to the right",
             "the north row of working ships lies higher and the south row lower in a taller window",
             "no ship sails when the size changes, and none leaves the picture or lies on land",
+            "islands stand in the water a bigger window adds, and none in the 136 x 40 window",
         ],
         fps: 5,
         scale: 1,
