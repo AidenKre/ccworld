@@ -4,12 +4,22 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ccworld::claude::settings_gen::run_record::{prepare, quit};
 use ccworld::hook::keeper::commands;
 use ccworld::procs::probe_starts;
+
+#[cfg(test)]
+#[path = "support/env.rs"]
+mod env;
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
+
+use env::hermetic;
+use scratch::Scratch;
 
 const SEND: &str = r#"{"tool_name":"SendMessage","tool_input":{"to":"skiff","message":"hello"},"tool_response":{"success":true,"msg_id":"m-1"}}"#;
 
@@ -18,39 +28,35 @@ const ALLOW: &str = concat!(
     "\n"
 );
 
-/// A scratch home directory, removed on drop (`testutil` is not reachable from `tests/`).
-struct Home(PathBuf);
+/// A scratch home directory, removed on drop.
+struct Home(Scratch);
 
 impl Home {
     fn new(tag: &str) -> std::io::Result<Home> {
-        let dir = std::env::temp_dir().join(format!("ccw-keeper-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
+        let dir = Scratch::new(tag)?;
         // A repository of its own, so no repository around the temporary directory is read.
-        fs::create_dir_all(dir.join("the keeper's/.git"))?;
-        fs::create_dir_all(dir.join(".claude/sessions"))?;
+        fs::create_dir_all(dir.path().join("the keeper's/.git"))?;
+        fs::create_dir_all(dir.path().join(".claude/sessions"))?;
         Ok(Home(dir))
     }
 
+    fn dir(&self) -> &Path {
+        self.0.path()
+    }
+
     fn keeper(&self) -> PathBuf {
-        self.0.join("the keeper's")
+        self.dir().join("the keeper's")
     }
 
     /// Runs `command` through a shell with `input` on standard input, with only HOME, PATH
     /// and the coverage variables set.
     fn shell(&self, command: &str, input: &str) -> std::io::Result<Output> {
-        let mut cmd = Command::new("/bin/sh");
-        cmd.env_clear()
-            .args(["-c", command])
-            .env("HOME", &self.0)
+        let mut cmd = hermetic("/bin/sh");
+        cmd.args(["-c", command])
+            .env("HOME", self.dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for (key, value) in std::env::vars() {
-            let coverage = key == "LLVM_PROFILE_FILE" || key.starts_with("CARGO_LLVM_COV");
-            if key == "PATH" || coverage {
-                cmd.env(key, value);
-            }
-        }
         let mut child = cmd.spawn()?;
         // Dropped at the end of the statement, which closes the child's standard input.
         child
@@ -58,12 +64,6 @@ impl Home {
             .take()
             .map_or(Ok(()), |mut pipe| pipe.write_all(input.as_bytes()))?;
         child.wait_with_output()
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -86,8 +86,8 @@ fn approval_hook_command_allows_a_saved_approval_and_nothing_else() {
     assert_eq!(ask(SEND), "", "no run record yet");
 
     // This process stands for the running ccworld.
-    let state = home.0.join(".local/state/ccworld");
-    ccworld::sys::ensure_private_dir(&state, owner(&home.0)).unwrap();
+    let state = home.dir().join(".local/state/ccworld");
+    ccworld::sys::ensure_private_dir(&state, owner(home.dir())).unwrap();
     let now_ms = u64::try_from(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -162,7 +162,7 @@ fn start_ccworld(state: &Path, keeper: &Path) {
 fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
     for started_in in ["main/sub", "wt", "wt/sub"] {
         let home = Home::new(&format!("gate-{}", started_in.replace('/', "-"))).unwrap();
-        let top = fs::canonicalize(&home.0).unwrap();
+        let top = fs::canonicalize(home.dir()).unwrap();
         repository_with_worktree(&top).unwrap();
         let keeper = top.join(started_in);
         let hooks = commands(exe(), &keeper).unwrap();
@@ -174,8 +174,8 @@ fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
             fs::write(&rule, r#"{"permissions":{"allow":["SendMessage"]}}"#).unwrap();
         };
         let held = || fs::read_to_string(&rule).unwrap().contains("SendMessage");
-        let state = home.0.join(".local/state/ccworld");
-        ccworld::sys::ensure_private_dir(&state, owner(&home.0)).unwrap();
+        let state = home.dir().join(".local/state/ccworld");
+        ccworld::sys::ensure_private_dir(&state, owner(home.dir())).unwrap();
 
         start_ccworld(&state, &keeper);
         assert_eq!(ask(), "", "{started_in}: no rule yet");
@@ -198,8 +198,8 @@ fn a_saved_approval_ends_with_ccworld_in_a_repository_and_a_linked_worktree() {
 #[test]
 fn status_hook_command_writes_the_usage_summary_for_the_built_in_keeper_only() {
     let home = Home::new("usage").unwrap();
-    let builtin = home.0.join(".config/ccworld/keeper");
-    ccworld::sys::ensure_private_dir(&builtin, owner(&home.0)).unwrap();
+    let builtin = home.dir().join(".config/ccworld/keeper");
+    ccworld::sys::ensure_private_dir(&builtin, owner(home.dir())).unwrap();
     let run = |directory: &Path| {
         let hooks = commands(exe(), directory).unwrap();
         quiet(&home.shell(&hooks.status, r#"{"prompt":"hello"}"#).unwrap())
@@ -228,7 +228,7 @@ fn send_hook_command_records_the_id_and_ref_of_a_full_result() {
     for payload in [shared_name, sent] {
         assert_eq!(quiet(&home.shell(&hooks.send_record, payload).unwrap()), "");
     }
-    let ledger = home.0.join(".local/state/ccworld/keeper-sent.jsonl");
+    let ledger = home.dir().join(".local/state/ccworld/keeper-sent.jsonl");
     let lines = fs::read_to_string(ledger).unwrap();
     let id = "00000000-0000-4000-8000-000000000001";
     let want = format!(r#"{{"target":"skiff","ref":"0a1b2c","msg_id":"{id}","time":"#);
@@ -243,7 +243,11 @@ fn status_hook_command_prints_the_sessions_as_context() {
     let session = format!(
         r#"{{"pid":{pid},"sessionId":"fixture-1","cwd":"/work/boat","name":"skiff","status":"busy"}}"#
     );
-    fs::write(home.0.join(format!(".claude/sessions/{pid}.json")), session).unwrap();
+    fs::write(
+        home.dir().join(format!(".claude/sessions/{pid}.json")),
+        session,
+    )
+    .unwrap();
     let hooks = commands(exe(), &home.keeper()).unwrap();
     let out = quiet(&home.shell(&hooks.status, r#"{"prompt":"hello"}"#).unwrap());
     let root = ccworld_json::parse(&out).unwrap();
@@ -263,7 +267,7 @@ fn send_hook_command_records_the_target_and_prints_nothing() {
     let home = Home::new("sent").unwrap();
     let hooks = commands(exe(), &home.keeper()).unwrap();
     assert_eq!(quiet(&home.shell(&hooks.send_record, SEND).unwrap()), "");
-    let ledger = home.0.join(".local/state/ccworld/keeper-sent.jsonl");
+    let ledger = home.dir().join(".local/state/ccworld/keeper-sent.jsonl");
     let line = fs::read_to_string(ledger).unwrap();
     let want = r#"{"target":"skiff","msg_id":"m-1","time":"#;
     assert!(line.starts_with(want), "{line}");
