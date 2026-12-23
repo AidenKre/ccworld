@@ -5,14 +5,16 @@
 use std::io;
 use std::sync::atomic::Ordering;
 
-use super::{Kitty, write_all_blocking};
+use super::Kitty;
 use crate::diff::diff_cells;
 use crate::{Frame, PresentStats, Terminal};
 
 /// Writes `frame` as [`Terminal::present`] would, given that it differs from the frame shown
 /// last in `cells` alone; shows it whole where that cannot be taken on trust.
 pub(super) fn present(kitty: &mut Kitty, frame: &Frame, cells: &[(u16, u16)]) -> io::Result<()> {
-    if kitty.dirty.load(Ordering::SeqCst) {
+    // A skipped frame left changes that `cells` do not name; `present` also tells a failure.
+    let whole = kitty.behind || !kitty.out.idle() || kitty.out.has_failed();
+    if whole || kitty.dirty.load(Ordering::SeqCst) {
         return kitty.present(frame);
     }
     kitty.buf.clear();
@@ -32,7 +34,7 @@ pub(super) fn present(kitty: &mut Kitty, frame: &Frame, cells: &[(u16, u16)]) ->
     if kitty.buf.is_empty() {
         return Ok(());
     }
-    let written = write_all_blocking(&mut kitty.out, &kitty.buf);
+    let written = kitty.out.post(&mut kitty.buf);
     match (&written, &mut kitty.prev) {
         (Ok(()), Some(prev)) => {
             // The copy now matches this frame; it stays settled with the frame it was settled

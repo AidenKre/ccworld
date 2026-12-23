@@ -1,6 +1,7 @@
 //! `Kitty`, the `Terminal` for kitty: raw mode, the text-size probe, diffed frames, decoded
 //! input, notifications, and the terminal put back on drop or after a panic. Remote calls
-//! go to a `Worker`.
+//! go to a `Worker`. Bytes go out through an `Outbox`: a frame the terminal is not ready for is
+//! skipped, never queued.
 //!
 //! Must not know: the app's types.
 
@@ -8,21 +9,25 @@ use crate::graphics::{self, Sprite};
 use crate::input::Decoder;
 use crate::notify::notification_bytes;
 use crate::textsize::{PROBE, scale_supported};
-use crate::tty::{
-    ENTER, LEAVE, MARK, Runner, UNMARK, restore, save_and_raw, size, write_all_blocking,
-};
+use crate::tty::outbox::Outbox;
+use crate::tty::{ENTER, MARK, Runner, save_and_raw, size, write_all_blocking};
 use crate::worker::Worker;
 use crate::{Caps, Frame, Input, Notification, PresentStats, Terminal};
+use leave::{EXIT_QUIET, EXIT_WAIT, put_back_after, read_out};
+pub use leave::{put_back, put_back_once};
 pub use signals::{end_by_signal, first_signal, register_signals};
 use std::collections::VecDeque;
+use std::fs::File;
 use std::io::{self, Write};
+use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::thread::{self, ThreadId};
+use std::thread;
 use std::time::{Duration, Instant};
 
 mod images;
+mod leave;
 mod room;
 mod shown;
 mod signals;
@@ -88,8 +93,11 @@ impl Parts {
     ) -> io::Result<Parts> {
         let signalled = Arc::default();
         register_signals(&signalled)?;
+        // A descriptor of its own: `io::stdout` has a lock, which the thread that called
+        // holds for as long as the program runs.
+        let out = File::from(io::stdout().as_fd().try_clone_to_owned()?);
         Ok(Parts {
-            out: Box::new(io::stdout()),
+            out: Box::new(out),
             incoming,
             runner,
             probe_timeout: PROBE_TIMEOUT,
@@ -101,7 +109,9 @@ impl Parts {
 /// The kitty terminal, in raw mode on the alternate screen from `start` until dropped.
 pub struct Kitty {
     /// Where escape bytes go.
-    out: Box<dyn Write + Send>,
+    out: Outbox,
+    /// A frame was skipped, so the screen is older than the last frame the app showed.
+    behind: bool,
     /// Standard input's bytes and remote answers.
     incoming: mpsc::Receiver<Incoming>,
     /// Runs `stty`.
@@ -149,7 +159,8 @@ impl Kitty {
     /// kept for `poll_input`. On failure the terminal is put back as it was.
     pub fn start(parts: Parts) -> io::Result<Kitty> {
         let mut kitty = Kitty {
-            out: parts.out,
+            out: Outbox::new(parts.out)?,
+            behind: false,
             incoming: parts.incoming,
             runner: parts.runner,
             decoder: Decoder::new(),
@@ -236,6 +247,19 @@ impl Kitty {
             self.take(msg, Some(&mut cols));
         }
         cols
+    }
+
+    /// Whether a frame can go out now: false while the terminal is still taking an earlier
+    /// write, and then the frame is left out. Fails with why an earlier write failed, after
+    /// which the screen is unknown.
+    fn free(&mut self) -> io::Result<bool> {
+        if !self.out.idle() {
+            self.behind = true;
+            self.last = PresentStats::default();
+            return Ok(false);
+        }
+        self.out.take_failure().inspect_err(|_| self.prev = None)?;
+        Ok(true)
     }
 
     /// Decodes `msg` into `pending`. Cursor reports go to `reports`, or are dropped without it.
@@ -330,6 +354,10 @@ impl Terminal for Kitty {
     }
 
     fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        if !self.free()? {
+            return Ok(());
+        }
+        self.behind = false;
         if self.dirty.swap(false, Ordering::SeqCst) {
             self.prev = None;
         }
@@ -350,7 +378,7 @@ impl Terminal for Kitty {
         if self.buf.is_empty() {
             return Ok(());
         }
-        let written = write_all_blocking(&mut self.out, &self.buf);
+        let written = self.out.post(&mut self.buf);
         room::trim(&mut self.buf, self.prev.as_ref(), frame);
         match (&written, &mut self.prev) {
             // A failed write leaves the screen unknown, so the next frame repaints it all.
@@ -377,8 +405,11 @@ impl Terminal for Kitty {
     }
 
     fn notify(&mut self, n: &Notification) -> io::Result<()> {
-        let bytes = notification_bytes(n)?;
-        write_all_blocking(&mut self.out, &bytes)
+        self.out.post(&mut notification_bytes(n)?)
+    }
+
+    fn keeping_up(&mut self) -> bool {
+        self.out.idle()
     }
 
     fn focus_session(&mut self, pid: u32) {
@@ -427,57 +458,5 @@ impl Drop for Kitty {
                 Ok(()) | Err(_) => {}
             }
         }
-    }
-}
-
-/// How long standard input must stay quiet before the exit goes on: a report the terminal
-/// had already sent when `LEAVE` switched them off arrives within this.
-const EXIT_QUIET: Duration = Duration::from_millis(20);
-
-/// The most the exit waits for input to go quiet, so a held key cannot keep it here.
-const EXIT_WAIT: Duration = Duration::from_millis(200);
-
-/// Throws away what arrives on `incoming` until it has been quiet for `quiet`, or `wait`
-/// has passed. The reader thread takes it from the tty while raw mode is still on, so it is
-/// neither echoed nor left for the shell.
-fn read_out(incoming: &mpsc::Receiver<Incoming>, quiet: Duration, wait: Duration) {
-    let begun = Instant::now();
-    while begun.elapsed() < wait && incoming.recv_timeout(quiet).is_ok() {}
-}
-
-/// Writes `LEAVE` and `UNMARK` to `out`, then restores `saved` with `runner` when there is one. Failures
-/// are passed over: nothing can be done about them, and the restore must still be tried.
-pub fn put_back(out: &mut dyn Write, runner: &dyn Runner, saved: Option<&str>) {
-    put_back_after(out, runner, saved, || {});
-}
-
-/// `put_back`, running `settle` after `LEAVE` and `UNMARK` are written and before the settings come back.
-fn put_back_after(
-    out: &mut dyn Write,
-    runner: &dyn Runner,
-    saved: Option<&str>,
-    settle: impl FnOnce(),
-) {
-    match write_all_blocking(out, &[LEAVE, UNMARK].concat()) {
-        Ok(()) | Err(_) => {}
-    }
-    settle();
-    if let Some(saved) = saved {
-        match restore(runner, saved) {
-            Ok(()) | Err(_) => {}
-        }
-    }
-}
-
-/// `put_back`, but only on thread `owner` and only if `done` was not yet set, which it
-/// then is: a panic on another thread must not take the screen from a loop still drawing.
-pub fn put_back_once(
-    out: &mut dyn Write,
-    runner: &dyn Runner,
-    saved: Option<&str>,
-    (done, owner): (&AtomicBool, ThreadId),
-) {
-    if thread::current().id() == owner && !done.swap(true, Ordering::SeqCst) {
-        put_back(out, runner, saved);
     }
 }

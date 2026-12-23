@@ -157,7 +157,9 @@ pub trait Terminal {
     /// soon as anything arrives; an empty list means the time ran out.
     fn poll_input(&mut self, timeout: Duration) -> Vec<Input>;
 
-    /// Shows `frame`, writing only what differs from the frame shown last.
+    /// Shows `frame`, writing only what differs from the frame shown last. A terminal that
+    /// is not reading does not hold the call up: the frame is left out, and a later call
+    /// brings the screen up to date.
     fn present(&mut self, frame: &Frame) -> io::Result<()>;
 
     /// [`Terminal::present`] for a `frame` that differs from the one shown last in `cells`
@@ -188,7 +190,15 @@ pub trait Terminal {
     /// `[A-Za-z0-9_-]` is rejected with `io::ErrorKind::InvalidInput` and nothing is sent; the
     /// adapter's `notify` module checks it. Control characters in `title` and `body` are
     /// never written raw: each is replaced by U+FFFD, so callers need not clean the text.
+    /// While the terminal is not reading nothing is sent or kept, and the call fails with
+    /// `io::ErrorKind::WouldBlock`.
     fn notify(&mut self, n: &Notification) -> io::Result<()>;
+
+    /// Whether the terminal has taken what was written to it, so that a notification can be
+    /// sent now. The default says it always has.
+    fn keeping_up(&mut self) -> bool {
+        true
+    }
 
     /// Asks for the window holding `pid` to get focus. Returns at once. Every call yields
     /// exactly one `Input::Switched` for `pid` from a later `poll_input`, never none and never
