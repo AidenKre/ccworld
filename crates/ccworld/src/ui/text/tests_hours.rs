@@ -1,8 +1,8 @@
 //! Tests that every time the words show follows the clock setting.
 
 use super::*;
-use crate::model::notify::{Notice, NoticeKind};
 use crate::clock::Hours;
+use crate::model::notify::{Notice, NoticeKind};
 use crate::model::types::{PlanLimit, Usage};
 use std::path::PathBuf;
 
@@ -57,6 +57,7 @@ fn limited(resets_at_s: u64) -> Session {
         hooks_seen: true,
         compaction: None,
         cache: None,
+        sign_ms: None,
     }
 }
 

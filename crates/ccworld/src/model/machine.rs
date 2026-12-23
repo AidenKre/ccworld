@@ -19,6 +19,8 @@ mod tests_interrupt;
 mod tests_late;
 #[cfg(test)]
 mod tests_parallel;
+#[cfg(test)]
+mod tests_sign;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -158,6 +160,9 @@ pub struct Tracker {
     /// are of the turn it ended.
     interrupted_ms: Option<u64>,
     last_event_ms: Option<u64>,
+    /// The session's last sign of life: the newest of every hook event, `Interrupt` among
+    /// them, and of the transcript lines.
+    sign_ms: Option<u64>,
     plan_limit: Option<PlanLimit>,
     pending_rate_limit: Option<u64>,
     /// The pending rate limit came from a `StopFailure` hook, which (unlike a transcript
@@ -196,6 +201,7 @@ impl Tracker {
             saw_hooks: false,
             interrupted_ms: None,
             last_event_ms: None,
+            sign_ms: None,
             plan_limit: None,
             pending_rate_limit: None,
             rate_limit_hooked: false,
@@ -209,6 +215,9 @@ impl Tracker {
     /// `Blocked` when the first prompt opens, `Errored` on entering an error.
     pub fn step(&mut self, s: &Step) -> Vec<Transition> {
         let mut out = Vec::new();
+        let line = s.transcript.and_then(|f| f.last_line_ms);
+        let event = s.events.iter().map(|e| e.ts_ms).max();
+        self.sign_ms = self.sign_ms.max(line).max(event);
         for ev in s.events {
             hooks::apply(self, ev, &mut out);
         }
@@ -276,6 +285,12 @@ impl Tracker {
     #[must_use]
     pub fn last_event_ms(&self) -> Option<u64> {
         self.last_event_ms
+    }
+
+    /// The session's last sign of life, in milliseconds since the epoch.
+    #[must_use]
+    pub fn sign_ms(&self) -> Option<u64> {
+        self.sign_ms
     }
 
     /// Blocks on a `waiting` status read without hooks: the kind is unknown and no call is

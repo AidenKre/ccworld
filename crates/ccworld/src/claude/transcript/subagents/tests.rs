@@ -17,6 +17,7 @@ struct Rig {
     dir: TempDir,
     subagents: Subagents,
     output: Vec<(u64, u64)>,
+    written_ms: Option<u64>,
 }
 
 fn rig() -> Rig {
@@ -26,6 +27,7 @@ fn rig() -> Rig {
         dir,
         subagents,
         output: Vec::new(),
+        written_ms: None,
     }
 }
 
@@ -62,7 +64,8 @@ impl Rig {
     }
 
     fn poll(&mut self, now_ms: u64) -> bool {
-        self.subagents.poll(now_ms, true, &mut self.output)
+        let written = &mut self.written_ms;
+        self.subagents.poll(now_ms, true, &mut self.output, written)
     }
 
     fn total(&self) -> u64 {
@@ -315,4 +318,20 @@ fn a_folder_of_old_files_costs_a_share_of_its_files_at_each_scan() {
         r.poll(at);
     }
     assert_eq!(r.subagents.files.keys().collect::<Vec<_>>(), [&paths[41]]);
+}
+
+#[test]
+fn the_newest_write_is_told_however_long_ago_it_was() {
+    let mut r = rig();
+    r.poll(NOW);
+    assert_eq!(r.written_ms, None);
+    let old = r.append("agent-a.jsonl", &reply_line("a", RECENT, 1));
+    let older = r.append("workflows/wf/agent-b.jsonl", &reply_line("b", RECENT, 1));
+    written_at(&old, NOW - 3_600_000);
+    written_at(&older, NOW - 7_200_000);
+    r.poll(NOW + SCAN_MS);
+    assert_eq!(r.written_ms, Some(NOW - 3_600_000));
+    fs::remove_file(&old).unwrap();
+    r.poll(NOW + 2 * SCAN_MS);
+    assert_eq!(r.written_ms, Some(NOW - 3_600_000), "it was seen");
 }

@@ -154,6 +154,7 @@ pub fn synthetic_fleet(now_ms: u64) -> FleetView {
                 hooks_seen: true,
                 compaction: None,
                 cache: None,
+                sign_ms: None,
             }
         })
         .collect();
