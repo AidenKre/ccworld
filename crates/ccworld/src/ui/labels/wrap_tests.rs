@@ -1,7 +1,7 @@
 //! Tests for cutting a label's words into at most two lines.
 
 use super::*;
-use crate::ui::text::SEP;
+use crate::ui::text::{SEP, cells};
 
 fn label(name: &str, figure: &str, agents: &str) -> Vec<Seg> {
     let mut segs = vec![(name.to_string(), Tone::Bright)];
@@ -21,6 +21,21 @@ fn text(lines: &[Vec<Seg>]) -> Vec<String> {
         .iter()
         .map(|l| l.iter().map(|(t, _)| t.as_str()).collect())
         .collect()
+}
+
+#[test]
+fn the_longest_quiet_words_wrap_and_are_cut_as_other_figures_are() {
+    let segs = label("frontend-api", "quiet 47h", "2 agents");
+    let whole = "frontend-api quiet 47h · 2 agents".len();
+    for limit in 4..=whole {
+        let lines = wrap(&segs, limit, limit);
+        let widths: Vec<usize> = lines.iter().map(|l| cells(l)).collect();
+        assert!(widths.iter().all(|w| *w <= limit), "{limit}: {widths:?}");
+        if limit >= "quiet 47h · 2 agents".len() {
+            let said = text(&lines).join(" ");
+            assert!(said.contains("quiet 47h"), "{limit}: {said}");
+        }
+    }
 }
 
 #[test]

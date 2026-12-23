@@ -75,6 +75,11 @@ mod states;
 #[path = "scenarios/clash.rs"]
 mod clash;
 
+/// Stories for a working session that shows no sign of life.
+#[cfg(test)]
+#[path = "scenarios/quiet.rs"]
+mod quiet;
+
 /// The world each story runs in. `cfg(test)` marks it as test support, where the bar lets an
 /// unwrap fail a story as it would fail a test.
 #[cfg(test)]
