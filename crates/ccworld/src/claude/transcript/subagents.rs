@@ -100,7 +100,7 @@ impl Subagents {
         rate::forget(&mut self.counted, samples, now_ms);
         let mut added = false;
         for tail in self.files.values_mut() {
-            let arrived = tail.ino().is_some();
+            let arrived = tail.has_read();
             // An unreadable file is tried again at the next poll.
             tail.each_line(READ_BUDGET, &mut |_, line| {
                 if let Some((id, ts, tokens)) = reply(line) {

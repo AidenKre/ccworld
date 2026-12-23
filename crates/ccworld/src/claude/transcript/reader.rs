@@ -48,7 +48,7 @@ impl TranscriptReader {
     pub fn poll(&mut self, now_ms: u64) -> bool {
         // What the first read of a file finds was already there; what a later one finds arrived
         // while it was followed.
-        let arrived = self.tail.ino().is_some();
+        let arrived = self.tail.has_read();
         rate::forget(&mut self.counted, &mut self.facts.rate_samples, now_ms);
         let warned = debug::enabled(Level::Warn).then(|| self.tail.path().to_path_buf());
         let mut changed = false;

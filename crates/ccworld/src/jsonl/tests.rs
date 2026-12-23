@@ -465,3 +465,29 @@ fn characters_and_line_endings_split_by_a_chunk_edge_come_out_whole() {
         assert_eq!(lines, want, "pad {pad}, in two reads");
     }
 }
+
+/// A source whose every read fails.
+struct Broken;
+
+impl Read for Broken {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::Error::other("the disk went away"))
+    }
+}
+
+impl Seek for Broken {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        Ok(0)
+    }
+}
+
+#[test]
+fn a_first_read_that_fails_does_not_count_as_a_read() {
+    let mut tail = Tail::new(PathBuf::from("f"));
+    tail.start(7, 4);
+    assert!(tail.pump(&mut Broken, u64::MAX, &mut |_, _| ()).is_err());
+    assert!(!tail.has_read());
+    let mut mended = io::Cursor::new(b"a\n".to_vec());
+    tail.pump(&mut mended, u64::MAX, &mut |_, _| ()).unwrap();
+    assert!(tail.has_read());
+}

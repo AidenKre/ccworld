@@ -28,6 +28,8 @@ pub struct Tail {
     /// The inode and offset the first read is to resume at.
     saved: Option<(u64, u64)>,
     lines: u64,
+    /// Whether any read has got to its end.
+    read: bool,
 }
 
 impl Tail {
@@ -44,6 +46,7 @@ impl Tail {
             first: None,
             saved: None,
             lines: 0,
+            read: false,
         }
     }
 
@@ -79,6 +82,12 @@ impl Tail {
     /// The inode of the file last read; `None` before the first read.
     pub fn ino(&self) -> Option<u64> {
         self.ino
+    }
+
+    /// Whether a read has got through without an error. Until then the lines still to come
+    /// may have been in the file before it was followed.
+    pub fn has_read(&self) -> bool {
+        self.read
     }
 
     /// The offset to save for [`Tail::resume`]: that of [`Tail::offset`] less the unfinished
@@ -216,6 +225,7 @@ impl Tail {
             };
             let len = chunk.len();
             if len == 0 {
+                self.read = true;
                 return Ok(read);
             }
             for segment in chunk.split_inclusive(|&b| b == b'\n') {
