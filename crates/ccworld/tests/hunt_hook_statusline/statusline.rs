@@ -37,15 +37,23 @@ fn statusline_runs_the_original_on_a_payload_nested_too_deep_to_parse() {
 #[test]
 fn statusline_passes_every_exit_code_through() {
     let dir = TempDir::new("sl-codes");
-    for code in 0..=255 {
-        let cmd = format!("printf 'c{code}'; exit {code}");
-        let (out, _) = feed(
-            &mut ccworld(&dir.0, &["statusline", "--", &cmd]),
-            b"{}".to_vec(),
-        );
-        assert_eq!(out.status.code(), Some(code), "{code}");
-        assert_eq!(out.stdout, format!("c{code}").as_bytes());
-    }
+    // Each code starts the binary and a shell, so four threads take a quarter of them each.
+    std::thread::scope(|scope| {
+        for first in [0, 64, 128, 192] {
+            let dir = &dir;
+            scope.spawn(move || {
+                for code in first..first + 64 {
+                    let cmd = format!("printf 'c{code}'; exit {code}");
+                    let (out, _) = feed(
+                        &mut ccworld(&dir.0, &["statusline", "--", &cmd]),
+                        b"{}".to_vec(),
+                    );
+                    assert_eq!(out.status.code(), Some(code), "{code}");
+                    assert_eq!(out.stdout, format!("c{code}").as_bytes());
+                }
+            });
+        }
+    });
 }
 
 #[test]
