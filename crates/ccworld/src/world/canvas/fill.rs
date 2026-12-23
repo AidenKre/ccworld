@@ -67,13 +67,10 @@ impl Canvas {
         let Some(row) = self.px.get_mut(first..first + len) else {
             return;
         };
-        match self.track.as_mut() {
-            Some(track) => track.touch_span(y, x0, x1 + 1),
-            None => self.stamp = 0,
-        }
         let blend = blend_toward(c, a);
         for pixel in row {
             *pixel = blend(*pixel);
         }
+        self.dirtied_span(y, x0, x1 + 1);
     }
 }

@@ -1,5 +1,9 @@
 use ccworld_term::Rgb;
 
+mod edge;
+
+use edge::{is_iced, within};
+
 use super::WORKED_OUT;
 
 use super::super::canvas::Canvas;
@@ -7,8 +11,7 @@ use super::super::fixed::{Fx, fx};
 use super::super::geo::{CX, CY, LandMask, View};
 use super::super::layout::{ANCHORAGE, FISHING, PIER};
 use super::{
-    BAND, CRACK, FILL, Field, ICE_FULL, RIM, Shape, Sure, ice_layer, is_iced, thaw_layer, within,
-    zones_with,
+    BAND, CRACK, FILL, Field, ICE_FULL, RIM, Shape, Sure, ice_layer, thaw_layer, zones_with,
 };
 
 /// Every sea pixel of `view`: rows below the horizon down to the last sea row, not land.

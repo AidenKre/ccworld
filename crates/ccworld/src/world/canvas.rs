@@ -155,9 +155,7 @@ impl Canvas {
     /// blocks as they are put back. Only for a canvas that is made equal to that base again
     /// before it is read.
     pub fn scratch(&mut self, paint: impl FnOnce(&mut Canvas)) {
-        let track = self.track.take();
-        paint(self);
-        self.track = track;
+        self.without_tracking(paint);
         if let Some(track) = self.track.as_mut() {
             track.scratched();
         }
@@ -167,6 +165,17 @@ impl Canvas {
     fn wrote_span(&mut self, y: i32, x0: i32, x1: i32) {
         if let Some(track) = self.track.as_mut() {
             track.touch_span(y, x0, x1);
+        }
+    }
+
+    /// Notes a run of writes as [`Canvas::wrote_span`] does and, when nobody tracks them,
+    /// leaves the state unnamed, as a write of a single pixel does, where [`Canvas::named`]
+    /// would give it a new name.
+    #[inline]
+    fn dirtied_span(&mut self, y: i32, x0: i32, x1: i32) {
+        match self.track.as_mut() {
+            Some(track) => track.touch_span(y, x0, x1),
+            None => self.stamp = 0,
         }
     }
 
@@ -387,10 +396,7 @@ impl Canvas {
             }
             // As a write of each pixel of the row would note it: one block touch a block,
             // and no name for the state.
-            match self.track.as_mut() {
-                Some(track) => track.touch_span(y, 0, self.w),
-                None => self.stamp = 0,
-            }
+            self.dirtied_span(y, 0, self.w);
         }
     }
 

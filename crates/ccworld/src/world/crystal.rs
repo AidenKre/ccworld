@@ -131,6 +131,7 @@ impl Shape {
     }
 
     /// The same crystal moved by `by`.
+    #[cfg(test)]
     fn moved(&self, by: (i32, i32)) -> Shape {
         Shape {
             x0: self.x0 + by.0,
@@ -225,24 +226,26 @@ pub fn paint_crystal(
     if amount == 0 {
         return;
     }
-    let shape = shape.moved(at);
     let from = shape.frozen_from(amount);
     for (x, &top) in (shape.x0..).zip(&shape.tops) {
         let (left, right) = (shape.top(x - 1), shape.top(x + 1));
         let open = |side: Option<i32>, y: i32| side.is_none_or(|t| y < t);
+        // The shape lies round (0, 0): only what touches the canvas is moved by `at`.
+        let px = x + at.0;
         for y in top.max(from)..=shape.bottom {
+            let py = y + at.1;
             let edge = y == top || y == from && amount < FULL;
             if edge {
-                c.blend(x, y, EDGE, 230);
+                c.blend(px, py, EDGE, 230);
             } else if open(left, y) || open(right, y) || y == shape.bottom {
-                rim(c, x, y);
+                rim(c, px, py);
             } else {
-                tint(c, x, y, shape.face_at(x, y, 2 * view.k));
+                tint(c, px, py, shape.face_at(x, y, 2 * view.k));
             }
         }
     }
     if amount >= GLINT_FROM {
-        sparkle(c, &shape, glint);
+        sparkle(c, shape, at, glint);
     }
 }
 
@@ -273,8 +276,9 @@ fn tint(c: &mut Canvas, x: i32, y: i32, face: Face) {
     }
 }
 
-/// The glint of `glint.0` at scene time `glint.1`, if one shows: a small star at a tip.
-fn sparkle(c: &mut Canvas, shape: &Shape, glint: (u64, Fx)) {
+/// The glint of `glint.0` at scene time `glint.1`, if one shows: a small star at a tip of
+/// `shape` moved by `at`.
+fn sparkle(c: &mut Canvas, shape: &Shape, at: (i32, i32), glint: (u64, Fx)) {
     let n = u64::try_from(shape.tips.len()).unwrap_or(0);
     let ms = u64::try_from(glint.1).unwrap_or(0) * 1000 / 256 + glint.0 % 7 * 257;
     if n == 0 || ms % GLINT_MS >= GLINT_ON_MS {
@@ -285,6 +289,7 @@ fn sparkle(c: &mut Canvas, shape: &Shape, glint: (u64, Fx)) {
     let Some(y) = shape.top(x).map(|t| t + 1) else {
         return;
     };
+    let (x, y) = (x + at.0, y + at.1);
     c.blend(x, y, GLINT, 256);
     for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
         c.blend(x + dx, y + dy, GLINT, 150);
