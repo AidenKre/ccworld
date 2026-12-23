@@ -1,6 +1,7 @@
 //! Everything that stands on the land: pines, cottages, the church, the lighthouse, fish
-//! racks, boats hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp, which is drawn on
-//! its own every frame so it can turn into a red alarm light with a spinning beam.
+//! racks, boats hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp,
+//! which is drawn on its own every frame so it can turn into a red alarm light with a spinning
+//! beam.
 //!
 //! Must not know: sessions, files, cells, the land's shape beyond the mask it is given.
 

@@ -6,6 +6,8 @@
 //! Must not know: sessions, files, cells, painting.
 
 pub mod isles;
+#[cfg(test)]
+mod mask_tests;
 mod tables;
 #[cfg(test)]
 mod tests;
