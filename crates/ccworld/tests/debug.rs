@@ -16,6 +16,12 @@ use ccworld::commands::{Ctx, run_args};
 use ccworld::debug::{self, Level, Settings, field, redact};
 use ccworld_term::{Caps, Frame, Input, Key, Notification, Terminal};
 
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
+
 static TURN: Mutex<()> = Mutex::new(());
 
 /// Takes the turn; a test that failed while holding it does not stop the others.
@@ -24,28 +30,23 @@ fn turn() -> MutexGuard<'static, ()> {
 }
 
 /// A scratch home directory, removed on drop.
-struct Home(PathBuf);
+struct Home(Scratch);
 
 impl Home {
     fn new(tag: &str) -> io::Result<Home> {
-        let dir = std::env::temp_dir().join(format!("ccw-dbg-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir)?;
-        Ok(Home(dir))
+        Ok(Home(Scratch::new(tag)?))
+    }
+
+    fn dir(&self) -> &Path {
+        self.0.path()
     }
 
     fn state(&self) -> PathBuf {
-        self.0.join(".local/state/ccworld")
+        self.dir().join(".local/state/ccworld")
     }
 
     fn debug_dir(&self) -> PathBuf {
         self.state().join("debug")
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -108,13 +109,13 @@ fn run_with(
     signal: Option<i32>,
     on_signal: &dyn Fn(i32),
 ) -> io::Result<Done> {
-    let mut env = BTreeMap::from([("HOME".to_string(), home.0.display().to_string())]);
+    let mut env = BTreeMap::from([("HOME".to_string(), home.dir().display().to_string())]);
     env.extend(
         extra
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string())),
     );
-    let uid = fs::metadata(&home.0)?.uid();
+    let uid = fs::metadata(home.dir())?.uid();
     let opened = AtomicBool::new(false);
     let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn Terminal>> {
         opened.store(true, Ordering::SeqCst);
@@ -163,8 +164,8 @@ fn log_lines(dir: &Path) -> io::Result<Vec<String>> {
 
 /// Runs a command that prints, and returns what it printed.
 fn run_for_output(home: &Home, args: &[&str]) -> io::Result<String> {
-    let env = BTreeMap::from([("HOME".to_string(), home.0.display().to_string())]);
-    let uid = fs::metadata(&home.0)?.uid();
+    let env = BTreeMap::from([("HOME".to_string(), home.dir().display().to_string())]);
+    let uid = fs::metadata(home.dir())?.uid();
     let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn Terminal>> {
         Err(io::Error::other("not wanted"))
     };
@@ -221,7 +222,7 @@ fn the_flag_gives_a_startup_line_and_a_quit_line_and_nothing_private() {
         last.contains(r#""event":"quit","fields":{"reason":"quit key"}"#),
         "{last}"
     );
-    let home_text = home.0.display().to_string();
+    let home_text = home.dir().display().to_string();
     assert!(lines.iter().all(|l| !l.contains(&home_text)), "{lines:?}");
     let mode = fs::metadata(home.debug_dir()).unwrap().mode();
     assert_eq!(mode & 0o777, 0o700);
@@ -306,9 +307,9 @@ fn the_quit_line_is_on_the_disk_before_a_signal_ends_the_process() {
 fn a_terminal_that_will_not_open_is_logged_as_the_reason_for_quitting() {
     let _turn = turn();
     let home = Home::new("noopen").unwrap();
-    let mut env = BTreeMap::from([("HOME".to_string(), home.0.display().to_string())]);
+    let mut env = BTreeMap::from([("HOME".to_string(), home.dir().display().to_string())]);
     env.insert("CCWORLD_DEBUG".to_string(), "1".to_string());
-    let uid = fs::metadata(&home.0).unwrap().uid();
+    let uid = fs::metadata(home.dir()).unwrap().uid();
     let open = |_: &ccworld_term::OpenArgs| -> io::Result<Box<dyn Terminal>> {
         Err(io::Error::other("no terminal here"))
     };

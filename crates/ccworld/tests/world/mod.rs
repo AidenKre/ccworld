@@ -7,7 +7,6 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use ccworld::app::run::{TICK_MS, run};
@@ -56,30 +55,6 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-/// A directory under the system temp dir, removed on drop.
-struct Tmp(PathBuf);
-
-impl Tmp {
-    fn new() -> Tmp {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("ccw-scn-{}-{n}", std::process::id()));
-        match fs::remove_dir_all(&path) {
-            Ok(()) | Err(_) => {}
-        }
-        fs::create_dir_all(&path).unwrap();
-        Tmp(path)
-    }
-}
-
-impl Drop for Tmp {
-    fn drop(&mut self) {
-        match fs::remove_dir_all(&self.0) {
-            Ok(()) | Err(_) => {}
-        }
-    }
-}
-
 /// The app and its sources as ccworld starts them over `paths`, reading what is on disk.
 fn launch(paths: &Paths) -> (App, Sources) {
     let born = start() - 60_000;
@@ -107,10 +82,16 @@ mod term;
 use report::report;
 pub(super) use term::Term;
 
+#[cfg(test)]
+#[path = "../support/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
+
 /// One story's world: Claude Code's and ccworld's directories in a temp dir, the app, its
 /// sources, the terminal and the clock.
 pub(super) struct World {
-    tmp: Tmp,
+    tmp: Scratch,
     paths: Paths,
     pub(super) now: Cell<u64>,
     pub(super) app: App,
@@ -154,8 +135,8 @@ impl World {
         size: (u16, u16),
         text_scale: bool,
     ) -> World {
-        let tmp = Tmp::new();
-        let home = tmp.0.clone();
+        let tmp = Scratch::new("scn").unwrap();
+        let home = tmp.path().to_path_buf();
         let paths = Paths {
             claude_dir: home.join(".claude"),
             state_dir: home.join("state"),
@@ -264,7 +245,7 @@ impl World {
     pub(super) fn hook(&self, payload: &str) {
         let (events, statusline) = (self.paths.events_dir(), self.paths.statusline_dir());
         let sessions = self.paths.sessions_dir();
-        let uid = fs::metadata(&self.tmp.0).unwrap().uid();
+        let uid = fs::metadata(self.tmp.path()).unwrap().uid();
         let dirs = HookDirs {
             events: &events,
             statusline: &statusline,

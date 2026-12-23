@@ -7,12 +7,18 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ccworld::commands::{Ctx, run_args};
 use ccworld_term::{Caps, Frame, Input, Key, Notification, Terminal};
+
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
 
 static TURN: Mutex<()> = Mutex::new(());
 
@@ -21,18 +27,19 @@ fn turn() -> MutexGuard<'static, ()> {
 }
 
 /// A scratch home directory, removed on drop.
-struct Home(PathBuf);
+struct Home(Scratch);
 
 impl Home {
     fn new(tag: &str) -> io::Result<Home> {
-        let dir = std::env::temp_dir().join(format!("ccw-dbe-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir)?;
-        Ok(Home(dir))
+        Ok(Home(Scratch::new(tag)?))
+    }
+
+    fn dir(&self) -> &Path {
+        self.0.path()
     }
 
     fn lines(&self) -> io::Result<Vec<String>> {
-        let dir = self.0.join(".local/state/ccworld/debug");
+        let dir = self.dir().join(".local/state/ccworld/debug");
         let mut files = Vec::new();
         for entry in fs::read_dir(dir)? {
             files.push(entry?.path());
@@ -43,12 +50,6 @@ impl Home {
             lines.extend(fs::read_to_string(file)?.lines().map(str::to_string));
         }
         Ok(lines)
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -91,10 +92,10 @@ impl Terminal for Scripted {
 /// Runs the app in `home` with `CCWORLD_DEBUG=level`, feeding `batches`, then quitting.
 fn run(home: &Home, level: &str, batches: Vec<Vec<Input>>, present_ms: u64) -> io::Result<()> {
     let env = BTreeMap::from([
-        ("HOME".to_string(), home.0.display().to_string()),
+        ("HOME".to_string(), home.dir().display().to_string()),
         ("CCWORLD_DEBUG".to_string(), level.to_string()),
     ]);
-    let uid = fs::metadata(&home.0)?.uid();
+    let uid = fs::metadata(home.dir())?.uid();
     let scripted = Mutex::new(Some(Scripted {
         batches: batches.into(),
         present_ms,
@@ -193,7 +194,7 @@ fn keys_pastes_resizes_and_polls_are_written_at_trace_by_name_and_length() {
     assert!(!polls.is_empty(), "{lines:?}");
     assert!(polls[0].ends_with(r#""fields":{"sessions":0,"alive":0,"events":0,"transcripts":0}}"#));
     let all = lines.join("\n");
-    for private in ["hunter2", "password", &home.0.display().to_string()] {
+    for private in ["hunter2", "password", &home.dir().display().to_string()] {
         assert!(!all.contains(private), "{private}");
     }
 }
