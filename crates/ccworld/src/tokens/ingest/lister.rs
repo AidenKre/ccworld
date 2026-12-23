@@ -216,26 +216,20 @@ fn agent_files(folder: &Path) -> Vec<FileMeta> {
     let Some(session) = folder.file_name().and_then(|n| n.to_str()) else {
         return Vec::new();
     };
-    let mut found = Vec::new();
-    all_agent_files(&folder.join("subagents"), &mut found);
     let mut folders = Folders::default();
-    let mut files = Vec::with_capacity(found.len());
-    for (path, mtime_ms, len) in found {
-        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-            continue;
+    let mut files = Vec::new();
+    all_agent_files(&folder.join("subagents"), &mut |seen| {
+        let (Some(dir), Some(name)) = (seen.path.parent(), seen.path.file_name()) else {
+            return;
         };
-        let born_ms = fs::metadata(&path)
-            .ok()
-            .and_then(|m| born_ms(&m))
-            .unwrap_or(mtime_ms);
         let in_folder = folders.at(dir, session);
         files.push(FileMeta::of_subagent(
             &in_folder,
             name,
-            len,
-            [mtime_ms, born_ms],
+            seen.len,
+            [seen.at_ms, seen.born_ms],
         ));
-    }
+    });
     files
 }
 

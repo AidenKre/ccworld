@@ -6,7 +6,7 @@ use crate::testutil::TempDir;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::symlink;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// 2023-11-14T22:15:00Z.
 const NOW: u64 = 1_700_000_100_000;
@@ -276,12 +276,12 @@ fn every_agent_transcript_is_listed_with_its_time_and_length_however_old() {
     expected.push(kept.clone());
     expected.sort();
     let mut found = vec![kept];
-    all_agent_files(&dir, &mut found);
+    all_agent_files(&dir, &mut |s| found.push((s.path, s.at_ms, s.len)));
     found.sort();
     assert_eq!(found, expected);
 
     let mut none = Vec::new();
-    all_agent_files(&r.dir.path().join("absent"), &mut none);
+    all_agent_files(&r.dir.path().join("absent"), &mut |s| none.push(s));
     assert_eq!(none, []);
 }
 

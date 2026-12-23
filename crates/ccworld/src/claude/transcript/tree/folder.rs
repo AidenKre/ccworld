@@ -219,7 +219,7 @@ impl Folder {
 }
 
 /// `meta`'s modification time and creation time in milliseconds since the epoch.
-fn times(meta: &Metadata) -> Option<(u64, u64)> {
+pub(in crate::claude::transcript) fn times(meta: &Metadata) -> Option<(u64, u64)> {
     let at = ms(meta.modified().ok()?)?;
     Some((at, meta.created().ok().and_then(ms).unwrap_or(at)))
 }

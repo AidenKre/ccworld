@@ -15,6 +15,7 @@ mod folder;
 mod share;
 
 use folder::Folder;
+pub(super) use folder::times;
 pub use share::{ROUNDS, SWEEP_MS, Share, WARM_PER_LOOK};
 use share::{Slots, turn};
 
