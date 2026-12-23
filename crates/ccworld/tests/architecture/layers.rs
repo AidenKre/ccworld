@@ -15,7 +15,7 @@ const LAYERS: &[(&str, &str)] = &[
     ("allocator", "cli"),
     (
         "app",
-        "claude clock debug events keeper_adopt keeper_launch model names_file paths prefs procs statusline sys tokens ui",
+        "claude clock debug events keeper_adopt keeper_launch logbook model names_file paths prefs procs statusline sys tokens ui",
     ),
     (
         "bench",
@@ -29,7 +29,7 @@ const LAYERS: &[(&str, &str)] = &[
     ("clock", "sys"),
     (
         "commands",
-        "app bench build claude cli clock debug hook keeper_launch keeper_profile model names_file paths prefs procs profile setup status statusline sys tokens ui",
+        "app bench build claude cli clock debug hook keeper_launch keeper_profile logbook model names_file paths prefs procs profile setup status statusline sys tokens ui",
     ),
     ("debug", "claude paths sys"),
     ("events", "debug jsonl sys"),

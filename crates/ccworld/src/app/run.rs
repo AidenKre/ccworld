@@ -149,6 +149,7 @@ impl App {
         let view = self.fleet.view(now_ms);
         self.selection.ensure(&view);
         self.poll_extras(&view, now_ms);
+        self.note_logbook(&view, sources.probe_failed(), now_ms);
         self.send_token_watch(sources);
         // `decide` runs even with notifications off so its once-only memory stays right.
         let decided = self.notifier.decide(&transitions, &view);

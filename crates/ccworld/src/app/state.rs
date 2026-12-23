@@ -5,6 +5,7 @@
 //! Must not know: file formats, escape bytes.
 
 mod keeper;
+mod logbook;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -23,6 +24,7 @@ use crate::app::recorder::Recorder;
 use crate::app::sight::Sight;
 use crate::clock::{DateFn, Offsets};
 use crate::keeper_launch::Answer;
+use crate::logbook::Logbook;
 use crate::model::fleet::Fleet;
 use crate::model::notify::{Notice, Notifier};
 use crate::model::types::Transition;
@@ -162,6 +164,8 @@ pub struct App {
     pub(crate) usage: Option<tokens::UsageBox>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
+    /// Where each session's changes of state are logged, if anywhere.
+    pub(crate) logbook: Option<Logbook>,
 }
 
 /// The direction a map key moves the selection: vim keys and arrows.
@@ -226,6 +230,7 @@ impl App {
             token_live: None,
             usage: None,
             sight: Sight::default(),
+            logbook: None,
         }
     }
 

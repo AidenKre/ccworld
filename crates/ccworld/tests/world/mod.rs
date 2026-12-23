@@ -16,6 +16,7 @@ use ccworld::app::state::{App, AppParts};
 use ccworld::claude::settings::install;
 use ccworld::clock::parse_iso_ms;
 use ccworld::hook::{HookDirs, run_hook};
+use ccworld::logbook::{self, Entry, Logbook};
 use ccworld::model::fleet::Fleet;
 use ccworld::model::notify::Notifier;
 use ccworld::names_file::NamesFile;
@@ -55,8 +56,9 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-/// The app and its sources as ccworld starts them over `paths`, reading what is on disk.
-fn launch(paths: &Paths) -> (App, Sources) {
+/// The app and its sources as ccworld starts them over `paths` at `now`, reading what is on
+/// disk.
+fn launch(paths: &Paths, now: u64) -> (App, Sources) {
     let born = start() - 60_000;
     let probe: Probe =
         Box::new(move |pids, _| Some(pids.iter().map(|&p| (p, born / 1000)).collect()));
@@ -74,7 +76,7 @@ fn launch(paths: &Paths) -> (App, Sources) {
         uid,
         home: String::new(),
     });
-    (app, sources)
+    (app.with_logbook(Logbook::open(paths, now)), sources)
 }
 
 mod report;
@@ -144,7 +146,7 @@ impl World {
             home,
         };
         fs::create_dir_all(&paths.state_dir).unwrap();
-        let (app, sources) = launch(&paths);
+        let (app, sources) = launch(&paths, start());
         let w = World {
             tmp,
             paths,
@@ -194,7 +196,8 @@ impl World {
     /// fresh terminal and watch; what it kept on disk is all it knows.
     pub(super) fn restart(&mut self) {
         self.close();
-        (self.app, self.sources) = launch(&self.paths);
+        self.app.finish_logbook(self.now.get());
+        (self.app, self.sources) = launch(&self.paths, self.now.get());
         self.term = Term::new(self.size.0, self.size.1, self.text_scale);
         self.watch = Watch::new(self.size.0, self.size.1, TICK_MS);
         self.fed = 0;
@@ -212,6 +215,13 @@ impl World {
     /// Where ccworld keeps its own settings.
     pub(super) fn prefs_path(&self) -> PathBuf {
         self.paths.prefs_file()
+    }
+
+    /// The logbook's entries so far, and its file's text.
+    pub(super) fn logbook(&self) -> (Vec<Entry>, String) {
+        let reading = logbook::read(&self.paths, 0, u64::MAX).unwrap();
+        let text = fs::read_to_string(self.paths.logbook_file()).unwrap();
+        (reading.entries, text)
     }
 
     /// The renames on disk now, read as a restart reads them.

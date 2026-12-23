@@ -70,6 +70,11 @@ mod terminal;
 #[path = "scenarios/states.rs"]
 mod states;
 
+/// Stories for what the logbook keeps.
+#[cfg(test)]
+#[path = "scenarios/logbook.rs"]
+mod logbook;
+
 /// The world each story runs in. `cfg(test)` marks it as test support, where the bar lets an
 /// unwrap fail a story as it would fail a test.
 #[cfg(test)]
