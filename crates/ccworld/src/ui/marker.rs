@@ -216,6 +216,56 @@ impl Marker {
         self.paint_with(phase, |from, to, colour| canvas.rect(from, to, colour, 256));
     }
 
+    /// Leaves the cell `at`, of `cell` pixels, two colours if a bar of `phase` touches it: the
+    /// bar's, and the mean of its other pixels. A cell shows two colours, so a bar beside both
+    /// a light and a dark pixel would otherwise be blended with one of them. Call it on the
+    /// finished picture.
+    pub fn settle_cell(&self, canvas: &mut Canvas, phase: Phase, cell: (i32, i32), at: (i32, i32)) {
+        let bars = self.bars(phase);
+        let pixels = || {
+            (at.1 * cell.1..(at.1 + 1) * cell.1)
+                .flat_map(move |y| (at.0 * cell.0..(at.0 + 1) * cell.0).map(move |x| (x, y)))
+        };
+        let on_bar = |&(x, y): &(i32, i32)| {
+            bars.iter()
+                .any(|b| (b.x0..=b.x1).contains(&x) && (b.y0..=b.y1).contains(&y))
+        };
+        if !pixels().any(|p| on_bar(&p)) {
+            return;
+        }
+        let (mut sum, mut n) = ([0_u32; 3], 0);
+        for (x, y) in pixels().filter(|p| !on_bar(p)) {
+            if let Some(c) = canvas.get(x, y) {
+                sum = [
+                    sum[0] + u32::from(c.r),
+                    sum[1] + u32::from(c.g),
+                    sum[2] + u32::from(c.b),
+                ];
+                n += 1;
+            }
+        }
+        // A cell that is all bar is one colour already.
+        if n == 0 {
+            return;
+        }
+        let [r, g, b] = sum.map(|s| u8::try_from((s + n / 2) / n).unwrap_or(u8::MAX));
+        for (x, y) in pixels().filter(|p| !on_bar(p)) {
+            canvas.set(x, y, Rgb::new(r, g, b));
+        }
+    }
+
+    /// [`Marker::settle_cell`] on every cell of `cell` pixels that a bar of `phase` reaches.
+    pub fn settle(&self, canvas: &mut Canvas, phase: Phase, cell: (i32, i32)) {
+        for b in self.bars(phase) {
+            for row in b.y0.div_euclid(cell.1)..=b.y1.div_euclid(cell.1) {
+                for col in b.x0.div_euclid(cell.0)..=b.x1.div_euclid(cell.0) {
+                    // Cells two bars share come round again, and are then left as they are.
+                    self.settle_cell(canvas, phase, cell, (col, row));
+                }
+            }
+        }
+    }
+
     /// Hands `rect` the opaque rectangles, as (corner, corner, colour) with both corners
     /// inside, that [`Marker::paint`] paints for `phase`, in order.
     pub fn paint_with(&self, phase: Phase, mut rect: impl FnMut((i32, i32), (i32, i32), Rgb)) {

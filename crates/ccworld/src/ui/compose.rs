@@ -36,7 +36,7 @@ use crate::world::snowfall::Snow;
 use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
-use parts::{answer_rows, in_picture, selected_body, shade_text, with_crews};
+use parts::{answer_rows, finish_picture, in_picture, selected_body, with_crews};
 #[cfg(test)]
 use text::label_grid;
 use text::{TextKept, anchor, plan_text};
@@ -464,12 +464,9 @@ impl Composer {
         if !deferred {
             bars.paint(canvas, &mut trace);
         }
-        if let Some(m) = marker {
-            m.paint_with(marker::phase(input.t_ms), |from, to, colour| {
-                trace.rect(canvas, (from, to), colour, 256);
-            });
-        }
-        shade_text(canvas, &self.text_spare, cell, (named, iced), &mut trace);
+        let blink = marker.map(|m| (m, marker::phase(input.t_ms)));
+        let written = (cell, (named, iced));
+        finish_picture(canvas, &self.text_spare, written, blink, &mut trace);
         self.afloat.keep(&self.text_spare, rows, size.0);
         self.marks.mark(Mark::Ran(Part::Labels));
         let old_text = reused.then(|| Over::new(self.snowing.text(), self.text_kept.same()));

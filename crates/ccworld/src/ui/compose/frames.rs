@@ -13,6 +13,7 @@ use super::Composer;
 use super::bars::Bars;
 use crate::render::octant::{RowShades, TextCell, overlay_sampled_text};
 use crate::text;
+use crate::ui::marker::{Marker, Phase};
 use crate::world::canvas::{Alpha, Canvas, Under};
 use crate::world::pulse::PULSE_MS;
 
@@ -20,7 +21,7 @@ use crate::world::pulse::PULSE_MS;
 mod tests;
 
 /// Pixels across a cell.
-const CELL_W: i32 = 2;
+pub(super) const CELL_W: i32 = 2;
 /// Pixels down a cell.
 pub(super) const CELL_H: i32 = 4;
 
@@ -50,6 +51,14 @@ impl<'a> Trace<'a> {
     /// A trace that notes into `snowing`, or draws only, with `None`.
     pub(super) fn new(snowing: Option<&'a mut Snowing>) -> Trace<'a> {
         Trace(snowing)
+    }
+
+    /// Notes the brackets on the picture, which a snow frame settles again in the cells it
+    /// redraws.
+    pub(super) fn marked(&mut self, marker: Option<(Marker, Phase)>) {
+        if let Some(snowing) = self.0.as_mut() {
+            snowing.marker = marker;
+        }
     }
 
     /// Blends `colour` over the rectangle with corners `corners`, ends included.
@@ -170,6 +179,8 @@ pub(super) struct Snowing {
     reached: Vec<u64>,
     /// What was drawn over the snow, in order.
     pub(super) ops: Vec<Op>,
+    /// The brackets on the last frame and where in their blink they were.
+    marker: Option<(Marker, Phase)>,
     /// The text of the last frame.
     cells: Vec<TextCell>,
     /// Looked up by a snow frame; built when it needs it.
@@ -314,6 +325,7 @@ impl Composer {
             ops,
             cells,
             index,
+            marker,
             ..
         } = snowing;
         let index = index.get_or_insert_with(|| Index::build(ops, cells, across, down));
@@ -333,6 +345,10 @@ impl Composer {
                     op.to.1.min(corner.1 + CELL_H - 1),
                 );
                 canvas.rect(from, to, op.colour, op.alpha);
+            }
+            if let Some((m, phase)) = marker {
+                let place = (corner.0 / CELL_W, corner.1 / CELL_H);
+                m.settle_cell(canvas, *phase, (CELL_W, CELL_H), place);
             }
             at.push((
                 u16::try_from(col).unwrap_or(0),
