@@ -6,8 +6,6 @@
 //!
 //! Must not know: file formats, escape bytes.
 
-#[cfg(any(test, feature = "dev"))]
-mod profile;
 mod redraw;
 mod snowing;
 #[cfg(test)]
