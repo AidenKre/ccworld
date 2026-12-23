@@ -6,6 +6,7 @@
 use super::Sort;
 use super::num::{percent, short_count};
 use crate::text::{clean, truncate, width};
+use crate::tokens::Label;
 use crate::tokens::range::Row;
 
 /// Cells between two columns.
@@ -108,22 +109,28 @@ pub(super) fn sort_key(sort: Sort, row: &Row) -> Option<u64> {
     }
 }
 
-/// Who a row is, in at most `max` cells: `name · folder`, either alone when the other is
-/// missing or the same, and for a session with neither the start of its id.
+/// Who a row is, as [`who`] says it.
 pub(super) fn session_text(row: &Row, max: usize) -> String {
-    let (name, folder) = (clean(&row.label.name), clean(&row.label.folder));
+    who(&row.session, &row.label, max)
+}
+
+/// Who the session `session` with `label` is, in at most `max` cells: `name · folder`, either
+/// alone when the other is missing or the same, and for a session with neither the start of its
+/// id.
+pub(in crate::ui) fn who(session: &str, label: &Label, max: usize) -> String {
+    let (name, folder) = (clean(&label.name), clean(&label.folder));
     let text = match (name.is_empty(), folder.is_empty()) {
         (false, false) if name != folder => format!("{name} · {folder}"),
         (false, _) => name,
         (true, false) => folder,
-        (true, true) if row.label.keeper => "keeper".to_owned(),
-        (true, true) => clean(&row.session).chars().take(8).collect(),
+        (true, true) if label.keeper => "keeper".to_owned(),
+        (true, true) => clean(session).chars().take(8).collect(),
     };
     truncate(&text, max)
 }
 
 /// `text` padded with spaces to `cols` cells, on the left for a right-aligned cell.
-pub(super) fn aligned(text: &str, cols: usize, left: bool) -> String {
+pub(in crate::ui) fn aligned(text: &str, cols: usize, left: bool) -> String {
     let pad = " ".repeat(cols.saturating_sub(width(text)));
     if left {
         format!("{text}{pad}")

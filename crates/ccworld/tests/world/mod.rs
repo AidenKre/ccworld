@@ -195,8 +195,14 @@ impl World {
     /// Quits and starts ccworld again over the same directories at the world's time, with a
     /// fresh terminal and watch; what it kept on disk is all it knows.
     pub(super) fn restart(&mut self) {
+        self.away(0);
+    }
+
+    /// Quits, lets `ms` pass with no ccworld open, and starts it again as `restart` does.
+    pub(super) fn away(&mut self, ms: u64) {
         self.close();
         self.app.finish_logbook(self.now.get());
+        self.now.set(self.now.get() + ms);
         (self.app, self.sources) = launch(&self.paths, self.now.get());
         self.term = Term::new(self.size.0, self.size.1, self.text_scale);
         self.watch = Watch::new(self.size.0, self.size.1, TICK_MS);
@@ -222,6 +228,11 @@ impl World {
         let reading = logbook::read(&self.paths, 0, u64::MAX).unwrap();
         let text = fs::read_to_string(self.paths.logbook_file()).unwrap();
         (reading.entries, text)
+    }
+
+    /// Takes the logbook from disk.
+    pub(super) fn remove_logbook(&self) {
+        fs::remove_file(self.paths.logbook_file()).unwrap();
     }
 
     /// The renames on disk now, read as a restart reads them.

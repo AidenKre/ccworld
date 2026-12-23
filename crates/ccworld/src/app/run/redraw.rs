@@ -156,7 +156,7 @@ impl App {
         }
         let device = term.cell_pixels();
         term.set_sprites(device.map_or_else(Vec::new, |cell| self.composer.sprites(cell)));
-        let boxed = room && (self.settings.is_some() || self.usage_open());
+        let boxed = room && self.boxed();
         self.offsets = offsets.into_inner();
         timer.end(trace::Phase::Compose);
         let shown = term.present(&frame);
@@ -167,15 +167,15 @@ impl App {
         shown
     }
 
-    /// Draws the settings screen and the token table over `frame` when `room` is left for them,
+    /// Draws the settings screen, the token table and the watch over `frame` when `room` is left for them,
     /// and returns the boxes drawn.
     pub(super) fn draw_boxes(
         &mut self,
         view: &FleetView,
         frame: &mut Frame,
         room: bool,
-    ) -> [Option<(u16, u16, u16, u16)>; 2] {
-        let mut boxes = [None; 2];
+    ) -> [Option<(u16, u16, u16, u16)>; 3] {
+        let mut boxes = [None; 3];
         if let Some(screen) = self.settings.as_ref().filter(|_| room) {
             let hints = [no_five_hour_hint(view, screen.prefs())];
             let path = self.prefs_file.path().to_string_lossy();
@@ -189,6 +189,7 @@ impl App {
         }
         if room {
             boxes[1] = self.draw_usage(frame);
+            boxes[2] = self.draw_watch(frame, view);
         }
         boxes
     }

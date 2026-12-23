@@ -75,6 +75,11 @@ mod states;
 #[path = "scenarios/logbook.rs"]
 mod logbook;
 
+/// Stories for the watch, what happened in the last hours.
+#[cfg(test)]
+#[path = "scenarios/watch.rs"]
+mod watch;
+
 /// The world each story runs in. `cfg(test)` marks it as test support, where the bar lets an
 /// unwrap fail a story as it would fail a test.
 #[cfg(test)]

@@ -10,6 +10,7 @@ mod logbook;
 mod tests;
 mod tokens;
 mod trace;
+mod watch;
 
 pub use keeper::{StartKeeper, keeper_line};
 
@@ -162,6 +163,8 @@ pub struct App {
     pub(crate) token_live: Option<crate::tokens::ingest::LiveSessions>,
     /// The usage table while it is open; keys go to it instead of the map.
     pub(crate) usage: Option<tokens::UsageBox>,
+    /// The watch while it is open; keys go to it instead of the map.
+    pub(crate) watch: Option<watch::WatchBox>,
     /// Whether the picture is out of sight, and so not drawn.
     pub(crate) sight: Sight,
     /// Where each session's changes of state are logged, if anywhere.
@@ -229,6 +232,7 @@ impl App {
             token_labels: crate::tokens::Labels::new(),
             token_live: None,
             usage: None,
+            watch: None,
             sight: Sight::default(),
             logbook: None,
         }
@@ -275,6 +279,7 @@ impl App {
                 None if *key == Key::CtrlC => self.quit = true,
                 None if self.settings.is_some() => self.handle_settings(*key, now_ms),
                 None if self.usage.is_some() => self.handle_usage(*key, term, now_ms),
+                None if self.watch.is_some() => self.handle_watch(*key, term, now_ms),
                 None => self.handle_key(*key, term, now_ms),
             },
             // Only the rename editor takes pasted text; anywhere else it is dropped so that a
@@ -387,6 +392,7 @@ impl App {
             }
             Key::Char('s') => self.settings = Some(SettingsScreen::open(&self.prefs)),
             Key::Char('u') => self.open_usage(now_ms),
+            Key::Char('w') => self.open_watch(now_ms),
             Key::Char('r') => {
                 if let Some(id) = selected
                     && let Some(name) = self.fleet.edit_name_of(&id)

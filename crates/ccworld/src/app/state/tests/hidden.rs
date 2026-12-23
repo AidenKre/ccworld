@@ -7,8 +7,9 @@ use super::*;
 const SMALL: (u16, u16) = (135, 39);
 
 /// The keys of the map, the editor and the settings screen that would each change something.
-const KEYS: [Key; 14] = [
+const KEYS: [Key; 15] = [
     Key::Char('s'),
+    Key::Char('w'),
     Key::Char('r'),
     Key::Char('x'),
     Key::Char(' '),

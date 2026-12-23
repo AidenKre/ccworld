@@ -123,6 +123,7 @@ impl App {
         self.poll_tokens();
         self.send_token_labels(view);
         self.refresh_usage(now_ms);
+        self.refresh_watch(now_ms);
     }
 
     /// One tick at `now_ms`: polls `sources`, advances the fleet, holds new notices until a
