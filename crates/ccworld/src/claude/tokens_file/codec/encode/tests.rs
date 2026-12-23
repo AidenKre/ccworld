@@ -127,16 +127,21 @@ fn assert_same(s: &SessionHistory) {
 }
 
 #[test]
-fn three_hundred_sessions_of_two_hundred_hours_are_written_as_the_tree_wrote_them() {
+fn sessions_of_falling_size_are_written_as_the_tree_wrote_them() {
     let mut n = Numbers(7);
     let mut history = History {
         backfill_done: true,
         ..History::default()
     };
-    for i in 0..300 {
-        history
-            .sessions
-            .insert(format!("s{i:03}"), busy(&mut n, 200));
+    // Written in id order, largest first: whatever a longer session left in a reused buffer
+    // would show in the shorter one after it.
+    let falling = [
+        busy(&mut n, 200),
+        busy(&mut n, 5),
+        SessionHistory::default(),
+    ];
+    for (i, s) in falling.into_iter().enumerate() {
+        history.sessions.insert(format!("s{i}"), s);
     }
     let members: Vec<String> = history
         .sessions
