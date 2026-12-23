@@ -145,7 +145,7 @@ fn apply(
                 f.last_unblock_ms = Some(ts);
             }
         }
-        Some("system") => apply_system(f, line, ts),
+        Some("system") => apply_system(f, &Members::Short(line), ts),
         _ => {}
     }
     (before != (without_output(f), ends(&f.output)), said)
@@ -176,16 +176,6 @@ type Sample = (u64, u64);
 /// Enough of the samples to see a change: each change pushes one, and pruning drops the first.
 fn ends(o: &[Sample]) -> (usize, Option<Sample>, Option<Sample>) {
     (o.len(), o.first().copied(), o.last().copied())
-}
-
-/// The parsed value of a top-level member.
-fn field(line: &str, key: &str) -> Option<Value> {
-    parse(top_level_raw(line, key)?).ok()
-}
-
-/// The text of a top-level string member.
-fn str_field(line: &str, key: &str) -> Option<String> {
-    field(line, key)?.as_str().map(str::to_owned)
 }
 
 /// True when `v` is the boolean `true`.
@@ -250,11 +240,12 @@ fn push_sample(f: &mut TranscriptFacts, ts: u64, out: u64, now_ms: u64) {
 }
 
 /// A `system` line: a finished turn, or a compaction and its sizes.
-fn apply_system(f: &mut TranscriptFacts, line: &str, ts: Option<u64>) {
-    match str_field(line, "subtype").as_deref() {
+fn apply_system(f: &mut TranscriptFacts, line: &Members, ts: Option<u64>) {
+    let subtype = line.field("subtype");
+    match subtype.as_ref().and_then(Value::as_str) {
         Some("turn_duration") if ts.is_some() => f.last_turn_end_ms = ts,
         Some("compact_boundary") => {
-            let Some(meta) = field(line, "compactMetadata") else {
+            let Some(meta) = line.field("compactMetadata") else {
                 return;
             };
             stamp_compaction(f, &meta, ts);
