@@ -39,11 +39,11 @@ fn a_probe_that_keeps_failing_stops_showing_sessions_but_spares_their_events() {
     let events = r.paths.events_dir().join("s1.jsonl");
     backdate(&events);
     let mut s = r.sources(false);
-    assert_eq!(s.poll(NOW).alive, BTreeSet::from([11]));
+    assert_eq!(pids(&s.poll(NOW)), BTreeSet::from([11]));
     r.failing.set(true);
     let mut shown = Vec::new();
     for i in 1..=PROBE_FAILURE_LIMIT {
-        shown.push(s.poll(NOW + u64::from(i) * 60_000).alive.len());
+        shown.push(s.poll(NOW + u64::from(i) * 60_000).sessions.len());
     }
     // Two failures keep the last answer; the third gives it up.
     assert_eq!(shown, [1, 1, 0]);
@@ -53,7 +53,7 @@ fn a_probe_that_keeps_failing_stops_showing_sessions_but_spares_their_events() {
     );
     // One good answer ends the failing streak.
     r.failing.set(false);
-    assert_eq!(s.poll(NOW + 600_000).alive, BTreeSet::from([11]));
+    assert_eq!(pids(&s.poll(NOW + 600_000)), BTreeSet::from([11]));
 }
 
 #[test]

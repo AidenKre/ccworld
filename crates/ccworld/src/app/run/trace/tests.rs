@@ -104,7 +104,7 @@ fn a_session_that_goes_says_whether_it_ended_lost_its_process_or_its_file() {
         ]);
         let snap = Snapshot {
             events: vec![ended("endxk3m1")],
-            sessions: vec![file_of("prcxk3m2")],
+            dead: ["prcxk3m2".to_owned()].into(),
             ..Snapshot::default()
         };
         report(&before, &States::new(), &snap, &[]);
@@ -207,12 +207,8 @@ fn nothing_a_session_carries_but_its_short_id_and_state_is_written() {
 #[test]
 fn a_poll_writes_its_counts_at_trace_and_nothing_at_info() {
     let snap = Snapshot {
-        sessions: vec![
-            file_of("plkxk6m1"),
-            file_of("plkxk6m2"),
-            file_of("plkxk6m3"),
-        ],
-        alive: [7, 8].into(),
+        sessions: vec![file_of("plkxk6m1"), file_of("plkxk6m2")],
+        dead: ["plkxk6m3".to_owned()].into(),
         events: vec![ended("plkxk6m1")],
         ..Snapshot::default()
     };

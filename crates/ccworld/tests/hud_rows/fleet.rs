@@ -46,7 +46,6 @@ pub(super) fn snap(now_ms: u64, files: &[SessionFile], events: Vec<EventLine>) -
         now_ms,
         sessions: files.to_vec(),
         events,
-        alive: files.iter().map(|f| f.pid).collect(),
         hooks_installed: true,
         ..Snapshot::default()
     }

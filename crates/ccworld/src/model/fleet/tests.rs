@@ -51,7 +51,6 @@ pub(super) fn snap(now_ms: u64, files: &[SessionFile], events: Vec<EventLine>) -
         now_ms,
         sessions: files.to_vec(),
         events,
-        alive: files.iter().map(|f| f.pid).collect(),
         ..Snapshot::default()
     }
 }
@@ -95,7 +94,7 @@ fn a_dead_pid_is_absent_and_a_quiet_file_follows_its_status() {
         &[file("busy", 1, true, 1), file("idle", 2, false, 2)],
         vec![],
     );
-    s.sessions.push(file("dead", 3, true, 3));
+    s.dead.insert("dead".to_owned());
     f.update(&s);
     let v = f.view(START);
     assert_eq!(v.total, 2);
@@ -161,7 +160,7 @@ fn waiting_events_of_a_dead_session_are_dropped() {
     let mut f = fleet();
     f.update(&snap(START, &[], vec![permission("a", START)]));
     let mut s = snap(START + 1, &[], vec![ev("a", START + 1, "Other")]);
-    s.sessions.push(file("a", 1, true, 1));
+    s.dead.insert("a".to_owned());
     f.update(&s);
     assert!(f.pending.is_empty());
 }
@@ -387,7 +386,7 @@ fn a_thousand_sessions_leave_nothing_behind() {
             std::slice::from_ref(&live),
             vec![ev(&id, now + 1, "SessionEnd")],
         );
-        s.sessions.push(gone);
+        s.dead.insert(gone.session_id);
         f.update(&s);
     }
     assert_eq!(f.trackers.len(), 1);
@@ -412,7 +411,8 @@ fn a_session_whose_pid_dies_leaves_in_that_same_update() {
     let files = [file("a", 1, true, 1), file("b", 2, true, 2)];
     f.update(&snap(START, &files, vec![]));
     let mut s = snap(START + 1, &files, vec![]);
-    s.alive.remove(&1);
+    s.sessions.remove(0);
+    s.dead.insert("a".to_owned());
     f.update(&s);
     assert_eq!(f.live_ids(), ["b"]);
     let v = f.view(START + 1);

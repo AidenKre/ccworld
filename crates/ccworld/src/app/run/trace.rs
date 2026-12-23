@@ -53,7 +53,7 @@ fn removal_reason(id: &str, snap: &Snapshot, restarted: &[(String, String)]) -> 
         .any(|e| e.session_id == id && e.event == "SessionEnd")
     {
         "session_end"
-    } else if snap.sessions.iter().any(|f| f.session_id == id) {
+    } else if snap.dead.contains(id) {
         "process_gone"
     } else {
         "file_gone"
@@ -124,8 +124,8 @@ fn log(event: &str, fields: impl FnOnce() -> Vec<(String, Value)>) {
 pub(super) fn log_poll(snap: &Snapshot) {
     debug::log(Level::Trace, "sessions", "poll", || {
         vec![
-            field("sessions", snap.sessions.len() as u64),
-            field("alive", snap.alive.len() as u64),
+            field("sessions", (snap.sessions.len() + snap.dead.len()) as u64),
+            field("alive", snap.sessions.len() as u64),
             field("events", snap.events.len() as u64),
             field("transcripts", snap.transcripts.len() as u64),
         ]
