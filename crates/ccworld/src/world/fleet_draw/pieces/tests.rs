@@ -52,14 +52,33 @@ fn lay(c: &mut Canvas, pieces: &[Piece]) {
 /// The largest difference in any channel between `a` and `b`, and how many pixels differ by
 /// more than `slack`.
 fn apart(a: &Canvas, b: &Canvas, slack: u8) -> (u8, usize) {
-    let gap = |p: &Rgb, q: &Rgb| {
-        p.r.abs_diff(q.r)
-            .max(p.g.abs_diff(q.g))
-            .max(p.b.abs_diff(q.b))
+    apart_but(a, b, slack, |_| BLACK)
+}
+
+/// [`apart`], passing over as much of each channel's difference as `hidden` has at that pixel.
+fn apart_but(a: &Canvas, b: &Canvas, slack: u8, hidden: impl Fn(usize) -> Rgb) -> (u8, usize) {
+    let gap = |(i, (p, q)): (usize, (&Rgb, &Rgb))| {
+        let h = hidden(i);
+        let over = |p: u8, q: u8, h: u8| p.abs_diff(q).saturating_sub(h);
+        over(p.r, q.r, h.r)
+            .max(over(p.g, q.g, h.g))
+            .max(over(p.b, q.b, h.b))
     };
-    let gaps = a.pixels().iter().zip(b.pixels()).map(|(p, q)| gap(p, q));
+    let gaps = a.pixels().iter().zip(b.pixels()).enumerate().map(gap);
     let worst = gaps.clone().max().unwrap_or(0);
     (worst, gaps.filter(|&g| g > slack).count())
+}
+
+/// The light that `water`, a sea with its ships left out, has over `ground` at each pixel.
+fn light_on(water: &Canvas, ground: Rgb) -> impl Fn(usize) -> Rgb + '_ {
+    move |i| {
+        let p = water.pixels()[i];
+        Rgb::new(
+            p.r.saturating_sub(ground.r),
+            p.g.saturating_sub(ground.g),
+            p.b.saturating_sub(ground.b),
+        )
+    }
 }
 
 /// A ship of every kind of look this module has to carry.
@@ -134,17 +153,25 @@ fn the_pictures_laid_over_the_sea_are_the_ship_the_cells_show() {
             assert_eq!(none, [], "{name}");
             let (mut sea, pieces) = fleet(&mut pictured(), &ships, BLACK, at(ms));
             assert!(!pieces.is_empty(), "{name}");
+            // A fire's glow on the water is added over the hull's lowest rows, its shadow and
+            // its reflection in the cells, and lies under the hull's picture. So there, and
+            // only there, the two may differ by as much as the glow.
+            let burns = draw.fx.error_ms.is_some();
+            let water = sea.clone();
             lay(&mut sea, &pieces);
+            let (worst, many) = if burns {
+                apart_but(&cells, &sea, 2, light_on(&water, BLACK))
+            } else {
+                apart(&cells, &sea, 2)
+            };
             // Foam at the bow lies on the sea, under the picture's shadow: in the cells it
             // lies over it, so a few pixels of it come out an eighth darker.
-            let (worst, many) = apart(&cells, &sea, 2);
             // And a glint lies over the lantern's light, not under it: a pixel where they meet.
+            // So does a fire's smoke, which in the cells the lantern lights from above.
             let foam = match (draw.wake, draw.fx.cold > 0) {
                 (true, _) => (40, 8),
                 (_, true) => (30, 4),
-                // The light of flames and sparks is blended onto the hull, not added, and
-                // the glow on the water lies under the hull's lowest row, not on it.
-                _ if draw.fx.error_ms.is_some() => (140, 80),
+                _ if burns => (6, 1),
                 _ => (2, 0),
             };
             assert!(
@@ -156,9 +183,17 @@ fn the_pictures_laid_over_the_sea_are_the_ship_the_cells_show() {
             // pixels round the lights.
             let (cells, _) = fleet(&mut SpriteCache::default(), &ships, SEA, at(ms));
             let (mut sea, pieces) = fleet(&mut pictured(), &ships, SEA, at(ms));
+            let water = sea.clone();
             lay(&mut sea, &pieces);
-            let (worst, many) = apart(&cells, &sea, 2);
-            assert!(worst <= foam.0.max(24), "{name} at {ms}: {worst}");
+            let (worst, many) = if burns {
+                apart_but(&cells, &sea, 2, light_on(&water, SEA))
+            } else {
+                apart(&cells, &sea, 2)
+            };
+            // The fire's light falls on water the glow has lit already, which the picture's
+            // blend was not made over: darker by a little more.
+            let dim = if burns { 28 } else { 24 };
+            assert!(worst <= foam.0.max(dim), "{name} at {ms}: {worst}");
             assert!(many < 420, "{name} at {ms}: {many} pixels");
         }
     }
