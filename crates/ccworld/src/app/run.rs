@@ -1,23 +1,24 @@
 //! The tick and the main loop: input is read until the next tick is due, then the sources are
 //! polled, the fleet advanced, notices decided, held for a focus answer and sent, and a frame
-//! presented. A key is drawn ahead of its tick (`redraw`). While the picture is out of sight no frame is composed or presented, and all the
-//! rest goes on (docs/decisions/0099). Nothing on this path waits on the terminal: switches,
+//! presented. A key is drawn ahead of its tick (`redraw`), and a notice the terminal refuses is
+//! kept (`notices`). While the picture is out of sight no frame is composed or presented, and all
+//! the rest goes on (docs/decisions/0099). Nothing on this path waits on the terminal: switches,
 //! focus checks and visibility checks are queued in the adapter and answered as input.
 //!
 //! Must not know: file formats, escape bytes.
 
+mod notices;
 mod redraw;
 mod snowing;
 #[cfg(test)]
 mod tests;
 mod trace;
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
 use std::time::Duration;
 
-use ccworld_term::{Input, Notification, Terminal};
+use ccworld_term::{Input, Terminal};
 
 use crate::app::marks::{Job, mark};
 use crate::app::recorder::Tick;
@@ -27,7 +28,6 @@ use crate::debug::{self, Level};
 use crate::model::notify::Notice;
 use crate::model::types::{Activity, FleetView, Transition};
 use crate::prefs::{Prefs, SeaIce};
-use crate::ui::text::{LocalTime, notice_text};
 use redraw::{KeyFrames, key_frame_ms};
 use snowing::SnowFrames;
 
@@ -151,7 +151,8 @@ impl App {
         self.poll_extras(&view, now_ms);
         self.send_token_watch(sources);
         // `decide` runs even with notifications off so its once-only memory stays right.
-        let mut notices = self.notifier.decide(&transitions, &view);
+        let decided = self.notifier.decide(&transitions, &view);
+        let mut notices = self.with_unsent(decided, &view, term);
         if !self.prefs.notifications {
             notices.clear();
             self.held.clear();
@@ -163,31 +164,7 @@ impl App {
         self.ask_visibility(term, now_ms);
         timer.end(trace::Phase::Poll);
 
-        let secs = now_ms / 1000;
-        let now_offset_s = self.offsets.current(secs, &*self.date);
-        let offsets = RefCell::new(std::mem::take(&mut self.offsets));
-        let date = &*self.date;
-        let offset_at = |s: u64| offsets.borrow_mut().at(s, secs, date);
-        for n in send {
-            let (title, body) = notice_text(
-                &n,
-                &view,
-                secs,
-                LocalTime::new(&offset_at, now_offset_s, self.prefs.hours),
-            );
-            let note = Notification {
-                id: n.id,
-                title,
-                body,
-            };
-            if let Err(e) = term.notify(&note)
-                && !self.notify_failed
-            {
-                self.notify_failed = true;
-                self.flash = Some((format!("could not send a notification: {e}"), now_ms));
-            }
-        }
-        self.offsets = offsets.into_inner();
+        self.send_notices(send, &view, term, now_ms);
         if self.sight.paused() {
             self.end_tick(&view, term, &timer);
             return Ok(());

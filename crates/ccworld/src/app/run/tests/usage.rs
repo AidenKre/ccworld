@@ -8,6 +8,7 @@ use ccworld_term::Cell;
 use super::*;
 use crate::tokens::SmallMap;
 use crate::tokens::ingest::Progress;
+use crate::tokens::worker::slot::SlotSender;
 use crate::tokens::worker::{Feed, Snapshot};
 use crate::tokens::{Counts, History, Label, SessionHistory, Tally};
 
@@ -68,7 +69,7 @@ pub(super) fn snapshot(history: History, progress: Progress) -> Snapshot {
 }
 
 /// An app with sessions `a` (pid 11) and `b` (pid 12) live, and a feed to send snapshots to.
-pub(super) fn fixture(name: &str) -> (Rig, App, std::sync::mpsc::Sender<Snapshot>) {
+pub(super) fn fixture(name: &str) -> (Rig, App, SlotSender<Snapshot>) {
     let r = rig(name);
     r.session(11, "a");
     r.session(12, "b");
