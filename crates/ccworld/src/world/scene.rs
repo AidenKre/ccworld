@@ -102,6 +102,8 @@ pub struct SceneInput<'a> {
 /// between frames.
 #[derive(Debug)]
 pub struct Scene {
+    /// Spike 302: extra dories, as `paint_dory` takes them, on the layer the fleet's are.
+    pub extra: Vec<(i32, i32, bool)>,
     /// The camera.
     view: View,
     /// The lighthouse lamp, in screen pixels.
@@ -198,6 +200,7 @@ impl Scene {
             Base::Pixels(sea)
         };
         Scene {
+            extra: Vec::new(),
             view,
             lamp,
             mask,
@@ -427,6 +430,10 @@ impl Scene {
             t,
             &mut self.sprites,
         );
+        let size = super::dory::dory_size(&self.view);
+        for &(x, y, right) in &self.extra {
+            super::dory::paint_dory(frame, (x, y), right, size);
+        }
         marks.mark(Mark::Ran(Part::Fleet));
         let target = input
             .spotlight

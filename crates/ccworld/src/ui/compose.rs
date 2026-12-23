@@ -193,6 +193,8 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
+    /// Spike 302: extra dories painted into the picture, as `paint_dory` takes them.
+    pub sprites: Vec<(i32, i32, bool)>,
     /// What a snow frame works from, left by the last whole compose.
     snowing: Snowing,
     /// How the first ice of a start grows in.
@@ -383,6 +385,7 @@ impl Composer {
         let size = (frame.cols(), frame.rows());
         let scene = scene_for(&mut self.scene, size);
         scene.set_snow(self.snow);
+        scene.extra.clone_from(&self.sprites);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());
         let Drawn { mut placed, ghosts } = ship_draws(view, &mut self.harbour, input.t_ms);

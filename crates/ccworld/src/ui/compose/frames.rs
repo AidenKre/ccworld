@@ -269,6 +269,12 @@ pub(super) fn ring_age(pressed: Option<u64>, t_ms: u64) -> Option<u64> {
 }
 
 impl Composer {
+    /// Spike 302: the length of a dory in the last frame's picture.
+    pub fn dory_px(&self) -> Option<i32> {
+        let view = self.scene.as_ref()?.1.view();
+        Some(crate::world::dory::dory_size(view))
+    }
+
     /// Draws the frame `snow_ms` on the animation clock into `frame`, which holds the last
     /// whole compose or snow frame, changing only the cells in which a flake moved or changed
     /// strength, and returns those cells, `(col, row)` in row-major order. The result is what [`Composer::compose_snowed`]
