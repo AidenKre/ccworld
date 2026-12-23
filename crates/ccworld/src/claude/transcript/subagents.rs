@@ -71,6 +71,9 @@ pub(super) struct Subagents {
     scanned_ms: Option<u64>,
     /// The files followed now.
     files: BTreeMap<PathBuf, Tail>,
+    /// Followed files that newer ones pushed past [`MAX_FOLLOWED`], each with its last known
+    /// modification time, so that a reply landing later is read from where the file was left.
+    parked: BTreeMap<PathBuf, (u64, Tail)>,
     /// The replies the rate has taken.
     counted: Counted,
 }
@@ -82,6 +85,7 @@ impl Subagents {
             tree: Tree::new(subagents_dir(transcript), AGENT_RULES),
             scanned_ms: None,
             files: BTreeMap::new(),
+            parked: BTreeMap::new(),
             counted: Counted::new(),
         }
     }
@@ -139,13 +143,21 @@ impl Subagents {
             }
         }
         found.sort_unstable_by(|a, b| b.cmp(a));
-        found.truncate(MAX_FOLLOWED);
+        let crowded = found.split_off(found.len().min(MAX_FOLLOWED));
         let mut files = BTreeMap::new();
         for (_, path) in found {
-            let tail = self.files.remove(&path);
+            let parked = || self.parked.remove(&path).map(|(_, tail)| tail);
+            let tail = self.files.remove(&path).or_else(parked);
             let tail = tail.unwrap_or_else(|| Tail::from_end(path.clone(), REPLAY));
             files.insert(path, tail);
         }
+        for (at_ms, path) in crowded {
+            if let Some(tail) = self.files.remove(&path) {
+                self.parked.insert(path, (at_ms, tail));
+            }
+        }
+        self.parked
+            .retain(|_, (at_ms, _)| at_ms.saturating_add(KEPT_MS) >= now_ms);
         self.files = files;
     }
 }
