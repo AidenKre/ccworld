@@ -438,6 +438,7 @@ fn the_full_run_turns_the_voyager_at_the_first_recorded_frame() {
     let view = |arrived| full_fleet(NOW_MS, arrived);
     let (before, after) = (view(false), view(true));
     let mut composer = Composer::new().creeping();
+    composer.set_pictures(true);
     let mut prev: Option<Frame> = None;
     let mut pictures = ccworld_term::graphics::Layer::default();
     for i in 0..frames {

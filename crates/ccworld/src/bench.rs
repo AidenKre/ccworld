@@ -236,6 +236,8 @@ fn measure_at(ticks: u32, scenario: Scenario) -> Vec<Sample> {
     // As the app's composer is: the ice of the start-up frames grows in.
     let mut composer = Composer::new().creeping();
     composer.set_snow(scenario.snow);
+    // As on a terminal that shows pictures: the ships are pictures, not cells.
+    composer.set_pictures(true);
     let mut prev: Option<Frame> = None;
     let mut out = Vec::new();
     let mut samples = Vec::new();

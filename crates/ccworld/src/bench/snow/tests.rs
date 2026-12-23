@@ -139,6 +139,7 @@ fn the_frame_between_ticks_of_a_fast_snow_writes_what_a_whole_compose_would_and_
             // app's, so the two must agree to the byte.
             let mut whole = Composer::new().creeping();
             whole.set_snow(snow);
+            whole.set_pictures(true);
             let mut prev: Option<ccworld_term::Frame> = None;
             let mut want = Vec::new();
             let mut pictures = ccworld_term::graphics::Layer::default();
