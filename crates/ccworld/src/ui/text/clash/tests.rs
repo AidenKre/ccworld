@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::model::types::{Activity, BlockReason, Clash, FleetView, Session};
+use crate::ui::hud::{Hud, draw_hud};
+use crate::ui::labels::TextGrid;
 use crate::ui::text::tests::{NOW_MS, session, view};
 use crate::ui::text::{LocalTime, Tone, detail_lines};
 
@@ -35,14 +37,15 @@ fn one(s: &Session, view: &FleetView) -> String {
 }
 
 #[test]
-fn a_shared_file_is_named_after_what_the_session_does() {
+fn a_shared_file_is_named_before_what_the_session_does() {
     let (s, v) = shared("api", "routes.rs", false);
     assert_eq!(
         one(&s, &v),
-        "working · also edited by api: routes.rs, 3m ago"
+        "also edited by api: routes.rs, 3m ago · working"
     );
     let (line, _) = detail_lines(&s, &v, NOW_MS, LocalTime::utc());
-    assert_eq!(line.last().map(|seg| seg.1), Some(Tone::Alert));
+    let tones: Vec<Tone> = line.iter().map(|seg| seg.1).collect();
+    assert_eq!(tones, [Tone::Alert, Tone::Dim, Tone::Text]);
 }
 
 #[test]
@@ -50,7 +53,7 @@ fn a_file_shared_with_another_worktree_says_so() {
     let (s, v) = shared("api", "routes.rs", true);
     assert_eq!(
         one(&s, &v),
-        "working · also edited by api in another worktree: routes.rs, 3m ago"
+        "api edited this in another worktree: routes.rs, 3m ago · working"
     );
 }
 
@@ -60,24 +63,29 @@ fn long_names_are_cut_as_elsewhere_in_the_panel() {
     assert_eq!(
         one(&s, &v),
         format!(
-            "working · also edited by {}…: routes.rs, 3m ago",
+            "also edited by {}…: routes.rs, 3m ago · working",
             "n".repeat(119)
         )
     );
 }
 
-#[test]
-fn a_blocked_session_keeps_all_its_words_ahead_of_the_clash() {
+/// `session` that has asked to run a command, with its view.
+fn blocked() -> (Session, FleetView) {
     let (mut s, mut v) = shared("api", "routes.rs", false);
-    let blocked = Activity::Blocked {
+    s.activity = Activity::Blocked {
         reason: BlockReason::Permission {
             tool: "Bash".to_owned(),
         },
         since_ms: NOW_MS,
     };
-    s.activity = blocked;
     s.doing = Some("Bash: make all".to_owned());
     v.ships[0] = s.clone();
+    (s, v)
+}
+
+#[test]
+fn a_blocked_session_keeps_all_its_words_ahead_of_the_clash() {
+    let (s, mut v) = blocked();
     let with = one(&s, &v);
     v.clashes.clear();
     let without = one(&s, &v);
@@ -86,6 +94,71 @@ fn a_blocked_session_keeps_all_its_words_ahead_of_the_clash() {
         format!("{without} · also edited by api: routes.rs, 3m ago")
     );
     assert_eq!(without, "wants Bash: make all");
+}
+
+#[test]
+fn an_error_and_a_plan_limit_come_before_the_clash_too() {
+    for (activity, start) in [
+        (
+            Activity::Error {
+                message: "boom".to_owned(),
+                since_ms: NOW_MS,
+            },
+            "error: boom · also edited by api: ",
+        ),
+        (
+            Activity::Limited {
+                resets_at_s: NOW_MS / 1000 + 60,
+                since_ms: NOW_MS,
+            },
+            "limit · resets ",
+        ),
+    ] {
+        let (mut s, mut v) = shared("api", "routes.rs", false);
+        s.activity = activity;
+        v.ships[0] = s.clone();
+        let line = one(&s, &v);
+        assert!(line.starts_with(start), "{line}");
+        assert!(
+            line.ends_with(" · also edited by api: routes.rs, 3m ago"),
+            "{line}"
+        );
+    }
+}
+
+/// The panel's top row as an 80 column window draws it with `s` selected.
+fn top_row(s: &Session, view: &FleetView) -> String {
+    let mut grid = TextGrid::new(80, 6);
+    let hud = Hud {
+        view,
+        selected: Some(s),
+        rename: None,
+        notices: &[],
+        now_ms: NOW_MS,
+        local: LocalTime::utc(),
+    };
+    draw_hud(&mut grid, &hud);
+    let row = grid.cells().into_iter().filter(|&(_, row, ..)| row == 3);
+    row.map(|(_, _, ch, _)| ch).collect()
+}
+
+#[test]
+fn at_80_columns_a_long_command_leaves_the_clash_and_its_age_whole() {
+    for (weak, words) in [
+        (false, "also edited by api: routes.rs, 3m ago"),
+        (
+            true,
+            "api edited this in another worktree: routes.rs, 3m ago",
+        ),
+    ] {
+        let (mut s, mut v) = shared("api", "routes.rs", weak);
+        s.name = "web".to_owned();
+        s.doing = Some("cargo test --workspace --all-features -- --nocapture".to_owned());
+        v.ships[0] = s.clone();
+        let row = top_row(&s, &v);
+        let start = format!("╭─ web ── {words} · working: ");
+        assert!(row.starts_with(&start), "{row}");
+    }
 }
 
 #[test]

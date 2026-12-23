@@ -60,30 +60,30 @@ fn one_path_edited_by_two_shows_in_both_panels_and_not_the_third() {
     w.advance(1_000);
     let own = panel_of(&mut w, "harbour");
     assert!(
-        own.contains("· also edited by lantern: routes.rs, "),
+        own.contains("── also edited by lantern: routes.rs, "),
         "{own}"
     );
     let theirs = panel_of(&mut w, "lantern");
     assert!(
-        theirs.contains("· also edited by harbour: routes.rs, "),
+        theirs.contains("── also edited by harbour: routes.rs, "),
         "{theirs}"
     );
     let third = panel_of(&mut w, "anchorage");
-    assert!(!third.contains("also edited"), "{third}");
+    assert!(!third.contains("edited"), "{third}");
 
     w.restart();
     w.is_unknown();
     w.tick_at(w.now.get() + 1_000);
     let again = panel_of(&mut w, "harbour");
     assert!(
-        again.contains("· also edited by lantern: routes.rs, "),
+        again.contains("── also edited by lantern: routes.rs, "),
         "{again}"
     );
     w.remove_session(42);
     w.is_unknown();
     w.advance(3_000);
     let alone = panel_of(&mut w, "harbour");
-    assert!(!alone.contains("also edited"), "{alone}");
+    assert!(!alone.contains("edited"), "{alone}");
 }
 
 #[test]
@@ -95,13 +95,13 @@ fn a_linked_worktree_shows_the_weak_line_but_not_for_a_lock_file() {
     edits(&w, &sid(1), &linked, "Cargo.lock");
     w.advance(1_000);
     let quiet = panel_of(&mut w, "harbour");
-    assert!(!quiet.contains("also edited"), "{quiet}");
+    assert!(!quiet.contains("edited"), "{quiet}");
     edits(&w, SID, &main, "src/routes.rs");
     edits(&w, &sid(1), &linked, "src/routes.rs");
     w.advance(1_000);
     let told = panel_of(&mut w, "harbour");
     assert!(
-        told.contains("· also edited by lantern in another worktree: routes.rs, "),
+        told.contains("── lantern edited this in another worktree: routes.rs, "),
         "{told}"
     );
 }
