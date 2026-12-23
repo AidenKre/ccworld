@@ -1,7 +1,7 @@
 # 0179. Dories and owls are kitty images drawn over the cells of the harbour
 
 Date: 2026-12-22
-Status: accepted
+Status: proposed; the owner answers the questions at the end
 
 ## Context
 A small sprite drawn in cells of two colours loses its shape: in the harbour a dory's sail, mast, hull and lantern merge. Issue 302 asked whether the sprites can be kitty graphics-protocol images over the harbour of cells, and what that costs. The prototype is commit `23486fc1` (branch `spike/302-sprite-images`, never merged). It was run with kitty 0.51.1 on an Apple M4 Pro, in a kitty of its own, with the bench's made-up fleet and dories as stand-ins. Every picture below was taken with `kitten @ screenshot`, kitty's own rendering of its window.
