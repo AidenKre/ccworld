@@ -109,3 +109,79 @@ fn a_restart_finds_the_same_words() {
     assert!(labelled(&w, "quiet 18m"));
     w.sees(PANEL_ROW, words);
 }
+
+/// Asks for a permission to run `cargo test`, for the session or its subagent `agent`, leaves it
+/// waiting twelve minutes and approves it, as the session file alone tells. The time of the
+/// approval.
+fn approved_after_twelve_minutes(w: &mut World, agent: Option<&str>) -> u64 {
+    let agent = agent.map_or_else(String::new, |a| format!(r#""agent_id":"{a}","#));
+    let rest = format!(r#"{agent}"tool_name":"Bash","tool_input":{{"command":"cargo test"}}"#);
+    hook(w, "PermissionRequest", &rest);
+    w.session("waiting", w.now.get());
+    w.advance(2_000);
+    w.tick_at(w.now.get() + 12 * 60_000);
+    let approved = w.now.get();
+    w.session("busy", approved);
+    w.advance(1_000);
+    approved
+}
+
+/// Fails unless `harbour` shows its rate after the approval at `approved` and, with no sign
+/// since, `quiet 10m` ten minutes on.
+fn quiet_counts_from(w: &mut World, approved: u64) {
+    assert!(labelled(w, "0/min"));
+    assert!(!labelled(w, "quiet"));
+    w.sees(PANEL_ROW, "harbour ── working");
+    // The poll that read the approval came within a second of it.
+    w.tick_at(approved + TEN_MINUTES + 1_000);
+    assert!(labelled(w, "quiet 10m"));
+    w.sees(PANEL_ROW, "harbour ── quiet 10m · working");
+}
+
+#[test]
+fn an_approved_permission_is_not_quiet_until_ten_minutes_after() {
+    let mut w = at_work();
+    let approved = approved_after_twelve_minutes(&mut w, None);
+    quiet_counts_from(&mut w, approved);
+}
+
+#[test]
+fn a_subagents_approved_permission_is_not_quiet_either() {
+    let mut w = at_work();
+    let approved = approved_after_twelve_minutes(&mut w, Some("a1"));
+    quiet_counts_from(&mut w, approved);
+}
+
+#[test]
+fn a_wait_answered_without_hooks_is_not_quiet_either() {
+    let mut w = World::new("busy", start() - 5_000, false);
+    w.tick_at(start());
+    w.append_transcript(&format!(
+        r#"{{"type":"system","subtype":"informational","timestamp":"{}"}}"#,
+        iso(0)
+    ));
+    w.advance(1_000);
+    w.session("waiting", w.now.get());
+    w.advance(2_000);
+    w.tick_at(w.now.get() + 12 * 60_000);
+    let approved = w.now.get();
+    w.session("busy", approved);
+    w.advance(1_000);
+    quiet_counts_from(&mut w, approved);
+}
+
+#[test]
+fn a_restart_keeps_the_time_of_a_session_answered_long_ago() {
+    let mut w = at_work();
+    let rest = r#""tool_name":"Bash","tool_input":{"command":"cargo test"}"#;
+    hook(&w, "PermissionRequest", rest);
+    w.advance(2_000);
+    tool(&w, None);
+    let answered = w.now.get();
+    w.advance(1_000);
+    w.tick_at(answered + 18 * 60_000);
+    w.sees(PANEL_ROW, "harbour ── quiet 18m · working");
+    w.restart();
+    w.tick_at(w.now.get() + TICK_MS);
+    w.sees(PANEL_ROW, "harbour ── quiet 18m · working");
+}
