@@ -1,9 +1,11 @@
 //! Everything that stands on the land: pines, cottages, the church, the lighthouse, fish
-//! racks, boats hauled out and the islet beacon, plus the lighthouse lamp, which is drawn on
-//! its own every frame so it can turn into a red alarm light with a spinning beam.
+//! racks, boats hauled out, the islet beacon and the islands' pines, plus the lighthouse lamp,
+//! which is drawn on its own every frame so it can turn into a red alarm light with a spinning
+//! beam.
 //!
 //! Must not know: sessions, files, cells, the land's shape beyond the mask it is given.
 
+mod islets;
 #[cfg(test)]
 mod tests;
 
@@ -113,7 +115,8 @@ pub fn paint_things(c: &mut Canvas, view: &View, mask: &LandMask) -> (i32, i32) 
             }
         }
     }
-    beacon(c, &ctx);
+    islets::beacon(c, &ctx);
+    islets::pines(c, &ctx);
     lamp_position(view)
 }
 
@@ -401,18 +404,6 @@ fn hauled_out(c: &mut Canvas, ctx: &Ctx) {
             c.hline(x + 1, x + n, y + 1, SHADOW, 128);
         }
     }
-}
-
-/// The red beacon on the south-west islet.
-fn beacon(c: &mut Canvas, ctx: &Ctx) {
-    let (x, y) = ctx.view.to_screen(fx(-62), fx(96));
-    if !ctx.mask.is_land(x, y) {
-        return;
-    }
-    let top = y - ctx.z(6, 3);
-    c.rect((x, top), (x, y), Rgb::new(70, 74, 90), 256);
-    c.blend(x, top - 1, Rgb::new(255, 80, 70), 256);
-    c.glow((x, top - 1), Rgb::new(255, 60, 50), 4, 128);
 }
 
 /// Lights the lamp at `lamp` (from `paint_things`): a warm glow, or with `alarm` a steady

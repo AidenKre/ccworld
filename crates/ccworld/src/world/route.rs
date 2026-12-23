@@ -12,7 +12,8 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
 use super::fixed::{Fx, ceil, floor, fx, hypot, round};
-use super::geo::{SKERRIES, View, land};
+use super::geo::isles::{Lookup, Shown};
+use super::geo::{SKERRIES, View, land_with};
 use super::shore::{BREAKWATER, PIERS, WHARVES};
 
 /// World x a ship sails in from or off to on the left in the 136 x 40 view; `sail_edges` gives
@@ -182,8 +183,10 @@ impl SeaGrid {
         let y0 = view.to_world(0, view.hz + 2).1;
         let y1 = view.to_world(0, view.bottom - 2).1;
         let (cols, rows) = ((x1 - x0) / CELL + 1, (y1 - y0) / CELL + 1);
+        let mut isles = Lookup::new(Shown::of(view));
         let open = (0..rows)
-            .flat_map(|r| (0..cols).map(move |c| clear(x0 + c * CELL, y0 + r * CELL)))
+            .flat_map(|r| (0..cols).map(move |c| (x0 + c * CELL, y0 + r * CELL)))
+            .map(|(x, y)| clear(&mut isles, x, y))
             .collect();
         SeaGrid {
             open,
@@ -353,20 +356,32 @@ impl SeaGrid {
 /// cell of the view's grid nearest it are both clear. It implies `SeaGrid::for_view(view).open`
 /// for a point on the grid, and is stricter by the first condition, without building the grid.
 pub fn open_at(view: &View, x: Fx, y: Fx) -> bool {
+    open_among(&mut Lookup::new(Shown::of(view)), view, x, y)
+}
+
+/// [`open_at`] with no island of the open water: what decides where the fishing slots lie,
+/// which in turn decides the islands the view shows.
+pub fn open_at_home(view: &View, x: Fx, y: Fx) -> bool {
+    open_among(&mut Lookup::new(Shown::NONE), view, x, y)
+}
+
+/// [`open_at`] among the islands of `isles`.
+fn open_among(isles: &mut Lookup, view: &View, x: Fx, y: Fx) -> bool {
     let y0 = view.to_world(0, view.hz + 2).1;
     let near = |v: Fx| (v + CELL / 2).div_euclid(CELL);
     let centre = (
         lattice(-168, false) + near(x - lattice(-168, false)) * CELL,
         y0 + near(y - y0) * CELL,
     );
-    clear(x, y) && clear(centre.0, centre.1)
+    clear(isles, x, y) && clear(isles, centre.0, centre.1)
 }
 
 /// Whether a ship can lie with its waterline's middle at the point: no land along the hull
 /// or just above and below it, and `CLEARANCE` from every one of the `works`.
-fn clear(x: Fx, y: Fx) -> bool {
-    let hull = HULL.iter().all(|&d| land(x + fx(d), y).is_none());
-    let keel = land(x, y - KEEL).is_none() && land(x, y + KEEL).is_none();
+fn clear(isles: &mut Lookup, x: Fx, y: Fx) -> bool {
+    let mut dry = |x: Fx, y: Fx| land_with(isles, x, y).is_some();
+    let hull = !HULL.iter().any(|&d| dry(x + fx(d), y));
+    let keel = !dry(x, y - KEEL) && !dry(x, y + KEEL);
     let square = |v: Fx| i64::from(v) * i64::from(v);
     hull && keel && works().all(|(a, b, half)| dist2((x, y), a, b) >= square(CLEARANCE + half))
 }
