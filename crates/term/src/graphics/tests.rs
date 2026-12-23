@@ -313,6 +313,29 @@ fn with_every_id_held_the_image_shown_longest_ago_gives_way() {
 }
 
 #[test]
+fn a_kept_picture_that_is_wanted_again_does_not_give_way_to_a_new_one() {
+    let mut layer = Layer::default();
+    let pictures: Vec<_> = (0..=255).map(|shade| picture(shade, 1, 1)).collect();
+    written(&mut layer, vec![sprite(0, &pictures[0], 0, 0)]);
+    let rest: Vec<Sprite> = (1..)
+        .zip(&pictures[1..])
+        .map(|(n, p)| sprite(n, p, 0, 0))
+        .collect();
+    written(&mut layer, rest);
+    // Every id is held, and the first picture has gone unshown the longest. A new picture
+    // that comes before it in the list takes another's id, so that it is placed, not sent.
+    let new = picture(7, 2, 1);
+    let text = written(
+        &mut layer,
+        vec![sprite(900, &new, 0, 0), sprite(0, &pictures[0], 2, 0)],
+    );
+    assert!(text.contains(&format!("a=d,d=I,i={B},q=2")), "{text}");
+    assert!(!text.contains(&format!("a=d,d=I,i={A},q=2")), "{text}");
+    assert!(text.contains(&format!("a=p,i={A},")), "{text}");
+    assert_eq!(text.matches("a=t,").count(), 1);
+}
+
+#[test]
 fn nothing_wanted_writes_nothing() {
     assert_eq!(written(&mut Layer::default(), Vec::new()), "");
 }

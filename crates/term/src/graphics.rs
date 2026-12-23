@@ -170,6 +170,13 @@ impl Layer {
             }
             stays
         });
+        // Before any upload: with every id held, one of this frame's images must not give
+        // way to another.
+        for image in images.iter_mut() {
+            if spots.iter().any(|(_, spot)| spot.image == image.id) {
+                image.seen = *sets;
+            }
+        }
         for (sprite, spot) in &mut spots {
             if spot.image == 0 {
                 // An earlier sprite of this frame may have sent the same picture.
@@ -299,7 +306,7 @@ fn upload(out: &mut Vec<u8>, id: u32, picture: &Picture, cell: (u16, u16)) {
     let mut chunks = data.as_bytes().chunks(CHUNK).peekable();
     let mut first = true;
     while let Some(chunk) = chunks.next() {
-        let more = u8::from(chunks.peek().is_some());
+        let more = chunks.peek().is_some();
         out.extend_from_slice(b"\x1b_G");
         if first {
             let (w, h) = picture.device(cell);
@@ -307,7 +314,7 @@ fn upload(out: &mut Vec<u8>, id: u32, picture: &Picture, cell: (u16, u16)) {
             out.extend_from_slice(head.as_bytes());
             first = false;
         }
-        out.extend_from_slice(if more == 1 { b"m=1;" } else { b"m=0;" });
+        out.extend_from_slice(if more { b"m=1;" } else { b"m=0;" });
         out.extend_from_slice(chunk);
         out.extend_from_slice(b"\x1b\\");
     }
