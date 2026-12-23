@@ -28,7 +28,7 @@ fn snapshot(progress: Progress, earliest_s: u64) -> Snapshot {
 fn an_app_with_no_worker_has_no_totals_and_stops_cleanly() {
     let dir = TempDir::new("app-tokens-none");
     let mut app = app(&dir.path().join("names.json"));
-    app.poll_tokens();
+    app.poll_tokens(0);
     app.finish_tokens();
     assert!(app.tokens().is_none());
 }
@@ -38,19 +38,19 @@ fn the_newest_snapshot_that_has_arrived_is_kept() {
     let dir = TempDir::new("app-tokens-newest");
     let (send, feed) = Feed::from_sender();
     let mut app = app(&dir.path().join("names.json")).with_tokens(feed);
-    app.poll_tokens();
+    app.poll_tokens(0);
     assert!(app.tokens().is_none());
     send.send(snapshot(Progress::Reading { done: 1, found: 3 }, 10))
         .unwrap();
     send.send(snapshot(Progress::Ready, 20)).unwrap();
-    app.poll_tokens();
+    app.poll_tokens(0);
     let held = app.tokens().unwrap();
     assert_eq!(
         (held.progress, held.earliest_s),
         (Progress::Ready, Some(20))
     );
     // Nothing new: what is held stays.
-    app.poll_tokens();
+    app.poll_tokens(0);
     assert_eq!(app.tokens().unwrap().earliest_s, Some(20));
     app.finish_tokens();
 }
@@ -236,10 +236,10 @@ fn the_share_of_usage_counts_what_subagents_wrote() {
     ];
     // A history still being read for the first time says too little to go by.
     send.send(written(false, &hours)).unwrap();
-    app.poll_tokens();
+    app.poll_tokens(0);
     assert_eq!(shares(&app), (Some(25), Some(75)));
     send.send(written(true, &hours)).unwrap();
-    app.poll_tokens();
+    app.poll_tokens(0);
     assert_eq!(shares(&app), (Some(70), Some(30)));
 }
 
@@ -266,7 +266,7 @@ fn a_saved_history_gives_no_shares_until_this_run_has_caught_up() {
             ..written(true, &hours)
         })
         .unwrap();
-        app.poll_tokens();
+        app.poll_tokens(0);
         app.fleet.view(NOW).ships[0].usage_share_pct
     };
     let reading = Progress::Reading { done: 1, found: 3 };

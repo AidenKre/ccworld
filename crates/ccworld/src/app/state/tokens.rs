@@ -19,7 +19,7 @@ use crate::model::types::FleetView;
 use crate::tokens::ingest::{LiveSessions, Progress};
 use crate::tokens::range::{Period, Range, Table, breakdown, query};
 use crate::tokens::worker::{Feed, Snapshot};
-use crate::tokens::{History, Label, Labels};
+use crate::tokens::{History, Label, Labels, hour_of};
 use crate::ui::tokens::{TokensAction, TokensScreen, TokensView};
 
 /// What a table was made from: when this is as it was, so is the table.
@@ -75,8 +75,10 @@ impl App {
     }
 
     /// Takes the newest snapshot that has arrived. From the first that says every transcript is
-    /// up to date, each one's totals go to the fleet for the shares of usage.
-    pub(crate) fn poll_tokens(&mut self) {
+    /// up to date, each one's totals go to the fleet for the shares of usage, and the hours up
+    /// to the one `now_ms` is in go to the fish racks, again when that hour changes.
+    pub(crate) fn poll_tokens(&mut self, now_ms: u64) {
+        let mut arrived = false;
         if let Some(latest) = self.token_feed.as_ref().and_then(Feed::latest) {
             // A saved history is marked as having read everything, yet lacks what was written
             // while ccworld was not running until this run has read it, oldest files first.
@@ -85,6 +87,14 @@ impl App {
                 self.fleet.take_history(Arc::clone(&latest.history));
             }
             self.tokens = Some(latest);
+            arrived = true;
+        }
+        let hour = hour_of(now_ms);
+        if arrived || hour != self.catch_hour {
+            self.catch_hour = hour;
+            let read = self.tokens.as_ref().filter(|_| self.tokens_caught_up);
+            let catch = read.map(|s| s.history.recent_output(now_ms));
+            self.composer.set_catch(catch.unwrap_or_default());
         }
     }
 

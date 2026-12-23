@@ -8,6 +8,7 @@ mod bars;
 mod frames;
 mod island;
 mod parts;
+mod shown;
 mod text;
 mod walk;
 mod window;
@@ -32,6 +33,7 @@ use crate::world::mark::{Mark, Marks, Part};
 use crate::world::pulse::{lighthouse_body, paint_pulse};
 use crate::world::scene::{Scene, SceneInput};
 use crate::world::snowfall::Snow;
+use crate::world::things::racks::Catch;
 use bars::Bars;
 use frames::{Snowing, Trace, ring_age};
 use parts::{answer_rows, in_picture, selected_body, shade_text, with_crews};
@@ -196,6 +198,8 @@ pub struct Composer {
     marks: Marks,
     /// Which snow falls.
     snow: Snow,
+    /// What the fish racks show.
+    catch: Catch,
     /// What a snow frame works from, left by the last whole compose.
     snowing: Snowing,
     /// How the first ice of a start grows in.
@@ -282,20 +286,6 @@ impl Composer {
         self.marks.mark(Mark::Ahead(Part::Encode));
         self.draw(input, snow_ms, &mut frame, reused);
         frame
-    }
-
-    /// Lets `snow` fall from the next frame on.
-    pub fn set_snow(&mut self, snow: Snow) {
-        if snow != self.snow {
-            self.snow = snow;
-            self.snowing.stop();
-        }
-    }
-
-    /// Which snow falls.
-    #[must_use]
-    pub fn snow(&self) -> Snow {
-        self.snow
     }
 
     /// Leaves `marks` at the parts of every frame from the next on; the cells stay the same.
@@ -385,7 +375,7 @@ impl Composer {
     fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
         let (view, size) = (input.view, (frame.cols(), frame.rows()));
         let scene = scene_for(&mut self.scene, size);
-        scene.set_snow(self.snow);
+        shown::dress(scene, self.snow, &self.catch);
         scene.set_pictures(self.afloat.on);
         // Before the ships move: a new size snaps them to their slots instead of sailing them.
         self.harbour.resize(scene.view());

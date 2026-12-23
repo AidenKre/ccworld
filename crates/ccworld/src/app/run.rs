@@ -120,7 +120,7 @@ impl App {
         self.poll_keeper(now_ms);
         drop(marked);
         let _mark = mark(self.marks.as_ref(), Job::Tokens);
-        self.poll_tokens();
+        self.poll_tokens(now_ms);
         self.send_token_labels(view);
         self.refresh_usage(now_ms);
     }

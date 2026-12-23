@@ -27,6 +27,7 @@ mod island;
 mod lighthouse;
 mod overlap;
 mod picture;
+mod racks;
 mod resize;
 mod same_screen;
 mod sea_ahead;
