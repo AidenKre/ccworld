@@ -403,7 +403,11 @@ fn the_quick_bench_prints_json_with_the_figures_of_its_seven_scenarios() {
     let with = With {
         sections: SECTIONS,
         outside_live: &[],
-        row: crate::bench::scenario::run,
+        // One small scenario is painted, so that a real figure still reaches the JSON.
+        row: |scenario, frames, out| match scenario.name().as_str() {
+            "136x40/basic/frozen/10fps" => crate::bench::scenario::run(scenario, frames, out),
+            _ => NAMED_ROW(scenario, frames, out),
+        },
         live: FAKE_LIVE,
         size: NO_SIZE,
     };

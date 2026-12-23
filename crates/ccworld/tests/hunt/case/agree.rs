@@ -133,12 +133,15 @@ fn a_rate_limit_becomes_an_error_after_a_silent_minute() {
     agree(&[
         hook(0, Ev::Prompt),
         hook(0, Ev::FailRate),
-        Step::Wait(30_000),
-        Step::Wait(35_000),
+        // Each minute is mostly jumped: one check falls before it ends and one after.
+        Step::Wait(5_000),
+        Step::Jump(45),
+        Step::Wait(15_000),
         hook(0, Ev::Prompt),
         hook(0, Ev::FailRate),
         line(0, Line::Tool),
-        Step::Wait(70_000),
+        Step::Jump(50),
+        Step::Wait(15_000),
     ]);
 }
 

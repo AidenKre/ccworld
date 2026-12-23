@@ -401,14 +401,21 @@ fn a_label_block_cut_by_the_box_sides_is_removed_whole() {
     assert!(blocks_are_whole(&f));
 }
 
-/// A 2x2 block is removed exactly when its cells touch the box rectangle: tried at every origin
-/// in a ring around the box, so each edge is tested one cell inside and one cell outside.
+/// A 2x2 block is removed exactly when its cells touch the box rectangle: tried at the origins on
+/// both sides of each edge of the box, and at one column and row in its middle.
 #[test]
 fn a_block_is_cleared_exactly_when_it_touches_the_box() {
     let h = ROW_COUNT + BOX_EXTRA;
     let style = style_at(&blank(1, 1), 0, 0);
-    for r in Y - 3..Y + h + 2 {
-        for c in X - 3..X + BOX_W + 2 {
+    // Between the edges every origin takes the same way through, so one stands for them all.
+    let around = |from: u16, len: u16| {
+        let end = from + len;
+        (from - 3..=from + 1)
+            .chain([from + len / 2])
+            .chain(end - 2..=end + 1)
+    };
+    for r in around(Y, h) {
+        for c in around(X, BOX_W) {
             let mut f = blank(136, 40);
             enlarged(&mut f, c, r, 'Q');
             opened().draw(&mut f, &info("/p", None, &[]));

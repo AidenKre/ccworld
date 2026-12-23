@@ -320,6 +320,19 @@ pub fn run_bench(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
 /// of the full fleet, a line for each window size of [`sizes::SIZES`], then the cost of each
 /// of those fleets and sizes per period and per second.
 pub fn run_bench_at(plan: Plan, out: &mut dyn Write) -> io::Result<BenchReport> {
+    report(plan, true, out)
+}
+
+/// [`run_bench`] without the window sizes, which take most of its time, for the tests that read
+/// only the lines written before theirs.
+#[cfg(test)]
+fn run_bench_unsized(frames: u32, out: &mut dyn Write) -> io::Result<BenchReport> {
+    let schedule = Schedule::Fps5;
+    report(Plan { frames, schedule }, false, out)
+}
+
+/// [`run_bench_at`], measuring the window sizes only if `every_size`.
+fn report(plan: Plan, every_size: bool, out: &mut dyn Write) -> io::Result<BenchReport> {
     let Plan { frames, schedule } = plan;
     let ticks = STARTUP_FRAMES + frames;
     let all = measure_at(ticks, Scenario::of(Profile::Basic, COLS, ROWS, schedule));
@@ -373,7 +386,11 @@ pub fn run_bench_at(plan: Plan, out: &mut dyn Write) -> io::Result<BenchReport> 
     report.figures = basic_figures(&report, &basic, count(startup));
     let (figures, full) = write_full(plan, out)?;
     report.figures.extend(figures);
-    let sizes = sizes::measure_sizes(frames, schedule);
+    let sizes = if every_size {
+        sizes::measure_sizes(frames, schedule)
+    } else {
+        Vec::new()
+    };
     sizes::write_sizes(&sizes, out)?;
     report
         .figures
