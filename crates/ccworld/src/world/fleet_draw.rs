@@ -1,7 +1,7 @@
 //! Places and draws every ship on the sea: shadow, reflection, wake, anchor cable, lantern
 //! glow and a gentle bob. Returns each ship's box in screen pixels for labels and selection.
 //! For a terminal that lays pictures over its cells, the ships are not painted: what rides
-//! with each hull is handed out as pictures instead (docs/decisions/0182).
+//! with each hull is handed out as pictures instead (docs/decisions/0183).
 //!
 //! Must not know: sessions, files, cells.
 

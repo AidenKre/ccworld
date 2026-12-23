@@ -186,17 +186,6 @@ impl Field {
     }
 }
 
-/// Whether the world point lies within the ice at `share` with the pool shrunk by `grow`.
-fn within(view: &View, share: u16, grow: Fx, wx: Fx, wy: Fx) -> bool {
-    let pool = Shape::new(view);
-    Field::new(pool, share, grow).is_some_and(|f| f.holds(&spot(wx, wy)))
-}
-
-/// Whether the world point is under the pack ice at `share`: the edge rule the layer draws.
-pub fn is_iced(view: &View, share: u16, wx: Fx, wy: Fx) -> bool {
-    within(view, share, 0, wx, wy)
-}
-
 /// The ice at `share` as a picture of `view`'s size, row-major; `None` leaves the pixel to
 /// the sea. Pack ice with a lighter rim and cracks, and loose floes in a band outside it.
 pub fn ice_layer(view: &View, mask: &LandMask, share: u16) -> Vec<Option<Rgb>> {

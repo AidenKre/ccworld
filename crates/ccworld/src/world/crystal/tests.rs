@@ -146,6 +146,28 @@ fn a_shape_moved_is_the_shape_made_there() {
 }
 
 #[test]
+fn a_crystal_painted_at_an_offset_is_the_one_made_there() {
+    let view = View::new(1);
+    let s = ship(Rig::Brig);
+    let sea = || {
+        let mut c = Canvas::new(80, 60);
+        c.rect((0, 0), (79, 59), Rgb::new(10, 20, 40), 256);
+        c.paste(s.pixels(), s.width(), (20, 10));
+        c
+    };
+    let here = Shape::around(&s, (0, 0), 1).unwrap();
+    let there = Shape::around(&s, (20, 10), 1).unwrap();
+    // Key 5 shows a glint at time 140; half grown has an open top edge and no glint.
+    for amount in [FULL / 2, FULL] {
+        let (mut moved, mut made) = (sea(), sea());
+        paint_crystal(&mut moved, &view, &here, (20, 10), amount, (5, 140));
+        paint_crystal(&mut made, &view, &there, (0, 0), amount, (5, 140));
+        assert!(changed(&sea(), &made) > 0);
+        assert_eq!(moved, made);
+    }
+}
+
+#[test]
 fn the_reach_is_the_box_of_every_pixel_a_full_crystal_paints() {
     let view = View::new(1);
     let s = ship(Rig::Brig);

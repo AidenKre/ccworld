@@ -1,7 +1,7 @@
-# 0182. Ships are pictures over the cells, cut to the cells they are given
+# 0183. Ships are pictures over the cells, cut to the cells they are given
 
 Date: 2026-12-23
-Status: accepted; adds to 0180, whose rule that a dory is hidden whole stands, and supersedes
+Status: accepted; the owner approved the look on 2026-12-23. Adds to 0180, whose rule that a dory is hidden whole stands, and supersedes
 its raw RGBA upload and its pictures in device pixels
 
 ## Context

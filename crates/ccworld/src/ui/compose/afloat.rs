@@ -1,4 +1,4 @@
-//! The pictures over a composed frame (docs/decisions/0180, 0182): the ships' pictures with
+//! The pictures over a composed frame (docs/decisions/0180, 0183): the ships' pictures with
 //! the cells each may show in, and the dories that nothing covers. A cell is taken from the
 //! pictures when it is in a bar, when the text layer writes it (the labels, and the cells the
 //! selection marker keeps), or when a box is drawn over it. A ship's picture is shown in the

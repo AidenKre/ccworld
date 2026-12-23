@@ -1,6 +1,6 @@
 //! A drawing cut out of its ground, as a picture to place over the cells: what the drawing
 //! functions paint is painted over black and over white, and the difference between the two
-//! tells how much of each pixel is the drawing's (docs/decisions/0180, 0182). So a picture is
+//! tells how much of each pixel is the drawing's (docs/decisions/0180, 0183). So a picture is
 //! made by the same functions that paint the cells, and holds their pixels.
 //!
 //! Must not know: what is drawn, where a picture is placed, how it reaches the screen.

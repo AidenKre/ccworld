@@ -35,8 +35,6 @@ const CELLS: usize = BLOCK_CELLS;
 /// Cells in a block when every cell is worked out: a whole row, since a block of no more than
 /// a row is one (a constant, so that the loop over the blocks is unrolled for each size).
 const WHOLE_ROW: usize = usize::MAX;
-/// [`PH`] as an index.
-const PH_USIZE: usize = 4;
 
 /// One char of label text at (`col`, `row`) on the label grid, which is `k` times coarser
 /// than the cells.
@@ -242,8 +240,7 @@ impl Encoder {
         if self.size != size || self.px.is_empty() {
             return false;
         }
-        let width = usize::try_from(size.0).unwrap_or(0);
-        let across = width / 2;
+        let across = self.across();
         let down = usize::try_from(size.1 / PH).unwrap_or(0);
         let mut pen = None;
         for &(col, row) in cells {
@@ -252,12 +249,10 @@ impl Encoder {
                 continue;
             }
             let at = down_at * across + across_at;
-            let top = down_at * PH_USIZE * width + across_at * 2;
-            let two = |line: usize| -> Option<&[Rgb; 2]> {
-                let start = top + line * width;
-                canvas.pixels().get(start..start + 2)?.try_into().ok()
+            let Some(px) = canvas.cell(across_at, down_at) else {
+                continue;
             };
-            let [Some(a), Some(b), Some(e), Some(f)] = [two(0), two(1), two(2), two(3)] else {
+            let [a, b, e, f] = px.as_chunks::<2>().0 else {
                 continue;
             };
             let (Some(seen), Some(drawing)) = (self.px.get_mut(at), self.drawn.get_mut(at)) else {

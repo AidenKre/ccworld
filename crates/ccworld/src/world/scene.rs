@@ -293,7 +293,7 @@ impl Scene {
 
     /// Leaves the ships out of the picture from the next `paint` on and hands them out as
     /// [`Scene::pieces`], for a terminal that lays pictures over its cells; or paints them
-    /// again (docs/decisions/0182). What lies on the water, a wake or a fire's glow, is
+    /// again (docs/decisions/0183). What lies on the water, a wake or a fire's glow, is
     /// painted either way.
     pub fn set_pictures(&mut self, on: bool) {
         self.sprites.picture(on);

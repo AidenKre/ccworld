@@ -1,5 +1,5 @@
 //! A picture in the harbour's own pixels, two across a cell and four down it, and how it
-//! becomes device pixels for cells of one size (docs/decisions/0182).
+//! becomes device pixels for cells of one size (docs/decisions/0183).
 //!
 //! Must not know: what a picture shows, or how it reaches the terminal.
 

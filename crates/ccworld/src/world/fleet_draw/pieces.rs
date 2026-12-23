@@ -1,5 +1,5 @@
 //! What rides with a ship's hull, as pictures to lay over the cells in place of painting it
-//! (docs/decisions/0182): the hull with all that keeps still on it, and over that the cloth
+//! (docs/decisions/0183): the hull with all that keeps still on it, and over that the cloth
 //! of its flag, its flames and the glint on its ice, which move. Each is made by the
 //! functions that paint the cells, cut out of its ground, and kept for as long as the ship
 //! looks the same, so a ship that only sails, bobs or flies its flag sends no picture again.

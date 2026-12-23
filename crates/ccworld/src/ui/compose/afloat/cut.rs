@@ -1,5 +1,5 @@
 //! What is left of a picture when cells of it are taken: the rectangles of cells it may still
-//! show in, each of which becomes one placement of the same picture (docs/decisions/0182).
+//! show in, each of which becomes one placement of the same picture (docs/decisions/0183).
 //!
 //! Must not know: what a picture shows, what takes its cells, terminal bytes.
 

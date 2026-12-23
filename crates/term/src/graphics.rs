@@ -1,5 +1,5 @@
 //! The kitty graphics protocol: small pictures uploaded once and placed over the cells, and
-//! the one record of which are uploaded and placed (docs/decisions/0180, 0182).
+//! the one record of which are uploaded and placed (docs/decisions/0180, 0183).
 //!
 //! Must not know: what the pictures show, or what covers them.
 
