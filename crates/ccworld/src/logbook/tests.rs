@@ -9,6 +9,8 @@ use crate::debug::capture::capture;
 use crate::model::types::{BlockReason, PlanLimit};
 use crate::testutil::TempDir;
 
+mod written;
+
 /// Some day in 2026, in milliseconds.
 const T0: u64 = 1_780_000_000_000;
 const DAY_MS: u64 = 86_400_000;

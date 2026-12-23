@@ -83,14 +83,18 @@ pub struct Entry {
     pub id: Option<String>,
 }
 
-/// What [`read`] gives: a span of the logbook.
+/// What [`read`] and [`super::Logbook::written`] give: a span of the logbook.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
-    /// The entries in the span, by time.
+    /// The entries in the span: by time from [`read`], in the order they were written from
+    /// [`super::Logbook::written`].
     pub entries: Vec<Entry>,
     /// The parts of the span, as (from, to) in milliseconds, in which ccworld was not open,
     /// as far as the file knows.
     pub closed: Vec<(u64, u64)>,
+    /// For each plan limit in the span whose reset is known: when it was logged, and the reset
+    /// time in seconds since the epoch.
+    pub resets: Vec<(u64, u64)>,
 }
 
 /// Adds one line to `out`. `id` must have passed [`valid_session_id`], so needs no escaping.
@@ -308,16 +312,36 @@ fn closed_spans(written: &[Entry], from_ms: u64, to_ms: u64) -> Vec<(u64, u64)> 
     spans
 }
 
-/// The logbook from `from_ms` to `to_ms`, both included. Takes no lock: a line being written
-/// is not yet whole and is skipped.
-pub fn read(paths: &Paths, from_ms: u64, to_ms: u64) -> io::Result<Reading> {
-    let loaded = tail(&paths.logbook_file())?;
-    let written: Vec<Entry> = loaded.entries().map(|(entry, _)| entry).collect();
+/// The file at `path` from `from_ms` to `to_ms`, both included, the entries in the order they
+/// were written. Takes no lock: a line being written is not yet whole and is skipped.
+pub(super) fn read_written(path: &Path, from_ms: u64, to_ms: u64) -> io::Result<Reading> {
+    let loaded = tail(path)?;
+    let mut resets = Vec::new();
+    let written: Vec<Entry> = loaded
+        .entries()
+        .map(|(entry, until_s)| {
+            let at_ms = entry.at_ms;
+            if let Some(until) = until_s.filter(|_| (from_ms..=to_ms).contains(&at_ms)) {
+                resets.push((at_ms, until));
+            }
+            entry
+        })
+        .collect();
     let closed = closed_spans(&written, from_ms, to_ms);
-    let mut entries: Vec<Entry> = written
+    let entries = written
         .into_iter()
         .filter(|e| e.kind != Kind::Sign && (from_ms..=to_ms).contains(&e.at_ms))
         .collect();
-    entries.sort_by_key(|e| e.at_ms);
-    Ok(Reading { entries, closed })
+    Ok(Reading {
+        entries,
+        closed,
+        resets,
+    })
+}
+
+/// The logbook from `from_ms` to `to_ms`, both included, by time.
+pub fn read(paths: &Paths, from_ms: u64, to_ms: u64) -> io::Result<Reading> {
+    let mut reading = read_written(&paths.logbook_file(), from_ms, to_ms)?;
+    reading.entries.sort_by_key(|e| e.at_ms);
+    Ok(reading)
 }

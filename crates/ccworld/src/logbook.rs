@@ -129,6 +129,13 @@ impl Logbook {
         logbook
     }
 
+    /// The file from `from_ms` to `to_ms`, both included, the entries in the order they were
+    /// written: the order in which a session's states followed each other, which a state's
+    /// time, when it began, does not always keep.
+    pub fn written(&self, from_ms: u64, to_ms: u64) -> io::Result<Reading> {
+        file::read_written(&self.path, from_ms, to_ms)
+    }
+
     /// Logs what differs in `view` from what was last logged. `probe_failed` says that a
     /// session missing from the view may still run. A tick with nothing to log makes no system
     /// call and allocates nothing.
