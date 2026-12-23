@@ -9,35 +9,20 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// A scratch directory, removed on drop (`testutil` is not reachable from `tests/`).
-struct TempDir(PathBuf);
+#[cfg(test)]
+#[path = "support/env.rs"]
+mod env;
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
 
-impl TempDir {
-    fn new(tag: &str) -> std::io::Result<TempDir> {
-        let dir = std::env::temp_dir().join(format!("ccw-cmd-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(&dir)?;
-        Ok(TempDir(dir))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
+use env::hermetic;
+use scratch::Scratch;
 
 /// The binary with only PATH and the coverage variables set.
 fn ccworld(cwd: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
-    cmd.env_clear().args(args).current_dir(cwd);
-    for (key, value) in std::env::vars() {
-        let coverage = key == "LLVM_PROFILE_FILE" || key.starts_with("CARGO_LLVM_COV");
-        if key == "PATH" || coverage {
-            cmd.env(key, value);
-        }
-    }
-    cmd.stdin(Stdio::null());
+    let mut cmd = hermetic(env!("CARGO_BIN_EXE_ccworld"));
+    cmd.args(args).current_dir(cwd).stdin(Stdio::null());
     cmd
 }
 
@@ -47,8 +32,8 @@ fn run(cmd: &mut Command) -> std::io::Result<Output> {
 
 #[test]
 fn version_flag_prints_the_version() {
-    let dir = TempDir::new("version").unwrap();
-    let out = run(&mut ccworld(&dir.0, &["--version"])).unwrap();
+    let dir = Scratch::new("version").unwrap();
+    let out = run(&mut ccworld(dir.path(), &["--version"])).unwrap();
     assert!(out.status.success());
     let want = format!(
         "ccworld {} ({})\n",
@@ -60,16 +45,16 @@ fn version_flag_prints_the_version() {
 
 #[test]
 fn hook_with_no_home_exits_0_with_empty_stdout() {
-    let dir = TempDir::new("hook").unwrap();
-    let out = run(&mut ccworld(&dir.0, &["hook"])).unwrap();
+    let dir = Scratch::new("hook").unwrap();
+    let out = run(&mut ccworld(dir.path(), &["hook"])).unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(out.stdout, b"");
 }
 
 #[test]
 fn unknown_command_exits_2_and_says_why_on_stderr() {
-    let dir = TempDir::new("bogus").unwrap();
-    let out = run(&mut ccworld(&dir.0, &["bogus"])).unwrap();
+    let dir = Scratch::new("bogus").unwrap();
+    let out = run(&mut ccworld(dir.path(), &["bogus"])).unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(out.stdout, b"");
     assert!(String::from_utf8(out.stderr).unwrap().contains("bogus"));
@@ -78,38 +63,38 @@ fn unknown_command_exits_2_and_says_why_on_stderr() {
 #[cfg(feature = "dev")]
 #[test]
 fn live_bench_runs_end_to_end_and_cleans_up() {
-    let dir = TempDir::new("live").unwrap();
-    let mut cmd = ccworld(&dir.0, &["bench", "--frames", "1", "--live", "1"]);
-    let out = run(cmd.env("HOME", &dir.0).env("TMPDIR", &dir.0)).unwrap();
+    let dir = Scratch::new("live").unwrap();
+    let mut cmd = ccworld(dir.path(), &["bench", "--frames", "1", "--live", "1"]);
+    let out = run(cmd.env("HOME", dir.path()).env("TMPDIR", dir.path())).unwrap();
     assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(
         text.contains("frames 1 ") && text.contains("live: first frame"),
         "{text}"
     );
-    let left: Vec<_> = fs::read_dir(&dir.0).unwrap().collect();
+    let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
     assert!(left.is_empty(), "{left:?}");
 }
 
 #[test]
 fn hook_and_statusline_survive_text_that_is_not_utf8() {
-    let dir = TempDir::new("bytes").unwrap();
+    let dir = Scratch::new("bytes").unwrap();
     let bad = OsStr::from_bytes(b"\xff");
-    let hook = run(ccworld(&dir.0, &["hook"]).env("BAD", bad).arg(bad)).unwrap();
+    let hook = run(ccworld(dir.path(), &["hook"]).env("BAD", bad).arg(bad)).unwrap();
     assert_eq!(hook.status.code(), Some(0));
     assert_eq!(hook.stdout, b"");
-    let line = run(ccworld(&dir.0, &["statusline", "--", "echo hi"]).env("BAD", bad)).unwrap();
+    let line = run(ccworld(dir.path(), &["statusline", "--", "echo hi"]).env("BAD", bad)).unwrap();
     assert_eq!(line.status.code(), Some(0));
     assert_eq!(line.stdout, b"hi\n");
-    let line = run(ccworld(&dir.0, &["statusline", "--", "echo hi"]).arg(bad)).unwrap();
+    let line = run(ccworld(dir.path(), &["statusline", "--", "echo hi"]).arg(bad)).unwrap();
     assert_eq!(line.status.code(), Some(0));
     assert!(line.stdout.starts_with(b"hi "));
 }
 
 #[test]
 fn statusline_never_takes_its_shell_from_a_relative_path_entry() {
-    let dir = TempDir::new("plant").unwrap();
-    let bin = dir.0.join("bin");
+    let dir = Scratch::new("plant").unwrap();
+    let bin = dir.path().join("bin");
     fs::create_dir(&bin).unwrap();
     for name in ["sh", "ps", "date"] {
         let plant = bin.join(name);
@@ -117,7 +102,7 @@ fn statusline_never_takes_its_shell_from_a_relative_path_entry() {
         fs::set_permissions(&plant, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let path = format!(":bin:{}", std::env::var("PATH").unwrap());
-    let mut cmd = ccworld(&dir.0, &["statusline", "--", "echo ours"]);
+    let mut cmd = ccworld(dir.path(), &["statusline", "--", "echo ours"]);
     let out = run(cmd.env("PATH", path)).unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "ours\n");
@@ -125,8 +110,8 @@ fn statusline_never_takes_its_shell_from_a_relative_path_entry() {
 
 #[test]
 fn statusline_with_no_shell_on_path_fails_without_output() {
-    let dir = TempDir::new("no-sh").unwrap();
-    let mut cmd = ccworld(&dir.0, &["statusline", "--", "echo ours"]);
+    let dir = Scratch::new("no-sh").unwrap();
+    let mut cmd = ccworld(dir.path(), &["statusline", "--", "echo ours"]);
     let out = run(cmd.env("PATH", "/nonexistent-ccw")).unwrap();
     assert_eq!((out.status.code(), out.stdout.len()), (Some(1), 0));
 }
@@ -152,11 +137,11 @@ fn feed(cmd: &mut Command, body: Vec<u8>) -> std::io::Result<(Output, usize)> {
 
 #[test]
 fn an_input_past_the_drain_cap_is_read_to_64_mib_and_no_further() {
-    let dir = TempDir::new("drain").unwrap();
+    let dir = Scratch::new("drain").unwrap();
     let mut body = br#"{"hook_event_name":"Stop","session_id":"sess-big","pad":""#.to_vec();
     body.resize(70 << 20, b'a');
-    let mut cmd = ccworld(&dir.0, &["hook"]);
-    let (out, sent) = feed(cmd.env("HOME", &dir.0), body).unwrap();
+    let mut cmd = ccworld(dir.path(), &["hook"]);
+    let (out, sent) = feed(cmd.env("HOME", dir.path()), body).unwrap();
     assert_eq!((out.status.code(), out.stdout.len()), (Some(0), 0));
     assert!(sent >= 64 << 20, "only {sent} bytes were read");
     assert!(sent < 70 << 20, "all {sent} bytes were read");
@@ -251,10 +236,10 @@ fn println_flushed(text: &str) {
 fn a_signal_ends_a_run_as_that_signal_after_restoring() {
     use std::os::unix::process::ExitStatusExt;
     for (name, number) in [("TERM", 15), ("HUP", 1), ("QUIT", 3)] {
-        let dir = TempDir::new(&format!("signal-{name}")).unwrap();
+        let dir = Scratch::new(&format!("signal-{name}")).unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "signal_child", "--nocapture", "--test-threads=1"])
-            .env("CCWORLD_SIGNAL_CHILD_HOME", &dir.0)
+            .env("CCWORLD_SIGNAL_CHILD_HOME", dir.path())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

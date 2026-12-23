@@ -1,41 +1,41 @@
 //! Runs the built binary's `status` over a hand-written home directory, with no terminal.
 
 use std::fs;
-use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::path::Path;
+use std::process::{Output, Stdio};
 
-/// A scratch home directory, removed on drop (`testutil` is not reachable from `tests/`).
-struct Home(PathBuf);
+#[cfg(test)]
+#[path = "support/env.rs"]
+mod env;
+#[cfg(test)]
+#[path = "support/scratch.rs"]
+mod scratch;
+
+use env::hermetic;
+use scratch::Scratch;
+
+/// A scratch home directory, removed on drop.
+struct Home(Scratch);
 
 impl Home {
     fn new(tag: &str) -> std::io::Result<Home> {
-        let dir = std::env::temp_dir().join(format!("ccw-status-{tag}-{}", std::process::id()));
-        fs::remove_dir_all(&dir).ok();
-        fs::create_dir_all(dir.join(".claude/sessions"))?;
+        let dir = Scratch::new(tag)?;
+        fs::create_dir_all(dir.path().join(".claude/sessions"))?;
         Ok(Home(dir))
+    }
+
+    fn dir(&self) -> &Path {
+        self.0.path()
     }
 
     /// `ccworld status` and `args`, with only HOME, PATH and the coverage variables set.
     fn status(&self, args: &[&str]) -> std::io::Result<Output> {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_ccworld"));
-        cmd.env_clear()
-            .arg("status")
+        let mut cmd = hermetic(env!("CARGO_BIN_EXE_ccworld"));
+        cmd.arg("status")
             .args(args)
-            .env("HOME", &self.0)
+            .env("HOME", self.dir())
             .stdin(Stdio::null());
-        for (key, value) in std::env::vars() {
-            let coverage = key == "LLVM_PROFILE_FILE" || key.starts_with("CARGO_LLVM_COV");
-            if key == "PATH" || coverage {
-                cmd.env(key, value);
-            }
-        }
         cmd.output()
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -55,7 +55,11 @@ fn status_of_a_fixture_session_parses_back() {
     let session = format!(
         r#"{{"pid":{pid},"sessionId":"fixture-1","cwd":"/work/boat","name":"skiff","status":"busy"}}"#
     );
-    fs::write(home.0.join(format!(".claude/sessions/{pid}.json")), session).unwrap();
+    fs::write(
+        home.dir().join(format!(".claude/sessions/{pid}.json")),
+        session,
+    )
+    .unwrap();
     let out = home.status(&["--json"]).unwrap();
     assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
     let text = String::from_utf8(out.stdout).unwrap();
@@ -70,7 +74,7 @@ fn status_of_a_fixture_session_parses_back() {
 #[test]
 fn status_that_cannot_list_the_sessions_exits_1_and_prints_nothing() {
     let home = Home::new("unlistable").unwrap();
-    let sessions = home.0.join(".claude/sessions");
+    let sessions = home.dir().join(".claude/sessions");
     fs::remove_dir(&sessions).unwrap();
     fs::write(&sessions, "").unwrap();
     let out = home.status(&["--json"]).unwrap();
@@ -110,7 +114,11 @@ fn status_lists_a_session_whose_process_predates_its_file() {
     let session = format!(
         r#"{{"pid":{pid},"sessionId":"waiting-1","cwd":"/work/dock","name":"pier","startedAt":{started},"status":"busy"}}"#
     );
-    fs::write(home.0.join(format!(".claude/sessions/{pid}.json")), session).unwrap();
+    fs::write(
+        home.dir().join(format!(".claude/sessions/{pid}.json")),
+        session,
+    )
+    .unwrap();
     let out = home.status(&["--json"]).unwrap();
     assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
     let text = String::from_utf8(out.stdout).unwrap();
