@@ -42,7 +42,7 @@ fn lay(c: &mut Canvas, pieces: &[Piece]) {
     for p in sorted {
         let places = (0..i32::from(p.picture.height))
             .flat_map(|y| (0..i32::from(p.picture.width)).map(move |x| (x, y)));
-        for ((x, y), px) in places.zip(p.picture.rgba.chunks_exact(4)) {
+        for ((x, y), px) in places.zip(p.picture.rgba.as_chunks::<4>().0.iter()) {
             let alpha = (u16::from(px[3]) * 256 + 127) / 255;
             c.blend(p.at.0 + x, p.at.1 + y, Rgb::new(px[0], px[1], px[2]), alpha);
         }
@@ -169,7 +169,7 @@ fn a_pictured_ship_leaves_the_sea_untouched_but_for_what_lies_on_it() {
     let view = View::new(1);
     let bare = canvas(&view, SEA);
     let still = ship(Rig::Ship, CX, CY);
-    let (sea, pieces) = fleet(&mut pictured(), &[still.clone()], SEA, 0);
+    let (sea, pieces) = fleet(&mut pictured(), std::slice::from_ref(&still), SEA, 0);
     assert_eq!(sea.pixels(), bare.pixels());
     assert_eq!(pieces.len(), 1);
     // A wake and a fire's glow lie on the water, in the cells, as they do under a painted
@@ -240,12 +240,12 @@ fn a_ship_that_bobs_sails_and_flies_its_flag_keeps_the_picture_of_its_hull() {
     let mut cache = pictured();
     let mut draw = ship(Rig::Ship, CX, CY);
     draw.look.flag = Some(RED);
-    let (_, first) = fleet(&mut cache, &[draw.clone()], SEA, 0);
+    let (_, first) = fleet(&mut cache, std::slice::from_ref(&draw), SEA, 0);
     let mut rows = Vec::new();
     let mut cloths = Vec::new();
     for ms in (200..4_000).step_by(200) {
         draw.x += fx(1);
-        let (_, now) = fleet(&mut cache, &[draw.clone()], SEA, at(ms));
+        let (_, now) = fleet(&mut cache, std::slice::from_ref(&draw), SEA, at(ms));
         let hull = part(&now, HULL);
         assert!(
             Arc::ptr_eq(&hull.picture, &part(&first, HULL).picture),
@@ -261,9 +261,12 @@ fn a_ship_that_bobs_sails_and_flies_its_flag_keeps_the_picture_of_its_hull() {
         3,
         "the hull rides a row up and a row down: {rows:?}"
     );
-    let moved = part(&fleet(&mut cache, &[draw.clone()], SEA, 0).1, HULL)
-        .at
-        .0;
+    let moved = part(
+        &fleet(&mut cache, std::slice::from_ref(&draw), SEA, 0).1,
+        HULL,
+    )
+    .at
+    .0;
     assert!(moved > part(&first, HULL).at.0 + 5, "it sailed: {moved}");
     // The cloth has four poses, and comes back to the picture of each.
     let mut poses = cloths.clone();
@@ -312,7 +315,7 @@ fn a_hull_is_made_again_only_when_what_it_shows_changes() {
     let mut cache = pictured();
     let mut draw = ship(Rig::Ship, CX, CY);
     let hull = |cache: &mut SpriteCache, draw: &ShipDraw| {
-        let (_, pieces) = fleet(cache, &[draw.clone()], SEA, 0);
+        let (_, pieces) = fleet(cache, std::slice::from_ref(draw), SEA, 0);
         Arc::clone(&part(&pieces, HULL).picture)
     };
     let plain = hull(&mut cache, &draw);
@@ -409,7 +412,7 @@ fn the_flames_have_a_picture_for_each_step_and_come_round_to_the_first() {
     let mut draw = ship(Rig::Ship, CX, CY);
     draw.fx.error_ms = Some(60_000);
     let flames = |cache: &mut SpriteCache, draw: &ShipDraw, ms: i32| {
-        let (_, pieces) = fleet(cache, &[draw.clone()], SEA, at(ms));
+        let (_, pieces) = fleet(cache, std::slice::from_ref(draw), SEA, at(ms));
         part(&pieces, FLAMES).clone()
     };
     let first = flames(&mut cache, &draw, 0);
@@ -423,7 +426,7 @@ fn the_flames_have_a_picture_for_each_step_and_come_round_to_the_first() {
     assert!(Arc::ptr_eq(&again.picture, &first.picture));
     assert_eq!(again.at, first.at);
     // The flames stand on the deck: over the sprite's columns, their foot above the water.
-    let (_, pieces) = fleet(&mut cache, &[draw.clone()], SEA, 0);
+    let (_, pieces) = fleet(&mut cache, std::slice::from_ref(&draw), SEA, 0);
     let hull = part(&pieces, HULL);
     let foot = first.at.1 + i32::from(first.picture.height) - 1;
     assert!(
@@ -438,7 +441,7 @@ fn the_flames_have_a_picture_for_each_step_and_come_round_to_the_first() {
     assert!(small.picture.height < first.picture.height);
     assert_eq!(cache.stock.fires.len(), 1);
     draw.fx.error_ms = None;
-    let (_, pieces) = fleet(&mut cache, &[draw.clone()], SEA, 0);
+    let (_, pieces) = fleet(&mut cache, std::slice::from_ref(&draw), SEA, 0);
     assert_eq!(pieces.len(), 1);
     assert_eq!(cache.stock.fires.len(), 0);
     // Before it catches there are no flames yet.

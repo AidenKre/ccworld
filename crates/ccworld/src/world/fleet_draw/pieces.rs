@@ -113,14 +113,14 @@ fn lit(picture: &Picture, view: &View, end: (i32, i32)) -> Picture {
     let (w, h) = (i32::from(picture.width), i32::from(picture.height));
     let mut c = Canvas::new(w, h);
     let places = (0..h).flat_map(|y| (0..w).map(move |x| (x, y)));
-    for ((x, y), p) in places.zip(picture.rgba.chunks_exact(4)) {
+    for ((x, y), p) in places.zip(picture.rgba.as_chunks::<4>().0.iter()) {
         c.set(x, y, Rgb::new(p[0], p[1], p[2]));
     }
     paint_pool(&mut c, view, end);
     let rgba = c
         .pixels()
         .iter()
-        .zip(picture.rgba.chunks_exact(4))
+        .zip(picture.rgba.as_chunks::<4>().0.iter())
         .flat_map(|(p, old)| [p.r, p.g, p.b, old[3]])
         .collect();
     Picture {
@@ -295,7 +295,7 @@ pub(super) struct Stock {
     /// The flames, by ship.
     fires: Vec<Flames>,
     /// The glint.
-    star: Option<Option<Held>>,
+    star: Option<Held>,
     /// Counts the frames.
     frame: u64,
 }
@@ -338,19 +338,15 @@ impl Stock {
         let (age, time) = at;
         let of = (age, size, view.k);
         let frame = self.frame;
-        let found = self.fires.iter().position(|f| f.key == key);
-        let fire = match found.and_then(|i| self.fires.get_mut(i)) {
-            Some(fire) => fire,
-            None => {
-                self.fires.push(Flames {
-                    key,
-                    of,
-                    steps: Vec::new(),
-                    frame,
-                });
-                self.fires.last_mut()?
-            }
-        };
+        if !self.fires.iter().any(|f| f.key == key) {
+            self.fires.push(Flames {
+                key,
+                of,
+                steps: Vec::new(),
+                frame,
+            });
+        }
+        let fire = self.fires.iter_mut().find(|f| f.key == key)?;
         if fire.of != of {
             (fire.of, fire.steps) = (of, Vec::new());
         }
@@ -366,12 +362,11 @@ impl Stock {
 
     /// The picture of a glint, placed by its middle.
     fn star(&mut self) -> Option<Held> {
-        self.star
-            .get_or_insert_with(|| {
-                cutout((3, 3), &|c| paint_glint(c, (1, 1)))
-                    .map(|(picture, top)| (Arc::new(picture), (top.0 - 1, top.1 - 1)))
-            })
-            .clone()
+        if self.star.is_none() {
+            self.star = cutout((3, 3), &|c| paint_glint(c, (1, 1)))
+                .map(|(picture, top)| (Arc::new(picture), (top.0 - 1, top.1 - 1)));
+        }
+        self.star.clone()
     }
 }
 

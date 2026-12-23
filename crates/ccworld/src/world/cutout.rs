@@ -58,20 +58,21 @@ pub fn painted((dark, light): &(Canvas, Canvas)) -> Option<Box2> {
 }
 
 /// The pixels of `grounds` inside `area` as a picture; what of it lies past them is clear.
-pub fn cut((dark, light): &(Canvas, Canvas), (x, y, w, h): Box2) -> Picture {
+pub fn cut((dark, light): &(Canvas, Canvas), area: Box2) -> Picture {
+    let (left, top, wide, high) = area;
     let side = |v: i32| u16::try_from(v).unwrap_or(0);
-    let mut rgba = Vec::with_capacity(usize::from(side(w)) * usize::from(side(h)) * 4);
-    for py in y..y + h {
-        for px in x..x + w {
+    let mut rgba = Vec::with_capacity(usize::from(side(wide)) * usize::from(side(high)) * 4);
+    for row in top..top + high {
+        for column in left..left + wide {
             // Past the canvases nothing was painted: black over black, white over white.
-            let b = dark.get(px, py).unwrap_or_default();
-            let l = light.get(px, py).unwrap_or(Rgb::new(255, 255, 255));
-            rgba.extend(pixel(b, l));
+            let on_black = dark.get(column, row).unwrap_or_default();
+            let on_white = light.get(column, row).unwrap_or(Rgb::new(255, 255, 255));
+            rgba.extend(pixel(on_black, on_white));
         }
     }
     Picture {
-        width: side(w),
-        height: side(h),
+        width: side(wide),
+        height: side(high),
         rgba,
     }
 }

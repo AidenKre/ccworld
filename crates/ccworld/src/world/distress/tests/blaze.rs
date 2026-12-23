@@ -20,8 +20,8 @@ fn the_three_parts_of_a_blaze_are_the_fire_drawn_whole() {
             blaze.on_water(&mut parts, &view);
             blaze.light(&mut parts, &view);
             blaze.flames(&mut parts, &view);
-            assert!(whole.pixels() == parts.pixels(), "{bob} {ms} {t}");
-            assert!(whole.pixels() != canvas(&view, ground).pixels());
+            assert_eq!(whole.pixels(), parts.pixels(), "{bob} {ms} {t}");
+            assert_ne!(whole.pixels(), canvas(&view, ground).pixels());
         }
     }
 }
@@ -82,9 +82,9 @@ fn a_fire_has_an_age_while_it_grows_and_one_age_once_grown() {
         paint_fire(&mut c, &view, &boxed(), 0, 9, ms, 0);
         c
     };
-    assert!(drawn(60_000).pixels() == drawn(3_600_000).pixels());
-    assert!(drawn(grown).pixels() == drawn(60_000).pixels());
-    assert!(drawn(grown - 400).pixels() != drawn(grown).pixels());
+    assert_eq!(drawn(60_000).pixels(), drawn(3_600_000).pixels());
+    assert_eq!(drawn(grown).pixels(), drawn(60_000).pixels());
+    assert_ne!(drawn(grown - 400).pixels(), drawn(grown).pixels());
 }
 
 #[test]
@@ -107,6 +107,6 @@ fn a_fire_goes_through_its_steps_five_a_second_and_round_in_four_seconds() {
         paint_fire(&mut c, &view, &boxed(), 0, 9, 60_000, t);
         c
     };
-    assert!(drawn(at(600)).pixels() == drawn(at(4_600)).pixels());
-    assert!(drawn(at(600)).pixels() != drawn(at(800)).pixels());
+    assert_eq!(drawn(at(600)).pixels(), drawn(at(4_600)).pixels());
+    assert_ne!(drawn(at(600)).pixels(), drawn(at(800)).pixels());
 }

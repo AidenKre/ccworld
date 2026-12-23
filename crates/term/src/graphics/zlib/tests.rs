@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use super::*;
 
 /// Reads a deflate stream of the fixed codes back.
@@ -130,7 +132,10 @@ fn a_small_picture_packs_to_the_bytes_zlib_reads() {
             .collect(),
     };
     let packed = pack(&picture, (2, 4));
-    let hex: String = packed.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = packed.iter().fold(String::new(), |mut hex, b| {
+        write!(hex, "{b:02x}").unwrap();
+        hex
+    });
     assert_eq!(hex, "7801636462fe0fc3c86c060606064e0e76361006008e2a065b");
     assert_eq!(unpack(&packed), picture.rgba);
 }
@@ -204,7 +209,7 @@ fn the_checksum_is_adler_32() {
     assert_eq!((sum.1 << 16) | sum.0, 0x11e6_0398);
     // Past the point where the sums must be reduced.
     let mut long = Sum(1, 0);
-    long.add(&[255; 20_000]);
+    long.add(&vec![255; 20_000]);
     let (mut a, mut b) = (1u64, 0u64);
     for _ in 0..20_000 {
         a = (a + 255) % 65_521;

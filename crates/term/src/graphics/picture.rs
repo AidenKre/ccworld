@@ -42,7 +42,7 @@ impl Picture {
         let mut line = Vec::new();
         for (y, row) in (0..u32::from(self.height)).zip(self.rgba.chunks_exact(wide)) {
             line.clear();
-            for (x, pixel) in (0..).zip(row.chunks_exact(4)) {
+            for (x, pixel) in (0..).zip(row.as_chunks::<4>().0.iter()) {
                 for _ in edge(x, cw, 2)..edge(x + 1, cw, 2) {
                     line.extend_from_slice(pixel);
                 }

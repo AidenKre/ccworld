@@ -85,7 +85,7 @@ fn the_pool_alone_is_the_spotlight_without_its_shaft() {
     // A lamp in the pool's middle has no shaft to throw.
     let mut short = Canvas::new(240, 160);
     paint_spotlight(&mut short, &view, target, target);
-    assert!(pool.pixels() == short.pixels());
+    assert_eq!(pool.pixels(), short.pixels());
     let mut whole = Canvas::new(240, 160);
     paint_spotlight(&mut whole, &view, lamp, target);
     let lit = |c: &Canvas, x: i32, y: i32| c.get(x, y).is_some_and(|p| p.r > 0);

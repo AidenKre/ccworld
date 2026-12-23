@@ -202,7 +202,7 @@ fn a_clipped_sprite_shows_only_what_lies_in_its_cells() {
         clip: Some(clip),
         ..sprite(0, &tile, 3, 2)
     };
-    let part = |text: &str| text[text.rfind("\x1b[").unwrap()..].to_owned();
+    let part = |text: &str| format!("\x1b[{}", text.rsplit_once("\x1b[").unwrap().1);
     // Cells (2, 1) and (3, 1): device pixels 20 to 39 across and 20 to 39 down.
     let text = written(&mut layer, vec![clipped((2, 1, 2, 1))]);
     let want = format!("\x1b[2;3H\x1b_Ga=p,i={A},p=1,x=5,y=10,w=20,h=20,X=0,Y=0,z=1,C=1,q=2\x1b\\");

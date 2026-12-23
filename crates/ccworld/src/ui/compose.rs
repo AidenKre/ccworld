@@ -383,8 +383,7 @@ impl Composer {
     /// Paints the picture and the text over it into `frame`, which the picture fills; with
     /// `reused` it holds the last frame.
     fn draw(&mut self, input: &ComposeInput, snow_ms: u64, frame: &mut Frame, reused: bool) {
-        let view = input.view;
-        let size = (frame.cols(), frame.rows());
+        let (view, size) = (input.view, (frame.cols(), frame.rows()));
         let scene = scene_for(&mut self.scene, size);
         scene.set_snow(self.snow);
         scene.set_pictures(self.afloat.on);
