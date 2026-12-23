@@ -18,6 +18,7 @@ pub fn registry() -> Vec<Entry> {
     all.extend(super::hud::entries());
     all.extend(super::settings::entries());
     all.extend(super::tokens::entries());
+    all.extend(super::watch::entries());
     all.extend(super::clock::entries());
     all.extend(super::countdown::entries());
     all.extend(super::fleet_draw::entries());
@@ -75,6 +76,7 @@ mod tests {
                 "tokens-empty",
                 "tokens-reading",
                 "tokens-hours",
+                "watch",
                 "clock-12-24",
                 "tokens-hours-12",
                 "reset-countdown",
