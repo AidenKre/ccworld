@@ -36,6 +36,7 @@ mod labels;
 mod layout;
 mod lighthouse;
 mod motion_sheets;
+mod pictures;
 #[cfg(test)]
 mod pins;
 mod raster;

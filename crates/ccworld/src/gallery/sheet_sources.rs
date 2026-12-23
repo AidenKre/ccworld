@@ -196,6 +196,12 @@ fn dories_and_after(name: &str) -> &'static [&'static str] {
             "world/layout/queue.rs:Layout::place",
             "ui/labels.rs:place_labels",
         ],
+        "ship-pictures" => &[
+            "gallery/pictures.rs:frames",
+            "world/fleet_draw/pieces.rs:ride",
+            "ui/compose/afloat.rs:Composer::sprites",
+            "gallery/raster/over.rs:composed",
+        ],
         "harbour-everything" => &[
             "gallery/everything.rs:frames",
             "world/scene.rs:Scene::paint",
