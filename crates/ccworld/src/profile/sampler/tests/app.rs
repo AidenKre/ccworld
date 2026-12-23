@@ -14,9 +14,9 @@ use crate::paths::Paths;
 use crate::prefs::PrefsFile;
 use crate::tokens::History;
 use crate::tokens::ingest::Progress;
+use crate::tokens::worker::slot::SlotSender;
 use crate::tokens::worker::{Feed, Snapshot};
 use ccworld_term::{Input, Key};
-use std::sync::mpsc::Sender;
 
 const START: u64 = 1_700_000_000_000;
 
@@ -112,7 +112,7 @@ fn the_run_file_says_the_token_table_is_open_only_while_it_is() {
 #[test]
 fn the_run_file_says_the_token_worker_is_busy_while_it_reads() {
     let mut rig = rig(Options::default());
-    let (send, feed): (Sender<Snapshot>, Feed) = Feed::from_sender();
+    let (send, feed): (SlotSender<Snapshot>, Feed) = Feed::from_sender();
     let mut app = running(&rig, Some(feed));
     // Started and not yet heard from: it is reading.
     assert_eq!(flags(&mut rig, &mut app, 1), (false, true));
