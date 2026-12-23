@@ -20,7 +20,6 @@ fn ring_app(names: &Path) -> App {
             ev("north", START + 1, "Stop"),
             ev("south", START + 2, "Stop"),
         ],
-        alive: files.iter().map(|f| f.pid).collect(),
         ..Snapshot::default()
     };
     let mut app = app(names);

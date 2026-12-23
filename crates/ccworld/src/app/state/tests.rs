@@ -59,7 +59,6 @@ fn app(names: &Path) -> App {
             ev("b", START + 1, "Stop"),
             ev("c", START + 2, "PermissionRequest"),
         ],
-        alive: files.iter().map(|f| f.pid).collect(),
         ..Snapshot::default()
     };
     let mut fleet = Fleet::new(BTreeMap::new(), START);
@@ -383,7 +382,6 @@ fn a_click_for_a_session_that_ended_flashes_and_switches_nothing() {
     let snap = Snapshot {
         now_ms: NOW,
         sessions: vec![file("a", 11, 1), file("b", 12, 2)],
-        alive: BTreeSet::from([11, 12]),
         ..Snapshot::default()
     };
     app.fleet.update(&snap);
@@ -404,7 +402,6 @@ fn a_click_for_a_session_now_in_another_pid_switches_nothing() {
     let snap = Snapshot {
         now_ms: NOW,
         sessions: vec![file("a", 11, 1), file("b", 12, 2), file("c", 14, 3)],
-        alive: BTreeSet::from([11, 12, 14]),
         ..Snapshot::default()
     };
     app.fleet.update(&snap);

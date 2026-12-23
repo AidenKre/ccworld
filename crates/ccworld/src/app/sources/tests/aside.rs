@@ -72,13 +72,13 @@ fn the_periodic_probe_is_not_waited_for_and_its_answer_is_taken_on_a_later_poll(
 
     let snap = s.poll(NOW + 10_000);
     assert_eq!((r.calls.get(), aside.asked.get()), (1, 1));
-    assert_eq!(snap.alive, BTreeSet::from([11]), "the last answer stands");
-    assert_eq!(s.poll(NOW + 10_200).alive, BTreeSet::from([11]));
+    assert_eq!(pids(&snap), BTreeSet::from([11]), "the last answer stands");
+    assert_eq!(pids(&s.poll(NOW + 10_200)), BTreeSet::from([11]));
     assert_eq!(aside.dropped.get(), 0, "an unanswered probe is kept");
 
     aside.finds(&[]);
     let snap = s.poll(NOW + 10_400);
-    assert!(snap.alive.is_empty() && snap.sessions.is_empty());
+    assert!(pids(&snap).is_empty() && snap.sessions.is_empty());
     assert_eq!((aside.asked.get(), aside.dropped.get()), (1, 1));
 }
 
@@ -103,9 +103,9 @@ fn a_new_session_is_still_probed_at_once_and_the_older_question_is_dropped() {
     aside.finds(&[11]);
     let snap = s.poll(NOW + 11_000);
     assert_eq!(r.calls.get(), 2);
-    assert_eq!(snap.alive, BTreeSet::from([11, 12]));
+    assert_eq!(pids(&snap), BTreeSet::from([11, 12]));
     assert_eq!(aside.dropped.get(), 1);
-    assert_eq!(s.poll(NOW + 11_200).alive, BTreeSet::from([11, 12]));
+    assert_eq!(pids(&s.poll(NOW + 11_200)), BTreeSet::from([11, 12]));
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn a_session_end_is_still_probed_at_once() {
     let (mut s, aside) = started(&r);
     r.alive.borrow_mut().clear();
     r.event("s1", "SessionEnd", None);
-    assert!(s.poll(NOW + 200).alive.is_empty());
+    assert!(pids(&s.poll(NOW + 200)).is_empty());
     assert_eq!((r.calls.get(), aside.asked.get()), (2, 0));
 }
 
@@ -128,7 +128,8 @@ fn probes_asked_aside_that_keep_failing_stop_showing_sessions() {
         aside.fails();
         let snap = s.poll(NOW + n * 10_000 + 200);
         assert!(s.probe_failed());
-        assert_eq!(snap.alive.is_empty(), n == 3, "failure {n}");
+        assert_eq!(pids(&snap).is_empty(), n == 3, "failure {n}");
+        assert!(snap.dead.is_empty(), "no answer says who is dead");
     }
 }
 

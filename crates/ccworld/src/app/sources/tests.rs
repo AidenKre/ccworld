@@ -7,11 +7,11 @@ use crate::events::{EventLine, encode};
 use crate::model::types::UsageWindow;
 use crate::statusline::encode_snapshot;
 use crate::testutil::TempDir;
+use shown::pids;
 use std::cell::{Cell, RefCell};
-use std::fs;
-use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::rc::Rc;
+use std::{fs, io::Write};
 
 mod adopt;
 mod aside;
@@ -178,7 +178,7 @@ fn the_first_poll_gathers_the_live_session_and_everything_about_it() {
         .map(|s| s.session_id.as_str())
         .collect();
     assert_eq!(ids, ["s1"]);
-    assert_eq!(snap.alive, BTreeSet::from([11]));
+    assert_eq!(pids(&snap), BTreeSet::from([11]));
     assert_eq!(snap.events.len(), 1);
     assert_eq!(snap.events[0].event, "Stop");
     assert_eq!(model_of(&snap, "s1").as_deref(), Some("claude-x"));
@@ -259,7 +259,7 @@ fn a_new_session_file_is_probed_at_once() {
     r.session(12, "s2", true);
     let snap = s.poll(NOW + 1000);
     assert_eq!(r.calls.get(), 2);
-    assert_eq!(snap.alive, BTreeSet::from([11, 12]));
+    assert_eq!(pids(&snap), BTreeSet::from([11, 12]));
 }
 
 #[test]
@@ -268,12 +268,12 @@ fn a_session_end_event_is_probed_at_once() {
     r.session(11, "s1", true);
     r.event("s1", "Start", None);
     let mut s = r.sources(false);
-    assert_eq!(s.poll(NOW).alive, BTreeSet::from([11]));
+    assert_eq!(pids(&s.poll(NOW)), BTreeSet::from([11]));
     r.alive.borrow_mut().clear();
     r.event("s1", "SessionEnd", None);
     let snap = s.poll(NOW + 1);
     assert_eq!(r.calls.get(), 2);
-    assert!(snap.alive.is_empty());
+    assert!(pids(&snap).is_empty());
     assert_eq!(snap.sessions.len(), 0);
 }
 
@@ -493,7 +493,7 @@ fn a_failed_probe_keeps_the_live_sessions_and_spares_their_event_files() {
     r.failing.set(true);
     let snap = s.poll(NOW + 60_000);
     assert_eq!(r.calls.get(), 2, "the probe ran and failed");
-    assert_eq!(snap.alive, BTreeSet::from([11]));
+    assert_eq!(pids(&snap), BTreeSet::from([11]));
     assert_eq!(snap.sessions.len(), 1);
     assert_eq!(s.sizes().0, tracked);
     assert!(events.exists(), "a live session's events were pruned");

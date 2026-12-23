@@ -79,7 +79,8 @@ fn a_session_whose_pid_dies_leaves_the_view_in_the_same_poll() {
     let files = [file("a", 7, true, 1), file("b", 8, true, 2)];
     f.update(&snap(START + 1, &files, vec![stop("a", START + 1)]));
     let mut s = snap(START + 2, &files, vec![]);
-    s.alive.remove(&7);
+    s.sessions.remove(0);
+    s.dead.insert("a".to_owned());
     f.update(&s);
     let v = f.view(START + 2);
     let ids: Vec<&str> = v.ships.iter().map(|x| x.id.as_str()).collect();
@@ -102,8 +103,7 @@ fn a_session_whose_file_goes_leaves_the_view_in_the_same_poll() {
         &files,
         vec![super::tests::permission("a", START + 1)],
     ));
-    let mut s = snap(START + 2, &files[1..], vec![]);
-    s.alive.insert(7);
+    let s = snap(START + 2, &files[1..], vec![]);
     f.update(&s);
     let v = f.view(START + 2);
     let ids: Vec<&str> = v.ships.iter().map(|x| x.id.as_str()).collect();

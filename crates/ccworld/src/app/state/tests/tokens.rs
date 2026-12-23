@@ -219,7 +219,6 @@ fn the_share_of_usage_counts_what_subagents_wrote() {
         now_ms: NOW,
         sessions: files.to_vec(),
         transcripts: [("a".to_owned(), own(100)), ("b".to_owned(), own(300))].into(),
-        alive: files.iter().map(|f| f.pid).collect(),
         ..crate::model::types::Snapshot::default()
     });
     let shares = |app: &App| {
@@ -258,7 +257,6 @@ fn a_saved_history_gives_no_shares_until_this_run_has_caught_up() {
         now_ms: NOW,
         sessions: files.to_vec(),
         transcripts: [("a".to_owned(), own(100)), ("b".to_owned(), own(300))].into(),
-        alive: files.iter().map(|f| f.pid).collect(),
         ..crate::model::types::Snapshot::default()
     });
     let mut share_after = |progress, a, b| {

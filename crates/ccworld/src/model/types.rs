@@ -300,14 +300,15 @@ impl Transition {
 pub struct Snapshot {
     /// Poll time in milliseconds since the epoch.
     pub now_ms: u64,
-    /// Session files found.
+    /// The session files whose process is alive.
     pub sessions: Vec<SessionFile>,
     /// New event lines, ordered by (ts, seq).
     pub events: Vec<EventLine>,
     /// Transcript facts by session id; only those that changed this poll.
     pub transcripts: BTreeMap<String, TranscriptFacts>,
-    /// Pids of live processes.
-    pub alive: BTreeSet<u32>,
+    /// Ids with a session file but no live process, and no live file under the same id. Empty
+    /// while the process probe is failing: it then says nothing about who is dead.
+    pub dead: BTreeSet<String>,
     /// Plan usage, when known.
     pub usage: Option<Usage>,
     /// True when ccworld's hooks are installed.

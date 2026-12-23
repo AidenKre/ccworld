@@ -64,6 +64,38 @@ fn a_session_that_comes_changes_and_goes_is_written_in_that_order_with_no_privat
 }
 
 #[test]
+fn a_killed_session_whose_file_stays_is_removed_as_process_gone() {
+    let r = rig("run-debug-killed");
+    r.session(53, "klxk9m01-killed");
+    let killed = Rc::new(Cell::new(false));
+    let probe: Probe = {
+        let killed = Rc::clone(&killed);
+        Box::new(move |pids, _| {
+            let alive = pids.iter().filter(|_| !killed.get());
+            Some(alive.map(|&p| (p, BORN / 1000)).collect())
+        })
+    };
+    let uid = fs::metadata(&r.paths.home).unwrap().uid();
+    let slow = Slow::new(r.paths.clone(), uid);
+    let mut src = Sources::new(r.paths.clone(), probe, true, slow);
+    let (mut app, mut term) = (r.app(), r.term());
+    let got = capture(Level::Info, || {
+        app.tick(&mut src, &mut term, START + 200).unwrap();
+        killed.set(true);
+        app.tick(&mut src, &mut term, START + 2_600).unwrap();
+        r.ev("klxk9m01-killed", START + 2_700, "Stop");
+        app.tick(&mut src, &mut term, START + 3_800).unwrap();
+    });
+    assert_eq!(app.fleet.pending_ids(), 0, "its late events are not held");
+    let removed = got.find("sessions", "removed", "klxk9m01");
+    assert_eq!(removed.len(), 1, "{:?}", got.lines);
+    assert!(
+        removed[0].ends_with(r#""reason":"process_gone"}}"#),
+        "{removed:?}"
+    );
+}
+
+#[test]
 fn with_the_log_off_a_tick_draws_the_same_frame() {
     let r = rig("run-debug-same");
     r.session(52, "same-frame");
