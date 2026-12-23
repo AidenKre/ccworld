@@ -149,16 +149,18 @@ fn keep(edits: &mut Vec<Edit>, file: u64, ev: &EventLine) {
         at_ms: ev.ts_ms,
         name: short(ev.detail.as_deref().unwrap_or("a file")),
     };
-    match edits.iter_mut().find(|e| e.file == file) {
-        Some(held) if held.at_ms <= edit.at_ms => *held = edit,
-        Some(_) => {}
-        None => edits.push(edit),
-    }
-    if edits.len() > KEPT_FILES {
-        let oldest = edits.iter().enumerate().min_by_key(|(_, e)| e.at_ms);
-        if let Some((at, _)) = oldest {
-            edits.swap_remove(at);
+    if let Some(held) = edits.iter_mut().find(|e| e.file == file) {
+        if held.at_ms <= edit.at_ms {
+            *held = edit;
         }
+    } else if edits.len() < KEPT_FILES {
+        // Doubling would hold room for edits never made.
+        edits.reserve_exact(1);
+        edits.push(edit);
+    } else if let Some(oldest) = edits.iter_mut().min_by_key(|e| e.at_ms)
+        && oldest.at_ms <= edit.at_ms
+    {
+        *oldest = edit;
     }
 }
 

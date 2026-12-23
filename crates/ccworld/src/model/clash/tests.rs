@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use super::{CLASH_MS, Edit, KEPT_FILES, NAME_BYTES, short};
+use super::{CLASH_MS, Edit, KEPT_FILES, NAME_BYTES, keep, short};
 use crate::claude::sessions::{SessionFile, SessionStatus};
 use crate::events::EventLine;
 use crate::model::fleet::Fleet;
@@ -293,4 +293,17 @@ fn a_kept_edit_is_at_most_100_bytes() {
     assert_eq!(&*short(&"a".repeat(NAME_BYTES)), "a".repeat(NAME_BYTES));
     // The name's block is rounded up to 16 bytes by the allocator.
     assert!(size_of::<Edit>() + NAME_BYTES.next_multiple_of(16) <= 100);
+}
+
+#[test]
+fn no_room_is_held_past_the_kept_edits_and_an_older_line_takes_none() {
+    let mut edits = Vec::new();
+    for at in 1..=100 {
+        keep(&mut edits, at, &edit("a", at + 10, at, 0, "x"));
+        assert_eq!(edits.capacity(), edits.len());
+    }
+    assert_eq!(edits.len(), KEPT_FILES);
+    keep(&mut edits, 500, &edit("a", 1, 500, 0, "x"));
+    assert!(edits.iter().all(|e| e.file != 500));
+    assert_eq!(edits.iter().map(|e| e.at_ms).min(), Some(47));
 }
