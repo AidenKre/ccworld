@@ -1,6 +1,7 @@
 //! Gallery entries for voyages on the whole coarse screen: one ship, with its label, sails
 //! from the fishing grounds to a pier berth, on to the gray dock and back out; the fleet sails
-//! in at startup; the ships of sessions that go away sail off; a stopped ship fills a gap.
+//! in at startup; the ships of sessions that go away sail off; a stopped ship fills a gap; a
+//! working ship goes back to its own waters.
 //!
 //! Must not know: how a route is found or how long a voyage takes.
 
@@ -39,6 +40,8 @@ const SAIL_OFF_FRAMES: u64 = LEAD + 2 * HOLD;
 
 /// Frames of the gap story: the lead, then the moves held.
 const GAP_FRAMES: u64 = LEAD + HOLD;
+/// Frames of the home-waters story: the lead, then its four moves, each held `HOLD`.
+const HOME_FRAMES: u64 = LEAD + 4 * HOLD;
 
 /// The entries of this module.
 pub(crate) fn entries() -> Vec<Entry> {
@@ -111,6 +114,25 @@ pub(crate) fn entries() -> Vec<Entry> {
             fps: 5,
             scale: 1,
             frames: gap_frames,
+        },
+        Entry {
+            name: "home-waters",
+            title: "Home waters",
+            what_it_shows: "Six working sessions, one in each quadrant of the fishing grounds. \
+                api (east) and web (south west) finish and tie up at the gray dock; api starts \
+                again and sails back to where it fished; two new sessions, ci and ops, fill the \
+                south west; then web starts again and sails to the nearest quadrant with room, \
+                west of the island.",
+            check: &[
+                "when api and web leave, no other working ship moves",
+                "api sails back to the very spot it left",
+                "ci and ops take the two places in the south west, where web fished",
+                "web then goes one row north, on the same side, not across the island",
+                "cli, docs, auth and db never move",
+            ],
+            fps: 5,
+            scale: 1,
+            frames: home_frames,
         },
     ]
 }
@@ -329,6 +351,49 @@ fn gap_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
 fn gap_frames() -> Vec<RgbFrame> {
     let mut out = Vec::new();
     gap_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
+    out
+}
+
+/// The home-waters story's fleet at frame `i`: six at sea; after the lead `api` and `web` are
+/// done; a hold later `api` works again, a hold after that `ci` and `ops` start, and then `web`
+/// works again.
+fn home_view(i: u64) -> FleetView {
+    let stage = i.checked_sub(LEAD).map(|n| n / HOLD);
+    let done = Activity::Done {
+        since_ms: NOW_MS + LEAD * 200,
+    };
+    let mut ships: Vec<Session> = ["api", "web", "cli", "docs", "auth", "db"]
+        .into_iter()
+        .map(|n| {
+            let resting = match n {
+                "api" => stage == Some(0),
+                "web" => stage.is_some_and(|s| s < 3),
+                _ => false,
+            };
+            let activity = if resting {
+                done.clone()
+            } else {
+                Activity::Working
+            };
+            session(n, n, activity)
+        })
+        .collect();
+    if stage.is_some_and(|s| s >= 2) {
+        ships.extend(["ci", "ops"].map(|n| session(n, n, Activity::Working)));
+    }
+    fleet_view(ships)
+}
+
+/// The home-waters story, from a fleet in place.
+fn home_story(each: impl FnMut(&Composer, &ComposeInput, &Frame)) {
+    let mut composer = warmed(&home_view(0));
+    compose_story(&mut composer, (WARM_MS, HOME_FRAMES), home_view, each);
+}
+
+/// The home-waters story as gallery frames.
+fn home_frames() -> Vec<RgbFrame> {
+    let mut out = Vec::new();
+    home_story(|_, _, f| out.push(raster(f, CELL.0, CELL.1)));
     out
 }
 

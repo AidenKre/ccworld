@@ -1,5 +1,6 @@
 mod docks;
 mod moor;
+mod quadrants;
 mod spread;
 
 use super::{ANCHORAGE, Area, CALM, FISHING, Layout, PIER, ROWS, SOUTH_FISHING, Slot};
@@ -204,7 +205,7 @@ fn same_call_twice_gives_the_same_slots() {
 }
 
 #[test]
-fn a_ship_leaving_an_area_is_replaced_by_the_highest_number_alone() {
+fn a_ship_leaving_a_dock_is_replaced_by_the_highest_number_and_one_at_sea_by_none() {
     for (area, table) in AREAS {
         let ids = ids(5);
         let mut l = Layout::new();
@@ -218,7 +219,9 @@ fn a_ship_leaving_an_area_is_replaced_by_the_highest_number_alone() {
         let after = call(&mut l, &ids, &areas);
         assert_eq!(after[0], first[0], "{area:?}");
         assert_eq!(after[2..4], first[2..4], "{area:?}");
-        assert_eq!(after[4], Some(table[1]), "{area:?}");
+        // At sea the highest stays where it is.
+        let last = if area == Area::Fishing { 4 } else { 1 };
+        assert_eq!(after[4], Some(table[last]), "{area:?}");
     }
 }
 
@@ -248,14 +251,14 @@ fn a_returning_ship_takes_the_next_number() {
 }
 
 #[test]
-fn a_ship_at_sea_stays_put_when_a_lower_one_leaves_unless_it_is_the_highest() {
+fn every_ship_at_sea_stays_put_when_a_lower_one_leaves() {
     let ids = ids(6);
     let mut l = Layout::new();
     let a = [Some(Area::Fishing); 6];
     let first = call(&mut l, &ids, &a);
     let after = call(&mut l, &ids[1..], &a[1..]);
     assert_eq!(after[..4], first[1..5]);
-    assert_eq!(after[4], first[0]);
+    assert_eq!(after[4], first[5]);
 }
 
 #[test]
@@ -275,7 +278,7 @@ fn an_arrival_takes_the_freed_number_and_nobody_else_moves() {
 }
 
 #[test]
-fn ships_leaving_together_are_replaced_from_the_top_into_the_lowest_gaps() {
+fn ships_leaving_together_are_replaced_from_the_top_at_a_dock_and_by_none_at_sea() {
     for (area, table) in AREAS {
         let ids = ids(6);
         let mut l = Layout::new();
@@ -283,7 +286,13 @@ fn ships_leaving_together_are_replaced_from_the_top_into_the_lowest_gaps() {
         // Numbers 0 and 2 leave: 5 takes 0, 4 takes 2, and 1 and 3 stay.
         let rest: Vec<String> = [1, 3, 4, 5].map(|i: usize| ids[i].clone()).to_vec();
         let after = call(&mut l, &rest, &[Some(area); 4]);
-        let want = [table[1], table[3], table[2], table[0]].map(Some);
+        // At sea nobody moves into them.
+        let want = if area == Area::Fishing {
+            [table[1], table[3], table[4], table[5]]
+        } else {
+            [table[1], table[3], table[2], table[0]]
+        };
+        let want = want.map(Some);
         assert_eq!(after, want, "{area:?}");
     }
 }
